@@ -2,13 +2,13 @@
 //! draft tab's pick or its Session's own, ⌥T's next level, and the
 //! models the picker offers.
 
-use ensemblr_client::{ClientError, SessionSummary};
+use ensemblr_client::{ClientError, Failure, SessionSetting, SessionSummary};
 use ensemblr_core::ThinkingLevel;
 use ensemblr_core::catalogue::ModelEntry;
 use ensemblr_core::config::spec::SettingId;
-use gpui::Context;
+use gpui::{Context, SharedString};
 
-use super::ComposerState;
+use super::{ComposerState, Refusal};
 use crate::model::chat::TabKey;
 use crate::model::chat::composer::{find_model, next_level};
 use crate::state::prefs::Prefs;
@@ -79,15 +79,18 @@ impl ComposerState {
                 });
                 cx.notify();
             }
-            TabKey::Session(session) => self.summary_work(cx, move |client| async move {
-                let summary = client.set_session_model(session, Some(model)).await?;
-                match level {
-                    Some(level) if summary.thinking != Some(level) => {
-                        client.set_session_thinking(session, Some(level)).await
+            TabKey::Session(session) => {
+                let asked = Some(entry.id.clone());
+                self.summary_work(cx, asked, move |client| async move {
+                    let summary = client.set_session_model(session, Some(model)).await?;
+                    match level {
+                        Some(level) if summary.thinking != Some(level) => {
+                            client.set_session_thinking(session, Some(level)).await
+                        }
+                        _ => Ok(summary),
                     }
-                    _ => Ok(summary),
-                }
-            }),
+                });
+            }
         }
     }
 
@@ -136,9 +139,41 @@ impl ComposerState {
         .detach();
     }
 
+    /// Says why `error` stopped a change in the strip. A refused change
+    /// names the setting, with the Harness's words as the strip's tooltip
+    /// and, for the model, Pick another model; `asked` is the model that
+    /// was asked for. Anything else is the sentence of `failures::of`.
+    fn say_failure(
+        &mut self,
+        error: &ClientError,
+        asked: Option<&str>,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let ClientError::Daemon(Failure::ChangeRefused {
+            harness,
+            setting,
+            detail,
+        }) = error
+        else {
+            self.say(failures::of(error), cx);
+            return;
+        };
+        let picks_model = *setting == SessionSetting::Model;
+        let value = asked.filter(|_| picks_model);
+        let sentence = failures::change_refused(*harness, *setting, value);
+        let detail = detail
+            .as_ref()
+            .map(|detail| SharedString::from(detail.text.clone()));
+        self.say(sentence, cx);
+        self.refusal = Some(Refusal {
+            detail,
+            picks_model,
+        });
+    }
+
     /// Runs `work`, whose answer is the Session's summary, into the
     /// summaries.
-    fn summary_work<W, F>(&mut self, cx: &mut Context<'_, Self>, work: W)
+    fn summary_work<W, F>(&mut self, cx: &mut Context<'_, Self>, asked: Option<String>, work: W)
     where
         W: FnOnce(ensemblr_client::Client) -> F + 'static,
         F: Future<Output = Result<SessionSummary, ClientError>> + Send + 'static,
@@ -155,7 +190,9 @@ impl ComposerState {
                 });
             }),
             Err(error) => {
-                let _closed = this.update(cx, |this, cx| this.say(failures::of(&error), cx));
+                let _closed = this.update(cx, |this, cx| {
+                    this.say_failure(&error, asked.as_deref(), cx);
+                });
             }
         })
         .detach();

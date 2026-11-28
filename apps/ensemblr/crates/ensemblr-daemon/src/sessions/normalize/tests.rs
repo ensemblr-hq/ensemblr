@@ -4,6 +4,7 @@
 
 mod drivers;
 mod failures;
+mod notices;
 
 use ensemblr_core::timeline::{
     EntryKind, SubagentOutcome, TOOL_OUTPUT_MAX, TaskItem, TaskStatus, TurnFailure,
@@ -511,7 +512,7 @@ fn a_subagent_starts_works_under_its_call_and_ends() {
 }
 
 #[test]
-fn a_rate_limit_fails_the_turn_at_its_result_with_the_last_reset() {
+fn a_rate_limit_fails_the_turn_at_its_result_with_the_rejected_reset() {
     let mut normalizer = Normalizer::default();
     let limited = failing(AssistantError::RateLimit, "API Error: Rate limit reached");
     let report = RateLimit {
@@ -533,7 +534,18 @@ fn a_rate_limit_fails_the_turn_at_its_result_with_the_last_reset() {
     assert_eq!(
         changes,
         [
-            entry(EntryKind::Failure { failure }, None, None),
+            entry(
+                EntryKind::Failure {
+                    failure,
+                    detail: ensemblr_core::FailureDetail::new(
+                        ensemblr_core::DetailSource::Provider,
+                        "API Error: Rate limit reached",
+                        None,
+                    ),
+                },
+                None,
+                None
+            ),
             Change::State(SessionState::Failed { failure }),
         ]
     );
@@ -581,7 +593,14 @@ fn an_interrupted_turn_ends_with_a_failure_and_idles() {
     assert_eq!(
         run(&mut normalizer, vec![result(false)]),
         [
-            entry(EntryKind::Failure { failure }, None, None),
+            entry(
+                EntryKind::Failure {
+                    failure,
+                    detail: None,
+                },
+                None,
+                None
+            ),
             Change::State(SessionState::Idle)
         ]
     );
@@ -636,4 +655,32 @@ fn a_tool_calls_long_input_strings_are_cut_and_the_rest_kept() {
         assert!(cut.len() <= super::TOOL_INPUT_STRING_MAX + '…'.len_utf8());
         assert!(cut.ends_with('…'));
     }
+}
+
+/// Checks that an explicit refusal survives a late account limit.
+#[test]
+fn a_late_limit_does_not_hide_a_terminal_refusal() {
+    let Event::Result(mut refused) = result(false) else {
+        unreachable!()
+    };
+    refused.stop_reason = Some("refusal".to_owned());
+    let changes = run(
+        &mut Normalizer::default(),
+        vec![
+            assistant(vec![tool_use("call-1", "Read", json!({}))], None),
+            Event::Failure(ensemblr_harness::HarnessFailure {
+                kind: ensemblr_harness::FailureKind::RateLimit,
+                text: Some("Account limit reached".to_owned()),
+                http_status: Some(429),
+            }),
+            Event::Result(refused),
+        ],
+    );
+
+    assert_eq!(
+        changes.last(),
+        Some(&Change::State(SessionState::Failed {
+            failure: TurnFailure::Refusal,
+        }))
+    );
 }

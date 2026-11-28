@@ -1,0 +1,4 @@
+{"step":"compaction","phase":"started"}
+{"step":"pause","ms":500}
+{"step":"compaction","phase":"completed"}
+{"step":"text","literal":"Compacted."}

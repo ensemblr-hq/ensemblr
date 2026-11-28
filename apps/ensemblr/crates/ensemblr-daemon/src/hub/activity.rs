@@ -1,6 +1,6 @@
 //! Each Workspace's [`Activity`], folded from its Sessions' summaries as
-//! the hub sends them (phase 6): a Session's mark comes from its state and
-//! unread count, and of two equally urgent the one whose summary changed
+//! the hub sends them (phase 6): a Session's mark comes from its problem,
+//! state and unread count, and of two equally urgent the one whose summary changed
 //! last sets the Workspace's mark and last line. Closed Sessions count for
 //! nothing, and a sub-agent counts only as working or idle (ADR 0158). A
 //! terminal waiting at a password prompt (phase 9) is Needs you too.
@@ -8,8 +8,10 @@
 use std::collections::BTreeSet;
 
 use ensemblr_core::activity::{Mark, NeedsYou, SessionActivity, fold};
+use ensemblr_core::failure::StartCause;
+use ensemblr_core::timeline::TurnFailure;
 use ensemblr_core::{SessionId, WorkspaceId};
-use ensemblr_protocol::{SessionState, SessionSummary};
+use ensemblr_protocol::{ProblemKind, SessionState, SessionSummary};
 
 use super::{Key, State};
 
@@ -86,11 +88,22 @@ impl State {
     }
 }
 
-/// The mark a Session in `summary`'s state lends its Workspace. A
-/// sub-agent reports to its parent, never to the user (ADR 0158): it is
-/// working while its turn is open and idle otherwise, so it never makes
-/// its Workspace need the user, fail or finish.
+/// The mark a Session lends its Workspace from its `summary`. A start
+/// or resume problem uses the failed mark while the Harness cannot start.
+/// A sub-agent counts as working during its turn and idle otherwise (ADR 0158).
 pub(super) const fn mark(summary: &SessionSummary) -> Mark {
+    if summary.depth == 0
+        && !matches!(summary.state, SessionState::Closed)
+        && let Some(problem) = &summary.problem
+    {
+        let failure = match problem.kind {
+            ProblemKind::StartFailed {
+                cause: StartCause::NotSignedIn,
+            } => TurnFailure::NotSignedIn,
+            _ => TurnFailure::Other,
+        };
+        return Mark::Failed { failure };
+    }
     match summary.state {
         SessionState::Starting | SessionState::Running => Mark::Working,
         SessionState::AwaitingApproval

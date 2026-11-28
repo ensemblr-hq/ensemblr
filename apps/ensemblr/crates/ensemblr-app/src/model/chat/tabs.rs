@@ -18,6 +18,7 @@ use std::collections::HashSet;
 use ensemblr_client::{SessionState, SessionSummary};
 use ensemblr_core::activity::{Mark, NeedsYou};
 use ensemblr_core::message::Message;
+use ensemblr_core::timeline::TurnFailure;
 use ensemblr_core::{SessionId, WorkspaceId};
 
 use super::draft::Draft;
@@ -379,6 +380,62 @@ pub(crate) const fn mark(state: SessionState, unread: bool) -> Mark {
     }
 }
 
+/// The mark `summary`'s tab shows: [`mark`] of its state, except that a
+/// Session whose Harness didn't start or resume (`problem`) shows Failed
+/// once nothing works or waits on the user (phase 23).
+pub(crate) fn summary_mark(summary: &SessionSummary, unread: bool) -> Mark {
+    let mark = mark(summary.state, unread);
+    match mark {
+        Mark::Working | Mark::NeedsYou { .. } => mark,
+        _ if summary.problem.is_some() => Mark::Failed {
+            failure: TurnFailure::Other,
+        },
+        _ => mark,
+    }
+}
+
+/// What `summary`'s mark says when it shows a start or resume problem:
+/// `None` for any other mark, which `strings::sidebar::mark_name` words.
+pub(crate) fn problem_said(summary: &SessionSummary) -> Option<&'static str> {
+    summary
+        .problem
+        .as_ref()
+        .filter(|_| matches!(summary_mark(summary, false), Mark::Failed { .. }))
+        .map(|problem| crate::strings::chat::problems::problem_mark(problem.kind))
+}
+
+/// What `summary`'s Session says when it failed: a start or resume
+/// problem's mark, else its failed turn's. `None` for a Session that
+/// didn't fail, or whose turn the user stopped.
+pub(crate) fn said(summary: &SessionSummary) -> Option<&'static str> {
+    problem_said(summary).or(match summary.state {
+        SessionState::Failed {
+            failure: TurnFailure::Interrupted,
+        } => None,
+        SessionState::Failed { failure } => Some(crate::strings::chat::problems::mark(failure)),
+        _ => None,
+    })
+}
+
+/// The Session a Workspace's failed mark is about: the first of the
+/// user's own (depth 0) in `sessions` that failed, its name and what it
+/// said. `None` while none failed.
+pub(crate) fn failed_session<'a>(
+    sessions: impl IntoIterator<Item = &'a SessionSummary>,
+) -> Option<(String, &'static str)> {
+    sessions
+        .into_iter()
+        .filter(|summary| summary.depth == 0 && summary.state != SessionState::Closed)
+        .find_map(|summary| {
+            said(summary).map(|said| {
+                (
+                    crate::strings::chat::tabs::label(Some(summary)).to_owned(),
+                    said,
+                )
+            })
+        })
+}
+
 /// How wide a tab labelled `label` is, where nothing can measure it: its
 /// label estimated at [`CHAR_WIDTH`] a character (`tab_width_for`).
 #[expect(
@@ -508,3 +565,47 @@ pub(crate) fn close_loss(
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod problem_marks {
+    use ensemblr_client::{ProblemKind, SessionProblem, SessionState, SessionSummary};
+    use ensemblr_core::activity::Mark;
+    use ensemblr_core::failure::StartCause;
+    use ensemblr_core::{HarnessId, SessionId, WorkspaceId};
+
+    use super::{problem_said, summary_mark};
+
+    /// A Session summary in `state`, carrying a start problem when
+    /// `problem`, for the tab mark tests.
+    fn summary(state: SessionState, problem: bool) -> SessionSummary {
+        let mut summary = SessionSummary::new(
+            SessionId::from_uuid(uuid::Uuid::from_u128(1)),
+            WorkspaceId::from_uuid(uuid::Uuid::from_u128(2)),
+            HarnessId::Codex,
+            None,
+            state,
+        );
+        summary.problem = problem.then_some(SessionProblem {
+            kind: ProblemKind::StartFailed {
+                cause: StartCause::NotSignedIn,
+            },
+            detail: None,
+        });
+        summary
+    }
+
+    #[test]
+    fn a_start_problem_shows_failed_unless_the_session_works() {
+        let failed =
+            |summary: &SessionSummary| matches!(summary_mark(summary, false), Mark::Failed { .. });
+        assert!(failed(&summary(SessionState::Idle, true)));
+        assert!(!failed(&summary(SessionState::Idle, false)));
+        assert!(!failed(&summary(SessionState::Running, true)));
+        assert_eq!(
+            problem_said(&summary(SessionState::Idle, true)),
+            Some("Failed: not signed in")
+        );
+        assert_eq!(problem_said(&summary(SessionState::Running, true)), None);
+        assert_eq!(problem_said(&summary(SessionState::Idle, false)), None);
+    }
+}

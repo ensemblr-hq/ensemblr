@@ -32,6 +32,8 @@ tag_fn! {
         Request::Review(_) => "review",
         Request::StartSession(_) => "start_session",
         Request::SendMessage { .. } => "send_message",
+        Request::RestartHarness { .. } => "restart_harness",
+        Request::ContinueAtReset { .. } => "continue_at_reset",
         Request::InterruptSession { .. } => "interrupt_session",
         Request::StopBackground { .. } => "stop_background",
         Request::ReadBackgroundOutput { .. } => "read_background_output",
@@ -435,4 +437,17 @@ fn an_untouched_delete_round_trips_separately_from_an_unconditional_delete() {
         "type",
         "delete_untouched_workspace",
     );
+}
+
+#[test]
+fn harness_recovery_requests_round_trip() {
+    let restart = Request::RestartHarness { session: session() };
+    round_trip(&restart, "type", request_tag(&restart));
+    for on in [false, true] {
+        let request = Request::ContinueAtReset {
+            session: session(),
+            on,
+        };
+        round_trip(&request, "type", request_tag(&request));
+    }
 }

@@ -3414,3 +3414,14 @@ The user asked for "software factories": a Workspace whose agents each work in a
 - **No "Open chat" from a background Subagent row.** A Subagent's entries live in the parent's timeline, so there is no chat to open. The popover keeps its current sentence until the app can reveal a call in the timeline.
 - **Set Goal needs a running Harness.** Setting a goal on a Session whose Harness isn't running isn't built; typing `/goal …` works.
 - **How to undo:** ADR 0210 and `docs/plan/ensemblr/phase-22-harness-activity.md`; the code parts are listed in that file's Parts table.
+
+## Harness errors: native screens with a way out (2026-11-28)
+
+- The user asked for an audit of every error state Claude Code, Codex and Pi produce, a plan for native screens with action items, and the build: Codex models on the non-UI parts, Claude models on the UI. They chose: New Session after a lost conversation starts with the failed prompt only; Not responding after 3 minutes of silence; Continue at reset both by AFK and by a switch on the rate-limit row; one Harness warning notice per source and name per turn. Everything below was decided without them.
+- **Notifications.** A failed turn notifies with one body per code, and Not responding notifies once. Start problems, live status and Continue at reset don't.
+- **One taxonomy.** `TurnFailure` grows to fifteen codes, merged where the recovery is the same. A start or resume problem is live state on the Session's summary, never a timeline entry.
+- **The Harness's words travel, bounded.** A failure keeps up to 4 KiB of the Harness's or provider's text, sanitized and redacted, shown only under Details. The code still picks the sentence (ADR 0115).
+- **Scope cuts.** Out of the phase, each a follow-up: compacting on request, provider billing links, Claude's `startup_failure_reason`, model fallback and reroute notices, sub-agent failure reasons, Connector reconnect and sign-in, a counter of malformed Harness frames, the Setup fix run's raw message, Codex's misalignment workflows.
+- **Review rules.** The council loops' changes are listed in the phase file's "What review added": one primary per Session, one disclosure style, the rate-limit line, in-place sign-in whatever Setup says, Turn off that never toggles, "Not sent yet" under a start block, no Copy path, a refused Permission mode change staying a toast, Models unreadable without detail, one sanitizer, the wall-clock check for Continue at reset, the send lock, and the driver fixes.
+- **Disk.** With about 40 GB free, every build of the phase shared one `CARGO_TARGET_DIR` under the Workspace's `.context/`.
+- **How to undo:** ADR 0211 and `docs/plan/ensemblr/phase-23-harness-errors.md`; the code parts are listed in that file's Parts table.

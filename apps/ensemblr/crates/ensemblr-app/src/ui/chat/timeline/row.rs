@@ -205,7 +205,9 @@ pub(super) fn root(timeline: &SessionTimeline, cx: &App) -> Option<PathBuf> {
     model.read(cx).detail().map(|detail| detail.path.clone())
 }
 
-fn summary_of<T>(
+/// Reads `read` off the summary the app keeps of `timeline`'s Session, when
+/// the app has one: `None` without an app or a summary.
+pub(super) fn summary_of<T>(
     timeline: &SessionTimeline,
     cx: &App,
     read: impl FnOnce(&ensemblr_client::SessionSummary) -> T,
@@ -282,7 +284,7 @@ pub(crate) fn reach(app: &Entity<AppState>, cx: &mut App) {
 }
 
 /// The app's state, once something let the rows reach it.
-pub(super) fn app(cx: &App) -> Option<Entity<AppState>> {
+pub(crate) fn app(cx: &App) -> Option<Entity<AppState>> {
     cx.try_global::<Reach>().and_then(|reach| reach.0.upgrade())
 }
 

@@ -65,8 +65,8 @@ mod upload;
 
 pub use activity::{
     ActivityBrief, BackgroundKind, BackgroundOutput, BackgroundStatus, BackgroundTask,
-    BackgroundTaskView, GoalCapability, GoalChange, GoalStatus, GoalView, SessionActivity,
-    SessionCapabilities, StopProblem, TaskUsage,
+    BackgroundTaskView, GoalCapability, GoalChange, GoalStatus, GoalView, LiveStatus,
+    SessionActivity, SessionCapabilities, StopProblem, TaskUsage,
 };
 pub use agent::{
     AgentFailure, AgentRequest, AgentResponse, AgentUpdate, CheckpointInfo, CheckpointPreview,
@@ -94,7 +94,9 @@ pub use dictation::{
 pub use ensemblr_core::fleet::{
     FleetList, FleetMember, HostnameProblem, Listen, ListenSetting, MachineKey, Removal,
 };
-pub use failure::{Capture, Failure, GhCommand, GitCommand, ReplyProblem, ResumeProblem};
+pub use failure::{
+    Capture, Failure, GhCommand, GitCommand, ReplyProblem, ResumeProblem, SessionSetting,
+};
 pub use fleet::{
     FleetFailure, FleetRequest, FleetResponse, FleetView, TUNNEL_LINE_MAX, TUNNEL_MAGIC,
     TunnelAnswer, TunnelFailure, TunnelRequest, parse_tunnel_line, tunnel_line,
@@ -128,10 +130,10 @@ pub use request::{NewWorkspace, Request, SourceRequest};
 pub use response::Response;
 pub use review::*;
 pub use session::{
-    ContextUsage, DaemonMetrics, LAST_LINE_MAX, LiveBlock, LiveKind, McpServerInfo, NewSession,
-    PendingApproval, PendingQuestion, QuestionAnswer, QuestionReply, QueuedMessage, SessionChange,
-    SessionDetail, SessionState, SessionSummary, SessionView, SlashCommandInfo, TimelinePage,
-    TimelinePrompt,
+    ContextUsage, ContinueAt, DaemonMetrics, LAST_LINE_MAX, LiveBlock, LiveKind, McpServerInfo,
+    NewSession, PendingApproval, PendingQuestion, ProblemKind, QuestionAnswer, QuestionReply,
+    QueuedMessage, SessionChange, SessionDetail, SessionProblem, SessionState, SessionSummary,
+    SessionView, SlashCommandInfo, TimelinePage, TimelinePrompt,
 };
 pub use terminals::{
     Dock, Running, StartTerminal, TerminalFailure, TerminalInfo, TerminalOp, TerminalRequest,

@@ -22,6 +22,7 @@ use ensemblr_client::{
     Client, LiveBlock, NewWorkspace, SessionChange, SessionEvent, SessionState,
     SessionSubscription, SessionView, SourceRequest, WorkspacesEvent, WorkspacesSubscription,
 };
+use ensemblr_core::failure::{DetailSource, FailureDetail};
 use ensemblr_core::followup::Disposition;
 use ensemblr_core::permission::PermissionMode;
 use ensemblr_core::timeline::{
@@ -432,6 +433,7 @@ fn prompt(text: &str) -> EntryKind {
         linked: Vec::new(),
         checkpoint: None,
         prompt_id: None,
+        continued_by: None,
     }
 }
 
@@ -447,6 +449,7 @@ fn untaken(kind: &EntryKind) -> EntryKind {
             linked,
             checkpoint,
             prompt_id,
+            ..
         } => {
             assert!(checkpoint.is_some(), "the turn took no checkpoint");
             EntryKind::UserPrompt {
@@ -457,6 +460,7 @@ fn untaken(kind: &EntryKind) -> EntryKind {
                 linked,
                 checkpoint: None,
                 prompt_id,
+                continued_by: None,
             }
         }
         kind => kind,
@@ -592,7 +596,14 @@ async fn a_crash_fails_the_session_with_its_exit_code() {
     );
     assert_eq!(
         kinds(&played).last(),
-        Some(&&EntryKind::Failure { failure })
+        Some(&&EntryKind::Failure {
+            failure,
+            detail: FailureDetail::new(
+                DetailSource::Stderr,
+                "thread 'main' panicked: fake crash",
+                None
+            ),
+        })
     );
     assert_eq!(played.stored, played.followed.view.entries);
 }
@@ -608,7 +619,14 @@ async fn a_rate_limit_fails_the_turn() {
     );
     assert_eq!(
         kinds(&played).last(),
-        Some(&&EntryKind::Failure { failure })
+        Some(&&EntryKind::Failure {
+            failure,
+            detail: FailureDetail::new(
+                DetailSource::Provider,
+                "API Error: Rate limit reached, resets in 3600 s",
+                None
+            ),
+        })
     );
     assert!(
         !kinds(&played).iter().any(

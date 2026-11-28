@@ -226,6 +226,7 @@ async fn a_change_mid_turn_waits_then_resumes_the_harness_before_the_next_send()
         entry.kind
             == EntryKind::Notice {
                 notice: SessionNotice::LinkedDirectoriesApplied,
+                detail: None,
             }
     });
     let second_prompt = follow

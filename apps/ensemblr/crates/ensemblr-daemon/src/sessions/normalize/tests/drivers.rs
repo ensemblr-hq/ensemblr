@@ -229,7 +229,16 @@ fn claude_codes_interrupted_turn_leaves_its_cut_answer() {
         incomplete: true,
     };
     let failure = TurnFailure::Interrupted;
-    assert_eq!(kinds(&interrupted), [&cut, &EntryKind::Failure { failure }]);
+    assert_eq!(
+        kinds(&interrupted),
+        [
+            &cut,
+            &EntryKind::Failure {
+                failure,
+                detail: None,
+            }
+        ]
+    );
     // Nothing more cost anything.
     assert_eq!(usages(&interrupted), Vec::<&Change>::new());
     assert_eq!(states(&interrupted), [SessionState::Idle]);
@@ -300,7 +309,17 @@ fn codexs_recordings_end_interrupted_and_signed_out() {
     );
 
     let failure = TurnFailure::NotSignedIn;
-    assert_eq!(kinds(&signed_out), [&EntryKind::Failure { failure }]);
+    assert_eq!(
+        kinds(&signed_out),
+        [&EntryKind::Failure {
+            failure,
+            detail: ensemblr_core::FailureDetail::new(
+                ensemblr_core::DetailSource::Provider,
+                "unexpected status 401 Unauthorized",
+                None,
+            ),
+        }]
+    );
     assert_eq!(
         states(&signed_out).last(),
         Some(&SessionState::Failed { failure })
@@ -353,7 +372,10 @@ fn pis_recording_ends_interrupted_and_its_compaction_is_a_notice() {
     let failure = TurnFailure::Interrupted;
     assert_eq!(
         kinds(&aborted).last(),
-        Some(&&EntryKind::Failure { failure })
+        Some(&&EntryKind::Failure {
+            failure,
+            detail: None
+        })
     );
     assert_eq!(
         usages(&aborted).last(),
@@ -377,7 +399,13 @@ fn pis_recording_ends_interrupted_and_its_compaction_is_a_notice() {
     );
 
     let notice = SessionNotice::Compacted;
-    assert_eq!(kinds(&compacted), [&EntryKind::Notice { notice }]);
+    assert_eq!(
+        kinds(&compacted),
+        [&EntryKind::Notice {
+            notice,
+            detail: None,
+        }]
+    );
     assert_eq!(
         usages(&compacted),
         [&Change::Usage(ContextUsage {
@@ -385,4 +413,76 @@ fn pis_recording_ends_interrupted_and_its_compaction_is_a_notice() {
             window: 400_000
         })]
     );
+}
+
+/// Folds a real Claude driver stream with a late account limit and an optional specific result.
+async fn claude_limit_ending(limit: &str, terminal_reason: &str) -> Vec<Change> {
+    use ensemblr_claude::{Cli, CliBackend};
+    use ensemblr_harness::{Backend, Session, SessionStart, SpawnSettings};
+
+    let directory = tempfile::tempdir().unwrap();
+    let scenario = directory.path().join("scenario");
+    std::fs::write(&scenario, format!(r#"<
+> {{"type":"control_response","response":{{"subtype":"success","request_id":"{{{{request_id}}}}","response":{{}}}}}}
+<
+> {{"type":"assistant","message":{{"model":"{HAIKU}","content":[{{"type":"tool_use","id":"toolu_1","name":"Read","input":{{}}}}]}}}}
+> {{"type":"assistant","error":"{limit}","message":{{"model":"<synthetic>","content":[{{"type":"text","text":"Account limit"}}]}}}}
+> {{"type":"result","subtype":"error_during_execution","is_error":true,"errors":["Account limit"],"terminal_reason":"{terminal_reason}"}}
+"#)).unwrap();
+    let fixture = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../../../crates/ensemblr-claude/tests/support/fake-claude"
+    );
+    let backend = CliBackend::new(Cli::at(fixture));
+    let settings = SpawnSettings {
+        environment: vec![("FAKE_CLAUDE_SCENARIO".into(), Some(scenario.into()))],
+        ..SpawnSettings::new(directory.path())
+    };
+    let mut session = backend
+        .start(&settings, SessionStart::new_session())
+        .await
+        .unwrap();
+    session.send_user_message("read the file").await.unwrap();
+    let mut normalizer = Normalizer::default();
+    let mut changes = Vec::new();
+    loop {
+        let event = tokio::time::timeout(std::time::Duration::from_secs(10), session.next_event())
+            .await
+            .unwrap()
+            .unwrap();
+        let done = matches!(event, Event::Result(_));
+        normalizer.normalize(event, &mut changes);
+        if done {
+            break;
+        }
+    }
+    session.stop().await.unwrap();
+    changes
+}
+
+/// Checks that a generic result preserves work after a limit and a specific result still fails.
+#[tokio::test]
+async fn claude_late_limit_result_uses_only_a_specific_failure() {
+    for limit in ["rate_limit", "billing_error"] {
+        let changes = claude_limit_ending(limit, "").await;
+        assert!(
+            kinds(&changes).iter().any(|kind| matches!(kind,
+            EntryKind::Text { text, .. } if text == "Account limit")),
+            "{changes:?}"
+        );
+        assert_eq!(
+            changes.last(),
+            Some(&Change::State(SessionState::Idle)),
+            "{changes:?}"
+        );
+
+        let changes = claude_limit_ending(limit, "prompt_too_long").await;
+        assert_eq!(
+            changes.last(),
+            Some(&Change::State(SessionState::Failed {
+                failure: TurnFailure::ContextFull,
+            })),
+            "{changes:?}"
+        );
+    }
 }

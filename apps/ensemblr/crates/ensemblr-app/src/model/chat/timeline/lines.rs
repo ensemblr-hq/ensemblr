@@ -120,6 +120,38 @@ pub(crate) struct Facts<'a> {
     /// The edited files git leaves out of the worktree, as the calls name
     /// them: no diff summary lists them.
     pub(crate) ignored: &'a HashSet<PathBuf>,
+    /// The Session's armed Continue at reset, and why the daemon last
+    /// refused the switch.
+    pub(crate) resets: ResetFacts<'a>,
+}
+
+/// What a rate-limit row reads about Continue at reset and signing in.
+#[derive(Debug, Clone, Copy, Default)]
+pub(crate) struct ResetFacts<'a> {
+    /// The newest failure when it ended the newest turn: the only row with
+    /// a primary button, a live countdown or switch, and the Sign-in run.
+    pub(crate) latest_failure: Option<TimelineSeq>,
+    /// The Session's modes, once known: a Turn off row shows only while its
+    /// mode is on.
+    pub(crate) modes: Option<ensemblr_core::modes::SessionModes>,
+    /// The Harness's Sign-in as Setup offers it, when it offers one.
+    pub(crate) sign_in: Option<SignInFacts>,
+    /// The Session's armed continue.
+    pub(crate) armed: Option<ensemblr_client::ContinueAt>,
+    /// Why the daemon refused the last press of the switch.
+    pub(crate) refused: Option<&'a str>,
+    /// A start block shows the Session's cause: a prompt that wasn't sent
+    /// carries one muted line, not a second error.
+    pub(crate) start_blocked: bool,
+}
+
+/// Where the Harness's Sign-in stands, for a signed-out row.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct SignInFacts {
+    /// Whether a sign-in runs now: Retry waits for it.
+    pub(crate) running: bool,
+    /// Whether Setup's check of the Harness passes now.
+    pub(crate) signed_in: bool,
 }
 
 impl Facts<'_> {
@@ -173,6 +205,7 @@ impl Built {
 /// The lines of `rows`.
 pub(crate) fn build(rows: &[Row], facts: &Facts<'_>) -> Built {
     let times = turns::Times::of(rows);
+    let newest_failed = entries::newest_failed_echo(rows);
     let mut placed: Vec<(usize, Line)> = Vec::new();
     let mut at = 0;
     while let Some(row) = rows.get(at) {
@@ -182,7 +215,15 @@ pub(crate) fn build(rows: &[Row], facts: &Facts<'_>) -> Built {
                 at += 1;
             }
             Row::Pending { id, message, state } => {
-                placed.push((at, entries::pending(*id, message, state)));
+                placed.push((
+                    at,
+                    entries::pending(
+                        *id,
+                        message,
+                        state,
+                        facts.resets.start_blocked && newest_failed == Some(at),
+                    ),
+                ));
                 at += 1;
             }
             Row::Live => at += 1,
@@ -274,5 +315,7 @@ fn is_timed(entry: &Entry) -> bool {
     }
 }
 
+#[cfg(test)]
+mod failure_tests;
 #[cfg(test)]
 mod tests;

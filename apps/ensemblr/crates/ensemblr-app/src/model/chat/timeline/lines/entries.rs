@@ -7,16 +7,17 @@ use std::ops::Range;
 use std::sync::Arc;
 
 use ensemblr_core::attachment::AttachmentKind;
+use ensemblr_core::failure::FailureDetail;
 use ensemblr_core::message::{Message, Token};
 use ensemblr_core::permission::{ApprovalAnswer, RefuseReason};
 use ensemblr_core::timeline::{
-    EntryKind, SubagentOutcome, TaskStatus, TimelineEntry, TimelineSeq, TurnFailure,
+    EntryKind, SessionNotice, SubagentOutcome, TaskStatus, TimelineEntry, TimelineSeq, TurnFailure,
 };
 use ensemblr_ui::file_icon::Glyph;
 use ensemblr_ui::timeline::{
-    Answer, Approval, ApprovalOutcome, Attachment, CallState, ChoiceStyle, Entry, Failure, Line,
-    MenuChoice, Notice, Prompt, PromptState, Recovery, Stored, SubAgent, SubAgentResult, TaskItem,
-    TaskList, TaskState, Thinking,
+    Answer, Approval, ApprovalOutcome, Attachment, CallState, ChoiceStyle, ContinueSwitch, Detail,
+    Entry, Failure, Line, MenuChoice, Notice, Prompt, PromptState, Recovery, Stored, SubAgent,
+    SubAgentResult, TaskItem, TaskList, TaskState, Thinking,
 };
 use gpui::SharedString;
 use gpui::assets::IconName;
@@ -25,10 +26,11 @@ use serde_json::Value;
 use super::calls::{self, Status};
 use super::questions;
 use super::turns::{Times, millis};
-use super::{Facts, Source};
+use super::{Facts, SignInFacts, Source};
 use crate::model::chat::composer;
 use crate::model::chat::echo::EchoState;
-use crate::model::chat::failure::{self, REFUSED};
+use crate::model::chat::failure;
+use crate::model::chat::timeline::Row;
 use crate::model::chat::timeline::rows::EntryRow;
 use crate::strings::chat::timeline as words;
 
@@ -166,7 +168,9 @@ pub(super) fn lines(
             input,
             ..
         } => line(approval(row, (request, tool, input), facts)),
-        EntryKind::ToolRefused { tool, reason, .. } => line(refused(tool, *reason, facts)),
+        EntryKind::ToolRefused { tool, reason, .. } => {
+            line(refused(entry.seq, tool, *reason, facts))
+        }
         EntryKind::QuestionAsked { request, questions } => {
             line(Entry::Questions(questions::asked(
                 row,
@@ -183,11 +187,14 @@ pub(super) fn lines(
         | EntryKind::Notice { .. } => activity_lines(entry, facts, sent),
         EntryKind::Failure {
             failure: TurnFailure::Interrupted,
+            ..
         } => line(Entry::Notice(Notice {
             text: words::YOU_STOPPED.into(),
-            action: None,
+            ..Notice::default()
         })),
-        EntryKind::Failure { failure } => line(failed(*failure, facts)),
+        EntryKind::Failure { failure, detail } => {
+            line(failed(entry, (*failure, detail.as_ref()), facts))
+        }
         EntryKind::ToolResult { .. }
         | EntryKind::SubagentEnded { .. }
         | EntryKind::ApprovalWithdrawn { .. }
@@ -229,14 +236,18 @@ fn activity_lines(entry: &TimelineEntry, facts: &Facts<'_>, sent: Option<&str>) 
                 ]
             }
         }
-        EntryKind::Notice { notice } if words::goal_notice(notice).is_some() => {
+        EntryKind::Notice { notice, .. } if words::goal_notice(notice).is_some() => {
             vec![Line::new(Source::Entry(seq).id(format!("goal-{key}")), Entry::Slot).as_compact()]
         }
-        EntryKind::Notice { notice } => vec![Line::new(
+        EntryKind::Notice { notice, .. } => vec![Line::new(
             Source::Entry(seq).id(key),
             Entry::Notice(Notice {
-                text: words::notice(notice).into(),
-                action: None,
+                text: words::named_notice(notice)
+                    .unwrap_or_else(|| words::notice(notice).to_owned())
+                    .into(),
+                action: matches!(notice, SessionNotice::ConnectorDown { .. })
+                    .then(|| words::recovery(failure::Recovery::OpenConnectors).into()),
+                detail: detail_of(entry, notice_detail(&entry.kind), facts),
             }),
         )],
         EntryKind::Plan { .. } | EntryKind::PlanDecided { .. } => vec![Line::new(
@@ -254,6 +265,7 @@ fn prompt(row: &EntryRow, facts: &Facts<'_>) -> Entry {
         steered,
         tokens,
         tray,
+        continued_by,
         ..
     } = &row.entry.kind
     else {
@@ -274,16 +286,44 @@ fn prompt(row: &EntryRow, facts: &Facts<'_>) -> Entry {
             .map(|(_, state)| state.clone())
             .unwrap_or_default(),
         expanded: facts.open(row.entry.seq, false),
-        note: steered.then(|| words::STEERED.into()),
+        note: match continued_by {
+            Some(by) => Some(crate::model::chat::continue_row::sent_note(*by).into()),
+            None => steered.then(|| words::STEERED.into()),
+        },
         ..Prompt::default()
     })
 }
 
+/// The index in `rows` of the newest failed echo: the one a start block's
+/// Retry resends. `None` when no echo failed.
+pub(super) fn newest_failed_echo(rows: &[Row]) -> Option<usize> {
+    rows.iter().rposition(|row| {
+        matches!(
+            row,
+            Row::Pending {
+                state: EchoState::Failed(_),
+                ..
+            }
+        )
+    })
+}
+
 /// A prompt sent and not yet recorded: "Sending…" under it, or why it
-/// wasn't sent with Retry and Edit.
-pub(super) fn pending(id: u64, message: &Message, state: &EchoState) -> Line {
+/// wasn't sent with Retry and Edit. When a start block says why
+/// (`start_blocked`, true only for the newest failed echo, the one the
+/// block's Retry resends), the failed prompt carries only "Not sent yet" and
+/// Edit prompt: the block keeps the cause and Retry. Older failed prompts
+/// keep their own reason and Retry.
+pub(super) fn pending(id: u64, message: &Message, state: &EchoState, start_blocked: bool) -> Line {
     let state = match state {
         EchoState::Sending | EchoState::Deciding | EchoState::Queued => PromptState::Sending,
+        EchoState::Failed(_) if start_blocked => PromptState::Unsent {
+            note: crate::strings::chat::problems::NOT_SENT_YET.into(),
+            recoveries: vec![Recovery {
+                style: ChoiceStyle::Ghost,
+                ..button(failure::Recovery::EditPrompt)
+            }],
+        },
         EchoState::Failed(reason) => PromptState::Refused {
             reason: reason.clone().into(),
             recoveries: [failure::Recovery::Retry, failure::Recovery::EditPrompt]
@@ -576,66 +616,191 @@ fn approval(
     })
 }
 
-/// A failed turn: what happened, what happens next, and only the
-/// recoveries it earns.
-fn failed(failure: TurnFailure, facts: &Facts<'_>) -> Entry {
-    // A rate limit with a known reset counts down to it instead.
-    // A command to run goes in its own chip with Copy, not the sentence.
-    let next = words::failure_next(failure, facts.agent);
-    let command = next
-        .as_ref()
-        .and_then(|(_, command, _)| *command)
-        .map(SharedString::from);
-    let next = next.map(|(before, command, after)| {
-        SharedString::from(match command {
-            Some(_) => format!("{before}{}{after}", words::THIS_COMMAND),
-            None => format!("{before}{after}"),
+/// A failed turn: what happened, what happens next, the Harness's words
+/// behind Details, and only the recoveries it earns. Only the newest
+/// failure, the one that ended the newest turn, has a primary button, a
+/// countdown and the Continue at reset switch; older rows keep the
+/// sentence, Details and secondary recoveries. A signed-out row's Sign in
+/// is drawn in place whenever Setup can run it.
+fn failed(
+    entry: &TimelineEntry,
+    (failure, detail): (TurnFailure, Option<&FailureDetail>),
+    facts: &Facts<'_>,
+) -> Entry {
+    let latest = facts.resets.latest_failure == Some(entry.seq);
+    let sign_in = facts
+        .resets
+        .sign_in
+        .filter(|_| failure == TurnFailure::NotSignedIn);
+    let (switch, armed) = reset_switch(entry.seq, failure, facts);
+    let mut recoveries: Vec<Recovery> = failure::recoveries_on(failure, facts.agent)
+        .into_iter()
+        .map(|recovery| match (recovery, sign_in) {
+            (failure::Recovery::SignIn, Some(_)) => Recovery {
+                id: ensemblr_ui::timeline::SLOT_ID.into(),
+                ..button(recovery)
+            },
+            (failure::Recovery::Retry, Some(sign_in)) => Recovery {
+                disabled: sign_in.running,
+                ..button(recovery)
+            },
+            (failure::Recovery::Continue, _) if switch.is_some() => Recovery {
+                label: words::CONTINUE_NOW.into(),
+                ..button(recovery)
+            },
+            _ => button(recovery),
         })
-    });
+        .collect();
+    if latest {
+        primary_of(&mut recoveries, sign_in, switch.is_some());
+    }
     Entry::Failure(Failure {
         title: words::failure(failure, facts.agent).into(),
-        command,
-        next,
-        recoveries: failure::recoveries(failure)
-            .iter()
-            .map(|recovery| button(*recovery))
-            .collect(),
+        command: None,
+        next: words::failure_next(failure, facts.agent)
+            .or_else(|| reset_passed(failure, facts.now))
+            .map(SharedString::from),
+        recoveries,
         resets_at: match failure {
-            TurnFailure::RateLimit { resets_at } => resets_at.and_then(|at| u64::try_from(at).ok()),
+            TurnFailure::RateLimit {
+                resets_at: Some(at),
+            } if latest && at > facts.now => u64::try_from(at).ok(),
             _ => None,
         },
+        detail: detail_of(entry, detail, facts),
+        switch,
+        armed,
     })
 }
 
-/// A tool the daemon refused, and why; a Read only refusal offers the
-/// Permission mode menu.
-fn refused(tool: &str, reason: RefuseReason, facts: &Facts<'_>) -> Entry {
-    let mode = facts.detail.map(|detail| detail.mode);
-    let offers = if reason == RefuseReason::ReadOnly {
-        REFUSED
-    } else {
-        &[]
+/// "It reset at 22:29." for a rate limit once its reset (`failure`'s, in
+/// milliseconds since the Unix epoch) is at or before `now`, on the newest
+/// row too, where it replaces the countdown and the switch stays.
+fn reset_passed(failure: TurnFailure, now: i64) -> Option<String> {
+    let TurnFailure::RateLimit {
+        resets_at: Some(at),
+    } = failure
+    else {
+        return None;
     };
+    (at <= now)
+        .then(|| u64::try_from(at).ok())
+        .flatten()
+        .map(|at| words::reset_passed(&ensemblr_ui::clock::time_of_day(at)))
+}
+
+/// Makes the first recovery of the newest failure primary: Retry once a
+/// sign-in is done, never while one runs; no Continue while the switch
+/// shows, on or off, since the switch is then the main control.
+fn primary_of(recoveries: &mut [Recovery], sign_in: Option<SignInFacts>, switch: bool) {
+    let wait = sign_in.is_some_and(|sign_in| sign_in.running || !sign_in.signed_in);
+    let first = recoveries.iter_mut().find(|recovery| {
+        recovery.id != ensemblr_ui::timeline::SLOT_ID
+            && !(wait && recovery.id == failure::Recovery::Retry.id())
+            && !(switch && recovery.id == failure::Recovery::Continue.id())
+    });
+    if let Some(first) = first {
+        first.style = ChoiceStyle::Primary;
+    }
+}
+
+/// The Continue at reset switch of the newest failure's row when its
+/// reset is known, and the tail of the countdown line while one is armed.
+fn reset_switch(
+    seq: TimelineSeq,
+    failure: TurnFailure,
+    facts: &Facts<'_>,
+) -> (Option<ContinueSwitch>, Option<SharedString>) {
+    if facts.resets.latest_failure != Some(seq) {
+        return (None, None);
+    }
+    let row = crate::model::chat::continue_row::continue_row(failure, facts.resets.armed);
+    if !row.shown {
+        return (None, None);
+    }
+    let armed = row.at.and_then(|at| u64::try_from(at).ok()).and_then(|at| {
+        let time = ensemblr_ui::clock::time_of_day(at);
+        crate::model::chat::continue_row::armed_line(row, &time)
+    });
+    let switch = ContinueSwitch {
+        label: crate::strings::chat::problems::CONTINUE_AT_RESET.into(),
+        tooltip: words::CONTINUE_AT_RESET_TIP.into(),
+        on: row.on,
+        refused: facts.resets.refused.map(Into::into),
+    };
+    (Some(switch), armed.map(Into::into))
+}
+
+/// The Details disclosure of `detail`: the Harness's words and the HTTP
+/// status on its own line, open when the user opened the entry.
+fn detail_of(
+    entry: &TimelineEntry,
+    detail: Option<&FailureDetail>,
+    facts: &Facts<'_>,
+) -> Option<Detail> {
+    detail.map(|detail| Detail {
+        label: crate::strings::chat::problems::DETAILS.into(),
+        text: detail.text.lines().map(str::to_owned).collect(),
+        status: detail
+            .http_status
+            .map(|status| crate::strings::chat::problems::http_status(status).into()),
+        open: facts.open(entry.seq, false),
+    })
+}
+
+/// The detail a notice entry carries, when it has one.
+const fn notice_detail(kind: &EntryKind) -> Option<&FailureDetail> {
+    match kind {
+        EntryKind::Notice { detail, .. } => detail.as_ref(),
+        _ => None,
+    }
+}
+
+/// A tool the daemon refused, and why. Details names the rule; the row
+/// offers the one recovery that lifts it: the Permission mode menu for a
+/// Read only refusal, and Turn off for Plan Mode or AFK only while that mode
+/// is still on. The mode names and lines are Settings' Security pane's.
+fn refused(seq: TimelineSeq, tool: &str, reason: RefuseReason, facts: &Facts<'_>) -> Entry {
+    let mode = facts.detail.map(|detail| detail.mode);
+    let modes = facts.resets.modes;
+    let offers = failure::refused_recoveries(reason)
+        .iter()
+        .filter(|recovery| match recovery {
+            failure::Recovery::TurnOffPlanMode => modes.is_none_or(|modes| modes.plan),
+            failure::Recovery::TurnOffAfk => modes.is_none_or(|modes| modes.afk),
+            _ => true,
+        });
     Entry::Failure(Failure {
         title: words::refused(tool, reason).into(),
         command: None,
         next: None,
+        detail: Some(Detail {
+            label: crate::strings::chat::problems::DETAILS.into(),
+            text: vec![words::refused_rule(reason)],
+            status: None,
+            open: facts.open(seq, false),
+        }),
+        switch: None,
+        armed: None,
         recoveries: offers
-            .iter()
             .map(|recovery| Recovery {
-                menu: ensemblr_core::permission::PermissionMode::ALL
-                    .iter()
-                    .map(|choice| {
-                        // The names and lines Settings' Security pane uses.
-                        let (name, line) = crate::strings::repo_settings::permission_mode(*choice);
-                        MenuChoice {
-                            id: failure::mode_id(*choice).into(),
-                            label: name.into(),
-                            detail: Some(line.into()),
-                            checked: mode == Some(*choice),
-                        }
-                    })
-                    .collect(),
+                menu: if *recovery == failure::Recovery::ChangePermissionMode {
+                    ensemblr_core::permission::PermissionMode::ALL
+                        .iter()
+                        .map(|choice| {
+                            let (name, line) =
+                                crate::strings::repo_settings::permission_mode(*choice);
+                            MenuChoice {
+                                id: failure::mode_id(*choice).into(),
+                                label: name.into(),
+                                detail: Some(line.into()),
+                                checked: mode == Some(*choice),
+                            }
+                        })
+                        .collect()
+                } else {
+                    Vec::new()
+                },
                 ..button(*recovery)
             })
             .collect(),

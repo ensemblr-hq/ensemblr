@@ -39,6 +39,8 @@ pub(crate) enum Incoming {
 pub(crate) struct RpcError {
     pub code: Option<i64>,
     pub message: String,
+    /// Structured error details, or null when omitted.
+    pub data: Value,
 }
 
 /// Sorts one line Codex wrote, or `None` when it isn't a JSON-RPC message.
@@ -62,6 +64,7 @@ pub(crate) fn parse(line: &str) -> Option<Incoming> {
                         .get("message")
                         .and_then(Value::as_str)
                         .map_or_else(|| error.to_string(), str::to_owned),
+                    data: error.get("data").cloned().unwrap_or(Value::Null),
                 }),
                 None => Ok(message.remove("result").unwrap_or(Value::Null)),
             };
@@ -128,7 +131,8 @@ mod tests {
                 id: json!(4),
                 outcome: Err(RpcError {
                     code: Some(-32600),
-                    message: "no such thread".to_owned()
+                    message: "no such thread".to_owned(),
+                    data: serde_json::Value::Null,
                 }),
             })
         );

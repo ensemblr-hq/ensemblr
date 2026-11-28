@@ -201,6 +201,7 @@ fn session_view() -> SessionView {
                 linked: Vec::new(),
                 checkpoint: None,
                 prompt_id: None,
+                continued_by: None,
             },
         )],
         live: vec![LiveBlock {
@@ -465,4 +466,73 @@ fn a_summary_from_a_daemon_that_sent_plan_usage_and_cost_still_loads() {
     let loaded: SessionSummary = serde_json::from_value(old).unwrap();
 
     assert_eq!(loaded, summary);
+}
+
+#[test]
+fn phase_23_session_problem_and_continue_round_trip_and_default_for_older_summaries() {
+    use ensemblr_core::failure::{ContinueBy, DetailSource, FailureDetail, StartCause};
+    use ensemblr_protocol::{ContinueAt, ProblemKind, ResumeProblem, SessionProblem};
+
+    let summary = session_summary(SessionState::Idle);
+    let older = serde_json::to_value(&summary).unwrap();
+    assert!(older.get("problem").is_none());
+    assert!(older.get("continue_at").is_none());
+    assert_eq!(
+        serde_json::from_value::<SessionSummary>(older).unwrap(),
+        summary
+    );
+    for (kind, tag, by) in [
+        (
+            ProblemKind::StartFailed {
+                cause: StartCause::Program,
+            },
+            "start_failed",
+            ContinueBy::User,
+        ),
+        (
+            ProblemKind::ResumeFailed {
+                reason: ResumeProblem::Refused,
+            },
+            "resume_failed",
+            ContinueBy::Afk,
+        ),
+    ] {
+        round_trip(&kind, "code", tag);
+        let with_problem = SessionSummary {
+            problem: Some(SessionProblem {
+                kind,
+                detail: FailureDetail::new(DetailSource::Stderr, "Failed", None),
+            }),
+            continue_at: Some(ContinueAt { at: 30_000, by }),
+            ..summary.clone()
+        };
+        let value = serde_json::to_value(&with_problem).unwrap();
+        assert_eq!(
+            serde_json::from_value::<SessionSummary>(value).unwrap(),
+            with_problem
+        );
+    }
+}
+
+/// Older summaries omit the timestamp, and a live silence preserves it.
+#[test]
+fn session_summary_round_trips_unresponsive_since() {
+    let summary = session_summary(SessionState::Running);
+    let value = serde_json::to_value(&summary).unwrap();
+    assert!(value.get("unresponsive_since").is_none());
+    assert_eq!(
+        serde_json::from_value::<SessionSummary>(value).unwrap(),
+        summary
+    );
+
+    let silent = SessionSummary {
+        unresponsive_since: Some(123_456),
+        ..summary
+    };
+    let value = serde_json::to_value(&silent).unwrap();
+    assert_eq!(value["unresponsive_since"], 123_456);
+    assert_eq!(
+        serde_json::from_value::<SessionSummary>(value).unwrap(),
+        silent
+    );
 }

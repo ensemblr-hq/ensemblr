@@ -1,0 +1,5 @@
+{"step":"rate_window","status":"rejected","window":"five_hour","resets_in_s":3}
+{"step":"rate_window","status":"allowed","window":"seven_day","resets_in_s":600}
+{"step":"failure","kind":"rate_limit","text":"Too many requests.","http_status":429}
+{"step":"end"}
+{"step":"text","literal":"Continued at the reset."}

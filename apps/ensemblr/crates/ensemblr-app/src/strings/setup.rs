@@ -95,6 +95,21 @@ const fn harness_problem_word(problem: &HarnessProblem) -> &'static str {
     }
 }
 
+/// A Harness that answered but whose models couldn't be read, under its
+/// name in Setup and on the onboarding card. The daemon words this check
+/// as a timeout; the app words it from the Harness's readiness.
+pub(crate) const MODELS_UNREADABLE: &str = "It answered, but Ensemblr couldn't read its models.";
+/// The pill of that Harness: quiet, as the footer says it.
+pub(crate) const MODELS_UNREADABLE_STATE: &str = "Models unreadable";
+/// What Check again does for it, the line after that sentence.
+pub(crate) const MODELS_UNREADABLE_NEXT: &str = "Check again asks it for its models once more.";
+
+/// The line over a sign-in command for a Workspace on another Environment,
+/// whose daemon this computer's Sign in can't reach.
+pub(crate) fn run_on(environment: &str) -> String {
+    format!("Run this on {environment}:")
+}
+
 /// A Harness that runs on a version Ensemblr wasn't tested with: muted,
 /// the same words in Setup, Diagnostics and Settings › Harnesses.
 pub(crate) const UNTESTED: &str = "Works · untested version";

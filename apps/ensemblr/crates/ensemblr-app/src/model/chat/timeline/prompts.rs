@@ -113,6 +113,7 @@ mod tests {
                 linked: Vec::new(),
                 checkpoint: None,
                 prompt_id: None,
+                continued_by: None,
             },
         ))
     }

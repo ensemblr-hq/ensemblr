@@ -155,6 +155,7 @@ async fn a_stop_holds_the_queue() {
     follow.until_idle().await;
     let interrupted = EntryKind::Failure {
         failure: TurnFailure::Interrupted,
+        detail: None,
     };
     assert!(
         follow.kinds().contains(&&interrupted),
@@ -204,6 +205,7 @@ async fn a_steer_the_harness_cant_take_goes_into_the_queue() {
     assert_eq!(sent, Disposition::Queue);
     let notice = EntryKind::Notice {
         notice: SessionNotice::SteerQueued,
+        detail: None,
     };
     follow
         .until(|view| view.entries.iter().any(|entry| entry.kind == notice))

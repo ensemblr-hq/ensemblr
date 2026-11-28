@@ -1,10 +1,10 @@
-//! Pi's RPC records as the [`Event`]s a Claude Code session sends for the
+//! Pi's RPC records as the [`Event`](ensemblr_harness::Event)s a Claude Code session sends for the
 //! same thing, so the daemon's Task actor runs a Pi session as it runs a
 //! Claude Code one.
 //!
 //! The order the actor relies on, and how Pi's records give it:
 //!
-//! - A turn starts with an [`Event::Init`] (the run's first `agent_start`),
+//! - A turn starts with an [`Event::Init`](ensemblr_harness::Event::Init) (the run's first `agent_start`),
 //!   then the replay of what the user sent (its user `message_end`).
 //!   Nothing else tells the actor its message was taken. A `prompt` Pi
 //!   refused, or ran as an extension's command without the model, gets an
@@ -16,18 +16,18 @@
 //!   `message_end`). A `prompt` goes out as a follow-up, so one
 //!   that meets a run Pi started by itself joins it instead of failing.
 //! - A run Pi starts while no turn runs, such as one an extension's
-//!   command asks for, is a turn of its own: an [`Event::Init`] with no
-//!   replay, then its [`Event::Result`].
+//!   command asks for, is a turn of its own: an [`Event::Init`](ensemblr_harness::Event::Init) with no
+//!   replay, then its [`Event::Result`](ensemblr_harness::Event::Result).
 //! - A tool call is an assistant `tool_use` (the assistant `message_end`)
 //!   before any permission request for it (the extension's
 //!   `concierge:permission` dialog, which Pi sends once the tool starts),
 //!   and its result a user `tool_result` (`tool_execution_end`). Calls the
 //!   turn ended without finishing get a failed result before the turn's
-//!   [`Event::Result`].
+//!   [`Event::Result`](ensemblr_harness::Event::Result).
 //! - A call another tool made, such as one in a `codemode` script, has a
 //!   `parentToolCallId` and no `tool_use` of its own: its permission
 //!   request names no call, and its start and end say nothing more.
-//! - Every turn ends with exactly one [`Event::Result`]: at
+//! - Every turn ends with exactly one [`Event::Result`](ensemblr_harness::Event::Result): at
 //!   `agent_settled`, which follows every retry, compaction and queued
 //!   message of the run, or when Pi refuses the `prompt`.
 //! - An assistant message carries its own usage, so the context meter
@@ -39,6 +39,7 @@
 mod asks;
 mod build;
 mod calls;
+mod failures;
 mod messages;
 #[cfg(test)]
 mod tests;
@@ -48,7 +49,8 @@ use std::collections::{HashMap, VecDeque};
 use std::mem;
 
 use ensemblr_harness::{
-    PermissionDecision, PermissionRequestId, RequestIds, SessionError, Turns, collect, try_collect,
+    FailureKind, HarnessFailure, PermissionDecision, PermissionRequestId, RequestIds, SessionError,
+    Turns, collect, try_collect,
 };
 use serde_json::{Value, json};
 
@@ -68,7 +70,7 @@ pub(crate) struct Translator {
     model: String,
     /// Each model's context window, by name.
     windows: HashMap<String, u64>,
-    /// The slash commands each turn's [`Event::Init`] names.
+    /// The slash commands each turn's [`Event::Init`](ensemblr_harness::Event::Init) names.
     commands: Vec<String>,
     /// The ids of the commands this side sends.
     ids: RequestIds,
@@ -110,8 +112,10 @@ enum Turn {
 struct Run {
     /// Its last answer.
     text: Option<String>,
-    /// The error its last failed request reported.
-    error: Option<String>,
+    /// The most recent terminal candidate, published only when Pi settles.
+    failure: Option<HarnessFailure>,
+    /// Whether Pi tried to recover this turn from a context overflow.
+    overflow: bool,
     /// When its first message started and its last one ended, in Unix
     /// milliseconds.
     first: Option<u64>,
@@ -249,13 +253,13 @@ impl Translator {
         collect(|out| self.close_open("Pi stopped before this call finished.", out))
     }
 
+    /// Translates the Pi event named by `kind` and appends its effects from `record` to `out`.
     fn event(&mut self, kind: &str, record: &Value, out: &mut Vec<Output>) {
         match kind {
             "agent_start" => self.run_started(out),
             "message_start" => self.message_started(record, out),
             "message_update" => self.message_update(record, out),
             "message_end" => self.message_ended(record, out),
-            // A call another tool made has no `tool_use` to start.
             "tool_execution_start" if record.get("parentToolCallId").is_none() => {
                 let call = text(record.get("toolCallId"));
                 let name = text(record.get("toolName"));
@@ -267,23 +271,13 @@ impl Translator {
                 let aborted = record.get("aborted").and_then(Value::as_bool) == Some(true);
                 self.settled(aborted, out);
             }
-            "compaction_end" => {
-                let result = record.get("result").filter(|result| !result.is_null());
-                let aborted = record.get("aborted").and_then(Value::as_bool) == Some(true);
-                if let (Some(result), false) = (result, aborted) {
-                    let tokens = |field: &str| result.get(field).and_then(Value::as_u64);
-                    out.push(Output::Event(build::compact_boundary(
-                        tokens("tokensBefore"),
-                        tokens("estimatedTokensAfter"),
-                    )));
-                }
+            "auto_retry_start" => self.retry_started(record, out),
+            "auto_retry_end" => self.retry_ended(record),
+            "compaction_start" | "summarization_retry_scheduled" => {
+                self.compaction_started(record, out);
             }
-            "extension_error" => tracing::warn!(
-                extension = text(record.get("extensionPath")),
-                event = text(record.get("event")),
-                error = text(record.get("error")),
-                "a Pi extension failed",
-            ),
+            "compaction_end" => self.compaction_ended(record, out),
+            "extension_error" => out.push(Output::Event(failures::extension_warning(record))),
             _ => tracing::trace!(kind, "a pi event with no event"),
         }
     }
@@ -300,6 +294,9 @@ impl Translator {
         }
     }
 
+    /// Appends prompt lifecycle effects from the RPC `command` and `outcome`,
+    /// if `id` identifies our pending prompt. A handled extension command may
+    /// start its own run later. A refused prompt was never kept by Pi.
     fn response(
         &mut self,
         id: Option<&str>,
@@ -316,9 +313,6 @@ impl Translator {
             return;
         }
         match outcome {
-            // An extension's command ran without the model: the turn is
-            // over as soon as it started. Pi keeps no message for it; a
-            // run the command asks for is a turn of its own.
             Ok(data) if text(data.get("disposition")) == "handled" => {
                 self.run_started(out);
                 if let Turn::Running { unreplayed } = &mut self.turn
@@ -333,11 +327,11 @@ impl Translator {
                 let Turn::Starting { text, .. } = mem::take(&mut self.turn) else {
                     return;
                 };
-                // The replay says the message was taken, so it doesn't wait
-                // for a turn that never comes. Pi never kept it: no session
-                // file, so nothing that reads as the model's own, such as a
-                // message saying it isn't signed in, comes with it.
                 out.push(Output::Event(build::untaken_replay(&self.session, &text)));
+                self.emit_failure(
+                    failures::failure(FailureKind::Other, Some(error.clone())),
+                    out,
+                );
                 out.push(Output::Event(build::result(
                     &self.session,
                     build::Ending {
@@ -402,7 +396,9 @@ impl Translator {
         }
     }
 
-    /// Pi won't go on by itself: the turn ends.
+    /// Appends the turn's final events to `out` once Pi settles, with `aborted`
+    /// indicating a stopped run. Withdraws pending asks, replays any unaccounted
+    /// messages, and reports the terminal failure before the result.
     fn settled(&mut self, aborted: bool, out: &mut Vec<Output>) {
         match &self.turn {
             Turn::Idle => return,
@@ -413,19 +409,19 @@ impl Translator {
         if let Some(sent) = self.unreplayed() {
             out.push(Output::Event(build::replay(&self.session, &sent)));
         }
-        // Steers Pi never added, such as the ones an abort cleared: taken,
-        // so nothing waits for them, but never kept.
         for sent in mem::take(&mut self.steered) {
             out.push(Output::Event(build::untaken_replay(&self.session, &sent)));
         }
         self.close_open("The turn ended before this call finished.", out);
         let run = mem::take(&mut self.run);
         let duration_ms = run.duration();
-        let error = run.error.filter(|_| !aborted);
+        let aborted = aborted || run.was_cancelled();
+        let failed = aborted || run.failure.is_some();
+        let error = self.finish_failure(run.failure, aborted, run.overflow, out);
         out.push(Output::Event(build::result(
             &self.session,
             build::Ending {
-                completed: !aborted && error.is_none(),
+                completed: !failed,
                 error,
                 text: run.text,
                 duration_ms,

@@ -1,0 +1,2 @@
+{"step":"script","name":"resume-not-found","version":1,"resume_failure":{"cause":"not_found","stderr":"The saved conversation could not be opened."}}
+{"step":"text","literal":"First answer."}

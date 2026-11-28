@@ -15,40 +15,40 @@
 //!   Harness offers, and `Idle` or `Failed` with its `Result`. Permission
 //!   requests, Questions and their withdrawals are the actor's (phase 6, B):
 //!   they never come here.
-//! - A turn fails with a code (ADR 0115): an answer the Harness wrote in
-//!   place of the model's says why (rate limit, billing, sign-in, a dropped
-//!   connection, anything else), a refusal stops the model, and a result
-//!   that ends in an error says nothing more (Pi's untyped errors). The
-//!   failure's entry and state come with the `Result`, a rate limit's reset
-//!   from the last rate-limit report. A limit hit after the main thread
-//!   called a tool reads as an answer (the 0.2 guide), and a Subagent's stays
-//!   in its own entries.
+//! - A turn's first classified failure wins. Older Harness events provide
+//!   a fallback, and a Subagent's error stays in its own entries. A limit
+//!   hit after the main thread called a tool reads as an answer. A reset
+//!   comes from a rejected rate-limit window.
 //! - An interrupted turn, or one that failed, seals the text or thinking it
 //!   was writing as an entry marked `incomplete`; an interrupted one then
 //!   ends with `Failure { Interrupted }` and idles. One whose plan was
 //!   submitted (phase 11) ends with `Notice { PlanSubmitted }` instead.
 
+mod failure;
+mod notices;
 mod usage;
 
+use ensemblr_core::failure::DetailSource;
+use ensemblr_core::terminal::Redactor;
 use ensemblr_core::timeline::{
     BackgroundPhase, EntryKind, SessionNotice, SubagentOutcome, TOOL_OUTPUT_MAX, TaskItem,
     TaskStatus, TurnFailure,
 };
 use ensemblr_harness::{
-    AssistantError, AssistantMessage, Background, BackgroundEnded, BackgroundKind,
-    BackgroundOutcome, BackgroundTask, ContentBlock, Delta, Event, Init, RateLimit, StreamEvent,
-    SystemMessage, TurnResult, UserMessage, starts_subagent,
+    AssistantMessage, Background, BackgroundEnded, BackgroundKind, BackgroundOutcome,
+    BackgroundTask, CompactionPhase, ContentBlock, Delta, Event, Init, StreamEvent, SystemMessage,
+    TurnResult, UserMessage, starts_subagent,
 };
 use ensemblr_protocol::{ContextUsage, LiveKind, McpServerInfo, SessionState};
 use serde::Deserialize;
 use serde_json::Value;
 
+use self::failure::{Failed, REFUSAL, Turn, detail};
+use self::notices::Notices;
 use self::usage::Usage;
 
 /// The tool that writes the agent's task list.
 const TODO_WRITE: &str = "TodoWrite";
-/// The stop reason of a model that refused.
-const REFUSAL: &str = "refusal";
 /// The most of one string a stored tool call's input keeps, in bytes.
 const TOOL_INPUT_STRING_MAX: usize = 64 * 1024;
 
@@ -108,6 +108,8 @@ pub(crate) struct Normalizer {
     turn: Turn,
     /// What the Harness said about its usage.
     usage: Usage,
+    notices: Notices,
+    redactor: Redactor,
 }
 
 /// What the block being streamed holds.
@@ -118,20 +120,12 @@ enum Open {
     Tool(String),
 }
 
-/// What a turn came to before its result.
-#[derive(Debug, Default, Clone, Copy)]
-struct Turn {
-    /// The main thread called a tool.
-    worked: bool,
-    /// Why it failed, from the first answer that said.
-    failure: Option<TurnFailure>,
-    /// It hit a limit after it worked: it ends as an answer.
-    answered: bool,
-    /// The model refused.
-    refused: bool,
-}
-
 impl Normalizer {
+    /// Sets the Workspace `redactor` used before storing Harness details.
+    pub(crate) fn set_redactor(&mut self, redactor: Redactor) {
+        self.redactor = redactor;
+    }
+
     /// The turn running was asked to stop: its end is a failure.
     pub(crate) const fn interrupting(&mut self) {
         self.interrupted = true;
@@ -146,11 +140,7 @@ impl Normalizer {
     /// Adds what `event` makes to `out`.
     pub(crate) fn normalize(&mut self, event: Event, out: &mut Vec<Change>) {
         match event {
-            Event::Init(init) => {
-                out.push(Change::State(SessionState::Running));
-                out.push(offered(init));
-            }
-            // A Subagent's own stream: its complete messages follow.
+            Event::Init(init) => self.init(init, out),
             Event::Partial(partial) if partial.parent_tool_use_id.is_none() => {
                 self.partial(partial.event, out);
             }
@@ -163,7 +153,13 @@ impl Normalizer {
                 out.push(entry(command_output(output.command, output.text), None));
             }
             Event::System(system) => self.system(&system, out),
-            Event::RateLimit(report) => self.rate_limit(&report),
+            Event::Failure(error) => self.turn.classify(&error, &self.redactor),
+            Event::Warning(warning) => self.notices.warning(&warning, &self.redactor, out),
+            Event::Compaction(CompactionPhase::Failed { text }) => {
+                self.notices
+                    .compaction_failed(text.as_deref(), &self.redactor, out);
+            }
+            Event::RateLimit(report) => self.usage.rate_limit(report),
             Event::Result(result) => self.result(&result, out),
             _ => {}
         }
@@ -230,6 +226,7 @@ impl Normalizer {
         self.cut.clear();
     }
 
+    /// Adds timeline and context changes from an assistant `message` to `out`.
     fn assistant(&mut self, message: AssistantMessage, out: &mut Vec<Change>) {
         let parent = message.parent_tool_use_id.as_ref();
         if parent.is_none() {
@@ -237,11 +234,9 @@ impl Normalizer {
                 out.push(Change::Usage(context));
             }
             self.turn.refused |= message.message.stop_reason.as_deref() == Some(REFUSAL);
-            if let Some(error) = &message.error
-                && self.failed(error)
-            {
-                // The Harness's own words stand in for an answer: the
-                // failure's code says it.
+            if let Some(error) = &message.error {
+                self.turn
+                    .legacy(error, &message.message.content, &self.redactor);
                 return;
             }
         }
@@ -268,28 +263,6 @@ impl Normalizer {
                 _ => {}
             }
         }
-    }
-
-    /// A main-thread answer reported `error`. Whether it fails the turn;
-    /// a limit hit after the turn worked doesn't, and its words stay.
-    fn failed(&mut self, error: &AssistantError) -> bool {
-        let failure = match error {
-            AssistantError::AuthenticationFailed => TurnFailure::NotSignedIn,
-            AssistantError::RateLimit => TurnFailure::RateLimit { resets_at: None },
-            AssistantError::BillingError => TurnFailure::Billing,
-            AssistantError::Disconnected => TurnFailure::Disconnected,
-            _ => TurnFailure::Other,
-        };
-        let limit = matches!(
-            failure,
-            TurnFailure::RateLimit { .. } | TurnFailure::Billing
-        );
-        if limit && self.turn.worked {
-            self.turn.answered = true;
-            return false;
-        }
-        self.turn.failure.get_or_insert(failure);
-        true
     }
 
     /// The live block a complete block of the main thread like `open` ends.
@@ -338,16 +311,28 @@ impl Normalizer {
             return;
         };
         let notice = SessionNotice::Compacted;
-        out.push(entry(EntryKind::Notice { notice }, None));
+        out.push(entry(
+            EntryKind::Notice {
+                notice,
+                detail: None,
+            },
+            None,
+        ));
         if let Some(context) = self.usage.compacted(compaction) {
             out.push(Change::Usage(context));
         }
     }
 
-    fn rate_limit(&mut self, report: &RateLimit) {
-        self.usage.rate_limit(report);
+    /// Starts a turn from `init`, adding its state, offers and Connector notices to `out`.
+    fn init(&mut self, init: Init, out: &mut Vec<Change>) {
+        out.push(Change::State(SessionState::Running));
+        for server in &init.mcp_servers {
+            self.notices.connector(server, &self.redactor, out);
+        }
+        out.push(offered(init, &self.redactor));
     }
 
+    /// Ends the turn from `result`, adding its final entries and state to `out`.
     fn result(&mut self, result: &TurnResult, out: &mut Vec<Change>) {
         if let Some(point) = result.branch_point() {
             out.push(Change::Tail {
@@ -360,18 +345,33 @@ impl Normalizer {
         let interrupted = std::mem::take(&mut self.interrupted);
         let submitted = std::mem::take(&mut self.plan_submitted);
         let turn = std::mem::take(&mut self.turn);
-        let failure = if submitted {
-            None
+        let reset = self.usage.take_reset();
+        self.notices.finish_turn();
+        let (failure, late_text) = if submitted {
+            (None, None)
         } else if interrupted {
-            Some(TurnFailure::Interrupted)
+            (Some((TurnFailure::Interrupted, None)), None)
         } else {
-            self.failure(turn, result)
+            turn.finish(result, reset, &self.redactor)
         };
+        if let Some(text) = late_text {
+            let completes = self.completes(None, &Open::Text);
+            let kind = EntryKind::Text {
+                text,
+                incomplete: false,
+            };
+            out.push(entry_completing(kind, None, completes));
+        }
+        self.seal_cut(failure.is_some(), out);
+        let change = finished_state(failure, interrupted, submitted, out);
+        out.push(change);
+    }
+
+    /// Seals the open text or thinking into `out` if the turn has `failed`.
+    fn seal_cut(&mut self, failed: bool, out: &mut Vec<Change>) {
         let cut = std::mem::take(&mut self.cut);
         match self.current.take() {
-            Some((block, open @ (Open::Text | Open::Thinking)))
-                if failure.is_some() && !cut.is_empty() =>
-            {
+            Some((block, open @ (Open::Text | Open::Thinking))) if failed && !cut.is_empty() => {
                 let kind = if open == Open::Text {
                     EntryKind::Text {
                         text: cut,
@@ -387,53 +387,51 @@ impl Normalizer {
             }
             _ => {}
         }
-        let state = if let Some(failure) = failure {
-            out.push(entry(EntryKind::Failure { failure }, None));
-            if interrupted {
-                SessionState::Idle
-            } else {
-                SessionState::Failed { failure }
-            }
-        } else {
-            if submitted {
-                let notice = SessionNotice::PlanSubmitted;
-                out.push(entry(EntryKind::Notice { notice }, None));
-            }
-            SessionState::Idle
-        };
-        out.push(Change::State(state));
     }
+}
 
-    /// Why a turn that came to `turn` and ended with `result` failed, if
-    /// it did. A rate limit resets when the last report said.
-    fn failure(&self, turn: Turn, result: &TurnResult) -> Option<TurnFailure> {
-        if let Some(failure) = turn.failure {
-            return Some(match failure {
-                TurnFailure::RateLimit { .. } => TurnFailure::RateLimit {
-                    resets_at: self.usage.resets_at(),
+/// Adds a failure or plan notice to `out` and returns the turn's final state.
+fn finished_state(
+    failed: Option<Failed>,
+    interrupted: bool,
+    submitted: bool,
+    out: &mut Vec<Change>,
+) -> Change {
+    let state = if let Some((failure, detail)) = failed {
+        out.push(entry(EntryKind::Failure { failure, detail }, None));
+        if interrupted {
+            SessionState::Idle
+        } else {
+            SessionState::Failed { failure }
+        }
+    } else {
+        if submitted {
+            out.push(entry(
+                EntryKind::Notice {
+                    notice: SessionNotice::PlanSubmitted,
+                    detail: None,
                 },
-                other => other,
-            });
+                None,
+            ));
         }
-        if turn.answered {
-            return None;
-        }
-        if turn.refused || result.stop_reason.as_deref() == Some(REFUSAL) {
-            return Some(TurnFailure::Refusal);
-        }
-        (result.is_error || result.subtype.is_error()).then_some(TurnFailure::Other)
-    }
+        SessionState::Idle
+    };
+    Change::State(state)
 }
 
 /// What a turn's `Init` says the Harness runs and loaded. An empty list is
 /// one the Harness doesn't say, but a Harness that lists its tools lists
 /// its MCP servers too, none included.
-fn offered(init: Init) -> Change {
+/// Connector errors are bounded and masked with the Workspace `redactor`.
+fn offered(init: Init, redactor: &Redactor) -> Change {
     let says_servers = !init.tools.is_empty() || !init.mcp_servers.is_empty();
-    let mcp_servers = init
-        .mcp_servers
-        .into_iter()
-        .map(|server| McpServerInfo::named(server.name, server.status));
+    let mcp_servers = init.mcp_servers.into_iter().map(|server| {
+        let error = server.extra.get("error").and_then(Value::as_str);
+        McpServerInfo {
+            error: detail(redactor, DetailSource::Harness, error, None).map(|detail| detail.text),
+            ..McpServerInfo::named(server.name, server.status)
+        }
+    });
     Change::Offered {
         model: (!init.model.is_empty()).then_some(init.model),
         mcp_servers: says_servers.then(|| mcp_servers.collect()),

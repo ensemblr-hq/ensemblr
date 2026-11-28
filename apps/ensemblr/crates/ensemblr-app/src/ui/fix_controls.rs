@@ -30,13 +30,19 @@ use crate::ui::status_mark::status_mark;
 /// `plan` drawn under the row `key` names; nothing for the Fixes the user
 /// takes, which the row draws itself.
 pub(crate) fn controls(plan: &Plan, key: &str, cx: &App) -> Option<AnyElement> {
+    controls_for(plan, key, false, cx)
+}
+
+/// [`controls`], with the main way's button the primary when `primary`: for
+/// a place where starting it is the one thing to do.
+pub(crate) fn controls_for(plan: &Plan, key: &str, primary: bool, cx: &App) -> Option<AnyElement> {
     match plan {
         Plan::Taken => None,
         Plan::Offer {
             program,
             kind,
             choices,
-        } => Some(offer(*program, *kind, choices, key, cx)),
+        } => Some(offer(*program, *kind, choices, (key, primary), cx)),
         Plan::Run { run, copy } => Some(run_view(run, copy.as_deref(), key, cx)),
     }
 }
@@ -49,16 +55,26 @@ pub(crate) const fn replaces_buttons(plan: &Plan) -> bool {
 /// Every way to start one in one row of buttons, and the one line under
 /// the row that says what the main way does and where it comes from. A
 /// second way's button says only how it differs; its tooltip says the rest.
-fn offer(program: Program, kind: FixKind, choices: &[Choice], key: &str, cx: &App) -> AnyElement {
+fn offer(
+    program: Program,
+    kind: FixKind,
+    choices: &[Choice],
+    (key, primary): (&str, bool),
+    cx: &App,
+) -> AnyElement {
     let buttons = choices.iter().enumerate().map(|(n, choice)| {
         let way = choice.way;
         let button = Button::new(SharedString::from(format!("{key}-start-{n}")))
-            .outline()
             .dense()
-            .label(choice.label.clone())
-            .on_click(move |_, window, cx| {
-                window.dispatch_action(Box::new(StartFix { program, kind, way }), cx);
-            });
+            .label(choice.label.clone());
+        let button = if n == 0 && primary {
+            button.primary()
+        } else {
+            button.outline()
+        };
+        let button = button.on_click(move |_, window, cx| {
+            window.dispatch_action(Box::new(StartFix { program, kind, way }), cx);
+        });
         if n == 0 {
             button.into_any_element()
         } else {
@@ -95,11 +111,25 @@ fn run_view(run: &FixRun, copy: Option<&str>, key: &str, cx: &App) -> AnyElement
         .gap_1()
         .pt_0p5()
         .child(body)
+        .when(
+            open && matches!(run.state, RunState::Failed { .. }),
+            |column| column.child(output(&run.details, key, cx)),
+        )
+        .into_any_element()
+}
+
+/// The output toggle of a run that goes on, on its own line, and the output
+/// box right under it while it's open.
+fn live_output(run: &FixRun, key: &str, cx: &App) -> AnyElement {
+    let open = Prefs::get(cx).is_some_and(|prefs| prefs.setup.read(cx).details_open(run.program));
+    v_flex()
+        .gap_1()
+        .child(details_toggle(run, key, cx))
         .when(open, |column| column.child(output(&run.details, key, cx)))
         .into_any_element()
 }
 
-/// "Installing…" over a row of Stop and the output's toggle.
+/// "Installing…" over the output's toggle on its own line, then Stop.
 fn progress(run: &FixRun, key: &str, cx: &App) -> AnyElement {
     v_flex()
         .gap_2()
@@ -114,18 +144,13 @@ fn progress(run: &FixRun, key: &str, cx: &App) -> AnyElement {
                         .child(words::working(run.program, run.kind, &run.state)),
                 ),
         )
-        .child(
-            h_flex()
-                .flex_wrap()
-                .gap_2()
-                .child(stop(run.program, key))
-                .child(details_toggle(run, key, cx)),
-        )
+        .child(live_output(run, key, cx))
+        .child(h_flex().flex_wrap().gap_2().child(stop(run.program, key)))
         .into_any_element()
 }
 
-/// `gh`'s code in a code box, to type on its page, over Open page, Stop and
-/// the output's toggle.
+/// `gh`'s code in a code box, to type on its page, over the output's toggle,
+/// then Open page and Stop.
 fn waiting_on_code(run: &FixRun, code: &str, url: &str, key: &str, cx: &App) -> AnyElement {
     let opened = url.to_owned();
     v_flex()
@@ -141,6 +166,7 @@ fn waiting_on_code(run: &FixRun, code: &str, url: &str, key: &str, cx: &App) -> 
             code.to_owned(),
             cx,
         ))
+        .child(live_output(run, key, cx))
         .child(
             h_flex()
                 .flex_wrap()
@@ -153,8 +179,7 @@ fn waiting_on_code(run: &FixRun, code: &str, url: &str, key: &str, cx: &App) -> 
                         .tip(Tip::code(url.to_owned()))
                         .on_click(move |_, _, cx| cx.open_url(&opened)),
                 )
-                .child(stop(run.program, key))
-                .child(details_toggle(run, key, cx)),
+                .child(stop(run.program, key)),
         )
         .into_any_element()
 }
@@ -235,24 +260,27 @@ fn stop(program: Program, key: &str) -> Button {
         })
 }
 
-/// Show details or Hide details, for a run with output.
+/// The shared disclosure of a run with output, labelled for what it opens
+/// ("Sign-in output" for a sign-in, "Details" otherwise): its chevron
+/// toggles the run's output box.
 fn details_toggle(run: &FixRun, key: &str, cx: &App) -> AnyElement {
     let program = run.program;
     let open = Prefs::get(cx).is_some_and(|prefs| prefs.setup.read(cx).details_open(program));
-    Button::new(SharedString::from(format!("{key}-details")))
-        .ghost()
-        .dense()
-        .label(if open {
-            words::HIDE_DETAILS
-        } else {
-            words::SHOW_DETAILS
-        })
-        .on_click(move |_, _, cx| {
-            if let Some(setup) = Prefs::get(cx).map(|prefs| prefs.setup.clone()) {
-                setup.update(cx, |setup, cx| setup.toggle_details(program, cx));
-            }
-        })
-        .into_any_element()
+    ensemblr_ui::parts::disclosure(
+        SharedString::from(format!("{key}-details")),
+        match run.kind {
+            FixKind::SignIn => crate::strings::chat::problems::SIGN_IN_OUTPUT,
+            FixKind::Install => crate::strings::chat::problems::DETAILS,
+        },
+        open,
+        cx,
+    )
+    .on_click(move |_, _, cx| {
+        if let Some(setup) = Prefs::get(cx).map(|prefs| prefs.setup.clone()) {
+            setup.update(cx, |setup, cx| setup.toggle_details(program, cx));
+        }
+    })
+    .into_any_element()
 }
 
 /// Lines a program printed: `ensemblr_ui`'s output box.

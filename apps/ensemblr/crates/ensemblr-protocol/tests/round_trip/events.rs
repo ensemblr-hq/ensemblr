@@ -103,6 +103,7 @@ fn every_entry_kind_reads_back_as_it_was_written() {
             linked: vec![PathBuf::from("/home/user/code/sibling")],
             checkpoint: Some("0192f2a0-7c1e-7d3a-9b4e-1f2a3b4c5d72".parse().unwrap()),
             prompt_id: None,
+            continued_by: None,
         },
         EntryKind::Text {
             text: "Done.".to_owned(),
@@ -171,9 +172,11 @@ fn every_entry_kind_reads_back_as_it_was_written() {
         },
         EntryKind::Notice {
             notice: SessionNotice::SteerQueued,
+            detail: None,
         },
         EntryKind::Failure {
             failure: TurnFailure::Interrupted,
+            detail: None,
         },
     ];
     check_all(&kinds, "type", EntryKind::code);
@@ -270,6 +273,7 @@ fn what_phase_8_added_defaults_when_left_out() {
             linked: Vec::new(),
             checkpoint: None,
             prompt_id: None,
+            continued_by: None,
         }
     );
 }
@@ -389,6 +393,7 @@ fn every_readiness_reads_back_as_it_was_written() {
         Readiness::VersionUnreadable => "version_unreadable",
         Readiness::NotSignedIn => "not_signed_in",
         Readiness::NoModels => "no_models",
+        Readiness::ModelsUnreadable => "models_unreadable",
         Readiness::ProbeTimedOut => "probe_timed_out",
     };
     check_all(
@@ -403,6 +408,7 @@ fn every_readiness_reads_back_as_it_was_written() {
             Readiness::VersionUnreadable,
             Readiness::NotSignedIn,
             Readiness::NoModels,
+            Readiness::ModelsUnreadable,
             Readiness::ProbeTimedOut,
         ],
         "state",

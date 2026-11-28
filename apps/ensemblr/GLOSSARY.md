@@ -159,6 +159,14 @@ _Avoid_: Mount, Grant
 An MCP server a Session's Harness loads: from the repository's `.mcp.json`, the user's own Claude Code or Codex settings, a plugin or claude.ai. Each has one setting for the Session alone: Allowed, Ask first or Off (ADR 0145). Unlike Concierge's, an Off Connector still starts; Ensemblr refuses its tools. Ask first asks the user before each call, in every Permission mode. On Codex the settings can't change, because Codex runs some tools without asking Ensemblr.
 _Avoid_: MCP server (in the UI), Integration, Plugin, Tool
 
+**Failure detail**:
+The Harness's or provider's own words beside a failure's code: at most 4 KiB, control sequences stripped and the Workspace's secrets masked, with the HTTP status when one came. The app shows it only under a failure's Details; the code picks the sentence (ADR 0211).
+_Avoid_: Error message, Raw error, Stack trace
+
+**Restart**:
+Ending a Session's Harness process, and the turn it runs, so the next message starts the Harness again with the same conversation. The user's action, from Not responding, a start block or the palette; never an agent's (ADR 0211).
+_Avoid_: Kill, Reboot, Reset
+
 ### Terminals and review
 
 **Dock**:

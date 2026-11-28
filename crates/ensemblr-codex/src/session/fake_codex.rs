@@ -11,7 +11,7 @@ use std::time::Duration;
 use ensemblr_base::SessionId;
 use ensemblr_harness::{
     Backend, Background, BackgroundOutcome, BranchPoint, Event, GoalCapability, GoalChange,
-    GoalStatus, Session, SessionError, SessionStart, SpawnSettings, UserMessage, Wrapper,
+    GoalStatus, Outbox, Session, SessionError, SessionStart, SpawnSettings, UserMessage, Wrapper,
 };
 use serde_json::{Value, json};
 
@@ -25,7 +25,8 @@ const THREAD: &str = "01a15d9d-9385-7c73-9d4b-e17628db38e0";
 const FORK: &str = "01a15d9e-0000-7000-8000-000000000002";
 
 /// A `codex` in `directory` that writes its environment to `env` and what
-/// it reads to `stdin` there, and refuses a Steer that says "refuse".
+/// it reads to `stdin` there, and refuses a Steer that says "refuse". The
+/// `final-error` marker makes it report a final error without completing the turn.
 fn fake_codex(directory: &Path) -> Codex {
     let program = directory.join("codex");
     let script = format!(
@@ -84,7 +85,7 @@ while IFS= read -r line; do
 	thread/fork:*) thread={FORK}; result='{{"thread":{{"id":"{FORK}","turns":[{{"id":"t0"}},{{"id":"t1"}}]}},"model":"gpt-sol"}}' ;;
 	turn/start:*) result='{{"turn":{{"id":"t2"}}}}' ;;
 	turn/steer:*refuse*)
-		printf '{{"id":%s,"error":{{"code":-32600,"message":"the active turn can not be steered"}}}}\n' "$id"
+		printf '{{"id":%s,"error":{{"code":-32600,"message":"the active turn can not be steered","data":{{"codexErrorInfo":{{"activeTurnNotSteerable":{{"turnKind":"review"}}}}}}}}}}\n' "$id"
 		continue ;;
 	turn/steer:*) result='{{"turnId":"t2"}}' ;;
 	*) result='{{}}' ;;
@@ -92,7 +93,14 @@ while IFS= read -r line; do
 	printf '{{"id":%s,"result":%s}}\n' "$id" "$result"
 	case "$method" in
     turn/start)
-		printf '{{"method":"turn/started","params":{{"threadId":"%s","turn":{{"id":"t2"}}}}}}\n' "$thread" ;;
+		printf '{{"method":"turn/started","params":{{"threadId":"%s","turn":{{"id":"t2"}}}}}}\n' "$thread"
+        if [ -f "$here/final-error" ]; then
+            printf '{{"method":"error","params":{{"threadId":"%s","turnId":"t2","willRetry":false,"error":{{"message":"request failed","codexErrorInfo":"badRequest"}}}}}}\n' "$thread"
+        fi ;;
+    mcpServerStatus/list)
+        if [ -f "$here/late-completion" ]; then
+            printf '{{"method":"turn/completed","params":{{"threadId":"%s","turn":{{"id":"t2","status":"failed"}}}}}}\n' "$thread"
+        fi ;;
     thread/backgroundTerminals/list)
         case "$line" in
         *'"cursor":"next"'*)
@@ -257,6 +265,83 @@ async fn next_matching(session: &mut impl Session, matches: impl Fn(&Event) -> b
     })
     .await
     .expect("codex did not report activity")
+}
+
+/// Checks that a retry reaches a fresh process after grace when the old one omits completion.
+#[tokio::test]
+async fn grace_settlement_retires_codex_before_the_next_send() {
+    let directory = tempfile::tempdir().unwrap();
+    fs::write(directory.path().join("final-error"), "").unwrap();
+    let backend = CodexBackend::new(fake_codex(directory.path()));
+    let settings = SpawnSettings::new(directory.path());
+    let mut session = backend
+        .start(&settings, SessionStart::new_session())
+        .await
+        .unwrap();
+
+    await_grace_result(&mut session).await;
+    assert!(matches!(
+        session.send_user_message("retry").await,
+        Err(SessionError::Exited)
+    ));
+    assert!(
+        tokio::time::timeout(Duration::from_secs(2), session.next_event())
+            .await
+            .expect("grace did not end the event stream")
+            .is_none()
+    );
+    session.stop().await.unwrap();
+
+    fs::remove_file(directory.path().join("final-error")).unwrap();
+    let mut resumed = backend
+        .start(&settings, SessionStart::Resume(THREAD.parse().unwrap()))
+        .await
+        .unwrap();
+    resumed.send_user_message("retry").await.unwrap();
+    assert_eq!(text(&next_replay(&mut resumed).await), Some("retry"));
+    assert_eq!(sent(directory.path(), "thread/resume").len(), 1);
+    assert_eq!(sent(directory.path(), "turn/start").len(), 2);
+    resumed.stop().await.unwrap();
+}
+
+/// Checks that Stop after grace cannot leave a prompt to start on a late completion.
+#[tokio::test]
+async fn grace_settlement_leaves_no_prompt_to_start_after_stop() {
+    let directory = tempfile::tempdir().unwrap();
+    fs::write(directory.path().join("final-error"), "").unwrap();
+    let backend = CodexBackend::new(fake_codex(directory.path()));
+    let mut session = backend
+        .start(
+            &SpawnSettings::new(directory.path()),
+            SessionStart::new_session(),
+        )
+        .await
+        .unwrap();
+
+    await_grace_result(&mut session).await;
+    let send = session.send_user_message("stop this prompt").await;
+    session.interrupt().await.unwrap();
+    fs::write(directory.path().join("late-completion"), "").unwrap();
+    if let Ok(pending) = session.request_mcp_status() {
+        pending.await.unwrap();
+    }
+    let next = tokio::time::timeout(Duration::from_secs(3), session.next_event())
+        .await
+        .expect("grace did not end the event stream");
+    assert!(next.is_none(), "a prompt ran after Stop: {next:?}");
+    assert!(matches!(send, Err(SessionError::Exited)));
+    assert_eq!(sent(directory.path(), "turn/start").len(), 1);
+    session.stop().await.unwrap();
+}
+
+/// Sends a prompt to the fake session and waits for its classified grace outcome.
+async fn await_grace_result(session: &mut impl Session) {
+    session.send_user_message("hello").await.unwrap();
+    let failure = next_matching(session, |event| matches!(event, Event::Failure(_))).await;
+    assert!(matches!(failure, Event::Failure(failure)
+        if failure.kind == ensemblr_harness::FailureKind::InvalidRequest
+        && failure.text.as_deref() == Some("request failed")));
+    assert!(matches!(session.next_event().await, Some(Event::Result(result)) if result.is_error));
 }
 
 /// Confirms the start lookup and each user-origin goal mutation through the Session API.
@@ -433,5 +518,61 @@ async fn method_not_found_disables_activity_for_the_session() {
     assert!(!capabilities.read_output);
     assert!(!capabilities.stop_background);
     assert!(capabilities.interrupt_spares_background);
+    session.stop().await.unwrap();
+}
+
+/// Checks that an already received completion supplies the classification even after grace expires.
+#[tokio::test]
+async fn deadline_prefers_a_received_completion() {
+    let directory = tempfile::tempdir().unwrap();
+    let backend = CodexBackend::new(fake_codex(directory.path()));
+    let mut session = backend
+        .start(
+            &SpawnSettings::new(directory.path()),
+            SessionStart::new_session(),
+        )
+        .await
+        .unwrap();
+    let (frames, incoming) = tokio::sync::mpsc::unbounded_channel();
+    session.incoming = incoming;
+
+    tokio::time::pause();
+    for attempt in 0..16 {
+        let id = format!("t{attempt}");
+        for frame in [
+            json!({"method":"turn/started","params":{"threadId":THREAD,"turn":{"id":id}}}),
+            json!({"method":"error","params":{"threadId":THREAD,"turnId":id,
+                "willRetry":false,"error":{"message":"request failed"}}}),
+        ] {
+            let outputs = session
+                .translator
+                .incoming(crate::wire::parse(&frame.to_string()).unwrap());
+            session.deliver(outputs).unwrap();
+        }
+        let deadline = session.translator.final_error_deadline().unwrap();
+        tokio::time::advance(deadline - tokio::time::Instant::now() + Duration::from_millis(1))
+            .await;
+        for frame in [
+            json!({"method":"configWarning","params":{"summary":"A warning before completion"}}),
+            json!({"method":"turn/completed","params":{"threadId":THREAD,
+                "turn":{"id":id,"status":"failed","error":{"message":"context full",
+                    "codexErrorInfo":"contextWindowExceeded"}}}}),
+        ] {
+            frames
+                .send(crate::wire::parse(&frame.to_string()).unwrap())
+                .unwrap();
+        }
+        let event = next_matching(&mut session, |event| matches!(event, Event::Failure(_))).await;
+        assert!(
+            matches!(&event, Event::Failure(failure)
+            if failure.kind == ensemblr_harness::FailureKind::ContextFull
+            && failure.text.as_deref() == Some("request failed\n\ncontext full")),
+            "{event:?}"
+        );
+        assert!(
+            matches!(session.next_event().await, Some(Event::Result(result)) if result.is_error)
+        );
+    }
+    tokio::time::resume();
     session.stop().await.unwrap();
 }

@@ -13,6 +13,7 @@ use gpui::{
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::menu::DropdownMenu as _;
+use gpui_component::switch::Switch;
 use gpui_component::{ActiveTheme as _, Disableable as _, h_flex, v_flex};
 
 use super::{Column, frame, text};
@@ -23,8 +24,17 @@ use crate::status_mark::{self as marks, Shape, Tone};
 use crate::timeline::actions::OnChoice;
 use crate::timeline::actions::TextPart;
 use crate::timeline::model::{
-    Checkpoint, ChoiceStyle, Failure, Id, MenuChoice, Notice, Recovery, Thinking,
+    Checkpoint, ChoiceStyle, ContinueSwitch, Detail, Failure, Id, MenuChoice, Notice, Recovery,
+    SLOT_ID, Thinking,
 };
+
+/// The choice id the Continue at reset switch hands to `recover` when it
+/// is turned on.
+pub const CONTINUE_AT_RESET_ON: &str = "continue-at-reset-on";
+
+/// The choice id the Continue at reset switch hands to `recover` when it
+/// is turned off.
+pub const CONTINUE_AT_RESET_OFF: &str = "continue-at-reset-off";
 use crate::timeline::words;
 use crate::type_ramp::TypeRamp as _;
 
@@ -84,7 +94,7 @@ fn last_sentence(text: &str) -> String {
 }
 
 /// A notice: a centred line of small secondary text between two hairlines,
-/// with its link under it. A long one wraps, centred, and leaves the rules
+/// with its secondary button and Details on one centred line under it. A long one wraps, centred, and leaves the rules
 /// a stub either side. Only the column takes `min_w_0`: on the text inside
 /// it a min-content probe would wrap it to nothing (`docs/gpui.md`).
 pub(super) fn notice(column: &Column, id: &Id, notice: &Notice, cx: &App) -> AnyElement {
@@ -96,7 +106,7 @@ pub(super) fn notice(column: &Column, id: &Id, notice: &Notice, cx: &App) -> Any
             .debug_selector(move || format!("notice-remedy-{key}"))
             .child(
                 Button::new(frame::element_id("notice-remedy", &id))
-                    .link()
+                    .outline()
                     .dense()
                     .label(label)
                     .when_some(act, |button, act| {
@@ -105,20 +115,100 @@ pub(super) fn notice(column: &Column, id: &Id, notice: &Notice, cx: &App) -> Any
             )
     });
     let key = id.key.clone();
-    ruled(
-        v_flex()
-            .min_w_0()
-            .items_center()
-            .gap_1()
-            .child(
-                div()
-                    .debug_selector(move || format!("notice-{key}"))
-                    .text_center()
-                    .child(notice.text.clone()),
+    let below = link.is_some() || notice.detail.is_some();
+    let title = ruled(
+        v_flex().min_w_0().items_center().child(
+            div()
+                .debug_selector(move || format!("notice-{key}"))
+                .text_center()
+                .child(notice.text.clone()),
+        ),
+        cx,
+    );
+    v_flex()
+        .min_w_0()
+        .gap_1()
+        .child(title)
+        .when(below, |rows| {
+            rows.child(
+                h_flex()
+                    .flex_wrap()
+                    .items_center()
+                    .justify_center()
+                    .gap_x_3()
+                    .children(link)
+                    .children(
+                        notice
+                            .detail
+                            .as_ref()
+                            .map(|detail| disclosure_link(column, id, detail, cx)),
+                    ),
             )
-            .children(link),
+            .children(
+                notice
+                    .detail
+                    .as_ref()
+                    .filter(|detail| detail.open)
+                    .map(|detail| disclosure_body(id, detail, cx)),
+            )
+        })
+        .into_any_element()
+}
+
+/// A "Details" disclosure: its link with the chevron, and once open the
+/// Harness's words in an output box with the HTTP status on a line of its
+/// own. The link toggles the line, as every opening line does.
+fn disclosure(column: &Column, id: &Id, detail: &Detail, cx: &App) -> AnyElement {
+    let key = id.key.clone();
+    v_flex()
+        .w_full()
+        .min_w_0()
+        .items_start()
+        .gap_2()
+        .debug_selector(move || format!("details-{key}"))
+        .child(disclosure_link(column, id, detail, cx))
+        .when(detail.open, |rows| {
+            rows.child(disclosure_body(id, detail, cx))
+        })
+        .into_any_element()
+}
+
+/// The Details link: the shared chevron and secondary text, toggling the
+/// line.
+fn disclosure_link(column: &Column, id: &Id, detail: &Detail, cx: &App) -> AnyElement {
+    let toggle = column.actions.toggle.clone();
+    crate::parts::disclosure(
+        frame::element_id("failure-details", id),
+        detail.label.clone(),
+        detail.open,
         cx,
     )
+    .when_some(toggle, |button, toggle| {
+        let id = id.clone();
+        button.on_click(move |_, window, cx| toggle(&id, window, cx))
+    })
+    .into_any_element()
+}
+
+/// What an open disclosure shows: the Harness's words in an output box and
+/// the HTTP status on a line of its own under it.
+fn disclosure_body(id: &Id, detail: &Detail, cx: &App) -> AnyElement {
+    v_flex()
+        .w_full()
+        .gap_1()
+        .child(crate::parts::output_box(
+            frame::element_id("failure-output", id),
+            detail.text.clone(),
+            "",
+            cx,
+        ))
+        .children(
+            detail
+                .status
+                .clone()
+                .map(|status| frame::figure(status, cx)),
+        )
+        .into_any_element()
 }
 
 /// A checkpoint: a notice line with Restore.
@@ -173,7 +263,7 @@ fn ruled(middle: Div, cx: &App) -> AnyElement {
 /// A failure: the triangle, one sentence in body at the medium weight, a
 /// second line on what happens next, and only the recoveries it earns. A
 /// rate limit counts down. Announced as an alert.
-pub(super) fn failure(column: &Column, id: &Id, failure: &Failure, cx: &App) -> AnyElement {
+pub(super) fn failure(column: &Column, id: &Id, failure: &Failure, cx: &mut App) -> AnyElement {
     let now = crate::clock::now_ms(cx);
     let countdown = failure
         .resets_at
@@ -196,15 +286,21 @@ pub(super) fn failure(column: &Column, id: &Id, failure: &Failure, cx: &App) -> 
             v_flex()
                 .flex_1()
                 .min_w_0()
-                .gap_1()
+                .gap_2()
                 .child(
-                    h_flex()
-                        .gap_2()
+                    div()
+                        .min_w_0()
                         .font_weight(FontWeight::MEDIUM)
                         .text_color(cx.theme().foreground)
-                        .child(div().min_w_0().child(failure.title.clone()))
-                        .children(countdown.map(|left| frame::figure(left, cx))),
+                        .child(failure.title.clone()),
                 )
+                .children(countdown.map(|left| {
+                    let line = match &failure.armed {
+                        Some(armed) => format!("{} \u{b7} {armed}", words::resets_in(&left)),
+                        None => words::resets_in(&left),
+                    };
+                    frame::figure(line, cx)
+                }))
                 .children(
                     failure
                         .next
@@ -217,8 +313,69 @@ pub(super) fn failure(column: &Column, id: &Id, failure: &Failure, cx: &App) -> 
                         .clone()
                         .map(|command| command_chip(id, command, cx)),
                 )
-                .when(!failure.recoveries.is_empty(), |column_| {
-                    column_.child(recoveries(column, id, &failure.recoveries).pt_1())
+                .children(
+                    failure
+                        .detail
+                        .as_ref()
+                        .map(|detail| disclosure(column, id, detail, cx)),
+                )
+                .when(
+                    !failure.recoveries.is_empty() || failure.switch.is_some(),
+                    |column_| column_.child(actions_row(column, id, failure, cx)),
+                ),
+        )
+        .into_any_element()
+}
+
+/// The recovery buttons and, on a rate limit with a known reset, the
+/// Continue at reset switch beside them, with the daemon's refusal under.
+fn actions_row(column: &Column, id: &Id, failure: &Failure, cx: &mut App) -> Div {
+    let refused = failure
+        .switch
+        .as_ref()
+        .and_then(|switch| switch.refused.clone());
+    v_flex()
+        .gap_1()
+        .child(
+            h_flex()
+                .flex_wrap()
+                .items_center()
+                .gap_x_3()
+                .gap_y_1()
+                .child(recoveries(column, id, &failure.recoveries, cx))
+                .children(
+                    failure
+                        .switch
+                        .as_ref()
+                        .map(|switch| continue_switch(column, id, switch)),
+                ),
+        )
+        .children(refused.map(|why| div().text_color(cx.theme().danger).child(why)))
+}
+
+/// The Continue at reset switch: its press goes to `recover` as
+/// [`CONTINUE_AT_RESET_ON`] or [`CONTINUE_AT_RESET_OFF`].
+fn continue_switch(column: &Column, id: &Id, switch: &ContinueSwitch) -> AnyElement {
+    let recover = column.actions.recover.clone();
+    let key = id.key.clone();
+    let id = id.clone();
+    div()
+        .id(frame::element_id("continue-at-reset-tip", &id))
+        .debug_selector(move || format!("continue-at-reset-{key}"))
+        .tip(switch.tooltip.clone())
+        .child(
+            Switch::new(frame::element_id("continue-at-reset", &id))
+                .checked(switch.on)
+                .label(switch.label.clone())
+                .when_some(recover, |toggle, recover| {
+                    toggle.on_click(move |on: &bool, window, cx| {
+                        let choice = SharedString::from(if *on {
+                            CONTINUE_AT_RESET_ON
+                        } else {
+                            CONTINUE_AT_RESET_OFF
+                        });
+                        recover(&id, &choice, window, cx);
+                    })
                 }),
         )
         .into_any_element()
@@ -237,7 +394,7 @@ pub(super) fn not_sent(
     id: &Id,
     reason: &SharedString,
     recoveries_of: &[Recovery],
-    cx: &App,
+    cx: &mut App,
 ) -> AnyElement {
     let key = id.key.clone();
     let danger = cx.theme().danger;
@@ -263,16 +420,48 @@ pub(super) fn not_sent(
                 .text_color(cx.theme().foreground)
                 .child(reason.clone()),
         )
-        .child(recoveries(column, id, recoveries_of).flex_none())
+        .child(recoveries(column, id, recoveries_of, cx).flex_none())
+        .into_any_element()
+}
+
+/// The line under a prompt that wasn't sent while another block on screen
+/// says why: `note` in small secondary text with the recovery buttons beside
+/// it, on no fill.
+pub(super) fn unsent(
+    column: &Column,
+    id: &Id,
+    note: &SharedString,
+    recoveries_of: &[Recovery],
+    cx: &mut App,
+) -> AnyElement {
+    let key = id.key.clone();
+    let muted = cx.theme().muted_foreground;
+    h_flex()
+        .debug_selector(move || format!("not-sent-{key}"))
+        .flex_wrap()
+        .items_center()
+        .justify_end()
+        .gap_x_2()
+        .gap_y_1()
+        .text_small()
+        .text_color(muted)
+        .child(note.clone())
+        .child(recoveries(column, id, recoveries_of, cx).flex_none())
         .into_any_element()
 }
 
 /// Recovery buttons, small, handed to the app's `recover` callback.
-fn recoveries(column: &Column, id: &Id, recoveries: &[Recovery]) -> Div {
+fn recoveries(column: &Column, id: &Id, recoveries: &[Recovery], cx: &mut App) -> Div {
     h_flex()
         .flex_wrap()
+        .items_end()
         .gap_2()
         .children(recoveries.iter().map(|recovery| {
+            if recovery.id == SLOT_ID
+                && let Some(slot) = column.actions.slot.clone()
+            {
+                return slot(id, cx);
+            }
             let button = Button::new(SharedString::from(format!(
                 "recover-{}-{}",
                 id.key, recovery.id

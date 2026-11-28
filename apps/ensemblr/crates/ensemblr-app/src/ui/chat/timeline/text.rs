@@ -230,9 +230,12 @@ pub(super) fn slot(timeline: WeakEntity<SessionTimeline>) -> DrawSlot {
                     &timeline,
                     cx,
                 )),
-                EntryKind::Notice { notice } => row::goal::draw(seq.0, notice, cx),
+                EntryKind::Notice { notice, .. } => row::goal::draw(seq.0, notice, cx),
                 EntryKind::CommandOutput { markdown, .. } => {
                     Some(row::more_lines::draw(seq, markdown, &timeline, cx))
+                }
+                EntryKind::Failure { .. } => {
+                    super::resets::sign_in_controls(timeline.read(cx), &id.key, cx)
                 }
                 EntryKind::PlanDecided { decision } => {
                     crate::ui::agent::modes::plan_decided(*decision, cx)

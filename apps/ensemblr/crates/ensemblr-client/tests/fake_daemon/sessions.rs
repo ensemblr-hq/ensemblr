@@ -123,3 +123,48 @@ async fn a_summaries_subscription_starts_with_the_harnesses_and_follows_their_ch
     assert_eq!(first, [harness(Readiness::Unprobed)]);
     assert_eq!(next, WorkspacesEvent::HarnessesChanged(vec![ready]));
 }
+
+#[tokio::test]
+async fn harness_recovery_methods_send_requests_and_return_session_summaries() {
+    use ensemblr_protocol::{SessionState, SessionSummary};
+
+    let daemon = FakeDaemon::bind();
+    let summary = SessionSummary::new(
+        session_id(),
+        "0190f0e2-6c1e-7b1a-9f00-0000000000c2".parse().unwrap(),
+        HarnessId::Codex,
+        None,
+        SessionState::Idle,
+    );
+    let server = async {
+        let mut peer = daemon.accept().await;
+        for request in [
+            Request::RestartHarness {
+                session: session_id(),
+            },
+            Request::ContinueAtReset {
+                session: session_id(),
+                on: true,
+            },
+        ] {
+            let frame = peer.request().await;
+            assert_eq!(frame.request, request);
+            peer.respond(
+                frame.id,
+                Response::Session {
+                    summary: summary.clone(),
+                },
+            )
+            .await;
+        }
+    };
+    let client = async {
+        let client = Client::connect(&daemon.socket, "test").await.unwrap();
+        assert_eq!(client.restart_harness(session_id()).await.unwrap(), summary);
+        assert_eq!(
+            client.continue_at_reset(session_id(), true).await.unwrap(),
+            summary
+        );
+    };
+    within(async { tokio::join!(server, client) }).await;
+}

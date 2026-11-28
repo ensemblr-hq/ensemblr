@@ -4,11 +4,13 @@
 //! the codes by what they are about, and each group words its own.
 
 use ensemblr_client::{
-    BlobFailure, ClientError, CutoverFailure, Failure, FolderFailure, UploadFailure,
+    BlobFailure, ClientError, CutoverFailure, Failure, FolderFailure, ProblemKind, SessionSetting,
+    UploadFailure,
 };
 use ensemblr_core::NameProblem;
 use ensemblr_core::branch::Holder;
 
+use crate::strings::chat::problems::start_sentence;
 use crate::strings::sidebar::harness;
 
 /// What a code a group doesn't expect says: never shown while [`refused`]
@@ -111,6 +113,9 @@ pub(crate) fn refused(failure: &Failure) -> String {
         | Failure::BranchUnsupported { .. }
         | Failure::BranchPointMissing { .. }
         | Failure::ResumeFailed { .. }
+        | Failure::ChangeRefused { .. }
+        | Failure::HarnessTimedOut { .. }
+        | Failure::NoResetWaiting { .. }
         | Failure::TurnRunning
         | Failure::UnknownPrompt { .. }
         | Failure::InvalidReply { .. } => session(failure),
@@ -353,9 +358,11 @@ fn session(failure: &Failure) -> String {
             format!("{} isn't available.", harness(*which))
         }
         Failure::SessionNotRunning { .. } => "That chat isn't running.".to_owned(),
-        Failure::HarnessStartFailed { harness: which } => {
-            format!("{} didn't start.", harness(*which))
-        }
+        Failure::HarnessStartFailed {
+            harness: which,
+            cause,
+            ..
+        } => start_sentence(ProblemKind::StartFailed { cause: *cause }, *which),
         Failure::ModelOnOtherHarness {
             model,
             harness: which,
@@ -364,13 +371,46 @@ fn session(failure: &Failure) -> String {
             format!("{} can't branch a chat.", harness(*which))
         }
         Failure::BranchPointMissing { .. } => "There's no prompt there to branch at.".to_owned(),
-        Failure::ResumeFailed { harness: which, .. } => {
-            format!("{} couldn't resume the chat.", harness(*which))
+        Failure::ResumeFailed {
+            harness: which,
+            reason,
+            ..
+        } => start_sentence(ProblemKind::ResumeFailed { reason: *reason }, *which),
+        Failure::ChangeRefused {
+            harness: which,
+            setting,
+            ..
+        } => change_refused(*which, *setting, None),
+        Failure::HarnessTimedOut { harness: which } => {
+            format!("{} didn't answer in time. Try again.", harness(*which))
+        }
+        Failure::NoResetWaiting { .. } => {
+            "That rate limit has no known reset to wait for.".to_owned()
         }
         Failure::TurnRunning => "Wait for the agent to finish its turn.".to_owned(),
         Failure::UnknownPrompt { .. } => "That question was answered already.".to_owned(),
         Failure::InvalidReply { .. } => "Those answers don't fit the questions.".to_owned(),
         _ => ANY.to_owned(),
+    }
+}
+
+/// What the composer's strip says when the Harness refused a change to one
+/// of the Session's settings: "Codex didn't take the model gpt-x." `value`
+/// is what was asked for, when the caller knows it; the Harness's own words
+/// ride along as the strip's tooltip.
+pub(crate) fn change_refused(
+    which: ensemblr_core::HarnessId,
+    setting: SessionSetting,
+    value: Option<&str>,
+) -> String {
+    let name = match setting {
+        SessionSetting::Model => "model",
+        SessionSetting::ThinkingLevel => "Thinking level",
+        SessionSetting::PermissionMode => "Permission mode",
+    };
+    match value {
+        Some(value) => format!("{} didn't take the {name} {value}.", harness(which)),
+        None => format!("{} didn't take that {name} change.", harness(which)),
     }
 }
 
@@ -424,6 +464,50 @@ mod tests {
             Failure::TurnRunning,
         ];
         for failure in failures {
+            assert_ne!(refused(&failure), ANY, "{failure:?}");
+        }
+    }
+
+    #[test]
+    fn a_session_that_cant_start_or_resume_says_why() {
+        use ensemblr_client::{ResumeProblem, SessionSetting};
+        use ensemblr_core::failure::StartCause;
+        let codex = HarnessId::Codex;
+        let started = |cause| Failure::HarnessStartFailed {
+            harness: codex,
+            cause,
+            detail: None,
+        };
+        assert_eq!(
+            refused(&started(StartCause::NotSignedIn)),
+            "Codex isn't signed in."
+        );
+        assert_eq!(
+            refused(&started(StartCause::Unready { exit: Some(3) })),
+            "Codex exited with status 3 while starting."
+        );
+        let resumed = Failure::ResumeFailed {
+            harness: codex,
+            reason: ResumeProblem::NotFound,
+            detail: None,
+        };
+        assert_eq!(refused(&resumed), "Codex no longer has this conversation.");
+        let change = Failure::ChangeRefused {
+            harness: codex,
+            setting: SessionSetting::Model,
+            detail: None,
+        };
+        assert_eq!(refused(&change), "Codex didn't take that model change.");
+        assert_eq!(
+            super::change_refused(codex, SessionSetting::Model, Some("gpt-x")),
+            "Codex didn't take the model gpt-x."
+        );
+        let silent = Failure::HarnessTimedOut { harness: codex };
+        assert_eq!(refused(&silent), "Codex didn't answer in time. Try again.");
+        let waiting = Failure::NoResetWaiting {
+            session: SessionId::from_uuid(uuid::Uuid::from_u128(1)),
+        };
+        for failure in [change, silent, waiting, resumed] {
             assert_ne!(refused(&failure), ANY, "{failure:?}");
         }
     }

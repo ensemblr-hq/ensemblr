@@ -27,6 +27,7 @@ mod repo_settings;
 mod review;
 mod settings;
 mod settings_scrolled;
+mod setup_errors;
 mod shell;
 mod shortcuts;
 mod sidebar;
@@ -112,6 +113,7 @@ fn scenes() -> Vec<Scene> {
         repo_settings::scenes(),
         onboarding::scenes(),
         fix_scenes::scenes(),
+        setup_errors::scenes(),
         appearance::scenes(),
         palette::scenes(),
         shortcuts::scenes(),

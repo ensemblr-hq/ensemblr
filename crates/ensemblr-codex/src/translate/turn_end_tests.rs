@@ -23,11 +23,17 @@ fn asked_tools(outputs: &[Output]) -> Vec<String> {
         .collect()
 }
 
+/// Checks that approval for a later item with the same ID describes a deletion
+/// and carries no details from the interrupted turn's unfinished file change.
 #[test]
 fn a_file_change_its_turn_left_unfinished_is_forgotten() {
     let mut translator = Translator::new(None, json!({"type": "dangerFullAccess"}));
     translator.attach(THREAD.to_owned(), "gpt-sol".to_owned());
     translator.user_message("tidy up");
+    feed(
+        &mut translator,
+        &json!({"method": "turn/started", "params": {"threadId": THREAD, "turn": {"id": "t"}}}),
+    );
     let item = json!({"type": "fileChange", "id": "patch", "status": "inProgress", "changes": [
         {"path": "/w/new.md", "kind": {"type": "add"}, "diff": "hello\n"},
     ]});
@@ -41,8 +47,6 @@ fn a_file_change_its_turn_left_unfinished_is_forgotten() {
             "turn": {"id": "t", "status": "interrupted"}}}),
     );
 
-    // Asked about later under the same id, it is a change Codex never
-    // described, asked as a delete, not the old turn's write.
     let asked = feed(
         &mut translator,
         &json!({"id": 3, "method": "item/fileChange/requestApproval",

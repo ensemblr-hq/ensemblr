@@ -1,0 +1,2 @@
+{"step":"script","name":"start-unready","version":1,"start_failure":{"cause":"unready","exit":9,"stderr":"Could not finish starting."}}
+{"step":"text","literal":"Ready."}

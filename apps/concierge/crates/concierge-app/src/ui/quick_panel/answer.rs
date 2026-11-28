@@ -118,6 +118,7 @@ impl QuickPanel {
                 Entry::Notice(Notice {
                     text: notice.into(),
                     action: None,
+                    ..Notice::default()
                 }),
             )
         });
@@ -136,6 +137,7 @@ impl QuickPanel {
                     next: None,
                     recoveries: Vec::new(),
                     resets_at: None,
+                    ..Failure::default()
                 }),
             )
         });

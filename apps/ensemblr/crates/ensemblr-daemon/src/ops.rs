@@ -15,10 +15,6 @@ use crate::{
 
 /// The answer to `request`. The connection and [`answer`] route the
 /// subscriptions and later phases' requests first.
-#[expect(
-    clippy::too_many_lines,
-    reason = "one exhaustive match routes the protocol's top-level requests"
-)]
 pub(crate) async fn handle(shared: &Arc<Shared>, request: Request) -> Result<Response, Failure> {
     match request {
         Request::Status
@@ -50,6 +46,10 @@ pub(crate) async fn handle(shared: &Arc<Shared>, request: Request) -> Result<Res
         | Request::CloneProject { .. }
         | Request::RemoveProject { .. }
         | Request::SetPersonalSetting { .. }) => project(shared, request).await,
+        Request::RestartHarness { session } => sessions::restart_harness(shared, session).await,
+        Request::ContinueAtReset { session, on } => {
+            sessions::continue_at_reset(shared, session, on).await
+        }
         Request::ListWorkspaces { project, archived } => {
             Ok(workspaces::list(shared, project, archived))
         }
@@ -70,9 +70,6 @@ pub(crate) async fn handle(shared: &Arc<Shared>, request: Request) -> Result<Res
         Request::SetPinned { workspace, pinned } => {
             workspaces::set_pinned(shared, workspace, pinned)
         }
-        Request::SetBase { workspace, base } => {
-            workspaces::set_base(shared, workspace, &base).await
-        }
         request @ (Request::CutWorktree { .. }
         | Request::MergeWorktree { .. }
         | Request::DiscardWorktree { .. }) => workspaces::children::handle(shared, request).await,
@@ -85,13 +82,9 @@ pub(crate) async fn handle(shared: &Arc<Shared>, request: Request) -> Result<Res
         Request::DeleteUntouchedWorkspace { workspace } => {
             workspaces::delete_untouched(shared, workspace).await
         }
-        Request::WriteScripts { workspace, scripts } => {
-            settings::write_scripts(shared, workspace, &scripts).await
-        }
-        Request::WriteInfisical {
-            workspace,
-            infisical,
-        } => settings::write_infisical(shared, workspace, infisical.as_ref()).await,
+        request @ (Request::SetBase { .. }
+        | Request::WriteScripts { .. }
+        | Request::WriteInfisical { .. }) => workspace_settings(shared, request).await,
         request @ (Request::StartSession(_)
         | Request::SendMessage { .. }
         | Request::InterruptSession { .. }
@@ -120,6 +113,23 @@ pub(crate) async fn handle(shared: &Arc<Shared>, request: Request) -> Result<Res
         | Request::SetBranchName { .. }
         | Request::Metrics
         | Request::ChatTab(_)) => sessions::handle(shared, request).await,
+    }
+}
+
+/// Writes the Workspace settings selected by `request` and returns their response.
+async fn workspace_settings(shared: &Arc<Shared>, request: Request) -> Result<Response, Failure> {
+    match request {
+        Request::SetBase { workspace, base } => {
+            workspaces::set_base(shared, workspace, &base).await
+        }
+        Request::WriteScripts { workspace, scripts } => {
+            settings::write_scripts(shared, workspace, &scripts).await
+        }
+        Request::WriteInfisical {
+            workspace,
+            infisical,
+        } => settings::write_infisical(shared, workspace, infisical.as_ref()).await,
+        _ => Err(Failure::Unsupported),
     }
 }
 

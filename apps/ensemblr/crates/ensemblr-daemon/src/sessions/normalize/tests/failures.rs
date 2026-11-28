@@ -1,9 +1,12 @@
 //! How a turn ends: each failure's code, the cut an interrupt leaves, a
 //! limit that reads as an answer, and the usage and offers along the way.
 
+use ensemblr_core::failure::{CancelledBy, DetailSource, FailureDetail, Limit};
 use ensemblr_core::timeline::{EntryKind, SessionNotice, TurnFailure};
 use ensemblr_harness::build::{self, Ending};
-use ensemblr_harness::{AssistantError, ContentBlock, Event, Init, McpServer, SystemMessage};
+use ensemblr_harness::{
+    AssistantError, ContentBlock, Event, FailureKind, Init, LimitKind, McpServer, SystemMessage,
+};
 use ensemblr_protocol::{ContextUsage, McpServerInfo, SessionState};
 use serde_json::{Map, json};
 
@@ -18,9 +21,10 @@ fn ending(events: Vec<Event>) -> Vec<Change> {
     run(&mut Normalizer::default(), events)
 }
 
-fn failed(failure: TurnFailure) -> [Change; 2] {
+/// Returns the timeline row and state for `failure` with its optional `detail`.
+fn failed(failure: TurnFailure, detail: Option<FailureDetail>) -> [Change; 2] {
     [
-        entry(EntryKind::Failure { failure }, None, None),
+        entry(EntryKind::Failure { failure, detail }, None, None),
         Change::State(SessionState::Failed { failure }),
     ]
 }
@@ -43,7 +47,14 @@ fn each_answer_a_harness_writes_in_place_of_the_models_fails_with_its_code() {
 
     for (error, failure) in cases {
         let changes = ending(vec![failing(error, "API Error: no"), result(false)]);
-        assert_eq!(changes, failed(failure), "{failure:?}");
+        assert_eq!(
+            changes,
+            failed(
+                failure,
+                FailureDetail::new(DetailSource::Provider, "API Error: no", None)
+            ),
+            "{failure:?}"
+        );
     }
 }
 
@@ -62,7 +73,7 @@ fn a_refusal_fails_the_turn_and_keeps_what_the_model_said() {
         incomplete: false,
     };
     assert_eq!(changes[0], entry(said, None, None));
-    assert_eq!(changes[1..], failed(TurnFailure::Refusal));
+    assert_eq!(changes[1..], failed(TurnFailure::Refusal, None));
 }
 
 #[test]
@@ -83,7 +94,17 @@ fn a_result_that_ends_in_an_error_and_says_no_more_fails_as_other() {
         ),
     ]);
 
-    assert_eq!(changes, failed(TurnFailure::Other));
+    assert_eq!(
+        changes,
+        failed(
+            TurnFailure::Other,
+            FailureDetail::new(
+                DetailSource::Harness,
+                "Pi couldn't start the turn: No API key found",
+                None
+            )
+        )
+    );
 }
 
 #[test]
@@ -155,7 +176,14 @@ fn an_interrupt_seals_the_text_being_written_as_cut_off() {
         changes,
         [
             entry(cut, None, Some(0)),
-            entry(EntryKind::Failure { failure }, None, None),
+            entry(
+                EntryKind::Failure {
+                    failure,
+                    detail: None,
+                },
+                None,
+                None
+            ),
             Change::State(SessionState::Idle),
         ]
     );
@@ -281,7 +309,17 @@ fn a_compaction_is_a_notice_and_a_new_reading() {
     let changes = run(&mut normalizer, vec![Event::Assistant(answer), boundary]);
 
     let notice = SessionNotice::Compacted;
-    assert_eq!(changes[1], entry(EntryKind::Notice { notice }, None, None));
+    assert_eq!(
+        changes[1],
+        entry(
+            EntryKind::Notice {
+                notice,
+                detail: None,
+            },
+            None,
+            None
+        )
+    );
     assert!(
         matches!(&changes[2], Change::Usage(context) if context.used == 19_848),
         "{changes:?}"
@@ -359,10 +397,401 @@ fn a_submitted_plans_turn_ends_with_its_notice_not_a_failure() {
         assert_eq!(
             changes,
             [
-                entry(EntryKind::Notice { notice }, None, None),
+                entry(
+                    EntryKind::Notice {
+                        notice,
+                        detail: None,
+                    },
+                    None,
+                    None
+                ),
                 Change::State(SessionState::Idle),
             ],
             "{completed}"
         );
     }
+}
+
+/// Builds a failure of `kind` with the provider's `text` and status.
+fn classified(kind: FailureKind, text: &str) -> Event {
+    Event::Failure(ensemblr_harness::HarnessFailure {
+        kind,
+        text: Some(text.to_owned()),
+        http_status: Some(529),
+    })
+}
+
+#[test]
+fn the_first_classified_failure_wins_over_a_legacy_answer() {
+    let changes = ending(vec![
+        failing(AssistantError::RateLimit, "legacy"),
+        classified(FailureKind::ProviderUnavailable, "provider overloaded"),
+        classified(FailureKind::Other, "result error"),
+        result(false),
+    ]);
+
+    assert!(
+        matches!(
+            changes.as_slice(),
+            [Change::Entry {
+                kind: EntryKind::Failure {
+                    failure: TurnFailure::ProviderUnavailable,
+                    detail: Some(detail),
+                },
+                ..
+            }, Change::State(SessionState::Failed { failure: TurnFailure::ProviderUnavailable })]
+            if detail.text == "provider overloaded" && detail.http_status == Some(529)
+        ),
+        "{changes:?}"
+    );
+}
+
+#[test]
+fn each_classified_failure_has_its_own_timeline_code() {
+    let cases = [
+        (FailureKind::NotSignedIn, TurnFailure::NotSignedIn),
+        (FailureKind::AccountBlocked, TurnFailure::AccountBlocked),
+        (FailureKind::Billing, TurnFailure::Billing),
+        (
+            FailureKind::RateLimit,
+            TurnFailure::RateLimit { resets_at: None },
+        ),
+        (
+            FailureKind::ProviderUnavailable,
+            TurnFailure::ProviderUnavailable,
+        ),
+        (FailureKind::Disconnected, TurnFailure::Disconnected),
+        (FailureKind::InvalidRequest, TurnFailure::InvalidRequest),
+        (FailureKind::ModelUnavailable, TurnFailure::ModelUnavailable),
+        (FailureKind::ContextFull, TurnFailure::ContextFull),
+        (FailureKind::Refusal, TurnFailure::Refusal),
+        (FailureKind::Other, TurnFailure::Other),
+        (
+            FailureKind::Limit(LimitKind::Output),
+            TurnFailure::LimitReached {
+                limit: Limit::Output,
+            },
+        ),
+        (
+            FailureKind::Limit(LimitKind::Turns),
+            TurnFailure::LimitReached {
+                limit: Limit::Turns,
+            },
+        ),
+        (
+            FailureKind::Limit(LimitKind::Spend),
+            TurnFailure::LimitReached {
+                limit: Limit::Spend,
+            },
+        ),
+        (
+            FailureKind::Limit(LimitKind::Attempts),
+            TurnFailure::LimitReached {
+                limit: Limit::Attempts,
+            },
+        ),
+        (
+            FailureKind::Cancelled { by_hook: true },
+            TurnFailure::Cancelled {
+                by: CancelledBy::Hook,
+            },
+        ),
+        (
+            FailureKind::Cancelled { by_hook: false },
+            TurnFailure::Cancelled {
+                by: CancelledBy::Harness,
+            },
+        ),
+    ];
+    for (kind, failure) in cases {
+        assert_eq!(
+            ending(vec![classified(kind, "failure"), result(false)]),
+            failed(
+                failure,
+                FailureDetail::new(DetailSource::Provider, "failure", Some(529))
+            ),
+        );
+    }
+}
+
+#[test]
+fn a_classified_account_limit_after_work_keeps_its_words_once() {
+    for kind in [FailureKind::RateLimit, FailureKind::Billing] {
+        for legacy in [false, true] {
+            let text = "Account limit reached";
+            let error = if kind == FailureKind::Billing {
+                AssistantError::BillingError
+            } else {
+                AssistantError::RateLimit
+            };
+            let mut events = vec![
+                assistant(vec![tool_use("call-1", "Read", json!({}))], None),
+                classified(kind, text),
+            ];
+            if legacy {
+                events.push(failing(error.clone(), "legacy account limit"));
+                events.push(failing(error, "duplicate account limit"));
+            }
+            events.push(result(false));
+            let changes = ending(events);
+
+            assert_eq!(
+                changes.get(1..),
+                Some(
+                    [
+                        entry(
+                            EntryKind::Text {
+                                text: text.to_owned(),
+                                incomplete: false
+                            },
+                            None,
+                            None
+                        ),
+                        Change::State(SessionState::Idle),
+                    ]
+                    .as_slice()
+                ),
+            );
+        }
+    }
+}
+
+#[test]
+fn a_plan_submission_or_stop_takes_precedence_over_a_classified_failure() {
+    for submitted in [false, true] {
+        let mut normalizer = Normalizer::default();
+        normalizer.interrupting();
+        if submitted {
+            normalizer.plan_submitted();
+        }
+        let changes = run(
+            &mut normalizer,
+            vec![classified(FailureKind::Other, "failed"), result(false)],
+        );
+        let kind = if submitted {
+            EntryKind::Notice {
+                notice: SessionNotice::PlanSubmitted,
+                detail: None,
+            }
+        } else {
+            EntryKind::Failure {
+                failure: TurnFailure::Interrupted,
+                detail: None,
+            }
+        };
+        assert_eq!(
+            changes,
+            [entry(kind, None, None), Change::State(SessionState::Idle)]
+        );
+    }
+}
+
+#[test]
+fn classified_details_keep_status_and_mask_workspace_values_before_the_cap() {
+    let mut normalizer = Normalizer::default();
+    normalizer.set_redactor(ensemblr_core::terminal::Redactor::with(vec![(
+        "API_KEY".to_owned(),
+        b"sk-example-secret".to_vec(),
+    )]));
+    let text = format!("\x1b[31m sk-example-secret {}\x1b[0m", "é".repeat(4096));
+    let changes = run(
+        &mut normalizer,
+        vec![classified(FailureKind::Other, &text), result(false)],
+    );
+
+    assert!(
+        matches!(
+            changes.first(),
+            Some(Change::Entry { kind: EntryKind::Failure { detail: Some(detail), .. }, .. })
+            if detail.http_status == Some(529)
+                && detail.text.starts_with("[redacted:API_KEY] ")
+                && !detail.text.contains("sk-example-secret")
+                && !detail.text.contains('\x1b')
+                && detail.text.len() <= 4096
+                && detail.cut
+        ),
+        "{changes:?}"
+    );
+}
+
+#[test]
+fn a_classified_failure_keeps_an_http_status_even_without_text() {
+    let changes = ending(vec![classified(FailureKind::Other, " "), result(false)]);
+    let detail = FailureDetail {
+        source: DetailSource::Provider,
+        text: String::new(),
+        http_status: Some(529),
+        cut: false,
+    };
+    assert_eq!(changes, failed(TurnFailure::Other, Some(detail)));
+}
+
+/// Reports the named `window` at `status`, with its proposed `reset`.
+fn rate_limit(window: &str, status: &str, reset: Option<i64>) -> Event {
+    Event::RateLimit(ensemblr_harness::RateLimit {
+        status: status.to_owned(),
+        resets_at: reset,
+        window: Some(window.to_owned()),
+        utilization: None,
+        extra: Map::new(),
+    })
+}
+
+#[test]
+fn a_rate_limit_uses_only_an_unambiguous_rejected_window_from_its_turn() {
+    let five_hour = || rate_limit("five_hour", "rejected", Some(500));
+    let cases = [
+        (
+            vec![five_hour(), rate_limit("week", "allowed", Some(900))],
+            Some(500),
+        ),
+        (vec![rate_limit("week", "allowed_warning", Some(900))], None),
+        (
+            vec![five_hour(), rate_limit("week", "rejected", Some(900))],
+            None,
+        ),
+        (
+            vec![five_hour(), rate_limit("five_hour", "allowed", Some(900))],
+            None,
+        ),
+        (
+            vec![five_hour(), rate_limit("five_hour", "rejected", None)],
+            None,
+        ),
+        (vec![five_hour(), result(true)], None),
+    ];
+    for (mut events, reset) in cases {
+        events.extend([classified(FailureKind::RateLimit, "limited"), result(false)]);
+        assert_eq!(
+            ending(events).last(),
+            Some(&Change::State(SessionState::Failed {
+                failure: TurnFailure::RateLimit { resets_at: reset },
+            })),
+        );
+    }
+}
+
+#[test]
+fn a_legacy_limit_after_work_can_be_followed_by_a_failure() {
+    let changes = ending(vec![
+        assistant(vec![tool_use("call-1", "Read", json!({}))], None),
+        failing(AssistantError::RateLimit, "account limit"),
+        failing(AssistantError::AuthenticationFailed, "sign-in expired"),
+        result(false),
+    ]);
+
+    assert!(
+        matches!(
+            changes.get(1..),
+            Some([
+                Change::Entry { kind: EntryKind::Text { text, .. }, .. },
+                Change::Entry { kind: EntryKind::Failure { failure: TurnFailure::NotSignedIn, .. }, .. },
+                Change::State(SessionState::Failed { failure: TurnFailure::NotSignedIn }),
+            ]) if text == "account limit"
+        ),
+        "{changes:?}"
+    );
+}
+
+#[test]
+fn a_limit_after_work_with_only_http_status_leaves_no_empty_text() {
+    let changes = ending(vec![
+        assistant(vec![tool_use("call-1", "Read", json!({}))], None),
+        classified(FailureKind::RateLimit, " "),
+        result(false),
+    ]);
+    assert_eq!(
+        changes.get(1..),
+        Some([Change::State(SessionState::Idle)].as_slice())
+    );
+}
+
+#[test]
+fn a_final_failure_supplies_missing_http_status_without_replacing_the_first_failure() {
+    let changes = ending(vec![
+        Event::Failure(ensemblr_harness::HarnessFailure {
+            kind: FailureKind::ProviderUnavailable,
+            text: Some("provider overloaded".to_owned()),
+            http_status: None,
+        }),
+        classified(FailureKind::Other, "generic execution error"),
+        result(false),
+    ]);
+
+    assert_eq!(
+        changes,
+        failed(
+            TurnFailure::ProviderUnavailable,
+            FailureDetail::new(DetailSource::Provider, "provider overloaded", Some(529)),
+        ),
+    );
+}
+
+/// Checks that a classified late limit leaves the later sign-in failure visible.
+#[test]
+fn a_classified_limit_after_work_can_be_followed_by_a_failure() {
+    let changes = ending(vec![
+        assistant(vec![tool_use("call-1", "Read", json!({}))], None),
+        classified(FailureKind::RateLimit, "account limit"),
+        classified(FailureKind::NotSignedIn, "sign-in expired"),
+        result(false),
+    ]);
+
+    assert_eq!(
+        changes.last(),
+        Some(&Change::State(SessionState::Failed {
+            failure: TurnFailure::NotSignedIn,
+        }))
+    );
+}
+
+/// Checks that Codex quota buckets with the same duration stay distinct.
+#[test]
+fn codex_quota_buckets_with_the_same_duration_have_distinct_resets() {
+    let quota = |bucket: &str, status: &str, reset| {
+        let Event::RateLimit(mut report) = rate_limit("five_hour", status, Some(reset)) else {
+            unreachable!()
+        };
+        report.extra.insert(
+            "window_identity".to_owned(),
+            json!(format!("{bucket}:primary")),
+        );
+        Event::RateLimit(report)
+    };
+    for (status, reset) in [("allowed", Some(500)), ("rejected", None)] {
+        let changes = ending(vec![
+            quota("codex", "rejected", 500),
+            quota("another", status, 900),
+            classified(FailureKind::RateLimit, "limited"),
+            result(false),
+        ]);
+        assert_eq!(
+            changes.last(),
+            Some(&Change::State(SessionState::Failed {
+                failure: TurnFailure::RateLimit { resets_at: reset },
+            })),
+        );
+    }
+}
+
+/// Checks that one secret split by controls is masked even across the detail cap.
+#[test]
+fn classified_detail_masks_a_split_secret_across_the_cap() {
+    let mut normalizer = Normalizer::default();
+    normalizer.set_redactor(ensemblr_core::terminal::Redactor::with(vec![(
+        "KEY".to_owned(),
+        b"sk-example-secret".to_vec(),
+    )]));
+    let prefix = "x".repeat(ensemblr_core::failure::DETAIL_MAX - 5);
+    let text = format!("{prefix}sk-example\x1b[0m-secret");
+    let changes = run(
+        &mut normalizer,
+        vec![classified(FailureKind::Other, &text), result(false)],
+    );
+
+    assert!(matches!(
+        changes.first(),
+        Some(Change::Entry { kind: EntryKind::Failure { detail: Some(detail), .. }, .. })
+            if detail.text.ends_with("[reda") && detail.cut
+    ));
 }

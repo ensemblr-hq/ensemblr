@@ -1,5 +1,6 @@
 //! The live background work and goal a Session reports.
 
+use ensemblr_core::failure::FailureDetail;
 use serde::{Deserialize, Serialize};
 
 pub use ensemblr_core::harness_activity::{
@@ -38,6 +39,37 @@ pub struct SessionActivity {
     pub capabilities: SessionCapabilities,
     /// The Harness lost contact and the last reported activity may have changed.
     pub stale: bool,
+    /// The current transient status, if any.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub status: Option<LiveStatus>,
+}
+
+/// What the Harness is doing while a turn runs without new model output.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "status", rename_all = "snake_case")]
+pub enum LiveStatus {
+    /// The Harness is retrying a request.
+    Retrying {
+        /// The current attempt, if reported.
+        #[serde(default)]
+        attempt: Option<u32>,
+        /// The maximum attempts, if reported.
+        #[serde(default)]
+        max_attempts: Option<u32>,
+        /// The time of the next attempt in milliseconds since the Unix epoch.
+        #[serde(default)]
+        next_at: Option<i64>,
+        /// The most recent error, if reported.
+        #[serde(default)]
+        detail: Option<FailureDetail>,
+    },
+    /// The Harness is compacting its context.
+    Compacting,
+    /// The Harness has gone silent during a turn.
+    Unresponsive {
+        /// The time of the last Harness event in milliseconds since the Unix epoch.
+        since: i64,
+    },
 }
 
 /// A background task and the daemon's latest stop problem, if any.

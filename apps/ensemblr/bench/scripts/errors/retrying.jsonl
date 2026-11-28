@@ -1,0 +1,3 @@
+{"step":"retry","attempt":2,"max_attempts":10,"delay_ms":500,"text":"The provider is busy.","http_status":529}
+{"step":"pause","ms":500}
+{"step":"text","literal":"Recovered."}

@@ -137,9 +137,17 @@ fn open_in_menu(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
 }
 
 /// The footer's health popover with the setup rollup: GitHub signed out,
-/// the keyring's warning, and Open Diagnostics.
+/// the keyring's warning, and Open Diagnostics, with Codex's models
+/// unreadable.
 fn footer_setup_popover(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
-    let (_, main) = window_with_targets(chrome, window, cx);
+    let (app, main) = window_with_targets(chrome, window, cx);
+    app.update(cx, |app, _| {
+        app.fold(crate::state::app::Feed::Event(
+            ensemblr_client::WorkspacesEvent::HarnessesChanged(
+                super::setup_errors::unreadable_harnesses(),
+            ),
+        ));
+    });
     health_open(main, cx)
 }
 

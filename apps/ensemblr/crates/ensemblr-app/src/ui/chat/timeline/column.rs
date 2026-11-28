@@ -54,6 +54,14 @@ pub(super) fn column(
         })),
         restore: Some(on(timeline, restore)),
         recover: Some(recover(timeline)),
+        act: Some(Rc::new(|_, window, cx| {
+            let connectors = Recover {
+                recovery: Recovery::OpenConnectors,
+                turn: 0,
+                echo: None,
+            };
+            window.dispatch_action(Box::new(connectors), cx);
+        })),
         file: Some(file(timeline)),
         text: Some(text::drawing(timeline.clone())),
         slot: Some(text::slot(timeline.clone())),
@@ -171,6 +179,15 @@ fn recover(timeline: &WeakEntity<SessionTimeline>) -> OnChoice {
             else {
                 return;
             };
+            if let Some(on) = continue_press(choice) {
+                SessionTimeline::set_continue_at_reset(&timeline, on, cx);
+                return;
+            }
+            if let Some(recovery) = Recovery::of_id(choice)
+                && super::recover::run(recovery, &timeline, window, cx)
+            {
+                return;
+            }
             if let Some(mode) = mode_of_id(choice) {
                 let workspace = row::workspace(timeline.read(cx), cx);
                 if let (Some(app), Some(workspace)) = (row::app(cx), workspace) {
@@ -193,6 +210,16 @@ fn recover(timeline: &WeakEntity<SessionTimeline>) -> OnChoice {
             }
         },
     )
+}
+
+/// Whether `choice` is the Continue at reset switch turned on, off, or
+/// neither.
+fn continue_press(choice: &SharedString) -> Option<bool> {
+    match choice.as_ref() {
+        ensemblr_ui::timeline::CONTINUE_AT_RESET_ON => Some(true),
+        ensemblr_ui::timeline::CONTINUE_AT_RESET_OFF => Some(false),
+        _ => None,
+    }
 }
 
 /// A prompt's file chip or stored text's card, sent or on its way, with a

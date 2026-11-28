@@ -75,8 +75,9 @@ pub use error::{CliError, LocateError, SessionError, StartError};
 pub use event::{
     AssistantError, AssistantMessage, BRANCH_POINT, Background, BackgroundEnded, BackgroundKind,
     BackgroundOutcome, BackgroundOutput, BackgroundStarted, BackgroundStatus, BackgroundTask,
-    CommandOutput, ContentBlock, Delta, Event, Goal, GoalChange, GoalStatus, IMAGE_NOTE, Init,
-    McpServer, Message, MessageDelta, PartialMessage, RateLimit, ResultSubtype, StreamEvent,
+    CommandOutput, CompactionPhase, ContentBlock, Delta, Event, FailureKind, Goal, GoalChange,
+    GoalStatus, HarnessFailure, HarnessWarning, HarnessWarningSource, IMAGE_NOTE, Init, LimitKind,
+    McpServer, Message, MessageDelta, PartialMessage, RateLimit, ResultSubtype, Retry, StreamEvent,
     SystemMessage, TOOL_GATE_HOLD, TOOL_GATE_TIMEOUT, TaskUsage, TurnResult, UserContent,
     UserMessage, image_note, result_image, starts_subagent,
 };

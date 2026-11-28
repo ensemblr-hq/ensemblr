@@ -73,8 +73,27 @@ pub(crate) fn label(summary: Option<&SessionSummary>) -> &str {
         .unwrap_or(NEW_CHAT)
 }
 
-/// A tab's tooltip: Harness · model · level · context.
+/// A tab's tooltip: what failed, and when a Continue at reset sends, ahead
+/// of Harness · model · level · context.
 pub(crate) fn tooltip(summary: &SessionSummary) -> String {
+    let facts = facts_line(summary);
+    let Some(said) = crate::model::chat::tabs::said(summary) else {
+        return facts;
+    };
+    let said = summary.continue_at.map_or_else(
+        || said.to_owned(),
+        |armed| {
+            armed_line(
+                said,
+                &ensemblr_ui::clock::time_of_day(armed.at.unsigned_abs()),
+            )
+        },
+    );
+    format!("{said}\n{facts}")
+}
+
+/// Harness · model · level · context.
+fn facts_line(summary: &SessionSummary) -> String {
     let mut parts = vec![harness(summary.harness).to_owned()];
     parts.extend(summary.model.clone());
     parts.extend(summary.thinking.map(|thinking| level(thinking).to_owned()));
@@ -121,17 +140,20 @@ pub(crate) fn needs_you(workspace: &str, question: bool) -> String {
     }
 }
 
-/// A Session whose turn failed.
+/// A Session whose turn failed: the code's phrase and where.
 pub(crate) fn failed(workspace: &str, failure: TurnFailure) -> String {
-    let what = match failure {
-        TurnFailure::RateLimit { .. } => "Hit a rate limit",
-        TurnFailure::Billing => "Stopped on billing",
-        TurnFailure::NotSignedIn => "Isn't signed in",
-        TurnFailure::Refusal => "Declined",
-        TurnFailure::Interrupted => "Was stopped",
-        TurnFailure::Crash { .. } | TurnFailure::Disconnected | TurnFailure::Other => "Failed",
-    };
-    format!("{what} in {workspace}")
+    format!("{} in {workspace}", super::problems::phrase(failure))
+}
+
+/// A Session whose Harness went silent during a turn: where.
+pub(crate) fn not_responding(workspace: &str) -> String {
+    format!("Not responding in {workspace}")
+}
+
+/// A tab's tooltip while a Continue at reset is armed: `said` and when
+/// (`time`, a clock time the caller formats) it sends.
+fn armed_line(said: &str, time: &str) -> String {
+    format!("{said} · {}", super::problems::tooltip_continues(time))
 }
 
 pub(crate) const CLOSE_QUESTION: &str = "Close this tab?";

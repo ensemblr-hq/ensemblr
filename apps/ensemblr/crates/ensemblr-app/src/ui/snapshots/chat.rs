@@ -9,6 +9,7 @@ pub(super) mod code;
 mod code_themes;
 pub(super) mod composer;
 pub(crate) mod fixtures;
+mod harness_errors;
 mod picker;
 mod rich;
 mod tabs;
@@ -24,6 +25,7 @@ pub(super) fn scenes() -> Vec<Scene> {
         activity_rows::scenes(),
         rich::scenes(),
         code_themes::scenes(),
+        harness_errors::scenes(),
         composer::scenes(),
         picker::scenes(),
         tabs::scenes(),

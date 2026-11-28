@@ -261,7 +261,7 @@ pub(super) fn failed(origin: &Origin, failure: &Failure) -> Envelope {
             "No Harness here runs `{model}`. {} lists the models you may use.",
             tool(origin, "list_models")
         )),
-        Failure::HarnessUnavailable { harness } | Failure::HarnessStartFailed { harness } => {
+        Failure::HarnessUnavailable { harness } | Failure::HarnessStartFailed { harness, .. } => {
             not_found(format!(
                 "{} isn't available on this machine now. Pick a model of another Harness from {}.",
                 harness.word(),

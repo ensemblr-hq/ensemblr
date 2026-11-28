@@ -249,10 +249,7 @@ pub(super) async fn branch(
             abandon(shared, fork.workspace, id, &feed)?;
             return Err(match error {
                 StartError::BranchUnsupported => Failure::BranchUnsupported { harness },
-                error => {
-                    tracing::warn!(%session, harness = harness.word(), %error, "a branch didn't start");
-                    Failure::HarnessStartFailed { harness }
-                }
+                error => open::start_failed(shared, fork.workspace, harness, &error),
             });
         }
     };

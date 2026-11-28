@@ -136,6 +136,12 @@ pub(crate) fn sign_in_again(harness: HarnessId, runs: &[FixRun]) -> Option<Plan>
     })
 }
 
+/// The command that signs `harness` in, for the user to run themselves.
+/// `None` for a Harness with no sign-in of its own.
+pub(crate) fn sign_in_command(harness: HarnessId) -> Option<&'static str> {
+    sign_in_ways(harness).map(|(_, copy)| copy)
+}
+
 /// The Sign-in ways of a Harness the daemon runs, for a Harness that is
 /// signed in already: the report offers no Fix then, so the app names them,
 /// from the same place the daemon's offer does.

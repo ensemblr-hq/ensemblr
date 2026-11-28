@@ -25,6 +25,8 @@ pub(crate) mod empty;
 mod ignored;
 mod menu;
 mod pictures;
+mod recover;
+mod resets;
 pub(crate) mod row;
 mod text;
 
@@ -198,6 +200,7 @@ impl TimelineView {
             turns_flipped: timeline.toggled_turns(),
             branch: timeline.branch(),
             ignored: self.ignored.files(),
+            resets: resets::facts(timeline, cx),
         };
         let mut built = lines::build(timeline.rows(), &facts);
         let tab_revision = built.control_tabs_revision(store);

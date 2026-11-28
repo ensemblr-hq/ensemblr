@@ -166,6 +166,9 @@ pub(crate) struct SessionTimeline {
     revision: u64,
     /// The prompt a Session branch was last asked from, and where it is.
     branch: Option<(TimelineSeq, ensemblr_ui::timeline::BranchState)>,
+    /// Why the daemon refused the last press of the Continue at reset
+    /// switch, said in the failure row until the next press.
+    pub(super) continue_refused: Option<String>,
     /// The view sits at the newest entry, and follows the stream.
     following: bool,
     /// Rows that arrived below the view while it didn't follow.
@@ -331,6 +334,7 @@ impl SessionTimeline {
             toggled_turns: HashSet::new(),
             revision: 0,
             branch: None,
+            continue_refused: None,
             following: true,
             below: 0,
             window: Window::default(),
@@ -391,6 +395,16 @@ impl SessionTimeline {
         self.session
     }
 
+    /// Counts a change to what the rows show that the timeline didn't fold.
+    pub(super) const fn bump(&mut self) {
+        self.revision += 1;
+    }
+
+    /// Why the daemon refused the last Continue at reset press, if it did.
+    pub(crate) fn continue_refused(&self) -> Option<&str> {
+        self.continue_refused.as_deref()
+    }
+
     /// Its Session's summary, once the subscription opened.
     pub(crate) const fn summary(&self) -> Option<&SessionSummary> {
         self.summary.as_ref()
@@ -407,6 +421,22 @@ impl SessionTimeline {
         let detail = Box::new(detail);
         self.take_changes(vec![SessionChange::Detail { detail }], cx);
         cx.notify();
+    }
+
+    /// Shows `rows` in a window with newer entries after it, as a page
+    /// scrolled back from the feed's end does.
+    #[cfg(test)]
+    pub(crate) fn show_detached_rows(&mut self, rows: Vec<Row>) {
+        self.rows = rows;
+        self.window = Window::open(Vec::new(), false, true).0;
+    }
+
+    /// Whether the rows hold the Session's newest entry: the window is
+    /// attached to the feed's end, or a fixture stands for it. The summary
+    /// doesn't name the newest turn, so a row can claim to be the latest
+    /// only while this holds.
+    pub(crate) fn holds_newest(&self) -> bool {
+        self.fixed.is_some() || self.window.attached()
     }
 
     /// Its rows, in the list's order.
@@ -468,7 +498,9 @@ impl SessionTimeline {
             .or(self.known)
             .is_some_and(|state| crate::model::workspaces::in_turn(&state))
     }
+}
 
+impl SessionTimeline {
     /// Opens or folds the work line of the settled turn `turn`.
     pub(crate) fn toggle_turn(&mut self, turn: u32, cx: &mut Context<'_, Self>) {
         if !self.toggled_turns.remove(&turn) {

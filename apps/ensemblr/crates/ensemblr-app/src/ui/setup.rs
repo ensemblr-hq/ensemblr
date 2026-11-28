@@ -27,7 +27,7 @@ use gpui::{
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::notification::Notification;
-use gpui_component::{ActiveTheme as _, WindowExt as _, h_flex, v_flex};
+use gpui_component::{ActiveTheme as _, Disableable as _, WindowExt as _, h_flex, v_flex};
 
 use crate::command::settings::OpenSettingsPane;
 use crate::model::fix_row;
@@ -56,9 +56,23 @@ fn mark(state: &CheckState, cx: &App) -> AnyElement {
     status_mark(mark, cx).into_any_element()
 }
 
+/// Whether `check` is a Harness's probe that failed because its models
+/// couldn't be read, which the daemon words as a timeout.
+pub(crate) fn models_unreadable(check: &Check, cx: &App) -> bool {
+    let (CheckId::Harness(harness), CheckState::Failed(_) | CheckState::Warning(_)) =
+        (check.id, &check.state)
+    else {
+        return false;
+    };
+    Prefs::get(cx).is_some_and(|prefs| prefs.setup.read(cx).models_unreadable(harness, cx))
+}
+
 /// What the line under a check's name says: the problem, else its facts,
 /// else what passing means.
-fn line(check: &Check) -> String {
+fn line(check: &Check, cx: &App) -> String {
+    if models_unreadable(check, cx) {
+        return words::MODELS_UNREADABLE.to_owned();
+    }
     match &check.state {
         CheckState::Warning(problem) | CheckState::Failed(problem) => words::problem(problem),
         CheckState::Pending => words::pending(check.id).to_owned(),
@@ -113,9 +127,21 @@ pub(crate) fn check_row_in_step(check: &Check, own: bool, cx: &App) -> AnyElemen
     row(check, false, false, own, cx)
 }
 
+/// One check's row: its mark, name, state pill, Check again and what to do
+/// next. `dimmed` draws a Harness that is optional because another is
+/// ready: only its mark and name dim, in the neutral tone. A check that
+/// passes, or an optional service left unconnected, keeps a grey mark and
+/// never a red one. `own_retry` puts the Check again on the name's line, so
+/// the column under it, the command well included, runs the row's full
+/// width; a Ready row has nothing to check again for. A Harness whose models
+/// couldn't be read still starts with a known model, so its pill and grey
+/// mark are quiet, as the footer shows it. `own` is whether the row is for
+/// this computer's Environment. Returns the row.
 fn row(check: &Check, dimmed: bool, own_retry: bool, own: bool, cx: &App) -> AnyElement {
-    // Optional because another Harness is ready: what it is, neutral.
-    let (tone, state) = if dimmed {
+    let unreadable = models_unreadable(check, cx);
+    let (tone, state) = if unreadable {
+        (PillTone::Neutral, words::MODELS_UNREADABLE_STATE)
+    } else if dimmed {
         (PillTone::Neutral, words::stand_in_state(&check.state))
     } else {
         let tone = match check.state {
@@ -131,7 +157,6 @@ fn row(check: &Check, dimmed: bool, own_retry: bool, own: bool, cx: &App) -> Any
         .w_full()
         .items_start()
         .gap_2()
-        // On the card's inset, as every other group's rows.
         .px(px(ensemblr_ui::space::CARD))
         .py_2()
         .child(
@@ -139,13 +164,13 @@ fn row(check: &Check, dimmed: bool, own_retry: bool, own: bool, cx: &App) -> Any
                 .flex_none()
                 .pt(px(4.))
                 .when(dimmed, |mark| mark.opacity(DIMMED))
-                .child(if dimmed || crate::model::setup::not_connected(&check.state) {
-                    // An optional Harness's mark, or an optional service's
-                    // left unconnected, stays grey, never red.
-                    mark(&CheckState::Pending, cx)
-                } else {
-                    mark(&check.state, cx)
-                }),
+                .child(
+                    if dimmed || unreadable || crate::model::setup::not_connected(&check.state) {
+                        mark(&CheckState::Pending, cx)
+                    } else {
+                        mark(&check.state, cx)
+                    },
+                ),
         )
         .child(
             v_flex()
@@ -171,12 +196,10 @@ fn row(check: &Check, dimmed: bool, own_retry: bool, own: bool, cx: &App) -> Any
                                 )
                                 .child(pill(tone, state, cx)),
                         )
-                        // On the name's line, so the column under it, the
-                        // command well included, runs the row's full width;
-                        // a Ready row has nothing to check again for.
-                        .when(own_retry && check.state != CheckState::Passed, |head| {
-                            head.children(retry(check))
-                        }),
+                        .when(
+                            own_retry && (check.state != CheckState::Passed || unreadable),
+                            |head| head.children(retry(check)),
+                        ),
                 )
                 .child(what_next(check, None, own, cx)),
         )
@@ -184,15 +207,17 @@ fn row(check: &Check, dimmed: bool, own_retry: bool, own: bool, cx: &App) -> Any
 }
 
 /// A check's line under its name, the command a fix offers and the fixes'
-/// buttons: what to do about it.
+/// buttons: what to do about it. `heading` is the pill text of a card whose
+/// heading already says the state: a line that only repeats it says nothing
+/// more and is left out. An Install or Sign-in started by a button is
+/// followed here, and a command to run shows itself with what to do after.
+/// `own` is whether the check is for this computer's Environment.
 fn what_next(check: &Check, heading: Option<&str>, own: bool, cx: &App) -> gpui::Div {
     let plan = fix_row::plan(check, &runs(cx), own);
     let replaced = fix_controls::replaces_buttons(&plan);
     let failing = matches!(check.state, CheckState::Failed(_) | CheckState::Warning(_));
     let (id, key) = (check.id, format!("{:?}", check.id));
-    let line = line(check);
-    // A line that only repeats the heading's pill ("Not signed in.") says
-    // nothing more.
+    let line = line(check, cx);
     let repeats = heading.is_some_and(|heading| line.trim_end_matches('.') == heading);
     v_flex()
         .w_full()
@@ -205,9 +230,8 @@ fn what_next(check: &Check, heading: Option<&str>, own: bool, cx: &App) -> gpui:
                     .child(line),
             )
         })
-        // Install and Sign-in, started by a button and followed here.
+        .children(models_unreadable_hint(check, cx))
         .children(fix_controls::controls(&plan, &key, cx))
-        // A command to run shows itself, with what to do after.
         .when(failing && !replaced, |column| {
             column.children(check.fixes.iter().find_map(|fix| match fix {
                 Fix::Copy { command }
@@ -257,6 +281,42 @@ pub(crate) fn retry(check: &Check) -> Option<AnyElement> {
     })
 }
 
+/// A Harness whose models couldn't be read: the line on what Check again
+/// does, for a row that has the refresh icon at its right. None for any
+/// other check.
+pub(crate) fn models_unreadable_hint(check: &Check, cx: &App) -> Option<AnyElement> {
+    models_unreadable(check, cx).then(|| {
+        div()
+            .text_small()
+            .text_color(cx.theme().muted_foreground)
+            .child(words::MODELS_UNREADABLE_NEXT)
+            .into_any_element()
+    })
+}
+
+/// A Harness whose models couldn't be read: the line on what Check again
+/// does and its labelled button, for a card with no refresh icon of its own.
+/// None for any other check.
+pub(crate) fn models_unreadable_recovery(check: &Check, cx: &App) -> Option<AnyElement> {
+    let hint = models_unreadable_hint(check, cx)?;
+    let id = check.id;
+    Some(
+        v_flex()
+            .gap_1()
+            .items_start()
+            .child(hint)
+            .child(
+                Button::new(SharedString::from(format!("retry-{id:?}")))
+                    .outline()
+                    .dense()
+                    .label(words::RETRY)
+                    .disabled(check.state == CheckState::Running)
+                    .on_click(move |_, _, cx| recheck(id, cx)),
+            )
+            .into_any_element(),
+    )
+}
+
 /// Check all again: every check of `checks` runs again; it spins while any
 /// one runs.
 pub(crate) fn check_all(checks: &[Check]) -> AnyElement {
@@ -281,8 +341,53 @@ pub(crate) fn check_recovery(check: &Check, heading: &str, own: bool, cx: &App) 
 
 /// What a Harness's Sign-in again shows under its tab's head.
 pub(crate) fn sign_in_again(harness: HarnessId, cx: &App) -> Option<AnyElement> {
+    sign_in_again_as(harness, false, cx)
+}
+
+/// [`sign_in_again`] with its main way the primary button when `primary`:
+/// for the start block of a signed-out Session, where it is the one thing
+/// to do.
+pub(crate) fn sign_in_again_as(harness: HarnessId, primary: bool, cx: &App) -> Option<AnyElement> {
     let plan = fix_row::sign_in_again(harness, &runs(cx))?;
-    fix_controls::controls(&plan, &format!("again-{harness:?}"), cx)
+    fix_controls::controls_for(&plan, &format!("again-{harness:?}"), primary, cx)
+}
+
+/// The name of the other Environment that holds `workspace`, when it isn't
+/// this computer's: where its Harness's sign-in has to happen.
+pub(crate) fn environment_elsewhere(
+    workspace: ensemblr_core::WorkspaceId,
+    cx: &App,
+) -> Option<String> {
+    let app = crate::ui::chat::timeline::row::app(cx)?;
+    let app = app.read(cx);
+    let env = app.key(workspace).env;
+    app.environment_choices()
+        .into_iter()
+        .find(|choice| choice.id == env && !choice.own)
+        .map(|choice| choice.name)
+}
+
+/// `harness`'s sign-in for a Workspace on `environment`: the command to run
+/// there, since this computer's Sign in would sign in the wrong Machine.
+/// `None` for a Harness with no sign-in of its own.
+pub(crate) fn sign_in_on(harness: HarnessId, environment: &str, cx: &App) -> Option<AnyElement> {
+    let command = fix_row::sign_in_command(harness)?;
+    Some(
+        v_flex()
+            .gap_1()
+            .child(
+                div()
+                    .text_small()
+                    .text_color(cx.theme().muted_foreground)
+                    .child(crate::strings::setup::run_on(environment)),
+            )
+            .child(command_chip(
+                SharedString::from(format!("again-{harness:?}-elsewhere")),
+                command.to_owned(),
+                cx,
+            ))
+            .into_any_element(),
+    )
 }
 
 /// Copies `text` and says so.

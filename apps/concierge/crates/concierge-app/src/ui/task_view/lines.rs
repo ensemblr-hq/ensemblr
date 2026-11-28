@@ -125,6 +125,7 @@ fn item_line(
             Entry::Notice(Notice {
                 text: text.into(),
                 action: remedy.as_ref().map(|remedy| remedy_label(remedy).into()),
+                ..Notice::default()
             })
         }
         Some(Item::CommandOutput { command, text }) => Entry::Printed(Printed {

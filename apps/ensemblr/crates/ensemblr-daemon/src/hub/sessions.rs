@@ -38,7 +38,7 @@ use ensemblr_core::message::PromptId;
 use ensemblr_core::timeline::{EntryKind, TimelineEntry};
 use ensemblr_core::{SessionId, SessionRecord, WorkspaceId};
 use ensemblr_protocol::{
-    ActivityBrief, LAST_LINE_MAX, LiveBlock, LiveKind, SessionActivity, SessionChange,
+    ActivityBrief, LAST_LINE_MAX, LiveBlock, LiveKind, LiveStatus, SessionActivity, SessionChange,
     SessionDetail, SessionState, SessionSummary, SessionView, Update,
 };
 use tokio::sync::Notify;
@@ -109,9 +109,8 @@ enum Altered {
 }
 
 impl Altered {
-    /// How `after` differs from `before`.
+    /// How `after` differs from `before`. A new field is loud unless listed as quiet.
     fn between(before: &SessionSummary, after: &SessionSummary) -> Self {
-        // Every field, so a new one is loud until it is listed as quiet.
         let SessionSummary {
             id,
             workspace,
@@ -131,6 +130,9 @@ impl Altered {
             parent,
             worktree,
             activity,
+            problem,
+            continue_at,
+            unresponsive_since,
         } = after;
         if (
             id, workspace, harness, model, thinking, name, state, unread, queued,
@@ -151,6 +153,9 @@ impl Altered {
             || parent != &before.parent
             || worktree != &before.worktree
             || activity != &before.activity
+            || problem != &before.problem
+            || continue_at != &before.continue_at
+            || unresponsive_since != &before.unresponsive_since
         {
             Self::Loudly
         } else if (last_line, context) != (&before.last_line, &before.context) {
@@ -362,7 +367,7 @@ impl SessionFeed {
     }
 
     /// Stores `activity` for full views and sends its own delta. Only changes
-    /// to the brief wake subscribers to Session summaries.
+    /// to the brief or the silence timestamp wake subscribers to Session summaries.
     pub(crate) fn update_activity(&self, hub: &Hub, activity: SessionActivity) {
         self.change(hub, |feed| {
             if feed.detail.activity == activity {
@@ -373,10 +378,16 @@ impl SessionFeed {
                 goal: activity.goal.as_ref().map(|goal| goal.status.clone()),
                 stale: activity.stale,
             };
-            let summary_changed = feed.summary.activity != brief;
+            let unresponsive_since = match &activity.status {
+                Some(LiveStatus::Unresponsive { since }) => Some(*since),
+                _ => None,
+            };
+            let summary_changed = feed.summary.activity != brief
+                || feed.summary.unresponsive_since != unresponsive_since;
             feed.detail.activity = activity;
             if summary_changed {
                 feed.summary.activity = brief;
+                feed.summary.unresponsive_since = unresponsive_since;
                 feed.publish_summary();
             }
             if !feed.watchers.is_empty() {

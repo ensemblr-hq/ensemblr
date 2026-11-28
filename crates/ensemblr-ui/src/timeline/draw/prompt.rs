@@ -374,7 +374,13 @@ fn wrap(column: &Column, id: &Id, path: &Path, element: AnyElement, cx: &mut App
 }
 
 /// `content` with what its state says under it.
-fn state_under(column: &Column, id: &Id, prompt: &Prompt, content: Div, cx: &App) -> AnyElement {
+fn state_under(
+    column: &Column,
+    id: &Id,
+    prompt: &Prompt,
+    content: Div,
+    cx: &mut App,
+) -> AnyElement {
     let muted = |text: SharedString| {
         h_flex()
             .gap_1()
@@ -406,6 +412,12 @@ fn state_under(column: &Column, id: &Id, prompt: &Prompt, content: Div, cx: &App
                     .child(Icon::new(gpui::assets::IconName::Clock).xsmall())
                     .child(wait.clone()),
             )
+            .into_any_element(),
+        PromptState::Unsent { note, recoveries } => v_flex()
+            .items_end()
+            .gap_1()
+            .child(content)
+            .child(notes::unsent(column, id, note, recoveries, cx))
             .into_any_element(),
         PromptState::Refused { reason, recoveries } => v_flex()
             .items_end()

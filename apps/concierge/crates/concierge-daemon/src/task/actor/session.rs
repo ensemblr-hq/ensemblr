@@ -243,15 +243,16 @@ impl Actor {
         self.set_status(TaskStatus::Failed { message });
     }
 
-    /// Writes a message to the running `claude`. It counts as waiting for
-    /// Claude to take it even if the write fails, or isn't tried because
-    /// `claude` has exited: the exit that follows hands it to the next
-    /// `claude`, or fails it.
+    /// Writes `text` to the running Harness. It counts as unread until
+    /// the Harness takes it, even if the write fails or the Harness has
+    /// exited. EOF handles the retry or failure. Claude Code keeps its
+    /// session once the write succeeds. Codex and Pi wait for its replay.
     pub(super) async fn write_message(&mut self, text: &str) {
         let Slot::Running(session) = &mut self.session else {
             return;
         };
         self.unused_until = None;
+        self.turn.failed_result_at = None;
         self.turn.unread.push(text.to_owned());
         if session.has_exited() {
             tracing::info!(task = %self.task.id(), "claude exited before a message reached it");
@@ -259,24 +260,22 @@ impl Actor {
         }
         match session.send_user_message(text).await {
             Ok(()) => {
-                // Codex keeps a thread, and Pi writes its session file,
-                // only once it takes a message, which its replay says
-                // (`Actor::on_user`); one never kept can't be resumed, and
-                // a Codex or Pi Task never falls back to a new one.
                 if self.task.harness() == Harness::ClaudeCode {
                     self.conversation_reached(Conversation::Resumable);
                 }
                 self.ask_for_title();
             }
-            // The process is gone; its exit arrives as the end of its
-            // events and fails the Task there.
             Err(error) => {
                 tracing::warn!(task = %self.task.id(), error = %describe(&error), "couldn't send a message to claude");
             }
         }
     }
 
-    /// `claude` ended without being asked to.
+    /// Tears down the Harness after EOF and reports that it stopped.
+    /// Preserves the settled status if the Harness exits within `WIND_DOWN`
+    /// of a failed Result with no pending work or subsequent send.
+    /// Unread messages can retry, and messages held after an interrupt
+    /// go to the next Harness.
     pub(super) async fn exited(&mut self) {
         let session = match mem::replace(&mut self.session, Slot::Stopped) {
             Slot::Running(session) => *session,
@@ -285,6 +284,13 @@ impl Actor {
                 return;
             }
         };
+        let settled = self
+            .turn
+            .failed_result_at
+            .is_some_and(|at| at.elapsed() <= WIND_DOWN)
+            && !self.is_working()
+            && self.prompts.is_empty()
+            && self.questions.is_empty();
         self.working_directory = None;
         let message = match session.stop().await {
             Ok(exit) => describe_exit(&exit, self.task.harness().agent()),
@@ -298,19 +304,14 @@ impl Actor {
         self.computer_use = None;
         self.ensemblr = None;
         self.refused.clear();
-        // What waited for it to finish has nothing left to wait for.
         self.stale.widened.clear();
         tracing::warn!(task = %self.task.id(), %message, "claude exited");
         self.withdraw_prompts().await;
-        // Its Subagents ended with it, and no call it left open will get a
-        // result.
         self.forget_subagents();
         self.close_open_calls(&message).await;
         if self.resend_unread().await {
             return;
         }
-        // Messages held for a `claude` on the Task's model end with the
-        // turn they waited behind, as they would have inside `claude`.
         self.queued.clear();
         if self.turn.is_running() {
             self.settle_outputs().await;
@@ -319,11 +320,11 @@ impl Actor {
             })
             .await;
         }
-        // What the user sent after a stop is not lost with the `claude` that
-        // exited; the next one gets it, as after `force_stop`.
         let held = mem::take(&mut self.turn.held);
         self.turn = Turn::default();
-        self.set_status(TaskStatus::Failed { message });
+        if !settled {
+            self.set_status(TaskStatus::Failed { message });
+        }
         self.deliver_held(held).await;
     }
 
@@ -353,8 +354,8 @@ impl Actor {
         true
     }
 
-    /// `claude` ended and its events haven't all been read: they're read
-    /// now, for at most [`WIND_DOWN`], then the exit fails the Task.
+    /// Reads the ended Harness's remaining events for at most [`WIND_DOWN`]
+    /// before handling its exit.
     pub(super) async fn drain_exited(&mut self) {
         let deadline = Instant::now() + WIND_DOWN;
         loop {

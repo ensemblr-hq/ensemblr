@@ -5,6 +5,7 @@
 //! 0115).
 
 use ensemblr_core::HarnessId;
+use ensemblr_core::failure::{CancelledBy, ConnectorTrouble, Limit, WarningSource};
 use ensemblr_core::harness_activity::{BackgroundKind, BackgroundOutcome};
 use ensemblr_core::modes::SessionModes;
 use ensemblr_core::permission::{ApprovalAnswer, AskReason, RefuseReason};
@@ -121,7 +122,10 @@ pub(crate) const fn notice(notice: &SessionNotice) -> &'static str {
         | SessionNotice::GoalCleared
         | SessionNotice::GoalReached
         | SessionNotice::GoalPaused
-        | SessionNotice::GoalResumed => "",
+        | SessionNotice::GoalResumed
+        | SessionNotice::CompactionFailed
+        | SessionNotice::ConnectorDown { .. }
+        | SessionNotice::HarnessWarning { .. } => "",
         SessionNotice::SteerQueued => "Your message waits in the queue: the turn couldn't take it",
         SessionNotice::PlanSubmitted => "Plan submitted for your review",
         SessionNotice::CheckpointFailed { .. } => {
@@ -130,6 +134,36 @@ pub(crate) const fn notice(notice: &SessionNotice) -> &'static str {
         SessionNotice::CheckpointRestored { .. } => "Files restored to an earlier checkpoint",
         SessionNotice::LinkedDirectoriesApplied => "Linked directories updated",
         SessionNotice::ModesChanged { modes, before } => mode_change(*modes, *before),
+    }
+}
+
+/// What a notice that names something says: Compaction failed, a Connector
+/// down and a Harness warning. `None` for any other notice, which
+/// [`notice`] words.
+pub(crate) fn named_notice(notice: &SessionNotice) -> Option<String> {
+    match notice {
+        SessionNotice::CompactionFailed => Some("Compacting the conversation failed".to_owned()),
+        SessionNotice::ConnectorDown {
+            name,
+            trouble: ConnectorTrouble::Failed,
+        } => Some(format!("The {name} Connector failed to start")),
+        SessionNotice::ConnectorDown {
+            name,
+            trouble: ConnectorTrouble::NeedsSignIn,
+        } => Some(format!("The {name} Connector needs you to sign in")),
+        SessionNotice::HarnessWarning { source, name } => {
+            let what = match source {
+                WarningSource::Hook => "A hook reported a problem",
+                WarningSource::Extension => "An extension reported a problem",
+                WarningSource::Config => "Configuration warning",
+                WarningSource::Harness => "The agent warned",
+            };
+            Some(match name {
+                Some(name) => format!("{what}: {name}"),
+                None => what.to_owned(),
+            })
+        }
+        _ => None,
     }
 }
 
@@ -229,61 +263,97 @@ pub(crate) fn failure(failure: TurnFailure, agent: Option<HarnessId>) -> String 
         TurnFailure::NotSignedIn => format!("{agent} isn't signed in."),
         TurnFailure::Interrupted => YOU_STOPPED.to_owned(),
         TurnFailure::Other => "The turn failed.".to_owned(),
+        TurnFailure::AccountBlocked => format!("{agent}'s provider blocked this account."),
+        TurnFailure::ProviderUnavailable => format!("{agent}'s provider is unavailable."),
+        TurnFailure::InvalidRequest => "The provider rejected the request.".to_owned(),
+        TurnFailure::ModelUnavailable => "The model isn't available to this account.".to_owned(),
+        TurnFailure::ContextFull => {
+            "The conversation no longer fits the model's context window.".to_owned()
+        }
+        TurnFailure::LimitReached { limit } => limit_sentence(limit, agent),
+        TurnFailure::Cancelled { by } => cancelled_sentence(by, agent),
     }
 }
 
-/// What the line under a failure's sentence says, in parts: the text
-/// before a command, the command (set in mono), and the text after it. A
-/// rate limit with a known reset has its countdown instead.
-pub(crate) fn failure_next(
-    failure: TurnFailure,
-    agent: Option<HarnessId>,
-) -> Option<(String, Option<&'static str>, &'static str)> {
-    let plain = |text: &str| Some((text.to_owned(), None, ""));
+/// The sentence for a turn that hit `limit`, `agent` named where it acted.
+fn limit_sentence(limit: Limit, agent: &str) -> String {
+    match limit {
+        Limit::Output => "The model hit its limit on output for this turn.".to_owned(),
+        Limit::Turns => format!("{agent} hit its limit on turns."),
+        Limit::Spend => format!("{agent} hit its spend limit for this turn."),
+        Limit::Attempts => format!("{agent} ran out of attempts."),
+    }
+}
+
+/// The sentence for a turn cancelled `by` someone, `agent` named where it acted.
+fn cancelled_sentence(by: CancelledBy, agent: &str) -> String {
+    match by {
+        CancelledBy::Harness => format!("{agent} cancelled the turn."),
+        CancelledBy::Hook => "A hook stopped the turn.".to_owned(),
+    }
+}
+
+/// The second line of a rate-limit row whose reset has passed, with
+/// the `time` it reset at.
+pub(crate) fn reset_passed(time: &str) -> String {
+    format!("It reset at {time}.")
+}
+
+/// What the line under a failure's sentence says. A rate limit with a known
+/// reset has its countdown instead.
+pub(crate) fn failure_next(failure: TurnFailure, agent: Option<HarnessId>) -> Option<String> {
+    let plain = |text: &str| Some(text.to_owned());
     match failure {
         TurnFailure::RateLimit { resets_at: Some(_) } | TurnFailure::Interrupted => None,
         TurnFailure::RateLimit { resets_at: None } => {
             plain("It didn't say when the limit resets. Check the plan and billing.")
         }
         TurnFailure::Billing => plain("Check the plan and billing, then continue."),
-        TurnFailure::Refusal => plain("Change the prompt and send it again."),
+        TurnFailure::Refusal | TurnFailure::InvalidRequest => {
+            plain("Change the prompt and send it again.")
+        }
         TurnFailure::Crash { .. } | TurnFailure::Disconnected | TurnFailure::Other => {
             plain("Retry sends the prompt again.")
         }
+        TurnFailure::AccountBlocked => {
+            plain("The provider says why under Details. Retry once it's cleared.")
+        }
+        TurnFailure::ProviderUnavailable => plain("Retry in a moment."),
+        TurnFailure::ModelUnavailable => plain("Switch to another model, then retry."),
+        TurnFailure::ContextFull => plain("Shorten the prompt, or start a new Session."),
+        TurnFailure::LimitReached { .. } => {
+            plain("Continue picks up where it stopped, or edit the prompt.")
+        }
+        TurnFailure::Cancelled { .. } => {
+            plain("Continue carries on, or retry sends the prompt again.")
+        }
         TurnFailure::NotSignedIn => match agent {
             Some(HarnessId::Pi) => plain("Run pi in a terminal, type /login, then retry."),
-            _ => match agent.and_then(sign_in) {
-                Some(command) => Some((
-                    "Run ".to_owned(),
-                    Some(command),
-                    " in a terminal, then retry.",
-                )),
-                None => plain("Sign the agent in, then retry."),
-            },
+            _ => plain("Sign in, then retry."),
         },
     }
 }
 
-/// What the sentence over a command's chip calls it: "Run this in a
-/// terminal, then retry."
-pub(crate) const THIS_COMMAND: &str = "this";
-
-/// The command that signs `agent` in.
-const fn sign_in(agent: HarnessId) -> Option<&'static str> {
-    match agent {
-        HarnessId::ClaudeCode => Some("claude auth login"),
-        HarnessId::Codex => Some("codex login"),
-        HarnessId::Pi | HarnessId::Fake => None,
-    }
-}
+/// The Continue at reset switch's tooltip.
+pub(crate) const CONTINUE_AT_RESET_TIP: &str = "Sends Continue by itself half a minute after the limit resets. Sending anything first turns it off.";
 
 /// A recovery's button.
 pub(crate) const fn recovery(recovery: Recovery) -> &'static str {
     match recovery {
-        Recovery::Continue => "Continue",
+        Recovery::Continue => super::composer::CONTINUE,
         Recovery::Retry => "Retry",
         Recovery::EditPrompt => "Edit prompt",
         Recovery::ChangePermissionMode => "Change permission mode",
+        Recovery::SignIn => "Sign in",
+        Recovery::SwitchModel => "Switch model",
+        Recovery::NewSession => "New Session",
+        Recovery::StatusPage => "Open status page",
+        Recovery::OpenDiagnostics => "Open diagnostics",
+        Recovery::OpenSetup => "Open Setup",
+        Recovery::OpenConnectors => "Open Connectors",
+        Recovery::Restart => "Restart",
+        Recovery::TurnOffPlanMode => "Turn Plan Mode off",
+        Recovery::TurnOffAfk => "Turn AFK off",
     }
 }
 
@@ -291,10 +361,10 @@ pub(crate) const fn recovery(recovery: Recovery) -> &'static str {
 pub(crate) fn refused(tool: &str, reason: RefuseReason) -> String {
     let why = match reason {
         RefuseReason::ReadOnly => "this Workspace is Read only",
-        RefuseReason::PlanMode => "Plan Mode only reads",
+        RefuseReason::PlanMode => "Plan Mode was on, and it only reads",
         RefuseReason::Unvouched => "Ensemblr can't vouch for this tool",
-        RefuseReason::Afk => "AFK is on, so nothing can wait for you",
-        RefuseReason::AfkHistory => "AFK is on, and this merges or rewrites history",
+        RefuseReason::Afk => "AFK was on, so nothing could wait for you",
+        RefuseReason::AfkHistory => "AFK was on, and this merges or rewrites history",
         RefuseReason::ComputeQueue => "heavy commands run through the Compute queue",
         RefuseReason::LinkedDirectory => "linked directories are read only",
         RefuseReason::OtherWorktree => "a child worktree's agent writes only in its own worktree",
@@ -307,6 +377,30 @@ pub(crate) fn refused(tool: &str, reason: RefuseReason) -> String {
     };
     format!("{tool} was refused: {why}.")
 }
+
+/// The rule that refused a tool, as the Details of its row name it.
+pub(crate) fn refused_rule(reason: RefuseReason) -> String {
+    let rule = match reason {
+        RefuseReason::ReadOnly => "Permission mode: Read only",
+        RefuseReason::PlanMode => "Plan Mode was on for this Session",
+        RefuseReason::Unvouched => "Tool not vouched for by Ensemblr",
+        RefuseReason::Afk => "AFK was on for this Session",
+        RefuseReason::AfkHistory => "AFK refuses merges and history rewrites",
+        RefuseReason::ComputeQueue => "Heavy commands go through the Compute queue",
+        RefuseReason::LinkedDirectory => "Linked directories are read only",
+        RefuseReason::OtherWorktree => "A child worktree's agent writes only in its own worktree",
+        RefuseReason::NotPlanning => "Plan Mode is off: plans can't be submitted",
+        RefuseReason::PlanEnter => "Only the user turns Plan Mode on",
+        RefuseReason::Descendant => "Only the main agent submits plans or asks the user",
+        RefuseReason::Unreachable => "The daemon couldn't check the call",
+        RefuseReason::ConnectorOff => "The tool's Connector is off for this Session",
+        RefuseReason::Unanswered => "The approval timed out",
+    };
+    format!("Rule: {rule}")
+}
+
+/// The Continue button's label while a Continue at reset is armed.
+pub(crate) const CONTINUE_NOW: &str = "Continue now";
 
 /// The empty tab's first line.
 pub(crate) fn new_chat(agent: HarnessId) -> String {
@@ -473,18 +567,14 @@ mod tests {
             TurnFailure::RateLimit { resets_at: None },
             Some(HarnessId::ClaudeCode),
         );
-        assert!(unknown.is_some_and(|(text, ..)| text.contains("didn't say")));
+        assert!(unknown.is_some_and(|text| text.contains("didn't say")));
     }
 
     #[test]
-    fn signed_out_names_the_command_and_a_stop_says_nothing_more() {
+    fn signed_out_says_to_sign_in_and_a_stop_says_nothing_more() {
         assert_eq!(
-            failure_next(TurnFailure::NotSignedIn, Some(HarnessId::Codex)),
-            Some((
-                "Run ".to_owned(),
-                Some("codex login"),
-                " in a terminal, then retry."
-            ))
+            failure_next(TurnFailure::NotSignedIn, Some(HarnessId::Codex)).as_deref(),
+            Some("Sign in, then retry.")
         );
         assert_eq!(
             failure_next(TurnFailure::Interrupted, Some(HarnessId::Codex)),

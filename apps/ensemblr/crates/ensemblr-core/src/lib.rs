@@ -57,6 +57,7 @@ pub mod desktop_entry;
 mod diagnostics;
 pub mod env;
 pub mod events;
+pub mod failure;
 pub mod fingerprint;
 pub mod fleet;
 pub mod followup;
@@ -93,6 +94,10 @@ pub use branch::{BaseBranch, BranchName, Holder, InvalidBranchName, Refusal};
 pub use diagnostics::{Diagnostic, DiagnosticCode, Format, Severity, ValueKind};
 pub use ensemblr_base::harness_activity;
 pub use ensemblr_base::{AccountId, EmailAddress, MachineId, ThinkingLevel};
+pub use failure::{
+    CONTINUE_MESSAGE, CancelledBy, ConnectorTrouble, ContinueBy, DETAIL_MAX, DetailSource,
+    FailureDetail, Limit, StartCause, WarningSource,
+};
 pub use id::{
     CallbackId, EnvironmentId, HarnessSessionId, MoveId, ProjectId, SessionId, UploadId,
     WorkspaceId, WorktreeId,

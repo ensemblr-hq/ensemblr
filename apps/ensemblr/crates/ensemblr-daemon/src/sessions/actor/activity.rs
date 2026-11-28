@@ -738,7 +738,15 @@ impl Actor {
             self.publish_activity();
         }
         if let Some(notice) = notice {
-            self.out.record(EntryKind::Notice { notice }, None).await;
+            self.out
+                .record(
+                    EntryKind::Notice {
+                        notice,
+                        detail: None,
+                    },
+                    None,
+                )
+                .await;
         }
     }
 

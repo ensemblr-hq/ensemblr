@@ -72,6 +72,8 @@ fn a_refused_branch_closes_its_tab_and_says_why_under_the_prompt(cx: &mut TestAp
 
     let refusal = ClientError::Daemon(Failure::HarnessStartFailed {
         harness: HarnessId::ClaudeCode,
+        cause: ensemblr_core::failure::StartCause::Unknown,
+        detail: None,
     });
     cx.update(|cx| answered(&asked, Err(refusal), cx));
 

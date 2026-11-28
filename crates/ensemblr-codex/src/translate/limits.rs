@@ -1,8 +1,6 @@
-//! What Codex says about the account's usage limits, and why a turn
-//! failed, as the [`Event::RateLimit`]s and [`AssistantError`]s a Claude
-//! Code session gives for the same (phase 6, D3 and D4).
+//! Codex account limits as Harness rate-limit events.
 
-use ensemblr_harness::{AssistantError, Event, RateLimit};
+use ensemblr_harness::{AssistantError, Event, FailureKind, RateLimit};
 use serde_json::{Map, Value};
 
 /// Codex's five-hour window, in minutes, which Claude Code calls
@@ -36,10 +34,17 @@ pub(super) fn rate_limits(params: &Value) -> Vec<Event> {
 }
 
 /// One window: used up at 100%, Codex's `usedPercent`, reset at Codex's
-/// `resetsAt` (Unix seconds) in milliseconds.
+/// `resetsAt` (Unix seconds) in milliseconds. The quota bucket and `slot`
+/// supply a stable window identity alongside the display window in `extra`.
 fn limit(slot: &str, window: &Map<String, Value>, mut extra: Map<String, Value>) -> RateLimit {
     let used = window.get("usedPercent").and_then(Value::as_f64);
     let minutes = window.get("windowDurationMins").and_then(Value::as_u64);
+    let bucket = extra
+        .get("limitId")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    let identity = format!("{bucket}:{slot}");
+    extra.insert("window_identity".to_owned(), identity.into());
     if let Some(minutes) = minutes {
         extra.insert("windowDurationMins".to_owned(), minutes.into());
     }
@@ -70,34 +75,47 @@ const fn window_name(slot: &str, minutes: Option<u64>) -> &str {
     }
 }
 
-/// The kind of a failed turn's `TurnError`, from its `codexErrorInfo` (a
-/// word, or an object under one key), as Claude Code names it; `None` for
-/// the kinds the daemon doesn't tell apart. A missing sign-in has a
-/// message of its own (`signed_out`).
-pub(super) fn error_kind(error: &Value) -> Option<AssistantError> {
-    let name = match error.get("codexErrorInfo")? {
-        Value::String(name) => name.as_str(),
-        Value::Object(tagged) => tagged.keys().next()?.as_str(),
-        _ => return None,
-    };
-    match name {
-        "usageLimitExceeded" | "rateLimitExceeded" => Some(AssistantError::RateLimit),
-        "sessionBudgetExceeded" => Some(AssistantError::BillingError),
-        "serverOverloaded" => Some(AssistantError::Overloaded),
-        "responseStreamDisconnected"
-        | "responseStreamConnectionFailed"
-        | "httpConnectionFailed" => Some(AssistantError::Disconnected),
+/// Whether the account snapshot identifies credit or spend exhaustion instead of a timed quota.
+pub(super) fn billing_limit(params: &Value) -> Option<bool> {
+    let snapshot = params.get("rateLimits")?;
+    let spend = snapshot.get("spendControlReached").and_then(Value::as_bool);
+    let reason = snapshot.get("rateLimitReachedType").and_then(Value::as_str);
+    if spend == Some(true)
+        || matches!(
+            reason,
+            Some(
+                "workspace_owner_credits_depleted"
+                    | "workspace_member_credits_depleted"
+                    | "workspace_owner_usage_limit_reached"
+                    | "workspace_member_usage_limit_reached"
+            )
+        )
+    {
+        Some(true)
+    } else {
+        spend.or(reason.map(|_| false))
+    }
+}
+
+/// The legacy assistant error for consumers that still use Claude Code's error categories.
+pub(super) const fn legacy_error(kind: FailureKind) -> Option<AssistantError> {
+    match kind {
+        FailureKind::RateLimit => Some(AssistantError::RateLimit),
+        FailureKind::Billing => Some(AssistantError::BillingError),
+        FailureKind::ProviderUnavailable => Some(AssistantError::Overloaded),
+        FailureKind::Disconnected => Some(AssistantError::Disconnected),
         _ => None,
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use ensemblr_harness::{AssistantError, Event};
+    use ensemblr_harness::Event;
     use serde_json::json;
 
-    use super::{error_kind, rate_limits};
+    use super::rate_limits;
 
+    /// Checks the display name, native slot, and limit ID reported for each window.
     #[test]
     fn each_window_of_a_rate_limit_update_is_reported_in_claude_codes_terms() {
         let update = json!({"rateLimits": {
@@ -117,9 +135,13 @@ mod tests {
         assert_eq!(primary.resets_at, Some(1_792_572_075_000));
         assert_eq!(primary.utilization, Some(0.42));
         assert_eq!(primary.extra["planType"], "plus");
+        assert_eq!(primary.extra["limitId"], "codex");
+        assert_eq!(primary.extra["window_identity"], "codex:primary");
         assert_eq!(primary.extra["windowDurationMins"], 300);
         assert_eq!(secondary.status, "rejected");
         assert_eq!(secondary.window.as_deref(), Some("seven_day"));
+        assert_eq!(secondary.extra["limitId"], "codex");
+        assert_eq!(secondary.extra["window_identity"], "codex:secondary");
         assert_eq!(secondary.resets_at, None);
         assert!(!secondary.extra.contains_key("primary"));
     }
@@ -138,39 +160,5 @@ mod tests {
         };
         assert_eq!(only.window.as_deref(), Some("secondary"));
         assert_eq!(rate_limits(&json!({})), [] as [Event; 0]);
-    }
-
-    #[test]
-    fn codexs_error_kinds_become_claude_codes() {
-        let kind =
-            |info: serde_json::Value| error_kind(&json!({"message": "m", "codexErrorInfo": info}));
-
-        assert_eq!(
-            kind(json!("usageLimitExceeded")),
-            Some(AssistantError::RateLimit)
-        );
-        assert_eq!(
-            kind(json!("rateLimitExceeded")),
-            Some(AssistantError::RateLimit)
-        );
-        assert_eq!(
-            kind(json!("sessionBudgetExceeded")),
-            Some(AssistantError::BillingError)
-        );
-        assert_eq!(
-            kind(json!("serverOverloaded")),
-            Some(AssistantError::Overloaded)
-        );
-        assert_eq!(
-            kind(json!({"responseStreamDisconnected": {"httpStatusCode": null}})),
-            Some(AssistantError::Disconnected)
-        );
-        assert_eq!(
-            kind(json!({"httpConnectionFailed": {"httpStatusCode": 502}})),
-            Some(AssistantError::Disconnected)
-        );
-        assert_eq!(kind(json!("contextWindowExceeded")), None);
-        assert_eq!(kind(json!(null)), None);
-        assert_eq!(error_kind(&json!({"message": "m"})), None);
     }
 }

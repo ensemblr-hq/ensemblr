@@ -27,6 +27,8 @@ pub(crate) enum Problem {
     NoModels,
     /// It didn't answer in time.
     TimedOut,
+    /// It answered, but its list of models couldn't be read.
+    ModelsUnreadable,
 }
 
 /// One line of the footer or its popover: a code `strings::sidebar::health`
@@ -109,6 +111,7 @@ pub(crate) const fn harness(info: &HarnessInfo) -> Phrase {
         Readiness::NotSignedIn => Problem::NotSignedIn,
         Readiness::NoModels => Problem::NoModels,
         Readiness::ProbeTimedOut => Problem::TimedOut,
+        Readiness::ModelsUnreadable => Problem::ModelsUnreadable,
     };
     Phrase::Harness(info.harness, problem)
 }
@@ -217,6 +220,22 @@ mod tests {
     }
 
     #[test]
+    fn unreadable_models_are_their_own_problem_not_a_timeout() {
+        let harnesses = [info(HarnessId::Codex, Readiness::ModelsUnreadable)];
+        assert_eq!(
+            worst(Connection::Ready, &harnesses),
+            Phrase::Harness(HarnessId::Codex, Problem::ModelsUnreadable)
+        );
+        assert_eq!(
+            crate::strings::sidebar::health(Phrase::Harness(
+                HarnessId::Codex,
+                Problem::ModelsUnreadable
+            )),
+            "Codex models unreadable"
+        );
+    }
+
+    #[test]
     fn the_daemon_comes_before_any_harness() {
         let harnesses = [info(HarnessId::ClaudeCode, Readiness::NotSignedIn)];
         assert_eq!(
@@ -241,6 +260,20 @@ mod tests {
             info(HarnessId::Pi, Readiness::NotInstalled),
         ];
         assert_eq!(worst(Connection::Ready, &harnesses), Phrase::Ready);
+        let tones: Vec<Tone> = lines(Connection::Ready, &harnesses)
+            .into_iter()
+            .map(|(_, _, tone)| tone)
+            .collect();
+        assert_eq!(tones, [Tone::Fine, Tone::Fine, Tone::Absent, Tone::Absent]);
+    }
+
+    #[test]
+    fn unreadable_models_get_the_quiet_mark_every_other_not_ready_harness_gets() {
+        let harnesses = [
+            info(HarnessId::ClaudeCode, ready()),
+            info(HarnessId::Codex, Readiness::ModelsUnreadable),
+            info(HarnessId::Pi, Readiness::NotSignedIn),
+        ];
         let tones: Vec<Tone> = lines(Connection::Ready, &harnesses)
             .into_iter()
             .map(|(_, _, tone)| tone)

@@ -164,6 +164,7 @@ async fn a_restore_puts_the_files_back_unstaged_after_a_backup() {
                 entry.kind
                     == EntryKind::Notice {
                         notice: SessionNotice::CheckpointRestored { turn: checkpoint },
+                        detail: None,
                     }
             })
         })

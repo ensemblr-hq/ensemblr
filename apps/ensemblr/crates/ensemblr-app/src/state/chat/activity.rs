@@ -31,6 +31,7 @@ static EMPTY: Activity = Activity {
         interrupt_spares_background: false,
     },
     stale: false,
+    status: None,
 };
 
 /// The state and poll owned by the timeline, independent of the rendered strip.

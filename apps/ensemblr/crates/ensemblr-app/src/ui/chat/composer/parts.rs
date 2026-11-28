@@ -11,7 +11,8 @@ use ensemblr_ui::nested::{self, Inner};
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::probe::Probe as _;
 use ensemblr_ui::state::Fill;
-use ensemblr_ui::tooltip::Tipped as _;
+use ensemblr_ui::status_mark::{Tone, tone_color};
+use ensemblr_ui::tooltip::{Tip, Tipped as _};
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
@@ -24,11 +25,14 @@ use gpui_component::input::{InlineTokenContext, TextareaState};
 use gpui_component::{ActiveTheme as _, Icon, IconName, h_flex, v_flex};
 
 use super::ComposerView;
+use crate::command::chat::ChatTabCommand;
+use crate::command::{self, CommandId};
 use crate::model::chat::composer::{
     CHAT_MARK, ChatRef, ISSUE_MARK, LINEAR_MARK, PULL_MARK, PullState, Reference, ReferenceKind,
 };
 use crate::state::chat::composer::{ComposerState, Popup, PopupItem, popup_label};
 use crate::strings::chat::composer as words;
+use crate::strings::chat::status as status_words;
 
 /// A token's height in the field.
 const TOKEN_HEIGHT: f32 = 22.;
@@ -436,24 +440,71 @@ pub(super) fn shell_cue(cx: &App) -> impl IntoElement {
         .child(div().flex_1().min_w_0().child(words::SHELL_CUE))
 }
 
+/// `sentence` with the first line of the Harness's `detail` after a colon,
+/// so the strip says why in its own words; `sentence` alone without one.
+fn sentence_with_reason(sentence: SharedString, detail: Option<&str>) -> SharedString {
+    let reason = detail
+        .and_then(|detail| detail.lines().map(str::trim).find(|line| !line.is_empty()))
+        .filter(|reason| !sentence.contains(reason));
+    match reason {
+        Some(reason) => format!("{}: {reason}", sentence.trim_end_matches('.')).into(),
+        None => sentence,
+    }
+}
+
+/// The strip's one line over the field when a send or a change failed: the
+/// attention triangle, the sentence with the reason after it (its full words
+/// in the tooltip), Pick another model when the model was refused, and
+/// Dismiss.
+///
+/// Takes the sentence, the composer's state (for the refusal and Dismiss)
+/// and the app; returns the strip. The text takes the row's width and wraps;
+/// the buttons move under it as soon as they don't fit beside it.
 pub(super) fn problem(
     problem: SharedString,
     state: &Entity<ComposerState>,
     cx: &App,
 ) -> impl IntoElement {
+    let refusal = state.read(cx).refusal().cloned();
+    let picks_model = refusal.as_ref().is_some_and(|refusal| refusal.picks_model);
+    let detail = refusal.and_then(|refusal| refusal.detail);
+    let problem = sentence_with_reason(problem, detail.as_deref());
     let state = state.clone();
     h_flex()
         .id("composer-problem")
+        .flex_wrap()
+        .items_center()
         .px_1()
-        .gap_2()
+        .gap_x_2()
+        .gap_y_1()
         .text_body()
         .text_color(cx.theme().foreground)
         .child(
             Icon::new(IconName::TriangleAlert)
                 .size(px(14.))
-                .text_color(cx.theme().danger),
+                .text_color(tone_color(Tone::Needs, cx)),
         )
-        .child(div().flex_1().min_w_0().child(problem))
+        .child(
+            div()
+                .id("composer-problem-text")
+                .flex_grow(1.)
+                .min_w(px(160.))
+                .child(problem)
+                .when_some(detail, |text, detail| text.tip(Tip::new(detail))),
+        )
+        .when(picks_model, |strip| {
+            let command = CommandId::ChatTab(ChatTabCommand::ToggleModelPicker);
+            strip.child(
+                Button::new("composer-problem-pick-model")
+                    .outline()
+                    .dense()
+                    .label(status_words::PICK_ANOTHER_MODEL)
+                    .tip(status_words::PICK_ANOTHER_MODEL_TIP)
+                    .on_click(move |_, window, cx| {
+                        window.dispatch_action(command::action(command), cx);
+                    }),
+            )
+        })
         .child(
             Button::new("composer-problem-dismiss")
                 .ghost()
@@ -752,7 +803,7 @@ fn bold_runs(text: &str, positions: &[u32]) -> Vec<(String, bool)> {
 
 #[cfg(test)]
 mod tests {
-    use super::bold_runs;
+    use super::{bold_runs, sentence_with_reason};
 
     #[test]
     fn matched_characters_are_cut_into_bold_runs() {
@@ -765,6 +816,19 @@ mod tests {
             ]
         );
         assert_eq!(bold_runs("", &[0]), Vec::new());
+    }
+
+    #[test]
+    fn the_strip_puts_the_providers_first_line_after_a_colon_once() {
+        let sentence = || "Codex didn't take the model gpt-x.".into();
+        assert_eq!(
+            sentence_with_reason(sentence(), Some("\n  not offered\nmore")),
+            "Codex didn't take the model gpt-x: not offered"
+        );
+        assert_eq!(
+            sentence_with_reason(sentence(), None),
+            "Codex didn't take the model gpt-x."
+        );
     }
 }
 

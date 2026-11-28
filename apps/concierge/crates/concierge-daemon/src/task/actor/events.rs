@@ -8,11 +8,14 @@ use ensemblr_harness::{
     AssistantMessage, Background, ContentBlock, Delta, Event as ClaudeEvent, PartialMessage,
     PermissionRequest, QuestionRequest, ResultSubtype, StreamEvent, TurnResult, UserMessage,
 };
+use tokio::time::Instant;
 
 use super::{Actor, Asking, Conversation};
 use crate::task::record;
 
 impl Actor {
+    /// Folds a Harness event into the current Task and records its visible activity.
+    /// The initial event settles readiness and acquires a lease when needed.
     pub(super) async fn on_event(&mut self, event: ClaudeEvent) {
         let task = self.task.id();
         match event {
@@ -20,9 +23,6 @@ impl Actor {
                 self.turn.started = true;
                 self.subagents.turn_started();
                 self.settle_status();
-                // A turn that started without the lease its message claims,
-                // such as one the server couldn't be reached for, takes one
-                // now.
                 self.ensure_lease();
                 self.on_init(init.mcp_servers).await;
             }
@@ -58,7 +58,10 @@ impl Actor {
                     self.question_resolved(asking.prompt.request, QuestionResolution::Withdrawn);
                 }
             }
-            // Status changes and the rest stay out of the Task's history.
+            ClaudeEvent::Failure(_)
+            | ClaudeEvent::Retry(_)
+            | ClaudeEvent::Compaction(_)
+            | ClaudeEvent::Warning(_) => {}
             other => tracing::trace!(task = %task, event = ?other, "not recorded"),
         }
     }
@@ -221,13 +224,12 @@ impl Actor {
         outputs
     }
 
-    /// A turn ended. The Task stays at work if messages wait for Claude to
-    /// take them, except that an interrupted turn ends whatever it had
-    /// queued too; what was sent after the interrupt goes to Claude once it
-    /// ended. The files the turn made in the Scratch are recorded before
-    /// clients hear it ended.
+    /// Settles the turn from its Harness `result` and publishes its outcome.
+    /// An error subtype fails the turn even when `is_error` is false.
+    /// An interrupt drops the Harness queue. Messages held for the next turn
+    /// go out after the Result and Scratch files are recorded, once Subagents
+    /// the user stopped have ended. Prompts from running Subagents stay open.
     pub(super) async fn on_result(&mut self, result: &TurnResult) {
-        // Messages held while the user stops Subagents wait for them too.
         let held = if self.subagents.stop_by.is_some() {
             Vec::new()
         } else {
@@ -235,8 +237,6 @@ impl Actor {
         };
         self.settle_outputs().await;
         let interrupted = self.turn.interrupting;
-        // An error subtype fails the turn even when `is_error` is false; one
-        // `ensemblr-claude` doesn't know ends it as completed.
         let outcome = if interrupted {
             TurnOutcome::Interrupted
         } else if result.is_error || result.subtype.is_error() {
@@ -252,16 +252,14 @@ impl Actor {
         if interrupted && result.is_error {
             self.turn.all_read();
         }
-        // Messages held for a `claude` on the Task's model wait behind this
-        // turn, so an interrupt ends them with it.
         if interrupted {
             self.queued.clear();
         }
-        // A request still waiting belongs to the turn that just ended,
-        // unless a Subagent that still runs asked it.
         self.withdraw_turn_prompts().await;
         self.subagents.turn_ended(interrupted);
+        let failed = matches!(outcome, TurnOutcome::Failed { .. });
         self.finish_turn(outcome).await;
+        self.turn.failed_result_at = failed.then(Instant::now);
         self.deliver_held(held).await;
         self.settle_status();
         self.restart_if_stale().await;

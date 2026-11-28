@@ -38,7 +38,7 @@ use crate::runtime::Io;
 use crate::state::app::AppState;
 use crate::strings;
 use crate::strings::chat::tabs as words;
-use sessions::{Happened, Seen};
+use sessions::{Happened, Seen, Silent};
 
 /// One notification: what it says, and what a click on it opens.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -66,6 +66,12 @@ pub(super) struct Opens {
 struct Sessions(Seen);
 
 impl Global for Sessions {}
+
+/// The Sessions whose Harness is silent now.
+#[derive(Default)]
+struct Silences(Silent);
+
+impl Global for Silences {}
 
 /// Starts the notifier, and opens what a click on one names.
 pub(super) fn start(io: &Io, cx: &mut App) {
@@ -159,8 +165,8 @@ fn announce_passwords(cx: &mut App) {
     post(notices, false, cx);
 }
 
-/// Posts a notification for each Session that finished, needs the user or
-/// failed, unless the user is looking at its tab.
+/// Posts a notification for each Session that finished, needs the user,
+/// failed or went silent (Not responding, once per silence), unless the user is looking at its tab.
 fn announce_sessions(cx: &mut App) {
     let app = cx.global::<Ensemblr>().app.clone();
     if app.read(cx).store().revision() == 0 {
@@ -169,23 +175,56 @@ fn announce_sessions(cx: &mut App) {
     let mut seen = std::mem::take(&mut cx.default_global::<Sessions>().0);
     let changes = seen.changes(app.read(cx).store().sessions.values());
     cx.default_global::<Sessions>().0 = seen;
+    let mut silences = std::mem::take(&mut cx.default_global::<Silences>().0);
+    let newly_silent: Vec<SessionId> = app
+        .read(cx)
+        .store()
+        .sessions
+        .values()
+        .filter(|summary| silences.see(summary.id, summary.unresponsive_since.is_some()))
+        .map(|summary| summary.id)
+        .collect();
+    cx.default_global::<Silences>().0 = silences;
     let notifications = app.read(cx).chat().preferences.notifications;
-    if changes.is_empty() || !notifications.desktop {
+    if (changes.is_empty() && newly_silent.is_empty()) || !notifications.desktop {
         return;
     }
     let in_front = main_in_front(cx);
     let state = app.read(cx);
-    let notices: Vec<Notice> = changes
+    let happenings = changes
         .into_iter()
+        .map(|(session, happened)| (session, Some(happened)))
+        .chain(newly_silent.into_iter().map(|session| (session, None)));
+    let notices: Vec<Notice> = happenings
         .filter_map(|(session, happened)| {
             let summary = state.store().sessions.get(&session)?;
             if in_front && on_screen(state, summary) {
                 return None;
             }
-            notice(state, summary, happened)
+            match happened {
+                Some(happened) => notice(state, summary, happened),
+                None => silence_notice(state, summary),
+            }
         })
         .collect();
     post(notices, notifications.sound, cx);
+}
+
+/// The Not responding notification for `summary`'s Session, none for a
+/// sub-agent, which reports to its parent.
+fn silence_notice(state: &AppState, summary: &SessionSummary) -> Option<Notice> {
+    if summary.depth > 0 {
+        return None;
+    }
+    let workspace = state.store().workspace(summary.workspace)?.name.to_string();
+    Some(Notice {
+        summary: words::label(Some(summary)).to_owned(),
+        body: words::not_responding(&workspace),
+        opens: Some(Opens {
+            workspace: summary.workspace,
+            session: Some(summary.id),
+        }),
+    })
 }
 
 /// Whether `summary`'s tab is the one the Main window shows.

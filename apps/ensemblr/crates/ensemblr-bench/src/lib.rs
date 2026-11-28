@@ -141,6 +141,9 @@ impl Default for Options {
     }
 }
 
+/// The phase 23 fixture that should fail with `ContextFull`.
+const CONTEXT_FULL_SCRIPT: &str = "phase23-context-full";
+
 /// The shape and timing of a run.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub struct Scenario {
@@ -157,6 +160,8 @@ pub struct Scenario {
     pub children_per_workspace: u32,
     /// The scripts the Sessions play, round-robin.
     pub scripts: &'static [&'static str],
+    /// Extra scripts each played once in the visible Workspace.
+    pub extra_scripts: &'static [&'static str],
     /// Between two Session starts.
     pub start_every: Duration,
     /// After the last start, before measuring.
@@ -179,13 +184,14 @@ pub struct Scenario {
 impl Scenario {
     /// ADR 0108's: 2 Projects × 5 Workspaces × 5 Sessions, the first
     /// Workspace on screen, and since phase 21 2 Child worktrees in each
-    /// Workspace.
+    /// Workspace, and two extra error fixtures in the visible Workspace.
     pub const FULL: Self = Self {
         projects: 2,
         workspaces_per_project: 5,
         sessions_per_workspace: 5,
         children_per_workspace: 2,
         scripts: &["mix-a", "mix-b", "mix-c"],
+        extra_scripts: &["phase23-retrying", CONTEXT_FULL_SCRIPT],
         start_every: Duration::from_millis(20),
         warm_up: Duration::from_secs(5),
         load: Duration::from_secs(60),
@@ -199,6 +205,7 @@ impl Scenario {
     /// Sessions.
     pub const GATE: Self = Self {
         projects: 1,
+        extra_scripts: &[],
         workspaces_per_project: 2,
         warm_up: Duration::from_secs(1),
         load: Duration::from_secs(3),
@@ -208,6 +215,11 @@ impl Scenario {
         idle: Duration::from_secs(1),
         ..Self::FULL
     };
+
+    /// Counts extra Sessions in the visible Workspace.
+    pub(crate) fn extra_sessions(&self) -> u32 {
+        u32::try_from(self.extra_scripts.len()).unwrap_or(u32::MAX)
+    }
 
     /// The soak's warm-up, whose last minute is the baseline.
     pub const SOAK_WARM_UP: Duration = Duration::from_mins(5);

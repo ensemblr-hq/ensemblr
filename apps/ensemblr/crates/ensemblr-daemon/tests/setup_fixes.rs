@@ -448,23 +448,37 @@ async fn a_sign_in_that_outlasts_its_limit_ends_as_a_failure() {
     world.no_sudo();
 }
 
+/// The stream-json requests Setup sends to obtain the Claude Code catalogue.
+const CLAUDE_CATALOGUE_CASE: &str = r#"  *)
+    while IFS= read -r line; do
+      id=$(printf '%s' "$line" | sed -n 's/.*"request_id":"\([^"]*\)".*/\1/p')
+      [ -n "$id" ] || continue
+      printf '{"type":"control_response","response":{"subtype":"success","request_id":"%s","response":{"models":[{"value":"opus","displayName":"Opus"}]}}}\n' "$id"
+    done ;;
+"#;
+
 /// A `claude` that is signed in once `signed-in` is beside it; its
 /// `auth login` signs it in, and `--console` is logged.
 fn fake_claude(bin: &Path) -> PathBuf {
     program(
         bin,
         "claude",
-        r#"here="$(dirname "$0")"
+        &[
+            r#"here="$(dirname "$0")"
 case "$1" in
   --version) echo '2.1.296 (Claude Code)' ;;
   auth)
     if [ "$2" = "login" ]; then printf '%s\n' "$*" >> "$here/log"; touch "$here/signed-in"; exit 0; fi
     if [ -f "$here/signed-in" ]; then echo '{"loggedIn": true, "authMethod": "claude.ai", "email": "ada@example.com"}'; exit 0; fi
     echo '{"loggedIn": false}'; exit 1 ;;
-esac"#,
+"#,
+            CLAUDE_CATALOGUE_CASE,
+            "esac",
+        ].concat(),
     )
 }
 
+/// A `codex` at `bin` that signs in and then lists a model for Setup.
 fn fake_codex(bin: &Path) -> PathBuf {
     program(
         bin,
@@ -475,6 +489,16 @@ case "$1" in
   login)
     if [ "$2" = "status" ]; then [ -f "$here/signed-in" ]; exit $?; fi
     touch "$here/signed-in" ;;
+  app-server)
+    while IFS= read -r line; do
+      id=$(printf '%s' "$line" | sed -n 's/^{"id":\([0-9][0-9]*\),"method":.*/\1/p')
+      [ -n "$id" ] || continue
+      case "$line" in
+        *'"model/list"'*) result='{"data":[{"id":"gpt-test","displayName":"Test"}]}' ;;
+        *) result='{}' ;;
+      esac
+      printf '{"id":%s,"result":%s}\n' "$id" "$result"
+    done ;;
 esac"#,
     )
 }
@@ -659,7 +683,11 @@ mod installs {
         let curl = fake_curl(
             &world.bin(),
             &claude,
-            "case \"$1\" in --version) echo '2.1.296 (Claude Code)' ;; auth) echo '{\"loggedIn\": true}' ;; esac",
+            &[
+                "case \"$1\" in --version) echo '2.1.296 (Claude Code)' ;; auth) echo '{\"loggedIn\": true}' ;;\n",
+                CLAUDE_CATALOGUE_CASE,
+                "esac",
+            ].concat(),
         );
         let claude_id = CheckId::Harness(HarnessId::ClaudeCode);
         let daemon = world

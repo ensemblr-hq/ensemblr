@@ -286,6 +286,8 @@ pub(crate) struct Load {
     visible: JoinSet<()>,
     /// Every Session, with its Workspace, in the order started.
     sessions: Vec<(WorkspaceId, SessionId)>,
+    /// The fixture Session expected to fail with `ContextFull`.
+    context_full: Option<SessionId>,
 }
 
 impl Load {
@@ -310,6 +312,7 @@ impl Load {
             feeds,
             visible: JoinSet::new(),
             sessions: Vec::new(),
+            context_full: None,
         };
         let detail_feed = client
             .subscribe_workspace(visible)
@@ -324,7 +327,8 @@ impl Load {
     /// `start_every`, the scripts round-robin, and follows those of the
     /// first Workspace in full. Each Workspace's Sessions spread round-robin
     /// over its root worktree and its `children` (phase 21), which are
-    /// those `cut_children` answered, in the order of `workspaces`.
+    /// those `cut_children` answered, in the order of `workspaces`. Extra
+    /// scripts each get a Session in the first Workspace's root worktree.
     pub(crate) async fn start_sessions(
         &mut self,
         workspaces: &[WorkspaceId],
@@ -336,39 +340,81 @@ impl Load {
             let own = children.get(at).map_or(&[][..], Vec::as_slice);
             (0..per_workspace).map(move |index| (*workspace, worktree_of(index, own)))
         });
-        let scripts = scenario.scripts.iter().cycle();
+        let scripts = scenario
+            .scripts
+            .iter()
+            .cycle()
+            .map(|script| (script, false));
+        let extra = workspaces.first().into_iter().flat_map(|workspace| {
+            scenario
+                .extra_scripts
+                .iter()
+                .map(move |script| ((*workspace, None), (script, true)))
+        });
         let mut next = Instant::now();
-        for ((workspace, worktree), script) in all.zip(scripts) {
+        for ((workspace, worktree), (script, extra)) in all.zip(scripts).chain(extra) {
             sleep_until(next).await;
             next += scenario.start_every;
-            let summary = self
+            self.start_script(
+                workspace,
+                worktree,
+                script,
+                workspaces.first() == Some(&workspace),
+                extra,
+            )
+            .await?;
+        }
+        Ok(())
+    }
+
+    /// Opens `script` in the given `workspace` and `worktree`, following its
+    /// feed if it is `visible`. An `extra` fixture sends after registration
+    /// so the load observes its failure even if the turn returns immediately.
+    async fn start_script(
+        &mut self,
+        workspace: WorkspaceId,
+        worktree: Option<WorktreeId>,
+        script: &str,
+        visible: bool,
+        extra: bool,
+    ) -> Result<(), BenchError> {
+        let expected_failure = script == crate::CONTEXT_FULL_SCRIPT;
+        let summary = self
+            .client
+            .open_session(NewSession {
+                prompt_id: None,
+                id: None,
+                workspace,
+                model: Some(format!("fake/{script}")),
+                thinking: None,
+                prompt: (!extra).then(|| Message::text("go")),
+                modes: None,
+                linked: Vec::new(),
+                worktree,
+            })
+            .await
+            .map_err(failed("starting a Session"))?;
+        if expected_failure {
+            self.context_full = Some(summary.id);
+        }
+        lock(&self.shared.states)
+            .entry(summary.id)
+            .or_insert(summary.state);
+        lock(&self.shared.ours).insert(summary.id);
+        self.sessions.push((workspace, summary.id));
+        if visible {
+            let feed = self
                 .client
-                .open_session(NewSession {
-                    prompt_id: None,
-                    id: None,
-                    workspace,
-                    model: Some(format!("fake/{script}")),
-                    thinking: None,
-                    prompt: Some(Message::text("go")),
-                    modes: None,
-                    linked: Vec::new(),
-                    worktree,
-                })
+                .subscribe_session(summary.id)
                 .await
-                .map_err(failed("starting a Session"))?;
-            lock(&self.shared.ours).insert(summary.id);
-            lock(&self.shared.states)
-                .entry(summary.id)
-                .or_insert(summary.state);
-            self.sessions.push((workspace, summary.id));
-            if workspaces.first() == Some(&workspace) {
-                let feed = self
-                    .client
-                    .subscribe_session(summary.id)
-                    .await
-                    .map_err(failed("subscribing to a Session"))?;
-                self.visible.spawn(follow(feed, Arc::clone(&self.shared)));
-            }
+                .map_err(failed("subscribing to a Session"))?;
+            self.visible.spawn(follow(feed, Arc::clone(&self.shared)));
+        }
+        if extra {
+            self.client
+                .send_message(summary.id, "go")
+                .await
+                .map_err(failed("sending the error fixture its first prompt"))?;
         }
         Ok(())
     }
@@ -465,9 +511,21 @@ impl Load {
     /// `continue`: it stopped streaming, and a lighter load could pass the
     /// budgets.
     fn ensure_no_crashes(&self) -> Result<(), BenchError> {
-        let crashes = lock(&self.shared.states)
-            .values()
-            .filter(|state| crashed(**state))
+        let states = lock(&self.shared.states);
+        let expected = SessionState::Failed {
+            failure: TurnFailure::ContextFull,
+        };
+        if self
+            .context_full
+            .is_some_and(|id| states.get(&id) != Some(&expected))
+        {
+            return Err(BenchError::Run(
+                "the context-full fixture did not report ContextFull".into(),
+            ));
+        }
+        let crashes = states
+            .iter()
+            .filter(|(id, state)| Some(**id) != self.context_full && crashed(**state))
             .count();
         let stalled = self.shared.stalled.load(Ordering::Relaxed);
         if crashes == 0 && stalled == 0 {

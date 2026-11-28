@@ -70,7 +70,7 @@ fn harness_card(harness: HarnessId, check: &Check, dimmed: bool, cx: &App) -> An
         (words::state(&check.state), tone)
     };
     let facts = facts(check, cx);
-    let fix = fix_area(harness, check, dimmed, cx);
+    let fix = fix_area(harness, check, dimmed, cx).or_else(|| unreadable_row(check, dimmed, cx));
     card(
         ElementId::from(SharedString::from(format!("harness-{harness:?}"))),
         false,
@@ -119,6 +119,26 @@ fn fix_area(harness: HarnessId, check: &Check, dimmed: bool, cx: &App) -> Option
     (!dimmed && !check.state.passes())
         .then(|| check.fixes.first().map(|fix| fix_row(harness, fix, cx)))
         .flatten()
+}
+
+/// The card of a Harness whose models couldn't be read: the sentence, what
+/// Check again does and its button, with no Details (the cause is in the
+/// daemon's log).
+fn unreadable_row(check: &Check, dimmed: bool, cx: &App) -> Option<AnyElement> {
+    let recovery = crate::ui::setup::models_unreadable_recovery(check, cx)?;
+    (!dimmed).then(|| {
+        v_flex()
+            .pl(gpui::px(super::parts::MARK + NAME_GAP))
+            .gap_1()
+            .child(
+                div()
+                    .text_small()
+                    .text_color(cx.theme().muted_foreground)
+                    .child(crate::strings::setup::MODELS_UNREADABLE),
+            )
+            .child(recovery)
+            .into_any_element()
+    })
 }
 
 /// The version and the program, in the mono face, or that there is none.

@@ -156,7 +156,13 @@ const BACKGROUND_TITLES: &[(&str, &str)] = &[
 
 /// A goal notice row.
 fn notice(seq: u64, notice: SessionNotice) -> Row {
-    row(seq, EntryKind::Notice { notice })
+    row(
+        seq,
+        EntryKind::Notice {
+            notice,
+            detail: None,
+        },
+    )
 }
 
 /// The five goal notices, one with a long objective.

@@ -64,6 +64,24 @@ impl Seen {
     }
 }
 
+/// The Sessions whose Harness is silent right now, so a silence notifies
+/// once however many activity updates repeat it.
+#[derive(Debug, Default)]
+pub(super) struct Silent(std::collections::HashSet<SessionId>);
+
+impl Silent {
+    /// Notes whether `session` is `silent` now; true only when it just
+    /// went silent, not while it stays so.
+    pub(super) fn see(&mut self, session: SessionId, silent: bool) -> bool {
+        if silent {
+            self.0.insert(session)
+        } else {
+            self.0.remove(&session);
+            false
+        }
+    }
+}
+
 /// What going from `was` to `now`'s state says.
 fn what_happened(was: SessionState, now: &SessionSummary) -> Option<Happened> {
     let ran = matches!(
@@ -95,7 +113,7 @@ mod tests {
     use ensemblr_core::timeline::TurnFailure;
     use ensemblr_core::{HarnessId, SessionId, WorkspaceId};
 
-    use super::{Happened, Seen};
+    use super::{Happened, Seen, Silent};
 
     fn session(n: u128, state: SessionState, unread: u32) -> SessionSummary {
         SessionSummary {
@@ -200,5 +218,15 @@ mod tests {
             seen.changes(&[session(2, SessionState::AwaitingApproval, 0)]),
             vec![(id(2), Happened::NeedsYou { question: false })]
         );
+    }
+
+    #[test]
+    fn a_silence_notifies_once_until_the_harness_answers_again() {
+        let mut silent = Silent::default();
+        assert!(silent.see(id(1), true));
+        assert!(!silent.see(id(1), true));
+        assert!(!silent.see(id(1), false));
+        assert!(silent.see(id(1), true));
+        assert!(silent.see(id(2), true));
     }
 }

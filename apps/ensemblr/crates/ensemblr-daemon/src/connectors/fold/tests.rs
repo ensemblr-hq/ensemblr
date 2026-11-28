@@ -283,3 +283,28 @@ fn pi_and_the_fake_harness_follow_their_own_rules() {
     assert_eq!(rules(HarnessId::Fake, &choices).len(), 1);
     assert_eq!(rules(HarnessId::Pi, &choices).len(), 1);
 }
+
+/// Checks that a fresh Init error replaces the earlier probe's error.
+#[test]
+fn an_init_error_takes_precedence_over_the_previous_error() {
+    let before = [McpServerInfo {
+        error: Some("previous error".to_owned()),
+        ..McpServerInfo::named("docs", "failed")
+    }];
+    let init = [McpServerInfo {
+        error: Some("fresh error".to_owned()),
+        ..McpServerInfo::named("docs", "failed")
+    }];
+    let infos = of_init(
+        HarnessId::Codex,
+        &init,
+        None,
+        &before,
+        &ConnectorChoices::new(),
+    );
+
+    assert_eq!(
+        infos.first().and_then(|info| info.error.as_deref()),
+        Some("fresh error")
+    );
+}

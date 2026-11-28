@@ -78,23 +78,23 @@ pub use ensemblr_protocol::pipe::{self, Banner};
 pub use ensemblr_protocol::start::StartRefusal;
 pub use ensemblr_protocol::{
     ActivityBrief, BackgroundKind, BackgroundOutput, BackgroundStatus, BackgroundTask,
-    BackgroundTaskView, GoalCapability, GoalChange, GoalStatus, GoalView, SessionActivity,
-    SessionCapabilities, StopProblem, TaskUsage,
+    BackgroundTaskView, GoalCapability, GoalChange, GoalStatus, GoalView, LiveStatus,
+    SessionActivity, SessionCapabilities, StopProblem, TaskUsage,
 };
 pub use ensemblr_protocol::{
     AgentFailure, CheckpointInfo, CheckpointPreview, JobState, JobView, PlanAnswer,
 };
 pub use ensemblr_protocol::{
     AttachmentProblem, AttachmentSource, BranchInfo, Capture, ChangeTotals, ContextUsage,
-    DaemonMetrics, DaemonStatus, Failure, FileChange, FileMatch, FileStatus, ForkedBecause,
-    GhCommand, GitCommand, HarnessInfo, IndexState, IssueInfo, KeptBecause, LAST_LINE_MAX,
-    LineCounts, LiveBlock, LiveKind, McpServerInfo, NewSession, NewWorkspace, Notice,
-    PROTOCOL_VERSION, PendingApproval, PendingQuestion, ProjectInfo, PullRequestInfo,
-    PullRequestState, QuestionAnswer, QuestionReply, QueuedMessage, Readiness, RefreshSkip,
-    ReplyProblem, ResumeProblem, SEARCH_MAX, SessionChange, SessionDetail, SessionState,
-    SessionSummary, SessionView, SetupState, SlashCommandInfo, SourceRequest, TimelinePage,
-    TimelinePrompt, WatchProblem, WatchState, WorkState, WorkspaceDetail, WorkspaceSummary,
-    WorktreeSummary, places,
+    ContinueAt, DaemonMetrics, DaemonStatus, Failure, FileChange, FileMatch, FileStatus,
+    ForkedBecause, GhCommand, GitCommand, HarnessInfo, IndexState, IssueInfo, KeptBecause,
+    LAST_LINE_MAX, LineCounts, LiveBlock, LiveKind, McpServerInfo, NewSession, NewWorkspace,
+    Notice, PROTOCOL_VERSION, PendingApproval, PendingQuestion, ProblemKind, ProjectInfo,
+    PullRequestInfo, PullRequestState, QuestionAnswer, QuestionReply, QueuedMessage, Readiness,
+    RefreshSkip, ReplyProblem, ResumeProblem, SEARCH_MAX, SessionChange, SessionDetail,
+    SessionProblem, SessionSetting, SessionState, SessionSummary, SessionView, SetupState,
+    SlashCommandInfo, SourceRequest, TimelinePage, TimelinePrompt, WatchProblem, WatchState,
+    WorkState, WorkspaceDetail, WorkspaceSummary, WorktreeSummary, places,
 };
 pub use ensemblr_protocol::{
     BLOB_CHUNK_MAX, BlobChunk, BlobFailure, BlobHash, BlobPlace, BlobStat, FolderEntry,

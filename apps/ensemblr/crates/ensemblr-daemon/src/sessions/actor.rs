@@ -11,13 +11,14 @@ use std::sync::Arc;
 
 use ensemblr_base::ThinkingLevel;
 use ensemblr_core::checkpoint::TurnId;
+use ensemblr_core::failure::ContinueBy;
 use ensemblr_core::followup::{Disposition, SendHow, on_message};
 use ensemblr_core::message::{Message, PromptId};
 use ensemblr_core::permission::{ApprovalAnswer, PermissionMode};
 use ensemblr_core::timeline::{EntryKind, SessionNotice, TimelineEntry, TimelineSeq, TurnFailure};
 use ensemblr_core::{HarnessId, SessionId, WorkspaceId};
 use ensemblr_harness::{Background, Event, QuestionRequest, Session, SessionError};
-use ensemblr_protocol::{Failure, QuestionAnswer, SessionActivity, SessionState};
+use ensemblr_protocol::{Failure, QuestionAnswer, Response, SessionSetting, SessionState};
 use tokio::sync::{mpsc, oneshot};
 
 use super::approvals::Gate;
@@ -32,7 +33,11 @@ use crate::state::lock;
 use crate::store::TimelineRow;
 
 pub(super) mod activity;
+pub(crate) mod continue_at;
+pub(super) mod ending;
+pub(super) mod errors;
 mod points;
+pub(crate) mod status;
 mod usage;
 
 use self::usage::is_delta;
@@ -52,12 +57,20 @@ pub(crate) enum Command {
         how: SendHow,
         /// The id its client picked, for its `UserPrompt` (r12).
         prompt_id: Option<PromptId>,
+        armed: Option<continue_at::Armed>,
         done: Reply<Disposition>,
     },
     /// An action on live background work or the goal.
     Activity(activity::ActivityCommand),
     /// Stop the turn it runs, and hold its queue.
     Interrupt { done: Reply<()> },
+    /// End the process group and leave the Session open.
+    Restart { done: Reply<()> },
+    /// Change the Continue at reset switch or apply an AFK transition.
+    ContinueAt {
+        action: continue_at::Action,
+        done: Reply<Response>,
+    },
     /// Stop its Harness for good.
     Close { done: oneshot::Sender<()> },
     /// The user answered a permission request.
@@ -154,6 +167,7 @@ pub(crate) fn spawn(
         spawn.harness,
         &spawn.worktree,
     );
+    feed.update_summary(&shared.live.hub, |summary| summary.problem = None);
     let state = feed.summary().state;
     let out = Publisher {
         shared: Arc::clone(shared),
@@ -166,6 +180,7 @@ pub(crate) fn spawn(
         seq: spawn.position.seq,
         turn: spawn.position.turn,
         turn_open: false,
+        failed_turn: None,
         state,
         resumable: spawn.resumable,
         unkept: Vec::new(),
@@ -173,6 +188,7 @@ pub(crate) fn spawn(
     let activity = activity::Activity::new(spawn.harness, session.capabilities());
     let actor = Actor {
         activity,
+        status: status::Status::default(),
         session,
         out,
         gate,
@@ -198,6 +214,7 @@ pub(crate) fn spawn(
 /// The Session's Harness and everything the actor keeps.
 pub(super) struct Actor {
     activity: activity::Activity,
+    status: status::Status,
     pub(super) session: HarnessSession,
     pub(super) out: Publisher,
     pub(super) gate: Gate,
@@ -221,6 +238,8 @@ pub(super) struct Publisher {
     turn: u32,
     /// A turn was started and hasn't ended.
     pub(super) turn_open: bool,
+    /// The latest settled turn's number, if that turn failed.
+    failed_turn: Option<u32>,
     /// The state the Harness's events put the Session in; a pending
     /// request shows over it.
     pub(super) state: SessionState,
@@ -247,14 +266,17 @@ struct Started {
     checkpoint: Option<TurnId>,
     /// The id the prompt's client picked (r12).
     prompt_id: Option<PromptId>,
+    continued_by: Option<ContinueBy>,
 }
 
 /// Why the actor's loop ended.
 enum Ending {
     /// The Harness exited.
-    Exited,
+    Exited { after_grace: bool },
     /// The daemon closed the Session.
     Closed(oneshot::Sender<()>),
+    /// The user restarted the Harness.
+    Restarted(Reply<()>),
     /// The daemon let go of it.
     Dropped,
     /// Its tab was closed (phase 12's `close_tab`): at once, answered
@@ -265,11 +287,14 @@ enum Ending {
 impl Actor {
     /// Runs the Session until its commands or Harness end, then reaps the process.
     /// The select can cancel a read safely: the Harness only yields an event when it is ready.
+    /// A grace-settled Codex Result ends the stream before another command can start a turn.
     async fn run(mut self, mut commands: mpsc::Receiver<Command>) {
         let ending = loop {
+            let mut grace_result = false;
             tokio::select! {
                 command = commands.recv() => match command {
                     Some(Command::Close { done }) => break Ending::Closed(done),
+                    Some(Command::Restart { done }) => break Ending::Restarted(done),
                     Some(Command::CloseWhenIdle { done }) if !self.out.turn_open => {
                         break Ending::Finished(Some(done));
                     }
@@ -277,9 +302,14 @@ impl Actor {
                     None => break Ending::Dropped,
                 },
                 event = self.session.next_event() => match event {
-                    Some(event) => self.event(event).await,
-                    None => break Ending::Exited,
+                    Some(event) => {
+                        grace_result = matches!(&event, Event::Result(_))
+                            && self.retired_after_grace();
+                        self.event(event).await;
+                    }
+                    None => break Ending::Exited { after_grace: false },
                 },
+                () = until(self.status.deadline()) => self.silence_expired(),
                 () = until(self.activity.deadline) => self.publish_activity(),
                 () = until(self.activity.clear_deadline) => self.expire_pending_clear(),
                 () = until(self.activity.stop_deadline()) => self.settle_background_stops(),
@@ -288,56 +318,23 @@ impl Actor {
                     self.output_finished(finished);
                 }
             }
+            self.sync_silence();
             if self.gate.closing && !self.out.turn_open {
                 break Ending::Finished(None);
             }
             if self.retiring && !self.out.turn_open {
                 break Ending::Dropped;
             }
+            if grace_result {
+                break Ending::Exited { after_grace: true };
+            }
         };
-        self.fail_pending_clear();
-        if matches!(ending, Ending::Exited) {
-            self.lost_activity();
-        }
-        let Self {
-            session,
-            mut out,
-            gate,
-            ..
-        } = self;
-        let stopped = session.stop().await;
-        out.feed
-            .update_activity(&out.shared.live.hub, SessionActivity::default());
-        match ending {
-            Ending::Exited => {
-                let exit = match stopped {
-                    Ok(exit) => {
-                        tracing::warn!(session = %out.id, code = ?exit.code, stderr = %exit.stderr, "a Harness exited");
-                        exit.code
-                    }
-                    Err(error) => {
-                        tracing::warn!(session = %out.id, %error, "a Harness exited, and stopping it failed");
-                        None
-                    }
-                };
-                out.exited(exit).await;
-            }
-            Ending::Closed(done) => {
-                out.ended();
-                let _gone = done.send(());
-            }
-            Ending::Dropped => out.ended(),
-            Ending::Finished(done) => {
-                out.ended();
-                crate::compute_queue::session_ended(&out.shared, out.id);
-                out.feed
-                    .set_state(&out.shared.live.hub, SessionState::Closed);
-                if let Some(done) = done {
-                    let _gone = done.send(true);
-                }
-            }
-        }
-        drop(gate);
+        self.finish(ending).await;
+    }
+
+    /// Whether the current process must retire after the Codex grace result.
+    fn retired_after_grace(&self) -> bool {
+        matches!(&self.session, HarnessSession::Codex(session) if session.retired_after_grace())
     }
 }
 
@@ -349,8 +346,15 @@ impl Actor {
                 message,
                 how,
                 prompt_id,
+                armed,
                 done,
-            } => self.send_command(message, how, prompt_id, done).await,
+            } => {
+                self.send_command(message, how, prompt_id, armed, done)
+                    .await;
+            }
+            Command::ContinueAt { action, done } => {
+                let _gone = done.send(self.change_reset(action));
+            }
             Command::Activity(command) => self.activity_command(command).await,
             Command::Interrupt { done } => {
                 let _gone = done.send(self.interrupt().await);
@@ -371,11 +375,11 @@ impl Actor {
             }
             Command::Model { model, done } => {
                 let set = self.session.set_model(model.as_deref()).await;
-                let _gone = done.send(self.out.changed(set));
+                let _gone = done.send(self.out.changed(SessionSetting::Model, set));
             }
             Command::Thinking { level, done } => {
                 let set = self.session.set_thinking_level(level).await;
-                let _gone = done.send(self.out.changed(set));
+                let _gone = done.send(self.out.changed(SessionSetting::ThinkingLevel, set));
             }
             Command::MarkRead { done } => {
                 let _gone = done.send(self.out.mark_read());
@@ -390,15 +394,8 @@ impl Actor {
                 self.brief(&text).await;
                 let _gone = done.send(Ok(()));
             }
-            Command::Retire { done } => {
-                let stopped = self.interrupt().await;
-                self.retiring = stopped.is_ok();
-                let _gone = done.send(stopped);
-            }
-            Command::CloseWhenIdle { done } => {
-                self.gate.closing = true;
-                self.publish_gate();
-                let _gone = done.send(false);
+            command @ (Command::Retire { .. } | Command::CloseWhenIdle { .. }) => {
+                self.ending_command(command).await;
             }
             Command::Ask {
                 request,
@@ -412,9 +409,7 @@ impl Actor {
                 self.withdrawn(&id).await;
             }
             Command::Confirming => self.publish_gate(),
-            Command::Close { done } => {
-                let _gone = done.send(());
-            }
+            Command::Close { .. } | Command::Restart { .. } => {}
         }
     }
 
@@ -425,23 +420,37 @@ impl Actor {
         message: Message,
         how: SendHow,
         prompt_id: Option<PromptId>,
+        armed: Option<continue_at::Armed>,
         done: Reply<Disposition>,
     ) {
+        if self.gate.closing {
+            let _gone = done.send(Err(Failure::SessionClosed {
+                session: self.out.id,
+            }));
+            return;
+        }
+        if let Some(armed) = armed {
+            let result = self.continue_message(message, armed).await;
+            let _gone = done.send(result);
+            return;
+        }
+        self.out.disarm_reset();
         if activity::goal_args(&message) == Some("clear") && self.should_defer_clear() {
             self.defer_clear(activity::ClearReply::Prompt(prompt_id, done))
                 .await;
         } else {
-            let _gone = done.send(self.message(message, how, prompt_id).await);
+            let _gone = done.send(self.message(message, how, prompt_id, None).await);
         }
     }
 
-    /// The user's message, as the follow-up behaviour says, unless `how`
-    /// asks otherwise.
+    /// Delivers `message` with its prompt id and optional reset provenance,
+    /// following the user's follow-up behaviour unless `how` asks otherwise.
     async fn message(
         &mut self,
         message: Message,
         how: SendHow,
         prompt_id: Option<PromptId>,
+        continued_by: Option<ContinueBy>,
     ) -> Result<Disposition, Failure> {
         if let Some(result) = self.composer_goal(&message, prompt_id).await {
             return result;
@@ -451,20 +460,22 @@ impl Actor {
         } else {
             how
         };
-        self.follow_up(message, how, prompt_id).await
+        self.follow_up(message, how, prompt_id, continued_by).await
     }
 
-    /// Sends `message` with the existing follow-up queue and prompt id.
+    /// Sends `message` with its prompt id and reset provenance through
+    /// the disposition selected by `how` and the configured follow-up behaviour.
     async fn follow_up(
         &mut self,
         message: Message,
         how: SendHow,
         prompt_id: Option<PromptId>,
+        continued_by: Option<ContinueBy>,
     ) -> Result<Disposition, Failure> {
         let mode = self.out.shared.state.user_config().follow_up;
         match on_message(self.out.turn_open, mode, how) {
             Disposition::Start => {
-                self.start_turn(message, prompt_id).await?;
+                self.start_turn(message, prompt_id, continued_by).await?;
                 Ok(Disposition::Start)
             }
             Disposition::Steer => self.steer(message, prompt_id).await,
@@ -488,7 +499,9 @@ impl Actor {
         &mut self,
         message: Message,
         prompt_id: Option<PromptId>,
+        continued_by: Option<ContinueBy>,
     ) -> Result<(), Failure> {
+        self.out.disarm_reset();
         self.out.turn += 1;
         self.out.turn_open = true;
         conversation::turn(&self.out.shared, self.out.id, true);
@@ -522,11 +535,20 @@ impl Actor {
             linked: crate::links::dirs(&shared, id),
             checkpoint: checkpoint.as_ref().ok().copied().flatten(),
             prompt_id,
+            continued_by,
         };
         self.out.prompt(message, false, started).await;
         if let Err(problem) = checkpoint {
             let notice = SessionNotice::CheckpointFailed { problem };
-            self.out.record(EntryKind::Notice { notice }, None).await;
+            self.out
+                .record(
+                    EntryKind::Notice {
+                        notice,
+                        detail: None,
+                    },
+                    None,
+                )
+                .await;
         }
         if let Err(error) = sent {
             self.out.turn_open = false;
@@ -537,13 +559,10 @@ impl Actor {
             if self.activity.view.stale {
                 self.publish_activity();
             }
-            if slash.is_some() {
-                return failure;
-            }
-            return Err(Failure::SessionNotRunning {
-                session: self.out.id,
-            });
+            self.clear_status();
+            return failure;
         }
+        self.start_silence();
         Ok(())
     }
 
@@ -561,6 +580,7 @@ impl Actor {
                     linked: crate::links::dirs(&self.out.shared, self.out.id),
                     checkpoint: None,
                     prompt_id,
+                    continued_by: None,
                 };
                 self.out.prompt(message, true, started).await;
                 conversation::steered(&self.out.shared, self.out.id);
@@ -570,14 +590,20 @@ impl Actor {
                 tracing::info!(session = %self.out.id, %reason, "a Steer went into the queue");
                 self.out.enqueue(&message, prompt_id)?;
                 let notice = SessionNotice::SteerQueued;
-                self.out.record(EntryKind::Notice { notice }, None).await;
+                self.out
+                    .record(
+                        EntryKind::Notice {
+                            notice,
+                            detail: None,
+                        },
+                        None,
+                    )
+                    .await;
                 Ok(Disposition::Queue)
             }
             Err(error) => {
                 tracing::warn!(session = %self.out.id, %error, "couldn't steer a Session");
-                Err(Failure::SessionNotRunning {
-                    session: self.out.id,
-                })
+                Err(self.live_request_failed(&error))
             }
         }
     }
@@ -640,7 +666,7 @@ impl Actor {
         match followup::take_next(&self.out.shared, self.out.id) {
             Ok(Some((message, prompt_id))) => {
                 self.out.publish_queue();
-                let _failed = self.start_turn(message, prompt_id).await;
+                let _failed = self.start_turn(message, prompt_id, None).await;
             }
             Ok(None) => {}
             Err(failure) => {
@@ -648,7 +674,9 @@ impl Actor {
             }
         }
     }
+}
 
+impl Actor {
     /// Folds a Harness `event` and publishes its live and timeline changes.
     async fn event(&mut self, event: Event) {
         let metrics = &self.out.shared.metrics;
@@ -656,6 +684,8 @@ impl Actor {
         if is_delta(&event) {
             add(&metrics.deltas_in, 1);
         }
+        self.observe_status(&event);
+        self.out.refresh_failure_redactor(&event);
         match event {
             Event::PermissionRequest(request) => self.permission(request).await,
             Event::ToolGate(request) => self.tool_gate(request).await,
@@ -689,6 +719,7 @@ impl Actor {
         }
     }
 
+    /// Applies a normalized Harness `change` to the Session feed or timeline.
     async fn apply(&mut self, change: Change) {
         let hub = &self.out.shared.live.hub;
         match change {
@@ -773,19 +804,37 @@ impl Actor {
 
     /// The turn ended: requests that died with it go, and the queue's next
     /// message starts, unless the turn failed, which holds the queue.
+    /// Records the failed turn so an immediately following EOF preserves it.
     /// Conversation waits and the Child worktree row see the finish before
     /// the next queued turn. Closing or retiring stops before taking any work.
     async fn turn_ended(&mut self) {
         self.out.turn_open = false;
+        self.out.failed_turn =
+            matches!(self.out.state, SessionState::Failed { .. }).then_some(self.out.turn);
         conversation::turn(&self.out.shared, self.out.id, false);
         conversation::delivered(&self.out.shared, self.out.id);
         self.out.feed.end_turn();
         crate::workspaces::children::refresh_soon(&self.out.shared, self.out.workspace);
         self.turn_over().await;
-        if self.gate.closing || self.retiring || self.start_pending_clear().await {
+        if !self.gate.closing {
+            self.out.reset_after_turn();
+        }
+        if matches!(
+            self.out.state,
+            SessionState::Failed {
+                failure: TurnFailure::NotSignedIn | TurnFailure::Crash { .. },
+            }
+        ) {
+            super::harnesses::reprobe(&self.out.shared, self.out.harness);
+        }
+        if self.gate.closing
+            || self.retiring
+            || self.retired_after_grace()
+            || self.start_pending_clear().await
+        {
             return;
         }
-        if matches!(self.out.feed.summary().state, SessionState::Failed { .. }) {
+        if matches!(self.out.state, SessionState::Failed { .. }) {
             self.out.park();
         } else {
             self.drain().await;
@@ -837,6 +886,7 @@ impl Publisher {
             linked: started.linked,
             checkpoint: started.checkpoint,
             prompt_id: started.prompt_id,
+            continued_by: started.continued_by,
         };
         self.record(kind, None).await;
         self.unkept.push(self.seq);
@@ -854,6 +904,7 @@ impl Publisher {
                 linked: Vec::new(),
                 checkpoint: None,
                 prompt_id,
+                continued_by: None,
             },
             None,
         )
@@ -884,7 +935,7 @@ impl Publisher {
             turn: self.turn,
             at: chrono::Utc::now().timestamp_millis(),
             parent_call,
-            kind,
+            kind: self.redact_entry_detail(kind),
         };
         let bytes = match TimelineRow::new(self.id, &entry) {
             Ok(row) => {
@@ -935,39 +986,5 @@ impl Publisher {
     /// `MarkRead`: records the read marker through the latest entry.
     fn mark_read(&self) -> Result<(), Failure> {
         super::edit::read_through(&self.shared, self.workspace, self.id, self.seq)
-    }
-
-    /// What the Harness said to a model or level change.
-    fn changed(&self, set: Result<(), SessionError>) -> Result<(), Failure> {
-        set.map_err(|error| {
-            tracing::warn!(session = %self.id, %error, "a Harness refused a change");
-            Failure::SessionNotRunning { session: self.id }
-        })
-    }
-
-    /// The Harness exited, with `exit` if it said: the turn fails as a
-    /// crash, and the queue is held.
-    async fn exited(&mut self, exit: Option<i32>) {
-        self.turn_open = false;
-        conversation::turn(&self.shared, self.id, false);
-        let failure = TurnFailure::Crash { exit };
-        self.record(EntryKind::Failure { failure }, None).await;
-        self.feed.end_turn();
-        self.feed
-            .set_state(&self.shared.live.hub, SessionState::Failed { failure });
-        self.park();
-        self.ended();
-    }
-
-    /// The actor is done: it isn't running any more, and its timeline's
-    /// end is kept for the next start.
-    fn ended(&self) {
-        let position = Position {
-            seq: self.seq,
-            turn: self.turn,
-        };
-        conversation::turn(&self.shared, self.id, false);
-        self.feed.release_tail();
-        self.shared.sessions.ended(self.id, position, &self.shared);
     }
 }
