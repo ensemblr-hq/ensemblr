@@ -21,6 +21,8 @@ pub(crate) const SENT_BY_AFK: &str = "Sent by AFK at the reset";
 pub(crate) const NEVER_ANSWERED: &str = "It hasn't answered yet.";
 /// The disclosure under a failure, a notice and a start block.
 pub(crate) const DETAILS: &str = "Details";
+/// Retry's label, disabled, while the start it began runs.
+pub(crate) const STARTING: &str = "Starting…";
 
 /// The tail of a rate limit's countdown line while a Continue at reset is
 /// armed: when `time` (a
@@ -308,7 +310,7 @@ mod tests {
 
     #[test]
     fn an_armed_continue_says_when_and_who() {
-        assert_eq!(continues_at("14:05"), "Continues at 14:05");
+        assert_eq!(continues_at("14:05"), "continues at 14:05");
         assert_eq!(afk_continues_at("14:05"), "AFK continues at 14:05");
     }
 }

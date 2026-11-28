@@ -10,7 +10,6 @@ use ensemblr_core::message::Message;
 use ensemblr_core::setup::SettingsPane;
 use ensemblr_core::timeline::EntryKind;
 use ensemblr_ui::parts::Dense as _;
-use ensemblr_ui::refresh::Refresh;
 use ensemblr_ui::status_mark::{Shape, Tone, mark};
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
@@ -20,7 +19,7 @@ use gpui::{
     px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
-use gpui_component::{ActiveTheme as _, IconName, h_flex, v_flex};
+use gpui_component::{ActiveTheme as _, h_flex, v_flex};
 
 use super::composer::{ABOVE, SIDE};
 use crate::command::chat::Recover;
@@ -212,15 +211,12 @@ impl StartProblem {
                 let lines: Vec<String> = detail.text.lines().map(str::to_owned).collect();
                 text.child(
                     h_flex().child(
-                        Button::new("start-problem-details")
-                            .ghost()
-                            .dense()
-                            .label(words::DETAILS)
-                            .icon(if open {
-                                IconName::ChevronDown
-                            } else {
-                                IconName::ChevronRight
-                            })
+                        ensemblr_ui::parts::disclosure(
+                            "start-problem-details",
+                            words::DETAILS,
+                            open,
+                            cx,
+                        )
                             .on_click(move |_, _, cx| this.update(cx, Self::toggle_details)),
                     ),
                 )
@@ -241,7 +237,7 @@ impl StartProblem {
                     })
                 })
             })
-            .child(self.buttons(summary, kind, prompt, window, cx));
+            .child(Self::buttons(summary, kind, prompt, window, cx));
         ensemblr_ui::parts::attention_card(cx)
             .child(
                 h_flex()
@@ -256,7 +252,6 @@ impl StartProblem {
     /// The recoveries of `kind`, the first primary; Sign in is the
     /// Harness's own Setup fix, in place, when it has one.
     fn buttons(
-        &self,
         summary: &SessionSummary,
         kind: ProblemKind,
         prompt: Option<&(u64, Message)>,
@@ -279,8 +274,8 @@ impl StartProblem {
             row = row.child(match sign_in {
                 Some(controls) => controls,
                 None => div()
-                    .when(offset, |button| button.pt_0p5())
-                    .child(self.button(recovery, primary, starting, summary, prompt))
+                    .when(offset, gpui::Styled::pt_0p5)
+                    .child(Self::button(recovery, primary, starting, summary, prompt))
                     .into_any_element(),
             });
         }
@@ -289,7 +284,6 @@ impl StartProblem {
 
     /// One recovery's button.
     fn button(
-        &self,
         recovery: Recovery,
         primary: bool,
         starting: bool,
@@ -300,15 +294,8 @@ impl StartProblem {
         let label = recovery_label(recovery);
         let act = acting(recovery, summary.clone(), prompt.cloned());
         if recovery == Recovery::Retry {
-            return Refresh::new(id, starting)
-                .map(move |button| {
-                    let button = button.dense().label(label);
-                    if primary {
-                        button.primary()
-                    } else {
-                        button.outline()
-                    }
-                })
+            let busy = starting.then(|| SharedString::from(words::STARTING));
+            return ensemblr_ui::parts::retry(id, label, busy, primary)
                 .on_click(move |_, window, cx| act(window, cx))
                 .into_any_element();
         }

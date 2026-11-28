@@ -7,7 +7,7 @@ use ensemblr_client::LiveStatus;
 use ensemblr_ui::icon_size;
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::status_mark::{Tone, tone_color};
-use ensemblr_ui::tooltip::{Tip, Tipped as _};
+use ensemblr_ui::tooltip::Tip;
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::{
     Anchor, AnyElement, App, FontWeight, IntoElement, ParentElement as _, StyleRefinement,
