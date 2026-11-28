@@ -118,9 +118,7 @@ fn modes_of(app: &AppState, tab: TabKey) -> SessionModes {
     }
 }
 
-/// Turns `tab`'s Plan Mode (`plan`) or AFK on or off: a Session's through
-/// the daemon, which decides which may be on; a draft tab's in its draft,
-/// which its first message opens the Session with.
+/// Flips `tab`'s Plan Mode (`plan`) or AFK, as the keyboard command does.
 pub(crate) fn toggle(
     app: &Entity<AppState>,
     tab: TabKey,
@@ -129,10 +127,25 @@ pub(crate) fn toggle(
     cx: &mut App,
 ) {
     let now = modes_of(app.read(cx), tab);
+    let on = if plan { now.plan } else { now.afk };
+    set_mode(app, tab, plan, !on, window, cx);
+}
+
+/// Sets `tab`'s Plan Mode (`plan`) or AFK to `on`, never toggling: a Session's
+/// through the daemon, which decides which may be on; a draft tab's in its
+/// draft, which its first message opens the Session with.
+pub(crate) fn set_mode(
+    app: &Entity<AppState>,
+    tab: TabKey,
+    plan: bool,
+    on: bool,
+    window: AnyWindowHandle,
+    cx: &mut App,
+) {
     let change = if plan {
-        ModeChange::Plan(!now.plan)
+        ModeChange::Plan(on)
     } else {
-        ModeChange::Afk(!now.afk)
+        ModeChange::Afk(on)
     };
     let TabKey::Session(session) = tab else {
         app.update(cx, |app, cx| {

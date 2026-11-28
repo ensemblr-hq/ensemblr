@@ -26,8 +26,8 @@ pub(crate) const SILENT_FOR: &str = "Silent for";
 
 /// The Stop button on the Not responding popover.
 pub(crate) const STOP: &str = "Stop";
-/// Its tooltip.
-pub(crate) const STOP_TIP: &str = "Stop the turn. The Session stays as it is.";
+/// The line under it: what it does.
+pub(crate) const STOP_LINE: &str = "Ends the turn only. The Harness keeps running.";
 
 /// The composer strip's button after a refused model change.
 pub(crate) const PICK_ANOTHER_MODEL: &str = "Pick another model";
@@ -81,30 +81,38 @@ pub(crate) fn status_label(status: &LiveStatus, now: i64, countdown: bool) -> St
     }
 }
 
-/// The trigger's tooltip.
-pub(crate) const fn status_tip(status: &LiveStatus) -> &'static str {
+/// The Harness's name for a sentence, "The Harness" when the Session's isn't
+/// known.
+fn named(agent: Option<HarnessId>) -> String {
+    agent.map_or("The Harness", harness).to_owned()
+}
+
+/// The trigger's tooltip, naming the Session's Harness `agent`.
+pub(crate) fn status_tip(status: &LiveStatus, agent: Option<HarnessId>) -> String {
+    let name = named(agent);
     match status {
-        LiveStatus::Retrying { .. } => "The Harness is trying the request again by itself.",
-        LiveStatus::Compacting => "The Harness is shortening its context to carry on.",
+        LiveStatus::Retrying { .. } => format!("{name} is trying the request again by itself."),
+        LiveStatus::Compacting => format!("{name} is shortening its context to carry on."),
         LiveStatus::Unresponsive { .. } => {
-            "The Harness has said nothing for a while. Stop or restart it."
+            format!("{name} has said nothing for a while. Restart it or stop the turn.")
         }
     }
 }
 
-/// The popover's explanation of `status`.
-pub(crate) const fn status_body(status: &LiveStatus) -> &'static str {
+/// The popover's explanation of `status`, naming the Harness `agent`.
+pub(crate) fn status_body(status: &LiveStatus, agent: Option<HarnessId>) -> String {
+    let name = named(agent);
     match status {
         LiveStatus::Retrying { .. } => {
-            "The request failed and the Harness is trying again by itself. Nothing is lost."
+            format!("The request failed and {name} is trying again by itself. Nothing is lost.")
         }
         LiveStatus::Compacting => {
-            "The Harness is summarising the conversation so the turn can carry on."
+            format!("{name} is summarising the conversation so the turn can carry on.")
         }
-        LiveStatus::Unresponsive { .. } => {
-            "No word from the Harness for three minutes while a turn runs. It may be \
-             stuck. Ensemblr won't act by itself."
-        }
+        LiveStatus::Unresponsive { .. } => format!(
+            "No word from {name} for three minutes while a turn runs. It may be stuck. \
+             Ensemblr won't act by itself."
+        ),
     }
 }
 
@@ -116,15 +124,17 @@ pub(crate) fn restart(agent: Option<HarnessId>) -> String {
     )
 }
 
-/// The Restart button's tooltip.
-pub(crate) const RESTART_TIP: &str =
-    "End the Harness's process. Your next message starts it again where it left off.";
+/// The line under Restart: what it does.
+pub(crate) const RESTART_LINE: &str =
+    "Ends this turn and leaves the Session idle until your next message.";
 
 #[cfg(test)]
 mod tests {
     use ensemblr_client::LiveStatus;
 
-    use super::{clock, minutes, status_label};
+    use ensemblr_core::HarnessId;
+
+    use super::{clock, minutes, status_body, status_label, status_tip};
 
     #[test]
     fn a_retry_says_its_attempt_and_counts_down_when_there_is_room() {
@@ -163,5 +173,19 @@ mod tests {
         assert_eq!(minutes(10), "1 min");
         assert_eq!(clock(-5), "0:00");
         assert_eq!(clock(65_000), "1:05");
+    }
+
+    #[test]
+    fn the_status_words_name_the_sessions_harness() {
+        let retrying = LiveStatus::Retrying {
+            attempt: None,
+            max_attempts: None,
+            next_at: None,
+            detail: None,
+        };
+        assert!(
+            status_body(&retrying, Some(HarnessId::ClaudeCode)).contains("Claude Code is trying")
+        );
+        assert!(status_tip(&retrying, None).starts_with("The Harness is trying"));
     }
 }

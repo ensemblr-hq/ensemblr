@@ -14,7 +14,7 @@ use gpui::{
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::menu::DropdownMenu as _;
 use gpui_component::switch::Switch;
-use gpui_component::{ActiveTheme as _, Disableable as _, IconName, h_flex, v_flex};
+use gpui_component::{ActiveTheme as _, Disableable as _, h_flex, v_flex};
 
 use super::{Column, frame, text};
 use crate::menu::{Menu, Row};
@@ -25,7 +25,7 @@ use crate::timeline::actions::OnChoice;
 use crate::timeline::actions::TextPart;
 use crate::timeline::model::{
     Checkpoint, ChoiceStyle, ContinueSwitch, Detail, Failure, Id, MenuChoice, Notice, Recovery,
-    Thinking,
+    SLOT_ID, Thinking,
 };
 
 /// The choice id the Continue at reset switch hands to `recover` when it
@@ -115,72 +115,96 @@ pub(super) fn notice(column: &Column, id: &Id, notice: &Notice, cx: &App) -> Any
             )
     });
     let key = id.key.clone();
-    ruled(
-        v_flex()
-            .min_w_0()
-            .items_center()
-            .gap_1()
-            .child(
-                div()
-                    .debug_selector(move || format!("notice-{key}"))
-                    .text_center()
-                    .child(notice.text.clone()),
+    let below = link.is_some() || notice.detail.is_some();
+    let title = ruled(
+        div()
+            .debug_selector(move || format!("notice-{key}"))
+            .text_center()
+            .child(notice.text.clone()),
+        cx,
+    );
+    v_flex()
+        .min_w_0()
+        .gap_1()
+        .child(title)
+        .when(below, |rows| {
+            rows.child(
+                h_flex()
+                    .flex_wrap()
+                    .items_center()
+                    .gap_x_3()
+                    .children(link)
+                    .children(
+                        notice
+                            .detail
+                            .as_ref()
+                            .map(|detail| disclosure_link(column, id, detail, cx)),
+                    ),
             )
-            .children(link)
             .children(
                 notice
                     .detail
                     .as_ref()
-                    .map(|detail| disclosure(column, id, detail, cx)),
-            ),
-        cx,
-    )
+                    .filter(|detail| detail.open)
+                    .map(|detail| disclosure_body(id, detail, cx)),
+            )
+        })
+        .into_any_element()
 }
 
 /// A "Details" disclosure: its link with the chevron, and once open the
 /// Harness's words in an output box with the HTTP status on a line of its
 /// own. The link toggles the line, as every opening line does.
 fn disclosure(column: &Column, id: &Id, detail: &Detail, cx: &App) -> AnyElement {
-    let toggle = column.actions.toggle.clone();
     let key = id.key.clone();
-    let link = Button::new(frame::element_id("failure-details", id))
-        .link()
-        .dense()
-        .label(detail.label.clone())
-        .icon(if detail.open {
-            IconName::ChevronDown
-        } else {
-            IconName::ChevronRight
-        })
-        .when_some(toggle, |button, toggle| {
-            let id = id.clone();
-            button.on_click(move |_, window, cx| toggle(&id, window, cx))
-        });
-    let open = detail.open.then(|| {
-        v_flex()
-            .w_full()
-            .gap_1()
-            .child(crate::parts::output_box(
-                frame::element_id("failure-output", id),
-                detail.text.clone(),
-                "",
-                cx,
-            ))
-            .children(
-                detail
-                    .status
-                    .clone()
-                    .map(|status| frame::figure(status, cx)),
-            )
-    });
     v_flex()
         .w_full()
         .min_w_0()
         .items_start()
-        .gap_1()
+        .gap_2()
         .debug_selector(move || format!("details-{key}"))
-        .child(link)
-        .children(open)
+        .child(disclosure_link(column, id, detail, cx))
+        .when(detail.open, |rows| {
+            rows.child(disclosure_body(id, detail, cx))
+        })
+        .into_any_element()
+}
+
+/// The Details link: the shared chevron and secondary text, toggling the
+/// line.
+fn disclosure_link(column: &Column, id: &Id, detail: &Detail, cx: &App) -> AnyElement {
+    let toggle = column.actions.toggle.clone();
+    crate::parts::disclosure(
+        frame::element_id("failure-details", id),
+        detail.label.clone(),
+        detail.open,
+        cx,
+    )
+    .when_some(toggle, |button, toggle| {
+        let id = id.clone();
+        button.on_click(move |_, window, cx| toggle(&id, window, cx))
+    })
+    .into_any_element()
+}
+
+/// What an open disclosure shows: the Harness's words in an output box and
+/// the HTTP status on a line of its own under it.
+fn disclosure_body(id: &Id, detail: &Detail, cx: &App) -> AnyElement {
+    v_flex()
+        .w_full()
+        .gap_1()
+        .child(crate::parts::output_box(
+            frame::element_id("failure-output", id),
+            detail.text.clone(),
+            "",
+            cx,
+        ))
+        .children(
+            detail
+                .status
+                .clone()
+                .map(|status| frame::figure(status, cx)),
+        )
         .into_any_element()
 }
 
@@ -236,7 +260,7 @@ fn ruled(middle: Div, cx: &App) -> AnyElement {
 /// A failure: the triangle, one sentence in body at the medium weight, a
 /// second line on what happens next, and only the recoveries it earns. A
 /// rate limit counts down. Announced as an alert.
-pub(super) fn failure(column: &Column, id: &Id, failure: &Failure, cx: &App) -> AnyElement {
+pub(super) fn failure(column: &Column, id: &Id, failure: &Failure, cx: &mut App) -> AnyElement {
     let now = crate::clock::now_ms(cx);
     let countdown = failure
         .resets_at
@@ -259,26 +283,26 @@ pub(super) fn failure(column: &Column, id: &Id, failure: &Failure, cx: &App) -> 
             v_flex()
                 .flex_1()
                 .min_w_0()
-                .gap_1()
+                .gap_2()
                 .child(
-                    h_flex()
-                        .gap_2()
+                    div()
+                        .min_w_0()
                         .font_weight(FontWeight::MEDIUM)
                         .text_color(cx.theme().foreground)
-                        .child(div().min_w_0().child(failure.title.clone()))
-                        .children(countdown.map(|left| frame::figure(left, cx))),
+                        .child(failure.title.clone()),
                 )
+                .children(countdown.map(|left| {
+                    let line = match &failure.armed {
+                        Some(armed) => format!("{} \u{b7} {armed}", words::resets_in(&left)),
+                        None => words::resets_in(&left),
+                    };
+                    frame::figure(line, cx)
+                }))
                 .children(
                     failure
                         .next
                         .clone()
                         .map(|next| div().text_color(cx.theme().muted_foreground).child(next)),
-                )
-                .children(
-                    failure
-                        .armed
-                        .clone()
-                        .map(|line| div().text_color(cx.theme().muted_foreground).child(line)),
                 )
                 .children(
                     failure
@@ -294,7 +318,7 @@ pub(super) fn failure(column: &Column, id: &Id, failure: &Failure, cx: &App) -> 
                 )
                 .when(
                     !failure.recoveries.is_empty() || failure.switch.is_some(),
-                    |column_| column_.child(actions_row(column, id, failure, cx).pt_1()),
+                    |column_| column_.child(actions_row(column, id, failure, cx)),
                 ),
         )
         .into_any_element()
@@ -302,7 +326,7 @@ pub(super) fn failure(column: &Column, id: &Id, failure: &Failure, cx: &App) -> 
 
 /// The recovery buttons and, on a rate limit with a known reset, the
 /// Continue at reset switch beside them, with the daemon's refusal under.
-fn actions_row(column: &Column, id: &Id, failure: &Failure, cx: &App) -> Div {
+fn actions_row(column: &Column, id: &Id, failure: &Failure, cx: &mut App) -> Div {
     let refused = failure
         .switch
         .as_ref()
@@ -315,7 +339,7 @@ fn actions_row(column: &Column, id: &Id, failure: &Failure, cx: &App) -> Div {
                 .items_center()
                 .gap_x_3()
                 .gap_y_1()
-                .child(recoveries(column, id, &failure.recoveries))
+                .child(recoveries(column, id, &failure.recoveries, cx))
                 .children(
                     failure
                         .switch
@@ -367,7 +391,7 @@ pub(super) fn not_sent(
     id: &Id,
     reason: &SharedString,
     recoveries_of: &[Recovery],
-    cx: &App,
+    cx: &mut App,
 ) -> AnyElement {
     let key = id.key.clone();
     let danger = cx.theme().danger;
@@ -393,16 +417,22 @@ pub(super) fn not_sent(
                 .text_color(cx.theme().foreground)
                 .child(reason.clone()),
         )
-        .child(recoveries(column, id, recoveries_of).flex_none())
+        .child(recoveries(column, id, recoveries_of, cx).flex_none())
         .into_any_element()
 }
 
 /// Recovery buttons, small, handed to the app's `recover` callback.
-fn recoveries(column: &Column, id: &Id, recoveries: &[Recovery]) -> Div {
+fn recoveries(column: &Column, id: &Id, recoveries: &[Recovery], cx: &mut App) -> Div {
     h_flex()
         .flex_wrap()
+        .items_end()
         .gap_2()
         .children(recoveries.iter().map(|recovery| {
+            if recovery.id == SLOT_ID
+                && let Some(slot) = column.actions.slot.clone()
+            {
+                return slot(id, cx);
+            }
             let button = Button::new(SharedString::from(format!(
                 "recover-{}-{}",
                 id.key, recovery.id

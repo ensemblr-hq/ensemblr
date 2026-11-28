@@ -14,7 +14,7 @@ use crate::space;
 /// The room above the first line.
 pub const TOP: f32 = space::PAGE;
 
-/// The room above a prompt.
+/// The room above a prompt, and between a failure row and its neighbours.
 pub const TURN: f32 = space::PAGE;
 
 /// The room between entries of different kinds.
@@ -27,7 +27,10 @@ pub fn gap_above(before: Option<&Line>, this: &Line) -> f32 {
     let Some(before) = before else {
         return TOP;
     };
-    if matches!(this.entry, Entry::Prompt(_)) {
+    if matches!(this.entry, Entry::Prompt(_))
+        || matches!(this.entry, Entry::Failure(_))
+        || matches!(before.entry, Entry::Failure(_))
+    {
         return TURN;
     }
     // An opened ledger's rows hang from their head with no gap; words

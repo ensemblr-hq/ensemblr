@@ -121,23 +121,22 @@ fn fix_area(harness: HarnessId, check: &Check, dimmed: bool, cx: &App) -> Option
         .flatten()
 }
 
-/// The card of a Harness whose models couldn't be read: the sentence and
-/// Retry, with no Details (the cause is in the daemon's log).
+/// The card of a Harness whose models couldn't be read: the sentence, what
+/// Check again does and its button, with no Details (the cause is in the
+/// daemon's log).
 fn unreadable_row(check: &Check, dimmed: bool, cx: &App) -> Option<AnyElement> {
-    (!dimmed && crate::ui::setup::models_unreadable(check, cx)).then(|| {
-        h_flex()
+    let recovery = crate::ui::setup::models_unreadable_recovery(check, cx)?;
+    (!dimmed).then(|| {
+        v_flex()
             .pl(gpui::px(super::parts::MARK + NAME_GAP))
-            .gap_2()
-            .items_center()
+            .gap_1()
             .child(
                 div()
-                    .min_w_0()
-                    .flex_1()
                     .text_small()
                     .text_color(cx.theme().muted_foreground)
                     .child(crate::strings::setup::MODELS_UNREADABLE),
             )
-            .children(crate::ui::setup::retry(check))
+            .child(recovery)
             .into_any_element()
     })
 }

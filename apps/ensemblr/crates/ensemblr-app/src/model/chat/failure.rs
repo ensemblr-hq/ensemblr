@@ -170,7 +170,7 @@ pub(crate) const fn start_recoveries(kind: ProblemKind) -> &'static [Recovery] {
     match kind {
         ProblemKind::StartFailed { cause } => match cause {
             StartCause::NotSignedIn => &[Recovery::SignIn, Recovery::Retry],
-            StartCause::Directory => &[Recovery::Retry, Recovery::CopyPath],
+            StartCause::Directory => &[Recovery::Retry, Recovery::OpenDiagnostics],
             StartCause::Program => &[Recovery::OpenSetup, Recovery::Retry],
             StartCause::Unready { .. } | StartCause::Unknown => &[
                 Recovery::Retry,
@@ -291,10 +291,10 @@ mod tests {
 
     #[test]
     fn start_and_resume_problems_offer_by_cause() {
-        use Recovery::{CopyPath, NewSession, OpenDiagnostics, OpenSetup, Retry, SignIn};
+        use Recovery::{NewSession, OpenDiagnostics, OpenSetup, Retry, SignIn};
         let start = |cause| start_recoveries(ProblemKind::StartFailed { cause });
         assert_eq!(start(StartCause::NotSignedIn), [SignIn, Retry]);
-        assert_eq!(start(StartCause::Directory), [Retry, CopyPath]);
+        assert_eq!(start(StartCause::Directory), [Retry, OpenDiagnostics]);
         assert_eq!(start(StartCause::Program), [OpenSetup, Retry]);
         assert_eq!(
             start(StartCause::Unready { exit: Some(1) }),

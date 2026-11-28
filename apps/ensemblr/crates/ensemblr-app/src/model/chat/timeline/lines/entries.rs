@@ -26,7 +26,7 @@ use serde_json::Value;
 use super::calls::{self, Status};
 use super::questions;
 use super::turns::{Times, millis};
-use super::{Facts, Source};
+use super::{Facts, SignInFacts, Source};
 use crate::model::chat::composer;
 use crate::model::chat::echo::EchoState;
 use crate::model::chat::failure;
@@ -167,7 +167,9 @@ pub(super) fn lines(
             input,
             ..
         } => line(approval(row, (request, tool, input), facts)),
-        EntryKind::ToolRefused { tool, reason, .. } => line(refused(tool, *reason, facts)),
+        EntryKind::ToolRefused { tool, reason, .. } => {
+            line(refused(entry.seq, tool, *reason, facts))
+        }
         EntryKind::QuestionAsked { request, questions } => {
             line(Entry::Questions(questions::asked(
                 row,
@@ -190,14 +192,7 @@ pub(super) fn lines(
             ..Notice::default()
         })),
         EntryKind::Failure { failure, detail } => {
-            let mut lines = line(failed(entry, (*failure, detail.as_ref()), facts));
-            if *failure == TurnFailure::NotSignedIn && facts.resets.latest_failure == Some(seq) {
-                lines.push(
-                    Line::new(Source::Entry(seq).id(format!("signin-{key}")), Entry::Slot)
-                        .as_compact(),
-                );
-            }
-            lines
+            line(failed(entry, (*failure, detail.as_ref()), facts))
         }
         EntryKind::ToolResult { .. }
         | EntryKind::SubagentEnded { .. }
@@ -596,43 +591,52 @@ fn approval(
 }
 
 /// A failed turn: what happened, what happens next, the Harness's words
-/// behind Details, and only the recoveries it earns, the first primary. A
-/// rate limit with a known reset counts down and carries the Continue at
-/// reset switch on the newest row. The newest signed-out row leaves its
-/// command to the Sign-in row under it.
+/// behind Details, and only the recoveries it earns. Only the newest
+/// failure, the one that ended the newest turn, has a primary button, a
+/// countdown and the Continue at reset switch; older rows keep the
+/// sentence, Details and secondary recoveries. A signed-out row's Sign in
+/// is drawn in place whenever Setup can run it.
 fn failed(
     entry: &TimelineEntry,
     (failure, detail): (TurnFailure, Option<&FailureDetail>),
     facts: &Facts<'_>,
 ) -> Entry {
-    let sign_in_row =
-        failure == TurnFailure::NotSignedIn && facts.resets.latest_failure == Some(entry.seq);
-    let next = words::failure_next(failure, facts.agent);
-    let command = next
-        .as_ref()
-        .and_then(|(_, command, _)| *command)
-        .filter(|_| !sign_in_row)
-        .map(SharedString::from);
-    let next = next.map(|(before, command, after)| {
-        SharedString::from(match command {
-            Some(_) if !sign_in_row => format!("{before}{}{after}", words::THIS_COMMAND),
-            Some(_) => words::SIGN_IN_BELOW.to_owned(),
-            None => format!("{before}{after}"),
-        })
-    });
-    let recoveries: Vec<Recovery> = failure::recoveries_on(failure, facts.agent)
-        .into_iter()
-        .filter(|recovery| !(sign_in_row && *recovery == failure::Recovery::SignIn))
-        .map(button)
-        .collect();
+    let latest = facts.resets.latest_failure == Some(entry.seq);
+    let sign_in = facts
+        .resets
+        .sign_in
+        .filter(|_| failure == TurnFailure::NotSignedIn);
     let (switch, armed) = reset_switch(entry.seq, failure, facts);
+    let mut recoveries: Vec<Recovery> = failure::recoveries_on(failure, facts.agent)
+        .into_iter()
+        .map(|recovery| match (recovery, sign_in) {
+            (failure::Recovery::SignIn, Some(_)) => Recovery {
+                id: ensemblr_ui::timeline::SLOT_ID.into(),
+                ..button(recovery)
+            },
+            (failure::Recovery::Retry, Some(sign_in)) => Recovery {
+                disabled: sign_in.running,
+                ..button(recovery)
+            },
+            (failure::Recovery::Continue, _) if armed.is_some() => Recovery {
+                label: words::CONTINUE_NOW.into(),
+                ..button(recovery)
+            },
+            _ => button(recovery),
+        })
+        .collect();
+    if latest {
+        primary_of(&mut recoveries, sign_in, armed.is_some());
+    }
     Entry::Failure(Failure {
         title: words::failure(failure, facts.agent).into(),
-        command,
-        next,
-        recoveries: first_primary(recoveries),
+        command: None,
+        next: words::failure_next(failure, facts.agent).map(SharedString::from),
+        recoveries,
         resets_at: match failure {
-            TurnFailure::RateLimit { resets_at } => resets_at.and_then(|at| u64::try_from(at).ok()),
+            TurnFailure::RateLimit { resets_at } if latest => {
+                resets_at.and_then(|at| u64::try_from(at).ok())
+            }
             _ => None,
         },
         detail: detail_of(entry, detail, facts),
@@ -641,16 +645,23 @@ fn failed(
     })
 }
 
-/// `recoveries` with the first one primary.
-fn first_primary(mut recoveries: Vec<Recovery>) -> Vec<Recovery> {
-    if let Some(first) = recoveries.first_mut() {
+/// Makes the first recovery of the newest failure primary: Retry once a
+/// sign-in is done, never while one runs; none while a continue is armed,
+/// when the switch is the main control.
+fn primary_of(recoveries: &mut [Recovery], sign_in: Option<SignInFacts>, armed: bool) {
+    let wait = sign_in.is_some_and(|sign_in| sign_in.running || !sign_in.signed_in);
+    let first = recoveries.iter_mut().find(|recovery| {
+        recovery.id != ensemblr_ui::timeline::SLOT_ID
+            && !(wait && recovery.id == failure::Recovery::Retry.id())
+            && !(armed && recovery.id == failure::Recovery::Continue.id())
+    });
+    if let Some(first) = first {
         first.style = ChoiceStyle::Primary;
     }
-    recoveries
 }
 
 /// The Continue at reset switch of the newest failure's row when its
-/// reset is known, and the line under the countdown while one is armed.
+/// reset is known, and the tail of the countdown line while one is armed.
 fn reset_switch(
     seq: TimelineSeq,
     failure: TurnFailure,
@@ -663,12 +674,9 @@ fn reset_switch(
     if !row.shown {
         return (None, None);
     }
-    let armed = row.at.and_then(|at| u64::try_from(at).ok()).map(|at| {
+    let armed = row.at.and_then(|at| u64::try_from(at).ok()).and_then(|at| {
         let time = ensemblr_ui::clock::time_of_day(at);
-        (
-            crate::model::chat::continue_row::armed_line(row, &time),
-            crate::strings::chat::problems::tooltip_continues(&time),
-        )
+        crate::model::chat::continue_row::armed_line(row, &time)
     });
     let switch = ContinueSwitch {
         label: crate::strings::chat::problems::CONTINUE_AT_RESET.into(),
@@ -676,10 +684,7 @@ fn reset_switch(
         on: row.on,
         refused: facts.resets.refused.map(Into::into),
     };
-    (
-        Some(switch),
-        armed.and_then(|(line, _)| line).map(Into::into),
-    )
+    (Some(switch), armed.map(Into::into))
 }
 
 /// The Details disclosure of `detail`: the Harness's words and the HTTP
@@ -707,26 +712,38 @@ const fn notice_detail(kind: &EntryKind) -> Option<&FailureDetail> {
     }
 }
 
-/// A tool the daemon refused, and why; a Read only refusal offers the
-/// Permission mode menu.
-fn refused(tool: &str, reason: RefuseReason, facts: &Facts<'_>) -> Entry {
+/// A tool the daemon refused, and why. Details names the rule; the row
+/// offers the one recovery that lifts it: the Permission mode menu for a
+/// Read only refusal, and Turn off for Plan Mode or AFK only while that mode
+/// is still on. The mode names and lines are Settings' Security pane's.
+fn refused(seq: TimelineSeq, tool: &str, reason: RefuseReason, facts: &Facts<'_>) -> Entry {
     let mode = facts.detail.map(|detail| detail.mode);
-    let offers = failure::refused_recoveries(reason);
+    let modes = facts.resets.modes;
+    let offers = failure::refused_recoveries(reason)
+        .iter()
+        .filter(|recovery| match recovery {
+            failure::Recovery::TurnOffPlanMode => modes.is_none_or(|modes| modes.plan),
+            failure::Recovery::TurnOffAfk => modes.is_none_or(|modes| modes.afk),
+            _ => true,
+        });
     Entry::Failure(Failure {
         title: words::refused(tool, reason).into(),
         command: None,
         next: None,
-        detail: None,
+        detail: Some(Detail {
+            label: crate::strings::chat::problems::DETAILS.into(),
+            text: vec![words::refused_rule(reason)],
+            status: None,
+            open: facts.open(seq, false),
+        }),
         switch: None,
         armed: None,
         recoveries: offers
-            .iter()
             .map(|recovery| Recovery {
                 menu: if *recovery == failure::Recovery::ChangePermissionMode {
                     ensemblr_core::permission::PermissionMode::ALL
                         .iter()
                         .map(|choice| {
-                            // The names and lines Settings' Security pane uses.
                             let (name, line) =
                                 crate::strings::repo_settings::permission_mode(*choice);
                             MenuChoice {

@@ -10,7 +10,6 @@ use ensemblr_core::message::Message;
 use ensemblr_core::setup::SettingsPane;
 use ensemblr_core::timeline::EntryKind;
 use ensemblr_ui::parts::Dense as _;
-use ensemblr_ui::refresh::Refresh;
 use ensemblr_ui::status_mark::{Shape, Tone, mark};
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
@@ -20,16 +19,17 @@ use gpui::{
     px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
-use gpui_component::{ActiveTheme as _, IconName, h_flex, v_flex};
+use gpui_component::{ActiveTheme as _, h_flex, v_flex};
 
 use super::composer::{ABOVE, SIDE};
 use crate::command::chat::Recover;
 use crate::command::settings::OpenSettingsPane;
+use crate::model::chat::TabKey;
+use crate::model::chat::echo::EchoState;
 use crate::model::chat::failure::{Recovery, start_recoveries};
 use crate::model::chat::timeline::Row;
 use crate::model::layout::TIMELINE_MAX;
 use crate::state::chat::timeline::SessionTimeline;
-use crate::state::toast;
 use crate::strings::chat::problems as words;
 use crate::strings::chat::timeline::recovery as recovery_label;
 
@@ -46,6 +46,9 @@ pub(crate) struct StartBlock {
 }
 
 impl RenderOnce for StartBlock {
+    /// Finds or makes the block's view, keyed by its timeline.
+    ///
+    /// Takes the window and the app; returns the view's element.
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let timeline = self.timeline;
         window.use_keyed_state(("start-problem", timeline.entity_id()), cx, move |_, cx| {
@@ -80,17 +83,20 @@ impl StartProblem {
     }
 }
 
-/// The turn and text of the last prompt typed into `timeline`'s Session,
-/// which Retry sends again and New Session carries over.
-fn last_prompt(timeline: &SessionTimeline) -> Option<(u32, Message)> {
-    let turn = timeline.rows().iter().rev().find_map(|row| match row {
-        Row::Entry(entry) => match &entry.entry.kind {
-            EntryKind::UserPrompt { steered: false, .. } => Some(entry.entry.turn),
-            _ => None,
-        },
-        _ => None,
-    })?;
-    timeline.prompt(turn).map(|message| (turn, message))
+/// The prompt the Session's tab failed to send, the newest one: its
+/// echo's id and text. Retry sends it again, and New Session carries it
+/// over. None when no send failed (the Session was opened, or restarted,
+/// with nothing sent).
+fn failed_send(timeline: &SessionTimeline, cx: &App) -> Option<(u64, Message)> {
+    let app = crate::ui::chat::timeline::row::app(cx)?;
+    let state = app.read(cx);
+    state
+        .chat()
+        .echoes_of(TabKey::Session(timeline.session()))
+        .iter()
+        .rev()
+        .find(|echo| matches!(echo.state, EchoState::Failed(_)))
+        .map(|echo| (echo.id, echo.message.clone()))
 }
 
 /// When the Session last answered, in milliseconds since the Unix epoch.
@@ -122,6 +128,10 @@ fn answered_line(timeline: &SessionTimeline, now: i64) -> String {
 }
 
 impl Render for StartProblem {
+    /// Draws the card in the timeline's column, or nothing while the
+    /// Session has no start problem.
+    ///
+    /// Takes the window and the view's context; returns the element.
     fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         let held = self.timeline.read(cx);
         let stored = || {
@@ -135,7 +145,7 @@ impl Render for StartProblem {
             return gpui::Empty.into_any_element();
         };
         let now = i64::try_from(ensemblr_ui::clock::now_ms(cx)).unwrap_or(i64::MAX);
-        let prompt = last_prompt(held);
+        let prompt = failed_send(held, cx);
         let answered = answered_line(held, now);
         let card = self.card(&summary, &problem, answered, prompt.as_ref(), window, cx);
         v_flex()
@@ -164,7 +174,7 @@ impl StartProblem {
         summary: &SessionSummary,
         problem: &SessionProblem,
         answered: String,
-        prompt: Option<&(u32, Message)>,
+        prompt: Option<&(u64, Message)>,
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) -> AnyElement {
@@ -172,65 +182,53 @@ impl StartProblem {
         let kind = problem.kind;
         let detail = problem.detail.clone();
         let this = cx.entity();
-        ensemblr_ui::parts::attention_card(cx)
+        let text = v_flex()
+            .min_w_0()
+            .flex_1()
+            .gap_1()
             .child(
-                h_flex()
-                    .gap_2()
-                    .items_start()
-                    .child(div().pt_1().child(mark(Shape::Failed, Tone::Failed, cx)))
-                    .child(
-                        v_flex()
-                            .min_w_0()
-                            .flex_1()
-                            .gap_1()
-                            .child(
-                                div()
-                                    .text_body()
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .text_color(theme.foreground)
-                                    .child(words::start_sentence(kind, summary.harness)),
-                            )
-                            .child(
-                                div()
-                                    .text_small()
-                                    .text_color(theme.muted_foreground)
-                                    .child(words::start_next(kind)),
-                            )
-                            .child(
-                                div()
-                                    .text_small()
-                                    .text_color(theme.muted_foreground)
-                                    .child(answered),
-                            ),
-                    ),
+                div()
+                    .text_body()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(theme.foreground)
+                    .child(words::start_sentence(kind, summary.harness)),
             )
-            .when_some(detail, |card, detail| {
+            .child(
+                div()
+                    .text_small()
+                    .text_color(theme.muted_foreground)
+                    .child(words::start_next(kind, prompt.is_some())),
+            )
+            .child(
+                div()
+                    .text_small()
+                    .text_color(theme.muted_foreground)
+                    .child(answered),
+            )
+            .when_some(detail, |text, detail| {
                 let open = self.details;
                 let this = this.clone();
                 let lines: Vec<String> = detail.text.lines().map(str::to_owned).collect();
-                card.child(
+                text.child(
                     h_flex().child(
-                        Button::new("start-problem-details")
-                            .ghost()
-                            .dense()
-                            .label(words::DETAILS)
-                            .icon(if open {
-                                IconName::ChevronDown
-                            } else {
-                                IconName::ChevronRight
-                            })
+                        ensemblr_ui::parts::disclosure(
+                            "start-problem-details",
+                            words::DETAILS,
+                            open,
+                            cx,
+                        )
                             .on_click(move |_, _, cx| this.update(cx, Self::toggle_details)),
                     ),
                 )
-                .when(open, |card| {
-                    card.child(ensemblr_ui::commands::output_box(
+                .when(open, |text| {
+                    text.child(ensemblr_ui::commands::output_box(
                         "start-problem-output",
                         lines,
                         "",
                         cx,
                     ))
-                    .when_some(detail.http_status, |card, status| {
-                        card.child(
+                    .when_some(detail.http_status, |text, status| {
+                        text.child(
                             div()
                                 .text_small()
                                 .text_color(theme.muted_foreground)
@@ -239,67 +237,65 @@ impl StartProblem {
                     })
                 })
             })
-            .child(self.buttons(summary, kind, prompt, window, cx))
+            .child(Self::buttons(summary, kind, prompt, window, cx));
+        ensemblr_ui::parts::attention_card(cx)
+            .child(
+                h_flex()
+                    .gap_2()
+                    .items_start()
+                    .child(div().pt_1().child(mark(Shape::Failed, Tone::Failed, cx)))
+                    .child(text),
+            )
             .into_any_element()
     }
 
     /// The recoveries of `kind`, the first primary; Sign in is the
     /// Harness's own Setup fix, in place, when it has one.
     fn buttons(
-        &self,
         summary: &SessionSummary,
         kind: ProblemKind,
-        prompt: Option<&(u32, Message)>,
+        prompt: Option<&(u64, Message)>,
         _window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) -> AnyElement {
         let starting = matches!(summary.state, SessionState::Starting);
-        let turn = prompt.map(|(turn, _)| *turn);
         let recoveries = start_recoveries(kind)
             .iter()
             .copied()
-            .filter(|recovery| *recovery != Recovery::Retry || turn.is_some());
+            .filter(|recovery| *recovery != Recovery::Retry || prompt.is_some());
         let mut row = h_flex().flex_wrap().items_start().gap_2();
+        let mut offset = false;
         for (index, recovery) in recoveries.enumerate() {
             let primary = index == 0;
-            let button = if recovery == Recovery::SignIn {
-                crate::ui::setup::sign_in_again(summary.harness, cx)
-                    .unwrap_or_else(|| self.button(recovery, primary, starting, summary, prompt))
-            } else {
-                self.button(recovery, primary, starting, summary, prompt)
-            };
-            row = row.child(button);
+            let sign_in = (recovery == Recovery::SignIn)
+                .then(|| crate::ui::setup::sign_in_again_as(summary.harness, primary, cx))
+                .flatten();
+            offset |= sign_in.is_some();
+            row = row.child(match sign_in {
+                Some(controls) => controls,
+                None => div()
+                    .when(offset, gpui::Styled::pt_0p5)
+                    .child(Self::button(recovery, primary, starting, summary, prompt))
+                    .into_any_element(),
+            });
         }
         row.into_any_element()
     }
 
     /// One recovery's button.
     fn button(
-        &self,
         recovery: Recovery,
         primary: bool,
         starting: bool,
         summary: &SessionSummary,
-        prompt: Option<&(u32, Message)>,
+        prompt: Option<&(u64, Message)>,
     ) -> AnyElement {
         let id = SharedString::from(format!("start-problem-{}", recovery.id()));
         let label = recovery_label(recovery);
-        let act = acting(
-            recovery,
-            summary.clone(),
-            prompt.cloned(),
-            self.timeline.clone(),
-        );
+        let act = acting(recovery, summary.clone(), prompt.cloned());
         if recovery == Recovery::Retry {
-            return Refresh::new(id, starting)
-                .map(move |button| {
-                    let button = button.dense().label(label);
-                    if primary {
-                        button.primary()
-                    } else {
-                        button.outline()
-                    }
-                })
+            let busy = starting.then(|| SharedString::from(words::STARTING));
+            return ensemblr_ui::parts::retry(id, label, busy, primary)
                 .on_click(move |_, window, cx| act(window, cx))
                 .into_any_element();
         }
@@ -320,8 +316,7 @@ impl StartProblem {
 fn acting(
     recovery: Recovery,
     summary: SessionSummary,
-    prompt: Option<(u32, Message)>,
-    timeline: Entity<SessionTimeline>,
+    prompt: Option<(u64, Message)>,
 ) -> impl Fn(&mut Window, &mut App) + 'static {
     move |window, cx| {
         if let Some(pane) = pane_of(recovery) {
@@ -330,17 +325,16 @@ fn acting(
         }
         match recovery {
             Recovery::Retry => {
-                if let Some((turn, _)) = &prompt {
+                if let Some((echo, _)) = &prompt {
                     let recover = Recover {
                         recovery,
-                        turn: *turn,
-                        echo: None,
+                        turn: 0,
+                        echo: Some(*echo),
                     };
                     window.dispatch_action(Box::new(recover), cx);
                 }
             }
             Recovery::NewSession => new_session(&summary, prompt.as_ref(), cx),
-            Recovery::CopyPath => copy_path(&summary, &timeline, window, cx),
             _ => {}
         }
     }
@@ -348,7 +342,7 @@ fn acting(
 
 /// Opens a new Session's draft on `summary`'s model with the failed
 /// prompt in it.
-fn new_session(summary: &SessionSummary, prompt: Option<&(u32, Message)>, cx: &mut App) {
+fn new_session(summary: &SessionSummary, prompt: Option<&(u64, Message)>, cx: &mut App) {
     let Some(app) = crate::ui::chat::timeline::row::app(cx) else {
         return;
     };
@@ -360,23 +354,4 @@ fn new_session(summary: &SessionSummary, prompt: Option<&(u32, Message)>, cx: &m
         app.open_new_session_draft(workspace, message, pick);
         cx.notify();
     });
-}
-
-/// Copies the working directory the Harness couldn't use.
-fn copy_path(
-    summary: &SessionSummary,
-    _timeline: &Entity<SessionTimeline>,
-    window: &mut Window,
-    cx: &mut App,
-) {
-    let Some(app) = crate::ui::chat::timeline::row::app(cx) else {
-        return;
-    };
-    let path = app
-        .read(cx)
-        .model(summary.workspace)
-        .and_then(|model| model.read(cx).detail().map(|detail| detail.path.clone()));
-    if let Some(path) = path {
-        toast::copy(window.window_handle(), path.display().to_string(), cx);
-    }
 }

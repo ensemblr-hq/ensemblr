@@ -145,6 +145,12 @@ pub fn countdown(left: Duration) -> String {
     }
 }
 
+/// A rate limit's line while it counts down: "Resets in 1:42:10".
+#[must_use]
+pub fn resets_in(left: &str) -> String {
+    format!("Resets in {left}")
+}
+
 /// What an answer cut short by a stop ends with.
 pub const STOPPED: &str = "Stopped before it finished.";
 

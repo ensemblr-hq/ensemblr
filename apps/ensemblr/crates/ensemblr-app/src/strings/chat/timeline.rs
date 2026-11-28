@@ -283,14 +283,10 @@ pub(crate) fn failure(failure: TurnFailure, agent: Option<HarnessId>) -> String 
     }
 }
 
-/// What the line under a failure's sentence says, in parts: the text
-/// before a command, the command (set in mono), and the text after it. A
-/// rate limit with a known reset has its countdown instead.
-pub(crate) fn failure_next(
-    failure: TurnFailure,
-    agent: Option<HarnessId>,
-) -> Option<(String, Option<&'static str>, &'static str)> {
-    let plain = |text: &str| Some((text.to_owned(), None, ""));
+/// What the line under a failure's sentence says. A rate limit with a known
+/// reset has its countdown instead.
+pub(crate) fn failure_next(failure: TurnFailure, agent: Option<HarnessId>) -> Option<String> {
+    let plain = |text: &str| Some(text.to_owned());
     match failure {
         TurnFailure::RateLimit { resets_at: Some(_) } | TurnFailure::Interrupted => None,
         TurnFailure::RateLimit { resets_at: None } => {
@@ -317,36 +313,13 @@ pub(crate) fn failure_next(
         }
         TurnFailure::NotSignedIn => match agent {
             Some(HarnessId::Pi) => plain("Run pi in a terminal, type /login, then retry."),
-            _ => match agent.and_then(sign_in) {
-                Some(command) => Some((
-                    "Run ".to_owned(),
-                    Some(command),
-                    " in a terminal, then retry.",
-                )),
-                None => plain("Sign the agent in, then retry."),
-            },
+            _ => plain("Sign in, then retry."),
         },
     }
 }
 
-/// What the sentence over a command's chip calls it: "Run this in a
-/// terminal, then retry."
-pub(crate) const THIS_COMMAND: &str = "this";
-
-/// The line of a signed-out failure whose Sign-in controls draw under it.
-pub(crate) const SIGN_IN_BELOW: &str = "Sign in below, then retry.";
-
 /// The Continue at reset switch's tooltip.
 pub(crate) const CONTINUE_AT_RESET_TIP: &str = "Sends Continue by itself half a minute after the limit resets. Sending anything first turns it off.";
-
-/// The command that signs `agent` in.
-pub(crate) const fn sign_in(agent: HarnessId) -> Option<&'static str> {
-    match agent {
-        HarnessId::ClaudeCode => Some("claude auth login"),
-        HarnessId::Codex => Some("codex login"),
-        HarnessId::Pi | HarnessId::Fake => None,
-    }
-}
 
 /// A recovery's button.
 pub(crate) const fn recovery(recovery: Recovery) -> &'static str {
@@ -389,6 +362,30 @@ pub(crate) fn refused(tool: &str, reason: RefuseReason) -> String {
     };
     format!("{tool} was refused: {why}.")
 }
+
+/// The rule that refused a tool, as the Details of its row name it.
+pub(crate) fn refused_rule(reason: RefuseReason) -> String {
+    let rule = match reason {
+        RefuseReason::ReadOnly => "Permission mode: Read only",
+        RefuseReason::PlanMode => "Plan Mode is on for this Session",
+        RefuseReason::Unvouched => "Tool not vouched for by Ensemblr",
+        RefuseReason::Afk => "AFK is on for this Session",
+        RefuseReason::AfkHistory => "AFK refuses merges and history rewrites",
+        RefuseReason::ComputeQueue => "Heavy commands go through the Compute queue",
+        RefuseReason::LinkedDirectory => "Linked directories are read only",
+        RefuseReason::OtherWorktree => "A child worktree's agent writes only in its own worktree",
+        RefuseReason::NotPlanning => "Plan Mode is off: plans can't be submitted",
+        RefuseReason::PlanEnter => "Only the user turns Plan Mode on",
+        RefuseReason::Descendant => "Only the main agent submits plans or asks the user",
+        RefuseReason::Unreachable => "The daemon couldn't check the call",
+        RefuseReason::ConnectorOff => "The tool's Connector is off for this Session",
+        RefuseReason::Unanswered => "The approval timed out",
+    };
+    format!("Rule: {rule}")
+}
+
+/// The Continue button's label while a Continue at reset is armed.
+pub(crate) const CONTINUE_NOW: &str = "Continue now";
 
 /// The empty tab's first line.
 pub(crate) fn new_chat(agent: HarnessId) -> String {
@@ -555,18 +552,14 @@ mod tests {
             TurnFailure::RateLimit { resets_at: None },
             Some(HarnessId::ClaudeCode),
         );
-        assert!(unknown.is_some_and(|(text, ..)| text.contains("didn't say")));
+        assert!(unknown.is_some_and(|text| text.contains("didn't say")));
     }
 
     #[test]
-    fn signed_out_names_the_command_and_a_stop_says_nothing_more() {
+    fn signed_out_says_to_sign_in_and_a_stop_says_nothing_more() {
         assert_eq!(
-            failure_next(TurnFailure::NotSignedIn, Some(HarnessId::Codex)),
-            Some((
-                "Run ".to_owned(),
-                Some("codex login"),
-                " in a terminal, then retry."
-            ))
+            failure_next(TurnFailure::NotSignedIn, Some(HarnessId::Codex)).as_deref(),
+            Some("Sign in, then retry.")
         );
         assert_eq!(
             failure_next(TurnFailure::Interrupted, Some(HarnessId::Codex)),

@@ -101,7 +101,7 @@ fn boxed(
         .pl_2()
         .pr_1()
         .rounded_md()
-        .bg(sunken(cx))
+        .bg(fill(cx))
         .child(text)
         .child(
             div()
@@ -135,11 +135,23 @@ pub fn output_box(
         .px_2()
         .py_1()
         .rounded_md()
-        .bg(sunken(cx))
+        .bg(fill(cx))
         .font_family(cx.theme().mono_font_family.clone())
         .text_small()
         .text_color(cx.theme().muted_foreground)
         .when(lines.is_empty(), |column| column.child(empty))
         .children(lines.into_iter().map(|line| div().child(line)))
         .into_any_element()
+}
+
+/// The fill a command box and an output box sit on: the sunken step, and in
+/// dark the surface the chat's code blocks draw on, so a box in a card
+/// reads as the same kind of thing as a code block beside it.
+fn fill(cx: &App) -> gpui::Hsla {
+    if cx.theme().is_dark()
+        && let Some((surface, _)) = crate::theme::code_look().surface
+    {
+        return surface;
+    }
+    sunken(cx)
 }

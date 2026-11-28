@@ -21,12 +21,15 @@ pub(crate) const SENT_BY_AFK: &str = "Sent by AFK at the reset";
 pub(crate) const NEVER_ANSWERED: &str = "It hasn't answered yet.";
 /// The disclosure under a failure, a notice and a start block.
 pub(crate) const DETAILS: &str = "Details";
+/// Retry's label, disabled, while the start it began runs.
+pub(crate) const STARTING: &str = "Starting…";
 
-/// The line under an armed Continue at reset's countdown: when `time` (a
+/// The tail of a rate limit's countdown line while a Continue at reset is
+/// armed: when `time` (a
 /// clock time the caller formats) the daemon sends Continue for the user's
 /// switch.
 pub(crate) fn continues_at(time: &str) -> String {
-    format!("Continues at {time}")
+    format!("continues at {time}")
 }
 
 /// The same line when AFK armed it.
@@ -157,23 +160,38 @@ pub(crate) fn start_sentence(kind: ProblemKind, agent: HarnessId) -> String {
 }
 
 /// The line under the start block's sentence: what to do about it.
-pub(crate) const fn start_next(kind: ProblemKind) -> &'static str {
-    match kind {
-        ProblemKind::StartFailed { cause } => match cause {
-            StartCause::NotSignedIn => "Sign in, then send again.",
-            StartCause::Directory => {
+///
+/// Takes the problem's `kind` and whether a failed message is waiting to be
+/// retried (`retry`). Without one there is no Retry button, so the line
+/// says that sending a message starts the Harness again.
+pub(crate) const fn start_next(kind: ProblemKind, retry: bool) -> &'static str {
+    match (kind, retry) {
+        (ProblemKind::StartFailed { cause }, _) => match (cause, retry) {
+            (StartCause::NotSignedIn, _) => "Sign in, then send again.",
+            (StartCause::Directory, true) => {
                 "Check the folder exists and Ensemblr can read it, then retry."
             }
-            StartCause::Program => "Install or fix it in Setup, then retry.",
-            StartCause::Unready { .. } | StartCause::Unknown => {
+            (StartCause::Directory, false) => {
+                "Check the folder exists and Ensemblr can read it, then send a message."
+            }
+            (StartCause::Program, true) => "Install or fix it in Setup, then retry.",
+            (StartCause::Program, false) => "Install or fix it in Setup, then send a message.",
+            (StartCause::Unready { .. } | StartCause::Unknown, true) => {
                 "Retry, or check Diagnostics for what it said."
             }
-        },
-        ProblemKind::ResumeFailed { reason } => match reason {
-            ResumeProblem::NotFound => {
-                "Its saved conversation is gone. A new Session starts with your last prompt in its draft."
+            (StartCause::Unready { .. } | StartCause::Unknown, false) => {
+                "Sending a message starts it again. Diagnostics has what it said."
             }
-            ResumeProblem::Refused => "Retry, or start a new Session with your last prompt.",
+        },
+        (ProblemKind::ResumeFailed { reason }, true) => match reason {
+            ResumeProblem::NotFound => {
+                "Its saved conversation is gone. A new Session starts with your message in its draft."
+            }
+            ResumeProblem::Refused => "Retry, or start a new Session with your message.",
+        },
+        (ProblemKind::ResumeFailed { reason }, false) => match reason {
+            ResumeProblem::NotFound => "Its saved conversation is gone. Start a new Session.",
+            ResumeProblem::Refused => "Sending a message tries again, or start a new Session.",
         },
     }
 }
@@ -238,7 +256,6 @@ mod tests {
         let mut unique = phrases.clone();
         unique.sort_unstable();
         unique.dedup();
-        // Crash and Disconnected differ; Other is the one plain "Failed".
         assert_eq!(unique.len(), phrases.len());
         for failure in codes() {
             let said = mark(failure);
@@ -293,7 +310,7 @@ mod tests {
 
     #[test]
     fn an_armed_continue_says_when_and_who() {
-        assert_eq!(continues_at("14:05"), "Continues at 14:05");
+        assert_eq!(continues_at("14:05"), "continues at 14:05");
         assert_eq!(afk_continues_at("14:05"), "AFK continues at 14:05");
     }
 }

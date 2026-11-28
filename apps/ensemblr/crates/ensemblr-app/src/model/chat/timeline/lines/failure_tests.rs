@@ -7,11 +7,13 @@ use std::path::PathBuf;
 use ensemblr_client::ContinueAt;
 use ensemblr_core::HarnessId;
 use ensemblr_core::failure::{ContinueBy, DetailSource, FailureDetail};
+use ensemblr_core::modes::SessionModes;
+use ensemblr_core::permission::RefuseReason;
 use ensemblr_core::timeline::{EntryKind, SessionNotice, TimelineSeq, TurnFailure};
-use ensemblr_ui::timeline::{ChoiceStyle, Entry, Failure};
+use ensemblr_ui::timeline::{ChoiceStyle, Entry, Failure, SLOT_ID};
 
 use super::tests::{facts, row};
-use super::{Built, Facts, ResetFacts, Row, build};
+use super::{Built, Facts, ResetFacts, Row, SignInFacts, build};
 use crate::ui::snapshots::chat::fixtures::{entry, idle_detail};
 
 const RESET: TurnFailure = TurnFailure::RateLimit {
@@ -81,7 +83,8 @@ fn a_failure_without_a_detail_has_no_disclosure() {
 #[test]
 fn the_first_recovery_is_primary_and_the_rest_outline() {
     let rows = [failure_row(2, TurnFailure::Crash { exit: Some(1) }, None)];
-    let failure = failure_of(&lines(&rows, ResetFacts::default(), &[]), 0);
+    let resets = latest(2);
+    let failure = failure_of(&lines(&rows, resets, &[]), 0);
     let styles: Vec<ChoiceStyle> = failure.recoveries.iter().map(|r| r.style).collect();
     assert_eq!(styles, [ChoiceStyle::Primary, ChoiceStyle::Outline]);
 }
@@ -105,7 +108,7 @@ fn only_the_newest_rate_limit_with_a_known_reset_has_the_switch() {
 fn an_armed_continue_turns_the_switch_on_and_says_who_armed_it() {
     let rows = [failure_row(2, RESET, None)];
     for (by, prefix) in [
-        (ContinueBy::User, "Continues at "),
+        (ContinueBy::User, "continues at "),
         (ContinueBy::Afk, "AFK continues at "),
     ] {
         let resets = ResetFacts {
@@ -115,6 +118,7 @@ fn an_armed_continue_turns_the_switch_on_and_says_who_armed_it() {
                 by,
             }),
             refused: Some("Nothing waits for a reset."),
+            ..ResetFacts::default()
         };
         let failure = failure_of(&lines(&rows, resets, &[]), 0);
         let switch = failure.switch.expect("a switch");
@@ -141,25 +145,115 @@ fn a_rate_limit_without_a_reset_has_no_switch() {
     assert!(failure_of(&lines(&rows, resets, &[]), 0).switch.is_none());
 }
 
-#[test]
-fn the_newest_signed_out_row_leaves_its_command_and_button_to_the_sign_in_row() {
-    let rows = [failure_row(2, TurnFailure::NotSignedIn, None)];
-    let older = lines(&rows, ResetFacts::default(), &[]);
-    let chip = failure_of(&older, 0);
-    assert!(chip.command.is_some());
-    assert!(chip.recoveries.iter().any(|r| r.id == "sign-in"));
-    assert_eq!(older.lines.len(), 1);
+/// Facts whose newest failure is the row `seq`.
+fn latest(seq: u64) -> ResetFacts<'static> {
+    ResetFacts {
+        latest_failure: Some(TimelineSeq(seq)),
+        ..ResetFacts::default()
+    }
+}
 
+#[test]
+fn only_the_newest_failure_has_a_primary_button() {
+    let rows = [
+        failure_row(2, TurnFailure::Other, None),
+        failure_row(4, TurnFailure::Other, None),
+    ];
+    let built = lines(&rows, latest(4), &[]);
+    assert_eq!(
+        failure_of(&built, 0).recoveries[0].style,
+        ChoiceStyle::Outline
+    );
+    assert_eq!(
+        failure_of(&built, 1).recoveries[0].style,
+        ChoiceStyle::Primary
+    );
+}
+
+#[test]
+fn an_older_rate_limit_drops_its_countdown_and_an_armed_continue_is_secondary() {
+    let rows = [failure_row(2, RESET, None), failure_row(4, RESET, None)];
     let resets = ResetFacts {
-        latest_failure: Some(TimelineSeq(2)),
+        armed: Some(ContinueAt {
+            at: 1_792_000_130_000,
+            by: ContinueBy::User,
+        }),
+        ..latest(4)
+    };
+    let built = lines(&rows, resets, &[]);
+    assert_eq!(failure_of(&built, 0).resets_at, None);
+    let newest = failure_of(&built, 1);
+    assert!(newest.resets_at.is_some());
+    assert_eq!(newest.recoveries[0].label, "Continue now");
+    assert_eq!(newest.recoveries[0].style, ChoiceStyle::Outline);
+}
+
+#[test]
+fn a_signed_out_row_signs_in_in_place_and_retry_waits_for_the_run() {
+    let rows = [failure_row(2, TurnFailure::NotSignedIn, None)];
+    let running = ResetFacts {
+        sign_in: Some(SignInFacts {
+            running: true,
+            signed_in: false,
+        }),
+        ..latest(2)
+    };
+    let failure = failure_of(&lines(&rows, running, &[]), 0);
+    assert!(failure.command.is_none());
+    assert_eq!(failure.next.as_deref(), Some("Sign in, then retry."));
+    assert_eq!(failure.recoveries[0].id, SLOT_ID);
+    let retry = &failure.recoveries[1];
+    assert!(retry.disabled);
+    assert_eq!(retry.style, ChoiceStyle::Outline);
+
+    let done = ResetFacts {
+        sign_in: Some(SignInFacts {
+            running: false,
+            signed_in: true,
+        }),
+        ..latest(2)
+    };
+    let failure = failure_of(&lines(&rows, done, &[]), 0);
+    assert!(!failure.recoveries[1].disabled);
+    assert_eq!(failure.recoveries[1].style, ChoiceStyle::Primary);
+}
+
+fn refused_row(seq: u64, reason: RefuseReason) -> Row {
+    row(
+        entry(
+            seq,
+            1,
+            EntryKind::ToolRefused {
+                request: "r1".to_owned(),
+                tool: "Bash".to_owned(),
+                reason,
+            },
+        ),
+        Vec::new(),
+    )
+}
+
+#[test]
+fn a_refused_tool_names_its_rule_and_offers_turn_off_only_while_the_mode_is_on() {
+    let rows = [refused_row(2, RefuseReason::PlanMode)];
+    let on = ResetFacts {
+        modes: Some(SessionModes {
+            plan: true,
+            afk: false,
+        }),
         ..ResetFacts::default()
     };
-    let here = lines(&rows, resets, &[]);
-    let failure = failure_of(&here, 0);
-    assert!(failure.command.is_none());
-    assert!(failure.recoveries.iter().all(|r| r.id != "sign-in"));
-    assert_eq!(here.lines.len(), 2);
-    assert!(matches!(here.lines[1].entry, Entry::Slot));
+    let failure = failure_of(&lines(&rows, on, &[]), 0);
+    assert_eq!(
+        failure.detail.expect("a rule").text,
+        ["Rule: Plan Mode is on for this Session"]
+    );
+    assert_eq!(failure.recoveries[0].id, "turn-off-plan-mode");
+    let off = ResetFacts {
+        modes: Some(SessionModes::default()),
+        ..ResetFacts::default()
+    };
+    assert_eq!(failure_of(&lines(&rows, off, &[]), 0).recoveries, []);
 }
 
 #[test]

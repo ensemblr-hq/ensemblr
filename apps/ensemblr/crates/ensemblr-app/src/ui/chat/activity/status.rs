@@ -6,7 +6,8 @@
 use ensemblr_client::LiveStatus;
 use ensemblr_ui::icon_size;
 use ensemblr_ui::parts::Dense as _;
-use ensemblr_ui::tooltip::{Tip, Tipped as _};
+use ensemblr_ui::status_mark::{Tone, tone_color};
+use ensemblr_ui::tooltip::Tip;
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::{
     Anchor, AnyElement, App, FontWeight, IntoElement, ParentElement as _, StyleRefinement,
@@ -44,7 +45,10 @@ pub(super) fn status_half(
         .as_ref()
         .map(|status| words::status_label(status, facts.now, countdown && !facts.compact))
         .unwrap_or_default();
-    let tip = status.as_ref().map_or("", words::status_tip);
+    let tip = status
+        .as_ref()
+        .map(|status| words::status_tip(status, harness_of(handles, cx)))
+        .unwrap_or_default();
     raised(Popover::new("activity-status-popover"), cx)
         .anchor(Anchor::BottomLeft)
         .offset(px(ensemblr_ui::parts::POPOVER_OFFSET))
@@ -65,10 +69,31 @@ pub(super) fn status_half(
         .content(move |_, window, cx| panel(&content, window, cx))
 }
 
+/// The Harness of the Session `handles` belong to: its timeline's summary,
+/// or the store's while the timeline has none.
+fn harness_of(handles: &Handles, cx: &App) -> Option<ensemblr_core::HarnessId> {
+    let held = handles.timeline.read(cx);
+    held.summary().map(|summary| summary.harness).or_else(|| {
+        crate::ui::chat::timeline::row::app(cx).and_then(|app| {
+            app.read(cx)
+                .store()
+                .sessions
+                .get(&held.session())
+                .map(|summary| summary.harness)
+        })
+    })
+}
+
 /// The trigger's mark and `line`: a spinner while compacting, the clock
-/// otherwise, all in the muted ink.
+/// otherwise, muted, except in attention yellow while the Harness is not
+/// responding.
 fn trigger_line(status: Option<&LiveStatus>, line: String, cx: &App) -> AnyElement {
     let muted = cx.theme().muted_foreground;
+    let clock_tone = if matches!(status, Some(LiveStatus::Unresponsive { .. })) {
+        tone_color(Tone::Needs, cx)
+    } else {
+        muted
+    };
     let mark = match status {
         Some(LiveStatus::Compacting) => {
             ensemblr_ui::status_mark::spinner(icon_size::META, muted).into_any_element()
@@ -76,7 +101,7 @@ fn trigger_line(status: Option<&LiveStatus>, line: String, cx: &App) -> AnyEleme
         _ => Icon::default()
             .path("icons/clock.svg")
             .size(px(icon_size::META))
-            .text_color(muted)
+            .text_color(clock_tone)
             .into_any_element(),
     };
     h_flex()
@@ -97,7 +122,7 @@ fn trigger_line(status: Option<&LiveStatus>, line: String, cx: &App) -> AnyEleme
 fn panel(handles: &Handles, window: &mut Window, cx: &mut App) -> AnyElement {
     let held = handles.timeline.read(cx);
     let status = held.activity().status.clone();
-    let agent = held.summary().map(|summary| summary.harness);
+    let agent = harness_of(handles, cx);
     let body = v_flex().w(px(STATUS_WIDTH)).gap_3();
     let Some(status) = status else {
         return body.into_any_element();
@@ -110,7 +135,7 @@ fn panel(handles: &Handles, window: &mut Window, cx: &mut App) -> AnyElement {
     };
     let rows = rows(&status, now, cx);
     let actions = matches!(status, LiveStatus::Unresponsive { .. })
-        .then(|| actions(&handles.timeline, agent, window.window_handle()));
+        .then(|| actions(&handles.timeline, agent, window.window_handle(), cx));
     body.child(
         div()
             .text_body()
@@ -122,7 +147,7 @@ fn panel(handles: &Handles, window: &mut Window, cx: &mut App) -> AnyElement {
         div()
             .text_small()
             .text_color(cx.theme().muted_foreground)
-            .child(words::status_body(&status)),
+            .child(words::status_body(&status, agent)),
     )
     .child(rows)
     .children(actions)
@@ -142,10 +167,7 @@ fn rows(status: &LiveStatus, now: i64, cx: &App) -> AnyElement {
                 column = column.child(fact(words::NEXT_ATTEMPT, words::clock(at - now), cx));
             }
             if let Some(detail) = detail {
-                let mut lines: Vec<String> = detail.text.lines().map(str::to_owned).collect();
-                if let Some(code) = detail.http_status {
-                    lines.push(crate::strings::chat::problems::http_status(code));
-                }
+                let lines: Vec<String> = detail.text.lines().map(str::to_owned).collect();
                 column = column
                     .child(fact(words::LAST_ERROR, String::new(), cx))
                     .child(ensemblr_ui::commands::output_box(
@@ -153,7 +175,13 @@ fn rows(status: &LiveStatus, now: i64, cx: &App) -> AnyElement {
                         lines,
                         "",
                         cx,
-                    ));
+                    ))
+                    .children(detail.http_status.map(|code| {
+                        div()
+                            .text_small()
+                            .text_color(cx.theme().muted_foreground)
+                            .child(crate::strings::chat::problems::http_status(code))
+                    }));
             }
         }
         LiveStatus::Unresponsive { since } => {
@@ -185,34 +213,52 @@ fn fact(label: &'static str, value: String, cx: &App) -> AnyElement {
         .into_any_element()
 }
 
-/// Stop and Restart, for a Harness that went silent.
+/// Restart first, the primary, then Stop, each with one line on what it
+/// does, for a Harness that went silent.
 fn actions(
     timeline: &gpui::Entity<SessionTimeline>,
     agent: Option<ensemblr_core::HarnessId>,
     window: gpui::AnyWindowHandle,
+    cx: &App,
 ) -> AnyElement {
     let (stopper, restarter) = (timeline.clone(), timeline.clone());
-    h_flex()
-        .gap_2()
+    let line = |text: &'static str| {
+        div()
+            .text_small()
+            .text_color(cx.theme().muted_foreground)
+            .child(text)
+    };
+    v_flex()
+        .gap_3()
         .child(
-            Button::new("activity-status-stop")
-                .outline()
-                .dense()
-                .label(words::STOP)
-                .tip(Tip::new(words::STOP_TIP))
-                .on_click(move |_, _, cx| {
-                    SessionTimeline::stop_turn(&stopper, window, cx);
-                }),
+            v_flex()
+                .gap_1()
+                .items_start()
+                .child(
+                    Button::new("activity-status-restart")
+                        .primary()
+                        .dense()
+                        .label(words::restart(agent))
+                        .on_click(move |_, _, cx| {
+                            SessionTimeline::restart_harness(&restarter, window, cx);
+                        }),
+                )
+                .child(line(words::RESTART_LINE)),
         )
         .child(
-            Button::new("activity-status-restart")
-                .primary()
-                .dense()
-                .label(words::restart(agent))
-                .tip(Tip::new(words::RESTART_TIP))
-                .on_click(move |_, _, cx| {
-                    SessionTimeline::restart_harness(&restarter, window, cx);
-                }),
+            v_flex()
+                .gap_1()
+                .items_start()
+                .child(
+                    Button::new("activity-status-stop")
+                        .outline()
+                        .dense()
+                        .label(words::STOP)
+                        .on_click(move |_, _, cx| {
+                            SessionTimeline::stop_turn(&stopper, window, cx);
+                        }),
+                )
+                .child(line(words::STOP_LINE)),
         )
         .into_any_element()
 }

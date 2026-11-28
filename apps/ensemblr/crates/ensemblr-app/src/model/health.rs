@@ -268,6 +268,20 @@ mod tests {
     }
 
     #[test]
+    fn unreadable_models_get_the_quiet_mark_every_other_not_ready_harness_gets() {
+        let harnesses = [
+            info(HarnessId::ClaudeCode, ready()),
+            info(HarnessId::Codex, Readiness::ModelsUnreadable),
+            info(HarnessId::Pi, Readiness::NotSignedIn),
+        ];
+        let tones: Vec<Tone> = lines(Connection::Ready, &harnesses)
+            .into_iter()
+            .map(|(_, _, tone)| tone)
+            .collect();
+        assert_eq!(tones, [Tone::Fine, Tone::Fine, Tone::Absent, Tone::Absent]);
+    }
+
+    #[test]
     fn no_usable_harness_warns() {
         let harnesses = [
             info(HarnessId::ClaudeCode, Readiness::NotInstalled),

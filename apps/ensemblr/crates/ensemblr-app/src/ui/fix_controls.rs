@@ -30,13 +30,19 @@ use crate::ui::status_mark::status_mark;
 /// `plan` drawn under the row `key` names; nothing for the Fixes the user
 /// takes, which the row draws itself.
 pub(crate) fn controls(plan: &Plan, key: &str, cx: &App) -> Option<AnyElement> {
+    controls_for(plan, key, false, cx)
+}
+
+/// [`controls`], with the main way's button the primary when `primary`: for
+/// a place where starting it is the one thing to do.
+pub(crate) fn controls_for(plan: &Plan, key: &str, primary: bool, cx: &App) -> Option<AnyElement> {
     match plan {
         Plan::Taken => None,
         Plan::Offer {
             program,
             kind,
             choices,
-        } => Some(offer(*program, *kind, choices, key, cx)),
+        } => Some(offer(*program, *kind, choices, (key, primary), cx)),
         Plan::Run { run, copy } => Some(run_view(run, copy.as_deref(), key, cx)),
     }
 }
@@ -49,16 +55,26 @@ pub(crate) const fn replaces_buttons(plan: &Plan) -> bool {
 /// Every way to start one in one row of buttons, and the one line under
 /// the row that says what the main way does and where it comes from. A
 /// second way's button says only how it differs; its tooltip says the rest.
-fn offer(program: Program, kind: FixKind, choices: &[Choice], key: &str, cx: &App) -> AnyElement {
+fn offer(
+    program: Program,
+    kind: FixKind,
+    choices: &[Choice],
+    (key, primary): (&str, bool),
+    cx: &App,
+) -> AnyElement {
     let buttons = choices.iter().enumerate().map(|(n, choice)| {
         let way = choice.way;
         let button = Button::new(SharedString::from(format!("{key}-start-{n}")))
-            .outline()
             .dense()
-            .label(choice.label.clone())
-            .on_click(move |_, window, cx| {
-                window.dispatch_action(Box::new(StartFix { program, kind, way }), cx);
-            });
+            .label(choice.label.clone());
+        let button = if n == 0 && primary {
+            button.primary()
+        } else {
+            button.outline()
+        };
+        let button = button.on_click(move |_, window, cx| {
+            window.dispatch_action(Box::new(StartFix { program, kind, way }), cx);
+        });
         if n == 0 {
             button.into_any_element()
         } else {
