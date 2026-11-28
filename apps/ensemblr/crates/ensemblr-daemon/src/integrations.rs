@@ -27,6 +27,9 @@ pub(crate) mod local;
 pub(crate) mod secrets;
 pub(crate) mod trackers;
 
+/// Output redaction for consumers that never resolve a process environment.
+pub(crate) use self::secrets::{redact_with, redactor as workspace_redactor};
+
 use std::sync::Arc;
 
 use ensemblr_protocol::{Failure, IntegrationsRequest, RequestId, Response};

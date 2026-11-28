@@ -26,7 +26,7 @@ use tokio::time::timeout;
 /// Starts a daemon with the phase 23 scripts at their written pace.
 async fn world() -> World {
     World::tweaked(fake(), None, |config| {
-        config.continue_margin = CONTINUE_MARGIN
+        config.continue_margin = CONTINUE_MARGIN;
     })
     .await
 }

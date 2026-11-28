@@ -44,14 +44,16 @@ pub(crate) async fn handle(shared: &Arc<Shared>, request: Request) -> Result<Res
         | Request::Settings(_)
         | Request::ListBranches { .. }
         | Request::ListPullRequests { .. }
-        | Request::RestartHarness { .. }
-        | Request::ContinueAtReset { .. }
         | Request::ListIssues { .. } => Err(Failure::Unsupported),
         request @ (Request::ListProjects
         | Request::AddProject { .. }
         | Request::CloneProject { .. }
         | Request::RemoveProject { .. }
         | Request::SetPersonalSetting { .. }) => project(shared, request).await,
+        Request::RestartHarness { session } => sessions::restart_harness(shared, session).await,
+        Request::ContinueAtReset { session, on } => {
+            sessions::continue_at_reset(shared, session, on).await
+        }
         Request::ListWorkspaces { project, archived } => {
             Ok(workspaces::list(shared, project, archived))
         }

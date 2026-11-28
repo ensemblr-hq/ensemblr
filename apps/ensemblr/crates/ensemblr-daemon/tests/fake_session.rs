@@ -22,6 +22,7 @@ use ensemblr_client::{
     Client, LiveBlock, NewWorkspace, SessionChange, SessionEvent, SessionState,
     SessionSubscription, SessionView, SourceRequest, WorkspacesEvent, WorkspacesSubscription,
 };
+use ensemblr_core::failure::{DetailSource, FailureDetail};
 use ensemblr_core::followup::Disposition;
 use ensemblr_core::permission::PermissionMode;
 use ensemblr_core::timeline::{
@@ -597,7 +598,11 @@ async fn a_crash_fails_the_session_with_its_exit_code() {
         kinds(&played).last(),
         Some(&&EntryKind::Failure {
             failure,
-            detail: None
+            detail: FailureDetail::new(
+                DetailSource::Stderr,
+                "thread 'main' panicked: fake crash",
+                None
+            ),
         })
     );
     assert_eq!(played.stored, played.followed.view.entries);
@@ -616,7 +621,11 @@ async fn a_rate_limit_fails_the_turn() {
         kinds(&played).last(),
         Some(&&EntryKind::Failure {
             failure,
-            detail: None
+            detail: FailureDetail::new(
+                DetailSource::Provider,
+                "API Error: Rate limit reached, resets in 3600 s",
+                None
+            ),
         })
     );
     assert!(

@@ -131,7 +131,8 @@ impl Altered {
             parent,
             worktree,
             activity,
-            ..
+            problem,
+            continue_at,
         } = after;
         if (
             id, workspace, harness, model, thinking, name, state, unread, queued,
@@ -152,6 +153,8 @@ impl Altered {
             || parent != &before.parent
             || worktree != &before.worktree
             || activity != &before.activity
+            || problem != &before.problem
+            || continue_at != &before.continue_at
         {
             Self::Loudly
         } else if (last_line, context) != (&before.last_line, &before.context) {

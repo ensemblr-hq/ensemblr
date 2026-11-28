@@ -129,12 +129,24 @@ fn quiet(report: &SetupReport) -> bool {
 /// A `codex` that reads its version and is signed in when `signed_in`.
 fn fake_codex(bin: &Path, signed_in: bool) -> PathBuf {
     let login = i32::from(!signed_in);
+    let script = r#"case "$1" in
+  --version) echo 'codex-cli 0.163.0' ;;
+  login) exit LOGIN_STATUS ;;
+  app-server)
+    while IFS= read -r line; do
+      id=$(printf '%s' "$line" | sed -n 's/^{"id":\([0-9][0-9]*\),"method":.*/\1/p')
+      [ -n "$id" ] || continue
+      case "$line" in
+        *'"model/list"'*) result='{"data":[{"id":"gpt-test","displayName":"Test"}]}' ;;
+        *) result='{}' ;;
+      esac
+      printf '{"id":%s,"result":%s}\n' "$id" "$result"
+    done ;;
+esac"#;
     program(
         bin,
         "codex",
-        &format!(
-            "case \"$1\" in --version) echo 'codex-cli 0.163.0' ;; login) exit {login} ;; esac"
-        ),
+        &script.replace("LOGIN_STATUS", &login.to_string()),
     )
 }
 
@@ -157,11 +169,7 @@ const HARNESSES: [CheckId; 3] = [
 async fn only_codex_installed_reads_ready() {
     let directory = tempfile::tempdir().unwrap();
     let bin = directory.path().join("bin");
-    let codex = program(
-        &bin,
-        "codex",
-        "case \"$1\" in --version) echo 'codex-cli 0.163.0' ;; login) exit 0 ;; esac",
-    );
+    let codex = fake_codex(&bin, true);
     let nothing = bin.join("nothing");
     let gh = fake_gh(&bin);
     let daemon = daemon(directory.path(), [&nothing, &codex, &nothing], gh, true).await;
@@ -192,6 +200,38 @@ async fn only_codex_installed_reads_ready() {
                 .any(|fix| matches!(fix, Fix::ChooseExecutable { .. }))
         );
     }
+    daemon.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_signed_in_harness_that_cannot_list_models_is_unreadable() {
+    use ensemblr_client::Readiness;
+
+    let directory = tempfile::tempdir().unwrap();
+    let bin = directory.path().join("bin");
+    let codex = program(
+        &bin,
+        "codex",
+        "case \"$1\" in --version) echo 'codex-cli 0.163.0' ;; login) exit 0 ;; *) exit 2 ;; esac",
+    );
+    let nothing = bin.join("nothing");
+    let daemon = daemon(
+        directory.path(),
+        [&nothing, &codex, &nothing],
+        fake_gh(&bin),
+        true,
+    )
+    .await;
+    let client = Client::connect(daemon.socket(), "setup test")
+        .await
+        .unwrap();
+
+    let harnesses = client.probe_harnesses().await.unwrap();
+    let codex = harnesses
+        .iter()
+        .find(|info| info.harness == HarnessId::Codex)
+        .unwrap();
+    assert_eq!(codex.readiness, Readiness::ModelsUnreadable);
     daemon.shutdown().await;
 }
 

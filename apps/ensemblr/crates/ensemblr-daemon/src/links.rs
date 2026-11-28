@@ -164,19 +164,13 @@ pub(crate) fn for_launch(shared: &Shared, session: SessionId) -> Vec<PathBuf> {
     dirs
 }
 
-/// Before a message is delivered: when no turn runs and the running
-/// Harness's set differs from `session`'s, stops its actor, so the send
-/// starts it again, resumed, with the new set, and notes in the timeline
-/// that the change applies from this turn on.
-///
-/// # Errors
-///
-/// None yet: a Harness that won't stop has ended already.
-pub(crate) async fn settle(shared: &Arc<Shared>, session: SessionId) -> Result<(), Failure> {
+/// With `session`'s start lock held, lets a Harness with old linked
+/// directories go. The pending send can then resume it with the new set.
+pub(crate) async fn settle(shared: &Arc<Shared>, session: SessionId) {
     let now = dirs(shared, session);
     if let Some(feed) = shared.live.hub.session(session) {
         if working(feed.summary().state) {
-            return Ok(());
+            return;
         }
         feed.update_detail(|detail| detail.links_pending = false);
     }
@@ -184,14 +178,17 @@ pub(crate) async fn settle(shared: &Arc<Shared>, session: SessionId) -> Result<(
         .get(&session)
         .is_some_and(|launched| *launched != now);
     if !differs {
-        return Ok(());
+        return;
     }
     lock(&shared.agent.links.launched).remove(&session);
     if crate::sessions::stop(shared, session).await {
         tracing::info!(%session, "restarting a Harness with new linked directories");
     }
-    crate::sessions::note(shared, session, SessionNotice::LinkedDirectoriesApplied).await;
-    Ok(())
+    let kind = ensemblr_core::timeline::EntryKind::Notice {
+        notice: SessionNotice::LinkedDirectoriesApplied,
+        detail: None,
+    };
+    crate::sessions::modes::note_locked(shared, session, vec![kind]).await;
 }
 
 /// `session`'s linked directories with links and aliases resolved
