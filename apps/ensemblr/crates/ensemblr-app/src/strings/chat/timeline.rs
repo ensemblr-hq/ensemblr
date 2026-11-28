@@ -167,6 +167,36 @@ pub(crate) fn named_notice(notice: &SessionNotice) -> Option<String> {
     }
 }
 
+/// The one notice for two or more Connectors down in a turn: `sign_in` of
+/// them need the user to sign in and `failed` of them failed to start.
+pub(crate) fn connectors_down(sign_in: usize, failed: usize) -> String {
+    let needs = if sign_in == 1 { "needs" } else { "need" };
+    match (sign_in, failed) {
+        (0, failed) => format!("{failed} Connectors failed to start"),
+        (sign_in, 0) => format!("{sign_in} Connectors need you to sign in"),
+        (sign_in, failed) => format!(
+            "{} Connectors are down: {sign_in} {needs} you to sign in, {failed} failed to start",
+            sign_in + failed
+        ),
+    }
+}
+
+/// One Connector's line in the Details of [`connectors_down`]: its `name`,
+/// and its `trouble` when the notice counts both kinds.
+pub(crate) fn connector_down_line(name: &str, trouble: Option<ConnectorTrouble>) -> String {
+    match trouble {
+        Some(ConnectorTrouble::NeedsSignIn) => format!("{name} (needs you to sign in)"),
+        Some(ConnectorTrouble::Failed) => format!("{name} (failed to start)"),
+        None => name.to_owned(),
+    }
+}
+
+/// A `line` of what the Harness said about a Connector, set under its name
+/// in the Details of [`connectors_down`].
+pub(crate) fn connector_said_line(line: &str) -> String {
+    format!("  {line}")
+}
+
 /// What a goal notice says; `None` for any other notice.
 pub(crate) fn goal_notice(notice: &SessionNotice) -> Option<String> {
     match notice {

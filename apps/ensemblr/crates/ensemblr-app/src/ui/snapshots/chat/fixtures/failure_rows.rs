@@ -1,9 +1,9 @@
 //! The rows of phase 23's failure scenes: every code in groups, the refused
 //! tools, the Harness's notices and a rate limit with its Continue at reset.
 
-use ensemblr_core::failure::ContinueBy;
+use ensemblr_core::failure::{ConnectorTrouble, ContinueBy};
 use ensemblr_core::permission::RefuseReason;
-use ensemblr_core::timeline::{EntryKind, TimelineSeq, TurnFailure};
+use ensemblr_core::timeline::{EntryKind, SessionNotice, TimelineSeq, TurnFailure};
 
 use super::{NOW, alone, entry, errors, prompt};
 use crate::model::chat::timeline::Row;
@@ -51,6 +51,37 @@ pub(crate) fn refused_rows() -> Vec<Row> {
 /// Every notice Phase 23 adds, in rows.
 pub(crate) fn notice_rows() -> Vec<Row> {
     errors::notice_entries(2).into_iter().map(alone).collect()
+}
+
+/// Eight claude.ai Connectors a Harness reports signed out as it starts,
+/// one notice each in turn 1, from sequence 2.
+pub(crate) fn signed_out_connector_rows() -> Vec<Row> {
+    [
+        "Dropbox",
+        "Docusign",
+        "Notion",
+        "monday.com",
+        "Intercom",
+        "Canva",
+        "Box",
+        "Atlassian",
+    ]
+    .into_iter()
+    .zip(2_u64..)
+    .map(|(name, seq)| {
+        alone(entry(
+            seq,
+            1,
+            EntryKind::Notice {
+                notice: SessionNotice::ConnectorDown {
+                    name: format!("claude.ai {name}"),
+                    trouble: ConnectorTrouble::NeedsSignIn,
+                },
+                detail: None,
+            },
+        ))
+    })
+    .collect()
 }
 
 /// A rate limit with a known reset after a prompt, and when `sent` the

@@ -761,6 +761,12 @@ impl ComposerView {
         self.renders.get()
     }
 
+    /// Whether the Connectors panel is open.
+    #[cfg(test)]
+    pub(crate) const fn connectors_open(&self) -> bool {
+        self.connectors_open
+    }
+
     /// The Connectors it last drew the trigger from.
     #[cfg(test)]
     pub(crate) const fn connectors(&self) -> Option<&crate::model::agent::connectors::Connectors> {

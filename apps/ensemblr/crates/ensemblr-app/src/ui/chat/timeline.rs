@@ -42,7 +42,7 @@ use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement,
     KeyDownEvent, ParentElement as _, Render, Role, StatefulInteractiveElement as _, Styled as _,
-    Subscription, Task, Window, div, list, px,
+    Subscription, Task, WeakEntity, Window, div, list, px,
 };
 use gpui_component::button::Button;
 use gpui_component::{ActiveTheme as _, IconName};
@@ -57,6 +57,7 @@ use crate::model::chat::timeline::lines::{self, Built, Facts};
 use crate::model::chat::timeline::prompts::rail_prompts;
 use crate::state::chat::timeline::SessionTimeline;
 use crate::strings;
+use crate::ui::chat::view::ChatTabsView as ChatTabs;
 
 /// How far above the timeline's bottom Jump to latest sits.
 const JUMP_INSET: f32 = ensemblr_ui::space::STACK;
@@ -76,6 +77,10 @@ type BuildRevisions = (u64, Option<i64>, u64, u64, u64, Option<u64>);
 pub(crate) struct TimelineView {
     timeline: Entity<SessionTimeline>,
     column: Column,
+    /// The chat tabs showing this view, which its rows' recoveries reach
+    /// directly: an action dispatched from the focus never gets there while
+    /// the keyboard is outside them.
+    chat: Option<WeakEntity<ChatTabs>>,
     /// The tick per prompt in the left gutter.
     rail: Entity<Rail>,
     /// What its image reads show.
@@ -131,6 +136,7 @@ impl TimelineView {
         Self {
             timeline,
             column,
+            chat: None,
             rail,
             pictures,
             ignored: Ignored::default(),
@@ -144,6 +150,17 @@ impl TimelineView {
             _changed: changed,
             _summaries: summaries,
         }
+    }
+
+    /// The view shown by `chat`, the chat tabs its rows' recoveries act on.
+    pub(crate) fn in_chat(mut self, chat: WeakEntity<ChatTabs>) -> Self {
+        self.chat = Some(chat);
+        self
+    }
+
+    /// The chat tabs showing this view, when it has any.
+    fn chat(&self) -> Option<&WeakEntity<ChatTabs>> {
+        self.chat.as_ref()
     }
 
     /// The view drawing each row with `render_row`, for the tests that

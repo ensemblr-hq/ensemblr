@@ -102,6 +102,18 @@ pub(super) fn notices(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyV
     )
 }
 
+/// Eight claude.ai Connectors signed out as the Harness starts: one notice
+/// for them all at the last one's row, its names open.
+pub(super) fn notices_connectors(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    idle(
+        fixtures::signed_out_connector_rows(),
+        &[TimelineSeq(9)],
+        chrome,
+        window,
+        cx,
+    )
+}
+
 /// The tools refused, each with the buttons its reason earns.
 pub(super) fn refused(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     refused_scene(

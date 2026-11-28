@@ -11,6 +11,7 @@ use ensemblr_ui::timeline::{
     CallState, Changes, Checkpoint, Entry, FileDiff, Line, Part, ToolCall, WorkLine, fold,
 };
 
+use super::connectors::DownConnectors;
 use super::entries::{self, Asks};
 use super::{Facts, Row, Source};
 use crate::model::chat::timeline::rows::EntryRow;
@@ -96,6 +97,7 @@ pub(super) fn place(
     let turn = first.entry.turn;
     let running = facts.running == Some(turn);
     let asks = Asks::of(group, facts);
+    let connectors = DownConnectors::of(group);
     let mut sent: Option<&str> = None;
     let rows: Vec<(usize, Vec<Line>)> = group
         .iter()
@@ -103,10 +105,10 @@ pub(super) fn place(
             if let EntryKind::UserPrompt { text, .. } = &row.entry.kind {
                 sent = Some(text.as_str());
             }
-            (
-                *at,
-                entries::lines(row, facts, times, (&asks, sent), running),
-            )
+            let lines = connectors
+                .lines(row, facts)
+                .unwrap_or_else(|| entries::lines(row, facts, times, (&asks, sent), running));
+            (*at, lines)
         })
         .collect();
     if running {

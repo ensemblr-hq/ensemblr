@@ -14,6 +14,7 @@
 
 mod calls;
 mod command_output;
+mod connectors;
 pub(crate) use command_output::hidden_lines;
 mod control;
 mod edits;
@@ -315,6 +316,8 @@ fn is_timed(entry: &Entry) -> bool {
     }
 }
 
+#[cfg(test)]
+mod connectors_tests;
 #[cfg(test)]
 mod failure_tests;
 #[cfg(test)]

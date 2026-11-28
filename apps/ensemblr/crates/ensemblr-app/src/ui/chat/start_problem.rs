@@ -15,8 +15,8 @@ use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, Context, Entity, FontWeight, InteractiveElement as _, IntoElement,
-    ParentElement as _, Render, RenderOnce, SharedString, Styled as _, Subscription, Window, div,
-    px,
+    ParentElement as _, Render, RenderOnce, SharedString, Styled as _, Subscription, WeakEntity,
+    Window, div, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::{ActiveTheme as _, h_flex, v_flex};
@@ -32,17 +32,22 @@ use crate::model::layout::TIMELINE_MAX;
 use crate::state::chat::timeline::SessionTimeline;
 use crate::strings::chat::problems as words;
 use crate::strings::chat::timeline::recovery as recovery_label;
+use crate::ui::chat::view::{ChatTabsView, send_recover};
 
-/// The block of `timeline`'s Session, to draw where its Harness didn't
-/// start or resume; it draws nothing otherwise.
-pub(crate) fn block(timeline: Entity<SessionTimeline>) -> StartBlock {
-    StartBlock { timeline }
+/// The block of `timeline`'s Session, shown in `chat`, to draw where its
+/// Harness didn't start or resume; it draws nothing otherwise.
+pub(crate) fn block(
+    timeline: Entity<SessionTimeline>,
+    chat: WeakEntity<ChatTabsView>,
+) -> StartBlock {
+    StartBlock { timeline, chat }
 }
 
 /// The block's place: it finds or makes the view that keeps its state.
 #[derive(IntoElement)]
 pub(crate) struct StartBlock {
     timeline: Entity<SessionTimeline>,
+    chat: WeakEntity<ChatTabsView>,
 }
 
 impl RenderOnce for StartBlock {
@@ -50,9 +55,9 @@ impl RenderOnce for StartBlock {
     ///
     /// Takes the window and the app; returns the view's element.
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let timeline = self.timeline;
+        let (timeline, chat) = (self.timeline, self.chat);
         window.use_keyed_state(("start-problem", timeline.entity_id()), cx, move |_, cx| {
-            StartProblem::new(timeline, cx)
+            StartProblem::new(timeline, chat, cx)
         })
     }
 }
@@ -60,17 +65,24 @@ impl RenderOnce for StartBlock {
 /// The block's view.
 pub(crate) struct StartProblem {
     timeline: Entity<SessionTimeline>,
+    /// The chat tabs showing it, which its Retry asks to send again.
+    chat: WeakEntity<ChatTabsView>,
     /// Whether the Details disclosure is open.
     details: bool,
     _watch: Subscription,
 }
 
 impl StartProblem {
-    /// The block of `timeline`.
-    fn new(timeline: Entity<SessionTimeline>, cx: &mut Context<'_, Self>) -> Self {
+    /// The block of `timeline`, shown in `chat`.
+    fn new(
+        timeline: Entity<SessionTimeline>,
+        chat: WeakEntity<ChatTabsView>,
+        cx: &mut Context<'_, Self>,
+    ) -> Self {
         let watch = cx.observe(&timeline, |_, _, cx| cx.notify());
         Self {
             timeline,
+            chat,
             details: false,
             _watch: watch,
         }
@@ -241,7 +253,7 @@ impl StartProblem {
             .child(
                 div()
                     .pt(room_above_buttons)
-                    .child(Self::buttons(summary, kind, prompt, window, cx)),
+                    .child(self.buttons(summary, kind, prompt, window, cx)),
             );
         let dark = theme.is_dark();
         ensemblr_ui::parts::attention_card(cx)
@@ -259,6 +271,7 @@ impl StartProblem {
     /// The recoveries of `kind`, the first primary; Sign in is the
     /// Harness's own Setup fix, in place, when it has one.
     fn buttons(
+        &self,
         summary: &SessionSummary,
         kind: ProblemKind,
         prompt: Option<&(u64, Message)>,
@@ -289,7 +302,7 @@ impl StartProblem {
                 Some(controls) => controls,
                 None => div()
                     .when(offset, gpui::Styled::pt_0p5)
-                    .child(Self::button(recovery, primary, starting, summary, prompt))
+                    .child(self.button(recovery, primary, starting, summary, prompt))
                     .into_any_element(),
             });
         }
@@ -298,6 +311,7 @@ impl StartProblem {
 
     /// One recovery's button.
     fn button(
+        &self,
         recovery: Recovery,
         primary: bool,
         starting: bool,
@@ -306,7 +320,12 @@ impl StartProblem {
     ) -> AnyElement {
         let id = SharedString::from(format!("start-problem-{}", recovery.id()));
         let label = recovery_label(recovery);
-        let act = acting(recovery, summary.clone(), prompt.cloned());
+        let act = acting(
+            recovery,
+            summary.clone(),
+            prompt.cloned(),
+            self.chat.clone(),
+        );
         if recovery == Recovery::Retry {
             let busy = starting.then(|| SharedString::from(words::STARTING));
             return ensemblr_ui::parts::retry(id, label, busy, primary)
@@ -326,11 +345,12 @@ impl StartProblem {
 }
 
 /// What clicking `recovery` does, for the Session `summary` whose last
-/// prompt is `prompt`.
+/// prompt is `prompt`, shown in `chat`.
 fn acting(
     recovery: Recovery,
     summary: SessionSummary,
     prompt: Option<(u64, Message)>,
+    chat: WeakEntity<ChatTabsView>,
 ) -> impl Fn(&mut Window, &mut App) + 'static {
     move |window, cx| {
         if let Some(pane) = pane_of(recovery) {
@@ -345,7 +365,7 @@ fn acting(
                         turn: 0,
                         echo: Some(*echo),
                     };
-                    window.dispatch_action(Box::new(recover), cx);
+                    send_recover(Some(&chat), recover, window, cx);
                 }
             }
             Recovery::NewSession => new_session(&summary, prompt.as_ref(), cx),
