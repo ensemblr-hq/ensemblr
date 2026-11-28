@@ -11,6 +11,7 @@
 //! intact.
 
 mod activity;
+pub(crate) mod diagnostics;
 
 use ensemblr_harness::{
     AssistantMessage, Background, CommandOutput, ContentBlock, Event, Init, RateLimit,

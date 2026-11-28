@@ -36,9 +36,10 @@ pub(super) struct Pending {
     pub(super) closed: bool,
 }
 
-/// Reads stdout to the end: answers to the session's control requests go
-/// to whoever waits on them, unsupported control requests get turned down,
-/// and everything else becomes an event.
+/// Reads `stdout` and sends the stream to `events`, with diagnostics before
+/// the corresponding result. `pending` tracks control replies and tool
+/// approvals, `stdin` answers unsupported requests and `runs` filters stale
+/// background task frames.
 pub(super) async fn read_stdout(
     stdout: ChildStdout,
     events: mpsc::UnboundedSender<Event>,
@@ -47,6 +48,7 @@ pub(super) async fn read_stdout(
     runs: Arc<Mutex<incoming::Runs>>,
 ) {
     let mut lines = Lines::new(stdout);
+    let mut diagnostics = incoming::diagnostics::Diagnostics::default();
     while let Some(line) = lines.next_line().await {
         let line = line.trim();
         if line.is_empty() {
@@ -69,6 +71,12 @@ pub(super) async fn read_stdout(
                 continue;
             }
         };
+        if diagnostics
+            .before(&event)
+            .any(|event| events.send(event).is_err())
+        {
+            break;
+        }
         if let Err(undelivered) = events.send(event) {
             refuse_undelivered(&stdin, &undelivered.0);
             break;
