@@ -22,7 +22,7 @@ pub(super) use linux::Notifier;
 #[cfg(target_os = "macos")]
 pub(super) use macos::Notifier;
 
-use ensemblr_client::SessionSummary;
+use ensemblr_client::{LiveStatus, SessionSummary};
 use ensemblr_core::activity::NeedsYou;
 use ensemblr_core::{SessionId, WorkspaceId};
 use gpui::{App, Global};
@@ -38,7 +38,7 @@ use crate::runtime::Io;
 use crate::state::app::AppState;
 use crate::strings;
 use crate::strings::chat::tabs as words;
-use sessions::{Happened, Seen};
+use sessions::{Happened, Seen, Silent};
 
 /// One notification: what it says, and what a click on it opens.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -66,6 +66,12 @@ pub(super) struct Opens {
 struct Sessions(Seen);
 
 impl Global for Sessions {}
+
+/// The Sessions whose Harness is silent now.
+#[derive(Default)]
+struct Silences(Silent);
+
+impl Global for Silences {}
 
 /// Starts the notifier, and opens what a click on one names.
 pub(super) fn start(io: &Io, cx: &mut App) {
@@ -186,6 +192,46 @@ fn announce_sessions(cx: &mut App) {
         })
         .collect();
     post(notices, notifications.sound, cx);
+}
+
+/// Takes a Session's latest live `status`; the first time it says Not
+/// responding, notifies, unless the user is looking at that tab. Retrying
+/// and Compacting say nothing.
+pub(crate) fn unresponsive(session: SessionId, status: Option<&LiveStatus>, cx: &mut App) {
+    let silent = matches!(status, Some(LiveStatus::Unresponsive { .. }));
+    if !cx.default_global::<Silences>().0.see(session, silent) {
+        return;
+    }
+    let Some(app) = cx
+        .try_global::<Ensemblr>()
+        .map(|ensemblr| ensemblr.app.clone())
+    else {
+        return;
+    };
+    let notifications = app.read(cx).chat().preferences.notifications;
+    if !notifications.desktop {
+        return;
+    }
+    let in_front = main_in_front(cx);
+    let state = app.read(cx);
+    let Some(summary) = state.store().sessions.get(&session) else {
+        return;
+    };
+    if summary.depth > 0 || (in_front && on_screen(state, summary)) {
+        return;
+    }
+    let Some(workspace) = state.store().workspace(summary.workspace) else {
+        return;
+    };
+    let notice = Notice {
+        summary: words::label(Some(summary)).to_owned(),
+        body: words::not_responding(&workspace.name.to_string()),
+        opens: Some(Opens {
+            workspace: summary.workspace,
+            session: Some(summary.id),
+        }),
+    };
+    post(vec![notice], notifications.sound, cx);
 }
 
 /// Whether `summary`'s tab is the one the Main window shows.

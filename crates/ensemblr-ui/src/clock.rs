@@ -50,6 +50,20 @@ pub fn now_ms(cx: &App) -> u64 {
     }
 }
 
+/// The local time of day of `ms`, in milliseconds since the Unix epoch, as
+/// "14:05": what a view says about a moment later today. An instant chrono
+/// can't place reads "--:--".
+#[must_use]
+pub fn time_of_day(ms: u64) -> String {
+    i64::try_from(ms)
+        .ok()
+        .and_then(chrono::DateTime::from_timestamp_millis)
+        .map_or_else(
+            || "--:--".to_owned(),
+            |at| at.with_timezone(&chrono::Local).format("%H:%M").to_string(),
+        )
+}
+
 /// Makes the view being drawn depend on the clock's tick, as [`now_ms`]
 /// does, for a view that reads the time some other way.
 pub fn watch(cx: &App) {

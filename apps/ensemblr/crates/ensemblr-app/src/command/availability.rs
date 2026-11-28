@@ -43,6 +43,8 @@ pub(crate) enum DisabledReason {
     NoChatTabs,
     /// The focused Session cannot perform the activity action now.
     ActivityUnavailable,
+    /// The focused Session's Harness isn't running.
+    NoHarnessRunning,
     /// No turn runs in the open chat tab (phase 8).
     NoTurn,
     /// No chat tab of the shown Workspace was closed.

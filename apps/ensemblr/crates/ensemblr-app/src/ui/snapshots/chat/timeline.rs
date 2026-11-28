@@ -6,6 +6,7 @@
 //! place.
 
 mod control_calls;
+mod failure_scenes;
 
 use ensemblr_client::{ContextUsage, SessionDetail, SessionState, SessionSummary, WorkspacesEvent};
 use ensemblr_core::timeline::TimelineSeq;
@@ -40,6 +41,29 @@ pub(super) fn scenes() -> Vec<Scene> {
         scene("timeline-streaming", streaming),
         scene("timeline-working-empty", working_empty),
         scene("timeline-failures", failures),
+        scene("timeline-failures-codes-1", failure_scenes::codes_one),
+        scene("timeline-failures-codes-2", failure_scenes::codes_two),
+        scene("timeline-failures-codes-3", failure_scenes::codes_three),
+        scene("timeline-failures-details", failure_scenes::details),
+        scene("timeline-failure-signing-in", failure_scenes::signing_in),
+        scene("timeline-notices-harness", failure_scenes::notices),
+        scene("timeline-refused-actions", failure_scenes::refused),
+        scene(
+            "timeline-continue-at-reset-off",
+            failure_scenes::continue_off,
+        ),
+        scene(
+            "timeline-continue-at-reset-user",
+            failure_scenes::continue_user,
+        ),
+        scene(
+            "timeline-continue-at-reset-afk",
+            failure_scenes::continue_afk,
+        ),
+        scene(
+            "timeline-continue-at-reset-sent",
+            failure_scenes::continue_sent,
+        ),
         scene("timeline-empty", empty_tab),
         scene("timeline-branching", branching),
         scene("timeline-long", long),

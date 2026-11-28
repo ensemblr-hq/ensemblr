@@ -13,7 +13,8 @@ use gpui::{
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::menu::DropdownMenu as _;
-use gpui_component::{ActiveTheme as _, Disableable as _, h_flex, v_flex};
+use gpui_component::switch::Switch;
+use gpui_component::{ActiveTheme as _, Disableable as _, IconName, h_flex, v_flex};
 
 use super::{Column, frame, text};
 use crate::menu::{Menu, Row};
@@ -23,8 +24,17 @@ use crate::status_mark::{self as marks, Shape, Tone};
 use crate::timeline::actions::OnChoice;
 use crate::timeline::actions::TextPart;
 use crate::timeline::model::{
-    Checkpoint, ChoiceStyle, Failure, Id, MenuChoice, Notice, Recovery, Thinking,
+    Checkpoint, ChoiceStyle, ContinueSwitch, Detail, Failure, Id, MenuChoice, Notice, Recovery,
+    Thinking,
 };
+
+/// The choice id the Continue at reset switch hands to `recover` when it
+/// is turned on.
+pub const CONTINUE_AT_RESET_ON: &str = "continue-at-reset-on";
+
+/// The choice id the Continue at reset switch hands to `recover` when it
+/// is turned off.
+pub const CONTINUE_AT_RESET_OFF: &str = "continue-at-reset-off";
 use crate::timeline::words;
 use crate::type_ramp::TypeRamp as _;
 
@@ -116,9 +126,62 @@ pub(super) fn notice(column: &Column, id: &Id, notice: &Notice, cx: &App) -> Any
                     .text_center()
                     .child(notice.text.clone()),
             )
-            .children(link),
+            .children(link)
+            .children(
+                notice
+                    .detail
+                    .as_ref()
+                    .map(|detail| disclosure(column, id, detail, cx)),
+            ),
         cx,
     )
+}
+
+/// A "Details" disclosure: its link with the chevron, and once open the
+/// Harness's words in an output box with the HTTP status on a line of its
+/// own. The link toggles the line, as every opening line does.
+fn disclosure(column: &Column, id: &Id, detail: &Detail, cx: &App) -> AnyElement {
+    let toggle = column.actions.toggle.clone();
+    let key = id.key.clone();
+    let link = Button::new(frame::element_id("failure-details", id))
+        .link()
+        .dense()
+        .label(detail.label.clone())
+        .icon(if detail.open {
+            IconName::ChevronDown
+        } else {
+            IconName::ChevronRight
+        })
+        .when_some(toggle, |button, toggle| {
+            let id = id.clone();
+            button.on_click(move |_, window, cx| toggle(&id, window, cx))
+        });
+    let open = detail.open.then(|| {
+        v_flex()
+            .w_full()
+            .gap_1()
+            .child(crate::parts::output_box(
+                frame::element_id("failure-output", id),
+                detail.text.clone(),
+                "",
+                cx,
+            ))
+            .children(
+                detail
+                    .status
+                    .clone()
+                    .map(|status| frame::figure(status, cx)),
+            )
+    });
+    v_flex()
+        .w_full()
+        .min_w_0()
+        .items_start()
+        .gap_1()
+        .debug_selector(move || format!("details-{key}"))
+        .child(link)
+        .children(open)
+        .into_any_element()
 }
 
 /// A checkpoint: a notice line with Restore.
@@ -213,12 +276,79 @@ pub(super) fn failure(column: &Column, id: &Id, failure: &Failure, cx: &App) -> 
                 )
                 .children(
                     failure
+                        .armed
+                        .clone()
+                        .map(|line| div().text_color(cx.theme().muted_foreground).child(line)),
+                )
+                .children(
+                    failure
                         .command
                         .clone()
                         .map(|command| command_chip(id, command, cx)),
                 )
-                .when(!failure.recoveries.is_empty(), |column_| {
-                    column_.child(recoveries(column, id, &failure.recoveries).pt_1())
+                .children(
+                    failure
+                        .detail
+                        .as_ref()
+                        .map(|detail| disclosure(column, id, detail, cx)),
+                )
+                .when(
+                    !failure.recoveries.is_empty() || failure.switch.is_some(),
+                    |column_| column_.child(actions_row(column, id, failure, cx).pt_1()),
+                ),
+        )
+        .into_any_element()
+}
+
+/// The recovery buttons and, on a rate limit with a known reset, the
+/// Continue at reset switch beside them, with the daemon's refusal under.
+fn actions_row(column: &Column, id: &Id, failure: &Failure, cx: &App) -> Div {
+    let refused = failure
+        .switch
+        .as_ref()
+        .and_then(|switch| switch.refused.clone());
+    v_flex()
+        .gap_1()
+        .child(
+            h_flex()
+                .flex_wrap()
+                .items_center()
+                .gap_x_3()
+                .gap_y_1()
+                .child(recoveries(column, id, &failure.recoveries))
+                .children(
+                    failure
+                        .switch
+                        .as_ref()
+                        .map(|switch| continue_switch(column, id, switch)),
+                ),
+        )
+        .children(refused.map(|why| div().text_color(cx.theme().danger).child(why)))
+}
+
+/// The Continue at reset switch: its press goes to `recover` as
+/// [`CONTINUE_AT_RESET_ON`] or [`CONTINUE_AT_RESET_OFF`].
+fn continue_switch(column: &Column, id: &Id, switch: &ContinueSwitch) -> AnyElement {
+    let recover = column.actions.recover.clone();
+    let key = id.key.clone();
+    let id = id.clone();
+    div()
+        .id(frame::element_id("continue-at-reset-tip", &id))
+        .debug_selector(move || format!("continue-at-reset-{key}"))
+        .tip(switch.tooltip.clone())
+        .child(
+            Switch::new(frame::element_id("continue-at-reset", &id))
+                .checked(switch.on)
+                .label(switch.label.clone())
+                .when_some(recover, |toggle, recover| {
+                    toggle.on_click(move |on: &bool, window, cx| {
+                        let choice = SharedString::from(if *on {
+                            CONTINUE_AT_RESET_ON
+                        } else {
+                            CONTINUE_AT_RESET_OFF
+                        });
+                        recover(&id, &choice, window, cx);
+                    })
                 }),
         )
         .into_any_element()

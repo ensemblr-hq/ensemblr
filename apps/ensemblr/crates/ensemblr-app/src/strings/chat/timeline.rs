@@ -5,6 +5,7 @@
 //! 0115).
 
 use ensemblr_core::HarnessId;
+use ensemblr_core::failure::{CancelledBy, ConnectorTrouble, Limit, WarningSource};
 use ensemblr_core::harness_activity::{BackgroundKind, BackgroundOutcome};
 use ensemblr_core::modes::SessionModes;
 use ensemblr_core::permission::{ApprovalAnswer, AskReason, RefuseReason};
@@ -136,6 +137,36 @@ pub(crate) const fn notice(notice: &SessionNotice) -> &'static str {
     }
 }
 
+/// What a notice that names something says: Compaction failed, a Connector
+/// down and a Harness warning. `None` for any other notice, which
+/// [`notice`] words.
+pub(crate) fn named_notice(notice: &SessionNotice) -> Option<String> {
+    match notice {
+        SessionNotice::CompactionFailed => Some("Compacting the conversation failed".to_owned()),
+        SessionNotice::ConnectorDown {
+            name,
+            trouble: ConnectorTrouble::Failed,
+        } => Some(format!("The {name} Connector failed to start")),
+        SessionNotice::ConnectorDown {
+            name,
+            trouble: ConnectorTrouble::NeedsSignIn,
+        } => Some(format!("The {name} Connector needs you to sign in")),
+        SessionNotice::HarnessWarning { source, name } => {
+            let what = match source {
+                WarningSource::Hook => "A hook reported a problem",
+                WarningSource::Extension => "An extension reported a problem",
+                WarningSource::Config => "Configuration warning",
+                WarningSource::Harness => "The agent warned",
+            };
+            Some(match name {
+                Some(name) => format!("{what}: {name}"),
+                None => what.to_owned(),
+            })
+        }
+        _ => None,
+    }
+}
+
 /// What a goal notice says; `None` for any other notice.
 pub(crate) fn goal_notice(notice: &SessionNotice) -> Option<String> {
     match notice {
@@ -231,14 +262,24 @@ pub(crate) fn failure(failure: TurnFailure, agent: Option<HarnessId>) -> String 
         TurnFailure::Disconnected => format!("{agent} lost its connection to the provider."),
         TurnFailure::NotSignedIn => format!("{agent} isn't signed in."),
         TurnFailure::Interrupted => YOU_STOPPED.to_owned(),
-        TurnFailure::Other
-        | TurnFailure::AccountBlocked
-        | TurnFailure::ProviderUnavailable
-        | TurnFailure::InvalidRequest
-        | TurnFailure::ModelUnavailable
-        | TurnFailure::ContextFull
-        | TurnFailure::LimitReached { .. }
-        | TurnFailure::Cancelled { .. } => "The turn failed.".to_owned(),
+        TurnFailure::Other => "The turn failed.".to_owned(),
+        TurnFailure::AccountBlocked => format!("{agent}'s provider blocked this account."),
+        TurnFailure::ProviderUnavailable => format!("{agent}'s provider is unavailable."),
+        TurnFailure::InvalidRequest => "The provider rejected the request.".to_owned(),
+        TurnFailure::ModelUnavailable => "The model isn't available to this account.".to_owned(),
+        TurnFailure::ContextFull => {
+            "The conversation no longer fits the model's context window.".to_owned()
+        }
+        TurnFailure::LimitReached { limit } => match limit {
+            Limit::Output => "The model hit its limit on output for this turn.".to_owned(),
+            Limit::Turns => format!("{agent} hit its limit on turns."),
+            Limit::Spend => format!("{agent} hit its spend limit for this turn."),
+            Limit::Attempts => format!("{agent} ran out of attempts."),
+        },
+        TurnFailure::Cancelled { by } => match by {
+            CancelledBy::Harness => format!("{agent} cancelled the turn."),
+            CancelledBy::Hook => "A hook stopped the turn.".to_owned(),
+        },
     }
 }
 
@@ -256,17 +297,24 @@ pub(crate) fn failure_next(
             plain("It didn't say when the limit resets. Check the plan and billing.")
         }
         TurnFailure::Billing => plain("Check the plan and billing, then continue."),
-        TurnFailure::Refusal => plain("Change the prompt and send it again."),
-        TurnFailure::Crash { .. }
-        | TurnFailure::Disconnected
-        | TurnFailure::Other
-        | TurnFailure::AccountBlocked
-        | TurnFailure::ProviderUnavailable
-        | TurnFailure::InvalidRequest
-        | TurnFailure::ModelUnavailable
-        | TurnFailure::ContextFull
-        | TurnFailure::LimitReached { .. }
-        | TurnFailure::Cancelled { .. } => plain("Retry sends the prompt again."),
+        TurnFailure::Refusal | TurnFailure::InvalidRequest => {
+            plain("Change the prompt and send it again.")
+        }
+        TurnFailure::Crash { .. } | TurnFailure::Disconnected | TurnFailure::Other => {
+            plain("Retry sends the prompt again.")
+        }
+        TurnFailure::AccountBlocked => {
+            plain("The provider says why under Details. Retry once it's cleared.")
+        }
+        TurnFailure::ProviderUnavailable => plain("Retry in a moment."),
+        TurnFailure::ModelUnavailable => plain("Switch to another model, then retry."),
+        TurnFailure::ContextFull => plain("Shorten the prompt, or start a new Session."),
+        TurnFailure::LimitReached { .. } => {
+            plain("Continue picks up where it stopped, or edit the prompt.")
+        }
+        TurnFailure::Cancelled { .. } => {
+            plain("Continue carries on, or retry sends the prompt again.")
+        }
         TurnFailure::NotSignedIn => match agent {
             Some(HarnessId::Pi) => plain("Run pi in a terminal, type /login, then retry."),
             _ => match agent.and_then(sign_in) {
@@ -285,8 +333,14 @@ pub(crate) fn failure_next(
 /// terminal, then retry."
 pub(crate) const THIS_COMMAND: &str = "this";
 
+/// The line of a signed-out failure whose Sign-in controls draw under it.
+pub(crate) const SIGN_IN_BELOW: &str = "Sign in below, then retry.";
+
+/// The Continue at reset switch's tooltip.
+pub(crate) const CONTINUE_AT_RESET_TIP: &str = "Sends Continue by itself half a minute after the limit resets. Sending anything first turns it off.";
+
 /// The command that signs `agent` in.
-const fn sign_in(agent: HarnessId) -> Option<&'static str> {
+pub(crate) const fn sign_in(agent: HarnessId) -> Option<&'static str> {
     match agent {
         HarnessId::ClaudeCode => Some("claude auth login"),
         HarnessId::Codex => Some("codex login"),
@@ -301,6 +355,17 @@ pub(crate) const fn recovery(recovery: Recovery) -> &'static str {
         Recovery::Retry => "Retry",
         Recovery::EditPrompt => "Edit prompt",
         Recovery::ChangePermissionMode => "Change permission mode",
+        Recovery::SignIn => "Sign in",
+        Recovery::SwitchModel => "Switch model",
+        Recovery::NewSession => "New Session",
+        Recovery::StatusPage => "Open status page",
+        Recovery::OpenDiagnostics => "Open diagnostics",
+        Recovery::OpenSetup => "Open Setup",
+        Recovery::OpenConnectors => "Open Connectors",
+        Recovery::Restart => "Restart",
+        Recovery::CopyPath => "Copy path",
+        Recovery::TurnOffPlanMode => "Turn Plan Mode off",
+        Recovery::TurnOffAfk => "Turn AFK off",
     }
 }
 

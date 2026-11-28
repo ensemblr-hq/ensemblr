@@ -745,6 +745,14 @@ impl Render for ComposerView {
     }
 }
 
+impl ComposerView {
+    /// Opens the Connectors panel, as a notice's Open Connectors does.
+    pub(crate) fn open_connectors(&mut self, cx: &mut Context<'_, Self>) {
+        self.connectors_open = true;
+        cx.notify();
+    }
+}
+
 #[cfg(any(test, feature = "ui-snapshots"))]
 impl ComposerView {
     /// How many times it rendered.

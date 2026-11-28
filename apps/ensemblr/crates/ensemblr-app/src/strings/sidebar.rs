@@ -101,23 +101,13 @@ pub(crate) const fn mark_name(name: MarkName) -> &'static str {
 
 /// Why the last turn failed, as a mark says it.
 const fn failed(failure: TurnFailure) -> &'static str {
-    match failure {
-        TurnFailure::RateLimit { .. } => "Failed: rate limited",
-        TurnFailure::Refusal => "Failed: the model refused",
-        TurnFailure::Crash { .. } => "Failed: the agent crashed",
-        TurnFailure::Disconnected => "Failed: lost its connection",
-        TurnFailure::Billing => "Failed: billing",
-        TurnFailure::Interrupted => "Stopped",
-        TurnFailure::NotSignedIn => "Failed: not signed in",
-        TurnFailure::Other
-        | TurnFailure::AccountBlocked
-        | TurnFailure::ProviderUnavailable
-        | TurnFailure::InvalidRequest
-        | TurnFailure::ModelUnavailable
-        | TurnFailure::ContextFull
-        | TurnFailure::LimitReached { .. }
-        | TurnFailure::Cancelled { .. } => "Failed",
-    }
+    super::chat::problems::mark(failure)
+}
+
+/// A Workspace mark's tooltip for a failed Session: its `session`'s name
+/// ahead of what `said` says.
+pub(crate) fn session_failed(session: &str, said: &str) -> String {
+    format!("{session}: {said}")
 }
 
 /// What a Workspace's mark says in its tooltip and to a screen reader:
@@ -172,6 +162,7 @@ const fn problem_words(problem: Problem) -> &'static str {
         Problem::NotSignedIn => "not signed in",
         Problem::NoModels => "offers no model",
         Problem::TimedOut => "didn't answer",
+        Problem::ModelsUnreadable => "models unreadable",
     }
 }
 

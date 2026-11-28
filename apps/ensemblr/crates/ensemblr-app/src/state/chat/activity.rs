@@ -271,6 +271,7 @@ impl SessionTimeline {
                 })
             });
         }
+        crate::app::notify::unresponsive(self.session, next.status.as_ref(), cx);
         self.poll_output(cx);
     }
 

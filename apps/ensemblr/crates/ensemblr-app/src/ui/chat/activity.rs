@@ -18,12 +18,13 @@ mod fit;
 mod format;
 mod goal;
 mod plan;
+mod status;
 mod trigger;
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
-use ensemblr_client::{ActivityBrief, BackgroundTaskView, GoalView};
+use ensemblr_client::{ActivityBrief, BackgroundTaskView, GoalView, LiveStatus};
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, AppContext as _, Bounds, Context, Entity, FocusHandle,
@@ -51,11 +52,19 @@ const TOP_RESERVE: f32 = ensemblr_ui::title_bar::HEIGHT + ensemblr_ui::tab_strip
 /// The background popover's width.
 const BACKGROUND_WIDTH: f32 = 460.;
 
+/// The status popover's width.
+const STATUS_WIDTH: f32 = 340.;
+
 /// The goal popover's width.
 const GOAL_WIDTH: f32 = 380.;
 
 /// What a status word's mark and its gap add to the word, in px.
 const MARK_ROOM: f32 = 16.;
+
+/// Whether a strip `width` wide has room for the status's countdown.
+fn roomy(width: Pixels) -> bool {
+    f32::from(width) >= status::COUNTDOWN_ROOM
+}
 
 /// What the popovers' content needs from the strip.
 #[derive(Clone)]
@@ -103,6 +112,10 @@ struct Facts {
     /// Tasks that wait paused.
     paused: usize,
     stale: bool,
+    /// The Harness's live status, if any.
+    status: Option<LiveStatus>,
+    /// The clock, in milliseconds since the Unix epoch.
+    now: i64,
     popover: Option<ActivityPopover>,
     /// Whether the strip is drawn small, over an approval or a question
     /// that takes the composer's place: each trigger is its glyph and
@@ -122,6 +135,8 @@ impl Facts {
             stopping: counted.stopping,
             paused: counted.paused,
             stale: activity.stale,
+            status: activity.status.clone(),
+            now: i64::try_from(ensemblr_ui::clock::now_ms(cx)).unwrap_or(i64::MAX),
             popover: held.activity_ui().popover,
             compact,
         }
@@ -162,6 +177,12 @@ impl Facts {
         }
     }
 
+    /// Whether the status trigger shows: a status, or its popover open,
+    /// which stays after the status ends until the user closes it.
+    fn has_status(&self) -> bool {
+        self.status.is_some() || self.popover == Some(ActivityPopover::Status)
+    }
+
     /// Whether the left half shows: a goal, or its popover open to set one.
     fn has_goal(&self) -> bool {
         self.goal.is_some()
@@ -180,6 +201,7 @@ pub(crate) fn shown(timeline: &SessionTimeline) -> bool {
         || activity.goal.is_some()
         || !activity.background.is_empty()
         || activity.stale
+        || activity.status.is_some()
         || timeline.activity_ui().popover.is_some()
 }
 
@@ -280,6 +302,10 @@ pub(crate) struct ActivityStrip {
     compact: bool,
     /// Whether it drew wide enough for the goal's usage.
     wide: bool,
+    /// How wide it last drew.
+    width: Pixels,
+    /// Draws it again in a second while a status counts.
+    tick: Option<gpui::Task<()>>,
     _watch: Subscription,
 }
 
@@ -307,6 +333,8 @@ impl ActivityStrip {
             editor: None,
             compact,
             wide: false,
+            width: Pixels::ZERO,
+            tick: None,
             _watch: watch,
         }
     }
@@ -355,14 +383,38 @@ impl ActivityStrip {
         })
     }
 
+    /// Draws the strip again in a second while a live `status` shows its
+    /// countdown or silence, and lets go of the timer when none does.
+    fn keep_time(&mut self, status: bool, cx: &mut Context<'_, Self>) {
+        let frozen = matches!(
+            cx.try_global::<ensemblr_ui::clock::Clock>(),
+            Some(ensemblr_ui::clock::Clock::Frozen(_))
+        );
+        if !status || frozen {
+            self.tick = None;
+        } else if self.tick.is_none() {
+            self.tick = Some(cx.spawn(async move |this, cx| {
+                cx.background_executor()
+                    .timer(std::time::Duration::from_secs(1))
+                    .await;
+                let _gone = this.update(cx, |this, cx| {
+                    this.tick = None;
+                    cx.notify();
+                });
+            }));
+        }
+    }
+
     /// Says when the strip crossed the width that shows the usage, and
     /// where its top edge drew, which caps its popovers' height.
     fn measured(&mut self, bounds: Bounds<Pixels>, cx: &mut Context<'_, Self>) {
         let wide = self.usage_fits(f32::from(bounds.size.width), cx);
+        let crossed = roomy(self.width) != roomy(bounds.size.width);
+        self.width = bounds.size.width;
         let top = f32::from(bounds.origin.y);
         let moved = (self.handles.top.get() - top).abs() > 0.5;
         self.handles.top.set(top);
-        if wide != self.wide || (moved && self.seen.ui.popover.is_some()) {
+        if wide != self.wide || crossed || (moved && self.seen.ui.popover.is_some()) {
             self.wide = wide;
             cx.notify();
         }
@@ -379,7 +431,7 @@ impl ActivityStrip {
                     let held = strip.read(cx);
                     let wide = held.usage_fits(f32::from(bounds.size.width), cx);
                     let moved = (held.handles.top.get() - f32::from(bounds.origin.y)).abs() > 0.5;
-                    if held.wide != wide || moved {
+                    if held.wide != wide || moved || roomy(held.width) != roomy(bounds.size.width) {
                         strip.update(cx, |this, cx| this.measured(bounds, cx));
                     }
                 }
@@ -397,6 +449,11 @@ impl Render for ActivityStrip {
     fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         let facts = Facts::of(&self.handles.timeline, self.compact, cx);
         self.sync_editor(facts.popover, window, cx);
+        let status = facts.has_status().then(|| {
+            let room = roomy(self.width) || f32::from(self.width) < 1.;
+            status::status_half(&self.handles, &facts, room, cx).into_any_element()
+        });
+        self.keep_time(facts.status.is_some(), cx);
         let goal = facts.has_goal().then(|| {
             trigger::goal_half(&self.handles, &facts, self.editor.clone(), self.wide, cx)
                 .into_any_element()
@@ -414,7 +471,7 @@ impl Render for ActivityStrip {
             .items_center()
             .gap_1()
             .when(self.compact, gpui::Styled::justify_end)
-            .children(goal.into_iter().chain(background))
+            .children(status.into_iter().chain(goal).chain(background))
             .child(Self::gauge(cx))
     }
 }
@@ -452,6 +509,8 @@ mod tests {
             stopping: 0,
             paused: 0,
             stale,
+            status: None,
+            now: 0,
             popover,
             compact: false,
         }

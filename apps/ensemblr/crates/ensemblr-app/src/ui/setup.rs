@@ -56,9 +56,23 @@ fn mark(state: &CheckState, cx: &App) -> AnyElement {
     status_mark(mark, cx).into_any_element()
 }
 
+/// Whether `check` is a Harness's probe that failed because its models
+/// couldn't be read, which the daemon words as a timeout.
+pub(crate) fn models_unreadable(check: &Check, cx: &App) -> bool {
+    let (CheckId::Harness(harness), CheckState::Failed(_) | CheckState::Warning(_)) =
+        (check.id, &check.state)
+    else {
+        return false;
+    };
+    Prefs::get(cx).is_some_and(|prefs| prefs.setup.read(cx).models_unreadable(harness, cx))
+}
+
 /// What the line under a check's name says: the problem, else its facts,
 /// else what passing means.
-fn line(check: &Check) -> String {
+fn line(check: &Check, cx: &App) -> String {
+    if models_unreadable(check, cx) {
+        return words::MODELS_UNREADABLE.to_owned();
+    }
     match &check.state {
         CheckState::Warning(problem) | CheckState::Failed(problem) => words::problem(problem),
         CheckState::Pending => words::pending(check.id).to_owned(),
@@ -190,7 +204,7 @@ fn what_next(check: &Check, heading: Option<&str>, own: bool, cx: &App) -> gpui:
     let replaced = fix_controls::replaces_buttons(&plan);
     let failing = matches!(check.state, CheckState::Failed(_) | CheckState::Warning(_));
     let (id, key) = (check.id, format!("{:?}", check.id));
-    let line = line(check);
+    let line = line(check, cx);
     // A line that only repeats the heading's pill ("Not signed in.") says
     // nothing more.
     let repeats = heading.is_some_and(|heading| line.trim_end_matches('.') == heading);

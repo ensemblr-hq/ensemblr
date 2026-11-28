@@ -29,6 +29,7 @@ mod busy;
 pub(crate) mod chat;
 pub(crate) mod cutover;
 pub(crate) mod environments;
+pub(crate) mod failures;
 pub(crate) mod fixes;
 pub(crate) mod handlers;
 pub(crate) mod integrations;
@@ -253,6 +254,8 @@ pub(crate) enum CommandId {
     Worktree(worktrees::WorktreeCommand),
     /// Activity commands for the focused Session.
     Activity(activity::ActivityCommand),
+    /// Failure commands for the focused Session.
+    Failure(failures::FailureCommand),
 }
 
 /// Where a command shows in a menu.
@@ -734,6 +737,7 @@ const TABLES: &[&[Command]] = &[
     fixes::COMMANDS,
     worktrees::COMMANDS,
     activity::COMMANDS,
+    failures::COMMANDS,
 ];
 
 /// Every command of every table, in table order. Menus, keys, the palette
@@ -789,6 +793,8 @@ pub(crate) struct Ctx {
     pub(crate) live_children: u32,
     /// The focused Session's live activity.
     pub(crate) activity: activity::Facts,
+    /// What the focused Session lets its failure commands do.
+    pub(crate) failures: failures::Facts,
 }
 
 impl Ctx {
@@ -800,6 +806,7 @@ impl Ctx {
         Self {
             setup_runs,
             activity: app.focused_activity(cx),
+            failures: app.focused_failures(cx),
             ..Self::with_integrations(app, layout, window_open, IntegrationsCtx::of(app, cx))
         }
     }
@@ -835,6 +842,7 @@ impl Ctx {
             environments: environments::EnvironmentFacts::of(app),
             setup_runs: false,
             activity: activity::Facts::default(),
+            failures: failures::Facts::default(),
             live_children: app
                 .target()
                 .and_then(|workspace| store.workspace(workspace))
@@ -879,6 +887,7 @@ pub(crate) fn availability(id: CommandId, ctx: &Ctx) -> Availability {
         CommandId::Fixes(id) => fixes::availability(id, ctx),
         CommandId::Worktree(id) => worktrees::availability(id, ctx),
         CommandId::Activity(id) => activity::availability(id, ctx),
+        CommandId::Failure(id) => failures::availability(id, ctx),
         id => shell::availability(id, ctx),
     }
 }
@@ -959,6 +968,7 @@ pub(crate) fn action(id: CommandId) -> Box<dyn Action> {
         CommandId::Fixes(id) => fixes::action(id),
         CommandId::Worktree(id) => worktrees::action(id),
         CommandId::Activity(id) => activity::action(id),
+        CommandId::Failure(id) => failures::action(id),
         id => UNIT_ACTIONS
             .iter()
             .find(|(listed, _)| *listed == id)

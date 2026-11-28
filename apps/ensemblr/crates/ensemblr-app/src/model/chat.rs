@@ -23,6 +23,7 @@ pub(crate) mod activity;
 pub(crate) mod branch;
 pub(crate) mod closed;
 pub(crate) mod composer;
+pub(crate) mod continue_row;
 pub(crate) mod draft;
 pub(crate) mod echo;
 pub(crate) mod failure;

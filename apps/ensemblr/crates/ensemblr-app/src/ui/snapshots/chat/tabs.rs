@@ -2,6 +2,7 @@
 //! and the Closed tabs button at rest and its list open (climb 3, round 12).
 
 use ensemblr_client::{SessionDetail, SessionState, SessionSummary};
+use ensemblr_core::failure::ContinueBy;
 use ensemblr_core::timeline::TurnFailure;
 use ensemblr_ui::snapshots::{FROZEN_AT, SIZES};
 use ensemblr_ui::title_bar::Chrome;
@@ -11,6 +12,9 @@ use super::super::{Chromes, Scene};
 use super::composer::{app_with, chat_window, open_session, session, session_id};
 use crate::model::chat::TabKey;
 use crate::state::app::AppState;
+use crate::strings::chat::problems;
+
+use super::fixtures;
 
 /// This part's scenes.
 pub(super) fn scenes() -> Vec<Scene> {
@@ -22,6 +26,7 @@ pub(super) fn scenes() -> Vec<Scene> {
     };
     vec![
         scene("tabs-overflow", overflow),
+        scene("tab-marks-failures", marks_failures),
         scene("tabs-rename", rename),
         scene("tabs-closed", closed),
         scene("tabs-closed-open", closed_open),
@@ -75,6 +80,70 @@ fn fourteen() -> Vec<SessionSummary> {
 fn overflow(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     let open = TabKey::Session(session_id(12));
     let app = app_with(fourteen(), open, None);
+    chat_window(
+        app,
+        Some(SessionDetail::default()),
+        chrome,
+        window,
+        cx,
+        |chat, _, window, cx| {
+            if let Some(strip) = chat.read(cx).strip().cloned() {
+                strip.update(cx, |strip, cx| strip.show_more(window, cx));
+            }
+        },
+    )
+}
+
+/// One tab per kind of problem a Session can show: the failed turns, the
+/// Harness that didn't start or resume, and a rate limit with a Continue
+/// at reset armed.
+fn failures() -> Vec<SessionSummary> {
+    let failed = fixtures::errors::codes()
+        .into_iter()
+        .take(7)
+        .map(|(failure, _)| {
+            (
+                problems::phrase(failure).to_owned(),
+                SessionState::Failed { failure },
+                None,
+                None,
+            )
+        });
+    let stuck = fixtures::errors::problems()
+        .into_iter()
+        .take(3)
+        .map(|problem| {
+            (
+                problems::problem_phrase(problem.kind).to_owned(),
+                SessionState::Idle,
+                Some(problem),
+                None,
+            )
+        });
+    let armed = std::iter::once((
+        "Waiting for the reset".to_owned(),
+        SessionState::Failed {
+            failure: TurnFailure::RateLimit { resets_at: None },
+        },
+        None,
+        Some(fixtures::errors::armed(ContinueBy::User)),
+    ));
+    failed
+        .chain(stuck)
+        .chain(armed)
+        .zip(1u128..)
+        .map(|((name, state, problem, continue_at), n)| SessionSummary {
+            problem,
+            continue_at,
+            ..session(n, &name, state, 0)
+        })
+        .collect()
+}
+
+/// The tab strip with a mark for every failure and start problem, the
+/// armed one last.
+fn marks_failures(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    let app = app_with(failures(), TabKey::Session(session_id(1)), None);
     chat_window(
         app,
         Some(SessionDetail::default()),

@@ -136,6 +136,7 @@ pub(super) fn facts<'a>(detail: &'a SessionDetail, ignored: &'a HashSet<PathBuf>
         turns_flipped: &NONE.1,
         branch: None,
         ignored,
+        resets: super::ResetFacts::default(),
     }
 }
 
@@ -484,7 +485,7 @@ fn a_failure_offers_only_its_recoveries_and_a_stop_is_a_notice() {
         unreachable!();
     };
     let ids: Vec<&str> = failure.recoveries.iter().map(|r| r.id.as_ref()).collect();
-    assert_eq!(ids, ["retry"]);
+    assert_eq!(ids, ["retry", "open-diagnostics"]);
 }
 
 #[test]

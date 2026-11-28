@@ -47,9 +47,19 @@ pub(crate) fn status_mark(mark: Mark, cx: &App) -> impl IntoElement {
 }
 
 /// `summary`'s one mark (`model::workspace_mark`) and what it says.
-pub(crate) fn of_workspace(summary: &WorkspaceSummary) -> (WorkspaceMark, SharedString) {
+/// While the mark is a failure and `failed` names the Session that failed,
+/// the tooltip names it too.
+pub(crate) fn of_workspace(
+    summary: &WorkspaceSummary,
+    failed: Option<(String, &'static str)>,
+) -> (WorkspaceMark, SharedString) {
     let mark = workspace_mark(summary.activity.mark, summary.pr, summary.lifecycle);
-    let said = words::workspace_mark_name(mark, summary.pr_number);
+    let said = match (&mark, failed) {
+        (WorkspaceMark::Agent(Mark::Failed { .. }), Some((session, said))) => {
+            words::session_failed(&session, said)
+        }
+        _ => words::workspace_mark_name(mark, summary.pr_number),
+    };
     (mark, said.into())
 }
 

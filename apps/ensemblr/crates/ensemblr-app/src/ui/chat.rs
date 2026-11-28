@@ -16,6 +16,7 @@ pub(crate) mod activity;
 pub(crate) mod attachment;
 pub(crate) mod attention;
 pub(crate) mod composer;
+pub(crate) mod start_problem;
 pub(crate) mod sub_agent;
 pub(crate) mod tabs;
 pub(crate) mod timeline;

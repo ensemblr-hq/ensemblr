@@ -66,7 +66,7 @@ const LIGHT_LIFT: (f32, f32) = (6., 20.);
 /// it, since gpui-component's 10% ring nearly merges with a table or a code
 /// block behind it. The ring sits outside the surface, so the geometry is
 /// the same in both themes.
-fn raised(popover: Popover, cx: &App) -> Popover {
+pub(super) fn raised(popover: Popover, cx: &App) -> Popover {
     let popover = ensemblr_ui::chrome::overlay(popover, cx);
     if cx.theme().is_dark() {
         return popover;
@@ -92,7 +92,7 @@ fn raised(popover: Popover, cx: &App) -> Popover {
 /// fill while `open`, and a chevron after the line. `tip` is its tooltip
 /// and `name` what a screen reader calls it, which says what the line's
 /// marks and counts mean.
-fn ghost(
+pub(super) fn ghost(
     id: &'static str,
     open: bool,
     (tip, name): (Tip, String),

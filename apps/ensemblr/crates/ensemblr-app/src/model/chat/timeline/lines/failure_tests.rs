@@ -1,0 +1,199 @@
+//! The failure row's lines: its Details, its first recovery, the Continue at
+//! reset switch and the Sign-in row of a signed-out failure (phase 23).
+
+use std::collections::HashSet;
+use std::path::PathBuf;
+
+use ensemblr_client::ContinueAt;
+use ensemblr_core::HarnessId;
+use ensemblr_core::failure::{ContinueBy, DetailSource, FailureDetail};
+use ensemblr_core::timeline::{EntryKind, SessionNotice, TimelineSeq, TurnFailure};
+use ensemblr_ui::timeline::{ChoiceStyle, Entry, Failure};
+
+use super::tests::{facts, row};
+use super::{Built, Facts, ResetFacts, Row, build};
+use crate::ui::snapshots::chat::fixtures::{entry, idle_detail};
+
+const RESET: TurnFailure = TurnFailure::RateLimit {
+    resets_at: Some(1_792_000_100_000),
+};
+
+fn failure_row(seq: u64, failure: TurnFailure, detail: Option<FailureDetail>) -> Row {
+    row(
+        entry(seq, 1, EntryKind::Failure { failure, detail }),
+        Vec::new(),
+    )
+}
+
+fn detail() -> FailureDetail {
+    FailureDetail {
+        source: DetailSource::Provider,
+        text: "first line\nsecond line".to_owned(),
+        http_status: Some(429),
+        cut: false,
+    }
+}
+
+fn lines(rows: &[Row], resets: ResetFacts<'_>, open: &[u64]) -> Built {
+    let detail = idle_detail();
+    let ignored: HashSet<PathBuf> = HashSet::new();
+    let flipped: HashSet<TimelineSeq> = open.iter().copied().map(TimelineSeq).collect();
+    build(
+        rows,
+        &Facts {
+            resets,
+            flipped: &flipped,
+            agent: Some(HarnessId::ClaudeCode),
+            ..facts(&detail, &ignored)
+        },
+    )
+}
+
+fn failure_of(built: &Built, index: usize) -> Failure {
+    let Entry::Failure(failure) = &built.lines[index].entry else {
+        panic!("line {index} isn't a failure");
+    };
+    failure.clone()
+}
+
+#[test]
+fn a_failure_with_a_detail_offers_it_closed_and_open_on_demand() {
+    let rows = [failure_row(2, RESET, Some(detail()))];
+    let closed = failure_of(&lines(&rows, ResetFacts::default(), &[]), 0);
+    let shut = closed.detail.expect("a detail");
+    assert!(!shut.open);
+    assert_eq!(shut.text, ["first line", "second line"]);
+    assert_eq!(shut.status.as_deref(), Some("HTTP 429"));
+    let opened = failure_of(&lines(&rows, ResetFacts::default(), &[2]), 0);
+    assert!(opened.detail.expect("a detail").open);
+}
+
+#[test]
+fn a_failure_without_a_detail_has_no_disclosure() {
+    let rows = [failure_row(2, TurnFailure::Other, None)];
+    assert!(
+        failure_of(&lines(&rows, ResetFacts::default(), &[]), 0)
+            .detail
+            .is_none()
+    );
+}
+
+#[test]
+fn the_first_recovery_is_primary_and_the_rest_outline() {
+    let rows = [failure_row(2, TurnFailure::Crash { exit: Some(1) }, None)];
+    let failure = failure_of(&lines(&rows, ResetFacts::default(), &[]), 0);
+    let styles: Vec<ChoiceStyle> = failure.recoveries.iter().map(|r| r.style).collect();
+    assert_eq!(styles, [ChoiceStyle::Primary, ChoiceStyle::Outline]);
+}
+
+#[test]
+fn only_the_newest_rate_limit_with_a_known_reset_has_the_switch() {
+    let rows = [failure_row(2, RESET, None), failure_row(4, RESET, None)];
+    let resets = ResetFacts {
+        latest_failure: Some(TimelineSeq(4)),
+        ..ResetFacts::default()
+    };
+    let built = lines(&rows, resets, &[]);
+    assert!(failure_of(&built, 0).switch.is_none());
+    let newest = failure_of(&built, 1);
+    let switch = newest.switch.expect("a switch");
+    assert!(!switch.on);
+    assert_eq!(newest.armed, None);
+}
+
+#[test]
+fn an_armed_continue_turns_the_switch_on_and_says_who_armed_it() {
+    let rows = [failure_row(2, RESET, None)];
+    for (by, prefix) in [
+        (ContinueBy::User, "Continues at "),
+        (ContinueBy::Afk, "AFK continues at "),
+    ] {
+        let resets = ResetFacts {
+            latest_failure: Some(TimelineSeq(2)),
+            armed: Some(ContinueAt {
+                at: 1_792_000_130_000,
+                by,
+            }),
+            refused: Some("Nothing waits for a reset."),
+        };
+        let failure = failure_of(&lines(&rows, resets, &[]), 0);
+        let switch = failure.switch.expect("a switch");
+        assert!(switch.on);
+        assert_eq!(
+            switch.refused.as_deref(),
+            Some("Nothing waits for a reset.")
+        );
+        assert!(failure.armed.expect("a line").starts_with(prefix));
+    }
+}
+
+#[test]
+fn a_rate_limit_without_a_reset_has_no_switch() {
+    let rows = [failure_row(
+        2,
+        TurnFailure::RateLimit { resets_at: None },
+        None,
+    )];
+    let resets = ResetFacts {
+        latest_failure: Some(TimelineSeq(2)),
+        ..ResetFacts::default()
+    };
+    assert!(failure_of(&lines(&rows, resets, &[]), 0).switch.is_none());
+}
+
+#[test]
+fn the_newest_signed_out_row_leaves_its_command_and_button_to_the_sign_in_row() {
+    let rows = [failure_row(2, TurnFailure::NotSignedIn, None)];
+    let older = lines(&rows, ResetFacts::default(), &[]);
+    let chip = failure_of(&older, 0);
+    assert!(chip.command.is_some());
+    assert!(chip.recoveries.iter().any(|r| r.id == "sign-in"));
+    assert_eq!(older.lines.len(), 1);
+
+    let resets = ResetFacts {
+        latest_failure: Some(TimelineSeq(2)),
+        ..ResetFacts::default()
+    };
+    let here = lines(&rows, resets, &[]);
+    let failure = failure_of(&here, 0);
+    assert!(failure.command.is_none());
+    assert!(failure.recoveries.iter().all(|r| r.id != "sign-in"));
+    assert_eq!(here.lines.len(), 2);
+    assert!(matches!(here.lines[1].entry, Entry::Slot));
+}
+
+#[test]
+fn a_notice_carries_its_detail_and_a_down_connector_offers_its_panel() {
+    let notice = |seq, notice| {
+        row(
+            entry(
+                seq,
+                1,
+                EntryKind::Notice {
+                    notice,
+                    detail: Some(detail()),
+                },
+            ),
+            Vec::new(),
+        )
+    };
+    let rows = [
+        notice(2, SessionNotice::CompactionFailed),
+        notice(
+            4,
+            SessionNotice::ConnectorDown {
+                name: "linear".to_owned(),
+                trouble: ensemblr_core::failure::ConnectorTrouble::Failed,
+            },
+        ),
+    ];
+    let built = lines(&rows, ResetFacts::default(), &[]);
+    let [Entry::Notice(compaction), Entry::Notice(connector)] =
+        [&built.lines[0].entry, &built.lines[1].entry]
+    else {
+        panic!("two notices");
+    };
+    assert!(compaction.detail.is_some());
+    assert_eq!(compaction.action, None);
+    assert_eq!(connector.action.as_deref(), Some("Open Connectors"));
+}

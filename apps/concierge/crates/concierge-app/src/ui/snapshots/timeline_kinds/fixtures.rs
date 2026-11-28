@@ -585,6 +585,7 @@ pub(super) fn notes() -> Vec<Line> {
             Entry::Notice(Notice {
                 text: "Claude couldn't reach 2 hosts its tools asked for.".into(),
                 action: Some("Open network settings".into()),
+                ..Notice::default()
             }),
         ),
         line(
@@ -592,6 +593,7 @@ pub(super) fn notes() -> Vec<Line> {
             Entry::Notice(Notice {
                 text: "Context compacted".into(),
                 action: None,
+                ..Notice::default()
             }),
         ),
         line(
@@ -612,6 +614,7 @@ pub(super) fn notes() -> Vec<Line> {
                     recovery("switch", "Use another model", ChoiceStyle::Outline),
                 ],
                 resets_at: Some(ensemblr_ui::snapshots::FROZEN_AT + 245_000),
+                ..Failure::default()
             }),
         ),
     ]
