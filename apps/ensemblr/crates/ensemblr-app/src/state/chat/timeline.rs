@@ -29,6 +29,7 @@ mod fold;
 mod prompts;
 mod pump;
 mod scroll;
+mod toggles;
 
 use super::activity;
 
@@ -467,32 +468,6 @@ impl SessionTimeline {
         self.below.saturating_add(self.window.unseen())
     }
 
-    /// Whether the row of `seq` shows expanded: the default, unless the
-    /// user toggled it.
-    pub(crate) fn is_expanded(&self, seq: TimelineSeq) -> bool {
-        (self.tool_calls == ToolCalls::Expanded) != self.toggled.contains(&seq)
-    }
-
-    /// The entries toggled from how they show by default.
-    pub(crate) const fn toggled(&self) -> &HashSet<TimelineSeq> {
-        &self.toggled
-    }
-
-    /// The settled turns whose work line was toggled.
-    pub(crate) const fn toggled_turns(&self) -> &HashSet<u32> {
-        &self.toggled_turns
-    }
-
-    /// Returns the Turns whose full diff summaries are shown.
-    pub(crate) const fn shown_changes(&self) -> &HashSet<u32> {
-        &self.shown_changes
-    }
-
-    /// Whether tool calls show open until toggled.
-    pub(crate) fn calls_open(&self) -> bool {
-        self.tool_calls == ToolCalls::Expanded
-    }
-
     /// How many times what the rows show has changed.
     pub(crate) const fn revision(&self) -> u64 {
         self.revision
@@ -509,59 +484,6 @@ impl SessionTimeline {
 }
 
 impl SessionTimeline {
-    /// Opens or folds the work line of the settled turn `turn`.
-    pub(crate) fn toggle_turn(&mut self, turn: u32, cx: &mut Context<'_, Self>) {
-        if !self.toggled_turns.remove(&turn) {
-            self.toggled_turns.insert(turn);
-        }
-        self.revision += 1;
-        cx.notify();
-    }
-
-    /// Toggles the diff summary of `turn`, remeasures its row and notifies `cx`.
-    pub(crate) fn toggle_changes(&mut self, turn: u32, cx: &mut Context<'_, Self>) {
-        if !self.shown_changes.remove(&turn) {
-            self.shown_changes.insert(turn);
-        }
-        let index = self
-            .rows()
-            .iter()
-            .rposition(|row| matches!(row, Row::Entry(entry) if entry.entry.turn == turn));
-        self.row_toggled(index, cx);
-    }
-
-    /// Expands or collapses the row of `seq` and notifies `cx`.
-    pub(crate) fn toggle(&mut self, seq: TimelineSeq, cx: &mut Context<'_, Self>) {
-        if !self.toggled.remove(&seq) {
-            self.toggled.insert(seq);
-        }
-        self.row_toggled(self.row_index(seq), cx);
-    }
-
-    /// Revises the timeline, remeasures the toggled row at `index` if loaded,
-    /// and notifies the observers in `cx`.
-    fn row_toggled(&mut self, index: Option<usize>, cx: &mut Context<'_, Self>) {
-        self.revision += 1;
-        if let Some(index) = index {
-            self.list.remeasure_items(index..index + 1);
-        }
-        cx.notify();
-    }
-
-    /// Collapse all (⌃O): flips how every tool call shows and forgets the
-    /// rows toggled; rows are measured again as they come into view.
-    pub(crate) fn collapse_all(&mut self, cx: &mut Context<'_, Self>) {
-        self.tool_calls = match self.tool_calls {
-            ToolCalls::Collapsed => ToolCalls::Expanded,
-            ToolCalls::Expanded => ToolCalls::Collapsed,
-        };
-        self.toggled.clear();
-        self.toggled_turns.clear();
-        self.revision += 1;
-        self.list.remeasure();
-        cx.notify();
-    }
-
     /// Jump to latest: shows the newest entries and follows again. A window
     /// that holds them scrolls there; one that doesn't reads the newest
     /// page and starts over from it.

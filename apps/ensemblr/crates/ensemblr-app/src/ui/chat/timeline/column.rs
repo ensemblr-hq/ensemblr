@@ -16,7 +16,7 @@ use ensemblr_ui::probe::Probe as _;
 use ensemblr_ui::timeline::actions::{
     FilePlace, FilesPress, OnChoice, OnFile, OnFiles, OnLine, WrapFile,
 };
-use ensemblr_ui::timeline::{Actions, Column, Entry, FileAction, Id, Preset};
+use ensemblr_ui::timeline::{Actions, Changes, Column, Entry, FileAction, Id, Preset, fold_saves};
 use gpui::{
     AnyElement, App, ClipboardItem, InteractiveElement as _, IntoElement as _, ParentElement as _,
     SharedString, StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, div,
@@ -121,7 +121,8 @@ fn toggle(timeline: &gpui::Entity<SessionTimeline>, id: &Id, _: &mut Window, cx:
 }
 
 /// Returns the handler for a Turn's diff summary in `timeline`. When the
-/// user folds it from the end, `view` supplies the row to scroll back to.
+/// user folds it from the end, `view` supplies the file count so the list
+/// scrolls up by the height the fold removes.
 fn toggle_changes(
     timeline: &WeakEntity<SessionTimeline>,
     view: &WeakEntity<TimelineView>,
@@ -132,26 +133,28 @@ fn toggle_changes(
         else {
             return;
         };
-        let row = if press == FilesPress::End && timeline.read(cx).shown_changes().contains(&turn) {
+        let saved = if press == FilesPress::End && timeline.read(cx).shown_changes().contains(&turn)
+        {
             view.upgrade().and_then(|view| {
-                let built = &view.read(cx).built;
-                let line = built
+                view.read(cx)
+                    .built
                     .lines
                     .iter()
-                    .position(|line| line.id == *id && matches!(line.entry, Entry::Changes(_)))?;
-                built.rows.iter().position(|range| range.contains(&line))
+                    .find_map(|line| match &line.entry {
+                        Entry::Changes(Changes::Diff { files, .. }) if line.id == *id => {
+                            Some(fold_saves(files.len()))
+                        }
+                        _ => None,
+                    })
             })
         } else {
             None
         };
         timeline.update(cx, |timeline, cx| {
-            timeline.toggle_changes(turn, cx);
-            if let Some(row) = row {
-                let top = timeline.list().logical_scroll_top();
-                if row < top.item_ix || (row == top.item_ix && top.offset_in_item > gpui::px(0.)) {
-                    timeline.scroll_to_row(row, cx);
-                }
+            if let Some(saved) = saved {
+                timeline.list().scroll_by(-saved);
             }
+            timeline.toggle_changes(turn, cx);
         });
     })
 }
