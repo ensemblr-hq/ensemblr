@@ -453,13 +453,13 @@ fn sentence_with_reason(sentence: SharedString, detail: Option<&str>) -> SharedS
 }
 
 /// The strip's one line over the field when a send or a change failed: the
-/// attention triangle, the sentence with the reason after it (it truncates
-/// first, its full words in the tooltip), Pick another model when the
-/// model was refused, and Dismiss.
+/// attention triangle, the sentence with the reason after it (its full words
+/// in the tooltip), Pick another model when the model was refused, and
+/// Dismiss.
 ///
 /// Takes the sentence, the composer's state (for the refusal and Dismiss)
-/// and the app; returns the strip. It wraps its buttons under the text when
-/// the pane is narrow.
+/// and the app; returns the strip. The text takes the row's width and wraps;
+/// the buttons move under it as soon as they don't fit beside it.
 pub(super) fn problem(
     problem: SharedString,
     state: &Entity<ComposerState>,
@@ -487,9 +487,8 @@ pub(super) fn problem(
         .child(
             div()
                 .id("composer-problem-text")
-                .flex_1()
+                .flex_grow(1.)
                 .min_w(px(160.))
-                .truncate()
                 .child(problem)
                 .when_some(detail, |text, detail| text.tip(Tip::new(detail))),
         )
@@ -804,7 +803,7 @@ fn bold_runs(text: &str, positions: &[u32]) -> Vec<(String, bool)> {
 
 #[cfg(test)]
 mod tests {
-    use super::bold_runs;
+    use super::{bold_runs, sentence_with_reason};
 
     #[test]
     fn matched_characters_are_cut_into_bold_runs() {
@@ -817,6 +816,19 @@ mod tests {
             ]
         );
         assert_eq!(bold_runs("", &[0]), Vec::new());
+    }
+
+    #[test]
+    fn the_strip_puts_the_providers_first_line_after_a_colon_once() {
+        let sentence = || "Codex didn't take the model gpt-x.".into();
+        assert_eq!(
+            sentence_with_reason(sentence(), Some("\n  not offered\nmore")),
+            "Codex didn't take the model gpt-x: not offered"
+        );
+        assert_eq!(
+            sentence_with_reason(sentence(), None),
+            "Codex didn't take the model gpt-x."
+        );
     }
 }
 

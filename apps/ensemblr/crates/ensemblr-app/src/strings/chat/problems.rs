@@ -23,6 +23,9 @@ pub(crate) const NOT_SENT_YET: &str = "Not sent yet";
 pub(crate) const NEVER_ANSWERED: &str = "It hasn't answered yet.";
 /// The disclosure under a failure, a notice and a start block.
 pub(crate) const DETAILS: &str = "Details";
+
+/// The toggle of a running sign-in's output, apart from the failure's own Details.
+pub(crate) const SIGN_IN_OUTPUT: &str = "Sign-in output";
 /// Retry's label, disabled, while the start it began runs.
 pub(crate) const STARTING: &str = "Starting…";
 
@@ -187,12 +190,12 @@ pub(crate) const fn start_next(kind: ProblemKind, retry: bool) -> &'static str {
         },
         (ProblemKind::ResumeFailed { reason }, true) => match reason {
             ResumeProblem::NotFound => {
-                "Its saved conversation is gone. A new Session starts with your message in its draft."
+                "Its saved conversation is gone. This transcript stays readable here; a new Session is a separate conversation, with your message in its draft."
             }
             ResumeProblem::Refused => "Retry, or start a new Session with your message.",
         },
         (ProblemKind::ResumeFailed { reason }, false) => match reason {
-            ResumeProblem::NotFound => "Its saved conversation is gone. Start a new Session.",
+            ResumeProblem::NotFound => "Its saved conversation is gone. This transcript stays readable here; a new Session is a separate conversation.",
             ResumeProblem::Refused => "Sending a message tries again, or start a new Session.",
         },
     }

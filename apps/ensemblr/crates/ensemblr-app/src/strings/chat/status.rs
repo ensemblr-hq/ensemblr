@@ -26,8 +26,11 @@ pub(crate) const SILENT_FOR: &str = "Silent for";
 
 /// The Stop button on the Not responding popover.
 pub(crate) const STOP: &str = "Stop";
-/// The line under it: what it does.
-pub(crate) const STOP_LINE: &str = "Ends the turn only. The Harness keeps running.";
+/// The line under Stop: what it does, naming the Session's Harness `agent`
+/// ("The Harness" when unknown).
+pub(crate) fn stop_line(agent: Option<HarnessId>) -> String {
+    format!("Ends the turn only. {} keeps running.", named(agent))
+}
 
 /// The composer strip's button after a refused model change.
 pub(crate) const PICK_ANOTHER_MODEL: &str = "Pick another model";
@@ -56,7 +59,7 @@ pub(crate) fn retrying(attempt: Option<u32>, max_attempts: Option<u32>) -> Strin
 }
 
 /// The strip trigger's line for `status` at `now` (milliseconds since the
-/// Unix epoch): "Retrying 2 of 10 · 0:08", "Compacting…" or "Not
+/// Unix epoch): "Retrying 2 of 10 · next in 0:08", "Compacting…" or "Not
 /// responding · 3 min". `countdown` false drops the part after the dot,
 /// which a narrow strip does before the goal truncates.
 pub(crate) fn status_label(status: &LiveStatus, now: i64, countdown: bool) -> String {
@@ -68,7 +71,7 @@ pub(crate) fn status_label(status: &LiveStatus, now: i64, countdown: bool) -> St
             ..
         } => (
             retrying(*attempt, *max_attempts),
-            next_at.map(|at| clock(at - now)),
+            next_at.map(|at| format!("next in {}", clock(at - now))),
         ),
         LiveStatus::Compacting => return COMPACTING.to_owned(),
         LiveStatus::Unresponsive { since } => {
@@ -144,7 +147,7 @@ mod tests {
             next_at: Some(8_000),
             detail: None,
         };
-        assert_eq!(status_label(&retrying, 0, true), "Retrying 2 of 10 · 0:08");
+        assert_eq!(status_label(&retrying, 0, true), "Retrying 2 of 10 · next in 0:08");
         assert_eq!(status_label(&retrying, 0, false), "Retrying 2 of 10");
     }
 

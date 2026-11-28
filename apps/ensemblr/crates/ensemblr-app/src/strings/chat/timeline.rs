@@ -283,6 +283,12 @@ pub(crate) fn failure(failure: TurnFailure, agent: Option<HarnessId>) -> String 
     }
 }
 
+/// The second line of an older rate-limit row whose reset has passed, with
+/// the `time` it reset at.
+pub(crate) fn reset_passed(time: &str) -> String {
+    format!("It reset at {time}.")
+}
+
 /// What the line under a failure's sentence says. A rate limit with a known
 /// reset has its countdown instead.
 pub(crate) fn failure_next(failure: TurnFailure, agent: Option<HarnessId>) -> Option<String> {
@@ -345,10 +351,10 @@ pub(crate) const fn recovery(recovery: Recovery) -> &'static str {
 pub(crate) fn refused(tool: &str, reason: RefuseReason) -> String {
     let why = match reason {
         RefuseReason::ReadOnly => "this Workspace is Read only",
-        RefuseReason::PlanMode => "Plan Mode only reads",
+        RefuseReason::PlanMode => "Plan Mode was on, and it only reads",
         RefuseReason::Unvouched => "Ensemblr can't vouch for this tool",
-        RefuseReason::Afk => "AFK is on, so nothing can wait for you",
-        RefuseReason::AfkHistory => "AFK is on, and this merges or rewrites history",
+        RefuseReason::Afk => "AFK was on, so nothing could wait for you",
+        RefuseReason::AfkHistory => "AFK was on, and this merges or rewrites history",
         RefuseReason::ComputeQueue => "heavy commands run through the Compute queue",
         RefuseReason::LinkedDirectory => "linked directories are read only",
         RefuseReason::OtherWorktree => "a child worktree's agent writes only in its own worktree",
@@ -366,9 +372,9 @@ pub(crate) fn refused(tool: &str, reason: RefuseReason) -> String {
 pub(crate) fn refused_rule(reason: RefuseReason) -> String {
     let rule = match reason {
         RefuseReason::ReadOnly => "Permission mode: Read only",
-        RefuseReason::PlanMode => "Plan Mode is on for this Session",
+        RefuseReason::PlanMode => "Plan Mode was on for this Session",
         RefuseReason::Unvouched => "Tool not vouched for by Ensemblr",
-        RefuseReason::Afk => "AFK is on for this Session",
+        RefuseReason::Afk => "AFK was on for this Session",
         RefuseReason::AfkHistory => "AFK refuses merges and history rewrites",
         RefuseReason::ComputeQueue => "Heavy commands go through the Compute queue",
         RefuseReason::LinkedDirectory => "Linked directories are read only",

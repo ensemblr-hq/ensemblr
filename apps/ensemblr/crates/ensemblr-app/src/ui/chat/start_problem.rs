@@ -181,6 +181,7 @@ impl StartProblem {
         let theme = cx.theme().clone();
         let kind = problem.kind;
         let detail = problem.detail.clone();
+        let room_above_buttons = if detail.is_none() { px(8.) } else { px(0.) };
         let this = cx.entity();
         let text = v_flex()
             .min_w_0()
@@ -237,8 +238,14 @@ impl StartProblem {
                     })
                 })
             })
-            .child(Self::buttons(summary, kind, prompt, window, cx));
+            .child(
+                div()
+                    .pt(room_above_buttons)
+                    .child(Self::buttons(summary, kind, prompt, window, cx)),
+            );
+        let dark = theme.is_dark();
         ensemblr_ui::parts::attention_card(cx)
+            .when(dark, |card| card.border_color(theme.input))
             .child(
                 h_flex()
                     .gap_2()
