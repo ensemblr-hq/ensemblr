@@ -270,20 +270,30 @@ pub(crate) fn failure(failure: TurnFailure, agent: Option<HarnessId>) -> String 
         TurnFailure::ContextFull => {
             "The conversation no longer fits the model's context window.".to_owned()
         }
-        TurnFailure::LimitReached { limit } => match limit {
-            Limit::Output => "The model hit its limit on output for this turn.".to_owned(),
-            Limit::Turns => format!("{agent} hit its limit on turns."),
-            Limit::Spend => format!("{agent} hit its spend limit for this turn."),
-            Limit::Attempts => format!("{agent} ran out of attempts."),
-        },
-        TurnFailure::Cancelled { by } => match by {
-            CancelledBy::Harness => format!("{agent} cancelled the turn."),
-            CancelledBy::Hook => "A hook stopped the turn.".to_owned(),
-        },
+        TurnFailure::LimitReached { limit } => limit_sentence(limit, agent),
+        TurnFailure::Cancelled { by } => cancelled_sentence(by, agent),
     }
 }
 
-/// The second line of an older rate-limit row whose reset has passed, with
+/// The sentence for a turn that hit `limit`, `agent` named where it acted.
+fn limit_sentence(limit: Limit, agent: &str) -> String {
+    match limit {
+        Limit::Output => "The model hit its limit on output for this turn.".to_owned(),
+        Limit::Turns => format!("{agent} hit its limit on turns."),
+        Limit::Spend => format!("{agent} hit its spend limit for this turn."),
+        Limit::Attempts => format!("{agent} ran out of attempts."),
+    }
+}
+
+/// The sentence for a turn cancelled `by` someone, `agent` named where it acted.
+fn cancelled_sentence(by: CancelledBy, agent: &str) -> String {
+    match by {
+        CancelledBy::Harness => format!("{agent} cancelled the turn."),
+        CancelledBy::Hook => "A hook stopped the turn.".to_owned(),
+    }
+}
+
+/// The second line of a rate-limit row whose reset has passed, with
 /// the `time` it reset at.
 pub(crate) fn reset_passed(time: &str) -> String {
     format!("It reset at {time}.")

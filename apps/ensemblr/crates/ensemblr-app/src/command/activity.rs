@@ -4,7 +4,6 @@ use ensemblr_client::{GoalCapability, GoalChange, GoalStatus};
 use gpui::{Action, Context, Div, Entity};
 
 use super::{Availability, Command, CommandId, Ctx, DisabledReason, Keys, MenuPlace, Scope};
-use crate::model::View;
 use crate::model::chat::activity::can_pause;
 use crate::state::chat::activity::ActivityPopover;
 use crate::state::chat::timeline::SessionTimeline;
@@ -95,20 +94,11 @@ pub(crate) const COMMANDS: &[Command] = &[
 
 /// Whether `command` can act in the focused workspace and Session described by `ctx`.
 pub(super) fn availability(command: ActivityCommand, ctx: &Ctx) -> Availability {
-    if !ctx.window_open {
-        return Availability::Disabled(DisabledReason::NoWindow);
-    }
-    if !ctx.connected {
-        return Availability::Disabled(DisabledReason::Disconnected);
-    }
-    if ctx.view != View::Workspace || ctx.selected.is_none() {
-        return Availability::Disabled(DisabledReason::NoChatTabs);
-    }
-    if ctx.activity.permits(command) {
-        Availability::Live
-    } else {
-        Availability::Disabled(DisabledReason::ActivityUnavailable)
-    }
+    super::availability::in_focused_session(
+        ctx,
+        ctx.activity.permits(command),
+        DisabledReason::ActivityUnavailable,
+    )
 }
 
 /// Builds the GPUI action for `command`.

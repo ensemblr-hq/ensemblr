@@ -1,7 +1,8 @@
 //! Whether a command can run now, and why not: what the command table's
 //! availability answers with.
 
-use super::{integrations, review, terminals};
+use super::{Ctx, integrations, review, terminals};
+use crate::model::View;
 use crate::model::work_state::Busy;
 
 /// Whether a command can run now.
@@ -77,4 +78,30 @@ pub(crate) enum DisabledReason {
     NotInSettings,
     /// It works from Settings' Integrations pane.
     NotInIntegrations,
+}
+
+/// The availability of a command that acts on the focused Session.
+///
+/// Takes the context `ctx`, whether the Session's state `permits` the
+/// command, and the `otherwise` reason to give when it doesn't. A closed
+/// window, a lost connection and no selected Session come first.
+pub(super) fn in_focused_session(
+    ctx: &Ctx,
+    permits: bool,
+    otherwise: DisabledReason,
+) -> Availability {
+    if !ctx.window_open {
+        return Availability::Disabled(DisabledReason::NoWindow);
+    }
+    if !ctx.connected {
+        return Availability::Disabled(DisabledReason::Disconnected);
+    }
+    if ctx.view != View::Workspace || ctx.selected.is_none() {
+        return Availability::Disabled(DisabledReason::NoChatTabs);
+    }
+    if permits {
+        Availability::Live
+    } else {
+        Availability::Disabled(otherwise)
+    }
 }

@@ -423,6 +423,14 @@ impl SessionTimeline {
         cx.notify();
     }
 
+    /// Shows `rows` in a window with newer entries after it, as a page
+    /// scrolled back from the feed's end does.
+    #[cfg(test)]
+    pub(crate) fn show_detached_rows(&mut self, rows: Vec<Row>) {
+        self.rows = rows;
+        self.window = Window::open(Vec::new(), false, true).0;
+    }
+
     /// Whether the rows hold the Session's newest entry: the window is
     /// attached to the feed's end, or a fixture stands for it. The summary
     /// doesn't name the newest turn, so a row can claim to be the latest
@@ -490,7 +498,9 @@ impl SessionTimeline {
             .or(self.known)
             .is_some_and(|state| crate::model::workspaces::in_turn(&state))
     }
+}
 
+impl SessionTimeline {
     /// Opens or folds the work line of the settled turn `turn`.
     pub(crate) fn toggle_turn(&mut self, turn: u32, cx: &mut Context<'_, Self>) {
         if !self.toggled_turns.remove(&turn) {
