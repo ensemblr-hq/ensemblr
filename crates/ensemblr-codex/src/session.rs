@@ -777,33 +777,31 @@ impl Session for CodexSession {
             if let Some(event) = self.ready.pop_front() {
                 return Some(event);
             }
-            let outputs = tokio::select! {
-                event = activity::gate_event(&mut self.gate) => return Some(event),
-                received = self.incoming.recv() => {
-                    if let Some(incoming) = received {
-                        if self.observe_activity(&incoming) {
-                            continue;
+            let deadline = self.translator.final_error_deadline();
+            let outputs = if deadline.is_some_and(|deadline| deadline <= time::Instant::now()) {
+                self.finish_received_before_grace()
+            } else {
+                tokio::select! {
+                    event = activity::gate_event(&mut self.gate) => return Some(event),
+                    received = self.incoming.recv() => {
+                        if let Some(incoming) = received {
+                            self.received(incoming)
+                        } else {
+                            let outputs = self.translator.ended();
+                            if outputs.is_empty() {
+                                return None;
+                            }
+                            outputs
                         }
-                        self.translator.incoming(incoming)
-                    } else {
-                        let outputs = self.translator.ended();
-                        if outputs.is_empty() {
-                            return None;
-                        }
-                        outputs
+                    }
+                    () = activity::wait_until(deadline) => continue,
+                    () = activity::wait_until(self.activity.deadline()) => {
+                        self.refresh_due();
+                        continue;
                     }
                 }
-                () = activity::wait_until(self.translator.final_error_deadline()) => {
-                    self.translator.finish_final_error()
-                }
-                () = activity::wait_until(self.activity.deadline()) => {
-                    self.refresh_due();
-                    continue;
-                }
             };
-            if let Err(error) = self.deliver(outputs) {
-                tracing::debug!(%error, "couldn't answer codex");
-            }
+            self.publish_outputs(outputs);
         }
     }
 

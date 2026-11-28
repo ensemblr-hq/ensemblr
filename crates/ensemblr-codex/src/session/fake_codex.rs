@@ -11,7 +11,7 @@ use std::time::Duration;
 use ensemblr_base::SessionId;
 use ensemblr_harness::{
     Backend, Background, BackgroundOutcome, BranchPoint, Event, GoalCapability, GoalChange,
-    GoalStatus, Session, SessionError, SessionStart, SpawnSettings, UserMessage, Wrapper,
+    GoalStatus, Outbox, Session, SessionError, SessionStart, SpawnSettings, UserMessage, Wrapper,
 };
 use serde_json::{Value, json};
 
@@ -461,5 +461,61 @@ async fn method_not_found_disables_activity_for_the_session() {
     assert!(!capabilities.read_output);
     assert!(!capabilities.stop_background);
     assert!(capabilities.interrupt_spares_background);
+    session.stop().await.unwrap();
+}
+
+/// Checks that an already received completion supplies the classification even after grace expires.
+#[tokio::test]
+async fn deadline_prefers_a_received_completion() {
+    let directory = tempfile::tempdir().unwrap();
+    let backend = CodexBackend::new(fake_codex(directory.path()));
+    let mut session = backend
+        .start(
+            &SpawnSettings::new(directory.path()),
+            SessionStart::new_session(),
+        )
+        .await
+        .unwrap();
+    let (frames, incoming) = tokio::sync::mpsc::unbounded_channel();
+    session.incoming = incoming;
+
+    tokio::time::pause();
+    for attempt in 0..16 {
+        let id = format!("t{attempt}");
+        for frame in [
+            json!({"method":"turn/started","params":{"threadId":THREAD,"turn":{"id":id}}}),
+            json!({"method":"error","params":{"threadId":THREAD,"turnId":id,
+                "willRetry":false,"error":{"message":"request failed"}}}),
+        ] {
+            let outputs = session
+                .translator
+                .incoming(crate::wire::parse(&frame.to_string()).unwrap());
+            session.deliver(outputs).unwrap();
+        }
+        let deadline = session.translator.final_error_deadline().unwrap();
+        tokio::time::advance(deadline - tokio::time::Instant::now() + Duration::from_millis(1))
+            .await;
+        for frame in [
+            json!({"method":"configWarning","params":{"summary":"A warning before completion"}}),
+            json!({"method":"turn/completed","params":{"threadId":THREAD,
+                "turn":{"id":id,"status":"failed","error":{"message":"context full",
+                    "codexErrorInfo":"contextWindowExceeded"}}}}),
+        ] {
+            frames
+                .send(crate::wire::parse(&frame.to_string()).unwrap())
+                .unwrap();
+        }
+        let event = next_matching(&mut session, |event| matches!(event, Event::Failure(_))).await;
+        assert!(
+            matches!(&event, Event::Failure(failure)
+            if failure.kind == ensemblr_harness::FailureKind::ContextFull
+            && failure.text.as_deref() == Some("request failed\n\ncontext full")),
+            "{event:?}"
+        );
+        assert!(
+            matches!(session.next_event().await, Some(Event::Result(result)) if result.is_error)
+        );
+    }
+    tokio::time::resume();
     session.stop().await.unwrap();
 }

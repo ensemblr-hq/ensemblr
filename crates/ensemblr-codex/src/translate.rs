@@ -134,14 +134,16 @@ enum Turn {
     },
     /// The turn `id` runs.
     Running { id: String },
+    /// A grace result was published while Codex still owns the turn slot.
+    Settled,
 }
 
 impl Turn {
-    /// The current turn's id, once Codex has named it.
+    /// The active turn's id, once Codex has named it and until its result is published.
     fn id(&self) -> Option<&str> {
         match self {
             Self::Running { id } | Self::Starting { id: Some(id), .. } => Some(id),
-            Self::Starting { id: None, .. } | Self::Idle => None,
+            Self::Starting { id: None, .. } | Self::Idle | Self::Settled => None,
         }
     }
 }
@@ -234,8 +236,8 @@ impl Translator {
         Value::Array(std::iter::once(text).chain(skills).collect())
     }
 
-    /// The `turn/steer` that adds `text` to the turn that runs; `None` when
-    /// no turn runs, so the message starts one as any other does.
+    /// The `turn/steer` that adds `text` to a running turn, or `None` when the
+    /// prompt should go through the normal send path.
     ///
     /// # Errors
     ///
@@ -243,7 +245,7 @@ impl Translator {
     /// asked for: there is nothing to steer yet.
     pub(crate) fn steer(&mut self, text: &str) -> Result<Option<(u64, Value)>, SessionError> {
         let turn = match &self.turn {
-            Turn::Idle => return Ok(None),
+            Turn::Idle | Turn::Settled => return Ok(None),
             Turn::Starting { .. } => {
                 return Err(SessionError::Refused(
                     "Codex hasn't started the turn yet".to_owned(),
@@ -308,7 +310,7 @@ impl Translator {
                 self.interrupting = true;
                 return None;
             }
-            Turn::Idle => return None,
+            Turn::Idle | Turn::Settled => return None,
         };
         self.interrupting = true;
         let params = json!({"threadId": self.thread, "turnId": turn});
@@ -384,7 +386,9 @@ impl Translator {
                 }
             }
             "thread/goal/cleared" if main => out.push(Output::Event(Event::Goal(None))),
-            "turn/started" if main => self.turn_started(params, out),
+            "turn/started" if main && !matches!(self.turn, Turn::Settled) => {
+                self.turn_started(params, out);
+            }
             "turn/completed" if main => self.turn_completed(params, out),
             "item/started" => self.item_started(params, out),
             "item/completed" => self.item_completed(params, out),
