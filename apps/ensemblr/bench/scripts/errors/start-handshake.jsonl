@@ -1,0 +1,2 @@
+{"step":"script","name":"start-handshake","version":1,"start_failure":{"cause":"handshake","stderr":"The handshake was refused."}}
+{"step":"text","literal":"Ready."}

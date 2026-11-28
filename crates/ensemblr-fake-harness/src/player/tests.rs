@@ -57,10 +57,11 @@ fn drain(player: &mut Player) -> Vec<Item> {
     std::iter::from_fn(|| player.next()).collect()
 }
 
+/// Returns the already materialized events among `items`.
 fn events(items: &[Item]) -> impl Iterator<Item = &Event> {
     items.iter().filter_map(|item| match item {
         Item::Event(_, event) => Some(event),
-        Item::Exit(..) => None,
+        Item::Exit(..) | Item::RateWindow { .. } => None,
     })
 }
 
@@ -75,6 +76,7 @@ fn shape(items: &[Item]) -> Vec<String> {
 fn describe(item: &Item) -> String {
     let event = match item {
         Item::Exit(_, exit) => return format!("exit {:?}", exit.code),
+        Item::RateWindow { status, window, .. } => return format!("rate window {window} {status}"),
         Item::Event(_, event) => event,
     };
     let under = |parent: Option<&str>| {
@@ -775,6 +777,7 @@ fn rate_two_halves_every_offset() {
     assert!(fast.last().unwrap().at() > Duration::from_millis(500));
 }
 
+/// Confirms sampled stream deltas retain their scheduled timestamps.
 #[test]
 fn stamps_mark_every_nth_delta_with_the_time_it_was_due() {
     let mut config = config();
@@ -811,7 +814,7 @@ fn stamps_mark_every_nth_delta_with_the_time_it_was_due() {
                 let at = u64::try_from(at.as_nanos()).unwrap();
                 stamps(text).next().map(|stamp| (stamp, at))
             }
-            Item::Exit(..) => None,
+            Item::Exit(..) | Item::RateWindow { .. } => None,
         })
         .collect();
     assert_eq!(stamped.len(), 10, "every third of 30 deltas");

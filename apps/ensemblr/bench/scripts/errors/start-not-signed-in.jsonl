@@ -1,0 +1,2 @@
+{"step":"script","name":"start-not-signed-in","version":1,"start_failure":{"cause":"not_signed_in"}}
+{"step":"text","literal":"Ready."}

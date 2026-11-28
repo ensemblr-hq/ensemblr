@@ -9,13 +9,14 @@
 use std::collections::VecDeque;
 use std::future::{Future, pending, ready};
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use ensemblr_base::{SessionId, ThinkingLevel};
 use ensemblr_harness::{
     Event, Exit, Goal, GoalCapability, GoalChange, GoalStatus, ModelOption, Output,
     PendingMcpStatus, PendingTitle, PermissionDecision, PermissionMode, PermissionRequestId,
-    Session, SessionCapabilities, SessionError, SessionOptions, SpawnSettings, Turns, build,
+    RateLimit, Session, SessionCapabilities, SessionError, SessionOptions, SpawnSettings, Turns,
+    build,
 };
 use serde_json::Map;
 use tokio::sync::Mutex;
@@ -24,6 +25,7 @@ use tokio::time::{Instant, sleep, sleep_until};
 
 use crate::player::{Item, Player};
 use crate::script::Script;
+use crate::script::errors::ControlFailure;
 use crate::stamp::monotonic_nanos;
 use crate::{FakeCall, FakeConfig};
 
@@ -43,6 +45,8 @@ const TITLE_WORDS: usize = 5;
 /// A session playing one script. Dropping it ends it.
 #[derive(Debug)]
 pub struct FakeSession {
+    /// What settings requests fail with for this script.
+    control_failure: Option<ControlFailure>,
     id: SessionId,
     options: SessionOptions,
     config: Arc<FakeConfig>,
@@ -65,6 +69,22 @@ pub struct FakeSession {
     /// The control call in flight (`FakeConfig::control_calls`), cut off
     /// when the session goes or the turn is interrupted.
     control: Option<ControlCall>,
+}
+
+/// Returns the usage window's `status` with its absolute reset `resets_in_s` seconds from now.
+fn rate_window(status: String, window: String, resets_in_s: u64) -> Event {
+    let resets_at = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .ok()
+        .and_then(|now| now.checked_add(Duration::from_secs(resets_in_s)))
+        .and_then(|reset| i64::try_from(reset.as_millis()).ok());
+    Event::RateLimit(RateLimit {
+        status,
+        resets_at,
+        window: Some(window),
+        utilization: None,
+        extra: Map::new(),
+    })
 }
 
 /// A control call on its own task: dropping it hangs up, as a Harness's
@@ -97,6 +117,7 @@ impl FakeSession {
         )
         .with_environment(settings.environment.clone());
         Self {
+            control_failure: script.control_failure.clone(),
             id,
             options: SessionOptions {
                 models: vec![ModelOption {
@@ -153,6 +174,15 @@ impl FakeSession {
                 if self.is_idle() {
                     self.start_waiting(&mut Vec::new());
                 }
+            }
+            Some(Item::RateWindow {
+                status,
+                window,
+                resets_in_s,
+                ..
+            }) => {
+                self.ready
+                    .push_back(rate_window(status, window, resets_in_s));
             }
             Some(Item::Exit(_, exit)) => self.exit = Some(exit),
             None => self.player.time_out(),
@@ -356,25 +386,40 @@ impl Session for FakeSession {
         ready(Ok(()))
     }
 
+    /// Applies `_mode` or returns the scripted control failure.
     fn set_permission_mode(
         &mut self,
         _mode: PermissionMode,
     ) -> impl Future<Output = Result<(), SessionError>> + Send {
-        ready(Ok(()))
+        ready(
+            self.control_failure
+                .as_ref()
+                .map_or(Ok(()), |failure| Err(failure.error())),
+        )
     }
 
+    /// Applies `_model` or returns the scripted control failure.
     fn set_model(
         &mut self,
         _model: Option<&str>,
     ) -> impl Future<Output = Result<(), SessionError>> + Send {
-        ready(Ok(()))
+        ready(
+            self.control_failure
+                .as_ref()
+                .map_or(Ok(()), |failure| Err(failure.error())),
+        )
     }
 
+    /// Applies `_level` or returns the scripted control failure.
     fn set_thinking_level(
         &mut self,
         _level: ThinkingLevel,
     ) -> impl Future<Output = Result<(), SessionError>> + Send {
-        ready(Ok(()))
+        ready(
+            self.control_failure
+                .as_ref()
+                .map_or(Ok(()), |failure| Err(failure.error())),
+        )
     }
 
     fn options(&self) -> &SessionOptions {

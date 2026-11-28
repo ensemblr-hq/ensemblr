@@ -1,0 +1,2 @@
+{"step":"script","name":"resume-refused","version":1,"resume_failure":{"cause":"refused","stderr":"The saved conversation could not be opened."}}
+{"step":"text","literal":"First answer."}

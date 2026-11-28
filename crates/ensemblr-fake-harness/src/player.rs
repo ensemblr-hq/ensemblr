@@ -21,8 +21,8 @@ use std::time::Duration;
 
 use ensemblr_harness::build::{self, Ending};
 use ensemblr_harness::{
-    AssistantError, AssistantMessage, BRANCH_POINT, ContentBlock, Event, Exit, Init, Message,
-    PermissionDecision, PermissionRequestId, ResultSubtype, StreamEvent,
+    AssistantError, AssistantMessage, BRANCH_POINT, ContentBlock, Event, Exit, Init, McpServer,
+    Message, PermissionDecision, PermissionRequestId, ResultSubtype, StreamEvent,
 };
 use serde_json::{Map, Value};
 
@@ -47,6 +47,13 @@ const SYNTHETIC: &str = "<synthetic>";
 pub(crate) enum Item {
     /// The session hands out this event.
     Event(Duration, Event),
+    /// A usage report with a reset relative to delivery.
+    RateWindow {
+        at: Duration,
+        status: String,
+        window: String,
+        resets_in_s: u64,
+    },
     /// The Harness exits.
     Exit(Duration, Exit),
 }
@@ -55,7 +62,7 @@ impl Item {
     /// Its offset from the turn's start.
     pub(crate) const fn at(&self) -> Duration {
         match self {
-            Self::Event(at, _) | Self::Exit(at, _) => *at,
+            Self::Event(at, _) | Self::Exit(at, _) | Self::RateWindow { at, .. } => *at,
         }
     }
 }
@@ -290,6 +297,11 @@ impl Player {
                 .insert(BRANCH_POINT.to_owned(), Value::String(point.to_owned()));
         }
         self.push(replay);
+        self.init(Vec::new());
+    }
+
+    /// Reports the offered tools and `mcp_servers` to the driver consumer.
+    fn init(&mut self, mcp_servers: Vec<McpServer>) {
         self.push(Event::Init(Init {
             session_id: self.session.clone(),
             cwd: self.cwd.clone(),
@@ -297,7 +309,7 @@ impl Player {
             permission_mode: "default".to_owned(),
             claude_code_version: String::new(),
             tools: self.tools.clone(),
-            mcp_servers: Vec::new(),
+            mcp_servers,
             slash_commands: Vec::new(),
             extra: Map::new(),
         }));
@@ -431,9 +443,39 @@ impl Player {
             Step::Goal(goal) => self.push(Event::Goal(goal.clone())),
             Step::Pause(pause) => self.at = self.at.saturating_add(nanos(*pause)),
             Step::RateLimit { resets_in } => self.rate_limit(*resets_in),
+            Step::Driver(event) => self.driver(event),
+            Step::RateWindow {
+                status,
+                window,
+                resets_in_s,
+            } => {
+                self.rate_window(status, window, *resets_in_s);
+            }
+            Step::Connector(server) => self.init(vec![server.clone()]),
             Step::Crash { code, stderr } => self.crash(*code, stderr),
             Step::Subagent(_) => {}
         }
+    }
+
+    /// Emits `event` as a driver would. A classified failure ends the turn.
+    fn driver(&mut self, event: &Event) {
+        if let Event::Failure(failure) = event {
+            self.close("end_turn");
+            self.push(event.clone());
+            self.end(self.result(false, failure.text.clone()));
+        } else {
+            self.push(event.clone());
+        }
+    }
+
+    /// Queues `window`'s `status` with a reset `resets_in_s` seconds after delivery.
+    fn rate_window(&mut self, status: &str, window: &str, resets_in_s: u64) {
+        self.queue.push_back(Item::RateWindow {
+            at: self.offset(),
+            status: status.into(),
+            window: window.into(),
+            resets_in_s,
+        });
     }
 
     /// The provider's rate limit: Claude Code's made-up message, then a

@@ -1,0 +1,2 @@
+{"step":"script","name":"change-refused","version":1,"control_failure":{"cause":"refused","text":"The model is unavailable."}}
+{"step":"text","literal":"Ready."}

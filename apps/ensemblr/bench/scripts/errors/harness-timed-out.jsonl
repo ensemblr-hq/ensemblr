@@ -1,0 +1,2 @@
+{"step":"script","name":"harness-timed-out","version":1,"control_failure":{"cause":"timeout","ms":250}}
+{"step":"text","literal":"Ready."}

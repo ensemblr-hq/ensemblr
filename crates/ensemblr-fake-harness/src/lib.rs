@@ -351,6 +351,13 @@ impl FakeBackend {
                 stderr: format!("no fake script {name:?}"),
             });
         };
+        if history {
+            if let Some(failure) = &script.resume_failure {
+                return Err(failure.error());
+            }
+        } else if let Some(failure) = &script.start_failure {
+            return Err(failure.error(&settings.working_directory));
+        }
         let ordinal = self.started.fetch_add(1, Ordering::Relaxed);
         let config = FakeConfig {
             seed: rng::session_seed(self.config.seed, ordinal),
@@ -425,6 +432,91 @@ mod tests {
             }
         }
         assert!(matches!(last, Some(Event::Result(result)) if !result.is_error));
+    }
+
+    /// A scripted failure reaches the session consumer before a failed result.
+    #[tokio::test]
+    async fn a_scripted_failure_ends_the_turn() {
+        let script = Script::parse(
+            Path::new("failure.jsonl"),
+            r#"{"step":"failure","kind":"provider_unavailable","text":"Unavailable","http_status":529}"#,
+        )
+        .unwrap();
+        let backend = FakeBackend::new(FakeConfig::new(BTreeMap::from([(
+            script.name.clone(),
+            script,
+        )])));
+        let mut settings = SpawnSettings::new("/tmp");
+        settings.model = Some("failure".into());
+        let mut session = backend
+            .start(&settings, SessionStart::new_session())
+            .await
+            .unwrap();
+        session.send_user_message("go").await.unwrap();
+
+        while let Some(event) = session.next_event().await {
+            if let Event::Failure(failure) = event {
+                assert_eq!(
+                    failure.kind,
+                    ensemblr_harness::FailureKind::ProviderUnavailable
+                );
+                assert_eq!(failure.text.as_deref(), Some("Unavailable"));
+                assert_eq!(failure.http_status, Some(529));
+                assert!(
+                    matches!(session.next_event().await, Some(Event::Result(result)) if result.is_error)
+                );
+                return;
+            }
+            assert!(!matches!(event, Event::Result(_)));
+        }
+        panic!("the script never reported its failure");
+    }
+
+    /// A resume refusal only applies after the Session has started once.
+    #[tokio::test]
+    async fn a_resume_failure_preserves_the_missing_conversation_marker() {
+        let script = Script::parse(
+            Path::new("resume.jsonl"),
+            r#"{"step":"script","name":"resume","version":1,"resume_failure":{"cause":"not_found","stderr":"Missing fixture"}}
+{"step":"text","literal":"Ready."}"#,
+        )
+        .unwrap();
+        let backend = FakeBackend::new(FakeConfig::new(BTreeMap::from([(
+            script.name.clone(),
+            script,
+        )])));
+        let mut settings = SpawnSettings::new("/tmp");
+        settings.model = Some("resume".into());
+        let start = SessionStart::new_session();
+        assert!(backend.start(&settings, start).await.is_ok());
+        let refused = backend
+            .start(&settings, SessionStart::Resume(start.session_id()))
+            .await
+            .unwrap_err();
+        assert!(super::session_not_found(&refused));
+        assert!(refused.to_string().contains("Missing fixture"));
+    }
+
+    /// A launch refusal preserves its exit code and original stderr.
+    #[tokio::test]
+    async fn a_start_failure_returns_the_scripted_exit() {
+        let script = Script::parse(
+            Path::new("start.jsonl"),
+            r#"{"step":"script","name":"start","version":1,"start_failure":{"cause":"unready","exit":9,"stderr":"Start fixture"}}
+{"step":"text","literal":"Ready."}"#,
+        )
+        .unwrap();
+        let backend = FakeBackend::new(FakeConfig::new(BTreeMap::from([(
+            script.name.clone(),
+            script,
+        )])));
+        let mut settings = SpawnSettings::new("/tmp");
+        settings.model = Some("start".into());
+        let refused = backend.start(&settings, SessionStart::new_session()).await;
+        assert!(matches!(
+            refused,
+            Err(StartError::Exited { code: Some(9), stderr }) if stderr == "Start fixture"
+        ));
     }
 
     /// What the first session of a fresh backend on `config` says, and
