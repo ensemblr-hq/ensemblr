@@ -147,11 +147,10 @@ impl Publisher {
         conversation::turn(&self.shared, self.id, false);
         let (exit, detail) = match stopped {
             Ok(exit) => {
-                tracing::warn!(session = %self.id, code = ?exit.code, stderr = %exit.stderr, "a Harness exited");
-                (
-                    exit.code,
-                    self.failure_detail(DetailSource::Stderr, &exit.stderr, None),
-                )
+                let detail = self.failure_detail(DetailSource::Stderr, &exit.stderr, None);
+                let stderr = detail.as_ref().map_or("", |detail| detail.text.as_str());
+                tracing::warn!(session = %self.id, code = ?exit.code, %stderr, "a Harness exited");
+                (exit.code, detail)
             }
             Err(error) => {
                 tracing::warn!(session = %self.id, %error, "a Harness exited, and stopping it failed");
@@ -190,7 +189,9 @@ impl Publisher {
 mod tests {
     use ensemblr_core::HarnessId;
     use ensemblr_core::control::Lineage;
+    use ensemblr_core::failure::{DETAIL_MAX, FailureDetail};
     use ensemblr_core::modes::SessionModes;
+    use ensemblr_secrets::Secret;
 
     use super::*;
     use crate::control::ops::workspace::tests::fixture::Fixture;
@@ -240,12 +241,48 @@ mod tests {
             if expected == crash {
                 expected_failures.push(crash);
             }
-            assert_eq!(failures(&out).await, expected_failures);
+            let codes: Vec<_> = failures(&out)
+                .await
+                .into_iter()
+                .map(|(failure, _)| failure)
+                .collect();
+            assert_eq!(codes, expected_failures);
         }
     }
 
-    /// Reads the failures recorded by `out` in timeline order.
-    async fn failures(out: &Publisher) -> Vec<TurnFailure> {
+    /// A crash masks a split secret even when its first half lies outside the raw stderr tail.
+    #[tokio::test]
+    async fn a_crash_detail_masks_a_split_secret_before_capping_stderr() {
+        let fixture = Fixture::new().await;
+        let mut out = publisher(&fixture, SessionState::Running);
+        out.turn_open = true;
+        let prefix = "fixture-token-";
+        let suffix = "private-suffix-that-crosses-the-cap-window";
+        let secret = Secret::from(format!("{prefix}{suffix}"));
+        fixture
+            .shared
+            .integrations
+            .secrets
+            .redaction
+            .remember(fixture.workspace, &[("API_KEY".to_owned(), secret)]);
+        let filler = "x".repeat(DETAIL_MAX - suffix.len());
+        out.exited(Ok(Exit {
+            code: Some(17),
+            stderr: format!("exit: {prefix}\x1b[31m{suffix}{filler}"),
+        }))
+        .await;
+
+        let rows = failures(&out).await;
+        let [(TurnFailure::Crash { exit: Some(17) }, Some(detail))] = rows.as_slice() else {
+            panic!("expected one crash with a stderr detail");
+        };
+        assert_eq!(detail.source, DetailSource::Stderr);
+        assert_eq!(detail.text, format!("exit: [redacted:API_KEY]{filler}"));
+        assert!(!detail.cut);
+    }
+
+    /// Reads the failure codes and details recorded by `out` in timeline order.
+    async fn failures(out: &Publisher) -> Vec<(TurnFailure, Option<FailureDetail>)> {
         let Response::Timeline { page } =
             timeline::read(&out.shared, out.id, timeline::Page::Latest, 10)
                 .await
@@ -254,9 +291,9 @@ mod tests {
             panic!("expected a timeline");
         };
         page.entries
-            .iter()
+            .into_iter()
             .filter_map(|entry| match entry.kind {
-                EntryKind::Failure { failure, .. } => Some(failure),
+                EntryKind::Failure { failure, detail } => Some((failure, detail)),
                 _ => None,
             })
             .collect()

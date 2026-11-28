@@ -1,7 +1,7 @@
 //! Request failure mapping and the bounded text that accompanies it.
 
 use ensemblr_core::WorkspaceId;
-use ensemblr_core::failure::{DETAIL_MAX, DetailSource, FailureDetail};
+use ensemblr_core::failure::{DetailSource, FailureDetail};
 use ensemblr_core::timeline::EntryKind;
 use ensemblr_harness::{AssistantMessage, CompactionPhase, Event, SessionError};
 use ensemblr_protocol::{Failure, SessionSetting};
@@ -18,16 +18,8 @@ pub(in crate::sessions) fn failure_detail(
     text: &str,
     status: Option<u16>,
 ) -> Option<FailureDetail> {
-    let redact = crate::integrations::workspace_redactor(shared, workspace);
-    let (text, _) = crate::integrations::redact_with(&redact, text);
-    let start = if source == DetailSource::Stderr {
-        text.ceil_char_boundary(text.len().saturating_sub(DETAIL_MAX))
-    } else {
-        0
-    };
-    let mut detail = FailureDetail::new(source, text.get(start..).unwrap_or_default(), status)?;
-    detail.cut |= start > 0;
-    refresh_detail(&redact, detail)
+    let redactor = crate::integrations::workspace_redactor(shared, workspace);
+    FailureDetail::redacted(source, text, status, &redactor)
 }
 
 /// Applies the current `redact` to detail text, including any secret
@@ -36,11 +28,8 @@ fn refresh_detail(
     redact: &ensemblr_core::terminal::Redactor,
     detail: FailureDetail,
 ) -> Option<FailureDetail> {
-    let (text, changed) = crate::integrations::redact_with(redact, &detail.text);
-    if !changed {
-        return Some(detail);
-    }
-    let mut updated = FailureDetail::new(detail.source, &text, detail.http_status)?;
+    let mut updated =
+        FailureDetail::redacted(detail.source, &detail.text, detail.http_status, redact)?;
     updated.cut |= detail.cut;
     Some(updated)
 }
