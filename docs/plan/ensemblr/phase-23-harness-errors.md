@@ -56,8 +56,17 @@ Council loops reviewed the code and the screens after the build. Where they chan
 - Continue at reset checks the wall clock at least once a minute, so a Machine that slept through the reset continues within a minute of waking. A firing that the send's checks refuse uses up that failure's one automatic attempt.
 - A send picks its Harness process and queues its command under one lock, so Restart and the reset timer can't come between them. A turn that settled with a failure before the process ended keeps that failure and gets no Crash row.
 - Pi keeps a sign-in or rate-limit failure that follows an overflow compaction. Codex keys its quota windows by bucket, and a reset counts down only when exactly one window ran out. A Codex final error that never gets its completion settles at once on EOF, or after 2 s with the queued messages held until the completion or EOF. A Codex Connector's startup error reaches the daemon at the next turn's Init. Claude's generic failed Result after a limit that came after work leaves the turn Idle.
-- A Connector down notice shows again after a Restart or a crash, since the Harness started again.
 - Follow-ups: Restart Agent is enabled for a Session whose Harness isn't running (the daemon answers, and the next message starts it); a start problem isn't tied to the prompt that caused it.
+
+## Changed after the phase
+
+The user asked for these on 2026-11-28, after the phase merged. They replace the Connector and notice rules above and below.
+
+- Two or more Connectors down in one turn draw one notice at the last one's row: how many and why, one Open Connectors, and each name with what the Harness said behind Details. One Connector keeps its own notice (#228).
+- A Session says its Connectors are down once. The daemon records Connector down notices only from the first Init that has any Connector down; a later Init, a Restart, a crash or a daemon restart adds none, since the store says the Session said it; the daemon keeps that answer per Session while it runs. A timeline recorded before this holds Connector notices at every Harness run, so the app shows only the first turn with any. A Connector that goes down only after that Init (Codex reports a slow server's startup failure at a later turn's Init) gets no notice, and the count can be lower than the Connectors panel's; the panel shows each one's status.
+- A notice with an action, Open Connectors today, stays in view when its turn settles instead of folding behind the work line, so the one Connector notice isn't hidden by the turn's calls.
+- A sub-agent's Session, a Manager's or a Leaf's, records no notice of a problem that didn't stop its turn: Compaction failed, Connector down, Harness warning and Checkpoint failed. Its failures still show.
+- Every recovery press reaches the chat tabs directly rather than through the keyboard focus, so Open Connectors works with the focus in the sidebar or a terminal (#228).
 
 ## Scope
 
@@ -165,7 +174,7 @@ Restart ends the Harness's process group (ADR 0203), parks the queue as a crash 
 ### Notices
 
 - Compaction failed, with the detail.
-- Connector down: a Connector that failed to start or needs sign-in, named, once per Session until its status changes, with Open Connectors. Codex's startup failure keeps its error now instead of dropping it.
+- Connector down: a Connector that failed to start or needs sign-in, named, with Open Connectors. The Session says it once, from its first Init with any Connector down (Changed after the phase). Codex's startup failure keeps its error now instead of dropping it.
 - Harness warning: a hook that failed or blocked (Claude's `hook_response`, Codex's `hook/completed`), a Pi `extension_error`, a Codex `configWarning` or `deprecationNotice`. Once per source and name per turn. No recovery beyond the detail.
 
 ### Rate limit resets

@@ -35,7 +35,7 @@ pub enum Part {
         failed: bool,
     },
     /// Stays in view where it came: a sub-agent's card, answered Questions,
-    /// what waits for the user, a failure.
+    /// what waits for the user (a notice with an action among it), a failure.
     Kept,
     /// Anything else: it folds when it came before the last call.
     Other,
@@ -144,6 +144,7 @@ fn part(entry: &Entry) -> Part {
             CallState::Failed { .. } => Part::Call { failed: true },
             _ => Part::Call { failed: false },
         },
+        Entry::Notice(notice) if notice.action.is_some() => Part::Kept,
         Entry::Thinking(_)
         | Entry::Printed(_)
         | Entry::Tasks(_)

@@ -207,6 +207,7 @@ impl Built {
 pub(crate) fn build(rows: &[Row], facts: &Facts<'_>) -> Built {
     let times = turns::Times::of(rows);
     let newest_failed = entries::newest_failed_echo(rows);
+    let connectors_turn = connectors::first_turn(rows);
     let mut placed: Vec<(usize, Line)> = Vec::new();
     let mut at = 0;
     while let Some(row) = rows.get(at) {
@@ -243,7 +244,7 @@ pub(crate) fn build(rows: &[Row], facts: &Facts<'_>) -> Built {
                     })
                     .collect();
                 at += group.len();
-                placed.extend(turns::place(&group, facts, &times));
+                placed.extend(turns::place(&group, facts, &times, connectors_turn));
             }
         }
     }

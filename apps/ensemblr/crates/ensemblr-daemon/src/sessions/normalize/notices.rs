@@ -1,6 +1,6 @@
 //! Harness notices and the Session or turn that deduplicates them.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 
 use ensemblr_core::failure::{ConnectorTrouble, DetailSource, WarningSource};
 use ensemblr_core::terminal::Redactor;
@@ -11,16 +11,25 @@ use serde_json::Value;
 use super::{Change, entry, failure::detail};
 use crate::integrations::redact_with;
 
-/// Warnings seen this turn and Connectors down in this Harness run.
-/// A restarted Harness can report the same Connector down again.
+/// Warnings seen this turn, and whether the Session said its Connectors
+/// are down, in this Harness run or an earlier one.
 #[derive(Debug, Default)]
 pub(super) struct Notices {
     warnings: HashSet<(WarningSource, Option<String>)>,
     compaction_failed: bool,
-    connectors: HashMap<String, ConnectorTrouble>,
+    connectors_said: bool,
 }
 
 impl Notices {
+    /// The notices of a Session whose timeline `said` its Connectors are
+    /// down already, in an earlier Harness run.
+    pub(super) fn new(said: bool) -> Self {
+        Self {
+            connectors_said: said,
+            ..Self::default()
+        }
+    }
+
     /// Ends the turn's deduplication window.
     pub(super) fn finish_turn(&mut self) {
         self.warnings.clear();
@@ -66,25 +75,28 @@ impl Notices {
         }
     }
 
-    /// Emits a notice when `server` first goes down or its trouble changes.
-    pub(super) fn connector(
+    /// Emits a notice for each of `servers`, one Init's Connectors, that is
+    /// down, the first time the Session has any down: it says so once, and
+    /// the Connectors panel shows each one's status from then on.
+    pub(super) fn connectors(
         &mut self,
-        server: &McpServer,
+        servers: &[McpServer],
         redactor: &Redactor,
         out: &mut Vec<Change>,
     ) {
-        if server.name == crate::control::launch::SERVER {
+        if self.connectors_said {
             return;
         }
-        let trouble = match server.status.as_str() {
-            "failed" => ConnectorTrouble::Failed,
-            "needs-auth" | "needs_auth" => ConnectorTrouble::NeedsSignIn,
-            _ => {
-                self.connectors.remove(&server.name);
-                return;
-            }
-        };
-        if self.connectors.insert(server.name.clone(), trouble) != Some(trouble) {
+        let before = out.len();
+        let connectors = servers
+            .iter()
+            .filter(|server| server.name != crate::control::launch::SERVER);
+        for server in connectors {
+            let trouble = match server.status.as_str() {
+                "failed" => ConnectorTrouble::Failed,
+                "needs-auth" | "needs_auth" => ConnectorTrouble::NeedsSignIn,
+                _ => continue,
+            };
             let name = redact_with(redactor, &server.name).0;
             out.push(notice(
                 SessionNotice::ConnectorDown { name, trouble },
@@ -92,7 +104,25 @@ impl Notices {
                 redactor,
             ));
         }
+        self.connectors_said = out.len() > before;
     }
+}
+
+/// Whether `kind` is a notice of a problem that didn't stop the turn:
+/// Compaction failed, a Connector down, a Harness warning, a checkpoint
+/// that wasn't recorded. A sub-agent's Session, a Manager's or a Leaf's,
+/// records none of them: the user follows the Session at the root.
+pub(crate) const fn quiet_below_root(kind: &EntryKind) -> bool {
+    matches!(
+        kind,
+        EntryKind::Notice {
+            notice: SessionNotice::CompactionFailed
+                | SessionNotice::ConnectorDown { .. }
+                | SessionNotice::HarnessWarning { .. }
+                | SessionNotice::CheckpointFailed { .. },
+            ..
+        }
+    )
 }
 
 /// Builds a timeline entry for `notice` and redacts its optional Harness `text`.

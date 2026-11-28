@@ -142,6 +142,28 @@ fn one_connector_reported_twice_keeps_its_own_notices() {
 }
 
 #[test]
+fn a_settled_turn_keeps_the_notice_in_view_when_its_calls_came_after_it() {
+    let rows = [
+        prompt(1, 1, false),
+        down(2, "linear", ConnectorTrouble::NeedsSignIn, None),
+        down(3, "github", ConnectorTrouble::NeedsSignIn, None),
+        call(
+            4,
+            1,
+            "Read",
+            json!({"file_path": "src/lib.rs"}),
+            Some(false),
+        ),
+    ];
+
+    let shown = notices(&rows, &[]);
+    let [connectors] = shown.as_slice() else {
+        panic!("one notice in view: {shown:?}");
+    };
+    assert_eq!(connectors.text, "2 Connectors need you to sign in");
+}
+
+#[test]
 fn a_settled_turn_keeps_the_notice_in_view_when_one_connector_went_down_after_its_last_call() {
     let rows = [
         prompt(1, 1, false),
@@ -164,35 +186,33 @@ fn a_settled_turn_keeps_the_notice_in_view_when_one_connector_went_down_after_it
 }
 
 #[test]
-fn connectors_down_in_different_turns_keep_a_notice_each() {
-    let later = row(
-        entry(
-            3,
-            2,
-            EntryKind::Notice {
-                notice: SessionNotice::ConnectorDown {
-                    name: "github".to_owned(),
-                    trouble: ConnectorTrouble::NeedsSignIn,
+fn only_the_first_turn_with_connectors_down_shows_them() {
+    let later = |seq, turn, name: &str| {
+        row(
+            entry(
+                seq,
+                turn,
+                EntryKind::Notice {
+                    notice: SessionNotice::ConnectorDown {
+                        name: name.to_owned(),
+                        trouble: ConnectorTrouble::NeedsSignIn,
+                    },
+                    detail: None,
                 },
-                detail: None,
-            },
-        ),
-        Vec::new(),
-    );
+            ),
+            Vec::new(),
+        )
+    };
     let rows = [
         down(2, "linear", ConnectorTrouble::NeedsSignIn, None),
-        later,
+        later(3, 2, "linear"),
+        later(4, 2, "github"),
+        later(5, 3, "linear"),
     ];
 
     let texts: Vec<_> = notices(&rows, &[])
         .into_iter()
         .map(|notice| notice.text)
         .collect();
-    assert_eq!(
-        texts,
-        [
-            "The linear Connector needs you to sign in",
-            "The github Connector needs you to sign in"
-        ]
-    );
+    assert_eq!(texts, ["The linear Connector needs you to sign in"]);
 }

@@ -223,6 +223,19 @@ fn sub_agent_cards_and_answered_questions_stay_in_view() {
 }
 
 #[test]
+fn a_notice_with_an_action_stays_in_view_and_a_plain_one_folds() {
+    let notice = |action: Option<&str>| {
+        Entry::Notice(Notice {
+            text: "3 Connectors need you to sign in".into(),
+            action: action.map(Into::into),
+            ..Notice::default()
+        })
+    };
+    assert_eq!(Part::of(&notice(Some("Open Connectors"))), Part::Kept);
+    assert_eq!(Part::of(&notice(None)), Part::Other);
+}
+
+#[test]
 fn the_fold_keeps_what_the_work_kept_then_the_answer_and_what_came_after() {
     let parts = [
         Part::said("Reading the March sheet."),
