@@ -180,6 +180,7 @@ pub(crate) fn spawn(
         seq: spawn.position.seq,
         turn: spawn.position.turn,
         turn_open: false,
+        failed_turn: None,
         state,
         resumable: spawn.resumable,
         unkept: Vec::new(),
@@ -237,6 +238,8 @@ pub(super) struct Publisher {
     turn: u32,
     /// A turn was started and hasn't ended.
     pub(super) turn_open: bool,
+    /// The latest settled turn's number, if that turn failed.
+    failed_turn: Option<u32>,
     /// The state the Harness's events put the Session in; a pending
     /// request shows over it.
     pub(super) state: SessionState,
@@ -795,10 +798,13 @@ impl Actor {
 
     /// The turn ended: requests that died with it go, and the queue's next
     /// message starts, unless the turn failed, which holds the queue.
+    /// Records the failed turn so an immediately following EOF preserves it.
     /// Conversation waits and the Child worktree row see the finish before
     /// the next queued turn. Closing or retiring stops before taking any work.
     async fn turn_ended(&mut self) {
         self.out.turn_open = false;
+        self.out.failed_turn =
+            matches!(self.out.state, SessionState::Failed { .. }).then_some(self.out.turn);
         conversation::turn(&self.out.shared, self.out.id, false);
         conversation::delivered(&self.out.shared, self.out.id);
         self.out.feed.end_turn();

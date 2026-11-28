@@ -135,9 +135,14 @@ impl Publisher {
         }
     }
 
-    /// Records an unexpected process exit and its stderr when available.
+    /// Publishes the Session after EOF using the exit information in
+    /// `stopped`. A settled failure keeps its timeline row and reset eligibility.
     async fn exited(&mut self, stopped: Result<Exit, SessionError>) {
-        self.disarm_reset();
+        let settled_failure = self.failed_turn == Some(self.turn)
+            && matches!(self.state, SessionState::Failed { .. });
+        if !settled_failure {
+            self.disarm_reset();
+        }
         self.turn_open = false;
         conversation::turn(&self.shared, self.id, false);
         let (exit, detail) = match stopped {
@@ -153,12 +158,16 @@ impl Publisher {
                 (None, None)
             }
         };
-        let failure = TurnFailure::Crash { exit };
-        self.record(EntryKind::Failure { failure, detail }, None)
-            .await;
-        self.feed.end_turn();
-        self.feed
-            .set_state(&self.shared.live.hub, SessionState::Failed { failure });
+        if settled_failure {
+            self.feed.end_turn();
+        } else {
+            let failure = TurnFailure::Crash { exit };
+            self.record(EntryKind::Failure { failure, detail }, None)
+                .await;
+            self.feed.end_turn();
+            self.feed
+                .set_state(&self.shared.live.hub, SessionState::Failed { failure });
+        }
         self.park();
         self.ended();
         harnesses::reprobe(&self.shared, self.harness);
@@ -174,5 +183,108 @@ impl Publisher {
         conversation::turn(&self.shared, self.id, false);
         self.feed.release_tail();
         self.shared.sessions.ended(self.id, position, &self.shared);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use ensemblr_core::HarnessId;
+    use ensemblr_core::control::Lineage;
+    use ensemblr_core::modes::SessionModes;
+
+    use super::*;
+    use crate::control::ops::workspace::tests::fixture::Fixture;
+    use crate::hub::sessions::SessionFeed;
+    use crate::sessions::{normalize::Normalizer, recorded, timeline};
+
+    /// EOF keeps the settled failure only while it still describes the current turn.
+    #[tokio::test]
+    async fn eof_preserves_a_settled_failure_and_reports_a_mid_turn_crash() {
+        let fixture = Fixture::new().await;
+        let settled = TurnFailure::NotSignedIn;
+        let failed = SessionState::Failed { failure: settled };
+        let crash = TurnFailure::Crash { exit: Some(17) };
+        for (state, turn, failed_turn, open, expected) in [
+            (failed, 1, Some(1), false, settled),
+            (SessionState::Running, 1, None, true, crash),
+            (SessionState::Running, 1, Some(1), false, crash),
+            (failed, 2, Some(1), false, crash),
+        ] {
+            let mut out = publisher(&fixture, state);
+            let mut expected_failures = Vec::new();
+            if let Some(failed_turn) = failed_turn {
+                out.turn = failed_turn;
+                out.record(
+                    EntryKind::Failure {
+                        failure: settled,
+                        detail: None,
+                    },
+                    None,
+                )
+                .await;
+                expected_failures.push(settled);
+            }
+            out.turn = turn;
+            out.turn_open = open;
+            out.failed_turn = failed_turn;
+            out.exited(Ok(Exit {
+                code: Some(17),
+                stderr: "process exited".to_owned(),
+            }))
+            .await;
+
+            assert_eq!(
+                out.feed.summary().state,
+                SessionState::Failed { failure: expected }
+            );
+            if expected == crash {
+                expected_failures.push(crash);
+            }
+            assert_eq!(failures(&out).await, expected_failures);
+        }
+    }
+
+    /// Reads the failures recorded by `out` in timeline order.
+    async fn failures(out: &Publisher) -> Vec<TurnFailure> {
+        let Response::Timeline { page } =
+            timeline::read(&out.shared, out.id, timeline::Page::Latest, 10)
+                .await
+                .unwrap()
+        else {
+            panic!("expected a timeline");
+        };
+        page.entries
+            .iter()
+            .filter_map(|entry| match entry.kind {
+                EntryKind::Failure { failure, .. } => Some(failure),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// Creates a publisher for a Session in `fixture` with the supplied `state`.
+    fn publisher(fixture: &Fixture, state: SessionState) -> Publisher {
+        let id = fixture.session(Lineage::ROOT, SessionModes::OFF);
+        let shared = Arc::clone(&fixture.shared);
+        let workspace = fixture.workspace;
+        let (_, record) = recorded(&shared, id).unwrap();
+        let feed = Arc::new(SessionFeed::new(id, workspace, record, state, false));
+        shared.live.hub.put_session(Arc::clone(&feed));
+        Publisher {
+            shared,
+            id,
+            workspace,
+            harness: HarnessId::Fake,
+            feed,
+            normalizer: Normalizer::default(),
+            changes: Vec::new(),
+            seq: 0,
+            turn: 1,
+            turn_open: false,
+            failed_turn: None,
+            state,
+            resumable: false,
+            unkept: Vec::new(),
+        }
     }
 }
