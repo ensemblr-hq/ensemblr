@@ -254,7 +254,11 @@ fn diff_summary(
 ) -> AnyElement {
     let foldable = column.actions.files.is_some();
     let open = all || !foldable;
-    let labels = chip_labels(files);
+    let labels = if foldable {
+        chip_labels(files)
+    } else {
+        Vec::new()
+    };
     let shown = if foldable {
         chips_shown(column, &labels, cx)
     } else {
@@ -286,17 +290,16 @@ fn diff_summary(
     }
 }
 
-/// How much shorter a diff summary of `files` files gets when it folds from
-/// whole to its chips: the rows that show whole, each with the gap above it.
-/// The "Show fewer" line that ends the whole block and the chip row that
-/// replaces it are as tall as each other, with the same gap, so they cancel
-/// out; this holds when the folded row hides files, as it does whenever
-/// there is a "Show fewer" to press. The app keeps the folded block under the
-/// pointer by scrolling this much.
+/// How far the timeline scrolls up when "Show fewer" folds a diff summary of
+/// `files` files, so the folded block's head lands where "Show fewer" was:
+/// the distance from the head's top to that line's top in the whole block,
+/// one line and its gap per file and one more for the head. The head, with
+/// Restore and the way back to the whole list, so stays on screen wherever
+/// the line was; the chips follow one line under it.
 #[must_use]
-pub fn fold_saves(files: usize) -> Pixels {
-    let rows = f32::from(u16::try_from(files).unwrap_or(u16::MAX));
-    px(rows * (frame::LINE + BLOCK_GAP))
+pub fn fold_lift(files: usize) -> Pixels {
+    let lines = f32::from(u16::try_from(files.saturating_add(1)).unwrap_or(u16::MAX));
+    px(lines * (frame::LINE + BLOCK_GAP))
 }
 
 /// The head: the tally with the files' +/− and a chevron, one control that

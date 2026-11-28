@@ -12,7 +12,7 @@ use gpui::{
 };
 
 use super::super::Column;
-use super::super::changes::{chips_that_fit, fold_saves};
+use super::super::changes::{chips_that_fit, fold_lift};
 use super::{FileGrid, line, selector};
 use crate::focus::RING;
 use crate::timeline::actions::{Actions, FileAction, FilesPress};
@@ -346,17 +346,16 @@ fn the_keyboard_stays_on_more_and_show_fewer_as_one_control(cx: &mut TestAppCont
 }
 
 #[gpui::test]
-fn folding_saves_the_rows_and_their_gaps(cx: &mut TestAppContext) {
+fn folding_lifts_the_head_to_where_show_fewer_was(cx: &mut TestAppContext) {
     for count in [5, 13] {
-        let folded = drawn(cx, diff(count, false, true), noting(&Rc::default()), 900.);
-        let folded = folded.debug_bounds("diff-d").expect("folded").size.height;
         let whole = drawn(cx, diff(count, true, true), noting(&Rc::default()), 900.);
-        let whole = whole.debug_bounds("diff-d").expect("whole").size.height;
-        let saved = f32::from(whole - folded);
+        let head = whole.debug_bounds("diff-heading-d").expect("the head");
+        let fold = whole.debug_bounds("diff-fold-d").expect("Show fewer");
+        let lift = f32::from(fold.origin.y - head.origin.y);
         assert!(
-            (saved - f32::from(fold_saves(count))).abs() < 0.01,
-            "{count}: {saved} against {:?}",
-            fold_saves(count)
+            (lift - f32::from(fold_lift(count))).abs() < 0.01,
+            "{count}: {lift} against {:?}",
+            fold_lift(count)
         );
     }
 }
