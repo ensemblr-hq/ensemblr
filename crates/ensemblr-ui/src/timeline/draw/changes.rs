@@ -293,8 +293,8 @@ fn diff_summary(
 /// How far the timeline scrolls up when "Show fewer" folds a diff summary of
 /// `files` files, so the folded block's head lands where "Show fewer" was:
 /// the distance from the head's top to that line's top in the whole block,
-/// one line and its gap per file and one more for the head. The head, with
-/// Restore and the way back to the whole list, so stays on screen wherever
+/// one line and its gap per file and one more for the head. So the head,
+/// with Restore and the way back to the whole list, stays on screen wherever
 /// the line was; the chips follow one line under it.
 #[must_use]
 pub fn fold_lift(files: usize) -> Pixels {
