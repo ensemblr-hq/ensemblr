@@ -84,7 +84,7 @@ while IFS= read -r line; do
 	thread/fork:*) thread={FORK}; result='{{"thread":{{"id":"{FORK}","turns":[{{"id":"t0"}},{{"id":"t1"}}]}},"model":"gpt-sol"}}' ;;
 	turn/start:*) result='{{"turn":{{"id":"t2"}}}}' ;;
 	turn/steer:*refuse*)
-		printf '{{"id":%s,"error":{{"code":-32600,"message":"the active turn can not be steered"}}}}\n' "$id"
+		printf '{{"id":%s,"error":{{"code":-32600,"message":"the active turn can not be steered","data":{{"codexErrorInfo":{{"activeTurnNotSteerable":{{"turnKind":"review"}}}}}}}}}}\n' "$id"
 		continue ;;
 	turn/steer:*) result='{{"turnId":"t2"}}' ;;
 	*) result='{{}}' ;;

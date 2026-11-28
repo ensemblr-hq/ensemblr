@@ -2,7 +2,7 @@
 //! rate limits and the kind of a failed turn. `usage_limit.jsonl` was
 //! written from codex-cli 0.163.0's JSON schema, not recorded.
 
-use ensemblr_harness::{AssistantError, ContentBlock, Event, SessionError, Turns};
+use ensemblr_harness::{AssistantError, ContentBlock, Event, FailureKind, SessionError, Turns};
 use serde_json::{Value, json};
 
 use super::{Output, Translator};
@@ -130,9 +130,16 @@ fn a_turn_over_the_usage_limit_reports_the_limits_and_fails_as_rate_limited() {
             (Some("seven_day"), "allowed")
         ]
     );
-    let [.., Event::Assistant(answer), Event::Result(result)] = &events[..] else {
+    let [
+        ..,
+        Event::Failure(failure),
+        Event::Assistant(answer),
+        Event::Result(result),
+    ] = &events[..]
+    else {
         panic!("{events:?}")
     };
+    assert_eq!(failure.kind, FailureKind::RateLimit);
     assert_eq!(answer.error, Some(AssistantError::RateLimit));
     assert!(
         !answer

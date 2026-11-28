@@ -100,7 +100,7 @@ pub(super) fn tool_results(
 }
 
 /// The start of a turn, with the MCP servers Codex reported starting.
-pub(super) fn init(session: &str, model: &str, servers: &[(String, String)]) -> Event {
+pub(super) fn init(session: &str, model: &str, servers: &[McpServer]) -> Event {
     Event::Init(Init {
         session_id: session.to_owned(),
         cwd: String::new(),
@@ -108,14 +108,7 @@ pub(super) fn init(session: &str, model: &str, servers: &[(String, String)]) -> 
         permission_mode: String::new(),
         claude_code_version: String::new(),
         tools: Vec::new(),
-        mcp_servers: servers
-            .iter()
-            .map(|(name, status)| McpServer {
-                name: name.clone(),
-                status: status.clone(),
-                extra: Map::new(),
-            })
-            .collect(),
+        mcp_servers: servers.to_vec(),
         slash_commands: Vec::new(),
         extra: Map::new(),
     })

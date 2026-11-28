@@ -26,6 +26,7 @@
 
 mod asks;
 mod build;
+mod failures;
 mod goal;
 #[cfg(test)]
 mod image_tests;
@@ -46,8 +47,8 @@ use std::mem;
 
 use ensemblr_base::ThinkingLevel;
 use ensemblr_harness::{
-    AssistantMessage, BRANCH_POINT, Event, PermissionDecision, PermissionRequestId, RequestIds,
-    SessionError, Turns, collect, try_collect,
+    AssistantMessage, BRANCH_POINT, Event, FailureKind, HarnessFailure, McpServer,
+    PermissionDecision, PermissionRequestId, RequestIds, SessionError, Turns, collect, try_collect,
 };
 use serde_json::{Value, json};
 
@@ -91,7 +92,11 @@ pub(crate) struct Translator {
     /// The turn's final answer so far.
     final_text: Option<String>,
     /// The MCP servers Codex started, by name, and how each is doing.
-    mcp_servers: Vec<(String, String)>,
+    mcp_servers: Vec<McpServer>,
+    /// The first final error notification of the active turn, kept until completion.
+    final_error: Option<HarnessFailure>,
+    /// Whether an account update in this turn reports credit or spend exhaustion.
+    billing_limit: bool,
     /// Tool calls started and not finished, in the order they started.
     open: Vec<Open>,
     /// The calls each file change item was split into.
@@ -153,6 +158,8 @@ impl Translator {
             held: None,
             final_text: None,
             mcp_servers: Vec::new(),
+            final_error: None,
+            billing_limit: false,
             open: Vec::new(),
             file_calls: HashMap::new(),
             children: HashMap::new(),
@@ -360,16 +367,24 @@ impl Translator {
             "item/started" => self.item_started(params, out),
             "item/completed" => self.item_completed(params, out),
             "item/agentMessage/delta" if main => self.delta(params, out),
-            "mcpServer/startupStatus/updated" if main => self.mcp_started(params),
+            "mcpServer/startupStatus/updated"
+                if main || params.get("threadId").is_none_or(Value::is_null) =>
+            {
+                self.mcp_started(params);
+            }
             "serverRequest/resolved" => self.resolved(params, out),
             "account/rateLimits/updated" => {
+                if !self.is_idle() {
+                    self.billing_limit =
+                        limits::billing_limit(params).unwrap_or(self.billing_limit);
+                }
                 out.extend(limits::rate_limits(params).into_iter().map(Output::Event));
             }
-            "error" => {
-                let retrying = params.get("willRetry").and_then(Value::as_bool) == Some(true);
-                let message = text(params.pointer("/error/message"));
-                // The turn's own end carries a final error again.
-                tracing::debug!(retrying, message, "codex reported an error");
+            "error" if main => self.error_notification(params, out),
+            "configWarning" | "deprecationNotice" | "hook/completed"
+                if method != "hook/completed" || main =>
+            {
+                out.extend(failures::warning(method, params).map(Output::Event));
             }
             _ => tracing::trace!(method, "a codex notification with no event"),
         }
@@ -417,20 +432,54 @@ impl Translator {
         }
     }
 
+    /// Records the latest startup status for a server named in `params`, including its diagnostic.
     fn mcp_started(&mut self, params: &Value) {
         let Some(name) = params.get("name").and_then(Value::as_str) else {
             return;
         };
-        let status = match params.get("status").and_then(Value::as_str) {
-            Some("ready") => "connected",
-            Some("starting") => "pending",
-            Some(other) => other,
-            None => "",
+        let status = match text(params.get("status")) {
+            "ready" => "connected",
+            "starting" => "pending",
+            "failed" if text(params.get("failureReason")) == "reauthenticationRequired" => {
+                "needs-auth"
+            }
+            other => other,
+        };
+        let extra = params
+            .get("error")
+            .filter(|error| error.is_string())
+            .map(|error| ("error".to_owned(), error.clone()))
+            .into_iter()
+            .collect();
+        let server = McpServer {
+            name: name.to_owned(),
+            status: status.to_owned(),
+            extra,
+        };
+        match self.mcp_servers.iter_mut().find(|known| known.name == name) {
+            Some(entry) => *entry = server,
+            None => self.mcp_servers.push(server),
         }
-        .to_owned();
-        match self.mcp_servers.iter_mut().find(|(known, _)| known == name) {
-            Some(entry) => entry.1 = status,
-            None => self.mcp_servers.push((name.to_owned(), status)),
+    }
+
+    /// Emits retries for the active turn and holds its first final error for completion.
+    fn error_notification(&mut self, params: &Value, out: &mut Vec<Output>) {
+        let turn_id = params.get("turnId").and_then(Value::as_str);
+        let current = match &self.turn {
+            Turn::Running { id } | Turn::Starting { id: Some(id), .. } => {
+                turn_id == Some(id.as_str())
+            }
+            Turn::Starting { id: None, .. } | Turn::Idle => false,
+        };
+        let Some(error) = params.get("error").filter(|_| current) else {
+            return;
+        };
+        match params.get("willRetry").and_then(Value::as_bool) {
+            Some(true) => out.push(Output::Event(failures::retry(failures::turn_error(error)))),
+            Some(false) if self.final_error.is_none() => {
+                self.final_error = Some(failures::turn_error(error));
+            }
+            _ => {}
         }
     }
 
@@ -461,6 +510,8 @@ impl Translator {
                     return;
                 };
                 out.push(Output::Event(build::untaken_replay(&self.thread, &text)));
+                let failure = failures::start_error(&error);
+                self.emit_failure(failure, out);
                 out.push(Output::Event(build::result(
                     &self.thread,
                     build::Ending {
@@ -482,6 +533,8 @@ impl Translator {
     /// interrupted it, as Claude Code drops it and the daemon holds what
     /// came after; started otherwise.
     fn after_turn(&mut self, interrupted: bool, out: &mut Vec<Output>) {
+        self.final_error = None;
+        self.billing_limit = false;
         if mem::take(&mut self.interrupting) && interrupted {
             self.waiting.clear();
         } else {
@@ -512,31 +565,17 @@ impl Translator {
         }
     }
 
+    /// Ends the turn in `params`, appending its single failure and result before starting queued work.
     fn turn_completed(&mut self, params: &Value, out: &mut Vec<Output>) {
         let turn = params.get("turn").unwrap_or(&Value::Null);
         let status = text(turn.get("status"));
         self.close_open("The turn ended before this call finished.", out);
-        // A change the turn left unfinished never completes.
         self.file_calls.clear();
         let error = turn
             .get("error")
             .filter(|error| !error.is_null())
             .map(|error| text(error.get("message")).to_owned());
-        let failure = turn.get("error").filter(|error| !error.is_null());
-        if failure.is_some_and(signed_out) {
-            let message = error.clone().unwrap_or_default();
-            out.push(Output::Event(build::not_signed_in(
-                &self.thread,
-                &self.model,
-                &format!("Codex isn't signed in: {message}. Run `codex login`."),
-            )));
-        } else if let Some(kind) = failure.and_then(limits::error_kind) {
-            out.push(Output::Event(build::failed_answer(
-                &self.thread,
-                &self.model,
-                kind,
-            )));
-        }
+        self.complete_failure(status, turn, out);
         out.push(Output::Event(build::result(
             &self.thread,
             build::Ending {
@@ -558,6 +597,47 @@ impl Translator {
         }
         self.interrupt_wanted = false;
         self.after_turn(status == "interrupted", out);
+    }
+
+    /// Coalesces the turn's notification and completion errors before emitting its failure.
+    fn complete_failure(&mut self, status: &str, turn: &Value, out: &mut Vec<Output>) {
+        let completed = turn.get("error").unwrap_or(&Value::Null);
+        let failure = match status {
+            "failed" => {
+                let completion = failures::turn_error(completed);
+                let mut failure = match self.final_error.take() {
+                    Some(first) => failures::coalesce(first, completion),
+                    None => completion,
+                };
+                if self.billing_limit
+                    && matches!(failure.kind, FailureKind::RateLimit | FailureKind::Other)
+                {
+                    failure.kind = FailureKind::Billing;
+                }
+                failure
+            }
+            "interrupted" if !self.interrupting => HarnessFailure {
+                kind: FailureKind::Cancelled { by_hook: false },
+                ..failures::turn_error(completed)
+            },
+            _ => return,
+        };
+        self.emit_failure(failure, out);
+    }
+
+    /// Emits the classified failure before any legacy assistant error used by Concierge.
+    fn emit_failure(&self, failure: HarnessFailure, out: &mut Vec<Output>) {
+        let legacy = match failure.kind {
+            FailureKind::NotSignedIn => Some(build::not_signed_in(
+                &self.thread,
+                &self.model,
+                "Codex isn't signed in. Run `codex login`.",
+            )),
+            kind => limits::legacy_error(kind)
+                .map(|kind| build::failed_answer(&self.thread, &self.model, kind)),
+        };
+        out.push(Output::Event(Event::Failure(failure)));
+        out.extend(legacy.map(Output::Event));
     }
 
     /// Fails every call still open, with `why`.
@@ -605,18 +685,6 @@ impl Turns for Translator {
         };
         out.push(Output::Send(message));
     }
-}
-
-/// Whether a turn's error says the user isn't signed in: Codex's
-/// `unauthorized`, or an HTTP 401.
-fn signed_out(error: &Value) -> bool {
-    let info = error.get("codexErrorInfo");
-    info.and_then(Value::as_str) == Some("unauthorized")
-        || info
-            .and_then(Value::as_object)
-            .into_iter()
-            .flat_map(|info| info.values())
-            .any(|detail| detail.get("httpStatusCode").and_then(Value::as_u64) == Some(401))
 }
 
 /// The string at `value`, or empty.
