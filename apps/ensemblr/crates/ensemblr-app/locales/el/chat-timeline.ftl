@@ -30,9 +30,6 @@ chat-timeline-subagent-at-work = Ένας υποπράκτορας εργάζε�
 # The working row, when nothing says more.
 chat-timeline-working = Εργάζεται
 
-# A settled turn's Checkpoint, under what it changed.
-chat-timeline-checkpoint = Σημείο ελέγχου πριν από αυτόν τον γύρο
-
 # A prompt's menu item and button.
 chat-timeline-branch = Δημιουργία κλάδου από εδώ
 

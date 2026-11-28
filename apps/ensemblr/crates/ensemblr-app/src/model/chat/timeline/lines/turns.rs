@@ -1,21 +1,21 @@
 //! One turn's lines: as they come while it runs; once it ended, folded by
 //! the shared rule (`ensemblr_ui::timeline::fold`), with its diff summary
-//! and its Checkpoint after its answer.
+//! after its answer.
 
+use std::cmp::Reverse;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::time::Duration;
 
 use ensemblr_core::timeline::{EntryKind, TimelineSeq};
 use ensemblr_ui::timeline::{
-    CallState, Changes, Checkpoint, Entry, FileDiff, Line, Part, ToolCall, WorkLine, fold,
+    CallState, Changes, Entry, FileDiff, Line, Part, ToolCall, WorkLine, fold,
 };
 
 use super::connectors::DownConnectors;
 use super::entries::{self, Asks};
 use super::{Facts, Row, Source};
 use crate::model::chat::timeline::rows::EntryRow;
-use crate::strings::chat::timeline as words;
 
 /// When each entry was recorded, by its seq: what a thought's time runs
 /// from, and a turn's.
@@ -124,7 +124,11 @@ pub(super) fn place(
 }
 
 /// A settled turn: its prompt, its work line, the ledger when opened, what
-/// stays in view, its diff summary and its Checkpoint.
+/// stays in view, and its diff summary. Returns each line with its row index.
+/// `rows` hold the drawn lines, `group` their timeline entries, `facts` the
+/// display settings, and `times` the entry times. Only rows that draw
+/// something participate in the fold, and the work time excludes waits
+/// for the user.
 fn settled(
     rows: &[(usize, Vec<Line>)],
     group: &[(usize, &EntryRow)],
@@ -137,7 +141,6 @@ fn settled(
     let turn = first.entry.turn;
     let prompt = matches!(first.entry.kind, EntryKind::UserPrompt { .. });
     let (head, body) = rows.split_at(usize::from(prompt).min(rows.len()));
-    // Only the rows that draw something take part in the fold.
     let body: Vec<&(usize, Vec<Line>)> =
         body.iter().filter(|(_, lines)| !lines.is_empty()).collect();
     let parts: Vec<Part> = body
@@ -160,7 +163,6 @@ fn settled(
         let last = group
             .last()
             .map_or(first.entry.seq, |(_, row)| row.entry.seq);
-        // The time the turn spent waiting for the user isn't work.
         let worked = times
             .last_in(first.entry.seq, last)
             .map(|end| millis(end - first.entry.at - waited(group)));
@@ -202,7 +204,6 @@ fn settled(
     }
     let end = group.last().map_or(first_at, |(at, _)| *at);
     out.extend(changes(group, facts, turn).map(|line| (end, line)));
-    out.extend(checkpoint(first, turn, out.iter().any(is_changes)).map(|line| (end, line)));
     keep_order(out)
 }
 
@@ -273,7 +274,8 @@ fn edit(row: &EntryRow, facts: &Facts<'_>) -> Option<(PathBuf, String, usize, us
 
 /// The files a settled turn edited or wrote, each with its +/−, as its
 /// diff summary, but those git leaves out (`.context/` and the rest it
-/// ignores); `None` when it changed nothing else.
+/// ignores); `None` when it changed nothing else. Reads the entries of
+/// `group` for `turn` and the current fold state and ignored files in `facts`.
 fn changes(group: &[(usize, &EntryRow)], facts: &Facts<'_>, turn: u32) -> Option<Line> {
     let mut files: Vec<(PathBuf, String, usize, usize)> = Vec::new();
     for (_, row) in group {
@@ -291,11 +293,28 @@ fn changes(group: &[(usize, &EntryRow)], facts: &Facts<'_>, turn: u32) -> Option
             None => files.push((file, shown, added, removed)),
         }
     }
+    files.sort_unstable_by(|left, right| {
+        Reverse(left.2 + left.3)
+            .cmp(&Reverse(right.2 + right.3))
+            .then_with(|| left.1.cmp(&right.1))
+    });
     (!files.is_empty()).then(|| {
+        let prompt = group
+            .iter()
+            .find(|(_, row)| matches!(row.entry.kind, EntryKind::UserPrompt { .. }));
+        let restore = prompt.is_some_and(|(_, row)| {
+            matches!(
+                row.entry.kind,
+                EntryKind::UserPrompt {
+                    checkpoint: Some(_),
+                    ..
+                }
+            )
+        });
         Line::new(
             Source::Turn(turn).id(format!("t{turn}")),
-            Entry::Changes(Changes::Diff(
-                files
+            Entry::Changes(Changes::Diff {
+                files: files
                     .into_iter()
                     .map(|(_, path, added, removed)| FileDiff {
                         path: path.into(),
@@ -303,34 +322,11 @@ fn changes(group: &[(usize, &EntryRow)], facts: &Facts<'_>, turn: u32) -> Option
                         removed,
                     })
                     .collect(),
-            )),
-        )
-    })
-}
-
-/// The Checkpoint the turn started with, under what it changed: Restore
-/// puts the Workspace's files back to before it.
-fn checkpoint(first: &EntryRow, turn: u32, changed: bool) -> Option<Line> {
-    let EntryKind::UserPrompt {
-        checkpoint: Some(_),
-        ..
-    } = &first.entry.kind
-    else {
-        return None;
-    };
-    changed.then(|| {
-        Line::new(
-            Source::Turn(turn).id(format!("t{turn}")),
-            Entry::Checkpoint(Checkpoint {
-                label: words::CHECKPOINT.into(),
-                can_restore: true,
+                all: facts.shown_changes.contains(&turn),
+                restore,
             }),
         )
     })
-}
-
-fn is_changes((_, line): &(usize, Line)) -> bool {
-    matches!(line.entry, Entry::Changes(_))
 }
 
 /// `ms` milliseconds, none below zero.

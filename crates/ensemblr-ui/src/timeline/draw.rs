@@ -173,7 +173,6 @@ impl Column {
             Entry::Approval(approval) => approval::approval(self, id, approval, cx),
             Entry::Questions(questions) => questions::questions(self, id, questions, cx),
             Entry::Changes(changes) => changes::changes(self, id, changes, cx),
-            Entry::Checkpoint(checkpoint) => notes::checkpoint(self, id, checkpoint, cx),
             Entry::Notice(notice) => notes::notice(self, id, notice, cx),
             Entry::Failure(failure) => notes::failure(self, id, failure, cx),
             Entry::Loading => lines::loading(cx),

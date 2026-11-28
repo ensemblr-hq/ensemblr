@@ -13,8 +13,10 @@ use ensemblr_core::attachment::AttachmentKind;
 use ensemblr_core::review::DiffSource;
 use ensemblr_core::timeline::{EntryKind, TimelineSeq};
 use ensemblr_ui::probe::Probe as _;
-use ensemblr_ui::timeline::actions::{FilePlace, OnChoice, OnFile, OnLine, WrapFile};
-use ensemblr_ui::timeline::{Actions, Column, FileAction, Id, Preset};
+use ensemblr_ui::timeline::actions::{
+    FilePlace, FilesPress, OnChoice, OnFile, OnFiles, OnLine, WrapFile,
+};
+use ensemblr_ui::timeline::{Actions, Column, Entry, FileAction, Id, Preset};
 use gpui::{
     AnyElement, App, ClipboardItem, InteractiveElement as _, IntoElement as _, ParentElement as _,
     SharedString, StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, div,
@@ -57,6 +59,7 @@ pub(super) fn column(
         recover: Some(recover(timeline, view)),
         act: Some(open_connectors(view)),
         file: Some(file(timeline)),
+        files: Some(toggle_changes(timeline, view)),
         text: Some(text::drawing(timeline.clone())),
         slot: Some(text::slot(timeline.clone())),
         wrap_file: Some(wrap_file(timeline)),
@@ -115,6 +118,42 @@ fn toggle(timeline: &gpui::Entity<SessionTimeline>, id: &Id, _: &mut Window, cx:
         }
         _ => {}
     }
+}
+
+/// Returns the handler for a Turn's diff summary in `timeline`. When the
+/// user folds it from the end, `view` supplies the row to scroll back to.
+fn toggle_changes(
+    timeline: &WeakEntity<SessionTimeline>,
+    view: &WeakEntity<TimelineView>,
+) -> OnFiles {
+    let (timeline, view) = (timeline.clone(), view.clone());
+    Rc::new(move |id, press, _, cx| {
+        let (Some(timeline), Some(Source::Turn(turn))) = (timeline.upgrade(), Source::of(id))
+        else {
+            return;
+        };
+        let row = if press == FilesPress::End && timeline.read(cx).shown_changes().contains(&turn) {
+            view.upgrade().and_then(|view| {
+                let built = &view.read(cx).built;
+                let line = built
+                    .lines
+                    .iter()
+                    .position(|line| line.id == *id && matches!(line.entry, Entry::Changes(_)))?;
+                built.rows.iter().position(|range| range.contains(&line))
+            })
+        } else {
+            None
+        };
+        timeline.update(cx, |timeline, cx| {
+            timeline.toggle_changes(turn, cx);
+            if let Some(row) = row {
+                let top = timeline.list().logical_scroll_top();
+                if row < top.item_ix || (row == top.item_ix && top.offset_in_item > gpui::px(0.)) {
+                    timeline.scroll_to_row(row, cx);
+                }
+            }
+        });
+    })
 }
 
 /// Copies an answer, as its Markdown or as plain text.

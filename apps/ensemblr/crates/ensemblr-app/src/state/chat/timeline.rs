@@ -161,6 +161,8 @@ pub(crate) struct SessionTimeline {
     toggled: HashSet<TimelineSeq>,
     /// The settled turns whose work line was toggled from that.
     toggled_turns: HashSet<u32>,
+    /// The Turns whose diff summaries are expanded.
+    shown_changes: HashSet<u32>,
     /// Counts each change to what the rows show, so a view lays its lines
     /// out again only after one; streamed text alone doesn't count.
     revision: u64,
@@ -332,6 +334,7 @@ impl SessionTimeline {
             tool_calls,
             toggled: HashSet::new(),
             toggled_turns: HashSet::new(),
+            shown_changes: HashSet::new(),
             revision: 0,
             branch: None,
             continue_refused: None,
@@ -480,6 +483,11 @@ impl SessionTimeline {
         &self.toggled_turns
     }
 
+    /// Returns the Turns whose full diff summaries are shown.
+    pub(crate) const fn shown_changes(&self) -> &HashSet<u32> {
+        &self.shown_changes
+    }
+
     /// Whether tool calls show open until toggled.
     pub(crate) fn calls_open(&self) -> bool {
         self.tool_calls == ToolCalls::Expanded
@@ -510,13 +518,31 @@ impl SessionTimeline {
         cx.notify();
     }
 
-    /// Expands or collapses the row of `seq`.
+    /// Toggles the diff summary of `turn`, remeasures its row and notifies `cx`.
+    pub(crate) fn toggle_changes(&mut self, turn: u32, cx: &mut Context<'_, Self>) {
+        if !self.shown_changes.remove(&turn) {
+            self.shown_changes.insert(turn);
+        }
+        let index = self
+            .rows()
+            .iter()
+            .rposition(|row| matches!(row, Row::Entry(entry) if entry.entry.turn == turn));
+        self.row_toggled(index, cx);
+    }
+
+    /// Expands or collapses the row of `seq` and notifies `cx`.
     pub(crate) fn toggle(&mut self, seq: TimelineSeq, cx: &mut Context<'_, Self>) {
         if !self.toggled.remove(&seq) {
             self.toggled.insert(seq);
         }
+        self.row_toggled(self.row_index(seq), cx);
+    }
+
+    /// Revises the timeline, remeasures the toggled row at `index` if loaded,
+    /// and notifies the observers in `cx`.
+    fn row_toggled(&mut self, index: Option<usize>, cx: &mut Context<'_, Self>) {
         self.revision += 1;
-        if let Some(index) = self.row_index(seq) {
+        if let Some(index) = index {
             self.list.remeasure_items(index..index + 1);
         }
         cx.notify();

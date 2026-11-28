@@ -30,9 +30,6 @@ chat-timeline-subagent-at-work = 子代理程式處理中
 # The working row, when nothing says more.
 chat-timeline-working = 處理中
 
-# A settled turn's Checkpoint, under what it changed.
-chat-timeline-checkpoint = 本輪前的檢查點
-
 # A prompt's menu item and button.
 chat-timeline-branch = 從這裡建立分支
 

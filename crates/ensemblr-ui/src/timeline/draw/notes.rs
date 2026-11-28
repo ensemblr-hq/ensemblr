@@ -1,5 +1,5 @@
 //! The column's quieter entries: thinking, a notice between two hairlines,
-//! a checkpoint, a failure with only the recoveries it earns, and the line
+//! a failure with only the recoveries it earns, and the line
 //! under a prompt that wasn't sent.
 
 use crate::probe::Probe as _;
@@ -24,8 +24,8 @@ use crate::status_mark::{self as marks, Shape, Tone};
 use crate::timeline::actions::OnChoice;
 use crate::timeline::actions::TextPart;
 use crate::timeline::model::{
-    Checkpoint, ChoiceStyle, ContinueSwitch, Detail, Failure, Id, MenuChoice, Notice, Recovery,
-    SLOT_ID, Thinking,
+    ChoiceStyle, ContinueSwitch, Detail, Failure, Id, MenuChoice, Notice, Recovery, SLOT_ID,
+    Thinking,
 };
 
 /// The choice id the Continue at reset switch hands to `recover` when it
@@ -209,36 +209,6 @@ fn disclosure_body(id: &Id, detail: &Detail, cx: &App) -> AnyElement {
                 .map(|status| frame::figure(status, cx)),
         )
         .into_any_element()
-}
-
-/// A checkpoint: a notice line with Restore.
-pub(super) fn checkpoint(
-    column: &Column,
-    id: &Id,
-    checkpoint: &Checkpoint,
-    cx: &App,
-) -> AnyElement {
-    let restore = column
-        .actions
-        .restore
-        .clone()
-        .filter(|_| checkpoint.can_restore)
-        .map(|restore| {
-            let id = id.clone();
-            Button::new(frame::element_id("restore", &id))
-                .link()
-                .dense()
-                .label(words::RESTORE)
-                .on_click(move |_, window, cx| restore(&id, window, cx))
-        });
-    ruled(
-        h_flex()
-            .min_w_0()
-            .gap_2()
-            .child(checkpoint.label.clone())
-            .children(restore),
-        cx,
-    )
 }
 
 /// `middle` between two hairlines, in small secondary text.

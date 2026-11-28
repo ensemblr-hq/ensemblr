@@ -25,7 +25,7 @@ use crate::type_ramp::TypeRamp as _;
 pub(super) fn changes(column: &Column, id: &Id, changes: &Changes, cx: &mut App) -> AnyElement {
     match changes {
         Changes::Files { tally, tiles, all } => files(column, id, (tally, tiles), *all, cx),
-        Changes::Diff(files) => diff_summary(column, id, files, cx),
+        Changes::Diff { files, .. } => diff_summary(column, id, files, cx),
     }
 }
 

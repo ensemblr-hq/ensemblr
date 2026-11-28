@@ -30,9 +30,6 @@ chat-timeline-subagent-at-work = Работает суб-агент
 # The working row, when nothing says more.
 chat-timeline-working = Работает
 
-# A settled turn's Checkpoint, under what it changed.
-chat-timeline-checkpoint = Контрольная точка перед этим ходом
-
 # A prompt's menu item and button.
 chat-timeline-branch = Создать ветку отсюда
 

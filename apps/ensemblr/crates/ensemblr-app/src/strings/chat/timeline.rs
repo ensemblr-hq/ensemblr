@@ -47,9 +47,6 @@ pub(crate) fn tests_failed(failed: usize) -> String {
     tr_with("chat-timeline-tests-failed", &[("count", failed.into())])
 }
 
-/// A settled turn's Checkpoint, under what it changed.
-pub(crate) const CHECKPOINT: Msg = msg("chat-timeline-checkpoint");
-
 /// A prompt's menu item and button.
 pub(crate) const BRANCH: Msg = msg("chat-timeline-branch");
 /// The right click menu's items.

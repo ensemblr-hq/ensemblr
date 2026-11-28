@@ -30,9 +30,6 @@ chat-timeline-subagent-at-work = サブエージェントが作業中
 # The working row, when nothing says more.
 chat-timeline-working = 作業中
 
-# A settled turn's Checkpoint, under what it changed.
-chat-timeline-checkpoint = このターン前のチェックポイント
-
 # A prompt's menu item and button.
 chat-timeline-branch = ここから分岐
 
