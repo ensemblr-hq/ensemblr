@@ -3,6 +3,7 @@
 //! reads, and what the tabs keep meanwhile.
 
 mod close;
+mod connectors;
 mod create_from;
 mod drag;
 mod queue;

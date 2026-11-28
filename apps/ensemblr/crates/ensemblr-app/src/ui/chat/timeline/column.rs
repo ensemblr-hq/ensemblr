@@ -27,6 +27,7 @@ use crate::model::chat::timeline::lines::Source;
 use crate::state::chat::timeline::SessionTimeline;
 use crate::state::review::Preview;
 use crate::ui::agent::files::{self, RestorePoint};
+use crate::ui::chat::view::{ChatTabsView, send_recover};
 use crate::ui::main_window::MainWindow;
 
 /// How long a copied answer's Copy shows its check.
@@ -53,15 +54,8 @@ pub(super) fn column(
             }
         })),
         restore: Some(on(timeline, restore)),
-        recover: Some(recover(timeline)),
-        act: Some(Rc::new(|_, window, cx| {
-            let connectors = Recover {
-                recovery: Recovery::OpenConnectors,
-                turn: 0,
-                echo: None,
-            };
-            window.dispatch_action(Box::new(connectors), cx);
-        })),
+        recover: Some(recover(timeline, view)),
+        act: Some(open_connectors(view)),
         file: Some(file(timeline)),
         text: Some(text::drawing(timeline.clone())),
         slot: Some(text::slot(timeline.clone())),
@@ -69,6 +63,26 @@ pub(super) fn column(
         ..Actions::default()
     };
     Column::new(Preset::ensemblr(), actions)
+}
+
+/// A notice's Open Connectors: opens the Connectors panel of the chat tabs
+/// showing `view`.
+fn open_connectors(view: &WeakEntity<TimelineView>) -> OnLine {
+    let view = view.clone();
+    Rc::new(move |_: &Id, window: &mut Window, cx: &mut App| {
+        let recover = Recover {
+            recovery: Recovery::OpenConnectors,
+            turn: 0,
+            echo: None,
+        };
+        send_recover(chat_of(&view, cx).as_ref(), recover, window, cx);
+    })
+}
+
+/// The chat tabs showing `view`, while both are there.
+fn chat_of(view: &WeakEntity<TimelineView>, cx: &App) -> Option<WeakEntity<ChatTabsView>> {
+    view.upgrade()
+        .and_then(|view| view.read(cx).chat().cloned())
 }
 
 /// Opens or folds an opened image read's raw Details, in `view`.
@@ -156,11 +170,12 @@ fn restore(timeline: &gpui::Entity<SessionTimeline>, id: &Id, window: &mut Windo
     }
 }
 
-/// A failure's recovery: Continue, Retry and Edit prompt go to the
-/// composer as `Recover`; a Permission mode picked from the menu is set
-/// through `AppState`.
-fn recover(timeline: &WeakEntity<SessionTimeline>) -> OnChoice {
-    let timeline = timeline.clone();
+/// A failure's recovery in `timeline`, shown in `view`: Continue, Retry and
+/// Edit prompt go to the composer as `Recover`, through the chat tabs
+/// showing `view`; a Permission mode picked from the menu is set through
+/// `AppState`.
+fn recover(timeline: &WeakEntity<SessionTimeline>, view: &WeakEntity<TimelineView>) -> OnChoice {
+    let (timeline, view) = (timeline.clone(), view.clone());
     Rc::new(
         move |id: &Id, choice: &SharedString, window: &mut Window, cx: &mut App| {
             if let (Some(Source::Pending(echo)), Some(recovery)) =
@@ -172,7 +187,7 @@ fn recover(timeline: &WeakEntity<SessionTimeline>) -> OnChoice {
                     turn: 0,
                     echo,
                 };
-                window.dispatch_action(Box::new(recover), cx);
+                send_recover(chat_of(&view, cx).as_ref(), recover, window, cx);
                 return;
             }
             let (Some(timeline), Some(Source::Entry(seq))) = (timeline.upgrade(), Source::of(id))
@@ -206,7 +221,7 @@ fn recover(timeline: &WeakEntity<SessionTimeline>) -> OnChoice {
                     turn,
                     echo: None,
                 };
-                window.dispatch_action(Box::new(recover), cx);
+                send_recover(chat_of(&view, cx).as_ref(), recover, window, cx);
             }
         },
     )

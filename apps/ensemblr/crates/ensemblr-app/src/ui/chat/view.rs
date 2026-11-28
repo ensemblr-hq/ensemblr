@@ -23,6 +23,7 @@
 //! goes, so a preview tab behind holds no rows.
 
 mod recovery;
+pub(crate) use recovery::send as send_recover;
 mod run;
 
 use std::collections::VecDeque;
@@ -384,8 +385,9 @@ impl ChatTabsView {
             return;
         }
         let mut views = Vec::new();
+        let chat = cx.weak_entity();
         let timeline = timeline.map(|timeline| {
-            let view = cx.new(|cx| TimelineView::new(timeline.clone(), cx));
+            let view = cx.new(|cx| TimelineView::new(timeline.clone(), cx).in_chat(chat.clone()));
             let card = {
                 let (app, timeline) = (self.app.clone(), timeline.clone());
                 cx.new(|cx| AttentionCard::new(app, timeline, cx))
@@ -583,7 +585,9 @@ impl ChatTabsView {
             .timeline
             .as_ref()
             .filter(|_| composer)
-            .map(|(timeline, _, _)| crate::ui::chat::start_problem::block(timeline.clone()));
+            .map(|(timeline, _, _)| {
+                crate::ui::chat::start_problem::block(timeline.clone(), cx.weak_entity())
+            });
         v_flex()
             .relative()
             .size_full()
@@ -623,20 +627,10 @@ impl Render for ChatTabsView {
         self.watch(window, cx);
         self.make_views(window, cx);
         self.make_surface(cx);
-        let root = v_flex().id("chat-tabs").size_full().on_action(cx.listener(
-            |this, recover: &Recover, _, cx| {
-                if this.recover_here(recover, cx) {
-                    return;
-                }
-                if let Some(composer) = this.composer_state(cx) {
-                    let (recovery, turn) = (recover.recovery, recover.turn);
-                    composer.update(cx, |composer, cx| match recover.echo {
-                        Some(echo) => composer.recover_echo(recovery, echo, cx),
-                        None => composer.recover(recovery, turn, cx),
-                    });
-                }
-            },
-        ));
+        let root = v_flex()
+            .id("chat-tabs")
+            .size_full()
+            .on_action(cx.listener(|this, recover: &Recover, _, cx| this.recover(recover, cx)));
         let Some(shown) = self.shown.as_ref() else {
             return root;
         };
