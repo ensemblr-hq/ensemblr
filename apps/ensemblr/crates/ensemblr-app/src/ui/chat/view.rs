@@ -22,6 +22,7 @@
 //! area instead, made when the tab comes to the front and dropped when it
 //! goes, so a preview tab behind holds no rows.
 
+mod recovery;
 mod run;
 
 use std::collections::VecDeque;
@@ -578,6 +579,11 @@ impl ChatTabsView {
             }
             (None, _) => gpui::Empty.into_any_element(),
         };
+        let block = shown
+            .timeline
+            .as_ref()
+            .filter(|_| composer)
+            .map(|(timeline, _, _)| crate::ui::chat::start_problem::block(timeline.clone()));
         v_flex()
             .relative()
             .size_full()
@@ -585,6 +591,7 @@ impl ChatTabsView {
             .probe("chat-timeline")
             // Cached content must stay inside the room above the composer.
             .child(div().relative().flex_1().min_h_0().overflow_hidden().child(inside))
+            .children(block)
             .into_any_element()
     }
 }
@@ -618,6 +625,9 @@ impl Render for ChatTabsView {
         self.make_surface(cx);
         let root = v_flex().id("chat-tabs").size_full().on_action(cx.listener(
             |this, recover: &Recover, _, cx| {
+                if this.recover_here(recover, cx) {
+                    return;
+                }
                 if let Some(composer) = this.composer_state(cx) {
                     let (recovery, turn) = (recover.recovery, recover.turn);
                     composer.update(cx, |composer, cx| match recover.echo {

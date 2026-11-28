@@ -126,6 +126,9 @@ pub(crate) struct ComposerState {
     search: Option<Task<()>>,
     /// Why the last thing asked of it didn't happen, for the error strip.
     problem: Option<SharedString>,
+    /// What the strip adds when the problem is a refused change: the
+    /// Harness's words and whether the model picker is the way out.
+    refusal: Option<Refusal>,
     /// A message is on its way.
     sending: bool,
     catalogue: Option<Catalogue>,
@@ -142,6 +145,16 @@ pub(crate) struct ComposerState {
     listing_commands: bool,
     /// What `#` found and is asking for.
     lookup: issues::IssueLookup,
+}
+
+/// What the problem strip adds to a refused change of a Session's model,
+/// Thinking level or Permission mode.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Refusal {
+    /// The Harness's own words, for the strip's tooltip.
+    pub(crate) detail: Option<SharedString>,
+    /// Whether the strip offers Pick another model.
+    pub(crate) picks_model: bool,
 }
 
 impl std::fmt::Debug for ComposerState {
@@ -197,6 +210,7 @@ impl ComposerState {
             searches: 0,
             search: None,
             problem,
+            refusal: None,
             sending: false,
             catalogue: None,
             summaries: Vec::new(),
@@ -484,8 +498,14 @@ impl ComposerState {
         cx.notify();
     }
 
+    /// What the strip adds to a refused change, if that is the problem.
+    pub(crate) const fn refusal(&self) -> Option<&Refusal> {
+        self.refusal.as_ref()
+    }
+
     /// Forgets the problem the strip shows.
     pub(crate) fn clear_problem(&mut self, cx: &mut Context<'_, Self>) {
+        self.refusal = None;
         if self.problem.take().is_some() {
             cx.notify();
         }
@@ -493,6 +513,7 @@ impl ComposerState {
 
     /// Says `problem` in the strip.
     fn say(&mut self, problem: impl Into<SharedString>, cx: &mut Context<'_, Self>) {
+        self.refusal = None;
         self.problem = Some(problem.into());
         cx.notify();
     }
@@ -522,6 +543,21 @@ impl ComposerState {
     /// Says `problem` in the strip above the field, for the snapshots.
     pub(crate) fn show_problem(&mut self, problem: &'static str, cx: &mut Context<'_, Self>) {
         self.say(problem, cx);
+    }
+
+    /// Says a refused change in the strip as the daemon's refusal would,
+    /// for the snapshots.
+    pub(crate) fn show_refusal(
+        &mut self,
+        (problem, detail): (&'static str, Option<&'static str>),
+        picks_model: bool,
+        cx: &mut Context<'_, Self>,
+    ) {
+        self.say(problem, cx);
+        self.refusal = Some(Refusal {
+            detail: detail.map(SharedString::from),
+            picks_model,
+        });
     }
 
     /// Opens `popup` as it is, for the snapshots, which have no daemon to

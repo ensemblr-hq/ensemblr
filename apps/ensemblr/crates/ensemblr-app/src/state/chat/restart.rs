@@ -36,4 +36,23 @@ impl SessionTimeline {
         })
         .detach();
     }
+
+    /// Asks the daemon to stop `timeline`'s Session's turn, for the Not
+    /// responding popover's Stop. A refusal is told in a toast on `window`.
+    pub(crate) fn stop_turn(timeline: &Entity<Self>, window: AnyWindowHandle, cx: &mut App) {
+        let request = timeline.read_with(cx, |timeline, _| {
+            Some((timeline.client.clone()?, timeline.io.clone()?, timeline.session))
+        });
+        let Some((client, io, session)) = request else {
+            return;
+        };
+        let stopping = io.run(async move { client.interrupt_session(session).await });
+        cx.spawn(async move |cx| {
+            if let Some(Err(error)) = stopping.await {
+                tracing::warn!(%error, "stopping a Session's turn failed");
+                cx.update(|cx| toast::push(window, toast::refusal(&error), cx));
+            }
+        })
+        .detach();
+    }
 }

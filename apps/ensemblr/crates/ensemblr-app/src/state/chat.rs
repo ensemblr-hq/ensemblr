@@ -18,5 +18,6 @@ pub(crate) mod composer;
 pub(crate) mod pictures;
 pub(crate) mod render_cache;
 mod restart;
+pub(crate) mod new_session;
 pub(crate) mod tabs;
 pub(crate) mod timeline;

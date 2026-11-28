@@ -13,6 +13,8 @@ pub(crate) enum ActivityPopover {
     Background,
     Goal,
     GoalEditor,
+    /// The live status's popover: Retrying, Compacting, Not responding.
+    Status,
 }
 
 /// A stop requested from this chat and its local outcome.

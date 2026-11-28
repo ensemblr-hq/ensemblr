@@ -227,7 +227,7 @@ fn cut_output() -> BackgroundOutput {
 
 /// The Main window with `activity` on its open Session; `then` sets the
 /// timeline's popover up.
-fn window_with(
+pub(super) fn window_with(
     activity: SessionActivity,
     chrome: Chrome,
     window: &mut Window,
