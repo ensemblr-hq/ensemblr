@@ -12,7 +12,7 @@ use gpui::{
     relative,
 };
 use gpui_component::button::Button;
-use gpui_component::{ActiveTheme as _, Icon, IconName, h_flex, v_flex};
+use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex, v_flex};
 
 use super::grid::Grid;
 use super::tiles::{self, ChipFill, GAP};
@@ -374,7 +374,7 @@ fn restore_button(column: &Column, id: &Id, cx: &App) -> Option<AnyElement> {
         .gap_1()
         .text_color(muted)
         .group_hover(group.clone(), move |style| style.text_color(ink))
-        .child(Icon::new(IconName::Undo2).size(px(crate::icon_size::META)))
+        .child(Icon::new(IconName::Undo2).xsmall())
         .child(words::RESTORE);
     let button = quiet(
         Button::new(frame::element_id("restore", id))
