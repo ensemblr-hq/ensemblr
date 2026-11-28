@@ -12,24 +12,21 @@ use ensemblr_harness::{
 use serde_json::Value;
 use tokio::time::Instant;
 
-use super::{Output, Translator, Turn, build, limits, text};
+use super::{Output, Translator, build, limits, text};
 
 use crate::wire::RpcError;
 
 impl Translator {
-    /// Flushes the held answer and pending final error at EOF, discarding queued prompts.
+    /// Returns the held answer and pending failure at the end of the stream, discarding queued prompts.
     pub(crate) fn ended(&mut self) -> Vec<Output> {
         self.waiting.clear();
-        let outputs = self.finish_final_error();
-        if matches!(self.turn, Turn::Settled) {
-            self.turn = Turn::Idle;
-        }
-        if !outputs.is_empty() {
-            return outputs;
-        }
         collect(|out| {
             self.flush(out);
-            self.close_open("Codex stopped before this call finished.", out);
+            if self.final_error.is_some() {
+                self.emit_turn_result("failed", &Value::Null, out);
+            } else {
+                self.close_open("Codex stopped before this call finished.", out);
+            }
         })
     }
 
@@ -38,20 +35,7 @@ impl Translator {
         self.final_error.as_ref().map(|error| error.deadline)
     }
 
-    /// Publishes the pending failure and result while retaining the turn slot.
-    pub(crate) fn finish_final_error(&mut self) -> Vec<Output> {
-        if self.final_error.is_none() {
-            return Vec::new();
-        }
-        collect(|out| {
-            self.flush(out);
-            self.emit_turn_result("failed", &Value::Null, out);
-            self.turn = Turn::Settled;
-        })
-    }
-
     /// Ends the turn named in `params`, appending its outcome and any queued send to `out`.
-    /// A late completion releases the slot without changing the published outcome or its queue.
     pub(super) fn turn_completed(&mut self, params: &Value, out: &mut Vec<Output>) {
         let turn = params.get("turn").unwrap_or(&Value::Null);
         let id = turn.get("id").and_then(Value::as_str);
@@ -59,10 +43,7 @@ impl Translator {
         let Some(id) = id else {
             return;
         };
-        if matches!(self.turn, Turn::Settled) && Some(id) == self.previous_turn.as_deref() {
-            self.turn = Turn::Idle;
-            self.after_turn(false, out);
-        } else if Some(id) == self.turn.id() {
+        if Some(id) == self.turn.id() {
             self.emit_turn_result(status, turn, out);
             self.after_turn(status == "interrupted", out);
         }

@@ -272,7 +272,7 @@ struct Started {
 /// Why the actor's loop ended.
 enum Ending {
     /// The Harness exited.
-    Exited,
+    Exited { after_grace: bool },
     /// The daemon closed the Session.
     Closed(oneshot::Sender<()>),
     /// The user restarted the Harness.
@@ -287,8 +287,10 @@ enum Ending {
 impl Actor {
     /// Runs the Session until its commands or Harness end, then reaps the process.
     /// The select can cancel a read safely: the Harness only yields an event when it is ready.
+    /// A grace-settled Codex Result ends the stream before another command can start a turn.
     async fn run(mut self, mut commands: mpsc::Receiver<Command>) {
         let ending = loop {
+            let mut grace_result = false;
             tokio::select! {
                 command = commands.recv() => match command {
                     Some(Command::Close { done }) => break Ending::Closed(done),
@@ -300,8 +302,12 @@ impl Actor {
                     None => break Ending::Dropped,
                 },
                 event = self.session.next_event() => match event {
-                    Some(event) => self.event(event).await,
-                    None => break Ending::Exited,
+                    Some(event) => {
+                        grace_result = matches!(&event, Event::Result(_))
+                            && self.retired_after_grace();
+                        self.event(event).await;
+                    }
+                    None => break Ending::Exited { after_grace: false },
                 },
                 () = until(self.status.deadline()) => self.silence_expired(),
                 () = until(self.activity.deadline) => self.publish_activity(),
@@ -319,8 +325,16 @@ impl Actor {
             if self.retiring && !self.out.turn_open {
                 break Ending::Dropped;
             }
+            if grace_result {
+                break Ending::Exited { after_grace: true };
+            }
         };
         self.finish(ending).await;
+    }
+
+    /// Whether the current process must retire after the Codex grace result.
+    fn retired_after_grace(&self) -> bool {
+        matches!(&self.session, HarnessSession::Codex(session) if session.retired_after_grace())
     }
 }
 
@@ -821,7 +835,11 @@ impl Actor {
         ) {
             super::harnesses::reprobe(&self.out.shared, self.out.harness);
         }
-        if self.gate.closing || self.retiring || self.start_pending_clear().await {
+        if self.gate.closing
+            || self.retiring
+            || self.retired_after_grace()
+            || self.start_pending_clear().await
+        {
             return;
         }
         if matches!(self.out.state, SessionState::Failed { .. }) {

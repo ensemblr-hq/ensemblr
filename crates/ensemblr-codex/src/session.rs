@@ -600,6 +600,8 @@ pub struct CodexSession {
     incoming: mpsc::UnboundedReceiver<Incoming>,
     /// Events translated and not handed on yet.
     ready: VecDeque<Event>,
+    /// Grace expired, so this process must be terminated once its final events are delivered.
+    retired: bool,
     translator: Translator,
     waiting: Arc<Mutex<Waiting>>,
     stdout_reader: JoinHandle<()>,
@@ -612,6 +614,12 @@ pub struct CodexSession {
 }
 
 impl CodexSession {
+    /// Whether grace settled the final turn and the stream ends after its result.
+    #[must_use]
+    pub const fn retired_after_grace(&self) -> bool {
+        self.retired
+    }
+
     /// Attaches the Session id and translator to the spawned process and its stdout.
     fn attach(
         process: HarnessProcess,
@@ -627,6 +635,7 @@ impl CodexSession {
             stdout_reader: tokio::spawn(pipes::read_stdout(stdout, incoming, Arc::clone(&waiting))),
             incoming: received,
             ready: VecDeque::new(),
+            retired: false,
             translator,
             waiting,
             options: SessionOptions::default(),
@@ -771,11 +780,14 @@ impl Session for CodexSession {
         self.session_id
     }
 
-    /// Returns the next translated event, polling terminal and final-error deadlines while live.
+    /// Returns the next translated event, ending the stream after a grace settlement.
     async fn next_event(&mut self) -> Option<Event> {
         loop {
             if let Some(event) = self.ready.pop_front() {
                 return Some(event);
+            }
+            if self.retired {
+                return None;
             }
             let deadline = self.translator.final_error_deadline();
             let outputs = if deadline.is_some_and(|deadline| deadline <= time::Instant::now()) {
@@ -944,9 +956,14 @@ impl Session for CodexSession {
         self.process.has_exited()
     }
 
-    /// App-server ends when its stdin does.
+    /// Reaps app-server after closing stdin, or terminates its group after grace expired.
+    /// Returns the process exit and retained stderr, or a wait error.
     async fn stop(mut self) -> Result<Exit, SessionError> {
-        self.process.stop().await
+        if self.retired {
+            self.process.terminate().await
+        } else {
+            self.process.stop().await
+        }
     }
 
     async fn terminate(mut self) -> Result<Exit, SessionError> {
