@@ -44,7 +44,7 @@ impl Actor {
         self.fail_pending_clear();
         self.clear_status();
         match ending {
-            Ending::Exited => self.lost_activity(),
+            Ending::Exited { .. } => self.lost_activity(),
             Ending::Restarted(_) => self.interrupted_by_restart().await,
             Ending::Finished(_) => self.out.disarm_reset(),
             Ending::Closed(_) | Ending::Dropped => {}
@@ -106,7 +106,7 @@ impl Publisher {
     /// Publishes the settled state for `ending` and reports any stop error.
     async fn finish(&mut self, ending: Ending, stopped: Result<Exit, SessionError>) {
         match ending {
-            Ending::Exited => self.exited(stopped).await,
+            Ending::Exited { after_grace } => self.exited(stopped, after_grace).await,
             Ending::Closed(done) => {
                 self.ended();
                 let _gone = done.send(());
@@ -136,8 +136,9 @@ impl Publisher {
     }
 
     /// Publishes the Session after EOF using the exit information in
-    /// `stopped`. A settled failure keeps its timeline row and reset eligibility.
-    async fn exited(&mut self, stopped: Result<Exit, SessionError>) {
+    /// `stopped`. A grace retirement (`after_grace`) keeps the outcome already
+    /// published. A settled failure also keeps its reset eligibility.
+    async fn exited(&mut self, stopped: Result<Exit, SessionError>, after_grace: bool) {
         let settled_failure = self.failed_turn == Some(self.turn)
             && matches!(self.state, SessionState::Failed { .. });
         if !settled_failure {
@@ -157,7 +158,7 @@ impl Publisher {
                 (None, None)
             }
         };
-        if settled_failure {
+        if after_grace || settled_failure {
             self.feed.end_turn();
         } else {
             let failure = TurnFailure::Crash { exit };
@@ -228,10 +229,13 @@ mod tests {
             out.turn = turn;
             out.turn_open = open;
             out.failed_turn = failed_turn;
-            out.exited(Ok(Exit {
-                code: Some(17),
-                stderr: "process exited".to_owned(),
-            }))
+            out.exited(
+                Ok(Exit {
+                    code: Some(17),
+                    stderr: "process exited".to_owned(),
+                }),
+                false,
+            )
             .await;
 
             assert_eq!(
@@ -250,6 +254,26 @@ mod tests {
         }
     }
 
+    /// Retiring after grace preserves an answered turn whose late limit left it Idle.
+    #[tokio::test]
+    async fn grace_retirement_preserves_an_answered_turn() {
+        let fixture = Fixture::new().await;
+        let mut out = publisher(&fixture, SessionState::Idle);
+        out.exited(
+            Ok(Exit {
+                code: None,
+                stderr: String::new(),
+            }),
+            true,
+        )
+        .await;
+        assert_eq!(out.feed.summary().state, SessionState::Idle);
+        assert_eq!(
+            failures(&out).await,
+            [] as [(TurnFailure, Option<FailureDetail>); 0]
+        );
+    }
+
     /// A crash masks a split secret even when its first half lies outside the raw stderr tail.
     #[tokio::test]
     async fn a_crash_detail_masks_a_split_secret_before_capping_stderr() {
@@ -266,10 +290,13 @@ mod tests {
             .redaction
             .remember(fixture.workspace, &[("API_KEY".to_owned(), secret)]);
         let filler = "x".repeat(DETAIL_MAX - suffix.len());
-        out.exited(Ok(Exit {
-            code: Some(17),
-            stderr: format!("exit: {prefix}\x1b[31m{suffix}{filler}"),
-        }))
+        out.exited(
+            Ok(Exit {
+                code: Some(17),
+                stderr: format!("exit: {prefix}\x1b[31m{suffix}{filler}"),
+            }),
+            false,
+        )
         .await;
 
         let rows = failures(&out).await;

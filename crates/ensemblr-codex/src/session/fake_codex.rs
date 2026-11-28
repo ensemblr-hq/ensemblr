@@ -97,6 +97,10 @@ while IFS= read -r line; do
         if [ -f "$here/final-error" ]; then
             printf '{{"method":"error","params":{{"threadId":"%s","turnId":"t2","willRetry":false,"error":{{"message":"request failed","codexErrorInfo":"badRequest"}}}}}}\n' "$thread"
         fi ;;
+    mcpServerStatus/list)
+        if [ -f "$here/late-completion" ]; then
+            printf '{{"method":"turn/completed","params":{{"threadId":"%s","turn":{{"id":"t2","status":"failed"}}}}}}\n' "$thread"
+        fi ;;
     thread/backgroundTerminals/list)
         case "$line" in
         *'"cursor":"next"'*)
@@ -263,9 +267,46 @@ async fn next_matching(session: &mut impl Session, matches: impl Fn(&Event) -> b
     .expect("codex did not report activity")
 }
 
-/// Checks that the Session delivers the native failure and result when the live server omits completion.
+/// Checks that a retry reaches a fresh process after grace when the old one omits completion.
 #[tokio::test]
-async fn a_final_error_completes_even_when_the_server_stays_open() {
+async fn grace_settlement_retires_codex_before_the_next_send() {
+    let directory = tempfile::tempdir().unwrap();
+    fs::write(directory.path().join("final-error"), "").unwrap();
+    let backend = CodexBackend::new(fake_codex(directory.path()));
+    let settings = SpawnSettings::new(directory.path());
+    let mut session = backend
+        .start(&settings, SessionStart::new_session())
+        .await
+        .unwrap();
+
+    await_grace_result(&mut session).await;
+    assert!(matches!(
+        session.send_user_message("retry").await,
+        Err(SessionError::Exited)
+    ));
+    assert!(
+        tokio::time::timeout(Duration::from_secs(2), session.next_event())
+            .await
+            .expect("grace did not end the event stream")
+            .is_none()
+    );
+    session.stop().await.unwrap();
+
+    fs::remove_file(directory.path().join("final-error")).unwrap();
+    let mut resumed = backend
+        .start(&settings, SessionStart::Resume(THREAD.parse().unwrap()))
+        .await
+        .unwrap();
+    resumed.send_user_message("retry").await.unwrap();
+    assert_eq!(text(&next_replay(&mut resumed).await), Some("retry"));
+    assert_eq!(sent(directory.path(), "thread/resume").len(), 1);
+    assert_eq!(sent(directory.path(), "turn/start").len(), 2);
+    resumed.stop().await.unwrap();
+}
+
+/// Checks that Stop after grace cannot leave a prompt to start on a late completion.
+#[tokio::test]
+async fn grace_settlement_leaves_no_prompt_to_start_after_stop() {
     let directory = tempfile::tempdir().unwrap();
     fs::write(directory.path().join("final-error"), "").unwrap();
     let backend = CodexBackend::new(fake_codex(directory.path()));
@@ -277,14 +318,30 @@ async fn a_final_error_completes_even_when_the_server_stays_open() {
         .await
         .unwrap();
 
+    await_grace_result(&mut session).await;
+    let send = session.send_user_message("stop this prompt").await;
+    session.interrupt().await.unwrap();
+    fs::write(directory.path().join("late-completion"), "").unwrap();
+    if let Ok(pending) = session.request_mcp_status() {
+        pending.await.unwrap();
+    }
+    let next = tokio::time::timeout(Duration::from_secs(3), session.next_event())
+        .await
+        .expect("grace did not end the event stream");
+    assert!(next.is_none(), "a prompt ran after Stop: {next:?}");
+    assert!(matches!(send, Err(SessionError::Exited)));
+    assert_eq!(sent(directory.path(), "turn/start").len(), 1);
+    session.stop().await.unwrap();
+}
+
+/// Sends a prompt to the fake session and waits for its classified grace outcome.
+async fn await_grace_result(session: &mut impl Session) {
     session.send_user_message("hello").await.unwrap();
-    let failure = next_matching(&mut session, |event| matches!(event, Event::Failure(_))).await;
+    let failure = next_matching(session, |event| matches!(event, Event::Failure(_))).await;
     assert!(matches!(failure, Event::Failure(failure)
         if failure.kind == ensemblr_harness::FailureKind::InvalidRequest
         && failure.text.as_deref() == Some("request failed")));
     assert!(matches!(session.next_event().await, Some(Event::Result(result)) if result.is_error));
-    assert!(!session.has_exited());
-    session.stop().await.unwrap();
 }
 
 /// Confirms the start lookup and each user-origin goal mutation through the Session API.

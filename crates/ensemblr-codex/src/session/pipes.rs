@@ -114,8 +114,8 @@ impl CodexSession {
         }
     }
 
-    /// Handles the frames already queued when grace expires, then returns any fallback outcome.
-    /// The snapshot bounds the work even while more notifications arrive.
+    /// Processes the frames queued when grace expires, then returns any fallback outcome.
+    /// Without a completion, closes the stream to late frames and new requests.
     pub(super) fn finish_received_before_grace(&mut self) -> Vec<Output> {
         for _ in 0..self.incoming.len() {
             let Ok(incoming) = self.incoming.try_recv() else {
@@ -127,10 +127,10 @@ impl CodexSession {
                 return Vec::new();
             }
         }
-        if self.incoming.is_closed() && self.incoming.is_empty() {
-            self.translator.ended()
-        } else {
-            self.translator.finish_final_error()
-        }
+        self.retired = true;
+        close(&self.waiting);
+        self.incoming.close();
+        self.stdout_reader.abort();
+        self.translator.ended()
     }
 }
