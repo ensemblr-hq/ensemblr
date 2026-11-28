@@ -48,8 +48,8 @@ use std::time::Duration;
 
 use ensemblr_base::ThinkingLevel;
 use ensemblr_harness::{
-    AssistantMessage, BRANCH_POINT, Event, FailureKind, HarnessFailure, McpServer,
-    PermissionDecision, PermissionRequestId, RequestIds, SessionError, Turns, collect, try_collect,
+    AssistantMessage, BRANCH_POINT, Event, HarnessFailure, McpServer, PermissionDecision,
+    PermissionRequestId, RequestIds, SessionError, Turns, try_collect,
 };
 use serde_json::{Value, json};
 use tokio::time::Instant;
@@ -438,35 +438,6 @@ impl Translator {
         }
     }
 
-    /// Flushes the held answer, closes open calls and completes a pending
-    /// final error when Codex's output ends.
-    pub(crate) fn ended(&mut self) -> Vec<Output> {
-        if self.final_error.is_some() {
-            self.waiting.clear();
-            return self.finish_final_error();
-        }
-        collect(|out| {
-            self.flush(out);
-            self.close_open("Codex stopped before this call finished.", out);
-        })
-    }
-
-    /// The deadline for completing a final error without a notification from Codex.
-    pub(crate) fn final_error_deadline(&self) -> Option<Instant> {
-        self.final_error.as_ref().map(|error| error.deadline)
-    }
-
-    /// Completes the pending final error when no completion arrives by the deadline or EOF.
-    pub(crate) fn finish_final_error(&mut self) -> Vec<Output> {
-        if self.final_error.is_none() {
-            return Vec::new();
-        }
-        collect(|out| {
-            self.flush(out);
-            self.finish_turn("failed", &Value::Null, out);
-        })
-    }
-
     /// Hands on the held answer.
     fn flush(&mut self, out: &mut Vec<Output>) {
         if let Some(held) = self.held.take() {
@@ -604,83 +575,6 @@ impl Translator {
         {
             out.push(Output::Send(request));
         }
-    }
-
-    /// Ends the active turn if `params` names it, appending its outcome to `out`.
-    fn turn_completed(&mut self, params: &Value, out: &mut Vec<Output>) {
-        let turn = params.get("turn").unwrap_or(&Value::Null);
-        let id = turn.get("id").and_then(Value::as_str);
-        if id.is_some() && id == self.turn.id() {
-            self.finish_turn(text(turn.get("status")), turn, out);
-        }
-    }
-
-    /// Appends the outcome for `status` and completion details `turn` to `out`, then starts queued work.
-    fn finish_turn(&mut self, status: &str, turn: &Value, out: &mut Vec<Output>) {
-        self.close_open("The turn ended before this call finished.", out);
-        self.file_calls.clear();
-        let error = turn
-            .get("error")
-            .filter(|error| !error.is_null())
-            .map(|error| text(error.get("message")).to_owned())
-            .or_else(|| self.final_error.as_ref()?.failure.text.clone());
-        self.complete_failure(status, turn, out);
-        out.push(Output::Event(build::result(
-            &self.thread,
-            build::Ending {
-                completed: status == "completed",
-                error: error.filter(|_| status == "failed"),
-                text: self.final_text.take(),
-                duration_ms: turn.get("durationMs").and_then(Value::as_u64).unwrap_or(0),
-                model: &self.model,
-                window: self.window,
-            },
-        )));
-        self.previous_turn = mem::take(&mut self.turn).id().map(str::to_owned);
-        self.interrupt_wanted = false;
-        self.after_turn(status == "interrupted", out);
-    }
-
-    /// Appends a failure to `out` when `status` calls for one, combining
-    /// any buffered error with the completion details in `turn`.
-    fn complete_failure(&mut self, status: &str, turn: &Value, out: &mut Vec<Output>) {
-        let completed = turn.get("error").unwrap_or(&Value::Null);
-        let failure = match status {
-            "failed" => {
-                let completion = failures::turn_error(completed);
-                let mut failure = match self.final_error.take() {
-                    Some(first) => failures::coalesce(first.failure, completion),
-                    None => completion,
-                };
-                if self.billing_limit
-                    && matches!(failure.kind, FailureKind::RateLimit | FailureKind::Other)
-                {
-                    failure.kind = FailureKind::Billing;
-                }
-                failure
-            }
-            "interrupted" if !self.interrupting => HarnessFailure {
-                kind: FailureKind::Cancelled { by_hook: false },
-                ..failures::turn_error(completed)
-            },
-            _ => return,
-        };
-        self.emit_failure(failure, out);
-    }
-
-    /// Emits the classified failure before any legacy assistant error used by Concierge.
-    fn emit_failure(&self, failure: HarnessFailure, out: &mut Vec<Output>) {
-        let legacy = match failure.kind {
-            FailureKind::NotSignedIn => Some(build::not_signed_in(
-                &self.thread,
-                &self.model,
-                "Codex isn't signed in. Run `codex login`.",
-            )),
-            kind => limits::legacy_error(kind)
-                .map(|kind| build::failed_answer(&self.thread, &self.model, kind)),
-        };
-        out.push(Output::Event(Event::Failure(failure)));
-        out.extend(legacy.map(Output::Event));
     }
 
     /// Fails every call still open, with `why`.
