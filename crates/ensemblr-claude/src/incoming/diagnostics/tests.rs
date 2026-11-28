@@ -250,3 +250,44 @@ fn failed_and_blocking_hooks_report_their_name_and_stderr() {
         );
     }
 }
+
+/// Checks the diagnostics Claude emits after a tool call and a synthetic account-limit answer.
+#[test]
+fn a_result_after_an_account_limit_keeps_its_status_and_specific_failures() {
+    for (limit, expected) in [
+        ("rate_limit", FailureKind::RateLimit),
+        ("billing_error", FailureKind::Billing),
+    ] {
+        for (reason, status, final_kind) in [
+            ("", None, None),
+            ("", Some(429), Some(expected)),
+            ("prompt_too_long", Some(400), Some(FailureKind::ContextFull)),
+        ] {
+            let mut diagnostics = super::Diagnostics::default();
+            let tool = event(&json!({"type":"assistant","message":{"content":[
+                {"type":"tool_use","id":"toolu_1","name":"Read","input":{}}
+            ]}}));
+            assert_eq!(diagnostics.before(&tool).next(), None);
+            let assistant = event(&json!({"type":"assistant","error":limit,"message":{
+                "model":"<synthetic>","content":[{"type":"text","text":"Account limit"}]
+            }}));
+            assert!(matches!(diagnostics.before(&assistant).next(),
+                Some(Event::Failure(failure)) if failure.kind == expected));
+            let result = event(&json!({"type":"result","subtype":"error_during_execution",
+                "is_error":true,"errors":["Account limit"],"terminal_reason":reason,"api_error_status":status}));
+            let kinds = diagnostics.before(&result).map(|event| match event {
+                Event::Failure(failure) => {
+                    assert_eq!(failure.http_status, status);
+                    failure.kind
+                }
+                other => panic!("unexpected diagnostic: {other:?}"),
+            });
+            assert_eq!(
+                kinds.collect::<Vec<_>>(),
+                final_kind.into_iter().collect::<Vec<_>>()
+            );
+            assert!(matches!(diagnostics.before(&result).next(),
+                Some(Event::Failure(failure)) if failure.kind == if reason.is_empty() { FailureKind::Other } else { FailureKind::ContextFull }));
+        }
+    }
+}

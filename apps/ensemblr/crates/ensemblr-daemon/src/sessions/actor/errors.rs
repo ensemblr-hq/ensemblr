@@ -22,11 +22,11 @@ pub(in crate::sessions) fn failure_detail(
     FailureDetail::redacted(source, text, status, &redactor)
 }
 
-/// Applies the current `redact` to detail text, including any secret
+/// Applies the current `redact` to `detail` text, including any secret
 /// exposed only after stripping terminal controls. Keeps its prior cut flag.
 fn refresh_detail(
     redact: &ensemblr_core::terminal::Redactor,
-    detail: FailureDetail,
+    detail: &FailureDetail,
 ) -> Option<FailureDetail> {
     let mut updated =
         FailureDetail::redacted(detail.source, &detail.text, detail.http_status, redact)?;
@@ -59,7 +59,7 @@ impl Publisher {
     /// since the Workspace's known values can change between Harness events.
     pub(super) fn redact_entry_detail(&self, mut kind: EntryKind) -> EntryKind {
         if let EntryKind::Failure { detail, .. } | EntryKind::Notice { detail, .. } = &mut kind
-            && let Some(text) = detail.take()
+            && let Some(text) = detail.as_ref()
         {
             let redact = crate::integrations::workspace_redactor(&self.shared, self.workspace);
             *detail = refresh_detail(&redact, text);

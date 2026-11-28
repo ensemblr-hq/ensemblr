@@ -4,12 +4,14 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use ensemblr_harness::Lines;
+use ensemblr_harness::{Lines, Outbox, Output};
 use serde_json::{Value, json};
 use tokio::process::ChildStdout;
 use tokio::sync::{mpsc, oneshot};
 
 use crate::wire::{self, Incoming, RpcError};
+
+use super::CodexSession;
 
 /// The session's own requests that wait for their answers, by id, shared
 /// with the stdout reader; `None` once stdout has ended and nothing gets
@@ -93,4 +95,42 @@ pub(super) fn close(waiting: &Mutex<Waiting>) {
 
 pub(super) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+impl CodexSession {
+    /// Returns the translated outputs from an inbound frame after handling terminal activity.
+    pub(super) fn received(&mut self, incoming: Incoming) -> Vec<Output> {
+        if self.observe_activity(&incoming) {
+            Vec::new()
+        } else {
+            self.translator.incoming(incoming)
+        }
+    }
+
+    /// Delivers the translated outputs and logs an error if Codex cannot receive a reply.
+    pub(super) fn publish_outputs(&mut self, outputs: Vec<Output>) {
+        if let Err(error) = self.deliver(outputs) {
+            tracing::debug!(%error, "couldn't answer codex");
+        }
+    }
+
+    /// Handles the frames already queued when grace expires, then returns any fallback outcome.
+    /// The snapshot bounds the work even while more notifications arrive.
+    pub(super) fn finish_received_before_grace(&mut self) -> Vec<Output> {
+        for _ in 0..self.incoming.len() {
+            let Ok(incoming) = self.incoming.try_recv() else {
+                break;
+            };
+            let outputs = self.received(incoming);
+            self.publish_outputs(outputs);
+            if self.translator.final_error_deadline().is_none() {
+                return Vec::new();
+            }
+        }
+        if self.incoming.is_closed() && self.incoming.is_empty() {
+            self.translator.ended()
+        } else {
+            self.translator.finish_final_error()
+        }
+    }
 }

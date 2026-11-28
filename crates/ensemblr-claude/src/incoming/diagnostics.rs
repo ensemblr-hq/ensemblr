@@ -7,19 +7,37 @@ use ensemblr_harness::{
 };
 use serde_json::{Map, Value};
 
-/// Holds a generic invalid request until Claude Code can report its precise terminal reason.
+/// Tracks assistant failures that affect the interpretation of a terminal result.
 #[derive(Default)]
 pub(crate) struct Diagnostics {
     invalid_request: Option<HarnessFailure>,
+    account_limit: Option<FailureKind>,
 }
 
 impl Diagnostics {
     /// Returns diagnostics to publish before `event`, in failure precedence order.
     ///
     /// Claude Code can describe a full context window as an invalid request on its
-    /// assistant frame and only name the context limit in the final result.
+    /// assistant frame and only name the context limit in the final result. A
+    /// generic result after an account limit can supply its HTTP status.
     pub(crate) fn before(&mut self, event: &Event) -> impl Iterator<Item = Event> + use<> {
-        let current = diagnostic(event);
+        let mut current = diagnostic(event);
+        if matches!(event, Event::Result(_)) {
+            if let Some(kind) = self.account_limit.take()
+                && let Some(Event::Failure(failure)) = &mut current
+                && failure.kind == FailureKind::Other
+            {
+                if failure.http_status.is_some() {
+                    failure.kind = kind;
+                } else {
+                    current = None;
+                }
+            }
+        } else if let Some(Event::Failure(failure)) = &current
+            && matches!(failure.kind, FailureKind::RateLimit | FailureKind::Billing)
+        {
+            self.account_limit = Some(failure.kind);
+        }
         let (first, second) = match (event, current) {
             (Event::Assistant(_), Some(Event::Failure(failure)))
                 if failure.kind == FailureKind::InvalidRequest

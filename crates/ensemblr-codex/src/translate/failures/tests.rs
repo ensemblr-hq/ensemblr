@@ -424,3 +424,48 @@ fn credit_and_spend_exhaustion_classify_a_failed_turn_without_a_quota_window() {
             if failure.kind == FailureKind::Billing));
     }
 }
+
+/// Checks that a grace result holds all prompts until the matching app-server completion.
+#[test]
+fn grace_settlement_holds_prompts_until_the_matching_completion() {
+    for completion_status in [Some("failed"), Some("interrupted"), None] {
+        let mut translator = attached();
+        start(&mut translator, "t1");
+        assert_eq!(translator.user_message("queued before grace"), []);
+        feed(
+            &mut translator,
+            &json!({"method": "error", "params": {
+                "threadId": THREAD, "turnId": "t1", "willRetry": false,
+                "error": {"message": "request failed", "codexErrorInfo": "badRequest"},
+            }}),
+        );
+        if completion_status == Some("interrupted") {
+            assert!(translator.interrupt().is_some());
+        }
+        let outputs = translator.finish_final_error();
+        assert!(
+            matches!(&outputs[..], [Output::Event(Event::Failure(_)), Output::Event(Event::Result(result))]
+            if result.is_error),
+            "{outputs:?}"
+        );
+        assert_eq!(translator.user_message("queued after grace"), []);
+        let Some(status) = completion_status else {
+            assert_eq!(translator.ended(), []);
+            continue;
+        };
+
+        let completion = |id: &str| {
+            let frame = json!({"method":"turn/completed","params":{"threadId":THREAD,
+                "turn":{"id":id,"status":status}}});
+            wire::parse(&frame.to_string()).unwrap()
+        };
+        assert_eq!(translator.incoming(completion("other")), []);
+        let outputs = translator.incoming(completion("t1"));
+        assert!(
+            matches!(&outputs[..], [Output::Send(frame)] if frame["method"] == "turn/start"
+            && frame["params"]["input"][0]["text"] == "queued before grace\nqueued after grace"),
+            "{outputs:?}"
+        );
+        assert_eq!(translator.incoming(completion("t1")), []);
+    }
+}
