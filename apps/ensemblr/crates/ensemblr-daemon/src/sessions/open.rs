@@ -11,6 +11,7 @@ use ensemblr_base::ThinkingLevel;
 use ensemblr_core::config::spec::SettingId;
 use ensemblr_core::control::{Delegation, Lineage};
 use ensemblr_core::events::WorkspaceEvent;
+use ensemblr_core::failure::{DetailSource, FailureDetail, StartCause};
 use ensemblr_core::followup::SendHow;
 use ensemblr_core::message::{Message, PromptId};
 use ensemblr_core::modes::SessionModes;
@@ -20,10 +21,12 @@ use ensemblr_core::{
     HarnessId, HarnessSessionId, SessionId, SessionRecord, WorkspaceId, WorktreeId,
 };
 use ensemblr_harness::{Session, SessionStart, SpawnSettings, StartError};
-use ensemblr_protocol::{Failure, NewSession, Response, ResumeProblem, SessionState};
+use ensemblr_protocol::{
+    Failure, NewSession, ProblemKind, Response, ResumeProblem, SessionProblem, SessionState,
+};
 use tokio::sync::mpsc;
 
-use super::actor::{self, Command, Spawn};
+use super::actor::{self, Command, Spawn, continue_at::Armed};
 use super::harness::{HarnessBackend, HarnessSession};
 use super::launch::{self, Launch};
 use super::naming;
@@ -261,13 +264,9 @@ async fn begin(
     {
         Ok(session) => session,
         Err(error) => {
-            tracing::warn!(session = %id, harness = harness.word(), %error, "a Harness didn't start");
-            feed.set_state(&shared.live.hub, SessionState::Idle);
-            return Err(Failure::HarnessStartFailed {
-                harness,
-                cause: ensemblr_core::failure::StartCause::Unknown,
-                detail: None,
-            });
+            let failure = start_failed(shared, workspace, harness, &error);
+            show_problem(shared, feed, SessionState::Idle, &failure);
+            return Err(failure);
         }
     };
     if backend.picks_id() {
@@ -287,7 +286,7 @@ async fn begin(
     drop(start_lock);
     if let Some(message) = prompt {
         let how = (SendHow::Auto, prompt_id);
-        deliver(shared, (workspace, id), &commands, message, how).await?;
+        deliver(shared, (workspace, id), &commands, message, how, None).await?;
     }
     Ok(())
 }
@@ -338,18 +337,63 @@ pub(crate) async fn send(
     message: Message,
     how: (SendHow, Option<PromptId>),
 ) -> Result<Response, Failure> {
+    send_message(shared, session, message, how, None).await
+}
+
+/// Delivers the scheduled `message` only if `armed` still owns its reset
+/// when the actor receives the prompt.
+pub(super) async fn send_reset(
+    shared: &Arc<Shared>,
+    session: SessionId,
+    message: Message,
+    armed: Armed,
+) -> Result<Response, Failure> {
+    send_message(shared, session, message, (SendHow::Auto, None), Some(armed)).await
+}
+
+/// Validates and delivers `message` with its follow-up `how`, starting or
+/// resuming the Harness as needed. Automatic prompts supply their ticket.
+async fn send_message(
+    shared: &Arc<Shared>,
+    session: SessionId,
+    message: Message,
+    how: (SendHow, Option<PromptId>),
+    armed: Option<Armed>,
+) -> Result<Response, Failure> {
     checked(&message)?;
+    let one = shared.sessions.reopening(session).await;
     let (workspace, record) = super::recorded(shared, session)?;
-    // A Workspace held for a Move starts no turn (ADR 0194), whoever asks:
-    // the control layer's follow-ups come through here too.
+    if record.closed {
+        return Err(Failure::SessionClosed { session });
+    }
+    if let Some(armed) = armed {
+        actor::continue_at::ticket_owner(shared, session, armed, record.modes.afk)?;
+    }
+    send_checks(shared, workspace, session, record.harness, &message)?;
+    crate::links::settle(shared, session).await;
+    if let Some(armed) = armed {
+        let (_, current) = super::recorded(shared, session)?;
+        actor::continue_at::ticket_owner(shared, session, armed, current.modes.afk)?;
+    }
+    let commands = ensure_running(shared, session).await?;
+    drop(one);
+    let disposition = deliver(shared, (workspace, session), &commands, message, how, armed).await?;
+    Ok(Response::Sent { disposition })
+}
+
+/// Applies the Workspace Move and Plan Mode checks to `session`'s `message`.
+pub(super) fn send_checks(
+    shared: &Shared,
+    workspace: WorkspaceId,
+    session: SessionId,
+    harness: HarnessId,
+    message: &Message,
+) -> Result<(), Failure> {
     shared.state.refuse_if_held(workspace)?;
-    if !actor::activity::bypasses_send_check(record.harness, &message) {
+    if !actor::activity::bypasses_send_check(harness, message) {
         super::modes::check_send(shared, session)?;
     }
-    crate::links::settle(shared, session).await?;
-    let commands = running(shared, session).await?;
-    let disposition = deliver(shared, (workspace, session), &commands, message, how).await?;
-    Ok(Response::Sent { disposition })
+    Ok(())
 }
 
 /// Checks that an agent-authored prompt cannot trigger a user-only goal action.
@@ -388,12 +432,14 @@ async fn deliver(
     commands: &mpsc::Sender<Command>,
     message: Message,
     (how, prompt_id): (SendHow, Option<PromptId>),
+    armed: Option<Armed>,
 ) -> Result<ensemblr_core::followup::Disposition, Failure> {
     naming::first_message(shared, workspace, session, &message.own_words());
     super::command(session, commands, |done| Command::Send {
         message,
         how,
         prompt_id,
+        armed,
         done,
     })
     .await
@@ -409,6 +455,15 @@ pub(super) async fn running(
         return Ok(commands);
     }
     let _one = shared.sessions.reopening(session).await;
+    ensure_running(shared, session).await
+}
+
+/// Gets the actor channel while the caller holds `session`'s start lock,
+/// resuming the Harness if it has stopped.
+async fn ensure_running(
+    shared: &Arc<Shared>,
+    session: SessionId,
+) -> Result<mpsc::Sender<Command>, Failure> {
     if let Some(commands) = shared.sessions.commands(session) {
         return Ok(commands);
     }
@@ -452,10 +507,10 @@ async fn reopen(
     feed.set_state(&shared.live.hub, SessionState::Starting);
     let own = HarnessSessionId::from_uuid(session.uuid());
     let way = opening(&record, own, backend.picks_id());
-    let mut started = match resume(&backend, &settings, way).await {
+    let mut started = match resume(shared, workspace, &backend, &settings, way).await {
         Ok(started) => started,
         Err(failure) => {
-            feed.set_state(&shared.live.hub, before);
+            show_problem(shared, &feed, before, &failure);
             return Err(failure);
         }
     };
@@ -480,6 +535,8 @@ async fn reopen(
 /// `resume_failed`: `not_found` when the Harness has no such conversation,
 /// `refused` otherwise. It never falls back to a new conversation.
 async fn resume(
+    shared: &Arc<Shared>,
+    workspace: WorkspaceId,
     backend: &HarnessBackend,
     settings: &SpawnSettings,
     way: Opening,
@@ -489,28 +546,116 @@ async fn resume(
         Opening::Resume(id) => backend
             .start(settings, SessionStart::Resume(id.to_base()))
             .await
-            .map_err(|error| resume_failed(backend, &error)),
+            .map_err(|error| resume_failed(shared, workspace, backend, &error)),
         Opening::NewElseResume(id) => match backend.start(settings, SessionStart::New(id.to_base())).await {
             Ok(started) => Ok(started),
             Err(new) => backend
                 .start(settings, SessionStart::Resume(id.to_base()))
                 .await
                 .map_err(|resumed| {
-                    tracing::warn!(harness = harness.word(), %new, %resumed, "a Harness started neither new nor resumed");
-                    Failure::HarnessStartFailed { harness, cause: ensemblr_core::failure::StartCause::Unknown, detail: None, }
+                    tracing::warn!(harness = harness.word(), %resumed, "a Harness couldn't resume after a failed start");
+                    start_failed(shared, workspace, harness, &new)
                 }),
         },
         Opening::Fresh => backend
             .start(settings, SessionStart::new_session())
             .await
-            .map_err(|error| {
-                tracing::warn!(harness = harness.word(), %error, "a Harness didn't start");
-                Failure::HarnessStartFailed { harness, cause: ensemblr_core::failure::StartCause::Unknown, detail: None, }
-            }),
+            .map_err(|error| start_failed(shared, workspace, harness, &error)),
     }
 }
 
-fn resume_failed(backend: &HarnessBackend, error: &StartError) -> Failure {
+/// Publishes a failed start or resume on `feed` and restores its prior
+/// state when the start attempt had temporarily changed it.
+fn show_problem(shared: &Shared, feed: &SessionFeed, state: SessionState, failure: &Failure) {
+    let problem = match failure {
+        Failure::HarnessStartFailed { cause, detail, .. } => SessionProblem {
+            kind: ProblemKind::StartFailed { cause: *cause },
+            detail: detail.clone(),
+        },
+        Failure::ResumeFailed { reason, detail, .. } => SessionProblem {
+            kind: ProblemKind::ResumeFailed { reason: *reason },
+            detail: detail.clone(),
+        },
+        _ => return,
+    };
+    feed.update_summary(&shared.live.hub, |summary| {
+        summary.state = state;
+        summary.problem = Some(problem);
+    });
+}
+
+/// Maps a start `error` from `harness`, refreshes readiness where it can
+/// have changed, and returns the failure with redacted Workspace detail.
+pub(super) fn start_failed(
+    shared: &Arc<Shared>,
+    workspace: WorkspaceId,
+    harness: HarnessId,
+    error: &StartError,
+) -> Failure {
+    let cause = start_cause(error);
+    tracing::warn!(harness = harness.word(), %error, ?cause, "a Harness didn't start");
+    reprobe_start(shared, harness, cause);
+    Failure::HarnessStartFailed {
+        harness,
+        cause,
+        detail: start_detail(shared, workspace, error),
+    }
+}
+
+/// The recovery code for a Harness's start `error`.
+fn start_cause(error: &StartError) -> StartCause {
+    match error {
+        StartError::NotLoggedIn => StartCause::NotSignedIn,
+        StartError::WorkingDirectory { .. } | StartError::SessionDirectory { .. } => {
+            StartCause::Directory
+        }
+        StartError::Spawn { .. } => StartCause::Program,
+        StartError::Exited { code, .. } => StartCause::Unready { exit: *code },
+        StartError::Handshake(_) => StartCause::Unready { exit: None },
+        StartError::BranchUnsupported => StartCause::Unknown,
+    }
+}
+
+/// What `error` said before the process was ready, redacted in `workspace`.
+fn start_detail(
+    shared: &Shared,
+    workspace: WorkspaceId,
+    error: &StartError,
+) -> Option<FailureDetail> {
+    let text = match error {
+        StartError::Exited { stderr, .. } => {
+            return actor::errors::failure_detail(
+                shared,
+                workspace,
+                DetailSource::Stderr,
+                stderr,
+                None,
+            );
+        }
+        StartError::Handshake(ensemblr_harness::SessionError::Refused(text)) => text.clone(),
+        StartError::Handshake(source) => source.to_string(),
+        StartError::WorkingDirectory { source, .. }
+        | StartError::SessionDirectory { source, .. }
+        | StartError::Spawn { source, .. } => format!("{error}: {source}"),
+        StartError::NotLoggedIn | StartError::BranchUnsupported => return None,
+    };
+    actor::errors::failure_detail(shared, workspace, DetailSource::Harness, &text, None)
+}
+
+/// Rechecks a Harness after a start failure caused by its sign-in or program.
+fn reprobe_start(shared: &Arc<Shared>, harness: HarnessId, cause: StartCause) {
+    if matches!(cause, StartCause::NotSignedIn | StartCause::Program) {
+        super::harnesses::reprobe(shared, harness);
+    }
+}
+
+/// Maps a resume `error` from `backend` without attempting a new conversation.
+fn resume_failed(
+    shared: &Arc<Shared>,
+    workspace: WorkspaceId,
+    backend: &HarnessBackend,
+    error: &StartError,
+) -> Failure {
     let harness = backend.harness();
     let reason = if backend.not_found(error) {
         ResumeProblem::NotFound
@@ -518,10 +663,11 @@ fn resume_failed(backend: &HarnessBackend, error: &StartError) -> Failure {
         ResumeProblem::Refused
     };
     tracing::warn!(harness = harness.word(), %error, ?reason, "a Harness didn't resume");
+    reprobe_start(shared, harness, start_cause(error));
     Failure::ResumeFailed {
         harness,
         reason,
-        detail: None,
+        detail: start_detail(shared, workspace, error),
     }
 }
 

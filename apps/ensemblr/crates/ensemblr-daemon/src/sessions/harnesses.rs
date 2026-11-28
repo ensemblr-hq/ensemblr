@@ -55,10 +55,9 @@ const READINESS_TIMEOUT: Duration = Duration::from_secs(90);
 /// `SessionStart` hooks before it answers its handshake.
 const CATALOGUE_TIMEOUT: Duration = Duration::from_secs(120);
 
-/// How long a request that needs a Harness waits for the first probe to
-/// find it, so one sent as the daemon starts isn't refused for that alone.
-/// Finding Claude Code and Codex takes a second or two; Pi also lists its
-/// models.
+/// How long a request waits for the first probe to find an available
+/// backend. Claude Code and Codex can start after their program and sign-in
+/// checks. Pi also needs its model list.
 const PROBE_PATIENCE: Duration = Duration::from_secs(20);
 
 /// The directory under the daemon's data directory that holds the Pi
@@ -146,6 +145,7 @@ impl Harnesses {
             lock(&self.found).iter().any(|(id, found)| {
                 harness.is_none_or(|harness| harness == *id)
                     && matches!(found.readiness, Readiness::Unprobed)
+                    && self.backend(*id).is_none()
             })
         };
         // Subscribed before the first look, so no change is missed.
@@ -452,22 +452,28 @@ impl Harnesses {
                 .as_ref()
                 .map(|program| program.path().to_owned()),
         };
-        // Pi is Ready only once it lists a model it may run (ADR 0089).
-        if harness == HarnessId::Pi && backend.is_some() {
+        if let Some(backend) = backend {
             let listing = Found {
                 readiness: Readiness::Unprobed,
                 ..found.clone()
             };
-            self.put(harness, listing, None);
-        } else {
-            self.put(harness, found.clone(), backend.clone());
-        }
-        shared.live.hub.put_harnesses(self.infos());
-        if let Some(backend) = backend {
+            self.put(
+                harness,
+                listing,
+                (harness != HarnessId::Pi).then(|| backend.clone()),
+            );
+            shared.live.hub.put_harnesses(self.infos());
             self.list_models(shared, harness, &backend, found, home)
                 .await;
-            shared.live.hub.put_harnesses(self.infos());
+        } else {
+            let readiness = if found.readiness.is_ready() {
+                Readiness::ModelsUnreadable
+            } else {
+                found.readiness
+            };
+            self.put(harness, Found { readiness, ..found }, None);
         }
+        shared.live.hub.put_harnesses(self.infos());
     }
 
     /// The backend that runs `program`, its process groups on the daemon's
@@ -498,7 +504,7 @@ impl Harnesses {
                             .with_ledger(ledger),
                     )),
                     Err(error) => {
-                        tracing::warn!(%error, "couldn't write the Pi extension; Pi doesn't run");
+                        tracing::warn!(harness = HarnessId::Pi.word(), %error, "couldn't write the Pi extension");
                         None
                     }
                 }
@@ -506,8 +512,9 @@ impl Harnesses {
         }
     }
 
-    /// Lists `backend`'s models in the home directory, keeps them, and says
-    /// what that showed of whether it runs.
+    /// Lists `backend`'s models in the home directory, and updates readiness
+    /// for `harness`. Claude Code and Codex can still open a known model or
+    /// resume a conversation when discovery fails. Pi needs an eligible model.
     async fn list_models(
         &self,
         shared: &Shared,
@@ -529,22 +536,15 @@ impl Harnesses {
                 lock(&self.commands).insert((None, harness), commands(&options));
                 found.readiness
             }
-            Ok(Ok(_) | Err(StartError::NotLoggedIn)) if harness == HarnessId::Pi => {
-                Readiness::NoModels
-            }
-            Ok(Err(StartError::NotLoggedIn)) => Readiness::NotSignedIn,
-            Err(_) if harness == HarnessId::Pi => Readiness::ProbeTimedOut,
-            outcome => {
-                tracing::warn!(
-                    harness = harness.word(),
-                    ?outcome,
-                    "a Harness didn't list its models"
-                );
-                found.readiness
-            }
+            outcome => model_list_failure(harness, outcome),
         };
-        let runs = readiness.is_ready().then(|| backend.clone());
-        self.put(harness, Found { readiness, ..found }, runs);
+        let runs = readiness.is_ready()
+            || matches!(readiness, Readiness::ModelsUnreadable) && harness != HarnessId::Pi;
+        self.put(
+            harness,
+            Found { readiness, ..found },
+            runs.then(|| backend.clone()),
+        );
     }
 
     /// Records what was found of `harness`, and the backend that runs it,
@@ -592,6 +592,67 @@ fn fake_runs(backends: &[HarnessBackend]) -> bool {
     backends
         .iter()
         .any(|backend| backend.harness() == HarnessId::Fake)
+}
+
+/// Rechecks a real `harness` after a failure, updating Setup and the footer.
+pub(super) fn reprobe(shared: &Arc<Shared>, harness: HarnessId) {
+    if !lock(&shared.sessions.harnesses.found).contains_key(&harness) {
+        return;
+    }
+    let shared = Arc::clone(shared);
+    tokio::spawn(async move {
+        let harnesses = &shared.sessions.harnesses;
+        let _probing = harnesses.probing.lock().await;
+        let config = shared.state.user_config();
+        harnesses
+            .probe_one(&shared, harness, &config, &home())
+            .await;
+    });
+}
+
+/// Classifies an unsuccessful model-list `outcome` for `harness`. Pi
+/// reports an empty or ineligible catalogue as No models.
+fn model_list_failure(
+    harness: HarnessId,
+    outcome: Result<Result<SessionOptions, StartError>, tokio::time::error::Elapsed>,
+) -> Readiness {
+    match outcome {
+        Ok(Ok(_) | Err(StartError::NotLoggedIn)) if harness == HarnessId::Pi => Readiness::NoModels,
+        Ok(Err(StartError::NotLoggedIn)) => Readiness::NotSignedIn,
+        outcome => {
+            tracing::warn!(
+                harness = harness.word(),
+                ?outcome,
+                "a Harness didn't list its models"
+            );
+            Readiness::ModelsUnreadable
+        }
+    }
+}
+
+#[cfg(test)]
+mod model_list_tests {
+    use super::*;
+
+    #[test]
+    fn model_list_failure_distinguishes_unreadable_from_missing_sign_in() {
+        let failed = Ok(Err(StartError::Exited {
+            code: Some(2),
+            stderr: "could not list models".to_owned(),
+        }));
+        assert_eq!(
+            model_list_failure(HarnessId::Codex, failed),
+            Readiness::ModelsUnreadable
+        );
+        assert_eq!(
+            model_list_failure(HarnessId::ClaudeCode, Ok(Err(StartError::NotLoggedIn))),
+            Readiness::NotSignedIn,
+        );
+        assert_eq!(
+            model_list_failure(HarnessId::Pi, Ok(Ok(SessionOptions::default()))),
+            Readiness::NoModels,
+        );
+    }
 }
 
 /// The fake's readiness: it always runs, at this daemon's version.

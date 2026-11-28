@@ -221,16 +221,26 @@ impl Actor {
         tracing::warn!(session = %self.out.id, %error, "a Harness activity request failed");
         match error {
             SessionError::BackgroundRunGone => Err(Failure::BackgroundRunGone),
+            SessionError::Timeout(_) => Err(self.out.request_failed(error)),
             _ if !supported => Err(Failure::Unsupported),
-            SessionError::Refused(_) => Err(Failure::Refused),
             SessionError::Exited | SessionError::Write(_) | SessionError::Wait(_) => {
                 self.activity.set_stale(true);
-                Err(Failure::SessionNotRunning {
-                    session: self.out.id,
-                })
+                Err(self.live_request_failed(error))
             }
-            _ => Err(Failure::Internal),
+            _ => Err(self.out.request_failed(error)),
         }
+    }
+
+    /// Distinguishes a failed write or wait from a process that has exited.
+    pub(in crate::sessions) fn live_request_failed(&mut self, error: &SessionError) -> Failure {
+        if matches!(error, SessionError::Write(_) | SessionError::Wait(_))
+            && self.session.has_exited()
+        {
+            return Failure::SessionNotRunning {
+                session: self.out.id,
+            };
+        }
+        self.out.request_failed(error)
     }
 
     /// Reports an interrupt transport error, marking activity stale if needed.
@@ -303,10 +313,11 @@ impl Actor {
                 token_budget: None,
             } if objective.trim() != "clear" => {
                 let message = Message::text(format!("/goal {objective}"));
-                self.follow_up(message, SendHow::Queue, prompt_id).await
+                self.follow_up(message, SendHow::Queue, prompt_id, None)
+                    .await
             }
             GoalChange::Clear => {
-                self.start_turn(Message::text("/goal clear"), prompt_id)
+                self.start_turn(Message::text("/goal clear"), prompt_id, None)
                     .await?;
                 Ok(Disposition::Start)
             }
@@ -350,7 +361,7 @@ impl Actor {
         let prompt_id = pending.iter().find_map(ClearReply::prompt_id);
         let message = Message::text("/goal clear");
         let result = if self.session.capabilities().goal == GoalCapability::SlashCommand {
-            self.start_turn(message.clone(), prompt_id).await
+            self.start_turn(message.clone(), prompt_id, None).await
         } else {
             Err(Failure::Unsupported)
         };

@@ -1,0 +1,3 @@
+{"step":"compaction","phase":"started"}
+{"step":"compaction","phase":"failed","text":"Compaction ran out of context."}
+{"step":"text","literal":"Continued."}

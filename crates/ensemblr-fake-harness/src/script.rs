@@ -5,7 +5,9 @@
 //! next turn; after the last it starts again from the first, so a session
 //! never runs dry. Blank lines and lines starting with `//` are skipped. An
 //! optional first line `{"step":"script","name":…,"version":1}` names the
-//! file and can set `tokens_per_delta`.
+//! file and can set `tokens_per_delta`, `start_failure`, or `resume_failure`.
+//! A `control_failure` can refuse or time out a settings change.
+//! Start and resume failures use an object with a `cause` and optional `stderr`.
 //!
 //! | `step` | Fields |
 //! |---|---|
@@ -20,6 +22,12 @@
 //! | `goal` | `goal: {objective, status, …}` or `goal: null` |
 //! | `pause` | `ms` |
 //! | `rate_limit` | `resets_in_s?`; ends the turn |
+//! | `failure` | `kind`, `text?`, `http_status?`; ends the turn |
+//! | `retry` | `attempt?`, `max_attempts?`, `delay_ms?`, `text?`, `http_status?` |
+//! | `compaction` | `phase` (started, completed, failed or cancelled), `text?` |
+//! | `warning` | `source`, `name?`, `text` |
+//! | `connector` | `name`, `status`, `error` |
+//! | `rate_window` | `status`, `window`, `resets_in_s` |
 //! | `crash` | `code`, `stderr`; the session exits |
 //! | `end` | ends the turn |
 
@@ -29,10 +37,14 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use ensemblr_harness::{
-    Background, BackgroundEnded, BackgroundOutcome, BackgroundStarted, Goal, TaskUsage,
+    Background, BackgroundEnded, BackgroundOutcome, BackgroundStarted, Event, FailureKind, Goal,
+    HarnessFailure, HarnessWarning, HarnessWarningSource, McpServer, Retry, TaskUsage,
 };
 use serde::Deserialize;
 use serde_json::{Map, Value};
+
+pub(crate) mod errors;
+use errors::{Compaction, ControlFailure, Kind, ResumeFailure, Source, StartupFailure};
 
 /// A script: its turns, in order.
 #[derive(Debug, Clone, PartialEq)]
@@ -41,6 +53,12 @@ pub struct Script {
     pub name: String,
     /// How many tokens each streamed delta carries, at least and at most.
     pub tokens_per_delta: (u32, u32),
+    /// What a new Session fails with, if scripted.
+    pub(crate) start_failure: Option<StartupFailure>,
+    /// What a resumed Session fails with, if scripted.
+    pub(crate) resume_failure: Option<ResumeFailure>,
+    /// The refusal a settings change returns, if scripted.
+    pub(crate) control_failure: Option<ControlFailure>,
     /// Its turns, each at least one step long.
     pub turns: Vec<Vec<Step>>,
 }
@@ -69,6 +87,19 @@ pub enum Step {
         /// When it resets, from now.
         resets_in: Option<Duration>,
     },
+    /// A driver event, ending the turn if it is a failure.
+    Driver(Box<Event>),
+    /// A usage window's status and reset, relative to when it is reported.
+    RateWindow {
+        /// The provider's usage status.
+        status: String,
+        /// Which usage window it describes.
+        window: String,
+        /// Seconds until the window resets.
+        resets_in_s: u64,
+    },
+    /// A report of a Connector that could not connect.
+    Connector(McpServer),
     /// The Harness exits.
     Crash {
         /// Its exit code.
@@ -206,6 +237,9 @@ enum Line {
         name: String,
         version: u32,
         tokens_per_delta: Option<[u32; 2]>,
+        start_failure: Option<StartupFailure>,
+        resume_failure: Option<ResumeFailure>,
+        control_failure: Option<ControlFailure>,
     },
     Thinking {
         tokens: Option<u32>,
@@ -260,6 +294,39 @@ enum Line {
     RateLimit {
         resets_in_s: Option<u64>,
     },
+    Failure {
+        #[serde(with = "Kind")]
+        kind: FailureKind,
+        text: Option<String>,
+        http_status: Option<u16>,
+    },
+    Retry {
+        attempt: Option<u32>,
+        max_attempts: Option<u32>,
+        delay_ms: Option<u64>,
+        text: Option<String>,
+        http_status: Option<u16>,
+    },
+    Compaction {
+        phase: Compaction,
+        text: Option<String>,
+    },
+    Warning {
+        #[serde(with = "Source")]
+        source: HarnessWarningSource,
+        name: Option<String>,
+        text: String,
+    },
+    Connector {
+        name: String,
+        status: String,
+        error: String,
+    },
+    RateWindow {
+        status: String,
+        window: String,
+        resets_in_s: u64,
+    },
     Crash {
         code: i32,
         stderr: String,
@@ -311,6 +378,9 @@ impl Script {
         let mut script = Self {
             name,
             tokens_per_delta: (1, 1),
+            start_failure: None,
+            resume_failure: None,
+            control_failure: None,
             turns: Vec::new(),
         };
         let mut turn = Vec::new();
@@ -342,7 +412,16 @@ impl Script {
                 name,
                 version,
                 tokens_per_delta,
-            } if first => self.header(&name, version, tokens_per_delta),
+                start_failure,
+                resume_failure,
+                control_failure,
+            } if first => {
+                self.header(&name, version, tokens_per_delta)?;
+                self.start_failure = start_failure;
+                self.resume_failure = resume_failure;
+                self.control_failure = control_failure;
+                Ok(())
+            }
             Line::Script { .. } => Err("`script` must be the first step".to_owned()),
             Line::End if turn.is_empty() => Err("a turn needs at least one step".to_owned()),
             Line::End => {
@@ -484,7 +563,62 @@ fn activity_step(line: Line) -> Result<Step, String> {
             extra: Map::new(),
         })),
         Line::Goal { goal } => Step::Goal(goal),
-        _ => return Err("expected a background or goal step".to_owned()),
+        line => return driver_step(line),
+    })
+}
+
+/// Converts a Harness report line into the step that plays it.
+fn driver_step(line: Line) -> Result<Step, String> {
+    Ok(match line {
+        Line::Failure {
+            kind,
+            text,
+            http_status,
+        } => Step::Driver(Box::new(Event::Failure(HarnessFailure {
+            kind,
+            text,
+            http_status,
+        }))),
+        Line::Retry {
+            attempt,
+            max_attempts,
+            delay_ms,
+            text,
+            http_status,
+        } => Step::Driver(Box::new(Event::Retry(Retry {
+            attempt,
+            max_attempts,
+            delay_ms,
+            text,
+            http_status,
+        }))),
+        Line::Compaction { phase, text } => Step::Driver(Box::new(phase.event(text))),
+        Line::Warning { source, name, text } => {
+            Step::Driver(Box::new(Event::Warning(HarnessWarning {
+                source,
+                name,
+                text,
+            })))
+        }
+        Line::Connector {
+            name,
+            status,
+            error,
+        } => Step::Connector(McpServer {
+            name,
+            status,
+            extra: Map::from_iter([("error".into(), Value::String(error))]),
+        }),
+        Line::RateWindow {
+            status,
+            window,
+            resets_in_s,
+        } => Step::RateWindow {
+            status,
+            window,
+            resets_in_s,
+        },
+        _ => return Err("expected a driver step".to_owned()),
     })
 }
 
@@ -538,8 +672,23 @@ mod tests {
 
     use super::{OnTimeout, PermissionWait, Script, Step, Tool, ToolOutput, Words, load_dir};
 
+    /// Parses the script `text` at a fixed test path.
     fn parse(text: &str) -> Result<Script, super::ScriptError> {
         Script::parse(Path::new("dir/mix.jsonl"), text)
+    }
+
+    /// A malformed Harness step reports its own line without accepting extra fields.
+    #[test]
+    fn new_driver_steps_validate_their_fields() {
+        for text in [
+            r#"{"step":"failure","kind":"missing"}"#,
+            r#"{"step":"failure","kind":"rate_limit","http_status":65536}"#,
+            r#"{"step":"retry","delay_ms":-1}"#,
+            r#"{"step":"compaction","phase":"unrecognized"}"#,
+            r#"{"step":"warning","source":"config","text":"warning","extra":"field"}"#,
+        ] {
+            assert_eq!(parse(text).unwrap_err().line, 1, "{text}");
+        }
     }
 
     #[test]

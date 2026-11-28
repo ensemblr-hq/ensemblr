@@ -76,7 +76,11 @@ pub(crate) use self::notes::{flush_timeline, note, stop};
 use self::open::send;
 pub(crate) use self::open::{Opened, check_agent_message, open, send_agent};
 
-pub(crate) use self::actor::Command;
+pub(crate) use self::actor::{
+    Command,
+    continue_at::{CONTINUE_MARGIN, set as continue_at_reset},
+    ending::restart as restart_harness,
+};
 use self::harnesses::Harnesses;
 use self::writer::EntryWriter;
 use crate::config::Config;
@@ -94,6 +98,8 @@ pub(crate) struct Sessions {
     pub(crate) harnesses: Harnesses,
     /// The Sessions with a Harness running, by id.
     running: Mutex<HashMap<SessionId, Running>>,
+    /// Continue at reset eligibility and armed timers, for this daemon run.
+    resets: actor::continue_at::Resets,
     /// Where entries wait for the store.
     writer: Arc<EntryWriter>,
     /// Where each Session's timeline ends while its Harness doesn't run.
@@ -132,6 +138,7 @@ impl Sessions {
         Self {
             harnesses: Harnesses::new(config),
             running: Mutex::default(),
+            resets: Mutex::default(),
             writer: Arc::new(EntryWriter::new()),
             positions: Mutex::default(),
             projects: Mutex::default(),
@@ -775,6 +782,7 @@ pub(crate) fn timeline_waiting(shared: &Shared) -> usize {
 /// Runs as the daemon stops: ends every Session's actor, then writes the
 /// entries still waiting.
 pub(crate) fn stopping(shared: &Shared) {
+    lock(&shared.sessions.resets).clear();
     let running = std::mem::take(&mut *lock(&shared.sessions.running));
     let count = running.len() as u64;
     for running in running.into_values() {

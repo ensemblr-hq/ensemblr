@@ -35,7 +35,7 @@ use ensemblr_policy::brief::{
 use ensemblr_policy::{Role, Spelling};
 use ensemblr_protocol::{AgentFailure, AgentResponse, Failure, NewSession, Response};
 
-pub(crate) use self::note::note;
+pub(crate) use self::note::{note, note_locked};
 use super::actor::Command;
 use crate::shared::Shared;
 use crate::state::lock;
@@ -241,6 +241,9 @@ pub(crate) async fn set(
         entries.push(EntryKind::PlanDecided { decision });
     }
     changed(shared, session, modes, waiting && !modes.plan);
+    if modes.afk != record.modes.afk {
+        super::actor::continue_at::afk_changed(shared, session).await;
+    }
     note(shared, session, entries).await;
     if waiting && !modes.plan {
         drain(shared, session).await;

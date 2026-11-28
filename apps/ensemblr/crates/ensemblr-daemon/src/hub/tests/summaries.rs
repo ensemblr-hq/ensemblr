@@ -6,9 +6,13 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use ensemblr_core::activity::{Activity, Mark, NeedsYou};
+use ensemblr_core::failure::StartCause;
 use ensemblr_core::timeline::TurnFailure;
 use ensemblr_core::{HarnessId, SessionId, SessionRecord, WorkspaceId};
-use ensemblr_protocol::{HarnessInfo, LiveKind, Readiness, SessionState, Update};
+use ensemblr_protocol::{
+    HarnessInfo, LiveKind, ProblemKind, Readiness, ResumeProblem, SessionProblem, SessionState,
+    Update,
+};
 
 use super::{detail, subscriber, updates, workspace_id};
 use crate::hub::sessions::SessionFeed;
@@ -121,6 +125,40 @@ fn an_idle_session_with_unread_entries_is_finished_and_a_failed_one_failed() {
     assert_eq!(failed.mark, Mark::Failed { failure });
     // A closed Session counts for nothing.
     assert_eq!(hub.activity(id), Activity::default());
+}
+
+#[test]
+fn a_start_or_resume_problem_fails_the_workspace_until_it_clears() {
+    let hub = Hub::new();
+    let id = workspace_id(1);
+    hub.put_workspace(detail(id, "bach"));
+    let feed = session(&hub, 1, id);
+
+    feed.set_state(&hub, SessionState::Idle);
+    hub.flush();
+    assert_eq!(hub.activity(id).mark, Mark::Idle);
+    for kind in [
+        ProblemKind::StartFailed {
+            cause: StartCause::Program,
+        },
+        ProblemKind::ResumeFailed {
+            reason: ResumeProblem::Refused,
+        },
+    ] {
+        feed.update_summary(&hub, |summary| {
+            summary.problem = Some(SessionProblem { kind, detail: None });
+        });
+        hub.flush();
+        assert_eq!(
+            hub.activity(id).mark,
+            Mark::Failed {
+                failure: TurnFailure::Other
+            }
+        );
+        feed.update_summary(&hub, |summary| summary.problem = None);
+        hub.flush();
+        assert_eq!(hub.activity(id).mark, Mark::Idle);
+    }
 }
 
 #[test]

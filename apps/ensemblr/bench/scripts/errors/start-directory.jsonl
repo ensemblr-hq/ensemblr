@@ -1,0 +1,2 @@
+{"step":"script","name":"start-directory","version":1,"start_failure":{"cause":"directory","stderr":"The directory is unavailable."}}
+{"step":"text","literal":"Ready."}

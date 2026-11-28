@@ -677,9 +677,8 @@ impl Actor {
             }
             Err(error) => {
                 tracing::warn!(session = %self.out.id, %error, "couldn't answer a Harness");
-                Err(Failure::SessionNotRunning {
-                    session: self.out.id,
-                })
+                self.publish_gate();
+                Err(self.live_request_failed(&error))
             }
         }
     }

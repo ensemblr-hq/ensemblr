@@ -544,15 +544,21 @@ fn profile_of(binary: &Path) -> String {
     )
 }
 
+/// Summarizes the Sessions and timing measured with `options` and `scenario`.
 fn scenario_info(options: &Options, scenario: &Scenario) -> ScenarioInfo {
     let workspaces = scenario.projects * scenario.workspaces_per_project;
     ScenarioInfo {
-        sessions: workspaces * scenario.sessions_per_workspace,
+        sessions: workspaces * scenario.sessions_per_workspace + scenario.extra_sessions(),
         workspaces,
         projects: scenario.projects,
         children_per_workspace: scenario.children_per_workspace,
-        visible_sessions: scenario.sessions_per_workspace,
-        scripts: scenario.scripts.iter().map(ToString::to_string).collect(),
+        visible_sessions: scenario.sessions_per_workspace + scenario.extra_sessions(),
+        scripts: scenario
+            .scripts
+            .iter()
+            .chain(scenario.extra_scripts)
+            .map(ToString::to_string)
+            .collect(),
         rate: options.rate,
         seed: options.seed,
         slow: options.slow,
@@ -767,7 +773,10 @@ fn info(scenario: &Scenario, daemon: &DaemonSide, loaded: &Loaded) -> Info {
     latency.sort_unstable();
     let mut switches = loaded.switches.clone();
     switches.sort_unstable();
-    let visible = f64::from(scenario.sessions_per_workspace);
+    let visible = f64::from(
+        scenario.sessions_per_workspace + scenario.extra_sessions()
+            - u32::from(scenario.extra_scripts.contains(&crate::CONTEXT_FULL_SCRIPT)),
+    );
     Info {
         latency_p50_ms: percentile(&latency, 500).map(ms),
         latency_p95_ms: percentile(&latency, 950).map(ms),

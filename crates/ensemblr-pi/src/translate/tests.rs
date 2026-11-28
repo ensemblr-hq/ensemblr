@@ -14,6 +14,8 @@ use serde_json::{Value, json};
 use super::{Output, Paths, Translator};
 use crate::wire;
 
+mod failures;
+
 const MODEL: &str = "openai-codex/gpt-6-luna";
 
 fn translator() -> Translator {
@@ -73,6 +75,7 @@ impl Run {
     }
 }
 
+/// Names the event and the fields needed to compare recorded event order.
 fn describe(event: &Event) -> String {
     match event {
         Event::Init(init) => format!("init {}", init.model),
@@ -103,6 +106,8 @@ fn describe(event: &Event) -> String {
         ),
         Event::Question(request) => format!("question {}", request.questions[0].question),
         Event::PermissionCancelled(id) => format!("withdrawn {id}"),
+        Event::Failure(failure) => format!("failure {:?}", failure.kind),
+        Event::Compaction(phase) => format!("compaction {phase:?}"),
         Event::Result(result) => format!("end failed={}", result.is_error),
         Event::System(system) => format!("system {}", system.subtype),
         other => format!("{other:?}"),
@@ -365,6 +370,7 @@ fn an_aborted_turn_fails_its_call_drops_what_waited_and_ends_failed() {
     assert_eq!(result.errors, Vec::<String>::new());
 }
 
+/// A refused prompt publishes Pi’s original error before the failed result.
 #[test]
 fn a_refused_prompt_replays_untaken_says_why_and_ends_failed() {
     let run = run(
@@ -379,6 +385,7 @@ fn a_refused_prompt_replays_untaken_says_why_and_ends_failed() {
         run.shape(),
         [
             "untaken replay Reply with the single word: hi",
+            "failure Other",
             "end failed=true"
         ]
     );
@@ -386,6 +393,8 @@ fn a_refused_prompt_replays_untaken_says_why_and_ends_failed() {
         panic!()
     };
     assert!(result.errors[0].starts_with("Pi couldn't start the turn: No API key found"));
+    assert!(matches!(&run.events[1], Event::Failure(failure)
+        if failure.text.as_deref().is_some_and(|text| text.starts_with("No API key found"))));
 }
 
 #[test]
@@ -726,6 +735,7 @@ fn a_question_another_tool_asked_names_no_call() {
     assert_eq!(question.tool_use_id, None);
 }
 
+/// A credentials failure preserves the legacy sign-in message and publishes its code.
 #[test]
 fn a_rejected_key_says_pi_couldnt_sign_in_and_fails_the_turn() {
     let mut translator = translator();
@@ -750,8 +760,9 @@ fn a_rejected_key_says_pi_couldnt_sign_in_and_fails_the_turn() {
         [
             format!("init {MODEL}"),
             "message start".to_owned(),
-            "error text Pi couldn't sign in to mistral: 401 Unauthorized".to_owned(),
             "replay hi".to_owned(),
+            "error text Pi couldn't sign in to mistral: 401 Unauthorized".to_owned(),
+            "failure NotSignedIn".to_owned(),
             "end failed=true".to_owned(),
         ]
     );
@@ -761,6 +772,7 @@ fn a_rejected_key_says_pi_couldnt_sign_in_and_fails_the_turn() {
     assert_eq!(result.errors, ["401 Unauthorized"]);
 }
 
+/// An unsolicited abort closes outstanding asks and calls before reporting cancellation.
 #[test]
 fn the_end_of_a_turn_withdraws_what_still_waits_and_fails_open_calls() {
     let mut translator = translator();
@@ -789,6 +801,7 @@ fn the_end_of_a_turn_withdraws_what_still_waits_and_fails_open_calls() {
             "withdrawn pi-d1".to_owned(),
             "replay go".to_owned(),
             "result failed=true".to_owned(),
+            "failure Cancelled { by_hook: false }".to_owned(),
             "end failed=true".to_owned(),
         ]
     );
@@ -823,6 +836,7 @@ fn an_interrupt_before_pi_starts_the_run_aborts_it_when_it_does() {
     );
 }
 
+/// A successful compaction keeps its token counts, and an aborted compaction reports cancellation.
 #[test]
 fn other_dialogs_are_dismissed_and_a_compaction_reports_what_it_left() {
     let mut translator = translator();
@@ -845,7 +859,10 @@ fn other_dialogs_are_dismissed_and_a_compaction_reports_what_it_left() {
         run.sent,
         [json!({"type": "extension_ui_response", "id": "x", "cancelled": true})]
     );
-    assert_eq!(run.shape(), ["system compact_boundary"]);
+    assert_eq!(
+        run.shape(),
+        ["system compact_boundary", "compaction Cancelled"]
+    );
     let Some(Event::System(system)) = run.events.first() else {
         panic!()
     };

@@ -57,6 +57,8 @@ pub struct Config {
     /// default reaches nothing and keeps secrets in memory; `main.rs` sets
     /// [`crate::IntegrationsConfig::production`].
     pub integrations: crate::IntegrationsConfig,
+    /// How long Continue at reset waits past the provider's reset time.
+    pub continue_margin: Duration,
     /// How long a tool call's gate may wait for the user before the daemon
     /// refuses it: [`ensemblr_harness::TOOL_GATE_HOLD`], which tests
     /// shorten.
@@ -170,6 +172,7 @@ impl Config {
             fake: None,
             harnesses: true,
             integrations: crate::IntegrationsConfig::default(),
+            continue_margin: crate::sessions::CONTINUE_MARGIN,
             tool_gate_hold: ensemblr_harness::TOOL_GATE_HOLD,
             harness_homes: Homes::here(),
             ports: port::PORTS,

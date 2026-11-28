@@ -374,6 +374,33 @@ async fn a_message_comes_back_as_typed_events_in_order() {
 }
 
 #[tokio::test]
+/// Reports a typed failure with the provider's detail before the final result.
+async fn a_context_failure_arrives_before_its_result() {
+    let fake = Fake::new(&format!(
+        r#"{HANDSHAKE}<
+> {{"type":"assistant","error":"invalid_request","message":{{"model":"<synthetic>","content":[{{"type":"text","text":"Prompt too long"}}]}}}}
+> {{"type":"result","subtype":"error_during_execution","terminal_reason":"prompt_too_long","api_error_status":400,"errors":["Prompt too long"],"result":"Try a shorter prompt"}}
+"#
+    ));
+    let mut session = fake.start().await;
+    session.send_user_message("hello").await.unwrap();
+
+    assert!(matches!(
+        next(&mut session).await,
+        Some(Event::Assistant(_))
+    ));
+    assert_eq!(
+        next(&mut session).await,
+        Some(Event::Failure(ensemblr_harness::HarnessFailure {
+            kind: ensemblr_harness::FailureKind::ContextFull,
+            text: Some("Prompt too long\nTry a shorter prompt".into()),
+            http_status: Some(400),
+        })),
+    );
+    assert!(matches!(next(&mut session).await, Some(Event::Result(_))));
+}
+
+#[tokio::test]
 async fn a_permission_request_is_answered_with_the_input_claude_asked_for() {
     let fake = Fake::new(&format!(
         r#"{HANDSHAKE}<
@@ -805,6 +832,7 @@ async fn a_claude_without_mcp_status_turns_the_request_down() {
 }
 
 #[tokio::test]
+/// Confirms the Session delivers stream events while an interrupt control response is pending.
 async fn events_keep_arriving_while_an_interrupt_waits_for_its_answer() {
     let fake = Fake::new(&format!(
         r#"{HANDSHAKE}<
@@ -821,6 +849,7 @@ async fn events_keep_arriving_while_an_interrupt_waits_for_its_answer() {
         .unwrap();
 
     assert!(matches!(next(&mut session).await, Some(Event::User(_))));
+    assert!(matches!(next(&mut session).await, Some(Event::Failure(_))));
     assert!(matches!(next(&mut session).await, Some(Event::Result(_))));
 }
 

@@ -1,0 +1,2 @@
+{"step":"script","name":"start-program","version":1,"start_failure":{"cause":"program","stderr":"The program is unavailable."}}
+{"step":"text","literal":"Ready."}

@@ -62,10 +62,12 @@ pub(crate) async fn close_when_idle(
     shared: &Arc<Shared>,
     session: SessionId,
 ) -> Result<bool, Failure> {
+    let _one = shared.sessions.reopening(session).await;
     let (workspace, record) = super::recorded(shared, session)?;
     if record.closed {
         return Ok(true);
     }
+    super::actor::continue_at::forget_reset(shared, session);
     if let Some(commands) = shared.sessions.commands(session) {
         let (done, told) = oneshot::channel();
         if commands.send(Command::CloseWhenIdle { done }).await.is_ok() {
@@ -86,10 +88,12 @@ pub(crate) async fn close_when_idle(
 /// drops its queue → `Closed` with how many messages went. Closing a
 /// closed Session drops nothing.
 pub(super) async fn close(shared: &Arc<Shared>, session: SessionId) -> Result<Response, Failure> {
+    let _one = shared.sessions.reopening(session).await;
     let (workspace, record) = super::recorded(shared, session)?;
     if record.closed {
         return Ok(Response::Closed { dropped: 0 });
     }
+    super::actor::continue_at::forget_reset(shared, session);
     if let Some(commands) = shared.sessions.commands(session) {
         let (done, stopped) = oneshot::channel();
         if commands.send(Command::Close { done }).await.is_ok() {
@@ -118,6 +122,7 @@ fn record_closed(
         at: Some(at),
     };
     workspaces::record(shared, workspace, &event, |_| Ok(()))?;
+    super::actor::continue_at::forget_reset(shared, session);
     if let Some(feed) = shared.live.hub.session(session) {
         feed.update_summary(&shared.live.hub, |summary| {
             summary.state = SessionState::Closed;

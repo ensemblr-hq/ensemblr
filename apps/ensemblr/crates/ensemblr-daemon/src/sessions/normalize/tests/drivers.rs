@@ -313,7 +313,11 @@ fn codexs_recordings_end_interrupted_and_signed_out() {
         kinds(&signed_out),
         [&EntryKind::Failure {
             failure,
-            detail: None,
+            detail: ensemblr_core::FailureDetail::new(
+                ensemblr_core::DetailSource::Provider,
+                "unexpected status 401 Unauthorized",
+                None,
+            ),
         }]
     );
     assert_eq!(

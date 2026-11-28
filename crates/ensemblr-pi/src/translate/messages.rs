@@ -3,7 +3,7 @@
 use ensemblr_harness::{ContentBlock, Delta, Event, Message, StreamEvent};
 use serde_json::{Map, Value, json};
 
-use super::{Open, Output, Translator, Turn, build, text, tools};
+use super::{Open, Output, Translator, Turn, build, failures, text, tools};
 
 impl Translator {
     pub(super) fn message_started(&mut self, record: &Value, out: &mut Vec<Output>) {
@@ -72,7 +72,8 @@ impl Translator {
         }
     }
 
-    /// A complete assistant message: its text, thinking and tool calls.
+    /// Stores the latest failure candidate from `message` and appends its
+    /// completed text, thinking and tool calls to `out`.
     pub(super) fn answered(&mut self, message: &Value, out: &mut Vec<Output>) {
         let provider = text(message.get("provider"));
         let model = text(message.get("model"));
@@ -125,17 +126,9 @@ impl Translator {
         if !said.is_empty() {
             self.run.text = Some(said.join("\n\n"));
         }
-        if text(message.get("stopReason")) == "error" {
-            let error = text(message.get("errorMessage"));
-            self.run.error = Some(if error.is_empty() {
-                "The model's request failed.".to_owned()
-            } else {
-                error.to_owned()
-            });
-            self.signed_out(error, out);
-        } else {
-            // A retry that went through clears the failure before it.
-            self.run.error = None;
+        self.run.failure = failures::assistant_failure(message);
+        if self.run.failure.is_none() {
+            self.run.overflow = false;
         }
         if content.is_empty() {
             return;
@@ -153,30 +146,4 @@ impl Translator {
         }
         out.push(Output::Event(Event::Assistant(answer)));
     }
-
-    /// The message that says a provider rejected Pi's credentials, when
-    /// `error` says so.
-    pub(super) fn signed_out(&self, error: &str, out: &mut Vec<Output>) {
-        if !rejected_credentials(error) {
-            return;
-        }
-        let provider = self
-            .model
-            .split_once('/')
-            .map_or("its provider", |(provider, _)| provider);
-        out.push(Output::Event(build::not_signed_in(
-            &self.session,
-            &self.model,
-            &format!("Pi couldn't sign in to {provider}: {error}"),
-        )));
-    }
-}
-
-/// Whether an error says the provider rejected Pi's credentials, or Pi
-/// has none for it.
-fn rejected_credentials(error: &str) -> bool {
-    let error = error.to_lowercase();
-    ["401", "unauthorized", "api key", "api_key"]
-        .iter()
-        .any(|sign| error.contains(sign))
 }

@@ -42,6 +42,7 @@ impl Run {
     }
 }
 
+/// Describes an event for the fixture output assertions.
 fn describe(event: &Event) -> String {
     match event {
         Event::Init(_) => "init".to_owned(),
@@ -75,6 +76,7 @@ fn describe(event: &Event) -> String {
         ),
         Event::Question(request) => format!("question {}", request.questions[0].question),
         Event::PermissionCancelled(id) => format!("withdrawn {id}"),
+        Event::Failure(failure) => format!("failure {:?}", failure.kind),
         Event::Result(result) => format!("end failed={}", result.is_error),
         other => format!("{other:?}"),
     }
@@ -421,6 +423,7 @@ fn an_interrupted_turn_withdraws_its_question_fails_its_call_and_ends_failed() {
             format!("ask Bash {call}"),
             "withdrawn codex-0".to_owned(),
             format!("result {call} failed=true"),
+            "failure Cancelled { by_hook: false }".to_owned(),
             "end failed=true".to_owned(),
         ]
     );
@@ -689,8 +692,10 @@ fn a_turn_codex_refuses_to_start_still_replays_and_ends() {
             Output::Send(_) => None,
         })
         .collect();
-    assert_eq!(shape, ["untaken replay hello", "end failed=true"]);
-    // The next message starts a turn of its own.
+    assert_eq!(
+        shape,
+        ["untaken replay hello", "failure Other", "end failed=true"]
+    );
     assert_eq!(translator.user_message("again").len(), 1);
 }
 

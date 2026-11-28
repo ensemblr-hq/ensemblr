@@ -1,0 +1,3 @@
+{"step":"connector","name":"notes","status":"failed","error":"Connection refused."}
+{"step":"connector","name":"notes","status":"failed","error":"Repeated failure."}
+{"step":"text","literal":"Continued."}
