@@ -572,7 +572,10 @@ fn workspace_row(
     let unread = matches!(status::weight(activity.unread), Weight::Unread);
     let name: SharedString = summary.name.as_str().to_owned().into();
     let standing = app.standing(id);
-    let (mark, said) = crate::ui::status_mark::of_workspace(summary);
+    let (mark, said) = crate::ui::status_mark::of_workspace(
+        summary,
+        crate::model::chat::tabs::failed_session(app.store().sessions_of(id)),
+    );
     let hover_group: SharedString = format!("row-{id}").into();
     let group = if pinned {
         Group::Pinned

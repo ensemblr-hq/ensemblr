@@ -27,6 +27,8 @@ pub(crate) enum Problem {
     NoModels,
     /// It didn't answer in time.
     TimedOut,
+    /// It answered, but its list of models couldn't be read.
+    ModelsUnreadable,
 }
 
 /// One line of the footer or its popover: a code `strings::sidebar::health`
@@ -108,7 +110,8 @@ pub(crate) const fn harness(info: &HarnessInfo) -> Phrase {
         Readiness::VersionUnreadable => Problem::VersionUnreadable,
         Readiness::NotSignedIn => Problem::NotSignedIn,
         Readiness::NoModels => Problem::NoModels,
-        Readiness::ProbeTimedOut | Readiness::ModelsUnreadable => Problem::TimedOut,
+        Readiness::ProbeTimedOut => Problem::TimedOut,
+        Readiness::ModelsUnreadable => Problem::ModelsUnreadable,
     };
     Phrase::Harness(info.harness, problem)
 }
@@ -214,6 +217,22 @@ mod tests {
             version: "1.0.0".to_owned(),
             untested: false,
         }
+    }
+
+    #[test]
+    fn unreadable_models_are_their_own_problem_not_a_timeout() {
+        let harnesses = [info(HarnessId::Codex, Readiness::ModelsUnreadable)];
+        assert_eq!(
+            worst(Connection::Ready, &harnesses),
+            Phrase::Harness(HarnessId::Codex, Problem::ModelsUnreadable)
+        );
+        assert_eq!(
+            crate::strings::sidebar::health(Phrase::Harness(
+                HarnessId::Codex,
+                Problem::ModelsUnreadable
+            )),
+            "Codex models unreadable"
+        );
     }
 
     #[test]

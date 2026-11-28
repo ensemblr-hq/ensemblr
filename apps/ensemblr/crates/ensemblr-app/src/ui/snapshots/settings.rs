@@ -254,7 +254,20 @@ pub(super) fn on_settings(
     cx: &mut App,
 ) -> AnyView {
     let app = cx.new(|_| crowded());
-    Prefs::offline(&app, cx);
+    on_settings_in(&app, pane, snapshot, then, chrome, window, cx)
+}
+
+/// [`on_settings`] over an `app` the caller prepared.
+pub(super) fn on_settings_in(
+    app: &Entity<AppState>,
+    pane: Pane,
+    snapshot: ConfigSnapshot,
+    then: impl FnOnce(&Entity<ConfigModel>, &mut App),
+    chrome: Chrome,
+    window: &mut Window,
+    cx: &mut App,
+) -> AnyView {
+    Prefs::offline(app, cx);
     if let Some(config) = Prefs::get(cx).map(|prefs| prefs.config.clone()) {
         config.update(cx, |config, cx| {
             config.receive(snapshot, cx);

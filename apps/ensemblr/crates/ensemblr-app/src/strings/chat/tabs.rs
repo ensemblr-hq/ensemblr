@@ -3,7 +3,7 @@
 //! why a working sub-agent's tab can't close, how many queued messages
 //! closing a tab dropped, and each Session's notification.
 
-use ensemblr_client::{ProblemKind, SessionSummary};
+use ensemblr_client::SessionSummary;
 use ensemblr_core::timeline::TurnFailure;
 
 use super::composer::level;
@@ -73,8 +73,27 @@ pub(crate) fn label(summary: Option<&SessionSummary>) -> &str {
         .unwrap_or(NEW_CHAT)
 }
 
-/// A tab's tooltip: Harness · model · level · context.
+/// A tab's tooltip: what failed, and when a Continue at reset sends, ahead
+/// of Harness · model · level · context.
 pub(crate) fn tooltip(summary: &SessionSummary) -> String {
+    let facts = facts_line(summary);
+    let Some(said) = crate::model::chat::tabs::said(summary) else {
+        return facts;
+    };
+    let said = summary.continue_at.map_or_else(
+        || said.to_owned(),
+        |armed| {
+            armed_line(
+                said,
+                &ensemblr_ui::clock::time_of_day(armed.at.unsigned_abs()),
+            )
+        },
+    );
+    format!("{said}\n{facts}")
+}
+
+/// Harness · model · level · context.
+fn facts_line(summary: &SessionSummary) -> String {
     let mut parts = vec![harness(summary.harness).to_owned()];
     parts.extend(summary.model.clone());
     parts.extend(summary.thinking.map(|thinking| level(thinking).to_owned()));
@@ -126,14 +145,14 @@ pub(crate) fn failed(workspace: &str, failure: TurnFailure) -> String {
     format!("{} in {workspace}", super::problems::phrase(failure))
 }
 
-/// A Session whose Harness didn't start or resume.
-pub(crate) fn problem(workspace: &str, kind: ProblemKind) -> String {
-    format!("{} in {workspace}", super::problems::problem_phrase(kind))
+/// A Session whose Harness went silent during a turn: where.
+pub(crate) fn not_responding(workspace: &str) -> String {
+    format!("Not responding in {workspace}")
 }
 
 /// A tab's tooltip while a Continue at reset is armed: `said` and when
 /// (`time`, a clock time the caller formats) it sends.
-pub(crate) fn armed(said: &str, time: &str) -> String {
+fn armed_line(said: &str, time: &str) -> String {
     format!("{said} · {}", super::problems::tooltip_continues(time))
 }
 

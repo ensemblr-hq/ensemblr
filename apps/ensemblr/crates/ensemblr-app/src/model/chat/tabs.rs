@@ -404,6 +404,38 @@ pub(crate) fn problem_said(summary: &SessionSummary) -> Option<&'static str> {
         .map(|problem| crate::strings::chat::problems::problem_mark(problem.kind))
 }
 
+/// What `summary`'s Session says when it failed: a start or resume
+/// problem's mark, else its failed turn's. `None` for a Session that
+/// didn't fail, or whose turn the user stopped.
+pub(crate) fn said(summary: &SessionSummary) -> Option<&'static str> {
+    problem_said(summary).or(match summary.state {
+        SessionState::Failed {
+            failure: TurnFailure::Interrupted,
+        } => None,
+        SessionState::Failed { failure } => Some(crate::strings::chat::problems::mark(failure)),
+        _ => None,
+    })
+}
+
+/// The Session a Workspace's failed mark is about: the first of the
+/// user's own (depth 0) in `sessions` that failed, its name and what it
+/// said. `None` while none failed.
+pub(crate) fn failed_session<'a>(
+    sessions: impl IntoIterator<Item = &'a SessionSummary>,
+) -> Option<(String, &'static str)> {
+    sessions
+        .into_iter()
+        .filter(|summary| summary.depth == 0 && summary.state != SessionState::Closed)
+        .find_map(|summary| {
+            said(summary).map(|said| {
+                (
+                    crate::strings::chat::tabs::label(Some(summary)).to_owned(),
+                    said,
+                )
+            })
+        })
+}
+
 /// How wide a tab labelled `label` is, where nothing can measure it: its
 /// label estimated at [`CHAR_WIDTH`] a character (`tab_width_for`).
 #[expect(

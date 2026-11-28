@@ -95,6 +95,11 @@ const fn harness_problem_word(problem: &HarnessProblem) -> &'static str {
     }
 }
 
+/// A Harness that answered but whose models couldn't be read, under its
+/// name in Setup and on the onboarding card. The daemon words this check
+/// as a timeout; the app words it from the Harness's readiness.
+pub(crate) const MODELS_UNREADABLE: &str = "It answered, but Ensemblr couldn't read its models.";
+
 /// A Harness that runs on a version Ensemblr wasn't tested with: muted,
 /// the same words in Setup, Diagnostics and Settings › Harnesses.
 pub(crate) const UNTESTED: &str = "Works · untested version";

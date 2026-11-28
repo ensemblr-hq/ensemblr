@@ -162,6 +162,7 @@ const fn problem_words(problem: Problem) -> &'static str {
         Problem::NotSignedIn => "not signed in",
         Problem::NoModels => "offers no model",
         Problem::TimedOut => "didn't answer",
+        Problem::ModelsUnreadable => "models unreadable",
     }
 }
 
