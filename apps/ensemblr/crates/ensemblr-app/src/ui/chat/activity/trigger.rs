@@ -69,7 +69,9 @@ const LIGHT_LIFT: (f32, f32) = (6., 20.);
 pub(super) fn raised(popover: Popover, cx: &App) -> Popover {
     let popover = ensemblr_ui::chrome::overlay(popover, cx);
     if cx.theme().is_dark() {
-        return popover;
+        return popover
+            .border_1()
+            .border_color(cx.theme().muted_foreground.opacity(0.4));
     }
     let ring = BoxShadow {
         color: cx.theme().input,

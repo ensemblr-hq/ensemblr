@@ -575,6 +575,8 @@ mod problem_marks {
 
     use super::{problem_said, summary_mark};
 
+    /// A Session summary in `state`, carrying a start problem when
+    /// `problem`, for the tab mark tests.
     fn summary(state: SessionState, problem: bool) -> SessionSummary {
         let mut summary = SessionSummary::new(
             SessionId::from_uuid(uuid::Uuid::from_u128(1)),

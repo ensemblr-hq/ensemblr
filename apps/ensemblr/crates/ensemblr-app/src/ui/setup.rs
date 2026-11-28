@@ -188,9 +188,14 @@ fn row(check: &Check, dimmed: bool, own_retry: bool, own: bool, cx: &App) -> Any
                         // On the name's line, so the column under it, the
                         // command well included, runs the row's full width;
                         // a Ready row has nothing to check again for.
-                        .when(own_retry && check.state != CheckState::Passed, |head| {
-                            head.children(retry(check))
-                        }),
+                        .when(
+                            own_retry
+                                && check.state != CheckState::Passed
+                                && !models_unreadable(check, cx),
+                            |head| {
+                                head.children(retry(check))
+                            },
+                        ),
                 )
                 .child(what_next(check, None, own, cx)),
         )
@@ -219,6 +224,7 @@ fn what_next(check: &Check, heading: Option<&str>, own: bool, cx: &App) -> gpui:
                     .child(line),
             )
         })
+        .children(models_unreadable_recovery(check, cx))
         // Install and Sign-in, started by a button and followed here.
         .children(fix_controls::controls(&plan, &key, cx))
         // A command to run shows itself, with what to do after.
@@ -271,6 +277,36 @@ pub(crate) fn retry(check: &Check) -> Option<AnyElement> {
     })
 }
 
+/// A Harness whose models couldn't be read: the line on what Check again
+/// does and its labelled button, since no other fix exists and no detail
+/// travels. None for any other check.
+pub(crate) fn models_unreadable_recovery(check: &Check, cx: &App) -> Option<AnyElement> {
+    if !models_unreadable(check, cx) {
+        return None;
+    }
+    let id = check.id;
+    Some(
+        v_flex()
+            .gap_1()
+            .items_start()
+            .child(
+                div()
+                    .text_small()
+                    .text_color(cx.theme().muted_foreground)
+                    .child(words::MODELS_UNREADABLE_NEXT),
+            )
+            .child(
+                Button::new(SharedString::from(format!("retry-{id:?}")))
+                    .outline()
+                    .dense()
+                    .label(words::RETRY)
+                    .disabled(check.state == CheckState::Running)
+                    .on_click(move |_, _, cx| recheck(id, cx)),
+            )
+            .into_any_element(),
+    )
+}
+
 /// Check all again: every check of `checks` runs again; it spins while any
 /// one runs.
 pub(crate) fn check_all(checks: &[Check]) -> AnyElement {
@@ -295,8 +331,15 @@ pub(crate) fn check_recovery(check: &Check, heading: &str, own: bool, cx: &App) 
 
 /// What a Harness's Sign-in again shows under its tab's head.
 pub(crate) fn sign_in_again(harness: HarnessId, cx: &App) -> Option<AnyElement> {
+    sign_in_again_as(harness, false, cx)
+}
+
+/// [`sign_in_again`] with its main way the primary button when `primary`:
+/// for the start block of a signed-out Session, where it is the one thing
+/// to do.
+pub(crate) fn sign_in_again_as(harness: HarnessId, primary: bool, cx: &App) -> Option<AnyElement> {
     let plan = fix_row::sign_in_again(harness, &runs(cx))?;
-    fix_controls::controls(&plan, &format!("again-{harness:?}"), cx)
+    fix_controls::controls_for(&plan, &format!("again-{harness:?}"), primary, cx)
 }
 
 /// Copies `text` and says so.

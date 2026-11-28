@@ -10,6 +10,7 @@ use ensemblr_core::integrations::IssueState;
 use ensemblr_ui::nested::{self, Inner};
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::probe::Probe as _;
+use ensemblr_ui::status_mark::{Tone, tone_color};
 use ensemblr_ui::state::Fill;
 use ensemblr_ui::tooltip::{Tip, Tipped as _};
 use ensemblr_ui::type_ramp::TypeRamp as _;
@@ -439,6 +440,14 @@ pub(super) fn shell_cue(cx: &App) -> impl IntoElement {
         .child(div().flex_1().min_w_0().child(words::SHELL_CUE))
 }
 
+/// The strip's one line over the field when a send or a change failed: the
+/// attention triangle, the sentence with the reason after it (it truncates
+/// first, its full words in the tooltip), Pick another model when the
+/// model was refused, and Dismiss.
+///
+/// Takes the sentence, the composer's state (for the refusal and Dismiss)
+/// and the app; returns the strip. It wraps its buttons under the text when
+/// the pane is narrow.
 pub(super) fn problem(
     problem: SharedString,
     state: &Entity<ComposerState>,
@@ -450,20 +459,24 @@ pub(super) fn problem(
     let state = state.clone();
     h_flex()
         .id("composer-problem")
+        .flex_wrap()
+        .items_center()
         .px_1()
-        .gap_2()
+        .gap_x_2()
+        .gap_y_1()
         .text_body()
         .text_color(cx.theme().foreground)
         .child(
             Icon::new(IconName::TriangleAlert)
                 .size(px(14.))
-                .text_color(cx.theme().danger),
+                .text_color(tone_color(Tone::Needs, cx)),
         )
         .child(
             div()
                 .id("composer-problem-text")
                 .flex_1()
-                .min_w_0()
+                .min_w(px(160.))
+                .truncate()
                 .child(problem)
                 .when_some(detail, |text, detail| text.tip(Tip::new(detail))),
         )

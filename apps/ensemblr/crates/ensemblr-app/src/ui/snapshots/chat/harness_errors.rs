@@ -14,6 +14,7 @@ use super::composer::{
 };
 use super::fixtures::errors;
 use crate::model::chat::TabKey;
+use crate::model::chat::echo::EchoState;
 use crate::state::chat::activity::ActivityPopover;
 use crate::state::chat::timeline::SessionTimeline;
 use crate::ui::snapshots::{Chromes, Scene};
@@ -28,15 +29,27 @@ fn failed(index: usize) -> SessionSummary {
 }
 
 /// The Main window whose open Session is `summary`, over the crowded rows
-/// or, with `rows` false, over none: a Session with no turns yet.
+/// or, with `rows` false, over none: a Session with no turns yet. With
+/// `sent` the user's last send failed, so Retry has a message to send; with
+/// it false nothing was sent and the block offers no Retry.
 fn block(
     summary: SessionSummary,
-    rows: bool,
+    (rows, sent): (bool, bool),
     chrome: Chrome,
     window: &mut Window,
     cx: &mut App,
 ) -> AnyView {
-    let app = app_with(vec![summary], TabKey::Session(open_session()), None);
+    let mut app = app_with(vec![summary], TabKey::Session(open_session()), None);
+    if sent {
+        let chat = app.chat_mut();
+        let prompt_id = crate::model::chat::echo::new_prompt_id();
+        let id = chat.echo(
+            TabKey::Session(open_session()),
+            super::fixtures::echoed_message(),
+            (prompt_id, EchoState::Sending),
+        );
+        chat.set_echo(id, EchoState::Failed("Claude Code didn't start.".to_owned()));
+    }
     let build: MakeTimeline = Box::new(move |session, cx| {
         let rows = if rows {
             super::fixtures::kinds()
@@ -50,21 +63,21 @@ fn block(
 
 /// A scene function of the start block on problem `$index`.
 macro_rules! block_scene {
-    ($name:ident, $index:expr, $rows:expr) => {
+    ($name:ident, $index:expr, $rows:expr, $sent:expr) => {
         fn $name(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
-            block(failed($index), $rows, chrome, window, cx)
+            block(failed($index), ($rows, $sent), chrome, window, cx)
         }
     };
 }
 
-block_scene!(start_signed_out, 0, true);
-block_scene!(start_directory, 1, true);
-block_scene!(start_program, 2, true);
-block_scene!(start_exit, 3, true);
-block_scene!(start_handshake, 4, true);
-block_scene!(resume_not_found, 5, true);
-block_scene!(resume_refused, 6, true);
-block_scene!(start_no_turns, 3, false);
+block_scene!(start_signed_out, 0, true, true);
+block_scene!(start_directory, 1, true, true);
+block_scene!(start_program, 2, true, true);
+block_scene!(start_exit, 3, true, true);
+block_scene!(start_handshake, 4, true, true);
+block_scene!(resume_not_found, 5, true, false);
+block_scene!(resume_refused, 6, true, true);
+block_scene!(start_no_turns, 3, false, false);
 
 /// The composer after the Harness refused a model change: the strip names
 /// it, carries the Harness's words as a tooltip and offers the picker.
