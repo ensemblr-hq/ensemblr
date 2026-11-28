@@ -16,11 +16,17 @@ fn a_command_reads_as_its_program_and_subcommand() {
     assert_eq!(summary("cargo test -p core").as_deref(), Some("cargo test"));
     assert_eq!(
         ran("git status"),
-        ("Ran".to_owned(), Some("git status".to_owned()))
+        (
+            format!("Ran {}", ensemblr_lang::TARGET_MARKER),
+            Some("git status".to_owned())
+        )
     );
     assert_eq!(
         line("git status", None, true),
-        ("Running".to_owned(), Some("git status".to_owned()))
+        (
+            format!("Running {}", ensemblr_lang::TARGET_MARKER),
+            Some("git status".to_owned())
+        )
     );
 }
 

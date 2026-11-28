@@ -119,7 +119,7 @@ sidebar-health-checking = Verifica degli agenti
 # The footer's phrase and each popover line's. Case: connecting.
 sidebar-health-connecting = Connessione in corso
 # The footer's phrase and each popover line's. Case: unreachable.
-sidebar-health-unreachable = Demone fermo
+sidebar-health-unreachable = Demone non in esecuzione
 # The footer's phrase and each popover line's. Case: incompatible.
 sidebar-health-incompatible = Riavvio del demone necessario
 # The footer's phrase and each popover line's. Case: no-agent.
@@ -159,13 +159,13 @@ sidebar-line-daemon = Demone
 # A popover line's state, after its subject. Case: ready.
 sidebar-line-state-ready = Pronto
 # A popover line's state, after its subject. Case: checking.
-sidebar-line-state-checking = Controllo in corso
+sidebar-line-state-checking = In verifica
 # A popover line's state, after its subject. Case: connecting.
 sidebar-line-state-connecting = Connessione in corso
 # A popover line's state, after its subject. Case: unreachable.
 sidebar-line-state-unreachable = Non in esecuzione
 # A popover line's state, after its subject. Case: incompatible.
-sidebar-line-state-incompatible = Un’altra versione
+sidebar-line-state-incompatible = Versione diversa
 # A popover line's state, after its subject. Case: no-agent.
 sidebar-line-state-no-agent = Nessuno installato
 # A popover line's state, after its subject. Case: setup.

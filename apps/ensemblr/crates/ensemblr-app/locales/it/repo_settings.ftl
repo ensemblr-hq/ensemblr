@@ -19,7 +19,7 @@ repo-settings-source-worktreeinclude = .worktreeinclude
 # Same as English.
 repo-settings-source-committed = settings.toml
 repo-settings-source-personal = il tuo valore
-repo-settings-source-user-rule = una regola config.json
+repo-settings-source-user-rule = una regola di config.json
 # Same as English.
 repo-settings-source-user-default = config.json
 repo-settings-source-built-in = il valore predefinito
@@ -92,7 +92,7 @@ repo-settings-branch-from-default-hint = Usa il branch di settings.toml o di con
 repo-settings-branch-from-project-default = Branch predefinito del progetto
 repo-settings-branch-from-project-default-hint = Il branch predefinito del repository remoto.
 # The first choice of a switch a layer below may decide.
-repo-settings-follow-on = Predefinito (attivo)
+repo-settings-follow-on = Predefinito (attivato)
 repo-settings-follow-off = Predefinito (disattivato)
 repo-settings-follow = Predefinito
 repo-settings-follow-hint = Usa il valore di settings.toml, di config.json o quello predefinito.
@@ -126,16 +126,16 @@ repo-settings-lifecycle = Ciclo di vita
 repo-settings-setup = Configurazione
 repo-settings-setup-hint = Viene eseguito all’apertura dello spazio di lavoro se è cambiata una delle sue dipendenze.
 # The archive script's row: label, then the line under it.
-repo-settings-archive = Archivia
+repo-settings-archive = Archiviazione
 repo-settings-archive-hint = Viene eseguito prima di archiviare lo spazio di lavoro.
 # A command field's empty text.
 repo-settings-no-command = Nessun comando
 # The run mode row: label, then the line under it.
-repo-settings-run-mode = Esecuzione degli script
+repo-settings-run-mode = Esegui gli script in
 repo-settings-run-mode-hint = Indica se uno script di esecuzione può essere avviato in più spazi di lavoro contemporaneamente.
 # A run mode's name, then the line under it.
 repo-settings-run-mode-concurrent = Più spazi di lavoro alla volta
-repo-settings-run-mode-concurrent-hint = Lo script continua a funzionare dove era già in esecuzione.
+repo-settings-run-mode-concurrent-hint = Avviare uno script non lo ferma negli altri spazi di lavoro.
 repo-settings-run-mode-nonconcurrent = Uno spazio di lavoro alla volta
 repo-settings-run-mode-nonconcurrent-hint = L’avvio di uno script lo ferma nello spazio di lavoro in cui era già in esecuzione.
 # The "run after setup" row: label, then the line under it.
@@ -214,7 +214,7 @@ repo-settings-conflicted = { $count ->
 repo-settings-published = Pubblicato in { $workspace }. Il file precedente è in `{ $path }`.
 # The restore row: label, then the line under it.
 repo-settings-restore = Ripristina la copia del checkout
-repo-settings-restore-hint = Ripristina il file del checkout all’ultimo commit dopo aver salvato le modifiche in un branch.
+repo-settings-restore-hint = Riporta il file del checkout all’ultimo commit, quando le modifiche sono al sicuro in un branch.
 # The restore button.
 repo-settings-restore-button = Ripristina
 # The question before restoring. Keep the `backticks` and the file name.
@@ -283,11 +283,11 @@ repo-settings-variables-in-effect-line = Variabili usate da agenti, script di es
 # Shown when the Project has no variables.
 repo-settings-no-variables = Nessuna variabile per questo progetto.
 # A variable that is the user's own.
-repo-settings-variable-yours = Personali
+repo-settings-variable-yours = Tua
 # A variable's source. $source is a layer's name.
 repo-settings-variable-from = Da { $source }
 # A variable's source when a higher layer hides the user's own. $from is the text of the source above.
-repo-settings-variable-shadowed = { $from }, con precedenza sulle tue
+repo-settings-variable-shadowed = { $from }, prevale sulla tua
 # The user's own variables, as a section title.
 repo-settings-yours = Personali
 # The line under them. Keep NAME=value and the file names as they are.

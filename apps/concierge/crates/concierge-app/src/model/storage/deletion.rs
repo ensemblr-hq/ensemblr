@@ -123,7 +123,7 @@ pub(crate) fn description(deletion: Option<&Deletion>, note: Option<&str>) -> St
         },
     );
     match note {
-        Some(note) => format!("{goes} {note}"),
+        Some(note) => ensemblr_lang::join_sentences(&[&goes, note]),
         None => goes,
     }
 }

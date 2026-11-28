@@ -10,7 +10,7 @@ palette-nothing = Nessun risultato.
 palette-indexing = Elenco dei file dello spazio di lavoro ancora in corso.
 
 # The footer's hint for the arrow keys; one lowercase word.
-palette-hint-move = sposta
+palette-hint-move = naviga
 
 # The footer's hint for Enter; one lowercase word.
 palette-hint-open = apri

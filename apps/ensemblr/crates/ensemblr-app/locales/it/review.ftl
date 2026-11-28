@@ -150,7 +150,7 @@ review-reason-pull-request-open = Il branch ha già una pull request aperta.
 review-reason-not-draft = La pull request non è una bozza.
 
 # Why a review command is disabled: the pull request is a draft.
-review-reason-draft = La pull request è una bozza. Prima segnala come pronta.
+review-reason-draft = La pull request è una bozza. Prima segna che è pronta.
 
 # Why a review command is disabled: the pull request is merged or closed.
 review-reason-not-open = La pull request è stata unita o chiusa.
@@ -243,7 +243,7 @@ review-failure-gh-rate-limited = GitHub sta limitando le richieste. Ensemblr rip
 review-failure-no-pull-request = Questo branch non ha ancora una pull request.
 
 # A toast: the pull request is a draft.
-review-failure-pull-request-is-draft = La pull request è una bozza. Prima segnala come pronta.
+review-failure-pull-request-is-draft = La pull request è una bozza. Prima segna che è pronta.
 
 # A toast: the pull request isn't open.
 review-failure-pull-request-not-open = La pull request non è aperta.
@@ -261,7 +261,7 @@ review-failure-merge-conflicts = La pull request è in conflitto con la sua base
 review-failure-no-upstream = Il branch non ha un upstream. Attiva l’impostazione dell’upstream durante il push o impostane uno.
 
 # A toast: there is nothing to push.
-review-failure-nothing-to-push = Non c’è nulla di nuovo di cui fare il push.
+review-failure-nothing-to-push = Non c’è nulla di nuovo da inviare con push.
 
 # A toast: a git command failed.
 review-failure-git = Git ha restituito un errore. Il log di Ensemblr riporta il motivo.

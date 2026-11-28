@@ -47,7 +47,7 @@ review-checks-more-actions = Altro
 review-checks-short-update-pr = Aggiorna PR
 
 # The spinner in the action's place while the Workspace's agents work.
-review-checks-agents-working = Agenti al lavoro: il merge li attende
+review-checks-agents-working = Agenti al lavoro: il merge attende che finiscano
 
 # A merged PR's first action (ADR 0156).
 review-checks-continue = Continua
@@ -165,16 +165,25 @@ review-checks-state-skipped = Saltato
 review-checks-state-cancelled = Annullato
 
 # The Checks tally, one part: how many checks fail. Parts are joined with ' · '.
-review-checks-tally-failing = { $count } non superati
+review-checks-tally-failing = { $count ->
+    [one] { $count } non superato
+   *[other] { $count } non superati
+}
 
 # The Checks tally, one part: how many checks are running.
 review-checks-tally-running = { $count } in corso
 
 # The Checks tally, one part: how many checks passed.
-review-checks-tally-passed = { $count } superati
+review-checks-tally-passed = { $count ->
+    [one] { $count } superato
+   *[other] { $count } superati
+}
 
 # The Checks tally, one part: how many checks were skipped.
-review-checks-tally-skipped = { $count } saltati
+review-checks-tally-skipped = { $count ->
+    [one] { $count } saltato
+   *[other] { $count } saltati
+}
 
 # A check row's accessible name. $name is the check, $state its state in words.
 # Same as English.
@@ -287,7 +296,10 @@ review-checks-author-agent = Agente
 review-checks-unresolved = { $count } da risolvere
 
 # A fold's count row for checks that passed or were skipped.
-review-checks-fold-passed = { $count } superati o saltati
+review-checks-fold-passed = { $count ->
+    [one] { $count } superato o saltato
+   *[other] { $count } superati o saltati
+}
 
 # A fold's count row for resolved threads.
 review-checks-fold-resolved = { $count ->

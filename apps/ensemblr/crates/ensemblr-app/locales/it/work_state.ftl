@@ -37,7 +37,7 @@ work-state-cover-deleting = Il worktree e il suo archivio vengono eliminati defi
 # The open Workspace's cover line, under "Moving…".
 work-state-cover-moving = File e sessioni vengono trasferiti in un altro ambiente.
 # The open Workspace's cover line, under "Continuing…".
-work-state-cover-continuing = Recupero della base e creazione di un nuovo branch da questa.
+work-state-cover-continuing = Recupero del branch di base e creazione di un nuovo branch a partire da esso.
 
 # A row's, a card's and the open Workspace's line while its worktree is gone.
 work-state-missing = Worktree mancante

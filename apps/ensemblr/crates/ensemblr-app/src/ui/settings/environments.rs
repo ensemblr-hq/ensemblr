@@ -78,7 +78,10 @@ struct EnvironmentsPane {
 /// asks about incoming connections the first time.
 fn add_tip() -> String {
     if cfg!(target_os = "macos") {
-        format!("{} {}", fleet_words::ADD_TIP, fleet_words::ADD_MAC_NOTE)
+        ensemblr_lang::join_sentences(&[
+            fleet_words::ADD_TIP.get(),
+            fleet_words::ADD_MAC_NOTE.get(),
+        ])
     } else {
         fleet_words::ADD_TIP.get().to_owned()
     }

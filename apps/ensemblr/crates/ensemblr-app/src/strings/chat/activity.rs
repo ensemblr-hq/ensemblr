@@ -297,7 +297,11 @@ pub(crate) fn compact(count: u64) -> String {
 fn tenths(tenths: u64) -> String {
     match tenths % 10 {
         0 => format!("{}", tenths / 10),
-        fraction => format!("{}.{fraction}", tenths / 10),
+        fraction => format!(
+            "{}{}{fraction}",
+            tenths / 10,
+            ensemblr_lang::current().decimal_separator()
+        ),
     }
 }
 

@@ -467,7 +467,7 @@ fn an_at_with_no_daemon_says_it_cant_search(cx: &mut TestAppContext) {
     assert_eq!(
         items,
         Some(vec![crate::state::chat::composer::PopupItem::Note(
-            crate::strings::chat::composer::SEARCH_FAILED.get()
+            crate::strings::chat::composer::SEARCH_FAILED
         )])
     );
 }

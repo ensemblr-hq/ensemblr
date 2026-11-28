@@ -283,7 +283,10 @@ pub(crate) fn bytes(size: u64) -> String {
             let shown = if value >= 10 {
                 value.to_string()
             } else {
-                format!("{value}.{tenths}")
+                format!(
+                    "{value}{}{tenths}",
+                    ensemblr_lang::current().decimal_separator()
+                )
             };
             tr_with(
                 "setup-bytes-unit",

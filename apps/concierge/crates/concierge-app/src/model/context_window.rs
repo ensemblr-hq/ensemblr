@@ -80,9 +80,12 @@ fn count(tokens: u64) -> String {
     let tokens = tokens as f64;
     let thousands = round_tenth(tokens / 1_000.);
     if thousands < 1_000. {
-        return format!("{thousands:.1}k");
+        return format!("{}k", ensemblr_lang::decimal(thousands, 1));
     }
-    format!("{:.1}M", round_tenth(tokens / 1_000_000.))
+    format!(
+        "{}M",
+        ensemblr_lang::decimal(round_tenth(tokens / 1_000_000.), 1)
+    )
 }
 
 /// `value` to one decimal, so the unit is picked on what is shown:

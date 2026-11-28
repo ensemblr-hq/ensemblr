@@ -47,12 +47,12 @@ pub(crate) fn size(bytes: u64) -> String {
     } else if value < KB * KB {
         tr_with(
             "review-size-kilobytes",
-            &[("value", format!("{:.1}", value / KB).into())],
+            &[("value", ensemblr_lang::decimal(value / KB, 1).into())],
         )
     } else {
         tr_with(
             "review-size-megabytes",
-            &[("value", format!("{:.1}", value / KB / KB).into())],
+            &[("value", ensemblr_lang::decimal(value / KB / KB, 1).into())],
         )
     }
 }

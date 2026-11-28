@@ -259,7 +259,7 @@ impl CutoverModel {
                 report,
                 "Project: {} | {} | {} -> {}",
                 project.name,
-                words::verdict(&project.verdict, ran),
+                words::verdict_english(&project.verdict, ran),
                 project.source.as_str(),
                 project.destination.as_str()
             );
@@ -270,7 +270,7 @@ impl CutoverModel {
                 "Workspace: {}/{} | {} | {} -> {}",
                 workspace.project,
                 workspace.name,
-                words::verdict(&workspace.verdict, ran),
+                words::verdict_english(&workspace.verdict, ran),
                 workspace.source.as_str(),
                 workspace.destination.as_str()
             );
@@ -281,9 +281,9 @@ impl CutoverModel {
                 "Session: {}/{} | {} | {} | {}",
                 session.project,
                 session.workspace,
-                words::harness(session.harness),
+                words::harness_english(session.harness),
                 session.harness_session,
-                words::verdict(&session.verdict, ran)
+                words::verdict_english(&session.verdict, ran)
             );
         }
         for skipped in &plan.facts.skips {
@@ -291,15 +291,15 @@ impl CutoverModel {
                 report,
                 "Left behind: {} | {}",
                 skipped.item.as_deref().unwrap_or("Unreadable item"),
-                words::skip(&skipped.reason)
+                words::skip_english(&skipped.reason)
             );
         }
         for item in &plan.facts.not_migrated {
             let _ = writeln!(
                 report,
                 "Not moved: {} | {}",
-                words::not_migrated(item.kind),
-                words::observed_count(item.count)
+                words::not_migrated_english(item.kind),
+                words::observed_count_english(item.count)
             );
         }
         Some(report)
@@ -448,6 +448,19 @@ mod tests {
         assert!(report.contains("Window and interface preferences"));
         assert!(report.contains("Not counted in Ensemblr 0.2"));
         assert!(report.contains("workspaces/old/broken"));
+    }
+
+    #[test]
+    fn the_copied_report_stays_english_in_another_language() {
+        let report_in = |language| {
+            ensemblr_lang::set(language);
+            let mut model = CutoverModel::default();
+            let request = model.begin_scan();
+            model.finish_scan(request, Ok(plan()));
+            model.report().unwrap()
+        };
+        let english = report_in(ensemblr_lang::Language::English);
+        assert_eq!(report_in(ensemblr_lang::Language::German), english);
     }
 
     #[test]

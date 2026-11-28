@@ -17,6 +17,18 @@ use crate::model::storage::trashed_message;
 use crate::state::app::NOT_CONNECTED;
 use crate::words::tr_with;
 
+/// Whole sentences read as one note, spaced as the language on screen spaces them.
+///
+/// # Arguments
+/// * `sentences` - the sentences, in order.
+///
+/// # Returns
+/// The joined text.
+fn join_all(sentences: &[String]) -> String {
+    let parts: Vec<&str> = sentences.iter().map(String::as_str).collect();
+    ensemblr_lang::join_sentences(&parts)
+}
+
 /// What the daemon said to a bulk deletion.
 struct Outcome {
     /// How many live Tasks it was asked to delete.
@@ -157,11 +169,11 @@ impl StorageModel {
         }
         if !moved.is_empty() || !refused.is_empty() {
             self.notice = Some(TrashNotice {
-                moved: (!moved.is_empty()).then(|| moved.join(" ")),
+                moved: (!moved.is_empty()).then(|| join_all(&moved)),
                 refused,
             });
         }
-        self.refusal = (!problems.is_empty()).then(|| problems.join(" "));
+        self.refusal = (!problems.is_empty()).then(|| join_all(&problems));
         match report {
             Some(report) => {
                 self.trash_reports += 1;

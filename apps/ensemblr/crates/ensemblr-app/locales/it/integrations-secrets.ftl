@@ -51,7 +51,7 @@ integrations-secrets-system-keyring = Portachiavi di sistema
 # Weak file.
 integrations-secrets-weak-file = File cifrato (meno sicuro)
 # Memory.
-integrations-secrets-memory = Solo memoria
+integrations-secrets-memory = Solo in memoria
 # Unavailable.
 integrations-secrets-unavailable = Non disponibile
 # Accept weak.
@@ -77,7 +77,7 @@ integrations-secrets-remove-line = I progetti collegati non riceveranno i segret
 # The question before removing a Machine Identity.
 integrations-secrets-remove-question = Rimuovere { $label }?
 # Connected.
-integrations-secrets-connected = Connesso
+integrations-secrets-connected = Connessa
 # Auth failed.
 integrations-secrets-auth-failed = Credenziali del client rifiutate
 # Unreachable.

@@ -409,6 +409,22 @@ pub(crate) fn build(debug: bool) -> &'static str {
     }
 }
 
+/// A build's kind in English, for the version report About copies.
+pub(crate) const fn build_english(debug: bool) -> &'static str {
+    if debug { "Debug" } else { "Release" }
+}
+
+/// How the running program was installed, in English, for the version
+/// report About copies.
+pub(crate) const fn installed_english(kind: Install) -> &'static str {
+    match kind {
+        Install::AppImage => "AppImage",
+        Install::Nix => "Nix",
+        Install::MacApp => "Mac app",
+        Install::Source => "Built from source",
+    }
+}
+
 /// How the running program was installed.
 pub(crate) fn installed(kind: Install) -> &'static str {
     match kind {
@@ -620,7 +636,7 @@ pub(crate) mod diagnostics {
         let megabytes = bytes as f64 / 1_048_576.;
         tr_with(
             "settings-rows-diagnostics-reclaimed",
-            &[("size", format!("{megabytes:.1}").into())],
+            &[("size", ensemblr_lang::decimal(megabytes, 1).into())],
         )
     }
 }

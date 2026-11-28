@@ -2,9 +2,9 @@
 
 use ensemblr_core::HarnessId;
 use ensemblr_core::cutover::{CutoverSkipReason, CutoverVerdict, NotMigratedKind};
-use ensemblr_lang::Msg;
+use ensemblr_lang::{Language, Msg};
 
-use crate::strings::{msg, tr, tr_with};
+use crate::strings::{catalogue, msg, tr, tr_with};
 
 pub(crate) const TITLE: Msg = msg("cutover-title");
 pub(crate) const CLOSE: Msg = msg("cutover-close");
@@ -98,11 +98,16 @@ pub(crate) fn applied(projects: u32, workspaces: u32, sessions: u32) -> String {
 
 /// The name of a kind of data cutover doesn't move.
 pub(crate) fn not_migrated(kind: NotMigratedKind) -> &'static str {
+    not_migrated_msg(kind).get()
+}
+
+/// The message of the name of a kind of data cutover doesn't move.
+fn not_migrated_msg(kind: NotMigratedKind) -> Msg {
     match kind {
-        NotMigratedKind::Board => tr("cutover-not-migrated-board"),
-        NotMigratedKind::Pins => tr("cutover-not-migrated-pins"),
-        NotMigratedKind::ChatTabs => tr("cutover-not-migrated-chat-tabs"),
-        NotMigratedKind::UiPreferences => tr("cutover-not-migrated-ui-preferences"),
+        NotMigratedKind::Board => msg("cutover-not-migrated-board"),
+        NotMigratedKind::Pins => msg("cutover-not-migrated-pins"),
+        NotMigratedKind::ChatTabs => msg("cutover-not-migrated-chat-tabs"),
+        NotMigratedKind::UiPreferences => msg("cutover-not-migrated-ui-preferences"),
     }
 }
 
@@ -126,15 +131,20 @@ pub(crate) fn observed_count(count: Option<u64>) -> String {
 
 /// Why an item is left in Ensemblr 0.2.
 pub(crate) fn skip(reason: &CutoverSkipReason) -> &'static str {
+    skip_msg(reason).get()
+}
+
+/// The message of the message saying why an item is left behind.
+fn skip_msg(reason: &CutoverSkipReason) -> Msg {
     match reason {
-        CutoverSkipReason::UnsafePath { .. } => tr("cutover-skip-unsafe-path"),
-        CutoverSkipReason::Missing => tr("cutover-skip-missing"),
-        CutoverSkipReason::NotDirectory => tr("cutover-skip-not-directory"),
-        CutoverSkipReason::NotRepository => tr("cutover-skip-not-repository"),
-        CutoverSkipReason::BrokenWorktree => tr("cutover-skip-broken-worktree"),
-        CutoverSkipReason::BranchCollision => tr("cutover-skip-branch-collision"),
-        CutoverSkipReason::SessionCollision => tr("cutover-skip-session-collision"),
-        CutoverSkipReason::MalformedConfig => tr("cutover-skip-malformed-config"),
+        CutoverSkipReason::UnsafePath { .. } => msg("cutover-skip-unsafe-path"),
+        CutoverSkipReason::Missing => msg("cutover-skip-missing"),
+        CutoverSkipReason::NotDirectory => msg("cutover-skip-not-directory"),
+        CutoverSkipReason::NotRepository => msg("cutover-skip-not-repository"),
+        CutoverSkipReason::BrokenWorktree => msg("cutover-skip-broken-worktree"),
+        CutoverSkipReason::BranchCollision => msg("cutover-skip-branch-collision"),
+        CutoverSkipReason::SessionCollision => msg("cutover-skip-session-collision"),
+        CutoverSkipReason::MalformedConfig => msg("cutover-skip-malformed-config"),
     }
 }
 
@@ -150,12 +160,68 @@ pub(crate) fn verdict(verdict: &CutoverVerdict, moved: bool) -> &'static str {
 
 /// A Harness's display name.
 pub(crate) fn harness(harness: HarnessId) -> &'static str {
+    harness_msg(harness).get()
+}
+
+/// The message of a Harness's display name.
+fn harness_msg(harness: HarnessId) -> Msg {
     match harness {
-        HarnessId::ClaudeCode => tr("cutover-harness-claude-code"),
-        HarnessId::Codex => tr("cutover-harness-codex"),
-        HarnessId::Pi => tr("cutover-harness-pi"),
-        HarnessId::Fake => tr("cutover-harness-fake"),
+        HarnessId::ClaudeCode => msg("cutover-harness-claude-code"),
+        HarnessId::Codex => msg("cutover-harness-codex"),
+        HarnessId::Pi => msg("cutover-harness-pi"),
+        HarnessId::Fake => msg("cutover-harness-fake"),
     }
+}
+
+/// The English text of `message`, for the report the user copies to
+/// support, which stays English whatever language is on screen.
+fn english(message: Msg) -> &'static str {
+    catalogue()
+        .text_in(Language::English, message.id())
+        .unwrap_or(message.id())
+}
+
+/// Why an item is left in Ensemblr 0.2, in English, for the copied report.
+pub(crate) fn skip_english(reason: &CutoverSkipReason) -> &'static str {
+    english(skip_msg(reason))
+}
+
+/// A row's verdict in English, for the copied report.
+pub(crate) fn verdict_english(verdict: &CutoverVerdict, moved: bool) -> &'static str {
+    match verdict {
+        CutoverVerdict::Adopt if moved => english(ADOPTED),
+        CutoverVerdict::Adopt => english(ADOPT),
+        CutoverVerdict::AlreadyPresent => english(ALREADY_PRESENT),
+        CutoverVerdict::Skip { reason } => skip_english(reason),
+    }
+}
+
+/// A Harness's display name in English, for the copied report.
+pub(crate) fn harness_english(harness: HarnessId) -> &'static str {
+    english(harness_msg(harness))
+}
+
+/// The name of a kind of data cutover doesn't move, in English, for the
+/// copied report.
+pub(crate) fn not_migrated_english(kind: NotMigratedKind) -> &'static str {
+    english(not_migrated_msg(kind))
+}
+
+/// How many items of a kind Ensemblr 0.2 held, in English, for the copied
+/// report.
+pub(crate) fn observed_count_english(count: Option<u64>) -> String {
+    count.map_or_else(
+        || english(msg("cutover-observed-unknown")).to_owned(),
+        |count| {
+            catalogue()
+                .text_with_in(
+                    Language::English,
+                    "cutover-observed-count",
+                    &[("count", count.into())],
+                )
+                .unwrap_or_default()
+        },
+    )
 }
 
 /// A skipped item 0.2's files don't name.

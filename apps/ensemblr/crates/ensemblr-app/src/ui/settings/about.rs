@@ -93,7 +93,9 @@ struct AboutPane {
 }
 
 /// Build inputs set by the package, with the ordinary build as fallback.
-fn build() -> String {
+/// `english` picks the kind's word for the report About copies, which stays
+/// English whatever language is on screen.
+fn build_in(english: bool) -> String {
     match option_env!("ENSEMBLR_GIT_COMMIT").filter(|commit| !commit.trim().is_empty()) {
         Some(commit) => {
             let short: String = commit.trim().chars().take(12).collect();
@@ -102,25 +104,38 @@ fn build() -> String {
                 None => short,
             }
         }
+        None if english => words::build_english(cfg!(debug_assertions)).to_owned(),
         None => words::build(cfg!(debug_assertions)).to_owned(),
     }
 }
 
+/// The build, in the language on screen.
+fn build() -> String {
+    build_in(false)
+}
+
+/// The text About copies for a bug report: always English, whatever language
+/// is on screen. `daemon` is the background service's version, if known.
+fn version_report(daemon: Option<&str>) -> String {
+    let mut text = format!(
+        "{} {}\nBuild: {}\nInstalled: {}\nApp id: {}",
+        tray::APP_NAME,
+        env!("CARGO_PKG_VERSION"),
+        build_in(true),
+        words::installed_english(install()),
+        crate::app::window::APP_ID,
+    );
+    if let Some(daemon) = daemon {
+        text.push_str("\nBackground service: ");
+        text.push_str(daemon);
+    }
+    text
+}
+
 impl AboutPane {
+    /// The report the Copy button puts on the clipboard.
     fn version_info(&self) -> String {
-        let mut text = format!(
-            "{} {}\nBuild: {}\nInstalled: {}\nApp id: {}",
-            tray::APP_NAME,
-            env!("CARGO_PKG_VERSION"),
-            build(),
-            words::installed(install()),
-            crate::app::window::APP_ID,
-        );
-        if let Some(daemon) = &self.daemon {
-            text.push_str("\nBackground service: ");
-            text.push_str(daemon);
-        }
-        text
+        version_report(self.daemon.as_deref())
     }
 
     fn copy_version(&mut self, cx: &mut Context<'_, Self>) {
@@ -217,5 +232,20 @@ impl Render for AboutPane {
                     )
                     .children(self.copied.then(|| note(words_a::COPIED, cx))),
             )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use ensemblr_lang::Language;
+
+    use super::version_report;
+
+    #[test]
+    fn the_copied_version_report_stays_english_in_another_language() {
+        let english = version_report(Some("1.0"));
+        ensemblr_lang::set(Language::German);
+        assert_eq!(version_report(Some("1.0")), english);
+        assert!(english.contains("\nBuild: ") && english.contains("\nInstalled: "));
     }
 }

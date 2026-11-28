@@ -41,7 +41,7 @@ worktree-marks-cut-from = Worktree { $name } creato da { $root }
 worktree-marks-cut = Worktree { $name } creato
 
 # A timeline card: a child was merged back into the Root worktree's branch. $count is the number of files.
-worktree-marks-merged-into-files = Merge di { $name } in { $root }: { $count ->
+worktree-marks-merged-into-files = Merge di { $name } in { $root } completato: { $count ->
     [one] 1 file
    *[other] { $count } file
 }
@@ -50,7 +50,7 @@ worktree-marks-merged-into-files = Merge di { $name } in { $root }: { $count ->
 worktree-marks-merged-into = Merge di { $name } in { $root } completato
 
 # A timeline card: a child was merged back. $count is the number of files.
-worktree-marks-merged-files = Merge di { $name }: { $count ->
+worktree-marks-merged-files = Merge di { $name } completato: { $count ->
     [one] 1 file
    *[other] { $count } file
 }

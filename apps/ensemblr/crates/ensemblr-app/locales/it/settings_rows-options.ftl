@@ -16,7 +16,7 @@ settings-rows-options-reduce-motion-system = Sistema
 settings-rows-options-follow-up-behavior-steer = Inserisci al passaggio successivo
 
 # The name of the "queue" choice of the follow up behavior setting.
-settings-rows-options-follow-up-behavior-queue = Metti in coda fino a fine turno
+settings-rows-options-follow-up-behavior-queue = Metti in coda fino alla fine del turno
 
 # The name of the "block" choice of the follow up behavior setting.
 settings-rows-options-follow-up-behavior-block = Disattiva l’invio durante il turno
@@ -135,7 +135,7 @@ settings-rows-options-branch-prefix-source-custom-line = Usa il prefisso qui sot
 settings-rows-options-branch-prefix-source-none-line = fix-login
 
 # The line under the "system" choice of the language setting.
-settings-rows-options-language-system-line = Usa la lingua del sistema se disponibile in Ensemblr. Altrimenti usa l’inglese.
+settings-rows-options-language-system-line = Usa la lingua del sistema se Ensemblr la supporta, altrimenti l’inglese.
 
 # The line under the "system" choice of the theme setting.
 settings-rows-options-theme-system-line = Usa l’impostazione del sistema.

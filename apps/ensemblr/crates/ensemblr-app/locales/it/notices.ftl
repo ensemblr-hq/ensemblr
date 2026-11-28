@@ -31,5 +31,5 @@ notices-refresh-skip-offline = sei offline
 notices-refresh-skip-no-upstream = non ha un upstream
 notices-refresh-skip-diverged = è divergente dal suo upstream
 notices-refresh-skip-dirty = il checkout contiene modifiche
-notices-refresh-skip-checked-out = ha un checkout altrove
+notices-refresh-skip-checked-out = è in checkout altrove
 notices-refresh-skip-fetch-failed = il fetch non è riuscito

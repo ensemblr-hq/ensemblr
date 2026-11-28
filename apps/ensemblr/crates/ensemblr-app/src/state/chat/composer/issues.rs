@@ -112,11 +112,11 @@ impl ComposerState {
             .is_some_and(|info| !info.linear.is_empty());
         let connected = linear || !backlog.freshness().is_empty() || self.lookup.answered;
         let note = if self.lookup.listing || self.lookup.searching {
-            words::LISTING_ISSUES.get()
+            words::LISTING_ISSUES
         } else if connected {
-            words::NO_ISSUES.get()
+            words::NO_ISSUES
         } else {
-            words::NO_TRACKER.get()
+            words::NO_TRACKER
         };
         vec![PopupItem::Note(note)]
     }

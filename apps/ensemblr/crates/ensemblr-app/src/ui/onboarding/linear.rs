@@ -56,7 +56,10 @@ pub(super) fn body(onboarding: &Onboarding, cx: &App) -> AnyElement {
                     .map_or(words::NOT_CONNECTED.get(), |check| {
                         words::state(&check.state)
                     });
-                SharedString::from(format!("{state}. {}", words::LINEAR_LATER))
+                SharedString::from(ensemblr_lang::join_sentences(&[
+                    &format!("{state}."),
+                    words::LINEAR_LATER.get(),
+                ]))
             },
             SharedString::from,
         )

@@ -146,7 +146,8 @@ pub(crate) fn merged(outcome: &MergeOutcome) -> String {
             if *archived {
                 said.push(tr("review-dialogs-archive-yes").to_owned());
             }
-            said.join(" ")
+            let parts: Vec<&str> = said.iter().map(String::as_str).collect();
+            ensemblr_lang::join_sentences(&parts)
         }
     }
 }

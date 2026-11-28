@@ -85,7 +85,7 @@ review-dialogs-todos-none = Tutto fatto
 review-dialogs-todos-count = { $count } aperte
 
 # Why a pull request can't merge: it is a draft.
-review-dialogs-blocker-draft = È una bozza. Segnalala prima come pronta.
+review-dialogs-blocker-draft = È una bozza. Prima segna che è pronta.
 
 # Why a pull request can't merge: checks fail. $names is a comma-separated list of check names.
 review-dialogs-blocker-checks-failing = Non superati: { $names }.
@@ -115,7 +115,7 @@ review-dialogs-base-up-to-date = Il branch locale { $base } è già aggiornato.
 review-dialogs-base-diverged = Il branch locale { $base } ha commit propri e resta invariato.
 
 # The merge summary on the local base branch: checked out in another worktree. $base is the branch name.
-review-dialogs-base-checked-out-elsewhere = Il branch locale { $base } ha un checkout in un altro worktree e resta invariato.
+review-dialogs-base-checked-out-elsewhere = Il branch locale { $base } è in checkout in un altro worktree e resta invariato.
 
 # The merge summary on the local base branch: the setting is off. $base is the branch name.
 review-dialogs-base-disabled = Il branch locale { $base } resta invariato (impostazioni).
@@ -133,7 +133,7 @@ review-dialogs-archive-yes = Lo spazio di lavoro viene archiviato.
 review-dialogs-archive-no = Lo spazio di lavoro rimane aperto.
 
 # A toast: the pull request joined the merge queue. $number is its number.
-review-dialogs-merged-queued = La pull request n. { $number } è in coda per il merge. Il resto proseguirà al termine del merge.
+review-dialogs-merged-queued = La pull request n. { $number } è in coda per il merge. Il resto avverrà dopo il merge.
 
 # The first sentence of the toast after a merge. $number is the pull request's number. Later sentences are appended after a space.
 review-dialogs-merged = Pull request n. { $number } unita.
@@ -160,7 +160,7 @@ review-dialogs-local-base-diverged = La base locale ha commit propri ed è rimas
 review-dialogs-local-base-blocked = Impossibile aggiornare la base locale in fast-forward: il suo checkout contiene modifiche.
 
 # A sentence in the post-merge toast: the base is checked out elsewhere.
-review-dialogs-local-base-elsewhere = La base locale ha un checkout altrove ed è rimasta invariata.
+review-dialogs-local-base-elsewhere = La base locale è in checkout altrove ed è rimasta invariata.
 
 # A sentence in the post-merge toast: the base couldn't be updated.
 review-dialogs-local-base-unavailable = Impossibile aggiornare la base locale. Il log di Ensemblr riporta il motivo.

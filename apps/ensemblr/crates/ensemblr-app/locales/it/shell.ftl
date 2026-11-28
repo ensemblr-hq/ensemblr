@@ -25,7 +25,7 @@ shell-disabled = { $label }: { $reason }
 # Same as English.
 shell-main-menu = Menu
 # The welcome screen's line under the wordmark, with no Project yet.
-shell-welcome-first = Esegui gli agenti di programmazione fianco a fianco, ciascuno nel proprio worktree.
+shell-welcome-first = Esegui più agenti di programmazione in parallelo, ciascuno nel proprio worktree.
 # The line with Projects but no Workspace shown.
 shell-welcome-again = Scegli uno spazio di lavoro nella barra laterale o aggiungi un altro progetto.
 # The failure's action: connect again now.
@@ -83,7 +83,7 @@ shell-nothing-archived-line = Uno spazio di lavoro archiviato conserva il branch
 # The box over History's rows, with none ticked.
 shell-select-all = Seleziona tutto
 # The same box once some are ticked.
-shell-selected = { $count } selezionati
+shell-selected = Selezionati: { $count }
 # The button that deletes the ticked Workspaces, after asking.
 shell-delete-selected = Elimina { $count }
 # Its dialog's title, for more than one; one alone asks as its row's Delete does.
@@ -102,12 +102,12 @@ shell-right-panel-tab-checks = Controlli
 # The dock's tab that runs the setup script; keep it short.
 shell-dock-tab-setup = Configurazione
 # The dock's tab that runs the run script; keep it short.
-shell-dock-tab-run = Esegui
+shell-dock-tab-run = Esecuzione
 # The dock's tab for a terminal; keep it short.
 shell-dock-tab-terminal = Terminale
 
 # Why the daemon is down, in the no-daemon screen: it is the generic next step.
-shell-down-log-says = Il suo log riporta il motivo. Risolvi il problema, poi riprova.
+shell-down-log-says = Il log riporta il motivo. Risolvi il problema, poi riprova.
 # The no-daemon screen's headline when the daemon stopped as it started.
 shell-down-stopped = Il demone di Ensemblr si è fermato subito dopo l’avvio.
 # What to do when Ensemblr couldn't run the daemon at all.
@@ -123,13 +123,13 @@ shell-down-listen = Il demone non è riuscito a mettersi in ascolto sul suo sock
 # The no-daemon screen's headline when the daemon couldn't prepare one of its folders.
 shell-down-directory = Il demone non è riuscito a preparare una delle sue cartelle.
 # What to do when the daemon couldn't prepare one of its folders.
-shell-down-directory-next = Il suo log indica la cartella e l’errore. Risolvi il problema, poi riprova.
+shell-down-directory-next = Il log indica la cartella e l’errore. Risolvi il problema, poi riprova.
 # The no-daemon screen's headline when the daemon couldn't start watching files.
 shell-down-watch = Il demone non è riuscito ad avviare il monitoraggio dei file.
 # The no-daemon screen's headline when the daemon couldn't read an environment variable.
 shell-down-environment = Il demone non è riuscito a leggere una delle sue variabili d’ambiente.
 # What to do when the daemon couldn't read an environment variable.
-shell-down-environment-next = Il suo log indica la variabile. Correggila o rimuovila, poi chiudi e riapri Ensemblr.
+shell-down-environment-next = Il log indica la variabile. Correggila o rimuovila, poi chiudi e riapri Ensemblr.
 # The no-daemon screen's headline when the daemon couldn't work out where to keep its files.
 shell-down-places = Il demone non è riuscito a stabilire dove conservare i suoi file.
 

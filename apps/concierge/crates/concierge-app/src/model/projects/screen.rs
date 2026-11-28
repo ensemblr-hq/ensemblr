@@ -234,8 +234,9 @@ pub(crate) fn detaching(name: &str, folder: &Path, in_project: &[&TaskInfo]) -> 
     ]
     .into_iter()
     .flatten()
-    .collect::<Vec<_>>()
-    .join(" ");
+    .collect::<Vec<_>>();
+    let description =
+        ensemblr_lang::join_sentences(&description.iter().map(String::as_str).collect::<Vec<_>>());
     Detaching {
         title: tr_with(
             "projects-detach-question",

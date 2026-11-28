@@ -73,7 +73,7 @@ shortcuts-built-in-pickers-move-through-the-list = Scorri l’elenco
 shortcuts-built-in-pickers-open-what-is-selected = Apri la selezione
 
 # What a key every picker answers does, in the reference (key: 1).
-shortcuts-built-in-pickers-pick-an-open-in-target-by-its-number = Scegli una destinazione di Apri in con il suo numero
+shortcuts-built-in-pickers-pick-an-open-in-target-by-its-number = Scegli per numero una destinazione di Apri in
 
 # What a key every picker answers does, in the reference (key: escape).
 shortcuts-built-in-pickers-close-the-picker = Chiudi il selettore

@@ -437,7 +437,8 @@ fn problem(view: &RepoSettingsView, path: &str) -> Option<SharedString> {
     let texts: Vec<String> = diagnostics_under(view, path)
         .map(|diagnostic| config_diag::toml_text(&diagnostic.code))
         .collect();
-    (!texts.is_empty()).then(|| texts.join(" ").into())
+    let parts: Vec<&str> = texts.iter().map(String::as_str).collect();
+    (!parts.is_empty()).then(|| ensemblr_lang::join_sentences(&parts).into())
 }
 
 /// Sets `field` to `value` unless the user is typing in it.

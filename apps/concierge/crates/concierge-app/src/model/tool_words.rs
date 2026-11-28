@@ -6,6 +6,7 @@
 
 use std::path::{Path, PathBuf};
 
+use ensemblr_lang::{TARGET_MARKER, split_at_target};
 use ensemblr_ui::timeline::{CallInput, DiffLine, DiffSide, ToolKind, shell_words};
 use serde_json::Value;
 
@@ -17,8 +18,12 @@ use crate::words::{tr, tr_with};
 pub(crate) struct Words {
     /// The kind of tool.
     pub(crate) kind: ToolKind,
-    /// The verb, in the tense of the call's state.
+    /// The words before the target, in the tense of the call's state. With
+    /// a target they carry their own spacing ("Read "); without one they
+    /// are the whole line.
     pub(crate) verb: String,
+    /// The words after the target, for a language that puts some there.
+    pub(crate) verb_after: String,
     /// What it acted on.
     pub(crate) target: Option<String>,
     /// The tooltip over the line: a path in full, a command's description.
@@ -27,6 +32,27 @@ pub(crate) struct Words {
     pub(crate) input: CallInput,
     /// The file it read, wrote or edited.
     pub(crate) file: Option<PathBuf>,
+}
+
+/// A line's message cut around its target's place: the words before and the
+/// words after. Without a target the marker goes and what is left is the
+/// whole line; a message that lost its marker keeps its words before the
+/// target, a space apart.
+fn cut_line(line: &str, has_target: bool) -> (String, String) {
+    match (has_target, split_at_target(line)) {
+        (true, Some((before, after))) => (before.to_owned(), after.to_owned()),
+        (true, None) => (format!("{line} "), String::new()),
+        (false, _) => (
+            line.replace(TARGET_MARKER, "").trim().to_owned(),
+            String::new(),
+        ),
+    }
+}
+
+/// The `target` argument of a line's message: the marker that holds the
+/// target's place, which [`split_at_target`] cuts the text at.
+fn target() -> [(&'static str, ensemblr_lang::Arg); 1] {
+    [("target", TARGET_MARKER.into())]
 }
 
 /// The most lines of a write's content Details shows.
@@ -47,34 +73,46 @@ pub(crate) fn words(call: &ToolCall, running: bool, folders: &[PathBuf]) -> Word
     let (kind, verb, target, input_shown) = match call.tool.as_str() {
         "Read" => (
             ToolKind::Read,
-            tense(tr("tools-verb-reading"), tr("tools-verb-read")),
+            tense(
+                &tr_with("tools-reading", &target()),
+                &tr_with("tools-read", &target()),
+            ),
             named,
             json,
         ),
         "Write" => (
             ToolKind::Write,
-            tense(tr("tools-verb-creating"), tr("tools-verb-created")),
+            tense(
+                &tr_with("tools-creating", &target()),
+                &tr_with("tools-created", &target()),
+            ),
             named,
             written(field("content").as_deref()),
         ),
         "Edit" | "MultiEdit" | "NotebookEdit" => (
             ToolKind::Edit,
-            tense(tr("tools-verb-changing"), tr("tools-verb-changed")),
+            tense(
+                &tr_with("tools-changing", &target()),
+                &tr_with("tools-changed", &target()),
+            ),
             named,
             edited(&input),
         ),
         "Bash" | "BashOutput" | "KillShell" => shell(&input, running),
         "Glob" => (
             ToolKind::Search,
-            tense(tr("tools-verb-looking-for"), tr("tools-verb-looked-for")),
+            tense(
+                &tr_with("tools-looking-for", &target()),
+                &tr_with("tools-looked-for", &target()),
+            ),
             field("pattern"),
             json,
         ),
         "Grep" => (
             ToolKind::Search,
             tense(
-                tr("tools-verb-searching-for"),
-                tr("tools-verb-searched-for"),
+                &tr_with("tools-searching-for", &target()),
+                &tr_with("tools-searched-for", &target()),
             ),
             field("pattern").map(|pattern| tr_with("tools-quoted", &[("text", pattern.into())])),
             json,
@@ -82,15 +120,18 @@ pub(crate) fn words(call: &ToolCall, running: bool, folders: &[PathBuf]) -> Word
         "WebSearch" => (
             ToolKind::Web,
             tense(
-                tr("tools-verb-searching-web-for"),
-                tr("tools-verb-searched-web-for"),
+                &tr_with("tools-searching-web-for", &target()),
+                &tr_with("tools-searched-web-for", &target()),
             ),
             field("query"),
             CallInput::Url(field("query").unwrap_or_default().into()),
         ),
         "WebFetch" => (
             ToolKind::Web,
-            tense(tr("tools-verb-reading"), tr("tools-verb-read")),
+            tense(
+                &tr_with("tools-reading", &target()),
+                &tr_with("tools-read", &target()),
+            ),
             field("url").map(|url| host_and_path(&url)),
             CallInput::Url(field("url").unwrap_or_default().into()),
         ),
@@ -105,15 +146,18 @@ pub(crate) fn words(call: &ToolCall, running: bool, folders: &[PathBuf]) -> Word
         ),
         "Skill" => (
             ToolKind::Other,
-            tense(tr("tools-verb-using-skill"), tr("tools-verb-used-skill")),
+            tense(
+                &tr_with("tools-using-skill", &target()),
+                &tr_with("tools-used-skill", &target()),
+            ),
             field("skill").or_else(|| field("command")),
             json,
         ),
         tool if is_subagent_tool(tool) => (
             ToolKind::SubAgent,
             tense(
-                tr("tools-verb-asking-helper"),
-                tr("tools-verb-asked-helper"),
+                &tr_with("tools-asking-helper", &target()),
+                &tr_with("tools-asked-helper", &target()),
             ),
             field("description"),
             json,
@@ -125,9 +169,11 @@ pub(crate) fn words(call: &ToolCall, running: bool, folders: &[PathBuf]) -> Word
         CallInput::Command(command) if !command.trim().is_empty() => Some(command.to_string()),
         _ => full.or_else(|| field("description")),
     };
+    let (verb, verb_after) = cut_line(&verb, target.is_some());
     Words {
         kind,
         verb,
+        verb_after,
         target,
         full,
         input: input_shown,
@@ -158,7 +204,7 @@ fn other_tool(
         }
         None => (
             ToolKind::Other,
-            call.tool.clone(),
+            format!("{} {TARGET_MARKER}", call.tool),
             Some(call.summary()),
             json,
         ),
@@ -237,17 +283,29 @@ fn mcp_words(server: &str, name: &str, input: &Value, running: bool) -> (String,
     match query.filter(|_| searches) {
         Some(query) => (
             if running {
-                tr_with("tools-mcp-searching", &[("server", server.as_str().into())])
+                tr_with(
+                    "tools-mcp-searching",
+                    &[("server", server.as_str().into()), target()[0].clone()],
+                )
             } else {
-                tr_with("tools-mcp-searched", &[("server", server.as_str().into())])
+                tr_with(
+                    "tools-mcp-searched",
+                    &[("server", server.as_str().into()), target()[0].clone()],
+                )
             },
             Some(query.to_owned()),
         ),
         None => (
             if running {
-                tr_with("tools-mcp-using", &[("server", server.as_str().into())])
+                tr_with(
+                    "tools-mcp-using",
+                    &[("server", server.as_str().into()), target()[0].clone()],
+                )
             } else {
-                tr_with("tools-mcp-used", &[("server", server.as_str().into())])
+                tr_with(
+                    "tools-mcp-used",
+                    &[("server", server.as_str().into()), target()[0].clone()],
+                )
             },
             Some(name.replace(['_', '-'], " ")),
         ),
@@ -369,9 +427,27 @@ mod tests {
 
     fn sentence(words: &Words) -> String {
         match &words.target {
-            Some(target) => format!("{} {target}", words.verb),
+            Some(target) => format!("{}{target}{}", words.verb, words.verb_after),
             None => words.verb.clone(),
         }
+    }
+
+    #[test]
+    fn a_line_with_its_target_first_cuts_around_it() {
+        let line = format!("{TARGET_MARKER}を読み取りました");
+        assert_eq!(
+            cut_line(&line, true),
+            (String::new(), "を読み取りました".to_owned())
+        );
+        let english = format!("Read {TARGET_MARKER}");
+        assert_eq!(
+            cut_line(&english, true),
+            ("Read ".to_owned(), String::new())
+        );
+        assert_eq!(
+            cut_line(&english, false),
+            ("Read".to_owned(), String::new())
+        );
     }
 
     #[test]

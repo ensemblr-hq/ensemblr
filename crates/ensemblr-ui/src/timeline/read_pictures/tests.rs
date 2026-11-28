@@ -49,9 +49,9 @@ fn read_in(path: &Path, cx: &mut TestAppContext) -> ImageShown {
     cx.update(|cx| read(path, &cx.svg_renderer()))
 }
 
-fn reason(shown: &ImageShown) -> &str {
+fn reason(shown: &ImageShown) -> String {
     match shown {
-        ImageShown::Unshown { reason } => reason.as_ref(),
+        ImageShown::Unshown { reason } => reason.text().to_string(),
         other => panic!("shown: {other:?}"),
     }
 }
@@ -81,26 +81,26 @@ fn a_picture_reads_at_its_own_size_and_a_big_one_is_made_down(cx: &mut TestAppCo
 fn a_missing_huge_or_broken_file_shows_why_it_cant(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
 
-    assert_eq!(reason(&read_in(&dir.path().join("gone.jpg"), cx)), NO_FILE);
+    assert_eq!(NO_FILE, reason(&read_in(&dir.path().join("gone.jpg"), cx)));
 
     let heavy = dir.path().join("heavy.png");
     std::fs::File::create(&heavy)
         .unwrap()
         .set_len(LARGEST + 1)
         .unwrap();
-    assert_eq!(reason(&read_in(&heavy, cx)), TOO_LARGE);
+    assert_eq!(TOO_LARGE, reason(&read_in(&heavy, cx)));
 
     let tall = png(dir.path(), "tall.png", (1, 20_000));
-    assert_eq!(reason(&read_in(&tall, cx)), TOO_LARGE);
+    assert_eq!(TOO_LARGE, reason(&read_in(&tall, cx)));
 
     let broken = dir.path().join("broken.png");
     std::fs::write(&broken, b"not a picture").unwrap();
-    assert_eq!(reason(&read_in(&broken, cx)), UNREADABLE);
+    assert_eq!(UNREADABLE, reason(&read_in(&broken, cx)));
 
     // A compressed SVG, which usvg would unpack with no limit.
     let packed = dir.path().join("packed.svg");
     std::fs::write(&packed, [0x1f, 0x8b, 8, 0]).unwrap();
-    assert_eq!(reason(&read_in(&packed, cx)), TOO_LARGE);
+    assert_eq!(TOO_LARGE, reason(&read_in(&packed, cx)));
 }
 
 #[gpui::test]

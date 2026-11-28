@@ -223,6 +223,7 @@ crates/                    shared ensemblr-* crates, Apache-2.0:
   ensemblr-sandbox/        OS sandbox per Access level, its proxy and init (ADR 0004, 0016-0018, 0055)
   ensemblr-dictation/      dictation: PipeWire or Core Audio capture, the model's download, whisper.cpp (ADR 0027, 0142)
   ensemblr-ui/             the look both apps share: theme and fonts, icons, window frame and blur, Claude's Markdown, small parts (ADR 0102, 0104)
+  ensemblr-lang/           the languages both UIs speak: the one on screen, the system's, each crate's Fluent catalogue and its test (ADR 0212)
   ensemblr-fake-harness/   a Harness that plays scripts, for the bench and tests: no tokens spent (ADR 0108)
   ensemblr-desktop/        what keeps an app in reach with no window open: the tray, open at login, the single instance (ADR 0105)
   ensemblr-runtime/        the UIs' handle on the tokio runtime their client runs on, which GPUI awaits
@@ -374,6 +375,15 @@ Ensemblr's own rules are in its ADRs, from 0102 on, and its plan's
   `crate::ui::{assets, markdown, theme, window_frame}` and
   `crate::ui::parts`. Snapshot tests open their headless app with
   `ensemblr_ui::snapshots::headless()` (feature `test-support`).
+- Every word a UI draws comes from its crate's catalogue,
+  `locales/<code>/*.ftl` in `ensemblr-app`, `concierge-app` and
+  `ensemblr-ui`, named by a literal id through `msg`, `tr` or `tr_with`,
+  in all eleven languages (ADR 0212). Each crate's `catalogue_tests` fails
+  on a missing language, message or variable; the `check_catalogue`
+  example of `ensemblr-lang` runs the same check without building an app.
+  Never glue a sentence from two messages or change a message's case in
+  code. Text for agents, git, GitHub, Linear, logs and the CLIs stays
+  English, and no agent is told which language to answer in.
 - Every tooltip in both apps is `ensemblr_ui::tooltip`'s: `.tip(..)` on
   any interactive element, a `Button` included, with `Tip::code` for a
   command or a path. A `Button`'s own `.tooltip(..)` and gpui-component's

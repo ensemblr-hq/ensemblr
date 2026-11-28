@@ -3,7 +3,9 @@
 //! description of the call, "Checked the working tree". Secrets in a
 //! command never show: [`mask`] turns them to •••.
 
-use crate::words::tr;
+use ensemblr_lang::TARGET_MARKER;
+
+use crate::words::{tr, tr_with};
 
 /// The quotes around a shell word.
 const QUOTES: [char; 2] = ['\'', '"'];
@@ -51,7 +53,8 @@ const SECRET_NAMES: [&str; 8] = [
 
 /// The verb and target of a shell call's line, `running` or done: the
 /// description when the Harness gave one, else what the command ran,
-/// else "Ran a command".
+/// else "Ran a command". With a target, the verb is the whole line with
+/// [`TARGET_MARKER`] where the target goes, for `split_at_target`.
 #[must_use]
 pub fn line(command: &str, description: Option<&str>, running: bool) -> (String, Option<String>) {
     if let Some(described) = description.map(str::trim).filter(|said| !said.is_empty()) {
@@ -60,11 +63,13 @@ pub fn line(command: &str, description: Option<&str>, running: bool) -> (String,
     match summary(command) {
         Some(summary) => (
             if running {
-                tr("ui-timeline-shell-running")
+                tr_with(
+                    "ui-timeline-shell-running",
+                    &[("target", TARGET_MARKER.into())],
+                )
             } else {
-                tr("ui-timeline-shell-ran")
-            }
-            .to_owned(),
+                tr_with("ui-timeline-shell-ran", &[("target", TARGET_MARKER.into())])
+            },
             Some(summary),
         ),
         None => (

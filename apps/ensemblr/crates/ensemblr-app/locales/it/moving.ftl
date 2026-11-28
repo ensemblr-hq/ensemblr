@@ -1,13 +1,13 @@
 ## Words for moving a Workspace to another Environment (phase 19, part C4): the dialog, the progress on a row or card, History's moved-away row, the banner of a Move that waits, and what each refusal says.
 
 # The menu's and palette's label.
-moving-move-to = Sposta in…
+moving-move-to = Sposta su…
 # The dialog's title.
 moving-title = Sposta { $workspace }
 # What a Move does, under the title.
 moving-body = Lo spostamento include file, commit senza push e sessioni. Questa copia viene archiviata qui al termine del trasferimento.
 # Above the list of Environments.
-moving-move-target = Sposta in
+moving-move-target = Sposta su
 # A greyed row's second line.
 moving-unreachable = Non è raggiungibile in questo momento
 # While the check runs.
@@ -107,7 +107,7 @@ moving-refused-already-here = { $workspace } è già attivo su { $machine }.
 # What a refusal says, for the dialog's alert and the failure toast.
 moving-refused-branch-diverged = Su { $machine }, { $branch } contiene commit assenti da questo spazio di lavoro. Lo spostamento è stato annullato.
 # What a refusal says, for the dialog's alert and the failure toast.
-moving-refused-branch-checked-out = Il checkout di { $branch } è in { $display } su { $machine }. Lo spostamento è stato annullato.
+moving-refused-branch-checked-out = Su { $machine }, { $branch } è già in checkout in { $display }. Lo spostamento è stato annullato.
 # What a refusal says, for the dialog's alert and the failure toast.
 moving-refused-base-missing = { $machine } non ha recuperato un commit su cui si basa questo spazio di lavoro. Lo spostamento è stato annullato. Verifica che { $machine } raggiunga il repository remoto del progetto e che il commit sia ancora presente, poi riprova.
 # What a refusal says, for the dialog's alert and the failure toast. Case: expired.

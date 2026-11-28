@@ -17,10 +17,14 @@
 
 mod catalogue;
 pub mod check;
+mod format;
 mod language;
 mod msg;
 
 pub use catalogue::{Arg, Catalogue};
+pub use format::{
+    TARGET_MARKER, decimal, decimal_in, join_sentences, join_sentences_in, split_at_target,
+};
 pub use language::{Choice, Language, current, set, system};
 pub use msg::Msg;
 

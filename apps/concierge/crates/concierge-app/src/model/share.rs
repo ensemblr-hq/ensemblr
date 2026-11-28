@@ -148,7 +148,8 @@ pub(crate) fn left_out_note(share: &Share) -> Option<String> {
             &[("kb", (MAX_SHARED_TEXT / 1000).into())],
         ));
     }
-    (!notes.is_empty()).then(|| notes.join(" "))
+    let parts: Vec<&str> = notes.iter().map(String::as_str).collect();
+    (!parts.is_empty()).then(|| ensemblr_lang::join_sentences(&parts))
 }
 
 /// The start of `text` for the preview: its first [`PREVIEW_LINES`] lines,

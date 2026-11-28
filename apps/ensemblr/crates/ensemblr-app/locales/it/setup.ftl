@@ -5,7 +5,7 @@
 setup-name-config = config.json
 setup-name-store = Archivio di Ensemblr
 setup-name-root = Cartella radice
-setup-name-shell = Shell di accesso
+setup-name-shell = Shell di login
 setup-name-keyring = Portachiavi
 # Same as English.
 setup-name-git = Git
@@ -20,13 +20,13 @@ setup-harness-fake = Agente di test
 
 # A check's state, as its pill says it. Keep each pill short.
 setup-state-pending = Non controllato
-setup-state-running = Controllo in corso
+setup-state-running = In verifica
 setup-state-passed = Pronto
 setup-state-failed = Da correggere
 
 # A check's problem in a pill's few words, the same in Setup, Diagnostics and the wizard. Keep each short.
 setup-word-config-unparseable = Illeggibile
-setup-word-root = Non disponibile
+setup-word-root = Non utilizzabile
 setup-word-root-shared = Cartella in uso
 setup-word-shell-fallback = PATH predefinito
 setup-word-low-disk = Poco spazio
@@ -53,7 +53,7 @@ setup-models-unreadable = Ha risposto, ma Ensemblr non è riuscito a leggerne i 
 # The pill of that Harness: quiet, as the footer says it. Keep it short.
 setup-models-unreadable-state = Modelli illeggibili
 # What Check again does for it, the line after that sentence.
-setup-models-unreadable-next = Controlla di nuovo gli richiede ancora i modelli.
+setup-models-unreadable-next = Con Controlla di nuovo, Ensemblr gli richiede i modelli.
 
 # The line over a sign-in command for a Workspace on another Environment, whose daemon this computer's Sign in can't reach. $environment is the Environment's name.
 setup-run-on = Esegui questo comando su { $environment }:
@@ -84,12 +84,12 @@ setup-problem-shell-fallback = Impossibile leggere il PATH della shell di login.
 # $free is a size such as "1.5 GB".
 setup-problem-low-disk = Solo { $free } liberi dove Ensemblr conserva il suo archivio.
 setup-problem-keyring-unavailable = Il portachiavi di sistema non risponde.
-setup-problem-keyring-fallback = I segreti sono conservati nel file personale di Ensemblr, come hai scelto tu.
+setup-problem-keyring-fallback = I segreti sono conservati in un file di Ensemblr, come hai scelto tu.
 # $version is the installed Git version; $major and $minor the oldest one that works.
 setup-problem-git-old = Git { $version } è precedente a { $major }.{ $minor }. Il merge dei worktree figli nel worktree di origine non è disponibile.
 setup-problem-git-missing = Git non è installato. Ensemblr lo usa per gli spazi di lavoro.
 setup-problem-gh-missing = La CLI di GitHub non è installata. Serve per usare le pull request.
-setup-problem-gh-signed-out = La CLI di GitHub non ha eseguito l’accesso. Le pull request non funzioneranno finché non accedi.
+setup-problem-gh-signed-out = Non hai effettuato l’accesso alla CLI di GitHub. Le pull request non funzioneranno finché non lo fai.
 setup-problem-linear-not-connected = Nessun account Linear collegato.
 setup-problem-linear-reconnect = { $count ->
     [one] { $count } account Linear da ricollegare.

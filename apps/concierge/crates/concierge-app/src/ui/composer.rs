@@ -615,7 +615,10 @@ impl Composer {
                             .accessibility_label(tr("composer-send"))
                             .tip({
                                 let style = shortcuts::key_style(cx);
-                                format!("{}. {}", key.hint_in(style), key.detail_in(style))
+                                {
+                                    let hint = format!("{}.", key.hint_in(style));
+                                    ensemblr_lang::join_sentences(&[&hint, key.detail_in(style)])
+                                }
                             })
                             .loading(sending)
                             .on_click(move |_, _, cx| {

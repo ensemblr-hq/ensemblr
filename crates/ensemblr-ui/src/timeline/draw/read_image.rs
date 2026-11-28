@@ -53,7 +53,7 @@ pub(super) fn detail(
         ImageShown::Unshown { reason } => placeholder(
             id,
             &image.name,
-            reason,
+            &reason.text(),
             gpui::assets::IconName::ImageOff,
             cx,
         ),

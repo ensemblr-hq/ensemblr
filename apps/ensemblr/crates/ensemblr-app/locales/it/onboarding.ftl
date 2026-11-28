@@ -5,12 +5,12 @@ onboarding-title-welcome = Ti diamo il benvenuto in Ensemblr
 onboarding-title-harness = Scegli un agente
 onboarding-title-github = Configura GitHub
 onboarding-title-linear = Collega Linear
-onboarding-title-ready = Pronto a iniziare
+onboarding-title-ready = Tutto pronto
 
 # The sentence under a step's title.
 onboarding-line-welcome = Ogni agente lavora nel proprio spazio di lavoro. Come vuoi iniziare?
 onboarding-line-harness = Ensemblr gestisce i programmi per agenti che già usi. Ne basta uno installato e con l’accesso effettuato.
-onboarding-line-github = Ensemblr utilizza git e gh per clonare i tuoi repository e aprire pull request da uno spazio di lavoro. Entrambi devono essere installati e gh deve essere autenticato.
+onboarding-line-github = Ensemblr usa git e gh per clonare i tuoi repository e aprire pull request da uno spazio di lavoro. Devono essere installati entrambi e in gh devi aver effettuato l’accesso.
 onboarding-line-linear = Facoltativo. Gli agenti possono leggere la issue su cui lavorano e farla avanzare.
 onboarding-line-ready = Ecco cosa è configurato. Puoi modificare tutto in seguito nelle impostazioni.
 
@@ -106,4 +106,4 @@ onboarding-consequence-issues = Gli spazi di lavoro non potranno collegarsi alle
 onboarding-open-folder-prompt = Apri
 
 # Why onboarding can't connect Linear yet.
-onboarding-linear-store-first = Scegli dove salvare i segreti nelle impostazioni prima di collegare Linear.
+onboarding-linear-store-first = Nelle impostazioni, scegli dove salvare i segreti prima di collegare Linear.

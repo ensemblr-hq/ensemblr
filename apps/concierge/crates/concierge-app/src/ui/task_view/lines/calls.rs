@@ -55,6 +55,7 @@ pub(super) fn tool(
         Entry::Tool(ToolCall {
             kind: said.kind,
             verb: said.verb.into(),
+            verb_after: said.target.is_some().then(|| said.verb_after.into()),
             target: said.target.map(Into::into),
             target_full: said.full.map(Into::into),
             state,

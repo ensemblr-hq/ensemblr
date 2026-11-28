@@ -291,7 +291,10 @@ impl AppState {
     ) {
         let mut switching = self.switching.remove(&workspace).unwrap_or_default();
         switching.cloning = false;
-        switching.error = Some(format!("{} {reason}", words::failed(machine)));
+        switching.error = Some(ensemblr_lang::join_sentences(&[
+            &words::failed(machine),
+            reason,
+        ]));
         self.switching.insert(workspace, switching);
         cx.notify();
     }

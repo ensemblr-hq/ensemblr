@@ -51,7 +51,7 @@ terminals-not-available-here = Non disponibile su questa macchina
 
 # Above a Shell that came back after a daemon restart: the history above the
 # line is from before the restart.
-terminals-restored = Ripristinato da prima del riavvio
+terminals-restored = Cronologia precedente al riavvio
 
 # What the masked field holds before the user types.
 # Same as English.
@@ -103,10 +103,10 @@ terminals-label-terminal-copy = Copia
 terminals-label-terminal-paste = Incolla
 
 # Why a terminal command is disabled: no dock.
-terminals-reason-no-dock = Funziona nel dock di uno spazio di lavoro.
+terminals-reason-no-dock = Disponibile nel dock di uno spazio di lavoro.
 
 # Why a terminal command is disabled: no terminal.
-terminals-reason-no-terminal = Funziona in una scheda del terminale.
+terminals-reason-no-terminal = Disponibile in una scheda del terminale.
 
 # Why a terminal command is disabled: no run scripts.
 terminals-reason-no-run-scripts = Questo spazio di lavoro non ha script di esecuzione per questa macchina.
@@ -133,7 +133,7 @@ terminals-failure-no-setup-script = Questo spazio di lavoro non ha uno script di
 terminals-failure-no-run-scripts = Questo spazio di lavoro non ha script di esecuzione.
 
 # A toast: no Run script has that name. $script is the script's name as the dock shows it.
-terminals-failure-unknown-run-script = Nessuno script di esecuzione si chiama { $script }.
+terminals-failure-unknown-run-script = Non esiste uno script di esecuzione chiamato { $script }.
 
 # A toast: a Run script isn't offered on this computer. $script is its name as the dock shows it.
 terminals-failure-not-available-locally = { $script } non è disponibile su questa macchina.
@@ -148,13 +148,13 @@ terminals-failure-exited = Il programma del terminale è terminato.
 terminals-failure-busy = Il terminale è occupato. Riprova tra poco.
 
 # A toast: a paste was over the limit and none of it was sent. $megabytes is the limit in whole megabytes.
-terminals-too-large = Il testo incollato supera { $megabytes } MB. Non è stato inviato.
+terminals-too-large = Il testo incollato supera { $megabytes } MB, quindi non è stato inviato nulla.
 
 # Why a terminal's process didn't start: no shell was found.
-terminals-spawn-shell-missing = Impossibile avviare il terminale. Nessuna shell trovata.
+terminals-spawn-shell-missing = Impossibile avviare il terminale: nessuna shell trovata.
 
 # Why a terminal's process didn't start: the system refused a pseudo-terminal.
-terminals-spawn-pty-unavailable = Impossibile avviare il terminale. Il sistema non ha aperto un terminale.
+terminals-spawn-pty-unavailable = Impossibile avviare il terminale: il sistema si è rifiutato di aprirne uno.
 
 # Why a terminal's process didn't start: the program couldn't be launched.
 terminals-spawn-exec-failed = Il terminale non è riuscito ad avviare il suo programma.
