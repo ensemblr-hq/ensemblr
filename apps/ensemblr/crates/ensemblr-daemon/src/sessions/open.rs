@@ -24,7 +24,7 @@ use ensemblr_harness::{Session, SessionStart, SpawnSettings, StartError};
 use ensemblr_protocol::{
     Failure, NewSession, ProblemKind, Response, ResumeProblem, SessionProblem, SessionState,
 };
-use tokio::sync::mpsc;
+use tokio::sync::{OwnedMutexGuard, mpsc, oneshot};
 
 use super::actor::{self, Command, Spawn, continue_at::Armed};
 use super::harness::{HarnessBackend, HarnessSession};
@@ -106,8 +106,8 @@ pub(super) async fn start(shared: &Arc<Shared>, new: NewSession) -> Result<Respo
 /// Opens a Session on the Harness its model runs on and records it, with
 /// its lineage's delegation pinned (ADR 0111). A Workspace held for a
 /// Move refuses the open (ADR 0194). Holds the Session's start lock from
-/// the duplicate check until its actor is running, or until the feed is
-/// published if its Harness is deferred. Returns the feed.
+/// the duplicate check through the first command's enqueue, or until the
+/// feed is published if its Harness is deferred. Returns the feed.
 ///
 /// # Errors
 ///
@@ -241,12 +241,12 @@ struct First {
 }
 
 /// Starts `first`'s Harness new, its actor, and sends its first message.
-/// `start_lock` is let go once the actor runs.
+/// Releases `start_lock` after enqueueing the first message, if any.
 async fn begin(
     shared: &Arc<Shared>,
     first: First,
     feed: &Arc<SessionFeed>,
-    start_lock: tokio::sync::OwnedMutexGuard<()>,
+    start_lock: OwnedMutexGuard<()>,
 ) -> Result<(), Failure> {
     let First {
         workspace,
@@ -283,10 +283,18 @@ async fn begin(
         can_branch: backend.can_branch(),
     };
     let commands = actor::spawn(shared, &spawn, session, Arc::clone(feed));
-    drop(start_lock);
     if let Some(message) = prompt {
         let how = (SendHow::Auto, prompt_id);
-        deliver(shared, (workspace, id), &commands, message, how, None).await?;
+        deliver(
+            shared,
+            (workspace, id),
+            &commands,
+            message,
+            how,
+            None,
+            start_lock,
+        )
+        .await?;
     }
     Ok(())
 }
@@ -353,6 +361,8 @@ pub(super) async fn send_reset(
 
 /// Validates and delivers `message` with its follow-up `how`, starting or
 /// resuming the Harness as needed. Automatic prompts supply their ticket.
+/// Holds the start lock through enqueueing so Restart and automatic sends
+/// cannot overtake actor selection.
 async fn send_message(
     shared: &Arc<Shared>,
     session: SessionId,
@@ -376,8 +386,16 @@ async fn send_message(
         actor::continue_at::ticket_owner(shared, session, armed, current.modes.afk)?;
     }
     let commands = ensure_running(shared, session).await?;
-    drop(one);
-    let disposition = deliver(shared, (workspace, session), &commands, message, how, armed).await?;
+    let disposition = deliver(
+        shared,
+        (workspace, session),
+        &commands,
+        message,
+        how,
+        armed,
+        one,
+    )
+    .await?;
     Ok(Response::Sent { disposition })
 }
 
@@ -424,8 +442,9 @@ pub(super) fn checked(message: &Message) -> Result<(), Failure> {
 }
 
 /// Names the Session, and the Workspace, from the user's message if they
-/// still need a name, then gives the actor the message. The name comes
-/// first, so the answer doesn't wait on the store once the turn runs.
+/// still need a name, then enqueues the message on `commands` with its
+/// follow-up settings and optional `armed` ticket. Releases `start_lock`
+/// before waiting for the actor's disposition.
 async fn deliver(
     shared: &Arc<Shared>,
     (workspace, session): (WorkspaceId, SessionId),
@@ -433,16 +452,23 @@ async fn deliver(
     message: Message,
     (how, prompt_id): (SendHow, Option<PromptId>),
     armed: Option<Armed>,
+    start_lock: OwnedMutexGuard<()>,
 ) -> Result<ensemblr_core::followup::Disposition, Failure> {
     naming::first_message(shared, workspace, session, &message.own_words());
-    super::command(session, commands, |done| Command::Send {
-        message,
-        how,
-        prompt_id,
-        armed,
-        done,
-    })
-    .await
+    let gone = Failure::SessionNotRunning { session };
+    let (done, answer) = oneshot::channel();
+    commands
+        .send(Command::Send {
+            message,
+            how,
+            prompt_id,
+            armed,
+            done,
+        })
+        .await
+        .map_err(|_| gone.clone())?;
+    drop(start_lock);
+    answer.await.unwrap_or(Err(gone))
 }
 
 /// Where `session`'s commands go, starting its Harness again if it doesn't
@@ -686,6 +712,62 @@ mod tests {
     use ensemblr_core::{HarnessId, SessionRecord};
 
     use super::harness_model;
+
+    /// Sending orders the actor command before Restart, then releases the lock
+    /// even while the send is waiting for the actor's reply.
+    #[tokio::test]
+    async fn send_holds_the_start_lock_until_its_command_is_enqueued() {
+        use std::future::pending;
+        use std::pin::pin;
+        use std::task::{Context, Waker};
+
+        use super::*;
+        use crate::control::ops::workspace::tests::fixture::Fixture;
+        use crate::sessions::Running;
+        use crate::state::lock;
+        use ensemblr_core::control::Lineage;
+        use ensemblr_core::followup::Disposition;
+
+        let fixture = Fixture::new().await;
+        let shared = &fixture.shared;
+        let session = fixture.session(Lineage::ROOT, SessionModes::OFF);
+        let (commands, mut inbox) = mpsc::channel(1);
+        commands.try_send(Command::Drain).unwrap();
+        let worker = tokio::spawn(pending::<()>());
+        lock(&shared.sessions.running).insert(
+            session,
+            Running {
+                commands,
+                task: worker.abort_handle(),
+            },
+        );
+
+        let mut send = pin!(send_message(
+            shared,
+            session,
+            Message::text("go"),
+            (SendHow::Auto, None),
+            None,
+        ));
+        let mut restart = pin!(shared.sessions.reopening(session));
+        let cx = &mut Context::from_waker(Waker::noop());
+        assert!(send.as_mut().poll(cx).is_pending());
+        assert!(restart.as_mut().poll(cx).is_pending());
+
+        assert!(matches!(inbox.try_recv(), Ok(Command::Drain)));
+        assert!(send.as_mut().poll(cx).is_pending());
+        assert!(restart.as_mut().poll(cx).is_ready());
+        let Command::Send { done, .. } = inbox.try_recv().unwrap() else {
+            panic!("the send did not enqueue its command");
+        };
+        done.send(Ok(Disposition::Start)).unwrap();
+        assert!(matches!(
+            send.await,
+            Ok(Response::Sent {
+                disposition: Disposition::Start
+            })
+        ));
+    }
 
     #[test]
     fn a_harness_is_told_its_model_without_its_prefix() {

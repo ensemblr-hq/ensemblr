@@ -11,7 +11,6 @@ use ensemblr_core::failure::{CONTINUE_MESSAGE, ContinueBy};
 use ensemblr_core::message::Message;
 use ensemblr_core::timeline::{EntryKind, TurnFailure};
 use ensemblr_protocol::{ContinueAt, Failure, Response, SessionState};
-use tokio::time::Instant;
 use uuid::Uuid;
 
 use super::{Actor, Command, Publisher};
@@ -22,6 +21,9 @@ use crate::state::lock;
 
 /// The provider's clock can be behind this Machine's and reset times are rounded.
 pub(crate) const CONTINUE_MARGIN: Duration = Duration::from_secs(30);
+
+/// Longest interval before rechecking wall time, which can advance during Machine sleep.
+const RESET_CLOCK_INTERVAL: Duration = Duration::from_mins(1);
 
 /// The reset eligible for a Session's next prompt and the ticket, if armed.
 #[derive(Debug, Default)]
@@ -189,10 +191,6 @@ fn arm(
     }
     let now = chrono::Utc::now().timestamp_millis();
     let at = fire_at(waiting, now, shared.config.continue_margin);
-    let delay = Duration::from_millis(at.abs_diff(now));
-    let deadline = Instant::now()
-        .checked_add(delay)
-        .ok_or(Failure::NoResetWaiting { session })?;
     let armed = Armed {
         id: Uuid::now_v7(),
         view: ContinueAt { at, by },
@@ -203,7 +201,7 @@ fn arm(
     let daemon = Arc::downgrade(shared);
     tokio::spawn(async move {
         tokio::select! {
-            () = tokio::time::sleep_until(deadline) => {
+            () = wait_for_reset(at, || chrono::Utc::now().timestamp_millis()) => {
                 if let Some(shared) = daemon.upgrade() {
                     fire(&shared, session, armed).await;
                 }
@@ -212,6 +210,18 @@ fn arm(
         }
     });
     Ok(())
+}
+
+/// Waits for the Unix millisecond deadline `at`, using `now` as the wall clock.
+async fn wait_for_reset(at: i64, now: impl Fn() -> i64) {
+    loop {
+        let current = now();
+        if current >= at {
+            return;
+        }
+        let remaining = Duration::from_millis(at.abs_diff(current));
+        tokio::time::sleep(remaining.min(RESET_CLOCK_INTERVAL)).await;
+    }
 }
 
 /// Computes the fire time from `reset` or `now` if already past, plus `margin`.
@@ -235,7 +245,7 @@ async fn fire(shared: &Arc<Shared>, session: SessionId, armed: Armed) {
     }
     let mut resets = lock(&shared.sessions.resets);
     if let Some(reset) = resets.get_mut(&session).filter(|reset| reset.owns(armed)) {
-        reset.disarm();
+        *reset = Reset::default();
         if let Some(feed) = shared.live.hub.session(session) {
             publish(shared, &feed, reset);
         }
@@ -398,6 +408,104 @@ impl Publisher {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A sleeping Machine advances wall time while its monotonic clock barely moves.
+    #[tokio::test(start_paused = true)]
+    async fn a_reset_elapsed_during_sleep_fires_within_one_poll_interval() {
+        let wall = std::cell::Cell::new(1_000);
+        let at = fire_at(7_201_000, wall.get(), CONTINUE_MARGIN);
+        let waiting = wait_for_reset(at, || wall.get());
+        tokio::pin!(waiting);
+
+        assert!(
+            tokio::time::timeout(Duration::from_secs(1), &mut waiting)
+                .await
+                .is_err()
+        );
+        wall.set(at + 1);
+        assert!(
+            tokio::time::timeout(Duration::from_secs(60), waiting)
+                .await
+                .is_ok()
+        );
+    }
+
+    /// A Workspace Move refuses automatic Continue at preflight. That
+    /// failure cannot arm another automatic send once the Move is over.
+    #[tokio::test]
+    async fn a_refused_automatic_send_cannot_rearm_the_same_failure() {
+        use ensemblr_core::control::Lineage;
+        use ensemblr_core::modes::{ModeChange, SessionModes};
+        use ensemblr_core::{EnvironmentId, MoveId};
+        use ensemblr_protocol::WorkState;
+
+        use crate::control::ops::workspace::tests::fixture::Fixture;
+        use crate::sessions::modes;
+        use crate::state::Held;
+
+        let fixture = Fixture::new().await;
+        let shared = &fixture.shared;
+        let session = fixture.session(
+            Lineage::ROOT,
+            SessionModes {
+                afk: true,
+                plan: false,
+            },
+        );
+        let (_, record) = recorded(shared, session).unwrap();
+        let waiting = chrono::Utc::now().timestamp_millis() + 60_000;
+        let state = SessionState::Failed {
+            failure: TurnFailure::RateLimit {
+                resets_at: Some(waiting),
+            },
+        };
+        let feed = Arc::new(SessionFeed::new(
+            session,
+            fixture.workspace,
+            record,
+            state,
+            false,
+        ));
+        shared.live.hub.put_session(Arc::clone(&feed));
+        lock(&shared.sessions.resets).insert(
+            session,
+            Reset {
+                waiting: Some(waiting),
+                ..Reset::default()
+            },
+        );
+        afk_changed(shared, session).await;
+        let armed = lock(&shared.sessions.resets)
+            .get(&session)
+            .unwrap()
+            .armed
+            .unwrap();
+        shared.state.holds().insert(
+            fixture.workspace,
+            Held {
+                mv: MoveId::from_uuid(Uuid::now_v7()),
+                to: EnvironmentId::from_uuid(Uuid::now_v7()),
+                before: WorkState::Ready,
+                package: None,
+                touched: tokio::time::Instant::now(),
+            },
+        );
+
+        fire(shared, session, armed).await;
+        assert_eq!(feed.summary().continue_at, None);
+        shared.state.holds().remove(&fixture.workspace);
+        modes::set(shared, session, ModeChange::Afk(false))
+            .await
+            .unwrap();
+        modes::set(shared, session, ModeChange::Afk(true))
+            .await
+            .unwrap();
+        assert_eq!(feed.summary().continue_at, None);
+        assert!(matches!(
+            set(shared, session, true).await,
+            Err(Failure::NoResetWaiting { .. })
+        ));
+    }
 
     #[test]
     fn a_future_reset_waits_for_the_provider_and_the_margin() {
