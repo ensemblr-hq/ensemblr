@@ -380,6 +380,26 @@ async fn task_actor_keeps_the_settled_status_when_the_harness_exits_after_a_resu
     assert!(exit.is_err(), "{exit:?}");
 }
 
+/// An idle Harness that exits well after a failed Result reports that it stopped.
+#[tokio::test(flavor = "multi_thread")]
+async fn task_actor_reports_an_idle_harness_exit_after_the_failed_result_window() {
+    let result = r#"> {"type":"result","subtype":"error_max_turns","is_error":true,"session_id":"{{session_id}}"}
+"#;
+    let harness = Harness::start(&format!("{HANDSHAKE}<\n{result}sleep 6\nexit 1\n"));
+    let client = harness.client().await;
+    let task = client.create_task(ApprovalMode::Ask).await.unwrap();
+    let mut subscription = client.subscribe_task(task.id).await.unwrap();
+
+    send_and_finish(&client, &mut subscription, task.id, "hello").await;
+    updates_until(&mut subscription, is_idle).await;
+    let exit = updates_until(&mut subscription, failed).await;
+    assert!(matches!(
+        exit.last(),
+        Some(Update::Status { status: TaskStatus::Failed { message } })
+            if message.starts_with("Claude stopped. Send a message to start it again.")
+    ));
+}
+
 /// Ends the turn, then takes a second to exit without reading what was
 /// written meanwhile.
 const EXITS_AFTER_A_SECOND: &str = "sleep 1\nexit 0\n";

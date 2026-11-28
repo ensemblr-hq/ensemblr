@@ -39,6 +39,24 @@ pub(crate) async fn restart(shared: &Arc<Shared>, session: SessionId) -> Result<
 }
 
 impl Actor {
+    /// Applies an actor retirement or deferred close and replies to its caller.
+    pub(super) async fn ending_command(&mut self, command: Command) {
+        match command {
+            Command::Retire { done } => {
+                let stopped = self.interrupt().await;
+                self.retiring = stopped.is_ok();
+                let _gone = done.send(stopped);
+            }
+            Command::CloseWhenIdle { done } => {
+                self.gate.closing = true;
+                self.out.disarm_reset();
+                self.publish_gate();
+                let _gone = done.send(false);
+            }
+            _ => tracing::error!("unexpected command routed to Session teardown"),
+        }
+    }
+
     /// Completes `ending` and releases the process and actor's ownership.
     pub(super) async fn finish(mut self, ending: Ending) {
         self.fail_pending_clear();
