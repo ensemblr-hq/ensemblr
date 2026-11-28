@@ -276,7 +276,9 @@ impl Actor {
         }
     }
 
-    /// `claude` ended without being asked to.
+    /// Tears down the Harness after EOF. Only an exit that cuts work short
+    /// fails the Task. Unread messages can retry, and messages held after
+    /// an interrupt go to the next Harness.
     pub(super) async fn exited(&mut self) {
         let session = match mem::replace(&mut self.session, Slot::Stopped) {
             Slot::Running(session) => *session,
@@ -285,6 +287,8 @@ impl Actor {
                 return;
             }
         };
+        let had_pending_work =
+            self.is_working() || !self.prompts.is_empty() || !self.questions.is_empty();
         self.working_directory = None;
         let message = match session.stop().await {
             Ok(exit) => describe_exit(&exit, self.task.harness().agent()),
@@ -298,19 +302,14 @@ impl Actor {
         self.computer_use = None;
         self.ensemblr = None;
         self.refused.clear();
-        // What waited for it to finish has nothing left to wait for.
         self.stale.widened.clear();
         tracing::warn!(task = %self.task.id(), %message, "claude exited");
         self.withdraw_prompts().await;
-        // Its Subagents ended with it, and no call it left open will get a
-        // result.
         self.forget_subagents();
         self.close_open_calls(&message).await;
         if self.resend_unread().await {
             return;
         }
-        // Messages held for a `claude` on the Task's model end with the
-        // turn they waited behind, as they would have inside `claude`.
         self.queued.clear();
         if self.turn.is_running() {
             self.settle_outputs().await;
@@ -319,11 +318,11 @@ impl Actor {
             })
             .await;
         }
-        // What the user sent after a stop is not lost with the `claude` that
-        // exited; the next one gets it, as after `force_stop`.
         let held = mem::take(&mut self.turn.held);
         self.turn = Turn::default();
-        self.set_status(TaskStatus::Failed { message });
+        if had_pending_work {
+            self.set_status(TaskStatus::Failed { message });
+        }
         self.deliver_held(held).await;
     }
 
@@ -353,8 +352,8 @@ impl Actor {
         true
     }
 
-    /// `claude` ended and its events haven't all been read: they're read
-    /// now, for at most [`WIND_DOWN`], then the exit fails the Task.
+    /// Reads the ended Harness's remaining events for at most [`WIND_DOWN`]
+    /// before handling its exit.
     pub(super) async fn drain_exited(&mut self) {
         let deadline = Instant::now() + WIND_DOWN;
         loop {

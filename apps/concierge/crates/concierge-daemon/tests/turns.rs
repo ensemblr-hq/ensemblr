@@ -351,6 +351,35 @@ async fn an_error_subtype_fails_the_turn_and_one_the_daemon_doesnt_know_complete
     );
 }
 
+/// A failed Result settles the Task before its Harness exits.
+#[tokio::test(flavor = "multi_thread")]
+async fn task_actor_keeps_the_settled_status_when_the_harness_exits_after_a_result() {
+    let result = r#"> {"type":"result","subtype":"error_max_turns","is_error":true,"session_id":"{{session_id}}"}
+"#;
+    let harness = Harness::start(&format!("{HANDSHAKE}<\n{result}exit 1\n"));
+    let client = harness.client().await;
+    let task = client.create_task(ApprovalMode::Ask).await.unwrap();
+    let mut subscription = client.subscribe_task(task.id).await.unwrap();
+
+    let updates = send_and_finish(&client, &mut subscription, task.id, "hello").await;
+    assert_eq!(
+        updates.last(),
+        Some(&Update::TurnFinished {
+            outcome: TurnOutcome::Failed {
+                message: "Claude took as many steps as it may.".to_owned(),
+            },
+        })
+    );
+    updates_until(&mut subscription, is_idle).await;
+
+    let exit = timeout(
+        Duration::from_secs(1),
+        updates_until(&mut subscription, failed),
+    )
+    .await;
+    assert!(exit.is_err(), "{exit:?}");
+}
+
 /// Ends the turn, then takes a second to exit without reading what was
 /// written meanwhile.
 const EXITS_AFTER_A_SECOND: &str = "sleep 1\nexit 0\n";
