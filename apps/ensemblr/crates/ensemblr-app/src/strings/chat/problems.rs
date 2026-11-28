@@ -98,6 +98,10 @@ pub(crate) const fn mark(failure: TurnFailure) -> &'static str {
 }
 
 /// What a Session whose Harness didn't start or resume is, in a few words.
+///
+/// Takes the problem's `kind` and returns its phrase. Only the snapshot
+/// scenes and tests read it: a start problem never notifies.
+#[cfg(any(test, feature = "ui-snapshots"))]
 pub(crate) const fn problem_phrase(kind: ProblemKind) -> &'static str {
     match kind {
         ProblemKind::StartFailed { cause } => match cause {

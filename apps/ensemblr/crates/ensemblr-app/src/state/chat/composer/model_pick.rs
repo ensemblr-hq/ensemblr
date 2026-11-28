@@ -191,7 +191,7 @@ impl ComposerState {
             }),
             Err(error) => {
                 let _closed = this.update(cx, |this, cx| {
-                    this.say_failure(&error, asked.as_deref(), cx)
+                    this.say_failure(&error, asked.as_deref(), cx);
                 });
             }
         })
