@@ -70,16 +70,26 @@ pub(crate) const fn phrase(failure: TurnFailure) -> &'static str {
         TurnFailure::InvalidRequest => "Request rejected",
         TurnFailure::ModelUnavailable => "Model unavailable",
         TurnFailure::ContextFull => "Ran out of context",
-        TurnFailure::LimitReached { limit } => match limit {
-            Limit::Output => "Hit its output limit",
-            Limit::Turns => "Hit its turn limit",
-            Limit::Spend => "Hit its spend limit",
-            Limit::Attempts => "Ran out of attempts",
-        },
-        TurnFailure::Cancelled { by } => match by {
-            CancelledBy::Harness => "Was cancelled",
-            CancelledBy::Hook => "Stopped by a hook",
-        },
+        TurnFailure::LimitReached { limit } => limit_phrase(limit),
+        TurnFailure::Cancelled { by } => cancelled_phrase(by),
+    }
+}
+
+/// What a turn that hit `limit` is, in a few words.
+const fn limit_phrase(limit: Limit) -> &'static str {
+    match limit {
+        Limit::Output => "Hit its output limit",
+        Limit::Turns => "Hit its turn limit",
+        Limit::Spend => "Hit its spend limit",
+        Limit::Attempts => "Ran out of attempts",
+    }
+}
+
+/// What a turn cancelled `by` someone is, in a few words.
+const fn cancelled_phrase(by: CancelledBy) -> &'static str {
+    match by {
+        CancelledBy::Harness => "Was cancelled",
+        CancelledBy::Hook => "Stopped by a hook",
     }
 }
 
@@ -195,7 +205,9 @@ pub(crate) const fn start_next(kind: ProblemKind, retry: bool) -> &'static str {
             ResumeProblem::Refused => "Retry, or start a new Session with your message.",
         },
         (ProblemKind::ResumeFailed { reason }, false) => match reason {
-            ResumeProblem::NotFound => "Its saved conversation is gone. This transcript stays readable here; a new Session is a separate conversation.",
+            ResumeProblem::NotFound => {
+                "Its saved conversation is gone. This transcript stays readable here; a new Session is a separate conversation."
+            }
             ResumeProblem::Refused => "Sending a message tries again, or start a new Session.",
         },
     }

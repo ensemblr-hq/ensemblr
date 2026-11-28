@@ -147,7 +147,10 @@ mod tests {
             next_at: Some(8_000),
             detail: None,
         };
-        assert_eq!(status_label(&retrying, 0, true), "Retrying 2 of 10 · next in 0:08");
+        assert_eq!(
+            status_label(&retrying, 0, true),
+            "Retrying 2 of 10 · next in 0:08"
+        );
         assert_eq!(status_label(&retrying, 0, false), "Retrying 2 of 10");
     }
 

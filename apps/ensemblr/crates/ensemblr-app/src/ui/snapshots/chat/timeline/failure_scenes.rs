@@ -6,8 +6,8 @@ use std::sync::Arc;
 
 use ensemblr_client::{SessionState, SessionSummary, WorkspacesEvent};
 use ensemblr_core::HarnessId;
-use ensemblr_core::modes::SessionModes;
 use ensemblr_core::failure::ContinueBy;
+use ensemblr_core::modes::SessionModes;
 use ensemblr_core::setup::{FixKind, Program, RunState};
 use ensemblr_core::timeline::TimelineSeq;
 use ensemblr_ui::title_bar::Chrome;
@@ -104,7 +104,15 @@ pub(super) fn notices(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyV
 
 /// The tools refused, each with the buttons its reason earns.
 pub(super) fn refused(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
-    refused_scene(SessionModes { plan: true, afk: true }, chrome, window, cx)
+    refused_scene(
+        SessionModes {
+            plan: true,
+            afk: true,
+        },
+        chrome,
+        window,
+        cx,
+    )
 }
 
 /// The same refusals once the Session's Plan Mode and AFK are off: the
@@ -124,7 +132,13 @@ fn refused_scene(
     let mut app = super::app(SessionState::Idle);
     update_session(&mut app, |summary| summary.modes = modes);
     let built: MakeTimeline = Box::new(move |_, cx| {
-        timeline(fixtures::refused_rows(), Vec::new(), fixtures::idle_detail(), &[], cx)
+        timeline(
+            fixtures::refused_rows(),
+            Vec::new(),
+            fixtures::idle_detail(),
+            &[],
+            cx,
+        )
     });
     timeline_window(app, Some(built), chrome, window, cx, |_, _, _, _| {})
 }

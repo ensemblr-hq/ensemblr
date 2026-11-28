@@ -105,6 +105,32 @@ fn only_the_newest_rate_limit_with_a_known_reset_has_the_switch() {
 }
 
 #[test]
+fn the_newest_rate_limit_whose_reset_passed_says_so_and_keeps_its_switch() {
+    let rows = [failure_row(
+        4,
+        TurnFailure::RateLimit { resets_at: Some(1) },
+        None,
+    )];
+    let detail = idle_detail();
+    let ignored: HashSet<PathBuf> = HashSet::new();
+    let flipped: HashSet<TimelineSeq> = HashSet::new();
+    let built = build(
+        &rows,
+        &Facts {
+            now: 1_000,
+            resets: latest(4),
+            flipped: &flipped,
+            agent: Some(HarnessId::ClaudeCode),
+            ..facts(&detail, &ignored)
+        },
+    );
+    let newest = failure_of(&built, 0);
+    assert!(newest.next.is_some_and(|next| next.contains("reset at")));
+    assert_eq!(newest.resets_at, None);
+    assert!(newest.switch.is_some());
+}
+
+#[test]
 fn an_armed_continue_turns_the_switch_on_and_says_who_armed_it() {
     let rows = [failure_row(2, RESET, None)];
     for (by, prefix) in [

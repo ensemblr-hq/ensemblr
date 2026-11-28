@@ -215,12 +215,15 @@ pub(crate) fn build(rows: &[Row], facts: &Facts<'_>) -> Built {
                 at += 1;
             }
             Row::Pending { id, message, state } => {
-                placed.push((at, entries::pending(
+                placed.push((
+                    at,
+                    entries::pending(
                         *id,
                         message,
                         state,
                         facts.resets.start_blocked && newest_failed == Some(at),
-                    )));
+                    ),
+                ));
                 at += 1;
             }
             Row::Live => at += 1,

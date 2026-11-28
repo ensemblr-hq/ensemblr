@@ -111,9 +111,10 @@ fn run_view(run: &FixRun, copy: Option<&str>, key: &str, cx: &App) -> AnyElement
         .gap_1()
         .pt_0p5()
         .child(body)
-        .when(open && matches!(run.state, RunState::Failed { .. }), |column| {
-            column.child(output(&run.details, key, cx))
-        })
+        .when(
+            open && matches!(run.state, RunState::Failed { .. }),
+            |column| column.child(output(&run.details, key, cx)),
+        )
         .into_any_element()
 }
 

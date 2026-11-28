@@ -314,17 +314,15 @@ pub(super) fn newest_failed_echo(rows: &[Row]) -> Option<usize> {
 /// block's Retry resends), the failed prompt carries only "Not sent yet" and
 /// Edit prompt: the block keeps the cause and Retry. Older failed prompts
 /// keep their own reason and Retry.
-pub(super) fn pending(
-    id: u64,
-    message: &Message,
-    state: &EchoState,
-    start_blocked: bool,
-) -> Line {
+pub(super) fn pending(id: u64, message: &Message, state: &EchoState, start_blocked: bool) -> Line {
     let state = match state {
         EchoState::Sending | EchoState::Deciding | EchoState::Queued => PromptState::Sending,
         EchoState::Failed(_) if start_blocked => PromptState::Unsent {
             note: crate::strings::chat::problems::NOT_SENT_YET.into(),
-            recoveries: vec![button(failure::Recovery::EditPrompt)],
+            recoveries: vec![Recovery {
+                style: ChoiceStyle::Ghost,
+                ..button(failure::Recovery::EditPrompt)
+            }],
         },
         EchoState::Failed(reason) => PromptState::Refused {
             reason: reason.clone().into(),
@@ -660,13 +658,13 @@ fn failed(
         title: words::failure(failure, facts.agent).into(),
         command: None,
         next: words::failure_next(failure, facts.agent)
-            .or_else(|| reset_passed(failure, latest, facts.now))
+            .or_else(|| reset_passed(failure, facts.now))
             .map(SharedString::from),
         recoveries,
         resets_at: match failure {
-            TurnFailure::RateLimit { resets_at } if latest => {
-                resets_at.and_then(|at| u64::try_from(at).ok())
-            }
+            TurnFailure::RateLimit {
+                resets_at: Some(at),
+            } if latest && at > facts.now => u64::try_from(at).ok(),
             _ => None,
         },
         detail: detail_of(entry, detail, facts),
@@ -675,17 +673,17 @@ fn failed(
     })
 }
 
-/// "It reset at 22:29." for a rate limit an older row still shows, once its
-/// reset (`failure`'s, in milliseconds since the Unix epoch) is before `now`:
-/// the newest failure has the countdown and the switch instead.
-fn reset_passed(failure: TurnFailure, latest: bool, now: i64) -> Option<String> {
+/// "It reset at 22:29." for a rate limit once its reset (`failure`'s, in
+/// milliseconds since the Unix epoch) is at or before `now`, on the newest
+/// row too, where it replaces the countdown and the switch stays.
+fn reset_passed(failure: TurnFailure, now: i64) -> Option<String> {
     let TurnFailure::RateLimit {
         resets_at: Some(at),
     } = failure
     else {
         return None;
     };
-    (!latest && at <= now)
+    (at <= now)
         .then(|| u64::try_from(at).ok())
         .flatten()
         .map(|at| words::reset_passed(&ensemblr_ui::clock::time_of_day(at)))
