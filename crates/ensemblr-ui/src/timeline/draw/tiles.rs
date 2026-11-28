@@ -56,7 +56,11 @@ pub const SNIPPET_LINES: usize = 6;
 const THUMBNAIL_SIDE: f32 = 112.;
 
 /// The widest a chip's name gets before it is cut.
-const CHIP_NAME: f32 = 220.;
+pub(super) const CHIP_NAME: f32 = 220.;
+
+/// What a chip is wider than its words: both borders, both paddings, the gap
+/// and the icon beside them.
+pub(super) const CHIP_CHROME: f32 = 2. + 16. + 8. + crate::icon_size::META;
 
 /// How opaque a faded tile is.
 const FADED: f32 = 0.6;
@@ -97,38 +101,94 @@ pub(super) fn thumbnail(id: String, file: &Attachment, cx: &App) -> AnyElement {
         .into_any_element()
 }
 
-/// A file a prompt carries that isn't a picture, or one it mentions: its
-/// icon and name on a pill.
-pub(super) fn chip(id: &str, file: &Attachment, cx: &App) -> AnyElement {
-    let tooltip = SharedString::from(file.path.display().to_string());
+/// How a chip is filled.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum ChipFill {
+    /// The secondary fill and ink: a file.
+    Solid,
+    /// No fill, muted ink: a chip that stands for the rest, such as "9 more".
+    Clear,
+}
+
+/// The pill every chip is: `parts` in a row, `tip` on hover, one tab stop,
+/// its fill by `fill`. The caller adds what a press does. The border is on an
+/// inner row, so the keyboard ring spans the whole pill rather than what the
+/// border leaves.
+pub(super) fn chip(
+    id: impl Into<ElementId>,
+    fill: ChipFill,
+    tip: impl Into<Tip>,
+    parts: impl IntoIterator<Item = AnyElement>,
+    cx: &App,
+) -> Reachable {
+    let theme = cx.theme();
+    let ink = match fill {
+        ChipFill::Solid => theme.secondary_foreground,
+        ChipFill::Clear => theme.muted_foreground,
+    };
+    let chip_hover = match fill {
+        ChipFill::Solid => Fill::Quiet.on(theme.secondary, cx),
+        ChipFill::Clear => Fill::Quiet.color(cx),
+    };
     h_flex()
-        .id(SharedString::from(format!("{id}-chip")))
+        .id(id.into())
         .reachable()
         .cursor_pointer()
-        .tip(Tip::code(tooltip.clone()))
+        .tip(tip.into())
         .h(px(crate::parts::DENSE_CONTROL))
         .max_w_full()
-        .gap_2()
-        .px_2()
         .rounded_full()
-        .border_1()
-        .border_color(cx.theme().border)
-        .bg(cx.theme().secondary)
-        .hover(|style| style.bg(Fill::Quiet.on(cx.theme().secondary, cx)))
+        .when(fill == ChipFill::Solid, |chip| chip.bg(theme.secondary))
+        .hover(move |style| style.bg(chip_hover))
         .text_small()
-        .text_color(cx.theme().secondary_foreground)
+        .text_color(ink)
         .child(
-            file.icon
-                .render(px(crate::icon_size::META), cx.theme().muted_foreground),
+            h_flex()
+                .h_full()
+                .min_w_0()
+                .gap_2()
+                .px_2()
+                .rounded_full()
+                .border_1()
+                .border_color(theme.border)
+                .children(parts),
         )
-        .child(
-            div().max_w(px(CHIP_NAME)).min_w_0().truncate().child(
+}
+
+/// A file's chip name, cut at [`CHIP_NAME`] wide.
+pub(super) fn chip_name(name: impl Into<SharedString>) -> Div {
+    div()
+        .max_w(px(CHIP_NAME))
+        .min_w_0()
+        .truncate()
+        .child(name.into())
+}
+
+/// A chip's file icon, `glyph` at the meta size.
+pub(super) fn chip_icon(glyph: Glyph, cx: &App) -> AnyElement {
+    glyph.render(px(crate::icon_size::META), cx.theme().muted_foreground)
+}
+
+/// A file a prompt carries that isn't a picture, or one it mentions: its
+/// icon and name on a pill.
+pub(super) fn attachment_chip(id: &str, file: &Attachment, cx: &App) -> AnyElement {
+    let tooltip = SharedString::from(file.path.display().to_string());
+    chip(
+        SharedString::from(format!("{id}-chip")),
+        ChipFill::Solid,
+        Tip::code(tooltip),
+        [
+            chip_icon(file.icon, cx),
+            chip_name(
                 file.label
                     .clone()
                     .unwrap_or_else(|| file_name(&file.path).into()),
-            ),
-        )
-        .into_any_element()
+            )
+            .into_any_element(),
+        ],
+        cx,
+    )
+    .into_any_element()
 }
 
 /// One picture a turn made: the picture, then its name and what happened.

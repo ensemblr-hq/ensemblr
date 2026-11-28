@@ -353,7 +353,7 @@ fn chips(column: &Column, id: &Id, files: &[&Attachment], cx: &mut App) -> Vec<A
                 sent += 1;
                 format!("sent-{}-{}", id.key, sent - 1)
             };
-            let chip = tiles::chip(&selector, file, cx);
+            let chip = tiles::attachment_chip(&selector, file, cx);
             let chip = wrap(column, id, &file.path, chip, cx);
             div()
                 .flex_none()

@@ -57,6 +57,9 @@ ui-timeline-show-all-files = { $count ->
    *[other] Показать все файлы ({ $count })
 }
 
+# The chip that ends a folded diff summary's row, for the files left out: "9 more". No "+", which would read as an added-lines count. Keep it short.
+ui-timeline-more-files = ещё { $count }
+
 # The control under a file grid shown whole, which folds it again. Keep it short.
 ui-timeline-show-fewer = Показать меньше
 
@@ -134,6 +137,9 @@ ui-timeline-more-copy = Другие способы копирования
 
 # A checkpoint's action, which restores the chat to it. Keep it short.
 ui-timeline-restore = Восстановить
+
+# The tooltip of Restore on a diff summary's head: what the press does to the files.
+ui-timeline-restore-tip = Вернуть файлы к состоянию перед этим ходом
 
 # A branchable prompt's action. Keep it short.
 ui-timeline-branch = Ответвить отсюда

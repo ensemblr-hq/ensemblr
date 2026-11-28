@@ -14,6 +14,8 @@ use crate::timeline::actions::Actions;
 use crate::timeline::model::*;
 use crate::timeline::preset::Preset;
 
+mod changes;
+
 /// The lines of `lines`, as rows of one column.
 struct Rows {
     column: Column,

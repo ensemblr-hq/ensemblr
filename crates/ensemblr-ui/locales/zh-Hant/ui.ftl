@@ -39,6 +39,9 @@ ui-timeline-files-changed = 已變更 { $count } 個檔案
 # The control under a folded file grid. With exactly two files it says both.
 ui-timeline-show-all-files = 顯示全部 { $count } 個檔案
 
+# The chip that ends a folded diff summary's row, for the files left out: "9 more". No "+", which would read as an added-lines count. Keep it short.
+ui-timeline-more-files = 還有 { $count } 個
+
 # The control under a file grid shown whole, which folds it again. Keep it short.
 ui-timeline-show-fewer = 顯示較少
 
@@ -118,6 +121,9 @@ ui-timeline-more-copy = 更多複製選項
 
 # A checkpoint's action, which restores the chat to it. Keep it short.
 ui-timeline-restore = 還原
+
+# The tooltip of Restore on a diff summary's head: what the press does to the files.
+ui-timeline-restore-tip = 將檔案還原到本輪前的狀態
 
 # A branchable prompt's action. Keep it short.
 ui-timeline-branch = 從這裡建立分支
