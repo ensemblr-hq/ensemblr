@@ -5,6 +5,7 @@
 //! sub-agent's tab, which has no composer. Here: the chat tab
 //! commands' labels and what an attachment failure says.
 
+pub(crate) mod activity;
 pub(crate) mod composer;
 pub(crate) mod pictures;
 pub(crate) mod sub_agent;

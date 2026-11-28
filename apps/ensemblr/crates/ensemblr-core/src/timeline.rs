@@ -11,6 +11,7 @@
 
 use std::path::PathBuf;
 
+use ensemblr_base::harness_activity::{BackgroundKind, BackgroundOutcome};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -125,6 +126,28 @@ pub enum EntryKind {
         /// What it reported.
         summary: String,
     },
+    /// Non-Subagent background work started or ended.
+    Background {
+        /// The task's Harness id.
+        id: String,
+        /// What kind of task it was.
+        kind: BackgroundKind,
+        /// What the task was doing, if recorded.
+        #[serde(default)]
+        description: String,
+        /// The daemon token for the run, if recorded.
+        #[serde(default)]
+        run: Option<String>,
+        /// The lifecycle event.
+        phase: BackgroundPhase,
+    },
+    /// Output printed by a command such as `/usage`.
+    CommandOutput {
+        /// The command, without its slash, when the Harness names it.
+        command: Option<String>,
+        /// What it printed, bounded by [`TOOL_OUTPUT_MAX`] bytes.
+        markdown: String,
+    },
     /// The agent's task list, as it last wrote it.
     TaskList {
         /// The tasks, in order.
@@ -211,6 +234,21 @@ pub enum EntryKind {
     },
 }
 
+/// A lifecycle event for background work.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum BackgroundPhase {
+    /// The task started.
+    Started,
+    /// The task ended.
+    Ended {
+        /// How it ended.
+        outcome: BackgroundOutcome,
+        /// The task's final summary, when reported.
+        summary: String,
+    },
+}
+
 /// One Question the agent asks.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct QuestionItem {
@@ -235,11 +273,24 @@ pub struct QuestionChoice {
 }
 
 /// What a [`EntryKind::Notice`] says (ADR 0115: a code).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "code", rename_all = "snake_case")]
 pub enum SessionNotice {
     /// The Harness compacted the conversation to free its context window.
     Compacted,
+    /// The Harness confirmed a new or edited goal.
+    GoalSet {
+        /// The goal's objective.
+        objective: String,
+    },
+    /// The goal was cleared.
+    GoalCleared,
+    /// The goal was reached.
+    GoalReached,
+    /// The goal was paused.
+    GoalPaused,
+    /// The goal resumed.
+    GoalResumed,
     /// A Steer the Harness couldn't take went into the queue instead.
     SteerQueued,
     /// The turn ended because its plan was submitted (phase 11).
@@ -285,7 +336,9 @@ impl EntryKind {
             Self::ToolResult { .. } => "tool_result",
             Self::SubagentStarted { .. } => "subagent_started",
             Self::SubagentEnded { .. } => "subagent_ended",
-            Self::TaskList { .. } => "task_list",
+            Self::Background { .. } | Self::CommandOutput { .. } | Self::TaskList { .. } => {
+                self.activity_code()
+            }
             Self::ApprovalRequested { .. } => "approval_requested",
             Self::ApprovalWithdrawn { .. } => "approval_withdrawn",
             Self::ApprovalAnswered { .. } => "approval_answered",
@@ -296,6 +349,16 @@ impl EntryKind {
             Self::PlanDecided { .. } => "plan_decided",
             Self::Notice { .. } => "notice",
             Self::Failure { .. } => "failure",
+        }
+    }
+
+    /// Returns the storage tag for the background, command output, or task
+    /// list variant selected by `code`.
+    const fn activity_code(&self) -> &'static str {
+        match self {
+            Self::Background { .. } => "background",
+            Self::CommandOutput { .. } => "command_output",
+            _ => "task_list",
         }
     }
 }

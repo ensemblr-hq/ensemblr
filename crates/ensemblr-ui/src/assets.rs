@@ -43,6 +43,11 @@ const EXTRA: &[(&str, &[u8])] = &[
         "icons/clock.svg",
         include_bytes!("../assets/icons/clock.svg"),
     ),
+    // The activity popover's Show in conversation.
+    (
+        "icons/arrow-up-right.svg",
+        include_bytes!("../assets/icons/arrow-up-right.svg"),
+    ),
     (
         "icons/unfold-vertical.svg",
         include_bytes!("../assets/icons/unfold-vertical.svg"),

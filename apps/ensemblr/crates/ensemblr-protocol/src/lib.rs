@@ -33,6 +33,7 @@
 //! ([`Failure`], [`Notice`], ADR 0115). Each code's `Display` is the
 //! English fallback for logs and the CLI.
 
+mod activity;
 mod agent;
 mod blob;
 mod chat_tab;
@@ -62,6 +63,11 @@ pub mod start;
 mod terminals;
 mod upload;
 
+pub use activity::{
+    ActivityBrief, BackgroundKind, BackgroundOutput, BackgroundStatus, BackgroundTask,
+    BackgroundTaskView, GoalCapability, GoalChange, GoalStatus, GoalView, SessionActivity,
+    SessionCapabilities, StopProblem, TaskUsage,
+};
 pub use agent::{
     AgentFailure, AgentRequest, AgentResponse, AgentUpdate, CheckpointInfo, CheckpointPreview,
     JobState, JobView, PlanAnswer,

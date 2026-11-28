@@ -635,8 +635,13 @@ impl Render for ChatTabsView {
             .flex_none()
             .child(region(shown.strip.clone()));
         let card = match (&shown.slot, &shown.timeline) {
-            (Slot::Approval { .. } | Slot::Question, Some((_, _, card))) => {
-                Some(card.clone().into_any_element())
+            (Slot::Approval { .. } | Slot::Question, Some((timeline, _, card))) => {
+                Some(crate::ui::chat::activity::over(
+                    Some(timeline),
+                    card.clone().into_any_element(),
+                    true,
+                    cx,
+                ))
             }
             _ => crate::ui::control::card(&self.app, shown.tabs.read(cx).workspace(), cx),
         };

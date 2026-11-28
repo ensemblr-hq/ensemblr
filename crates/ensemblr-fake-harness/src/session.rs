@@ -13,9 +13,9 @@ use std::time::Duration;
 
 use ensemblr_base::{SessionId, ThinkingLevel};
 use ensemblr_harness::{
-    Event, Exit, ModelOption, Output, PendingMcpStatus, PendingTitle, PermissionDecision,
-    PermissionMode, PermissionRequestId, Session, SessionError, SessionOptions, SpawnSettings,
-    Turns, build,
+    Event, Exit, Goal, GoalCapability, GoalChange, GoalStatus, ModelOption, Output,
+    PendingMcpStatus, PendingTitle, PermissionDecision, PermissionMode, PermissionRequestId,
+    Session, SessionCapabilities, SessionError, SessionOptions, SpawnSettings, Turns, build,
 };
 use serde_json::Map;
 use tokio::sync::Mutex;
@@ -47,6 +47,8 @@ pub struct FakeSession {
     options: SessionOptions,
     config: Arc<FakeConfig>,
     player: Player,
+    /// The current goal, set by scripted events or native changes.
+    goal: Option<Goal>,
     /// Events due and not handed out yet.
     ready: VecDeque<Event>,
     /// The player's next item, taken from it and not due yet.
@@ -107,6 +109,7 @@ impl FakeSession {
             },
             config,
             player,
+            goal: None,
             ready: VecDeque::new(),
             upcoming: None,
             start: Instant::now(),
@@ -138,10 +141,14 @@ impl FakeSession {
     }
 
     /// The deadline has come: the upcoming item happens, or the permission
-    /// request times out. A turn that ends starts the messages that waited.
+    /// request times out. Goal events update the current goal. A turn that
+    /// ends starts the messages that waited.
     fn arrive(&mut self) {
         match self.upcoming.take() {
             Some(Item::Event(_, event)) => {
+                if let Event::Goal(goal) = &event {
+                    self.goal.clone_from(goal);
+                }
                 self.ready.push_back(event);
                 if self.is_idle() {
                     self.start_waiting(&mut Vec::new());
@@ -287,6 +294,65 @@ impl Session for FakeSession {
         &mut self,
         _id: &str,
     ) -> impl Future<Output = Result<(), SessionError>> + Send {
+        ready(Ok(()))
+    }
+
+    /// Reports the goal control selected for this fake session.
+    fn capabilities(&self) -> SessionCapabilities {
+        SessionCapabilities {
+            goal: self.config.goal,
+            ..SessionCapabilities::default()
+        }
+    }
+
+    /// Applies a native goal change and schedules its confirmation.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the Harness exited, native control is disabled,
+    /// or a pause or resume has no current goal.
+    fn change_goal(
+        &mut self,
+        change: GoalChange,
+    ) -> impl Future<Output = Result<(), SessionError>> + Send {
+        if self.exit.is_some() {
+            return ready(Err(SessionError::Exited));
+        }
+        if self.config.goal != GoalCapability::Native {
+            return ready(Err(SessionError::Refused(
+                "native goal changes are unsupported".to_owned(),
+            )));
+        }
+        let goal = match change {
+            GoalChange::Set {
+                objective,
+                token_budget,
+            } => Some(Goal {
+                objective,
+                status: GoalStatus::Active,
+                iterations: None,
+                last_reason: None,
+                tokens_used: None,
+                token_budget,
+                elapsed_secs: None,
+            }),
+            GoalChange::Clear => None,
+            GoalChange::Pause | GoalChange::Resume => {
+                let Some(current) = self.goal.clone() else {
+                    return ready(Err(SessionError::Refused(
+                        "there is no active goal".to_owned(),
+                    )));
+                };
+                let status = if matches!(change, GoalChange::Pause) {
+                    GoalStatus::Paused
+                } else {
+                    GoalStatus::Active
+                };
+                Some(Goal { status, ..current })
+            }
+        };
+        self.goal.clone_from(&goal);
+        self.ready.push_back(Event::Goal(goal));
         ready(Ok(()))
     }
 

@@ -49,6 +49,7 @@ const fn session_change_tag(change: &SessionChange) -> &'static str {
         SessionChange::Entry { .. } => "entry",
         SessionChange::Summary { .. } => "summary",
         SessionChange::Detail { .. } => "detail",
+        SessionChange::Activity(_) => "activity",
     }
 }
 

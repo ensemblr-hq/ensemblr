@@ -59,6 +59,7 @@ fn kind(incoming: &Incoming) -> String {
     }
 }
 
+/// The label used to compare an incoming `event` against the test transcript.
 fn event_kind(event: &Event) -> String {
     match event {
         Event::Init(_) => "init".to_owned(),
@@ -71,6 +72,10 @@ fn event_kind(event: &Event) -> String {
         Event::Result(result) => format!("result:{:?}", result.subtype),
         Event::Background(Background::Started(_)) => "background:started".to_owned(),
         Event::Background(Background::Ended(_)) => "background:ended".to_owned(),
+        Event::Background(Background::Progress { .. }) => "background:progress".to_owned(),
+        Event::Background(Background::Updated { .. }) => "background:updated".to_owned(),
+        Event::Background(Background::Snapshot(_)) => "background:snapshot".to_owned(),
+        Event::Goal(_) => "goal".to_owned(),
         Event::CommandOutput(_) => "command_output".to_owned(),
         Event::PermissionRequest(_) => "permission_request".to_owned(),
         Event::ToolGate(_) => "tool_gate".to_owned(),
@@ -823,7 +828,7 @@ fn two_subagents_start_beside_the_turn_and_end_after_it_with_their_answers() {
     assert_eq!(
         started
             .iter()
-            .map(|started| started.call.as_str())
+            .filter_map(|started| started.call.as_deref())
             .collect::<Vec<_>>(),
         calls
     );
@@ -861,7 +866,7 @@ fn a_subagents_messages_name_the_call_that_started_it() {
     let agent_calls: BTreeSet<String> = events
         .iter()
         .filter_map(|event| match event {
-            Event::Background(Background::Started(started)) => Some(started.call.clone()),
+            Event::Background(Background::Started(started)) => started.call.clone(),
             _ => None,
         })
         .collect();
@@ -909,20 +914,27 @@ fn a_stopped_subagent_ends_stopped_with_only_its_description() {
     assert_eq!(ended.summary, "Slow one");
 }
 
+/// Missing tool-use IDs still produce task-level lifecycle events.
 #[test]
-fn background_news_without_its_call_stays_a_system_message() {
-    let event = parse_event(&json!({
+fn background_news_without_a_call_retains_the_task_id() {
+    let start = parse_event(&json!({
+        "type": "system",
+        "subtype": "task_started",
+        "task_id": "b1",
+        "task_type": "local_bash",
+        "is_backgrounded": false,
+    }));
+    let end = parse_event(&json!({
         "type": "system",
         "subtype": "task_notification",
         "task_id": "b1",
         "status": "completed",
     }));
-    let Event::System(system) = event else {
-        panic!("expected a system message, got {event:?}");
-    };
 
-    assert_eq!(system.subtype, "task_notification");
-    assert_eq!(system.extra["task_id"], json!("b1"));
+    assert!(matches!(start, Event::Background(Background::Started(task))
+        if task.id == "b1" && task.call.is_none() && task.is_backgrounded == Some(false)));
+    assert!(matches!(end, Event::Background(Background::Ended(task))
+        if task.id == "b1" && task.call.is_none()));
 }
 
 #[test]

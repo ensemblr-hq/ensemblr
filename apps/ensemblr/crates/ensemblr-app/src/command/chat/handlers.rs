@@ -18,6 +18,7 @@ use crate::ui::chat::view::ChatTabsView;
 
 /// `root` with every chat tab command's handler that is live in `ctx`.
 pub(crate) fn attach(root: Div, ctx: &Ctx, view: &Entity<ChatTabsView>) -> Div {
+    let root = crate::command::activity::attach(root, ctx, view);
     let run = |id: ChatTabCommand| {
         let view = view.clone();
         move |window: &mut gpui::Window, cx: &mut gpui::App| {

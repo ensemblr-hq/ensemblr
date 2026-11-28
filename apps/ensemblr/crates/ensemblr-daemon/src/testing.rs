@@ -39,6 +39,19 @@ impl InProcess {
         ops::answer(&self.shared, request).await
     }
 
+    /// Returns the activity in the Session feed for `session`, if open.
+    #[must_use]
+    pub fn session_activity(
+        &self,
+        session: ensemblr_core::SessionId,
+    ) -> Option<ensemblr_protocol::SessionActivity> {
+        self.shared
+            .live
+            .hub
+            .session(session)
+            .map(|feed| feed.detail().activity)
+    }
+
     /// Stops what the daemon started.
     pub fn close(self) {
         self.shared.close();

@@ -291,6 +291,7 @@ fn fold(view: &mut SessionView, change: SessionChange) {
         }
         SessionChange::Summary { summary } => view.summary = summary,
         SessionChange::Detail { detail } => view.detail = *detail,
+        SessionChange::Activity(_) => {}
     }
 }
 

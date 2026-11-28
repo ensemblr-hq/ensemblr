@@ -91,6 +91,7 @@ pub mod worktree;
 
 pub use branch::{BaseBranch, BranchName, Holder, InvalidBranchName, Refusal};
 pub use diagnostics::{Diagnostic, DiagnosticCode, Format, Severity, ValueKind};
+pub use ensemblr_base::harness_activity;
 pub use ensemblr_base::{AccountId, EmailAddress, MachineId, ThinkingLevel};
 pub use id::{
     CallbackId, EnvironmentId, HarnessSessionId, MoveId, ProjectId, SessionId, UploadId,

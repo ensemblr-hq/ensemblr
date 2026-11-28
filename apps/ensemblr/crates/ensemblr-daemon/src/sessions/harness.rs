@@ -14,9 +14,10 @@ use ensemblr_codex::{CodexBackend, CodexSession};
 use ensemblr_core::HarnessId;
 use ensemblr_fake_harness::{FakeBackend, FakeSession};
 use ensemblr_harness::{
-    Backend, BranchPoint, Event, Exit, PendingMcpStatus, PendingTitle, PermissionDecision,
-    PermissionMode, PermissionRequestId, Session, SessionError, SessionOptions, SessionStart,
-    SpawnSettings, StartError,
+    Backend, BackgroundStop, BranchPoint, Event, Exit, GoalChange, PendingBackgroundOutput,
+    PendingMcpStatus, PendingTitle, PermissionDecision, PermissionMode, PermissionRequestId,
+    Session, SessionCapabilities, SessionError, SessionOptions, SessionStart, SpawnSettings,
+    StartError,
 };
 use ensemblr_pi::{PiBackend, PiSession};
 
@@ -39,12 +40,18 @@ pub(crate) enum HarnessBackend {
 macro_rules! starting {
     ($backend:expr, $inner:ident => $body:expr) => {
         match $backend {
-            HarnessBackend::ClaudeCode($inner) => {
-                Box::pin($body).await.map(HarnessSession::ClaudeCode)
-            }
-            HarnessBackend::Codex($inner) => Box::pin($body).await.map(HarnessSession::Codex),
-            HarnessBackend::Pi($inner) => Box::pin($body).await.map(HarnessSession::Pi),
-            HarnessBackend::Fake($inner) => $body.await.map(HarnessSession::Fake),
+            HarnessBackend::ClaudeCode($inner) => Box::pin($body)
+                .await
+                .map(|session| HarnessSession::ClaudeCode(Box::new(session))),
+            HarnessBackend::Codex($inner) => Box::pin($body)
+                .await
+                .map(|session| HarnessSession::Codex(Box::new(session))),
+            HarnessBackend::Pi($inner) => Box::pin($body)
+                .await
+                .map(|session| HarnessSession::Pi(Box::new(session))),
+            HarnessBackend::Fake($inner) => $body
+                .await
+                .map(|session| HarnessSession::Fake(Box::new(session))),
         }
     };
 }
@@ -125,17 +132,18 @@ impl HarnessBackend {
     }
 }
 
-/// A running session on any Harness.
+/// A running session on any Harness. Driver state is boxed so its size
+/// does not inflate the actor's command futures.
 #[derive(Debug)]
 pub(crate) enum HarnessSession {
     /// A Claude Code session.
-    ClaudeCode(CliSession),
+    ClaudeCode(Box<CliSession>),
     /// A Codex thread.
-    Codex(CodexSession),
+    Codex(Box<CodexSession>),
     /// A Pi session.
-    Pi(PiSession),
+    Pi(Box<PiSession>),
     /// A fake session.
-    Fake(FakeSession),
+    Fake(Box<FakeSession>),
 }
 
 /// Runs `$body` on whichever session `$session` holds, as `$inner`.
@@ -188,6 +196,51 @@ impl Session for HarnessSession {
 
     async fn stop_background(&mut self, id: &str) -> Result<(), SessionError> {
         either!(self, session => session.stop_background(id).await)
+    }
+
+    /// Stops task `id` while it still belongs to the expected Harness `run`.
+    /// Reports whether it was handled or the run had already gone.
+    ///
+    /// # Errors
+    ///
+    /// Returns a refusal or transport failure from the Harness.
+    async fn stop_background_run(
+        &mut self,
+        id: &str,
+        run: Option<&str>,
+    ) -> Result<BackgroundStop, SessionError> {
+        either!(self, session => session.stop_background_run(id, run).await)
+    }
+
+    /// Reads the retained background output for `id` from this Harness.
+    fn request_background_output(
+        &mut self,
+        id: &str,
+    ) -> Result<PendingBackgroundOutput, SessionError> {
+        either!(self, session => session.request_background_output(id))
+    }
+
+    /// Returns a detached output reply for task `id` and Harness `run`.
+    ///
+    /// # Errors
+    ///
+    /// Returns a run-gone error on replacement or a request failure.
+    fn request_background_output_run(
+        &mut self,
+        id: &str,
+        run: Option<&str>,
+    ) -> Result<PendingBackgroundOutput, SessionError> {
+        either!(self, session => session.request_background_output_run(id, run))
+    }
+
+    /// Forwards the native goal mutation `change` to this Harness.
+    async fn change_goal(&mut self, change: GoalChange) -> Result<(), SessionError> {
+        either!(self, session => session.change_goal(change).await)
+    }
+
+    /// Returns the activity operations currently offered by this Harness.
+    fn capabilities(&self) -> SessionCapabilities {
+        either!(self, session => session.capabilities())
     }
 
     async fn set_permission_mode(&mut self, mode: PermissionMode) -> Result<(), SessionError> {

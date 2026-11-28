@@ -266,13 +266,17 @@ pub(crate) fn match_commands(query: &str, ctx: &Ctx, scorer: &mut Scorer) -> Vec
     let pattern = pattern(query);
     let mut matched: Vec<(u32, Row)> = commands()
         .filter_map(|id| {
+            let availability = availability(id, ctx);
+            if matches!(id, CommandId::Activity(_)) && !availability.is_live() {
+                return None;
+            }
             let label = words::command(id);
             let (score, hits) = if pattern.atoms.is_empty() {
                 (0, Vec::new())
             } else {
                 scorer.score(&pattern, &label)?
             };
-            let disabled = match availability(id, ctx) {
+            let disabled = match availability {
                 Availability::Live => None,
                 Availability::Disabled(why) => Some(why),
             };
@@ -701,7 +705,7 @@ mod tests {
     }
 
     #[test]
-    fn an_empty_query_lists_recent_then_opened_then_every_command() {
+    fn an_empty_query_lists_recent_then_opened_then_applicable_commands() {
         let store = store();
         let commands = match_commands("", &ctx(), &mut Scorer::default());
         let recent = remembered(
@@ -735,7 +739,10 @@ mod tests {
         };
         assert_eq!(opened.item, Item::Workspace(workspace_id(1)));
         let commands_listed = lines.len() - 6;
-        assert_eq!(commands_listed, super::commands().count());
+        let listed = super::commands()
+            .filter(|id| !matches!(id, CommandId::Activity(_)))
+            .count();
+        assert_eq!(commands_listed, listed);
     }
 
     #[test]

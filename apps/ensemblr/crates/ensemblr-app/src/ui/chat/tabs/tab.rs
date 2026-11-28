@@ -246,6 +246,11 @@ pub(super) fn tab(
                 tab_icon(kind_icon(facts.kind), facts.mark, ink, cx)
             }),
         )
+        .children(crate::ui::activity_marks::mark(
+            format!("chat-tab-activity-{:?}", facts.key),
+            facts.activity.filter(|_| icon_only),
+            cx,
+        ))
         .when(!icon_only, |tab| tab.child(label))
         .when(!editing && facts.closable && !icon_only, |tab| {
             tab.child(close)
@@ -427,6 +432,11 @@ fn label(facts: &TabFacts, active: bool, cx: &App) -> AnyElement {
         .when(facts.worktree.is_some(), |label| {
             label.child(crate::ui::worktree_marks::glyph(cx))
         })
+        .children(crate::ui::activity_marks::mark(
+            format!("chat-tab-activity-{:?}", facts.key),
+            facts.activity,
+            cx,
+        ))
         .when(facts.unread, |label| label.child(tab_strip::unread_dot(cx)))
         .into_any_element()
 }

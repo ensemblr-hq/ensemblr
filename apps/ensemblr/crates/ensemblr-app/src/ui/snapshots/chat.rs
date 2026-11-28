@@ -3,6 +3,8 @@
 //! `tabs` (C: B1–B2), `rich` (an answer's code, chart and pictures), from `fixtures` (B: a Session's rows of every kind,
 //! its detail and live tail, as `SessionTimeline::with_rows` takes them).
 
+mod activity_rows;
+mod activity_strip;
 pub(super) mod code;
 mod code_themes;
 pub(super) mod composer;
@@ -18,6 +20,8 @@ use super::Scene;
 pub(super) fn scenes() -> Vec<Scene> {
     [
         timeline::scenes(),
+        activity_strip::scenes(),
+        activity_rows::scenes(),
         rich::scenes(),
         code_themes::scenes(),
         composer::scenes(),

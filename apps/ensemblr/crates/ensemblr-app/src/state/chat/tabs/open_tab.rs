@@ -81,6 +81,7 @@ impl TabsModel {
 
     /// Opens `key`'s timeline and composer, dropping the open tab's.
     pub(super) fn open_tab(&mut self, key: TabKey, cx: &mut Context<'_, Self>) {
+        self.close_activity(cx);
         let timeline = match key {
             TabKey::Session(session) => self.new_timeline(session, cx),
             TabKey::Draft(_) => None,
@@ -93,11 +94,15 @@ impl TabsModel {
         let recorded = timeline
             .as_ref()
             .map(|timeline| self.retire_recorded(timeline, cx));
+        let activity = timeline
+            .as_ref()
+            .map(|timeline| self.follow_activity(timeline, cx));
         self.open = Some(Open {
             key,
             timeline,
             composer,
             _recorded: recorded,
+            _activity: activity,
         });
         self.show_echoes(cx);
         self.clear_unread(cx);
@@ -178,6 +183,23 @@ impl TabsModel {
                     cx.notify();
                 }
             });
+        })
+    }
+
+    /// Refreshes window commands when `timeline`'s activity facts change.
+    fn follow_activity(
+        &self,
+        timeline: &Entity<SessionTimeline>,
+        cx: &mut Context<'_, Self>,
+    ) -> Subscription {
+        let app = self.app.clone();
+        let mut previous = crate::command::activity::Facts::of(timeline.read(cx));
+        cx.observe(timeline, move |_, timeline, cx| {
+            let facts = crate::command::activity::Facts::of(timeline.read(cx));
+            if previous != facts {
+                previous = facts;
+                app.update(cx, |_, cx| cx.notify());
+            }
         })
     }
 

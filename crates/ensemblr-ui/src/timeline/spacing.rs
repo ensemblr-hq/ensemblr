@@ -3,7 +3,10 @@
 //! kinds; none inside a run of one-line entries, whose lines stack flush and
 //! whose durations form one right edge. An opened ledger's rows hang flush
 //! from its head too, but words among them keep their 12, so a sentence
-//! between calls reads as its own beat.
+//! between calls reads as its own beat. Compact notices (a task's start,
+//! its end, a goal's change) stack flush with each other, so a run of them
+//! reads at the pitch of one row; the usual room goes before and after the
+//! run.
 
 use super::model::{Entry, Line};
 use crate::space;
@@ -40,6 +43,9 @@ pub fn gap_above(before: Option<&Line>, this: &Line) -> f32 {
     if matches!(&before.entry, Entry::SubAgent(card) if card.stacked)
         && matches!(this.entry, Entry::SubAgent(_))
     {
+        return 0.;
+    }
+    if before.compact && this.compact {
         return 0.;
     }
     if before.entry.is_one_line() && this.entry.is_one_line() && before.step == this.step {

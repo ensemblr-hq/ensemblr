@@ -3,6 +3,7 @@ use super::*;
 tag_fn! {
     response_tag(response: Response) {
         Response::Done => "done",
+        Response::BackgroundOutput(_) => "background_output",
         Response::Status { .. } => "status",
         Response::Cutover(_) => "cutover",
         Response::Projects { .. } => "projects",
@@ -311,6 +312,9 @@ tag_fn! {
     failure_tag(failure: Failure) {
         Failure::InvalidRequest { .. } => "invalid_request",
         Failure::Unsupported => "unsupported",
+        Failure::Refused => "refused",
+        Failure::BackgroundRunGone => "background_run_gone",
+        Failure::GoalClearTimedOut => "goal_clear_timed_out",
         Failure::Internal => "internal",
         Failure::Cutover(_) => "cutover",
         Failure::Dictation { .. } => "dictation",
@@ -390,6 +394,9 @@ fn every_failure_reads_back_as_it_was_written() {
                 field: "name".to_owned(),
             },
             Failure::Unsupported,
+            Failure::Refused,
+            Failure::BackgroundRunGone,
+            Failure::GoalClearTimedOut,
             Failure::Dictation {
                 problem: ensemblr_protocol::DictationProblem::Network,
             },

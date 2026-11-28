@@ -45,7 +45,9 @@ use ensemblr_base::SessionId;
 /// The Harness traits and events this crate implements, for a caller that
 /// drives a fake session without depending on `ensemblr-harness` itself.
 pub use ensemblr_harness as harness;
-use ensemblr_harness::{Backend, BranchPoint, SessionStart, SpawnSettings, StartError};
+use ensemblr_harness::{
+    Backend, BranchPoint, GoalCapability, SessionStart, SpawnSettings, StartError,
+};
 
 pub use script::{
     OnTimeout, PermissionWait, Script, ScriptError, Step, Subagent, SubagentOutcome, Todo,
@@ -105,6 +107,9 @@ pub struct FakeConfig {
     /// fails as Claude Code does for a conversation it doesn't have
     /// ([`session_not_found`]); without a journal every resume works.
     pub journal: Option<FakeJournal>,
+    /// How tests can change goals. For slash commands, each sent message
+    /// plays the next scripted turn, including any goal confirmation.
+    pub goal: GoalCapability,
     /// How long a new session takes to start (`Backend::start`), to hold
     /// the daemon in its start for a test. `None` in normal use.
     pub start_delay: Option<Duration>,
@@ -129,6 +134,7 @@ impl FakeConfig {
             control_calls: false,
             journal: None,
             start_delay: None,
+            goal: GoalCapability::None,
         }
     }
 }

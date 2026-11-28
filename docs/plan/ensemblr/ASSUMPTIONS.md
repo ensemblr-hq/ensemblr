@@ -3387,3 +3387,30 @@ The user asked for "software factories": a Workspace whose agents each work in a
 - A new Session now opens after its siblings even when the user has ranked open Sessions in the Workspace. A Workspace with only empty ranks still opens Sessions in ID order.
 - When only the open root fits in the strip, dragging cannot put it before the roots hidden in "N more". A follow-up will reveal "N more" during a drag.
 - **How to undo:** ADR 0209, the drag modules in `apps/ensemblr/crates/ensemblr-app/src/model/chat/tabs/drag.rs` and `apps/ensemblr/crates/ensemblr-app/src/ui/chat/tabs/drag.rs`, and the opening rank in `apps/ensemblr/crates/ensemblr-daemon/src/sessions/tabs.rs`.
+
+## Harness activity: background work and the goal (2026-11-27)
+
+- The user asked for a way to display, monitor and cancel Claude Code's and Codex's background work and `/goal`. Everything below was decided without them.
+- **Scope cuts.** Out of the phase, each a follow-up: API retry, status and warning notices; Codex plans and Claude's `TaskCreate`/`TaskUpdate`; `/loop`, `ScheduleWakeup` and Cron; hook events; MCP reconnect, sign-in and elicitation; Stop all; move to background; the `ProposeGoal` card; a confirmation when closing a tab with work running; Codex's client-launched processes.
+- **Stop ends the turn only.** Background work keeps running until the user stops that task. Where a CLI can't spare it, the capability and the Stop tooltip say Stop ends it too. Claude's `perTaskStopAffordance` is declared only on a CLI version known to honour it.
+- **The strip above the composer.** The activity strip is one 28 px line above the composer, drawn like the queue strip, with popovers for the tasks and the goal, rather than a Dock tab or the Agents panel. It shows above a sub-agent's read-only strip too.
+- **Claude's Clear interrupts the turn.** Claude has no goal API, so Clear while a turn runs interrupts it, then sends `/goal clear` ahead of the queue, because the goal's Stop hook would keep the turn going.
+- **Codex `/goal` interception.** Codex has no slash commands, so the daemon turns a composer message that starts with `/goal` into the native call, and a bare `/goal` answers with the current goal as a command output entry.
+- **The mode rules.** Stopping a task and pausing or clearing a goal are user actions, allowed in every mode, AFK included. Setting or resuming a goal goes through the check a sent message goes through, so Plan Mode refuses it. None of the operations is on the agent control table.
+- **Live state, not logged.** The registry and the goal aren't written to the event log, so a daemon restart starts them empty and a recorded goal never shows as current until the Harness confirms it. Timeline entries stay as history.
+- **No Stop all.** A user with many tasks stops them one at a time in this phase.
+- **No Claude goal shown (Revision 1).** Claude Code 2.1.332 reports `active_goal` only over Remote Control, so Ensemblr shows no Claude goal, sends Set and Clear as `/goal` messages and shows the command's output as a timeline entry. Clear Goal stays enabled on Claude because the app can't know whether a goal is set.
+- **Rows and requests carry their run.** A task id repeats when Claude Code resumes a task, so `StopBackground` and `ReadBackgroundOutput` name the run, and the daemon and the Claude driver both answer "gone" for a run that isn't current. The council first declined this, then reversed.
+- **A stop for a missing task is Done.** An output read for a missing run is a typed failure, so a stale reply can't replace the last good tail with an empty one.
+- **Foreground tasks stay out.** A task that started with `is_backgrounded: false` gets no registry row and no Started or Ended entry until it moves to the background.
+- **A snapshot replaces membership only.** A surviving task keeps its details; foreground metadata is kept for at most 64 entries.
+- **A timed-out stop can be retried.** After 10 s the row says the outcome is unknown and Stop is enabled again. Nothing retries on its own.
+- **A deferred Claude Clear waits 30 s** for the interrupted turn's Result, then fails with its typed failure. Clear goes ahead of the follow-up queue; a queued Set Goal can still run later.
+- **Output reads never block the actor.** They run detached with a 5 s deadline and one read in flight per task.
+- **The CLI version is read once**, with the flags on the binary's identity, not per Session.
+- **Entries carry the task's description**, so rows keep their names after an app restart.
+- **Two `master` failures fixed at the user's request:** the bench's JSON fixture now writes `environments`, and `vendor/gpui-fast-apple.patch` makes the unused `stage` in the vendored shader compile only where used.
+- **Tab strip room.** The strip reserves the sum of every tab's activity marks next to the overflow control, a conservative upper bound on the hidden tabs' marks.
+- **No "Open chat" from a background Subagent row.** A Subagent's entries live in the parent's timeline, so there is no chat to open. The popover keeps its current sentence until the app can reveal a call in the timeline.
+- **Set Goal needs a running Harness.** Setting a goal on a Session whose Harness isn't running isn't built; typing `/goal …` works.
+- **How to undo:** ADR 0210 and `docs/plan/ensemblr/phase-22-harness-activity.md`; the code parts are listed in that file's Parts table.

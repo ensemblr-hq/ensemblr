@@ -10,8 +10,8 @@ use std::time::Duration;
 
 use ensemblr_base::SessionId;
 use ensemblr_harness::{
-    Backend, BranchPoint, Event, Session, SessionError, SessionStart, SpawnSettings, UserMessage,
-    Wrapper,
+    Backend, Background, BackgroundOutcome, BranchPoint, Event, GoalCapability, GoalChange,
+    GoalStatus, Session, SessionError, SessionStart, SpawnSettings, UserMessage, Wrapper,
 };
 use serde_json::{Value, json};
 
@@ -33,6 +33,8 @@ fn fake_codex(directory: &Path) -> Codex {
 here=$(dirname "$0")
 printf '%s|%s\n' "${{ENSEMBLR_CONTROL_TOKEN-unset}}" "${{CODEX_PROBE-unset}}" >"$here/env"
 thread={THREAD}
+listed=0
+stopping=0
 while IFS= read -r line; do
 	printf '%s\n' "$line" >>"$here/stdin"
 	id=$(printf '%s' "$line" | sed -n 's/^{{"id":\([0-9][0-9]*\),"method":.*/\1/p')
@@ -42,6 +44,43 @@ while IFS= read -r line; do
 	account/read:*) result='{{"account":{{"type":"chatgpt"}}}}' ;;
 	model/list:*) result='{{"data":[]}}' ;;
 	thread/start:*) result='{{"thread":{{"id":"{THREAD}","turns":[]}},"model":"gpt-sol"}}' ;;
+	thread/resume:*) result='{{"thread":{{"id":"{THREAD}","turns":[]}},"model":"gpt-sol"}}' ;;
+	thread/goal/get:*|thread/backgroundTerminals/list:*)
+        if [ -f "$here/legacy" ]; then
+            printf '{{"id":%s,"error":{{"code":-32601,"message":"Unknown RPC"}}}}\n' "$id"
+            continue
+        fi
+        case "$method:$line" in
+        thread/goal/get:*) result='{{"goal":null}}' ;;
+        *'"cursor":"next"'*)
+            if [ "$stopping" -eq 1 ] && [ ! -f "$here/late-exit" ]; then
+                printf '{{"method":"item/completed","params":{{"threadId":"%s","turnId":"t2","item":{{"id":"i1","type":"commandExecution","status":"completed","exitCode":0}}}}}}\n' "$thread"
+            fi
+            result='{{"data":[{{"command":"second","cwd":"/","itemId":"i2","processId":"2"}}],"nextCursor":null}}' ;;
+        *)
+            result='{{"data":[]}}'
+            if [ -f "$here/terminals" ]; then
+                if [ "$listed" -eq 0 ]; then
+                    huge=$(printf '%8200s' '' | tr ' ' x)
+                    printf '{{"method":"item/commandExecution/outputDelta","params":{{"threadId":"%s","turnId":"t2","itemId":"i1","delta":"%s\\u001b[3"}}}}\n' "$thread" "$huge"
+                    printf '{{"method":"item/commandExecution/outputDelta","params":{{"threadId":"%s","turnId":"t2","itemId":"i1","delta":"1mé"}}}}\n' "$thread"
+                fi
+                listed=1
+                result='{{"data":[{{"command":"first","cwd":"/","itemId":"i1","processId":"1"}}],"nextCursor":"next"}}'
+                if [ "$stopping" -eq 1 ] && [ -f "$here/late-exit" ]; then
+                    result='{{"data":[],"nextCursor":"next"}}'
+                fi
+            fi ;;
+        esac ;;
+    thread/backgroundTerminals/terminate:*)
+        stopping=1
+        result='{{"terminated":false}}' ;;
+    thread/goal/set:*)
+        goal_status=active
+        case "$line" in *'"status":"paused"'*) goal_status=paused ;; esac
+        goal=$(printf '{{"objective":"ship","status":"%s","tokensUsed":3,"tokenBudget":42,"timeUsedSeconds":1}}' "$goal_status")
+        result=$(printf '{{"goal":%s}}' "$goal") ;;
+    thread/goal/clear:*) result='{{"cleared":true}}' ;;
 	thread/fork:*) thread={FORK}; result='{{"thread":{{"id":"{FORK}","turns":[{{"id":"t0"}},{{"id":"t1"}}]}},"model":"gpt-sol"}}' ;;
 	turn/start:*) result='{{"turn":{{"id":"t2"}}}}' ;;
 	turn/steer:*refuse*)
@@ -51,9 +90,21 @@ while IFS= read -r line; do
 	*) result='{{}}' ;;
 	esac
 	printf '{{"id":%s,"result":%s}}\n' "$id" "$result"
-	if [ "$method" = turn/start ]; then
-		printf '{{"method":"turn/started","params":{{"threadId":"%s","turn":{{"id":"t2"}}}}}}\n' "$thread"
-	fi
+	case "$method" in
+    turn/start)
+		printf '{{"method":"turn/started","params":{{"threadId":"%s","turn":{{"id":"t2"}}}}}}\n' "$thread" ;;
+    thread/backgroundTerminals/list)
+        case "$line" in
+        *'"cursor":"next"'*)
+            if [ "$stopping" -eq 1 ] && [ -f "$here/late-exit" ]; then
+                printf '{{"method":"item/completed","params":{{"threadId":"%s","turnId":"t2","item":{{"id":"i1","type":"commandExecution","status":"completed","exitCode":0}}}}}}\n' "$thread"
+            fi ;;
+        esac ;;
+    thread/goal/set)
+        printf '{{"method":"thread/goal/updated","params":{{"threadId":"%s","goal":%s}}}}\n' "$thread" "$goal" ;;
+    thread/goal/clear)
+        printf '{{"method":"thread/goal/cleared","params":{{"threadId":"%s"}}}}\n' "$thread" ;;
+	esac
 done
 "#
     );
@@ -191,5 +242,196 @@ async fn a_branch_forks_codexs_thread_through_the_turn_under_the_id_codex_picks(
     session.send_user_message("again").await.unwrap();
     let replay = next_replay(&mut session).await;
     assert_eq!(replay.branch_point(), Some("t1"));
+    session.stop().await.unwrap();
+}
+
+/// Returns the next matching event, failing if Codex stops or stalls.
+async fn next_matching(session: &mut impl Session, matches: impl Fn(&Event) -> bool) -> Event {
+    tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            let event = session.next_event().await.expect("codex's output ended");
+            if matches(&event) {
+                return event;
+            }
+        }
+    })
+    .await
+    .expect("codex did not report activity")
+}
+
+/// Confirms the start lookup and each user-origin goal mutation through the Session API.
+#[tokio::test]
+async fn native_goal_can_be_set_paused_resumed_and_cleared() {
+    let directory = tempfile::tempdir().unwrap();
+    let backend = CodexBackend::new(fake_codex(directory.path()));
+    let settings = SpawnSettings::new(directory.path());
+    let mut session = backend
+        .start(&settings, SessionStart::new_session())
+        .await
+        .unwrap();
+    assert_eq!(session.capabilities().goal, GoalCapability::Native);
+    assert!(matches!(
+        next_matching(&mut session, |event| matches!(event, Event::Goal(_))).await,
+        Event::Goal(None)
+    ));
+
+    for (change, status) in [
+        (
+            GoalChange::Set {
+                objective: "ship".to_owned(),
+                token_budget: Some(42),
+            },
+            GoalStatus::Active,
+        ),
+        (GoalChange::Pause, GoalStatus::Paused),
+        (GoalChange::Resume, GoalStatus::Active),
+    ] {
+        session.change_goal(change).await.unwrap();
+        let event = next_matching(&mut session, |event| matches!(event, Event::Goal(_))).await;
+        assert!(
+            matches!(event, Event::Goal(Some(goal)) if goal.objective == "ship" && goal.status == status)
+        );
+    }
+    session.change_goal(GoalChange::Clear).await.unwrap();
+    assert!(matches!(
+        next_matching(&mut session, |event| matches!(event, Event::Goal(_))).await,
+        Event::Goal(None)
+    ));
+    assert_eq!(
+        sent(directory.path(), "thread/goal/get"),
+        [json!({"threadId": THREAD})]
+    );
+    assert_eq!(
+        sent(directory.path(), "thread/goal/set"),
+        [
+            json!({"threadId": THREAD, "origin": "user", "objective": "ship", "tokenBudget": 42}),
+            json!({"threadId": THREAD, "origin": "user", "status": "paused"}),
+            json!({"threadId": THREAD, "origin": "user", "status": "active"}),
+        ]
+    );
+    assert_eq!(
+        sent(directory.path(), "thread/goal/clear"),
+        [json!({"threadId": THREAD, "origin": "user"})]
+    );
+    session.stop().await.unwrap();
+}
+
+/// Checks complete pages, a wrapped sanitized tail and a stop raced by the actual exit.
+#[tokio::test]
+async fn resumed_terminals_keep_full_pages_and_the_exit_that_raced_stop() {
+    let directory = tempfile::tempdir().unwrap();
+    fs::write(directory.path().join("terminals"), "").unwrap();
+    let backend = CodexBackend::new(fake_codex(directory.path()));
+    let mut session = backend
+        .start(
+            &SpawnSettings::new(directory.path()),
+            SessionStart::Resume(THREAD.parse().unwrap()),
+        )
+        .await
+        .unwrap();
+    let snapshot = |event: &Event| matches!(event, Event::Background(Background::Snapshot(_)));
+    assert!(matches!(next_matching(&mut session, snapshot).await,
+        Event::Background(Background::Snapshot(tasks))
+            if tasks.iter().map(|task| task.id.as_str()).collect::<Vec<_>>() == ["1", "2"]
+    ));
+    let tail = session.background_output("1").await.unwrap();
+    assert_eq!(tail.total_bytes, 8207);
+    assert_eq!(tail.text, format!("{}é", "x".repeat(8190)));
+    assert!(tail.truncated);
+    assert!(session.stop_background("some-subagent").await.is_err());
+    session.stop_background("1").await.unwrap();
+    let ended = next_matching(&mut session, |event| {
+        matches!(event, Event::Background(Background::Ended(_)))
+    })
+    .await;
+    assert!(matches!(ended, Event::Background(Background::Ended(end))
+        if end.id == "1" && end.outcome == BackgroundOutcome::Completed));
+    assert!(matches!(next_matching(&mut session, snapshot).await,
+        Event::Background(Background::Snapshot(tasks)) if tasks.len() == 1 && tasks[0].id == "2"));
+    assert_eq!(session.background_output("1").await.unwrap(), tail);
+    session.stop_background("1").await.unwrap();
+    assert_eq!(
+        sent(directory.path(), "thread/backgroundTerminals/terminate"),
+        [json!({
+            "threadId": THREAD, "processId": "1"
+        })]
+    );
+    let pages = sent(directory.path(), "thread/backgroundTerminals/list");
+    assert_eq!(
+        pages
+            .iter()
+            .map(|page| page["cursor"].as_str())
+            .collect::<Vec<_>>(),
+        [None, Some("next"), None, Some("next")]
+    );
+    fs::remove_file(directory.path().join("terminals")).unwrap();
+    assert!(matches!(next_matching(&mut session, snapshot).await,
+        Event::Background(Background::Snapshot(tasks)) if tasks.is_empty()));
+    let ended = next_matching(&mut session, |event| {
+        matches!(event, Event::Background(Background::Ended(_)))
+    })
+    .await;
+    assert!(matches!(ended, Event::Background(Background::Ended(end))
+        if end.id == "2" && end.outcome == BackgroundOutcome::Other("ended".to_owned())));
+    session.stop().await.unwrap();
+}
+
+/// Preserves the exit outcome when the terminal disappears from the list before Codex reports it.
+#[tokio::test]
+async fn a_stop_keeps_the_exit_even_if_the_list_drops_the_terminal_first() {
+    let directory = tempfile::tempdir().unwrap();
+    for flag in ["terminals", "late-exit"] {
+        fs::write(directory.path().join(flag), "").unwrap();
+    }
+    let backend = CodexBackend::new(fake_codex(directory.path()));
+    let mut session = backend
+        .start(
+            &SpawnSettings::new(directory.path()),
+            SessionStart::Resume(THREAD.parse().unwrap()),
+        )
+        .await
+        .unwrap();
+    let snapshot = |event: &Event| matches!(event, Event::Background(Background::Snapshot(_)));
+    assert!(matches!(next_matching(&mut session, snapshot).await,
+        Event::Background(Background::Snapshot(tasks)) if tasks.len() == 2));
+    session.stop_background("1").await.unwrap();
+    assert!(matches!(next_matching(&mut session, snapshot).await,
+        Event::Background(Background::Snapshot(tasks)) if tasks.len() == 1 && tasks[0].id == "2"));
+    let ended = next_matching(&mut session, |event| {
+        matches!(event, Event::Background(Background::Ended(_)))
+    })
+    .await;
+    assert!(matches!(ended, Event::Background(Background::Ended(end))
+        if end.id == "1" && end.outcome == BackgroundOutcome::Completed));
+    session.stop().await.unwrap();
+}
+
+/// Checks that an older server disables only the capabilities covered by the missing RPCs.
+#[tokio::test]
+async fn method_not_found_disables_activity_for_the_session() {
+    let directory = tempfile::tempdir().unwrap();
+    fs::write(directory.path().join("legacy"), "").unwrap();
+    let backend = CodexBackend::new(fake_codex(directory.path()));
+    let mut session = backend
+        .start(
+            &SpawnSettings::new(directory.path()),
+            SessionStart::Resume(THREAD.parse().unwrap()),
+        )
+        .await
+        .unwrap();
+    assert_eq!(session.capabilities().goal, GoalCapability::None);
+    assert!(session.change_goal(GoalChange::Clear).await.is_err());
+    assert_eq!(
+        sent(directory.path(), "thread/goal/clear"),
+        [] as [Value; 0]
+    );
+    assert!(
+        matches!(next_matching(&mut session, |event| matches!(event, Event::Background(_))).await,
+        Event::Background(Background::Snapshot(tasks)) if tasks.is_empty())
+    );
+    let capabilities = session.capabilities();
+    assert!(!capabilities.read_output);
+    assert!(!capabilities.stop_background);
+    assert!(capabilities.interrupt_spares_background);
     session.stop().await.unwrap();
 }

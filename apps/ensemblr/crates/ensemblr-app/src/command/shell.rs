@@ -120,6 +120,7 @@ pub(super) fn availability(id: CommandId, ctx: &Ctx) -> Availability {
         | CommandId::Cutover(_)
         | CommandId::Environment(_)
         | CommandId::Fixes(_)
+        | CommandId::Activity(_)
         | CommandId::Worktree(_) => super::availability(id, ctx),
     }
 }

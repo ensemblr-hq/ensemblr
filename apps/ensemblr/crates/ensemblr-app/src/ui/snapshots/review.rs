@@ -28,6 +28,8 @@ use ensemblr_ui::snapshots::SIZES;
 use ensemblr_ui::title_bar::Chrome;
 use gpui::{AnyView, App, AppContext as _, Entity, Window};
 
+pub(super) mod activity;
+
 use super::{Chromes, Scene, fixtures};
 use crate::model::chat::TabKey;
 use crate::model::layout;

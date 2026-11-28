@@ -74,6 +74,7 @@ pub(crate) fn label(id: CommandId) -> &'static str {
         CommandId::Cutover(id) => crate::command::cutover::label(id),
         CommandId::Environment(id) => crate::command::environments::label(id),
         CommandId::Fixes(id) => crate::command::fixes::label(id),
+        CommandId::Activity(id) => activity_label(id),
         CommandId::Worktree(id) => crate::command::worktrees::label(id),
         id => LABELS
             .iter()
@@ -199,6 +200,9 @@ const fn tab_reason(plain: DisabledReason) -> &'static str {
         DisabledReason::NotInIntegrations => "Open Settings, Integrations first.",
         DisabledReason::NothingWaits => "No agent is waiting for you.",
         DisabledReason::Connected => "Ensemblr is connected to its daemon.",
+        DisabledReason::ActivityUnavailable => {
+            "This activity action is unavailable in the focused Session."
+        }
         DisabledReason::NoChatTabs => "Works in a Workspace's Chat tabs.",
         DisabledReason::NoTurn => "No turn is running in this tab.",
         DisabledReason::NoClosedTab => "No tab was closed in this Workspace.",
@@ -228,4 +232,16 @@ pub(crate) fn name_keys_for_mac(mac: bool) {
 pub(crate) fn chord(chord: &str) -> String {
     let mac = MAC_KEYS.load(std::sync::atomic::Ordering::Relaxed);
     super::shortcuts::caps(chord, mac).join(if mac { "" } else { "+" })
+}
+
+/// The menu and palette label for `command`.
+const fn activity_label(command: crate::command::activity::ActivityCommand) -> &'static str {
+    use crate::command::activity::ActivityCommand;
+    match command {
+        ActivityCommand::Background => "Show Background Work",
+        ActivityCommand::Set => "Set Goal…",
+        ActivityCommand::Clear => "Clear Goal",
+        ActivityCommand::Pause => "Pause Goal",
+        ActivityCommand::Resume => "Resume Goal",
+    }
 }

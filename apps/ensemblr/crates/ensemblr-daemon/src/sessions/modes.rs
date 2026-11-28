@@ -67,7 +67,7 @@ pub(crate) struct Facts {
     pub(crate) queue: QueueSettings,
     /// Its linked directories.
     pub(crate) linked: Vec<PathBuf>,
-    /// A turn runs.
+    /// A turn or background work runs.
     pub(crate) running: bool,
     /// Its role, from its recorded lineage (phase 12).
     pub(crate) role: Role,
@@ -101,8 +101,8 @@ impl Modes {
         lock(&self.sessions).remove(&session);
     }
 
-    /// Whether the sleep inhibitor should be held: a turn runs and
-    /// `caffeinate` is on, or an AFK Session runs a turn (Q16).
+    /// Whether running work should hold the sleep inhibitor under
+    /// `caffeinate` or AFK (phase 11 Q16 and ADR 0210).
     pub(crate) fn inhibits(&self, caffeinate: bool) -> bool {
         lock(&self.sessions)
             .values()
@@ -328,6 +328,19 @@ pub(crate) fn check_send(shared: &Shared, session: SessionId) -> Result<(), Fail
     Ok(())
 }
 
+/// Refreshes the facts for `session`'s new turn and updates the sleep inhibitor.
+pub(super) fn starting_turn(shared: &Shared, session: SessionId) -> Option<Facts> {
+    let facts = read_facts(shared, session).map(|facts| Facts {
+        running: true,
+        ..facts
+    });
+    if let Some(facts) = &facts {
+        shared.agent.modes.put(session, facts.clone());
+    }
+    crate::power::update(shared);
+    facts
+}
+
 /// The preamble of `session`'s next turn, from its modes, role, plan,
 /// linked directories (`crate::links::dirs`) and a restore's note
 /// (`crate::checkpoints::take_restored`), through
@@ -338,15 +351,7 @@ pub(crate) fn check_send(shared: &Shared, session: SessionId) -> Result<(), Fail
 /// Permission mode, the trust lists, the links) and the inhibitor hears
 /// that a turn runs.
 pub(crate) fn preamble(shared: &Shared, session: SessionId) -> Option<String> {
-    let facts = read_facts(shared, session).map(|facts| Facts {
-        running: true,
-        ..facts
-    });
-    if let Some(facts) = &facts {
-        shared.agent.modes.put(session, facts.clone());
-    }
-    crate::power::update(shared);
-    let facts = facts?;
+    let facts = starting_turn(shared, session)?;
     let plan = super::recorded(shared, session)
         .ok()
         .and_then(|(_, record)| record.plan);

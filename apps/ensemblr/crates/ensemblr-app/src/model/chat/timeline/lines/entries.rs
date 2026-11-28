@@ -126,7 +126,7 @@ pub(super) fn lines(
     row: &EntryRow,
     facts: &Facts<'_>,
     times: &Times,
-    asks: &Asks,
+    (asks, sent): (&Asks, Option<&str>),
     running: bool,
 ) -> Vec<Line> {
     let entry = &row.entry;
@@ -176,10 +176,11 @@ pub(super) fn lines(
                 asks.questions.replies.get(&seq),
             )))
         }
-        EntryKind::Notice { notice } => line(Entry::Notice(Notice {
-            text: words::notice(*notice).into(),
-            action: None,
-        })),
+        EntryKind::Background { .. }
+        | EntryKind::CommandOutput { .. }
+        | EntryKind::Plan { .. }
+        | EntryKind::PlanDecided { .. }
+        | EntryKind::Notice { .. } => activity_lines(entry, facts, sent),
         EntryKind::Failure {
             failure: TurnFailure::Interrupted,
         } => line(Entry::Notice(Notice {
@@ -187,18 +188,62 @@ pub(super) fn lines(
             action: None,
         })),
         EntryKind::Failure { failure } => line(failed(*failure, facts)),
-        // Phase 11's plan card and its decision are the app's own.
-        EntryKind::Plan { .. } | EntryKind::PlanDecided { .. } => vec![Line::new(
-            Source::Entry(seq).id(format!("plan-{key}")),
-            Entry::Slot,
-        )],
-        // These complete another entry's row; alone, their start is outside
-        // the window.
         EntryKind::ToolResult { .. }
         | EntryKind::SubagentEnded { .. }
         | EntryKind::ApprovalWithdrawn { .. }
         | EntryKind::ApprovalAnswered { .. }
         | EntryKind::QuestionAnswered { .. } => Vec::new(),
+    }
+}
+
+/// Builds activity, notice, and plan rows or slots, using the entry's
+/// sequence for row ids and the timeline facts for expansion state.
+fn activity_lines(entry: &TimelineEntry, facts: &Facts<'_>, sent: Option<&str>) -> Vec<Line> {
+    let seq = entry.seq;
+    let key = seq.0.to_string();
+    match &entry.kind {
+        EntryKind::Background { .. } => vec![
+            Line::new(
+                Source::Entry(seq).id(format!("background-{key}")),
+                Entry::Slot,
+            )
+            .as_compact(),
+        ],
+        EntryKind::CommandOutput { command, markdown } => {
+            let printed = Line::new(
+                Source::Entry(seq).id(key.clone()),
+                Entry::Printed(super::command_output::printed(
+                    (command.as_deref(), sent),
+                    markdown,
+                    words::COMMAND_OUTPUT,
+                    facts.open(seq, false),
+                )),
+            );
+            if super::command_output::hidden_lines(markdown) == 0 {
+                vec![printed]
+            } else {
+                vec![
+                    printed.as_compact(),
+                    Line::new(Source::Entry(seq).id(format!("more-{key}")), Entry::Slot)
+                        .as_compact(),
+                ]
+            }
+        }
+        EntryKind::Notice { notice } if words::goal_notice(notice).is_some() => {
+            vec![Line::new(Source::Entry(seq).id(format!("goal-{key}")), Entry::Slot).as_compact()]
+        }
+        EntryKind::Notice { notice } => vec![Line::new(
+            Source::Entry(seq).id(key),
+            Entry::Notice(Notice {
+                text: words::notice(notice).into(),
+                action: None,
+            }),
+        )],
+        EntryKind::Plan { .. } | EntryKind::PlanDecided { .. } => vec![Line::new(
+            Source::Entry(seq).id(format!("plan-{key}")),
+            Entry::Slot,
+        )],
+        _ => Vec::new(),
     }
 }
 

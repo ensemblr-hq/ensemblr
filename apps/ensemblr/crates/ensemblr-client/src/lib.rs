@@ -77,6 +77,11 @@ pub use ensemblr_protocol::SavedSummary;
 pub use ensemblr_protocol::pipe::{self, Banner};
 pub use ensemblr_protocol::start::StartRefusal;
 pub use ensemblr_protocol::{
+    ActivityBrief, BackgroundKind, BackgroundOutput, BackgroundStatus, BackgroundTask,
+    BackgroundTaskView, GoalCapability, GoalChange, GoalStatus, GoalView, SessionActivity,
+    SessionCapabilities, StopProblem, TaskUsage,
+};
+pub use ensemblr_protocol::{
     AgentFailure, CheckpointInfo, CheckpointPreview, JobState, JobView, PlanAnswer,
 };
 pub use ensemblr_protocol::{

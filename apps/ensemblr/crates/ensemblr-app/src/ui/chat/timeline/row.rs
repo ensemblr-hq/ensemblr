@@ -286,5 +286,9 @@ pub(super) fn app(cx: &App) -> Option<Entity<AppState>> {
     cx.try_global::<Reach>().and_then(|reach| reach.0.upgrade())
 }
 
+pub(super) mod background;
+pub(super) mod goal;
+pub(super) mod more_lines;
+
 #[cfg(test)]
 mod tests;

@@ -91,6 +91,11 @@ fn session_summary(state: SessionState) -> SessionSummary {
         unread: 2,
         last_line: "Reading the module".to_owned(),
         queued: 1,
+        activity: ensemblr_protocol::ActivityBrief {
+            background: 1,
+            goal: Some(ensemblr_protocol::GoalStatus::Active),
+            stale: false,
+        },
         depth: 1,
         parent: Some("0192f2a0-7c1e-7d3a-9b4e-1f2a3b4c5d71".parse().unwrap()),
         worktree: Some(worktree()),
@@ -178,6 +183,7 @@ fn session_detail() -> SessionDetail {
         plan: None,
         linked: Vec::new(),
         links_pending: false,
+        activity: activity::activity(),
     }
 }
 
@@ -425,6 +431,8 @@ macro_rules! tag_fn {
     };
 }
 
+#[path = "round_trip/activity.rs"]
+mod activity;
 #[path = "round_trip/events.rs"]
 mod events;
 #[path = "round_trip/replies.rs"]

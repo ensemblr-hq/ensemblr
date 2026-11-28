@@ -7,6 +7,8 @@
 //! test names. The app depends on `ensemblr-client` only, never on the
 //! protocol crate, so the frames here are written by hand.
 
+pub(crate) mod activity;
+
 use std::io::{self, Read as _, Write as _};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};

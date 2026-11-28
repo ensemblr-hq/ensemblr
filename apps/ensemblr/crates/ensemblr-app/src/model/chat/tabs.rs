@@ -23,6 +23,7 @@ use ensemblr_core::{SessionId, WorkspaceId};
 use super::draft::Draft;
 use super::sub_agent::{Kind, ancestors, in_trees, kind};
 use super::{ChatTabs, TabKey};
+use crate::model::activity_marks::Marks;
 use crate::model::workspaces::Store;
 
 /// The narrowest a tab gets: its chrome and a short word.
@@ -395,6 +396,15 @@ pub(crate) fn tab_width_for(label: f32) -> f32 {
     (TAB_CHROME + label).clamp(TAB_MIN, TAB_MAX)
 }
 
+/// The room "N more" keeps free: [`MORE_WIDTH`] for its label and chevron,
+/// plus the marks of the chats it hides, which sit inside the button.
+/// `marks` is the sum over every tab, an upper bound on the hidden ones that
+/// holds at most a four-digit count and a goal glyph, so the controls never
+/// overflow whichever tabs end up hidden.
+pub(crate) fn more_room(marks: Option<Marks>) -> f32 {
+    MORE_WIDTH + marks.map_or(0., Marks::width)
+}
+
 /// Which tabs the strip shows and which go in "N more", by index into the
 /// order.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -406,16 +416,16 @@ pub(crate) struct Fit {
 }
 
 /// The tabs of `widths` that fit `available`, in order, keeping the open
-/// tab `active` in the strip; once they overflow, [`MORE_WIDTH`] stays free
-/// for "N more".
-pub(crate) fn fit(widths: &[f32], available: f32, active: Option<usize>) -> Fit {
+/// tab `active` in the strip; once they overflow, `more_room` (see
+/// [`more_room`]) stays free for "N more".
+pub(crate) fn fit(widths: &[f32], available: f32, active: Option<usize>, more_room: f32) -> Fit {
     if widths.iter().sum::<f32>() <= available {
         return Fit {
             shown: (0..widths.len()).collect(),
             more: Vec::new(),
         };
     }
-    let budget = available - MORE_WIDTH;
+    let budget = available - more_room;
     let active = active.filter(|active| *active < widths.len());
     // The open tab's room is kept first; the strip is then the longest
     // run from the first tab that fits beside it.

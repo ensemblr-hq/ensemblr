@@ -41,8 +41,9 @@ The phases build on the ADRs in `docs/adr/`, from 0102 on, and use the terms in 
 | 19 | [Environments and the Fleet](phase-19-environments-and-the-fleet.md) ([ADR 0189](../../adr/0189-a-workspace-lives-on-one-environment-and-ensemblr-leaves-the-sync-server.md)) | [TSC-408](https://linear.app/theswisscheese/issue/TSC-408) | M8 Environments | 16, 18 |
 | 20 | [Install and Sign-in from the Setup wizard](phase-20-install-and-sign-in.md) ([ADR 0199](../../adr/0199-the-daemon-runs-a-vendors-installer-and-sign-in-when-the-user-asks.md)) | [TSC-409](https://linear.app/theswisscheese/issue/TSC-409) | M5 Integrations and settings | 15, 18, 19 |
 | 21 | [Child worktrees inside a Workspace](phase-21-child-worktrees.md) ([ADR 0205](../../adr/0205-a-workspace-holds-a-root-worktree-and-child-worktrees-that-merge-back-into-it.md), [ADR 0206](../../adr/0206-orchestrators-cut-and-merge-child-worktrees-and-the-gate-scopes-each-session-to-its-worktree.md)) | [TSC-411](https://linear.app/theswisscheese/issue/TSC-411) | M4 Agents and control | 10, 11, 12, 19 |
+| 22 | [Harness activity, background work and the goal](phase-22-harness-activity.md) ([ADR 0210](../../adr/0210-background-work-and-the-goal-are-live-session-state-the-daemon-holds-and-stop-ends-the-turn-only.md)) | [TSC-412](https://linear.app/theswisscheese/issue/TSC-412) | M4 Agents and control | 8, 11, 21 |
 
-Phases 7, 9, 10 and 15 need only the daemon and the shell, so they can run alongside the agent phases. Phase 17 waits for everything else. Phase 19 removes phase 16's sync through the Sync server and puts Environments in its place (ADR 0189). Phase 20 lets the daemon run an Install and a Sign-in, which phase 15's Setup checks only pointed at (ADR 0199), and goes with Concierge's [phase 22](../phase-22-install-sign-in-and-one-harness.md). Phase 21 gives a Workspace child worktrees that its Orchestrator's sub-agents work in and that merge back into its branch (ADR 0205, 0206).
+Phases 7, 9, 10 and 15 need only the daemon and the shell, so they can run alongside the agent phases. Phase 17 waits for everything else. Phase 19 removes phase 16's sync through the Sync server and puts Environments in its place (ADR 0189). Phase 20 lets the daemon run an Install and a Sign-in, which phase 15's Setup checks only pointed at (ADR 0199), and goes with Concierge's [phase 22](../phase-22-install-sign-in-and-one-harness.md). Phase 21 gives a Workspace child worktrees that its Orchestrator's sub-agents work in and that merge back into its branch (ADR 0205, 0206). Phase 22 shows and controls the background work and the goal that Claude Code and Codex keep beyond a turn, as live Session state (ADR 0210).
 
 ```mermaid
 flowchart LR
@@ -86,6 +87,9 @@ flowchart LR
   P11 --> P21
   P12 --> P21
   P19 --> P21
+  P8 --> P22[22 Harness activity]
+  P11 --> P22
+  P21 --> P22
 ```
 
 ## Working files

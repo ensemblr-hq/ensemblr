@@ -104,7 +104,7 @@ pub(crate) fn notices(entries: &[TimelineEntry]) -> Vec<SessionNotice> {
     entries
         .iter()
         .filter_map(|entry| match &entry.kind {
-            EntryKind::Notice { notice } => Some(*notice),
+            EntryKind::Notice { notice } => Some(notice.clone()),
             _ => None,
         })
         .collect()

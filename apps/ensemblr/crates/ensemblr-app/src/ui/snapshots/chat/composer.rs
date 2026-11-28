@@ -147,6 +147,35 @@ pub(in crate::ui::snapshots) fn app_with(
     app
 }
 
+/// `app` with the marks of `session`'s tab and Agents row read off
+/// `activity`, as the daemon's summary would carry them: the tab says what
+/// the strip over its composer says.
+pub(in crate::ui::snapshots) fn with_marks(
+    mut app: AppState,
+    session: SessionId,
+    activity: &ensemblr_client::SessionActivity,
+) -> AppState {
+    let workspace = workspace_id(fixtures::SELECTED);
+    let brief = ensemblr_client::ActivityBrief {
+        background: u16::try_from(activity.background.len()).unwrap_or(u16::MAX),
+        goal: activity.goal.as_ref().map(|goal| goal.status.clone()),
+        stale: activity.stale,
+    };
+    let sessions: Vec<SessionSummary> = app
+        .store()
+        .sessions_of(workspace)
+        .cloned()
+        .map(|mut summary| {
+            if summary.id == session {
+                summary.activity = brief.clone();
+            }
+            summary
+        })
+        .collect();
+    app.fold(Feed::Event(WorkspacesEvent::SessionsChanged(sessions)));
+    app
+}
+
 /// Makes the open tab's timeline for its Session.
 pub(in crate::ui::snapshots) type MakeTimeline =
     Box<dyn FnOnce(SessionId, &mut App) -> Entity<SessionTimeline>>;

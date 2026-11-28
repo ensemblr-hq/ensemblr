@@ -30,6 +30,8 @@ mod prompts;
 mod pump;
 mod scroll;
 
+use super::activity;
+
 use std::collections::HashSet;
 use std::ops::Range;
 use std::sync::Arc;
@@ -142,12 +144,14 @@ pub(crate) struct Paging {
 
 /// One on-screen tab's timeline.
 pub(crate) struct SessionTimeline {
-    session: SessionId,
+    pub(super) session: SessionId,
     summary: Option<SessionSummary>,
     /// Where the Session was when the app last heard, until the feed's
     /// first view brings its summary.
     known: Option<SessionState>,
-    detail: Option<SessionDetail>,
+    pub(super) detail: Option<SessionDetail>,
+    pub(super) activity: activity::ActivityState,
+    pub(super) activity_brief: ensemblr_client::ActivityBrief,
     rows: Vec<Row>,
     list: ListState,
     live: Vec<LiveView>,
@@ -190,9 +194,9 @@ pub(crate) struct SessionTimeline {
     /// while it sits at the bottom, where it opens.
     visible: Option<Range<usize>>,
     /// Its tab is off screen.
-    suspended: bool,
-    client: Option<Client>,
-    io: Option<Io>,
+    pub(super) suspended: bool,
+    pub(super) client: Option<Client>,
+    pub(super) io: Option<Io>,
     follow: Option<Task<()>>,
     asked: Option<Asked>,
     /// A page couldn't be read: the next is asked for when the view moves,
@@ -251,6 +255,11 @@ impl SessionTimeline {
             io: Some(io.clone()),
             _highlights: Some(highlights),
             media: Some(media),
+            activity_brief: known
+                .as_ref()
+                .map_or(ensemblr_client::ActivityBrief::EMPTY, |summary| {
+                    summary.activity.clone()
+                }),
             known: known.map(|summary| summary.state),
             ..Self::empty(session, Vec::new(), Vec::new(), None, tool_calls)
         };
@@ -312,6 +321,8 @@ impl SessionTimeline {
             summary: None,
             known: None,
             detail,
+            activity: activity::ActivityState::default(),
+            activity_brief: ensemblr_client::ActivityBrief::EMPTY,
             rows,
             list,
             live,
@@ -358,6 +369,7 @@ impl SessionTimeline {
             TimelineFeed::Failed(error) => {
                 tracing::warn!(%error, session = %self.session, "the timeline stopped following");
                 self.follow = None;
+                self.activity_disconnected();
             }
             TimelineFeed::PageFailed(error) => {
                 tracing::warn!(%error, session = %self.session, "a timeline page couldn't be read");
@@ -607,6 +619,7 @@ impl SessionTimeline {
     /// heights.
     pub(crate) fn suspend(&mut self, cx: &mut Context<'_, Self>) {
         self.suspended = true;
+        self.set_activity_popover(None, cx);
         self.follow = None;
         self.reading = None;
         self.reading_prompts = None;
@@ -668,6 +681,26 @@ impl SessionTimeline {
     /// Whether the feed's first view arrived.
     const fn opened(&self) -> bool {
         self.summary.is_some()
+    }
+
+    /// The list row of the card of the call `call`, when the list holds it:
+    /// the row of its tool call or its Subagent start, where a Claude Code
+    /// Subagent's own messages sit under it.
+    pub(crate) fn row_of_call(&self, call: &str) -> Option<usize> {
+        self.rows.iter().position(|row| {
+            matches!(row, Row::Entry(entry)
+                if entry.entry.parent_call.is_none()
+                    && matches!(&entry.entry.kind,
+                        EntryKind::ToolCall { call: at, .. }
+                        | EntryKind::SubagentStarted { call: at, .. } if at == call))
+        })
+    }
+
+    /// Scrolls the list to the card of the call `call`, when it holds it.
+    pub(crate) fn show_call(&mut self, call: &str, cx: &mut Context<'_, Self>) {
+        if let Some(row) = self.row_of_call(call) {
+            self.scroll_to_row(row, cx);
+        }
     }
 
     /// The index in the list of the row of `seq`.

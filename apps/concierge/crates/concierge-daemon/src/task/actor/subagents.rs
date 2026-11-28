@@ -108,12 +108,15 @@ impl Subagents {
     }
 
     /// Claude Code started `started`, which is a Subagent's work if its
-    /// call is one, or it says so. Whether that is news.
+    /// call is one, or it says so. Returns whether a correlated Subagent is new.
     fn started(&mut self, started: &BackgroundStarted) -> bool {
+        let Some(call) = &started.call else {
+            return false;
+        };
         if let Some(running) = self
             .running
             .iter_mut()
-            .find(|running| running.call == started.call)
+            .find(|running| &running.call == call)
         {
             running.id = Some(started.id.clone());
             return false;
@@ -122,7 +125,7 @@ impl Subagents {
             return false;
         }
         self.running.push(Running {
-            call: started.call.clone(),
+            call: call.clone(),
             parent: None,
             id: Some(started.id.clone()),
         });
@@ -271,9 +274,16 @@ impl Actor {
     /// Work beside the conversation ended. A Subagent's end is its call's
     /// result: its final answer once it completed, and what went wrong if
     /// it failed. One that was stopped gets none, so it reads as stopped.
-    /// Claude Code then hands Claude its report in a turn.
+    /// Claude Code then hands Claude its report in a turn. Correlates only a
+    /// notification that names its launching call. Only an unstopped top-level
+    /// Subagent owes a report to the main thread.
     pub(super) async fn background_ended(&mut self, ended: BackgroundEnded) {
-        let Some(running) = self.subagents.get(&ended.call).cloned() else {
+        let Some(running) = ended
+            .call
+            .as_deref()
+            .and_then(|call| self.subagents.get(call))
+            .cloned()
+        else {
             return;
         };
         let finished = match ended.outcome {
@@ -300,9 +310,6 @@ impl Actor {
             }])
             .await;
         }
-        // A Subagent's own Subagents report to it, not to Claude. Nor does
-        // the Task wait for the report of one the user stopped: a turn
-        // Claude Code starts for it shows by itself.
         if running.parent.is_none() && self.subagents.stop_by.is_none() {
             self.subagents.report_due(self.turn.started);
         }

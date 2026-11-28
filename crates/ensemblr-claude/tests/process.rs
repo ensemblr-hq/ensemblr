@@ -17,9 +17,9 @@ use std::time::Duration;
 use ensemblr_base::ThinkingLevel;
 use ensemblr_claude::{Cli, CliBackend, CliSession, is_tested, session_not_found};
 use ensemblr_harness::{
-    Backend, BranchPoint, CliVersion, Event, GroupLedger, LoginStatus, McpServerConfig,
-    McpServerState, PermissionDecision, PermissionMode, Registration, Reply, Session, SessionError,
-    SessionStart, SpawnSettings, StartError, Wrapper,
+    Backend, BackgroundStop, BranchPoint, CliVersion, Event, GroupLedger, LoginStatus,
+    McpServerConfig, McpServerState, PermissionDecision, PermissionMode, Registration, Reply,
+    Session, SessionError, SessionStart, SpawnSettings, StartError, Wrapper,
 };
 use serde_json::{Value, json};
 use tempfile::TempDir;
@@ -1214,4 +1214,51 @@ async fn a_gated_session_hands_each_hook_callback_on_and_answers_it() {
         answers[1]["hookSpecificOutput"]["permissionDecisionReason"],
         "Plan Mode is on."
     );
+}
+
+#[tokio::test]
+async fn stale_background_controls_do_not_reach_claude() {
+    let fake = Fake::new(&format!(
+        r#"{HANDSHAKE}> {{"type":"system","subtype":"background_tasks_changed","tasks":[{{"task_id":"shell","run_id":"run-1","task_type":"local_bash","description":"First shell"}}]}}
+<
+> {{"type":"system","subtype":"background_tasks_changed","tasks":[{{"task_id":"shell","run_id":"run-2","task_type":"local_bash","description":"Replacement shell"}}]}}
+> {{"type":"control_response","response":{{"subtype":"success","request_id":"{{{{request_id}}}}","response":{{"output":"replacement","total_bytes":11,"truncated":false}}}}}}
+<
+> {{"type":"control_response","response":{{"subtype":"success","request_id":"{{{{request_id}}}}","response":{{}}}}}}
+"#
+    ));
+    let mut session = fake.start().await;
+    assert!(matches!(
+        next(&mut session).await,
+        Some(Event::Background(ensemblr_harness::Background::Snapshot(tasks)))
+            if tasks.first().and_then(|task| task.run_id.as_deref()) == Some("run-1")
+    ));
+    let output = session
+        .request_background_output_run("shell", Some("run-1"))
+        .unwrap();
+    assert!(matches!(output.await, Err(SessionError::BackgroundRunGone)));
+    assert!(matches!(
+        session.request_background_output_run("shell", Some("run-1")),
+        Err(SessionError::BackgroundRunGone)
+    ));
+    assert_eq!(
+        session
+            .stop_background_run("shell", Some("run-1"))
+            .await
+            .unwrap(),
+        BackgroundStop::RunGone
+    );
+    assert_eq!(
+        session
+            .stop_background_run("shell", Some("run-2"))
+            .await
+            .unwrap(),
+        BackgroundStop::Sent
+    );
+    let written = fake.stdin();
+    let controls = written
+        .iter()
+        .filter_map(|line| line["request"]["subtype"].as_str())
+        .collect::<Vec<_>>();
+    assert_eq!(controls, ["initialize", "get_task_output", "stop_task"]);
 }

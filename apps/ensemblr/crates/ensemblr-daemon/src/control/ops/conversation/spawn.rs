@@ -70,6 +70,8 @@ pub(super) async fn chat_tab(shared: &Arc<Shared>, origin: &Origin, args: SpawnC
 /// `start_conversation`: a sub-agent one level below the caller, or a peer
 /// orchestrator; with `wait`, its first report too.
 pub(super) async fn start(shared: &Arc<Shared>, origin: &Origin, args: StartConversation) -> Reply {
+    sessions::check_agent_message(&Message::text(&args.prompt))
+        .map_err(|failure| failed(origin, &failure))?;
     let caller = Caller::of(shared, origin)?;
     let workspace = scope::home(origin, args.workspace_id.as_deref())?;
     let peer = args.peer == Some(true);
@@ -680,7 +682,7 @@ async fn into_tab(
             .await
             .map_err(|failure| failed(origin, &failure))?;
     }
-    sessions::send(shared, tab, Message::text(prompt), (SendHow::Auto, None))
+    sessions::send_agent(shared, tab, Message::text(prompt), SendHow::Auto)
         .await
         .map_err(|failure| failed(origin, &failure))?;
     Ok(tab)

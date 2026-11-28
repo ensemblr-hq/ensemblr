@@ -222,6 +222,7 @@ async fn follow(
 }
 
 impl Followed {
+    /// Applies a Session update to the recorded subscriber view.
     fn change(&mut self, change: SessionChange) {
         let live = &mut self.view.live;
         match change {
@@ -251,6 +252,7 @@ impl Followed {
                 self.view.summary = summary;
             }
             SessionChange::Detail { detail } => self.view.detail = *detail,
+            SessionChange::Activity(_) => {}
         }
     }
 }

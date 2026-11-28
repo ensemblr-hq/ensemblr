@@ -12,6 +12,7 @@
 //! - `composer` (C): one tab's composer: the field and its tokens, the
 //!   popups, attachments on their way, sending.
 
+pub(crate) mod activity;
 pub(crate) mod branch;
 pub(crate) mod composer;
 pub(crate) mod pictures;

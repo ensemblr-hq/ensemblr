@@ -5,6 +5,7 @@
 //! 0115).
 
 use ensemblr_core::HarnessId;
+use ensemblr_core::harness_activity::{BackgroundKind, BackgroundOutcome};
 use ensemblr_core::modes::SessionModes;
 use ensemblr_core::permission::{ApprovalAnswer, AskReason, RefuseReason};
 use ensemblr_core::timeline::{SessionNotice, TurnFailure};
@@ -113,9 +114,14 @@ pub(crate) const fn answered(answer: ApprovalAnswer) -> &'static str {
 }
 
 /// What a notice says.
-pub(crate) const fn notice(notice: SessionNotice) -> &'static str {
+pub(crate) const fn notice(notice: &SessionNotice) -> &'static str {
     match notice {
         SessionNotice::Compacted => "Context compacted",
+        SessionNotice::GoalSet { .. }
+        | SessionNotice::GoalCleared
+        | SessionNotice::GoalReached
+        | SessionNotice::GoalPaused
+        | SessionNotice::GoalResumed => "",
         SessionNotice::SteerQueued => "Your message waits in the queue: the turn couldn't take it",
         SessionNotice::PlanSubmitted => "Plan submitted for your review",
         SessionNotice::CheckpointFailed { .. } => {
@@ -123,9 +129,67 @@ pub(crate) const fn notice(notice: SessionNotice) -> &'static str {
         }
         SessionNotice::CheckpointRestored { .. } => "Files restored to an earlier checkpoint",
         SessionNotice::LinkedDirectoriesApplied => "Linked directories updated",
-        SessionNotice::ModesChanged { modes, before } => mode_change(modes, before),
+        SessionNotice::ModesChanged { modes, before } => mode_change(*modes, *before),
     }
 }
+
+/// What a goal notice says; `None` for any other notice.
+pub(crate) fn goal_notice(notice: &SessionNotice) -> Option<String> {
+    match notice {
+        SessionNotice::GoalSet { objective } => Some(format!("Goal set: {objective}")),
+        SessionNotice::GoalCleared => Some("Goal cleared".to_owned()),
+        SessionNotice::GoalReached => Some("Goal reached".to_owned()),
+        SessionNotice::GoalPaused => Some("Goal paused".to_owned()),
+        SessionNotice::GoalResumed => Some("Goal resumed".to_owned()),
+        _ => None,
+    }
+}
+
+/// What a kind of background work is called, lowercase.
+pub(crate) fn background_kind(kind: &BackgroundKind) -> String {
+    match kind {
+        BackgroundKind::Subagent => "sub-agent".to_owned(),
+        BackgroundKind::Shell => "shell command".to_owned(),
+        BackgroundKind::Monitor => "monitor".to_owned(),
+        BackgroundKind::Workflow => "workflow".to_owned(),
+        BackgroundKind::McpTask => "MCP task".to_owned(),
+        BackgroundKind::Other(name) => format!("task ({name})"),
+    }
+}
+
+/// The line of background work that started.
+pub(crate) fn background_started(kind: &BackgroundKind) -> String {
+    let article = match kind {
+        BackgroundKind::McpTask => "an",
+        _ => "a",
+    };
+    format!("Started {article} {}", background_kind(kind))
+}
+
+/// Returns the timeline wording for a background outcome.
+pub(crate) fn background_outcome(outcome: &BackgroundOutcome) -> String {
+    match outcome {
+        BackgroundOutcome::Completed => "completed".to_owned(),
+        BackgroundOutcome::Stopped => "stopped".to_owned(),
+        BackgroundOutcome::Failed => "failed".to_owned(),
+        BackgroundOutcome::Other(code) if matches!(code.as_str(), "replaced" | "was replaced") => {
+            "was replaced".to_owned()
+        }
+        BackgroundOutcome::Other(word) => word.clone(),
+    }
+}
+
+/// The line of background work that ended: its kind and outcome.
+pub(crate) fn background_ended(kind: &BackgroundKind, outcome: &BackgroundOutcome) -> String {
+    format!(
+        "The {} {}",
+        background_kind(kind),
+        background_outcome(outcome)
+    )
+}
+
+/// What a command's output is headed when the Harness names no command.
+pub(crate) const COMMAND_OUTPUT: &str = "Command output";
 
 /// A mode divider: what the change turned on, and the other mode only
 /// when this change turned it off (they exclude each other). An entry
@@ -369,7 +433,9 @@ mod tests {
     use ensemblr_core::modes::SessionModes;
     use ensemblr_core::timeline::SessionNotice;
 
-    use super::{failure, failure_next, notice};
+    use ensemblr_core::harness_activity::{BackgroundKind, BackgroundOutcome};
+
+    use super::{background_ended, background_started, failure, failure_next, notice};
 
     #[test]
     fn a_mode_divider_names_the_other_mode_only_when_the_change_turned_it_off() {
@@ -382,7 +448,7 @@ mod tests {
             plan: false,
             afk: true,
         };
-        let divider = |modes, before| notice(SessionNotice::ModesChanged { modes, before });
+        let divider = |modes, before| notice(&SessionNotice::ModesChanged { modes, before });
         assert_eq!(divider(AFK, OFF), "Switched to AFK");
         assert_eq!(divider(AFK, PLAN), "Switched to AFK · Plan Mode off");
         assert_eq!(divider(PLAN, OFF), "Switched to Plan Mode");
@@ -431,6 +497,36 @@ mod tests {
         assert_eq!(
             failure(TurnFailure::NotSignedIn, None),
             "The agent isn't signed in."
+        );
+    }
+
+    /// Checks the timeline sentence for both the replacement code and old entries.
+    #[test]
+    fn background_replacement_uses_the_same_text_for_new_and_old_entries() {
+        for code in ["replaced", "was replaced"] {
+            assert_eq!(
+                background_ended(
+                    &BackgroundKind::Shell,
+                    &BackgroundOutcome::Other(code.to_owned())
+                ),
+                "The shell command was replaced"
+            );
+        }
+    }
+
+    #[test]
+    fn a_started_task_takes_the_article_its_name_does() {
+        assert_eq!(
+            background_started(&BackgroundKind::McpTask),
+            "Started an MCP task"
+        );
+        assert_eq!(
+            background_started(&BackgroundKind::Shell),
+            "Started a shell command"
+        );
+        assert_eq!(
+            background_started(&BackgroundKind::Other("indexer".to_owned())),
+            "Started a task (indexer)"
         );
     }
 }

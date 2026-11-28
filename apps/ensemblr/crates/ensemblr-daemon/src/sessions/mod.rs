@@ -73,7 +73,8 @@ pub(crate) use self::approvals::{Answered, Asked, ask, confirming};
 pub(crate) use self::edit::close_when_idle;
 pub(crate) use self::harnesses::Choice;
 pub(crate) use self::notes::{flush_timeline, note, stop};
-pub(crate) use self::open::{Opened, open, send};
+use self::open::send;
+pub(crate) use self::open::{Opened, check_agent_message, open, send_agent};
 
 pub(crate) use self::actor::Command;
 use self::harnesses::Harnesses;
@@ -387,8 +388,49 @@ async fn session_requests(shared: &Arc<Shared>, request: Request) -> Result<Resp
         Request::SendQueued { session, prompt_id } => {
             followup::send_now(shared, session, prompt_id).await
         }
+        request => activity_requests(shared, request).await,
+    }
+}
+
+/// Dispatches a background or goal request to its running Session.
+async fn activity_requests(shared: &Shared, request: Request) -> Result<Response, Failure> {
+    match request {
+        Request::StopBackground { session, task, run } => {
+            let commands = activity_target(shared, session)?;
+            command(session, &commands, |done| {
+                Command::Activity(actor::activity::ActivityCommand::Stop { task, run, done })
+            })
+            .await?;
+            Ok(Response::Done)
+        }
+        Request::ReadBackgroundOutput { session, task, run } => {
+            let commands = activity_target(shared, session)?;
+            command(session, &commands, |done| {
+                Command::Activity(actor::activity::ActivityCommand::Output { task, run, done })
+            })
+            .await
+            .map(Response::BackgroundOutput)
+        }
+        Request::ChangeGoal { session, change } => {
+            let commands = activity_target(shared, session)?;
+            command(session, &commands, |done| {
+                Command::Activity(actor::activity::ActivityCommand::Goal { change, done })
+            })
+            .await?;
+            Ok(Response::Done)
+        }
         _ => Err(Failure::Unsupported),
     }
+}
+
+/// Gets `session`'s live command channel for activity operations, which
+/// never start a Harness to act on an old registry.
+fn activity_target(shared: &Shared, session: SessionId) -> Result<mpsc::Sender<Command>, Failure> {
+    if let Some(commands) = shared.sessions.commands(session) {
+        return Ok(commands);
+    }
+    recorded(shared, session)?;
+    Err(Failure::SessionNotRunning { session })
 }
 
 /// Gives a running Session the answer `make` makes → `Done`. Nothing waits

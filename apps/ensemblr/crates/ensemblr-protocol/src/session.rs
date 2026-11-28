@@ -17,6 +17,8 @@ use ensemblr_core::{BranchOrigin, HarnessId, SessionId, ThinkingLevel, Workspace
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use crate::activity::{ActivityBrief, SessionActivity};
+
 /// The longest [`SessionSummary::last_line`], in characters.
 pub const LAST_LINE_MAX: usize = 120;
 
@@ -78,6 +80,9 @@ pub struct SessionSummary {
     /// The Child worktree it runs in; `None` is the root worktree.
     #[serde(default)]
     pub worktree: Option<WorktreeId>,
+    /// Marks for the Session's goal and background work.
+    #[serde(default)]
+    pub activity: ActivityBrief,
 }
 
 impl SessionSummary {
@@ -108,6 +113,7 @@ impl SessionSummary {
             depth: 0,
             parent: None,
             worktree: None,
+            activity: ActivityBrief::EMPTY,
         }
     }
 
@@ -194,6 +200,8 @@ pub enum SessionChange {
         /// The summary as it is now.
         summary: SessionSummary,
     },
+    /// The Session's live background work, goal or activity capabilities changed.
+    Activity(SessionActivity),
     /// What the Session waits on or offers changed: its latest value.
     Detail {
         /// The detail as it is now.
@@ -279,6 +287,9 @@ pub struct SessionDetail {
     /// They changed while a turn ran: they apply on the next send.
     #[serde(default)]
     pub links_pending: bool,
+    /// The Session's live background work, goal and capabilities.
+    #[serde(default)]
+    pub activity: SessionActivity,
 }
 
 /// A permission request waiting for the user.

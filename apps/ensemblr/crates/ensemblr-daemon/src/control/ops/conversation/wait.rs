@@ -392,14 +392,9 @@ pub(super) async fn follow_up(shared: &Arc<Shared>, origin: &Origin, args: SendF
         )));
     }
     let running = shared.control.conversations.started(target);
-    let sent = sessions::send(
-        shared,
-        target,
-        Message::text(args.prompt),
-        (SendHow::Steer, None),
-    )
-    .await
-    .map_err(|failure| failed(origin, &failure))?;
+    let sent = sessions::send_agent(shared, target, Message::text(args.prompt), SendHow::Steer)
+        .await
+        .map_err(|failure| failed(origin, &failure))?;
     let (delivered, turn) = match sent {
         Response::Sent {
             disposition: Disposition::Steer,

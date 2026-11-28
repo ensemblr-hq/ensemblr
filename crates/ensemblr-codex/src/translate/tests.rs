@@ -1081,3 +1081,35 @@ fn when_codex_stops_its_last_answer_goes_on_and_its_open_calls_fail() {
     assert_eq!(ended, ["text Nearly done", "result c1 failed=true"]);
     assert_eq!(translator.ended(), []);
 }
+
+/// Checks that only the attached thread's goal reaches the Session.
+#[test]
+fn goal_notifications_report_updates_and_clear() {
+    use ensemblr_harness::GoalStatus;
+
+    let mut translator = Translator::new(None, json!({}));
+    translator.attach("main".to_owned(), MODEL.to_owned());
+    let update = |thread: &str| wire::Incoming::Notification {
+        method: "thread/goal/updated".to_owned(),
+        params: json!({"threadId": thread, "goal": {
+            "objective": "ship", "status": "usageLimited", "tokensUsed": 13,
+            "tokenBudget": 42, "timeUsedSeconds": 5
+        }}),
+    };
+    let child = translator.incoming(update("child"));
+    assert_eq!(child.len(), 0, "{child:?}");
+    assert!(matches!(
+        &translator.incoming(update("main"))[..],
+        [Output::Event(Event::Goal(Some(goal)))]
+            if goal.objective == "ship" && goal.status == GoalStatus::UsageLimited
+                && goal.tokens_used == Some(13) && goal.token_budget == Some(42)
+                && goal.elapsed_secs == Some(5)
+    ));
+    assert!(matches!(
+        &translator.incoming(wire::Incoming::Notification {
+            method: "thread/goal/cleared".to_owned(),
+            params: json!({"threadId": "main"}),
+        })[..],
+        [Output::Event(Event::Goal(None))]
+    ));
+}

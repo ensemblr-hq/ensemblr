@@ -14,7 +14,7 @@ pub(crate) enum Incoming {
         /// The request's id.
         id: Value,
         /// What it came to.
-        outcome: Result<Value, String>,
+        outcome: Result<Value, RpcError>,
     },
     /// Codex asks this side something and waits for the answer.
     Request {
@@ -34,6 +34,13 @@ pub(crate) enum Incoming {
     },
 }
 
+/// A JSON-RPC error with its original code and diagnostic.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct RpcError {
+    pub code: Option<i64>,
+    pub message: String,
+}
+
 /// Sorts one line Codex wrote, or `None` when it isn't a JSON-RPC message.
 pub(crate) fn parse(line: &str) -> Option<Incoming> {
     let Value::Object(mut message) = serde_json::from_str(line).ok()? else {
@@ -49,10 +56,13 @@ pub(crate) fn parse(line: &str) -> Option<Incoming> {
         (None, Some(method)) => Some(Incoming::Notification { method, params }),
         (Some(id), None) => {
             let outcome = match message.remove("error") {
-                Some(error) => Err(error
-                    .get("message")
-                    .and_then(Value::as_str)
-                    .map_or_else(|| error.to_string(), str::to_owned)),
+                Some(error) => Err(RpcError {
+                    code: error.get("code").and_then(Value::as_i64),
+                    message: error
+                        .get("message")
+                        .and_then(Value::as_str)
+                        .map_or_else(|| error.to_string(), str::to_owned),
+                }),
                 None => Ok(message.remove("result").unwrap_or(Value::Null)),
             };
             Some(Incoming::Response { id, outcome })
@@ -101,7 +111,7 @@ pub(crate) fn error_reply(id: &Value, code: i64, message: &str) -> Value {
 mod tests {
     use serde_json::json;
 
-    use super::{Incoming, parse};
+    use super::{Incoming, RpcError, parse};
 
     #[test]
     fn lines_sort_into_responses_requests_and_notifications() {
@@ -116,7 +126,10 @@ mod tests {
             parse(r#"{"id":4,"error":{"code":-32600,"message":"no such thread"}}"#),
             Some(Incoming::Response {
                 id: json!(4),
-                outcome: Err("no such thread".to_owned()),
+                outcome: Err(RpcError {
+                    code: Some(-32600),
+                    message: "no such thread".to_owned()
+                }),
             })
         );
         assert_eq!(

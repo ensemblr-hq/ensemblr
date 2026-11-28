@@ -5,7 +5,7 @@ use std::ffi::OsString;
 use std::fmt;
 use std::path::{Path, PathBuf};
 use std::process::Output;
-use std::sync::{Mutex, OnceLock, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::SystemTime;
 
 use ensemblr_harness::{
@@ -13,6 +13,7 @@ use ensemblr_harness::{
     apply_environment, find_quickly, locate_program, probe,
 };
 use tokio::process::Command;
+use tokio::sync::OnceCell;
 
 use crate::auth::{AuthStatus, parse_auth_status};
 use crate::sign_in::{SignIn, SignInMethod};
@@ -151,13 +152,25 @@ impl Cli {
         command
     }
 
-    /// The version `claude --version` reports.
+    /// The version `claude --version` reports, cached for the current binary.
     ///
     /// # Errors
     ///
     /// A [`CliError`] when the binary can't be run, takes too long, or
     /// prints something that isn't a version.
     pub async fn version(&self) -> Result<CliVersion, CliError> {
+        let Some(identity) = BinaryIdentity::of(&self.program).await else {
+            return self.probe_version().await;
+        };
+        identity
+            .version_cell()
+            .get_or_try_init(|| self.probe_version())
+            .await
+            .copied()
+    }
+
+    /// Runs the version probe and parses its stdout.
+    async fn probe_version(&self) -> Result<CliVersion, CliError> {
         let output = self.probe(&["--version"]).await?;
         let text = String::from_utf8_lossy(&output.stdout);
         text.parse().map_err(|_| self.unexpected(&output))
@@ -352,6 +365,10 @@ struct BinaryIdentity {
 /// What `--help` said of each binary, by [`BinaryIdentity`].
 static HELP_FLAGS: OnceLock<Mutex<HashMap<BinaryIdentity, OptionalFlags>>> = OnceLock::new();
 
+/// Version probes shared by concurrent opens of the same binary.
+static VERSIONS: OnceLock<Mutex<HashMap<BinaryIdentity, Arc<OnceCell<CliVersion>>>>> =
+    OnceLock::new();
+
 /// The flags a session starts with only when its `claude` has them, as its
 /// `--help` lists them. A `claude` refuses to start with a flag it doesn't
 /// know.
@@ -385,6 +402,21 @@ impl BinaryIdentity {
             length: metadata.len(),
             path,
         })
+    }
+
+    /// Returns this binary's shared version probe, evicting earlier builds of its path.
+    fn version_cell(self) -> Arc<OnceCell<CliVersion>> {
+        let mut versions = VERSIONS
+            .get_or_init(Mutex::default)
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        if let Some(version) = versions.get(&self) {
+            return Arc::clone(version);
+        }
+        versions.retain(|identity, _| identity.path != self.path);
+        let version = Arc::new(OnceCell::new());
+        versions.insert(self, Arc::clone(&version));
+        version
     }
 
     fn known_flags(&self) -> Option<OptionalFlags> {
@@ -499,6 +531,22 @@ mod tests {
         let updated = cli.supports_chrome().await.unwrap();
 
         assert!(!updated);
+        assert_eq!(helps(directory.path()), 2);
+    }
+
+    /// Concurrent opens share one version probe, and replacing the binary invalidates it.
+    #[tokio::test]
+    async fn the_version_is_cached_until_the_binary_changes() {
+        let directory = tempfile::tempdir().unwrap();
+        let program = counting_claude(directory.path(), "2.1.332");
+        let cli = Cli::at(&program);
+        let (first, second) = tokio::join!(cli.version(), cli.version());
+        assert_eq!(first.unwrap().patch, 332);
+        assert_eq!(second.unwrap().patch, 332);
+        assert_eq!(helps(directory.path()), 1);
+
+        counting_claude(directory.path(), "2.1.333 (Claude Code)");
+        assert_eq!(cli.version().await.unwrap().patch, 333);
         assert_eq!(helps(directory.path()), 2);
     }
 

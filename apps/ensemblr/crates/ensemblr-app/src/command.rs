@@ -22,6 +22,7 @@
 //!   context key with no menu place ([`Command::is_binding`]), which the
 //!   shortcut reference alone lists (phase 15).
 
+pub(crate) mod activity;
 pub(crate) mod agent;
 mod availability;
 mod busy;
@@ -250,6 +251,8 @@ pub(crate) enum CommandId {
     Fixes(fixes::FixCommand),
     /// Phase 21's: Child worktrees (`command::worktrees`).
     Worktree(worktrees::WorktreeCommand),
+    /// Activity commands for the focused Session.
+    Activity(activity::ActivityCommand),
 }
 
 /// Where a command shows in a menu.
@@ -730,6 +733,7 @@ const TABLES: &[&[Command]] = &[
     environments::COMMANDS,
     fixes::COMMANDS,
     worktrees::COMMANDS,
+    activity::COMMANDS,
 ];
 
 /// Every command of every table, in table order. Menus, keys, the palette
@@ -783,6 +787,8 @@ pub(crate) struct Ctx {
     pub(crate) setup_runs: bool,
     /// How many live Child worktrees the selected Workspace has (phase 21).
     pub(crate) live_children: u32,
+    /// The focused Session's live activity.
+    pub(crate) activity: activity::Facts,
 }
 
 impl Ctx {
@@ -793,6 +799,7 @@ impl Ctx {
             .is_some_and(|prefs| prefs.setup.read(cx).any_run_active());
         Self {
             setup_runs,
+            activity: app.focused_activity(cx),
             ..Self::with_integrations(app, layout, window_open, IntegrationsCtx::of(app, cx))
         }
     }
@@ -827,6 +834,7 @@ impl Ctx {
             busy: app.busy_workspaces(),
             environments: environments::EnvironmentFacts::of(app),
             setup_runs: false,
+            activity: activity::Facts::default(),
             live_children: app
                 .target()
                 .and_then(|workspace| store.workspace(workspace))
@@ -870,6 +878,7 @@ pub(crate) fn availability(id: CommandId, ctx: &Ctx) -> Availability {
         CommandId::Environment(id) => environments::availability(id, ctx),
         CommandId::Fixes(id) => fixes::availability(id, ctx),
         CommandId::Worktree(id) => worktrees::availability(id, ctx),
+        CommandId::Activity(id) => activity::availability(id, ctx),
         id => shell::availability(id, ctx),
     }
 }
@@ -949,6 +958,7 @@ pub(crate) fn action(id: CommandId) -> Box<dyn Action> {
         CommandId::Environment(id) => environments::action(id),
         CommandId::Fixes(id) => fixes::action(id),
         CommandId::Worktree(id) => worktrees::action(id),
+        CommandId::Activity(id) => activity::action(id),
         id => UNIT_ACTIONS
             .iter()
             .find(|(listed, _)| *listed == id)
@@ -963,4 +973,4 @@ pub(crate) fn action(id: CommandId) -> Box<dyn Action> {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

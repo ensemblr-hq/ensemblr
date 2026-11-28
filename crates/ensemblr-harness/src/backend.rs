@@ -10,9 +10,9 @@ use std::pin::Pin;
 use ensemblr_base::{SessionId, ThinkingLevel};
 
 use crate::error::{SessionError, StartError};
-use crate::event::Event;
+use crate::event::{BackgroundOutput, Event, GoalChange};
 use crate::mcp::McpServerStatus;
-use crate::options::SessionOptions;
+use crate::options::{SessionCapabilities, SessionOptions};
 use crate::permission::{PermissionDecision, PermissionRequestId};
 use crate::settings::{PermissionMode, SessionStart, SpawnSettings};
 
@@ -108,6 +108,75 @@ pub trait Session: Send + Sized {
         id: &str,
     ) -> impl Future<Output = Result<(), SessionError>> + Send;
 
+    /// Stops the task with `id` if its Harness `run` is still current.
+    /// Reports whether the Stop was handled or the run had already gone.
+    /// Harnesses with unique task IDs or no run tracking use the task ID alone.
+    fn stop_background_run(
+        &mut self,
+        id: &str,
+        run: Option<&str>,
+    ) -> impl Future<Output = Result<BackgroundStop, SessionError>> + Send {
+        let _ = run;
+        let stop = self.stop_background(id);
+        async move { stop.await.map(|()| BackgroundStop::Sent) }
+    }
+
+    /// Returns the retained output tail and its size for the task with `id`.
+    fn background_output(
+        &mut self,
+        id: &str,
+    ) -> impl Future<Output = Result<BackgroundOutput, SessionError>> + Send {
+        let pending = self.request_background_output(id);
+        async move { pending?.await }
+    }
+
+    /// Requests a tail for `id`, returning a reply future independent of this Session.
+    ///
+    /// # Errors
+    ///
+    /// Returns a refusal if output is unsupported.
+    fn request_background_output(
+        &mut self,
+        id: &str,
+    ) -> Result<PendingBackgroundOutput, SessionError> {
+        let _ = id;
+        Err(SessionError::Refused(
+            "background output is unsupported".to_owned(),
+        ))
+    }
+
+    /// Requests a detached output reply for task `id` and its reported Harness `run`.
+    /// The default uses the task ID alone for Harnesses without reusable IDs.
+    ///
+    /// # Errors
+    ///
+    /// Returns a refusal if unsupported or a run-gone error if the run was replaced.
+    fn request_background_output_run(
+        &mut self,
+        id: &str,
+        run: Option<&str>,
+    ) -> Result<PendingBackgroundOutput, SessionError> {
+        let _ = run;
+        self.request_background_output(id)
+    }
+
+    /// Applies the user's native goal `change`, returning success once accepted.
+    /// The default refuses the request.
+    fn change_goal(
+        &mut self,
+        change: GoalChange,
+    ) -> impl Future<Output = Result<(), SessionError>> + Send {
+        let _ = change;
+        std::future::ready(Err(SessionError::Refused(
+            "native goal changes are unsupported".to_owned(),
+        )))
+    }
+
+    /// Returns the activity operations supported by this running session.
+    fn capabilities(&self) -> SessionCapabilities {
+        SessionCapabilities::default()
+    }
+
     /// Switches the permission mode for the rest of the session.
     fn set_permission_mode(
         &mut self,
@@ -185,6 +254,20 @@ pub trait Session: Send + Sized {
     /// its turn.
     fn terminate(self) -> impl Future<Output = Result<Exit, SessionError>> + Send;
 }
+
+/// Outcome of a run-aware Stop.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BackgroundStop {
+    /// The Harness handled the Stop. Lifecycle events settle the row.
+    /// The task-ID fallback also uses this outcome for a successful no-op.
+    Sent,
+    /// The expected run no longer owns the task, so no Stop was sent.
+    RunGone,
+}
+
+/// The pending plain-text tail for one background task.
+pub type PendingBackgroundOutput =
+    Pin<Box<dyn Future<Output = Result<BackgroundOutput, SessionError>> + Send>>;
 
 /// The title Claude Code is making for a session: the title, or `None`
 /// when it made none, as for a slash command.

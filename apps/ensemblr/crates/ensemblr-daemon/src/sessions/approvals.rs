@@ -231,8 +231,11 @@ impl Gate {
 
     /// A Subagent started: its requests name its launching call.
     pub(super) fn subagent(&mut self, started: &BackgroundStarted) {
-        self.subagents
-            .insert(started.id.clone(), started.call.clone());
+        if let Some(call) = &started.call {
+            self.subagents.insert(started.id.clone(), call.clone());
+        } else {
+            self.subagents.remove(&started.id);
+        }
     }
 
     /// The state for a Session the normalizer says is in `state`: waiting
@@ -547,12 +550,7 @@ impl Actor {
     /// Subagent's request outlives the turn, as Claude Code keeps it. The
     /// inhibitor hears that the turn is over.
     pub(super) async fn turn_over(&mut self) {
-        let shared = &self.out.shared;
-        shared
-            .agent
-            .modes
-            .change(self.out.id, |facts| facts.running = false);
-        crate::power::update(shared);
+        self.update_power();
         let gone: Vec<Pending> = self
             .gate
             .pending

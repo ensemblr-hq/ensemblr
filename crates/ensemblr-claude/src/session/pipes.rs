@@ -44,6 +44,7 @@ pub(super) async fn read_stdout(
     events: mpsc::UnboundedSender<Event>,
     pending: Arc<Mutex<Pending>>,
     stdin: mpsc::WeakUnboundedSender<String>,
+    runs: Arc<Mutex<incoming::Runs>>,
 ) {
     let mut lines = Lines::new(stdout);
     while let Some(line) = lines.next_line().await {
@@ -51,23 +52,24 @@ pub(super) async fn read_stdout(
         if line.is_empty() {
             continue;
         }
-        let event = match incoming::parse_line(line) {
-            Ok(Incoming::Event(event)) => {
+        let parsed = incoming::parse_current(line, &mut lock(&runs));
+        let event = match parsed {
+            Ok(Some(Incoming::Event(event))) => {
                 track_permissions(&pending, &event);
                 *event
             }
-            Ok(Incoming::ControlResponse(response)) => {
+            Ok(Some(Incoming::ControlResponse(response))) => {
                 deliver(&pending, response);
                 continue;
             }
-            Ok(Incoming::ControlRequest(request)) => turn_down(&stdin, request),
+            Ok(Some(Incoming::ControlRequest(request))) => turn_down(&stdin, request),
+            Ok(None) => continue,
             Err(error) => {
                 tracing::warn!(%error, "skipping a line from claude");
                 continue;
             }
         };
         if let Err(undelivered) = events.send(event) {
-            // The session is gone, and its process with it.
             refuse_undelivered(&stdin, &undelivered.0);
             break;
         }

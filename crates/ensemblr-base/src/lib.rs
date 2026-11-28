@@ -7,6 +7,7 @@ mod access;
 mod account;
 mod connector;
 mod harness;
+pub mod harness_activity;
 mod host;
 mod id;
 mod model;

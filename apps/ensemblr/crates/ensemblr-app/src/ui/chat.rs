@@ -12,6 +12,7 @@
 //! - `sub_agent`: the read-only strip in a sub-agent's composer's place;
 //! - `tabs` (C): the tab strip.
 
+pub(crate) mod activity;
 pub(crate) mod attachment;
 pub(crate) mod attention;
 pub(crate) mod composer;

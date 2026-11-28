@@ -27,7 +27,9 @@ impl SessionTimeline {
             earlier,
         } = view;
         let opened = self.opened();
+        self.activity_brief = summary.activity.clone();
         self.summary = Some(summary);
+        self.take_activity(&detail.activity, cx);
         self.detail = Some(detail);
         self.note_queued();
         self.revision += 1;
@@ -76,10 +78,16 @@ impl SessionTimeline {
                     entries.push(entry);
                 }
                 SessionChange::Summary { summary } => {
+                    self.activity_brief = summary.activity.clone();
                     self.summary = Some(summary);
                     self.revision += 1;
                 }
+                SessionChange::Activity(activity) => {
+                    self.take_activity(&activity, cx);
+                    self.detail.get_or_insert_with(Default::default).activity = activity;
+                }
                 SessionChange::Detail { detail } => {
+                    self.take_activity(&detail.activity, cx);
                     self.detail = Some(*detail);
                     self.note_queued();
                     self.revision += 1;
