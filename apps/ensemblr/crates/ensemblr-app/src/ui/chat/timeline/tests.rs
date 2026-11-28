@@ -451,17 +451,22 @@ fn a_language_change_lays_the_lines_out_again(cx: &mut TestAppContext) {
     );
 }
 
-/// Folding expanded changes from the end scrolls up by the space they give back.
-#[gpui::test]
-fn show_fewer_scrolls_up_by_the_height_of_the_removed_rows(cx: &mut TestAppContext) {
-    use ensemblr_core::timeline::EntryKind;
-    use ensemblr_ui::timeline::{actions::FilesPress, fold_saves};
+/// The number of changed files in the expanded changes fixture.
+const FILES: u16 = 9;
 
-    const FILES: usize = 9;
+/// Opens a timeline with expanded changes in `cx`, returning its state, view and window.
+fn expanded_changes(
+    cx: &mut TestAppContext,
+) -> (
+    Entity<SessionTimeline>,
+    Entity<TimelineView>,
+    VisualTestContext,
+) {
+    use ensemblr_core::timeline::EntryKind;
+
     let shown = timeline(cx);
-    let edits = entries(1..=9)
-        .into_iter()
-        .map(|entry| ensemblr_core::timeline::TimelineEntry {
+    let edits = entries(1..=u64::from(FILES)).into_iter().map(|entry| {
+        ensemblr_core::timeline::TimelineEntry {
             kind: EntryKind::ToolCall {
                 call: format!("call-{}", entry.seq.0),
                 tool: "Write".to_owned(),
@@ -471,16 +476,21 @@ fn show_fewer_scrolls_up_by_the_height_of_the_removed_rows(cx: &mut TestAppConte
                 }),
             },
             ..entry
-        });
+        }
+    });
     feed(
         &shown,
-        view(edits.chain(entries(10..=50)).collect(), Vec::new(), false),
+        view(
+            edits.chain(entries(u64::from(FILES) + 1..=50)).collect(),
+            Vec::new(),
+            false,
+        ),
         cx,
     );
     shown.update(cx, |timeline, cx| timeline.toggle_changes(1, cx));
 
     cx.update(gpui_component::init);
-    let list = shown.read_with(cx, |timeline, _| timeline.list().clone());
+    let state = shown.clone();
     let made = std::rc::Rc::new(std::cell::RefCell::new(None));
     let slot = made.clone();
     let window = cx.add_window(move |window, cx| {
@@ -494,8 +504,12 @@ fn show_fewer_scrolls_up_by_the_height_of_the_removed_rows(cx: &mut TestAppConte
     draw(&mut cx);
     cx.run_until_parked();
     draw(&mut cx);
-    wheel(ROW * 4., &mut cx);
-    let before = list.logical_scroll_top();
+    (state, view, cx)
+}
+
+/// Presses Show fewer on the expanded changes in `view` through its window `cx`.
+fn press_show_fewer(view: &Entity<TimelineView>, cx: &mut VisualTestContext) {
+    use ensemblr_ui::timeline::actions::FilesPress;
 
     cx.update(|window, cx| {
         let view = view.read(cx);
@@ -516,13 +530,42 @@ fn show_fewer_scrolls_up_by_the_height_of_the_removed_rows(cx: &mut TestAppConte
         let id = line.id.clone();
         files(&id, FilesPress::End, window, cx);
     });
+}
+
+/// Show fewer brings the head back to the pointer when the reader has scrolled up.
+#[gpui::test]
+fn show_fewer_lifts_the_head_to_the_pointer(cx: &mut TestAppContext) {
+    let (state, view, mut cx) = expanded_changes(cx);
+    let list = state.read_with(&cx, |timeline, _| timeline.list().clone());
+    wheel(ROW * 4., &mut cx);
+    assert!(!state.read_with(&cx, |timeline, _| timeline.following()));
+    let before = list.logical_scroll_top();
+
+    press_show_fewer(&view, &mut cx);
 
     let after = list.logical_scroll_top();
     let rows = u16::try_from(before.item_ix - after.item_ix).expect("rows scrolled up");
     let saved = px(f32::from(rows) * ROW) + before.offset_in_item - after.offset_in_item;
     assert_eq!(
         saved,
-        fold_saves(FILES),
+        ensemblr_ui::timeline::fold_lift(usize::from(FILES)),
         "anchor moved from {before:?} to {after:?}"
     );
+}
+
+/// Show fewer folds the newest Turn while the timeline stays pinned and following.
+#[gpui::test]
+fn show_fewer_leaves_a_followed_timeline_following(cx: &mut TestAppContext) {
+    let (state, view, mut cx) = expanded_changes(cx);
+    assert!(pinned(&state, &cx));
+    assert!(state.read_with(&cx, |timeline, _| timeline.following()));
+
+    press_show_fewer(&view, &mut cx);
+    draw(&mut cx);
+
+    assert!(pinned(&state, &cx));
+    state.read_with(&cx, |timeline, _| {
+        assert!(timeline.following());
+        assert!(timeline.shown_changes().is_empty());
+    });
 }

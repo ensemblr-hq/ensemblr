@@ -36,21 +36,15 @@ impl SessionTimeline {
 
     /// Opens or folds the work line of the settled turn `turn`.
     pub(crate) fn toggle_turn(&mut self, turn: u32, cx: &mut Context<'_, Self>) {
-        if !self.toggled_turns.remove(&turn) {
-            self.toggled_turns.insert(turn);
-        }
-        self.revision += 1;
-        cx.notify();
+        flip_turn(&mut self.toggled_turns, turn);
+        self.row_toggled(None, cx);
     }
 
     /// Toggles the diff summary of `turn` and notifies `cx` so the view
     /// rebuilds and remeasures the changed row.
     pub(crate) fn toggle_changes(&mut self, turn: u32, cx: &mut Context<'_, Self>) {
-        if !self.shown_changes.remove(&turn) {
-            self.shown_changes.insert(turn);
-        }
-        self.revision += 1;
-        cx.notify();
+        flip_turn(&mut self.shown_changes, turn);
+        self.row_toggled(None, cx);
     }
 
     /// Expands or collapses the row of `seq` and notifies `cx`.
@@ -83,5 +77,12 @@ impl SessionTimeline {
         self.revision += 1;
         self.list.remeasure();
         cx.notify();
+    }
+}
+
+/// Flips whether `turn` belongs to the set of toggled `turns`.
+fn flip_turn(turns: &mut HashSet<u32>, turn: u32) {
+    if !turns.remove(&turn) {
+        turns.insert(turn);
     }
 }
