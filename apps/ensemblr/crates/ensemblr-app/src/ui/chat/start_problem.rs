@@ -218,7 +218,7 @@ impl StartProblem {
                             open,
                             cx,
                         )
-                            .on_click(move |_, _, cx| this.update(cx, Self::toggle_details)),
+                        .on_click(move |_, _, cx| this.update(cx, Self::toggle_details)),
                     ),
                 )
                 .when(open, |text| {
@@ -275,14 +275,14 @@ impl StartProblem {
         for (index, recovery) in recoveries.enumerate() {
             let primary = index == 0;
             let sign_in = (recovery == Recovery::SignIn)
-                .then(|| {
-                    match crate::ui::setup::environment_elsewhere(summary.workspace, cx) {
+                .then(
+                    || match crate::ui::setup::environment_elsewhere(summary.workspace, cx) {
                         Some(environment) => {
                             crate::ui::setup::sign_in_on(summary.harness, &environment, cx)
                         }
                         None => crate::ui::setup::sign_in_again_as(summary.harness, primary, cx),
-                    }
-                })
+                    },
+                )
                 .flatten();
             offset |= sign_in.is_some();
             row = row.child(match sign_in {

@@ -164,14 +164,13 @@ fn row(check: &Check, dimmed: bool, own_retry: bool, own: bool, cx: &App) -> Any
                 .flex_none()
                 .pt(px(4.))
                 .when(dimmed, |mark| mark.opacity(DIMMED))
-                .child(if dimmed
-                    || unreadable
-                    || crate::model::setup::not_connected(&check.state)
-                {
-                    mark(&CheckState::Pending, cx)
-                } else {
-                    mark(&check.state, cx)
-                }),
+                .child(
+                    if dimmed || unreadable || crate::model::setup::not_connected(&check.state) {
+                        mark(&CheckState::Pending, cx)
+                    } else {
+                        mark(&check.state, cx)
+                    },
+                ),
         )
         .child(
             v_flex()
@@ -199,9 +198,7 @@ fn row(check: &Check, dimmed: bool, own_retry: bool, own: bool, cx: &App) -> Any
                         )
                         .when(
                             own_retry && (check.state != CheckState::Passed || unreadable),
-                            |head| {
-                                head.children(retry(check))
-                            },
+                            |head| head.children(retry(check)),
                         ),
                 )
                 .child(what_next(check, None, own, cx)),

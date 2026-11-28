@@ -314,12 +314,7 @@ pub(super) fn newest_failed_echo(rows: &[Row]) -> Option<usize> {
 /// block's Retry resends), the failed prompt carries only "Not sent yet" and
 /// Edit prompt: the block keeps the cause and Retry. Older failed prompts
 /// keep their own reason and Retry.
-pub(super) fn pending(
-    id: u64,
-    message: &Message,
-    state: &EchoState,
-    start_blocked: bool,
-) -> Line {
+pub(super) fn pending(id: u64, message: &Message, state: &EchoState, start_blocked: bool) -> Line {
     let state = match state {
         EchoState::Sending | EchoState::Deciding | EchoState::Queued => PromptState::Sending,
         EchoState::Failed(_) if start_blocked => PromptState::Unsent {

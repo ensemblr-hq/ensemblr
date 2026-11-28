@@ -195,7 +195,9 @@ pub(crate) const fn start_next(kind: ProblemKind, retry: bool) -> &'static str {
             ResumeProblem::Refused => "Retry, or start a new Session with your message.",
         },
         (ProblemKind::ResumeFailed { reason }, false) => match reason {
-            ResumeProblem::NotFound => "Its saved conversation is gone. This transcript stays readable here; a new Session is a separate conversation.",
+            ResumeProblem::NotFound => {
+                "Its saved conversation is gone. This transcript stays readable here; a new Session is a separate conversation."
+            }
             ResumeProblem::Refused => "Sending a message tries again, or start a new Session.",
         },
     }
