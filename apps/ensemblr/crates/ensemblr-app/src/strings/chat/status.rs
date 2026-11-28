@@ -183,7 +183,9 @@ mod tests {
             next_at: None,
             detail: None,
         };
-        assert!(status_body(&retrying, Some(HarnessId::ClaudeCode)).contains("Claude Code is trying"));
+        assert!(
+            status_body(&retrying, Some(HarnessId::ClaudeCode)).contains("Claude Code is trying")
+        );
         assert!(status_tip(&retrying, None).starts_with("The Harness is trying"));
     }
 }

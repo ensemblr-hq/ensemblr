@@ -160,9 +160,13 @@ impl ComposerState {
         };
         let picks_model = *setting == SessionSetting::Model;
         let value = asked.filter(|_| picks_model);
-        let reason = detail
-            .as_ref()
-            .and_then(|detail| detail.text.lines().map(str::trim).find(|line| !line.is_empty()));
+        let reason = detail.as_ref().and_then(|detail| {
+            detail
+                .text
+                .lines()
+                .map(str::trim)
+                .find(|line| !line.is_empty())
+        });
         let sentence = failures::change_refused(*harness, *setting, value);
         let text = reason.map_or_else(|| sentence.clone(), |reason| format!("{sentence} {reason}"));
         let detail = detail
