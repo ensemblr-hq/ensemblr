@@ -176,6 +176,51 @@ fn completion_adds_detail_to_the_first_error_without_repeating_the_message() {
     );
 }
 
+/// Checks that EOF delivers the pending failure and result once while leaving the queued prompt unsent.
+#[test]
+fn eof_completes_a_final_error_once_without_sending_the_queued_prompt() {
+    let mut translator = attached();
+    start(&mut translator, "t1");
+    translator.user_message("queued");
+    feed(
+        &mut translator,
+        &json!({"method": "error", "params": {
+            "threadId": THREAD, "turnId": "t1", "willRetry": false,
+            "error": {"message": "request failed", "codexErrorInfo": "badRequest"},
+        }}),
+    );
+    let outputs = translator.ended();
+    assert!(
+        matches!(&outputs[..], [Output::Event(Event::Failure(failure)), Output::Event(Event::Result(result))]
+        if failure.kind == FailureKind::InvalidRequest
+        && failure.text.as_deref() == Some("request failed") && result.is_error),
+        "{outputs:?}"
+    );
+    assert_eq!(translator.ended(), []);
+}
+
+/// Checks that a repeated completion is ignored while idle, starting, and running the next turn.
+#[test]
+fn duplicate_completion_cannot_finish_the_next_prompt() {
+    let mut translator = attached();
+    start(&mut translator, "t1");
+    end(&mut translator, "t1", "completed", &Value::Null);
+    assert_eq!(end(&mut translator, "t1", "failed", &Value::Null), []);
+    translator.user_message("next");
+    assert_eq!(end(&mut translator, "t1", "failed", &Value::Null), []);
+    feed(
+        &mut translator,
+        &json!({"method": "turn/started", "params": {
+            "threadId": THREAD, "turn": {"id": "t2", "status": "inProgress"},
+        }}),
+    );
+    assert_eq!(end(&mut translator, "t1", "failed", &Value::Null), []);
+    assert!(matches!(
+        &end(&mut translator, "t2", "completed", &Value::Null)[..],
+        [Event::Result(result)] if !result.is_error
+    ));
+}
+
 #[test]
 fn an_error_for_an_earlier_turn_cannot_follow_the_next_prompt() {
     let mut translator = attached();

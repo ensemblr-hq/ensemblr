@@ -34,10 +34,12 @@ pub(super) fn rate_limits(params: &Value) -> Vec<Event> {
 }
 
 /// One window: used up at 100%, Codex's `usedPercent`, reset at Codex's
-/// `resetsAt` (Unix seconds) in milliseconds.
+/// `resetsAt` (Unix seconds) in milliseconds. The native `slot` accompanies
+/// the display window and the snapshot metadata in `extra`.
 fn limit(slot: &str, window: &Map<String, Value>, mut extra: Map<String, Value>) -> RateLimit {
     let used = window.get("usedPercent").and_then(Value::as_f64);
     let minutes = window.get("windowDurationMins").and_then(Value::as_u64);
+    extra.insert("windowSlot".to_owned(), slot.into());
     if let Some(minutes) = minutes {
         extra.insert("windowDurationMins".to_owned(), minutes.into());
     }
@@ -108,6 +110,7 @@ mod tests {
 
     use super::rate_limits;
 
+    /// Checks the display name, native slot, and limit ID reported for each window.
     #[test]
     fn each_window_of_a_rate_limit_update_is_reported_in_claude_codes_terms() {
         let update = json!({"rateLimits": {
@@ -127,9 +130,13 @@ mod tests {
         assert_eq!(primary.resets_at, Some(1_792_572_075_000));
         assert_eq!(primary.utilization, Some(0.42));
         assert_eq!(primary.extra["planType"], "plus");
+        assert_eq!(primary.extra["limitId"], "codex");
+        assert_eq!(primary.extra["windowSlot"], "primary");
         assert_eq!(primary.extra["windowDurationMins"], 300);
         assert_eq!(secondary.status, "rejected");
         assert_eq!(secondary.window.as_deref(), Some("seven_day"));
+        assert_eq!(secondary.extra["limitId"], "codex");
+        assert_eq!(secondary.extra["windowSlot"], "secondary");
         assert_eq!(secondary.resets_at, None);
         assert!(!secondary.extra.contains_key("primary"));
     }
