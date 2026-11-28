@@ -310,14 +310,16 @@ fn items(
     }
     rows.separator()
         .item_with_icon(
-            PopupMenuItem::element(|_, cx| glyph_row(IconName::Copy, words::COPY_PATH, cx))
+            PopupMenuItem::element(|_, cx| glyph_row(IconName::Copy, words::COPY_PATH.get(), cx))
                 .on_click(move |_, window, cx| copy_path(&app, workspace, window, cx)),
         )
         .item_with_icon(
-            PopupMenuItem::element(|_, cx| glyph_row(IconName::RefreshCw, words::REFRESH, cx))
-                .on_click(move |_, _, cx| {
-                    refresh.update(cx, |open_in, cx| open_in.refresh(true, cx));
-                }),
+            PopupMenuItem::element(|_, cx| {
+                glyph_row(IconName::RefreshCw, words::REFRESH.get(), cx)
+            })
+            .on_click(move |_, _, cx| {
+                refresh.update(cx, |open_in, cx| open_in.refresh(true, cx));
+            }),
         )
         .build(menu, window, cx)
 }

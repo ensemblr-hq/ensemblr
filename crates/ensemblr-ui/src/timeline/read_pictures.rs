@@ -12,11 +12,13 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
+use ensemblr_lang::Msg;
 use gpui::{AppContext as _, Context, DevicePixels, RenderImage, SharedString, SvgRenderer, Task};
 use image::{Frame, ImageReader, Limits};
 
 use super::model::{ImageShown, Picture};
 use crate::markdown::{Media, Resolver};
+use crate::words::msg;
 
 /// The largest file read, in bytes.
 pub const LARGEST: u64 = 32 * 1024 * 1024;
@@ -31,13 +33,13 @@ const DRAWN: (u32, u32) = (1_440, 640);
 const RETRY: Duration = Duration::from_millis(500);
 
 /// What a placeholder says for a file that is gone.
-pub const NO_FILE: &str = "There's no such file.";
+pub const NO_FILE: Msg = msg("ui-timeline-picture-no-file");
 /// What a placeholder says for a picture past the caps.
-pub const TOO_LARGE: &str = "It's too large to preview.";
+pub const TOO_LARGE: Msg = msg("ui-timeline-picture-too-large");
 /// What a placeholder says for a file that doesn't decode.
-pub const UNREADABLE: &str = "Couldn't read it as a picture.";
+pub const UNREADABLE: Msg = msg("ui-timeline-picture-unreadable");
 /// What a placeholder says when the resolver answered with a link.
-const NOT_A_PICTURE: &str = "It isn't a picture.";
+const NOT_A_PICTURE: Msg = msg("ui-timeline-picture-not-a-picture");
 
 /// The pictures of one chat's image reads, by call.
 pub struct ReadPictures {
@@ -168,27 +170,27 @@ pub fn read(path: &Path, svg: &SvgRenderer) -> ImageShown {
 
 /// The picture at `path` and its own size, or why it can't show.
 fn decode(path: &Path, svg: &SvgRenderer) -> Result<(Picture, (u32, u32)), &'static str> {
-    let metadata = std::fs::metadata(path).map_err(|_| NO_FILE)?;
+    let metadata = std::fs::metadata(path).map_err(|_| NO_FILE.get())?;
     if !metadata.is_file() {
-        return Err(NO_FILE);
+        return Err(NO_FILE.get());
     }
     if metadata.len() > LARGEST {
-        return Err(TOO_LARGE);
+        return Err(TOO_LARGE.get());
     }
-    let bytes = crate::bounded_image::read_file(path).map_err(|_| NO_FILE)?;
+    let bytes = crate::bounded_image::read_file(path).map_err(|_| NO_FILE.get())?;
     let is_svg = path
         .extension()
         .is_some_and(|extension| extension.eq_ignore_ascii_case("svg"));
     if is_svg {
         if !crate::bounded_image::fits(&bytes) {
-            return Err(TOO_LARGE);
+            return Err(TOO_LARGE.get());
         }
         return drawn_svg(&bytes, svg);
     }
     let reader = || {
         let mut reader = ImageReader::new(Cursor::new(&bytes))
             .with_guessed_format()
-            .map_err(|_| UNREADABLE)?;
+            .map_err(|_| UNREADABLE.get())?;
         let mut limits = Limits::default();
         limits.max_image_width = Some(LONGEST_SIDE);
         limits.max_image_height = Some(LONGEST_SIDE);
@@ -200,7 +202,7 @@ fn decode(path: &Path, svg: &SvgRenderer) -> Result<(Picture, (u32, u32)), &'sta
         .into_dimensions()
         .map_err(|error| too_large_or_unreadable(&error))?;
     if width > LONGEST_SIDE || height > LONGEST_SIDE {
-        return Err(TOO_LARGE);
+        return Err(TOO_LARGE.get());
     }
     let picture = reader()?
         .decode()
@@ -224,17 +226,18 @@ fn decode(path: &Path, svg: &SvgRenderer) -> Result<(Picture, (u32, u32)), &'sta
 /// GPUI caps a raster at 8,192 pixels a side, and a raster made only to be
 /// measured would cost its whole size for a small preview.
 fn drawn_svg(bytes: &[u8], svg: &SvgRenderer) -> Result<(Picture, (u32, u32)), &'static str> {
-    let tree = usvg::Tree::from_data(bytes, &usvg::Options::default()).map_err(|_| UNREADABLE)?;
+    let tree =
+        usvg::Tree::from_data(bytes, &usvg::Options::default()).map_err(|_| UNREADABLE.get())?;
     let own = (whole(tree.size().width()), whole(tree.size().height()));
     let sharp = (own.0.saturating_mul(2), own.1.saturating_mul(2));
     let (width, height) = fitted_within(sharp, DRAWN);
-    let parsed = svg.parse_svg(bytes).map_err(|_| UNREADABLE)?;
+    let parsed = svg.parse_svg(bytes).map_err(|_| UNREADABLE.get())?;
     let drawn = svg
         .render_parsed(
             &parsed,
             gpui::SvgSize::ExactSize(gpui::size(DevicePixels(width), DevicePixels(height))),
         )
-        .map_err(|_| UNREADABLE)?;
+        .map_err(|_| UNREADABLE.get())?;
     Ok((drawn, own))
 }
 
@@ -266,8 +269,8 @@ fn fitted_within(own: (u32, u32), within: (u32, u32)) -> (i32, i32) {
 /// Why `error` stopped a picture: past a cap, or not readable.
 fn too_large_or_unreadable(error: &image::ImageError) -> &'static str {
     match *error {
-        image::ImageError::Limits(_) => TOO_LARGE,
-        _ => UNREADABLE,
+        image::ImageError::Limits(_) => TOO_LARGE.get(),
+        _ => UNREADABLE.get(),
     }
 }
 

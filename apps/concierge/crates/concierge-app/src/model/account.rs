@@ -4,55 +4,47 @@
 
 use concierge_client::{AccountEntry, AccountMachine, ClientError, FailureKind, PendingSignIn};
 use concierge_core::{AccountId, EmailAddress, MachineId, SignInCode};
+use ensemblr_lang::Msg;
 
 use crate::model::automations::relative;
 use crate::model::placement::host;
+use crate::words::{msg, tr, tr_with};
 
 /// What the pane says while this Machine isn't signed in.
-pub(crate) const SIGNED_OUT_LINE: &str = "Sign in to a Sync server to keep this Machine's \
-     Projects, Automations and Tasks in sync with your other Machines. Without one, everything \
-     stays on this Machine.";
+pub(crate) const SIGNED_OUT_LINE: Msg = msg("account-signed-out-line");
 
 /// What the Sync server's field shows while it is empty.
-pub(crate) const SERVER_PLACEHOLDER: &str = "https://sync.example.com";
+pub(crate) const SERVER_PLACEHOLDER: Msg = msg("account-server-placeholder");
 
 /// What the email field shows while it is empty.
-pub(crate) const EMAIL_PLACEHOLDER: &str = "you@example.com";
+pub(crate) const EMAIL_PLACEHOLDER: Msg = msg("account-email-placeholder");
 
 /// What the code field shows while it is empty.
-pub(crate) const CODE_PLACEHOLDER: &str = "123456";
-
-/// What the pane says to a server's address that is missing.
-const SERVER_MISSING: &str = "Enter the Sync server's address.";
-
-/// What the pane says to a code that isn't six digits.
-const CODE_INVALID: &str = "A code is six digits.";
+pub(crate) const CODE_PLACEHOLDER: Msg = msg("account-code-placeholder");
 
 /// What "Sign in" says it does.
-pub(crate) const SIGN_IN_LINE: &str = "The server mails a six-digit code to the address. An \
-     address without an Account gets a new one.";
+pub(crate) const SIGN_IN_LINE: Msg = msg("account-sign-in-line");
 
 /// What the Sync server's row says.
-pub(crate) const SERVER_ROW_LINE: &str = "The address of the server you run.";
+pub(crate) const SERVER_ROW_LINE: Msg = msg("account-server-row-line");
 
 /// What the email row says.
-pub(crate) const EMAIL_ROW_LINE: &str = "Where the server mails the code.";
+pub(crate) const EMAIL_ROW_LINE: Msg = msg("account-email-row-line");
 
 /// What the code row says.
-pub(crate) const CODE_ROW_LINE: &str = "Six digits, from the email.";
+pub(crate) const CODE_ROW_LINE: Msg = msg("account-code-row-line");
 
 /// What the Accounts section says.
-pub(crate) const ACCOUNTS_LINE: &str = "Each Account syncs through its own Sync server. Every \
-     Project, Task, Automation and Skill lives in one of them, or on This Machine only.";
+pub(crate) const ACCOUNTS_LINE: Msg = msg("account-accounts-line");
 
 /// What an Account's Alias row says (ADR 0100).
-pub(crate) const ALIAS_ROW_LINE: &str = "Shown here in place of the email address.";
+pub(crate) const ALIAS_ROW_LINE: Msg = msg("account-alias-row-line");
 
 /// What the Default Account row says.
-pub(crate) const DEFAULT_ACCOUNT_LINE: &str = "Where new Chats and Tasks outside a Project start.";
+pub(crate) const DEFAULT_ACCOUNT_LINE: Msg = msg("account-default-account-line");
 
 /// What the pane says while the Account lists no Machines.
-pub(crate) const NO_MACHINES: &str = "No Machines listed yet.";
+pub(crate) const NO_MACHINES: Msg = msg("account-no-machines");
 
 /// Whether the code step asks for the Recovery key: signing in to an
 /// Account that exists already, which a Machine can't read without it.
@@ -118,7 +110,7 @@ impl Failed {
 pub(crate) fn check_server(text: &str) -> Result<String, String> {
     let server = text.trim();
     if server.is_empty() {
-        Err(SERVER_MISSING.to_owned())
+        Err(tr("account-server-missing").to_owned())
     } else {
         Ok(server.to_owned())
     }
@@ -131,7 +123,7 @@ pub(crate) fn check_email(text: &str) -> Result<EmailAddress, String> {
 
 /// The code as typed, or why it isn't one.
 pub(crate) fn check_code(text: &str) -> Result<SignInCode, String> {
-    SignInCode::parse(text).map_err(|_| CODE_INVALID.to_owned())
+    SignInCode::parse(text).map_err(|_| tr("account-code-invalid").to_owned())
 }
 
 /// `text` as a sentence: its first letter capital and a full stop at the
@@ -167,24 +159,25 @@ pub(crate) const fn failure_kind(error: &ClientError) -> Option<FailureKind> {
 
 /// The line above the code field.
 pub(crate) fn code_sent_line(pending: &PendingSignIn) -> String {
-    format!(
-        "We sent a code to `{}`. It works for ten minutes.",
-        pending.email
+    tr_with(
+        "account-code-sent-line",
+        &[("email", pending.email.clone().into())],
     )
 }
 
 /// What signing in with the code does, when it makes the Account.
 pub(crate) fn new_account_line(pending: &PendingSignIn) -> Option<String> {
-    pending
-        .new_account
-        .then(|| format!("Signing in makes a new Account on `{}`.", pending.server))
+    pending.new_account.then(|| {
+        tr_with(
+            "account-new-account-line",
+            &[("server", pending.server.clone().into())],
+        )
+    })
 }
 
 /// What the card of an Account this Machine was signed out of elsewhere
 /// says under its address (ADR 0097).
-pub(crate) const SIGNED_OUT_ELSEWHERE_LINE: &str = "Another Machine of the Account, or the Sync \
-    server's operator, signed this Machine out. Its Tasks and Projects stay here but don't sync \
-    until you sign in again.";
+pub(crate) const SIGNED_OUT_ELSEWHERE_LINE: Msg = msg("account-signed-out-elsewhere-line");
 
 /// The line under an Account's address: its server, then when it last
 /// synced and how much waits to be sent, when the daemon said. Why syncing
@@ -192,7 +185,10 @@ pub(crate) const SIGNED_OUT_ELSEWHERE_LINE: &str = "Another Machine of the Accou
 /// out of elsewhere says so instead.
 pub(crate) fn card_line(account: &AccountEntry, now: u64) -> String {
     if account.signed_out_elsewhere {
-        return format!("{} · Signed out elsewhere", host(&account.server));
+        return tr_with(
+            "account-card-signed-out",
+            &[("host", host(&account.server).into())],
+        );
     }
     let lines = sync_lines(account, now);
     [
@@ -245,11 +241,10 @@ pub(crate) fn sync_lines(account: &AccountEntry, now: u64) -> SyncLines {
             .last_synced
             .and_then(|at| u64::try_from(at).ok())
             .filter(|at| *at > 0)
-            .map(|at| format!("Last synced {}", relative(at, now))),
+            .map(|at| tr_with("account-last-synced", &[("when", relative(at, now).into())])),
         unsent: match sync.unsent {
             0 => None,
-            1 => Some("1 change not sent yet".to_owned()),
-            unsent => Some(format!("{unsent} changes not sent yet")),
+            unsent => Some(tr_with("account-unsent", &[("count", unsent.into())])),
         },
         problem: sync
             .problem
@@ -287,8 +282,8 @@ pub(crate) fn machine_rows(machines: &[AccountMachine], now: u64) -> Vec<Machine
 /// When the server last heard from a Machine.
 fn last_seen(at: i64, now: u64) -> String {
     match u64::try_from(at) {
-        Ok(at) if at > 0 => format!("Last seen {}", relative(at, now)),
-        _ => "Not seen yet".to_owned(),
+        Ok(at) if at > 0 => tr_with("account-last-seen", &[("when", relative(at, now).into())]),
+        _ => tr("account-not-seen-yet").to_owned(),
     }
 }
 

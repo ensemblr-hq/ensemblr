@@ -79,7 +79,7 @@ pub(crate) fn show_github(
             GithubDialog::closed,
             GithubDialog::field,
         ),
-        words::GITHUB_TITLE,
+        words::GITHUB_TITLE.get(),
         window,
         cx,
     )
@@ -104,7 +104,7 @@ pub(crate) fn show_quick_start(
             QuickStartDialog::closed,
             QuickStartDialog::field,
         ),
-        words::QUICK_START_TITLE,
+        words::QUICK_START_TITLE.get(),
         window,
         cx,
     )
@@ -268,13 +268,17 @@ pub(super) fn environment_field(
     (choices.iter().filter(|choice| choice.ready).count() > 1).then(|| {
         let picker = crate::ui::environments::picker::picker(
             id,
-            words::ENVIRONMENT_TIP,
+            words::ENVIRONMENT_TIP.get(),
             choices,
             &shown,
             gpui::Anchor::TopLeft,
             move |entry, cx| pick(entry.id, cx),
         );
         // In a row, so the button keeps its own width under the label.
-        field(crate::strings::folders::ENVIRONMENT, h_flex().child(picker)).into_any_element()
+        field(
+            crate::strings::folders::ENVIRONMENT.get(),
+            h_flex().child(picker),
+        )
+        .into_any_element()
     })
 }

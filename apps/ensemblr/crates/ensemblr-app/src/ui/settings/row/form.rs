@@ -432,7 +432,7 @@ impl Form {
         let unit = (id == SettingId::TerminalScrollbackMb).then_some(" MB");
         h_flex()
             .gap_1()
-            .child(step(-1, IconName::Minus, "less", words::LESS))
+            .child(step(-1, IconName::Minus, "less", words::LESS.get()))
             .child(
                 div()
                     .min_w(px(36.))
@@ -443,7 +443,7 @@ impl Form {
                     .when(off, |value| value.text_color(cx.theme().muted_foreground))
                     .child(format!("{now}{}", unit.unwrap_or_default())),
             )
-            .child(step(1, IconName::Plus, "more", words::MORE))
+            .child(step(1, IconName::Plus, "more", words::MORE.get()))
             .into_any_element()
     }
 

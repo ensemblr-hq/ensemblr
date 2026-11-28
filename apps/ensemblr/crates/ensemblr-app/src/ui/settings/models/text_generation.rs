@@ -184,7 +184,7 @@ impl ModelsPane {
                 trigger_label(&entry.display_name, running(entry, level).map(level_word))
             }
             (None, Some(id)) => id.clone(),
-            (None, None) => words::FIRST_LINE.to_owned(),
+            (None, None) => words::FIRST_LINE.to_string(),
         };
         let description = format!(
             "{} {}",

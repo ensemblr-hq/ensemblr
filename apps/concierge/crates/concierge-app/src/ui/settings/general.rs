@@ -14,27 +14,28 @@ use gpui_component::button::Button;
 use gpui_component::switch::Switch;
 use gpui_component::{ActiveTheme as _, Disableable as _, IconName, v_flex};
 
+use super::language::language_section;
 use super::parts::sections;
 use super::parts::{alert, dimmable_row, group, note_with_code, section};
 use crate::model::open_at_login::{DecidedBy, MANAGED_BY_NIX};
 use crate::state::open_at_login::OpenAtLoginModel;
 use crate::ui::parts::muted;
+use crate::words::msg;
+use ensemblr_lang::Msg;
 use ensemblr_ui::settings_parts::locked_value;
 
 /// What the Open at login row says.
-const OPEN_AT_LOGIN: &str = "Start Concierge when you log in.";
+const OPEN_AT_LOGIN: Msg = msg("settings-general-open-at-login-description");
 
 /// What opening at login does, under the section's heading.
-const STARTUP_LINE: &str = if cfg!(target_os = "macos") {
-    "Concierge starts in the menu bar when you log in, with no window open. \
-     Automations run at login either way."
+const STARTUP_LINE: Msg = if cfg!(target_os = "macos") {
+    msg("settings-general-startup-line-macos")
 } else {
-    "Concierge starts in the tray when you log in, with no window open. \
-     Automations run at login either way."
+    msg("settings-general-startup-line-other")
 };
 
 /// What the pane says while the system hasn't answered yet.
-const CHECKING: &str = "Checking what starts at login…";
+const CHECKING: Msg = msg("settings-general-checking");
 
 /// The pane.
 pub(crate) struct GeneralPane {
@@ -63,7 +64,14 @@ impl GeneralPane {
         let by_nix = shown.decided_by == DecidedBy::Nix;
         let switchable = shown.switchable();
         let control = if by_nix {
-            locked_value(if shown.on { "On" } else { "Off" }, cx)
+            locked_value(
+                if shown.on {
+                    msg("settings-general-on")
+                } else {
+                    msg("settings-general-off")
+                },
+                cx,
+            )
         } else {
             let entity = self.model.clone();
             Switch::new("open-at-login")
@@ -82,7 +90,7 @@ impl GeneralPane {
             .map(|text| note_with_code(&text, cx).into_any_element());
         group(
             vec![dimmable_row(
-                "Open at login",
+                msg("settings-general-open-at-login"),
                 Some(description.into()),
                 control,
                 elsewhere,
@@ -100,7 +108,7 @@ impl GeneralPane {
         let retry = Button::new("reload-open-at-login")
             .dense()
             .outline()
-            .label("Try again")
+            .label(msg("settings-general-try-again"))
             .on_click(move |_, _, cx| model.update(cx, OpenAtLoginModel::load));
         v_flex()
             .gap_3()
@@ -125,6 +133,12 @@ impl Render for GeneralPane {
             .children(
                 problem.map(|problem| alert(IconName::CircleAlert, cx.theme().danger, problem, cx)),
             )
-            .child(section("Startup", Some(STARTUP_LINE), self.startup(cx), cx))
+            .child(section(
+                msg("settings-general-startup").get(),
+                Some(STARTUP_LINE.get()),
+                self.startup(cx),
+                cx,
+            ))
+            .child(language_section(cx))
     }
 }

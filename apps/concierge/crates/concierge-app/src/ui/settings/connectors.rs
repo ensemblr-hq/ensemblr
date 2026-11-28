@@ -69,6 +69,7 @@ impl ConnectorsPane {
         self.opened = pointed;
     }
 
+    /// The Connectors section, or nothing before the first answer.
     fn rows(&self, cx: &Context<'_, Self>) -> Option<AnyElement> {
         let model = self.model.read(cx);
         let report = model.shown()?;
@@ -85,14 +86,14 @@ impl ConnectorsPane {
             })
             .collect();
         if model.app().read(cx).lacks_claude_code() {
-            rows.push(empty(NO_CLAUDE_CODE, cx));
+            rows.push(empty(NO_CLAUDE_CODE.get(), cx));
         } else if rows.is_empty() {
-            rows.push(empty(EMPTY, cx));
+            rows.push(empty(EMPTY.get(), cx));
         }
         Some(
             section(
-                "Default for every Task",
-                Some(DEFAULTS_LINE),
+                crate::words::msg("settings-connectors-default-title").get(),
+                Some(DEFAULTS_LINE.get()),
                 group(rows, cx),
                 cx,
             )

@@ -998,3 +998,47 @@ fn init_with_resets_the_code_look(cx: &mut TestAppContext) {
     cx.update(|cx| super::init_with(Look::Ensemblr, cx));
     assert_eq!(code_look(), CodeLook::DEFAULT);
 }
+
+/// `init_with` alone never reads the machine's font: the UI is in the
+/// bundled family and nothing falls back, so snapshots and tests render the
+/// same everywhere.
+#[gpui::test]
+fn init_alone_sets_the_bundled_ui_font_and_no_fallbacks(cx: &mut TestAppContext) {
+    cx.update(|cx| super::init_with(Look::Ensemblr, cx));
+    assert_eq!(
+        cx.update(|cx| cx.theme().font_family.to_string()),
+        super::SANS
+    );
+    assert_eq!(cx.update(|cx| super::ui_font_fallbacks(cx)), None);
+}
+
+/// A UI font that isn't the bundled one falls back to the bundled one, on
+/// Linux; `apply` keeps the font it was given.
+#[cfg(not(target_os = "macos"))]
+#[gpui::test]
+fn a_desktop_ui_font_falls_back_to_the_bundled_one_and_survives_apply(cx: &mut TestAppContext) {
+    cx.update(|cx| super::init_with(Look::Ensemblr, cx));
+    cx.update(|cx| {
+        let theme = Theme::global(cx);
+        let (mut light, mut dark) = ((*theme.light_theme).clone(), (*theme.dark_theme).clone());
+        light.font_family = Some("Desktop Sans".into());
+        dark.font_family = Some("Desktop Sans".into());
+        super::swap_in(vec![light, dark], cx);
+    });
+    let fallbacks = cx.update(|cx| super::ui_font_fallbacks(cx)).unwrap();
+    assert_eq!(fallbacks.fallback_list(), [super::SANS]);
+    cx.update(|cx| {
+        apply(
+            Look::Ensemblr,
+            Palette::Default,
+            Contrast::Normal,
+            CodeTheme::Github,
+            cx,
+        );
+    });
+    assert_eq!(
+        cx.update(|cx| cx.theme().font_family.to_string()),
+        "Desktop Sans"
+    );
+    cx.update(|cx| super::init_with(Look::Ensemblr, cx));
+}

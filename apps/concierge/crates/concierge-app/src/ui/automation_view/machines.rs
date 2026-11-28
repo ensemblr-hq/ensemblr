@@ -14,6 +14,7 @@ use crate::model::automations::AutomationDraft;
 use crate::model::automations::form::Field;
 use crate::model::automations::machines::{every_note, machine_rows};
 use crate::ui::settings::parts::{group, row, section};
+use crate::words::tr;
 
 impl AutomationView {
     /// The Machines its Runs happen on, or `None` while there is no
@@ -44,7 +45,7 @@ impl AutomationView {
                 })
         };
         let every_row = row(
-            "Every Machine",
+            tr("automations-machines-every"),
             Some(every_note(every, account).into()),
             every_switch.into_any_element(),
             None,
@@ -79,8 +80,8 @@ impl AutomationView {
         let body = v_flex().gap_1().child(group(rows, cx)).children(error);
         Some(
             section(
-                "Machines",
-                Some("Where the Trigger fires and each Run happens."),
+                tr("automations-machines-title"),
+                Some(tr("automations-machines-line")),
                 body,
                 cx,
             )

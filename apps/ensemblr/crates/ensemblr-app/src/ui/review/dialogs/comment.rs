@@ -46,7 +46,7 @@ pub(crate) fn reply(
     let sending = Rc::new(Cell::new(false));
     let title: SharedString = author_of(&review, comment, cx)
         .map_or_else(
-            || surface::REPLY.to_owned(),
+            || String::from(surface::REPLY),
             |author| surface::reply_to(&author),
         )
         .into();

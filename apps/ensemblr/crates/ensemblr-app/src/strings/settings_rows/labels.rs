@@ -1,78 +1,213 @@
 //! Each setting's label, and the line under it where it needs one.
 
 use ensemblr_core::config::spec::SettingId as S;
+use ensemblr_lang::Msg;
+
+use crate::strings::msg;
 
 /// Each setting's label.
-const LABELS: &[(S, &str)] = &[
-    (S::SendShortcut, "Send with"),
-    (S::FollowUpBehavior, "A message sent while an agent works"),
-    (S::Language, "Language agents answer in"),
-    (S::DesktopNotifications, "Notify me when an agent needs me"),
-    (S::NotificationSound, "Play a sound"),
-    (S::AutoConvertLongText, "Attach long pasted text"),
-    (S::AlwaysShowContextUsage, "Always show context use"),
+const LABELS: &[(S, Msg)] = &[
+    (S::SendShortcut, msg("settings-rows-labels-send-shortcut")),
+    (
+        S::FollowUpBehavior,
+        msg("settings-rows-labels-follow-up-behavior"),
+    ),
+    (S::Language, msg("settings-rows-labels-language")),
+    (
+        S::DesktopNotifications,
+        msg("settings-rows-labels-desktop-notifications"),
+    ),
+    (
+        S::NotificationSound,
+        msg("settings-rows-labels-notification-sound"),
+    ),
+    (
+        S::AutoConvertLongText,
+        msg("settings-rows-labels-auto-convert-long-text"),
+    ),
+    (
+        S::AlwaysShowContextUsage,
+        msg("settings-rows-labels-always-show-context-usage"),
+    ),
     (
         S::CaffeinateWhileRunning,
-        "Keep the computer awake while agents work",
+        msg("settings-rows-labels-caffeinate-while-running"),
     ),
-    (S::AutomaticUpdates, "Install updates automatically"),
-    (S::ToolCallCollapse, "Expand tool calls"),
-    (S::DefaultModel, "Model"),
-    (S::DefaultThinkingLevel, "Thinking"),
-    (S::ReviewThinkingLevel, "Thinking"),
-    (S::ReviewModel, "Review model"),
-    (S::TextGenerationModel, "Text generation model"),
-    (S::TextGenerationThinkingLevel, "Thinking"),
-    (S::TitleInstructions, "Title instructions"),
-    (S::HiddenModels, "Models in the pickers"),
-    (S::StarredModels, "Favorite models"),
-    (S::AllowCrossRuntimeDelegation, "Delegate across Harnesses"),
-    (S::DelegationInitiative, "Agents delegate"),
-    (S::RoleAssignments, "Roles"),
-    (S::ClaudeSubagentMode, "Claude Code's sub-agents"),
-    (S::PiReadOnlyTools, "Pi"),
-    (S::PiExecutablePath, "Pi"),
-    (S::ClaudeReadOnlyTools, "Claude Code"),
-    (S::ClaudeExecutablePath, "Claude Code"),
-    (S::BranchPrefixSource, "Branch prefix"),
-    (S::BranchPrefixCustom, "Custom prefix"),
+    (
+        S::AutomaticUpdates,
+        msg("settings-rows-labels-automatic-updates"),
+    ),
+    (
+        S::ToolCallCollapse,
+        msg("settings-rows-labels-tool-call-collapse"),
+    ),
+    (S::DefaultModel, msg("settings-rows-labels-default-model")),
+    (
+        S::DefaultThinkingLevel,
+        msg("settings-rows-labels-default-thinking-level"),
+    ),
+    (
+        S::ReviewThinkingLevel,
+        msg("settings-rows-labels-review-thinking-level"),
+    ),
+    (S::ReviewModel, msg("settings-rows-labels-review-model")),
+    (
+        S::TextGenerationModel,
+        msg("settings-rows-labels-text-generation-model"),
+    ),
+    (
+        S::TextGenerationThinkingLevel,
+        msg("settings-rows-labels-text-generation-thinking-level"),
+    ),
+    (
+        S::TitleInstructions,
+        msg("settings-rows-labels-title-instructions"),
+    ),
+    (S::HiddenModels, msg("settings-rows-labels-hidden-models")),
+    (S::StarredModels, msg("settings-rows-labels-starred-models")),
+    (
+        S::AllowCrossRuntimeDelegation,
+        msg("settings-rows-labels-allow-cross-runtime-delegation"),
+    ),
+    (
+        S::DelegationInitiative,
+        msg("settings-rows-labels-delegation-initiative"),
+    ),
+    (
+        S::RoleAssignments,
+        msg("settings-rows-labels-role-assignments"),
+    ),
+    (
+        S::ClaudeSubagentMode,
+        msg("settings-rows-labels-claude-subagent-mode"),
+    ),
+    (
+        S::PiReadOnlyTools,
+        msg("settings-rows-labels-pi-read-only-tools"),
+    ),
+    (
+        S::PiExecutablePath,
+        msg("settings-rows-labels-pi-executable-path"),
+    ),
+    (
+        S::ClaudeReadOnlyTools,
+        msg("settings-rows-labels-claude-read-only-tools"),
+    ),
+    (
+        S::ClaudeExecutablePath,
+        msg("settings-rows-labels-claude-executable-path"),
+    ),
+    (
+        S::BranchPrefixSource,
+        msg("settings-rows-labels-branch-prefix-source"),
+    ),
+    (
+        S::BranchPrefixCustom,
+        msg("settings-rows-labels-branch-prefix-custom"),
+    ),
     (
         S::RenameWorkspaceOnBranch,
-        "Let agents name the Workspace and branch",
+        msg("settings-rows-labels-rename-workspace-on-branch"),
     ),
-    (S::DeleteLocalBranchOnArchive, "Delete the local branch"),
-    (S::ArchiveAfterMerge, "Archive the Workspace"),
-    (S::UpdateBaseAfterMerge, "Update the base branch"),
-    (S::SetUpstreamOnPush, "Set the upstream on the first push"),
-    (S::CoAuthorEnsemblr, "Credit Ensemblr as a co-author"),
-    (S::Theme, "Theme"),
-    (S::AccessibleColors, "Status colours"),
-    (S::IncreaseContrast, "Increase contrast"),
-    (S::ReduceMotion, "Reduce motion"),
-    (S::CodeTheme, "Code theme"),
-    (S::MonoFont, "Code font"),
-    (S::CodeLigatures, "Ligatures"),
-    (S::MarkdownStyle, "Markdown"),
-    (S::LoadImagesFromWeb, "Load images from the web"),
-    (S::TerminalFont, "Font"),
-    (S::TerminalFontSize, "Size"),
-    (S::TerminalScrollbackMb, "Scrollback"),
-    (S::DictationEnabled, "Dictation"),
-    (S::ConciergeProvider, "Concierge"),
-    (S::ConciergeModel, "Concierge's model"),
-    (S::ConciergeThinkingLevel, "Concierge's thinking"),
-    (S::ConciergeAutoClearAtPercent, "Concierge clears at"),
-    (S::AutoRunAfterSetup, "Start Run scripts after setup"),
-    (S::DeveloperMode, "Developer mode"),
-    (S::QueueEnabled, "Use the Compute queue"),
-    (S::QueueConcurrency, "Commands at once"),
-    (S::QueueNiceness, "Niceness"),
-    (S::QueueExtraPatterns, "Also heavy"),
-    (S::QueueExemptPatterns, "Never heavy"),
-    (S::OnboardingCompletedAt, "Finished"),
-    (S::Environment, "Variables"),
-    (S::PermissionMode, "Default permission mode"),
-    (S::CodexExecutablePath, "Codex"),
+    (
+        S::DeleteLocalBranchOnArchive,
+        msg("settings-rows-labels-delete-local-branch-on-archive"),
+    ),
+    (
+        S::ArchiveAfterMerge,
+        msg("settings-rows-labels-archive-after-merge"),
+    ),
+    (
+        S::UpdateBaseAfterMerge,
+        msg("settings-rows-labels-update-base-after-merge"),
+    ),
+    (
+        S::SetUpstreamOnPush,
+        msg("settings-rows-labels-set-upstream-on-push"),
+    ),
+    (
+        S::CoAuthorEnsemblr,
+        msg("settings-rows-labels-co-author-ensemblr"),
+    ),
+    (S::Theme, msg("settings-rows-labels-theme")),
+    (
+        S::AccessibleColors,
+        msg("settings-rows-labels-accessible-colors"),
+    ),
+    (
+        S::IncreaseContrast,
+        msg("settings-rows-labels-increase-contrast"),
+    ),
+    (S::ReduceMotion, msg("settings-rows-labels-reduce-motion")),
+    (S::CodeTheme, msg("settings-rows-labels-code-theme")),
+    (S::MonoFont, msg("settings-rows-labels-mono-font")),
+    (S::CodeLigatures, msg("settings-rows-labels-code-ligatures")),
+    (S::MarkdownStyle, msg("settings-rows-labels-markdown-style")),
+    (
+        S::LoadImagesFromWeb,
+        msg("settings-rows-labels-load-images-from-web"),
+    ),
+    (S::TerminalFont, msg("settings-rows-labels-terminal-font")),
+    (
+        S::TerminalFontSize,
+        msg("settings-rows-labels-terminal-font-size"),
+    ),
+    (
+        S::TerminalScrollbackMb,
+        msg("settings-rows-labels-terminal-scrollback-mb"),
+    ),
+    (
+        S::DictationEnabled,
+        msg("settings-rows-labels-dictation-enabled"),
+    ),
+    (
+        S::ConciergeProvider,
+        msg("settings-rows-labels-concierge-provider"),
+    ),
+    (
+        S::ConciergeModel,
+        msg("settings-rows-labels-concierge-model"),
+    ),
+    (
+        S::ConciergeThinkingLevel,
+        msg("settings-rows-labels-concierge-thinking-level"),
+    ),
+    (
+        S::ConciergeAutoClearAtPercent,
+        msg("settings-rows-labels-concierge-auto-clear-at-percent"),
+    ),
+    (
+        S::AutoRunAfterSetup,
+        msg("settings-rows-labels-auto-run-after-setup"),
+    ),
+    (S::DeveloperMode, msg("settings-rows-labels-developer-mode")),
+    (S::QueueEnabled, msg("settings-rows-labels-queue-enabled")),
+    (
+        S::QueueConcurrency,
+        msg("settings-rows-labels-queue-concurrency"),
+    ),
+    (S::QueueNiceness, msg("settings-rows-labels-queue-niceness")),
+    (
+        S::QueueExtraPatterns,
+        msg("settings-rows-labels-queue-extra-patterns"),
+    ),
+    (
+        S::QueueExemptPatterns,
+        msg("settings-rows-labels-queue-exempt-patterns"),
+    ),
+    (
+        S::OnboardingCompletedAt,
+        msg("settings-rows-labels-onboarding-completed-at"),
+    ),
+    (S::Environment, msg("settings-rows-labels-environment")),
+    (
+        S::PermissionMode,
+        msg("settings-rows-labels-permission-mode"),
+    ),
+    (
+        S::CodexExecutablePath,
+        msg("settings-rows-labels-codex-executable-path"),
+    ),
 ];
 
 /// A setting's label.
@@ -80,95 +215,106 @@ pub(crate) fn label(id: S) -> &'static str {
     LABELS
         .iter()
         .find(|(setting, _)| *setting == id)
-        .map_or("", |(_, label)| label)
+        .map_or("", |(_, label)| label.get())
 }
 
 /// The lines under the labels that need one.
-const DESCRIPTIONS: &[(S, &str)] = &[
+const DESCRIPTIONS: &[(S, Msg)] = &[
     (
         S::AutoConvertLongText,
-        "Text over 5,000 characters becomes an attachment.",
+        msg("settings-rows-labels-auto-convert-long-text-description"),
     ),
     (
         S::AlwaysShowContextUsage,
-        "How full the context window is, in the composer.",
+        msg("settings-rows-labels-always-show-context-usage-description"),
     ),
     (
         S::ToolCallCollapse,
-        "Show each tool call's input and output in the timeline.",
+        msg("settings-rows-labels-tool-call-collapse-description"),
     ),
     (
         S::PermissionMode,
-        "What agents may do without asking, unless a Project says otherwise.",
+        msg("settings-rows-labels-permission-mode-description"),
     ),
-    (S::HiddenModels, "Uncheck the models you never pick."),
+    (
+        S::HiddenModels,
+        msg("settings-rows-labels-hidden-models-description"),
+    ),
     (
         S::AllowCrossRuntimeDelegation,
-        "Lets a sub-agent run on another Harness's model when its brief names one. One that \
-         names none stays on its parent's Harness.",
+        msg("settings-rows-labels-allow-cross-runtime-delegation-description"),
     ),
     (
         S::RoleAssignments,
-        "Agents see each model's roles when they choose one for a sub-agent.",
+        msg("settings-rows-labels-role-assignments-description"),
     ),
     (
         S::TextGenerationModel,
-        "Names Chat tabs from their first message, apart from the Session's own model.",
+        msg("settings-rows-labels-text-generation-model-description"),
     ),
     (
         S::TitleInstructions,
-        "Added to the prompt for every new Chat tab's title.",
+        msg("settings-rows-labels-title-instructions-description"),
     ),
     (
         S::RenameWorkspaceOnBranch,
-        "Agents may rename them once they know what the work is.",
+        msg("settings-rows-labels-rename-workspace-on-branch-description"),
     ),
     (
         S::CoAuthorEnsemblr,
-        "Adds a Co-authored-by line to agents' commits.",
+        msg("settings-rows-labels-co-author-ensemblr-description"),
     ),
     (
         S::IncreaseContrast,
-        "Stronger borders and text, and opaque chrome without blur.",
+        msg("settings-rows-labels-increase-contrast-description"),
     ),
-    (S::ReduceMotion, "Stops the working marks and fades."),
+    (
+        S::ReduceMotion,
+        msg("settings-rows-labels-reduce-motion-description"),
+    ),
     (
         S::AccessibleColors,
-        "Only the status and diff colours change; shapes stay.",
+        msg("settings-rows-labels-accessible-colors-description"),
     ),
     (
         S::LoadImagesFromWeb,
-        "Shows the pictures an answer links to over https. Off, each waits for Load image.",
+        msg("settings-rows-labels-load-images-from-web-description"),
     ),
     (
         S::CodeLigatures,
-        "Joins characters such as -> and != in code.",
+        msg("settings-rows-labels-code-ligatures-description"),
     ),
     (
         S::TerminalScrollbackMb,
-        "How much output each terminal keeps, in MB.",
+        msg("settings-rows-labels-terminal-scrollback-mb-description"),
     ),
     (
         S::QueueNiceness,
-        "From 0, the computer's usual priority, to 19, the lowest.",
+        msg("settings-rows-labels-queue-niceness-description"),
     ),
-    (S::QueueExtraPatterns, "One command pattern a line."),
-    (S::QueueExemptPatterns, "One command pattern a line."),
+    (
+        S::QueueExtraPatterns,
+        msg("settings-rows-labels-queue-extra-patterns-description"),
+    ),
+    (
+        S::QueueExemptPatterns,
+        msg("settings-rows-labels-queue-exempt-patterns-description"),
+    ),
     (
         S::AutoRunAfterSetup,
-        "A Workspace's Run scripts start once its setup finishes.",
+        msg("settings-rows-labels-auto-run-after-setup-description"),
     ),
     (
         S::DeveloperMode,
-        "Diagnostics also shows the protocol, raw checks and the log.",
+        msg("settings-rows-labels-developer-mode-description"),
     ),
     (
         S::DictationEnabled,
-        "The microphone in the composer. Speech is turned into text on this computer.",
+        msg("settings-rows-labels-dictation-enabled-description"),
     ),
     (
         S::OnboardingCompletedAt,
-        "Run it again any time. It changes nothing you set.",
+        msg("settings-rows-labels-onboarding-completed-at-description"),
     ),
 ];
 
@@ -177,5 +323,5 @@ pub(crate) fn description(id: S) -> Option<&'static str> {
     DESCRIPTIONS
         .iter()
         .find(|(setting, _)| *setting == id)
-        .map(|(_, line)| *line)
+        .map(|(_, line)| line.get())
 }

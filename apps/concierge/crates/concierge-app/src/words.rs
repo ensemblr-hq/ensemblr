@@ -4,7 +4,7 @@
 //! or [`tr_with`].
 
 ensemblr_lang::catalogue!(
-    languages: ["en"],
+    languages: ["en", "de", "es", "fr", "it", "ru", "el", "ja", "ko", "zh-Hans", "zh-Hant"],
     files: [
         "access",
         "account",

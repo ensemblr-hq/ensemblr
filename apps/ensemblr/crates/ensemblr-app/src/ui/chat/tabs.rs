@@ -252,7 +252,7 @@ impl TabStrip {
                 let branching = matches!(key, TabKey::Draft(draft)
                     if app.chat().is_branching(tabs.workspace(), *draft));
                 let label = if branching {
-                    words::BRANCHING.to_owned()
+                    words::BRANCHING.to_string()
                 } else {
                     words::label(summary).to_owned()
                 };

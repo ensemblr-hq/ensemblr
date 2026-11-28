@@ -55,6 +55,7 @@ mod desktop;
 mod hotkey;
 #[cfg(target_os = "linux")]
 mod install;
+mod language;
 mod latency;
 mod launch;
 #[cfg(target_os = "linux")]

@@ -83,7 +83,10 @@ fn listed_files(folder: &Path, files: &[&str]) -> Vec<String> {
         .flatten()
         .map(|entry| entry.path())
         .filter(|path| path.extension().is_some_and(|extension| extension == "ftl"))
-        .filter_map(|path| path.file_stem().map(|stem| stem.to_string_lossy().into_owned()))
+        .filter_map(|path| {
+            path.file_stem()
+                .map(|stem| stem.to_string_lossy().into_owned())
+        })
         .collect();
     let listed: BTreeSet<String> = files.iter().map(|file| (*file).to_owned()).collect();
     let shown = folder.display();
@@ -98,7 +101,11 @@ fn listed_files(folder: &Path, files: &[&str]) -> Vec<String> {
 
 /// `folder`'s messages by id, with what doesn't parse or repeats an id in
 /// `problems`.
-fn messages(folder: &Path, files: &[&str], problems: &mut Vec<String>) -> BTreeMap<String, Message> {
+fn messages(
+    folder: &Path,
+    files: &[&str],
+    problems: &mut Vec<String>,
+) -> BTreeMap<String, Message> {
     let mut found = BTreeMap::new();
     for file in files {
         let path = folder.join(format!("{file}.ftl"));
@@ -107,7 +114,10 @@ fn messages(folder: &Path, files: &[&str], problems: &mut Vec<String>) -> BTreeM
         };
         let resource = parser::parse(source.as_str()).unwrap_or_else(|(resource, errors)| {
             for error in errors {
-                let line = source[..error.pos.start.min(source.len())].lines().count().max(1);
+                let line = source[..error.pos.start.min(source.len())]
+                    .lines()
+                    .count()
+                    .max(1);
                 problems.push(format!("{}:{line}: {:?}", path.display(), error.kind));
             }
             resource
@@ -238,8 +248,14 @@ fn names_in_code(src: &Path, english: &BTreeMap<String, Message>) -> Vec<String>
             continue;
         };
         for (id, used) in uses(&source) {
-            named.insert(id.to_owned());
             let shown = path.display();
+            let Some(id) = id else {
+                problems.push(format!(
+                    "{shown}: names a message by something other than a literal id"
+                ));
+                continue;
+            };
+            named.insert(id.to_owned());
             match english.get(id) {
                 None => problems.push(format!("{shown}: names `{id}`, which English doesn't have")),
                 Some(message) if used == Use::Plain && !message.variables.is_empty() => {
@@ -254,7 +270,10 @@ fn names_in_code(src: &Path, english: &BTreeMap<String, Message>) -> Vec<String>
     }
     for (id, message) in english {
         if !named.contains(id) {
-            problems.push(format!("en/{}.ftl: `{id}` isn't named anywhere in the code", message.file));
+            problems.push(format!(
+                "en/{}.ftl: `{id}` isn't named anywhere in the code",
+                message.file
+            ));
         }
     }
     problems
@@ -277,9 +296,15 @@ fn rust_files(folder: &Path) -> Vec<PathBuf> {
     found
 }
 
-/// Every message `source` names by a literal id, with how.
-fn uses(source: &str) -> Vec<(&str, Use)> {
-    let calls = [("msg(\"", Use::Plain), ("tr(\"", Use::Plain), ("tr_with(\"", Use::WithArgs)];
+/// Every message `source` names, with how: its literal id, which may sit
+/// on the line after the call's parenthesis, as rustfmt puts a long one, or
+/// `None` where the call names it by anything but a literal.
+fn uses(source: &str) -> Vec<(Option<&str>, Use)> {
+    let calls = [
+        ("msg(", Use::Plain),
+        ("tr(", Use::Plain),
+        ("tr_with(", Use::WithArgs),
+    ];
     let mut found = Vec::new();
     for (call, used) in calls {
         let mut rest = source;
@@ -290,9 +315,11 @@ fn uses(source: &str) -> Vec<(&str, Use)> {
             if before.is_some_and(|ch| ch.is_alphanumeric() || ch == '_') {
                 continue;
             }
-            if let Some(end) = after.find('"') {
-                found.push((&after[..end], used));
-            }
+            let id = after
+                .trim_start()
+                .strip_prefix('"')
+                .and_then(|literal| literal.find('"').map(|end| &literal[..end]));
+            found.push((id, used));
         }
     }
     found
@@ -308,17 +335,24 @@ mod tests {
             const DONE: Msg = msg("board-done");
             let a = tr("board-empty");
             let b = tr_with("board-count", &[("n", n.into())]);
+            let long = tr_with(
+                "board-count-long",
+                &[("n", n.into())],
+            );
             let c = not_tr("other");
             let d = format!("{x}");
+            let e = tr(name);
         "#;
         let mut found = uses(source);
         found.sort_by_key(|(id, _)| *id);
         assert_eq!(
             found,
             [
-                ("board-count", Use::WithArgs),
-                ("board-done", Use::Plain),
-                ("board-empty", Use::Plain),
+                (None, Use::Plain),
+                (Some("board-count"), Use::WithArgs),
+                (Some("board-count-long"), Use::WithArgs),
+                (Some("board-done"), Use::Plain),
+                (Some("board-empty"), Use::Plain),
             ]
         );
     }

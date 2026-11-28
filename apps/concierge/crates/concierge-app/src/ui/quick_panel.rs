@@ -7,6 +7,7 @@
 //! the Main window's composer.
 
 use concierge_core::Harness;
+use ensemblr_lang::Msg;
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::parts::SmallText as _;
 use ensemblr_ui::tooltip::Tipped as _;
@@ -38,6 +39,7 @@ use crate::ui::parts::{brand, brand_mark};
 use crate::ui::paste::PasteCatcher;
 use crate::ui::question::{Placement, QuestionCard};
 use crate::ui::window_frame;
+use crate::words::{msg, tr, tr_with};
 
 /// How far the mark sits below the top of the field, so it centres on the
 /// field's first line of text.
@@ -322,9 +324,9 @@ impl QuickPanel {
                     .icon(account_icon(current))
                     .label(crate::model::placement::short_name(&accounts.name(current)))
                     .max_w(px(CHIP_MAX_WIDTH))
-                    .tip(format!(
-                        "Where this Chat syncs. Click for {}.",
-                        accounts.name(next)
+                    .tip(tr_with(
+                        "composer-quick-account-tip",
+                        &[("account", accounts.name(next).into())],
                     ))
                     .on_click(move |_, _, cx| {
                         panel.update(cx, |state, cx| state.pick_account(next, cx));
@@ -528,13 +530,13 @@ fn setup_line(cx: &Context<'_, QuickPanel>) -> impl IntoElement {
             div()
                 .flex_1()
                 .min_w_0()
-                .child("Concierge isn't set up yet."),
+                .child(tr("composer-quick-setup-missing")),
         )
         .child(
             Button::new("quick-open-setup")
                 .dense()
                 .outline()
-                .label("Open Concierge")
+                .label(tr("composer-quick-setup-open"))
                 .on_click(cx.listener(|_, _, _, cx| cx.emit(PopOut))),
         )
 }
@@ -574,7 +576,11 @@ impl Render for QuickPanel {
                     .child(Textarea::new(&self.composer).appearance(false)),
             )
             .when(has_chat, |row| {
-                row.child(pop_out_button("quick-pop-out", "Pop out", cx))
+                row.child(pop_out_button(
+                    "quick-pop-out",
+                    msg("composer-quick-pop-out"),
+                    cx,
+                ))
             })
             .children(harness_picker)
             .children(account_picker);
@@ -647,16 +653,12 @@ impl Render for QuickPanel {
     }
 }
 
-fn pop_out_button(
-    id: &'static str,
-    label: &'static str,
-    cx: &Context<'_, QuickPanel>,
-) -> impl IntoElement {
+fn pop_out_button(id: &'static str, label: Msg, cx: &Context<'_, QuickPanel>) -> impl IntoElement {
     Button::new(id)
         .dense()
         .outline()
         .icon(IconName::ExternalLink)
-        .label(label)
+        .label(label.get())
         .on_click(cx.listener(|this, _, _, cx| this.pop_out(cx)))
 }
 

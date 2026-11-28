@@ -9,6 +9,7 @@ use gpui::{AnyElement, App, Entity, EntityId};
 
 use crate::model::dictation::Recovery;
 use crate::state::dictation::{DictationModel, Phase};
+use crate::words::tr;
 
 impl voice::Source for DictationModel {
     fn hidden(&self) -> bool {
@@ -80,8 +81,8 @@ fn voice_of(phase: &Phase) -> Voice {
             message: message.clone().into(),
             notice: *recovery == Recovery::Notice,
             retry: match recovery {
-                Recovery::Retry => Some("Try again"),
-                Recovery::Redownload => Some("Download again"),
+                Recovery::Retry => Some(tr("composer-voice-retry")),
+                Recovery::Redownload => Some(tr("composer-voice-redownload")),
                 Recovery::Download
                 | Recovery::Notice
                 | Recovery::Wait

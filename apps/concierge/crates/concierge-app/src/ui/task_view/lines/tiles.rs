@@ -16,6 +16,7 @@ use crate::model::rows::{OutputFile, tally};
 use crate::state::previews::{Content, Preview};
 use crate::ui::parts::{file_glyph_of, file_name};
 use crate::ui::task_view::TaskView;
+use crate::words::{tr, tr_with};
 
 /// The Outputs of the turn whose first item is `turn`, the history's row
 /// `index`; `all` when the user showed them all.
@@ -88,8 +89,8 @@ fn tile(file: &OutputFile, preview: Option<&Preview>, machine: Option<&str>) -> 
         preview.map_or(Found::Pending, |preview| preview.found)
     };
     let detail = match machine {
-        Some(machine) => format!("On {machine}"),
-        None if picture && file.gone => "Missing".to_owned(),
+        Some(machine) => tr_with("timeline-output-on-machine", &[("machine", machine.into())]),
+        None if picture && file.gone => tr("timeline-file-missing").to_owned(),
         None if picture => verb(file.change).to_owned(),
         None => file_line(&file.path, Some(file.change), found),
     };
@@ -105,7 +106,13 @@ fn tile(file: &OutputFile, preview: Option<&Preview>, machine: Option<&str>) -> 
         }
     };
     let tooltip = match machine {
-        Some(machine) => format!("On {machine}: {}", file.path.display()),
+        Some(machine) => tr_with(
+            "timeline-output-on-machine-path",
+            &[
+                ("machine", machine.into()),
+                ("path", file.path.display().to_string().into()),
+            ],
+        ),
         None => file.path.display().to_string(),
     };
     FileTile {
@@ -157,9 +164,9 @@ const fn change_of(change: OutputChange) -> TileChange {
 }
 
 /// What the Task did to a file, in a word.
-const fn verb(change: OutputChange) -> &'static str {
+fn verb(change: OutputChange) -> &'static str {
     match change {
-        OutputChange::Created => "Created",
-        OutputChange::Changed => "Changed",
+        OutputChange::Created => tr("timeline-file-created"),
+        OutputChange::Changed => tr("timeline-file-changed"),
     }
 }

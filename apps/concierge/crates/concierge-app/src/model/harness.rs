@@ -6,6 +6,8 @@
 use concierge_client::{ClaudeCheck, ClaudeStatus, HarnessCheck, HarnessStatus};
 use concierge_core::Harness;
 
+use crate::words::tr_with;
+
 /// What the model picker shows beyond the Task's own `claude`: each
 /// installed Harness's models as it last offered them, and the starred
 /// models, `<harness word>/<model>` (ADR 0144).
@@ -108,65 +110,86 @@ pub(crate) fn next_harness(current: Harness, offered: &[Harness]) -> Harness {
 /// What a Task view says above the composer when this Machine doesn't have
 /// the Task's Harness: the history reads, but nothing can be sent.
 pub(crate) fn missing_line(harness: Harness) -> String {
-    format!(
-        "This Task runs on {harness}, which isn't installed on this computer. \
-         Install {harness} to continue it here."
+    tr_with(
+        "main-window-harness-missing",
+        &[("harness", harness.to_string().into())],
     )
 }
 
 /// The line under a Harness in a picker.
 pub(crate) fn pick_detail(harness: Harness) -> String {
-    format!("Runs the {} command on this computer.", harness.program())
+    tr_with(
+        "main-window-harness-pick-detail",
+        &[("program", harness.program().into())],
+    )
 }
 
 /// How the history names a Harness's own pick of a model or thinking
 /// level: "Codex's default".
 pub(crate) fn default_name(harness: Harness) -> String {
-    format!("{harness}'s default")
+    tr_with(
+        "main-window-harness-default",
+        &[("harness", harness.to_string().into())],
+    )
 }
 
 /// The composer's placeholder: "Ask Codex anything…".
 pub(crate) fn ask_anything(harness: Harness) -> String {
-    format!("Ask {} anything…", harness.agent())
+    tr_with(
+        "main-window-harness-ask-anything",
+        &[("agent", harness.agent().into())],
+    )
 }
 
 /// The question card's note field: "Add a note for Codex".
 pub(crate) fn note_placeholder(harness: Harness) -> String {
-    format!("Add a note for {}", harness.agent())
+    tr_with(
+        "main-window-harness-note-placeholder",
+        &[("agent", harness.agent().into())],
+    )
 }
 
 /// The welcome line, for the Harness a new Task would start on, Claude
 /// until the daemon has said.
 pub(crate) fn welcome_question(harness: Option<Harness>) -> String {
-    format!(
-        "What should {} work on?",
-        harness.unwrap_or(Harness::ClaudeCode).agent()
+    tr_with(
+        "main-window-harness-welcome-question",
+        &[(
+            "agent",
+            harness.unwrap_or(Harness::ClaudeCode).agent().into(),
+        )],
     )
 }
 
 /// The Connectors button's tooltip: "2 Connectors this Task's Codex can use".
 pub(crate) fn connectors_tooltip(count: &str, harness: Harness) -> String {
-    format!("{count} this Task's {} can use", harness.agent())
+    tr_with(
+        "main-window-harness-connectors-tooltip",
+        &[("count", count.into()), ("agent", harness.agent().into())],
+    )
 }
 
 /// The Outputs panel's Work files heading tooltip.
 pub(crate) fn work_files_tooltip(harness: Harness) -> String {
-    format!(
-        "Files {} kept for itself, such as snapshots and logs",
-        harness.agent()
+    tr_with(
+        "main-window-harness-work-files-tooltip",
+        &[("agent", harness.agent().into())],
     )
 }
 
 /// The tooltip of "Send without it" in the Composer's strip.
 pub(crate) fn wont_reach_folder(harness: Harness) -> String {
-    format!("{} won't reach the Folder in this message", harness.agent())
+    tr_with(
+        "main-window-harness-wont-reach-folder",
+        &[("agent", harness.agent().into())],
+    )
 }
 
 /// The tooltip of "Send without it" under a message the daemon refused.
 pub(crate) fn wont_reach_unmapped(harness: Harness) -> String {
-    format!(
-        "{} won't reach the Folders this Machine hasn't mapped",
-        harness.agent()
+    tr_with(
+        "main-window-harness-wont-reach-unmapped",
+        &[("agent", harness.agent().into())],
     )
 }
 

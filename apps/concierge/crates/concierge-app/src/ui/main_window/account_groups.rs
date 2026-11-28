@@ -22,6 +22,7 @@ use crate::model::projects::sidebar;
 use crate::model::selection::Selection;
 use crate::state::app::AppState;
 use crate::ui::composer::account_menu::account_icon;
+use crate::words::{tr, tr_with};
 
 /// Whether the unsaved new Automation shows in this group: the Default
 /// Account's.
@@ -162,7 +163,11 @@ impl MainWindow {
                 })),
             )
             .when(!folded && empty, |column| {
-                column.child(placeholder(IconName::Inbox, "Nothing here yet", cx))
+                column.child(placeholder(
+                    IconName::Inbox,
+                    tr("main-window-nothing-here"),
+                    cx,
+                ))
             })
             .when(
                 !folded && (!group.projects.is_empty() || naming_here),
@@ -214,7 +219,16 @@ fn account_heading(
 ) -> Stateful<gpui::Div> {
     let tooltip: SharedString = host.map_or_else(
         || THIS_MACHINE_DETAIL.into(),
-        |host| format!("{name}\nSyncs through {host}").into(),
+        |host| {
+            tr_with(
+                "main-window-account-syncs-through",
+                &[
+                    ("name", name.as_str().into()),
+                    ("host", host.as_str().into()),
+                ],
+            )
+            .into()
+        },
     );
     h_flex()
         .id(SharedString::from(format!("account-group-{account}")))

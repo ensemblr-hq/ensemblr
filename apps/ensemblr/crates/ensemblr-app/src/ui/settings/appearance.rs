@@ -242,15 +242,15 @@ fn swatches(cx: &App) -> AnyElement {
             Mark::NeedsYou {
                 why: NeedsYou::Approval,
             },
-            words::NEEDS_YOU,
+            words::NEEDS_YOU.get(),
         ))
         .child(mark(
             Mark::Failed {
                 failure: TurnFailure::Refusal,
             },
-            words::FAILED,
+            words::FAILED.get(),
         ))
-        .child(mark(Mark::Finished, words::FINISHED))
+        .child(mark(Mark::Finished, words::FINISHED.get()))
         .child(
             h_flex()
                 .gap_2()

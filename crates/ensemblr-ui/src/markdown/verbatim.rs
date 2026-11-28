@@ -28,6 +28,7 @@ use crate::parts::{DENSE_CONTROL, Dense as _};
 use crate::space::TIGHT;
 use crate::theme::code_look;
 use crate::type_ramp::TypeRamp as _;
+use crate::words::msg;
 
 /// The fewest backticks a Markdown code fence takes.
 const FENCE: usize = 3;
@@ -317,8 +318,12 @@ fn copy_code(
                     IconName::Copy
                 })
                 // Copied says so in words beside its check.
-                .when(copied, |button| button.label("Copied"))
-                .tip(if copied { "Copied" } else { "Copy code" })
+                .when(copied, |button| button.label(msg("ui-markdown-code-copied")))
+                .tip(if copied {
+                    msg("ui-markdown-code-copied")
+                } else {
+                    msg("ui-markdown-code-copy")
+                })
                 .on_click(move |_, _, cx| {
                     cx.write_to_clipboard(ClipboardItem::new_string(code.to_string()));
                     state.update(cx, |state, cx| {

@@ -1,0 +1,104 @@
+## Builder C's words (ADR 0115): the Backlog's and the Workspaces from issues' codes, the Board's issue cards and toolbar, and the new Workspace dialog's Issues tab.
+
+# What `failure` says. Case: no-linked-issue.
+integrations-trackers-failure-no-linked-issue = 此工作區並非從議題建立。
+# What `failure` says. Case: issue-not-taken.
+integrations-trackers-failure-issue-not-taken = 該儲存庫的 [linear] teams 未包含此議題所屬的團隊。請選擇其他儲存庫，或在 .ensemblr/settings.toml 新增此團隊。
+# What `notice` says.
+integrations-trackers-notice-team-key-ambiguous = { $organizations } 都使用團隊代號 { $key }。請在 [linear] teams 中以 ID 指定團隊。
+# The toast after a dismissal.
+integrations-trackers-dismissed = 已從此電腦的待處理欄隱藏議題。
+# The source facet's choices. Case: all.
+integrations-trackers-source-all = 所有議題
+# The source facet's choices. Case: linear.
+# Same as English.
+integrations-trackers-source-linear = Linear
+# The source facet's choices. Case: github.
+# Same as English.
+integrations-trackers-source-github = GitHub
+# The sort's choices. Case: priority.
+integrations-trackers-sort-priority = 優先順序
+# The sort's choices. Case: updated.
+integrations-trackers-sort-updated = 最後更新
+# The Assignee filter with nobody chosen.
+integrations-trackers-anyone = 任何人
+# The Assignee filter's signed-in user.
+integrations-trackers-me = 我
+# The Assignee filter's nobody.
+integrations-trackers-unassigned = 未指派
+# The Assignee menu's heading over the people.
+integrations-trackers-assignee = 受指派人
+# The issue view menu's heading over its sources.
+integrations-trackers-source = 來源
+# The issue view menu's heading over its sorts.
+integrations-trackers-sort-by = 排序方式
+# Refresh, the toolbar's.
+integrations-trackers-refresh = 重新整理議題
+# The toolbar's Refresh tooltip with when the issues were last refreshed. $stamp says it.
+integrations-trackers-refresh-stamped = 重新整理議題 · { $stamp }
+# The stamp before the sources answered once.
+integrations-trackers-never-updated = 尚未更新
+# The freshness stamp: "Updated 4 min ago" while every source answers, "Last fetched 4 min ago" once one fails and the rows are the cache's.
+integrations-trackers-updated-stale = 上次擷取於 { $ago }
+# The freshness stamp: "Updated 4 min ago" while every source answers, "Last fetched 4 min ago" once one fails and the rows are the cache's.
+integrations-trackers-updated-fresh = 更新於 { $ago }
+# One banner: the sources folded, and why they couldn't be read.
+integrations-trackers-banner-sources = { $count } 個來源
+# One banner: the sources folded, and why they couldn't be read. Case: gh-missing.
+integrations-trackers-banner-gh-missing = 無法讀取{ $what }：尚未安裝 gh。顯示上次擷取的議題。
+# One banner: the sources folded, and why they couldn't be read. Case: gh-not-authenticated.
+integrations-trackers-banner-gh-not-authenticated = 無法讀取{ $what }：gh 尚未登入。顯示上次擷取的議題。
+# One banner: the sources folded, and why they couldn't be read. Case: gh-rate-limited.
+integrations-trackers-banner-gh-rate-limited = 無法讀取{ $what }：GitHub 正在限制請求。請稍後再試。目前顯示上次擷取的議題。
+# One banner: the sources folded, and why they couldn't be read. Case: gh-failed.
+integrations-trackers-banner-gh-failed = 無法讀取{ $what }：gh 執行失敗。請查看其記錄。目前顯示上次擷取的議題。
+# One banner: the sources folded, and why they couldn't be read. Case: linear.
+integrations-trackers-banner-linear = 無法讀取{ $what }：Linear 未回應。顯示上次擷取的議題。
+# A priority's name, Linear's scale.
+integrations-trackers-priority-urgent = 緊急
+# A priority's name, Linear's scale.
+integrations-trackers-priority-high = 高
+# A priority's name, Linear's scale.
+integrations-trackers-priority-medium = 中
+# A priority's name, Linear's scale.
+integrations-trackers-priority-low = 低
+# A priority's name, Linear's scale.
+integrations-trackers-priority-no-priority = 未設定優先順序
+# The empty Backlog when no tracker is connected.
+integrations-trackers-no-trackers = 尚無議題。請在設定中連線至 Linear，或新增 GitHub 儲存庫。
+# Where a card's issue comes from: its tracker, then its Linear project, else its team's key, or its GitHub repository's name, short enough to stay whole on a narrow card.
+# Same as English.
+integrations-trackers-origin = { $tracker } · { $place }
+# The card menu's.
+integrations-trackers-open-in-linear = 在 Linear 開啟
+# The card menu's.
+integrations-trackers-open-in-github = 在 GitHub 開啟
+# The card menu's.
+integrations-trackers-create-workspace = 從議題建立工作區…
+# The card menu's.
+integrations-trackers-dismiss = 從待處理欄隱藏
+# A card waiting for its Workspace.
+integrations-trackers-creating = 正在建立工作區…
+# The repository choice's title.
+integrations-trackers-choose-repository = 這個議題屬於哪個儲存庫？
+# The Issues dialog's title.
+integrations-trackers-picker-title = 從議題建立工作區
+# Its search field's placeholder.
+integrations-trackers-picker-search = 搜尋議題
+# Its repository picker's label.
+integrations-trackers-picker-repository = 儲存庫
+# Its button.
+integrations-trackers-picker-create = 建立工作區
+# Its cancel button.
+integrations-trackers-picker-cancel = 取消
+# Its list with nothing in it.
+integrations-trackers-picker-empty = 此儲存庫沒有未結案的議題。
+# Its list when the search matches nothing.
+integrations-trackers-picker-no-match = 沒有符合的議題。
+# Its list with no Project yet.
+integrations-trackers-picker-no-project = 請先開啟專案。
+# How many issues the picker lists.
+integrations-trackers-picker-count = { $count } 個議題
+
+# The chip of a linked issue from a tracker the app has no name for; keep it short.
+integrations-trackers-linked-issue-label = 議題

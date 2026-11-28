@@ -2,59 +2,66 @@
 //! Fleet", Remove and what a Fleet route says when it fails.
 
 use ensemblr_client::{ClientError, Failure, FleetFailure, TunnelFailure};
+use ensemblr_lang::Msg;
 
-pub(crate) const SECTION_TITLE: &str = "Fleet";
-pub(crate) const SECTION_NOTE: &str = "Machines in your Fleet reach each other's Environments without logging in. Each Machine keeps its own key; nothing leaves it.";
+use crate::strings::{msg, tr, tr_with};
 
-pub(crate) const THIS_TITLE: &str = "This Machine";
-pub(crate) const NOT_JOINED: &str = "Not in a Fleet";
-pub(crate) const NOT_JOINED_BODY: &str = "Join from an Environment you reach over SSH with Add to My Fleet. Both Machines get a key and learn each other's addresses.";
-pub(crate) const IN_FLEET: &str = "In the Fleet";
-pub(crate) const FINGERPRINT: &str = "Fingerprint";
+pub(crate) const SECTION_TITLE: Msg = msg("fleet-section-title");
+pub(crate) const SECTION_NOTE: Msg = msg("fleet-section-note");
 
-pub(crate) const LISTEN_TITLE: &str = "Listening";
-pub(crate) const LISTEN_ALL: &str = "Every interface";
-pub(crate) const LISTEN_CHOSEN: &str = "Chosen addresses";
-pub(crate) const LISTEN_OFF: &str = "Off";
-pub(crate) const LISTEN_ALL_NOTE: &str =
-    "Any Machine in the Fleet can connect, on any network this Machine is on.";
-pub(crate) const LISTEN_CHOSEN_NOTE: &str = "Only these addresses accept Fleet connections.";
-pub(crate) const LISTEN_OFF_NOTE: &str =
-    "Nothing connects here. This Machine can still reach the others.";
-pub(crate) const LISTEN_NONE_CHOSEN: &str =
-    "No addresses yet. Pick at least one, or nothing listens.";
-pub(crate) const LISTENING_ON: &str = "Listening on";
+pub(crate) const THIS_TITLE: Msg = msg("fleet-this-title");
+pub(crate) const NOT_JOINED: Msg = msg("fleet-not-joined");
+pub(crate) const NOT_JOINED_BODY: Msg = msg("fleet-not-joined-body");
+pub(crate) const IN_FLEET: Msg = msg("fleet-in-fleet");
+/// This Machine's key `fingerprint`, with its label.
+pub(crate) fn fingerprint(fingerprint: &str) -> String {
+    tr_with("fleet-fingerprint", &[("fingerprint", fingerprint.into())])
+}
+
+pub(crate) const LISTEN_TITLE: Msg = msg("fleet-listen-title");
+pub(crate) const LISTEN_ALL: Msg = msg("fleet-listen-all");
+pub(crate) const LISTEN_CHOSEN: Msg = msg("fleet-listen-chosen");
+pub(crate) const LISTEN_OFF: Msg = msg("fleet-listen-off");
+pub(crate) const LISTEN_ALL_NOTE: Msg = msg("fleet-listen-all-note");
+pub(crate) const LISTEN_CHOSEN_NOTE: Msg = msg("fleet-listen-chosen-note");
+pub(crate) const LISTEN_OFF_NOTE: Msg = msg("fleet-listen-off-note");
+pub(crate) const LISTEN_NONE_CHOSEN: Msg = msg("fleet-listen-none-chosen");
+pub(crate) const LISTENING_ON: Msg = msg("fleet-listening-on");
 /// The disclosure that holds the port and the hostnames.
-pub(crate) const REACH_TITLE: &str = "Port and hostnames";
-pub(crate) const PORT: &str = "Port";
+pub(crate) const REACH_TITLE: Msg = msg("fleet-reach-title");
+pub(crate) const PORT: Msg = msg("fleet-port");
+
+/// A port the user typed that is no port number.
+pub(crate) const PORT_PROBLEM: Msg = msg("fleet-port-problem");
 
 /// The port field while it is empty: the Channel picks one.
-pub(crate) const PORT_PLACEHOLDER: &str = "Default";
+pub(crate) const PORT_PLACEHOLDER: Msg = msg("fleet-port-placeholder");
 
-pub(crate) const HOSTNAMES_TITLE: &str = "Hostnames";
-pub(crate) const HOSTNAMES_NOTE: &str =
-    "Names other Machines can try when an address changes, such as a name from DNS or a tailnet.";
-pub(crate) const HOSTNAME_PLACEHOLDER: &str = "mac-studio.tailnet.ts.net";
-pub(crate) const HOSTNAME_ADD: &str = "Add";
-pub(crate) const HOSTNAME_REMOVE_TIP: &str = "Remove this hostname";
-pub(crate) const HOSTNAMES_NONE: &str = "No hostnames added.";
+pub(crate) const HOSTNAMES_TITLE: Msg = msg("fleet-hostnames-title");
+pub(crate) const HOSTNAMES_NOTE: Msg = msg("fleet-hostnames-note");
+pub(crate) const HOSTNAME_PLACEHOLDER: Msg = msg("fleet-hostname-placeholder");
+pub(crate) const HOSTNAME_ADD: Msg = msg("fleet-hostname-add");
+pub(crate) const HOSTNAME_REMOVE_TIP: Msg = msg("fleet-hostname-remove-tip");
+pub(crate) const HOSTNAMES_NONE: Msg = msg("fleet-hostnames-none");
 
-pub(crate) const MEMBERS_TITLE: &str = "Members";
-pub(crate) const MEMBERS_NONE: &str = "No other Machines yet.";
-pub(crate) const MEMBER_YOU: &str = "This Machine";
-pub(crate) const MEMBER_REACHABLE: &str = "Reachable";
-pub(crate) const MEMBER_UNREACHABLE: &str = "Not reachable";
-pub(crate) const MEMBER_CHECKING: &str = "Checking";
-pub(crate) const ADDED_BY: &str = "Added by";
+pub(crate) const MEMBERS_TITLE: Msg = msg("fleet-members-title");
+pub(crate) const MEMBERS_NONE: Msg = msg("fleet-members-none");
+pub(crate) const MEMBER_YOU: Msg = msg("fleet-member-you");
+pub(crate) const MEMBER_REACHABLE: Msg = msg("fleet-member-reachable");
+pub(crate) const MEMBER_UNREACHABLE: Msg = msg("fleet-member-unreachable");
+pub(crate) const MEMBER_CHECKING: Msg = msg("fleet-member-checking");
+/// Which Machine, `name`, added a member.
+pub(crate) fn added_by(name: &str) -> String {
+    tr_with("fleet-added-by", &[("name", name.into())])
+}
 /// A member's ⋯ button: its tooltip.
-pub(crate) const MORE: &str = "More actions";
+pub(crate) const MORE: Msg = msg("fleet-more");
 
-pub(crate) const ADD_TO_FLEET: &str = "Add to My Fleet";
-pub(crate) const ADD_MAC_NOTE: &str = "The first time, macOS asks whether to allow incoming connections. Allow it, or the other Machines can't reach this one.";
-pub(crate) const ADDING: &str = "Adding";
-pub(crate) const ADD_TIP: &str =
-    "Both Machines join the Fleet, and each learns how to reach the other.";
-pub(crate) const ADD_FAILED: &str = "Couldn't add it to the Fleet.";
+pub(crate) const ADD_TO_FLEET: Msg = msg("fleet-add-to-fleet");
+pub(crate) const ADD_MAC_NOTE: Msg = msg("fleet-add-mac-note");
+pub(crate) const ADDING: Msg = msg("fleet-adding");
+pub(crate) const ADD_TIP: Msg = msg("fleet-add-tip");
+pub(crate) const ADD_FAILED: Msg = msg("fleet-add-failed");
 
 /// Why "Add to My Fleet" failed. A keyring that can't keep `machine`'s key,
 /// as on a computer reached over SSH with nobody signed in, has a way out
@@ -65,69 +72,79 @@ pub(crate) fn add_failed(machine: &str, here: bool, error: &ClientError) -> Stri
         error,
         ClientError::Daemon(Failure::Fleet(FleetFailure::Keyring { .. }))
     ) {
-        return format!("{ADD_FAILED} {}", super::failures::of(error));
+        return tr_with(
+            "fleet-add-failed-reason",
+            &[("reason", super::failures::of(error).into())],
+        );
     }
     if here {
-        format!(
-            "{machine} has no keyring that can keep its Fleet key. Open Settings, \
-             Integrations and choose {}, then add it again.",
-            super::integrations::secrets::ACCEPT_WEAK
+        tr_with(
+            "fleet-add-no-keyring-here",
+            &[
+                ("machine", machine.into()),
+                ("choice", super::integrations::secrets::ACCEPT_WEAK.into()),
+            ],
         )
     } else {
-        format!(
-            "{machine} has no keyring that can keep its Fleet key. On {machine}, run \
-             `ensemblr secrets use-file-store`, then add it again."
-        )
+        tr_with("fleet-add-no-keyring-there", &[("machine", machine.into())])
     }
 }
-pub(crate) const REMOVED_FROM_FLEET: &str = "Removed from the Fleet";
-pub(crate) const NOT_ADMITTED: &str = "Not in this Fleet any more";
-pub(crate) const REMOVE_FAILED: &str = "Couldn't remove it from the Fleet. Try again.";
-pub(crate) const SAVE_FAILED: &str = "Couldn't save that. Try again.";
-pub(crate) const CANCEL: &str = "Cancel";
-pub(crate) const REMOVE_OK: &str = "Remove from Fleet";
+pub(crate) const REMOVED_FROM_FLEET: Msg = msg("fleet-removed-from-fleet");
+pub(crate) const NOT_ADMITTED: Msg = msg("fleet-not-admitted");
+pub(crate) const REMOVE_FAILED: Msg = msg("fleet-remove-failed");
+pub(crate) const SAVE_FAILED: Msg = msg("fleet-save-failed");
+pub(crate) const CANCEL: Msg = msg("fleet-cancel");
+pub(crate) const REMOVE_OK: Msg = msg("fleet-remove-ok");
 
-pub(crate) const MENU_ADD: &str = "Add to My Fleet";
-pub(crate) const MENU_REMOVE: &str = "Remove from Fleet…";
-pub(crate) const MENU_SETTINGS: &str = "Fleet…";
+pub(crate) const MENU_ADD: Msg = msg("fleet-menu-add");
+pub(crate) const MENU_REMOVE: Msg = msg("fleet-menu-remove");
+pub(crate) const MENU_SETTINGS: Msg = msg("fleet-menu-settings");
 
-pub(crate) const ROUTE_FLEET: &str = "Through your Fleet";
+pub(crate) const ROUTE_FLEET: Msg = msg("fleet-route-fleet");
 
 /// The route line of an entry with both routes.
 pub(crate) fn route_fleet_or_ssh(ssh: &str) -> String {
-    format!("Through your Fleet, or {ssh}")
+    tr_with("fleet-route-fleet-or-ssh", &[("ssh", ssh.into())])
 }
 
 /// The dialog's title.
 pub(crate) fn remove_title(name: &str) -> String {
-    format!("Remove {name} from the Fleet?")
+    tr_with("fleet-remove-title", &[("name", name.into())])
 }
 
 /// The dialog's body: what removing means, and whom it takes along.
 pub(crate) fn remove_body(name: &str, added: &[String]) -> String {
-    let base = format!("{name} can't reach any Environment here again until it joins anew.");
     if added.is_empty() {
-        return base;
+        return tr_with("fleet-remove-body", &[("name", name.into())]);
     }
-    format!(
-        "{base} It added {}. They stay, and the Fleet still counts them.",
-        added.join(", ")
+    tr_with(
+        "fleet-remove-body-added",
+        &[("name", name.into()), ("added", added.join(", ").into())],
     )
 }
 
 /// Why a Fleet route failed, in a sentence.
 pub(crate) fn tunnel_failure(failure: &TunnelFailure, name: &str) -> String {
     match failure {
-        TunnelFailure::NotJoined => "This Machine isn't in a Fleet yet.".to_owned(),
-        TunnelFailure::Unreachable { tried } => {
-            format!("Nothing answered for {name} at {}.", tried.join(", "))
-        }
-        TunnelFailure::NotAdmitted => NOT_ADMITTED.to_owned(),
+        TunnelFailure::NotJoined => tr("fleet-tunnel-not-joined").to_owned(),
+        TunnelFailure::Unreachable { tried } => tr_with(
+            "fleet-tunnel-unreachable",
+            &[("name", name.into()), ("tried", tried.join(", ").into())],
+        ),
+        TunnelFailure::NotAdmitted => NOT_ADMITTED.get().to_owned(),
         TunnelFailure::FleetVersion { ours, theirs } => {
-            let older = if theirs < ours { name } else { "this Machine" };
-            format!("{older} needs an update: it speaks Fleet version {theirs}, this side {ours}.")
+            let args = [
+                ("name", name.into()),
+                ("theirs", (*theirs).into()),
+                ("ours", (*ours).into()),
+            ];
+            if theirs < ours {
+                tr_with("fleet-tunnel-version-theirs", &args)
+            } else {
+                tr_with("fleet-tunnel-version-ours", &args)
+            }
         }
-        TunnelFailure::Timeout => format!("{name} took too long to answer."),
+        TunnelFailure::Timeout => tr_with("fleet-tunnel-timeout", &[("name", name.into())]),
     }
 }
 
@@ -152,6 +169,6 @@ mod tests {
     #[test]
     fn another_failure_keeps_the_plain_headline() {
         let said = add_failed("bigTasty", false, &ClientError::Disconnected);
-        assert!(said.starts_with(super::ADD_FAILED), "{said}");
+        assert!(said.starts_with(super::ADD_FAILED.get()), "{said}");
     }
 }

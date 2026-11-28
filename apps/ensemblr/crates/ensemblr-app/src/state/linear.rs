@@ -190,7 +190,7 @@ impl AppState {
                 url: url.clone(),
             }),
             Tracker::Other => Some(LinkedIssue::Web {
-                label: "Issue".to_owned(),
+                label: integrations::trackers::LINKED_ISSUE_LABEL.to_string(),
                 title: title.clone(),
                 url: url.clone(),
             }),

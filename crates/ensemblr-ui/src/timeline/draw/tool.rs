@@ -18,6 +18,7 @@ use crate::timeline::actions::FilePlace;
 use crate::timeline::model::{CallState, ChatTab, Id, RichResult, ToolCall, ToolKind};
 use crate::timeline::preset::{RichResults, ToolLine};
 use crate::timeline::words;
+use crate::words::msg;
 
 /// The line of `call`, and once opened what it opens to.
 pub(super) fn call(column: &Column, id: &Id, call: &ToolCall, cx: &mut App) -> AnyElement {
@@ -202,10 +203,10 @@ fn end(column: &Column, call: &ToolCall, cx: &App) -> Div {
         // Stopped and refused say so in words, so the mark isn't read alone.
         CallState::Stopped => row
             .children(frame::state_mark(&call.state, cx))
-            .child(frame::label("Stopped", cx)),
+            .child(frame::label(msg("ui-timeline-draw-stopped"), cx)),
         CallState::Refused => row
             .children(frame::state_mark(&call.state, cx))
-            .child(frame::label("Refused", cx)),
+            .child(frame::label(msg("ui-timeline-draw-refused"), cx)),
         state => row
             .children(frame::state_mark(state, cx))
             .children(duration),

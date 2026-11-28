@@ -1,0 +1,226 @@
+## The merge and discard dialogs, and what a merge did.
+
+# The summary's labels.
+review-dialogs-checks = Проверки
+
+# Unresolved comments.
+review-dialogs-comments = Комментарии
+
+# Open todos.
+review-dialogs-todos = Список дел
+
+# What follows.
+review-dialogs-after = После merge
+
+# The branches.
+review-dialogs-branch = Ветка
+
+# Deleting a comment.
+review-dialogs-delete-comment-title = Удалить этот комментарий?
+
+# What goes with it.
+review-dialogs-delete-comment-body = Ответы на него тоже будут удалены. Это нельзя отменить.
+
+# How.
+review-dialogs-method = Способ
+
+# The card's step.
+review-dialogs-card-done = Карточка перейдёт в «Готово».
+
+# The override, with its warning.
+review-dialogs-override = Всё равно выполнить merge; GitHub может отказать
+
+# The buttons.
+review-dialogs-cancel = Отмена
+
+# Merge.
+# Same as English.
+review-dialogs-merge = Merge
+
+# While it merges.
+review-dialogs-merging = Выполняется merge…
+
+# The discard confirm while the discard runs.
+review-dialogs-discarding = Отмена изменений…
+
+# The summary is on its way.
+review-dialogs-preparing = Спрашиваем GitHub, что сделает merge…
+
+# The discard dialog's title once it couldn't ask: the daemon is gone.
+review-dialogs-discard-failed = Не удалось отменить изменения
+
+# The merge dialog's title once its summary couldn't be made.
+review-dialogs-merge-failed = Не удалось подготовить merge
+
+# The same, leading the reason under Merge… in Checks.
+review-dialogs-merge-failed-line = Не удалось подготовить merge.
+
+# The files changed between the preview and the confirm.
+review-dialogs-stale = Файлы изменились с момента открытия. Вот что отмена сделает сейчас.
+
+# The merge dialog's title. $number is the pull request's number.
+# Same as English.
+review-dialogs-merge-title = Merge pull request #{ $number }
+
+# A merge method in the dialog: squash the commits into one.
+# Same as English.
+review-dialogs-method-squash = Squash
+
+# A merge method in the dialog: a merge commit.
+review-dialogs-method-merge = Merge-коммит
+
+# A merge method in the dialog: rebase.
+# Same as English.
+review-dialogs-method-rebase = Rebase
+
+# The merge summary's Comments row when no comment is unresolved.
+review-dialogs-comments-none = Нерешённых нет
+
+# The merge summary's Comments row. $count is the number of unresolved comments.
+review-dialogs-comments-count = Нерешённых: { $count }
+
+# The merge summary's Todos row when every todo is done.
+review-dialogs-todos-none = Всё выполнено
+
+# The merge summary's Todos row. $count is the number of open todos.
+review-dialogs-todos-count = Осталось выполнить: { $count }
+
+# Why a pull request can't merge: it is a draft.
+review-dialogs-blocker-draft = Это черновик. Сначала отметьте его готовым.
+
+# Why a pull request can't merge: checks fail. $names is a comma-separated list of check names.
+review-dialogs-blocker-checks-failing = Не проходят: { $names }.
+
+# Why a pull request can't merge: checks are still running. $count is how many.
+review-dialogs-blocker-checks-pending = { $count ->
+    [one] { $count } проверка ещё выполняется.
+    [few] { $count } проверки ещё выполняются.
+    [many] { $count } проверок ещё выполняются.
+   *[other] { $count } проверки ещё выполняются.
+}
+
+# Why a pull request can't merge: it conflicts with its base.
+review-dialogs-blocker-conflicts = Он конфликтует с базой; GitHub не выполнит merge.
+
+# Why a pull request can't merge: it isn't open.
+review-dialogs-blocker-not-open = Он не открыт.
+
+# A line in the merge summary: the issue the pull request closes. $url is the issue's address.
+review-dialogs-closes = Закрывает { $url }.
+
+# The merge summary on the local base branch: it will be fast-forwarded. $base is the branch name.
+review-dialogs-base-fast-forward = Локальная { $base } будет перемотана вперёд (fast-forward).
+
+# The merge summary on the local base branch: already up to date. $base is the branch name.
+review-dialogs-base-up-to-date = Локальная { $base } уже актуальна.
+
+# The merge summary on the local base branch: it has its own commits. $base is the branch name.
+review-dialogs-base-diverged = В локальной { $base } есть собственные коммиты; её не трогают.
+
+# The merge summary on the local base branch: checked out in another worktree. $base is the branch name.
+review-dialogs-base-checked-out-elsewhere = Локальная { $base } открыта в другом worktree; её не трогают.
+
+# The merge summary on the local base branch: the setting is off. $base is the branch name.
+review-dialogs-base-disabled = Локальная { $base } остаётся как есть (настройки).
+
+# The merge summary on the local base branch: it has no upstream. $base is the branch name.
+review-dialogs-base-no-upstream = У локальной { $base } нет upstream, за которым можно следовать.
+
+# The merge summary on the local base branch: not known until the merge. $base is the branch name.
+review-dialogs-base-unknown = Сможет ли локальная { $base } догнать, станет ясно после merge.
+
+# The merge dialog's line, and a toast sentence: the Workspace is archived.
+review-dialogs-archive-yes = Рабочее пространство будет заархивировано.
+
+# The merge dialog's line: the Workspace stays open.
+review-dialogs-archive-no = Рабочее пространство останется открытым.
+
+# A toast: the pull request joined the merge queue. $number is its number.
+review-dialogs-merged-queued = Pull request #{ $number } встал в очередь merge. Остальное произойдёт после merge.
+
+# The first sentence of the toast after a merge. $number is the pull request's number. Later sentences are appended after a space.
+review-dialogs-merged = Выполнен merge #{ $number }.
+
+# A sentence in the post-merge toast: the linked issue was closed.
+review-dialogs-issue-closed = Его задача закрыта.
+
+# A sentence in the post-merge toast: the linked issue was already done.
+review-dialogs-issue-already-done = Его задача уже была выполнена.
+
+# A sentence in the post-merge toast: the Linear issue closes after Linear is connected.
+review-dialogs-issue-deferred = Его задача в Linear закроется после подключения Linear.
+
+# A sentence in the post-merge toast: the issue couldn't be closed.
+review-dialogs-issue-failed = Его задачу не удалось закрыть; причина в логе Ensemblr.
+
+# A sentence in the post-merge toast: the local base was fast-forwarded.
+review-dialogs-local-base-fast-forwarded = Локальная база перемотана вперёд.
+
+# A sentence in the post-merge toast: the local base has its own commits.
+review-dialogs-local-base-diverged = В локальной базе есть собственные коммиты, поэтому её не трогали.
+
+# A sentence in the post-merge toast: the base's checkout has changes.
+review-dialogs-local-base-blocked = Локальную базу не удалось перемотать: в её рабочей копии есть изменения.
+
+# A sentence in the post-merge toast: the base is checked out elsewhere.
+review-dialogs-local-base-elsewhere = Локальная база открыта в другом месте, поэтому её не трогали.
+
+# A sentence in the post-merge toast: the base couldn't be updated.
+review-dialogs-local-base-unavailable = Локальную базу не удалось обновить; причина в логе Ensemblr.
+
+# A sentence in the post-merge toast: the base has no upstream.
+review-dialogs-local-base-no-upstream = У локальной базы нет upstream, за которым можно следовать.
+
+# The discard dialog's title for every uncommitted change.
+review-dialogs-discard-title-all = Отменить все изменения без коммита?
+
+# The discard dialog's title for one file. $file is its path.
+review-dialogs-discard-title-file = Отменить изменения в { $file }?
+
+# The discard dialog's body when there is nothing to discard.
+review-dialogs-discard-body-nothing = Отменять нечего.
+
+# The discard dialog's body: tracked files go back to the last commit. $count is how many.
+review-dialogs-discard-body-tracked = { $count ->
+    [one] Вернёт { $count } файл
+    [few] Вернёт { $count } файла
+    [many] Вернёт { $count } файлов
+   *[other] Вернёт { $count } файла
+} к последнему коммиту. Это нельзя отменить.
+
+# The discard dialog's body: untracked files are deleted. $count is how many.
+review-dialogs-discard-body-untracked = { $count ->
+    [one] Удалит { $count } файл
+    [few] Удалит { $count } файла
+    [many] Удалит { $count } файлов
+   *[other] Удалит { $count } файла
+}, которые git не отслеживает. Это нельзя отменить.
+
+# The discard dialog's body: tracked files revert, untracked ones are deleted. $tracked and $untracked are the counts.
+review-dialogs-discard-body-both = { $tracked ->
+    [one] Вернёт { $tracked } файл
+    [few] Вернёт { $tracked } файла
+    [many] Вернёт { $tracked } файлов
+   *[other] Вернёт { $tracked } файла
+} к последнему коммиту и удалит { $untracked ->
+    [one] { $untracked } файл
+    [few] { $untracked } файла
+    [many] { $untracked } файлов
+   *[other] { $untracked } файла
+}, которые git не отслеживает. Это нельзя отменить.
+
+# The agents that work in the Workspace while a discard is asked. $count is how many.
+review-dialogs-running = { $count ->
+    [one] В этом рабочем пространстве работает агент, и он может снова что-то записать.
+    [few] В этом рабочем пространстве работают { $count } агента, и они могут снова что-то записать.
+    [many] В этом рабочем пространстве работают { $count } агентов, и они могут снова что-то записать.
+   *[other] В этом рабочем пространстве работают { $count } агента, и они могут снова что-то записать.
+}
+
+# The discard dialog's confirm button. $count is the number of files.
+review-dialogs-discard-button = { $count ->
+    [one] Отменить { $count } файл
+    [few] Отменить { $count } файла
+    [many] Отменить { $count } файлов
+   *[other] Отменить { $count } файла
+}

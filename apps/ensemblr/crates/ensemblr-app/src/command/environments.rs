@@ -229,17 +229,21 @@ pub(crate) fn action(command: EnvironmentCommand) -> Box<dyn Action> {
 }
 
 /// Its menu and palette label.
-pub(crate) const fn label(command: EnvironmentCommand) -> &'static str {
+pub(crate) fn label(command: EnvironmentCommand) -> &'static str {
     match command {
-        EnvironmentCommand::Add => "Add Environment…",
-        EnvironmentCommand::Manage => "Environments…",
-        EnvironmentCommand::Reconnect => "Reconnect Environments",
-        EnvironmentCommand::Switch => "Switch Environment…",
-        EnvironmentCommand::CopySettings => "Copy Settings to…",
-        EnvironmentCommand::CopySignIn => "Copy Sign-in to…",
-        EnvironmentCommand::MoveTo => crate::strings::moving::MOVE_TO,
-        EnvironmentCommand::AddToFleet => crate::strings::fleet::MENU_ADD,
-        EnvironmentCommand::RemoveFromFleet => crate::strings::fleet::MENU_REMOVE,
-        EnvironmentCommand::FleetSettings => crate::strings::fleet::MENU_SETTINGS,
+        EnvironmentCommand::Add => crate::strings::tr("commands-label-environment-add"),
+        EnvironmentCommand::Manage => crate::strings::tr("commands-label-environment-manage"),
+        EnvironmentCommand::Reconnect => crate::strings::tr("commands-label-environment-reconnect"),
+        EnvironmentCommand::Switch => crate::strings::tr("commands-label-environment-switch"),
+        EnvironmentCommand::CopySettings => {
+            crate::strings::tr("commands-label-environment-copy-settings")
+        }
+        EnvironmentCommand::CopySignIn => {
+            crate::strings::tr("commands-label-environment-copy-sign-in")
+        }
+        EnvironmentCommand::MoveTo => crate::strings::moving::MOVE_TO.get(),
+        EnvironmentCommand::AddToFleet => crate::strings::fleet::MENU_ADD.get(),
+        EnvironmentCommand::RemoveFromFleet => crate::strings::fleet::MENU_REMOVE.get(),
+        EnvironmentCommand::FleetSettings => crate::strings::fleet::MENU_SETTINGS.get(),
     }
 }

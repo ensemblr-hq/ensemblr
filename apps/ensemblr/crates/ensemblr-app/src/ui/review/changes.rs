@@ -17,6 +17,7 @@ use std::ops::Range;
 use ensemblr_client::{ChangeList, ChangesProblem};
 use ensemblr_core::RepoPath;
 use ensemblr_core::review::DiffSource;
+use ensemblr_lang::Msg;
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::scrollbars;
 use gpui::{
@@ -213,7 +214,7 @@ const EMPTY_MOST: f32 = 280.;
 
 /// The list with nothing in it: a pull request in a quiet circle, a title
 /// and its line.
-fn empty((title, line): (&'static str, &'static str), cx: &App) -> AnyElement {
+fn empty((title, line): (Msg, Msg), cx: &App) -> AnyElement {
     let muted = cx.theme().muted_foreground;
     v_flex()
         .w_full()

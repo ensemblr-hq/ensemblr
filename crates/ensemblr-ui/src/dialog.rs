@@ -41,6 +41,8 @@ use gpui_component::{ActiveTheme as _, Disableable as _, IconName, WindowExt as 
 
 use crate::parts::Dense as _;
 use crate::tooltip::Tipped as _;
+use crate::words::msg;
+use ensemblr_lang::Msg;
 
 mod place;
 
@@ -155,7 +157,7 @@ fn title(text: SharedString, kind: Kind) -> AnyElement {
 }
 
 /// The close button's tooltip.
-const CLOSE: &str = "Close";
+const CLOSE: Msg = msg("ui-dialog-close");
 
 /// Opens a dialog of `kind`, `size` wide. `build` fills it and names its
 /// title, each time it draws, so a title can follow its state: a failed

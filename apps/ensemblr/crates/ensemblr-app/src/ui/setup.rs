@@ -71,7 +71,7 @@ pub(crate) fn models_unreadable(check: &Check, cx: &App) -> bool {
 /// else what passing means.
 fn line(check: &Check, cx: &App) -> String {
     if models_unreadable(check, cx) {
-        return words::MODELS_UNREADABLE.to_owned();
+        return words::MODELS_UNREADABLE.get().to_owned();
     }
     match &check.state {
         CheckState::Warning(problem) | CheckState::Failed(problem) => words::problem(problem),
@@ -140,7 +140,7 @@ pub(crate) fn check_row_in_step(check: &Check, own: bool, cx: &App) -> AnyElemen
 fn row(check: &Check, dimmed: bool, own_retry: bool, own: bool, cx: &App) -> AnyElement {
     let unreadable = models_unreadable(check, cx);
     let (tone, state) = if unreadable {
-        (PillTone::Neutral, words::MODELS_UNREADABLE_STATE)
+        (PillTone::Neutral, words::MODELS_UNREADABLE_STATE.get())
     } else if dimmed {
         (PillTone::Neutral, words::stand_in_state(&check.state))
     } else {

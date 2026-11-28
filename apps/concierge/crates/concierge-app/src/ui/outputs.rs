@@ -30,6 +30,7 @@ use crate::ui::keyboard::Reach as _;
 use crate::ui::main_window::ToggleOutputs;
 use crate::ui::parts::{OUTPUTS_GLYPH, file_icon, file_name, heading, no_text_selection};
 use crate::ui::task_view::{HEADER_HEIGHT, TaskView};
+use crate::words::{tr, tr_with};
 
 /// The Outputs panel's width.
 pub(crate) const OUTPUTS_WIDTH: f32 = 232.;
@@ -61,9 +62,9 @@ pub(crate) struct Outputs {
 /// lost from sight; a Task with only Work files shows no number.
 pub(crate) fn outputs_toggle(view: WeakEntity<TaskView>, outputs: Outputs) -> impl IntoElement {
     let tooltip = if outputs.hidden {
-        "Show Outputs"
+        tr("timeline-outputs-show")
     } else {
-        "Hide Outputs"
+        tr("timeline-outputs-hide")
     };
     Button::new("toggle-outputs")
         .ghost()
@@ -71,7 +72,7 @@ pub(crate) fn outputs_toggle(view: WeakEntity<TaskView>, outputs: Outputs) -> im
         // Its word beside its count: the one header icon named outright,
         // since a panel glyph and a number alone don't say what they hold.
         .when(outputs.hidden && outputs.count > 0, |button| {
-            button.label(format!("Outputs {}", outputs.count))
+            button.label(tr_with("timeline-outputs-toggle-count", &[("count", outputs.count.into())]))
         })
         .tip_with_action(tooltip, &ToggleOutputs)
         .on_click(move |_, _, cx| {
@@ -107,7 +108,7 @@ pub(crate) fn outputs_panel(
                 .gap_2()
                 .border_b_1()
                 .border_color(cx.theme().border)
-                .child(heading("Outputs", cx))
+                .child(heading(tr("projects-outputs-heading"), cx))
                 .child(
                     Tag::secondary()
                         .xsmall()
@@ -270,8 +271,14 @@ fn file_row(
 pub(crate) fn file_location(path: &Path, machine: Option<&str>) -> (String, String) {
     match machine {
         Some(machine) => (
-            format!("On {machine}: {}", path.display()),
-            format!("On {machine}"),
+            tr_with(
+                "timeline-output-on-machine-path",
+                &[
+                    ("machine", machine.into()),
+                    ("path", path.display().to_string().into()),
+                ],
+            ),
+            tr_with("timeline-output-on-machine", &[("machine", machine.into())]),
         ),
         None => (
             path.display().to_string(),

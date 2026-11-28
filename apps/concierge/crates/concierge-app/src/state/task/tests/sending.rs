@@ -204,7 +204,7 @@ fn a_message_sent_without_the_daemon_stays_saying_so(cx: &mut TestAppContext) {
 
     assert_eq!(
         pending(&model, cx),
-        [("Hello".to_owned(), Some(NOT_CONNECTED.to_owned()))]
+        [("Hello".to_owned(), Some(NOT_CONNECTED.to_string()))]
     );
     model.read_with(cx, |model, _| {
         assert!(!model.is_sending());
@@ -221,7 +221,7 @@ fn a_question_sent_without_the_daemon_goes_back_into_its_draft(cx: &mut TestAppC
     assert_eq!(pending(&model, cx), Shown::new());
     model.read_with(cx, |model, cx| {
         assert!(!model.is_sending());
-        assert_eq!(model.error(), Some(NOT_CONNECTED));
+        assert_eq!(model.error(), Some(NOT_CONNECTED.get()));
         let draft = model
             .app()
             .read(cx)

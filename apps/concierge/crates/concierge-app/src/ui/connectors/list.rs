@@ -22,6 +22,8 @@ use crate::model::diagnostics::status::Tone;
 use crate::model::grants::HELD_BACK;
 use crate::state::connectors::ConnectorsModel;
 use crate::ui::settings::parts::{alert, group, note, rules};
+use crate::words::{msg, tr, tr_with};
+use ensemblr_lang::Msg;
 use ensemblr_ui::settings_parts::choices::{Pick, picker};
 
 /// Where the list shows, which names its element ids.
@@ -49,10 +51,10 @@ impl Place {
 }
 
 /// What the Other Connectors row says.
-const OTHERS_LINE: &str = "Every Connector not set above, and any added later.";
+const OTHERS_LINE: Msg = msg("connectors-others-line");
 
 /// What "Default" is called among a row's choices.
-const DEFAULT: &str = "Default";
+const DEFAULT: Msg = msg("connectors-default");
 
 /// The list, following its model.
 pub(crate) struct ConnectorList {
@@ -79,11 +81,18 @@ pub(crate) fn setting_picker(
     let followed_now = followed(report, info);
     let shown = match chosen {
         Some(setting) => setting.to_string(),
-        None => format!("{DEFAULT} · {followed_now}"),
+        None => tr_with(
+            "connectors-default-shown",
+            &[("setting", followed_now.to_string().into())],
+        ),
     };
     let picks: Vec<Pick> = std::iter::once(Pick {
         label: DEFAULT.into(),
-        detail: format!("Follow the default, {followed_now} now").into(),
+        detail: tr_with(
+            "connectors-default-detail",
+            &[("setting", followed_now.to_string().into())],
+        )
+        .into(),
         checked: chosen.is_none(),
     })
     .chain(SETTINGS.iter().map(|setting| Pick {
@@ -180,12 +189,12 @@ impl ConnectorList {
     fn others_row(&self, report: &ConnectorsReport, locked: bool, cx: &App) -> AnyElement {
         let mut options: Vec<Choice> = vec![
             (
-                "Follow the default".to_owned(),
-                "Each follows the default, as it would without this list",
+                tr("connectors-follow-default").to_owned(),
+                tr("connectors-follow-default-detail"),
             ),
             (
                 ConnectorSetting::Off.to_string(),
-                "Only the Connectors set above, and none added later",
+                tr("connectors-off-others-detail"),
             ),
         ];
         let (index, other) = others_choice(report.others);
@@ -269,9 +278,9 @@ impl Render for ConnectorList {
             .map(|info| self.row(&report, info, locked, cx))
             .collect();
         if model.app().read(cx).lacks_claude_code() {
-            rows.push(empty(NO_CLAUDE_CODE, cx));
+            rows.push(empty(NO_CLAUDE_CODE.get(), cx));
         } else if rows.is_empty() {
-            rows.push(empty(EMPTY, cx));
+            rows.push(empty(EMPTY.get(), cx));
         }
         if !self.footer_holds_others() {
             rows.push(self.others_row(&report, locked, cx));

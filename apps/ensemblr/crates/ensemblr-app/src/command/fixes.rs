@@ -80,9 +80,9 @@ pub(crate) fn action(command: FixCommand) -> Box<dyn Action> {
 }
 
 /// Its menu and palette label.
-pub(crate) const fn label(command: FixCommand) -> &'static str {
+pub(crate) fn label(command: FixCommand) -> &'static str {
     match command {
-        FixCommand::StopRuns => "Stop Install and Sign-in",
+        FixCommand::StopRuns => crate::strings::tr("commands-label-stop-setup-runs"),
     }
 }
 

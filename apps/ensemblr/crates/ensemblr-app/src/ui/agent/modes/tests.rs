@@ -215,7 +215,7 @@ fn the_review_bar_shows_and_holds_sending_while_a_plan_waits(cx: &mut TestAppCon
         held,
         (
             "Use the old parser's tests".to_owned(),
-            Some(crate::strings::agent::modes::LOCKED.to_owned())
+            Some(crate::strings::agent::modes::LOCKED.get().to_owned())
         )
     );
 

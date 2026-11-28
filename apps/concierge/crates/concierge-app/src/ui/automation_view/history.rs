@@ -17,15 +17,17 @@ use crate::model::automations::{RunRow, Tone, run_rows};
 use crate::ui::keyboard::Reach as _;
 use crate::ui::parts::{brand, muted, now_ms};
 use crate::ui::settings::parts::section;
+use crate::words::{msg, tr, tr_with};
+use ensemblr_lang::Msg;
 
 /// What the history says before there is a Run.
-const NO_RUNS: &str = "No Runs yet. Choose Run now to try the Automation.";
+const NO_RUNS: Msg = msg("automations-history-no-runs");
 
 /// What the history says when the daemon didn't give its Runs.
-const RUNS_FAILED: &str = "Couldn't read the Runs.";
+const RUNS_FAILED: Msg = msg("automations-history-runs-failed");
 
 /// What the history says while the Automation isn't saved.
-const NOT_SAVED: &str = "Runs show up here once the Automation is saved.";
+const NOT_SAVED: Msg = msg("automations-history-not-saved");
 
 impl AutomationView {
     /// The Runs of the open Automation, newest first. A click opens the
@@ -64,8 +66,8 @@ impl AutomationView {
             }
         };
         section(
-            "Run history",
-            Some("Choose a Run to open its Task. A Run stays here after its Task is deleted."),
+            tr("automations-history-title"),
+            Some(tr("automations-history-line")),
             body,
             cx,
         )
@@ -83,7 +85,7 @@ impl AutomationView {
                 Button::new("retry-runs")
                     .dense()
                     .outline()
-                    .label("Try again")
+                    .label(tr("automations-history-try-again"))
                     .on_click(move |_, _, cx| {
                         app.update(cx, |app, cx| app.load_runs(id, cx));
                     }),
@@ -123,7 +125,10 @@ impl AutomationView {
                     .flex_none()
                     .text_small()
                     .text_color(cx.theme().muted_foreground)
-                    .child(format!("{} · {}", row.cause, row.started)),
+                    .child(tr_with(
+                        "automations-history-cause-started",
+                        &[("cause", row.cause.into()), ("started", row.started.into())],
+                    )),
             );
         // A deleted Run has nothing to open: no pointer, no hover, no click.
         if deleted {

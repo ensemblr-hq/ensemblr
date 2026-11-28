@@ -54,7 +54,7 @@ fn model_row(dictation: &Entity<DictationModel>, cx: &App) -> AnyElement {
     let model = dictation.read(cx);
     let shown = match model.status() {
         None => Shown {
-            line: words::CHECKING.to_owned(),
+            line: words::CHECKING.get().to_owned(),
             button: None,
             below: None,
         },
@@ -81,7 +81,7 @@ fn shown(model: SpeechModel, size: u64, dictation: &Entity<DictationModel>, cx: 
             line: words::missing(size),
             button: Some(button(
                 "dictation-model-download",
-                words::DOWNLOAD,
+                words::DOWNLOAD.get(),
                 true,
                 dictation,
             )),
@@ -91,7 +91,7 @@ fn shown(model: SpeechModel, size: u64, dictation: &Entity<DictationModel>, cx: 
             line: words::partial(downloaded, size),
             button: Some(button(
                 "dictation-model-resume",
-                words::RESUME,
+                words::RESUME.get(),
                 true,
                 dictation,
             )),
@@ -117,7 +117,7 @@ fn shown(model: SpeechModel, size: u64, dictation: &Entity<DictationModel>, cx: 
             },
             button: Some(button(
                 "dictation-model-retry",
-                words::TRY_AGAIN,
+                words::TRY_AGAIN.get(),
                 false,
                 dictation,
             )),

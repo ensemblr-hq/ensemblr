@@ -52,7 +52,7 @@ pub(crate) mod worktree_marks;
 mod case;
 
 ensemblr_lang::catalogue!(
-    languages: ["en"],
+    languages: ["en", "de", "es", "fr", "it", "ru", "el", "ja", "ko", "zh-Hans", "zh-Hant"],
     files: [
         "activity_marks",
         "agent",

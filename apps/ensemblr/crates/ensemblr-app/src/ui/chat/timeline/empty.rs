@@ -28,8 +28,8 @@ const GAP: f32 = ensemblr_ui::space::PAGE;
 fn first_line(picked: Option<HarnessId>, ready: bool) -> String {
     match picked {
         Some(agent) => words::new_chat(agent),
-        None if ready => crate::strings::chat::tabs::NEW_CHAT.to_owned(),
-        None => words::NO_AGENT.to_owned(),
+        None if ready => crate::strings::chat::tabs::NEW_CHAT.to_string(),
+        None => words::NO_AGENT.to_string(),
     }
 }
 

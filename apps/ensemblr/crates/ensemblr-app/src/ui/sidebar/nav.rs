@@ -137,7 +137,7 @@ pub(super) fn nav(app: &AppState, cx: &App) -> impl IntoElement {
         .child(nav_row(
             "nav-board",
             Icon::new(IconName::LayoutDashboard),
-            words::BOARD,
+            words::BOARD.get(),
             (view == View::Board, live),
             ShowBoard.boxed_clone(),
             cx,
@@ -145,7 +145,7 @@ pub(super) fn nav(app: &AppState, cx: &App) -> impl IntoElement {
         .child(nav_row(
             "nav-history",
             history,
-            words::HISTORY,
+            words::HISTORY.get(),
             (view == View::History, live),
             ShowHistory.boxed_clone(),
             cx,
@@ -154,7 +154,7 @@ pub(super) fn nav(app: &AppState, cx: &App) -> impl IntoElement {
             nav.child(nav_row(
                 "nav-linear",
                 Icon::default().path("icons/linear.svg"),
-                words::LINEAR,
+                words::LINEAR.get(),
                 (view == View::Linear, live),
                 ShowLinear.boxed_clone(),
                 cx,

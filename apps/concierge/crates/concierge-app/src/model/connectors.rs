@@ -10,6 +10,8 @@ use concierge_client::{
 use concierge_core::{ConnectorKind, ConnectorName, ConnectorOrigin, ConnectorSetting, Harness};
 
 use crate::model::diagnostics::status::{Status, Tone};
+use crate::words::{msg, tr, tr_with};
+use ensemblr_lang::Msg;
 
 pub(crate) mod ensemblr;
 
@@ -21,61 +23,51 @@ pub(crate) const SETTINGS: [ConnectorSetting; 3] = [
 ];
 
 /// The line at the top of Settings' section.
-pub(crate) const INTRO: &str =
-    "Connectors give Tasks their tools. An allowed Connector works at every Access level.";
+pub(crate) const INTRO: Msg = msg("connectors-intro");
 
 /// What the three settings do, under the defaults' title.
-pub(crate) const DEFAULTS_LINE: &str = "What every Task gets, unless its Project, its \
-     Automation or the Task itself chooses otherwise.";
+pub(crate) const DEFAULTS_LINE: Msg = msg("connectors-defaults-line");
 
 /// What shows before any `claude` has reported its servers.
-pub(crate) const EMPTY: &str = "Your Connectors show here once a Task has started and its agent \
-     has listed them.";
+pub(crate) const EMPTY: Msg = msg("connectors-empty");
 
 /// What shows on a Machine without Claude Code: its own MCP servers and its
 /// claude.ai connectors come with it (ADR 0200).
-pub(crate) const NO_CLAUDE_CODE: &str = "Claude Code's own Connectors and its claude.ai \
-     ones are off here: Claude Code isn't installed on this computer. Install it to use them.";
+pub(crate) const NO_CLAUDE_CODE: Msg = msg("connectors-no-claude-code");
 
 /// What a Program on this computer that isn't Off says.
-pub(crate) const PROGRAM_WARNING: &str = "Runs on this computer with your permissions. Tasks at \
-     any Access level can use it to reach your files.";
+pub(crate) const PROGRAM_WARNING: Msg = msg("connectors-program-warning");
 
 /// What a Connector that needs signing in says.
-pub(crate) const SIGN_IN: &str = "Sign in to it with `/mcp` in Claude Code.";
+pub(crate) const SIGN_IN: Msg = msg("connectors-sign-in");
 
 /// What a Codex app that needs signing in says: Codex reaches every app
 /// through the account it is signed in to.
-pub(crate) const CODEX_SIGN_IN: &str = "Sign in to Codex with `codex login`.";
+pub(crate) const CODEX_SIGN_IN: Msg = msg("connectors-codex-sign-in");
 
 /// What a daemon that doesn't know Connectors yet comes to.
-pub(crate) const UNSUPPORTED: &str = "Concierge's background service is older than this app. Restart it to see your Connectors here.";
+pub(crate) const UNSUPPORTED: Msg = msg("connectors-unsupported");
 
 /// The row for every Connector a scope doesn't name.
-pub(crate) const OTHERS: &str = "Other Connectors";
+pub(crate) const OTHERS: Msg = msg("connectors-others");
 
 /// What the Task's popover says about a change.
 pub(crate) fn task_note(harness: Harness) -> String {
-    format!(
-        "Changing one stops {} in this Task; your next message starts it again with it.",
-        harness.agent()
-    )
+    tr_with("connectors-task-note", &[("agent", harness.agent().into())])
 }
 
 /// What the Automation editor's section says.
-pub(crate) const AUTOMATION_LINE: &str = "What each Run gets. Turn Other Connectors off to limit \
-     a Run to the ones it needs.";
+pub(crate) const AUTOMATION_LINE: Msg = msg("connectors-automation-line");
 
 /// What a Project's list says.
-pub(crate) const PROJECT_LINE: &str = "What every Task in this Project gets, unless the Task \
-     chooses otherwise. Each Task picks a change up the next time its agent starts.";
+pub(crate) const PROJECT_LINE: Msg = msg("connectors-project-line");
 
 /// What each setting does, for its button's tooltip.
-pub(crate) const fn setting_hint(setting: ConnectorSetting) -> &'static str {
+pub(crate) fn setting_hint(setting: ConnectorSetting) -> &'static str {
     match setting {
-        ConnectorSetting::Allowed => "The agent uses it, and the Task's Approval mode applies",
-        ConnectorSetting::AskFirst => "Every call asks first, even in Auto",
-        ConnectorSetting::Off => "The agent doesn't get it",
+        ConnectorSetting::Allowed => tr("connectors-hint-allowed"),
+        ConnectorSetting::AskFirst => tr("connectors-hint-ask-first"),
+        ConnectorSetting::Off => tr("connectors-hint-off"),
     }
 }
 
@@ -140,7 +132,10 @@ pub(crate) fn title(name: &str) -> &str {
 pub(crate) fn origin(name: &str) -> Option<String> {
     let parsed = ConnectorName::new(name).ok()?;
     match parsed.origin() {
-        ConnectorOrigin::Plugin(plugin) => Some(format!("{plugin} plugin")),
+        ConnectorOrigin::Plugin(plugin) => Some(tr_with(
+            "connectors-origin-plugin",
+            &[("plugin", plugin.into())],
+        )),
         ConnectorOrigin::ClaudeAi => Some("claude.ai".to_owned()),
         ConnectorOrigin::Codex => Some("Codex".to_owned()),
         ConnectorOrigin::Configured => None,
@@ -149,8 +144,7 @@ pub(crate) fn origin(name: &str) -> Option<String> {
 
 /// What a Connector that didn't start says under its name. What it
 /// answered, raw, is the line's tooltip.
-pub(crate) const COULDNT_CONNECT: &str =
-    "Couldn't connect. Concierge tries again with the next Task.";
+pub(crate) const COULDNT_CONNECT: Msg = msg("connectors-couldnt-connect");
 
 /// Whether it worked the last time a `claude` loaded it, as a dot's tone,
 /// a word and the reason.
@@ -161,26 +155,30 @@ pub(crate) fn status(info: &ConnectorInfo) -> Status {
     let codex = ConnectorName::new(info.name.as_str())
         .is_ok_and(|name| name.origin() == ConnectorOrigin::Codex);
     let (tone, word, reason) = match info.status {
-        ConnectorStatus::Connected => (Tone::Good, "Connected", None),
+        ConnectorStatus::Connected => (Tone::Good, tr("connectors-status-connected"), None),
         ConnectorStatus::NeedsSignIn => {
             let how = if codex { CODEX_SIGN_IN } else { SIGN_IN };
-            (Tone::Warning, "Needs sign-in", Some(how.to_owned()))
+            (
+                Tone::Warning,
+                tr("connectors-status-needs-sign-in"),
+                Some(how.get().to_owned()),
+            )
         }
         ConnectorStatus::Failed => (
             Tone::Warning,
-            "Didn't start",
+            tr("connectors-status-didnt-start"),
             info.error
                 .as_deref()
                 .filter(|error| !error.trim().is_empty())
-                .map(|_| COULDNT_CONNECT.to_owned()),
+                .map(|_| COULDNT_CONNECT.get().to_owned()),
         ),
-        ConnectorStatus::Starting => (Tone::Muted, "Starting", None),
+        ConnectorStatus::Starting => (Tone::Muted, tr("connectors-status-starting"), None),
         ConnectorStatus::Disabled => (
             Tone::Muted,
             if codex {
-                "Turned off in Codex"
+                tr("connectors-status-off-in-codex")
             } else {
-                "Turned off in Claude Code"
+                tr("connectors-status-off-in-claude-code")
             },
             None,
         ),
@@ -199,11 +197,10 @@ pub(crate) fn tools_label(info: &ConnectorInfo) -> Option<String> {
     if info.tools.is_empty() && info.status != ConnectorStatus::Connected {
         return None;
     }
-    Some(match info.tools.len() {
-        0 => "No tools".to_owned(),
-        1 => "1 tool".to_owned(),
-        count => format!("{count} tools"),
-    })
+    Some(tr_with(
+        "connectors-tools",
+        &[("count", info.tools.len().into())],
+    ))
 }
 
 /// Where it is, with the URL or the command in backticks.
@@ -213,9 +210,11 @@ fn location(info: &ConnectorInfo) -> Option<String> {
         return None;
     }
     Some(match info.kind {
-        ConnectorKind::ProgramOnThisComputer => format!("Runs `{location}`"),
+        ConnectorKind::ProgramOnThisComputer => {
+            tr_with("connectors-location-runs", &[("location", location.into())])
+        }
         ConnectorKind::OnlineService | ConnectorKind::AppOnThisComputer => {
-            format!("At `{location}`")
+            tr_with("connectors-location-at", &[("location", location.into())])
         }
     })
 }
@@ -224,10 +223,10 @@ fn location(info: &ConnectorInfo) -> Option<String> {
 pub(crate) fn tool_hints(tool: &ConnectorTool) -> Vec<&'static str> {
     let mut hints = Vec::new();
     if tool.read_only {
-        hints.push("Read-only");
+        hints.push(tr("connectors-hint-read-only"));
     }
     if tool.destructive {
-        hints.push("Can delete");
+        hints.push(tr("connectors-hint-can-delete"));
     }
     hints
 }
@@ -242,9 +241,9 @@ pub(crate) fn warns(kind: ConnectorKind, setting: ConnectorSetting) -> bool {
 /// computer's, or the Ensemblr Connector's, unless it is Off.
 pub(crate) fn warning(info: &ConnectorInfo, setting: ConnectorSetting) -> Option<&'static str> {
     if ensemblr::is_ensemblr(&info.name) {
-        return (setting != ConnectorSetting::Off).then_some(ensemblr::WARNING);
+        return (setting != ConnectorSetting::Off).then_some(ensemblr::WARNING.get());
     }
-    warns(info.kind, setting).then_some(PROGRAM_WARNING)
+    warns(info.kind, setting).then_some(PROGRAM_WARNING.get())
 }
 
 /// What the scope `report` came from says about the Connector called
@@ -290,11 +289,7 @@ pub(crate) fn allowed_count(report: &ConnectorsReport) -> usize {
 
 /// "3 Connectors".
 pub(crate) fn count_label(count: usize) -> String {
-    match count {
-        0 => "No Connectors".to_owned(),
-        1 => "1 Connector".to_owned(),
-        count => format!("{count} Connectors"),
-    }
+    tr_with("connectors-count", &[("count", count.into())])
 }
 
 /// What a change is about, for a refusal: the Connector's title, or Other
@@ -303,7 +298,7 @@ pub(crate) fn change_subject(change: &ConnectorChangeSpec) -> String {
     change
         .connector
         .as_deref()
-        .map_or_else(|| OTHERS.to_owned(), |name| title(name).to_owned())
+        .map_or_else(|| OTHERS.get().to_owned(), |name| title(name).to_owned())
 }
 
 /// Whether the daemon refused because it doesn't know Connectors yet.

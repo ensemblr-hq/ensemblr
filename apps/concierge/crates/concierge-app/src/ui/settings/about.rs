@@ -23,6 +23,7 @@ use crate::state::app::AppState;
 use crate::state::diagnostics::{COPIED_FOR, version_info};
 use crate::state::shortcuts;
 use crate::ui::parts::{brand_mark, muted};
+use crate::words::{msg, tr_with};
 
 /// How large the mark is.
 const MARK_SIZE: f32 = 56.;
@@ -72,10 +73,14 @@ impl AboutPane {
                 v_flex()
                     .gap_1()
                     .child(div().text_title().child("Concierge"))
-                    .child(muted(format!("Version {VERSION}"), cx)),
+                    .child(muted(
+                        tr_with("settings-about-version", &[("version", VERSION.into())]),
+                        cx,
+                    )),
             )
     }
 
+    /// The build, install, creator, app id, service and license rows.
     fn facts(&self, cx: &Context<'_, Self>) -> impl IntoElement {
         let info = version_info(self.app.read(cx));
         let links: Vec<AnyElement> = LINKS
@@ -91,40 +96,49 @@ impl AboutPane {
             })
             .collect();
         let mut rows = vec![
-            fact("Build", info.build.text(), cx),
-            fact("Installed", info.install.text(), cx),
+            fact(msg("settings-about-build"), info.build.text(), cx),
+            fact(msg("settings-about-installed"), info.install.text(), cx),
             fact(
-                "Creator",
+                msg("settings-about-creator"),
                 v_flex()
                     .gap_1()
                     .child(CREATOR)
                     .child(h_flex().flex_wrap().gap_x_3().gap_y_1().children(links)),
                 cx,
             ),
-            fact("App id", code(info.app_id, cx), cx),
+            fact(msg("settings-about-app-id"), code(info.app_id, cx), cx),
         ];
         rows.extend(
             info.daemon
-                .map(|daemon| fact("Background service", daemon, cx)),
+                .map(|daemon| fact(msg("settings-about-background-service"), daemon, cx)),
         );
-        rows.push(fact("License", LICENSE, cx));
+        rows.push(fact(msg("settings-about-license"), LICENSE, cx));
         group(rows, cx)
     }
 
+    /// The open source software section: each part with its license, and the
+    /// licenses of the Rust crates, which deny.toml keeps to a fixed list.
     fn built_on(cx: &App) -> impl IntoElement {
         let mut rows: Vec<AnyElement> = BUILT_ON
             .iter()
             .map(|(name, license)| fact(*name, *license, cx))
             .collect();
-        // The licenses, not each crate: deny.toml keeps every crate to them.
-        rows.push(fact("Rust crates", CRATE_LICENSES.join(", "), cx));
-        section("Open source software", None, group(rows, cx), cx)
+        rows.push(fact(
+            msg("settings-about-rust-crates"),
+            CRATE_LICENSES.join(", "),
+            cx,
+        ));
+        section(
+            msg("settings-about-open-source").get(),
+            None,
+            group(rows, cx),
+            cx,
+        )
     }
 }
 
 impl Render for AboutPane {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
-        // Without a tray icon, nothing else in the Main window quits.
         let show_quit = !matches!(self.app.read(cx).tray(), Tray::Shown);
         sections()
             .text_color(cx.theme().foreground)
@@ -145,21 +159,30 @@ impl Render for AboutPane {
                             } else {
                                 IconName::Copy
                             })
-                            .label("Copy version info")
+                            .label(msg("settings-about-copy-version"))
                             .on_click(cx.listener(|this, _, _, cx| this.copy_version(cx))),
                     )
-                    .children(self.copied.then(|| note("Copied", cx)))
+                    .children(
+                        self.copied
+                            .then(|| note(msg("settings-about-copied").get(), cx)),
+                    )
                     .child(div().flex_1())
                     .children(show_quit.then(|| {
                         // On macOS Quit's shortcut only closes the windows
                         // (ADR 0063), so the button names no keys there.
                         let tooltip = (!cfg!(target_os = "macos")).then(|| {
-                            format!("Quit Concierge ({})", shortcuts::keys(Command::Quit, cx))
+                            tr_with(
+                                "settings-about-quit-tooltip",
+                                &[(
+                                    "keys",
+                                    shortcuts::keys(Command::Quit, cx).to_string().into(),
+                                )],
+                            )
                         });
                         Button::new("settings-quit")
                             .dense()
                             .outline()
-                            .label("Quit Concierge")
+                            .label(msg("settings-about-quit"))
                             .when_some(tooltip, Button::tooltip)
                             .on_click(|_, _, cx| cx.quit())
                     })),

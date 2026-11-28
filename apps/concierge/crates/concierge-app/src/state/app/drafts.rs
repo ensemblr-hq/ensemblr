@@ -14,11 +14,12 @@ use std::path::PathBuf;
 use concierge_core::{ProjectId, Share, TaskId};
 use gpui::Context;
 
-use super::{ALREADY_STARTING, AppState, DraftReturned, DraftWaiting, ShareReturned};
+use super::{ALREADY_STARTING, AppState, DraftReturned, DraftWaiting, ShareReturned, failed};
 use crate::model::draft::{Draft, DraftFor};
 use crate::model::grants::HELD_BACK;
 use crate::model::selection::Selection;
 use crate::model::status::Connection;
+use crate::words::{tr, tr_with};
 
 impl AppState {
     /// Opens `task` with `share` in its Composer, after any draft already
@@ -79,7 +80,7 @@ impl AppState {
                     Some(Err(error)) => {
                         Self::return_share(
                             share,
-                            format!("Couldn't start a Task. Try again. ({error})"),
+                            failed(tr("app-couldnt-start-a-task"), &error),
                             cx,
                         );
                     }
@@ -138,11 +139,11 @@ impl AppState {
     }
 
     /// Why no new Task can start now, if one can't.
-    pub(crate) const fn new_task_refusal(&self) -> Option<&'static str> {
+    pub(crate) fn new_task_refusal(&self) -> Option<&'static str> {
         if self.new_work_held_back() {
-            Some(HELD_BACK)
+            Some(HELD_BACK.get())
         } else if self.is_busy() {
-            Some(ALREADY_STARTING)
+            Some(ALREADY_STARTING.get())
         } else {
             None
         }
@@ -181,7 +182,7 @@ impl AppState {
 
 /// What the picker says about a Share for a Task the daemon doesn't have.
 fn no_such_task(task: TaskId) -> String {
-    format!("Concierge has no Task {task}; pick another.")
+    tr_with("app-no-such-task", &[("task", task.to_string().into())])
 }
 
 #[cfg(test)]

@@ -11,6 +11,7 @@ use concierge_client::{AccountMachine, ConnectorScope, RunNow, run_now_asked};
 use concierge_core::{
     AccountChoice, ApprovalMode, AutomationId, FolderMode, MachineId, ProjectId, TaskId,
 };
+use ensemblr_lang::Msg;
 use gpui::{App, AppContext as _, Context, Entity, Subscription, Task};
 
 use crate::model::approval::{NeverAskQuestion, ask_before};
@@ -21,6 +22,7 @@ use crate::model::automations::{AutomationDraft, DraftError};
 use crate::state::app::AppState;
 use crate::state::connectors::{ConnectorsModel, Target};
 use crate::state::folder_chooser::choose_folder;
+use crate::words::msg;
 
 /// What the editor waits for the daemon to do.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -34,18 +36,18 @@ pub(crate) enum Pending {
 }
 
 /// What a request that finished says next to the form.
-const SAVED: &str = "Saved.";
-const STARTED: &str = "Started a Run. It shows under Runs.";
+const SAVED: Msg = msg("app-saved");
+const STARTED: Msg = msg("app-started-a-run-it-shows-under-runs");
 
 /// What the editor says once "Run now" was answered: a Run started here, or
 /// the requests sent to the Run machines (ADR 0078, 0092).
 fn run_now_note(run: &RunNow) -> String {
     match run {
-        RunNow::Started(_) => STARTED.to_owned(),
+        RunNow::Started(_) => STARTED.to_string(),
         RunNow::Requested { machines } => run_now_asked(machines),
     }
 }
-const ROTATED: &str = "Made a new secret. The old one no longer works.";
+const ROTATED: Msg = msg("app-made-a-new-secret-the-old-one");
 
 /// One Automation being edited, or a new one being written.
 pub(crate) struct AutomationModel {
@@ -414,7 +416,7 @@ impl AutomationModel {
                 this.draft = AutomationDraft::from_info(&saved);
                 this.baseline = this.draft.clone();
                 this.shown = Shown::default();
-                this.note = Some(SAVED.to_owned());
+                this.note = Some(SAVED.to_string());
                 if creating {
                     this.connectors.update(cx, |connectors, cx| {
                         connectors.saved(saved.id, through.unwrap_or(0), cx);
@@ -522,7 +524,7 @@ impl AutomationModel {
         self.ask_daemon(
             Pending::Rotating,
             AppState::rotate_webhook_secret,
-            |this, _rotated, _| this.note = Some(ROTATED.to_owned()),
+            |this, _rotated, _| this.note = Some(ROTATED.to_string()),
             cx,
         );
     }

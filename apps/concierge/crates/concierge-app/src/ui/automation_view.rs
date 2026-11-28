@@ -45,6 +45,8 @@ use crate::state::app::AppState;
 use crate::state::automation::AutomationModel;
 use crate::ui::connectors::{ConnectorList, Place};
 use crate::ui::settings::parts::{alert, note_with_code};
+use crate::words::tr;
+use ensemblr_lang::Msg;
 
 actions!(
     automation,
@@ -142,7 +144,7 @@ impl AutomationView {
         });
         let name = cx.new(|cx| {
             InputState::new(window, cx)
-                .placeholder("Name this Automation")
+                .placeholder(tr("automations-name-placeholder"))
                 .default_value(draft.name.clone())
         });
         let prompt = cx.new(|cx| {
@@ -153,7 +155,7 @@ impl AutomationView {
                 .line_number(false)
                 .soft_wrap(true)
                 .auto_close(false)
-                .placeholder("What should the agent do each time this runs?")
+                .placeholder(tr("automations-prompt-placeholder"))
                 .default_value(draft.prompt.clone())
         });
         // A saved prompt that is fine opens to read; a new, empty or
@@ -524,12 +526,12 @@ fn field_error(text: impl Into<SharedString>, color: Hsla) -> AnyElement {
 
 /// A button that puts `text` on the clipboard and shows a check mark for a
 /// moment once it has.
-fn copy_button(id: &'static str, what: &'static str, text: String) -> impl IntoElement {
+fn copy_button(id: &'static str, tip: Msg, text: String) -> impl IntoElement {
     div()
         .id(id)
         .debug_selector(move || id.to_owned())
         .child(Clipboard::new(id).value(text))
-        .tip(format!("Copy the {what}"))
+        .tip(tip)
 }
 
 #[cfg(test)]

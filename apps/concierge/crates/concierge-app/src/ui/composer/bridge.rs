@@ -30,6 +30,7 @@ use crate::ui::connectors::{
     alerts, ensemblr_mark, not_shown, setting_picker, status_dot, warning_line,
 };
 use crate::ui::settings::parts::note;
+use crate::words::tr;
 
 /// How wide the menu is: room for a few chips on a line, and narrower than
 /// the Connectors panel, as a menu of names needs less.
@@ -170,8 +171,8 @@ impl BridgeButton {
         let defaults = Button::new("ensemblr-bridge-defaults")
             .dense()
             .ghost()
-            .label("Defaults…")
-            .tip("Open Settings' Ensemblr Bridge section")
+            .label(tr("composer-bridge-defaults"))
+            .tip(tr("composer-bridge-defaults-tip"))
             .on_click(move |_, _, cx| {
                 app.update(cx, |app, cx| {
                     app.show_settings_section(SettingsSection::Ensemblr, cx);
@@ -241,7 +242,7 @@ impl BridgeButton {
                     .child(picker),
             )
             .when(info.effective != ConnectorSetting::Off, |column| {
-                column.child(warning_line(WARNING, cx))
+                column.child(warning_line(WARNING.get(), cx))
             })
             .children(reach_line(linked_count, effective).map(|line| note(line, cx)))
             .into_any_element()

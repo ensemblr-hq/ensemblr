@@ -13,6 +13,7 @@ use gpui_component::{ActiveTheme as _, v_flex};
 
 use crate::model::question::{PreviewStyle, unwrapped};
 use crate::ui::markdown;
+use crate::words::{tr, tr_with};
 
 /// How tall the preview gets before it scrolls: beside the choices, and
 /// under them, where it would push the choices out of a short window.
@@ -52,15 +53,20 @@ pub(super) fn preview(
     let muted = cx.theme().muted_foreground;
     // Named for the choice it shows.
     let heading = question.options.get(focus).map_or_else(
-        || "Preview".to_owned(),
-        |option| format!("Preview · {}", option.label),
+        || tr("question-preview").to_owned(),
+        |option| {
+            tr_with(
+                "question-preview-of",
+                &[("label", option.label.as_str().into())],
+            )
+        },
     );
     let content = match text {
         Some(text) => preview_text(focus, &text, cx),
         None => div()
             .text_body()
             .text_color(muted)
-            .child("Nothing to preview for this choice.")
+            .child(tr("question-preview-none"))
             .into_any_element(),
     };
     let height = if side_by_side {

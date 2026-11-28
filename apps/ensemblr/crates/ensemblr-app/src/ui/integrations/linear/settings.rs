@@ -28,9 +28,9 @@ pub(crate) fn section(
     let model = shown.linear();
     // Why Connect and Reconnect are off, said on each row that has one.
     let blocked = if !model.has_client_id() {
-        Some(words::NO_CLIENT_ID)
+        Some(words::NO_CLIENT_ID.get())
     } else if !model.has_secret_store() {
-        Some(words::STORE_FIRST)
+        Some(words::STORE_FIRST.get())
     } else {
         None
     };
@@ -91,8 +91,8 @@ pub(crate) fn section(
         cx,
     ));
     settings_section(
-        words::ACCOUNTS,
-        Some(words::ACCOUNTS_LINE),
+        words::ACCOUNTS.get(),
+        Some(words::ACCOUNTS_LINE.get()),
         group(rows, cx),
         cx,
     )
@@ -136,7 +136,7 @@ fn account_row(app: &Entity<AppState>, row_data: AccountRow<'_>, cx: &App) -> An
     };
     row(
         organization.to_owned(),
-        Some(words::account_line(viewer, state_label, blocked).into()),
+        Some(words::account_line(viewer, state_label.get(), blocked).into()),
         // Reconnect is what the row asks for, so it looks like a button;
         // Disconnect destroys the token: neutral at rest, the danger tint
         // under the pointer.

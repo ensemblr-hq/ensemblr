@@ -33,10 +33,10 @@ pub(super) fn footer(
     let wizard = onboarding.wizard();
     let step = wizard.step;
     let left = match step {
-        Step::Welcome => ghost("skip-setup", words::SKIP, entity, |onboarding, cx| {
+        Step::Welcome => ghost("skip-setup", words::SKIP.get(), entity, |onboarding, cx| {
             onboarding.finish(false, cx);
         }),
-        _ => ghost("wizard-back", words::BACK, entity, Onboarding::back),
+        _ => ghost("wizard-back", words::BACK.get(), entity, Onboarding::back),
     };
     let mut right: Vec<AnyElement> = Vec::new();
     match step {
@@ -49,7 +49,12 @@ pub(super) fn footer(
             if !live {
                 right.push(reason(words::blocked(step), cx));
             }
-            right.push(ghost("do-later", words::LATER, entity, Onboarding::defer));
+            right.push(ghost(
+                "do-later",
+                words::LATER.get(),
+                entity,
+                Onboarding::defer,
+            ));
             right.push(
                 Button::new("check-again")
                     .outline()
@@ -65,7 +70,7 @@ pub(super) fn footer(
             if wizard.start.is_some() {
                 right.push(ghost(
                     "open-ensemblr",
-                    words::OPEN_ENSEMBLR,
+                    words::OPEN_ENSEMBLR.get(),
                     entity,
                     |onboarding, cx| {
                         onboarding.finish(false, cx);

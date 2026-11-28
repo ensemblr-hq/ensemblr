@@ -89,7 +89,7 @@ fn content(
         .iter()
         .find_map(|server| server.lock)
         .map_or_else(
-            || words::ABOUT.to_owned(),
+            || words::ABOUT.get().to_owned(),
             |lock| words::locked(lock, facts.harness),
         );
     panel::panel(
@@ -221,11 +221,11 @@ fn control(
 }
 
 /// What `setting` does, under it in the picker.
-const fn does(setting: ConnectorSetting) -> &'static str {
+fn does(setting: ConnectorSetting) -> &'static str {
     match setting {
-        ConnectorSetting::Allowed => words::ALLOWED_DOES,
-        ConnectorSetting::AskFirst => words::ASK_FIRST_DOES,
-        ConnectorSetting::Off => words::OFF_DOES,
+        ConnectorSetting::Allowed => words::ALLOWED_DOES.get(),
+        ConnectorSetting::AskFirst => words::ASK_FIRST_DOES.get(),
+        ConnectorSetting::Off => words::OFF_DOES.get(),
     }
 }
 

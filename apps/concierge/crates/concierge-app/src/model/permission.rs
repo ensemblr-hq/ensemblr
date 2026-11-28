@@ -4,9 +4,12 @@
 
 use concierge_client::{PermissionPrompt, Resolution};
 use concierge_core::AskReason;
+use ensemblr_lang::Msg;
+
+use crate::words::{msg, tr, tr_with};
 
 /// The third answer on a permanent-delete prompt in Auto.
-pub(crate) const ALLOW_FOR_TASK: &str = "Allow for the rest of this Task";
+pub(crate) const ALLOW_FOR_TASK: Msg = msg("access-allow-for-task");
 
 /// The most characters of a quoted trigger that show; the rest is cut.
 const TRIGGER_CHARS: usize = 120;
@@ -15,17 +18,20 @@ const TRIGGER_CHARS: usize = 120;
 /// command" for Bash. A tool without everyday words goes by `shown`, the
 /// name the history gives it.
 pub(crate) fn asked(agent: &str, tool: &str, shown: &str) -> String {
-    let action = match tool {
-        "Bash" => "run a command",
-        "Read" => "read a file",
-        "Write" => "write a file",
-        "Edit" | "MultiEdit" | "NotebookEdit" => "change a file",
-        "Glob" | "Grep" => "search your files",
-        "WebFetch" => "open a web page",
-        "WebSearch" => "search the web",
-        _ => return format!("{agent} wants to use {shown}"),
-    };
-    format!("{agent} wants to {action}")
+    let args = [("agent", agent.into())];
+    match tool {
+        "Bash" => tr_with("access-asked-bash", &args),
+        "Read" => tr_with("access-asked-read", &args),
+        "Write" => tr_with("access-asked-write", &args),
+        "Edit" | "MultiEdit" | "NotebookEdit" => tr_with("access-asked-edit", &args),
+        "Glob" | "Grep" => tr_with("access-asked-search-files", &args),
+        "WebFetch" => tr_with("access-asked-web-fetch", &args),
+        "WebSearch" => tr_with("access-asked-web-search", &args),
+        _ => tr_with(
+            "access-asked-other",
+            &[("agent", agent.into()), ("shown", shown.into())],
+        ),
+    }
 }
 
 /// What a prompt opens with, before the tool's details.
@@ -53,7 +59,7 @@ impl PromptWhy {
     pub(crate) fn allow_for_task_note(&self) -> Option<String> {
         self.allow_for_task
             .as_ref()
-            .map(|deleter| format!("Allows every later \"{deleter}\" in this Task without asking."))
+            .map(|deleter| tr_with("access-allow-every-note", &[("deleter", deleter.into())]))
     }
 
     /// The lasting allow's label: what it covers when that is short enough
@@ -62,9 +68,9 @@ impl PromptWhy {
     pub(crate) fn allow_for_task_label(&self) -> String {
         match &self.allow_for_task {
             Some(what) if what.chars().count() <= LABEL_SCOPE => {
-                format!("Allow every \"{what}\" in this Task")
+                tr_with("access-allow-every", &[("what", what.into())])
             }
-            _ => ALLOW_FOR_TASK.to_owned(),
+            _ => ALLOW_FOR_TASK.into(),
         }
     }
 }
@@ -93,13 +99,14 @@ impl PermissionLine {
         resolution: Resolution,
     ) -> Self {
         let outcome = match (resolution, deleter) {
-            (Resolution::Allowed, _) => "Allowed".to_owned(),
-            (Resolution::AllowedForTask, Some(deleter)) => {
-                format!("Allowed \"{deleter}\" for the rest of this Task")
-            }
-            (Resolution::AllowedForTask, None) => "Allowed for the rest of this Task".to_owned(),
-            (Resolution::Denied, _) => "Denied".to_owned(),
-            (Resolution::Withdrawn, _) => "Withdrawn".to_owned(),
+            (Resolution::Allowed, _) => tr("access-outcome-allowed").to_owned(),
+            (Resolution::AllowedForTask, Some(deleter)) => tr_with(
+                "access-outcome-allowed-for-task-named",
+                &[("deleter", deleter.into())],
+            ),
+            (Resolution::AllowedForTask, None) => tr("access-outcome-allowed-for-task").to_owned(),
+            (Resolution::Denied, _) => tr("access-outcome-denied").to_owned(),
+            (Resolution::Withdrawn, _) => tr("access-outcome-withdrawn").to_owned(),
         };
         Self {
             sentence: why.to_string(),

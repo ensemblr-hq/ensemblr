@@ -73,7 +73,9 @@ impl Language {
     /// The language whose [`code`](Self::code) is `code`, or `None`.
     #[must_use]
     pub fn from_code(code: &str) -> Option<Self> {
-        Self::ALL.into_iter().find(|language| language.code() == code)
+        Self::ALL
+            .into_iter()
+            .find(|language| language.code() == code)
     }
 
     /// The language's name in itself, as a language picker shows it in

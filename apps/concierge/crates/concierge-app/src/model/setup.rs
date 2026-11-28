@@ -12,6 +12,7 @@ use concierge_core::Harness;
 
 use super::fix::{Fix, Stage, fix};
 use super::status::Connection;
+use crate::words::{tr, tr_with};
 
 /// How often the Setup screen asks the daemon again while it shows.
 pub(crate) const POLL: Duration = Duration::from_secs(5);
@@ -138,26 +139,31 @@ fn claude_card(check: &ClaudeCheck) -> Card {
     let (mark, status, detail, stage) = match &check.status {
         ClaudeStatus::Missing if check.restarting => (
             Mark::Waiting,
-            "Found",
-            Some("Checks once Concierge has restarted".to_owned()),
+            tr("setup-status-found"),
+            Some(tr("setup-detail-checks-after-restart").to_owned()),
             Stage::Other,
         ),
-        ClaudeStatus::Missing => (Mark::Problem, "Not installed", None, Stage::Missing),
+        ClaudeStatus::Missing => (
+            Mark::Problem,
+            tr("setup-status-not-installed"),
+            None,
+            Stage::Missing,
+        ),
         ClaudeStatus::LoggedOut => (
             Mark::Problem,
-            "Not signed in",
+            tr("setup-status-not-signed-in"),
             installed_detail(version_text(check)),
             Stage::LoggedOut,
         ),
         ClaudeStatus::Ready => (
             Mark::Done,
-            "Signed in",
+            tr("setup-status-signed-in"),
             check.account.as_ref().map(signed_in_as),
             Stage::Other,
         ),
         ClaudeStatus::Unknown { message } => (
             Mark::Problem,
-            "Unknown",
+            tr("setup-status-unknown"),
             Some(message.clone()),
             Stage::Other,
         ),
@@ -182,26 +188,31 @@ fn codex_card(check: &HarnessCheck) -> Card {
     let (mark, status, detail, stage) = match &check.status {
         HarnessStatus::Missing if check.restarting => (
             Mark::Waiting,
-            "Found",
-            Some("Checks once Concierge has restarted".to_owned()),
+            tr("setup-status-found"),
+            Some(tr("setup-detail-checks-after-restart").to_owned()),
             Stage::Other,
         ),
-        HarnessStatus::Missing => (Mark::Problem, "Not installed", None, Stage::Missing),
+        HarnessStatus::Missing => (
+            Mark::Problem,
+            tr("setup-status-not-installed"),
+            None,
+            Stage::Missing,
+        ),
         HarnessStatus::LoggedOut => (
             Mark::Problem,
-            "Not signed in",
+            tr("setup-status-not-signed-in"),
             installed_detail(harness::version_text(check)),
             Stage::LoggedOut,
         ),
         HarnessStatus::Ready => (
             Mark::Done,
-            "Signed in",
-            harness::version_text(check).map(|version| format!("Version {version}")),
+            tr("setup-status-signed-in"),
+            installed_detail(harness::version_text(check)),
             Stage::Other,
         ),
         HarnessStatus::Unknown { message } => (
             Mark::Problem,
-            "Unknown",
+            tr("setup-status-unknown"),
             Some(message.clone()),
             Stage::Other,
         ),
@@ -222,7 +233,7 @@ fn no_codex() -> Card {
     Card {
         harness: Harness::Codex,
         mark: Mark::Problem,
-        status: "Not installed".to_owned(),
+        status: tr("setup-status-not-installed").to_owned(),
         detail: None,
         fix: fix(
             Harness::Codex,
@@ -235,7 +246,7 @@ fn no_codex() -> Card {
 
 /// "Version 2.1.296", or "Version 2.1.250, older than 2.1.290".
 fn installed_detail(version: Option<String>) -> Option<String> {
-    version.map(|version| format!("Version {version}"))
+    version.map(|version| tr_with("setup-detail-version", &[("version", version.into())]))
 }
 
 /// `mark`, as attention when `outdated` says the version is old.

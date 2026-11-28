@@ -21,7 +21,7 @@ pub(crate) struct ContinueRow {
 
 /// The switch for the row of `failure`, `armed` the Session's armed
 /// continue. Only a rate limit with a known reset has one.
-pub(crate) const fn continue_row(failure: TurnFailure, armed: Option<ContinueAt>) -> ContinueRow {
+pub(crate) fn continue_row(failure: TurnFailure, armed: Option<ContinueAt>) -> ContinueRow {
     let shown = matches!(failure, TurnFailure::RateLimit { resets_at: Some(_) });
     match (shown, armed) {
         (true, Some(armed)) => ContinueRow {
@@ -50,10 +50,10 @@ pub(crate) fn armed_line(row: ContinueRow, time: &str) -> Option<String> {
 }
 
 /// The words under a prompt the daemon sent at the reset, by who armed it.
-pub(crate) const fn sent_note(by: ContinueBy) -> &'static str {
+pub(crate) fn sent_note(by: ContinueBy) -> &'static str {
     match by {
-        ContinueBy::User => crate::strings::chat::problems::SENT_AT_RESET,
-        ContinueBy::Afk => crate::strings::chat::problems::SENT_BY_AFK,
+        ContinueBy::User => crate::strings::chat::problems::SENT_AT_RESET.get(),
+        ContinueBy::Afk => crate::strings::chat::problems::SENT_BY_AFK.get(),
     }
 }
 

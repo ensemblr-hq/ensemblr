@@ -2,6 +2,9 @@
 //! an Automation's editor, or Settings.
 
 use concierge_core::{AutomationId, ProjectId, TaskId};
+use ensemblr_lang::Msg;
+
+use crate::words::{msg, tr};
 
 /// Opening something else (or nothing), or closing the Main window, held
 /// back while the editor has unsaved edits and the user is asked what
@@ -80,10 +83,13 @@ impl SettingsSection {
 
     /// The list's groups, each under its heading: the app itself, what new
     /// Tasks start with and may reach, the user's Account, and help.
-    pub(crate) const GROUPS: [(&'static str, &'static [Self]); 4] = [
-        ("App", &[Self::General, Self::Hotkeys, Self::Storage]),
+    pub(crate) const GROUPS: [(Msg, &'static [Self]); 4] = [
         (
-            "Tasks",
+            msg("main-window-group-app"),
+            &[Self::General, Self::Hotkeys, Self::Storage],
+        ),
+        (
+            msg("main-window-group-tasks"),
             &[
                 Self::Defaults,
                 Self::Connectors,
@@ -92,24 +98,27 @@ impl SettingsSection {
                 Self::Network,
             ],
         ),
-        ("You", &[Self::Account]),
-        ("Help", &[Self::Diagnostics, Self::About]),
+        (msg("main-window-group-you"), &[Self::Account]),
+        (
+            msg("main-window-group-help"),
+            &[Self::Diagnostics, Self::About],
+        ),
     ];
 
     /// The section's name in the list.
-    pub(crate) const fn label(self) -> &'static str {
+    pub(crate) fn label(self) -> &'static str {
         match self {
-            Self::General => "General",
-            Self::Hotkeys => "Hotkeys",
-            Self::Defaults => "Defaults for new Tasks",
-            Self::Account => "Account",
-            Self::Connectors => "Connectors",
-            Self::Ensemblr => "Ensemblr Bridge",
-            Self::Skills => "Skills",
-            Self::Network => "Network",
-            Self::Storage => "Tasks and storage",
-            Self::Diagnostics => "Diagnostics",
-            Self::About => "About",
+            Self::General => tr("main-window-section-general"),
+            Self::Hotkeys => tr("main-window-section-hotkeys"),
+            Self::Defaults => tr("main-window-section-defaults"),
+            Self::Account => tr("main-window-section-account"),
+            Self::Connectors => tr("main-window-section-connectors"),
+            Self::Ensemblr => tr("main-window-section-ensemblr"),
+            Self::Skills => tr("main-window-section-skills"),
+            Self::Network => tr("main-window-section-network"),
+            Self::Storage => tr("main-window-section-storage"),
+            Self::Diagnostics => tr("main-window-section-diagnostics"),
+            Self::About => tr("main-window-section-about"),
         }
     }
 

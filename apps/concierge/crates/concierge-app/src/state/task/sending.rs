@@ -16,6 +16,7 @@ use crate::model::composer::can_send;
 use crate::model::draft::DraftFor;
 use crate::state::app::NOT_CONNECTED;
 use crate::state::now_ms;
+use crate::words::tr_with;
 
 impl TaskModel {
     /// Sends the user's next message, with `attachments`, which the daemon
@@ -186,7 +187,7 @@ impl TaskModel {
         let (task, app) = (self.id, self.app.clone());
         let returned = (text.clone(), attachments.clone());
         let Some(client) = self.app.read(cx).client().cloned() else {
-            let outcome = Err(Rejection::plain(NOT_CONNECTED));
+            let outcome = Err(Rejection::plain(NOT_CONNECTED.get()));
             self.delivered(id, outcome, refused, returned, cx);
             return;
         };
@@ -309,8 +310,8 @@ impl Rejection {
 /// Why Edit left a refused message in the history: the Composer, holding
 /// `held` Attachments, couldn't take all of its own as well.
 fn too_many_attachments(held: usize) -> String {
-    format!(
-        "The message box holds {held} Attachments, and a message takes at most \
-         {MAX_ATTACHMENTS}. Take some off, then choose Edit again."
+    tr_with(
+        "composer-too-many-attachments",
+        &[("held", held.into()), ("most", MAX_ATTACHMENTS.into())],
     )
 }

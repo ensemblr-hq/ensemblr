@@ -5,6 +5,8 @@
 use ensemblr_client::{ClientError, DictationProblem, Failure};
 use ensemblr_dictation::DictationError;
 
+use crate::strings::tr;
+
 /// What went wrong with a dictation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Trouble {
@@ -72,10 +74,10 @@ pub(crate) const fn recovery(trouble: Trouble) -> Recovery {
 }
 
 /// The label of the button that tries again after `recovery`, if one does.
-pub(crate) const fn retry_label(recovery: Recovery) -> Option<&'static str> {
+pub(crate) fn retry_label(recovery: Recovery) -> Option<&'static str> {
     match recovery {
-        Recovery::Retry => Some("Try again"),
-        Recovery::Redownload => Some("Download again"),
+        Recovery::Retry => Some(tr("dictation-try-again")),
+        Recovery::Redownload => Some(tr("dictation-download-again")),
         Recovery::Download | Recovery::Notice | Recovery::Hide => None,
     }
 }

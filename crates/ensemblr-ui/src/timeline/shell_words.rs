@@ -3,6 +3,8 @@
 //! description of the call, "Checked the working tree". Secrets in a
 //! command never show: [`mask`] turns them to •••.
 
+use crate::words::tr;
+
 /// The quotes around a shell word.
 const QUOTES: [char; 2] = ['\'', '"'];
 
@@ -57,14 +59,19 @@ pub fn line(command: &str, description: Option<&str>, running: bool) -> (String,
     }
     match summary(command) {
         Some(summary) => (
-            if running { "Running" } else { "Ran" }.to_owned(),
+            if running {
+                tr("ui-timeline-shell-running")
+            } else {
+                tr("ui-timeline-shell-ran")
+            }
+            .to_owned(),
             Some(summary),
         ),
         None => (
             if running {
-                "Running a command"
+                tr("ui-timeline-shell-running-a-command")
             } else {
-                "Ran a command"
+                tr("ui-timeline-shell-ran-a-command")
             }
             .to_owned(),
             None,

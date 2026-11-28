@@ -126,7 +126,7 @@ fn register(agent: &dyn Registration) -> Result<(), String> {
             agent.register()
         }
         Status::RequiresApproval => Err(turned_off()),
-        Status::NotFound => Err(NOT_CARRIED.to_owned()),
+        Status::NotFound => Err(NOT_CARRIED.to_string()),
     }
 }
 

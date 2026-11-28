@@ -27,6 +27,7 @@ use super::reveal;
 use super::{Look, QuestionCard};
 use crate::model::question::{Draft, QuestionForm, Step};
 use crate::ui::parts::{brand, brand_text};
+use crate::words::tr;
 
 /// How wide the preview is beside the choices.
 const PREVIEW_WIDTH: f32 = 320.;
@@ -113,7 +114,7 @@ pub(super) fn question(
                         div()
                             .text_small()
                             .text_color(cx.theme().muted_foreground)
-                            .child("Pick as many as you like"),
+                            .child(tr("question-pick-many")),
                     )
                 }),
         )
@@ -321,7 +322,7 @@ fn option_row(
                                     .bg(secondary)
                                     .text_small()
                                     .text_color(muted_text)
-                                    .child("Recommended"),
+                                    .child(tr("question-recommended")),
                             )
                         }),
                 )

@@ -299,7 +299,7 @@ impl ScriptsPane {
             rows::run_mode(view, off, cx),
             rows::auto_run(view, off, cx),
         ];
-        section(words::LIFECYCLE, None, group(rows, cx), cx).into_any_element()
+        section(words::LIFECYCLE.get(), None, group(rows, cx), cx).into_any_element()
     }
 
     /// The setup or archive script's row, with where its command comes
@@ -335,8 +335,8 @@ impl ScriptsPane {
         };
         state.problem = problem(view, path);
         key_row(
-            label,
-            description,
+            label.get(),
+            description.get(),
             // The selects' width, so the column has one left edge.
             layered_control(
                 &shown,
@@ -380,8 +380,8 @@ impl ScriptsPane {
         }
         rows.push(self.new_script(off, cx));
         section(
-            words::RUN_SCRIPTS,
-            Some(words::RUN_SCRIPTS_LINE),
+            words::RUN_SCRIPTS.get(),
+            Some(words::RUN_SCRIPTS_LINE.get()),
             group(rows, cx),
             cx,
         )
@@ -521,8 +521,8 @@ impl ScriptsPane {
             action = action.child(refused(failed, cx));
         }
         empty_with_action(
-            words::NO_WORKSPACE_TITLE,
-            words::NO_WORKSPACE,
+            words::NO_WORKSPACE_TITLE.get(),
+            words::NO_WORKSPACE.get(),
             action.into_any_element(),
             cx,
         )

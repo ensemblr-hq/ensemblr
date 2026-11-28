@@ -61,7 +61,7 @@ pub(super) fn body(
         };
     }
     (sidebar.rows.is_empty() && !sidebar.filter_text.trim().is_empty())
-        .then(|| quiet(words::NO_MATCHES, cx))
+        .then(|| quiet(words::NO_MATCHES.get(), cx))
 }
 
 /// The final layout with flat bars at real heights: no shimmer, no shift
@@ -126,7 +126,7 @@ fn empty(cx: &Context<'_, Sidebar>) -> AnyElement {
         .child(div().text_color(cx.theme().foreground).child(super::nav::nav_row(
             "open-project",
             Icon::new(IconName::FolderOpen),
-            words::OPEN_PROJECT,
+            words::OPEN_PROJECT.get(),
             (false, true),
             Box::new(OpenProject),
             cx,
@@ -156,7 +156,7 @@ pub(super) fn row(
         Some(Row::PinnedHeader) => group_header(
             "pinned",
             Icon::new(gpui::assets::IconName::Pin),
-            words::PINNED,
+            words::PINNED.get(),
             cx,
         ),
         // Room above, as a Project has, so it reads apart from the pinned
@@ -166,7 +166,7 @@ pub(super) fn row(
             .child(group_header(
                 "projects",
                 Icon::new(IconName::Folder),
-                words::PROJECTS,
+                words::PROJECTS.get(),
                 cx,
             ))
             .into_any_element(),

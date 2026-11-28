@@ -472,7 +472,7 @@ impl AccountModel {
         }
         let app = self.app.read(cx);
         let Some(client) = app.client().cloned() else {
-            self.refuse(action, NOT_CONNECTED.to_owned(), cx);
+            self.refuse(action, NOT_CONNECTED.to_string(), cx);
             return false;
         };
         let reply = app.io().run(send(client));

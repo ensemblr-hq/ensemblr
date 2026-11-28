@@ -5,6 +5,8 @@
 use concierge_client::WaitingChange;
 use concierge_core::ProjectId;
 
+use crate::words::tr_with;
+
 /// What the Task header says about `changes`, or `None` when none waits.
 /// `project_name` names a Project the app knows.
 pub(crate) fn waiting_line<'a>(
@@ -13,32 +15,72 @@ pub(crate) fn waiting_line<'a>(
 ) -> Option<String> {
     let phrases: Vec<String> = changes
         .iter()
-        .map(|change| match *change {
-            WaitingChange::Project { project } => project_name(project).map_or_else(
-                || "moves into its new Project".to_owned(),
-                |name| format!("moves into {name}"),
-            ),
-            WaitingChange::AccessLevel { level } => format!("switches to {level}"),
-            WaitingChange::Grant { grant } => format!("switches on {grant}"),
-            WaitingChange::Connectors => "takes its new Connector settings".to_owned(),
-            WaitingChange::Writable => "makes a Folder read and write".to_owned(),
-        })
+        .enumerate()
+        .map(|(at, change)| phrase(change, &project_name, at == 0))
         .collect();
     let (last, rest) = phrases.split_last()?;
-    let joined = if rest.is_empty() {
-        last.clone()
-    } else {
-        format!("{} and {last}", rest.join(", "))
+    let joined = match rest.split_first() {
+        None => last.clone(),
+        Some((first, more)) => {
+            let earlier = more.iter().fold(first.clone(), |list, next| {
+                tr_with(
+                    "main-window-waiting-comma",
+                    &[
+                        ("rest", list.as_str().into()),
+                        ("next", next.as_str().into()),
+                    ],
+                )
+            });
+            tr_with(
+                "main-window-waiting-and",
+                &[
+                    ("rest", earlier.as_str().into()),
+                    ("last", last.as_str().into()),
+                ],
+            )
+        }
     };
-    Some(format!("{} when this turn ends.", capitalized(&joined)))
+    Some(tr_with(
+        "main-window-waiting-line",
+        &[("changes", joined.as_str().into())],
+    ))
 }
 
-/// `text` with its first letter in upper case.
-fn capitalized(text: &str) -> String {
-    let mut chars = text.chars();
-    chars.next().map_or_else(String::new, |first| {
-        first.to_uppercase().chain(chars).collect()
-    })
+/// What one waiting `change` says, in the place it takes in the line:
+/// `first` for the line's start, which the catalogue writes with its own
+/// capital.
+fn phrase<'a>(
+    change: &WaitingChange,
+    project_name: &impl Fn(ProjectId) -> Option<&'a str>,
+    first: bool,
+) -> String {
+    let place = if first { "yes" } else { "no" };
+    match *change {
+        WaitingChange::Project { project } => match project_name(project) {
+            Some(name) => tr_with(
+                "main-window-waiting-moves",
+                &[("first", place.into()), ("project", name.into())],
+            ),
+            None => tr_with(
+                "main-window-waiting-moves-unnamed",
+                &[("first", place.into())],
+            ),
+        },
+        WaitingChange::AccessLevel { level } => tr_with(
+            "main-window-waiting-access-level",
+            &[("first", place.into()), ("level", level.to_string().into())],
+        ),
+        WaitingChange::Grant { grant } => tr_with(
+            "main-window-waiting-grant",
+            &[("first", place.into()), ("grant", grant.to_string().into())],
+        ),
+        WaitingChange::Connectors => {
+            tr_with("main-window-waiting-connectors", &[("first", place.into())])
+        }
+        WaitingChange::Writable => {
+            tr_with("main-window-waiting-writable", &[("first", place.into())])
+        }
+    }
 }
 
 #[cfg(test)]

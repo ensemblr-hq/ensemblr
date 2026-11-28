@@ -178,7 +178,7 @@ impl SettingsFilePane {
                 .gap_2()
                 .px_4()
                 .pb_3()
-                .child(note_with_code(words::RESTORE_QUESTION, cx))
+                .child(note_with_code(words::RESTORE_QUESTION.get(), cx))
                 .child(
                     h_flex()
                         .gap_2()
@@ -285,18 +285,18 @@ impl Render for SettingsFilePane {
             alert_of(
                 IconName::Info,
                 cx.theme().muted_foreground,
-                with_code(words::STRANDED, cx.theme().foreground, cx),
+                with_code(words::STRANDED.get(), cx.theme().foreground, cx),
                 cx,
             )
         } else {
-            note_with_code(words::NOT_STRANDED, cx).into_any_element()
+            note_with_code(words::NOT_STRANDED.get(), cx).into_any_element()
         };
         // The status names the checkout's file; the other panes' line about
         // the layers says nothing here.
         let mut sections: Vec<AnyElement> = last_failure(state, cx).into_iter().collect();
         sections.push(
             section(
-                words::STRANDED_SECTION,
+                words::STRANDED_SECTION.get(),
                 None,
                 v_flex()
                     .gap_3()

@@ -12,20 +12,21 @@ use ensemblr_client::AgentFailure;
 use ensemblr_core::links::LinkProblem;
 
 use crate::command::agent::AgentCommand;
+use crate::strings::{tr, tr_with};
 
 /// What a phase 11 command is called in every menu.
-pub(crate) const fn label(id: AgentCommand) -> &'static str {
+pub(crate) fn label(id: AgentCommand) -> &'static str {
     match id {
-        AgentCommand::TogglePlanMode => "Plan Mode",
-        AgentCommand::ToggleAfkMode => "AFK",
-        AgentCommand::ApprovePlan => "Approve Plan",
-        AgentCommand::RefinePlan => "Refine Plan",
-        AgentCommand::HandOffPlan => "Hand Off Plan…",
-        AgentCommand::OpenPlan => "Open Plan",
-        AgentCommand::RestoreCheckpoint => "Restore Checkpoint…",
-        AgentCommand::AttachFolder => "Attach Folder…",
-        AgentCommand::LinkDirectory => "Link Directory…",
-        AgentCommand::ShowComputeQueue => "Show Compute Queue",
+        AgentCommand::TogglePlanMode => tr("agent-label-toggle-plan-mode"),
+        AgentCommand::ToggleAfkMode => tr("agent-label-toggle-afk-mode"),
+        AgentCommand::ApprovePlan => tr("agent-label-approve-plan"),
+        AgentCommand::RefinePlan => tr("agent-label-refine-plan"),
+        AgentCommand::HandOffPlan => tr("agent-label-hand-off-plan"),
+        AgentCommand::OpenPlan => tr("agent-label-open-plan"),
+        AgentCommand::RestoreCheckpoint => tr("agent-label-restore-checkpoint"),
+        AgentCommand::AttachFolder => tr("agent-label-attach-folder"),
+        AgentCommand::LinkDirectory => tr("agent-label-link-directory"),
+        AgentCommand::ShowComputeQueue => tr("agent-label-show-compute-queue"),
     }
 }
 
@@ -33,56 +34,47 @@ pub(crate) const fn label(id: AgentCommand) -> &'static str {
 pub(crate) fn failure(failure: &AgentFailure) -> String {
     match failure {
         AgentFailure::PlanReviewPending { .. } => {
-            "A plan is waiting for your review. Approve, refine or hand it off first.".to_owned()
+            tr("agent-failure-plan-review-pending").to_owned()
         }
-        AgentFailure::NotPlanning { .. } => "This chat isn't in Plan Mode.".to_owned(),
-        AgentFailure::NoPendingPlan { .. } => "No plan is waiting for review.".to_owned(),
+        AgentFailure::NotPlanning { .. } => tr("agent-failure-not-planning").to_owned(),
+        AgentFailure::NoPendingPlan { .. } => tr("agent-failure-no-pending-plan").to_owned(),
         AgentFailure::PlanTooLong { limit } => {
-            format!("The plan is too long: {limit} characters at most.")
+            tr_with("agent-failure-plan-too-long", &[("limit", (*limit).into())])
         }
-        AgentFailure::PlanWriteFailed => {
-            "The plan couldn't be saved. The last version is kept.".to_owned()
-        }
+        AgentFailure::PlanWriteFailed => tr("agent-failure-plan-write-failed").to_owned(),
         AgentFailure::CheckpointNotFound { .. } => {
-            "That checkpoint is gone: it was pruned or never taken.".to_owned()
+            tr("agent-failure-checkpoint-not-found").to_owned()
         }
-        AgentFailure::TurnsRunning { running } => format!(
-            "{running} {} in this Workspace. Wait for {} to finish, or stop {}.",
-            if *running == 1 {
-                "agent is working"
-            } else {
-                "agents are working"
-            },
-            if *running == 1 { "it" } else { "them" },
-            if *running == 1 { "it" } else { "them" },
+        AgentFailure::TurnsRunning { running } => tr_with(
+            "agent-failure-turns-running",
+            &[("running", (*running).into())],
         ),
-        AgentFailure::CheckpointFailed => "The checkpoint couldn't be read or restored.".to_owned(),
+        AgentFailure::CheckpointFailed => tr("agent-failure-checkpoint-failed").to_owned(),
         AgentFailure::LinkedDirectoryInvalid { path, reason } => {
-            format!(
-                "{} can't be linked: {}",
-                path.display(),
-                link_problem(*reason)
-            )
+            linked_directory_invalid(&path.display().to_string(), *reason)
         }
-        AgentFailure::TooManyLinkedDirectories { limit } => {
-            format!("A chat can link {limit} directories at most.")
-        }
-        AgentFailure::UnknownJob { .. } => "That job has already left the queue.".to_owned(),
-        AgentFailure::ConnectorLocked { server } => {
-            format!("{server} can't be set in this Session.")
-        }
+        AgentFailure::TooManyLinkedDirectories { limit } => tr_with(
+            "agent-failure-too-many-linked-directories",
+            &[("limit", (*limit).into())],
+        ),
+        AgentFailure::UnknownJob { .. } => tr("agent-failure-unknown-job").to_owned(),
+        AgentFailure::ConnectorLocked { server } => tr_with(
+            "agent-failure-connector-locked",
+            &[("server", server.into())],
+        ),
     }
 }
 
-/// Why a directory can't be linked, as the end of a sentence.
-const fn link_problem(problem: LinkProblem) -> &'static str {
+/// Why `path` can't be linked, as one sentence.
+fn linked_directory_invalid(path: &str, problem: LinkProblem) -> String {
+    let args = [("path", path.into())];
     match problem {
-        LinkProblem::NotAbsolute => "it isn't a full path.",
-        LinkProblem::Missing => "nothing is there.",
-        LinkProblem::NotDirectory => "it isn't a folder.",
-        LinkProblem::Root => "it's the whole disk.",
+        LinkProblem::NotAbsolute => tr_with("agent-failure-linked-directory-not-absolute", &args),
+        LinkProblem::Missing => tr_with("agent-failure-linked-directory-missing", &args),
+        LinkProblem::NotDirectory => tr_with("agent-failure-linked-directory-not-directory", &args),
+        LinkProblem::Root => tr_with("agent-failure-linked-directory-root", &args),
         LinkProblem::InsideWorkspace => {
-            "it's inside this Workspace, which the agent reads already."
+            tr_with("agent-failure-linked-directory-inside-workspace", &args)
         }
     }
 }

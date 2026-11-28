@@ -20,18 +20,20 @@ use super::parse;
 use super::plot::{self, Colors};
 use crate::parts::Dense as _;
 use crate::type_ramp::TypeRamp as _;
+use crate::words::msg;
+use ensemblr_lang::Msg;
 
 /// What a chart that doesn't parse says under its code block.
-pub const UNDRAWN: &str = "Couldn't draw this chart.";
+pub const UNDRAWN: Msg = msg("ui-markdown-chart-undrawn");
 /// *View data*'s label, and its tooltip.
-pub(crate) const VIEW_DATA: &str = "View data";
-const VIEW_DATA_TIP: &str = "Show the numbers as a table";
+pub(crate) const VIEW_DATA: Msg = msg("ui-markdown-chart-view-data");
+const VIEW_DATA_TIP: Msg = msg("ui-markdown-chart-view-data-tip");
 /// What *View data* says while the table shows.
-pub(crate) const VIEW_CHART: &str = "View chart";
-const VIEW_CHART_TIP: &str = "Show the chart again";
+pub(crate) const VIEW_CHART: Msg = msg("ui-markdown-chart-view-chart");
+const VIEW_CHART_TIP: Msg = msg("ui-markdown-chart-view-chart-tip");
 /// *Copy*'s tooltips.
-const COPY_DATA: &str = "Copy the data";
-const COPIED: &str = "Copied";
+const COPY_DATA: Msg = msg("ui-markdown-chart-copy-data");
+const COPIED: Msg = msg("ui-markdown-chart-copied");
 
 /// What a chart keeps between frames.
 struct ChartState {

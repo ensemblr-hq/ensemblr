@@ -235,7 +235,7 @@ impl BasePicker {
     /// Why the list is empty: still loading, a failure, or nothing.
     fn status(&self) -> String {
         match &self.branches {
-            Loaded::Loading => words::LOADING.to_owned(),
+            Loaded::Loading => String::from(words::LOADING),
             Loaded::Failed(why) => why.clone(),
             Loaded::Ready(_) => words::nothing(!self.text.is_empty()).to_owned(),
         }

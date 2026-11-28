@@ -30,28 +30,29 @@ use crate::model::status::Hotkey;
 use crate::state::app::AppState;
 use crate::state::shortcuts::{self, ShortcutsModel};
 use crate::ui::parts::{brand, muted};
+use crate::words::{msg, tr_with};
+use ensemblr_lang::Msg;
 
 /// What the recorder says while it waits.
-const RECORDING: &str = "Press the new shortcut · Esc cancels";
+const RECORDING: Msg = msg("settings-hotkeys-recording");
 
 /// What it says of a key that can't be a shortcut, naming the modifiers as
 /// `style`'s keyboards do.
-const fn needs_modifier(style: KeyStyle) -> &'static str {
+const fn needs_modifier(style: KeyStyle) -> Msg {
     match style {
-        KeyStyle::Linux => "Hold Ctrl, Alt or Super with the key, or use an F key.",
-        KeyStyle::Mac => "Hold Control, Option or Command with the key, or use an F key.",
+        KeyStyle::Linux => msg("settings-hotkeys-needs-modifier-linux"),
+        KeyStyle::Mac => msg("settings-hotkeys-needs-modifier-mac"),
     }
 }
 
 /// What an unbound global shortcut shows.
-const NOT_SET: &str = "Not set";
+const NOT_SET: Msg = msg("settings-hotkeys-not-set");
 
 /// What a global shortcut says when its keys change only in the desktop.
-const CHANGE_IN_DESKTOP: &str = "Change it in your desktop's keyboard settings.";
+const CHANGE_IN_DESKTOP: Msg = msg("settings-hotkeys-change-in-desktop");
 
 /// What a global shortcut says on macOS when it couldn't be registered.
-const KEYS_TAKEN: &str =
-    "Another app already uses these keys. The Quick panel still opens from the menu-bar icon.";
+const KEYS_TAKEN: Msg = msg("settings-hotkeys-keys-taken");
 
 /// The Hotkeys pane.
 pub(crate) struct HotkeysPane {
@@ -194,6 +195,7 @@ impl HotkeysPane {
         true
     }
 
+    /// Runs `change` on the shortcuts model, when the app set one up.
     fn update_shortcuts(
         &self,
         cx: &mut Context<'_, Self>,
@@ -215,8 +217,8 @@ impl HotkeysPane {
             .map(|(index, shortcut)| global_row(index, shortcut, &hotkey, failure.as_deref(), cx))
             .collect();
         section(
-            "Global shortcuts",
-            Some("Your desktop owns these keys. They work from any app while Concierge runs."),
+            msg("settings-hotkeys-global-title").get(),
+            Some(msg("settings-hotkeys-global-line").get()),
             group(rows, cx),
             cx,
         )
@@ -256,8 +258,8 @@ impl HotkeysPane {
             cx,
         );
         section(
-            "Send messages with",
-            Some("In the Main window and in the Quick panel."),
+            msg("settings-hotkeys-send-title").get(),
+            Some(msg("settings-hotkeys-send-line").get()),
             body,
             cx,
         )
@@ -277,7 +279,7 @@ impl HotkeysPane {
                     .dense()
                     .outline()
                     .icon(gpui::assets::IconName::Undo2)
-                    .label("Reset all to defaults")
+                    .label(msg("settings-hotkeys-reset-all"))
                     .disabled(!shortcuts.any_changed())
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.update_shortcuts(cx, ShortcutsModel::reset_all);
@@ -285,13 +287,14 @@ impl HotkeysPane {
             ),
         );
         section(
-            "In-app shortcuts",
-            Some("Click a shortcut, or press Enter on it, then press the new keys."),
+            msg("settings-hotkeys-in-app-title").get(),
+            Some(msg("settings-hotkeys-in-app-line").get()),
             body,
             cx,
         )
     }
 
+    /// One in-app command: its label, its keys or the recorder, and Reset.
     fn command_row(
         &self,
         index: usize,
@@ -316,7 +319,10 @@ impl HotkeysPane {
                 button
                     .ghost()
                     .pr_0()
-                    .tip(format!("Change the shortcut for {}", command.label()))
+                    .tip(tr_with(
+                        "settings-hotkeys-change-for",
+                        &[("command", command.label().into())],
+                    ))
                     .child(key_caps(&shortcuts.keys(command).caps(), cx))
             }
         });
@@ -328,7 +334,10 @@ impl HotkeysPane {
                         .dense()
                         .ghost()
                         .icon(gpui::assets::IconName::Undo2)
-                        .tip(format!("Back to {}", command.default_keys()))
+                        .tip(tr_with(
+                            "settings-hotkeys-back-to",
+                            &[("keys", command.default_keys().to_string().into())],
+                        ))
                         .on_click(cx.listener(move |this, _, _, cx| {
                             this.update_shortcuts(cx, |model, cx| model.reset(command, cx));
                         })),
@@ -379,7 +388,10 @@ fn global_row(
     cx: &Context<'_, HotkeysPane>,
 ) -> AnyElement {
     let (control, below): (AnyElement, Option<AnyElement>) = match hotkey {
-        Hotkey::Starting => (muted("Setting up…", cx).into_any_element(), None),
+        Hotkey::Starting => (
+            muted(msg("settings-hotkeys-setting-up"), cx).into_any_element(),
+            None,
+        ),
         Hotkey::Bound { configurable, .. } => {
             let keys = hotkey.trigger(shortcut.id).unwrap_or_default();
             let shown = if keys.is_empty() {
@@ -396,7 +408,7 @@ fn global_row(
                         Button::new(("change-global", index))
                             .dense()
                             .outline()
-                            .label("Change…")
+                            .label(msg("settings-hotkeys-change"))
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.app.update(cx, AppState::configure_hotkey);
                             })),
@@ -408,7 +420,10 @@ fn global_row(
                     v_flex()
                         .gap_1()
                         .child(warning(
-                            format!("Couldn't open your desktop's shortcut settings. ({failure})"),
+                            tr_with(
+                                "settings-hotkeys-settings-failed",
+                                &[("failure", failure.into())],
+                            ),
                             cx,
                         ))
                         .child(note(CHANGE_IN_DESKTOP, cx))
@@ -430,8 +445,17 @@ fn global_row(
             Some(bind_by_hand(index, shortcut.fallback, cx)),
         ),
         Hotkey::Off => (
-            muted("Off", cx).into_any_element(),
-            Some(note(format!("Turned off by {OFF_SWITCH}."), cx).into_any_element()),
+            muted(msg("settings-hotkeys-off"), cx).into_any_element(),
+            Some(
+                note(
+                    tr_with(
+                        "settings-hotkeys-turned-off",
+                        &[("switch", OFF_SWITCH.into())],
+                    ),
+                    cx,
+                )
+                .into_any_element(),
+            ),
         ),
     };
     row(shortcut.description, None, control, below, cx)
@@ -442,10 +466,7 @@ fn global_row(
 fn bind_by_hand(index: usize, command: &'static str, cx: &App) -> AnyElement {
     v_flex()
         .gap_1()
-        .child(note(
-            "Bind this command to a key in your desktop's settings:",
-            cx,
-        ))
+        .child(note(msg("settings-hotkeys-bind-by-hand"), cx))
         .child(
             h_flex()
                 .gap_1()
@@ -466,7 +487,7 @@ fn bind_by_hand(index: usize, command: &'static str, cx: &App) -> AnyElement {
                         .id(("copy-command-tip", index))
                         .flex_none()
                         .child(Clipboard::new(("copy-command", index)).value(command))
-                        .tip("Copy the command"),
+                        .tip(msg("settings-hotkeys-copy-command")),
                 ),
         )
         .into_any_element()

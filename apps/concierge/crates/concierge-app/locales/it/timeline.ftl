@@ -1,0 +1,122 @@
+## A Task's timeline: its status words, tool lines, Subagents, outputs and the Task view's header and controls.
+
+# What a Subagent's card says when Claude gave it no description.
+timeline-subagent-undescribed = Sottoagente
+# How many Subagents are running, in words.
+timeline-subagents-running = { $count ->
+    [one] { $count } sottoagente in esecuzione
+   *[other] { $count } sottoagenti in esecuzione
+}
+
+# The line under a file's name: what the Task did to it.
+timeline-file-created = Creato
+# The line under a file's name: what the Task did to it.
+timeline-file-changed = Modificato
+# The line under a file's name when the file isn't there any more.
+timeline-file-missing = Mancante
+
+# The heading of the Work files section. $count is how many files there are.
+timeline-work-files-heading = File di lavoro ({ $count })
+
+## The screen of a deleted Task.
+
+# What the screen of a deleted Task says.
+timeline-task-deleted = Questa attività è stata eliminata
+# The button on that screen, which closes the Task; keep it short.
+timeline-deleted-back = Indietro
+
+## The Outputs panel and its toggle.
+
+# The tooltip of the header icon that shows the Outputs panel.
+timeline-outputs-show = Mostra output
+# The tooltip of the header icon that hides the Outputs panel.
+timeline-outputs-hide = Nascondi output
+# The header icon's label while the panel is hidden. $count is how many Outputs there are.
+timeline-outputs-toggle-count = Output { $count }
+# The tooltip of an Output that lives on another Machine. $machine is its name, $path the file's path there.
+timeline-output-on-machine-path = Su { $machine }: { $path }
+# The line under the name of an Output that lives on another Machine. $machine is its name.
+timeline-output-on-machine = Su { $machine }
+
+## The Task view's timeline lines.
+
+# The label of a printed command's output when the command has no name.
+timeline-command-output = Output del comando
+# A notice's link; keep it short.
+timeline-open-network-settings = Apri impostazioni di rete
+# A notice's link; keep it short.
+timeline-open-connectors = Apri connettori
+# A notice's link that picks a stopped turn up again; keep it short.
+timeline-continue = Continua
+# The heading when the user declined to answer questions. $agent is the agent's name, $count how many questions it asked.
+timeline-declined-questions = { $count ->
+    [one] Hai scelto di non rispondere alla domanda di { $agent }
+   *[other] Hai scelto di non rispondere alle domande di { $agent }
+}
+# The word on an approval line the user allowed.
+timeline-approval-allowed = Consentito
+# The word on an approval line the user denied.
+timeline-approval-denied = Negato
+# The word on an approval line that was withdrawn before the user answered.
+timeline-approval-withdrawn = Ritirato
+
+## A Subagent's card, and a message that waits or was refused.
+
+# What a Subagent's card says when it was stopped before it reported.
+timeline-subagent-stopped = Si è interrotto prima di fornire un risultato.
+# What a Subagent's card says while it has no result.
+timeline-subagent-no-result = Nessun risultato per ora.
+# What a held message says it waits for. $machine is the Machine's name.
+timeline-held-for-machine = In attesa che { $machine } finisca
+# What a held message says when it waits for a Machine the Task didn't name.
+timeline-held-other-machine = In attesa che l’altra macchina finisca
+# What a message held for this Task's own turn says.
+timeline-held-here = In attesa che l’attività si liberi
+# What a refused message says. $reason is why the daemon refused it.
+timeline-not-sent = Non inviato: { $reason }
+# A refused message's button; keep it short.
+timeline-retry = Riprova
+# A refused message's button that sends it without the Folders this Machine hasn't mapped; keep it short.
+timeline-send-without-it = Invia senza cartelle
+# A refused message's button that puts it back in the message box; keep it short.
+timeline-edit = Modifica
+# The tooltip of that button.
+timeline-edit-tip = Riportalo nel campo di composizione
+
+## The permission card's buttons.
+
+# The permission card's note while the Task is held back. $held is the reason without its final full stop.
+timeline-permission-held = { $held }. Rispondi alla fine della sessione.
+# The permission card's button that denies the call; keep it short.
+timeline-permission-deny = Nega
+# The permission card's button that allows this one call, beside a lasting allow; keep it short.
+timeline-permission-allow-once = Consenti una volta
+# The permission card's button that allows the call; keep it short.
+timeline-permission-allow = Consenti
+
+## The Task view's menus, header and footer.
+
+# A right-click menu's item that copies the selected text; keep it short.
+timeline-menu-copy = Copia
+# A right-click menu's item that selects all the text; keep it short.
+timeline-menu-select-all = Seleziona tutto
+# The tooltip of the button in the Task header that opens its Access level, Approval mode and Grants.
+timeline-reach-tip = Livello di accesso, modalità di approvazione e autorizzazioni
+# When an Approval mode stops to ask, in a few words; starts lowercase and follows the Access level's name.
+timeline-approval-ask = chiede prima di agire
+# When an Approval mode stops to ask, in a few words; starts lowercase.
+timeline-approval-auto = chiede prima di eliminare definitivamente
+# When an Approval mode stops to ask, in a few words; starts lowercase.
+timeline-approval-never-ask = chiede solo per i connettori
+# What an Approval mode does, in a few words, as the line under its name in the composer footer's menu.
+timeline-approval-ask-line = Chiede prima di agire
+# What an Approval mode does, in a few words, as the line under its name in the composer footer's menu.
+timeline-approval-auto-line = Chiede prima di eliminare definitivamente
+# What an Approval mode does, in a few words, as the line under its name in the composer footer's menu.
+timeline-approval-never-ask-line = Chiede solo per i connettori
+# The error above the composer when the agent stopped. $agent is its name, $reason says why without a final full stop.
+timeline-agent-stopped = { $agent } si è fermato: { $reason }. Il prossimo messaggio lo riavvierà.
+# Who a Task was shared by when the name isn't known.
+timeline-the-owner = Il proprietario
+# The empty Task's invitation. $agent is the agent's name.
+timeline-say-what-you-need = Scrivi ciò di cui hai bisogno. { $agent } si avvia al primo messaggio.

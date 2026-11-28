@@ -1,0 +1,57 @@
+## Install and Sign-in fixes: their buttons, the line under them, what a run in progress says and how a failure reads.
+# The main button of an Install. Keep it short.
+fixes-install = インストール
+# The main button of a Sign-in. Keep it short.
+fixes-sign-in = サインイン
+# The main button of a Sign-in the user already has. Keep it short.
+fixes-sign-in-again = 再サインイン
+# The button of Claude Code's second way to sign in: an Anthropic Console account.
+fixes-use-console = Console アカウントを使う
+# Ends a run. Keep it short.
+fixes-stop = 停止
+# Starts a failed run again. Keep it short.
+fixes-try-again = 再試行
+# Clears a failed run. Keep it short.
+fixes-dismiss = 閉じる
+# Opens the page the code goes to. Keep it short.
+fixes-open-page = ページを開く
+# Under a failure's last lines; a command in a terminal follows.
+fixes-run-yourself = またはターミナルで実行してください：
+# Over a code to type on a page; the code follows.
+fixes-code-head = ページでこのコードを入力してください：
+# The empty output of a run that printed nothing yet.
+fixes-no-output = まだ出力はありません。
+# The account a Harness is signed in as. $account is its name.
+fixes-signed-in-as = { $account } としてサインイン中
+# The button of a way that isn't the first. $from names the package manager or the place the daemon uses.
+fixes-use-from = { $from } を使う
+# What a run says while it goes on: Git's installer is open in a window.
+fixes-working-git-installer = macOS のインストーラーを待っています。開いたウィンドウで完了してください。
+# What an install run says while it goes on.
+fixes-working-installing = インストール中…
+# What a sign-in run says before the browser opens.
+fixes-working-starting-sign-in = サインインを開始中…
+# What a sign-in run says while it waits for the browser.
+fixes-working-finish-signing-in = ブラウザでサインインを完了してください。
+# The same, for a named program. $name is the Harness's name or GitHub.
+fixes-working-finish-signing-in-to = ブラウザで { $name } へのサインインを完了してください。
+# The line under a way's buttons: Git's install opens Apple's installer.
+fixes-says-install-git = コマンドラインツール用の Apple のインストーラーを開きます
+# The line under a way's buttons: the GitHub CLI through Homebrew.
+fixes-says-install-gh-homebrew = Homebrew の gh フォーミュラでインストールします
+# The line under a way's buttons: the GitHub CLI from its releases.
+fixes-says-install-gh = GitHub のリリースから gh をダウンロードし、署名を確認します
+# The line under a way's buttons: a Harness through Homebrew. $cask is the cask's name.
+fixes-says-install-harness-homebrew = Homebrew の { $cask } cask でインストールします
+# The line under a way's buttons: Codex's own installer.
+fixes-says-install-codex = chatgpt.com から OpenAI のインストーラーを実行します
+# The line under a way's buttons: Claude Code's own installer.
+fixes-says-install-claude-code = claude.ai から Anthropic のインストーラーを実行します
+# The line under a way's buttons: another Harness's own installer. $harness is its name.
+fixes-says-install-harness = { $harness } のインストーラーを実行します
+# The line under a way's buttons: the GitHub CLI's sign-in.
+fixes-says-sign-in-gh = ブラウザで GitHub CLI のサインインを開きます
+# The line under a way's buttons: Claude Code's Console sign-in.
+fixes-says-sign-in-console = サブスクリプションではなく Anthropic Console アカウントを使います
+# The line under a way's buttons: a Harness's sign-in. $harness is its name.
+fixes-says-sign-in-harness = ブラウザで { $harness } のサインインを開きます

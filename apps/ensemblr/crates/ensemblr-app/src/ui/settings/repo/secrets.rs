@@ -435,7 +435,7 @@ impl SecretsPane {
         if !resolved_names.is_empty() {
             rows.push(row(
                 words::RESOLVED_NAMES,
-                Some("Read-only. Values are never returned to the app.".into()),
+                Some(crate::strings::appearance::SECRETS_READ_ONLY.into()),
                 chips(&resolved_names, cx).into_any_element(),
                 None,
                 cx,
@@ -504,7 +504,7 @@ impl SecretsPane {
         )
         .into_any_element();
         let mut rows = vec![row(
-            "Scope",
+            crate::strings::appearance::SCOPE,
             Some(scope_line(selected).into()),
             scope_picker,
             None,
@@ -568,8 +568,8 @@ impl SecretsPane {
             cx,
         ));
         section(
-            words::SECRET_ROWS,
-            Some(words::SECRET_ROWS_LINE),
+            words::SECRET_ROWS.get(),
+            Some(words::SECRET_ROWS_LINE.get()),
             group(rows, cx),
             cx,
         )
@@ -623,8 +623,8 @@ fn link_content(
         )
     });
     section(
-        words::REPO_LINK,
-        Some(words::REPO_LINK_LINE),
+        words::REPO_LINK.get(),
+        Some(words::REPO_LINK_LINE.get()),
         v_flex()
             .gap_2()
             .children(failures)
@@ -670,24 +670,24 @@ fn account_label(state: &RepoSecrets, id: InfisicalAccountId) -> String {
         .iter()
         .find(|account| account.id == id)
         .map_or_else(
-            || words::UNKNOWN_IDENTITY.to_owned(),
+            || words::UNKNOWN_IDENTITY.get().to_owned(),
             |account| account.label.clone(),
         )
 }
 
-const fn scope_label(scope: RowScope) -> &'static str {
+fn scope_label(scope: RowScope) -> &'static str {
     match scope {
-        RowScope::App => words::APP_SCOPE,
-        RowScope::Repository => words::REPOSITORY_SCOPE,
-        RowScope::Workspace => words::WORKSPACE_SCOPE,
+        RowScope::App => words::APP_SCOPE.get(),
+        RowScope::Repository => words::REPOSITORY_SCOPE.get(),
+        RowScope::Workspace => words::WORKSPACE_SCOPE.get(),
     }
 }
 
-const fn scope_line(scope: RowScope) -> &'static str {
+fn scope_line(scope: RowScope) -> &'static str {
     match scope {
-        RowScope::App => words::SCOPE_EVERYWHERE,
-        RowScope::Repository => words::SCOPE_PROJECT,
-        RowScope::Workspace => words::SCOPE_WORKSPACE,
+        RowScope::App => words::SCOPE_EVERYWHERE.get(),
+        RowScope::Repository => words::SCOPE_PROJECT.get(),
+        RowScope::Workspace => words::SCOPE_WORKSPACE.get(),
     }
 }
 

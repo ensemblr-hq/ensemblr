@@ -147,7 +147,7 @@ impl CopyView {
                         });
                     }
                     Some(Err(error)) => this.route.error = Some(error.to_string()),
-                    None => this.route.error = Some(words::PLAN_FAILED.to_owned()),
+                    None => this.route.error = Some(words::PLAN_FAILED.get().to_owned()),
                 }
                 cx.notify();
             });
@@ -188,9 +188,12 @@ impl Render for CopyView {
             _ => None,
         };
         let label = if self.route.busy {
-            words::COPYING.to_owned()
+            words::COPYING.get().to_owned()
         } else {
-            count.map_or_else(|| words::SETTINGS_OK_PLAIN.to_owned(), words::settings_ok)
+            count.map_or_else(
+                || words::SETTINGS_OK_PLAIN.get().to_owned(),
+                words::settings_ok,
+            )
         };
         let ready = self.route.selected.is_some()
             && count.is_some_and(|count| count > 0)

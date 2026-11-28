@@ -48,9 +48,9 @@ impl MainWindow {
                 let path = words.path.map(|path| Shown {
                     // The log's own path needs no Copy path: Open log and
                     // Copy diagnostics carry it.
-                    copy: (Some(&path) != log.as_ref()).then_some(shell::COPY_PATH),
+                    copy: (Some(&path) != log.as_ref()).then_some(shell::COPY_PATH.get()),
                     text: path.display().to_string().into(),
-                    copied: shell::PATH_COPIED,
+                    copied: shell::PATH_COPIED.get(),
                     command: false,
                 });
                 let details = Details {
@@ -70,7 +70,7 @@ impl MainWindow {
             // This app is the older side: nothing to restart, only to update.
             Connection::Incompatible if app.own_older() == Some(ensemblr_client::Older::App) => {
                 crate::ui::environments::mismatch::panel(
-                    crate::strings::environments::THIS_MACHINE,
+                    crate::strings::environments::THIS_MACHINE.get(),
                     Some(ensemblr_client::Older::App),
                     {
                         let app = self.app.clone();

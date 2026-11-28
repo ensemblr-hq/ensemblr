@@ -91,8 +91,8 @@ impl Render for SecurityPane {
         let mut sections: Vec<gpui::AnyElement> = last_failure(state, cx).into_iter().collect();
         sections.push(
             section(
-                words::PERMISSION_MODE,
-                Some(words::PERMISSION_LINE),
+                words::PERMISSION_MODE.get(),
+                Some(words::PERMISSION_LINE.get()),
                 list,
                 cx,
             )

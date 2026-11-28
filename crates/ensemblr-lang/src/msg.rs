@@ -169,7 +169,8 @@ mod tests {
     use crate::{Catalogue, Language, set};
 
     /// A catalogue of one message in two languages.
-    static WORDS: Catalogue = Catalogue::new(&[("en", &["done = Done\n"]), ("el", &["done = Έγινε\n"])]);
+    static WORDS: Catalogue =
+        Catalogue::new(&[("en", &["done = Done\n"]), ("el", &["done = Έγινε\n"])]);
 
     /// [`WORDS`], as a [`Msg`] names its catalogue.
     fn words() -> &'static Catalogue {

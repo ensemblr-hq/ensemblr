@@ -57,16 +57,16 @@ impl MoveProgress {
     /// The step in words.
     pub(crate) fn step_text(&self) -> String {
         match &self.step {
-            MoveStep::Checking => words::CHECKING_STEP.to_owned(),
-            MoveStep::Cloning(_) => words::CLONING_STEP.to_owned(),
-            MoveStep::Packing => words::PACKING_STEP.to_owned(),
+            MoveStep::Checking => words::CHECKING_STEP.to_string(),
+            MoveStep::Cloning(_) => words::CLONING_STEP.to_string(),
+            MoveStep::Packing => words::PACKING_STEP.to_string(),
             MoveStep::Sending { sent, total } => {
                 let percent = (*sent).saturating_mul(100) / (*total).max(1);
                 words::sending_step(u32::try_from(percent.min(100)).unwrap_or(100))
             }
-            MoveStep::Unpacking => words::UNPACKING_STEP.to_owned(),
-            MoveStep::Finishing => words::FINISHING_STEP.to_owned(),
-            MoveStep::Committing => words::COMMITTING_STEP.to_owned(),
+            MoveStep::Unpacking => words::UNPACKING_STEP.to_string(),
+            MoveStep::Finishing => words::FINISHING_STEP.to_string(),
+            MoveStep::Committing => words::COMMITTING_STEP.to_string(),
         }
     }
 

@@ -2,68 +2,62 @@
 //! says its failure code's words instead (`strings::review::failure`).
 
 use ensemblr_core::review::prompts::PromptAction;
+use ensemblr_lang::Msg;
+
+use crate::strings::{msg, tr, tr_with};
 
 /// The branch was pushed.
-pub(crate) const fn pushed(set_upstream: bool) -> &'static str {
+pub(crate) fn pushed(set_upstream: bool) -> &'static str {
     if set_upstream {
-        "Pushed the branch and set its upstream."
+        tr("review-said-pushed-with-upstream")
     } else {
-        "Pushed the branch."
+        tr("review-said-pushed")
     }
 }
 
 /// What the agent was asked.
-pub(crate) const fn asked(action: &PromptAction) -> &'static str {
+pub(crate) fn asked(action: &PromptAction) -> &'static str {
     match action {
-        PromptAction::CommitAndPush => "Asked the agent to commit and push.",
-        PromptAction::CreatePr { draft: true, .. } => {
-            "Asked the agent to open a draft pull request."
-        }
-        PromptAction::CreatePr { .. } => "Asked the agent to open the pull request.",
-        PromptAction::UpdatePr { .. } => "Asked the agent to update the pull request.",
-        PromptAction::ResolveConflicts { .. } => "Asked the agent to resolve the conflicts.",
-        PromptAction::FixErrors { .. } => "Asked the agent to fix the failing checks.",
-        PromptAction::Review => "Started a review of the changes.",
+        PromptAction::CommitAndPush => tr("review-said-asked-commit-and-push"),
+        PromptAction::CreatePr { draft: true, .. } => tr("review-said-asked-create-draft-pr"),
+        PromptAction::CreatePr { .. } => tr("review-said-asked-create-pr"),
+        PromptAction::UpdatePr { .. } => tr("review-said-asked-update-pr"),
+        PromptAction::ResolveConflicts { .. } => tr("review-said-asked-resolve-conflicts"),
+        PromptAction::FixErrors { .. } => tr("review-said-asked-fix-errors"),
+        PromptAction::Review => tr("review-said-asked-review"),
     }
 }
 
 /// The Session was busy and the Workspace holds follow-ups back.
-pub(crate) const REFUSED_WHILE_BUSY: &str =
-    "The agent is busy, and this Workspace holds follow-ups until its turn ends.";
+pub(crate) const REFUSED_WHILE_BUSY: Msg = msg("review-said-refused-while-busy");
 
 /// Add all to chat took ten of `of` threads.
 pub(crate) fn capped(of: u32) -> String {
-    format!("Attached the first 10 of {of} unresolved threads.")
+    tr_with("review-said-capped", &[("of", of.into())])
 }
 
 /// Nothing was unresolved to attach.
-pub(crate) const NOTHING_TO_ATTACH: &str = "There's nothing unresolved to attach.";
+pub(crate) const NOTHING_TO_ATTACH: Msg = msg("review-said-nothing-to-attach");
 
 /// Nothing conflicts, so there was nothing to resolve.
-pub(crate) const NOTHING_CONFLICTS: &str = "Nothing conflicts.";
+pub(crate) const NOTHING_CONFLICTS: Msg = msg("review-said-nothing-conflicts");
 
 /// A discard was done.
 pub(crate) fn discarded(tracked: u32, untracked: u32) -> String {
     match (tracked, untracked) {
-        (0, 0) => "There was nothing to discard.".to_owned(),
-        (tracked, 0) => format!("Reverted {}.", files(tracked)),
-        (0, untracked) => format!("Deleted {}.", files(untracked)),
-        (tracked, untracked) => {
-            format!(
-                "Reverted {} and deleted {}.",
-                files(tracked),
-                files(untracked)
-            )
-        }
-    }
-}
-
-/// `count` files.
-pub(crate) fn files(count: u32) -> String {
-    if count == 1 {
-        "1 file".to_owned()
-    } else {
-        format!("{count} files")
+        (0, 0) => tr("review-said-discarded-nothing").to_owned(),
+        (tracked, 0) => tr_with(
+            "review-said-discarded-reverted",
+            &[("count", tracked.into())],
+        ),
+        (0, untracked) => tr_with(
+            "review-said-discarded-deleted",
+            &[("count", untracked.into())],
+        ),
+        (tracked, untracked) => tr_with(
+            "review-said-discarded-both",
+            &[("tracked", tracked.into()), ("untracked", untracked.into())],
+        ),
     }
 }
 

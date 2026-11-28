@@ -95,7 +95,7 @@ impl ComposerState {
                     (with_chats(chats, files), index)
                 } else {
                     // No daemon to ask: say so rather than draw nothing.
-                    let failed = vec![PopupItem::Note(words::SEARCH_FAILED)];
+                    let failed = vec![PopupItem::Note(words::SEARCH_FAILED.get())];
                     (with_chats(chats, failed), None)
                 }
             }
@@ -225,11 +225,11 @@ impl ComposerState {
             .filter_map(|index| commands.get(index).cloned().map(PopupItem::Command))
             .collect();
         if commands.is_empty() && self.listing_commands {
-            vec![PopupItem::Note(words::LISTING_COMMANDS)]
+            vec![PopupItem::Note(words::LISTING_COMMANDS.get())]
         } else if commands.is_empty() {
-            vec![PopupItem::Note(words::NONE_LISTED)]
+            vec![PopupItem::Note(words::NONE_LISTED.get())]
         } else if matched.is_empty() {
-            vec![PopupItem::Note(words::NO_COMMANDS)]
+            vec![PopupItem::Note(words::NO_COMMANDS.get())]
         } else {
             matched
         }
@@ -355,9 +355,15 @@ impl ComposerState {
                     Some(Ok(found)) => files_found(found),
                     Some(Err(error)) => {
                         tracing::warn!(%error, "couldn't search the Workspace's files");
-                        (vec![PopupItem::Note(words::SEARCH_FAILED)], popup.index)
+                        (
+                            vec![PopupItem::Note(words::SEARCH_FAILED.get())],
+                            popup.index,
+                        )
                     }
-                    None => (vec![PopupItem::Note(words::SEARCH_FAILED)], popup.index),
+                    None => (
+                        vec![PopupItem::Note(words::SEARCH_FAILED.get())],
+                        popup.index,
+                    ),
                 };
                 popup.items = with_chats(chats, files);
                 popup.index = index;
@@ -424,8 +430,8 @@ pub(crate) fn label(item: &PopupItem) -> SharedString {
 /// match", and the footer doesn't say it again.
 fn files_found(found: FileMatches) -> (Vec<PopupItem>, Option<IndexState>) {
     match (found.matches.is_empty(), found.state) {
-        (true, IndexState::Building) => (vec![PopupItem::Note(words::INDEXING_NONE)], None),
-        (true, state) => (vec![PopupItem::Note(words::NO_FILES)], Some(state)),
+        (true, IndexState::Building) => (vec![PopupItem::Note(words::INDEXING_NONE.get())], None),
+        (true, state) => (vec![PopupItem::Note(words::NO_FILES.get())], Some(state)),
         (false, state) => (
             found.matches.into_iter().map(PopupItem::File).collect(),
             Some(state),
@@ -468,7 +474,7 @@ mod tests {
             dir: false,
             positions: Vec::new(),
         });
-        let none = PopupItem::Note(words::NO_FILES);
+        let none = PopupItem::Note(words::NO_FILES.get());
 
         let rows = with_chats(vec![chat.clone()], vec![file.clone()]);
         assert_eq!(rows, [chat.clone(), file.clone()]);

@@ -247,6 +247,7 @@ impl RootPlugin for Frame {
             let style = surface.style();
             style.background = Some(gpui::transparent_black().into());
             style.text.line_height = Some(relative(LINE_HEIGHT));
+            style.text.font_fallbacks = theme::ui_font_fallbacks(cx);
         }
     }
 

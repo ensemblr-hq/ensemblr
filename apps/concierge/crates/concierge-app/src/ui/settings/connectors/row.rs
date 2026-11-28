@@ -5,7 +5,9 @@
 //! The Ensemblr Connector's row says how Ensemblr is, and where its agents'
 //! messages go.
 
+use crate::words::{msg, tr_with};
 use concierge_client::{ConnectorInfo, ConnectorTool};
+use ensemblr_lang::Msg;
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::parts::SmallText as _;
 use ensemblr_ui::state::Fill;
@@ -29,7 +31,7 @@ use crate::ui::keyboard::Reach as _;
 use crate::ui::parts::no_text_selection;
 
 /// The disclosure that holds how a Connector starts and its tools' names.
-const TECHNICAL: &str = "Technical details";
+const TECHNICAL: Msg = msg("settings-connectors-technical");
 
 /// How far what is under a row's title is indented: past the chevron and
 /// the icon.
@@ -261,7 +263,7 @@ fn details(
 fn tools(row: &ConnectorRow, info: &ConnectorInfo, state: &RowState<'_>, cx: &App) -> AnyElement {
     let technical = state.model.read(cx).shows_technical(&info.name);
     let listed = if info.tools.is_empty() {
-        vec![note("It offered no tools the last time it connected.", cx).into_any_element()]
+        vec![note(msg("settings-connectors-no-tools").get(), cx).into_any_element()]
     } else {
         info.tools
             .iter()
@@ -335,7 +337,10 @@ fn tools_toggle(info: &ConnectorInfo, expanded: bool, state: &RowState<'_>) -> A
                 } else {
                     IconName::ChevronRight
                 })
-                .label(format!("Tools · {}", info.tools.len()))
+                .label(tr_with(
+                    "settings-connectors-tools-count",
+                    &[("count", info.tools.len().into())],
+                ))
                 .on_click(move |_, _, cx| {
                     cx.stop_propagation();
                     let _gone = model.update(cx, |model, cx| model.toggle(&name, cx));

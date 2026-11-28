@@ -38,7 +38,7 @@ fn a_question_without_the_daemon_keeps_its_text_and_says_why(cx: &mut TestAppCon
     panel.read_with(cx, |panel, cx| {
         assert_eq!(panel.phase(), Phase::Idle);
         assert_eq!(panel.question(), Some("What's on my calendar?"));
-        assert_eq!(panel.error(cx), Some(NOT_CONNECTED));
+        assert_eq!(panel.error(cx), Some(NOT_CONNECTED.get()));
         assert!(!panel.is_busy(cx));
     });
 }
@@ -58,7 +58,7 @@ fn while_a_session_runs_a_first_question_makes_no_chat_and_says_why(cx: &mut Tes
     panel.read_with(cx, |panel, cx| {
         assert_eq!(panel.phase(), Phase::Idle);
         assert_eq!(panel.question(), Some("What's on my calendar?"));
-        assert_eq!(panel.error(cx), Some(HELD_BACK));
+        assert_eq!(panel.error(cx), Some(HELD_BACK.get()));
         assert_eq!(panel.chat_id(cx), None);
     });
     app.read_with(cx, |app, _| assert_eq!(app.error(), None));
@@ -78,7 +78,7 @@ fn while_another_task_uses_the_computer_a_later_question_stays_unsent(cx: &mut T
     cx.run_until_parked();
 
     panel.read_with(cx, |panel, cx| {
-        assert_eq!(panel.error(cx), Some(HELD_BACK));
+        assert_eq!(panel.error(cx), Some(HELD_BACK.get()));
         assert_eq!(panel.question(), Some("And the weekend?"));
         assert_eq!(panel.phase(), Phase::Answering);
     });
@@ -112,7 +112,7 @@ fn the_chat_stays_out_of_the_main_window_until_it_pops_out(cx: &mut TestAppConte
         assert_eq!(panel.chat_id(cx), Some(chat_id()));
         // No daemon took the question, so the panel says so and keeps
         // showing the Chat.
-        assert_eq!(panel.error(cx), Some(NOT_CONNECTED));
+        assert_eq!(panel.error(cx), Some(NOT_CONNECTED.get()));
         assert_eq!(panel.phase(), Phase::Answering);
     });
 
@@ -421,7 +421,7 @@ fn attachments_alone_ask_and_stay_when_the_question_cant_go_out(cx: &mut TestApp
 
     panel.read_with(cx, |panel, cx| {
         assert_eq!(panel.question(), Some(""));
-        assert_eq!(panel.error(cx), Some(NOT_CONNECTED));
+        assert_eq!(panel.error(cx), Some(NOT_CONNECTED.get()));
         assert_eq!(panel.attachments(), std::slice::from_ref(&report));
     });
 }

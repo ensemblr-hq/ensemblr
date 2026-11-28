@@ -10,6 +10,7 @@ use gpui_component::{ActiveTheme as _, IconName};
 use super::super::parts::{alert, row};
 use super::AccountPane;
 use crate::model::account::ALIAS_ROW_LINE;
+use crate::words::tr;
 
 impl AccountPane {
     /// Gives each signed-in Account an Alias field of its own, and drops
@@ -74,7 +75,7 @@ impl AccountPane {
             )
         });
         Some(row(
-            "Alias",
+            tr("account-alias"),
             Some(ALIAS_ROW_LINE.into()),
             Self::control(field, model.busy().is_some()),
             failure,

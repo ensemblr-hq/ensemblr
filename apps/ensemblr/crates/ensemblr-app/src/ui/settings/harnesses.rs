@@ -207,7 +207,7 @@ impl HarnessesPane {
                         div()
                             .text_small()
                             .text_color(cx.theme().muted_foreground)
-                            .child(format!("{} {account}", fixes::SIGNED_IN_AS))
+                            .child(fixes::signed_in_as(&account))
                     })),
             )
             .children(version.map(mono))
@@ -272,7 +272,7 @@ impl HarnessesPane {
             });
         let description = set
             .as_deref()
-            .map_or_else(|| words::FROM_PATH.to_owned(), words::overridden);
+            .map_or_else(|| words::FROM_PATH.to_string(), words::overridden);
         setting_row(
             words::PROGRAM,
             Some(description.into()),

@@ -51,6 +51,7 @@ use crate::ui::main_window::SIDEBAR_WIDTH;
 use crate::ui::outputs::{Outputs, outputs_fit};
 use crate::ui::parts::{brand, no_text_selection};
 use crate::ui::question::{Placement, QuestionCard};
+use crate::words::{tr, tr_with};
 
 mod column;
 mod context_line;
@@ -601,10 +602,12 @@ impl TaskView {
         let model = self.model.read(cx);
         // Why the agent stopped, then whatever request of the user's failed.
         let stopped = match model.info().map(|info| &info.status) {
-            Some(TaskStatus::Failed { message }) => Some(format!(
-                "{} stopped: {}. Your next message starts it again.",
-                model.harness().agent(),
-                message.trim_end_matches('.')
+            Some(TaskStatus::Failed { message }) => Some(tr_with(
+                "timeline-agent-stopped",
+                &[
+                    ("agent", model.harness().agent().into()),
+                    ("reason", message.trim_end_matches('.').into()),
+                ],
             )),
             _ => None,
         };
@@ -683,7 +686,7 @@ impl TaskView {
         let model = self.model.read(cx);
         let sharing = model.sharing();
         let (id, text, color) = if sharing.removed {
-            let owner = sharing.owner.as_deref().unwrap_or("The owner");
+            let owner = sharing.owner.as_deref().unwrap_or(tr("timeline-the-owner"));
             ("task-removed", removed_line(owner), cx.theme().danger)
         } else if model.harness_missing() {
             (
@@ -749,7 +752,11 @@ impl Render for TaskView {
                     .h_full()
                     .child(self.header(info.as_ref(), toggle, dialog_up, cx))
                     .child(div().flex_1().min_h_0().child(if !attached {
-                        centered(ensemblr_ui::status_mark::spinner(16., cx.theme().muted_foreground).into_any_element()).into_any_element()
+                        centered(
+                            ensemblr_ui::status_mark::spinner(16., cx.theme().muted_foreground)
+                                .into_any_element(),
+                        )
+                        .into_any_element()
                     } else if empty {
                         centered(
                             v_flex()
@@ -763,8 +770,9 @@ impl Render for TaskView {
                                         .text_body()
                                         .text_center()
                                         .text_color(cx.theme().muted_foreground)
-                                        .child(format!(
-                                            "Say what you need. {agent} starts with your first message."
+                                        .child(tr_with(
+                                            "timeline-say-what-you-need",
+                                            &[("agent", agent.into())],
                                         )),
                                 )
                                 .into_any_element(),

@@ -9,6 +9,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use ensemblr_client::settings::{RepoKey, RepoSettingsView};
 use ensemblr_core::layers::PersonalSetting;
+use ensemblr_lang::Msg;
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::settings_parts::choices::{Pick, picker};
 use ensemblr_ui::settings_parts::{group, section};
@@ -35,7 +36,7 @@ const TEXT_KEYS: [RepoKey; 3] = [
 ];
 
 /// The pane's sections, each with its keys.
-const SECTIONS: [(&str, &[RepoKey]); 4] = [
+const SECTIONS: [(Msg, &[RepoKey]); 4] = [
     (
         words::BRANCHES,
         &[
@@ -284,7 +285,7 @@ impl Render for GitPane {
         sections.extend(last_failure(state, cx));
         sections.extend(SECTIONS.iter().map(|(title, keys)| {
             let rows = keys.iter().map(|key| self.key(&view, *key, cx)).collect();
-            section(title, None, group(rows, cx), cx).into_any_element()
+            section(title.get(), None, group(rows, cx), cx).into_any_element()
         }));
         column(sections)
     }

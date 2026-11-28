@@ -91,11 +91,11 @@ impl AssigneeFilter {
     pub(crate) const ALL: [Self; 3] = [Self::All, Self::Me, Self::Unassigned];
 
     /// Its toolbar label.
-    pub(crate) const fn label(self) -> &'static str {
+    pub(crate) fn label(self) -> &'static str {
         match self {
-            Self::All => words::ANY_ASSIGNEE,
-            Self::Me => words::ASSIGNED_TO_ME,
-            Self::Unassigned => words::UNASSIGNED,
+            Self::All => words::ANY_ASSIGNEE.get(),
+            Self::Me => words::ASSIGNED_TO_ME.get(),
+            Self::Unassigned => words::UNASSIGNED.get(),
         }
     }
 }
@@ -328,7 +328,7 @@ impl LinearModel {
             .into_iter()
             .collect::<Vec<_>>();
         ranked.sort_by(|(left, a), (right, b)| a.cmp(b).then_with(|| left.cmp(right)));
-        std::iter::once((None, words::ALL_STATES.to_owned()))
+        std::iter::once((None, words::ALL_STATES.to_string()))
             .chain(
                 ranked
                     .into_iter()
@@ -339,14 +339,14 @@ impl LinearModel {
 
     /// The state filter's compact label.
     pub(crate) fn state_label(&self) -> &str {
-        self.state.as_deref().unwrap_or(words::ALL_STATES)
+        self.state.as_deref().unwrap_or(words::ALL_STATES.get())
     }
 
     /// The organization filter's choices: every organization, then each
     /// connected account.
     pub(crate) fn account_options(&self) -> Vec<(Option<LinearAccountId>, String)> {
         let accounts = self.info.iter().flat_map(|info| info.linear.iter());
-        std::iter::once((None, words::ALL_ORGANIZATIONS.to_owned()))
+        std::iter::once((None, words::ALL_ORGANIZATIONS.to_string()))
             .chain(accounts.map(|account| (Some(account.id), account.organization_name.clone())))
             .collect()
     }
@@ -368,12 +368,12 @@ impl LinearModel {
     /// The organization filter's compact label.
     pub(crate) fn account_label(&self) -> &str {
         let Some(selected) = self.filter.account else {
-            return words::ALL_ORGANIZATIONS;
+            return words::ALL_ORGANIZATIONS.get();
         };
         self.info
             .as_ref()
             .and_then(|info| info.linear.iter().find(|account| account.id == selected))
-            .map_or(words::ORGANIZATION, |account| {
+            .map_or(words::ORGANIZATION.get(), |account| {
                 account.organization_name.as_str()
             })
     }
@@ -396,7 +396,7 @@ impl LinearModel {
             })
             .map(|(id, team)| (id.clone(), team.key.clone()))
             .collect::<BTreeMap<_, _>>();
-        std::iter::once((None, words::ALL_TEAMS.to_owned()))
+        std::iter::once((None, words::ALL_TEAMS.to_string()))
             .chain(teams.into_iter().map(|(id, key)| (Some(id), key)))
             .collect()
     }
@@ -410,15 +410,15 @@ impl LinearModel {
     /// The team filter's compact label.
     pub(crate) fn team_label(&self) -> &str {
         let Some(selected) = self.filter.team.as_ref() else {
-            return words::ALL_TEAMS;
+            return words::ALL_TEAMS.get();
         };
         self.known_teams
             .get(selected)
-            .map_or(words::TEAM, |team| team.key.as_str())
+            .map_or(words::TEAM.get(), |team| team.key.as_str())
     }
 
     /// The issue window's compact label.
-    pub(crate) const fn scope_label(&self) -> &'static str {
+    pub(crate) fn scope_label(&self) -> &'static str {
         words::scope(self.filter.scope)
     }
 

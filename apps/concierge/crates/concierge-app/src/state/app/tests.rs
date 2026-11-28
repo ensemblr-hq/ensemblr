@@ -201,7 +201,7 @@ fn a_detached_chat_needs_the_daemon_and_leaves_the_main_window_alone(cx: &mut Te
 
     assert_eq!(
         delivered.borrow().clone(),
-        Some(Err(NOT_CONNECTED.to_owned()))
+        Some(Err(NOT_CONNECTED.to_string()))
     );
     app.read_with(cx, |app, _| {
         assert!(!app.is_creating_detached());
@@ -311,7 +311,7 @@ fn a_second_chat_asked_while_one_is_being_made_is_refused_without_clearing_the_f
     app.update(cx, |app, cx| {
         app.creating_detached = true;
         let refused: Result<std::future::Ready<Option<Result<TaskInfo, ClientError>>>, _> =
-            Err(super::ALREADY_STARTING.to_owned());
+            Err(super::ALREADY_STARTING.to_string());
         let nobody = |_: Result<TaskId, String>, _: &mut gpui::App| true;
         AppState::finish_detached_chat(refused, "Again".to_owned(), Vec::new(), nobody, cx);
     });
@@ -353,7 +353,7 @@ fn creating_a_project_without_the_daemon_says_so(cx: &mut TestAppContext) {
     });
 
     app.read_with(cx, |app, _| {
-        assert_eq!(app.error(), Some(NOT_CONNECTED));
+        assert_eq!(app.error(), Some(NOT_CONNECTED.get()));
         assert_eq!(app.projects().iter().count(), 0);
     });
 }
@@ -380,7 +380,7 @@ fn a_new_task_in_a_project_needs_the_daemon(cx: &mut TestAppContext) {
     app.update(cx, |app, cx| app.new_project_task(taxes.id, cx));
 
     app.read_with(cx, |app, _| {
-        assert_eq!(app.error(), Some(NOT_CONNECTED));
+        assert_eq!(app.error(), Some(NOT_CONNECTED.get()));
         assert!(!app.is_creating());
         assert_eq!(app.selected(), None);
     });
@@ -485,7 +485,7 @@ fn while_a_session_runs_no_task_is_started_and_no_folder_chosen(cx: &mut TestApp
         app.read_with(cx, |app, _| {
             assert!(app.start_blocked());
             assert!(!app.is_busy());
-            assert_eq!(app.error(), Some(HELD_BACK));
+            assert_eq!(app.error(), Some(HELD_BACK.get()));
             assert_eq!(app.selected(), None);
         });
         assert!(!cx.did_prompt_for_paths());
@@ -510,7 +510,7 @@ fn while_a_session_runs_the_quick_panel_gets_no_new_chat_and_the_notice_stays_cl
 
     let delivered = ask_for_chat(&app, true, cx);
 
-    assert_eq!(delivered.borrow().clone(), Some(Err(HELD_BACK.to_owned())));
+    assert_eq!(delivered.borrow().clone(), Some(Err(HELD_BACK.to_string())));
     app.read_with(cx, |app, _| {
         assert!(!app.is_creating_detached());
         assert_eq!(app.error(), None);

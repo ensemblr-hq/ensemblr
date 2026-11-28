@@ -10,32 +10,35 @@ pub(crate) mod trackers;
 use ensemblr_client::integrations::{IntegrationsFailure, IntegrationsNotice};
 
 use crate::command::integrations::{IntegrationsCommand, IntegrationsReason};
+use crate::strings::tr;
 
 /// What a phase 14 command is called in every menu.
-pub(crate) const fn label(id: IntegrationsCommand) -> &'static str {
+pub(crate) fn label(id: IntegrationsCommand) -> &'static str {
     match id {
-        IntegrationsCommand::ShowLinear => "Go to Linear",
-        IntegrationsCommand::ConnectLinear => "Connect Linear…",
-        IntegrationsCommand::AddInfisicalAccount => "Add Infisical Machine Identity…",
-        IntegrationsCommand::ShowRepoSecrets => "Repository Secrets…",
-        IntegrationsCommand::RefreshIssues => "Refresh Issues",
-        IntegrationsCommand::OpenLinkedIssue => "Open Linked Issue",
-        IntegrationsCommand::NewWorkspaceFromIssue => "New Workspace from Issue…",
-        IntegrationsCommand::OpenIssue => "Open Issue",
-        IntegrationsCommand::FindIssues => "Find Issues",
-        IntegrationsCommand::CreateWorkspaceFromIssue => "Create Workspace from Issue…",
-        IntegrationsCommand::DismissIssue => "Dismiss Issue",
+        IntegrationsCommand::ShowLinear => tr("integrations-label-show-linear"),
+        IntegrationsCommand::ConnectLinear => tr("integrations-label-connect-linear"),
+        IntegrationsCommand::AddInfisicalAccount => tr("integrations-label-add-infisical-account"),
+        IntegrationsCommand::ShowRepoSecrets => tr("integrations-label-show-repo-secrets"),
+        IntegrationsCommand::RefreshIssues => tr("integrations-label-refresh-issues"),
+        IntegrationsCommand::OpenLinkedIssue => tr("integrations-label-open-linked-issue"),
+        IntegrationsCommand::NewWorkspaceFromIssue => {
+            tr("integrations-label-new-workspace-from-issue")
+        }
+        IntegrationsCommand::OpenIssue => tr("integrations-label-open-issue"),
+        IntegrationsCommand::FindIssues => tr("integrations-label-find-issues"),
+        IntegrationsCommand::CreateWorkspaceFromIssue => {
+            tr("integrations-label-create-workspace-from-issue")
+        }
+        IntegrationsCommand::DismissIssue => tr("integrations-label-dismiss-issue"),
     }
 }
 
 /// Why a phase 14 command can't run, as a menu's tooltip says it.
-pub(crate) const fn reason(why: IntegrationsReason) -> &'static str {
+pub(crate) fn reason(why: IntegrationsReason) -> &'static str {
     match why {
-        IntegrationsReason::ClientIdMissing => {
-            "This build has no Linear app to sign in through. Set app.linear.clientId in config.json."
-        }
-        IntegrationsReason::NoLinkedIssue => "This Workspace wasn't created from an issue.",
-        IntegrationsReason::NoIssueSelected => "Select an issue on the Board first.",
+        IntegrationsReason::ClientIdMissing => tr("integrations-reason-client-id-missing"),
+        IntegrationsReason::NoLinkedIssue => tr("integrations-reason-no-linked-issue"),
+        IntegrationsReason::NoIssueSelected => tr("integrations-reason-no-issue-selected"),
     }
 }
 

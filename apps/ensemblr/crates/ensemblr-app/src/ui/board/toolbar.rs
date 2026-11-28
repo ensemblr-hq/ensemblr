@@ -393,7 +393,7 @@ fn team_button(view: &BoardView, wide: bool, cx: &Context<'_, BoardView>) -> Opt
     let label: SharedString = filters
         .team
         .as_ref()
-        .map_or(ALL_TEAMS, |team| team.label.as_str())
+        .map_or(ALL_TEAMS.get(), |team| team.label.as_str())
         .to_owned()
         .into();
     let board = cx.entity().downgrade();
@@ -466,7 +466,7 @@ fn stamp(view: &BoardView, wide: bool, cx: &App) -> Option<AnyElement> {
 fn stamp_text(view: &BoardView, cx: &App) -> String {
     let backlog = &view.app.read(cx).trackers.backlog;
     trackers::stamp(backlog.freshness()).map_or_else(
-        || said::NEVER_UPDATED.to_owned(),
+        || said::NEVER_UPDATED.to_string(),
         |at| {
             let now = i64::try_from(ensemblr_ui::clock::now_ms(cx)).unwrap_or(i64::MAX);
             said::updated(
@@ -483,7 +483,7 @@ fn refresh_button(view: &BoardView, wide: bool, cx: &Context<'_, BoardView>) -> 
     let tooltip: SharedString = if wide || backlog.freshness().is_empty() {
         said::REFRESH.into()
     } else {
-        format!("{} · {}", said::REFRESH, stamp_text(view, cx)).into()
+        said::refresh_stamped(&stamp_text(view, cx)).into()
     };
     Refresh::new("board-refresh", backlog.refreshing)
         .map(|button| button.ghost().dense().tip(tooltip))

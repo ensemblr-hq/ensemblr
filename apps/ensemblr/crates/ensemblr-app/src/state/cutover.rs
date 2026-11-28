@@ -58,7 +58,7 @@ pub(crate) fn open(app: &Entity<AppState>, cx: &mut App) {
             state.cutover.finish_scan(
                 request,
                 Err(CutoverProblem::Message(
-                    "Ensemblr isn't connected to its daemon.".to_owned(),
+                    crate::strings::tr("commands-reason-disconnected").to_owned(),
                 )),
             );
             cx.notify();
@@ -104,7 +104,7 @@ pub(crate) fn apply(app: &Entity<AppState>, cx: &mut App) {
             state.cutover.finish_apply(
                 request,
                 Err(CutoverProblem::Message(
-                    "Ensemblr isn't connected to its daemon.".to_owned(),
+                    crate::strings::tr("commands-reason-disconnected").to_owned(),
                 )),
             );
             cx.notify();

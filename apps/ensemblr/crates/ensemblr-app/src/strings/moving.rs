@@ -6,52 +6,55 @@ use ensemblr_client::{MoveBusy, MoveFailure, Readiness};
 use ensemblr_core::HarnessId;
 
 use super::setup::{bytes, harness_name};
+use crate::strings::{msg, tr, tr_with};
+use ensemblr_lang::Msg;
 
 /// The menu's and palette's label.
-pub(crate) const MOVE_TO: &str = "Move to…";
+pub(crate) const MOVE_TO: Msg = msg("moving-move-to");
 
 /// The dialog's title.
 pub(crate) fn title(workspace: &str) -> String {
-    format!("Move {workspace}")
+    tr_with("moving-title", &[("workspace", workspace.into())])
 }
 /// What a Move does, under the title.
-pub(crate) const BODY: &str =
-    "Files, unpushed commits and Sessions go with it. This copy is archived here once they arrive.";
+pub(crate) const BODY: Msg = msg("moving-body");
 /// Above the list of Environments.
-pub(crate) const MOVE_TARGET: &str = "Move to";
+pub(crate) const MOVE_TARGET: Msg = msg("moving-move-target");
 /// A greyed row's second line.
-pub(crate) const UNREACHABLE: &str = "Can't be reached right now";
+pub(crate) const UNREACHABLE: Msg = msg("moving-unreachable");
 /// While the check runs.
 pub(crate) fn checking(machine: &str) -> String {
-    format!("Asking {machine} and this computer what can move…")
+    tr_with("moving-checking", &[("machine", machine.into())])
 }
 /// The check itself failed.
-pub(crate) const CHECK_FAILED: &str = "Couldn't check this Workspace.";
+pub(crate) const CHECK_FAILED: Msg = msg("moving-check-failed");
 /// What stays behind.
-pub(crate) const STAYS: &str = "Terminals, running processes and gitignored files stay here.";
+pub(crate) const STAYS: Msg = msg("moving-stays");
 /// The Cancel button.
-pub(crate) const CANCEL: &str = "Cancel";
+pub(crate) const CANCEL: Msg = msg("moving-cancel");
 /// The confirm button.
 pub(crate) fn confirm(machine: &str) -> String {
-    format!("Move to {machine}")
+    tr_with("moving-confirm", &[("machine", machine.into())])
 }
 /// The confirm button before a target is checked.
-pub(crate) const CONFIRM_PLAIN: &str = "Move";
+pub(crate) const CONFIRM_PLAIN: Msg = msg("moving-confirm-plain");
 
 /// Over a list of what is running.
-pub(crate) const BUSY_TITLE: &str = "Wait for these to finish first:";
+pub(crate) const BUSY_TITLE: Msg = msg("moving-busy-title");
 
 /// One thing that refuses the Move, in a line. `session` is the Session's
 /// name, when the app knows it.
 pub(crate) fn busy(item: &MoveBusy, session: Option<&str>) -> String {
-    let session = session.unwrap_or("a Session");
+    let session = session.unwrap_or_else(|| tr("moving-busy-a-session"));
     match item {
-        MoveBusy::Turn { .. } => format!("A turn runs in {session}."),
-        MoveBusy::Queued { count: 1, .. } => format!("1 message waits in {session}."),
-        MoveBusy::Queued { count, .. } => format!("{count} messages wait in {session}."),
-        MoveBusy::RunScript { name } => format!("The {name} script is running."),
-        MoveBusy::Setup => "The Setup script is running.".to_owned(),
-        MoveBusy::Job { label } => format!("{label} is waiting in the Compute queue."),
+        MoveBusy::Turn { .. } => tr_with("moving-busy-turn", &[("session", session.into())]),
+        MoveBusy::Queued { count, .. } => tr_with(
+            "moving-busy-queued",
+            &[("count", (*count).into()), ("session", session.into())],
+        ),
+        MoveBusy::RunScript { name } => tr_with("moving-busy-run-script", &[("name", name.into())]),
+        MoveBusy::Setup => tr("moving-busy-setup").to_owned(),
+        MoveBusy::Job { label } => tr_with("moving-busy-job", &[("label", label.into())]),
     }
 }
 
@@ -62,157 +65,201 @@ pub(crate) fn harness_problem(
     machine: &str,
 ) -> Option<String> {
     let name = harness_name(harness);
-    let stuck = "so its Sessions can't continue there yet";
+    let args = [("name", name.into()), ("machine", machine.into())];
     match readiness {
         Some(Readiness::Ready { .. } | Readiness::Unprobed) => None,
         Some(Readiness::NotSignedIn) => {
-            Some(format!("{name} isn't signed in on {machine}, {stuck}."))
+            Some(tr_with("moving-harness-problem-not-signed-in", &args))
         }
         Some(Readiness::NotInstalled) | None => {
-            Some(format!("{name} isn't installed on {machine}, {stuck}."))
+            Some(tr_with("moving-harness-problem-not-installed", &args))
         }
-        Some(Readiness::NoModels) => Some(format!(
-            "{name} has no model you can use on {machine}, {stuck}."
-        )),
-        Some(_) => Some(format!("{name} doesn't run on {machine}, {stuck}.")),
+        Some(Readiness::NoModels) => Some(tr_with("moving-harness-problem-no-models", &args)),
+        Some(_) => Some(tr_with("moving-harness-problem-unsupported", &args)),
     }
 }
 
 /// How much moves.
 pub(crate) fn size(estimate: u64) -> String {
-    format!("About {} moves.", bytes(estimate))
+    tr_with("moving-size", &[("size", bytes(estimate).into())])
 }
 /// The Move is over what one carries, and what is largest.
 pub(crate) fn too_large(size: u64, limit: u64, largest: &[(String, u64)]) -> String {
     let parts = largest
         .iter()
         .take(3)
-        .map(|(name, size)| format!("{name} ({})", bytes(*size)))
+        .map(|(name, size)| {
+            tr_with(
+                "moving-too-large-part",
+                &[("name", name.into()), ("size", bytes(*size).into())],
+            )
+        })
         .collect::<Vec<_>>()
         .join(", ");
-    let head = format!(
-        "This Workspace is {}, over the {} a Move carries.",
-        bytes(size),
-        bytes(limit)
-    );
     if parts.is_empty() {
-        head
+        tr_with(
+            "moving-too-large",
+            &[("size", bytes(size).into()), ("limit", bytes(limit).into())],
+        )
     } else {
-        format!("{head} Largest: {parts}. Clean those up and try again.")
+        tr_with(
+            "moving-too-large-parts",
+            &[
+                ("size", bytes(size).into()),
+                ("limit", bytes(limit).into()),
+                ("parts", parts.into()),
+            ],
+        )
     }
 }
-/// The Project has no remote.
 pub(crate) fn no_remote(machine: &str) -> String {
-    format!("This Project has no remote, so it can't be cloned on {machine}.")
+    tr_with("moving-no-remote", &[("machine", machine.into())])
 }
 
 /// A Move's step, on a row or card, after "Moving to {machine}".
-pub(crate) const CHECKING_STEP: &str = "Checking";
+pub(crate) const CHECKING_STEP: Msg = msg("moving-checking-step");
 /// Cloning the Project there.
-pub(crate) const CLONING_STEP: &str = "Cloning the Project";
+pub(crate) const CLONING_STEP: Msg = msg("moving-cloning-step");
 /// Writing the package.
-pub(crate) const PACKING_STEP: &str = "Packing";
+pub(crate) const PACKING_STEP: Msg = msg("moving-packing-step");
 /// Unpacking on the target.
-pub(crate) const UNPACKING_STEP: &str = "Unpacking";
+pub(crate) const UNPACKING_STEP: Msg = msg("moving-unpacking-step");
 /// The commit point.
-pub(crate) const FINISHING_STEP: &str = "Archiving here";
+pub(crate) const FINISHING_STEP: Msg = msg("moving-finishing-step");
 /// The last step.
-pub(crate) const COMMITTING_STEP: &str = "Going live";
+pub(crate) const COMMITTING_STEP: Msg = msg("moving-committing-step");
 /// Sending, with a percentage.
 pub(crate) fn sending_step(percent: u32) -> String {
-    format!("Sending {percent}%")
+    tr_with("moving-sending-step", &[("percent", percent.into())])
 }
 /// A row's and card's progress line.
 pub(crate) fn moving_to(machine: &str, step: &str) -> String {
-    format!("Moving to {machine} · {step}")
+    tr_with(
+        "moving-moving-to",
+        &[("machine", machine.into()), ("step", step.into())],
+    )
 }
 /// A sidebar row's shorter line: the step is in its tooltip.
 pub(crate) fn moving_short(machine: &str) -> String {
-    format!("Moving to {machine}…")
+    tr_with("moving-moving-short", &[("machine", machine.into())])
 }
 /// The Cancel icon's tooltip.
-pub(crate) const CANCEL_TIP: &str = "Cancel the Move";
+pub(crate) const CANCEL_TIP: Msg = msg("moving-cancel-tip");
 
 /// History's line on the copy a Move left.
 pub(crate) fn moved_to(machine: &str) -> String {
-    format!("Moved to {machine}")
+    tr_with("moving-moved-to", &[("machine", machine.into())])
 }
 /// What Restore asks of a moved-away copy.
 pub(crate) fn restore_ask(workspace: &str, machine: &str) -> String {
-    format!("{workspace} lives on {machine} now. Restore this copy too?")
+    tr_with(
+        "moving-restore-ask",
+        &[("workspace", workspace.into()), ("machine", machine.into())],
+    )
 }
 /// The question's confirm button.
-pub(crate) const RESTORE_ANYWAY: &str = "Restore this copy";
+pub(crate) const RESTORE_ANYWAY: Msg = msg("moving-restore-anyway");
 
 /// A Move that archived here and waits for the target.
 pub(crate) fn waiting(machine: &str) -> String {
-    format!("Waiting for {machine} to finish the Move")
+    tr_with("moving-waiting", &[("machine", machine.into())])
 }
 /// The banner's button.
-pub(crate) const RETRY: &str = "Retry";
+pub(crate) const RETRY: Msg = msg("moving-retry");
 
 /// History's short line for a Move that waits on its target; the machine is
 /// in its tip.
-pub(crate) const WAITING_SHORT: &str = "Move waiting";
+pub(crate) const WAITING_SHORT: Msg = msg("moving-waiting-short");
 /// A finished arrival's toast.
 pub(crate) fn finished(workspace: &str, machine: &str) -> String {
-    format!("{workspace} finished moving to {machine}")
+    tr_with(
+        "moving-finished",
+        &[("workspace", workspace.into()), ("machine", machine.into())],
+    )
 }
 /// A Move that came through.
 pub(crate) fn moved(workspace: &str, machine: &str) -> String {
-    format!("{workspace} moved to {machine}")
+    tr_with(
+        "moving-moved",
+        &[("workspace", workspace.into()), ("machine", machine.into())],
+    )
 }
 /// A Move the user cancelled.
 pub(crate) fn cancelled(workspace: &str) -> String {
-    format!("Stopped moving {workspace}. It is still here, as it was.")
+    tr_with("moving-cancelled", &[("workspace", workspace.into())])
 }
 
 /// What a refusal says, for the dialog's alert and the failure toast.
 pub(crate) fn refused(failure: &MoveFailure, workspace: &str, machine: &str) -> String {
     match failure {
-        MoveFailure::Busy { .. } => BUSY_TITLE.to_owned(),
-        MoveFailure::Moving { .. } => format!("{workspace} is already being moved."),
-        MoveFailure::NotLive => format!("{workspace} isn't live, so it can't move."),
+        MoveFailure::Busy { .. } => BUSY_TITLE.to_string(),
+        MoveFailure::Moving { .. } => {
+            tr_with("moving-refused-moving", &[("workspace", workspace.into())])
+        }
+        MoveFailure::NotLive => tr_with(
+            "moving-refused-not-live",
+            &[("workspace", workspace.into())],
+        ),
         MoveFailure::NoRemote => no_remote(machine),
-        MoveFailure::SameEnvironment => format!("{workspace} is on {machine} already."),
+        MoveFailure::SameEnvironment => tr_with(
+            "moving-refused-same-environment",
+            &[("workspace", workspace.into()), ("machine", machine.into())],
+        ),
         MoveFailure::TooLarge {
             size,
             limit,
             largest,
         } => too_large(*size, *limit, largest),
-        MoveFailure::DiskFull { needed, free } => format!(
-            "{machine} needs {} free for this Move and has {}.",
-            bytes(*needed),
-            bytes(*free)
+        MoveFailure::DiskFull { needed, free } => tr_with(
+            "moving-refused-disk-full",
+            &[
+                ("machine", machine.into()),
+                ("needed", bytes(*needed).into()),
+                ("free", bytes(*free).into()),
+            ],
         ),
-        MoveFailure::AlreadyHere => format!("{workspace} is already live on {machine}."),
-        MoveFailure::BranchDiverged { branch } => {
-            format!("{branch} on {machine} has commits this Workspace doesn't. Nothing moved.")
-        }
-        MoveFailure::BranchCheckedOut { branch, at } => format!(
-            "{branch} is checked out at {} on {machine}. Nothing moved.",
-            at.display()
+        MoveFailure::AlreadyHere => tr_with(
+            "moving-refused-already-here",
+            &[("workspace", workspace.into()), ("machine", machine.into())],
+        ),
+        MoveFailure::BranchDiverged { branch } => tr_with(
+            "moving-refused-branch-diverged",
+            &[
+                ("branch", branch.to_string().into()),
+                ("machine", machine.into()),
+            ],
+        ),
+        MoveFailure::BranchCheckedOut { branch, at } => tr_with(
+            "moving-refused-branch-checked-out",
+            &[
+                ("branch", branch.to_string().into()),
+                ("display", at.display().to_string().into()),
+                ("machine", machine.into()),
+            ],
         ),
         // The remote had the commit when the source last fetched, so pushing
         // doesn't help: the target couldn't reach it, or the remote dropped it.
-        MoveFailure::BaseMissing { .. } => format!(
-            "{machine} couldn't fetch a commit this Workspace builds on. Nothing moved. Check that {machine} can reach the Project's remote and that the commit is still on it, then try again."
+        MoveFailure::BaseMissing { .. } => tr_with(
+            "moving-refused-base-missing",
+            &[("machine", machine.into())],
         ),
-        MoveFailure::Expired => {
-            "The Move took too long and was given up. Nothing moved.".to_owned()
-        }
-        MoveFailure::HashMismatch => {
-            "The files changed in transit. Nothing moved; try again.".to_owned()
-        }
+        MoveFailure::Expired => tr("moving-refused-expired").to_owned(),
+        MoveFailure::HashMismatch => tr("moving-refused-hash-mismatch").to_owned(),
         MoveFailure::OutOfOrder { .. } | MoveFailure::Unknown | MoveFailure::Committed => {
-            "The two computers disagreed about the Move. Nothing moved; try again.".to_owned()
+            tr("moving-refused-out-of-order-unknown-committed").to_owned()
         }
-        MoveFailure::HasChildWorktrees => format!(
-            "{workspace} has child worktrees. Merge them back or discard them, then move it."
+        MoveFailure::HasChildWorktrees => tr_with(
+            "moving-refused-has-child-worktrees",
+            &[("workspace", workspace.into())],
         ),
-        MoveFailure::Failed { reason } => format!("The Move failed: {reason}. Nothing moved."),
+        MoveFailure::Failed { reason } => {
+            tr_with("moving-refused-failed", &[("reason", reason.into())])
+        }
     }
 }
+
+/// What a Move says for the destination it doesn't know the name of yet.
+pub(crate) const THE_TARGET: Msg = msg("moving-the-target");
 
 #[cfg(test)]
 mod tests {

@@ -149,12 +149,12 @@ fn goal_button(facts: &Facts, wide: bool, open: bool, cx: &App) -> Button {
             &one_line(&goal.objective),
             &words::goal_status(&goal.status),
         ),
-        Some(_) if facts.stale => words::GOAL_STALE_TIP.to_owned(),
-        _ => words::GOAL_TIP.to_owned(),
+        Some(_) if facts.stale => words::GOAL_STALE_TIP.to_string(),
+        _ => words::GOAL_TIP.to_string(),
     };
     let name = match &facts.goal {
-        Some(goal) => format!("{}: {}", words::GOAL, one_line(&goal.objective)),
-        None => words::GOAL.to_owned(),
+        Some(goal) => words::goal_line(&one_line(&goal.objective)),
+        None => words::GOAL.to_string(),
     };
     ghost(
         "activity-goal-trigger",
@@ -287,7 +287,7 @@ pub(super) fn background_half(handles: &Handles, facts: &Facts, cx: &App) -> imp
                 facts.background_text().unwrap_or_default(),
                 muted,
             ),
-            words::STALE_TIP.to_owned(),
+            words::STALE_TIP.to_string(),
         )
     } else {
         let label = facts.background_text().unwrap_or_default();
@@ -306,7 +306,7 @@ pub(super) fn background_half(handles: &Handles, facts: &Facts, cx: &App) -> imp
         )
     };
     let name = if facts.stale {
-        words::STATUS_UNKNOWN.to_owned()
+        words::STATUS_UNKNOWN.to_string()
     } else {
         format!(
             "{}: {}",

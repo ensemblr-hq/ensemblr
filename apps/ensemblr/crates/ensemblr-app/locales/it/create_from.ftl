@@ -1,0 +1,85 @@
+## Create from…'s words, and the Project header menu's that open it and its neighbours.
+
+# A tab's name. Case: pull-requests.
+create_from-tab-pull-requests = Pull request
+# A tab's name. Case: branches.
+create_from-tab-branches = Branch
+# A tab's name. Case: issues.
+create_from-tab-issues = Issue
+# What the search field says it searches, on `tab`. Case: pull-requests.
+create_from-search-pull-requests = Cerca per titolo, numero o autore
+# What the search field says it searches, on `tab`. Case: branches.
+create_from-search-branches = Cerca per nome
+# What the search field says it searches, on `tab`. Case: issues.
+create_from-search-issues = Cerca per numero, titolo o descrizione dell’issue
+# The list while the daemon is asked.
+create_from-loading = Caricamento…
+# The list with nothing in it, on `tab`, with `typed` or not. Case: pull-requests.
+create_from-nothing-pull-requests = Nessuna pull request corrisponde alla ricerca.
+# The list with nothing in it, on `tab`, with `typed` or not. Case: pull-requests.
+create_from-nothing-pull-requests-2 = Nessuna pull request aperta.
+# The list with nothing in it, on `tab`, with `typed` or not. Case: branches.
+create_from-nothing-branches = Nessun branch corrisponde alla ricerca.
+# The list with nothing in it, on `tab`, with `typed` or not. Case: branches.
+create_from-nothing-branches-2 = Nessun branch.
+# The list with nothing in it, on `tab`, with `typed` or not. Case: issues.
+create_from-nothing-issues = Nessuna issue corrisponde alla ricerca.
+# The list with nothing in it, on `tab`, with `typed` or not. Case: issues.
+create_from-nothing-issues-2 = Nessuna issue da cui partire.
+# The Pull requests tab of a Project with no GitHub remote.
+create_from-not-on-github = Il progetto non ha un remoto GitHub, quindi qui non ci sono pull request.
+# The Issues tab of a Project with no GitHub remote, with no Linear issue either: Linear's are the only ones it can take.
+create_from-no-issues-off-github = Il progetto non ha un remoto GitHub, quindi qui puoi vedere solo le issue Linear.
+# The button that cuts a new branch.
+create_from-create = Crea
+# The button that takes a branch over, its pull request with it.
+create_from-continue = Continua
+# See [`CONTINUE`].
+create_from-continue-tip = Lavora direttamente su questo branch. La sua pull request resta associata allo spazio di lavoro.
+# The button that opens the Workspace that has the branch.
+create_from-open = Apri
+# The button that cuts a new branch from the row's tip.
+create_from-new-branch = Nuovo branch
+# See [`NEW_BRANCH`].
+create_from-new-branch-tip = Crea un nuovo branch dall’ultimo commit di questo branch. Verrà unito al branch di origine.
+# Why a fork's pull request has no button.
+create_from-from-a-fork = Da un fork
+# The chosen row's button while its Workspace is made.
+create_from-creating = Creazione in corso…
+# The chosen row's button after its Workspace couldn't be made.
+create_from-try-again = Riprova
+# Why nothing was made: the Project makes one Workspace at a time.
+create_from-one-at-a-time = Il progetto sta già creando un altro spazio di lavoro. Riprova tra poco.
+# A draft pull request's tag: its author and that it is a draft. $author is the author's login.
+create_from-author-draft = { $author } · Bozza
+# A branch only the remote has.
+create_from-remote = Remoto
+# The Project header menu's items, in Title Case as every menu is.
+create_from-new-workspace = Nuovo spazio di lavoro
+# See [`NEW_WORKSPACE`].
+create_from-create-from = Crea spazio di lavoro da…
+# See [`NEW_WORKSPACE`].
+create_from-workspace-archive = Archivio degli spazi di lavoro
+# See [`NEW_WORKSPACE`].
+create_from-repository-settings = Impostazioni del repository
+# See [`NEW_WORKSPACE`].
+create_from-delete-repository = Elimina repository…
+# The delete dialog's title.
+create_from-delete-title = Eliminare { $project }?
+# What deleting a Project with no live Workspace does.
+create_from-delete-body = { $archived ->
+        [0] Ensemblr rimuove il repository dall’app. La cartella { $path } e il suo contenuto restano sul disco.
+        [one] Ensemblr rimuove il repository e lo spazio di lavoro archiviato dall’app. La cartella { $path } e il suo contenuto restano sul disco.
+       *[other] Ensemblr rimuove il repository e i suoi { $archived } spazi di lavoro archiviati dall’app. La cartella { $path } e il suo contenuto restano sul disco.
+    }
+# The delete dialog's title while live Workspaces block it: it says what holds instead of asking what it can't do.
+create_from-delete-blocked-title = Impossibile eliminare { $project } per ora
+# Why a Project with live Workspaces can't be deleted yet.
+create_from-delete-blocked = { $live ->
+        [one] Archivia prima il suo spazio di lavoro. Ensemblr elimina il repository solo quando tutti i suoi spazi di lavoro sono archiviati.
+       *[other] Archivia prima i suoi { $live } spazi di lavoro. Ensemblr elimina il repository solo quando tutti i suoi spazi di lavoro sono archiviati.
+    }
+# The delete dialog's red button.
+create_from-delete = Elimina repository
+# The delete dialog's button when nothing can be done yet.
+create_from-close = Chiudi

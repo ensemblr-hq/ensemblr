@@ -15,6 +15,8 @@ use crate::hotkey::OFF_SWITCH;
 use crate::model::about::VersionInfo;
 use crate::model::skew::Restart;
 use crate::model::status::{Connection, Hotkey};
+use crate::words::{msg, tr, tr_with};
+use ensemblr_lang::Msg;
 
 pub(crate) mod status;
 
@@ -23,8 +25,7 @@ pub(crate) const REPORT_TITLE: &str = "Concierge diagnostics";
 
 /// Where the app's own log goes, before the command that reads it.
 #[cfg(not(target_os = "macos"))]
-pub(crate) const APP_LOG: &str =
-    "Standard error. Started from the desktop, it usually lands in your session's journal:";
+pub(crate) const APP_LOG: Msg = msg("diagnostics-app-log-journal");
 
 /// The command that reads the app's log from the journal.
 #[cfg(not(target_os = "macos"))]
@@ -33,8 +34,7 @@ pub(crate) const APP_LOG_COMMAND: &str = "journalctl --user";
 /// Where the app's own log goes, before the command that shows it. macOS
 /// keeps no standard error for an app started from Finder or at login.
 #[cfg(target_os = "macos")]
-pub(crate) const APP_LOG: &str = "Standard error, which macOS doesn't keep. To read it, quit Concierge and start it from a \
-     terminal:";
+pub(crate) const APP_LOG: Msg = msg("diagnostics-app-log-macos");
 
 /// The command that starts the app, installed in Applications, with its
 /// log in the terminal.
@@ -104,11 +104,18 @@ pub(crate) fn portal_text(hotkey: &Hotkey) -> String {
 pub(crate) fn restart_text(restart: &Restart, busy: usize) -> Option<String> {
     match restart {
         Restart::None => None,
-        Restart::Asking => Some("Restarting the service…".to_owned()),
-        Restart::Waiting if busy == 1 => Some("Restarting once 1 Task finishes…".to_owned()),
-        Restart::Waiting if busy > 1 => Some(format!("Restarting once {busy} Tasks finish…")),
-        Restart::Waiting | Restart::Restarting => Some("Restarting…".to_owned()),
-        Restart::Failed { message } => Some(format!("Couldn't restart the service. {message}")),
+        Restart::Asking => Some(tr("diagnostics-restart-asking").to_owned()),
+        Restart::Waiting if busy >= 1 => Some(tr_with(
+            "diagnostics-restart-waiting",
+            &[("count", busy.into())],
+        )),
+        Restart::Waiting | Restart::Restarting => {
+            Some(tr("diagnostics-restart-restarting").to_owned())
+        }
+        Restart::Failed { message } => Some(tr_with(
+            "diagnostics-restart-failed",
+            &[("message", message.as_str().into())],
+        )),
     }
 }
 
@@ -133,6 +140,16 @@ pub(crate) const HOTKEY_ROW: &str = if cfg!(target_os = "macos") {
 } else {
     "GlobalShortcuts portal"
 };
+
+/// What the pane calls the global hotkey's row, in the language on screen.
+/// The copied report keeps [`HOTKEY_ROW`]'s English.
+pub(crate) fn hotkey_row() -> &'static str {
+    if cfg!(target_os = "macos") {
+        tr("diagnostics-row-hotkey-macos")
+    } else {
+        tr("diagnostics-row-hotkey-linux")
+    }
+}
 
 /// What the app knows that the daemon doesn't.
 #[derive(Debug, Clone, PartialEq, Eq)]

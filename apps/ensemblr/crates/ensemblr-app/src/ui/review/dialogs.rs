@@ -94,7 +94,7 @@ pub(crate) fn show_merge(view: Entity<MergeDialog>, window: &mut Window, cx: &mu
             } else {
                 shown
                     .number(cx)
-                    .map_or_else(|| words::MERGE.to_owned(), words::merge_title)
+                    .map_or_else(|| String::from(words::MERGE), words::merge_title)
                     .into()
             };
             let confirming = view.clone();
@@ -331,21 +331,24 @@ impl MergeDialog {
         v_flex()
             .gap_1()
             .child(heading(preview.title.clone()))
-            .child(row(words::BRANCH, branch(&preview.pr, cx)))
-            .child(row(words::CHECKS, div().child(checks).into_any_element()))
+            .child(row(words::BRANCH.get(), branch(&preview.pr, cx)))
             .child(row(
-                words::COMMENTS,
+                words::CHECKS.get(),
+                div().child(checks).into_any_element(),
+            ))
+            .child(row(
+                words::COMMENTS.get(),
                 div()
                     .child(words::comments(preview.unresolved_comments))
                     .into_any_element(),
             ))
             .child(row(
-                words::TODOS,
+                words::TODOS.get(),
                 div()
                     .child(words::todos(preview.open_todos))
                     .into_any_element(),
             ))
-            .child(row(words::AFTER, after.into_any_element()))
+            .child(row(words::AFTER.get(), after.into_any_element()))
             .into_any_element()
     }
 
@@ -376,17 +379,20 @@ impl MergeDialog {
                 |(title, _)| heading(title.clone()),
             ))
             .child(row(
-                words::BRANCH,
+                words::BRANCH.get(),
                 shown.as_ref().map_or_else(
                     || bar(type_ramp::SMALL.line, 260., cx),
                     |(_, pr)| branch(pr, cx),
                 ),
             ))
-            .child(row(words::CHECKS, bar(type_ramp::BODY.line, 72., cx)))
-            .child(row(words::COMMENTS, bar(type_ramp::BODY.line, 104., cx)))
-            .child(row(words::TODOS, bar(type_ramp::BODY.line, 64., cx)))
+            .child(row(words::CHECKS.get(), bar(type_ramp::BODY.line, 72., cx)))
             .child(row(
-                words::AFTER,
+                words::COMMENTS.get(),
+                bar(type_ramp::BODY.line, 104., cx),
+            ))
+            .child(row(words::TODOS.get(), bar(type_ramp::BODY.line, 64., cx)))
+            .child(row(
+                words::AFTER.get(),
                 v_flex().gap_1().children(after).into_any_element(),
             ))
             .into_any_element()
@@ -478,7 +484,7 @@ impl MergeDialog {
                 row.child(
                     Checkbox::new("merge-override")
                         .checked(self.ticked)
-                        .label(words::OVERRIDE)
+                        .label(words::OVERRIDE.get())
                         .on_click(cx.listener(|dialog, ticked: &bool, _, cx| {
                             dialog.set_ticked(*ticked, cx);
                         })),

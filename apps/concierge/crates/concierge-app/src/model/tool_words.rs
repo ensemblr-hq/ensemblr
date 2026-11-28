@@ -10,6 +10,7 @@ use ensemblr_ui::timeline::{CallInput, DiffLine, DiffSide, ToolKind, shell_words
 use serde_json::Value;
 
 use crate::model::timeline::{ToolCall, is_subagent_tool};
+use crate::words::{tr, tr_with};
 
 /// What a call's line says, and what it opens to.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -44,81 +45,80 @@ pub(crate) fn words(call: &ToolCall, running: bool, folders: &[PathBuf]) -> Word
     let full = file.as_ref().map(|path| path.display().to_string());
     let json = CallInput::Json(pretty(&call.input).into());
     let (kind, verb, target, input_shown) = match call.tool.as_str() {
-        "Read" => (ToolKind::Read, tense("Reading", "Read"), named, json),
+        "Read" => (
+            ToolKind::Read,
+            tense(tr("tools-verb-reading"), tr("tools-verb-read")),
+            named,
+            json,
+        ),
         "Write" => (
             ToolKind::Write,
-            tense("Creating", "Created"),
+            tense(tr("tools-verb-creating"), tr("tools-verb-created")),
             named,
             written(field("content").as_deref()),
         ),
         "Edit" | "MultiEdit" | "NotebookEdit" => (
             ToolKind::Edit,
-            tense("Changing", "Changed"),
+            tense(tr("tools-verb-changing"), tr("tools-verb-changed")),
             named,
             edited(&input),
         ),
         "Bash" | "BashOutput" | "KillShell" => shell(&input, running),
         "Glob" => (
             ToolKind::Search,
-            tense("Looking for", "Looked for"),
+            tense(tr("tools-verb-looking-for"), tr("tools-verb-looked-for")),
             field("pattern"),
             json,
         ),
         "Grep" => (
             ToolKind::Search,
-            tense("Searching for", "Searched for"),
-            field("pattern").map(|pattern| format!("“{pattern}”")),
+            tense(
+                tr("tools-verb-searching-for"),
+                tr("tools-verb-searched-for"),
+            ),
+            field("pattern").map(|pattern| tr_with("tools-quoted", &[("text", pattern.into())])),
             json,
         ),
         "WebSearch" => (
             ToolKind::Web,
-            tense("Searching the web for", "Searched the web for"),
+            tense(
+                tr("tools-verb-searching-web-for"),
+                tr("tools-verb-searched-web-for"),
+            ),
             field("query"),
             CallInput::Url(field("query").unwrap_or_default().into()),
         ),
         "WebFetch" => (
             ToolKind::Web,
-            tense("Reading", "Read"),
+            tense(tr("tools-verb-reading"), tr("tools-verb-read")),
             field("url").map(|url| host_and_path(&url)),
             CallInput::Url(field("url").unwrap_or_default().into()),
         ),
         "TodoWrite" => (
             ToolKind::Tasks,
-            tense("Updating the task list", "Updated the task list"),
+            tense(
+                tr("tools-verb-updating-task-list"),
+                tr("tools-verb-updated-task-list"),
+            ),
             None,
             json,
         ),
         "Skill" => (
             ToolKind::Other,
-            tense("Using the skill", "Used the skill"),
+            tense(tr("tools-verb-using-skill"), tr("tools-verb-used-skill")),
             field("skill").or_else(|| field("command")),
             json,
         ),
         tool if is_subagent_tool(tool) => (
             ToolKind::SubAgent,
-            tense("Asking a helper:", "Asked a helper:"),
+            tense(
+                tr("tools-verb-asking-helper"),
+                tr("tools-verb-asked-helper"),
+            ),
             field("description"),
             json,
         ),
-        tool => match mcp(tool) {
-            Some((server, name)) => {
-                let (verb, target) = mcp_words(&server, &name, &input, running);
-                (
-                    ToolKind::Mcp {
-                        server: server_name(&server).into(),
-                    },
-                    verb,
-                    target,
-                    json,
-                )
-            }
-            None => (
-                ToolKind::Other,
-                call.tool.clone(),
-                Some(call.summary()),
-                json,
-            ),
-        },
+        tool => other_tool(tool, call, &input, running, json),
     };
     // A command's tooltip is the command in full, its secrets masked.
     let full = match &input_shown {
@@ -132,6 +132,36 @@ pub(crate) fn words(call: &ToolCall, running: bool, folders: &[PathBuf]) -> Word
         full,
         input: input_shown,
         file,
+    }
+}
+
+/// A call of a tool the table above doesn't name: an MCP tool, in the words
+/// of its server, or any other by its own name.
+fn other_tool(
+    tool: &str,
+    call: &ToolCall,
+    input: &Value,
+    running: bool,
+    json: CallInput,
+) -> (ToolKind, String, Option<String>, CallInput) {
+    match mcp(tool) {
+        Some((server, name)) => {
+            let (verb, target) = mcp_words(&server, &name, input, running);
+            (
+                ToolKind::Mcp {
+                    server: server_name(&server).into(),
+                },
+                verb,
+                target,
+                json,
+            )
+        }
+        None => (
+            ToolKind::Other,
+            call.tool.clone(),
+            Some(call.summary()),
+            json,
+        ),
     }
 }
 
@@ -154,18 +184,21 @@ fn shell(input: &Value, running: bool) -> (ToolKind, String, Option<String>, Cal
 /// a command", "Reading a file", "Using Gmail".
 pub(crate) fn under_way(tool: &str) -> String {
     let words = match tool {
-        "Bash" | "BashOutput" | "KillShell" => "Running a command",
-        "Read" => "Reading a file",
-        "Write" => "Creating a file",
-        "Edit" | "MultiEdit" | "NotebookEdit" => "Changing a file",
-        "Glob" | "Grep" => "Searching your files",
-        "WebSearch" => "Searching the web",
-        "WebFetch" => "Reading a web page",
-        "TodoWrite" => "Updating the task list",
+        "Bash" | "BashOutput" | "KillShell" => tr("tools-under-way-command"),
+        "Read" => tr("tools-under-way-read"),
+        "Write" => tr("tools-under-way-write"),
+        "Edit" | "MultiEdit" | "NotebookEdit" => tr("tools-under-way-edit"),
+        "Glob" | "Grep" => tr("tools-under-way-search-files"),
+        "WebSearch" => tr("tools-under-way-search-web"),
+        "WebFetch" => tr("tools-under-way-fetch"),
+        "TodoWrite" => tr("tools-under-way-task-list"),
         tool => {
             return match mcp(tool) {
-                Some((server, _)) => format!("Using {}", server_name(&server)),
-                None => format!("Running {tool}"),
+                Some((server, _)) => tr_with(
+                    "tools-under-way-server",
+                    &[("server", server_name(&server).into())],
+                ),
+                None => tr_with("tools-under-way-tool", &[("tool", tool.into())]),
             };
         }
     };
@@ -204,17 +237,17 @@ fn mcp_words(server: &str, name: &str, input: &Value, running: bool) -> (String,
     match query.filter(|_| searches) {
         Some(query) => (
             if running {
-                format!("Searching {server} for")
+                tr_with("tools-mcp-searching", &[("server", server.as_str().into())])
             } else {
-                format!("Searched {server} for")
+                tr_with("tools-mcp-searched", &[("server", server.as_str().into())])
             },
             Some(query.to_owned()),
         ),
         None => (
             if running {
-                format!("Using {server}:")
+                tr_with("tools-mcp-using", &[("server", server.as_str().into())])
             } else {
-                format!("Used {server}:")
+                tr_with("tools-mcp-used", &[("server", server.as_str().into())])
             },
             Some(name.replace(['_', '-'], " ")),
         ),
@@ -309,13 +342,15 @@ fn edited(input: &Value) -> CallInput {
 
 /// The panel heading for `total` questions, of which the user `answered` some or all.
 pub(crate) fn answered_questions(answered: usize, total: usize) -> String {
-    let noun = if total == 1 { "question" } else { "questions" };
     if answered == 0 {
-        format!("You left {total} {noun} unanswered")
+        tr_with("tools-questions-unanswered", &[("total", total.into())])
     } else if answered == total {
-        format!("You answered {total} {noun}")
+        tr_with("tools-questions-answered-all", &[("total", total.into())])
     } else {
-        format!("You answered {answered} of {total} {noun}")
+        tr_with(
+            "tools-questions-answered-some",
+            &[("answered", answered.into()), ("total", total.into())],
+        )
     }
 }
 

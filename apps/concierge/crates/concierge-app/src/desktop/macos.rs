@@ -18,6 +18,7 @@
 //! the file in the app picked there. The work runs on blocking threads off
 //! the tokio runtime's workers; nothing here belongs to a window.
 
+use ensemblr_lang::Msg;
 use std::fs::{self, File};
 use std::future::Future;
 use std::io::ErrorKind;
@@ -36,6 +37,7 @@ use objc2_foundation::{NSArray, NSError, NSString, NSURL};
 use rustix::fs::{Mode, OFlags};
 
 use super::Action;
+use crate::words::msg;
 
 /// How long a file gets to be looked at before Open says it isn't
 /// answering: one on a stalled mount keeps the look waiting.
@@ -45,7 +47,7 @@ const LOOK_PATIENCE: Duration = Duration::from_secs(5);
 const APP_PATIENCE: Duration = Duration::from_secs(20);
 
 /// What the open panel's button says when Open with… asks for the app.
-const CHOOSE_APP: &str = "Open";
+const CHOOSE_APP: Msg = msg("app-open");
 
 /// What a directory must be named to be an app.
 const APP_EXTENSION: &str = "app";

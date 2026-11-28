@@ -50,17 +50,15 @@ pub(super) fn verb(op: Op, input: &Value, state: &CallState, result: &Value) -> 
     let running = matches!(state, CallState::Running | CallState::AwaitingApproval);
     Some(match (which, state) {
         (Which::Merge, CallState::Failed { reason }) => refusal(name, result, reason.as_deref()),
-        (Which::Cut, CallState::Failed { .. }) => format!("{} {name}", control_calls::CUT_FAILED),
-        (Which::Discard, CallState::Failed { .. }) => {
-            format!("{} {name}", control_calls::DISCARD_FAILED)
-        }
+        (Which::Cut, CallState::Failed { .. }) => control_calls::cut_failed(name),
+        (Which::Discard, CallState::Failed { .. }) => control_calls::discard_failed(name),
         (_, CallState::Stopped | CallState::Refused) => {
             let verb = match which {
                 Which::Cut => control_calls::CUT_ATTEMPT,
                 Which::Merge => control_calls::MERGE_ATTEMPT,
                 Which::Discard => control_calls::DISCARD_ATTEMPT,
             };
-            control_calls::interrupted(&words::attempt(verb, name), state)
+            control_calls::interrupted(&words::attempt(verb.get(), name), state)
         }
         (Which::Cut, _) => words::cut(running, name, root),
         (Which::Merge, _) if running => words::merging(name, root),
@@ -92,16 +90,7 @@ fn refusal(name: &str, result: &Value, reason: Option<&str>) -> String {
                 .collect()
         })
         .unwrap_or_default();
-    let why = match text(refusal, &["code"]) {
-        Some("conflicts") => "it conflicts with the root",
-        Some("child_dirty") => "it has uncommitted changes",
-        Some("root_dirty") => "the root has uncommitted changes",
-        Some("child_busy") => "a Session in it still works",
-        Some("nothing_to_merge") => "there is nothing to merge",
-        Some("git_too_old") => "this git is too old",
-        Some("not_live") => "it is no longer live",
-        _ => reason.unwrap_or("it failed"),
-    };
+    let why = crate::strings::chat::timeline::worktree_why(text(refusal, &["code"]), reason);
     words::refused(name, why, &files)
 }
 

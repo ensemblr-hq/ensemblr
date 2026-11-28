@@ -3,25 +3,32 @@
 //! Machine tells the daemon that its user is (ADR 0066).
 
 use concierge_client::Sharing;
+use ensemblr_lang::Msg;
+
+use crate::words::{msg, tr, tr_with};
 
 /// Why Invite is off for a Task in a Project.
-pub(crate) const IN_A_PROJECT: &str = "Move the Task out of its Project to invite anyone.";
+pub(crate) const IN_A_PROJECT: Msg = msg("sharing-in-a-project");
 
 /// What the Collaborators panel says to a Collaborator the starter removed.
 pub(crate) fn removed_line(owner: &str) -> String {
-    format!("{owner} removed you from this Task.")
+    tr_with("sharing-removed-line", &[("owner", owner.into())])
 }
 
 /// What the Collaborators panel says to a Collaborator.
 pub(crate) fn started_by_line(owner: &str) -> String {
-    format!("Started by {owner}")
+    tr_with("sharing-started-by", &[("owner", owner.into())])
 }
 
 /// The label above the user's message in a shared Task: "You" for this
 /// Account's own, the sender's address for another Account's. A Task
 /// nobody shares has none.
 pub(crate) fn sender_label(shared: bool, sender: Option<&str>) -> Option<String> {
-    shared.then(|| sender.unwrap_or("You").to_owned())
+    shared.then(|| {
+        sender
+            .unwrap_or_else(|| tr("sharing-sender-you"))
+            .to_owned()
+    })
 }
 
 /// The line above the composer while people in other Accounts type: `None`
@@ -29,9 +36,15 @@ pub(crate) fn sender_label(shared: bool, sender: Option<&str>) -> Option<String>
 pub(crate) fn typing_line(typing: &[String]) -> Option<String> {
     match typing {
         [] => None,
-        [one] => Some(format!("{one} is typing…")),
-        [one, two] => Some(format!("{one} and {two} are typing…")),
-        [first, others @ ..] => Some(format!("{first} and {} others are typing…", others.len())),
+        [one] => Some(tr_with("sharing-typing-one", &[("name", one.into())])),
+        [first, second] => Some(tr_with(
+            "sharing-typing-two",
+            &[("first", first.into()), ("second", second.into())],
+        )),
+        [first, others @ ..] => Some(tr_with(
+            "sharing-typing-many",
+            &[("first", first.into()), ("count", others.len().into())],
+        )),
     }
 }
 

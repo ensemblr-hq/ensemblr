@@ -7,107 +7,111 @@ use ensemblr_core::timeline::TurnFailure;
 use crate::model::health::{Line, Phrase, Problem};
 use crate::model::status::{self, MarkName};
 use crate::model::workspace_mark::{Git, WorkspaceMark};
+use crate::strings::{msg, tr, tr_with};
+use ensemblr_lang::Msg;
 
 /// The raised button at the top, and its menu's other two ways to add a
 /// Project (Open project… is [`OPEN_PROJECT`]).
-pub(crate) const NEW_PROJECT: &str = "New Project";
-pub(crate) const OPEN_GITHUB_PROJECT: &str = "Open GitHub Project…";
-pub(crate) const QUICK_START: &str = "Quick Start…";
+pub(crate) const NEW_PROJECT: Msg = msg("sidebar-new-project");
+pub(crate) const OPEN_GITHUB_PROJECT: Msg = msg("sidebar-open-github-project");
+pub(crate) const QUICK_START: Msg = msg("sidebar-quick-start");
 /// The search button's tooltip.
-pub(crate) const SEARCH: &str = "Search Projects and Workspaces";
+pub(crate) const SEARCH: Msg = msg("sidebar-search");
 /// The filter field's placeholder.
-pub(crate) const FILTER_PLACEHOLDER: &str = "Filter Projects and Workspaces";
+pub(crate) const FILTER_PLACEHOLDER: Msg = msg("sidebar-filter-placeholder");
 /// The nav's rows.
-pub(crate) const BOARD: &str = "Board";
+pub(crate) const BOARD: Msg = msg("sidebar-board");
 /// History.
-pub(crate) const HISTORY: &str = "History";
+pub(crate) const HISTORY: Msg = msg("sidebar-history");
 /// The Issues view, while a Linear account is connected.
-pub(crate) const LINEAR: &str = "Linear";
+pub(crate) const LINEAR: Msg = msg("sidebar-linear");
 /// Needs you.
-pub(crate) const NEEDS_YOU: &str = "Needs you";
+pub(crate) const NEEDS_YOU: Msg = msg("sidebar-needs-you");
 /// The pinned group's header.
-pub(crate) const PINNED: &str = "Pinned";
+pub(crate) const PINNED: Msg = msg("sidebar-pinned");
 /// The Projects' header, below the pinned group.
-pub(crate) const PROJECTS: &str = "Projects";
+pub(crate) const PROJECTS: Msg = msg("sidebar-projects");
 /// A Project header's + button's tooltip, naming the Project it adds to.
 pub(crate) fn new_in(project: &str) -> String {
-    format!("New Workspace in {project}")
+    tr_with("sidebar-new-in", &[("project", project.into())])
 }
 /// A row's menu button.
-pub(crate) const ROW_MENU: &str = "More";
+pub(crate) const ROW_MENU: Msg = msg("sidebar-row-menu");
 /// The empty sidebar.
-pub(crate) const NO_PROJECTS: &str = "No Projects yet.";
+pub(crate) const NO_PROJECTS: Msg = msg("sidebar-no-projects");
 /// Its action.
-pub(crate) const OPEN_PROJECT: &str = "Open Project";
+pub(crate) const OPEN_PROJECT: Msg = msg("sidebar-open-project");
 /// New project's menu item that opens a folder.
-pub(crate) const OPEN_PROJECT_ITEM: &str = "Open Project…";
+pub(crate) const OPEN_PROJECT_ITEM: Msg = msg("sidebar-open-project-item");
 /// The folder picker's button.
-pub(crate) const OPEN_PROJECT_PROMPT: &str = "Open";
+pub(crate) const OPEN_PROJECT_PROMPT: Msg = msg("sidebar-open-project-prompt");
 /// A filter that matches nothing.
-pub(crate) const NO_MATCHES: &str = "No Projects or Workspaces match.";
+pub(crate) const NO_MATCHES: Msg = msg("sidebar-no-matches");
 /// The footer's help button.
-pub(crate) const SHORTCUTS: &str = "Keyboard shortcuts";
+pub(crate) const SHORTCUTS: Msg = msg("sidebar-shortcuts");
 
 /// The rename dialog.
-pub(crate) const RENAME_TITLE: &str = "Rename Workspace";
+pub(crate) const RENAME_TITLE: Msg = msg("sidebar-rename-title");
 /// Its button.
-pub(crate) const RENAME: &str = "Rename";
+pub(crate) const RENAME: Msg = msg("sidebar-rename");
 /// Its note: what follows the name.
-pub(crate) const RENAME_NOTE: &str = "A branch this Workspace made follows the new name.";
+pub(crate) const RENAME_NOTE: Msg = msg("sidebar-rename-note");
 
 /// The archive dialog's title.
 pub(crate) fn archive_title(name: &str) -> String {
-    format!("Archive {name}?")
+    tr_with("sidebar-archive-title", &[("name", name.into())])
 }
 /// Its body.
-pub(crate) const ARCHIVE_BODY: &str = "Its worktree is removed; History keeps its work to restore.";
+pub(crate) const ARCHIVE_BODY: Msg = msg("sidebar-archive-body");
 /// Its button.
-pub(crate) const ARCHIVE: &str = "Archive";
+pub(crate) const ARCHIVE: Msg = msg("sidebar-archive");
 /// The delete dialog's title.
 pub(crate) fn delete_title(name: &str) -> String {
-    format!("Delete {name}?")
+    tr_with("sidebar-delete-title", &[("name", name.into())])
 }
 /// Its body.
-pub(crate) const DELETE_BODY: &str =
-    "Its archived work, its worktree and the branch it made go for good.";
+pub(crate) const DELETE_BODY: Msg = msg("sidebar-delete-body");
 /// Its button.
-pub(crate) const DELETE: &str = "Delete";
+pub(crate) const DELETE: Msg = msg("sidebar-delete");
 /// Cancel, in every dialog.
-pub(crate) const CANCEL: &str = "Cancel";
+pub(crate) const CANCEL: Msg = msg("sidebar-cancel");
 
 /// A Harness's name.
-pub(crate) const fn harness(harness: HarnessId) -> &'static str {
+pub(crate) fn harness(harness: HarnessId) -> &'static str {
     match harness {
-        HarnessId::ClaudeCode => "Claude Code",
-        HarnessId::Codex => "Codex",
-        HarnessId::Pi => "Pi",
-        HarnessId::Fake => "The test agent",
+        HarnessId::ClaudeCode => tr("sidebar-harness-claude-code"),
+        HarnessId::Codex => tr("sidebar-harness-codex"),
+        HarnessId::Pi => tr("sidebar-harness-pi"),
+        HarnessId::Fake => tr("sidebar-harness-fake"),
     }
 }
 
 /// What a mark says to a screen reader and in its tooltip.
-pub(crate) const fn mark_name(name: MarkName) -> &'static str {
+pub(crate) fn mark_name(name: MarkName) -> &'static str {
     match name {
-        MarkName::Idle => "Idle",
-        MarkName::Working => "Working",
-        MarkName::NeedsApproval => "Needs you: approval",
-        MarkName::NeedsAnswer => "Needs you: a question",
-        MarkName::NeedsPassword => "Needs you: a password",
-        MarkName::NeedsReview => "Needs you: a plan to review",
+        MarkName::Idle => tr("sidebar-mark-name-idle"),
+        MarkName::Working => tr("sidebar-mark-name-working"),
+        MarkName::NeedsApproval => tr("sidebar-mark-name-needs-approval"),
+        MarkName::NeedsAnswer => tr("sidebar-mark-name-needs-answer"),
+        MarkName::NeedsPassword => tr("sidebar-mark-name-needs-password"),
+        MarkName::NeedsReview => tr("sidebar-mark-name-needs-review"),
         MarkName::Failed(failure) => failed(failure),
-        MarkName::Finished => "Finished, unread",
+        MarkName::Finished => tr("sidebar-mark-name-finished"),
     }
 }
 
 /// Why the last turn failed, as a mark says it.
-const fn failed(failure: TurnFailure) -> &'static str {
+fn failed(failure: TurnFailure) -> &'static str {
     super::chat::problems::mark(failure)
 }
 
 /// A Workspace mark's tooltip for a failed Session: its `session`'s name
 /// ahead of what `said` says.
 pub(crate) fn session_failed(session: &str, said: &str) -> String {
-    format!("{session}: {said}")
+    tr_with(
+        "sidebar-session-failed",
+        &[("session", session.into()), ("said", said.into())],
+    )
 }
 
 /// What a Workspace's mark says in its tooltip and to a screen reader:
@@ -122,54 +126,58 @@ pub(crate) fn workspace_mark_name(mark: WorkspaceMark, number: Option<u64>) -> S
 /// Where a Workspace's branch and pull request stand, in words.
 fn git_name(git: Git, number: Option<u64>) -> String {
     let pr = number.map_or_else(
-        || "Pull request".to_owned(),
-        |number| format!("Pull request #{number}"),
+        || tr("sidebar-git-name-pull-request").to_owned(),
+        |number| tr_with("sidebar-git-name-number", &[("number", number.into())]),
     );
     match git {
-        Git::Branch => "No pull request yet".to_owned(),
-        Git::Draft => format!("{pr} · draft"),
-        Git::Open => format!("{pr} open"),
-        Git::Checking => format!("{pr} open · checks running"),
-        Git::Failing => format!("{pr} open · checks failing"),
-        Git::Conflicting => format!("{pr} open · conflicts with its base"),
-        Git::Ready => format!("{pr} open · ready to merge"),
-        Git::Merged => format!("{pr} merged"),
-        Git::Closed => format!("{pr} closed"),
-        Git::Done => "Archived".to_owned(),
+        Git::Branch => tr("sidebar-git-name-branch").to_owned(),
+        Git::Draft => tr_with("sidebar-git-name-draft", &[("pr", pr.into())]),
+        Git::Open => tr_with("sidebar-git-name-open", &[("pr", pr.into())]),
+        Git::Checking => tr_with("sidebar-git-name-checking", &[("pr", pr.into())]),
+        Git::Failing => tr_with("sidebar-git-name-failing", &[("pr", pr.into())]),
+        Git::Conflicting => tr_with("sidebar-git-name-conflicting", &[("pr", pr.into())]),
+        Git::Ready => tr_with("sidebar-git-name-ready", &[("pr", pr.into())]),
+        Git::Merged => tr_with("sidebar-git-name-merged", &[("pr", pr.into())]),
+        Git::Closed => tr_with("sidebar-git-name-closed", &[("pr", pr.into())]),
+        Git::Done => tr("sidebar-git-name-done").to_owned(),
     }
 }
 
 /// The footer's phrase and each popover line's.
 pub(crate) fn health(phrase: Phrase) -> String {
     match phrase {
-        Phrase::Ready => "Ready".to_owned(),
-        Phrase::Checking => "Checking agents".to_owned(),
-        Phrase::Connecting => "Connecting".to_owned(),
-        Phrase::Unreachable => "Daemon not running".to_owned(),
-        Phrase::Incompatible => "Daemon needs a restart".to_owned(),
-        Phrase::NoAgent => "No agent installed".to_owned(),
-        Phrase::Harness(which, problem) => format!("{} {}", harness(which), problem_words(problem)),
-        Phrase::Setup(check) => format!("{} needs fixing", crate::strings::setup::name(check)),
+        Phrase::Ready => tr("sidebar-health-ready").to_owned(),
+        Phrase::Checking => tr("sidebar-health-checking").to_owned(),
+        Phrase::Connecting => tr("sidebar-health-connecting").to_owned(),
+        Phrase::Unreachable => tr("sidebar-health-unreachable").to_owned(),
+        Phrase::Incompatible => tr("sidebar-health-incompatible").to_owned(),
+        Phrase::NoAgent => tr("sidebar-health-no-agent").to_owned(),
+        Phrase::Harness(which, problem) => health_harness(which, problem),
+        Phrase::Setup(check) => tr_with(
+            "sidebar-health-setup",
+            &[("setup", crate::strings::setup::name(check).into())],
+        ),
     }
 }
 
-/// A Harness's problem, after its name.
-const fn problem_words(problem: Problem) -> &'static str {
+/// The footer's phrase for `which` with `problem`.
+fn health_harness(which: HarnessId, problem: Problem) -> String {
+    let args = [("harness", harness(which).into())];
     match problem {
-        Problem::NotInstalled => "not installed",
-        Problem::NotExecutable => "can't run",
-        Problem::VersionUnreadable => "gave no version",
-        Problem::NotSignedIn => "not signed in",
-        Problem::NoModels => "offers no model",
-        Problem::TimedOut => "didn't answer",
-        Problem::ModelsUnreadable => "models unreadable",
+        Problem::NotInstalled => tr_with("sidebar-health-harness-not-installed", &args),
+        Problem::NotExecutable => tr_with("sidebar-health-harness-not-executable", &args),
+        Problem::VersionUnreadable => tr_with("sidebar-health-harness-version-unreadable", &args),
+        Problem::NotSignedIn => tr_with("sidebar-health-harness-not-signed-in", &args),
+        Problem::NoModels => tr_with("sidebar-health-harness-no-models", &args),
+        Problem::TimedOut => tr_with("sidebar-health-harness-timed-out", &args),
+        Problem::ModelsUnreadable => tr_with("sidebar-health-harness-models-unreadable", &args),
     }
 }
 
 /// What a popover line is about.
-pub(crate) const fn line(line: Line) -> &'static str {
+pub(crate) fn line(line: Line) -> &'static str {
     match line {
-        Line::Daemon => "Daemon",
+        Line::Daemon => tr("sidebar-line-daemon"),
         Line::Harness(which) => harness(which),
     }
 }
@@ -177,20 +185,29 @@ pub(crate) const fn line(line: Line) -> &'static str {
 /// A popover line's state, after its subject.
 pub(crate) fn line_state(phrase: Phrase) -> String {
     match phrase {
-        Phrase::Ready => "Ready".to_owned(),
-        Phrase::Checking => "Checking".to_owned(),
-        Phrase::Connecting => "Connecting".to_owned(),
-        Phrase::Unreachable => "Not running".to_owned(),
-        Phrase::Incompatible => "Another version".to_owned(),
-        Phrase::NoAgent => "None installed".to_owned(),
-        Phrase::Setup(_) => "Needs fixing".to_owned(),
-        Phrase::Harness(_, problem) => {
-            let words = problem_words(problem);
-            let mut first = words.chars();
-            first
-                .next()
-                .map(|letter| letter.to_uppercase().chain(first).collect())
-                .unwrap_or_default()
+        Phrase::Ready => tr("sidebar-line-state-ready").to_owned(),
+        Phrase::Checking => tr("sidebar-line-state-checking").to_owned(),
+        Phrase::Connecting => tr("sidebar-line-state-connecting").to_owned(),
+        Phrase::Unreachable => tr("sidebar-line-state-unreachable").to_owned(),
+        Phrase::Incompatible => tr("sidebar-line-state-incompatible").to_owned(),
+        Phrase::NoAgent => tr("sidebar-line-state-no-agent").to_owned(),
+        Phrase::Setup(_) => tr("sidebar-line-state-setup").to_owned(),
+        Phrase::Harness(_, Problem::NotInstalled) => {
+            tr("sidebar-line-state-not-installed").to_owned()
+        }
+        Phrase::Harness(_, Problem::NotExecutable) => {
+            tr("sidebar-line-state-not-executable").to_owned()
+        }
+        Phrase::Harness(_, Problem::VersionUnreadable) => {
+            tr("sidebar-line-state-version-unreadable").to_owned()
+        }
+        Phrase::Harness(_, Problem::NotSignedIn) => {
+            tr("sidebar-line-state-not-signed-in").to_owned()
+        }
+        Phrase::Harness(_, Problem::NoModels) => tr("sidebar-line-state-no-models").to_owned(),
+        Phrase::Harness(_, Problem::TimedOut) => tr("sidebar-line-state-timed-out").to_owned(),
+        Phrase::Harness(_, Problem::ModelsUnreadable) => {
+            tr("sidebar-line-state-models-unreadable").to_owned()
         }
     }
 }
@@ -204,14 +221,20 @@ pub(crate) fn running(running: &[ensemblr_client::Running]) -> String {
             ensemblr_client::Running::RunScript {
                 script,
                 port: Some(port),
-            } => format!("{script} runs on :{port}"),
+            } => tr_with(
+                "sidebar-running-script-port",
+                &[("script", script.into()), ("port", (*port).into())],
+            ),
             ensemblr_client::Running::RunScript { script, port: None } => {
-                format!("{script} runs")
+                tr_with("sidebar-running-script", &[("script", script.into())])
             }
             ensemblr_client::Running::Shell { ordinal, command } => {
                 let shell =
                     crate::strings::terminals::tab(&crate::model::dock::Label::Shell(*ordinal));
-                format!("{command} runs in {shell}")
+                tr_with(
+                    "sidebar-running-shell",
+                    &[("command", command.into()), ("shell", shell.into())],
+                )
             }
         })
         .collect::<Vec<_>>()

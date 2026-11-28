@@ -1,0 +1,104 @@
+## Builder C's words (ADR 0115): the Backlog's and the Workspaces from issues' codes, the Board's issue cards and toolbar, and the new Workspace dialog's Issues tab.
+
+# What `failure` says. Case: no-linked-issue.
+integrations-trackers-failure-no-linked-issue = 이 워크스페이스는 이슈에서 만들지 않았어요.
+# What `failure` says. Case: issue-not-taken.
+integrations-trackers-failure-issue-not-taken = 이 저장소의 [linear] teams에 이슈의 팀이 없어요. 다른 저장소를 선택하거나 .ensemblr/settings.toml에 팀을 추가하세요.
+# What `notice` says.
+integrations-trackers-notice-team-key-ambiguous = { $organizations }에서 { $key } 팀 키를 사용해요. [linear] teams에 팀 ID를 지정하세요.
+# The toast after a dismissal.
+integrations-trackers-dismissed = 이 기기의 백로그에서 이슈를 숨겼어요.
+# The source facet's choices. Case: all.
+integrations-trackers-source-all = 모든 이슈
+# The source facet's choices. Case: linear.
+# Same as English.
+integrations-trackers-source-linear = Linear
+# The source facet's choices. Case: github.
+# Same as English.
+integrations-trackers-source-github = GitHub
+# The sort's choices. Case: priority.
+integrations-trackers-sort-priority = 우선순위
+# The sort's choices. Case: updated.
+integrations-trackers-sort-updated = 최근 업데이트
+# The Assignee filter with nobody chosen.
+integrations-trackers-anyone = 모든 담당자
+# The Assignee filter's signed-in user.
+integrations-trackers-me = 나
+# The Assignee filter's nobody.
+integrations-trackers-unassigned = 미할당
+# The Assignee menu's heading over the people.
+integrations-trackers-assignee = 담당자
+# The issue view menu's heading over its sources.
+integrations-trackers-source = 출처
+# The issue view menu's heading over its sorts.
+integrations-trackers-sort-by = 정렬 기준
+# Refresh, the toolbar's.
+integrations-trackers-refresh = 이슈 새로고침
+# The toolbar's Refresh tooltip with when the issues were last refreshed. $stamp says it.
+integrations-trackers-refresh-stamped = 이슈 새로고침 · { $stamp }
+# The stamp before the sources answered once.
+integrations-trackers-never-updated = 아직 업데이트되지 않음
+# The freshness stamp: "Updated 4 min ago" while every source answers, "Last fetched 4 min ago" once one fails and the rows are the cache's.
+integrations-trackers-updated-stale = 마지막으로 가져온 시점: { $ago }
+# The freshness stamp: "Updated 4 min ago" while every source answers, "Last fetched 4 min ago" once one fails and the rows are the cache's.
+integrations-trackers-updated-fresh = 업데이트: { $ago }
+# One banner: the sources folded, and why they couldn't be read.
+integrations-trackers-banner-sources = 출처 { $count }개
+# One banner: the sources folded, and why they couldn't be read. Case: gh-missing.
+integrations-trackers-banner-gh-missing = gh가 설치되지 않아 { $what } 읽기에 실패했어요. 마지막으로 가져온 이슈를 표시해요.
+# One banner: the sources folded, and why they couldn't be read. Case: gh-not-authenticated.
+integrations-trackers-banner-gh-not-authenticated = gh에 로그인하지 않아 { $what } 읽기에 실패했어요. 마지막으로 가져온 이슈를 표시해요.
+# One banner: the sources folded, and why they couldn't be read. Case: gh-rate-limited.
+integrations-trackers-banner-gh-rate-limited = GitHub에서 요청을 제한해 { $what } 읽기에 실패했어요. 나중에 다시 시도하세요. 마지막으로 가져온 이슈를 표시해요.
+# One banner: the sources folded, and why they couldn't be read. Case: gh-failed.
+integrations-trackers-banner-gh-failed = gh 오류로 { $what } 읽기에 실패했어요. 자세한 원인은 로그를 확인하세요. 마지막으로 가져온 이슈를 표시해요.
+# One banner: the sources folded, and why they couldn't be read. Case: linear.
+integrations-trackers-banner-linear = Linear에서 응답하지 않아 { $what } 읽기에 실패했어요. 마지막으로 가져온 이슈를 표시해요.
+# A priority's name, Linear's scale.
+integrations-trackers-priority-urgent = 긴급
+# A priority's name, Linear's scale.
+integrations-trackers-priority-high = 높음
+# A priority's name, Linear's scale.
+integrations-trackers-priority-medium = 보통
+# A priority's name, Linear's scale.
+integrations-trackers-priority-low = 낮음
+# A priority's name, Linear's scale.
+integrations-trackers-priority-no-priority = 우선순위 없음
+# The empty Backlog when no tracker is connected.
+integrations-trackers-no-trackers = 아직 이슈가 없어요. 설정에서 Linear에 연결하거나 GitHub 저장소를 추가하세요.
+# Where a card's issue comes from: its tracker, then its Linear project, else its team's key, or its GitHub repository's name, short enough to stay whole on a narrow card.
+# Same as English.
+integrations-trackers-origin = { $tracker } · { $place }
+# The card menu's.
+integrations-trackers-open-in-linear = Linear에서 열기
+# The card menu's.
+integrations-trackers-open-in-github = GitHub에서 열기
+# The card menu's.
+integrations-trackers-create-workspace = 이슈에서 워크스페이스 만들기…
+# The card menu's.
+integrations-trackers-dismiss = 백로그에서 숨기기
+# A card waiting for its Workspace.
+integrations-trackers-creating = 워크스페이스를 만드는 중…
+# The repository choice's title.
+integrations-trackers-choose-repository = 어느 저장소의 이슈인가요?
+# The Issues dialog's title.
+integrations-trackers-picker-title = 이슈에서 새 워크스페이스 만들기
+# Its search field's placeholder.
+integrations-trackers-picker-search = 이슈 검색
+# Its repository picker's label.
+integrations-trackers-picker-repository = 저장소
+# Its button.
+integrations-trackers-picker-create = 워크스페이스 만들기
+# Its cancel button.
+integrations-trackers-picker-cancel = 취소
+# Its list with nothing in it.
+integrations-trackers-picker-empty = 이 저장소에 열린 이슈가 없어요.
+# Its list when the search matches nothing.
+integrations-trackers-picker-no-match = 일치하는 이슈가 없어요.
+# Its list with no Project yet.
+integrations-trackers-picker-no-project = 먼저 프로젝트를 여세요.
+# How many issues the picker lists.
+integrations-trackers-picker-count = 이슈 { $count }개
+
+# The chip of a linked issue from a tracker the app has no name for; keep it short.
+integrations-trackers-linked-issue-label = 이슈

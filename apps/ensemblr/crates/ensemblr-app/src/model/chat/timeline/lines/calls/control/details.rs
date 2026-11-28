@@ -56,11 +56,11 @@ impl<'a> Facts<'a> {
     /// Returns the result of a queued command when it names the job's state.
     pub(super) fn job_verb(self) -> Option<&'static str> {
         match field(self.result, "/jobs/0/state")? {
-            "queued" => Some(words::JOB_QUEUED),
-            "running" => Some(words::JOB_RUNNING),
+            "queued" => Some(words::JOB_QUEUED.get()),
+            "running" => Some(words::JOB_RUNNING.get()),
             "exited" => match self.result.pointer("/jobs/0/exitCode")?.as_i64()? {
-                0 => Some(words::JOB_FINISHED),
-                _ => Some(words::JOB_FAILED),
+                0 => Some(words::JOB_FINISHED.get()),
+                _ => Some(words::JOB_FAILED.get()),
             },
             _ => None,
         }
@@ -205,9 +205,9 @@ impl<'a> Facts<'a> {
     /// Returns the terminal kind or name, and a preview of what was written if available.
     fn terminal(self) -> Option<String> {
         let kind = match field(self.input, "/kind") {
-            Some("setup") => Some(words::SETUP_SCRIPT),
-            Some("run") => Some(words::RUN_SCRIPT),
-            Some("spawn") => Some(words::SHELL),
+            Some("setup") => Some(words::SETUP_SCRIPT.get()),
+            Some("run") => Some(words::RUN_SCRIPT.get()),
+            Some("spawn") => Some(words::SHELL.get()),
             _ => None,
         };
         let name = self
@@ -278,7 +278,7 @@ impl<'a> Facts<'a> {
                 .pointer("/summary/files")
                 .and_then(Value::as_u64)
                 .and_then(|n| usize::try_from(n).ok())
-                .map(|n| words::count(n, words::FILES.0, words::FILES.1)),
+                .map(words::FILES),
             O::AddDiffComments => count(self.result, "/commentIds", words::COMMENTS)
                 .or_else(|| count(self.input, "/comments", words::COMMENTS)),
             O::ResolveDiffComments => count(self.result, "/resolvedIds", words::COMMENTS)
@@ -318,7 +318,7 @@ impl<'a> Facts<'a> {
         let names = words::SETTINGS_GROUPS
             .iter()
             .filter(|(key, _)| settings.get(key).is_some_and(Value::is_object))
-            .map(|(_, label)| *label)
+            .map(|(_, label)| label.get())
             .collect::<Vec<_>>();
         (!names.is_empty()).then(|| names.join(", "))
     }
@@ -330,10 +330,10 @@ fn len(value: &Value, path: &str) -> Option<usize> {
 }
 
 /// Formats the array length or explicit count at `path` using the given labels.
-fn count(value: &Value, path: &str, labels: (&str, &str)) -> Option<String> {
+fn count(value: &Value, path: &str, labels: words::Noun) -> Option<String> {
     let count =
         len(value, path).or_else(|| usize::try_from(value.pointer(path)?.as_u64()?).ok())?;
-    Some(words::count(count, labels.0, labels.1))
+    Some(labels(count))
 }
 
 /// Returns the nonempty parts as one short description, in reading order.

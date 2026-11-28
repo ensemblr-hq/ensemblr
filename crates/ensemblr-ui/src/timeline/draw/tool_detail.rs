@@ -95,7 +95,7 @@ pub(super) fn detail(column: &Column, id: &Id, call: &ToolCall, cx: &App) -> Any
 }
 
 /// A block's label, with its Copy at the end when it has text to copy.
-fn heading(label: &'static str, copy: Option<Clipboard>, cx: &App) -> Div {
+fn heading(label: impl IntoElement, copy: Option<Clipboard>, cx: &App) -> Div {
     h_flex()
         .justify_between()
         .child(frame::label(label, cx))

@@ -5,6 +5,8 @@
 use concierge_client::ContextWindowUsage;
 use concierge_core::Harness;
 
+use crate::words::tr_with;
+
 /// How much of the window the conversation takes, from 0 to 1.
 #[must_use]
 pub(crate) fn fraction(usage: ContextWindowUsage) -> f32 {
@@ -45,7 +47,10 @@ pub(crate) fn tokens(usage: ContextWindowUsage) -> String {
 /// What the meter says to a screen reader and in its tooltip.
 #[must_use]
 pub(crate) fn summary(usage: ContextWindowUsage) -> String {
-    format!("Context window {}% full", percent(usage))
+    tr_with(
+        "main-window-context-window-full",
+        &[("percent", percent(usage).into())],
+    )
 }
 
 /// `used` over `window`, kept between 0 and 1: a window of 0 is empty, and
@@ -84,7 +89,10 @@ fn count(tokens: u64) -> String {
 /// What the panel says once the window is mostly full: the Harness
 /// compacts the conversation by itself.
 pub(crate) fn nearly_full(harness: Harness) -> String {
-    format!("{harness} compacts the conversation when the window fills up.")
+    tr_with(
+        "main-window-context-window-compacts",
+        &[("harness", harness.to_string().into())],
+    )
 }
 
 /// 999,960 reads as `1.0M`, not `1000.0k`.

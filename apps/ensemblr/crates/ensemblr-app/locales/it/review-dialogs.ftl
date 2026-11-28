@@ -1,0 +1,211 @@
+## The merge and discard dialogs, and what a merge did.
+
+# The summary's labels.
+review-dialogs-checks = Controlli
+
+# Unresolved comments.
+review-dialogs-comments = Commenti
+
+# Open todos.
+review-dialogs-todos = Da fare
+
+# What follows.
+review-dialogs-after = Dopo il merge
+
+# The branches.
+# Same as English.
+review-dialogs-branch = Branch
+
+# Deleting a comment.
+review-dialogs-delete-comment-title = Eliminare questo commento?
+
+# What goes with it.
+review-dialogs-delete-comment-body = Verranno eliminate anche le risposte. L’operazione è irreversibile.
+
+# How.
+review-dialogs-method = Metodo
+
+# The card's step.
+review-dialogs-card-done = La scheda passa a «Completati».
+
+# The override, with its warning.
+review-dialogs-override = Unisci comunque. GitHub potrebbe rifiutare
+
+# The buttons.
+review-dialogs-cancel = Annulla
+
+# Merge.
+review-dialogs-merge = Unisci
+
+# While it merges.
+review-dialogs-merging = Merge in corso…
+
+# The discard confirm while the discard runs.
+review-dialogs-discarding = Scarto delle modifiche…
+
+# The summary is on its way.
+review-dialogs-preparing = Verifica del merge su GitHub…
+
+# The discard dialog's title once it couldn't ask: the daemon is gone.
+review-dialogs-discard-failed = Impossibile scartare le modifiche
+
+# The merge dialog's title once its summary couldn't be made.
+review-dialogs-merge-failed = Impossibile preparare il merge
+
+# The same, leading the reason under Merge… in Checks.
+review-dialogs-merge-failed-line = Impossibile preparare il merge.
+
+# The files changed between the preview and the confirm.
+review-dialogs-stale = I file sono cambiati dall’apertura. Ecco cosa verrebbe scartato ora.
+
+# The merge dialog's title. $number is the pull request's number.
+review-dialogs-merge-title = Unisci pull request n. { $number }
+
+# A merge method in the dialog: squash the commits into one.
+# Same as English.
+review-dialogs-method-squash = Squash
+
+# A merge method in the dialog: a merge commit.
+review-dialogs-method-merge = Commit di merge
+
+# A merge method in the dialog: rebase.
+# Same as English.
+review-dialogs-method-rebase = Rebase
+
+# The merge summary's Comments row when no comment is unresolved.
+review-dialogs-comments-none = Nessuno da risolvere
+
+# The merge summary's Comments row. $count is the number of unresolved comments.
+review-dialogs-comments-count = { $count } da risolvere
+
+# The merge summary's Todos row when every todo is done.
+review-dialogs-todos-none = Tutto fatto
+
+# The merge summary's Todos row. $count is the number of open todos.
+review-dialogs-todos-count = { $count } aperte
+
+# Why a pull request can't merge: it is a draft.
+review-dialogs-blocker-draft = È una bozza. Segnalala prima come pronta.
+
+# Why a pull request can't merge: checks fail. $names is a comma-separated list of check names.
+review-dialogs-blocker-checks-failing = Non superati: { $names }.
+
+# Why a pull request can't merge: checks are still running. $count is how many.
+review-dialogs-blocker-checks-pending = { $count ->
+    [one] { $count } controllo è ancora in corso.
+   *[other] { $count } controlli sono ancora in corso.
+}
+
+# Why a pull request can't merge: it conflicts with its base.
+review-dialogs-blocker-conflicts = Ci sono conflitti con il branch di base. GitHub non eseguirà il merge.
+
+# Why a pull request can't merge: it isn't open.
+review-dialogs-blocker-not-open = Non è aperta.
+
+# A line in the merge summary: the issue the pull request closes. $url is the issue's address.
+review-dialogs-closes = Chiude { $url }.
+
+# The merge summary on the local base branch: it will be fast-forwarded. $base is the branch name.
+review-dialogs-base-fast-forward = Il branch locale { $base } verrà aggiornato in fast-forward.
+
+# The merge summary on the local base branch: already up to date. $base is the branch name.
+review-dialogs-base-up-to-date = Il branch locale { $base } è già aggiornato.
+
+# The merge summary on the local base branch: it has its own commits. $base is the branch name.
+review-dialogs-base-diverged = Il branch locale { $base } ha commit propri e resta invariato.
+
+# The merge summary on the local base branch: checked out in another worktree. $base is the branch name.
+review-dialogs-base-checked-out-elsewhere = Il branch locale { $base } ha un checkout in un altro worktree e resta invariato.
+
+# The merge summary on the local base branch: the setting is off. $base is the branch name.
+review-dialogs-base-disabled = Il branch locale { $base } resta invariato (impostazioni).
+
+# The merge summary on the local base branch: it has no upstream. $base is the branch name.
+review-dialogs-base-no-upstream = Il branch locale { $base } non ha un upstream configurato.
+
+# The merge summary on the local base branch: not known until the merge. $base is the branch name.
+review-dialogs-base-unknown = Dopo il merge saprai se il branch locale { $base } può essere aggiornato.
+
+# The merge dialog's line, and a toast sentence: the Workspace is archived.
+review-dialogs-archive-yes = Lo spazio di lavoro viene archiviato.
+
+# The merge dialog's line: the Workspace stays open.
+review-dialogs-archive-no = Lo spazio di lavoro rimane aperto.
+
+# A toast: the pull request joined the merge queue. $number is its number.
+review-dialogs-merged-queued = La pull request n. { $number } è in coda per il merge. Il resto proseguirà al termine del merge.
+
+# The first sentence of the toast after a merge. $number is the pull request's number. Later sentences are appended after a space.
+review-dialogs-merged = Pull request n. { $number } unita.
+
+# A sentence in the post-merge toast: the linked issue was closed.
+review-dialogs-issue-closed = La sua issue è chiusa.
+
+# A sentence in the post-merge toast: the linked issue was already done.
+review-dialogs-issue-already-done = La sua issue era già completata.
+
+# A sentence in the post-merge toast: the Linear issue closes after Linear is connected.
+review-dialogs-issue-deferred = La sua issue di Linear verrà chiusa quando Linear sarà collegato.
+
+# A sentence in the post-merge toast: the issue couldn't be closed.
+review-dialogs-issue-failed = Impossibile chiudere la sua issue. Il log di Ensemblr riporta il motivo.
+
+# A sentence in the post-merge toast: the local base was fast-forwarded.
+review-dialogs-local-base-fast-forwarded = La base locale è stata aggiornata in fast-forward.
+
+# A sentence in the post-merge toast: the local base has its own commits.
+review-dialogs-local-base-diverged = La base locale ha commit propri ed è rimasta invariata.
+
+# A sentence in the post-merge toast: the base's checkout has changes.
+review-dialogs-local-base-blocked = Impossibile aggiornare la base locale in fast-forward: il suo checkout contiene modifiche.
+
+# A sentence in the post-merge toast: the base is checked out elsewhere.
+review-dialogs-local-base-elsewhere = La base locale ha un checkout altrove ed è rimasta invariata.
+
+# A sentence in the post-merge toast: the base couldn't be updated.
+review-dialogs-local-base-unavailable = Impossibile aggiornare la base locale. Il log di Ensemblr riporta il motivo.
+
+# A sentence in the post-merge toast: the base has no upstream.
+review-dialogs-local-base-no-upstream = Il branch di base locale non ha un upstream configurato.
+
+# The discard dialog's title for every uncommitted change.
+review-dialogs-discard-title-all = Scartare tutte le modifiche senza commit?
+
+# The discard dialog's title for one file. $file is its path.
+review-dialogs-discard-title-file = Scartare le modifiche a { $file }?
+
+# The discard dialog's body when there is nothing to discard.
+review-dialogs-discard-body-nothing = Non ci sono modifiche da scartare.
+
+# The discard dialog's body: tracked files go back to the last commit. $count is how many.
+review-dialogs-discard-body-tracked = Ripristina { $count ->
+    [one] { $count } file
+   *[other] { $count } file
+} all’ultimo commit. L’operazione è irreversibile.
+
+# The discard dialog's body: untracked files are deleted. $count is how many.
+review-dialogs-discard-body-untracked = Elimina { $count ->
+    [one] { $count } file
+   *[other] { $count } file
+}, non tracciati da git. L’operazione è irreversibile.
+
+# The discard dialog's body: tracked files revert, untracked ones are deleted. $tracked and $untracked are the counts.
+review-dialogs-discard-body-both = Ripristina { $tracked ->
+    [one] { $tracked } file
+   *[other] { $tracked } file
+} all’ultimo commit ed elimina { $untracked ->
+    [one] { $untracked } file
+   *[other] { $untracked } file
+}, non tracciati da git. L’operazione è irreversibile.
+
+# The agents that work in the Workspace while a discard is asked. $count is how many.
+review-dialogs-running = { $count ->
+    [one] Un agente sta lavorando in questo spazio di lavoro e potrebbe apportare altre modifiche.
+   *[other] { $count } agenti stanno lavorando in questo spazio di lavoro e potrebbero apportare altre modifiche.
+}
+
+# The discard dialog's confirm button. $count is the number of files.
+review-dialogs-discard-button = Scarta { $count ->
+    [one] { $count } file
+   *[other] { $count } file
+}

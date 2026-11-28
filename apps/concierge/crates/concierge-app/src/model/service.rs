@@ -2,6 +2,7 @@
 //! answers on the socket (ADR 0064), and what it tells the user meanwhile.
 
 use super::status::{Connection, Notice, Remedy, Severity};
+use crate::words::{tr, tr_with};
 
 /// Where the app stands in starting a daemon that doesn't answer.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -67,18 +68,31 @@ impl ServiceStart {
 
 /// What restarting a daemon that can't be asked to restart goes through,
 /// for Settings to say.
-pub(crate) const RESTARTS_THROUGH: &str = if cfg!(target_os = "macos") {
-    "Restarts the daemon's launchd agent."
-} else {
-    "Restarts the daemon's systemd user unit."
-};
+pub(crate) fn restarts_through() -> &'static str {
+    if cfg!(target_os = "macos") {
+        tr("composer-parts-service-restarts-launchd")
+    } else {
+        tr("composer-parts-service-restarts-systemd")
+    }
+}
 
 /// Where the daemon's log is, for a daemon that doesn't stay up.
-const LOG: &str = if cfg!(target_os = "macos") {
-    "If it keeps stopping, its log may say why: ~/Library/Logs/Concierge/daemon.log."
-} else {
-    "If it keeps stopping, its log may say why: run \"journalctl --user -u concierge-daemon\"."
-};
+fn stops_notice_detail() -> String {
+    if cfg!(target_os = "macos") {
+        tr_with(
+            "composer-parts-service-stopping-detail",
+            &[("log", "~/Library/Logs/Concierge/daemon.log".into())],
+        )
+    } else {
+        tr_with(
+            "composer-parts-service-stopping-detail",
+            &[(
+                "log",
+                "run \"journalctl --user -u concierge-daemon\"".into(),
+            )],
+        )
+    }
+}
 
 /// The notice while the app starts a daemon that doesn't answer, or
 /// `None` when the connection's own notice says enough.
@@ -96,21 +110,26 @@ pub(crate) fn start_notice(connection: &Connection, start: &ServiceStart) -> Opt
     Some(match start {
         ServiceStart::Failed { message } => Notice::new(
             Severity::Error,
-            "Couldn't start Concierge in the background.",
-            Some(format!(
-                "Choose Try again, or wait: Concierge keeps trying. ({})",
-                message.trim_end_matches('.')
+            tr("composer-parts-service-failed-title"),
+            Some(tr_with(
+                "composer-parts-service-failed-detail",
+                &[("reason", message.trim_end_matches('.').into())],
             )),
             Some(Remedy::Reconnect),
         ),
         start if start.stalls() => Notice::new(
             Severity::Error,
-            "Concierge keeps stopping in the background.",
-            Some(format!("Choose Try again. {LOG}")),
+            tr("composer-parts-service-stopping-title"),
+            Some(stops_notice_detail()),
             Some(Remedy::Reconnect),
         ),
         ServiceStart::Idle | ServiceStart::Asking { .. } | ServiceStart::Started { .. } => {
-            Notice::new(Severity::Info, "Starting Concierge…", None, None)
+            Notice::new(
+                Severity::Info,
+                tr("composer-parts-service-starting"),
+                None,
+                None,
+            )
         }
     })
 }

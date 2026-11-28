@@ -3,15 +3,18 @@
 
 use concierge_core::ApprovalMode;
 
+use ensemblr_lang::Msg;
+
+use crate::words::msg;
+
 /// The title of the question before Never ask.
-pub(crate) const NEVER_ASK_TITLE: &str = "Use Never ask?";
+pub(crate) const NEVER_ASK_TITLE: Msg = msg("access-never-ask-title");
 
 /// What the question before Never ask says.
-pub(crate) const NEVER_ASK_DETAIL: &str = "With Never ask, the agent deletes files for good without \
-     asking, even in an Automation nobody watches. The Access level still limits what it reaches.";
+pub(crate) const NEVER_ASK_DETAIL: Msg = msg("access-never-ask-detail");
 
 /// The button that goes ahead with Never ask.
-pub(crate) const USE_NEVER_ASK: &str = "Use Never ask";
+pub(crate) const USE_NEVER_ASK: Msg = msg("access-never-ask-confirm");
 
 /// The question that comes first when a pick would start Never ask.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -25,13 +28,13 @@ pub(crate) struct NeverAskQuestion {
 /// The question picking `to` asks while the mode is `from`, or `None` when
 /// the pick goes ahead at once. Only starting Never ask asks; leaving it
 /// never does.
-pub(crate) const fn ask_before(from: ApprovalMode, to: ApprovalMode) -> Option<NeverAskQuestion> {
+pub(crate) fn ask_before(from: ApprovalMode, to: ApprovalMode) -> Option<NeverAskQuestion> {
     match (from, to) {
         (ApprovalMode::NeverAsk, _) | (_, ApprovalMode::Ask | ApprovalMode::Auto) => None,
         (_, ApprovalMode::NeverAsk) => Some(NeverAskQuestion {
-            title: NEVER_ASK_TITLE,
-            detail: NEVER_ASK_DETAIL,
-            confirm: USE_NEVER_ASK,
+            title: NEVER_ASK_TITLE.get(),
+            detail: NEVER_ASK_DETAIL.get(),
+            confirm: USE_NEVER_ASK.get(),
         }),
     }
 }

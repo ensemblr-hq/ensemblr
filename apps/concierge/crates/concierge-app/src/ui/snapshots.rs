@@ -85,7 +85,12 @@ fn directory() -> PathBuf {
         .ok()
         .and_then(|first| first.clone())
         .unwrap_or_else(|| {
-            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../target/ui-snapshots")
+            let root =
+                Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../target/ui-snapshots");
+            match ensemblr_lang::current() {
+                ensemblr_lang::Language::English => root,
+                language => root.join(format!("concierge-{}", language.code())),
+            }
         })
 }
 
@@ -142,6 +147,7 @@ const SCENES: [(&str, fn()); 31] = [
 /// When a renderer failed or rendered differently the second time, or the
 /// first pass's directory can't be read or written.
 pub(crate) fn render_all() {
+    let _ = runner::language();
     if runner::fan_out() {
         return;
     }

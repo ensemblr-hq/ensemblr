@@ -8,21 +8,23 @@ use concierge_client::ProjectInfo;
 use concierge_core::FolderMode;
 
 use crate::model::grants::HELD_BACK;
+use crate::words::{msg, tr};
+use ensemblr_lang::Msg;
 
 /// What the Read and write choice says.
-pub(crate) const READ_AND_WRITE_DETAIL: &str = "The agent can read and change the files in it.";
+pub(crate) const READ_AND_WRITE_DETAIL: Msg = msg("projects-mode-read-write-detail");
 
 /// What the Read only choice says.
-pub(crate) const READ_ONLY_DETAIL: &str = "The agent can read the files in it but not change them.";
+pub(crate) const READ_ONLY_DETAIL: Msg = msg("projects-mode-read-only-detail");
 
 /// Why a Task can't make one of its Project's Folders read and write.
-pub(crate) const PROJECT_KEEPS_READ_ONLY: &str = "The Project keeps this Folder read only.";
+pub(crate) const PROJECT_KEEPS_READ_ONLY: Msg = msg("projects-mode-project-keeps-read-only");
 
 /// What the error says when the daemon refused to switch a Folder to `mode`.
-pub(crate) const fn switch_failure(mode: FolderMode) -> &'static str {
+pub(crate) fn switch_failure(mode: FolderMode) -> &'static str {
     match mode {
-        FolderMode::ReadAndWrite => "Couldn't make the Folder read and write",
-        FolderMode::ReadOnly => "Couldn't make the Folder read only",
+        FolderMode::ReadAndWrite => tr("projects-mode-switch-failed-read-write"),
+        FolderMode::ReadOnly => tr("projects-mode-switch-failed-read-only"),
     }
 }
 
@@ -83,11 +85,11 @@ impl FolderModes {
         let current = self.mode();
         let checked = |mode| current == mode;
         let (detail, enabled) = if self.project.is_read_only() {
-            (PROJECT_KEEPS_READ_ONLY, false)
+            (PROJECT_KEEPS_READ_ONLY.get(), false)
         } else if held_back && current.is_read_only() {
-            (HELD_BACK, false)
+            (HELD_BACK.get(), false)
         } else {
-            (READ_AND_WRITE_DETAIL, true)
+            (READ_AND_WRITE_DETAIL.get(), true)
         };
         [
             ModeChoice {
@@ -98,7 +100,7 @@ impl FolderModes {
             },
             ModeChoice {
                 mode: FolderMode::ReadOnly,
-                detail: READ_ONLY_DETAIL,
+                detail: READ_ONLY_DETAIL.get(),
                 checked: checked(FolderMode::ReadOnly),
                 enabled: true,
             },
@@ -129,8 +131,8 @@ impl ModeChoice {
 /// first, neither checked.
 pub(crate) fn attach_choices() -> [ModeChoice; 2] {
     [
-        (FolderMode::ReadAndWrite, READ_AND_WRITE_DETAIL),
-        (FolderMode::ReadOnly, READ_ONLY_DETAIL),
+        (FolderMode::ReadAndWrite, READ_AND_WRITE_DETAIL.get()),
+        (FolderMode::ReadOnly, READ_ONLY_DETAIL.get()),
     ]
     .map(|(mode, detail)| ModeChoice {
         mode,

@@ -260,7 +260,11 @@ impl RepoSettings {
             },
             |this, written| {
                 if !written {
-                    this.failure = Some(crate::strings::repo_settings::SCRIPTS_CHANGED.to_owned());
+                    this.failure = Some(
+                        crate::strings::repo_settings::SCRIPTS_CHANGED
+                            .get()
+                            .to_owned(),
+                    );
                 }
             },
             true,
@@ -332,7 +336,11 @@ impl RepoSettings {
     {
         let app = self.app.read(cx);
         let (Some(client), Some(io)) = (self.client(app), app.io().cloned()) else {
-            self.failure = Some(crate::strings::repo_settings::NOT_CONNECTED.to_owned());
+            self.failure = Some(
+                crate::strings::repo_settings::NOT_CONNECTED
+                    .get()
+                    .to_owned(),
+            );
             cx.notify();
             return;
         };

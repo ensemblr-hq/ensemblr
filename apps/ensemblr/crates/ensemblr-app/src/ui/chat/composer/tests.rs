@@ -343,7 +343,7 @@ fn a_bang_alone_is_not_sent_and_says_to_type_a_command(cx: &mut TestAppContext) 
     });
     assert_eq!(
         said.as_deref(),
-        Some(crate::strings::chat::composer::SHELL_EMPTY)
+        Some(crate::strings::chat::composer::SHELL_EMPTY.get())
     );
 }
 
@@ -467,7 +467,7 @@ fn an_at_with_no_daemon_says_it_cant_search(cx: &mut TestAppContext) {
     assert_eq!(
         items,
         Some(vec![crate::state::chat::composer::PopupItem::Note(
-            crate::strings::chat::composer::SEARCH_FAILED
+            crate::strings::chat::composer::SEARCH_FAILED.get()
         )])
     );
 }

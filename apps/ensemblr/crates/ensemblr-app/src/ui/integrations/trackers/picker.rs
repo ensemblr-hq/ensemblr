@@ -287,7 +287,7 @@ impl Render for IssuePicker {
         } else {
             words::PICKER_NO_MATCH
         };
-        let list = self.issue_list(rows, empty, cx);
+        let list = self.issue_list(rows, empty.get(), cx);
         let can_create = self.project.is_some()
             && self.selected.as_ref().is_some_and(|key| {
                 self.app
@@ -389,7 +389,7 @@ fn issue_row(issue: &TrackerIssue, selected: bool, cx: &App) -> gpui::Stateful<g
                             issue
                                 .assignee
                                 .as_ref()
-                                .map_or_else(|| words::UNASSIGNED.to_owned(), |p| p.name.clone())
+                                .map_or_else(|| words::UNASSIGNED.to_string(), |p| p.name.clone())
                         })),
                 ),
         )

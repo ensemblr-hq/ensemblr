@@ -17,6 +17,8 @@ use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex, v_f
 use crate::model::composer::place_label;
 use crate::state::composer::{Popup, Suggestions};
 use crate::ui::parts::file_icon;
+use crate::words::{msg, tr};
+use ensemblr_lang::Msg;
 
 /// The tallest the popup gets before it scrolls.
 const MAX_HEIGHT: f32 = 280.;
@@ -25,7 +27,7 @@ const MAX_HEIGHT: f32 = 280.;
 const GAP: f32 = ensemblr_ui::space::INLINE;
 
 /// The tag on a slash command that only works in Claude Code's terminal.
-const TERMINAL_ONLY: &str = "Terminal only";
+const TERMINAL_ONLY: Msg = msg("composer-popup-terminal-only");
 
 /// What picking item `index` does.
 type Pick = Rc<dyn Fn(usize, &mut Window, &mut App)>;
@@ -212,12 +214,12 @@ fn empty_row(searching: bool, failed: Option<&str>, cx: &App) -> AnyElement {
                 12.,
                 cx.theme().muted_foreground,
             ))
-            .child("Looking for files…"),
+            .child(tr("composer-popup-searching")),
         (false, Some(failed)) => row
             .text_color(cx.theme().danger)
             .child(Icon::new(IconName::CircleAlert).small())
             .child(div().flex_1().child(failed.to_owned())),
-        (false, None) => row.child("No files"),
+        (false, None) => row.child(tr("composer-popup-no-files")),
     }
     .into_any_element()
 }

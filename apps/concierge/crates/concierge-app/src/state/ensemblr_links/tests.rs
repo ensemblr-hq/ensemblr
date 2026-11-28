@@ -241,7 +241,7 @@ fn a_refused_change_goes_back_and_says_why(cx: &mut TestAppContext) {
     });
 
     model.read_with(cx, |model, _| {
-        assert!(model.refusal().unwrap().starts_with(REFUSED));
+        assert!(model.refusal().unwrap().starts_with(REFUSED.get()));
     });
     assert_eq!(
         rows(&model, cx),

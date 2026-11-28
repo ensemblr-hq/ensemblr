@@ -66,6 +66,7 @@ use crate::ui::project_view::ProjectView;
 use crate::ui::settings::SettingsView;
 use crate::ui::task_view::TaskView;
 use crate::ui::window_frame;
+use crate::words::tr;
 use automations::AutomationRenaming;
 pub(crate) use chrome::status_mark;
 use chrome::{callout, notice_banner, sidebar_footer};
@@ -191,7 +192,9 @@ impl MainWindow {
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) -> Self {
-        let search = cx.new(|cx| InputState::new(window, cx).placeholder("Search every Task"));
+        let search = cx.new(|cx| {
+            InputState::new(window, cx).placeholder(tr("main-window-search-placeholder"))
+        });
         let mut subscriptions = vec![
             cx.observe_in(&app, window, |this, _, window, cx| {
                 // The edits the user saved before closing the window are
@@ -515,7 +518,7 @@ impl MainWindow {
                                 raised(Button::new("new-chat"), cx)
                                     .flex_1()
                                     .icon(IconName::Plus)
-                                    .label("New Chat")
+                                    .label(tr("main-window-welcome-new-chat"))
                                     .disabled(!connected || app.start_blocked())
                                     .loading(app.is_creating())
                                     .when(held_back, |button| button.tip(HELD_BACK))
@@ -634,7 +637,7 @@ impl MainWindow {
                 let title = app
                     .tasks()
                     .get(hit.task)
-                    .map_or(tasks::UNTITLED, tasks::title)
+                    .map_or(tasks::UNTITLED.get(), tasks::title)
                     .to_owned();
                 let (text, matches) = snippet(&hit.snippet);
                 let task = hit.task;
@@ -671,10 +674,14 @@ impl MainWindow {
             .collect();
         let empty = rows.is_empty();
         section(
-            "Search results",
+            tr("main-window-search-results"),
             None,
             if empty {
-                vec![placeholder(IconName::Search, "Nothing matches", cx)]
+                vec![placeholder(
+                    IconName::Search,
+                    tr("main-window-search-no-match"),
+                    cx,
+                )]
             } else {
                 rows
             },

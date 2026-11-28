@@ -273,7 +273,7 @@ fn well(
                 } else if kind == BoardColumn::Backlog
                     && view.app.read(cx).trackers.backlog.freshness().is_empty()
                 {
-                    crate::strings::integrations::trackers::NO_TRACKERS
+                    crate::strings::integrations::trackers::NO_TRACKERS.get()
                 } else {
                     words::empty(kind)
                 };

@@ -5,6 +5,7 @@
 use concierge_client::report::{human_bytes, human_duration};
 use concierge_client::{Diagnostics, HarnessCheck, LogSink, StorageKind};
 use concierge_core::Harness;
+use ensemblr_lang::Msg;
 use ensemblr_ui::parts::{Dense as _, command_chip};
 use ensemblr_ui::refresh::Refresh;
 use ensemblr_ui::tooltip::{Tip, Tipped as _};
@@ -22,16 +23,17 @@ use super::parts::sections;
 use super::parts::{alert, code, fact, group, harness_section, note, section, status};
 use crate::model::diagnostics::status::{self as found, Status, Tone};
 use crate::model::diagnostics::{
-    APP_LOG, APP_LOG_COMMAND, HOTKEY_ROW, data_directory, journal_command, path_entries,
+    APP_LOG, APP_LOG_COMMAND, data_directory, hotkey_row, journal_command, path_entries,
     restart_text,
 };
-use crate::model::service::RESTARTS_THROUGH;
+use crate::model::service::restarts_through;
 use crate::model::skew::Restart;
 use crate::model::status::Connection;
 use crate::state::app::AppState;
 use crate::state::diagnostics::DiagnosticsModel;
 use crate::ui::fix::{Look, fix_view};
 use crate::ui::parts::now_ms;
+use crate::words::{msg, tr, tr_with};
 
 /// The pane.
 pub(crate) struct DiagnosticsPane {
@@ -68,17 +70,19 @@ impl DiagnosticsPane {
                 h_flex()
                     .px_4()
                     .gap_3()
-                    .child(div().flex_1().min_w_0().child(note(
-                        "What Concierge, its Harnesses and this machine report right now.",
-                        cx,
-                    )))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .child(note(tr("diagnostics-intro"), cx)),
+                    )
                     .child(
                         Refresh::new("refresh-diagnostics", model.is_loading())
                             .map(|button| {
                                 button
                                     .dense()
                                     .outline()
-                                    .label("Refresh")
+                                    .label(msg("diagnostics-refresh"))
                                     .disabled(!connected)
                             })
                             .on_click(cx.listener(|this, _, _, cx| {
@@ -90,7 +94,7 @@ impl DiagnosticsPane {
                 alert(
                     IconName::CircleAlert,
                     cx.theme().danger,
-                    format!("Couldn't read the diagnostics: {failed}"),
+                    tr_with("diagnostics-read-failed", &[("reason", failed.into())]),
                     cx,
                 )
             }))
@@ -106,18 +110,33 @@ impl DiagnosticsPane {
         let app = self.app(cx);
         let connection = app.connection();
         let running = *connection == Connection::Ready;
-        let mut rows = vec![fact("Daemon", status(&found::daemon(connection), cx), cx)];
+        let mut rows = vec![fact(
+            msg("diagnostics-row-daemon"),
+            status(&found::daemon(connection), cx),
+            cx,
+        )];
         if let Some(diagnostics) = diagnostics.filter(|_| running) {
             rows.extend([
-                fact("Version", diagnostics.version.clone(), cx),
                 fact(
-                    "Running for",
+                    msg("diagnostics-row-version"),
+                    diagnostics.version.clone(),
+                    cx,
+                ),
+                fact(
+                    msg("diagnostics-row-running-for"),
                     human_duration(now_ms(cx).saturating_sub(diagnostics.started)),
                     cx,
                 ),
-                fact("Process", format!("pid {}", diagnostics.pid), cx),
                 fact(
-                    "Socket",
+                    msg("diagnostics-row-process"),
+                    tr_with(
+                        "diagnostics-process-pid",
+                        &[("pid", diagnostics.pid.to_string().into())],
+                    ),
+                    cx,
+                ),
+                fact(
+                    msg("diagnostics-row-socket"),
                     code(diagnostics.socket.display().to_string(), cx),
                     cx,
                 ),
@@ -149,7 +168,7 @@ impl DiagnosticsPane {
                             .dense()
                             .outline()
                             .icon(IconName::RotateCw)
-                            .label("Restart service")
+                            .label(msg("diagnostics-restart-service"))
                             .loading(restarting)
                             .disabled(restarting || waiting)
                             .on_click(move |_, _, cx| {
@@ -167,7 +186,7 @@ impl DiagnosticsPane {
                             Button::new("cancel-restart")
                                 .dense()
                                 .ghost()
-                                .label("Cancel")
+                                .label(msg("diagnostics-cancel"))
                                 .on_click(move |_, _, cx| {
                                     cancel.update(cx, AppState::cancel_restart);
                                 }),
@@ -178,17 +197,14 @@ impl DiagnosticsPane {
                 Some(text) => note(text, cx).into_any_element(),
                 None if running => v_flex()
                     .gap_1()
-                    .child(note(
-                        "Waits for working Tasks to finish, as this does in a terminal:",
-                        cx,
-                    ))
+                    .child(note(tr("diagnostics-restart-note"), cx))
                     .child(command_chip(
                         "restart-command",
                         "concierge daemon restart",
                         cx,
                     ))
                     .into_any_element(),
-                None => note(RESTARTS_THROUGH, cx).into_any_element(),
+                None => note(restarts_through(), cx).into_any_element(),
             })
             .into_any_element()
     }
@@ -232,8 +248,8 @@ impl DiagnosticsPane {
             None => status(
                 &Status {
                     tone: Tone::Warning,
-                    word: "Not found".to_owned(),
-                    reason: Some("Install Claude Code, or put claude on your PATH.".to_owned()),
+                    word: tr("diagnostics-not-found").to_owned(),
+                    reason: Some(tr("diagnostics-not-found-reason").to_owned()),
                     command: None,
                 },
                 cx,
@@ -244,16 +260,21 @@ impl DiagnosticsPane {
             None => found::version(claude).into_any_element(),
         };
         let mut rows = vec![
-            fact("Program", program, cx),
-            fact("Version", version, cx),
-            fact("Signed in", status(&found::signed_in(claude), cx), cx),
+            fact(msg("diagnostics-row-program"), program, cx),
+            fact(msg("diagnostics-row-version"), version, cx),
+            fact(
+                msg("diagnostics-row-signed-in"),
+                status(&found::signed_in(claude), cx),
+                cx,
+            ),
         ];
-        rows.extend(
-            claude
-                .sign_in
-                .as_ref()
-                .map(|progress| fact("Sign-in", status(&found::sign_in(progress), cx), cx)),
-        );
+        rows.extend(claude.sign_in.as_ref().map(|progress| {
+            fact(
+                msg("diagnostics-row-sign-in"),
+                status(&found::sign_in(progress), cx),
+                cx,
+            )
+        }));
         harness_section(
             Harness::ClaudeCode,
             None,
@@ -271,7 +292,7 @@ impl DiagnosticsPane {
     ) -> impl IntoElement {
         let rows = match &check.program {
             None => vec![fact(
-                "Program",
+                msg("diagnostics-row-program"),
                 status(&found::not_installed(check.harness), cx),
                 cx,
             )],
@@ -281,10 +302,14 @@ impl DiagnosticsPane {
                     None => found::harness_version(check).into_any_element(),
                 };
                 vec![
-                    fact("Program", code(program.display().to_string(), cx), cx),
-                    fact("Version", version, cx),
                     fact(
-                        "Signed in",
+                        msg("diagnostics-row-program"),
+                        code(program.display().to_string(), cx),
+                        cx,
+                    ),
+                    fact(msg("diagnostics-row-version"), version, cx),
+                    fact(
+                        msg("diagnostics-row-signed-in"),
                         status(&found::harness_signed_in(check), cx),
                         cx,
                     ),
@@ -306,7 +331,7 @@ impl DiagnosticsPane {
         let mut rows: Vec<AnyElement> = Vec::new();
         if let Some(diagnostics) = diagnostics {
             rows.push(fact(
-                "Sandbox",
+                msg("diagnostics-row-sandbox"),
                 status(&found::support(&diagnostics.sandbox), cx),
                 cx,
             ));
@@ -320,7 +345,7 @@ impl DiagnosticsPane {
         }
         let model = self.model.read(cx);
         rows.push(fact(
-            HOTKEY_ROW,
+            hotkey_row(),
             status(&found::portal(self.app(cx).hotkey()), cx),
             cx,
         ));
@@ -329,18 +354,18 @@ impl DiagnosticsPane {
         if cfg!(target_os = "linux") {
             rows.extend([
                 fact(
-                    "Layer shell",
+                    msg("diagnostics-row-layer-shell"),
                     status(&found::layer_shell(model.layer_shell()), cx),
                     cx,
                 ),
                 fact(
-                    "Display server",
+                    msg("diagnostics-row-display-server"),
                     status(&found::display(cx.compositor_name()), cx),
                     cx,
                 ),
             ]);
         }
-        section("This machine", None, group(rows, cx), cx)
+        section(tr("diagnostics-section-machine"), None, group(rows, cx), cx)
     }
 
     /// The login shell's `PATH` the Harnesses get, an entry a line.
@@ -354,13 +379,11 @@ impl DiagnosticsPane {
                         .map(|entry| code(entry.to_owned(), cx)),
                 )
                 .into_any_element(),
-            None => note("The daemon's own: it found no login shell PATH.", cx).into_any_element(),
+            None => note(tr("diagnostics-path-none"), cx).into_any_element(),
         };
         section(
-            "Environment",
-            Some(
-                "Claude Code, Codex and Pi run with your login shell's environment. Diagnostics shows only its PATH.",
-            ),
+            tr("diagnostics-section-environment"),
+            Some(tr("diagnostics-environment-line")),
             group(vec![fact("PATH", value, cx)], cx),
             cx,
         )
@@ -373,9 +396,10 @@ impl DiagnosticsPane {
             .storage
             .iter()
             .map(|usage| {
-                let size = usage
-                    .bytes
-                    .map_or_else(|| "Couldn't measure".to_owned(), human_bytes);
+                let size = usage.bytes.map_or_else(
+                    || tr("diagnostics-storage-unmeasured").to_owned(),
+                    human_bytes,
+                );
                 fact(
                     storage_label(usage.kind),
                     v_flex()
@@ -396,19 +420,19 @@ impl DiagnosticsPane {
                             .dense()
                             .outline()
                             .icon(IconName::FolderOpen)
-                            .label("Open data folder")
+                            .label(msg("diagnostics-open-data-folder"))
                             .tip(Tip::code(folder.display().to_string()))
                             .on_click(move |_, _, cx| cx.open_with_system(&folder)),
                     )
                     .into_any_element(),
             );
         }
-        section("Storage", None, group(rows, cx), cx)
+        section(tr("diagnostics-section-storage"), None, group(rows, cx), cx)
     }
 
     /// Where the daemon's log and the app's go.
     fn logs_section(log: Option<&LogSink>, cx: &App) -> impl IntoElement {
-        let copyable = |text: String, id: &'static str, tooltip: &'static str| {
+        let copyable = |text: String, id: &'static str, tooltip: Msg| {
             h_flex()
                 .gap_1()
                 .child(code(text.clone(), cx).flex_1().min_w_0())
@@ -426,21 +450,21 @@ impl DiagnosticsPane {
             Some((LogSink::File { path }, None)) => copyable(
                 path.display().to_string(),
                 "copy-daemon-log-path",
-                "Copy the path",
+                msg("diagnostics-copy-path"),
             ),
             Some((LogSink::Stderr | LogSink::Journal { .. }, None)) => {
-                SharedString::from("Standard error of whoever started it.").into_any_element()
+                SharedString::from(tr("diagnostics-log-stderr")).into_any_element()
             }
-            None => note("Shown once the daemon answers.", cx).into_any_element(),
+            None => note(tr("diagnostics-log-pending"), cx).into_any_element(),
         };
         section(
-            "Logs",
+            tr("diagnostics-section-logs"),
             None,
             group(
                 vec![
-                    fact("Daemon", daemon, cx),
+                    fact(msg("diagnostics-row-daemon"), daemon, cx),
                     fact(
-                        "This app",
+                        msg("diagnostics-row-this-app"),
                         v_flex().gap_1().child(APP_LOG).child(command_chip(
                             "app-log-command",
                             APP_LOG_COMMAND,
@@ -474,7 +498,7 @@ impl DiagnosticsPane {
                     } else {
                         IconName::Copy
                     })
-                    .label("Copy diagnostics")
+                    .label(msg("diagnostics-copy-diagnostics"))
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.model
                             .update(cx, |model, cx| model.copy_report(now_ms(cx), cx));
@@ -483,17 +507,14 @@ impl DiagnosticsPane {
             .child(
                 // Drops under the button when it doesn't fit beside it on
                 // one line.
-                div()
-                    .flex_grow_1()
-                    .min_w_0()
-                    .child(note(
-                        if copied {
-                            "Copied. Secrets and environment values other than PATH are left out."
-                        } else {
-                            "For a bug report. Secrets and environment values other than PATH are left out."
-                        },
-                        cx,
-                    )),
+                div().flex_grow_1().min_w_0().child(note(
+                    if copied {
+                        tr("diagnostics-copied-note")
+                    } else {
+                        tr("diagnostics-copy-note")
+                    },
+                    cx,
+                )),
             )
     }
 }
@@ -528,10 +549,10 @@ impl Render for DiagnosticsPane {
     }
 }
 
-const fn storage_label(kind: StorageKind) -> &'static str {
+fn storage_label(kind: StorageKind) -> &'static str {
     match kind {
-        StorageKind::Database => "Database",
-        StorageKind::Projects => "Projects",
-        StorageKind::Scratch => "Scratch",
+        StorageKind::Database => tr("diagnostics-storage-database"),
+        StorageKind::Projects => tr("diagnostics-storage-projects"),
+        StorageKind::Scratch => tr("diagnostics-storage-scratch"),
     }
 }

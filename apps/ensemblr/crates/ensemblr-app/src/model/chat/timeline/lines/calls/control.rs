@@ -161,41 +161,43 @@ fn verb(action: Action, facts: details::Facts<'_>, state: &CallState) -> String 
                 .agent_count()
                 .map_or_else(|| action.verb(state), |count| words::waiting(count, state));
         }
-        (O::SetName, CallState::Done) if facts.replied_no("/applied") => Some(words::TITLE_KEPT),
+        (O::SetName, CallState::Done) if facts.replied_no("/applied") => {
+            Some(words::TITLE_KEPT.get())
+        }
         (O::SetBranchName, CallState::Done) if facts.replied_no("/applied") => {
-            Some(words::BRANCH_KEPT)
+            Some(words::BRANCH_KEPT.get())
         }
         (
             O::FocusTab | O::FocusDockTab | O::FocusPanel | O::FocusWorkspace | O::OpenTab,
             CallState::Done,
-        ) if facts.replied_no("/focused") => Some(words::FOCUS_UNAVAILABLE),
+        ) if facts.replied_no("/focused") => Some(words::FOCUS_UNAVAILABLE.get()),
         (O::OpenTab, CallState::Done) if field(facts.result, "/note").is_some() => {
-            Some(words::FOCUS_UNAVAILABLE)
+            Some(words::FOCUS_UNAVAILABLE.get())
         }
         (O::SendFollowUp, CallState::Done) if facts.replied_no("/delivered") => {
-            Some(words::FOLLOW_UP_DEFERRED)
+            Some(words::FOLLOW_UP_DEFERRED.get())
         }
         (O::StartTerminal, CallState::Done) if facts.replied_yes("/restarted") => {
-            Some(words::TERMINAL_RESTARTED)
+            Some(words::TERMINAL_RESTARTED.get())
         }
         (O::StopTerminal, CallState::Running) if facts.asked("/close") => {
-            Some(words::TERMINAL_CLOSING)
+            Some(words::TERMINAL_CLOSING.get())
         }
         (O::StopTerminal, CallState::Done)
             if facts.result.pointer("/closed").and_then(Value::as_bool) == Some(true) =>
         {
-            Some(words::TERMINAL_CLOSED)
+            Some(words::TERMINAL_CLOSED.get())
         }
         (O::MergePullRequest, CallState::Done)
             if field(facts.result, "/outcome") == Some("queued") =>
         {
-            Some(words::MERGE_QUEUED)
+            Some(words::MERGE_QUEUED.get())
         }
         (O::StartReview, CallState::Done) if facts.replied_yes("/reused") => {
-            Some(words::REVIEW_REUSED)
+            Some(words::REVIEW_REUSED.get())
         }
         (O::AskUserQuestion, CallState::Done) if unanswered_questionnaire(facts.result) => {
-            Some(words::QUESTIONS_UNANSWERED)
+            Some(words::QUESTIONS_UNANSWERED.get())
         }
         (O::CancelJob, CallState::Done) => cancellation_verb(facts.result),
         (O::RunQueued, CallState::Done) => facts.job_verb(),
@@ -208,10 +210,10 @@ fn verb(action: Action, facts: details::Facts<'_>, state: &CallState) -> String 
 /// default action wording when the job was cancelled.
 fn cancellation_verb(result: &Value) -> Option<&'static str> {
     match field(result, "/job/state") {
-        Some("running") => Some(words::CANCELLATION_REQUESTED),
-        Some("exited") => Some(words::JOB_ALREADY_FINISHED),
+        Some("running") => Some(words::CANCELLATION_REQUESTED.get()),
+        Some("exited") => Some(words::JOB_ALREADY_FINISHED.get()),
         Some("cancelled") => None,
-        _ => Some(words::CANCELLATION_STATUS_UNKNOWN),
+        _ => Some(words::CANCELLATION_STATUS_UNKNOWN.get()),
     }
 }
 

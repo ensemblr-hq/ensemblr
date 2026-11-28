@@ -173,7 +173,7 @@ fn control(column: &Column, id: &Id, folded: bool, count: usize, cx: &App) -> An
     let (icon, label) = if folded {
         (IconName::ChevronDown, words::show_all_files(count))
     } else {
-        (IconName::ChevronUp, words::SHOW_FEWER.to_owned())
+        (IconName::ChevronUp, words::SHOW_FEWER.to_string())
     };
     let line = frame::line("outputs-toggle", id, cx)
         .debug_selector(move || format!("outputs-toggle-{key}"))
@@ -189,7 +189,7 @@ fn tooltip(folded: bool, count: usize) -> String {
     if folded {
         words::show_all_files(count)
     } else {
-        words::FOLD_FILES.to_owned()
+        words::FOLD_FILES.to_string()
     }
 }
 

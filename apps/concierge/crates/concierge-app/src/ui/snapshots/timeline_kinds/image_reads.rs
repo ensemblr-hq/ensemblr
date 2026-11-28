@@ -128,7 +128,7 @@ pub(super) fn placeholders() -> Vec<Line> {
     let unshown = |reason: &str| ImageShown::Unshown {
         reason: reason.to_owned().into(),
     };
-    let mut large = read("large", SCAN, false, Some(unshown(TOO_LARGE)));
+    let mut large = read("large", SCAN, false, Some(unshown(&TOO_LARGE)));
     if let Entry::Tool(call) = &mut large.entry
         && let Some(image) = &mut call.image
     {
@@ -136,7 +136,7 @@ pub(super) fn placeholders() -> Vec<Line> {
     }
     vec![
         prompt("p", "Compare the shots with the scan"),
-        read("gone", REWIND, false, Some(unshown(NO_FILE))),
+        read("gone", REWIND, false, Some(unshown(&NO_FILE))),
         large,
     ]
 }

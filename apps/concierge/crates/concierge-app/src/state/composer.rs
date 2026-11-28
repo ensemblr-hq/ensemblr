@@ -25,6 +25,7 @@ use crate::model::draft::{Draft, DraftFor, took_edit};
 use crate::state::app::NOT_CONNECTED;
 use crate::state::folder_chooser::choose_files;
 use crate::state::task::{Refused, Sent, TaskModel};
+use crate::words::tr_with;
 
 /// How long typing after "@" pauses before the daemon is asked for files.
 pub(crate) const SEARCH_DELAY: Duration = Duration::from_millis(120);
@@ -355,11 +356,14 @@ impl ComposerState {
             let found = match request {
                 Some(request) => match request.await {
                     Some(Ok(files)) => Ok(files),
-                    Some(Err(error)) => Err(format!("Couldn't look for files. ({error})")),
+                    Some(Err(error)) => Err(tr_with(
+                        "app-couldnt-look-for-files",
+                        &[("error", error.to_string().into())],
+                    )),
                     // The runtime is shutting down with the app.
                     None => return,
                 },
-                None => Err(NOT_CONNECTED.to_owned()),
+                None => Err(NOT_CONNECTED.to_string()),
             };
             let _gone = this.update(cx, |this, cx| this.found(generation, found, cx));
         }));

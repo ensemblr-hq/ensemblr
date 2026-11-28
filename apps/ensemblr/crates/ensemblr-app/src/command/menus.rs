@@ -24,7 +24,7 @@
 
 use ensemblr_core::WorkspaceId;
 use ensemblr_core::terminal::script_label;
-use ensemblr_lang::Language;
+use ensemblr_lang::{Language, Msg};
 use ensemblr_ui::menu::{Menu as Rows, Row};
 use gpui::{App, Context, Global, Menu, MenuItem, OsAction, SharedString, SystemMenuType, Window};
 use gpui_component::input::{Copy, Cut, Paste, Redo, SelectAll, Undo};
@@ -54,17 +54,37 @@ pub(crate) enum Entry {
     RunScripts,
     /// A submenu of commands: `Move to ▸`, and File's `Pull Request ▸` and
     /// `Changes ▸` (phase 10).
-    Submenu(&'static str, Vec<CommandId>),
+    Submenu(Msg, Vec<CommandId>),
+}
+
+/// The name of a menu of the menu bar, read in the language on screen when
+/// the bar is built.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Title {
+    /// The app menu: the app's own name, which no language translates.
+    App,
+    /// Any other menu: its catalogue message.
+    Words(Msg),
+}
+
+impl From<Title> for SharedString {
+    /// The title's text now.
+    fn from(title: Title) -> Self {
+        match title {
+            Title::App => words::MENU_APP.into(),
+            Title::Words(words) => words.into(),
+        }
+    }
 }
 
 /// The menus of the menu bar, by name, with their place.
-pub(crate) const BAR: [(&str, Option<MenuPlace>); 6] = [
-    (words::MENU_APP, Some(MenuPlace::App)),
-    (words::MENU_FILE, Some(MenuPlace::File)),
-    (words::MENU_EDIT, None),
-    (words::MENU_VIEW, Some(MenuPlace::View)),
-    (words::MENU_WINDOW, Some(MenuPlace::Window)),
-    (words::MENU_HELP, Some(MenuPlace::Help)),
+pub(crate) const BAR: [(Title, Option<MenuPlace>); 6] = [
+    (Title::App, Some(MenuPlace::App)),
+    (Title::Words(words::MENU_FILE), Some(MenuPlace::File)),
+    (Title::Words(words::MENU_EDIT), None),
+    (Title::Words(words::MENU_VIEW), Some(MenuPlace::View)),
+    (Title::Words(words::MENU_WINDOW), Some(MenuPlace::Window)),
+    (Title::Words(words::MENU_HELP), Some(MenuPlace::Help)),
 ];
 
 /// Whether `id` belongs in Linux's menus: the app menu's Hide items are
@@ -82,7 +102,7 @@ pub(crate) const fn on_this_platform(id: CommandId) -> bool {
 }
 
 /// The submenu `id` sits in, if any.
-const fn submenu(place: MenuPlace, id: CommandId) -> Option<&'static str> {
+const fn submenu(place: MenuPlace, id: CommandId) -> Option<Msg> {
     if matches!(place, MenuPlace::Workspace) {
         match id {
             CommandId::CopyBranchName | CommandId::Settings(SettingsCommand::CopyWorkspacePath) => {
@@ -488,13 +508,15 @@ fn workspace_icon(id: CommandId, pinned: bool) -> Option<Icon> {
 }
 
 /// The icon a Workspace menu's submenu `name` shows.
-fn submenu_icon(name: &str) -> Option<Icon> {
-    let path = |path: &'static str| Some(Icon::default().path(path));
-    match name {
-        words::COPY_SUBMENU => Some(IconName::Copy.into()),
-        words::STATUS_SUBMENU => path("icons/square-kanban.svg"),
-        words::REPOSITORY_SUBMENU => Some(IconName::Settings2.into()),
-        _ => None,
+fn submenu_icon(name: Msg) -> Option<Icon> {
+    if name == words::COPY_SUBMENU {
+        Some(IconName::Copy.into())
+    } else if name == words::STATUS_SUBMENU {
+        Some(Icon::default().path("icons/square-kanban.svg"))
+    } else if name == words::REPOSITORY_SUBMENU {
+        Some(IconName::Settings2.into())
+    } else {
+        None
     }
 }
 
@@ -520,8 +542,7 @@ pub(crate) fn workspace_items(
             id => inside
                 .then(|| words::in_workspace_submenu(id))
                 .flatten()
-                .unwrap_or_else(|| label(id))
-                .into(),
+                .map_or_else(|| label(id).into(), Into::into),
         };
         Row::new(text)
             .icon_opt(workspace_icon(id, pinned))
@@ -550,6 +571,7 @@ pub(crate) fn workspace_items(
 
 #[cfg(test)]
 mod tests {
+    use ensemblr_lang::Msg;
     use gpui::MenuItem;
 
     use super::{BAR, Entry, bar, entries, runs_on_workspace_row};
@@ -670,7 +692,7 @@ mod tests {
         let submenus: Vec<(&str, usize)> = file
             .iter()
             .filter_map(|entry| match entry {
-                Entry::Submenu(name, ids) => Some((*name, ids.len())),
+                Entry::Submenu(name, ids) => Some((name.get(), ids.len())),
                 _ => None,
             })
             .collect();
@@ -740,7 +762,7 @@ mod tests {
         let submenus: Vec<(&str, usize)> = view
             .iter()
             .filter_map(|entry| match entry {
-                Entry::Submenu(name, ids) => Some((*name, ids.len())),
+                Entry::Submenu(name, ids) => Some((name.get(), ids.len())),
                 _ => None,
             })
             .collect();
@@ -874,7 +896,7 @@ mod tests {
         use crate::command::settings::SettingsCommand;
 
         let workspace = entries(MenuPlace::Workspace);
-        let submenu = |wanted: &str| {
+        let submenu = |wanted: Msg| {
             workspace.iter().find_map(|entry| match entry {
                 Entry::Submenu(name, ids) if *name == wanted => Some(ids.clone()),
                 _ => None,
@@ -899,7 +921,7 @@ mod tests {
         let mut names: Vec<&str> = workspace
             .iter()
             .filter_map(|entry| match entry {
-                Entry::Submenu(name, _) => Some(*name),
+                Entry::Submenu(name, _) => Some(name.get()),
                 _ => None,
             })
             .collect();

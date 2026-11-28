@@ -24,14 +24,14 @@ use crate::state::connectors::ConnectorsModel;
 use crate::ui::connectors::{
     alerts, not_shown, setting_index, setting_options, switch, warning_line,
 };
+use crate::words::msg;
+use ensemblr_lang::Msg;
 
 /// The line under "Default for every Task".
-const DEFAULT_LINE: &str = "What every Task gets, unless its Project or the Task \
-     changes it. A Task also needs a Linked Ensemblr Project: link one in a Project's Ensemblr \
-     tab, or with the Bridge button in the composer.";
+const DEFAULT_LINE: Msg = msg("settings-ensemblr-default-line");
 
 /// The line under "Messages".
-const MESSAGES_LINE: &str = "Ensemblr's agents can write to a Task here.";
+const MESSAGES_LINE: Msg = msg("settings-ensemblr-messages-line");
 
 /// The pane. It reads the Defaults scope's Connectors, which Settings keeps
 /// for its list too, so the pane is never built from a second read.
@@ -49,6 +49,7 @@ impl EnsemblrPane {
         }
     }
 
+    /// The three sections, or nothing before the first answer.
     fn body(&self, cx: &Context<'_, Self>) -> Option<AnyElement> {
         let model = self.model.read(cx);
         let report = model.shown()?;
@@ -83,7 +84,13 @@ fn state_section(bridge: &EnsemblrBridge, cx: &App) -> AnyElement {
         .py_3()
         .child(status(&state_status(&bridge.state), cx))
         .into_any_element();
-    section("Status", None, group(vec![shown], cx), cx).into_any_element()
+    section(
+        msg("settings-ensemblr-status").get(),
+        None,
+        group(vec![shown], cx),
+        cx,
+    )
+    .into_any_element()
 }
 
 /// The Defaults scope's setting for the Ensemblr Connector, and what it
@@ -125,8 +132,8 @@ fn default_section(
         cx,
     )];
     section(
-        "Default for every Task",
-        Some(DEFAULT_LINE),
+        msg("settings-ensemblr-default-title").get(),
+        Some(DEFAULT_LINE.get()),
         group(rows, cx),
         cx,
     )
@@ -185,8 +192,8 @@ fn messages_section(
     v_flex()
         .debug_selector(|| "ensemblr-bridge".to_owned())
         .child(section(
-            "Messages",
-            Some(MESSAGES_LINE),
+            msg("settings-ensemblr-messages").get(),
+            Some(MESSAGES_LINE.get()),
             group(rows, cx),
             cx,
         ))

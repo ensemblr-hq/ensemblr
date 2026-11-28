@@ -38,10 +38,12 @@ use crate::state::automation::AutomationModel;
 use crate::ui::access::held_back as held_back_note;
 use crate::ui::parts::{brand, now_ms, trigger_icon};
 use crate::ui::placement::open_move;
+use crate::words::{msg, tr};
+use ensemblr_lang::Msg;
 
 /// What the Main window asks before it opens something else over the
 /// editor's unsaved edits.
-const DISCARD_QUESTION: &str = "Save the changes to this Automation?";
+const DISCARD_QUESTION: Msg = msg("main-window-automation-discard-question");
 
 /// An Automation row the user is dragging, and what its preview shows.
 #[derive(Debug, Clone)]
@@ -111,7 +113,7 @@ impl MainWindow {
                     Button::new("keep-editing")
                         .dense()
                         .outline()
-                        .label("Keep editing")
+                        .label(tr("main-window-automation-keep-editing"))
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.app.update(cx, AppState::keep_editing);
                         })),
@@ -121,7 +123,7 @@ impl MainWindow {
                         .dense()
                         .ghost()
                         .text_color(cx.theme().danger)
-                        .label("Discard")
+                        .label(tr("main-window-automation-discard"))
                         .disabled(saving)
                         .on_click(cx.listener(|this, _, window, cx| {
                             if this.app.update(cx, AppState::discard_edits) {
@@ -133,7 +135,7 @@ impl MainWindow {
                     Button::new("save-edits")
                         .dense()
                         .primary_action(!saving && can_save, cx)
-                        .label("Save")
+                        .label(tr("main-window-automation-save"))
                         .when(held_back, |button| button.tip(HELD_BACK))
                         .loading(saving)
                         .on_click(cx.listener(|this, _, _, cx| this.save_before_leaving(cx))),
@@ -252,13 +254,18 @@ impl MainWindow {
             self.automation_row(info, open, now, projects, cx)
         }));
         if group.is_some() {
-            return section("Automations", None, rows, cx).into_any_element();
+            return section(tr("main-window-automations-heading"), None, rows, cx)
+                .into_any_element();
         }
         if rows.is_empty() {
-            rows.push(placeholder(Lucide::Zap, "No Automations yet", cx));
+            rows.push(placeholder(
+                Lucide::Zap,
+                tr("main-window-automations-none"),
+                cx,
+            ));
         }
         rows.push(
-            SidebarRow::new("New Automation")
+            SidebarRow::new(tr("main-window-new-automation"))
                 .icon(Icon::new(IconName::Plus).medium())
                 .quiet(true)
                 .render("new-automation", cx)
@@ -273,7 +280,7 @@ impl MainWindow {
                 })
                 .into_any_element(),
         );
-        section("Automations", None, rows, cx).into_any_element()
+        section(tr("main-window-automations-heading"), None, rows, cx).into_any_element()
     }
 
     /// What `info`'s right-click menu needs.
@@ -386,7 +393,7 @@ fn automation_menu(
     let automation = target.automation;
     let held_back = target.app.read(cx).new_work_held_back();
     let view = target.view.clone();
-    let rename = Row::new("Rename")
+    let rename = Row::new(tr("main-window-rename"))
         .icon(Lucide::Pencil)
         .disabled(held_back)
         .on_click(move |_, window, cx| {
@@ -402,7 +409,11 @@ fn automation_menu(
         });
     let app = target.app.clone();
     let enabled = target.enabled;
-    let switch = Row::new(if enabled { "Disable" } else { "Enable" })
+    let switch = Row::new(if enabled {
+        tr("main-window-automation-disable")
+    } else {
+        tr("main-window-automation-enable")
+    })
         .icon(if enabled { Lucide::Pause } else { Lucide::Play })
         // Turning one off stays possible.
         .disabled(held_back && !enabled)
@@ -416,7 +427,7 @@ fn automation_menu(
     // Project moves with it.
     let offers_move = target.project.is_none() && target.app.read(cx).accounts().offers_choice();
     let (move_app, move_name, from) = (target.app.clone(), target.name.clone(), target.account);
-    let move_to = Row::new("Move to Account…")
+    let move_to = Row::new(tr("main-window-move-to-account"))
         .icon(Lucide::ArrowRightLeft)
         .on_click(move |_, window, cx| {
             let (app, name) = (move_app.clone(), move_name.clone());
@@ -434,7 +445,7 @@ fn automation_menu(
             });
         });
     let (app, name) = (target.app.clone(), target.name.clone());
-    let delete = Row::new("Delete…")
+    let delete = Row::new(tr("main-window-delete"))
         .icon(Lucide::Trash)
         .danger()
         .on_click(move |_, window, cx| {
@@ -459,7 +470,7 @@ fn automation_menu(
         .row(switch)
         .separator()
         .submenu(
-            "Move to Project",
+            tr("main-window-move-to-project"),
             Some(Icon::new(Lucide::FolderInput)),
             window,
             cx,
@@ -480,7 +491,7 @@ fn project_rows(rows: Menu, target: &AutomationTarget, held_back: bool) -> Menu 
     let automation = target.automation;
     let app = target.app.clone();
     let rows = rows.row(
-        Row::new("No Project")
+        Row::new(tr("main-window-no-project"))
             .checked(target.project.is_none())
             .disabled(held_back)
             .on_click(move |_, _, cx| {
@@ -509,7 +520,7 @@ fn project_rows(rows: Menu, target: &AutomationTarget, held_back: bool) -> Menu 
 
 /// The row of the Automation being written, until it is saved.
 fn new_row(cx: &Context<'_, MainWindow>) -> AnyElement {
-    SidebarRow::new("New Automation")
+    SidebarRow::new(tr("main-window-new-automation"))
         .icon(Icon::new(IconName::Plus).medium().text_color(brand(cx)))
         .selected(true)
         .frame(cx)

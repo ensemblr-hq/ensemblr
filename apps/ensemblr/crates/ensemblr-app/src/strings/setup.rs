@@ -1,59 +1,60 @@
 //! Each setup check's name, each problem's words and each fix's label
 //! (phase 15, Builder B), the footer's rollup, and the words of the
-//! wizard's two project dialogs, Open GitHub project and Quick start.
+//! wizard's two project dialogs, Open GitHub project and Quick start,
+//! from the catalogue's `setup.ftl`.
 
 use ensemblr_client::settings::OwnerBlock;
 use ensemblr_core::HarnessId;
 use ensemblr_core::root::ManagedDir;
 use ensemblr_core::setup::{CheckId, CheckProblem, CheckState, Fact, Fix, HarnessProblem};
 use ensemblr_core::worktree::MIN_GIT_MERGE_TREE;
+use ensemblr_lang::Msg;
 
 use crate::model::setup::Summary;
 use crate::strings::settings;
+use crate::strings::{msg, tr, tr_with};
 
 /// A check's name.
-pub(crate) const fn name(id: CheckId) -> &'static str {
+pub(crate) fn name(id: CheckId) -> &'static str {
     match id {
-        CheckId::Config => "config.json",
-        CheckId::Store => "Ensemblr's store",
-        CheckId::Root => "Root folder",
-        CheckId::Shell => "Login shell",
-        CheckId::Keyring => "Keyring",
-        CheckId::Git => "Git",
-        CheckId::GhInstalled => "GitHub CLI",
-        CheckId::GhSignedIn => "GitHub sign-in",
+        CheckId::Config => tr("setup-name-config"),
+        CheckId::Store => tr("setup-name-store"),
+        CheckId::Root => tr("setup-name-root"),
+        CheckId::Shell => tr("setup-name-shell"),
+        CheckId::Keyring => tr("setup-name-keyring"),
+        CheckId::Git => tr("setup-name-git"),
+        CheckId::GhInstalled => tr("setup-name-gh-installed"),
+        CheckId::GhSignedIn => tr("setup-name-gh-signed-in"),
         CheckId::Harness(harness) => harness_name(harness),
-        CheckId::Linear => "Linear",
+        CheckId::Linear => tr("setup-name-linear"),
     }
 }
 
 /// A Harness's name.
-pub(crate) const fn harness_name(harness: HarnessId) -> &'static str {
+pub(crate) fn harness_name(harness: HarnessId) -> &'static str {
     match harness {
         HarnessId::ClaudeCode => "Claude Code",
         HarnessId::Codex => "Codex",
         HarnessId::Pi => "Pi",
-        HarnessId::Fake => "Test agent",
+        HarnessId::Fake => tr("setup-harness-fake"),
     }
 }
 
 /// A check's state, as its pill says it.
-pub(crate) const fn state(state: &CheckState) -> &'static str {
+pub(crate) fn state(state: &CheckState) -> &'static str {
     match state {
-        CheckState::Pending => "Not checked",
-        CheckState::Running => "Checking",
-        CheckState::Passed => "Ready",
-        // A warning says what it warns of: "Works" beside a warning mark
-        // read as two answers.
+        CheckState::Pending => tr("setup-state-pending"),
+        CheckState::Running => tr("setup-state-running"),
+        CheckState::Passed => tr("setup-state-passed"),
         CheckState::Warning(problem) => problem_word(problem),
-        CheckState::Failed(CheckProblem::LinearNotConnected) => "Not connected",
-        CheckState::Failed(_) => "Needs fixing",
+        CheckState::Failed(CheckProblem::LinearNotConnected) => tr("setup-word-not-connected"),
+        CheckState::Failed(_) => tr("setup-state-failed"),
     }
 }
 
 /// The pill of a Harness another one stands in for: its problem in a
 /// pill's few words ("Not installed"), never a generic "Needs fixing".
-pub(crate) const fn stand_in_state(state: &CheckState) -> &'static str {
+pub(crate) fn stand_in_state(state: &CheckState) -> &'static str {
     match state {
         CheckState::Failed(problem) | CheckState::Warning(problem) => problem_word(problem),
         other => self::state(other),
@@ -62,150 +63,148 @@ pub(crate) const fn stand_in_state(state: &CheckState) -> &'static str {
 
 /// A check's problem in a pill's few words, the same in Setup, Diagnostics
 /// and the wizard.
-pub(crate) const fn problem_word(problem: &CheckProblem) -> &'static str {
+pub(crate) fn problem_word(problem: &CheckProblem) -> &'static str {
     match problem {
         CheckProblem::Harness { problem } => harness_problem_word(problem),
-        CheckProblem::ConfigUnparseable { .. } => "Doesn't read",
-        CheckProblem::Root { .. } => "Can't be used",
-        CheckProblem::RootShared { .. } => "Folder in use",
-        CheckProblem::ShellFallback => "Default PATH",
-        CheckProblem::LowDisk { .. } => "Low on space",
-        CheckProblem::KeyringUnavailable => "Not answering",
-        CheckProblem::KeyringFallback => "Kept in a file",
-        CheckProblem::GitMissing | CheckProblem::GhMissing => "Not installed",
-        CheckProblem::GitOld { .. } => "Too old for worktrees",
-        CheckProblem::GhSignedOut => "Not signed in",
-        CheckProblem::LinearNotConnected => "Not connected",
-        CheckProblem::LinearReconnect { .. } => "Needs signing in again",
-        CheckProblem::TimedOut => "Didn't answer",
-        CheckProblem::Exited { .. } => "Failed",
+        CheckProblem::ConfigUnparseable { .. } => tr("setup-word-config-unparseable"),
+        CheckProblem::Root { .. } => tr("setup-word-root"),
+        CheckProblem::RootShared { .. } => tr("setup-word-root-shared"),
+        CheckProblem::ShellFallback => tr("setup-word-shell-fallback"),
+        CheckProblem::LowDisk { .. } => tr("setup-word-low-disk"),
+        CheckProblem::KeyringUnavailable => tr("setup-word-keyring-unavailable"),
+        CheckProblem::KeyringFallback => tr("setup-word-keyring-fallback"),
+        CheckProblem::GitMissing | CheckProblem::GhMissing => tr("setup-word-not-installed"),
+        CheckProblem::GitOld { .. } => tr("setup-word-git-old"),
+        CheckProblem::GhSignedOut => tr("setup-word-not-signed-in"),
+        CheckProblem::LinearNotConnected => tr("setup-word-not-connected"),
+        CheckProblem::LinearReconnect { .. } => tr("setup-word-linear-reconnect"),
+        CheckProblem::TimedOut => tr("setup-word-timed-out"),
+        CheckProblem::Exited { .. } => tr("setup-word-exited"),
     }
 }
 
 /// A Harness check's problem in a pill's few words.
-const fn harness_problem_word(problem: &HarnessProblem) -> &'static str {
+fn harness_problem_word(problem: &HarnessProblem) -> &'static str {
     match problem {
-        HarnessProblem::NotInstalled => "Not installed",
-        HarnessProblem::NotExecutable { .. } => "Can't be run",
-        HarnessProblem::VersionUnreadable => "Version unknown",
-        HarnessProblem::NotSignedIn => "Not signed in",
-        HarnessProblem::NoModels => "No models",
-        HarnessProblem::ProbeTimedOut => "Didn't answer",
-        HarnessProblem::Untested { .. } => UNTESTED,
+        HarnessProblem::NotInstalled => tr("setup-word-not-installed"),
+        HarnessProblem::NotExecutable { .. } => tr("setup-word-harness-not-executable"),
+        HarnessProblem::VersionUnreadable => tr("setup-word-harness-version-unreadable"),
+        HarnessProblem::NotSignedIn => tr("setup-word-not-signed-in"),
+        HarnessProblem::NoModels => tr("setup-word-harness-no-models"),
+        HarnessProblem::ProbeTimedOut => tr("setup-word-timed-out"),
+        HarnessProblem::Untested { .. } => UNTESTED.get(),
     }
 }
 
 /// A Harness that answered but whose models couldn't be read, under its
 /// name in Setup and on the onboarding card. The daemon words this check
 /// as a timeout; the app words it from the Harness's readiness.
-pub(crate) const MODELS_UNREADABLE: &str = "It answered, but Ensemblr couldn't read its models.";
+pub(crate) const MODELS_UNREADABLE: Msg = msg("setup-models-unreadable");
 /// The pill of that Harness: quiet, as the footer says it.
-pub(crate) const MODELS_UNREADABLE_STATE: &str = "Models unreadable";
+pub(crate) const MODELS_UNREADABLE_STATE: Msg = msg("setup-models-unreadable-state");
 /// What Check again does for it, the line after that sentence.
-pub(crate) const MODELS_UNREADABLE_NEXT: &str = "Check again asks it for its models once more.";
+pub(crate) const MODELS_UNREADABLE_NEXT: Msg = msg("setup-models-unreadable-next");
 
 /// The line over a sign-in command for a Workspace on another Environment,
 /// whose daemon this computer's Sign in can't reach.
 pub(crate) fn run_on(environment: &str) -> String {
-    format!("Run this on {environment}:")
+    tr_with("setup-run-on", &[("environment", environment.into())])
 }
 
 /// A Harness that runs on a version Ensemblr wasn't tested with: muted,
 /// the same words in Setup, Diagnostics and Settings › Harnesses.
-pub(crate) const UNTESTED: &str = "Works · untested version";
+pub(crate) const UNTESTED: Msg = msg("setup-untested");
 
 /// What a check that passed found, when it says nothing else.
-pub(crate) const fn passed(id: CheckId) -> &'static str {
+pub(crate) fn passed(id: CheckId) -> &'static str {
     match id {
-        CheckId::Config => "Read without problems.",
-        CheckId::Store => "Open.",
-        CheckId::Root => "Ensemblr can keep its clones and Workspaces here.",
-        CheckId::Shell => "Your login shell's PATH reaches every agent.",
-        CheckId::Keyring => "Secrets are kept in the system keyring.",
-        CheckId::Git | CheckId::GhInstalled => "Installed.",
-        CheckId::GhSignedIn => "Signed in to github.com.",
-        CheckId::Harness(_) => "Installed and signed in.",
-        CheckId::Linear => "Connected.",
+        CheckId::Config => tr("setup-passed-config"),
+        CheckId::Store => tr("setup-passed-store"),
+        CheckId::Root => tr("setup-passed-root"),
+        CheckId::Shell => tr("setup-passed-shell"),
+        CheckId::Keyring => tr("setup-passed-keyring"),
+        CheckId::Git | CheckId::GhInstalled => tr("setup-passed-installed"),
+        CheckId::GhSignedIn => tr("setup-passed-gh-signed-in"),
+        CheckId::Harness(_) => tr("setup-passed-harness"),
+        CheckId::Linear => tr("setup-passed-linear"),
     }
 }
 
 /// What a pending check waits for.
-pub(crate) const fn pending(id: CheckId) -> &'static str {
+pub(crate) fn pending(id: CheckId) -> &'static str {
     match id {
-        CheckId::Shell | CheckId::Keyring | CheckId::Linear => "Arrives in a later version.",
-        _ => "Not checked yet.",
+        CheckId::Shell | CheckId::Keyring | CheckId::Linear => tr("setup-pending-later"),
+        _ => tr("setup-pending-not-checked"),
     }
 }
 
 /// What a check that warns or fails found.
 pub(crate) fn problem(problem: &CheckProblem) -> String {
     match problem {
-        CheckProblem::ConfigUnparseable { line, column } => format!(
-            "config.json doesn't read at line {line}, column {column}. Ensemblr uses its last \
-             good copy until it's fixed."
+        CheckProblem::ConfigUnparseable { line, column } => tr_with(
+            "setup-problem-config-unparseable",
+            &[
+                ("line", line.to_string().into()),
+                ("column", column.to_string().into()),
+            ],
         ),
         CheckProblem::Root { problem } => settings::root_problem(*problem),
-        CheckProblem::RootShared { dirs } => format!(
-            "{} already {} something: another copy of Ensemblr may use this folder.",
-            managed(dirs),
-            if dirs.len() == 1 { "holds" } else { "hold" }
+        CheckProblem::RootShared { dirs } => tr_with(
+            "setup-problem-root-shared",
+            &[("dirs", managed(dirs).into()), ("count", dirs.len().into())],
         ),
-        CheckProblem::ShellFallback => {
-            "Your login shell's PATH couldn't be read, so agents get Ensemblr's own.".to_owned()
-        }
+        CheckProblem::ShellFallback => tr("setup-problem-shell-fallback").to_owned(),
         CheckProblem::LowDisk { free } => {
-            format!("Only {} free where Ensemblr keeps its store.", bytes(*free))
+            tr_with("setup-problem-low-disk", &[("free", bytes(*free).into())])
         }
-        CheckProblem::KeyringUnavailable => "The system keyring doesn't answer.".to_owned(),
-        CheckProblem::KeyringFallback => {
-            "Secrets are kept in Ensemblr's own file, as you chose.".to_owned()
-        }
-        CheckProblem::GitOld { version } => format!(
-            "Git {version} is older than {}.{}, so a Child worktree can't merge back.",
-            MIN_GIT_MERGE_TREE.0, MIN_GIT_MERGE_TREE.1
+        CheckProblem::KeyringUnavailable => tr("setup-problem-keyring-unavailable").to_owned(),
+        CheckProblem::KeyringFallback => tr("setup-problem-keyring-fallback").to_owned(),
+        CheckProblem::GitOld { version } => tr_with(
+            "setup-problem-git-old",
+            &[
+                ("version", version.clone().into()),
+                ("major", MIN_GIT_MERGE_TREE.0.to_string().into()),
+                ("minor", MIN_GIT_MERGE_TREE.1.to_string().into()),
+            ],
         ),
-        CheckProblem::GitMissing => {
-            "Git isn't installed. Ensemblr needs it for Workspaces.".to_owned()
-        }
-        CheckProblem::GhMissing => {
-            "The GitHub CLI isn't installed. Pull requests won't work without it.".to_owned()
-        }
-        CheckProblem::GhSignedOut => {
-            "The GitHub CLI isn't signed in. Pull requests won't work until it is.".to_owned()
-        }
+        CheckProblem::GitMissing => tr("setup-problem-git-missing").to_owned(),
+        CheckProblem::GhMissing => tr("setup-problem-gh-missing").to_owned(),
+        CheckProblem::GhSignedOut => tr("setup-problem-gh-signed-out").to_owned(),
         CheckProblem::Harness { problem } => harness_problem(problem),
-        CheckProblem::LinearNotConnected => "No Linear account is connected.".to_owned(),
-        CheckProblem::LinearReconnect { count } => format!(
-            "{count} Linear {} to connect again.",
-            if *count == 1 {
-                "account needs"
-            } else {
-                "accounts need"
-            }
+        CheckProblem::LinearNotConnected => tr("setup-problem-linear-not-connected").to_owned(),
+        CheckProblem::LinearReconnect { count } => tr_with(
+            "setup-problem-linear-reconnect",
+            &[("count", (*count).into())],
         ),
-        CheckProblem::TimedOut => "It didn't answer within 10 seconds.".to_owned(),
+        CheckProblem::TimedOut => tr("setup-problem-timed-out").to_owned(),
         CheckProblem::Exited {
             status: Some(status),
-        } => {
-            format!("The check's command failed with status {status}.")
-        }
-        CheckProblem::Exited { status: None } => "The check couldn't run.".to_owned(),
+        } => tr_with(
+            "setup-problem-exited",
+            &[("status", status.to_string().into())],
+        ),
+        CheckProblem::Exited { status: None } => tr("setup-problem-exited-unknown").to_owned(),
     }
 }
 
+/// A Harness check's problem as a sentence.
 fn harness_problem(problem: &HarnessProblem) -> String {
     match problem {
-        HarnessProblem::NotInstalled => "Not installed.".to_owned(),
-        HarnessProblem::NotExecutable { path } => {
-            format!("{} can't be run.", path.display())
+        HarnessProblem::NotInstalled => tr("setup-harness-problem-not-installed").to_owned(),
+        HarnessProblem::NotExecutable { path } => tr_with(
+            "setup-harness-problem-not-executable",
+            &[("path", path.display().to_string().into())],
+        ),
+        HarnessProblem::VersionUnreadable => {
+            tr("setup-harness-problem-version-unreadable").to_owned()
         }
-        HarnessProblem::VersionUnreadable => "It ran but didn't say its version.".to_owned(),
-        HarnessProblem::NotSignedIn => "Not signed in.".to_owned(),
-        HarnessProblem::NoModels => "It offers no model Ensemblr may run.".to_owned(),
-        HarnessProblem::ProbeTimedOut => "It didn't answer in time.".to_owned(),
-        HarnessProblem::Untested { version } => {
-            format!("Version {version} hasn't been tested with Ensemblr yet.")
-        }
+        HarnessProblem::NotSignedIn => tr("setup-harness-problem-not-signed-in").to_owned(),
+        HarnessProblem::NoModels => tr("setup-harness-problem-no-models").to_owned(),
+        HarnessProblem::ProbeTimedOut => tr("setup-harness-problem-probe-timed-out").to_owned(),
+        HarnessProblem::Untested { version } => tr_with(
+            "setup-harness-problem-untested",
+            &[("version", version.clone().into())],
+        ),
     }
 }
 
@@ -213,47 +212,55 @@ fn harness_problem(problem: &HarnessProblem) -> String {
 fn managed(dirs: &[ManagedDir]) -> String {
     let names: Vec<String> = dirs.iter().map(|dir| format!("{}/", dir.name())).collect();
     match names.as_slice() {
-        [] => "The folder".to_owned(),
+        [] => tr("setup-managed-none").to_owned(),
         [one] => one.clone(),
-        [rest @ .., last] => format!("{} and {last}", rest.join(", ")),
+        [rest @ .., last] => tr_with(
+            "setup-managed-list",
+            &[("rest", rest.join(", ").into()), ("last", last.into())],
+        ),
     }
 }
 
 /// A fix's button.
 pub(crate) fn fix(fix: &Fix) -> String {
     match fix {
-        // A command to run shows in a command box with its own Copy; no
-        // row draws a button for one.
         Fix::Copy { .. } | Fix::Install { .. } | Fix::SignIn { .. } => {
-            "Run in a terminal".to_owned()
+            tr("setup-fix-run-in-terminal").to_owned()
         }
-        Fix::OpenUrl { .. } => "Open instructions".to_owned(),
-        Fix::OpenPane { pane } => format!("Open {}", settings::pane_name(*pane)),
-        Fix::OpenFile { .. } => "Open config.json".to_owned(),
-        Fix::ChooseExecutable { .. } => "Choose program".to_owned(),
-        Fix::ChooseRoot => "Choose another folder".to_owned(),
+        Fix::OpenUrl { .. } => tr("setup-fix-open-instructions").to_owned(),
+        Fix::OpenPane { pane } => tr_with(
+            "setup-fix-open-pane",
+            &[("pane", settings::pane_name(*pane).into())],
+        ),
+        Fix::OpenFile { .. } => tr("setup-fix-open-config").to_owned(),
+        Fix::ChooseExecutable { .. } => tr("setup-fix-choose-program").to_owned(),
+        Fix::ChooseRoot => tr("setup-fix-choose-root").to_owned(),
     }
 }
 
 /// The toast after a fix's command was copied.
-pub(crate) const COPIED: &str = "Copied. Run it in a terminal, then check again.";
+pub(crate) const COPIED: Msg = msg("setup-copied");
 
 /// Runs one check again.
-pub(crate) const RETRY: &str = "Check again";
+pub(crate) const RETRY: Msg = msg("setup-retry");
 /// Diagnostics' one button that runs every check again.
-pub(crate) const CHECK_ALL: &str = "Check all again";
+pub(crate) const CHECK_ALL: Msg = msg("setup-check-all");
 
 /// Under a command a fix offers.
-pub(crate) const RUN_THEN_CHECK: &str = "Run this in a terminal, then choose Check again:";
+pub(crate) const RUN_THEN_CHECK: Msg = msg("setup-run-then-check");
 
 /// A fact, as the line under a check shows it.
 pub(crate) fn fact(fact: &Fact) -> String {
     match fact {
-        Fact::Version(version) => format!("Version {version}"),
+        Fact::Version(version) => {
+            tr_with("setup-fact-version", &[("version", version.clone().into())])
+        }
         Fact::Program(path) | Fact::Path(path) => path.display().to_string(),
         Fact::Bytes(size) => bytes(*size),
         Fact::Count(count) => count.to_string(),
-        Fact::Account(account) => format!("Signed in as {account}"),
+        Fact::Account(account) => {
+            tr_with("setup-fact-account", &[("account", account.clone().into())])
+        }
     }
 }
 
@@ -261,157 +268,163 @@ pub(crate) fn fact(fact: &Fact) -> String {
 pub(crate) fn bytes(size: u64) -> String {
     let mut value = size;
     let mut tenths = 0;
-    let mut unit = "bytes";
+    let mut unit = None;
     for next in ["KB", "MB", "GB", "TB"] {
         if value < 1024 {
             break;
         }
         tenths = (value % 1024) * 10 / 1024;
         value /= 1024;
-        unit = next;
+        unit = Some(next);
     }
-    if unit == "bytes" || value >= 10 {
-        format!("{value} {unit}")
-    } else {
-        format!("{value}.{tenths} {unit}")
+    match unit {
+        None => tr_with("setup-bytes-plain", &[("value", value.to_string().into())]),
+        Some(unit) => {
+            let shown = if value >= 10 {
+                value.to_string()
+            } else {
+                format!("{value}.{tenths}")
+            };
+            tr_with(
+                "setup-bytes-unit",
+                &[("value", shown.into()), ("unit", unit.into())],
+            )
+        }
     }
 }
 
 /// The footer popover's setup line.
 pub(crate) fn summary(summary: Summary) -> String {
     match summary {
-        Summary::Checking => "Checking setup…".to_owned(),
-        Summary::Ready { to_look_at: 0 } => "Set up and ready".to_owned(),
-        Summary::Ready { to_look_at: 1 } => "Ready, with 1 thing to look at".to_owned(),
-        Summary::Ready { to_look_at } => format!("Ready, with {to_look_at} things to look at"),
-        Summary::NotReady { .. } => "No agent is ready yet".to_owned(),
+        Summary::Checking => tr("setup-summary-checking").to_owned(),
+        Summary::Ready { to_look_at: 0 } => tr("setup-summary-ready").to_owned(),
+        Summary::Ready { to_look_at } => {
+            tr_with("setup-summary-looking", &[("count", to_look_at.into())])
+        }
+        Summary::NotReady { .. } => tr("setup-summary-not-ready").to_owned(),
     }
 }
 
 /// The popover's heading over the checks.
-pub(crate) const SETUP: &str = "Setup";
+pub(crate) const SETUP: Msg = msg("setup-heading");
 
 /// Opens Settings → Diagnostics.
-pub(crate) const OPEN_DIAGNOSTICS: &str = "Open Diagnostics";
+pub(crate) const OPEN_DIAGNOSTICS: Msg = msg("setup-open-diagnostics");
 
 /// Opens Settings.
-pub(crate) const SETTINGS: &str = "Settings";
+pub(crate) const SETTINGS: Msg = msg("setup-settings");
 
 /// The toast after the diagnostics bundle was copied.
 pub(crate) fn bundle_copied(saved: &std::path::Path) -> String {
-    format!(
-        "Copied the diagnostics bundle. Saved to {}.",
-        saved.display()
+    tr_with(
+        "setup-bundle-copied",
+        &[("path", saved.display().to_string().into())],
     )
 }
 
 /// Shows the saved bundle in its folder.
-pub(crate) const SHOW_IN_FOLDER: &str = "Show in folder";
-
-// The wizard's project dialogs (phase 15 §1.6).
+pub(crate) const SHOW_IN_FOLDER: Msg = msg("setup-show-in-folder");
 
 /// Open GitHub project's title.
-pub(crate) const GITHUB_TITLE: &str = "Clone GitHub repo";
+pub(crate) const GITHUB_TITLE: Msg = msg("setup-github-title");
 
 /// The label above its filter.
-pub(crate) const REPOSITORY_URL: &str = "Repository URL";
+pub(crate) const REPOSITORY_URL: Msg = msg("setup-repository-url");
 
 /// Its filter.
-pub(crate) const GITHUB_FILTER: &str = "Search repos or paste URL";
+pub(crate) const GITHUB_FILTER: Msg = msg("setup-github-filter");
 
 /// The label above its list.
-pub(crate) const RECENT: &str = "Recent repos";
+pub(crate) const RECENT: Msg = msg("setup-recent");
 
 /// Its Location row.
-pub(crate) const LOCATION: &str = "Location";
+pub(crate) const LOCATION: Msg = msg("setup-location");
 
 /// Where a clone or a new project goes when no folder was chosen and the
 /// root isn't known yet.
-pub(crate) const DEFAULT_FOLDER: &str = "Ensemblr's repos folder";
+pub(crate) const DEFAULT_FOLDER: Msg = msg("setup-default-folder");
 
 /// Picks another folder.
-pub(crate) const BROWSE: &str = "Browse";
+pub(crate) const BROWSE: Msg = msg("setup-browse");
 
 /// Its confirm button.
-pub(crate) const CLONE: &str = "Clone repo";
+pub(crate) const CLONE: Msg = msg("setup-clone");
 
 /// Its confirm button while the clone runs.
-pub(crate) const CLONING: &str = "Cloning…";
+pub(crate) const CLONING: Msg = msg("setup-cloning");
 
 /// The clone dialog closed while its clone runs.
-pub(crate) const CLONE_GOES_ON: &str =
-    "Still cloning. Its first Workspace opens when the clone is done.";
+pub(crate) const CLONE_GOES_ON: Msg = msg("setup-clone-goes-on");
 
 /// Create project closed while the Project is made.
-pub(crate) const CREATE_GOES_ON: &str =
-    "Still creating the Project. Its first Workspace opens when it's ready.";
+pub(crate) const CREATE_GOES_ON: Msg = msg("setup-create-goes-on");
 
 /// While the list loads.
-pub(crate) const LOADING: &str = "Asking GitHub for your repositories…";
+pub(crate) const LOADING: Msg = msg("setup-loading");
 
 /// Recent repos while the daemon is away.
-pub(crate) const RECENT_OFFLINE: &str = "Your repositories show here once Ensemblr reconnects.";
+pub(crate) const RECENT_OFFLINE: Msg = msg("setup-recent-offline");
 
 /// When the filter leaves nothing.
-pub(crate) const NO_REPOSITORIES: &str =
-    "No repository matches. Paste owner/name or a URL to clone it.";
+pub(crate) const NO_REPOSITORIES: Msg = msg("setup-no-repositories");
 
 /// The row that clones what was typed.
 pub(crate) fn clone_typed(repository: &str) -> String {
-    format!("Clone {repository}")
+    tr_with("setup-clone-typed", &[("repository", repository.into())])
 }
 
 /// The pill of a private repository.
-pub(crate) const PRIVATE: &str = "Private";
+pub(crate) const PRIVATE: Msg = msg("setup-private");
 
 /// Quick start's title.
-pub(crate) const QUICK_START_TITLE: &str = "Create Project";
+pub(crate) const QUICK_START_TITLE: Msg = msg("setup-quick-start-title");
 
 /// Quick start's one line.
-pub(crate) const QUICK_START_NOTE: &str =
-    "Create a local folder and initialize a new git repository.";
+pub(crate) const QUICK_START_NOTE: Msg = msg("setup-quick-start-note");
 
 /// Its name field.
-pub(crate) const NAME: &str = "Project name";
+pub(crate) const NAME: Msg = msg("setup-name");
 
 /// The name's placeholder.
-pub(crate) const NAME_PLACEHOLDER: &str = "my-new-project";
+pub(crate) const NAME_PLACEHOLDER: Msg = msg("setup-name-placeholder");
 
 /// Its parent folder row.
-pub(crate) const PARENT: &str = "Parent folder";
+pub(crate) const PARENT: Msg = msg("setup-parent");
 
 /// Its owner picker.
-pub(crate) const OWNER: &str = "GitHub owner";
+pub(crate) const OWNER: Msg = msg("setup-owner");
 
 /// The owner select while `gh` is asked for the owners.
-pub(crate) const OWNERS_LOADING: &str = "Asking GitHub for your accounts…";
+pub(crate) const OWNERS_LOADING: Msg = msg("setup-owners-loading");
 
 /// The Environment picker's tooltip in the flows that add a Project.
-pub(crate) const ENVIRONMENT_TIP: &str = "Choose the computer the Project goes on";
+pub(crate) const ENVIRONMENT_TIP: Msg = msg("setup-environment-tip");
 
 /// The owner picker's note when there is no owner to choose.
-pub(crate) const LOCAL_ONLY: &str = "Stays on this computer: GitHub isn't signed in.";
+pub(crate) const LOCAL_ONLY: Msg = msg("setup-local-only");
 
 /// Quick start's line when asking `gh` for the owners failed, saying why.
 pub(crate) fn kept_local(why: &str) -> String {
-    format!("Stays on this computer: {why}")
+    tr_with("setup-kept-local", &[("why", why.into())])
 }
 
 /// Its confirm button.
-pub(crate) const CREATE: &str = "Create";
+pub(crate) const CREATE: Msg = msg("setup-create");
 /// The Create button while the repository is made.
-pub(crate) const CREATING: &str = "Creating…";
+pub(crate) const CREATING: Msg = msg("setup-creating");
 
 /// Why an organization can't take a new repository.
-pub(crate) const fn blocked(block: OwnerBlock) -> &'static str {
+pub(crate) fn blocked(block: OwnerBlock) -> &'static str {
     match block {
-        OwnerBlock::NoAccess => "No access",
-        OwnerBlock::OwnersOnly => "Owners only",
+        OwnerBlock::NoAccess => tr("setup-blocked-no-access"),
+        OwnerBlock::OwnersOnly => tr("setup-blocked-owners-only"),
     }
 }
 
-/// The user, among the owners.
-pub(crate) const YOU: &str = "you";
+/// A GitHub account the user owns, `login`, among the owners.
+pub(crate) fn owner_you(login: &str) -> String {
+    tr_with("setup-owner-you", &[("login", login.into())])
+}
 
 #[cfg(test)]
 mod tests {

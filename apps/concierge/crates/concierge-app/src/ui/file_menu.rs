@@ -26,6 +26,7 @@ use crate::desktop::Action;
 use crate::model::file_menu::{FileItem, MISSING, file_menu};
 use crate::model::previews::copies_as_image;
 use crate::state::app::AppState;
+use crate::words::tr_with;
 
 /// A file a menu is for.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -256,7 +257,10 @@ fn copy_image(path: &Path, app: &Entity<AppState>, cx: &mut App) {
         if let Err(reason) = copied.await {
             let _gone = app.update(cx, |app, cx| {
                 app.report(
-                    format!("Couldn't copy the picture. Try again. ({reason})"),
+                    tr_with(
+                        "composer-menu-copy-image-failed",
+                        &[("reason", reason.clone().into())],
+                    ),
                     cx,
                 );
             });

@@ -27,12 +27,14 @@ use super::parts::{Waiting, alert, group, note, waiting};
 use crate::model::skills::{CONCIERGE_LINE, HARNESSES_LINE, NONE_YET};
 use crate::state::skills::{Phase, SkillsModel};
 use crate::ui::parts::muted;
+use crate::words::msg;
+use ensemblr_lang::Msg;
 
 /// What the pane says before it has the list.
 const WAITING: Waiting = Waiting {
     retry: "retry-skills",
-    failed: "Couldn't list the Skills",
-    loading: "Reading the Skills…",
+    failed: msg("settings-skills-waiting-failed"),
+    loading: msg("settings-skills-waiting-loading"),
 };
 
 /// The pane.
@@ -100,7 +102,7 @@ impl SkillsPane {
     /// right.
     fn titled(
         title: &'static str,
-        line: &'static str,
+        line: Msg,
         action: Option<AnyElement>,
         body: AnyElement,
         cx: &Context<'_, Self>,
@@ -135,7 +137,7 @@ impl SkillsPane {
             .dense()
             .outline()
             .icon(IconName::Plus)
-            .label("New Skill")
+            .label(msg("settings-skills-new"))
             .disabled(editing)
             .on_click({
                 let model = self.model.clone();
@@ -155,7 +157,7 @@ impl SkillsPane {
             .into_any_element()
         };
         Some(Self::titled(
-            "Concierge Skills",
+            msg("settings-skills-concierge-title").get(),
             CONCIERGE_LINE,
             Some(new),
             body,
@@ -176,7 +178,7 @@ impl SkillsPane {
                 .map(|skills| harness_group(skills, &self.model, home.as_deref(), cx)),
         );
         Some(Self::titled(
-            "Each agent's own skills",
+            msg("settings-skills-harnesses-title").get(),
             HARNESSES_LINE,
             None,
             groups.into_any_element(),
@@ -202,7 +204,7 @@ impl Render for SkillsPane {
                         Button::new("dismiss-skills-refusal")
                             .dense()
                             .outline()
-                            .label("Dismiss")
+                            .label(msg("settings-skills-dismiss"))
                             .on_click(move |_, _, cx| {
                                 model.update(cx, SkillsModel::dismiss_refusal);
                             }),

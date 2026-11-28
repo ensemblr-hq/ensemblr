@@ -156,7 +156,7 @@ impl TaskModel {
         F: Future<Output = Result<(), concierge_client::ClientError>> + Send + 'static,
     {
         let Some(client) = self.app.read(cx).client().cloned() else {
-            self.sharing_error = Some(crate::state::app::NOT_CONNECTED.to_owned());
+            self.sharing_error = Some(crate::state::app::NOT_CONNECTED.to_string());
             cx.notify();
             return;
         };

@@ -1,0 +1,181 @@
+## Linear's view, account and failure words.
+
+# What `failure` says. Case: linear-client-id-missing.
+integrations-linear-failure-linear-client-id-missing = 此构建版本尚未配置 Linear 应用。
+# What `failure` says. Case: linear-not-connected.
+integrations-linear-failure-linear-not-connected = 连接 Linear 以查看事项。
+# What `failure` says. Case: linear-reconnect-required.
+integrations-linear-failure-linear-reconnect-required = 请重新登录此 Linear 账户。
+# What `failure` says. Case: linear-ambiguous-account.
+integrations-linear-failure-linear-ambiguous-account = 多个组织中存在该事项。请选择一个组织。
+# What `failure` says.
+integrations-linear-failure-linear-not-found = Linear 中没有事项 { $issue }。
+# What `failure` says. Case: linear-rate-limited.
+integrations-linear-failure-linear-rate-limited = Linear 正在限制请求频率，请稍后重试。
+# What `failure` says. Case: linear-permission-denied.
+integrations-linear-failure-linear-permission-denied = Linear 拒绝了该更改。
+# What `failure` says. Case: linear-unreachable.
+integrations-linear-failure-linear-unreachable = 无法连接到 Linear。
+# What `failure` says. Case: linear-sign-in-timed-out.
+integrations-linear-failure-linear-sign-in-timed-out = 登录 Linear 超时。
+# What `failure` says. Case: linear-sign-in-denied.
+integrations-linear-failure-linear-sign-in-denied = Linear 登录遭拒。
+# What `failure` says. Case: linear-sign-in-canceled.
+integrations-linear-failure-linear-sign-in-canceled = 已取消登录 Linear。
+# What `failure` says. Case: linear-sign-in-ports-busy.
+integrations-linear-failure-linear-sign-in-ports-busy = 没有可供 Linear 登录使用的本地回调端口。
+# What `failure` says. Case: linear-asset-host-refused.
+integrations-linear-failure-linear-asset-host-refused = 该图片并非来自 Linear 的上传主机。
+# Why an organization's issues didn't load, as the clause after its name. Case: reconnect-required.
+integrations-linear-why-reconnect-required = 请在设置中重新登录
+# Why an organization's issues didn't load, as the clause after its name. Case: rate-limited.
+integrations-linear-why-rate-limited = Linear 正在限制请求频率
+# Why an organization's issues didn't load, as the clause after its name. Case: permission-denied.
+integrations-linear-why-permission-denied = Linear 拒绝了访问
+# Why an organization's issues didn't load, as the clause after its name. Case: unreachable.
+integrations-linear-why-unreachable = 无法连接到 Linear
+# The strip over the list when some organizations' issues didn't load: what failed, for whom and why, and that the list is the last one read.
+integrations-linear-narrowed-account = { $organization }（{ $why }）
+# The strip over the list when some organizations' issues didn't load: what failed, for whom and why, and that the list is the last one read.
+integrations-linear-narrowed = 无法从 { $who } 加载新事项。当前显示此前加载的事项。
+# Loads the list again after some organizations failed.
+integrations-linear-retry = 重试
+# What `notice` says. Case: linear-narrowed.
+integrations-linear-notice-linear-narrowed = 未能从所有组织加载新事项。当前显示此前加载的事项。
+# What `notice` says. Case: linear-revoke-failed.
+integrations-linear-notice-linear-revoke-failed = 此处的账户已移除，但 Linear 未确认撤销授权。
+# What `notice` says. Case: linear-close-out-skipped.
+integrations-linear-notice-linear-close-out-skipped = 此处尚未连接关联事项所属的组织，未移动该事项。
+# Issues.
+integrations-linear-issues = 事项
+# Reset filters.
+integrations-linear-reset-filters = 重置筛选条件
+# Refresh's tooltip: what it reloads.
+integrations-linear-refresh = 从 Linear 重新加载事项
+# The search box's placeholder: what it searches.
+integrations-linear-search = 搜索标题或编号
+# While Linear's search answers and the loaded issues hold no match.
+integrations-linear-searching = 正在搜索 Linear…
+# The empty search's way out.
+integrations-linear-clear-search = 清除搜索
+# The list's words when `query` matches no issue.
+integrations-linear-no-match = 没有与「{ $query }」匹配的事项。
+# Connect.
+integrations-linear-connect = 连接 Linear
+# Disconnect.
+integrations-linear-disconnect = 断开连接
+# The question before a Linear organization is disconnected.
+integrations-linear-disconnect-title = 断开与此 Linear 组织的连接？
+# What disconnecting removes.
+integrations-linear-disconnect-body = 此计算机将移除对应的令牌和缓存的事项。
+# Confirm disconnect.
+integrations-linear-confirm-disconnect = 确认断开
+# Reconnect.
+integrations-linear-reconnect = 重新连接
+# The open issue's Edit, beside its title.
+integrations-linear-edit-issue = 编辑事项
+# The open issue's way to its page on Linear, beside Edit.
+integrations-linear-open-in-linear = 在 Linear 中打开
+# Loading.
+integrations-linear-loading = 正在加载 Linear 事项…
+# Empty.
+integrations-linear-empty = 没有符合这些筛选条件的 Linear 事项。
+# Above the open issue when it replaces the list in a narrow window.
+integrations-linear-back = 返回事项列表
+# Pick.
+integrations-linear-pick = 选择事项以查看详情。
+# Comments.
+integrations-linear-comments = 评论
+# Description.
+integrations-linear-description = 描述
+# Priority.
+integrations-linear-priority = 优先级
+# Accounts.
+# Same as English.
+integrations-linear-accounts = Linear
+# Accounts line.
+integrations-linear-accounts-line = 此计算机上已连接的组织。
+# Not connected.
+integrations-linear-not-connected = 尚未连接 Linear 账户。
+# All organizations.
+integrations-linear-all-organizations = 所有组织
+# Organization.
+integrations-linear-organization = 组织
+# All teams.
+integrations-linear-all-teams = 所有团队
+# Team.
+integrations-linear-team = 团队
+# Any assignee.
+integrations-linear-any-assignee = 不限负责人
+# Assigned to me.
+integrations-linear-assigned-to-me = 分配给我
+# Unassigned.
+integrations-linear-unassigned = 未分配
+# State.
+integrations-linear-state = 状态
+# The state filter with none chosen.
+integrations-linear-all-states = 所有状态
+# A workflow type's name, where Linear's own state name isn't known. Case: triage.
+integrations-linear-state-triage = 待分流
+# A workflow type's name, where Linear's own state name isn't known. Case: backlog.
+integrations-linear-state-backlog = 待办
+# A workflow type's name, where Linear's own state name isn't known. Case: unstarted.
+integrations-linear-state-unstarted = 未开始
+# A workflow type's name, where Linear's own state name isn't known. Case: started.
+integrations-linear-state-started = 已开始
+# A workflow type's name, where Linear's own state name isn't known. Case: completed.
+integrations-linear-state-completed = 已完成
+# A workflow type's name, where Linear's own state name isn't known. Case: canceled.
+integrations-linear-state-canceled = 已取消
+# A workflow type's name, where Linear's own state name isn't known. Case: open.
+integrations-linear-state-open = 未关闭
+# Assignee.
+integrations-linear-assignee = 负责人
+# No states.
+integrations-linear-no-states = 尚无已知状态
+# Title.
+integrations-linear-title = 标题
+# Writes the title and the description, then leaves editing.
+integrations-linear-save = 保存
+# Leaves editing, dropping what wasn't saved.
+integrations-linear-cancel = 取消
+# The issue window's label. Case: window.
+integrations-linear-scope-window = 最近
+# The issue window's label. Case: started.
+integrations-linear-scope-started = 已开始
+# The issue window's label. Case: unstarted.
+integrations-linear-scope-unstarted = 未开始
+# Linear's name for priority `level`, 0 to 4.
+integrations-linear-priority-urgent = 紧急
+# Linear's name for priority `level`, 0 to 4.
+integrations-linear-priority-high = 高
+# Linear's name for priority `level`, 0 to 4.
+integrations-linear-priority-medium = 中
+# Linear's name for priority `level`, 0 to 4.
+integrations-linear-priority-low = 低
+# Linear's name for priority `level`, 0 to 4.
+integrations-linear-priority-no-priority = 未设置优先级
+# An issue with no description.
+integrations-linear-no-description = 没有描述。
+# No comments.
+integrations-linear-no-comments = 还没有评论。
+# An issue in no Linear project.
+integrations-linear-no-project = 没有 Linear 项目
+# Why Connect Linear is off with no OAuth app.
+integrations-linear-no-client-id = 此构建版本未配置用于登录的 Linear 应用。请在 config.json 中将 app.linear.clientId 设为你的 Linear OAuth 应用客户端 ID。
+# The Connect button while the sign-in starts.
+integrations-linear-starting = 正在启动…
+# Why Connect Linear is off with no secret store.
+integrations-linear-store-first = 请先在上方选择机密存储方式。
+# An organization whose token lapsed.
+integrations-linear-reconnect-required = 需要重新连接
+# An account that signs in fine.
+integrations-linear-connected = 已连接
+# The sign-in row's name.
+integrations-linear-sign-in = 登录 Linear
+# Stops a sign-in under way.
+integrations-linear-cancel-sign-in = 取消登录
+# An organization's line: who is signed in, and its state.
+integrations-linear-signed-in-as = 已登录为 { $viewer } · { $state }
+# An account row's line: who signed in, its state, and why Reconnect is off when it is.
+integrations-linear-account-line-blocked = 已登录为 { $viewer } · { $state }。{ $why }

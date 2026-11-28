@@ -31,6 +31,8 @@ use crate::state::app::AppState;
 use crate::state::task::TaskModel;
 use crate::ui::folder_mode::{READ_ONLY_GLYPH, mode_button, mode_menu};
 use crate::ui::parts::{brand, file_name, quiet};
+use crate::words::{msg, tr, tr_with};
+use ensemblr_lang::Msg;
 
 /// A chip's height: the dense control's, as its buttons are.
 const CHIP_HEIGHT: f32 = 28.;
@@ -50,21 +52,21 @@ pub(crate) fn attach_trigger(model: &Entity<TaskModel>, labelled: bool, cx: &App
     quiet(Button::new("attach-folder"), cx)
         .dense()
         .icon(IconName::Plus)
-        .when(labelled, |button| button.label("Add Folder"))
+        .when(labelled, |button| button.label(tr("projects-folder-add")))
         .tip(if held_back {
-            HELD_BACK
+            HELD_BACK.get()
         } else {
-            "Attach a Folder"
+            tr("projects-folder-attach")
         })
         .disabled(held_back)
 }
 
 /// What the button that opens the Task's Scratch says. The Scratch isn't a
 /// Folder (GLOSSARY.md), so the words don't call it one.
-pub(crate) const OPEN_SCRATCH: &str = "Open Scratch";
+pub(crate) const OPEN_SCRATCH: Msg = msg("projects-open-scratch");
 
 /// What the arrow beside it opens: the Task's other places.
-const OPEN_PLACE: &str = "Open a Folder of this Task";
+const OPEN_PLACE: Msg = msg("projects-open-place");
 
 /// The header's icon that opens the Task's Scratch in the file manager.
 /// When the Task reaches more, its Project's directory or Folders, a menu
@@ -185,7 +187,12 @@ pub(crate) fn folder_chips(
     cx: &App,
 ) -> Vec<AnyElement> {
     let own = info.folders.as_slice();
-    let from_project = project.map(|project| format!("From the Project {}", project.name));
+    let from_project = project.map(|project| {
+        tr_with(
+            "projects-folder-from-project",
+            &[("project", project.name.as_str().into())],
+        )
+    });
     let marks = info.read_only.as_slice();
     let project_chips = project.into_iter().flat_map(|project| {
         let note = from_project.clone().unwrap_or_default();
@@ -247,10 +254,22 @@ impl Chip<'_> {
             tooltip = format!("{tooltip}\n{}", FolderMode::ReadOnly);
         }
         if shown != self.folder {
-            tooltip = format!("{tooltip}\nAttached as {}", self.folder.display());
+            tooltip = format!(
+                "{tooltip}\n{}",
+                tr_with(
+                    "projects-folder-attached-as",
+                    &[("path", self.folder.display().to_string().into())],
+                )
+            );
         }
         if let Some(machine) = self.place.and_then(|place| place.attached_on.as_deref()) {
-            tooltip = format!("{tooltip}\nAttached on {machine}");
+            tooltip = format!(
+                "{tooltip}\n{}",
+                tr_with(
+                    "projects-folder-attached-on",
+                    &[("machine", machine.into())]
+                )
+            );
         }
         if !self.note.is_empty() {
             tooltip = format!("{tooltip}\n{}", self.note);
@@ -310,8 +329,8 @@ impl Chip<'_> {
             .children(forgettable.then(|| {
                 quiet(Button::new((forget, self.index)), cx)
                     .dense()
-                    .label("Forget mapping")
-                    .tip("Forget this path on this Machine")
+                    .label(tr("projects-folder-forget"))
+                    .tip(tr("projects-folder-forget-tip"))
                     .on_click(move |_, _, cx| {
                         let folder = original.clone();
                         forgetter.update(cx, |model, cx| model.forget_mapping(target, folder, cx));
@@ -324,7 +343,7 @@ impl Chip<'_> {
                 quiet(Button::new((detach_id, self.index)), cx)
                     .dense()
                     .icon(IconName::Close)
-                    .tip("Detach this Folder")
+                    .tip(tr("projects-folder-detach-tip"))
                     .disabled(pending)
                     .on_click(move |_, _, cx| {
                         let folder = folder.clone();

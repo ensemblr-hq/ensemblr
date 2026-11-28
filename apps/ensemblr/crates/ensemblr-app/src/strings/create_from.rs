@@ -2,127 +2,120 @@
 //! its neighbours.
 
 use crate::model::create_from::Tab;
+use crate::strings::{msg, tr, tr_with};
+use ensemblr_lang::Msg;
 
 /// A tab's name.
-pub(crate) const fn tab(tab: Tab) -> &'static str {
+pub(crate) fn tab(tab: Tab) -> &'static str {
     match tab {
-        Tab::PullRequests => "Pull requests",
-        Tab::Branches => "Branches",
-        Tab::Issues => "Issues",
+        Tab::PullRequests => tr("create_from-tab-pull-requests"),
+        Tab::Branches => tr("create_from-tab-branches"),
+        Tab::Issues => tr("create_from-tab-issues"),
     }
 }
 
 /// What the search field says it searches, on `tab`.
-pub(crate) const fn search(tab: Tab) -> &'static str {
+pub(crate) fn search(tab: Tab) -> &'static str {
     match tab {
-        Tab::PullRequests => "Search by title, number, or author",
-        Tab::Branches => "Search by name",
-        Tab::Issues => "Search by issue number, title, or description",
+        Tab::PullRequests => tr("create_from-search-pull-requests"),
+        Tab::Branches => tr("create_from-search-branches"),
+        Tab::Issues => tr("create_from-search-issues"),
     }
 }
 
 /// The list while the daemon is asked.
-pub(crate) const LOADING: &str = "Loading…";
+pub(crate) const LOADING: Msg = msg("create_from-loading");
 
 /// The list with nothing in it, on `tab`, with `typed` or not.
-pub(crate) const fn nothing(tab: Tab, typed: bool) -> &'static str {
+pub(crate) fn nothing(tab: Tab, typed: bool) -> &'static str {
     match (tab, typed) {
-        (Tab::PullRequests, true) => "No pull requests match your search.",
-        (Tab::PullRequests, false) => "No open pull requests.",
-        (Tab::Branches, true) => "No branches match your search.",
-        (Tab::Branches, false) => "No branches.",
-        (Tab::Issues, true) => "No issues match your search.",
-        (Tab::Issues, false) => "No issues to start from.",
+        (Tab::PullRequests, true) => tr("create_from-nothing-pull-requests"),
+        (Tab::PullRequests, false) => tr("create_from-nothing-pull-requests-2"),
+        (Tab::Branches, true) => tr("create_from-nothing-branches"),
+        (Tab::Branches, false) => tr("create_from-nothing-branches-2"),
+        (Tab::Issues, true) => tr("create_from-nothing-issues"),
+        (Tab::Issues, false) => tr("create_from-nothing-issues-2"),
     }
 }
 
 /// The Pull requests tab of a Project with no GitHub remote.
-pub(crate) const NOT_ON_GITHUB: &str =
-    "This Project has no GitHub remote, so it has no pull requests here.";
+pub(crate) const NOT_ON_GITHUB: Msg = msg("create_from-not-on-github");
 
 /// The Issues tab of a Project with no GitHub remote, with no Linear issue
 /// either: Linear's are the only ones it can take.
-pub(crate) const NO_ISSUES_OFF_GITHUB: &str =
-    "This Project has no GitHub remote, so only its Linear issues can show here.";
+pub(crate) const NO_ISSUES_OFF_GITHUB: Msg = msg("create_from-no-issues-off-github");
 
 /// The button that cuts a new branch.
-pub(crate) const CREATE: &str = "Create";
+pub(crate) const CREATE: Msg = msg("create_from-create");
 
 /// The button that takes a branch over, its pull request with it.
-pub(crate) const CONTINUE: &str = "Continue";
+pub(crate) const CONTINUE: Msg = msg("create_from-continue");
 /// See [`CONTINUE`].
-pub(crate) const CONTINUE_TIP: &str =
-    "Work on this branch itself. Its pull request stays with the Workspace.";
+pub(crate) const CONTINUE_TIP: Msg = msg("create_from-continue-tip");
 
 /// The button that opens the Workspace that has the branch.
-pub(crate) const OPEN: &str = "Open";
+pub(crate) const OPEN: Msg = msg("create_from-open");
 
 /// The button that cuts a new branch from the row's tip.
-pub(crate) const NEW_BRANCH: &str = "New branch";
+pub(crate) const NEW_BRANCH: Msg = msg("create_from-new-branch");
 /// See [`NEW_BRANCH`].
-pub(crate) const NEW_BRANCH_TIP: &str =
-    "Start a new branch from this one's latest commit. It merges back into this branch.";
+pub(crate) const NEW_BRANCH_TIP: Msg = msg("create_from-new-branch-tip");
 
 /// Why a fork's pull request has no button.
-pub(crate) const FROM_A_FORK: &str = "From a fork";
+pub(crate) const FROM_A_FORK: Msg = msg("create_from-from-a-fork");
 /// The chosen row's button while its Workspace is made.
-pub(crate) const CREATING: &str = "Creating…";
+pub(crate) const CREATING: Msg = msg("create_from-creating");
 /// The chosen row's button after its Workspace couldn't be made.
-pub(crate) const TRY_AGAIN: &str = "Try again";
+pub(crate) const TRY_AGAIN: Msg = msg("create_from-try-again");
 /// Why nothing was made: the Project makes one Workspace at a time.
-pub(crate) const ONE_AT_A_TIME: &str =
-    "Another Workspace is being made in this Project. Try again in a moment.";
+pub(crate) const ONE_AT_A_TIME: Msg = msg("create_from-one-at-a-time");
 
-/// A draft pull request's pill.
-pub(crate) const DRAFT: &str = "Draft";
+/// A draft pull request's tag: its `author` and that it is a draft.
+pub(crate) fn author_draft(author: &str) -> String {
+    tr_with("create_from-author-draft", &[("author", author.into())])
+}
 
 /// A branch only the remote has.
-pub(crate) const REMOTE: &str = "Remote";
+pub(crate) const REMOTE: Msg = msg("create_from-remote");
 
 /// The Project header menu's items, in Title Case as every menu is.
-pub(crate) const NEW_WORKSPACE: &str = "New Workspace";
+pub(crate) const NEW_WORKSPACE: Msg = msg("create_from-new-workspace");
 /// See [`NEW_WORKSPACE`].
-pub(crate) const CREATE_FROM: &str = "Create Workspace from…";
+pub(crate) const CREATE_FROM: Msg = msg("create_from-create-from");
 /// See [`NEW_WORKSPACE`].
-pub(crate) const WORKSPACE_ARCHIVE: &str = "Workspace Archive";
+pub(crate) const WORKSPACE_ARCHIVE: Msg = msg("create_from-workspace-archive");
 /// See [`NEW_WORKSPACE`].
-pub(crate) const REPOSITORY_SETTINGS: &str = "Repository Settings";
+pub(crate) const REPOSITORY_SETTINGS: Msg = msg("create_from-repository-settings");
 /// See [`NEW_WORKSPACE`].
-pub(crate) const DELETE_REPOSITORY: &str = "Delete Repository…";
+pub(crate) const DELETE_REPOSITORY: Msg = msg("create_from-delete-repository");
 
 /// The delete dialog's title.
 pub(crate) fn delete_title(project: &str) -> String {
-    format!("Delete {project}?")
+    tr_with("create_from-delete-title", &[("project", project.into())])
 }
 
 /// What deleting a Project with no live Workspace does.
 pub(crate) fn delete_body(path: &str, archived: usize) -> String {
-    let archived = match archived {
-        0 => String::new(),
-        1 => " and its archived Workspace".to_owned(),
-        n => format!(" and its {n} archived Workspaces"),
-    };
-    format!(
-        "Ensemblr forgets the repository{archived}. The folder {path} and everything in it stay on disk."
-    )
+    let args = [("path", path.into()), ("archived", archived.into())];
+    tr_with("create_from-delete-body", &args)
 }
 
 /// The delete dialog's title while live Workspaces block it: it says
 /// what holds instead of asking what it can't do.
 pub(crate) fn delete_blocked_title(project: &str) -> String {
-    format!("Can't delete {project} yet")
+    tr_with(
+        "create_from-delete-blocked-title",
+        &[("project", project.into())],
+    )
 }
 
 /// Why a Project with live Workspaces can't be deleted yet.
 pub(crate) fn delete_blocked(live: usize) -> String {
-    match live {
-        1 => "Archive its Workspace first. Ensemblr deletes a repository only when no Workspace is left in it.".to_owned(),
-        n => format!("Archive its {n} Workspaces first. Ensemblr deletes a repository only when no Workspace is left in it."),
-    }
+    tr_with("create_from-delete-blocked", &[("live", live.into())])
 }
 
 /// The delete dialog's red button.
-pub(crate) const DELETE: &str = "Delete repository";
+pub(crate) const DELETE: Msg = msg("create_from-delete");
 
 /// The delete dialog's button when nothing can be done yet.
-pub(crate) const CLOSE: &str = "Close";
+pub(crate) const CLOSE: Msg = msg("create_from-close");

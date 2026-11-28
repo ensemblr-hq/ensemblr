@@ -10,6 +10,7 @@
 //! serves it until another copy, the app's or anyone's, takes the clipboard.
 //! GPUI's connections are never touched.
 
+use ensemblr_lang::Msg;
 use std::fs::File;
 use std::io::{self, Write as _};
 use std::os::fd::{AsFd, OwnedFd};
@@ -20,6 +21,7 @@ use std::time::{Duration, Instant};
 use rustix::event::{PollFd, PollFlags, Timespec};
 
 use crate::clipboard::offer::{Format, PictureError, formats, read_picture, sentence};
+use crate::words::msg;
 
 mod wayland;
 mod x11;
@@ -30,7 +32,7 @@ mod x11;
 const STALL_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// What the user hears when there is no clipboard to copy to.
-const NO_CLIPBOARD: &str = "There's no clipboard to copy the picture to: the desktop offers neither Wayland data control nor X11.";
+const NO_CLIPBOARD: Msg = msg("app-no-clipboard");
 
 /// Why a picture couldn't be copied.
 #[derive(Debug, thiserror::Error)]
@@ -69,7 +71,7 @@ impl CopyError {
     /// What to tell the user.
     fn user_message(&self) -> String {
         if self.is_absent() {
-            NO_CLIPBOARD.to_owned()
+            NO_CLIPBOARD.to_string()
         } else {
             sentence(&self.to_string())
         }

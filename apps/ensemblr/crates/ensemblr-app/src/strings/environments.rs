@@ -3,179 +3,179 @@
 //! people: an Environment is another computer running Ensemblr.
 
 use ensemblr_client::{DialError, Older};
+use ensemblr_lang::Msg;
 
-/// The pane's name in the nav and its title.
-pub(crate) const PANE: &str = "Environments";
+use crate::strings::{msg, tr, tr_with};
+
 /// The line under the pane's title.
-pub(crate) const PANE_LINE: &str =
-    "The computers Ensemblr works on. Each one runs its own copy of Ensemblr.";
+pub(crate) const PANE_LINE: Msg = msg("environments-pane-line");
 /// The own Environment, on a Mac.
 #[cfg(target_os = "macos")]
-pub(crate) const THIS_MACHINE: &str = "This Mac";
+pub(crate) const THIS_MACHINE: Msg = msg("environments-this-machine-mac");
 /// The own Environment, on Linux.
 #[cfg(not(target_os = "macos"))]
-pub(crate) const THIS_MACHINE: &str = "This computer";
+pub(crate) const THIS_MACHINE: Msg = msg("environments-this-machine-other");
 /// The section holding the list.
-pub(crate) const LIST_TITLE: &str = "Your computers";
+pub(crate) const LIST_TITLE: Msg = msg("environments-list-title");
 /// The pane's add button.
-pub(crate) const ADD: &str = "Add Environment…";
+pub(crate) const ADD: Msg = msg("environments-add");
 /// Its tooltip.
-pub(crate) const ADD_TIP: &str = "Connect to another computer over SSH";
-/// A fact's label: its version.
-pub(crate) const FACT_VERSION: &str = "Version";
+pub(crate) const ADD_TIP: Msg = msg("environments-add-tip");
 /// What the own Environment's route says.
-pub(crate) const ROUTE_OWN: &str = "On this computer";
+pub(crate) const ROUTE_OWN: Msg = msg("environments-route-own");
 /// A fact value when nothing is known yet.
-pub(crate) const UNKNOWN: &str = "Not known yet";
+pub(crate) const UNKNOWN: Msg = msg("environments-unknown");
 /// The row's Reconnect button, an icon: its tooltip.
-pub(crate) const RECONNECT: &str = "Reconnect";
+pub(crate) const RECONNECT: Msg = msg("environments-reconnect");
 /// The row's ⋯ button: its tooltip.
-pub(crate) const MORE: &str = "More actions";
+pub(crate) const MORE: Msg = msg("environments-more");
 /// The ⋯ menu: show the log.
-pub(crate) const SHOW_LOG: &str = "Show Log";
+pub(crate) const SHOW_LOG: Msg = msg("environments-show-log");
 /// Hide it.
-pub(crate) const HIDE_LOG: &str = "Hide Log";
+pub(crate) const HIDE_LOG: Msg = msg("environments-hide-log");
 /// Edit the entry.
-pub(crate) const EDIT: &str = "Edit…";
+pub(crate) const EDIT: Msg = msg("environments-edit");
 /// Remove the entry.
-pub(crate) const REMOVE: &str = "Remove…";
+pub(crate) const REMOVE: Msg = msg("environments-remove");
 /// The row's Details disclosure: what it holds, as it reads closed, such
 /// as "Version 0.3.0 · 4 addresses · What ssh said".
 pub(crate) fn details(version: Option<&str>, count: usize, said: bool) -> String {
     version
-        .map(|version| format!("{FACT_VERSION} {version}"))
+        .map(|version| {
+            tr_with(
+                "environments-details-version",
+                &[("version", version.into())],
+            )
+        })
         .into_iter()
         .chain((count > 0).then(|| addresses(count)))
-        .chain(said.then(|| "What ssh said".to_owned()))
+        .chain(said.then(|| tr("environments-details-said").to_owned()))
         .collect::<Vec<_>>()
         .join(" · ")
 }
 /// How many network addresses a Machine has: "1 address", "4 addresses".
 pub(crate) fn addresses(count: usize) -> String {
-    if count == 1 {
-        "1 address".to_owned()
-    } else {
-        format!("{count} addresses")
-    }
+    tr_with("environments-addresses", &[("count", count.into())])
 }
 /// Nothing in the log yet.
-pub(crate) const LOG_EMPTY: &str = "Nothing to show. Ensemblr there hasn't said anything.";
+pub(crate) const LOG_EMPTY: Msg = msg("environments-log-empty");
 /// The empty list, under the own row.
-pub(crate) const NONE_ADDED: &str =
-    "No other computers yet. Add one to run agents there, then work on it from here.";
+pub(crate) const NONE_ADDED: Msg = msg("environments-none-added");
 /// What the Remove dialog asks.
 pub(crate) fn remove_title(name: &str) -> String {
-    format!("Remove {name}?")
+    tr_with("environments-remove-title", &[("name", name.into())])
 }
 /// What it explains.
-pub(crate) const REMOVE_BODY: &str = "Ensemblr stops connecting to it. Nothing on that computer changes: its Workspaces and Sessions stay where they are, and you can add it again.";
+pub(crate) const REMOVE_BODY: Msg = msg("environments-remove-body");
 /// Its button.
-pub(crate) const REMOVE_OK: &str = "Remove";
+pub(crate) const REMOVE_OK: Msg = msg("environments-remove-ok");
 /// The Cancel button.
-pub(crate) const CANCEL: &str = "Cancel";
+pub(crate) const CANCEL: Msg = msg("environments-cancel");
 
 /// How an Environment stands, as the chip says.
-pub(crate) const STATE_READY: &str = "Connected";
+pub(crate) const STATE_READY: Msg = msg("environments-state-ready");
 /// Connecting.
-pub(crate) const STATE_CONNECTING: &str = "Connecting";
+pub(crate) const STATE_CONNECTING: Msg = msg("environments-state-connecting");
 /// Can't be reached.
-pub(crate) const STATE_UNREACHABLE: &str = "Can't be reached";
+pub(crate) const STATE_UNREACHABLE: Msg = msg("environments-state-unreachable");
 /// Needs an update.
-pub(crate) const STATE_UPDATE: &str = "Needs an update";
+pub(crate) const STATE_UPDATE: Msg = msg("environments-state-update");
 
 /// The Duplicate state.
 pub(crate) fn state_duplicate(of: &str) -> String {
-    format!("Same Environment as {of}")
+    tr_with("environments-state-duplicate", &[("of", of.into())])
 }
 
 // The Add dialog.
 
 /// Its title.
-pub(crate) const ADD_TITLE: &str = "Add Environment";
+pub(crate) const ADD_TITLE: Msg = msg("environments-add-title");
 /// Its title while editing.
-pub(crate) const EDIT_TITLE: &str = "Edit Environment";
+pub(crate) const EDIT_TITLE: Msg = msg("environments-edit-title");
 /// What it is.
-pub(crate) const ADD_BODY: &str = "Ensemblr signs in with your own SSH setup, so a host from your ~/.ssh/config works as it is. Ensemblr must be installed on that computer.";
+pub(crate) const ADD_BODY: Msg = msg("environments-add-body");
 /// Field label.
-pub(crate) const FIELD_HOST: &str = "Host";
+pub(crate) const FIELD_HOST: Msg = msg("environments-field-host");
 /// Its placeholder.
-pub(crate) const FIELD_HOST_PLACEHOLDER: &str = "build-box or build.example.com";
+pub(crate) const FIELD_HOST_PLACEHOLDER: Msg = msg("environments-field-host-placeholder");
 /// Field label.
-pub(crate) const FIELD_USER: &str = "User";
+pub(crate) const FIELD_USER: Msg = msg("environments-field-user");
 /// Field label.
-pub(crate) const FIELD_PORT: &str = "Port";
+pub(crate) const FIELD_PORT: Msg = msg("environments-field-port");
 /// Placeholder.
-pub(crate) const FIELD_OPTIONAL: &str = "Optional";
+pub(crate) const FIELD_OPTIONAL: Msg = msg("environments-field-optional");
 /// Field label.
-pub(crate) const FIELD_KEY: &str = "Key file";
+pub(crate) const FIELD_KEY: Msg = msg("environments-field-key");
 /// The key file's picker.
-pub(crate) const KEY_CHOOSE: &str = "Choose";
+pub(crate) const KEY_CHOOSE: Msg = msg("environments-key-choose");
 /// No key file.
-pub(crate) const KEY_NONE: &str = "Use the default key or the SSH agent";
+pub(crate) const KEY_NONE: Msg = msg("environments-key-none");
 /// The Advanced disclosure.
-pub(crate) const ADVANCED: &str = "Advanced";
+pub(crate) const ADVANCED: Msg = msg("environments-advanced");
 /// The remote command.
-pub(crate) const FIELD_COMMAND: &str = "Remote command";
+pub(crate) const FIELD_COMMAND: Msg = msg("environments-field-command");
 /// Its note.
-pub(crate) const FIELD_COMMAND_NOTE: &str =
-    "Leave empty to find Ensemblr on that computer by itself.";
+pub(crate) const FIELD_COMMAND_NOTE: Msg = msg("environments-field-command-note");
 /// The connect button.
-pub(crate) const CONNECT: &str = "Connect";
+pub(crate) const CONNECT: Msg = msg("environments-connect");
 /// While dialing.
-pub(crate) const CONNECTING: &str = "Connecting…";
+pub(crate) const CONNECTING: Msg = msg("environments-connecting");
 /// After a successful connection: the save button.
-pub(crate) const SAVE: &str = "Add";
+pub(crate) const SAVE: Msg = msg("environments-save");
 /// Save after editing.
-pub(crate) const SAVE_EDIT: &str = "Save";
+pub(crate) const SAVE_EDIT: Msg = msg("environments-save-edit");
 /// Try again after a failure.
-pub(crate) const TRY_AGAIN: &str = "Try again";
+pub(crate) const TRY_AGAIN: Msg = msg("environments-try-again");
 /// The failure's title.
-pub(crate) const FAILED: &str = "Couldn't connect";
+pub(crate) const FAILED: Msg = msg("environments-failed");
 
 /// What a form problem says.
-pub(crate) const PROBLEM_HOST: &str = "Enter a host name or an address.";
+pub(crate) const PROBLEM_HOST: Msg = msg("environments-problem-host");
 /// A host that ssh would read as an option.
-pub(crate) const PROBLEM_HOST_DASH: &str = "A host can't start with a dash.";
+pub(crate) const PROBLEM_HOST_DASH: Msg = msg("environments-problem-host-dash");
 /// A bad port.
-pub(crate) const PROBLEM_PORT: &str = "The port is a number from 1 to 65535.";
+pub(crate) const PROBLEM_PORT: Msg = msg("environments-problem-port");
 /// A user that ssh would read as an option.
-pub(crate) const PROBLEM_USER: &str = "A user can't start with a dash.";
+pub(crate) const PROBLEM_USER: Msg = msg("environments-problem-user");
 
 /// The line after a good connection: what answered.
 pub(crate) fn connected_line(machine: &str, version: &str) -> String {
-    format!("Connected to {machine}, running Ensemblr {version}.")
+    tr_with(
+        "environments-connected-line",
+        &[("machine", machine.into()), ("version", version.into())],
+    )
 }
 
 // ssh's questions.
 
 /// A password prompt's title.
 pub(crate) fn password_title(host: &str) -> String {
-    format!("Password for {host}")
+    tr_with("environments-password-title", &[("host", host.into())])
 }
 /// A passphrase prompt's title.
 pub(crate) fn passphrase_title(file: &str) -> String {
-    format!("Passphrase for {file}")
+    tr_with("environments-passphrase-title", &[("file", file.into())])
 }
 /// Their note.
-pub(crate) const SECRET_NOTE: &str = "Ensemblr passes it to ssh and keeps nothing unless you say so. Nothing is sent to the other computer by Ensemblr.";
+pub(crate) const SECRET_NOTE: Msg = msg("environments-secret-note");
 /// The remember switch.
-pub(crate) const REMEMBER: &str = "Remember in the keychain";
+pub(crate) const REMEMBER: Msg = msg("environments-remember");
 /// The field's placeholder.
-pub(crate) const SECRET_PLACEHOLDER: &str = "Password";
+pub(crate) const SECRET_PLACEHOLDER: Msg = msg("environments-secret-placeholder");
 /// The passphrase's.
-pub(crate) const PASSPHRASE_PLACEHOLDER: &str = "Passphrase";
+pub(crate) const PASSPHRASE_PLACEHOLDER: Msg = msg("environments-passphrase-placeholder");
 /// Submit.
-pub(crate) const SUBMIT: &str = "Continue";
+pub(crate) const SUBMIT: Msg = msg("environments-submit");
 /// A new host's title.
-pub(crate) const HOST_KEY_TITLE: &str = "Trust this computer?";
+pub(crate) const HOST_KEY_TITLE: Msg = msg("environments-host-key-title");
 /// What it says above ssh's text.
-pub(crate) const HOST_KEY_BODY: &str = "You haven't connected to this computer before. Check that the fingerprint is the one it should have.";
+pub(crate) const HOST_KEY_BODY: Msg = msg("environments-host-key-body");
 /// Its button.
-pub(crate) const HOST_KEY_OK: &str = "Connect";
+pub(crate) const HOST_KEY_OK: Msg = msg("environments-host-key-ok");
 /// Other questions.
-pub(crate) const OTHER_TITLE: &str = "ssh is asking";
+pub(crate) const OTHER_TITLE: Msg = msg("environments-other-title");
 /// Their field.
-pub(crate) const OTHER_PLACEHOLDER: &str = "Answer";
+pub(crate) const OTHER_PLACEHOLDER: Msg = msg("environments-other-placeholder");
 
 // What isn't reachable.
 
@@ -183,13 +183,15 @@ pub(crate) const OTHER_PLACEHOLDER: &str = "Answer";
 /// older side (§3.5). `older` is `None` when the other side said nothing.
 pub(crate) fn mismatch(machine: &str, older: Option<Older>) -> String {
     match older {
-        Some(Older::Environment) => {
-            format!("{machine} runs an older Ensemblr. Update Ensemblr there.")
-        }
-        Some(Older::App) => {
-            format!("This app is older than Ensemblr on {machine}. Update this app.")
-        }
-        None => format!("{machine} runs another version of Ensemblr. Update the older one."),
+        Some(Older::Environment) => tr_with(
+            "environments-mismatch-environment",
+            &[("machine", machine.into())],
+        ),
+        Some(Older::App) => tr_with("environments-mismatch-app", &[("machine", machine.into())]),
+        None => tr_with(
+            "environments-mismatch-unknown",
+            &[("machine", machine.into())],
+        ),
     }
 }
 
@@ -198,52 +200,63 @@ pub(crate) fn mismatch(machine: &str, older: Option<Older>) -> String {
 pub(crate) fn dial_problem(machine: &str, error: &DialError) -> String {
     match error {
         DialError::NoPipe { .. } => {
-            format!("{machine}'s Ensemblr is older than this app. Update Ensemblr there.")
+            tr_with("environments-dial-no-pipe", &[("machine", machine.into())])
         }
-        DialError::Channel { theirs, ours, .. } => format!(
-            "{machine} runs Ensemblr's {theirs} channel and this app is {ours}. Each channel reaches its own."
+        DialError::Channel { theirs, ours, .. } => tr_with(
+            "environments-dial-channel",
+            &[
+                ("machine", machine.into()),
+                ("theirs", theirs.to_string().into()),
+                ("ours", ours.to_string().into()),
+            ],
         ),
-        DialError::Ssh { .. } => format!("ssh couldn't reach {machine}."),
-        DialError::Pipe { .. } => format!("Ensemblr couldn't start on {machine}."),
-        DialError::Socket { .. } => format!("Nothing answers on {machine}."),
+        DialError::Ssh { .. } => tr_with("environments-dial-ssh", &[("machine", machine.into())]),
+        DialError::Pipe { .. } => tr_with("environments-dial-pipe", &[("machine", machine.into())]),
+        DialError::Socket { .. } => {
+            tr_with("environments-dial-socket", &[("machine", machine.into())])
+        }
         DialError::Fleet { failure, .. } => super::fleet::tunnel_failure(failure, machine),
     }
 }
 
 /// The mismatch screen's title.
-pub(crate) const MISMATCH_TITLE: &str = "Versions don't match";
+pub(crate) const MISMATCH_TITLE: Msg = msg("environments-mismatch-title");
 /// Its action.
-pub(crate) const MISMATCH_RETRY: &str = "Check again";
+pub(crate) const MISMATCH_RETRY: Msg = msg("environments-mismatch-retry");
 
 // Settings' header.
 
 /// The switcher's tooltip; its label is the Environment's name.
-pub(crate) const SWITCH_TIP: &str = "Choose the computer whose settings these are";
+pub(crate) const SWITCH_TIP: Msg = msg("environments-switch-tip");
 /// A greyed switcher entry's tip.
-pub(crate) const SWITCH_OFFLINE: &str = "Not connected";
+pub(crate) const SWITCH_OFFLINE: Msg = msg("environments-switch-offline");
 /// The Copy button's tooltip, beside the switcher.
-pub(crate) const COPY_TIP: &str = "Copy these settings to another computer";
+pub(crate) const COPY_TIP: Msg = msg("environments-copy-tip");
 /// In place of a pane while another Environment's settings are on their way.
 pub(crate) fn reading(machine: &str) -> String {
-    format!("Reading {machine}'s settings…")
+    tr_with("environments-reading", &[("machine", machine.into())])
 }
 /// In place of a pane while that Environment can't be reached.
 pub(crate) fn unreachable(machine: &str) -> String {
-    format!("{machine} can't be reached. Its settings show here once it connects.")
+    tr_with("environments-unreachable", &[("machine", machine.into())])
 }
 /// The tooltip of a control that picks a file or folder on this computer,
 /// off while Settings edits another.
-pub(crate) const PICK_ELSEWHERE: &str =
-    "Type the path on that computer: this picker only browses this one.";
+pub(crate) const PICK_ELSEWHERE: Msg = msg("environments-pick-elsewhere");
 
 // The sidebar's Environments section (B7 reads these).
 
 /// The Environments section of the sidebar.
-pub(crate) const SECTION: &str = "Environments";
+pub(crate) const SECTION: Msg = msg("environments-section");
 /// A greyed row's line.
-pub(crate) const CANT_REACH: &str = "Can't be reached";
+pub(crate) const CANT_REACH: Msg = msg("environments-cant-reach");
 /// Its click.
-pub(crate) const RETRY_NOW: &str = "Try again now";
+pub(crate) const RETRY_NOW: Msg = msg("environments-retry-now");
+
+/// The tooltip of the key file's clear button in the Add dialog.
+pub(crate) const KEY_CLEAR_TIP: Msg = msg("environments-key-clear-tip");
+/// The name of a Machine that has none yet.
+pub(crate) const ANOTHER_MACHINE: Msg = msg("environments-another-machine");
 
 #[cfg(test)]
 mod tests {

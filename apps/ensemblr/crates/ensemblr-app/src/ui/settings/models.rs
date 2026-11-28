@@ -331,7 +331,7 @@ impl ModelsPane {
         let current = row.text().map(str::to_owned);
         let shown = current
             .as_deref()
-            .map_or(words::MODEL_DEFAULT, words::level_of);
+            .map_or(words::MODEL_DEFAULT.get(), words::level_of);
         let mut picks = vec![Pick {
             label: words::MODEL_DEFAULT.into(),
             detail: words::MODEL_DEFAULT_LINE.into(),
@@ -646,14 +646,14 @@ impl Render for ModelsPane {
             GroupId::NewSessions,
             SettingId::DefaultModel,
             SettingId::DefaultThinkingLevel,
-            words::HARNESS_DEFAULT,
+            words::HARNESS_DEFAULT.get(),
             cx,
         );
         let review = self.pair(
             GroupId::Review,
             SettingId::ReviewModel,
             SettingId::ReviewThinkingLevel,
-            words::SAME_AS_NEW,
+            words::SAME_AS_NEW.get(),
             cx,
         );
         // Probed, so a snapshot scrolls until the group shows.

@@ -25,6 +25,7 @@ use crate::model::grants::{
 use crate::state::task::TaskModel;
 use crate::ui::access::{SUBMENU_WIDTH, access_rows, grant_rows, held_back as held_back_note};
 use crate::ui::parts::quiet;
+use crate::words::tr;
 
 /// How wide the menu of the three rows is, their blank icon slot included.
 /// Every row fits in it, so the menu is never wider.
@@ -62,7 +63,7 @@ pub(super) fn reach_picker(
         .icon(Icon::new(REACH_GLYPH))
         .label(reach_label(info.access, info.approval_mode, &info.grants))
         .loading(changing)
-        .tip("Access level, Approval mode and Grants")
+        .tip(tr("timeline-reach-tip"))
         .debug_selector(|| "task-reach".to_owned())
         .dropdown_caret(true)
         .dropdown_menu_with_anchor(Anchor::BottomLeft, move |menu, window, cx| {
@@ -174,11 +175,21 @@ fn approval_submenu(model: &Entity<TaskModel>, cx: &App) -> Menu {
 
 /// When `mode` stops to ask, in a few words; Settings and the Automation
 /// picker say it in full.
-pub(crate) const fn approval_brief(mode: ApprovalMode) -> &'static str {
+pub(crate) fn approval_brief(mode: ApprovalMode) -> &'static str {
     match mode {
-        ApprovalMode::Ask => "asks before acting",
-        ApprovalMode::Auto => "asks before deleting for good",
-        ApprovalMode::NeverAsk => "asks only for Connectors",
+        ApprovalMode::Ask => tr("timeline-approval-ask"),
+        ApprovalMode::Auto => tr("timeline-approval-auto"),
+        ApprovalMode::NeverAsk => tr("timeline-approval-never-ask"),
+    }
+}
+
+/// What each Approval mode does in a few words, written to stand alone as
+/// the line under its name in the composer footer's menu.
+pub(crate) fn approval_line(mode: ApprovalMode) -> &'static str {
+    match mode {
+        ApprovalMode::Ask => tr("timeline-approval-ask-line"),
+        ApprovalMode::Auto => tr("timeline-approval-auto-line"),
+        ApprovalMode::NeverAsk => tr("timeline-approval-never-ask-line"),
     }
 }
 

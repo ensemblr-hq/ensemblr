@@ -10,114 +10,115 @@ use ensemblr_core::harness_activity::{BackgroundKind, BackgroundOutcome};
 use ensemblr_core::modes::SessionModes;
 use ensemblr_core::permission::{ApprovalAnswer, AskReason, RefuseReason};
 use ensemblr_core::timeline::{SessionNotice, TurnFailure};
+use ensemblr_lang::Msg;
 
 use crate::model::chat::failure::Recovery;
 use crate::strings::sidebar::harness;
+use crate::strings::{msg, tr, tr_with};
 
 /// A thinking block still being written.
-pub(crate) const THINKING: &str = "Thinking";
+pub(crate) const THINKING: Msg = msg("chat-timeline-thinking");
 /// The working row, while the turn writes its answer.
-pub(crate) const WRITING: &str = "Writing";
+pub(crate) const WRITING: Msg = msg("chat-timeline-writing");
 /// The working row, while a call's input is being written.
-pub(crate) const PREPARING: &str = "Preparing a tool call";
+pub(crate) const PREPARING: Msg = msg("chat-timeline-preparing");
 /// The working row, while a call of its kind runs.
-pub(crate) const RUNNING_COMMAND: &str = "Running a command";
+pub(crate) const RUNNING_COMMAND: Msg = msg("chat-timeline-running-command");
 /// See [`RUNNING_COMMAND`].
-pub(crate) const READING: &str = "Reading";
+pub(crate) const READING: Msg = msg("chat-timeline-reading");
 /// See [`RUNNING_COMMAND`].
-pub(crate) const EDITING: &str = "Editing";
+pub(crate) const EDITING: Msg = msg("chat-timeline-editing");
 /// See [`RUNNING_COMMAND`].
-pub(crate) const SEARCHING: &str = "Searching";
+pub(crate) const SEARCHING: Msg = msg("chat-timeline-searching");
 /// See [`RUNNING_COMMAND`].
-pub(crate) const ON_THE_WEB: &str = "Searching the web";
+pub(crate) const ON_THE_WEB: Msg = msg("chat-timeline-on-the-web");
 /// See [`RUNNING_COMMAND`].
-pub(crate) const SUBAGENT_AT_WORK: &str = "A Subagent is at work";
+pub(crate) const SUBAGENT_AT_WORK: Msg = msg("chat-timeline-subagent-at-work");
 /// The working row, when nothing says more.
-pub(crate) const WORKING: &str = "Working";
+pub(crate) const WORKING: Msg = msg("chat-timeline-working");
 
 /// The working row, while an MCP server's tool runs.
 pub(crate) fn using(server: &str) -> String {
-    format!("Using {server}")
+    tr_with("chat-timeline-using", &[("server", server.into())])
 }
 
 /// Why a test run failed.
 pub(crate) fn tests_failed(failed: usize) -> String {
-    if failed == 1 {
-        "1 test failed".to_owned()
-    } else {
-        format!("{failed} tests failed")
-    }
+    tr_with("chat-timeline-tests-failed", &[("count", failed.into())])
 }
 
 /// A settled turn's Checkpoint, under what it changed.
-pub(crate) const CHECKPOINT: &str = "Checkpoint before this turn";
+pub(crate) const CHECKPOINT: Msg = msg("chat-timeline-checkpoint");
 
 /// A prompt's menu item and button.
-pub(crate) const BRANCH: &str = "Branch from Here";
+pub(crate) const BRANCH: Msg = msg("chat-timeline-branch");
 /// The right click menu's items.
-pub(crate) const COPY: &str = "Copy";
-pub(crate) const SELECT_ALL: &str = "Select All";
+pub(crate) const COPY: Msg = msg("chat-timeline-copy");
+pub(crate) const SELECT_ALL: Msg = msg("chat-timeline-select-all");
 /// Under a prompt sent into a running turn.
-pub(crate) const STEERED: &str = "Sent while the agent worked";
+pub(crate) const STEERED: Msg = msg("chat-timeline-steered");
 /// An open Subagent card with nothing to show yet.
-pub(crate) const NOTHING_YET: &str = "No result yet.";
+pub(crate) const NOTHING_YET: Msg = msg("chat-timeline-nothing-yet");
 /// An open Subagent card that was stopped before it reported.
-pub(crate) const STOPPED_EARLY: &str = "Stopped before it reported anything.";
+pub(crate) const STOPPED_EARLY: Msg = msg("chat-timeline-stopped-early");
 /// Questions that wait.
-pub(crate) const WAITING_ANSWER: &str = "Waiting for your answer";
+pub(crate) const WAITING_ANSWER: Msg = msg("chat-timeline-waiting-answer");
 /// A permission request the Harness withdrew.
-pub(crate) const WITHDRAWN: &str = "Withdrawn";
-/// `n` and `noun`, plural unless there is one.
-fn counted(n: usize, noun: &str) -> String {
-    if n == 1 {
-        format!("1 {noun}")
-    } else {
-        format!("{n} {noun}s")
-    }
-}
-
+pub(crate) const WITHDRAWN: Msg = msg("chat-timeline-withdrawn");
 /// The head of a panel of `total` Questions of which `answered` got an
 /// answer: "You answered 3 questions", "You answered 2 of 3 questions", or
 /// "You left 2 questions unanswered".
 pub(crate) fn answered_questions(answered: usize, total: usize) -> String {
     if answered == 0 {
-        format!("You left {} unanswered", counted(total, "question"))
+        tr_with("chat-timeline-questions-left", &[("total", total.into())])
     } else if answered == total {
-        format!("You answered {}", counted(total, "question"))
+        tr_with(
+            "chat-timeline-questions-answered",
+            &[("total", total.into())],
+        )
     } else {
-        format!("You answered {answered} of {}", counted(total, "question"))
+        tr_with(
+            "chat-timeline-questions-answered-of",
+            &[("answered", answered.into()), ("total", total.into())],
+        )
     }
 }
 
 /// The head of a panel of `total` Questions the user dismissed.
 pub(crate) fn dismissed_questions(total: usize) -> String {
-    format!("You dismissed {}", counted(total, "question"))
+    tr_with(
+        "chat-timeline-questions-dismissed",
+        &[("total", total.into())],
+    )
 }
 
 /// The head of a panel of `total` Questions the agent withdrew.
 pub(crate) fn withdrawn_questions(total: usize) -> String {
-    format!("{} withdrawn", counted(total, "question"))
+    tr_with(
+        "chat-timeline-questions-withdrawn",
+        &[("total", total.into())],
+    )
 }
 /// A Question left unanswered.
-pub(crate) const NO_ANSWER: &str = "No answer";
+pub(crate) const NO_ANSWER: Msg = msg("chat-timeline-no-answer");
 /// An interrupted turn, as a notice.
-pub(crate) const YOU_STOPPED: &str = "You stopped the turn";
+pub(crate) const YOU_STOPPED: Msg = msg("chat-timeline-you-stopped");
 /// The timeline, to a screen reader.
-pub(crate) const TIMELINE: &str = "Timeline";
+pub(crate) const TIMELINE: Msg = msg("chat-timeline-timeline");
 
 /// How the user answered a permission request.
-pub(crate) const fn answered(answer: ApprovalAnswer) -> &'static str {
+pub(crate) fn answered(answer: ApprovalAnswer) -> &'static str {
     match answer {
-        ApprovalAnswer::Allow => "Allowed",
-        ApprovalAnswer::AllowForSession => "Allowed for this Session",
-        ApprovalAnswer::Deny => "Denied",
+        ApprovalAnswer::Allow => tr("chat-timeline-answered-allowed"),
+        ApprovalAnswer::AllowForSession => tr("chat-timeline-answered-allowed-for-this-session"),
+        ApprovalAnswer::Deny => tr("chat-timeline-answered-denied"),
     }
 }
 
 /// What a notice says.
-pub(crate) const fn notice(notice: &SessionNotice) -> &'static str {
+pub(crate) fn notice(notice: &SessionNotice) -> &'static str {
     match notice {
-        SessionNotice::Compacted => "Context compacted",
+        SessionNotice::Compacted => tr("chat-timeline-notice-context-compacted"),
         SessionNotice::GoalSet { .. }
         | SessionNotice::GoalCleared
         | SessionNotice::GoalReached
@@ -126,13 +127,13 @@ pub(crate) const fn notice(notice: &SessionNotice) -> &'static str {
         | SessionNotice::CompactionFailed
         | SessionNotice::ConnectorDown { .. }
         | SessionNotice::HarnessWarning { .. } => "",
-        SessionNotice::SteerQueued => "Your message waits in the queue: the turn couldn't take it",
-        SessionNotice::PlanSubmitted => "Plan submitted for your review",
-        SessionNotice::CheckpointFailed { .. } => {
-            "This turn has no checkpoint: it couldn't be recorded"
+        SessionNotice::SteerQueued => tr("chat-timeline-notice-your-message-waits-in"),
+        SessionNotice::PlanSubmitted => tr("chat-timeline-notice-plan-submitted-for-your"),
+        SessionNotice::CheckpointFailed { .. } => tr("chat-timeline-notice-this-turn-has-no"),
+        SessionNotice::CheckpointRestored { .. } => tr("chat-timeline-notice-files-restored-to-an"),
+        SessionNotice::LinkedDirectoriesApplied => {
+            tr("chat-timeline-notice-linked-directories-updated")
         }
-        SessionNotice::CheckpointRestored { .. } => "Files restored to an earlier checkpoint",
-        SessionNotice::LinkedDirectoriesApplied => "Linked directories updated",
         SessionNotice::ModesChanged { modes, before } => mode_change(*modes, *before),
     }
 }
@@ -142,24 +143,33 @@ pub(crate) const fn notice(notice: &SessionNotice) -> &'static str {
 /// [`notice`] words.
 pub(crate) fn named_notice(notice: &SessionNotice) -> Option<String> {
     match notice {
-        SessionNotice::CompactionFailed => Some("Compacting the conversation failed".to_owned()),
+        SessionNotice::CompactionFailed => Some(tr("chat-timeline-compaction-failed").to_owned()),
         SessionNotice::ConnectorDown {
             name,
             trouble: ConnectorTrouble::Failed,
-        } => Some(format!("The {name} Connector failed to start")),
+        } => Some(tr_with(
+            "chat-timeline-connector-failed",
+            &[("name", name.as_str().into())],
+        )),
         SessionNotice::ConnectorDown {
             name,
             trouble: ConnectorTrouble::NeedsSignIn,
-        } => Some(format!("The {name} Connector needs you to sign in")),
+        } => Some(tr_with(
+            "chat-timeline-connector-needs-sign-in",
+            &[("name", name.as_str().into())],
+        )),
         SessionNotice::HarnessWarning { source, name } => {
             let what = match source {
-                WarningSource::Hook => "A hook reported a problem",
-                WarningSource::Extension => "An extension reported a problem",
-                WarningSource::Config => "Configuration warning",
-                WarningSource::Harness => "The agent warned",
+                WarningSource::Hook => tr("chat-timeline-warning-hook"),
+                WarningSource::Extension => tr("chat-timeline-warning-extension"),
+                WarningSource::Config => tr("chat-timeline-warning-config"),
+                WarningSource::Harness => tr("chat-timeline-warning-harness"),
             };
             Some(match name {
-                Some(name) => format!("{what}: {name}"),
+                Some(name) => tr_with(
+                    "chat-timeline-warning-named",
+                    &[("what", what.into()), ("name", name.as_str().into())],
+                ),
                 None => what.to_owned(),
             })
         }
@@ -170,13 +180,22 @@ pub(crate) fn named_notice(notice: &SessionNotice) -> Option<String> {
 /// The one notice for two or more Connectors down in a turn: `sign_in` of
 /// them need the user to sign in and `failed` of them failed to start.
 pub(crate) fn connectors_down(sign_in: usize, failed: usize) -> String {
-    let needs = if sign_in == 1 { "needs" } else { "need" };
     match (sign_in, failed) {
-        (0, failed) => format!("{failed} Connectors failed to start"),
-        (sign_in, 0) => format!("{sign_in} Connectors need you to sign in"),
-        (sign_in, failed) => format!(
-            "{} Connectors are down: {sign_in} {needs} you to sign in, {failed} failed to start",
-            sign_in + failed
+        (0, failed) => tr_with(
+            "chat-timeline-connectors-failed",
+            &[("count", failed.into())],
+        ),
+        (sign_in, 0) => tr_with(
+            "chat-timeline-connectors-sign-in",
+            &[("count", sign_in.into())],
+        ),
+        (sign_in, failed) => tr_with(
+            "chat-timeline-connectors-both",
+            &[
+                ("total", (sign_in + failed).into()),
+                ("sign_in", sign_in.into()),
+                ("failed", failed.into()),
+            ],
         ),
     }
 }
@@ -185,8 +204,14 @@ pub(crate) fn connectors_down(sign_in: usize, failed: usize) -> String {
 /// and its `trouble` when the notice counts both kinds.
 pub(crate) fn connector_down_line(name: &str, trouble: Option<ConnectorTrouble>) -> String {
     match trouble {
-        Some(ConnectorTrouble::NeedsSignIn) => format!("{name} (needs you to sign in)"),
-        Some(ConnectorTrouble::Failed) => format!("{name} (failed to start)"),
+        Some(ConnectorTrouble::NeedsSignIn) => tr_with(
+            "chat-timeline-connector-line-sign-in",
+            &[("name", name.into())],
+        ),
+        Some(ConnectorTrouble::Failed) => tr_with(
+            "chat-timeline-connector-line-failed",
+            &[("name", name.into())],
+        ),
         None => name.to_owned(),
     }
 }
@@ -200,11 +225,14 @@ pub(crate) fn connector_said_line(line: &str) -> String {
 /// What a goal notice says; `None` for any other notice.
 pub(crate) fn goal_notice(notice: &SessionNotice) -> Option<String> {
     match notice {
-        SessionNotice::GoalSet { objective } => Some(format!("Goal set: {objective}")),
-        SessionNotice::GoalCleared => Some("Goal cleared".to_owned()),
-        SessionNotice::GoalReached => Some("Goal reached".to_owned()),
-        SessionNotice::GoalPaused => Some("Goal paused".to_owned()),
-        SessionNotice::GoalResumed => Some("Goal resumed".to_owned()),
+        SessionNotice::GoalSet { objective } => Some(tr_with(
+            "chat-timeline-goal-set",
+            &[("objective", objective.as_str().into())],
+        )),
+        SessionNotice::GoalCleared => Some(tr("chat-timeline-goal-cleared").to_owned()),
+        SessionNotice::GoalReached => Some(tr("chat-timeline-goal-reached").to_owned()),
+        SessionNotice::GoalPaused => Some(tr("chat-timeline-goal-paused").to_owned()),
+        SessionNotice::GoalResumed => Some(tr("chat-timeline-goal-resumed").to_owned()),
         _ => None,
     }
 }
@@ -212,32 +240,41 @@ pub(crate) fn goal_notice(notice: &SessionNotice) -> Option<String> {
 /// What a kind of background work is called, lowercase.
 pub(crate) fn background_kind(kind: &BackgroundKind) -> String {
     match kind {
-        BackgroundKind::Subagent => "sub-agent".to_owned(),
-        BackgroundKind::Shell => "shell command".to_owned(),
-        BackgroundKind::Monitor => "monitor".to_owned(),
-        BackgroundKind::Workflow => "workflow".to_owned(),
-        BackgroundKind::McpTask => "MCP task".to_owned(),
-        BackgroundKind::Other(name) => format!("task ({name})"),
+        BackgroundKind::Subagent => tr("chat-timeline-kind-subagent").to_owned(),
+        BackgroundKind::Shell => tr("chat-timeline-kind-shell").to_owned(),
+        BackgroundKind::Monitor => tr("chat-timeline-kind-monitor").to_owned(),
+        BackgroundKind::Workflow => tr("chat-timeline-kind-workflow").to_owned(),
+        BackgroundKind::McpTask => tr("chat-timeline-kind-mcp-task").to_owned(),
+        BackgroundKind::Other(name) => tr_with(
+            "chat-timeline-kind-other",
+            &[("name", name.as_str().into())],
+        ),
     }
 }
 
 /// The line of background work that started.
 pub(crate) fn background_started(kind: &BackgroundKind) -> String {
-    let article = match kind {
-        BackgroundKind::McpTask => "an",
-        _ => "a",
-    };
-    format!("Started {article} {}", background_kind(kind))
+    match kind {
+        BackgroundKind::McpTask => tr("chat-timeline-started-mcp-task").to_owned(),
+        BackgroundKind::Subagent => tr("chat-timeline-started-subagent").to_owned(),
+        BackgroundKind::Shell => tr("chat-timeline-started-shell").to_owned(),
+        BackgroundKind::Monitor => tr("chat-timeline-started-monitor").to_owned(),
+        BackgroundKind::Workflow => tr("chat-timeline-started-workflow").to_owned(),
+        BackgroundKind::Other(name) => tr_with(
+            "chat-timeline-started-other",
+            &[("name", name.as_str().into())],
+        ),
+    }
 }
 
 /// Returns the timeline wording for a background outcome.
 pub(crate) fn background_outcome(outcome: &BackgroundOutcome) -> String {
     match outcome {
-        BackgroundOutcome::Completed => "completed".to_owned(),
-        BackgroundOutcome::Stopped => "stopped".to_owned(),
-        BackgroundOutcome::Failed => "failed".to_owned(),
+        BackgroundOutcome::Completed => tr("chat-timeline-outcome-completed").to_owned(),
+        BackgroundOutcome::Stopped => tr("chat-timeline-outcome-stopped").to_owned(),
+        BackgroundOutcome::Failed => tr("chat-timeline-outcome-failed").to_owned(),
         BackgroundOutcome::Other(code) if matches!(code.as_str(), "replaced" | "was replaced") => {
-            "was replaced".to_owned()
+            tr("chat-timeline-outcome-replaced").to_owned()
         }
         BackgroundOutcome::Other(word) => word.clone(),
     }
@@ -245,61 +282,78 @@ pub(crate) fn background_outcome(outcome: &BackgroundOutcome) -> String {
 
 /// The line of background work that ended: its kind and outcome.
 pub(crate) fn background_ended(kind: &BackgroundKind, outcome: &BackgroundOutcome) -> String {
-    format!(
-        "The {} {}",
-        background_kind(kind),
-        background_outcome(outcome)
+    tr_with(
+        "chat-timeline-background-ended",
+        &[
+            ("kind", background_kind(kind).into()),
+            ("outcome", background_outcome(outcome).into()),
+        ],
     )
 }
 
 /// What a command's output is headed when the Harness names no command.
-pub(crate) const COMMAND_OUTPUT: &str = "Command output";
+pub(crate) const COMMAND_OUTPUT: Msg = msg("chat-timeline-command-output");
 
 /// A mode divider: what the change turned on, and the other mode only
 /// when this change turned it off (they exclude each other). An entry
 /// with no `before` reads both off.
-const fn mode_change(now: SessionModes, before: SessionModes) -> &'static str {
+fn mode_change(now: SessionModes, before: SessionModes) -> &'static str {
     let (now, before) = (now.normalized(), before.normalized());
     match (now.plan, now.afk, before.plan, before.afk) {
-        (true, _, _, true) => "Switched to Plan Mode · AFK off",
-        (true, ..) => "Switched to Plan Mode",
-        (false, true, true, _) => "Switched to AFK · Plan Mode off",
-        (false, true, ..) => "Switched to AFK",
-        (false, false, true, _) => "Plan Mode off",
-        (false, false, false, true) => "AFK off",
-        (false, false, false, false) => "Plan Mode and AFK off",
+        (true, _, _, true) => tr("chat-timeline-mode-change-switched-to-plan-mode"),
+        (true, ..) => tr("chat-timeline-mode-change-switched-to-plan-mode-2"),
+        (false, true, true, _) => tr("chat-timeline-mode-change-switched-to-afk-plan"),
+        (false, true, ..) => tr("chat-timeline-mode-change-switched-to-afk"),
+        (false, false, true, _) => tr("chat-timeline-mode-change-plan-mode-off"),
+        (false, false, false, true) => tr("chat-timeline-mode-change-afk-off"),
+        (false, false, false, false) => tr("chat-timeline-mode-change-plan-mode-and-afk"),
     }
 }
 
 /// The Session's Harness by name, once its summary came.
 fn agent_name(agent: Option<HarnessId>) -> &'static str {
-    agent.map_or("The agent", harness)
+    agent.map_or(tr("chat-timeline-agent-name-the-agent"), harness)
 }
 
 /// A failed turn's sentence, `agent` the Session's Harness when known.
 pub(crate) fn failure(failure: TurnFailure, agent: Option<HarnessId>) -> String {
     let agent = agent_name(agent);
     match failure {
-        TurnFailure::RateLimit { .. } => format!("{agent} hit its plan's rate limit."),
-        TurnFailure::Billing => "The provider account can't pay for this turn.".to_owned(),
-        TurnFailure::Refusal => "The model declined to answer.".to_owned(),
-        TurnFailure::Crash { exit: Some(status) } => {
-            format!("{agent} stopped: its process exited with status {status}.")
-        }
-        TurnFailure::Crash { exit: None } => {
-            format!("{agent} stopped: its process was killed.")
-        }
-        TurnFailure::Disconnected => format!("{agent} lost its connection to the provider."),
-        TurnFailure::NotSignedIn => format!("{agent} isn't signed in."),
-        TurnFailure::Interrupted => YOU_STOPPED.to_owned(),
-        TurnFailure::Other => "The turn failed.".to_owned(),
-        TurnFailure::AccountBlocked => format!("{agent}'s provider blocked this account."),
-        TurnFailure::ProviderUnavailable => format!("{agent}'s provider is unavailable."),
-        TurnFailure::InvalidRequest => "The provider rejected the request.".to_owned(),
-        TurnFailure::ModelUnavailable => "The model isn't available to this account.".to_owned(),
-        TurnFailure::ContextFull => {
-            "The conversation no longer fits the model's context window.".to_owned()
-        }
+        TurnFailure::RateLimit { .. } => tr_with(
+            "chat-timeline-failure-rate-limit",
+            &[("agent", agent.into())],
+        ),
+        TurnFailure::Billing => tr("chat-timeline-failure-billing").to_owned(),
+        TurnFailure::Refusal => tr("chat-timeline-failure-refusal").to_owned(),
+        TurnFailure::Crash { exit: Some(status) } => tr_with(
+            "chat-timeline-failure-crash-status",
+            &[("agent", agent.into()), ("status", status.into())],
+        ),
+        TurnFailure::Crash { exit: None } => tr_with(
+            "chat-timeline-failure-crash-killed",
+            &[("agent", agent.into())],
+        ),
+        TurnFailure::Disconnected => tr_with(
+            "chat-timeline-failure-disconnected",
+            &[("agent", agent.into())],
+        ),
+        TurnFailure::NotSignedIn => tr_with(
+            "chat-timeline-failure-not-signed-in",
+            &[("agent", agent.into())],
+        ),
+        TurnFailure::Interrupted => YOU_STOPPED.get().to_owned(),
+        TurnFailure::Other => tr("chat-timeline-failure-other").to_owned(),
+        TurnFailure::AccountBlocked => tr_with(
+            "chat-timeline-failure-account-blocked",
+            &[("agent", agent.into())],
+        ),
+        TurnFailure::ProviderUnavailable => tr_with(
+            "chat-timeline-failure-provider-unavailable",
+            &[("agent", agent.into())],
+        ),
+        TurnFailure::InvalidRequest => tr("chat-timeline-failure-invalid-request").to_owned(),
+        TurnFailure::ModelUnavailable => tr("chat-timeline-failure-model-unavailable").to_owned(),
+        TurnFailure::ContextFull => tr("chat-timeline-failure-context-full").to_owned(),
         TurnFailure::LimitReached { limit } => limit_sentence(limit, agent),
         TurnFailure::Cancelled { by } => cancelled_sentence(by, agent),
     }
@@ -308,25 +362,28 @@ pub(crate) fn failure(failure: TurnFailure, agent: Option<HarnessId>) -> String 
 /// The sentence for a turn that hit `limit`, `agent` named where it acted.
 fn limit_sentence(limit: Limit, agent: &str) -> String {
     match limit {
-        Limit::Output => "The model hit its limit on output for this turn.".to_owned(),
-        Limit::Turns => format!("{agent} hit its limit on turns."),
-        Limit::Spend => format!("{agent} hit its spend limit for this turn."),
-        Limit::Attempts => format!("{agent} ran out of attempts."),
+        Limit::Output => tr("chat-timeline-limit-output").to_owned(),
+        Limit::Turns => tr_with("chat-timeline-limit-turns", &[("agent", agent.into())]),
+        Limit::Spend => tr_with("chat-timeline-limit-spend", &[("agent", agent.into())]),
+        Limit::Attempts => tr_with("chat-timeline-limit-attempts", &[("agent", agent.into())]),
     }
 }
 
 /// The sentence for a turn cancelled `by` someone, `agent` named where it acted.
 fn cancelled_sentence(by: CancelledBy, agent: &str) -> String {
     match by {
-        CancelledBy::Harness => format!("{agent} cancelled the turn."),
-        CancelledBy::Hook => "A hook stopped the turn.".to_owned(),
+        CancelledBy::Harness => tr_with(
+            "chat-timeline-cancelled-harness",
+            &[("agent", agent.into())],
+        ),
+        CancelledBy::Hook => tr("chat-timeline-cancelled-hook").to_owned(),
     }
 }
 
 /// The second line of a rate-limit row whose reset has passed, with
 /// the `time` it reset at.
 pub(crate) fn reset_passed(time: &str) -> String {
-    format!("It reset at {time}.")
+    tr_with("chat-timeline-reset-passed", &[("time", time.into())])
 }
 
 /// What the line under a failure's sentence says. A rate limit with a known
@@ -336,179 +393,229 @@ pub(crate) fn failure_next(failure: TurnFailure, agent: Option<HarnessId>) -> Op
     match failure {
         TurnFailure::RateLimit { resets_at: Some(_) } | TurnFailure::Interrupted => None,
         TurnFailure::RateLimit { resets_at: None } => {
-            plain("It didn't say when the limit resets. Check the plan and billing.")
+            plain(tr("chat-timeline-next-line-it-didn-t-say"))
         }
-        TurnFailure::Billing => plain("Check the plan and billing, then continue."),
+        TurnFailure::Billing => plain(tr("chat-timeline-next-line-check-the-plan-and")),
         TurnFailure::Refusal | TurnFailure::InvalidRequest => {
-            plain("Change the prompt and send it again.")
+            plain(tr("chat-timeline-next-line-change-the-prompt-and"))
         }
         TurnFailure::Crash { .. } | TurnFailure::Disconnected | TurnFailure::Other => {
-            plain("Retry sends the prompt again.")
+            plain(tr("chat-timeline-next-line-retry-sends-the-prompt"))
         }
-        TurnFailure::AccountBlocked => {
-            plain("The provider says why under Details. Retry once it's cleared.")
+        TurnFailure::AccountBlocked => plain(tr("chat-timeline-next-line-the-provider-says-why")),
+        TurnFailure::ProviderUnavailable => plain(tr("chat-timeline-next-line-retry-in-a-moment")),
+        TurnFailure::ModelUnavailable => {
+            plain(tr("chat-timeline-next-line-switch-to-another-model"))
         }
-        TurnFailure::ProviderUnavailable => plain("Retry in a moment."),
-        TurnFailure::ModelUnavailable => plain("Switch to another model, then retry."),
-        TurnFailure::ContextFull => plain("Shorten the prompt, or start a new Session."),
+        TurnFailure::ContextFull => plain(tr("chat-timeline-next-line-shorten-the-prompt-or")),
         TurnFailure::LimitReached { .. } => {
-            plain("Continue picks up where it stopped, or edit the prompt.")
+            plain(tr("chat-timeline-next-line-continue-picks-up-where"))
         }
         TurnFailure::Cancelled { .. } => {
-            plain("Continue carries on, or retry sends the prompt again.")
+            plain(tr("chat-timeline-next-line-continue-carries-on-or"))
         }
         TurnFailure::NotSignedIn => match agent {
-            Some(HarnessId::Pi) => plain("Run pi in a terminal, type /login, then retry."),
-            _ => plain("Sign in, then retry."),
+            Some(HarnessId::Pi) => plain(tr("chat-timeline-next-line-run-pi-in-a")),
+            _ => plain(tr("chat-timeline-next-line-sign-in-then-retry")),
         },
     }
 }
 
 /// The Continue at reset switch's tooltip.
-pub(crate) const CONTINUE_AT_RESET_TIP: &str = "Sends Continue by itself half a minute after the limit resets. Sending anything first turns it off.";
+pub(crate) const CONTINUE_AT_RESET_TIP: Msg = msg("chat-timeline-continue-at-reset-tip");
 
 /// A recovery's button.
-pub(crate) const fn recovery(recovery: Recovery) -> &'static str {
+pub(crate) fn recovery(recovery: Recovery) -> &'static str {
     match recovery {
-        Recovery::Continue => super::composer::CONTINUE,
-        Recovery::Retry => "Retry",
-        Recovery::EditPrompt => "Edit prompt",
-        Recovery::ChangePermissionMode => "Change permission mode",
-        Recovery::SignIn => "Sign in",
-        Recovery::SwitchModel => "Switch model",
-        Recovery::NewSession => "New Session",
-        Recovery::StatusPage => "Open status page",
-        Recovery::OpenDiagnostics => "Open diagnostics",
-        Recovery::OpenSetup => "Open Setup",
-        Recovery::OpenConnectors => "Open Connectors",
-        Recovery::Restart => "Restart",
-        Recovery::TurnOffPlanMode => "Turn Plan Mode off",
-        Recovery::TurnOffAfk => "Turn AFK off",
+        Recovery::Continue => super::composer::CONTINUE.get(),
+        Recovery::Retry => tr("chat-timeline-recovery-retry"),
+        Recovery::EditPrompt => tr("chat-timeline-recovery-edit-prompt"),
+        Recovery::ChangePermissionMode => tr("chat-timeline-recovery-change-permission-mode"),
+        Recovery::SignIn => tr("chat-timeline-recovery-sign-in"),
+        Recovery::SwitchModel => tr("chat-timeline-recovery-switch-model"),
+        Recovery::NewSession => tr("chat-timeline-recovery-new-session"),
+        Recovery::StatusPage => tr("chat-timeline-recovery-open-status-page"),
+        Recovery::OpenDiagnostics => tr("chat-timeline-recovery-open-diagnostics"),
+        Recovery::OpenSetup => tr("chat-timeline-recovery-open-setup"),
+        Recovery::OpenConnectors => tr("chat-timeline-recovery-open-connectors"),
+        Recovery::Restart => tr("chat-timeline-recovery-restart"),
+        Recovery::TurnOffPlanMode => tr("chat-timeline-recovery-turn-plan-mode-off"),
+        Recovery::TurnOffAfk => tr("chat-timeline-recovery-turn-afk-off"),
     }
 }
 
 /// A tool call the daemon refused without asking, and why.
 pub(crate) fn refused(tool: &str, reason: RefuseReason) -> String {
-    let why = match reason {
-        RefuseReason::ReadOnly => "this Workspace is Read only",
-        RefuseReason::PlanMode => "Plan Mode was on, and it only reads",
-        RefuseReason::Unvouched => "Ensemblr can't vouch for this tool",
-        RefuseReason::Afk => "AFK was on, so nothing could wait for you",
-        RefuseReason::AfkHistory => "AFK was on, and this merges or rewrites history",
-        RefuseReason::ComputeQueue => "heavy commands run through the Compute queue",
-        RefuseReason::LinkedDirectory => "linked directories are read only",
-        RefuseReason::OtherWorktree => "a child worktree's agent writes only in its own worktree",
-        RefuseReason::NotPlanning => "Plan Mode is off",
-        RefuseReason::PlanEnter => "only you turn Plan Mode on",
-        RefuseReason::Descendant => "only the main agent submits plans or asks you",
-        RefuseReason::Unreachable => "Ensemblr couldn't check it",
-        RefuseReason::ConnectorOff => "you turned its Connector off for this Session",
-        RefuseReason::Unanswered => "nobody answered in time",
-    };
-    format!("{tool} was refused: {why}.")
+    match reason {
+        RefuseReason::ReadOnly => {
+            tr_with("chat-timeline-refused-read-only", &[("tool", tool.into())])
+        }
+        RefuseReason::PlanMode => {
+            tr_with("chat-timeline-refused-plan-mode", &[("tool", tool.into())])
+        }
+        RefuseReason::Unvouched => {
+            tr_with("chat-timeline-refused-unvouched", &[("tool", tool.into())])
+        }
+        RefuseReason::Afk => tr_with("chat-timeline-refused-afk", &[("tool", tool.into())]),
+        RefuseReason::AfkHistory => tr_with(
+            "chat-timeline-refused-afk-history",
+            &[("tool", tool.into())],
+        ),
+        RefuseReason::ComputeQueue => tr_with(
+            "chat-timeline-refused-compute-queue",
+            &[("tool", tool.into())],
+        ),
+        RefuseReason::LinkedDirectory => tr_with(
+            "chat-timeline-refused-linked-directory",
+            &[("tool", tool.into())],
+        ),
+        RefuseReason::OtherWorktree => tr_with(
+            "chat-timeline-refused-other-worktree",
+            &[("tool", tool.into())],
+        ),
+        RefuseReason::NotPlanning => tr_with(
+            "chat-timeline-refused-not-planning",
+            &[("tool", tool.into())],
+        ),
+        RefuseReason::PlanEnter => {
+            tr_with("chat-timeline-refused-plan-enter", &[("tool", tool.into())])
+        }
+        RefuseReason::Descendant => {
+            tr_with("chat-timeline-refused-descendant", &[("tool", tool.into())])
+        }
+        RefuseReason::Unreachable => tr_with(
+            "chat-timeline-refused-unreachable",
+            &[("tool", tool.into())],
+        ),
+        RefuseReason::ConnectorOff => tr_with(
+            "chat-timeline-refused-connector-off",
+            &[("tool", tool.into())],
+        ),
+        RefuseReason::Unanswered => {
+            tr_with("chat-timeline-refused-unanswered", &[("tool", tool.into())])
+        }
+    }
 }
 
 /// The rule that refused a tool, as the Details of its row name it.
 pub(crate) fn refused_rule(reason: RefuseReason) -> String {
     let rule = match reason {
-        RefuseReason::ReadOnly => "Permission mode: Read only",
-        RefuseReason::PlanMode => "Plan Mode was on for this Session",
-        RefuseReason::Unvouched => "Tool not vouched for by Ensemblr",
-        RefuseReason::Afk => "AFK was on for this Session",
-        RefuseReason::AfkHistory => "AFK refuses merges and history rewrites",
-        RefuseReason::ComputeQueue => "Heavy commands go through the Compute queue",
-        RefuseReason::LinkedDirectory => "Linked directories are read only",
-        RefuseReason::OtherWorktree => "A child worktree's agent writes only in its own worktree",
-        RefuseReason::NotPlanning => "Plan Mode is off: plans can't be submitted",
-        RefuseReason::PlanEnter => "Only the user turns Plan Mode on",
-        RefuseReason::Descendant => "Only the main agent submits plans or asks the user",
-        RefuseReason::Unreachable => "The daemon couldn't check the call",
-        RefuseReason::ConnectorOff => "The tool's Connector is off for this Session",
-        RefuseReason::Unanswered => "The approval timed out",
+        RefuseReason::ReadOnly => tr("chat-timeline-rule-read-only"),
+        RefuseReason::PlanMode => tr("chat-timeline-rule-plan-mode"),
+        RefuseReason::Unvouched => tr("chat-timeline-rule-unvouched"),
+        RefuseReason::Afk => tr("chat-timeline-rule-afk"),
+        RefuseReason::AfkHistory => tr("chat-timeline-rule-afk-history"),
+        RefuseReason::ComputeQueue => tr("chat-timeline-rule-compute-queue"),
+        RefuseReason::LinkedDirectory => tr("chat-timeline-rule-linked-directory"),
+        RefuseReason::OtherWorktree => tr("chat-timeline-rule-other-worktree"),
+        RefuseReason::NotPlanning => tr("chat-timeline-rule-not-planning"),
+        RefuseReason::PlanEnter => tr("chat-timeline-rule-plan-enter"),
+        RefuseReason::Descendant => tr("chat-timeline-rule-descendant"),
+        RefuseReason::Unreachable => tr("chat-timeline-rule-unreachable"),
+        RefuseReason::ConnectorOff => tr("chat-timeline-rule-connector-off"),
+        RefuseReason::Unanswered => tr("chat-timeline-rule-unanswered"),
     };
-    format!("Rule: {rule}")
+    tr_with("chat-timeline-rule", &[("rule", rule.into())])
 }
 
 /// The Continue button's label while a Continue at reset is armed.
-pub(crate) const CONTINUE_NOW: &str = "Continue now";
+pub(crate) const CONTINUE_NOW: Msg = msg("chat-timeline-continue-now");
 
 /// The empty tab's first line.
 pub(crate) fn new_chat(agent: HarnessId) -> String {
-    format!("New chat with {}", harness(agent))
+    tr_with(
+        "chat-timeline-new-chat",
+        &[("agent", harness(agent).into())],
+    )
 }
 
 /// The empty tab's second line, before the branch it works on.
-pub(crate) const WORKS_ON: &str = "Works on branch";
+pub(crate) const WORKS_ON: Msg = msg("chat-timeline-works-on");
 
 /// The empty tab when no Harness can take a message.
-pub(crate) const NO_AGENT: &str = "No agent is ready: install one and sign in.";
+pub(crate) const NO_AGENT: Msg = msg("chat-timeline-no-agent");
 
 /// The approval card's title.
 pub(crate) fn wants_to_use(agent: Option<HarnessId>, tool: &str) -> String {
-    format!("{} wants to use {tool}", agent_name(agent))
+    tr_with(
+        "chat-timeline-wants-to-use",
+        &[("agent", agent_name(agent).into()), ("tool", tool.into())],
+    )
 }
 
 /// Why the user is asked.
-pub(crate) const fn why(reason: AskReason) -> &'static str {
+pub(crate) fn why(reason: AskReason) -> &'static str {
     match reason {
-        AskReason::ApprovalRequired => "This Workspace asks before a tool writes.",
-        AskReason::OutsideWorkspace => "It would write outside the Workspace.",
-        AskReason::ConnectorAskFirst => "You set this Connector to Ask first.",
+        AskReason::ApprovalRequired => tr("chat-timeline-why-this-workspace-asks-before"),
+        AskReason::OutsideWorkspace => tr("chat-timeline-why-it-would-write-outside"),
+        AskReason::ConnectorAskFirst => tr("chat-timeline-why-you-set-this-connector"),
     }
 }
 
 /// Which of the waiting requests or Questions shows: "1 of 3".
 pub(crate) fn position(index: usize, of: usize) -> String {
-    format!("{} of {of}", index + 1)
+    tr_with(
+        "chat-timeline-position",
+        &[("index", (index + 1).into()), ("of", of.into())],
+    )
 }
 
 /// The approval card's buttons.
-pub(crate) const ALLOW: &str = "Allow";
-pub(crate) const ALLOW_FOR_SESSION: &str = "Allow for this Session";
-pub(crate) const DENY: &str = "Deny";
+pub(crate) const ALLOW: Msg = msg("chat-timeline-allow");
+pub(crate) const ALLOW_FOR_SESSION: Msg = msg("chat-timeline-allow-for-session");
+pub(crate) const DENY: Msg = msg("chat-timeline-deny");
 
 /// The question card's title with one Question.
 pub(crate) fn has_a_question(agent: Option<HarnessId>) -> String {
-    format!("{} has a question", agent_name(agent))
+    tr_with(
+        "chat-timeline-has-a-question",
+        &[("agent", agent_name(agent).into())],
+    )
 }
 
 /// Under a Question that takes several options.
-pub(crate) const PICK_SEVERAL: &str = "Pick as many as you like";
+pub(crate) const PICK_SEVERAL: Msg = msg("chat-timeline-pick-several");
 /// The field under the options.
-pub(crate) const SOMETHING_ELSE: &str = "Something else…";
+pub(crate) const SOMETHING_ELSE: Msg = msg("chat-timeline-something-else");
 /// The note's field.
 pub(crate) fn note_for(agent: Option<HarnessId>) -> String {
     match agent {
-        Some(agent) => format!("A note for {}…", harness(agent)),
-        None => "A note for the agent…".to_owned(),
+        Some(agent) => tr_with(
+            "chat-timeline-note-for",
+            &[("agent", harness(agent).into())],
+        ),
+        None => tr("chat-timeline-note-for-agent").to_owned(),
     }
 }
 /// Opens the note.
-pub(crate) const ADD_NOTE: &str = "Add a note";
+pub(crate) const ADD_NOTE: Msg = msg("chat-timeline-add-note");
 /// The question card's buttons.
-pub(crate) const DECLINE: &str = "Decline";
-pub(crate) const BACK: &str = "Back";
+pub(crate) const DECLINE: Msg = msg("chat-timeline-decline");
+pub(crate) const BACK: Msg = msg("chat-timeline-back");
 /// The last step's tab.
-pub(crate) const REVIEW: &str = "Review";
+pub(crate) const REVIEW: Msg = msg("chat-timeline-review");
 
 /// A Question's step whose header is too long for a tab: "Question 2".
 pub(crate) fn step_title(index: usize) -> String {
-    format!("Question {}", index + 1)
+    tr_with(
+        "chat-timeline-step-title",
+        &[("number", (index + 1).into())],
+    )
 }
 /// After a first Esc.
-pub(crate) const ESC_AGAIN: &str = "Press Esc again to decline";
+pub(crate) const ESC_AGAIN: Msg = msg("chat-timeline-esc-again");
 /// The answers didn't reach the agent.
-pub(crate) const NOT_SENT: &str = "Couldn't send your answers. Try again.";
+pub(crate) const NOT_SENT: Msg = msg("chat-timeline-not-sent");
 /// An approval's answer didn't reach the agent.
-pub(crate) const APPROVAL_NOT_SENT: &str = "Couldn't send your answer. Choose again.";
+pub(crate) const APPROVAL_NOT_SENT: Msg = msg("chat-timeline-approval-not-sent");
 
 /// What the button that goes on says.
-pub(crate) const fn next(step: Next) -> &'static str {
+pub(crate) fn next(step: Next) -> &'static str {
     match step {
-        Next::Question => "Next",
-        Next::Review => "Review",
-        Next::SendOne => "Send answer",
-        Next::SendAll => "Send answers",
+        Next::Question => tr("chat-timeline-next-next"),
+        Next::Review => tr("chat-timeline-next-review"),
+        Next::SendOne => tr("chat-timeline-next-send-answer"),
+        Next::SendAll => tr("chat-timeline-next-send-answers"),
     }
 }
 
@@ -528,24 +635,78 @@ pub(crate) enum Next {
 /// The review's progress: "2 of 3 answered", or every one.
 pub(crate) fn answered_count(answered: usize, of: usize) -> String {
     if answered == of {
-        "All answered".to_owned()
+        tr("chat-timeline-all-answered").to_owned()
     } else {
-        format!("{answered} of {of} answered")
+        tr_with(
+            "chat-timeline-answered-count",
+            &[("answered", answered.into()), ("of", of.into())],
+        )
     }
 }
 
 /// The two key hints under a Question: how to choose, and where Enter goes.
 pub(crate) fn choose_hint(choices: usize, several: bool) -> (String, &'static str) {
-    let keys = format!("↑↓ 1-{}", choices.min(9));
-    (keys, if several { "toggle" } else { "choose" })
+    let keys = tr_with(
+        "chat-timeline-choose-keys",
+        &[("max", choices.min(9).into())],
+    );
+    (
+        keys,
+        if several {
+            tr("chat-timeline-choose-toggle")
+        } else {
+            tr("chat-timeline-choose-choose")
+        },
+    )
 }
 
 /// What Enter does, in a key hint.
-pub(crate) const fn enter_hint(step: Next) -> &'static str {
+pub(crate) fn enter_hint(step: Next) -> &'static str {
     match step {
-        Next::Question => "next",
-        Next::Review => "review",
-        Next::SendOne | Next::SendAll => "send",
+        Next::Question => tr("chat-timeline-enter-hint-next"),
+        Next::Review => tr("chat-timeline-enter-hint-review"),
+        Next::SendOne | Next::SendAll => tr("chat-timeline-enter-hint-send"),
+    }
+}
+
+/// A search call's target: its `pattern` and the `path` it looked in.
+pub(crate) fn grep_in(pattern: &str, path: &str) -> String {
+    tr_with(
+        "chat-timeline-grep-in",
+        &[("pattern", pattern.into()), ("path", path.into())],
+    )
+}
+
+/// A long tool input cut short: the `kept` lines and how many `more` there are.
+pub(crate) fn input_more_lines(kept: &str, more: usize) -> String {
+    format!(
+        "{kept}\n{}",
+        tr_with("chat-timeline-input-more-lines", &[("count", more.into())])
+    )
+}
+
+/// A call row's sentence when it failed without saying why: its `verb`.
+pub(crate) fn verb_failed(verb: &str) -> String {
+    tr_with("chat-timeline-verb-failed", &[("verb", verb.into())])
+}
+
+/// A background task row's tooltip: the task's `id`.
+pub(crate) fn task_tip(id: &str) -> String {
+    tr_with("chat-timeline-task-tip", &[("id", id.into())])
+}
+
+/// Why a worktree merge was refused, from the daemon's refusal `code`, or
+/// its own `reason` when the code is unknown.
+pub(crate) fn worktree_why<'a>(code: Option<&str>, reason: Option<&'a str>) -> &'a str {
+    match code {
+        Some("conflicts") => tr("chat-timeline-worktree-why-conflicts"),
+        Some("child_dirty") => tr("chat-timeline-worktree-why-child-dirty"),
+        Some("root_dirty") => tr("chat-timeline-worktree-why-root-dirty"),
+        Some("child_busy") => tr("chat-timeline-worktree-why-child-busy"),
+        Some("nothing_to_merge") => tr("chat-timeline-worktree-why-nothing-to-merge"),
+        Some("git_too_old") => tr("chat-timeline-worktree-why-git-too-old"),
+        Some("not_live") => tr("chat-timeline-worktree-why-not-live"),
+        _ => reason.unwrap_or(tr("chat-timeline-worktree-why-failed")),
     }
 }
 

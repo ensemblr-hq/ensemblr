@@ -259,11 +259,14 @@ fn the_worst_tooltip_fits_the_eight_lines_a_tooltip_shows() {
 fn a_terminal_needs_a_folder_and_a_reveal_a_local_one() {
     let local = (PathBuf::from("/w"), true);
     let remote = (PathBuf::from("/w"), false);
-    assert_eq!(unavailable(Act::Terminal, None), Some(words::NO_FOLDER));
-    assert_eq!(unavailable(Act::Reveal, None), Some(words::NO_FOLDER));
+    assert_eq!(
+        unavailable(Act::Terminal, None),
+        Some(words::NO_FOLDER.get())
+    );
+    assert_eq!(unavailable(Act::Reveal, None), Some(words::NO_FOLDER.get()));
     assert_eq!(
         unavailable(Act::Reveal, Some(&remote)),
-        Some(words::FOLDER_ELSEWHERE)
+        Some(words::FOLDER_ELSEWHERE.get())
     );
     assert_eq!(unavailable(Act::Terminal, Some(&remote)), None);
     assert_eq!(unavailable(Act::Reveal, Some(&local)), None);

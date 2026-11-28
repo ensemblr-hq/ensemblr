@@ -3,149 +3,152 @@
 //! preview.
 
 use ensemblr_client::ConflictKind;
+use ensemblr_lang::Msg;
 
 use crate::strings::chat::composer::thousands;
+use crate::strings::{msg, tr, tr_with};
 
 /// The toolbar's toggles.
-pub(crate) const UNIFIED: &str = "Unified";
+pub(crate) const UNIFIED: Msg = msg("review-surface-unified");
 /// Side by side.
-pub(crate) const SPLIT: &str = "Split";
+pub(crate) const SPLIT: Msg = msg("review-surface-split");
 /// Why split is off.
-pub(crate) const SPLIT_NARROW: &str =
-    "Split needs 900 px of width. Widen the window or close a panel.";
+pub(crate) const SPLIT_NARROW: Msg = msg("review-surface-split-narrow");
 /// The wrap toggle's tooltip: long lines wrap.
-pub(crate) const WRAP: &str = "Wrap long lines";
+pub(crate) const WRAP: Msg = msg("review-surface-wrap");
 /// The hidden characters toggle's tooltip.
-pub(crate) const HIDDEN: &str = "Show hidden characters";
+pub(crate) const HIDDEN: Msg = msg("review-surface-hidden");
 /// The whole file toggle's tooltip: the whole file around the changes.
-pub(crate) const WHOLE: &str = "Show the whole file";
+pub(crate) const WHOLE: Msg = msg("review-surface-whole");
 /// The file is viewed.
-pub(crate) const VIEWED: &str = "Viewed";
+pub(crate) const VIEWED: Msg = msg("review-surface-viewed");
 /// The menu that holds wrap, hidden characters and whole file on a narrow
 /// surface.
-pub(crate) const VIEW: &str = "View";
+pub(crate) const VIEW: Msg = msg("review-surface-view");
 /// Its items, in Title Case as menu items are.
-pub(crate) const MENU_WRAP: &str = "Wrap Lines";
+pub(crate) const MENU_WRAP: Msg = msg("review-surface-menu-wrap");
 /// Hidden characters, in the View menu.
-pub(crate) const MENU_HIDDEN: &str = "Show Hidden Characters";
+pub(crate) const MENU_HIDDEN: Msg = msg("review-surface-menu-hidden");
 /// The whole file, in the View menu.
-pub(crate) const MENU_WHOLE: &str = "Show Whole File";
+pub(crate) const MENU_WHOLE: Msg = msg("review-surface-menu-whole");
 /// A Markdown file's source.
-pub(crate) const SOURCE: &str = "Source";
+pub(crate) const SOURCE: Msg = msg("review-surface-source");
 /// A Markdown file's preview.
-pub(crate) const PREVIEW: &str = "Preview";
+pub(crate) const PREVIEW: Msg = msg("review-surface-preview");
 
 /// A file outside the worktree: read-only.
-pub(crate) const OUTSIDE: &str = "Outside Workspace";
+pub(crate) const OUTSIDE: Msg = msg("review-surface-outside");
 
 /// A side over the display limit.
 pub(crate) fn truncated(lines: u32) -> String {
-    format!(
-        "Showing the first 20,000 of {} lines; the rest is too big to show here.",
-        thousands(u64::from(lines))
+    tr_with(
+        "review-surface-truncated",
+        &[("lines", thousands(u64::from(lines)).into())],
     )
 }
 
 /// A binary file.
 pub(crate) fn binary(old: Option<String>, new: Option<String>) -> String {
     match (old, new) {
-        (Some(old), Some(new)) => format!("Binary file: {old} before, {new} after."),
-        (None, Some(new)) => format!("Binary file, {new}."),
-        (Some(old), None) => format!("Binary file, {old}, deleted."),
-        (None, None) => "Binary file.".to_owned(),
+        (Some(old), Some(new)) => tr_with(
+            "review-surface-binary-changed",
+            &[("old", old.into()), ("new", new.into())],
+        ),
+        (None, Some(new)) => tr_with("review-surface-binary-added", &[("size", new.into())]),
+        (Some(old), None) => tr_with("review-surface-binary-deleted", &[("size", old.into())]),
+        (None, None) => tr("review-surface-binary").to_owned(),
     }
 }
 
 /// A gap's buttons.
-pub(crate) const GAP_UP: &str = "\u{2191} 20";
+pub(crate) const GAP_UP: Msg = msg("review-surface-gap-up");
 /// From its bottom.
-pub(crate) const GAP_DOWN: &str = "\u{2193} 20";
+pub(crate) const GAP_DOWN: Msg = msg("review-surface-gap-down");
 
 /// All of a gap.
 pub(crate) fn gap_all(lines: u32) -> String {
     if lines == 1 {
-        "Show 1 hidden line".to_owned()
+        tr("review-surface-gap-all-one").to_owned()
     } else {
-        format!("Show {} hidden lines", thousands(u64::from(lines)))
+        tr_with(
+            "review-surface-gap-all",
+            &[("lines", thousands(u64::from(lines)).into())],
+        )
     }
 }
 
 /// The document is on its way.
-pub(crate) const LOADING: &str = "Opening…";
+pub(crate) const LOADING: Msg = msg("review-surface-loading");
 /// Nothing changed in it.
-pub(crate) const NO_DIFF: &str = "No changes in this file.";
+pub(crate) const NO_DIFF: Msg = msg("review-surface-no-diff");
 /// An empty file.
-pub(crate) const EMPTY_FILE: &str = "This file is empty.";
+pub(crate) const EMPTY_FILE: Msg = msg("review-surface-empty-file");
 
 /// The composer.
-pub(crate) const COMPOSER_PLACEHOLDER: &str = "Leave a comment";
+pub(crate) const COMPOSER_PLACEHOLDER: Msg = msg("review-surface-composer-placeholder");
 /// Its send button.
-pub(crate) const POST: &str = "Comment";
+pub(crate) const POST: Msg = msg("review-surface-post");
 /// Its cancel button.
-pub(crate) const CANCEL: &str = "Cancel";
+pub(crate) const CANCEL: Msg = msg("review-surface-cancel");
 /// While it sends.
-pub(crate) const POSTING: &str = "Posting…";
+pub(crate) const POSTING: Msg = msg("review-surface-posting");
 /// A comment on the whole file.
-pub(crate) const ON_FILE: &str = "On this file";
+pub(crate) const ON_FILE: Msg = msg("review-surface-on-file");
 
 /// A thread's actions.
-pub(crate) const RESOLVE: &str = "Resolve";
+pub(crate) const RESOLVE: Msg = msg("review-surface-resolve");
 /// Open it again.
-pub(crate) const REOPEN: &str = "Reopen";
+pub(crate) const REOPEN: Msg = msg("review-surface-reopen");
 /// Answer it.
-pub(crate) const REPLY: &str = "Reply";
+pub(crate) const REPLY: Msg = msg("review-surface-reply");
 /// The reply field, empty.
-pub(crate) const REPLY_PLACEHOLDER: &str = "Write a reply…";
+pub(crate) const REPLY_PLACEHOLDER: Msg = msg("review-surface-reply-placeholder");
 /// The reply dialog's title, naming whom it answers: `author` as a
 /// thread names them, "You" for the user's own comment.
 pub(crate) fn reply_to(author: &str) -> String {
-    if author == "You" {
-        "Reply to your comment".to_owned()
+    if author == tr("review-checks-author-you") {
+        tr("review-surface-reply-to-you").to_owned()
     } else {
-        format!("Reply to {author}")
+        tr_with("review-surface-reply-to", &[("author", author.into())])
     }
 }
 /// To the chat.
-pub(crate) const TO_CHAT: &str = "Add to chat";
+pub(crate) const TO_CHAT: Msg = msg("review-surface-to-chat");
 /// The file's diff, from a thread.
-pub(crate) const OPEN_DIFF: &str = "Open diff";
+pub(crate) const OPEN_DIFF: Msg = msg("review-surface-open-diff");
 /// Gone.
-pub(crate) const DELETE: &str = "Delete";
+pub(crate) const DELETE: Msg = msg("review-surface-delete");
 /// On GitHub.
-pub(crate) const ON_GITHUB: &str = "Open on GitHub";
+pub(crate) const ON_GITHUB: Msg = msg("review-surface-on-github");
 /// A resolved thread, collapsed.
 pub(crate) fn resolved(by: &str) -> String {
-    format!("Resolved by {by}")
+    tr_with("review-surface-resolved-by", &[("by", by.into())])
 }
 
 /// The row menu's copy items.
-pub(crate) const COPY_LINE: &str = "Copy Line";
+pub(crate) const COPY_LINE: Msg = msg("review-surface-copy-line");
 /// The whole hunk.
-pub(crate) const COPY_HUNK: &str = "Copy Hunk";
+pub(crate) const COPY_HUNK: Msg = msg("review-surface-copy-hunk");
 /// A comment on the line.
-pub(crate) const COMMENT_HERE: &str = "Comment on Line";
+pub(crate) const COMMENT_HERE: Msg = msg("review-surface-comment-here");
 
 /// The conflict view's line, side by side when `split`, else one above the
 /// other.
-pub(crate) const fn conflict(kind: ConflictKind, split: bool) -> &'static str {
+pub(crate) fn conflict(kind: ConflictKind, split: bool) -> &'static str {
     match (kind, split) {
-        (ConflictKind::InProgress, true) => "Unmerged: ours on the left, theirs on the right.",
-        (ConflictKind::InProgress, false) => "Unmerged: ours first, then theirs.",
-        (ConflictKind::AgainstBase, true) => {
-            "Would conflict with the base: this branch on the left, the base on the right."
-        }
-        (ConflictKind::AgainstBase, false) => {
-            "Would conflict with the base: this branch first, then the base."
-        }
+        (ConflictKind::InProgress, true) => tr("review-surface-conflict-in-progress-split"),
+        (ConflictKind::InProgress, false) => tr("review-surface-conflict-in-progress"),
+        (ConflictKind::AgainstBase, true) => tr("review-surface-conflict-against-base-split"),
+        (ConflictKind::AgainstBase, false) => tr("review-surface-conflict-against-base"),
     }
 }
 /// Its one action.
-pub(crate) const ASK_AGENT: &str = "Ask the agent to resolve";
+pub(crate) const ASK_AGENT: Msg = msg("review-surface-ask-agent");
 
 /// A dialog that couldn't load: closes it.
-pub(crate) const CLOSE: &str = "Close";
+pub(crate) const CLOSE: Msg = msg("review-surface-close");
 /// A dialog that couldn't load: asks again.
-pub(crate) const TRY_AGAIN: &str = "Try again";
+pub(crate) const TRY_AGAIN: Msg = msg("review-surface-try-again");
 
 #[cfg(test)]
 mod tests {

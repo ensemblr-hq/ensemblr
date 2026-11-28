@@ -5,7 +5,10 @@
 
 use std::path::{Path, PathBuf};
 
+use ensemblr_lang::Msg;
+
 use crate::model::network::shown_path;
+use crate::words::{msg, tr, tr_with};
 
 /// The name of the file a Skill is, which an agent writes in its Scratch
 /// for the user to add.
@@ -26,23 +29,19 @@ the job.
 ";
 
 /// What the section opens with.
-pub(crate) const INTRO: &str = "Skills are instructions every agent loads when the job fits: \
-    Claude Code, Codex and Pi. They sync to your other Machines. Below Full access, a Task leaves \
-    new Skills in its Scratch for you to add.";
+pub(crate) const INTRO: Msg = msg("settings-m-skills-intro");
 
 /// What the Concierge Skills' section says under its title.
-pub(crate) const CONCIERGE_LINE: &str =
-    "New Tasks get the ones that are on, next to each agent's own.";
+pub(crate) const CONCIERGE_LINE: Msg = msg("settings-m-skills-concierge-line");
 
 /// What the list says when there are none.
-pub(crate) const NONE_YET: &str = "No Concierge Skills yet. Add one and every agent can use it.";
+pub(crate) const NONE_YET: Msg = msg("settings-m-skills-none-yet");
 
 /// What the agents' own skills section says under its title.
-pub(crate) const HARNESSES_LINE: &str = "Kept by the agents themselves, so Concierge only lists \
-    them. Add or remove them in the agent.";
+pub(crate) const HARNESSES_LINE: Msg = msg("settings-m-skills-harnesses-line");
 
 /// What an agent's list says when it holds none.
-pub(crate) const NO_OWN: &str = "No skills of its own yet.";
+pub(crate) const NO_OWN: Msg = msg("settings-m-skills-no-own");
 
 /// Whether the file at `path` is a Skill: `SKILL.md`, in any case.
 pub(crate) fn is_skill_file(path: &Path) -> bool {
@@ -54,19 +53,15 @@ pub(crate) fn is_skill_file(path: &Path) -> bool {
 /// what it takes with it.
 pub(crate) fn deleting(name: &str) -> (String, &'static str) {
     (
-        format!("Delete “{name}”?"),
-        "New Tasks stop getting it, on every Machine of your Account. This can't be undone.",
+        tr_with("settings-m-skills-delete-title", &[("name", name.into())]),
+        tr("settings-m-skills-delete-note"),
     )
 }
 
 /// `count` of a Harness's skills, as words: "No skills", "1 skill",
 /// "31 skills".
 pub(crate) fn counted(count: usize) -> String {
-    match count {
-        0 => "No skills".to_owned(),
-        1 => "1 skill".to_owned(),
-        _ => format!("{count} skills"),
-    }
+    tr_with("settings-m-skills-counted", &[("count", count.into())])
 }
 
 /// Where `harness` keeps its skills, `directories` as the daemon looked:
@@ -79,14 +74,26 @@ pub(crate) fn location(directories: &[PathBuf], home: Option<&Path>) -> Option<S
         .collect();
     match shown.as_slice() {
         [] => None,
-        [one] => Some(format!("Looks in {one}.")),
-        [first @ .., last] => Some(format!("Looks in {} and {last}.", first.join(", "))),
+        [one] => Some(tr_with(
+            "settings-m-skills-looks-in-one",
+            &[("directory", one.as_str().into())],
+        )),
+        [first @ .., last] => Some(tr_with(
+            "settings-m-skills-looks-in-many",
+            &[
+                ("first", first.join(", ").into()),
+                ("last", last.as_str().into()),
+            ],
+        )),
     }
 }
 
 /// The title of the editor: a new Skill, or the one being edited.
 pub(crate) fn editor_title(previous: Option<&str>) -> String {
-    previous.map_or_else(|| "New Skill".to_owned(), |name| format!("Edit {name}"))
+    previous.map_or_else(
+        || tr("settings-m-skills-new-title").to_owned(),
+        |name| tr_with("settings-m-skills-edit-title", &[("name", name.into())]),
+    )
 }
 
 #[cfg(test)]

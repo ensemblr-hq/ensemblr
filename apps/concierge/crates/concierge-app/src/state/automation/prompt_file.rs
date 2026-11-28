@@ -7,6 +7,7 @@
 //! in a row find the file the same, so a save caught halfway, as an editor
 //! that empties the file and then writes it can leave it, isn't.
 
+use ensemblr_lang::Msg;
 use std::fs::{self, DirBuilder, OpenOptions};
 use std::io::{self, Write as _};
 use std::os::unix::fs::{DirBuilderExt as _, OpenOptionsExt as _};
@@ -17,6 +18,8 @@ use gpui::{App, AppContext as _, Context, Task};
 
 use super::AutomationModel;
 use crate::model::automations::prompt_file::{file_name, file_text, prompt_of};
+use crate::state::app::failed;
+use crate::words::msg;
 
 /// How often the file is looked at for a save.
 pub(super) const POLL: Duration = Duration::from_millis(500);
@@ -31,15 +34,14 @@ pub(crate) fn directory() -> Option<PathBuf> {
 }
 
 /// What the editor says when there is nowhere to write the file.
-const NO_DIRECTORY: &str =
-    "Concierge can't find your cache directory, so it can't open the prompt in your editor.";
+const NO_DIRECTORY: Msg = msg("app-concierge-cant-find-your-cache-directory-so");
 
 /// How the editor's message starts when it couldn't write the file. A
 /// later write that works takes the message away.
-const NOT_OPENED: &str = "Couldn't open the prompt in your editor";
+const NOT_OPENED: Msg = msg("app-couldnt-open-the-prompt-in-your-editor");
 
 /// What the editor says once it took in a save from the user's editor.
-const TAKEN: &str = "Took in the prompt you saved in your editor. Save keeps it.";
+const TAKEN: Msg = msg("app-took-in-the-prompt-you-saved-in");
 
 /// When a file last changed and how long it was, to tell a save from a
 /// file nobody touched without reading it.
@@ -76,7 +78,7 @@ impl AutomationModel {
         cx: &mut Context<'_, Self>,
     ) {
         let Some(directory) = self.app.read(cx).prompt_directory().map(Path::to_path_buf) else {
-            self.error = Some(NO_DIRECTORY.to_owned());
+            self.error = Some(NO_DIRECTORY.to_string());
             cx.notify();
             return;
         };
@@ -107,14 +109,14 @@ impl AutomationModel {
                         if this
                             .error
                             .as_deref()
-                            .is_some_and(|error| error.starts_with(NOT_OPENED))
+                            .is_some_and(|error| error.starts_with(NOT_OPENED.get()))
                         {
                             this.error = None;
                         }
                     }
                     Err(error) => {
                         tracing::warn!(path = %path.display(), %error, "couldn't write the prompt's file");
-                        this.error = Some(format!("{NOT_OPENED}. Try again. ({error})"));
+                        this.error = Some(failed(&NOT_OPENED, &error));
                     }
                 }
                 cx.notify();
@@ -140,7 +142,7 @@ impl AutomationModel {
         }
         file.held.clone_from(&prompt);
         self.edit(|draft| draft.prompt = prompt, cx);
-        self.note = Some(TAKEN.to_owned());
+        self.note = Some(TAKEN.to_string());
     }
 }
 

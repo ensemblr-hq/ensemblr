@@ -100,7 +100,7 @@ pub(super) fn perform(app: &Entity<AppState>, start: Start, window: &mut Window,
             let picked = crate::state::folders::pick(
                 app,
                 own,
-                crate::state::folders::Pick::folder(words::OPEN_FOLDER_PROMPT),
+                crate::state::folders::Pick::folder(words::OPEN_FOLDER_PROMPT.get()),
                 window,
                 cx,
             );

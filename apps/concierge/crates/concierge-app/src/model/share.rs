@@ -7,6 +7,7 @@ use concierge_core::{MAX_SHARED_FILES, MAX_SHARED_TEXT, ProjectId, Share, TaskId
 
 use crate::model::projects::ProjectList;
 use crate::model::tasks::{TaskList, title};
+use crate::words::{tr, tr_with};
 
 /// The most Tasks the picker lists. Typing finds older ones.
 pub(crate) const MAX_TASK_ROWS: usize = 50;
@@ -102,51 +103,49 @@ pub(crate) fn project_after(
 /// What the preview's first line says the Share holds: "2 files and a
 /// link", "Text", "A link and text".
 pub(crate) fn headline(share: &Share) -> String {
-    let mut parts = Vec::new();
-    match share.files().len() {
-        0 => {}
-        1 => parts.push("a file".to_owned()),
-        count => parts.push(format!("{count} files")),
+    let counts = [
+        ("files", share.files().len().into()),
+        ("links", share.links().len().into()),
+    ];
+    match (
+        share.files().is_empty(),
+        share.links().is_empty(),
+        share.text().is_empty(),
+    ) {
+        (true, true, true) => tr("sharing-headline-nothing").to_owned(),
+        (false, true, true) => tr_with("sharing-headline-files", &counts),
+        (true, false, true) => tr_with("sharing-headline-links", &counts),
+        (true, true, false) => tr("sharing-headline-text").to_owned(),
+        (false, false, true) => tr_with("sharing-headline-files-links", &counts),
+        (false, true, false) => tr_with("sharing-headline-files-text", &counts),
+        (true, false, false) => tr_with("sharing-headline-links-text", &counts),
+        (false, false, false) => tr_with("sharing-headline-all", &counts),
     }
-    match share.links().len() {
-        0 => {}
-        1 => parts.push("a link".to_owned()),
-        count => parts.push(format!("{count} links")),
-    }
-    if !share.text().is_empty() {
-        parts.push("text".to_owned());
-    }
-    let joined = match parts.as_slice() {
-        [] => "Nothing".to_owned(),
-        [one] => one.clone(),
-        [rest @ .., last] => format!("{} and {last}", rest.join(", ")),
-    };
-    capitalized(&joined)
 }
 
 /// What the preview says was left out, if anything.
 pub(crate) fn left_out_note(share: &Share) -> Option<String> {
     let left_out = share.left_out();
     let mut notes = Vec::new();
-    match left_out.files {
-        0 => {}
-        1 => notes.push(format!(
-            "1 file was left out: a message takes {MAX_SHARED_FILES} files on this machine at most."
-        )),
-        count => notes.push(format!(
-            "{count} files were left out: a message takes {MAX_SHARED_FILES} files on this machine \
-             at most."
-        )),
+    if left_out.files > 0 {
+        notes.push(tr_with(
+            "sharing-left-out-files",
+            &[
+                ("count", left_out.files.into()),
+                ("max", MAX_SHARED_FILES.into()),
+            ],
+        ));
     }
-    match left_out.links {
-        0 => {}
-        1 => notes.push("1 link was left out.".to_owned()),
-        count => notes.push(format!("{count} links were left out.")),
+    if left_out.links > 0 {
+        notes.push(tr_with(
+            "sharing-left-out-links",
+            &[("count", left_out.links.into())],
+        ));
     }
     if left_out.text_cut {
-        notes.push(format!(
-            "The text was cut to its first {} KB.",
-            MAX_SHARED_TEXT / 1000
+        notes.push(tr_with(
+            "sharing-left-out-text",
+            &[("kb", (MAX_SHARED_TEXT / 1000).into())],
         ));
     }
     (!notes.is_empty()).then(|| notes.join(" "))
@@ -172,13 +171,6 @@ pub(crate) fn excerpt(text: &str) -> String {
     } else {
         shown
     }
-}
-
-fn capitalized(text: &str) -> String {
-    let mut chars = text.chars();
-    chars.next().map_or_else(String::new, |first| {
-        first.to_uppercase().chain(chars).collect()
-    })
 }
 
 #[cfg(test)]

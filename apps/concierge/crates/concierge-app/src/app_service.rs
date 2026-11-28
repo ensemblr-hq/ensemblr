@@ -13,6 +13,8 @@ mod macos;
 pub(crate) use macos::{SystemService, from_bundle};
 
 use crate::model::open_at_login::LOGIN_ITEMS;
+use crate::words::{msg, tr, tr_with};
+use ensemblr_lang::Msg;
 
 /// The daemon's launchd agent, by the name of the plist the app carries in
 /// `Contents/Library/LaunchAgents`, and `just daemon-start` installs in
@@ -54,21 +56,22 @@ impl Status {
 pub(crate) fn agent_refusal(code: Option<isize>, said: &str) -> String {
     match code {
         Some(LAUNCH_DENIED_BY_USER) => turned_off(),
-        Some(INVALID_SIGNATURE) => {
-            "macOS doesn't accept this copy's signature; reinstall Concierge".to_owned()
-        }
-        Some(JOB_PLIST_NOT_FOUND) => NOT_CARRIED.to_owned(),
-        Some(code) => format!("{said} (SMAppService error {code})"),
+        Some(INVALID_SIGNATURE) => tr("app-bad-signature").to_owned(),
+        Some(JOB_PLIST_NOT_FOUND) => NOT_CARRIED.to_string(),
+        Some(code) => tr_with(
+            "app-service-error",
+            &[("said", said.into()), ("code", code.to_string().into())],
+        ),
         None => said.to_owned(),
     }
 }
 
 /// Why the daemon can't start from an app without its agent.
-pub(crate) const NOT_CARRIED: &str = "this copy of Concierge is missing a part; reinstall it";
+pub(crate) const NOT_CARRIED: Msg = msg("app-missing-part");
 
 /// Why the daemon doesn't start while the user has its agent turned off.
 pub(crate) fn turned_off() -> String {
-    format!("Concierge isn't allowed to run in the background; turn it on in {LOGIN_ITEMS}")
+    tr_with("app-agent-turned-off", &[("where", LOGIN_ITEMS.into())])
 }
 
 /// `kSMErrorInvalidSignature`.

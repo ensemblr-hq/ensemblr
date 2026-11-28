@@ -26,6 +26,8 @@ use super::store;
 use crate::parts::Dense as _;
 use crate::state::Fill;
 use crate::type_ramp::TypeRamp as _;
+use crate::words::msg;
+use ensemblr_lang::Msg;
 
 /// The tallest a picture's preview is.
 pub(crate) const MAX_HEIGHT: f32 = 360.;
@@ -33,13 +35,13 @@ pub(crate) const MAX_HEIGHT: f32 = 360.;
 const THUMBNAIL: (f32, f32) = (128., 72.);
 
 /// What *Load image* says.
-pub const LOAD_IMAGE: &str = "Load image";
+pub const LOAD_IMAGE: Msg = msg("ui-markdown-picture-load-image");
 /// What a picture on its way says.
-const LOADING: &str = "Loading…";
+const LOADING: Msg = msg("ui-markdown-picture-loading");
 /// The play button's tooltip.
-const PLAY: &str = "Play in your video player";
+const PLAY: Msg = msg("ui-markdown-picture-play");
 /// A preview's tooltip.
-const OPEN_PICTURE: &str = "Open in your image viewer";
+const OPEN_PICTURE: Msg = msg("ui-markdown-picture-open");
 
 /// Draws the pictures, videos or link card `node` holds, asking `resolver`.
 pub(super) fn render(
@@ -167,7 +169,7 @@ fn picture(at: &Place, path: &Path, alt: &str, window: &mut Window, cx: &mut App
         loading_or_failed => {
             let reason = match &loading_or_failed {
                 Some(Err(error)) => bounded_image::reason(error),
-                _ => LOADING,
+                _ => LOADING.get(),
             };
             return placeholder(
                 at,

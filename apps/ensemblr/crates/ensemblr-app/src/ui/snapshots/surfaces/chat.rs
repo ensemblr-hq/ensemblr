@@ -167,7 +167,7 @@ fn problem(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
                 let _ = input.replace_range_with_token(end..end, token, window, cx);
             });
             composer.state().update(cx, |state, cx| {
-                state.show_problem(crate::strings::chat::composer::STILL_STORING, cx);
+                state.show_problem(crate::strings::chat::composer::STILL_STORING.get(), cx);
             });
         });
     })

@@ -8,6 +8,7 @@
 //! mark turns the brand's orange and the tooltip says how many Tasks wait.
 
 use ensemblr_desktop::tray::{self as desktop, TrayItem, TraySpec, TrayState};
+use ensemblr_lang::Msg;
 use gpui::App;
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender};
 use tokio::sync::watch;
@@ -15,6 +16,7 @@ use tokio::sync::watch;
 use crate::command::UiCommand;
 use crate::mark;
 use crate::runtime::Io;
+use crate::words::{msg, tr, tr_with};
 
 /// What the tray tells the app.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -31,23 +33,32 @@ pub(crate) enum TrayEvent {
 
 /// The icon's menu, top to bottom: each item's label and what it asks for,
 /// and `None` for a separator.
-const MENU: [Option<(&str, TrayEvent)>; 6] = [
-    Some(("Open Concierge", TrayEvent::Command(UiCommand::OpenMain))),
-    Some(("Quick panel", TrayEvent::Command(UiCommand::OpenQuickPanel))),
-    Some(("New Chat", TrayEvent::Command(UiCommand::NewChat))),
+const MENU: [Option<(Msg, TrayEvent)>; 6] = [
+    Some((
+        msg("app-tray-open"),
+        TrayEvent::Command(UiCommand::OpenMain),
+    )),
+    Some((
+        msg("app-tray-quick-panel"),
+        TrayEvent::Command(UiCommand::OpenQuickPanel),
+    )),
+    Some((
+        msg("app-tray-new-chat"),
+        TrayEvent::Command(UiCommand::NewChat),
+    )),
     None,
     Some((
-        "Settings\u{2026}",
+        msg("app-tray-settings"),
         TrayEvent::Command(UiCommand::OpenSettings),
     )),
-    Some(("Quit", TrayEvent::Quit)),
+    Some((msg("app-tray-quit"), TrayEvent::Quit)),
 ];
 
 /// What the icon is: the panel knows it as `concierge`.
 fn spec() -> TraySpec {
     TraySpec {
         id: "concierge",
-        title: "Concierge".to_owned(),
+        title: tr("app-tray-title").to_owned(),
         glyph: mark::cut_out,
         attention_rgb: ensemblr_ui::theme::ATTENTION_TRAY_RGB,
     }
@@ -58,8 +69,7 @@ fn spec() -> TraySpec {
 fn waiting_note(waiting: usize) -> Option<String> {
     match waiting {
         0 => None,
-        1 => Some("A Task needs you".to_owned()),
-        waiting => Some(format!("{waiting} Tasks need you")),
+        waiting => Some(tr_with("app-tray-waiting", &[("count", waiting.into())])),
     }
 }
 
@@ -71,7 +81,7 @@ fn state(waiting: usize) -> TrayState {
         .map(|(id, entry)| match entry {
             Some((label, _)) => TrayItem::Action {
                 id,
-                label: (*label).to_owned(),
+                label: label.get().to_owned(),
                 enabled: true,
             },
             None => TrayItem::Separator,
@@ -113,6 +123,19 @@ pub(crate) fn start(
     })
 }
 
+/// Puts what the icon shows while `waiting` Tasks wait into `shown`, if it
+/// differs from what shows now: after a count changes or the language does.
+fn show(shown: &watch::Sender<TrayState>, waiting: usize) {
+    let next = state(waiting);
+    shown.send_if_modified(|now| {
+        let changed = *now != next;
+        if changed {
+            *now = next;
+        }
+        changed
+    });
+}
+
 /// Keeps the icon showing how many Tasks wait, and hands on what it
 /// reports, until the app stops listening.
 async fn relay(
@@ -130,15 +153,9 @@ async fn relay(
                     following = false;
                     continue;
                 }
-                let next = state(*waiting.borrow_and_update());
-                shown.send_if_modified(|now| {
-                    let changed = *now != next;
-                    if changed {
-                        *now = next;
-                    }
-                    changed
-                });
+                show(&shown, *waiting.borrow_and_update());
             }
+            () = crate::language::changed() => show(&shown, *waiting.borrow()),
             report = reported.recv() => {
                 let Some(report) = report else { return };
                 if let Some(event) = event(report)
@@ -164,7 +181,11 @@ mod tests {
 
     #[test]
     fn the_menu_opens_the_app_and_ends_with_quit() {
-        let labels: Vec<&str> = MENU.iter().flatten().map(|(label, _)| *label).collect();
+        let labels: Vec<&str> = MENU
+            .iter()
+            .flatten()
+            .map(|(label, _)| label.get())
+            .collect();
         assert_eq!(
             labels,
             [
@@ -175,7 +196,10 @@ mod tests {
                 "Quit"
             ]
         );
-        assert_eq!(MENU.last(), Some(&Some(("Quit", TrayEvent::Quit))));
+        assert_eq!(
+            MENU.last(),
+            Some(&Some((msg("app-tray-quit"), TrayEvent::Quit)))
+        );
     }
 
     #[test]
@@ -188,7 +212,7 @@ mod tests {
             if let TrayItem::Action { id, label, .. } = item {
                 let (expected_label, expected) =
                     MENU[usize::try_from(*id).unwrap()].clone().unwrap();
-                assert_eq!(label, expected_label);
+                assert_eq!(label, expected_label.get());
                 assert_eq!(event(desktop::TrayEvent::Picked(*id)), Some(expected));
             }
         }

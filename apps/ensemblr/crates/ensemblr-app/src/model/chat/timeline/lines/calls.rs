@@ -402,7 +402,7 @@ fn grep_target(pattern: &str, path: &str) -> String {
     if path.is_empty() {
         pattern.to_owned()
     } else {
-        format!("{pattern} in {path}")
+        crate::strings::chat::timeline::grep_in(pattern, path)
     }
 }
 
@@ -453,7 +453,7 @@ pub(crate) fn input_text(tool: &str, input: &Value) -> String {
         return text;
     }
     let kept = lines.get(..INPUT_LINES).unwrap_or_default().join("\n");
-    format!("{kept}\n… {} more lines", lines.len() - INPUT_LINES)
+    crate::strings::chat::timeline::input_more_lines(&kept, lines.len() - INPUT_LINES)
 }
 
 /// The fields a line shows, read from input JSON still being written:

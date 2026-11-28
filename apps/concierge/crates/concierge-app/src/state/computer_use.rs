@@ -14,8 +14,9 @@ use tokio::sync::mpsc::UnboundedSender;
 
 use crate::model::computer_use::{ComputerUse, HostRequest};
 use crate::model::tasks;
-use crate::state::app::{AppState, NOT_CONNECTED};
+use crate::state::app::{AppState, NOT_CONNECTED, failed};
 use crate::state::task::retrying;
+use crate::words::tr;
 
 /// What holding the registration reports.
 #[derive(Debug)]
@@ -149,7 +150,7 @@ impl ComputerUseHost {
     /// Sends `request` on the runtime and takes in how it went.
     fn send(&mut self, request: HostRequest, cx: &mut Context<'_, Self>) {
         let Some(client) = self.app.read(cx).client().cloned() else {
-            self.settle(request, Err(NOT_CONNECTED.to_owned()));
+            self.settle(request, Err(NOT_CONNECTED.to_string()));
             cx.notify();
             return;
         };
@@ -192,23 +193,19 @@ impl ComputerUseHost {
                 self.model.answer_failed(
                     task,
                     &request,
-                    format!("Couldn't send your answer. Try again. ({error})"),
+                    failed(tr("app-couldnt-send-your-answer"), &error),
                 );
             }
             (HostRequest::Stop { task }, Err(error)) => {
-                self.model.stop_failed(
-                    task,
-                    format!("Couldn't stop Computer use. Try again. ({error})"),
-                );
+                self.model
+                    .stop_failed(task, failed(tr("app-couldnt-stop-computer-use"), &error));
             }
             // The daemon doesn't start a session it wasn't told is shown,
             // so the overlay goes away by itself.
             (HostRequest::OverlayShown { task }, Err(error)) => {
                 tracing::warn!(%error, "couldn't tell the daemon the overlay is shown");
-                self.model.failed(
-                    task,
-                    format!("Couldn't start Computer use. Try again. ({error})"),
-                );
+                self.model
+                    .failed(task, failed(tr("app-couldnt-start-computer-use"), &error));
             }
             (HostRequest::OverlayShown { .. } | HostRequest::Stop { .. }, Ok(())) => {}
         }
@@ -234,7 +231,7 @@ impl ComputerUseHost {
             .read(cx)
             .tasks()
             .get(task)
-            .map_or(tasks::UNTITLED, tasks::title)
+            .map_or(tasks::UNTITLED.get(), tasks::title)
             .to_owned()
     }
 }

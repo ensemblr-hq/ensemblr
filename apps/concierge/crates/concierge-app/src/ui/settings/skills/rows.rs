@@ -29,6 +29,7 @@ use crate::ui::harness_mark::harness_mark;
 use crate::ui::keyboard::Reach as _;
 use crate::ui::placement::open_move;
 use crate::ui::settings::parts::{group, note, note_with_code};
+use crate::words::{msg, tr_with};
 
 /// How many lines of its description a skill's row shows.
 const DESCRIPTION_LINES: usize = 2;
@@ -36,6 +37,10 @@ const DESCRIPTION_LINES: usize = 2;
 /// One Concierge Skill: its name and when to use it, then the switch that
 /// gives it to new Tasks, Edit and Delete…. While the editor is open the
 /// Edit button waits, so a click can't throw away what is typed in it.
+#[expect(
+    clippy::too_many_lines,
+    reason = "one row: its name, switch and buttons belong together"
+)]
 pub(super) fn concierge_row(
     skill: &ConciergeSkill,
     model: &Entity<SkillsModel>,
@@ -53,14 +58,22 @@ pub(super) fn concierge_row(
     let row_name = skill.name.clone();
     let accounts = state.accounts(cx);
     let offers_move = accounts.offers_choice();
-    let lives = offers_move.then(|| note(format!("In {}", accounts.name(skill.account)), cx));
+    let lives = offers_move.then(|| {
+        note(
+            tr_with(
+                "settings-skills-in-account",
+                &[("account", accounts.name(skill.account).clone().into())],
+            ),
+            cx,
+        )
+    });
     let (move_app, moved, from) = (state.app().clone(), skill.name.clone(), skill.account);
     let move_button = offers_move.then(|| {
         Button::new(SharedString::from(format!("move-skill-{}", skill.name)))
             .dense()
             .ghost()
             .icon(Lucide::ArrowRightLeft)
-            .tip("Move to Account…")
+            .tip(msg("settings-skills-move"))
             .on_click(move |_, window, cx| {
                 open_move(
                     move_app.clone(),
@@ -116,7 +129,7 @@ pub(super) fn concierge_row(
                         .dense()
                         .ghost()
                         .icon(Lucide::Pencil)
-                        .tip("Edit")
+                        .tip(msg("settings-skills-edit"))
                         .disabled(editing)
                         .on_click(move |_, _, cx| {
                             edit_model.update(cx, |model, cx| model.begin_edit(&edited, cx));
@@ -128,7 +141,7 @@ pub(super) fn concierge_row(
                         .dense()
                         .ghost()
                         .icon(Lucide::Trash)
-                        .tip("Delete…")
+                        .tip(msg("settings-skills-delete"))
                         .disabled(deleting)
                         .on_click(move |_, window, cx| {
                             confirm_delete(deleted.clone(), delete_model.clone(), window, cx);

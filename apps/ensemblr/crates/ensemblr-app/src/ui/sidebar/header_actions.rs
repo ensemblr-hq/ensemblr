@@ -57,13 +57,13 @@ pub(super) fn actions(
                 .child(button(
                     format!("project-settings-{id}"),
                     IconName::Settings,
-                    words::REPOSITORY_SETTINGS,
+                    words::REPOSITORY_SETTINGS.get(),
                     move |_, cx| crate::command::settings::open_project_settings(&settings, id, cx),
                 ))
                 .child(button(
                     format!("project-create-from-{id}"),
                     gpui::assets::IconName::Link,
-                    words::CREATE_FROM,
+                    words::CREATE_FROM.get(),
                     move |window, cx| {
                         crate::ui::create_from::open(&create, create_in, window, cx);
                     },

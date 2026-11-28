@@ -1,106 +1,108 @@
-//! The wizard's words (phase 15, Builder C).
+//! The wizard's words (phase 15, Builder C), from the catalogue's
+//! `onboarding.ftl`.
 
 use ensemblr_core::setup::{CheckState, Fix};
+use ensemblr_lang::Msg;
 
 use crate::model::onboarding::{Consequence, Start, Step};
+use crate::strings::{msg, tr, tr_with};
 
 /// A step's title.
-pub(crate) const fn title(step: Step) -> &'static str {
+pub(crate) fn title(step: Step) -> &'static str {
     match step {
-        Step::Welcome => "Welcome to Ensemblr",
-        Step::Harness => "Choose an agent",
-        Step::Github => "Set up GitHub",
-        Step::Linear => "Connect Linear",
-        Step::Ready => "Ready to start",
+        Step::Welcome => tr("onboarding-title-welcome"),
+        Step::Harness => tr("onboarding-title-harness"),
+        Step::Github => tr("onboarding-title-github"),
+        Step::Linear => tr("onboarding-title-linear"),
+        Step::Ready => tr("onboarding-title-ready"),
     }
 }
 
 /// The sentence under a step's title.
-pub(crate) const fn line(step: Step) -> &'static str {
+pub(crate) fn line(step: Step) -> &'static str {
     match step {
-        Step::Welcome => "Each agent works in a Workspace of its own. How do you want to start?",
-        Step::Harness => {
-            "Ensemblr drives the agent programs you already use. One installed and signed in \
-             is enough."
-        }
-        Step::Github => {
-            "Ensemblr uses git and gh to clone your repositories and open pull requests \
-             from a Workspace. Both need to be installed, and gh signed in."
-        }
-        Step::Linear => "Optional. Agents can read the issue they work on and move it along.",
-        Step::Ready => "Here is what is set up. You can change any of it later in Settings.",
+        Step::Welcome => tr("onboarding-line-welcome"),
+        Step::Harness => tr("onboarding-line-harness"),
+        Step::Github => tr("onboarding-line-github"),
+        Step::Linear => tr("onboarding-line-linear"),
+        Step::Ready => tr("onboarding-line-ready"),
     }
 }
 
 /// The progress line on a gated step: "Step 2 of 3".
 pub(crate) fn progress(number: usize, of: usize) -> String {
-    format!("Step {number} of {of}")
+    tr_with(
+        "onboarding-progress",
+        &[("number", number.into()), ("of", of.into())],
+    )
 }
 
 /// Ready's tally, over its summary: how many gated steps are ready.
 pub(crate) fn ready_tally(resolved: usize, of: usize) -> String {
-    format!("{resolved} of {of} ready")
+    tr_with(
+        "onboarding-ready-tally",
+        &[("resolved", resolved.into()), ("of", of.into())],
+    )
 }
 
 /// A start card's title.
-pub(crate) const fn start(start: Start) -> &'static str {
+pub(crate) fn start(start: Start) -> &'static str {
     match start {
-        Start::Github => "Open a GitHub Project",
-        Start::Folder => "Open a Project",
-        Start::New => "Quick start",
+        Start::Github => tr("onboarding-start-github"),
+        Start::Folder => tr("onboarding-start-folder"),
+        Start::New => tr("onboarding-start-new"),
     }
 }
 
 /// The line under a start card's title.
-pub(crate) const fn start_line(start: Start) -> &'static str {
+pub(crate) fn start_line(start: Start) -> &'static str {
     match start {
-        Start::Github => "Clone one of your repositories, or any by its URL.",
-        Start::Folder => "A checkout already on this computer, used where it is.",
-        Start::New => "A new private repository, created for you.",
+        Start::Github => tr("onboarding-start-line-github"),
+        Start::Folder => tr("onboarding-start-line-folder"),
+        Start::New => tr("onboarding-start-line-new"),
     }
 }
 
 /// Ready's primary for the start picked; `None` finishes without one.
-pub(crate) const fn perform(start: Option<Start>) -> &'static str {
+pub(crate) fn perform(start: Option<Start>) -> &'static str {
     match start {
-        Some(Start::Github) => "Open a GitHub Project",
-        Some(Start::Folder) => "Open a folder",
-        Some(Start::New) => "Create a Project",
-        None => OPEN_ENSEMBLR,
+        Some(Start::Github) => tr("onboarding-perform-github"),
+        Some(Start::Folder) => tr("onboarding-perform-folder"),
+        Some(Start::New) => tr("onboarding-perform-new"),
+        None => OPEN_ENSEMBLR.get(),
     }
 }
 
 /// Finishes the wizard without a start.
-pub(crate) const OPEN_ENSEMBLR: &str = "Open Ensemblr";
+pub(crate) const OPEN_ENSEMBLR: Msg = msg("onboarding-open-ensemblr");
 
 /// The footer's buttons.
-pub(crate) const BACK: &str = "Back";
+pub(crate) const BACK: Msg = msg("onboarding-back");
 /// Defers a step.
-pub(crate) const LATER: &str = "Do this later";
+pub(crate) const LATER: Msg = msg("onboarding-later");
 /// Runs the checks again.
-pub(crate) const CHECK_AGAIN: &str = "Check again";
+pub(crate) const CHECK_AGAIN: Msg = msg("onboarding-check-again");
 /// Goes on.
-pub(crate) const CONTINUE: &str = "Continue";
+pub(crate) const CONTINUE: Msg = msg("onboarding-continue");
 /// Finishes the wizard at once, leaving every step: Welcome's one way out.
 /// Settings opens it again.
-pub(crate) const SKIP: &str = "Skip for now";
+pub(crate) const SKIP: Msg = msg("onboarding-skip");
 
-/// Why Continue is off on a gated step.
-pub(crate) const fn blocked(step: Step) -> &'static str {
+/// Why Continue is off on a gated step; empty where the step is not gated.
+pub(crate) fn blocked(step: Step) -> &'static str {
     match step {
-        // Beside Do this later, which says the other way on.
-        Step::Harness => "Get one agent ready first.",
-        Step::Github => "Install git and gh, and sign in to GitHub, first.",
+        Step::Harness => tr("onboarding-blocked-harness"),
+        Step::Github => tr("onboarding-blocked-github"),
         Step::Welcome | Step::Linear | Step::Ready => "",
     }
 }
 
 /// A Harness card's pill: what its check says.
-pub(crate) const fn state(state: &CheckState) -> &'static str {
+pub(crate) fn state(state: &CheckState) -> &'static str {
     match state {
-        CheckState::Pending => "Not checked yet",
-        CheckState::Running => "Checking…",
-        CheckState::Passed => "Ready",
+        CheckState::Pending => tr("onboarding-state-pending"),
+        CheckState::Running => tr("onboarding-state-running"),
+        CheckState::Passed => tr("onboarding-state-passed"),
         CheckState::Warning(problem) | CheckState::Failed(problem) => {
             crate::strings::setup::problem_word(problem)
         }
@@ -108,34 +110,35 @@ pub(crate) const fn state(state: &CheckState) -> &'static str {
 }
 
 /// What a Harness card says when its program isn't there.
-pub(crate) const NO_PROGRAM: &str = "Not found on PATH";
+pub(crate) const NO_PROGRAM: Msg = msg("onboarding-no-program");
 
 /// A fix's button.
-pub(crate) const fn fix(fix: &Fix) -> &'static str {
+pub(crate) fn fix(fix: &Fix) -> &'static str {
     match fix {
-        // The app doesn't run an Install or a Sign-in yet (phase 20 §D): it copies.
-        Fix::Copy { .. } | Fix::Install { .. } | Fix::SignIn { .. } => "Copy",
-        Fix::OpenUrl { .. } => "Open guide",
-        Fix::OpenPane { .. } | Fix::ChooseExecutable { .. } | Fix::ChooseRoot => "Open settings",
-        Fix::OpenFile { .. } => "Open file",
+        Fix::Copy { .. } | Fix::Install { .. } | Fix::SignIn { .. } => tr("onboarding-fix-copy"),
+        Fix::OpenUrl { .. } => tr("onboarding-fix-open-guide"),
+        Fix::OpenPane { .. } | Fix::ChooseExecutable { .. } | Fix::ChooseRoot => {
+            tr("onboarding-fix-open-settings")
+        }
+        Fix::OpenFile { .. } => tr("onboarding-fix-open-file"),
     }
 }
 
 /// Linear's row on its step.
-pub(crate) const LINEAR: &str = "Linear";
+pub(crate) const LINEAR: Msg = msg("onboarding-linear");
 /// What a disconnected Linear row says.
-pub(crate) const LINEAR_LATER: &str = "Connect now, or do it later in Settings.";
+pub(crate) const LINEAR_LATER: Msg = msg("onboarding-linear-later");
 /// Linear, connected.
-pub(crate) const CONNECTED: &str = "Connected";
+pub(crate) const CONNECTED: Msg = msg("onboarding-connected");
 /// Linear, not connected.
-pub(crate) const NOT_CONNECTED: &str = "Not connected";
+pub(crate) const NOT_CONNECTED: Msg = msg("onboarding-not-connected");
 
-/// A gated step's name in Ready's summary.
-pub(crate) const fn summary(step: Step) -> &'static str {
+/// A gated step's name in Ready's summary; empty where the step is not gated.
+pub(crate) fn summary(step: Step) -> &'static str {
     match step {
-        Step::Harness => "An agent",
-        Step::Github => "GitHub",
-        Step::Linear => "Linear",
+        Step::Harness => tr("onboarding-summary-harness"),
+        Step::Github => tr("onboarding-summary-github"),
+        Step::Linear => tr("onboarding-summary-linear"),
         Step::Welcome | Step::Ready => "",
     }
 }
@@ -144,31 +147,32 @@ pub(crate) const fn summary(step: Step) -> &'static str {
 /// ready.
 pub(crate) fn done(step: Step, harness: Option<&str>) -> String {
     match (step, harness) {
-        (Step::Harness, Some(harness)) => format!("{harness} is ready."),
-        (Step::Github, _) => "Signed in.".to_owned(),
-        (Step::Linear, _) => "Connected.".to_owned(),
-        _ => "Set up.".to_owned(),
+        (Step::Harness, Some(harness)) => {
+            tr_with("onboarding-done-harness", &[("harness", harness.into())])
+        }
+        (Step::Github, _) => tr("onboarding-done-github").to_owned(),
+        (Step::Linear, _) => tr("onboarding-done-linear").to_owned(),
+        _ => tr("onboarding-done-other").to_owned(),
     }
 }
 
 /// Ready's title while no agent can start yet.
-pub(crate) const ALMOST_READY: &str = "Almost ready";
+pub(crate) const ALMOST_READY: Msg = msg("onboarding-almost-ready");
 
 /// What a missing step costs.
-pub(crate) const fn consequence(consequence: Consequence) -> &'static str {
+pub(crate) fn consequence(consequence: Consequence) -> &'static str {
     match consequence {
-        Consequence::Agents => "No agent can start until one is installed and signed in.",
-        Consequence::PullRequests => "Pull requests won't work until GitHub is signed in.",
-        Consequence::Issues => "Workspaces won't link to Linear issues.",
+        Consequence::Agents => tr("onboarding-consequence-agents"),
+        Consequence::PullRequests => tr("onboarding-consequence-pull-requests"),
+        Consequence::Issues => tr("onboarding-consequence-issues"),
     }
 }
 
 /// The folder prompt's button for Open a folder.
-pub(crate) const OPEN_FOLDER_PROMPT: &str = "Open";
+pub(crate) const OPEN_FOLDER_PROMPT: Msg = msg("onboarding-open-folder-prompt");
 
 /// Why onboarding can't connect Linear yet.
-pub(crate) const LINEAR_STORE_FIRST: &str =
-    "Choose a secret store in Settings before connecting Linear.";
+pub(crate) const LINEAR_STORE_FIRST: Msg = msg("onboarding-linear-store-first");
 
 #[cfg(test)]
 mod tests {

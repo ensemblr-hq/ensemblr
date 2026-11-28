@@ -181,7 +181,7 @@ fn header(count: usize, keys: String, cx: &App) -> impl IntoElement {
                 .text_body()
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(cx.theme().foreground)
-                .child(format!("{} · {count}", words::BACKGROUND)),
+                .child(words::background_count(count)),
         )
         .child(
             div()

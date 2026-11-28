@@ -17,52 +17,53 @@ pub(crate) mod timeline;
 use ensemblr_client::AttachmentProblem;
 
 use crate::command::chat::ChatTabCommand;
+use crate::strings::{tr, tr_with};
 
 /// What a chat tab command is called in every menu.
 pub(crate) fn label(id: ChatTabCommand) -> &'static str {
     match id {
-        ChatTabCommand::NewTab => "New Chat Tab",
-        ChatTabCommand::CloseTab => "Close Tab",
-        ChatTabCommand::ReopenClosedTab => "Reopen Closed Tab",
-        ChatTabCommand::NextTab => "Next Tab",
-        ChatTabCommand::PreviousTab => "Previous Tab",
+        ChatTabCommand::NewTab => tr("chat-new-tab"),
+        ChatTabCommand::CloseTab => tr("chat-close-tab"),
+        ChatTabCommand::ReopenClosedTab => tr("chat-reopen-closed-tab"),
+        ChatTabCommand::NextTab => tr("chat-next-tab"),
+        ChatTabCommand::PreviousTab => tr("chat-previous-tab"),
         ChatTabCommand::GoToTab(index) => go_to(index),
-        ChatTabCommand::GoToLastTab => "Go to Last Tab",
-        ChatTabCommand::Send => "Send",
-        ChatTabCommand::SendNow => "Send Now",
-        ChatTabCommand::Queue => "Queue Follow-up",
-        ChatTabCommand::Stop => "Stop",
+        ChatTabCommand::GoToLastTab => tr("chat-go-to-last-tab"),
+        ChatTabCommand::Send => tr("chat-send"),
+        ChatTabCommand::SendNow => tr("chat-send-now"),
+        ChatTabCommand::Queue => tr("chat-queue"),
+        ChatTabCommand::Stop => tr("chat-stop"),
         _ => view_label(id),
     }
 }
 
 /// The label of a command on what the open tab shows. [`label`] answers
 /// the rest; a test holds that every command has one.
-const fn view_label(id: ChatTabCommand) -> &'static str {
+fn view_label(id: ChatTabCommand) -> &'static str {
     match id {
-        ChatTabCommand::CollapseToolCalls => "Collapse or Expand Tool Calls",
-        ChatTabCommand::FocusComposer => "Focus Composer",
-        ChatTabCommand::JumpToLatest => "Jump to Latest",
-        ChatTabCommand::PreviousPrompt => "Previous Prompt",
-        ChatTabCommand::NextPrompt => "Next Prompt",
-        ChatTabCommand::AttachFile => "Attach File…",
-        ChatTabCommand::ToggleModelPicker => "Choose Model",
-        ChatTabCommand::CycleThinking => "Next Thinking Level",
+        ChatTabCommand::CollapseToolCalls => tr("chat-collapse-tool-calls"),
+        ChatTabCommand::FocusComposer => tr("chat-focus-composer"),
+        ChatTabCommand::JumpToLatest => tr("chat-jump-to-latest"),
+        ChatTabCommand::PreviousPrompt => tr("chat-previous-prompt"),
+        ChatTabCommand::NextPrompt => tr("chat-next-prompt"),
+        ChatTabCommand::AttachFile => tr("chat-attach-file"),
+        ChatTabCommand::ToggleModelPicker => tr("chat-toggle-model-picker"),
+        ChatTabCommand::CycleThinking => tr("chat-cycle-thinking"),
         _ => "",
     }
 }
 
 /// ⌘1–⌘8's labels.
-const fn go_to(index: u8) -> &'static str {
+fn go_to(index: u8) -> &'static str {
     match index {
-        1 => "Go to Tab 1",
-        2 => "Go to Tab 2",
-        3 => "Go to Tab 3",
-        4 => "Go to Tab 4",
-        5 => "Go to Tab 5",
-        6 => "Go to Tab 6",
-        7 => "Go to Tab 7",
-        _ => "Go to Tab 8",
+        1 => tr("chat-go-to-tab-1"),
+        2 => tr("chat-go-to-tab-2"),
+        3 => tr("chat-go-to-tab-3"),
+        4 => tr("chat-go-to-tab-4"),
+        5 => tr("chat-go-to-tab-5"),
+        6 => tr("chat-go-to-tab-6"),
+        7 => tr("chat-go-to-tab-7"),
+        _ => tr("chat-go-to-tab-8"),
     }
 }
 
@@ -70,17 +71,17 @@ const fn go_to(index: u8) -> &'static str {
 /// error strip.
 pub(crate) fn attachment(problem: &AttachmentProblem) -> String {
     match problem {
-        AttachmentProblem::Unreadable { path } => {
-            format!("{} can't be read.", path.display())
-        }
-        AttachmentProblem::TooLarge { cap, .. } => format!(
-            "That's too large to attach: {} MB at most.",
-            cap / (1024 * 1024)
+        AttachmentProblem::Unreadable { path } => tr_with(
+            "chat-attachment-unreadable",
+            &[("path", path.display().to_string().into())],
         ),
-        // Phase 11: the composer offers Link Directory… beside it.
-        AttachmentProblem::FolderOutsideWorkspace { path } => format!(
-            "{} is outside this Workspace. Link it to let the agent read it.",
-            path.display()
+        AttachmentProblem::TooLarge { cap, .. } => tr_with(
+            "chat-attachment-too-large",
+            &[("megabytes", (cap / (1024 * 1024)).into())],
+        ),
+        AttachmentProblem::FolderOutsideWorkspace { path } => tr_with(
+            "chat-attachment-outside-workspace",
+            &[("path", path.display().to_string().into())],
         ),
     }
 }

@@ -26,6 +26,7 @@ use crate::model::keys::{
 use crate::model::placement::host;
 use crate::state::account::AccountModel;
 use crate::state::diagnostics::COPIED_FOR;
+use crate::words::tr;
 
 /// How wide the screen's words run at most, so its lines stay readable in
 /// a wide pane.
@@ -54,12 +55,12 @@ impl AccountPane {
         let words = if replaced {
             format!("{OLD_KEY_GONE} {SAVE_LINE}")
         } else {
-            SAVE_LINE.to_owned()
+            SAVE_LINE.to_string()
         };
         let kept = Checkbox::new("recovery-key-kept")
             .checked(model.key_kept())
             .disabled(saving)
-            .label(KEPT_LABEL)
+            .label(KEPT_LABEL.get())
             .on_click(cx.listener(|this, checked: &bool, _, cx| {
                 let checked = *checked;
                 this.model
@@ -68,7 +69,7 @@ impl AccountPane {
         let done = Button::new("recovery-key-done")
             .dense()
             .primary_action(model.can_finish_key(), cx)
-            .label("Done")
+            .label(tr("account-done"))
             .loading(saving)
             .on_click(cx.listener(|this, _, _, cx| {
                 this.model.update(cx, AccountModel::finish_key);
@@ -142,7 +143,11 @@ impl AccountPane {
             } else {
                 IconName::Copy
             })
-            .label(if copied { "Copied" } else { "Copy" })
+            .label(if copied {
+                tr("account-copied")
+            } else {
+                tr("account-copy")
+            })
             .on_click(cx.listener({
                 let key = key.to_owned();
                 move |this, _, _, cx| this.copy_key(key.clone(), cx)

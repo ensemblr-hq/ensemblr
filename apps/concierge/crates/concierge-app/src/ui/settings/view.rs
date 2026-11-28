@@ -52,10 +52,11 @@ use crate::ui::connectors::ENSEMBLR_MARK;
 use crate::ui::main_window::SIDEBAR_WIDTH;
 use crate::ui::parts::no_text_selection;
 use crate::ui::task_view::HEADER_HEIGHT;
+use crate::words::msg;
+use ensemblr_lang::Msg;
 
 /// The line under the Ensemblr Bridge's title.
-const INTRO: &str = "Lets Tasks here start and steer agents in Ensemblr, and lets those agents \
-     write back.";
+const INTRO: Msg = msg("settings-view-ensemblr-intro");
 
 /// The least room a page keeps beside the nav. With less, the nav folds
 /// into the header's section name, a menu of the sections.
@@ -428,14 +429,14 @@ impl SettingsView {
                     .dense()
                     .ghost()
                     .icon(IconName::ArrowLeft)
-                    .tip("Back (Esc)")
+                    .tip(msg("settings-view-back-tip"))
                     .on_click(cx.listener(|this, _, _, cx| this.close(cx))),
             )
             .child(
                 div()
                     .text_body()
                     .text_color(cx.theme().muted_foreground)
-                    .child("Settings"),
+                    .child(msg("settings-view-title")),
             )
             .child(
                 Icon::new(IconName::ChevronRight)
@@ -484,7 +485,7 @@ impl SettingsView {
     /// The nav in the sidebar's place: Back, then each group of sections
     /// under its heading, the current one highlighted.
     fn nav(current: SettingsSection, ensemblr: bool, cx: &Context<'_, Self>) -> impl IntoElement {
-        let back = nav::back("settings-back", "Back", cx)
+        let back = nav::back("settings-back", msg("settings-view-back").get(), cx)
             .on_click(cx.listener(|this, _, _, cx| this.close(cx)))
             .into_any_element();
         let mut items = Vec::new();
@@ -492,7 +493,7 @@ impl SettingsView {
             if index > 0 {
                 items.push(nav::gap());
             }
-            items.push(nav::heading(*heading, cx));
+            items.push(nav::heading(heading.get(), cx));
             items.extend(
                 sections
                     .iter()
@@ -530,7 +531,7 @@ impl SettingsView {
         cx: &Context<'_, Self>,
     ) -> AnyElement {
         let line = page_line(current)
-            .map(|line| with_code(line, cx.theme().muted_foreground, cx).into_any_element());
+            .map(|line| with_code(&line, cx.theme().muted_foreground, cx).into_any_element());
         div()
             .id("settings-pane")
             .flex_1()
@@ -567,7 +568,7 @@ fn icon(section: SettingsSection) -> Icon {
 }
 
 /// The line under a section's title, `backticked` parts in the code font.
-const fn page_line(section: SettingsSection) -> Option<&'static str> {
+const fn page_line(section: SettingsSection) -> Option<Msg> {
     match section {
         SettingsSection::Defaults => Some(defaults::APPLIES_TO),
         SettingsSection::Connectors => Some(connectors::INTRO),

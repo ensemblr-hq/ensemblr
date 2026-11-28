@@ -38,7 +38,7 @@ impl LinearView {
         cx: &mut Context<'_, Self>,
     ) -> AnyElement {
         let Some(detail) = &model.detail else {
-            return quiet(words::PICK, cx);
+            return quiet(words::PICK.get(), cx);
         };
         // Closed, the fields go: the next Edit starts from the issue, not
         // from a cancelled draft.
@@ -127,7 +127,7 @@ impl LinearView {
             .child(
                 column()
                     .gap_2()
-                    .child(section_title(words::DESCRIPTION))
+                    .child(section_title(words::DESCRIPTION.get()))
                     .child(description)
                     .when_some(fields.clone(), |body, (title, description)| {
                         body.child(self.editor_foot(title, description, cx))
@@ -146,7 +146,7 @@ impl LinearView {
         cx: &mut Context<'_, Self>,
     ) -> AnyElement {
         let Some(description) = description_of(detail) else {
-            return empty(words::NO_DESCRIPTION, cx);
+            return empty(words::NO_DESCRIPTION.get(), cx);
         };
         let markdown = match &self.body {
             Some((text, state)) if text == description => state.clone(),
@@ -193,17 +193,17 @@ impl LinearView {
             .gap_x_6()
             .gap_y_3()
             .child(labelled(
-                words::STATE,
+                words::STATE.get(),
                 pickers::state(&self.app, detail, metadata),
                 cx,
             ))
             .child(labelled(
-                words::ASSIGNEE,
+                words::ASSIGNEE.get(),
                 pickers::assignee(&self.app, detail, metadata),
                 cx,
             ))
             .child(labelled(
-                words::PRIORITY,
+                words::PRIORITY.get(),
                 pickers::priority(&self.app, detail.issue.priority),
                 cx,
             ))
@@ -389,9 +389,9 @@ fn comments(detail: &LinearIssueDetail, cx: &App) -> AnyElement {
         .w_full()
         .max_w(px(READING))
         .gap_2()
-        .child(section_title(words::COMMENTS))
+        .child(section_title(words::COMMENTS.get()))
         .when(detail.comments.is_empty(), |section| {
-            section.child(empty(words::NO_COMMENTS, cx))
+            section.child(empty(words::NO_COMMENTS.get(), cx))
         })
         .children(detail.comments.iter().map(|comment| {
             v_flex()
@@ -404,7 +404,7 @@ fn comments(detail: &LinearIssueDetail, cx: &App) -> AnyElement {
                         comment
                             .author
                             .clone()
-                            .unwrap_or_else(|| words::ACCOUNTS.to_owned()),
+                            .unwrap_or_else(|| words::ACCOUNTS.to_string()),
                     ),
                 )
                 .child(div().text_reading().child(comment.body.clone()))

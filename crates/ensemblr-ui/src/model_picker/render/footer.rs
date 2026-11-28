@@ -8,6 +8,8 @@ use gpui::{
 use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex, v_flex};
 
 use super::{FOOTER, FOOTER_LIST};
+use ensemblr_lang::Msg;
+
 use crate::model_picker::{FAST, ModelPicker, STANDARD};
 use crate::parts::picked_segment;
 use crate::row_fill::RowFill;
@@ -36,24 +38,23 @@ impl ModelPicker {
     pub(super) fn speed(fast: bool, cx: &mut Context<'_, Self>) -> AnyElement {
         let theme = cx.theme();
         let (picked_fill, picked_ink) = picked_segment(cx);
-        let segment =
-            |id: &'static str, on: bool, icon: Option<&'static str>, label: &'static str| {
-                h_flex()
-                    .id(id)
-                    .h(px(rows::DENSE))
-                    .px_2()
-                    .gap_1()
-                    .rounded(theme.radius)
-                    .text_body()
-                    .when(on, |segment| segment.bg(picked_fill).text_color(picked_ink))
-                    .when(!on, |segment| {
-                        segment
-                            .text_color(theme.muted_foreground)
-                            .hover(|style| style.text_color(theme.foreground))
-                    })
-                    .children(icon.map(|path| Icon::default().path(path).xsmall()))
-                    .child(label)
-            };
+        let segment = |id: &'static str, on: bool, icon: Option<&'static str>, label: Msg| {
+            h_flex()
+                .id(id)
+                .h(px(rows::DENSE))
+                .px_2()
+                .gap_1()
+                .rounded(theme.radius)
+                .text_body()
+                .when(on, |segment| segment.bg(picked_fill).text_color(picked_ink))
+                .when(!on, |segment| {
+                    segment
+                        .text_color(theme.muted_foreground)
+                        .hover(|style| style.text_color(theme.foreground))
+                })
+                .children(icon.map(|path| Icon::default().path(path).xsmall()))
+                .child(label)
+        };
         h_flex()
             .p_1()
             .gap_1()

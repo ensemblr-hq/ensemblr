@@ -125,9 +125,9 @@ fn project_picker(
     let shown = project.and_then(|id| store.project(id)).map_or_else(
         || {
             if projects.is_empty() {
-                words::NO_PROJECTS.to_owned()
+                words::NO_PROJECTS.to_string()
             } else {
-                words::PICK_PROJECT.to_owned()
+                words::PICK_PROJECT.to_string()
             }
         },
         |project| project.name.to_string(),

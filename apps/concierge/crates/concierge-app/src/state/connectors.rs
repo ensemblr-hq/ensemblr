@@ -20,8 +20,9 @@ use crate::model::connectors::ensemblr::{BRIDGE_REFUSED, without_hidden};
 use crate::model::connectors::{all_said, change_subject, is_unsupported, unsaid, with_change};
 use crate::model::grants::HELD_BACK;
 use crate::model::status::Connection;
-use crate::state::app::{AppState, NOT_CONNECTED};
+use crate::state::app::{AppState, NOT_CONNECTED, failed};
 use crate::state::loading::Loading;
+use crate::words::{tr, tr_with};
 
 /// Whose say the model shows and changes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -198,7 +199,7 @@ impl ConnectorsModel {
     /// Makes `task` the Bridge Task, or sets none for `None`.
     pub(crate) fn set_bridge_task(&mut self, task: Option<TaskId>, cx: &mut Context<'_, Self>) {
         if self.is_held_back(cx) {
-            self.refusal = Some(HELD_BACK.to_owned());
+            self.refusal = Some(HELD_BACK.to_string());
             cx.notify();
             return;
         }
@@ -223,7 +224,7 @@ impl ConnectorsModel {
         let app = self.app.read(cx);
         let Some(client) = app.client().cloned() else {
             self.bridge_pick = None;
-            self.refusal = Some(NOT_CONNECTED.to_owned());
+            self.refusal = Some(NOT_CONNECTED.to_string());
             return;
         };
         let sent = app
@@ -241,7 +242,7 @@ impl ConnectorsModel {
                     Some(Err(error)) => {
                         tracing::warn!(%error, "couldn't change the Bridge Task");
                         if this.drop_pick(number) {
-                            this.refusal = Some(format!("{BRIDGE_REFUSED}. Try again. ({error})"));
+                            this.refusal = Some(failed(&BRIDGE_REFUSED, &error));
                         }
                     }
                     // The runtime stopped, as it does when the app quits.
@@ -274,7 +275,7 @@ impl ConnectorsModel {
         cx: &mut Context<'_, Self>,
     ) {
         if self.is_held_back(cx) {
-            self.refusal = Some(HELD_BACK.to_owned());
+            self.refusal = Some(HELD_BACK.to_string());
             cx.notify();
             return;
         }
@@ -313,12 +314,12 @@ impl ConnectorsModel {
         let app = self.app.read(cx);
         let Some(client) = app.client().cloned() else {
             self.drop_changes(after, last);
-            self.refusal = Some(NOT_CONNECTED.to_owned());
+            self.refusal = Some(NOT_CONNECTED.to_string());
             return;
         };
         let subject = match changes.as_slice() {
             [one] => change_subject(one),
-            _ => "the Connectors".to_owned(),
+            _ => tr("app-the-connectors").to_owned(),
         };
         let sent = app
             .io()
@@ -335,8 +336,13 @@ impl ConnectorsModel {
                     Some(Err(error)) => {
                         tracing::warn!(%error, "couldn't change the Connectors");
                         this.drop_changes(after, last);
-                        this.refusal =
-                            Some(format!("Couldn't change {subject}. Try again. ({error})"));
+                        this.refusal = Some(tr_with(
+                            "app-couldnt-change-connectors",
+                            &[
+                                ("subject", subject.into()),
+                                ("error", error.to_string().into()),
+                            ],
+                        ));
                     }
                     // The runtime stopped, as it does when the app quits.
                     None => this.drop_changes(after, last),

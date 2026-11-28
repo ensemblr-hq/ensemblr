@@ -14,6 +14,7 @@ use gpui::{
 use gpui_component::{ActiveTheme as _, IconName, h_flex};
 
 use crate::ui::parts::{file_icon, file_name};
+use crate::words::tr;
 
 /// A chip's height.
 const CHIP_HEIGHT: f32 = 28.;
@@ -69,7 +70,7 @@ pub(crate) fn attachment_chip(
             .pr(px(nested::inset(CHIP_HEIGHT)))
             .child(
                 Inner::icon("remove", IconName::Close, nested::size(CHIP_HEIGHT))
-                    .tip("Remove this Attachment")
+                    .tip(tr("composer-attachment-remove"))
                     .on_click(remove),
             )
             .into_any_element(),

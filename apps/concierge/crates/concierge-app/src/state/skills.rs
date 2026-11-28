@@ -16,6 +16,7 @@ use crate::model::placement::Accounts;
 use crate::model::skills::TEMPLATE;
 use crate::state::app::{AppState, NOT_CONNECTED};
 use crate::state::loading::Loading;
+use crate::words::tr_with;
 
 /// How far along the editor is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -230,7 +231,12 @@ impl SkillsModel {
                 {
                     this.requests.asked.remove(&failed);
                 }
-                this.take(ticket, answer, "Couldn't turn the Skill on or off");
+                this.take(ticket, answer, |error| {
+                    tr_with(
+                        "settings-m-skills-toggle-failed",
+                        &[("error", error.into())],
+                    )
+                });
             },
             cx,
         );
@@ -249,7 +255,12 @@ impl SkillsModel {
             move |client| async move { client.delete_skill(asked).await },
             move |this, answer, _| {
                 this.requests.deleting.remove(&done);
-                this.take(ticket, answer, "Couldn't delete the Skill");
+                this.take(ticket, answer, |error| {
+                    tr_with(
+                        "settings-m-skills-delete-failed",
+                        &[("error", error.into())],
+                    )
+                });
             },
             cx,
         );
@@ -306,7 +317,10 @@ impl SkillsModel {
                     }
                     Err(error) => {
                         this.shown.editor = None;
-                        this.shown.refusal = Some(format!("Couldn't read the Skill. ({error})"));
+                        this.shown.refusal = Some(tr_with(
+                            "settings-m-skills-read-failed",
+                            &[("error", error.as_str().into())],
+                        ));
                     }
                 }
             },
@@ -379,10 +393,15 @@ impl SkillsModel {
     /// Takes in a list the daemon answered a request numbered `ticket`
     /// with, unless a newer one's is already in. A refusal is put as
     /// `failure`, then the daemon's words.
-    fn take(&mut self, ticket: u64, answer: Result<SkillsList, String>, failure: &str) {
+    fn take(
+        &mut self,
+        ticket: u64,
+        answer: Result<SkillsList, String>,
+        failure: impl FnOnce(&str) -> String,
+    ) {
         match answer {
             Ok(list) => self.take_list(ticket, list),
-            Err(error) => self.shown.refusal = Some(format!("{failure}. Try again. ({error})")),
+            Err(error) => self.shown.refusal = Some(failure(&error)),
         }
     }
 
@@ -430,7 +449,7 @@ impl SkillsModel {
     {
         let app = self.app.read(cx);
         let Some(client) = app.client().cloned() else {
-            done(self, Err(NOT_CONNECTED.to_owned()), cx);
+            done(self, Err(NOT_CONNECTED.to_string()), cx);
             return;
         };
         let answer = app.io().run(call(client));

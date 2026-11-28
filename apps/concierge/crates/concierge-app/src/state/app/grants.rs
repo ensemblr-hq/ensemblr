@@ -75,7 +75,7 @@ impl AppState {
     pub(crate) fn refuse_new_work(&mut self, cx: &mut Context<'_, Self>) -> bool {
         let held_back = self.new_work_held_back();
         if held_back {
-            self.report(HELD_BACK.to_owned(), cx);
+            self.report(HELD_BACK.to_string(), cx);
         }
         held_back
     }
@@ -84,6 +84,6 @@ impl AppState {
     /// that resolve to an answer: the reason, without a request going out.
     pub(crate) fn refused_new_work<T: 'static>(&self) -> Option<Task<Result<T, String>>> {
         self.new_work_held_back()
-            .then(|| Task::ready(Err(HELD_BACK.to_owned())))
+            .then(|| Task::ready(Err(HELD_BACK.to_string())))
     }
 }

@@ -458,7 +458,7 @@ pub(super) fn landed(disposition: Disposition) -> EchoState {
     match disposition {
         Disposition::Start | Disposition::Steer => EchoState::Sending,
         Disposition::Queue => EchoState::Queued,
-        Disposition::Refuse => EchoState::Failed(words::BLOCKED.to_owned()),
+        Disposition::Refuse => EchoState::Failed(words::BLOCKED.to_string()),
     }
 }
 

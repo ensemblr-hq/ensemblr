@@ -9,109 +9,112 @@ use ensemblr_core::HarnessId;
 use ensemblr_core::failure::{CancelledBy, Limit, StartCause};
 use ensemblr_core::timeline::TurnFailure;
 
+use ensemblr_lang::Msg;
+
 use crate::strings::sidebar::harness;
+use crate::strings::{msg, tr, tr_with};
 
 /// The switch on a rate limit's row.
-pub(crate) const CONTINUE_AT_RESET: &str = "Continue at reset";
+pub(crate) const CONTINUE_AT_RESET: Msg = msg("chat-problems-continue-at-reset");
 /// Under a prompt the daemon sent at the reset for the user's switch.
-pub(crate) const SENT_AT_RESET: &str = "Sent at the reset";
+pub(crate) const SENT_AT_RESET: Msg = msg("chat-problems-sent-at-reset");
 /// Under a prompt the daemon sent at the reset for AFK.
-pub(crate) const SENT_BY_AFK: &str = "Sent by AFK at the reset";
+pub(crate) const SENT_BY_AFK: Msg = msg("chat-problems-sent-by-afk");
 /// A Session that never answered, in the start block's second sentence.
 /// The line under a prompt that wasn't sent while the start block says why.
-pub(crate) const NOT_SENT_YET: &str = "Not sent yet";
-pub(crate) const NEVER_ANSWERED: &str = "It hasn't answered yet.";
+pub(crate) const NOT_SENT_YET: Msg = msg("chat-problems-not-sent-yet");
+pub(crate) const NEVER_ANSWERED: Msg = msg("chat-problems-never-answered");
 /// The disclosure under a failure, a notice and a start block.
-pub(crate) const DETAILS: &str = "Details";
+pub(crate) const DETAILS: Msg = msg("chat-problems-details");
 
 /// The toggle of a running sign-in's output, apart from the failure's own Details.
-pub(crate) const SIGN_IN_OUTPUT: &str = "Sign-in output";
+pub(crate) const SIGN_IN_OUTPUT: Msg = msg("chat-problems-sign-in-output");
 /// Retry's label, disabled, while the start it began runs.
-pub(crate) const STARTING: &str = "Starting…";
+pub(crate) const STARTING: Msg = msg("chat-problems-starting");
 
 /// The tail of a rate limit's countdown line while a Continue at reset is
 /// armed: when `time` (a
 /// clock time the caller formats) the daemon sends Continue for the user's
 /// switch.
 pub(crate) fn continues_at(time: &str) -> String {
-    format!("continues at {time}")
+    tr_with("chat-problems-continues-at", &[("time", time.into())])
 }
 
 /// The same line when AFK armed it.
 pub(crate) fn afk_continues_at(time: &str) -> String {
-    format!("AFK continues at {time}")
+    tr_with("chat-problems-afk-continues-at", &[("time", time.into())])
 }
 
 /// A tooltip's addition while a Continue at reset is armed.
 pub(crate) fn tooltip_continues(time: &str) -> String {
-    format!("continues at {time}")
+    tr_with("chat-problems-tooltip-continues", &[("time", time.into())])
 }
 
 /// The HTTP status line under a failure's detail.
 pub(crate) fn http_status(status: u16) -> String {
-    format!("HTTP {status}")
+    tr_with("chat-problems-http-status", &[("status", status.into())])
 }
 
 /// What a failed turn is, in a few words: "Hit a rate limit". The row's
 /// sentence starts from the same words; the tab tooltip and the
 /// notification add " in {workspace}".
-pub(crate) const fn phrase(failure: TurnFailure) -> &'static str {
+pub(crate) fn phrase(failure: TurnFailure) -> &'static str {
     match failure {
-        TurnFailure::RateLimit { .. } => "Hit a rate limit",
-        TurnFailure::Billing => "Stopped on billing",
-        TurnFailure::NotSignedIn => "Lost its sign-in",
-        TurnFailure::Refusal => "Declined",
-        TurnFailure::Interrupted => "Was stopped",
-        TurnFailure::Crash { .. } => "Crashed",
-        TurnFailure::Disconnected => "Lost its connection",
-        TurnFailure::Other => "Failed",
-        TurnFailure::AccountBlocked => "Account blocked",
-        TurnFailure::ProviderUnavailable => "Provider unavailable",
-        TurnFailure::InvalidRequest => "Request rejected",
-        TurnFailure::ModelUnavailable => "Model unavailable",
-        TurnFailure::ContextFull => "Ran out of context",
+        TurnFailure::RateLimit { .. } => tr("chat-problems-phrase-hit-a-rate-limit"),
+        TurnFailure::Billing => tr("chat-problems-phrase-stopped-on-billing"),
+        TurnFailure::NotSignedIn => tr("chat-problems-phrase-lost-its-sign-in"),
+        TurnFailure::Refusal => tr("chat-problems-phrase-declined"),
+        TurnFailure::Interrupted => tr("chat-problems-phrase-was-stopped"),
+        TurnFailure::Crash { .. } => tr("chat-problems-phrase-crashed"),
+        TurnFailure::Disconnected => tr("chat-problems-phrase-lost-its-connection"),
+        TurnFailure::Other => tr("chat-problems-phrase-failed"),
+        TurnFailure::AccountBlocked => tr("chat-problems-phrase-account-blocked"),
+        TurnFailure::ProviderUnavailable => tr("chat-problems-phrase-provider-unavailable"),
+        TurnFailure::InvalidRequest => tr("chat-problems-phrase-request-rejected"),
+        TurnFailure::ModelUnavailable => tr("chat-problems-phrase-model-unavailable"),
+        TurnFailure::ContextFull => tr("chat-problems-phrase-ran-out-of-context"),
         TurnFailure::LimitReached { limit } => limit_phrase(limit),
         TurnFailure::Cancelled { by } => cancelled_phrase(by),
     }
 }
 
 /// What a turn that hit `limit` is, in a few words.
-const fn limit_phrase(limit: Limit) -> &'static str {
+fn limit_phrase(limit: Limit) -> &'static str {
     match limit {
-        Limit::Output => "Hit its output limit",
-        Limit::Turns => "Hit its turn limit",
-        Limit::Spend => "Hit its spend limit",
-        Limit::Attempts => "Ran out of attempts",
+        Limit::Output => tr("chat-problems-limit-phrase-hit-its-output-limit"),
+        Limit::Turns => tr("chat-problems-limit-phrase-hit-its-turn-limit"),
+        Limit::Spend => tr("chat-problems-limit-phrase-hit-its-spend-limit"),
+        Limit::Attempts => tr("chat-problems-limit-phrase-ran-out-of-attempts"),
     }
 }
 
 /// What a turn cancelled `by` someone is, in a few words.
-const fn cancelled_phrase(by: CancelledBy) -> &'static str {
+fn cancelled_phrase(by: CancelledBy) -> &'static str {
     match by {
-        CancelledBy::Harness => "Was cancelled",
-        CancelledBy::Hook => "Stopped by a hook",
+        CancelledBy::Harness => tr("chat-problems-cancelled-phrase-was-cancelled"),
+        CancelledBy::Hook => tr("chat-problems-cancelled-phrase-stopped-by-a-hook"),
     }
 }
 
 /// What a mark says for a failed turn, in its tooltip and to a screen
 /// reader.
-pub(crate) const fn mark(failure: TurnFailure) -> &'static str {
+pub(crate) fn mark(failure: TurnFailure) -> &'static str {
     match failure {
-        TurnFailure::RateLimit { .. } => "Failed: rate limited",
-        TurnFailure::Refusal => "Failed: the model refused",
-        TurnFailure::Crash { .. } => "Failed: the agent crashed",
-        TurnFailure::Disconnected => "Failed: lost its connection",
-        TurnFailure::Billing => "Failed: billing",
-        TurnFailure::Interrupted => "Stopped",
-        TurnFailure::NotSignedIn => "Failed: not signed in",
-        TurnFailure::Other => "Failed",
-        TurnFailure::AccountBlocked => "Failed: account blocked",
-        TurnFailure::ProviderUnavailable => "Failed: provider unavailable",
-        TurnFailure::InvalidRequest => "Failed: request rejected",
-        TurnFailure::ModelUnavailable => "Failed: model unavailable",
-        TurnFailure::ContextFull => "Failed: out of context",
-        TurnFailure::LimitReached { .. } => "Failed: hit a limit",
-        TurnFailure::Cancelled { .. } => "Failed: cancelled",
+        TurnFailure::RateLimit { .. } => tr("chat-problems-mark-failed-rate-limited"),
+        TurnFailure::Refusal => tr("chat-problems-mark-failed-the-model-refused"),
+        TurnFailure::Crash { .. } => tr("chat-problems-mark-failed-the-agent-crashed"),
+        TurnFailure::Disconnected => tr("chat-problems-mark-failed-lost-its-connection"),
+        TurnFailure::Billing => tr("chat-problems-mark-failed-billing"),
+        TurnFailure::Interrupted => tr("chat-problems-mark-stopped"),
+        TurnFailure::NotSignedIn => tr("chat-problems-mark-failed-not-signed-in"),
+        TurnFailure::Other => tr("chat-problems-mark-failed"),
+        TurnFailure::AccountBlocked => tr("chat-problems-mark-failed-account-blocked"),
+        TurnFailure::ProviderUnavailable => tr("chat-problems-mark-failed-provider-unavailable"),
+        TurnFailure::InvalidRequest => tr("chat-problems-mark-failed-request-rejected"),
+        TurnFailure::ModelUnavailable => tr("chat-problems-mark-failed-model-unavailable"),
+        TurnFailure::ContextFull => tr("chat-problems-mark-failed-out-of-context"),
+        TurnFailure::LimitReached { .. } => tr("chat-problems-mark-failed-hit-a-limit"),
+        TurnFailure::Cancelled { .. } => tr("chat-problems-mark-failed-cancelled"),
     }
 }
 
@@ -120,33 +123,39 @@ pub(crate) const fn mark(failure: TurnFailure) -> &'static str {
 /// Takes the problem's `kind` and returns its phrase. Only the snapshot
 /// scenes and tests read it: a start problem never notifies.
 #[cfg(any(test, feature = "ui-snapshots"))]
-pub(crate) const fn problem_phrase(kind: ProblemKind) -> &'static str {
+pub(crate) fn problem_phrase(kind: ProblemKind) -> &'static str {
     match kind {
         ProblemKind::StartFailed { cause } => match cause {
-            StartCause::NotSignedIn => "Lost its sign-in",
-            StartCause::Directory => "Can't open its folder",
-            StartCause::Program => "Can't run its agent",
-            StartCause::Unready { .. } | StartCause::Unknown => "Didn't start",
+            StartCause::NotSignedIn => tr("chat-problems-problem-phrase-lost-its-sign-in"),
+            StartCause::Directory => tr("chat-problems-problem-phrase-can-t-open-its"),
+            StartCause::Program => tr("chat-problems-problem-phrase-can-t-run-its"),
+            StartCause::Unready { .. } | StartCause::Unknown => {
+                tr("chat-problems-problem-phrase-didn-t-start")
+            }
         },
         ProblemKind::ResumeFailed { reason } => match reason {
-            ResumeProblem::NotFound => "Lost its conversation",
-            ResumeProblem::Refused => "Couldn't resume",
+            ResumeProblem::NotFound => tr("chat-problems-problem-phrase-lost-its-conversation"),
+            ResumeProblem::Refused => tr("chat-problems-problem-phrase-couldn-t-resume"),
         },
     }
 }
 
 /// What a mark says for a Session that didn't start or resume.
-pub(crate) const fn problem_mark(kind: ProblemKind) -> &'static str {
+pub(crate) fn problem_mark(kind: ProblemKind) -> &'static str {
     match kind {
         ProblemKind::StartFailed { cause } => match cause {
-            StartCause::NotSignedIn => "Failed: not signed in",
-            StartCause::Directory => "Failed: can't open its folder",
-            StartCause::Program => "Failed: can't run its agent",
-            StartCause::Unready { .. } | StartCause::Unknown => "Failed: didn't start",
+            StartCause::NotSignedIn => tr("chat-problems-problem-mark-failed-not-signed-in"),
+            StartCause::Directory => tr("chat-problems-problem-mark-failed-can-t-open"),
+            StartCause::Program => tr("chat-problems-problem-mark-failed-can-t-run"),
+            StartCause::Unready { .. } | StartCause::Unknown => {
+                tr("chat-problems-problem-mark-failed-didn-t-start")
+            }
         },
         ProblemKind::ResumeFailed { reason } => match reason {
-            ResumeProblem::NotFound => "Failed: lost its conversation",
-            ResumeProblem::Refused => "Failed: couldn't resume",
+            ResumeProblem::NotFound => {
+                tr("chat-problems-problem-mark-failed-lost-its-conversation")
+            }
+            ResumeProblem::Refused => tr("chat-problems-problem-mark-failed-couldn-t-resume"),
         },
     }
 }
@@ -157,19 +166,31 @@ pub(crate) fn start_sentence(kind: ProblemKind, agent: HarnessId) -> String {
     let agent = harness(agent);
     match kind {
         ProblemKind::StartFailed { cause } => match cause {
-            StartCause::NotSignedIn => format!("{agent} isn't signed in."),
-            StartCause::Directory => format!("{agent} can't use this chat's folder."),
-            StartCause::Program => format!("{agent} can't run on this computer."),
-            StartCause::Unready { exit: Some(status) } => {
-                format!("{agent} exited with status {status} while starting.")
+            StartCause::NotSignedIn => tr_with(
+                "chat-problems-start-not-signed-in",
+                &[("agent", agent.into())],
+            ),
+            StartCause::Directory => {
+                tr_with("chat-problems-start-directory", &[("agent", agent.into())])
             }
+            StartCause::Program => {
+                tr_with("chat-problems-start-program", &[("agent", agent.into())])
+            }
+            StartCause::Unready { exit: Some(status) } => tr_with(
+                "chat-problems-start-exited",
+                &[("agent", agent.into()), ("status", status.into())],
+            ),
             StartCause::Unready { exit: None } | StartCause::Unknown => {
-                format!("{agent} didn't start.")
+                tr_with("chat-problems-start-unknown", &[("agent", agent.into())])
             }
         },
         ProblemKind::ResumeFailed { reason } => match reason {
-            ResumeProblem::NotFound => format!("{agent} no longer has this conversation."),
-            ResumeProblem::Refused => format!("{agent} wouldn't resume this conversation."),
+            ResumeProblem::NotFound => {
+                tr_with("chat-problems-resume-not-found", &[("agent", agent.into())])
+            }
+            ResumeProblem::Refused => {
+                tr_with("chat-problems-resume-refused", &[("agent", agent.into())])
+            }
         },
     }
 }
@@ -179,36 +200,30 @@ pub(crate) fn start_sentence(kind: ProblemKind, agent: HarnessId) -> String {
 /// Takes the problem's `kind` and whether a failed message is waiting to be
 /// retried (`retry`). Without one there is no Retry button, so the line
 /// says that sending a message starts the Harness again.
-pub(crate) const fn start_next(kind: ProblemKind, retry: bool) -> &'static str {
+pub(crate) fn start_next(kind: ProblemKind, retry: bool) -> &'static str {
     match (kind, retry) {
         (ProblemKind::StartFailed { cause }, _) => match (cause, retry) {
-            (StartCause::NotSignedIn, _) => "Sign in, then send again.",
-            (StartCause::Directory, true) => {
-                "Check the folder exists and Ensemblr can read it, then retry."
-            }
+            (StartCause::NotSignedIn, _) => tr("chat-problems-start-next-sign-in-then-send"),
+            (StartCause::Directory, true) => tr("chat-problems-start-next-check-the-folder-exists"),
             (StartCause::Directory, false) => {
-                "Check the folder exists and Ensemblr can read it, then send a message."
+                tr("chat-problems-start-next-check-the-folder-exists-2")
             }
-            (StartCause::Program, true) => "Install or fix it in Setup, then retry.",
-            (StartCause::Program, false) => "Install or fix it in Setup, then send a message.",
+            (StartCause::Program, true) => tr("chat-problems-start-next-install-or-fix-it"),
+            (StartCause::Program, false) => tr("chat-problems-start-next-install-or-fix-it-2"),
             (StartCause::Unready { .. } | StartCause::Unknown, true) => {
-                "Retry, or check Diagnostics for what it said."
+                tr("chat-problems-start-next-retry-or-check-diagnostics")
             }
             (StartCause::Unready { .. } | StartCause::Unknown, false) => {
-                "Sending a message starts it again. Diagnostics has what it said."
+                tr("chat-problems-start-next-sending-a-message-starts")
             }
         },
         (ProblemKind::ResumeFailed { reason }, true) => match reason {
-            ResumeProblem::NotFound => {
-                "Its saved conversation is gone. This transcript stays readable here; a new Session is a separate conversation, with your message in its draft."
-            }
-            ResumeProblem::Refused => "Retry, or start a new Session with your message.",
+            ResumeProblem::NotFound => tr("chat-problems-start-next-its-saved-conversation-is"),
+            ResumeProblem::Refused => tr("chat-problems-start-next-retry-or-start-a"),
         },
         (ProblemKind::ResumeFailed { reason }, false) => match reason {
-            ResumeProblem::NotFound => {
-                "Its saved conversation is gone. This transcript stays readable here; a new Session is a separate conversation."
-            }
-            ResumeProblem::Refused => "Sending a message tries again, or start a new Session.",
+            ResumeProblem::NotFound => tr("chat-problems-start-next-its-saved-conversation-is-2"),
+            ResumeProblem::Refused => tr("chat-problems-start-next-sending-a-message-tries"),
         },
     }
 }
@@ -216,7 +231,7 @@ pub(crate) const fn start_next(kind: ProblemKind, retry: bool) -> &'static str {
 /// The start block's second sentence: when the Session last answered, as
 /// `ago` ("4 min ago").
 pub(crate) fn last_answered(ago: &str) -> String {
-    format!("It last answered {ago}.")
+    tr_with("chat-problems-last-answered", &[("ago", ago.into())])
 }
 
 #[cfg(test)]

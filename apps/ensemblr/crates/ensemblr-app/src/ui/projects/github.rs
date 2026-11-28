@@ -274,7 +274,7 @@ impl GithubDialog {
         let picked = crate::state::folders::pick(
             &self.app,
             self.env,
-            crate::state::folders::Pick::folder_on(words::LOCATION),
+            crate::state::folders::Pick::folder_on(words::LOCATION.get()),
             window,
             cx,
         );
@@ -440,10 +440,10 @@ impl GithubDialog {
         let online = self.online(cx);
         let body = match (&self.repositories, count) {
             // The banner over the form says why; the list says what waits.
-            _ if !online => empty_state(words::RECENT_OFFLINE, cx),
-            (Loaded::Loading, 0) => status(words::LOADING, cx),
+            _ if !online => empty_state(words::RECENT_OFFLINE.get(), cx),
+            (Loaded::Loading, 0) => status(words::LOADING.get(), cx),
             (Loaded::Failed(why), 0) => empty_state(why, cx),
-            (Loaded::Ready(_), 0) => empty_state(words::NO_REPOSITORIES, cx),
+            (Loaded::Ready(_), 0) => empty_state(words::NO_REPOSITORIES.get(), cx),
             _ => div()
                 .relative()
                 .child(
@@ -605,14 +605,14 @@ impl Render for GithubDialog {
             .capture_action(cx.listener(Self::on_down))
             .capture_action(cx.listener(Self::on_enter))
             .child(field(
-                words::REPOSITORY_URL,
+                words::REPOSITORY_URL.get(),
                 Input::new(&self.filter)
                     .h(px(CONTROL))
                     .disabled(self.cloning),
             ))
-            .child(field(words::RECENT, list))
+            .child(field(words::RECENT.get(), list))
             .child(field(
-                words::LOCATION,
+                words::LOCATION.get(),
                 location_row(
                     self.location.as_deref(),
                     self.cloning,
@@ -659,10 +659,10 @@ impl GithubDialog {
     pub(super) fn foot(view: &Entity<Self>, cx: &App) -> AnyElement {
         let this = view.read(cx);
         let can_clone = this.repository(this.selected).is_some();
-        let busy = this.cloning.then_some(words::CLONING);
+        let busy = this.cloning.then_some(words::CLONING.get());
         let view = view.clone();
         footer(
-            confirm("clone", words::CLONE, busy)
+            confirm("clone", words::CLONE.get(), busy)
                 .disabled(!can_clone && !this.cloning)
                 .on_click(move |_, window, cx| {
                     view.update(cx, |this, cx| this.clone_selected(window, cx));

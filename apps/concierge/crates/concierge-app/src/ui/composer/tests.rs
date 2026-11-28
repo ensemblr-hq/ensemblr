@@ -182,7 +182,7 @@ fn tried_to_send(task: &Entity<TaskModel>, cx: &mut VisualTestContext) -> bool {
         task.timeline()
             .pending()
             .iter()
-            .any(|pending| pending.failed.as_deref() == Some(NOT_CONNECTED))
+            .any(|pending| pending.failed.as_deref() == Some(NOT_CONNECTED.get()))
     })
 }
 

@@ -25,6 +25,7 @@ use crate::model::account::Action;
 use crate::model::keys::{
     FINGERPRINT_LINE, KEY_PLACEHOLDER, RECOVERY_ROW_LINE, UNLOCK_LINE, fingerprint_groups,
 };
+use crate::words::tr;
 
 /// How much wider than a Recovery key field the unlock field and its
 /// button are.
@@ -53,7 +54,7 @@ impl AccountPane {
             if self.unlock.contains_key(&account) {
                 continue;
             }
-            let field = cx.new(|cx| InputState::new(window, cx).placeholder(KEY_PLACEHOLDER));
+            let field = cx.new(|cx| InputState::new(window, cx).placeholder(KEY_PLACEHOLDER.get()));
             let subscription = cx.subscribe_in(
                 &field,
                 window,
@@ -89,7 +90,11 @@ impl AccountPane {
         let unlock = Button::new(SharedString::from(format!("unlock-account-{account}")))
             .dense()
             .primary_action(model.can_unlock(account), cx)
-            .label(if unlocking { "Unlocking…" } else { "Unlock" })
+            .label(if unlocking {
+                tr("account-unlocking")
+            } else {
+                tr("account-unlock")
+            })
             .on_click(cx.listener(move |this, _, _, cx| {
                 this.model.update(cx, |model, cx| model.unlock(account, cx));
             }));
@@ -106,7 +111,7 @@ impl AccountPane {
             .child(div().flex_none().child(unlock))
             .into_any_element();
         Some(row(
-            "Recovery key",
+            tr("account-recovery-key"),
             Some(UNLOCK_LINE.into()),
             control,
             self.key_failure(account, cx),
@@ -129,7 +134,7 @@ impl AccountPane {
         let mut rows = Vec::new();
         if !key.fingerprint.is_empty() {
             rows.push(row(
-                "Key fingerprint",
+                tr("account-key-fingerprint"),
                 Some(FINGERPRINT_LINE.into()),
                 fingerprint(&key.fingerprint, account.account, cx),
                 None,
@@ -144,16 +149,16 @@ impl AccountPane {
                 .dense()
                 .outline()
                 .label(if making {
-                    "Making a new key…"
+                    tr("account-making-new-key")
                 } else {
-                    "Make a new Recovery key…"
+                    tr("account-make-new-key")
                 })
                 .disabled(model.busy().is_some())
                 .on_click(move |_, window, cx| {
                     confirm::new_recovery_key(id, &email, asking.clone(), window, cx);
                 });
             rows.push(row(
-                "Recovery key",
+                tr("account-recovery-key"),
                 Some(RECOVERY_ROW_LINE.into()),
                 h_flex().max_w_full().child(button).into_any_element(),
                 self.key_failure(id, cx),
@@ -202,7 +207,7 @@ pub(super) fn fingerprint(fingerprint: &str, account: AccountId, cx: &gpui::App)
                     Clipboard::new(SharedString::from(format!("copy-fingerprint-{account}")))
                         .value(SharedString::from(fingerprint.to_owned())),
                 )
-                .tip("Copy the fingerprint"),
+                .tip(tr("account-copy-fingerprint")),
         )
         .into_any_element()
 }

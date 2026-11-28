@@ -5,16 +5,18 @@
 //! draft. Nothing is ever sent from here.
 
 use concierge_core::{ProjectId, Share};
+use ensemblr_lang::Msg;
 use gpui::{App, Context, Entity, EventEmitter, Subscription};
 
 use crate::model::share::{PickerRow, project_after, rows};
 use crate::state::app::AppState;
+use crate::words::msg;
 
 /// What the picker says when there is nothing to put in a Composer.
-const NOTHING: &str = "There's nothing to share.";
+const NOTHING: Msg = msg("app-theres-nothing-to-share");
 
 /// What the picker says when reading the selection found no text.
-pub(crate) const NO_SELECTION: &str = "No text is selected, and the clipboard holds none.";
+pub(crate) const NO_SELECTION: Msg = msg("app-no-text-is-selected-and-the-clipboard");
 
 /// The Share went to a Task; the picker can close.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -153,7 +155,7 @@ impl SharePickerState {
         match read {
             Some(read) => self.add(Share::new().with_text(&read), cx),
             None if self.share.is_empty() => {
-                self.problem = Some(NO_SELECTION.to_owned());
+                self.problem = Some(NO_SELECTION.to_string());
                 cx.notify();
             }
             None => cx.notify(),
@@ -180,7 +182,7 @@ impl SharePickerState {
             return;
         }
         if self.share.is_empty() {
-            self.problem = Some(NOTHING.to_owned());
+            self.problem = Some(NOTHING.to_string());
             cx.notify();
             return;
         }
@@ -427,7 +429,7 @@ mod tests {
         state.update(cx, SharePickerState::read_selection);
 
         state.read_with(cx, |state, _| {
-            assert_eq!(state.problem(), Some(NO_SELECTION));
+            assert_eq!(state.problem(), Some(NO_SELECTION.get()));
         });
     }
 }

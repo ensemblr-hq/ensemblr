@@ -21,6 +21,7 @@ use crate::state::app::AppState;
 use crate::ui::fix::{Look, fix_view};
 use crate::ui::harness_mark::harness_mark;
 use crate::ui::parts::{brand_mark, muted};
+use crate::words::{tr, tr_with};
 
 /// How wide the screen's column is: two cards and the gap between them.
 const COLUMN_WIDTH: f32 = 720.;
@@ -63,13 +64,12 @@ impl MainWindow {
                                 v_flex()
                                     .items_center()
                                     .gap_1()
-                                    .child(div().text_title().child("Set up Concierge"))
-                                    .child(div().text_center().child(muted(
-                                        "Concierge needs one of Claude Code, Codex or Pi \
-                                         installed on this computer and signed in. Set up \
-                                         Claude Code or Codex below.",
-                                        cx,
-                                    ))),
+                                    .child(div().text_title().child(tr("main-window-setup-title")))
+                                    .child(
+                                        div()
+                                            .text_center()
+                                            .child(muted(tr("main-window-setup-intro"), cx)),
+                                    ),
                             ),
                     )
                     .child(
@@ -89,9 +89,9 @@ impl MainWindow {
                                     cx.theme().muted_foreground,
                                 ))
                                 .child(div().text_center().child(muted(
-                                    format!(
-                                        "Found {harness}. Concierge is restarting its \
-                                         background service to use it…"
+                                    tr_with(
+                                        "main-window-setup-restarting",
+                                        &[("harness", harness.to_string().into())],
                                     ),
                                     cx,
                                 ))),
@@ -149,14 +149,14 @@ impl MainWindow {
             .child(
                 div()
                     .text_body()
-                    .child(muted("Pi works too. Set it up from its documentation.", cx)),
+                    .child(muted(tr("main-window-setup-pi-works"), cx)),
             )
             .child(
                 Button::new("setup-pi-docs")
                     .ghost()
                     .dense()
                     .icon(IconName::ExternalLink)
-                    .label("Pi's documentation")
+                    .label(tr("main-window-setup-pi-docs"))
                     .tip(PI_DOCS)
                     .on_click(|_, _, cx| cx.open_url(PI_DOCS)),
             )
@@ -165,7 +165,7 @@ impl MainWindow {
                     Button::new("setup-check-again")
                         .ghost()
                         .dense()
-                        .label("Check again")
+                        .label(tr("main-window-setup-check-again"))
                         .loading(checking)
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.app.update(cx, AppState::check_setup);

@@ -141,7 +141,7 @@ impl Render for EnvironmentPane {
         };
         let found = variables(view);
         let in_effect = if found.is_empty() {
-            super::empty(words::NO_VARIABLES, cx)
+            super::empty(words::NO_VARIABLES.get(), cx)
         } else {
             group(found.iter().map(|found| variable(found, cx)).collect(), cx).into_any_element()
         };
@@ -166,10 +166,18 @@ impl Render for EnvironmentPane {
         let mut sections = vec![source(view, workspace.as_deref(), cx)];
         sections.extend(last_failure(state, cx));
         sections.push(
-            section(words::IN_EFFECT, Some(words::IN_EFFECT_LINE), in_effect, cx)
+            section(
+                words::IN_EFFECT.get(),
+                Some(words::IN_EFFECT_LINE.get()),
+                in_effect,
+                cx,
+            )
+            .into_any_element(),
+        );
+        sections.push(
+            section(words::YOURS.get(), Some(words::YOURS_LINE.get()), yours, cx)
                 .into_any_element(),
         );
-        sections.push(section(words::YOURS, Some(words::YOURS_LINE), yours, cx).into_any_element());
         column(sections)
     }
 }

@@ -241,7 +241,7 @@ fn header(
     let review = form.questions().len();
     steps.push(step(
         review,
-        (words::REVIEW.to_owned(), None),
+        (words::REVIEW.get().to_owned(), None),
         Step::Review,
         (form.step() == Step::Review, false),
         cx,

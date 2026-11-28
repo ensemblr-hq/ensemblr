@@ -31,6 +31,7 @@ use crate::state::storage::StorageModel;
 use crate::ui::keyboard::Reach as _;
 use crate::ui::main_window::confirm::{Question, confirm};
 use crate::ui::parts::{no_text_selection, now_ms};
+use crate::words::msg;
 
 /// The Tasks' section.
 pub(super) fn tasks(
@@ -51,9 +52,9 @@ pub(super) fn tasks(
     let report = model.read(cx).report();
     if rows.is_empty() {
         let text = match report {
-            Some(report) if !report.tasks.is_empty() => "No Tasks match.",
-            Some(report) if report.hidden_deleted_tasks > 0 => "No Tasks keep anything on disk.",
-            _ => "No Tasks yet.",
+            Some(report) if !report.tasks.is_empty() => msg("settings-storage-no-match"),
+            Some(report) if report.hidden_deleted_tasks > 0 => msg("settings-storage-no-files"),
+            _ => msg("settings-storage-no-tasks"),
         };
         rows.push(div().px_4().py_3().child(note(text, cx)).into_any_element());
     }
@@ -63,14 +64,20 @@ pub(super) fn tasks(
         .child(filters(model, cx))
         .child(group(rows, cx))
         .children(hidden.map(|line| note(line, cx).px_4()));
-    section("Tasks", Some(TASKS_LINE), body, cx).into_any_element()
+    section(
+        msg("settings-storage-tasks-title").get(),
+        Some(TASKS_LINE.get()),
+        body,
+        cx,
+    )
+    .into_any_element()
 }
 
 /// Which Tasks show, their Project, and their order.
 fn filters(model: &Entity<StorageModel>, cx: &App) -> impl IntoElement {
     let listing = *model.read(cx).listing();
     let (tint, ink) = ensemblr_ui::parts::picked_segment(cx);
-    let segmented = |id: &'static str, labels: Vec<&'static str>, chosen: usize| {
+    let segmented = |id: &'static str, labels: Vec<SharedString>, chosen: usize| {
         ButtonGroup::new(id)
             .outline()
             .children(labels.into_iter().enumerate().map(move |(index, label)| {
@@ -89,7 +96,7 @@ fn filters(model: &Entity<StorageModel>, cx: &App) -> impl IntoElement {
         .child(
             segmented(
                 "storage-shown",
-                Shown::ALL.map(Shown::label).to_vec(),
+                Shown::ALL.map(Shown::label).map(Into::into).to_vec(),
                 shown_index.unwrap_or_default(),
             )
             .on_click(move |chosen: &Vec<usize>, _, cx| {
@@ -100,11 +107,11 @@ fn filters(model: &Entity<StorageModel>, cx: &App) -> impl IntoElement {
         )
         .child(project_picker(model, listing.project, cx))
         .child(div().flex_1())
-        .child(note("Sort by", cx))
+        .child(note(msg("settings-storage-sort-by"), cx))
         .child(
             segmented(
                 "storage-sort",
-                Sort::ALL.map(Sort::label).to_vec(),
+                Sort::ALL.map(Sort::label).map(Into::into).to_vec(),
                 sort_index.unwrap_or_default(),
             )
             .on_click(move |chosen: &Vec<usize>, _, cx| {
@@ -256,7 +263,7 @@ fn removal_button(
         Button::new(SharedString::from(format!("storage-remove-{id}")))
             .dense()
             .outline()
-            .label("Remove from the server")
+            .label(msg("settings-storage-remove-from-server"))
             .disabled(locked)
             .on_click(move |_, window, cx| {
                 let model = model.clone();
@@ -264,7 +271,7 @@ fn removal_button(
                     Question {
                         title: title.clone().into(),
                         description: description.clone().into(),
-                        ok: "Remove".into(),
+                        ok: msg("settings-storage-remove").into(),
                         variant: ButtonVariant::Danger,
                     },
                     move |cx| {
@@ -290,7 +297,7 @@ fn deleted_mark(cx: &App) -> AnyElement {
         .bg(theme.danger.opacity(0.08))
         .text_small()
         .text_color(theme.danger)
-        .child("Deleted")
+        .child(msg("settings-storage-deleted"))
         .into_any_element()
 }
 
@@ -307,7 +314,7 @@ fn task_items(
             div()
                 .pl(gpui::px(12. + CHECKBOX_ROOM + NESTED_INDENT))
                 .py_2()
-                .child(note("Nothing on disk.", cx))
+                .child(note(msg("settings-storage-nothing-on-disk"), cx))
                 .into_any_element(),
         ];
     }

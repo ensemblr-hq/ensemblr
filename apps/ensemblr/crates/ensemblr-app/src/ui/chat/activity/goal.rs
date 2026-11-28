@@ -106,14 +106,14 @@ fn objective(goal: &GoalView, cx: &App) -> impl IntoElement {
 fn facts(goal: &GoalView, stale: bool, cx: &App) -> impl IntoElement {
     let status = words::goal_status(&goal.status);
     let tip = if stale {
-        words::GOAL_STALE_TIP
+        words::GOAL_STALE_TIP.get()
     } else {
         words::goal_status_tip(&goal.status)
     };
     v_flex()
         .gap_1()
         .child(fact(
-            words::STATUS,
+            words::STATUS.get(),
             div()
                 .id("activity-goal-status")
                 .flex()
@@ -137,10 +137,10 @@ fn facts(goal: &GoalView, stale: bool, cx: &App) -> impl IntoElement {
             cx,
         ))
         .when_some(goal_usage(goal), |rows, usage| {
-            rows.child(fact(words::USAGE, div().child(usage), cx))
+            rows.child(fact(words::USAGE.get(), div().child(usage), cx))
         })
         .when_some(goal.last_reason.clone(), |rows, reason| {
-            rows.child(fact(words::LAST_REASON, div().child(reason), cx))
+            rows.child(fact(words::LAST_REASON.get(), div().child(reason), cx))
         })
 }
 
@@ -163,11 +163,11 @@ fn fact(label: &'static str, value: impl IntoElement, cx: &App) -> impl IntoElem
 /// What a goal action says when it is off.
 fn off_reason(capability: GoalCapability, pending: bool, stale: bool) -> Option<&'static str> {
     if capability == GoalCapability::None {
-        Some(words::NO_GOAL_SUPPORT)
+        Some(words::NO_GOAL_SUPPORT.get())
     } else if stale {
-        Some(words::STALE_OFF)
+        Some(words::STALE_OFF.get())
     } else if pending {
-        Some(words::GOAL_PENDING)
+        Some(words::GOAL_PENDING.get())
     } else {
         None
     }
@@ -184,7 +184,13 @@ fn actions(
     let off = off_reason(capability, pending, stale);
     let edit = {
         let timeline = timeline.clone();
-        action("activity-goal-edit", words::EDIT, words::EDIT_TIP, off).on_click(move |_, _, cx| {
+        action(
+            "activity-goal-edit",
+            words::EDIT.get(),
+            words::EDIT_TIP.get(),
+            off,
+        )
+        .on_click(move |_, _, cx| {
             timeline.update(cx, |timeline, cx| {
                 timeline.set_activity_popover(Some(ActivityPopover::GoalEditor), cx);
             });
@@ -194,8 +200,8 @@ fn actions(
         let timeline = timeline.clone();
         destructive(
             "activity-goal-clear",
-            words::CLEAR,
-            words::CLEAR_TIP,
+            words::CLEAR.get(),
+            words::CLEAR_TIP.get(),
             off,
             cx,
         )
@@ -262,9 +268,17 @@ fn destructive(
 /// its tooltip and the change it sends; none once the goal is complete.
 fn flip_of(status: &GoalStatus) -> Option<(&'static str, &'static str, GoalChange)> {
     match status {
-        GoalStatus::Paused => Some((words::RESUME, words::RESUME_TIP, GoalChange::Resume)),
+        GoalStatus::Paused => Some((
+            words::RESUME.get(),
+            words::RESUME_TIP.get(),
+            GoalChange::Resume,
+        )),
         GoalStatus::Complete => None,
-        _ => Some((words::PAUSE, words::PAUSE_TIP, GoalChange::Pause)),
+        _ => Some((
+            words::PAUSE.get(),
+            words::PAUSE_TIP.get(),
+            GoalChange::Pause,
+        )),
     }
 }
 
@@ -281,8 +295,8 @@ fn actions_for_none(
         let timeline = timeline.clone();
         action(
             "activity-goal-set",
-            words::SET_GOAL,
-            words::SET_GOAL_TIP,
+            words::SET_GOAL.get(),
+            words::SET_GOAL_TIP.get(),
             off,
         )
         .on_click(move |_, _, cx| {
@@ -301,9 +315,9 @@ fn actions_for_none(
             row.child(
                 destructive(
                     "activity-goal-clear-unknown",
-                    words::CLEAR_GOAL,
-                    words::CLEAR_UNKNOWN_TIP,
-                    stale.then_some(words::STALE_OFF),
+                    words::CLEAR_GOAL.get(),
+                    words::CLEAR_UNKNOWN_TIP.get(),
+                    stale.then_some(words::STALE_OFF.get()),
                     cx,
                 )
                 .on_click(move |_, _, cx| {
@@ -350,16 +364,16 @@ mod tests {
     fn a_goal_action_is_off_without_goal_support_or_while_a_change_is_on_its_way() {
         assert_eq!(
             off_reason(GoalCapability::None, false, false),
-            Some(words::NO_GOAL_SUPPORT)
+            Some(words::NO_GOAL_SUPPORT.get())
         );
         assert_eq!(
             off_reason(GoalCapability::Native, true, false),
-            Some(words::GOAL_PENDING)
+            Some(words::GOAL_PENDING.get())
         );
         assert_eq!(off_reason(GoalCapability::SlashCommand, false, false), None);
         assert_eq!(
             off_reason(GoalCapability::Native, false, true),
-            Some(words::STALE_OFF)
+            Some(words::STALE_OFF.get())
         );
     }
 

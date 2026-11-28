@@ -6,8 +6,11 @@ use std::path::{Path, PathBuf};
 
 use concierge_client::{FolderPlace, FolderTarget};
 
+use crate::words::{msg, tr_with};
+use ensemblr_lang::Msg;
+
 /// What a Folder with no path here says, under its name.
-pub(crate) const NOT_HERE: &str = "Not on this Machine";
+pub(crate) const NOT_HERE: Msg = msg("projects-folder-not-here");
 
 /// What a Folder says about where it is on this Machine.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -36,8 +39,13 @@ pub(crate) fn mapping(place: &FolderPlace) -> Mapping<'_> {
 /// Machine it was attached on when that is another.
 pub(crate) fn missing_note(attached_on: Option<&str>) -> String {
     attached_on.map_or_else(
-        || NOT_HERE.to_owned(),
-        |machine| format!("{NOT_HERE} · Attached on {machine}"),
+        || NOT_HERE.get().to_owned(),
+        |machine| {
+            tr_with(
+                "projects-folder-not-here-attached-on",
+                &[("machine", machine.into())],
+            )
+        },
     )
 }
 
@@ -118,8 +126,17 @@ pub(crate) fn warning(unmapped: &[Unmapped]) -> String {
     let names: Vec<String> = unmapped.iter().map(Unmapped::name).collect();
     match names.as_slice() {
         [] => String::new(),
-        [only] => format!("{only} isn't on this Machine."),
-        [first @ .., last] => format!("{} and {last} aren't on this Machine.", first.join(", ")),
+        [only] => tr_with(
+            "projects-folder-warning-one",
+            &[("name", only.as_str().into())],
+        ),
+        [first @ .., last] => tr_with(
+            "projects-folder-warning-many",
+            &[
+                ("names", first.join(", ").into()),
+                ("last", last.as_str().into()),
+            ],
+        ),
     }
 }
 

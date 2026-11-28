@@ -128,7 +128,7 @@ fn saving_without_the_daemon_says_so_and_keeps_the_draft(cx: &mut TestAppContext
     cx.run_until_parked();
 
     editor.read_with(cx, |editor, _| {
-        assert_eq!(editor.error(), Some(NOT_CONNECTED));
+        assert_eq!(editor.error(), Some(NOT_CONNECTED.get()));
         assert_eq!(editor.draft(), &written);
         assert_eq!(editor.pending(), None);
         assert_eq!(editor.id(), None);
@@ -266,7 +266,7 @@ fn a_delete_the_daemon_cant_do_says_why_and_keeps_the_automation(cx: &mut TestAp
     editor.update(cx, AutomationModel::delete);
     cx.run_until_parked();
     editor.read_with(cx, |editor, _| {
-        assert_eq!(editor.error(), Some(NOT_CONNECTED));
+        assert_eq!(editor.error(), Some(NOT_CONNECTED.get()));
         assert_eq!(editor.pending(), None);
     });
     app.read_with(cx, |app, _| {
@@ -304,7 +304,7 @@ fn while_a_session_runs_the_editor_saves_runs_and_turns_on_nothing(cx: &mut Test
 
         // Without the guard the answer would be that no daemon is here.
         editor.read_with(cx, |editor, _| {
-            assert_eq!(editor.error(), Some(HELD_BACK));
+            assert_eq!(editor.error(), Some(HELD_BACK.get()));
             assert_eq!(editor.pending(), None);
         });
     }
@@ -314,7 +314,7 @@ fn while_a_session_runs_the_editor_saves_runs_and_turns_on_nothing(cx: &mut Test
     editor.update(cx, |editor, cx| editor.set_enabled(false, cx));
     cx.run_until_parked();
     editor.read_with(cx, |editor, _| {
-        assert_ne!(editor.error(), Some(HELD_BACK));
+        assert_ne!(editor.error(), Some(HELD_BACK.get()));
     });
 }
 

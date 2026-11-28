@@ -76,7 +76,7 @@ pub(super) fn footer(
         .icon(Icon::new(gpui::assets::IconName::Settings))
         .probe("sidebar-settings")
         .tip(with_keys(
-            setup_words::SETTINGS,
+            setup_words::SETTINGS.get(),
             CommandId::Settings(SettingsCommand::OpenSettings),
         ))
         .on_click(|_, window, cx| window.dispatch_action(OpenSettings.boxed_clone(), cx));
@@ -84,7 +84,7 @@ pub(super) fn footer(
         .ghost()
         .dense()
         .icon(Icon::new(gpui::assets::IconName::Keyboard))
-        .tip(with_keys(words::SHORTCUTS, CommandId::ShowShortcuts))
+        .tip(with_keys(words::SHORTCUTS.get(), CommandId::ShowShortcuts))
         .on_click(|_, window, cx| window.dispatch_action(ShowShortcuts.boxed_clone(), cx));
     h_flex()
         .h(px(HEIGHT))

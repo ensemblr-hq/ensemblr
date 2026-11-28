@@ -224,8 +224,8 @@ impl AccountsPanel {
             cx,
         );
         section(
-            words::KEYRING,
-            Some(words::KEYRING_LINE),
+            words::KEYRING.get(),
+            Some(words::KEYRING_LINE.get()),
             group(vec![row], cx),
             cx,
         )
@@ -300,8 +300,8 @@ impl AccountsPanel {
             .child(add)
             .into_any_element();
         section(
-            words::IDENTITIES,
-            Some(words::IDENTITIES_LINE),
+            words::IDENTITIES.get(),
+            Some(words::IDENTITIES_LINE.get()),
             v_flex()
                 .gap_2()
                 .children(failure)
@@ -387,11 +387,11 @@ fn identity_refusal(
     secret: &str,
 ) -> Option<(IdentityField, &'static str)> {
     if !site.starts_with("https://") {
-        Some((IdentityField::Site, words::SITE_NEEDS_HTTPS))
+        Some((IdentityField::Site, words::SITE_NEEDS_HTTPS.get()))
     } else if client_id.is_empty() {
-        Some((IdentityField::ClientId, words::NEEDS_CLIENT_ID))
+        Some((IdentityField::ClientId, words::NEEDS_CLIENT_ID.get()))
     } else if secret.trim().is_empty() {
-        Some((IdentityField::Secret, words::NEEDS_SECRET))
+        Some((IdentityField::Secret, words::NEEDS_SECRET.get()))
     } else {
         None
     }
@@ -408,9 +408,9 @@ impl AddIdentity {
         };
         Self {
             accounts,
-            label: field(words::LABEL_PLACEHOLDER, window, cx),
+            label: field(words::LABEL_PLACEHOLDER.get(), window, cx),
             site: cx.new(|cx| InputState::new(window, cx).default_value(words::US_CLOUD)),
-            client_id: field(words::CLIENT_ID_PLACEHOLDER, window, cx),
+            client_id: field(words::CLIENT_ID_PLACEHOLDER.get(), window, cx),
             secret: cx.new(|cx| InputState::new(window, cx).masked(true)),
             refused: None,
             adding: false,
@@ -492,7 +492,7 @@ impl Render for AddIdentity {
                 ),
                 row(
                     words::SITE,
-                    Some(format!("US: {} · EU: {}", words::US_CLOUD, words::EU_CLOUD).into()),
+                    Some(words::site_hint().into()),
                     input(&self.site, IdentityField::Site),
                     why(IdentityField::Site),
                     cx,
@@ -580,16 +580,16 @@ mod tests {
         use super::{IdentityField, identity_refusal, words};
         assert_eq!(
             identity_refusal("http://x", "id", "s"),
-            Some((IdentityField::Site, words::SITE_NEEDS_HTTPS))
+            Some((IdentityField::Site, words::SITE_NEEDS_HTTPS.get()))
         );
         // The refusal names the field it is about, to be said under it.
         assert_eq!(
             identity_refusal("https://x", "", "s"),
-            Some((IdentityField::ClientId, words::NEEDS_CLIENT_ID))
+            Some((IdentityField::ClientId, words::NEEDS_CLIENT_ID.get()))
         );
         assert_eq!(
             identity_refusal("https://x", "id", " "),
-            Some((IdentityField::Secret, words::NEEDS_SECRET))
+            Some((IdentityField::Secret, words::NEEDS_SECRET.get()))
         );
         assert_eq!(identity_refusal("https://x", "id", "s"), None);
     }

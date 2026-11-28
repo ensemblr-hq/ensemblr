@@ -278,7 +278,7 @@ fn actions(row: &QueueRow, key: u64, fill: gpui::Hsla, app: &Entity<AppState>) -
     };
     let start = queued.then(|| {
         let app = app.clone();
-        icon_button(("job-start", key), IconName::Play, words::START_NOW).on_click(
+        icon_button(("job-start", key), IconName::Play, words::START_NOW.get()).on_click(
             move |_, window, cx| {
                 state::start_job_now(&app, workspace, job, window.window_handle(), cx);
             },
@@ -286,7 +286,7 @@ fn actions(row: &QueueRow, key: u64, fill: gpui::Hsla, app: &Entity<AppState>) -
     });
     let cancel = {
         let app = app.clone();
-        icon_button(("job-cancel", key), IconName::Close, words::CANCEL).on_click(
+        icon_button(("job-cancel", key), IconName::Close, words::CANCEL.get()).on_click(
             move |_, window, cx| {
                 state::cancel_job(&app, workspace, job, window.window_handle(), cx);
             },
@@ -295,7 +295,7 @@ fn actions(row: &QueueRow, key: u64, fill: gpui::Hsla, app: &Entity<AppState>) -
     // A queued job has no log yet: the file is made when it starts.
     let open = (!queued).then(|| {
         let app = app.clone();
-        icon_button(("job-log", key), IconName::FileText, words::OPEN_LOG).on_click(
+        icon_button(("job-log", key), IconName::FileText, words::OPEN_LOG.get()).on_click(
             move |_, window, cx| {
                 super::open_file(&app, workspace, &log, window.window_handle(), cx);
             },

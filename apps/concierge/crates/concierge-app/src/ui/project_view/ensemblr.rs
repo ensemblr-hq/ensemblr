@@ -19,10 +19,11 @@ use crate::model::connectors::ensemblr::{OFF_UNLESS, TITLE, bridge_info};
 use crate::model::connectors::warning;
 use crate::ui::connectors::{alerts, ensemblr_mark, setting_picker, warning_line};
 use crate::ui::settings::parts::{group, note, row, section};
+use crate::words::{msg, tr};
+use ensemblr_lang::Msg;
 
 /// The line under "For this Project's Tasks".
-const SETTING_LINE: &str = "What every Task in this Project gets, unless the Task changes it. A \
-     Task also needs a linked Ensemblr Project below.";
+const SETTING_LINE: Msg = msg("projects-ensemblr-line");
 
 impl ProjectView {
     /// Whether the app shows no part of the Bridge: Ensemblr was never run
@@ -65,8 +66,8 @@ impl ProjectView {
             .into_any_element();
         let linked = (!self.ensemblr_hidden(cx)).then(|| {
             section(
-                SECTION_TITLE,
-                Some(PROJECT_LINE),
+                SECTION_TITLE.get(),
+                Some(PROJECT_LINE.get()),
                 group(vec![field], cx),
                 cx,
             )
@@ -99,8 +100,8 @@ impl ProjectView {
             let rows = vec![row(TITLE, None, picker.into_any_element(), Some(below), cx)];
             Some(
                 section(
-                    "For this Project's Tasks",
-                    Some(SETTING_LINE),
+                    tr("projects-ensemblr-heading"),
+                    Some(SETTING_LINE.get()),
                     group(rows, cx),
                     cx,
                 )

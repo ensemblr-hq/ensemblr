@@ -25,6 +25,7 @@ use crate::state::app::AppState;
 use crate::state::computer_use::ComputerUseHost;
 use crate::ui::overlay::{self, Fallback, Keyboard, Overlay};
 use crate::ui::parts::{brand, muted};
+use crate::words::{tr, tr_with};
 
 /// The consent prompt's size.
 pub(crate) const PROMPT_WIDTH: f32 = 500.;
@@ -243,9 +244,9 @@ impl Render for ConsentPrompt {
             )
             .child(div().text_body().child(consent_body(&title, harness)))
             .child(muted(
-                format!(
-                    "A bar stays at the top of the screen the whole time. Its Stop button ends \
-                     it, and so does {kill_switch}."
+                tr_with(
+                    "setup-computer-use-bar-note",
+                    &[("kill_switch", kill_switch.as_str().into())],
                 ),
                 cx,
             ))
@@ -266,7 +267,7 @@ impl Render for ConsentPrompt {
                         Button::new("computer-use-deny")
                             .dense()
                             .outline()
-                            .label("Don't allow")
+                            .label(tr("setup-computer-use-deny"))
                             .disabled(answering)
                             .on_click(cx.listener(|this, _, _, cx| this.answer(false, cx))),
                     )
@@ -274,7 +275,7 @@ impl Render for ConsentPrompt {
                         Button::new("computer-use-allow")
                             .dense()
                             .primary()
-                            .label("Allow for this turn")
+                            .label(tr("setup-computer-use-allow"))
                             .loading(answering)
                             .on_click(cx.listener(|this, _, _, cx| this.answer(true, cx))),
                     ),
@@ -314,9 +315,10 @@ impl Render for ComputerUseOverlay {
         let error = host.model().error(self.task).map(str::to_owned);
         let hint = match &error {
             Some(error) => div().text_color(cx.theme().danger).child(error.clone()),
-            None => div()
-                .text_color(cx.theme().muted_foreground)
-                .child(format!("Stop ends it, and so does {kill_switch}.")),
+            None => div().text_color(cx.theme().muted_foreground).child(tr_with(
+                "setup-computer-use-overlay-hint",
+                &[("kill_switch", kill_switch.as_str().into())],
+            )),
         };
         h_flex()
             .id("computer-use-overlay")
@@ -349,7 +351,7 @@ impl Render for ComputerUseOverlay {
                     .dense()
                     .danger()
                     .icon(IconName::Square)
-                    .label("Stop")
+                    .label(tr("setup-computer-use-stop"))
                     .loading(stopping)
                     .on_click(cx.listener(|this, _, _, cx| {
                         let task = this.task;

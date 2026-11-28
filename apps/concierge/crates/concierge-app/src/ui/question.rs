@@ -29,6 +29,7 @@ use crate::model::question::{QuestionForm, Step};
 use crate::state::task::TaskModel;
 use crate::ui::keyboard::{FocusNext, FocusPrevious};
 use crate::ui::parts::{NEEDS_YOU_EDGE, attention_card, brand};
+use crate::words::tr;
 
 mod choices;
 mod footer;
@@ -149,7 +150,8 @@ impl QuestionCard {
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) -> Self {
-        let other = cx.new(|cx| InputState::new(window, cx).placeholder("Something else…"));
+        let other =
+            cx.new(|cx| InputState::new(window, cx).placeholder(tr("question-other-placeholder")));
         let harness = model.read(cx).harness();
         let note = note_placeholder(harness);
         let notes = cx.new(|cx| InputState::new(window, cx).placeholder(note));
@@ -426,7 +428,7 @@ impl Render for QuestionCard {
             .child(
                 div()
                     .flex_none()
-                    .child(footer::footer(&form, agent, look, sending, cx)),
+                    .child(footer::footer(&form, agent, look, sending, window, cx)),
             )
             .into_any_element()
     }

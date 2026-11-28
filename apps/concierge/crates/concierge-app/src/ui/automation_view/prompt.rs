@@ -27,13 +27,15 @@ use crate::model::automations::form::Field;
 use crate::model::automations::tabs::{edit_point, line_count};
 use crate::state::automation::AutomationModel;
 use crate::ui::markdown;
+use crate::words::{msg, tr};
+use ensemblr_lang::Msg;
 
 /// The widest the prompt's text runs, so its lines stay readable.
 const PROMPT_WIDTH: f32 = 760.;
 
 /// What the foot of the tab says while the prompt is open in the user's
 /// editor.
-const OPEN_ELSEWHERE: &str = "Open in your editor. Saving it there brings it back here.";
+const OPEN_ELSEWHERE: Msg = msg("automations-prompt-open-elsewhere");
 
 impl AutomationView {
     pub(super) fn prompt_tab(&self, editable: bool, cx: &Context<'_, Self>) -> AnyElement {
@@ -88,8 +90,8 @@ impl AutomationView {
                             .dense()
                             .ghost()
                             .icon(Lucide::ExternalLink)
-                            .label("Open in editor")
-                            .tip("Edit in your Markdown app")
+                            .label(tr("automations-prompt-open-in-editor"))
+                            .tip(msg("automations-prompt-open-in-editor-tip"))
                             .disabled(!editable)
                             .on_click(move |_, _, cx| {
                                 open.update(cx, AutomationModel::open_prompt_in_editor);
@@ -151,9 +153,17 @@ impl AutomationView {
     /// Read while the editor shows, Edit while the reading does.
     fn mode_switch(&self, cx: &Context<'_, Self>) -> Button {
         let (icon, label, tooltip) = if self.reading {
-            (Lucide::Pencil, "Edit", "Edit its Markdown")
+            (
+                Lucide::Pencil,
+                tr("automations-prompt-edit"),
+                msg("automations-prompt-edit-tip"),
+            )
         } else {
-            (Lucide::BookOpen, "Read", "Read it formatted")
+            (
+                Lucide::BookOpen,
+                tr("automations-prompt-read"),
+                msg("automations-prompt-read-tip"),
+            )
         };
         Button::new("prompt-mode")
             .dense()

@@ -519,7 +519,10 @@ mod tests {
     #[test]
     fn the_fit_counts_the_trigger_an_open_popover_keeps_after_the_last_task() {
         let open = facts(0, false, Some(ActivityPopover::Background));
-        assert_eq!(open.background_text().as_deref(), Some(words::NONE_RUNNING));
+        assert_eq!(
+            open.background_text().as_deref(),
+            Some(words::NONE_RUNNING.get())
+        );
         assert_eq!(facts(0, false, None).background_text(), None);
     }
 
@@ -532,7 +535,7 @@ mod tests {
         );
         assert_eq!(
             facts(0, true, None).background_text().as_deref(),
-            Some(words::STATUS_UNKNOWN)
+            Some(words::STATUS_UNKNOWN.get())
         );
     }
 

@@ -33,6 +33,7 @@ use crate::state::automation::{AutomationModel, Pending};
 use crate::ui::main_window::confirm::confirm_delete;
 use crate::ui::parts::{muted, now_ms, trigger_icon, utc_now};
 use crate::ui::task_view::HEADER_HEIGHT;
+use crate::words::{msg, tr, tr_with};
 
 /// How wide the name's box gets, so the buttons keep their place.
 const NAME_WIDTH: f32 = 440.;
@@ -98,9 +99,12 @@ impl AutomationView {
         let enabled = info.is_none_or(|info| info.enabled);
         let command = terminal_command(&draft.name, model.id(), app.automations());
         let line = trigger_line(draft, enabled, &command, utc_now(cx), &Local);
-        let last = info
-            .and_then(|info| info.last_run)
-            .map(|last| format!("Last Run {}", relative(last, now_ms(cx))));
+        let last = info.and_then(|info| info.last_run).map(|last| {
+            tr_with(
+                "automations-header-last-run",
+                &[("when", relative(last, now_ms(cx)).into())],
+            )
+        });
         let name_error = model
             .field_error(Field::Name)
             .map(|error| error.to_string());
@@ -129,11 +133,25 @@ impl AutomationView {
                 // short; alone on its line, it is cut short.
                 div().min_w_0().truncate().child(line),
             )
-            .children(last.map(|last| div().flex_none().child(format!("· {last}"))))
-            .children(machines.map(|note| div().flex_none().child(format!("· {note}"))))
+            .children(last.map(|last| {
+                div().flex_none().child(tr_with(
+                    "automations-header-dotted",
+                    &[("text", last.into())],
+                ))
+            }))
+            .children(machines.map(|note| {
+                div().flex_none().child(tr_with(
+                    "automations-header-dotted",
+                    &[("text", note.into())],
+                ))
+            }))
             .child(div().flex_1())
             .when(unsaved, |row| {
-                row.child(div().flex_none().child(muted("Unsaved changes", cx)))
+                row.child(
+                    div()
+                        .flex_none()
+                        .child(muted(tr("automations-header-unsaved"), cx)),
+                )
             })
     }
 
@@ -147,7 +165,7 @@ impl AutomationView {
         let held_back = model.held_back(cx);
         let switch = self.model.clone();
         let switch = Switch::new("automation-enabled")
-            .label("Enabled")
+            .label(tr("automations-header-enabled"))
             .checked(enabled)
             // Turning one off stays possible.
             .disabled(!connected || busy || (held_back && !enabled))
@@ -157,9 +175,9 @@ impl AutomationView {
             });
         Some(div().id("automation-enabled-tip").mr_1().child(switch).tip(
             match (enabled, held_back) {
-                (true, _) => "Pause the Trigger. Run now still works.",
-                (false, true) => HELD_BACK,
-                (false, false) => "Let the Trigger start Runs again",
+                (true, _) => tr("automations-header-enabled-tip-on"),
+                (false, true) => HELD_BACK.get(),
+                (false, false) => tr("automations-header-enabled-tip-off"),
             },
         ))
     }
@@ -179,9 +197,9 @@ impl AutomationView {
             .dense()
             .outline()
             .icon(IconName::Play)
-            .label("Run now")
+            .label(tr("automations-header-run-now"))
             .tip(if held_back {
-                HELD_BACK.to_owned()
+                HELD_BACK.to_string()
             } else {
                 run_now_tooltip(model.is_dirty(), elsewhere.as_deref())
             })
@@ -198,9 +216,9 @@ impl AutomationView {
             .dense()
             .primary_action(model.can_save(cx), cx)
             .icon(IconName::Check)
-            .label("Save")
+            .label(tr("automations-header-save"))
             .tip(if held_back {
-                HELD_BACK.to_owned()
+                HELD_BACK.to_string()
             } else {
                 save_keys()
             })
@@ -227,7 +245,7 @@ impl AutomationView {
                 .ghost()
                 .icon(Lucide::Trash)
                 .text_color(cx.theme().muted_foreground)
-                .tip("Delete this Automation")
+                .tip(msg("automations-header-delete-tip"))
                 .loading(pending == Some(Pending::Deleting))
                 .disabled(pending.is_some())
                 .on_click(move |_, window, cx| {

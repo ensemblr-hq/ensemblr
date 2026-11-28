@@ -91,7 +91,12 @@ impl Catalogue {
     /// The message `id` with `args` in `language`, if the catalogue has it
     /// there.
     #[must_use]
-    pub fn text_with_in(&self, language: Language, id: &str, args: &[(&str, Arg)]) -> Option<String> {
+    pub fn text_with_in(
+        &self,
+        language: Language,
+        id: &str,
+        args: &[(&str, Arg)],
+    ) -> Option<String> {
         let loaded = self.loaded(language)?;
         let pattern = loaded.bundle.get_message(id)?.value()?;
         let mut fluent = FluentArgs::new();
@@ -103,7 +108,12 @@ impl Catalogue {
             .bundle
             .format_pattern(pattern, Some(&fluent), &mut errors);
         if !errors.is_empty() {
-            tracing::warn!(id, language = language.code(), ?errors, "a message's arguments don't match");
+            tracing::warn!(
+                id,
+                language = language.code(),
+                ?errors,
+                "a message's arguments don't match"
+            );
         }
         Some(text.into_owned())
     }
@@ -132,7 +142,11 @@ impl Catalogue {
         for source in *files {
             let resource = FluentResource::try_new((*source).to_owned()).unwrap_or_else(
                 |(resource, errors)| {
-                    tracing::warn!(language = language.code(), ?errors, "a catalogue file doesn't parse");
+                    tracing::warn!(
+                        language = language.code(),
+                        ?errors,
+                        "a catalogue file doesn't parse"
+                    );
                     resource
                 },
             );
@@ -141,7 +155,11 @@ impl Catalogue {
                 _ => None,
             }));
             if let Err(errors) = bundle.add_resource(resource) {
-                tracing::warn!(language = language.code(), ?errors, "a catalogue repeats a message");
+                tracing::warn!(
+                    language = language.code(),
+                    ?errors,
+                    "a catalogue repeats a message"
+                );
             }
         }
         let plain = ids
@@ -149,7 +167,9 @@ impl Catalogue {
             .filter_map(|id| {
                 let pattern = bundle.get_message(&id)?.value()?;
                 let mut errors = Vec::new();
-                let text = bundle.format_pattern(pattern, None, &mut errors).into_owned();
+                let text = bundle
+                    .format_pattern(pattern, None, &mut errors)
+                    .into_owned();
                 errors.is_empty().then_some((id, text))
             })
             .collect();
@@ -232,11 +252,15 @@ mod tests {
     static WORDS: Catalogue = Catalogue::new(&[
         (
             "en",
-            &["done = Done\nfiles = { $n ->\n    [one] { $n } file\n   *[other] { $n } files\n}\nonly-en = Only English\n"],
+            &[
+                "done = Done\nfiles = { $n ->\n    [one] { $n } file\n   *[other] { $n } files\n}\nonly-en = Only English\n",
+            ],
         ),
         (
             "ru",
-            &["done = Готово\nfiles = { $n ->\n    [one] { $n } файл\n    [few] { $n } файла\n   *[many] { $n } файлов\n}\n"],
+            &[
+                "done = Готово\nfiles = { $n ->\n    [one] { $n } файл\n    [few] { $n } файла\n   *[many] { $n } файлов\n}\n",
+            ],
         ),
     ]);
 

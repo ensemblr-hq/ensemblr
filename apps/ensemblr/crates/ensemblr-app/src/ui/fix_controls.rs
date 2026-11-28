@@ -288,7 +288,7 @@ fn output(lines: &[String], key: &str, cx: &App) -> AnyElement {
     output_box(
         SharedString::from(format!("{key}-output")),
         lines.iter().cloned(),
-        words::NO_OUTPUT,
+        words::NO_OUTPUT.get(),
         cx,
     )
 }

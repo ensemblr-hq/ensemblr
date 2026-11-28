@@ -11,6 +11,7 @@ use gpui::{AppContext as _, Context};
 use super::AppState;
 use crate::desktop::open_plain_file;
 use crate::model::selection::SettingsSection;
+use crate::words::{tr, tr_with};
 
 /// The most of a `SKILL.md` the app reads. A Skill is a page or two of
 /// instructions; a bigger file is something else.
@@ -38,7 +39,13 @@ impl AppState {
                         || path.display().to_string(),
                         |name| name.to_string_lossy().into_owned(),
                     );
-                    this.report(format!("Couldn't add {name} to the Skills. ({reason})"), cx);
+                    this.report(
+                        tr_with(
+                            "app-couldnt-add-skill",
+                            &[("name", name.into()), ("reason", reason.into())],
+                        ),
+                        cx,
+                    );
                 }
             });
         })
@@ -68,7 +75,7 @@ fn read_skill_file(path: &Path) -> Result<String, String> {
         .read_to_string(&mut text)
         .map_err(|error| error.to_string())?;
     if u64::try_from(text.len()).unwrap_or(u64::MAX) > MAX_BYTES {
-        return Err("it's too big to be a Skill".to_owned());
+        return Err(tr("app-skill-too-big").to_owned());
     }
     Ok(text)
 }

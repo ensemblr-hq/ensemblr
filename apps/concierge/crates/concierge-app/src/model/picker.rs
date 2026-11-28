@@ -2,6 +2,7 @@
 //! daemon's model lists into `ensemblr_ui::model_picker`'s data (ADR
 //! 0144). Plain data, no GPUI beyond `SharedString`.
 
+use crate::words::tr_with;
 use concierge_client::ModelOption;
 use concierge_core::{Harness, StarredModels, ThinkingLevel};
 use ensemblr_ui::harness_mark::Mark;
@@ -50,7 +51,10 @@ pub(crate) const fn mark(harness: Harness) -> Mark {
 
 /// Why another Harness's models can't be picked once the Task has sent.
 pub(crate) fn held_reason(harness: Harness) -> String {
-    format!("Start a new Task to use {harness}")
+    tr_with(
+        "composer-model-held",
+        &[("harness", harness.to_string().into())],
+    )
 }
 
 /// The picker's data, and the models in its order.
@@ -99,9 +103,9 @@ pub(crate) fn picker_data(facts: &Facts<'_>) -> (PickerData, Vec<Choice>) {
         fast: None,
         footer: facts.footer.clone(),
         empty: Some(
-            format!(
-                "The models show up once {} has started.",
-                facts.harness.agent()
+            tr_with(
+                "composer-model-empty",
+                &[("agent", facts.harness.agent().into())],
             )
             .into(),
         ),

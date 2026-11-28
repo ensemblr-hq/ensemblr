@@ -19,7 +19,7 @@ use crate::model::grants::HELD_BACK;
 use crate::model::question::QuestionForm;
 use crate::model::sharing::TypingThrottle;
 use crate::model::timeline::{Timeline, is_on_a_turn};
-use crate::state::app::{AppState, NOT_CONNECTED};
+use crate::state::app::{AppState, NOT_CONNECTED, failed};
 use refresh::{ProjectPlaces, Refresh};
 pub(crate) use sharing::Invited;
 
@@ -438,7 +438,7 @@ impl TaskModel {
     /// Says why, and true, when `held_back`; the request doesn't go out.
     fn refuse_held_back(&mut self, held_back: bool, cx: &mut Context<'_, Self>) -> bool {
         if held_back {
-            self.error = Some(HELD_BACK.to_owned());
+            self.error = Some(HELD_BACK.to_string());
             cx.notify();
         }
         held_back
@@ -483,7 +483,7 @@ impl TaskModel {
         E: std::fmt::Display + Send + 'static,
     {
         let Some(client) = self.app.read(cx).client().cloned() else {
-            self.error = Some(NOT_CONNECTED.to_owned());
+            self.error = Some(NOT_CONNECTED.to_string());
             done(self, false, cx);
             cx.notify();
             return;
@@ -497,7 +497,7 @@ impl TaskModel {
                     Some(Ok(())) => done(this, true, cx),
                     Some(Err(error)) => {
                         this.error = Some(match failure {
-                            Some(failure) => format!("{failure}. Try again. ({error})"),
+                            Some(failure) => failed(&failure, &error),
                             None => error.to_string(),
                         });
                         done(this, false, cx);

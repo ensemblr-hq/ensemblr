@@ -134,7 +134,7 @@ const fn pane_of(recovery: Recovery) -> Option<SettingsPane> {
 /// What the block's second sentence says.
 fn answered_line(timeline: &SessionTimeline, now: i64) -> String {
     last_answer(timeline).map_or_else(
-        || words::NEVER_ANSWERED.to_owned(),
+        || words::NEVER_ANSWERED.to_string(),
         |at| words::last_answered(&crate::strings::review::ago(at, now)),
     )
 }

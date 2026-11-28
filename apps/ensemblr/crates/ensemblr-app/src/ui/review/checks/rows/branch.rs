@@ -62,7 +62,7 @@ fn facts(git: &GitStatusView, base: Option<&str>) -> Vec<Fact> {
             text: words::uncommitted(git.uncommitted),
             action: Some((
                 "branch-commit",
-                words::COMMIT_PUSH,
+                words::COMMIT_PUSH.get(),
                 ReviewCommand::CommitAndPush,
             )),
         });
@@ -70,7 +70,7 @@ fn facts(git: &GitStatusView, base: Option<&str>) -> Vec<Fact> {
     if git.unpushed > 0 || git.upstream.is_none() {
         facts.push(Fact {
             text: words::unpushed(git.unpushed, git.upstream.as_deref()),
-            action: Some(("branch-push", words::PUSH, ReviewCommand::PushBranch)),
+            action: Some(("branch-push", words::PUSH.get(), ReviewCommand::PushBranch)),
         });
     }
     if facts.is_empty() {
@@ -139,7 +139,7 @@ pub(super) fn update_pr(
         parts::subtle(
             button(
                 "branch-update-pr",
-                words::UPDATE_PR,
+                words::UPDATE_PR.get(),
                 ReviewCommand::CreateOrUpdatePr,
                 review,
                 cx,

@@ -5,14 +5,16 @@
 
 use concierge_client::{ModelOption, NewTaskDefaults};
 use concierge_core::ThinkingLevel;
+use ensemblr_lang::Msg;
 
 use crate::model::composer::shown_name;
+use crate::words::{msg, tr, tr_with};
 
 /// What the first row of both groups is called.
-pub(crate) const CLAUDE_CODE_DEFAULT: &str = "Claude Code default";
+pub(crate) const CLAUDE_CODE_DEFAULT: Msg = msg("settings-m-defaults-claude-code-default");
 
 /// What the model group says while no `claude` has said what it offers.
-pub(crate) const MODELS_UNKNOWN: &str = "The models show up once Claude has started.";
+pub(crate) const MODELS_UNKNOWN: Msg = msg("settings-m-defaults-models-unknown");
 
 /// The value Claude Code lists for its own pick, which the first row
 /// already stands for.
@@ -39,7 +41,7 @@ pub(crate) struct ModelChoices {
     /// Says the saved model is gone and what new Tasks start on instead.
     pub(crate) warning: Option<String>,
     /// Says the list isn't known yet.
-    pub(crate) waiting: Option<&'static str>,
+    pub(crate) waiting: Option<Msg>,
 }
 
 /// The model rows for `defaults`, given the models `offered`.
@@ -55,11 +57,11 @@ pub(crate) fn model_choices(defaults: &NewTaskDefaults, offered: &[ModelOption])
         .find(|model| model.value == CLAUDE_CODES_PICK);
     let first = ModelRow {
         value: None,
-        label: CLAUDE_CODE_DEFAULT.to_owned(),
+        label: CLAUDE_CODE_DEFAULT.to_string(),
         detail: picked
             .map(|model| sentence(&model.description))
             .filter(|description| !description.is_empty())
-            .unwrap_or_else(|| "Whichever model Claude Code picks.".to_owned()),
+            .unwrap_or_else(|| tr("settings-m-defaults-whichever-model").to_owned()),
     };
     let listed = offered
         .iter()
@@ -104,13 +106,17 @@ pub(crate) fn model_choices(defaults: &NewTaskDefaults, offered: &[ModelOption])
     }
     let name = model_name(saved, offered);
     if let Some(first) = rows.first_mut() {
-        first.detail = format!("In use until Claude Code offers {name} again.");
+        first.detail = tr_with(
+            "settings-m-defaults-in-use-until",
+            &[("name", name.as_str().into())],
+        );
     }
     ModelChoices {
         rows,
         chosen: 0,
-        warning: Some(format!(
-            "Claude Code no longer offers {name}. New Tasks start on Claude Code's default."
+        warning: Some(tr_with(
+            "settings-m-defaults-no-longer-offered",
+            &[("name", name.into())],
         )),
         waiting: None,
     }
@@ -140,7 +146,10 @@ pub(crate) fn model_name(value: &str, offered: &[ModelOption]) -> String {
         .chain(chars)
         .collect();
     if wide {
-        format!("{capitalised} (1M context)")
+        tr_with(
+            "settings-m-defaults-wide-context",
+            &[("name", capitalised.into())],
+        )
     } else {
         capitalised
     }
@@ -165,8 +174,8 @@ fn sentence(text: &str) -> String {
 pub(crate) struct LevelRow {
     /// What choosing it sets, `None` for Claude Code's default.
     pub(crate) level: Option<ThinkingLevel>,
-    pub(crate) label: &'static str,
-    pub(crate) detail: &'static str,
+    pub(crate) label: Msg,
+    pub(crate) detail: Msg,
 }
 
 /// Claude Code's default, then every level from the quickest.
@@ -174,32 +183,32 @@ pub(crate) const THINKING_ROWS: [LevelRow; 6] = [
     LevelRow {
         level: None,
         label: CLAUDE_CODE_DEFAULT,
-        detail: "Claude Code decides how long to think.",
+        detail: msg("settings-m-defaults-think-default-detail"),
     },
     LevelRow {
         level: Some(ThinkingLevel::Low),
-        label: "Low",
-        detail: "Fastest",
+        label: msg("settings-m-defaults-think-low"),
+        detail: msg("settings-m-defaults-think-low-detail"),
     },
     LevelRow {
         level: Some(ThinkingLevel::Medium),
-        label: "Medium",
-        detail: "Balanced",
+        label: msg("settings-m-defaults-think-medium"),
+        detail: msg("settings-m-defaults-think-medium-detail"),
     },
     LevelRow {
         level: Some(ThinkingLevel::High),
-        label: "High",
-        detail: "Deeper",
+        label: msg("settings-m-defaults-think-high"),
+        detail: msg("settings-m-defaults-think-high-detail"),
     },
     LevelRow {
         level: Some(ThinkingLevel::Xhigh),
-        label: "Extra high",
-        detail: "Deeper still",
+        label: msg("settings-m-defaults-think-xhigh"),
+        detail: msg("settings-m-defaults-think-xhigh-detail"),
     },
     LevelRow {
         level: Some(ThinkingLevel::Max),
-        label: "Max",
-        detail: "Deepest",
+        label: msg("settings-m-defaults-think-max"),
+        detail: msg("settings-m-defaults-think-max-detail"),
     },
 ];
 
@@ -264,7 +273,7 @@ mod tests {
 
         assert_eq!(
             labels(&choices.rows),
-            [CLAUDE_CODE_DEFAULT, "Opus 5.5", "Fable"]
+            [CLAUDE_CODE_DEFAULT.get(), "Opus 5.5", "Fable"]
         );
         assert_eq!(choices.rows[0].value, None);
         assert_eq!(
@@ -306,7 +315,7 @@ mod tests {
         let saved = model_choices(&defaults(Some("opus")), &[]);
         let none = model_choices(&defaults(None), &[]);
 
-        assert_eq!(labels(&saved.rows), [CLAUDE_CODE_DEFAULT, "Opus"]);
+        assert_eq!(labels(&saved.rows), [CLAUDE_CODE_DEFAULT.get(), "Opus"]);
         assert_eq!(saved.chosen, 1);
         assert_eq!(saved.waiting, Some(MODELS_UNKNOWN));
         assert_eq!(saved.warning, None);
@@ -328,14 +337,14 @@ mod tests {
 
     #[test]
     fn the_thinking_rows_start_with_claude_codes_default_and_go_from_quickest() {
-        let labels: Vec<&str> = THINKING_ROWS.iter().map(|row| row.label).collect();
+        let labels: Vec<&str> = THINKING_ROWS.iter().map(|row| row.label.get()).collect();
         let levels: Vec<Option<ThinkingLevel>> =
             THINKING_ROWS.iter().map(|row| row.level).collect();
 
         assert_eq!(
             labels,
             [
-                CLAUDE_CODE_DEFAULT,
+                CLAUDE_CODE_DEFAULT.get(),
                 "Low",
                 "Medium",
                 "High",

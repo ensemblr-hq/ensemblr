@@ -1,0 +1,111 @@
+## Phase 15's command labels, Settings pane names, theme names, and what a
+## settings refusal or notice says.
+
+# Menu and palette label: opens the Settings window.
+settings-command-open-settings = Impostazioni…
+# Menu and palette label: closes the Settings window.
+settings-command-close-settings = Chiudi impostazioni
+# Menu and palette label: opens Repository Settings.
+settings-command-open-repo-settings = Impostazioni del repository…
+# Menu and palette label: opens the command palette.
+settings-command-show-palette = Palette dei comandi…
+# Menu and palette label: runs the setup wizard.
+settings-command-run-setup-wizard = Configurazione guidata…
+# Menu and palette label: checks the setup again.
+settings-command-recheck-setup = Ricontrolla la configurazione
+# Menu and palette label: copies the diagnostics bundle to the clipboard.
+settings-command-copy-diagnostics = Copia pacchetto di diagnostica
+# Menu and palette label: opens the file config.json; keep config.json as it is.
+settings-command-open-config-file = Apri config.json
+# Menu and palette label: opens the Workspace in the user's primary editor.
+settings-command-open-in-primary = Apri nell’editor
+# Menu and palette label: opens the Open in menu.
+settings-command-open-in-menu = Apri in…
+# Palette label for opening in a specific app.
+settings-command-open-in-target = Apri in
+# Menu and palette label: copies the Workspace's path.
+settings-command-copy-path = Copia percorso
+# Menu and palette label: opens a GitHub Project.
+settings-command-open-github-project = Apri progetto GitHub…
+# Menu and palette label: starts a Quick Start Project.
+settings-command-quick-start = Avvio rapido…
+
+# View's submenu of Settings panes.
+settings-submenu-settings = Impostazioni
+# View's submenu of themes.
+settings-submenu-appearance = Aspetto
+
+# A Settings pane's name, in the nav and after "Settings:" in the palette.
+settings-pane-about = Informazioni
+settings-pane-general = Generale
+settings-pane-models = Modelli
+settings-pane-harnesses = Harness
+# The panes of environment variables. Not "Environments", so they don't read as the Environments pane of Machines.
+settings-pane-variables = Variabili
+# Same as English.
+settings-pane-git = Git
+settings-pane-appearance = Aspetto
+settings-pane-integrations = Integrazioni
+# The pane of Machines (Environments).
+settings-pane-environments = Ambienti
+settings-pane-diagnostics = Diagnostica
+settings-pane-shortcuts = Scorciatoie
+settings-pane-experimental = Sperimentale
+settings-pane-secrets = Segreti
+settings-pane-scripts = Script
+settings-pane-settings-file = File di impostazioni
+settings-pane-actions = Azioni
+settings-pane-security = Sicurezza
+
+# A theme's name. "Match System" follows the operating system's light or dark setting.
+settings-theme-system = Come il sistema
+settings-theme-light = Chiaro
+settings-theme-dark = Scuro
+
+# A refusal, shown in a toast or under the row it is about.
+settings-failure-locked = Questa impostazione è gestita dalla tua organizzazione, quindi non puoi modificarla qui.
+settings-failure-invalid = Quel valore non è valido per questa impostazione, quindi resta quello precedente.
+settings-failure-not-writable = Gli agenti non possono modificare questa impostazione. Tu puoi farlo nelle impostazioni.
+settings-failure-config-changed = config.json continuava a cambiare mentre Ensemblr lo salvava, quindi non è stato salvato nulla. Riprova.
+# $variable is the name of an environment variable.
+settings-failure-root-from-environment = { $variable } imposta la cartella radice, quindi non si può modificare qui.
+settings-failure-unknown-open-target = Quell’app non c’è più. Aggiorna l’elenco e scegline un’altra.
+settings-failure-launch-failed = L’app non si è avviata.
+# $status is the exit status number.
+settings-failure-launch-exited = L’app non si è avviata: è terminata con stato { $status }.
+settings-failure-preview-stale = Le impostazioni sono cambiate dopo l’anteprima. Apri di nuovo l’anteprima del merge.
+# $count is the number of conflicts.
+settings-failure-merge-conflicted = { $count ->
+        [one] Il merge ha { $count } conflitto, quindi nessuno dei due file è cambiato. Risolvilo a mano.
+       *[other] Il merge ha { $count } conflitti, quindi nessuno dei due file è cambiato. Risolvili a mano.
+    }
+settings-failure-root-settings-staged = Il settings.toml del progetto ha modifiche in staging o in conflitto, quindi non è stato ripristinato.
+settings-failure-publish-failed = GitHub non ha creato il repository, quindi non è stato creato nulla.
+
+# Why a file wasn't written. $path is the file's path.
+settings-write-permission-denied = Ensemblr non ha i permessi per scrivere { $path }.
+settings-write-no-space = Il disco è pieno, quindi { $path } non è stato scritto.
+settings-write-read-only = { $path } si trova su un disco in sola lettura.
+settings-write-other = Ensemblr non è riuscito a scrivere { $path }. Il log riporta il motivo.
+
+# Why a folder can't be the root.
+settings-root-relative = Indica la cartella con il suo percorso completo.
+settings-root-not-a-directory = Questo è un file, non una cartella.
+settings-root-not-writable = Ensemblr non può scrivere in quella cartella.
+# $entries is the number of other items in the folder.
+settings-root-unmanaged-content = { $entries ->
+        [one] Questa cartella contiene già { $entries } altro elemento. Scegli una cartella vuota o una che Ensemblr ha già usato.
+       *[other] Questa cartella contiene già { $entries } altri elementi. Scegli una cartella vuota o una che Ensemblr ha già usato.
+    }
+settings-root-forbidden = Questa cartella appartiene a Ensemblr 0.2 o a Concierge. Scegline un’altra.
+
+# A notice: why a new Project wasn't published to GitHub.
+settings-notice-publish-gh-missing = Per ora il progetto resta su questo computer: gh non è installato.
+settings-notice-publish-gh-signed-out = Per ora il progetto resta su questo computer: non hai effettuato l’accesso a gh.
+settings-notice-publish-owner-refused = Per ora il progetto resta su questo computer: quel proprietario non accetta nuovi repository.
+settings-notice-publish-failed = Per ora il progetto resta su questo computer: GitHub si è rifiutato di crearlo.
+# A notice after the root moved. $count is the number of repositories in the new root's repos folder that aren't Projects yet.
+settings-notice-unregistered-clones = { $count ->
+        [one] Un repository nella cartella repos della nuova radice non è ancora un progetto. Usa Apri progetto… per aggiungerlo.
+       *[other] { $count } repository nella cartella repos della nuova radice non sono ancora progetti. Usa Apri progetto… per aggiungerli.
+    }

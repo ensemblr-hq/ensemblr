@@ -161,7 +161,10 @@ fn selected_client(app: &Entity<AppState>, cx: &App) -> Option<(Client, Io)> {
 /// The words for what failed: `None` when no daemon answered.
 fn failure(error: Option<&ClientError>) -> SharedString {
     error
-        .map_or_else(|| composer_words::NOT_CONNECTED.to_owned(), failures::of)
+        .map_or_else(
+            || composer_words::NOT_CONNECTED.get().to_owned(),
+            failures::of,
+        )
         .into()
 }
 
@@ -291,7 +294,7 @@ pub(crate) fn pick_to_link(composer: &Entity<ComposerState>, window: &mut Window
         folders: true,
         files: false,
         multiple: true,
-        accept: words::PICK_LINK,
+        accept: words::PICK_LINK.get(),
         pinned: true,
     };
     let picked = folders::pick(&app, env, what, window, cx);
@@ -309,9 +312,14 @@ pub(crate) fn pick_to_link(composer: &Entity<ComposerState>, window: &mut Window
 /// Attach Folder…: asks for folders, then attaches them to `composer`.
 pub(crate) fn pick_to_attach(composer: &Entity<ComposerState>, window: &Window, cx: &mut App) {
     let composer = composer.clone();
-    pick(words::PICK_ATTACH, window, cx, move |dirs, window, cx| {
-        attach_folders(&composer, dirs, window, cx);
-    });
+    pick(
+        words::PICK_ATTACH.get(),
+        window,
+        cx,
+        move |dirs, window, cx| {
+            attach_folders(&composer, dirs, window, cx);
+        },
+    );
 }
 
 /// Attaches `dirs` to `composer`: a folder of the Workspace as a token, as

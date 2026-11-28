@@ -182,15 +182,23 @@ impl Render for Shown {
 /// on the Mac, light and dark), `ENSEMBLR_PACK=full` adds its full-pack shots
 /// (the minimum, 2560x1440 and 1440x900 on Linux, in dark).
 /// `ENSEMBLR_PACK=review` renders the sizes a change is checked at: the
-/// minimum, 1440x900 and 2560x1440 on the Mac, light and dark.
+/// minimum, 1440x900 and 2560x1440 on the Mac, light and dark;
+/// `ENSEMBLR_PACK=language` the minimum and 1440x900 on the Mac, light, for
+/// a language's layout pass. `UI_SNAPSHOTS_LANGUAGE` renders the run in one
+/// language, into `target/ui-snapshots/ensemblr-<code>/` (ADR 0212).
 /// `ensemblr_ui::snapshots::runner` adds rendering once, shards and a list
 /// of the shots that failed.
 pub(crate) fn run() {
     if runner::fan_out() {
         return;
     }
-    let dir =
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../target/ui-snapshots/ensemblr");
+    let folder = runner::language().map_or_else(
+        || "ensemblr".to_owned(),
+        |language| format!("ensemblr-{}", language.code()),
+    );
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../../../target/ui-snapshots")
+        .join(folder);
     let only = std::env::var("ENSEMBLR_SCENES").unwrap_or_default();
     let wanted = |name: &str| only.is_empty() || only.split(',').any(|p| name.starts_with(p));
     let pack = std::env::var("ENSEMBLR_PACK").unwrap_or_default();
@@ -249,10 +257,12 @@ fn in_pack(pack: &str, size: &str, mode: &str, chrome: &str) -> bool {
             ("min" | "2560x1440", "mac") | ("1440x900", "linux")
         );
     let review = chrome == "mac" && matches!(size, "min" | "1440x900" | "2560x1440");
+    let language = chrome == "mac" && mode == "light" && matches!(size, "min" | "1440x900");
     match pack {
         "core" => core,
         "full" => core || full,
         "review" => review,
+        "language" => language,
         _ => true,
     }
 }

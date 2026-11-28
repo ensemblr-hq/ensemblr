@@ -12,6 +12,7 @@ use gpui_component::button::ButtonVariant;
 
 use crate::model::keys::{NEW_KEY_NOTE, NEW_KEY_TITLE};
 use crate::state::account::AccountModel;
+use crate::words::{tr, tr_with};
 
 /// Asks before signing the Machine `name` out of the Account.
 pub(super) fn sign_out_machine(
@@ -26,11 +27,15 @@ pub(super) fn sign_out_machine(
         let model = model.clone();
         alert
             .confirm()
-            .title(format!("Sign {name} out?"))
-            .description(format!(
-                "{name} stops using the Account and needs a new code to sign in again."
+            .title(tr_with(
+                "account-confirm-sign-out-title",
+                &[("name", name.as_str().into())],
             ))
-            .ok_text("Sign out")
+            .description(tr_with(
+                "account-confirm-sign-out-description",
+                &[("name", name.as_str().into())],
+            ))
+            .ok_text(tr("account-confirm-sign-out-ok"))
             .ok_variant(ButtonVariant::Danger)
             .on_ok(move |_, _, cx| {
                 model.update(cx, |model, cx| model.sign_out_machine(account, machine, cx));
@@ -48,14 +53,17 @@ pub(super) fn new_recovery_key(
     window: &mut Window,
     cx: &mut App,
 ) {
-    let description = format!("For {email}. {NEW_KEY_NOTE}");
+    let description = tr_with(
+        "account-confirm-new-key-description",
+        &[("email", email.into()), ("note", NEW_KEY_NOTE.into())],
+    );
     dialog::open_alert(Size::Small, window, cx, move |alert, _, _| {
         let model = model.clone();
         alert
             .confirm()
             .title(NEW_KEY_TITLE)
             .description(description.clone())
-            .ok_text("Make a new key")
+            .ok_text(tr("account-confirm-new-key-ok"))
             .ok_variant(ButtonVariant::Danger)
             .on_ok(move |_, _, cx| {
                 model.update(cx, |model, cx| model.new_recovery_key(account, cx));
@@ -74,17 +82,14 @@ pub(super) fn remove_here(
     window: &mut Window,
     cx: &mut App,
 ) {
-    let title = format!("Remove {email} from this Machine?");
+    let title = tr_with("account-confirm-remove-title", &[("email", email.into())]);
     dialog::open_alert(Size::Small, window, cx, move |alert, _, _| {
         let model = model.clone();
         alert
             .confirm()
             .title(title.clone())
-            .description(
-                "Its Tasks and Projects leave this Machine, and so do the changes that never \
-                 reached the Sync server. The server keeps what it already has.",
-            )
-            .ok_text("Remove")
+            .description(tr("account-confirm-remove-description"))
+            .ok_text(tr("account-confirm-remove-ok"))
             .ok_variant(ButtonVariant::Danger)
             .on_ok(move |_, _, cx| {
                 model.update(cx, |model, cx| model.forget_account(account, cx));
@@ -105,13 +110,9 @@ pub(super) fn forget_here(
         let model = model.clone();
         alert
             .confirm()
-            .title("Sign out on this Machine only?")
-            .description(
-                "This Account's Tasks and Projects leave this Machine. The Sync server \
-                 couldn't be told, so it still lists this Machine and refuses this Machine's \
-                 next sign-in until another Machine or the server's operator signs it out.",
-            )
-            .ok_text("Sign out on this Machine only")
+            .title(tr("account-confirm-forget-title"))
+            .description(tr("account-confirm-forget-description"))
+            .ok_text(tr("account-confirm-forget-ok"))
             .ok_variant(ButtonVariant::Danger)
             .on_ok(move |_, _, cx| {
                 model.update(cx, |model, cx| model.forget_account(account, cx));

@@ -15,14 +15,16 @@ use crate::model::sharing::sender_label;
 use crate::state::previews::Content;
 use crate::ui::parts::file_glyph_of;
 use crate::ui::task_view::TaskView;
+use crate::words::{msg, tr, tr_with};
+use ensemblr_lang::Msg;
 
 /// What a held message says it waits for.
 pub(crate) fn held_label(machine: &str) -> String {
-    format!("Waits for {machine} to finish")
+    tr_with("timeline-held-for-machine", &[("machine", machine.into())])
 }
 
 /// What a message held for this Task's own turn says.
-pub(crate) const HELD_HERE: &str = "Waits until this Task is free";
+pub(crate) const HELD_HERE: Msg = msg("timeline-held-here");
 
 /// A refused message's recoveries, by the id the callback gets.
 pub(in crate::ui::task_view) const RETRY: &str = "retry";
@@ -84,7 +86,7 @@ pub(super) fn pending(view: &Entity<TaskView>, index: usize, pending: u64, cx: &
     let state = match message.failed {
         None => PromptState::Sending,
         Some(reason) => PromptState::Refused {
-            reason: format!("Not sent: {reason}").into(),
+            reason: tr_with("timeline-not-sent", &[("reason", reason.as_str().into())]).into(),
             recoveries: recoveries(sending, message.unmapped, wont_reach_unmapped(harness)),
         },
     };
@@ -114,7 +116,7 @@ fn recoveries(sending: bool, unmapped: bool, unmapped_note: String) -> Vec<Recov
     [
         Some(recovery(
             RETRY,
-            "Retry",
+            tr("timeline-retry"),
             ChoiceStyle::Outline,
             None,
             sending,
@@ -122,7 +124,7 @@ fn recoveries(sending: bool, unmapped: bool, unmapped_note: String) -> Vec<Recov
         unmapped.then(|| {
             recovery(
                 WITHOUT_UNMAPPED,
-                "Send without it",
+                tr("timeline-send-without-it"),
                 ChoiceStyle::Ghost,
                 Some(unmapped_note),
                 sending,
@@ -130,9 +132,9 @@ fn recoveries(sending: bool, unmapped: bool, unmapped_note: String) -> Vec<Recov
         }),
         Some(recovery(
             TAKE_BACK,
-            "Edit",
+            tr("timeline-edit"),
             ChoiceStyle::Ghost,
-            Some("Put it back in the message box".to_owned()),
+            Some(tr("timeline-edit-tip").to_owned()),
             false,
         )),
     ]
@@ -172,9 +174,9 @@ fn held_wait(view: &Entity<TaskView>, cx: &App) -> String {
         return held_label(machine);
     }
     if model.info().is_some_and(|task| task.status.is_busy()) {
-        return HELD_HERE.to_owned();
+        return HELD_HERE.get().to_owned();
     }
-    held_label("the other Machine")
+    tr("timeline-held-other-machine").to_owned()
 }
 
 /// A message's files: what was sent with it, then what it mentions with

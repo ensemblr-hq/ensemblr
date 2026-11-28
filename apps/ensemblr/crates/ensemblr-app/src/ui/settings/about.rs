@@ -16,7 +16,7 @@ use std::time::Duration;
 
 use super::pane::PaneContext;
 use super::row::form::config_of;
-use crate::strings::{settings_rows as words, tray};
+use crate::strings::{appearance as words_a, settings_rows as words, tray};
 
 /// How this program was installed.
 fn install() -> words::Install {
@@ -71,7 +71,7 @@ pub(super) fn pane(_: &PaneContext, _: &mut Window, cx: &mut App) -> AnyView {
                     Ok(version) => version,
                     Err(error) => {
                         tracing::warn!(%error, "couldn't read About's background service version");
-                        "Unavailable".to_owned()
+                        words_a::UNAVAILABLE.to_string()
                     }
                 };
                 let _gone = this.update(cx, |pane: &mut AboutPane, cx| {
@@ -145,10 +145,10 @@ impl AboutPane {
                 .on_click(move |_, _, cx| cx.open_url(link))
         });
         let mut rows = vec![
-            fact("Build", SharedString::from(build()), cx),
-            fact("Installed", words::installed(install()), cx),
+            fact(words_a::BUILD, SharedString::from(build()), cx),
+            fact(words_a::INSTALLED, words::installed(install()), cx),
             fact(
-                "Creator",
+                words_a::CREATOR,
                 v_flex()
                     .gap_1()
                     .child(CREATOR)
@@ -157,16 +157,16 @@ impl AboutPane {
                     .child(h_flex().flex_wrap().gap_x_3().gap_y_1().children(links)),
                 cx,
             ),
-            fact("App id", code(crate::app::window::APP_ID, cx), cx),
+            fact(words_a::APP_ID, code(crate::app::window::APP_ID, cx), cx),
         ];
         rows.extend(self.daemon.as_ref().map(|version| {
             fact(
-                "Background service",
+                words_a::BACKGROUND_SERVICE,
                 SharedString::from(version.clone()),
                 cx,
             )
         }));
-        rows.push(fact("License", "Apache-2.0", cx));
+        rows.push(fact(words_a::LICENSE, "Apache-2.0", cx));
         group(rows, cx)
     }
 }
@@ -177,7 +177,7 @@ impl Render for AboutPane {
             .iter()
             .map(|(name, license)| fact(*name, *license, cx))
             .collect();
-        credits.push(fact("Rust crates", CRATE_LICENSES, cx));
+        credits.push(fact(words_a::RUST_CRATES, CRATE_LICENSES, cx));
         sections()
             .text_color(cx.theme().foreground)
             .child(
@@ -189,12 +189,12 @@ impl Render for AboutPane {
                         v_flex()
                             .gap_1()
                             .child(div().text_title().child(tray::APP_NAME))
-                            .child(note(format!("Version {}", env!("CARGO_PKG_VERSION")), cx)),
+                            .child(note(words_a::version(env!("CARGO_PKG_VERSION")), cx)),
                     ),
             )
             .child(self.facts(cx))
             .child(section(
-                "Open source software",
+                words_a::OPEN_SOURCE.get(),
                 None,
                 group(credits, cx),
                 cx,
@@ -212,10 +212,10 @@ impl Render for AboutPane {
                             } else {
                                 IconName::Copy
                             })
-                            .label("Copy version info")
+                            .label(words_a::COPY_VERSION_INFO)
                             .on_click(cx.listener(|this, _, _, cx| this.copy_version(cx))),
                     )
-                    .children(self.copied.then(|| note("Copied", cx))),
+                    .children(self.copied.then(|| note(words_a::COPIED, cx))),
             )
     }
 }

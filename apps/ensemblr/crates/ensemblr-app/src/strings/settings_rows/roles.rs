@@ -1,34 +1,37 @@
 //! Settings' Roles, in Models → Delegation.
 
+use ensemblr_lang::Msg;
+
 use crate::model::settings::roles::Role;
+use crate::strings::{msg, tr, tr_with};
 
 /// A role's name.
-pub(crate) const fn name(role: Role) -> &'static str {
+pub(crate) fn name(role: Role) -> &'static str {
     match role {
-        Role::Sage => "Sage",
-        Role::Coder => "Coder",
-        Role::Builder => "Builder",
-        Role::Grunt => "Grunt",
-        Role::Explorer => "Explorer",
+        Role::Sage => tr("settings-rows-roles-sage"),
+        Role::Coder => tr("settings-rows-roles-coder"),
+        Role::Builder => tr("settings-rows-roles-builder"),
+        Role::Grunt => tr("settings-rows-roles-grunt"),
+        Role::Explorer => tr("settings-rows-roles-explorer"),
     }
 }
 
 /// What a role is for, under its name.
-pub(crate) const fn line(role: Role) -> &'static str {
+pub(crate) fn line(role: Role) -> &'static str {
     match role {
-        Role::Sage => "Frames a decision and what is uncertain about it.",
-        Role::Coder => "Takes an uncertain implementation and proposes the smallest safe change.",
-        Role::Builder => "Carries a settled implementation through to working code.",
-        Role::Grunt => "Follows a fully specified brief.",
-        Role::Explorer => "Reads only, and returns a plan someone can act on.",
+        Role::Sage => tr("settings-rows-roles-sage-line"),
+        Role::Coder => tr("settings-rows-roles-coder-line"),
+        Role::Builder => tr("settings-rows-roles-builder-line"),
+        Role::Grunt => tr("settings-rows-roles-grunt-line"),
+        Role::Explorer => tr("settings-rows-roles-explorer-line"),
     }
 }
 
 /// The picker that gives a role one more model.
-pub(crate) const ADD: &str = "Add model";
+pub(crate) const ADD: Msg = msg("settings-rows-roles-add");
 /// The picker with every listed model already in the role.
-pub(crate) const ALL_ADDED: &str = "Every model the Harnesses list has this role.";
-/// A chip's remove button.
+pub(crate) const ALL_ADDED: Msg = msg("settings-rows-roles-all-added");
+/// A chip's remove button: `model` is the model's name.
 pub(crate) fn remove(model: &str) -> String {
-    format!("Take {model} off this role")
+    tr_with("settings-rows-roles-remove", &[("model", model.into())])
 }

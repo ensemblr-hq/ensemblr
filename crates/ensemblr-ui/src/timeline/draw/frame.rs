@@ -260,7 +260,7 @@ pub(super) fn sunken(cx: &App) -> Div {
 }
 
 /// A small label over part of an opened line.
-pub(super) fn label(text: &'static str, cx: &App) -> Div {
+pub(super) fn label(text: impl gpui::IntoElement, cx: &App) -> Div {
     div()
         .text_small()
         .font_weight(FontWeight::MEDIUM)

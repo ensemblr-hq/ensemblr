@@ -14,6 +14,7 @@ mod hotkey;
 mod layout;
 
 use self::layout::SidebarFold;
+use ensemblr_lang::Msg;
 mod projects;
 mod reads;
 mod restart;
@@ -56,6 +57,7 @@ use crate::runtime::Io;
 use crate::service::Supervisor;
 use crate::state::folder_chooser::choose_folder;
 use crate::state::task::{Refused, TaskModel};
+use crate::words::{msg, tr, tr_with};
 
 /// How the UI introduces itself to the daemon.
 const CLIENT_NAME: &str = concat!("concierge-app ", env!("CARGO_PKG_VERSION"));
@@ -64,10 +66,21 @@ const CLIENT_NAME: &str = concat!("concierge-app ", env!("CARGO_PKG_VERSION"));
 const RETRY: Duration = Duration::from_secs(2);
 
 /// What a request says when there is no daemon to send it to.
-pub(crate) const NOT_CONNECTED: &str = "Can't reach Concierge in the background.";
+pub(crate) const NOT_CONNECTED: Msg = msg("app-cant-reach-concierge-in-the-background");
 
 /// What starting a Task says when another is already being started.
-pub(crate) const ALREADY_STARTING: &str = "Concierge is already starting a Task.";
+pub(crate) const ALREADY_STARTING: Msg = msg("app-concierge-is-already-starting-a-task");
+
+/// What a failure notice says: `failure`, what failed, then `error`, why.
+pub(crate) fn failed(failure: &str, error: &impl std::fmt::Display) -> String {
+    tr_with(
+        "app-failed-try-again",
+        &[
+            ("failure", failure.into()),
+            ("error", error.to_string().into()),
+        ],
+    )
+}
 
 /// What following the Task list reports.
 #[derive(Debug)]
@@ -467,7 +480,7 @@ impl AppState {
         if self.is_busy() {
             return;
         }
-        self.start_task("Couldn't start a Chat", None, Vec::new(), cx);
+        self.start_task(tr("app-couldnt-start-a-chat"), None, Vec::new(), cx);
     }
 
     /// Asks for a Folder, then starts a Cowork task in it and opens it.
@@ -487,7 +500,12 @@ impl AppState {
                 this.choosing = false;
                 match chosen {
                     Ok(Some(folder)) => {
-                        this.start_task("Couldn't start a Cowork task", None, vec![folder], cx);
+                        this.start_task(
+                            tr("app-couldnt-start-a-cowork-task"),
+                            None,
+                            vec![folder],
+                            cx,
+                        );
                     }
                     Ok(None) => {}
                     Err(error) => this.report(error, cx),
@@ -504,7 +522,12 @@ impl AppState {
         if self.is_busy() {
             return;
         }
-        self.start_task("Couldn't start a Task", Some(project), Vec::new(), cx);
+        self.start_task(
+            tr("app-couldnt-start-a-task"),
+            Some(project),
+            Vec::new(),
+            cx,
+        );
     }
 
     /// Creates a Task and opens it. Reports it when one is already being
@@ -520,7 +543,7 @@ impl AppState {
             return;
         }
         if self.creating {
-            self.report(ALREADY_STARTING.to_owned(), cx);
+            self.report(ALREADY_STARTING.to_string(), cx);
             return;
         }
         self.creating = true;
@@ -558,7 +581,7 @@ impl AppState {
     {
         let Some(client) = self.client.clone() else {
             settled(self);
-            self.report(NOT_CONNECTED.to_owned(), cx);
+            self.report(NOT_CONNECTED.to_string(), cx);
             return;
         };
         self.error = None;
@@ -569,7 +592,7 @@ impl AppState {
                 settled(this);
                 match finished {
                     Some(Ok(answer)) => done(this, answer, cx),
-                    Some(Err(error)) => this.report(format!("{failure}. Try again. ({error})"), cx),
+                    Some(Err(error)) => this.report(failed(failure, &error), cx),
                     // The runtime is shutting down with the app.
                     None => {}
                 }

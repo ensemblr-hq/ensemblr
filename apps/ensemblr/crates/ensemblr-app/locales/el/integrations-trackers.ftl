@@ -1,0 +1,106 @@
+## Builder C's words (ADR 0115): the Backlog's and the Workspaces from issues' codes, the Board's issue cards and toolbar, and the new Workspace dialog's Issues tab.
+
+# What `failure` says. Case: no-linked-issue.
+integrations-trackers-failure-no-linked-issue = Αυτός ο χώρος εργασίας δεν δημιουργήθηκε από ζήτημα.
+# What `failure` says. Case: issue-not-taken.
+integrations-trackers-failure-issue-not-taken = Οι ομάδες [linear] αυτού του αποθετηρίου δεν περιλαμβάνουν την ομάδα του ζητήματος. Επιλέξτε άλλο αποθετήριο ή προσθέστε την ομάδα στο .ensemblr/settings.toml.
+# What `notice` says.
+integrations-trackers-notice-team-key-ambiguous = Το κλειδί ομάδας { $key } χρησιμοποιείται σε { $organizations }. Ονομάστε την ομάδα με το id της στο [linear] teams.
+# The toast after a dismissal.
+integrations-trackers-dismissed = Το ζήτημα αποκρύφθηκε από το Backlog αυτού του υπολογιστή.
+# The source facet's choices. Case: all.
+integrations-trackers-source-all = Όλα τα ζητήματα
+# The source facet's choices. Case: linear.
+# Same as English.
+integrations-trackers-source-linear = Linear
+# The source facet's choices. Case: github.
+# Same as English.
+integrations-trackers-source-github = GitHub
+# The sort's choices. Case: priority.
+integrations-trackers-sort-priority = Προτεραιότητα
+# The sort's choices. Case: updated.
+integrations-trackers-sort-updated = Τελευταία ενημέρωση
+# The Assignee filter with nobody chosen.
+integrations-trackers-anyone = Οποιοσδήποτε
+# The Assignee filter's signed-in user.
+integrations-trackers-me = Εγώ
+# The Assignee filter's nobody.
+integrations-trackers-unassigned = Χωρίς υπεύθυνο
+# The Assignee menu's heading over the people.
+integrations-trackers-assignee = Υπεύθυνος
+# The issue view menu's heading over its sources.
+integrations-trackers-source = Πηγή
+# The issue view menu's heading over its sorts.
+integrations-trackers-sort-by = Ταξινόμηση κατά
+# Refresh, the toolbar's.
+integrations-trackers-refresh = Ανανέωση ζητημάτων
+# The toolbar's Refresh tooltip with when the issues were last refreshed. $stamp says it.
+integrations-trackers-refresh-stamped = Ανανέωση ζητημάτων · { $stamp }
+# The stamp before the sources answered once.
+integrations-trackers-never-updated = Δεν έχει ενημερωθεί ακόμη
+# The freshness stamp: "Updated 4 min ago" while every source answers, "Last fetched 4 min ago" once one fails and the rows are the cache's.
+integrations-trackers-updated-stale = Τελευταία λήψη { $ago }
+# The freshness stamp: "Updated 4 min ago" while every source answers, "Last fetched 4 min ago" once one fails and the rows are the cache's.
+integrations-trackers-updated-fresh = Ενημερώθηκε { $ago }
+# One banner: the sources folded, and why they couldn't be read.
+integrations-trackers-banner-sources = { $count } πηγές
+# One banner: the sources folded, and why they couldn't be read. Case: gh-missing.
+integrations-trackers-banner-gh-missing = Δεν ήταν δυνατή η ανάγνωση: { $what }. Το gh δεν είναι εγκατεστημένο. Εμφανίζονται τα τελευταία ζητήματα που ελήφθησαν.
+# One banner: the sources folded, and why they couldn't be read. Case: gh-not-authenticated.
+integrations-trackers-banner-gh-not-authenticated = Δεν ήταν δυνατή η ανάγνωση: { $what }. Το gh δεν είναι συνδεδεμένο. Εμφανίζονται τα τελευταία ζητήματα που ελήφθησαν.
+# One banner: the sources folded, and why they couldn't be read. Case: gh-rate-limited.
+integrations-trackers-banner-gh-rate-limited = Δεν ήταν δυνατή η ανάγνωση: { $what }. Το GitHub περιορίζει τα αιτήματα. Δοκιμάστε ξανά αργότερα. Εμφανίζονται τα τελευταία ζητήματα που ελήφθησαν.
+# One banner: the sources folded, and why they couldn't be read. Case: gh-failed.
+integrations-trackers-banner-gh-failed = Δεν ήταν δυνατή η ανάγνωση: { $what }. Το gh απέτυχε· το αρχείο καταγραφής του λέει γιατί. Εμφανίζονται τα τελευταία ζητήματα που ελήφθησαν.
+# One banner: the sources folded, and why they couldn't be read. Case: linear.
+integrations-trackers-banner-linear = Δεν ήταν δυνατή η ανάγνωση: { $what }. Το Linear δεν απάντησε. Εμφανίζονται τα τελευταία ζητήματα που ελήφθησαν.
+# A priority's name, Linear's scale.
+integrations-trackers-priority-urgent = Επείγον
+# A priority's name, Linear's scale.
+integrations-trackers-priority-high = Υψηλή
+# A priority's name, Linear's scale.
+integrations-trackers-priority-medium = Μεσαία
+# A priority's name, Linear's scale.
+integrations-trackers-priority-low = Χαμηλή
+# A priority's name, Linear's scale.
+integrations-trackers-priority-no-priority = Χωρίς προτεραιότητα
+# The empty Backlog when no tracker is connected.
+integrations-trackers-no-trackers = Δεν υπάρχουν ακόμη ζητήματα. Συνδέστε το Linear στις Ρυθμίσεις ή προσθέστε ένα αποθετήριο GitHub.
+# Where a card's issue comes from: its tracker, then its Linear project, else its team's key, or its GitHub repository's name, short enough to stay whole on a narrow card.
+integrations-trackers-origin = { $tracker } · { $place }
+# The card menu's.
+integrations-trackers-open-in-linear = Άνοιγμα στο Linear
+# The card menu's.
+integrations-trackers-open-in-github = Άνοιγμα στο GitHub
+# The card menu's.
+integrations-trackers-create-workspace = Δημιουργία χώρου εργασίας από ζήτημα…
+# The card menu's.
+integrations-trackers-dismiss = Αφαίρεση από το Backlog
+# A card waiting for its Workspace.
+integrations-trackers-creating = Δημιουργία χώρου εργασίας…
+# The repository choice's title.
+integrations-trackers-choose-repository = Για ποιο αποθετήριο προορίζεται;
+# The Issues dialog's title.
+integrations-trackers-picker-title = Νέος χώρος εργασίας από ζήτημα
+# Its search field's placeholder.
+integrations-trackers-picker-search = Αναζήτηση ζητημάτων
+# Its repository picker's label.
+integrations-trackers-picker-repository = Αποθετήριο
+# Its button.
+integrations-trackers-picker-create = Δημιουργία χώρου εργασίας
+# Its cancel button.
+integrations-trackers-picker-cancel = Άκυρο
+# Its list with nothing in it.
+integrations-trackers-picker-empty = Δεν υπάρχουν ανοιχτά ζητήματα για αυτό το αποθετήριο.
+# Its list when the search matches nothing.
+integrations-trackers-picker-no-match = Κανένα ζήτημα δεν ταιριάζει.
+# Its list with no Project yet.
+integrations-trackers-picker-no-project = Ανοίξτε πρώτα ένα έργο.
+# How many issues the picker lists.
+integrations-trackers-picker-count = { $count ->
+        [one] { $count } ζήτημα
+       *[other] { $count } ζητήματα
+    }
+
+# The chip of a linked issue from a tracker the app has no name for; keep it short.
+integrations-trackers-linked-issue-label = Ζήτημα

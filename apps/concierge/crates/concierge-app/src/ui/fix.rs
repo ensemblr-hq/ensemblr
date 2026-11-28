@@ -21,6 +21,7 @@ use gpui_component::{
 
 use crate::model::fix::{FAILURE_LINES, Failure, Fix, setup_guide};
 use crate::state::app::AppState;
+use crate::words::{tr, tr_with};
 
 /// How many of a run's lines "Show details" shows.
 const DETAIL_LINES: usize = 12;
@@ -63,7 +64,10 @@ pub(crate) fn fix_view(
     match fix {
         Fix::Install { ways, failure, .. } => fixer.install(ways, failure.as_ref(), cx),
         Fix::Installing { way, lines, .. } => fixer.running(
-            &format!("Installing {}…", fixer.harness),
+            &tr_with(
+                "setup-fix-installing",
+                &[("harness", fixer.harness.to_string().into())],
+            ),
             install_runs(fixer.harness, *way),
             lines,
             open,
@@ -75,7 +79,7 @@ pub(crate) fn fix_view(
             console, failure, ..
         } => fixer.sign_in(*console, failure.as_ref(), cx),
         Fix::SigningIn { method, lines, .. } => fixer.running(
-            "Finish signing in in your browser.",
+            tr("setup-fix-finish-signing-in"),
             "",
             lines,
             open,
@@ -133,7 +137,7 @@ impl Fixer {
         if let Some(failure) = failure {
             column = column.child(failure_view(
                 &self.id("failure"),
-                "The install didn't finish.",
+                tr("setup-fix-install-failed"),
                 failure,
                 cx,
             ));
@@ -148,9 +152,9 @@ impl Fixer {
                 .button(
                     &format!("install-{index}"),
                     if index == 0 {
-                        "Install"
+                        tr("setup-fix-install")
                     } else {
-                        "Use Homebrew"
+                        tr("setup-fix-use-homebrew")
                     },
                     index == 0,
                 )
@@ -182,15 +186,14 @@ impl Fixer {
             .items_start()
             .gap_2()
             .child(div().text_body().child(muted(
-                format!(
-                    "There are several ways to install {}. Follow the guide, and Concierge \
-                     carries on once it's installed.",
-                    self.harness
+                tr_with(
+                    "setup-fix-guide",
+                    &[("harness", self.harness.to_string().into())],
                 ),
                 cx,
             )))
             .child(
-                self.quiet("guide", "Open the setup guide")
+                self.quiet("guide", tr("setup-fix-open-guide"))
                     .outline()
                     .icon(IconName::ExternalLink)
                     .tip(guide)
@@ -210,7 +213,7 @@ impl Fixer {
         };
         let app = self.app.clone();
         let mut buttons = h_flex().flex_wrap().gap_2().child(
-            self.button("sign-in", "Sign in", true)
+            self.button("sign-in", tr("setup-fix-sign-in"), true)
                 .loading(self.busy)
                 .on_click(move |_, _, cx| {
                     app.update(cx, |app, cx| app.sign_in_harness(harness, method, cx));
@@ -219,9 +222,9 @@ impl Fixer {
         if console {
             let app = self.app.clone();
             buttons = buttons.child(
-                self.button("sign-in-console", "Use a Console account", false)
+                self.button("sign-in-console", tr("setup-fix-use-console"), false)
                     .max_w_full()
-                    .tip("Uses an Anthropic Console account, not a subscription")
+                    .tip(tr("setup-fix-use-console-tip"))
                     .on_click(move |_, _, cx| {
                         app.update(cx, |app, cx| {
                             app.sign_in_harness(harness, SignInMethod::Console, cx);
@@ -235,7 +238,7 @@ impl Fixer {
             .when_some(failure, |column, failure| {
                 column.child(failure_view(
                     &self.id("failure"),
-                    "Sign-in didn't finish. Try again.",
+                    tr("setup-fix-sign-in-failed"),
                     failure,
                     cx,
                 ))
@@ -262,8 +265,8 @@ impl Fixer {
         let app = self.app.clone();
         let toggle = self.app.clone();
         let (label, stopping) = match stop {
-            Stop::Install => ("Stop", "stop-install"),
-            Stop::SignIn => ("Cancel", "stop-sign-in"),
+            Stop::Install => (tr("setup-fix-stop"), "stop-install"),
+            Stop::SignIn => (tr("setup-fix-cancel"), "stop-sign-in"),
         };
         let stop_button = self
             .button(stopping, label, false)
@@ -276,7 +279,11 @@ impl Fixer {
         let details = self
             .quiet(
                 "details",
-                if open { "Hide details" } else { "Show details" },
+                if open {
+                    tr("setup-fix-hide-details")
+                } else {
+                    tr("setup-fix-show-details")
+                },
             )
             .on_click(move |_, _, cx| {
                 toggle.update(cx, |app, cx| app.toggle_details(harness, cx));
@@ -299,10 +306,11 @@ impl Fixer {
             })
             .when_some(command, |column, command| {
                 column
-                    .child(div().text_small().child(muted(
-                        "Browser didn't open? Run this in a terminal instead:",
-                        cx,
-                    )))
+                    .child(
+                        div()
+                            .text_small()
+                            .child(muted(tr("setup-fix-browser-didnt-open"), cx)),
+                    )
                     .child(command_chip(self.id("command"), command, cx))
             })
             .into_any_element()
@@ -355,7 +363,7 @@ fn failure_view(id: &str, headline: &'static str, failure: &Failure, cx: &App) -
                             div()
                                 .text_small()
                                 .text_color(cx.theme().muted_foreground)
-                                .child("Or run it in a terminal:"),
+                                .child(tr("setup-fix-or-run-in-terminal")),
                         )
                         .child(command_chip(
                             format!("{id}-command"),
@@ -372,7 +380,7 @@ fn output(id: &str, lines: &[String], most: usize, cx: &App) -> AnyElement {
     output_box(
         gpui::SharedString::from(id.to_owned()),
         lines.iter().skip(lines.len().saturating_sub(most)).cloned(),
-        "Nothing printed yet.",
+        tr("setup-fix-nothing-printed"),
         cx,
     )
 }

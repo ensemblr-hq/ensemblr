@@ -10,8 +10,13 @@
 //! one; what the user reads sits on an opaque panel. Where nothing blurs,
 //! the chrome is opaque too (ADR 0063).
 //!
-//! UI text is set in Geist, bundled, on Linux, and in the system font, SF
-//! Pro, on macOS. Code and paths are set in the bundled `JetBrains Mono` on
+//! UI text is set in the system font, SF Pro, on macOS. On Linux it is set
+//! in the desktop's own UI font when [`use_desktop_ui_font`] finds one the
+//! text system has, and in the bundled Inter otherwise; Inter is also the
+//! glyph fallback behind the desktop's font ([`ui_font_fallbacks`]), for
+//! scripts it lacks, Greek among them. [`init_with`] alone always sets Inter,
+//! so snapshots and tests render the same on every machine. Code and paths
+//! are set in the bundled `JetBrains Mono` on
 //! both; Ensemblr's is its Nerd Font build, whose glyphs terminals need
 //! (ADR 0116), behind the `nerd-font` feature only Ensemblr turns on.
 //!
@@ -30,11 +35,12 @@ mod code_look;
 mod contrast;
 mod palette;
 mod states;
+mod ui_font;
 
 use std::borrow::Cow;
 use std::rc::Rc;
 
-use gpui::{App, Global, Hsla, SharedString, hsla};
+use gpui::{App, FontFallbacks, Global, Hsla, SharedString, hsla};
 use gpui_component::highlighter::HighlightThemeStyle;
 use gpui_component::{ActiveTheme as _, Theme, ThemeConfig, ThemeRegistry, ThemeSet};
 use serde_json::Value;
@@ -52,9 +58,11 @@ const THEMES: &str = include_str!("theme.json");
 /// Ensemblr's: Concierge's with the design language's §2.6 changes.
 const ENSEMBLR_THEMES: &str = include_str!("theme/ensemblr.json");
 
-/// The family the UI is set in on Linux, one of [`SANS_FONTS`].
+/// The family the UI is set in on Linux until [`use_desktop_ui_font`] finds
+/// the desktop's own, and the glyph fallback behind that one: Inter, one of
+/// [`SANS_FONTS`], which has Latin, Cyrillic and Greek.
 #[cfg(not(target_os = "macos"))]
-const SANS: &str = "Geist";
+const SANS: &str = "Inter";
 
 /// The family the UI is set in on macOS: the system font. GPUI's macOS text
 /// system resolves this name to `.AppleSystemUIFont`, SF Pro.
@@ -69,17 +77,17 @@ const MONO: &str = "JetBrains Mono";
 /// metrics.
 const NERD_MONO: &str = "JetBrainsMono Nerd Font Mono";
 
-/// Geist, where it is [`SANS`], in the weights the views use. Each bundled
+/// Inter, where it is [`SANS`], in the weights the views use. Each bundled
 /// family's licence (SIL Open Font License 1.1) sits beside it under
 /// `assets/fonts/`.
 #[cfg(not(target_os = "macos"))]
 const SANS_FONTS: [&[u8]; 6] = [
-    include_bytes!("../assets/fonts/geist/Geist-Regular.ttf"),
-    include_bytes!("../assets/fonts/geist/Geist-Italic.ttf"),
-    include_bytes!("../assets/fonts/geist/Geist-Medium.ttf"),
-    include_bytes!("../assets/fonts/geist/Geist-SemiBold.ttf"),
-    include_bytes!("../assets/fonts/geist/Geist-Bold.ttf"),
-    include_bytes!("../assets/fonts/geist/Geist-BoldItalic.ttf"),
+    include_bytes!("../assets/fonts/inter/Inter-Regular.ttf"),
+    include_bytes!("../assets/fonts/inter/Inter-Italic.ttf"),
+    include_bytes!("../assets/fonts/inter/Inter-Medium.ttf"),
+    include_bytes!("../assets/fonts/inter/Inter-SemiBold.ttf"),
+    include_bytes!("../assets/fonts/inter/Inter-Bold.ttf"),
+    include_bytes!("../assets/fonts/inter/Inter-BoldItalic.ttf"),
 ];
 #[cfg(target_os = "macos")]
 const SANS_FONTS: [&[u8]; 0] = [];
@@ -408,6 +416,57 @@ pub fn set_code_font(family: Option<SharedString>, ligatures: bool, cx: &mut App
     light.mono_font_family.clone_from(&family);
     dark.mono_font_family = family;
     swap_in(vec![light, dark], cx);
+}
+
+/// Sets the UI in the desktop's own font on Linux, if the desktop names one
+/// the text system has, and redraws every window; [`apply`] keeps it. Call it
+/// once after [`init_with`] in an app's real start, never in snapshots or
+/// tests, which stay on the bundled Inter. A no-op where the UI font is the
+/// system's already (macOS) and when the bundled fonts didn't load.
+///
+/// # Returns
+///
+/// The family now in use, or `None` when the UI stays in Inter.
+pub fn use_desktop_ui_font(cx: &mut App) -> Option<SharedString> {
+    if !cx
+        .try_global::<Applied>()
+        .is_some_and(|applied| applied.fonts)
+    {
+        return None;
+    }
+    let family = ui_font::desktop_family().filter(|family| family.as_str() != SANS)?;
+    if !cx
+        .text_system()
+        .all_font_names()
+        .iter()
+        .any(|name| name == &family)
+    {
+        tracing::debug!(
+            family,
+            "the desktop's UI font isn't installed here; using Inter"
+        );
+        return None;
+    }
+    let family = SharedString::from(family);
+    let theme = Theme::global(cx);
+    let (mut light, mut dark) = ((*theme.light_theme).clone(), (*theme.dark_theme).clone());
+    light.font_family = Some(family.clone());
+    dark.font_family = Some(family.clone());
+    swap_in(vec![light, dark], cx);
+    Some(family)
+}
+
+/// The fonts a window's text falls back to, glyph by glyph, behind the UI
+/// font: the bundled Inter when the UI is set in the desktop's own font,
+/// which may lack Cyrillic or Greek. `None` when the UI is in Inter already
+/// and on macOS, whose system font covers both.
+#[must_use]
+pub fn ui_font_fallbacks(cx: &App) -> Option<FontFallbacks> {
+    let bundled = cx
+        .try_global::<Applied>()
+        .is_some_and(|applied| applied.fonts);
+    (!cfg!(target_os = "macos") && bundled && cx.theme().font_family.as_ref() != SANS)
+        .then(|| FontFallbacks::from_fonts(vec![SANS.to_owned()]))
 }
 
 /// Sets the timeline Markdown's density and redraws every window. Only

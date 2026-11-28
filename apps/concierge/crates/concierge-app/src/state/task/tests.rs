@@ -396,7 +396,7 @@ fn attaching_a_folder_without_the_daemon_opens_no_chooser_and_says_so(cx: &mut T
 
     assert!(!cx.did_prompt_for_paths());
     model.read_with(cx, |model, _| {
-        assert_eq!(model.error(), Some(NOT_CONNECTED));
+        assert_eq!(model.error(), Some(NOT_CONNECTED.get()));
     });
 }
 
@@ -412,7 +412,7 @@ fn a_folder_chosen_after_the_daemon_went_away_says_so(cx: &mut TestAppContext) {
     cx.run_until_parked();
 
     model.read_with(cx, |model, _| {
-        assert_eq!(model.error(), Some(NOT_CONNECTED));
+        assert_eq!(model.error(), Some(NOT_CONNECTED.get()));
     });
 }
 
@@ -442,7 +442,7 @@ fn a_detach_that_didnt_reach_the_daemon_can_be_asked_again(cx: &mut TestAppConte
 
     model.read_with(cx, |model, _| {
         assert!(!model.is_detaching(&folder));
-        assert_eq!(model.error(), Some(NOT_CONNECTED));
+        assert_eq!(model.error(), Some(NOT_CONNECTED.get()));
     });
 }
 
@@ -572,13 +572,13 @@ fn while_another_task_uses_the_computer_nothing_widens_and_its_requests_wait(
     });
     model.read_with(cx, |model, cx| {
         assert!(model.held_back(cx) && model.outside_session(cx));
-        assert_eq!(model.error(), Some(HELD_BACK));
+        assert_eq!(model.error(), Some(HELD_BACK.get()));
         assert!(!model.is_switching(Grant::BrowserControl));
     });
     model.update(cx, |model, cx| model.answer("r1".to_owned(), true, cx));
     model.read_with(cx, |model, _| {
         assert!(!model.is_answering("r1"));
-        assert_eq!(model.error(), Some(HELD_BACK));
+        assert_eq!(model.error(), Some(HELD_BACK.get()));
     });
 
     // Narrowing still goes out; with no daemon here it says so.
@@ -587,7 +587,7 @@ fn while_another_task_uses_the_computer_nothing_widens_and_its_requests_wait(
         model.set_access_level(AccessLevel::HomeAccess, cx);
     });
     model.read_with(cx, |model, _| {
-        assert_eq!(model.error(), Some(NOT_CONNECTED));
+        assert_eq!(model.error(), Some(NOT_CONNECTED.get()));
     });
 }
 
@@ -605,7 +605,7 @@ fn the_task_using_the_computer_can_still_answer_its_own_requests(cx: &mut TestAp
     model.update(cx, |model, cx| model.answer("r1".to_owned(), true, cx));
     // The answer went for the daemon, which isn't here.
     model.read_with(cx, |model, _| {
-        assert_eq!(model.error(), Some(NOT_CONNECTED));
+        assert_eq!(model.error(), Some(NOT_CONNECTED.get()));
     });
 }
 
@@ -637,7 +637,7 @@ fn while_another_task_uses_the_computer_no_message_goes_to_this_one(cx: &mut Tes
     assert!(!sent);
     model.read_with(cx, |model, _| {
         assert!(!model.is_sending());
-        assert_eq!(model.error(), Some(HELD_BACK));
+        assert_eq!(model.error(), Some(HELD_BACK.get()));
     });
     assert_eq!(fake.requests("send_message").len(), 0);
 
@@ -687,7 +687,9 @@ fn while_any_task_uses_the_computer_no_folder_is_attached_to_this_one(cx: &mut T
         });
         cx.run_until_parked();
 
-        model.read_with(cx, |model, _| assert_eq!(model.error(), Some(HELD_BACK)));
+        model.read_with(cx, |model, _| {
+            assert_eq!(model.error(), Some(HELD_BACK.get()));
+        });
         assert!(!cx.did_prompt_for_paths());
     }
     assert_eq!(fake.requests("attach_folder").len(), 0);

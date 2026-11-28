@@ -16,6 +16,7 @@ mod keys;
 mod machines;
 mod recovery;
 
+use ensemblr_lang::Msg;
 use ensemblr_ui::parts::PrimaryAction as _;
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
@@ -45,13 +46,14 @@ use crate::model::keys::{KEY_PLACEHOLDER, SIGN_IN_KEY_LINE};
 use crate::state::account::AccountModel;
 use crate::ui::parts::now_ms;
 use crate::ui::placement::open_sign_out;
+use crate::words::{msg, tr, tr_with};
 
 /// How wide a field is.
 const FIELD_WIDTH: f32 = 300.;
 
 /// What a failed sign-out says of the Machines under it while the Sync
 /// server is silent: the failure already says it didn't answer.
-const STALE_MACHINES: &str = "The Machines below are from the last time it answered.";
+const STALE_MACHINES: Msg = msg("account-stale-machines");
 
 /// How wide a Recovery key field is: the whole key, 39 characters with its
 /// dashes, shows without scrolling.
@@ -64,8 +66,8 @@ const ROW_HEIGHT: f32 = 56.;
 /// What the pane says while it has no status to show yet.
 const WAITING: Waiting = Waiting {
     retry: "account-retry",
-    failed: "Couldn't read this Machine's Accounts",
-    loading: "Reading this Machine's Accounts…",
+    failed: msg("account-waiting-failed"),
+    loading: msg("account-waiting-loading"),
 };
 
 /// The pane.
@@ -106,10 +108,10 @@ impl AccountPane {
         let field = |placeholder: &'static str, window: &mut Window, cx: &mut Context<'_, Self>| {
             cx.new(|cx| InputState::new(window, cx).placeholder(placeholder))
         };
-        let server = field(SERVER_PLACEHOLDER, window, cx);
-        let email = field(EMAIL_PLACEHOLDER, window, cx);
-        let code = field(CODE_PLACEHOLDER, window, cx);
-        let recovery_key = field(KEY_PLACEHOLDER, window, cx);
+        let server = field(SERVER_PLACEHOLDER.get(), window, cx);
+        let email = field(EMAIL_PLACEHOLDER.get(), window, cx);
+        let code = field(CODE_PLACEHOLDER.get(), window, cx);
+        let recovery_key = field(KEY_PLACEHOLDER.get(), window, cx);
         // The fields follow the model, so a code that was spent leaves its
         // field empty.
         let mut subscriptions = vec![cx.observe_in(&model, window, |this, _, window, cx| {
@@ -266,14 +268,14 @@ impl AccountPane {
         let fields = group(
             vec![
                 row(
-                    "Sync server",
+                    tr("account-sync-server"),
                     Some(SERVER_ROW_LINE.into()),
                     Self::control(&self.server, busy),
                     None,
                     cx,
                 ),
                 row(
-                    "Email",
+                    tr("account-email"),
                     Some(EMAIL_ROW_LINE.into()),
                     Self::control(&self.email, busy),
                     None,
@@ -286,9 +288,9 @@ impl AccountPane {
             .dense()
             .primary_action(model.can_send_code(), cx)
             .label(if model.busy() == Some(Action::SendCode) {
-                "Sending…"
+                tr("account-sending")
             } else {
-                "Send code"
+                tr("account-send-code")
             })
             .on_click(cx.listener(|this, _, _, cx| this.model.update(cx, AccountModel::send_code)));
         let body = v_flex()
@@ -305,7 +307,7 @@ impl AccountPane {
                 Button::new("cancel-add-account")
                     .dense()
                     .outline()
-                    .label("Cancel")
+                    .label(tr("account-cancel"))
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.adding = false;
                         cx.notify();
@@ -322,7 +324,12 @@ impl AccountPane {
                     cx,
                 )
             }))
-            .child(section("Sign in", Some(SIGN_IN_LINE), body, cx))
+            .child(section(
+                tr("account-sign-in"),
+                Some(SIGN_IN_LINE.get()),
+                body,
+                cx,
+            ))
             .into_any_element()
     }
 
@@ -338,7 +345,7 @@ impl AccountPane {
             FIELD_WIDTH
         };
         let mut rows = vec![row(
-            "Code",
+            tr("account-code"),
             Some(CODE_ROW_LINE.into()),
             Self::control_of(&self.code, width, busy),
             None,
@@ -346,7 +353,7 @@ impl AccountPane {
         )];
         if asks_for_key(pending) {
             rows.push(row(
-                "Recovery key",
+                tr("account-recovery-key"),
                 Some(SIGN_IN_KEY_LINE.into()),
                 Self::control_of(&self.recovery_key, KEY_FIELD_WIDTH, busy),
                 None,
@@ -358,15 +365,15 @@ impl AccountPane {
             .dense()
             .primary_action(model.can_sign_in(), cx)
             .label(if model.busy() == Some(Action::SignIn) {
-                "Signing in…"
+                tr("account-signing-in")
             } else {
-                "Sign in"
+                tr("account-sign-in-button")
             })
             .on_click(cx.listener(|this, _, _, cx| this.model.update(cx, AccountModel::sign_in)));
         let another = Button::new("use-another-address")
             .dense()
             .outline()
-            .label("Use another address")
+            .label(tr("account-use-another-address"))
             .disabled(busy)
             .on_click(cx.listener(|this, _, _, cx| {
                 this.model.update(cx, AccountModel::use_another_address);
@@ -374,7 +381,7 @@ impl AccountPane {
         let cancel = Button::new("cancel-account-sign-in")
             .dense()
             .outline()
-            .label("Cancel")
+            .label(tr("account-cancel"))
             .disabled(busy)
             .on_click(cx.listener(|this, _, _, cx| {
                 this.adding = false;
@@ -403,7 +410,7 @@ impl AccountPane {
                     .child(note_with_code(&code_sent_line(pending), cx))
                     .children(new_account_line(pending).map(|line| note_with_code(&line, cx))),
             )
-            .child(section("Enter the code", None, body, cx))
+            .child(section(tr("account-enter-code"), None, body, cx))
             .into_any_element()
     }
 
@@ -429,7 +436,7 @@ impl AccountPane {
                 Button::new(SharedString::from(format!("retry-sign-out-{id}")))
                     .dense()
                     .outline()
-                    .label("Try again")
+                    .label(tr("account-try-again"))
                     .disabled(busy)
                     .on_click(move |_, window, cx| {
                         open_sign_out(app.clone(), retry.clone(), &entry, window, cx);
@@ -439,7 +446,7 @@ impl AccountPane {
                 Button::new(SharedString::from(format!("forget-account-{id}")))
                     .dense()
                     .outline()
-                    .label("Sign out on this Machine only")
+                    .label(tr("account-sign-out-here-only"))
                     .disabled(busy)
                     .on_click(move |_, window, cx| {
                         confirm::forget_here(id, forget.clone(), window, cx);
@@ -451,7 +458,7 @@ impl AccountPane {
                 div()
                     .font_weight(FontWeight::MEDIUM)
                     // Where the user stands first, then why.
-                    .child("You're still signed in on this Machine"),
+                    .child(tr("account-still-signed-in")),
             )
             .children(why.map(|why| note(why, cx)))
             // The server's silence is said once, in the failure; the list
@@ -485,9 +492,9 @@ impl AccountPane {
             .dense()
             .outline()
             .label(if signing_out {
-                "Signing out…"
+                tr("account-signing-out")
             } else {
-                "Sign out…"
+                tr("account-sign-out-ellipsis")
             })
             .disabled(busy)
             .on_click({
@@ -569,7 +576,7 @@ impl AccountPane {
             } else {
                 IconName::ChevronRight
             })
-            .label("Details")
+            .label(tr("account-details"))
             .on_click(cx.listener(move |this, _, _, cx| {
                 if !this.open.remove(&id) {
                     this.open.insert(id);
@@ -585,6 +592,10 @@ impl AccountPane {
     /// its things up where they stopped, and "Remove from this Machine",
     /// which the daemon refuses, saying what would be lost, while changes
     /// never reached the server; "Remove anyway" then asks first.
+    #[expect(
+        clippy::too_many_lines,
+        reason = "one card: its buttons and their wording belong together"
+    )]
     fn signed_out_card(&self, account: &AccountEntry, cx: &Context<'_, Self>) -> AnyElement {
         let model = self.model.read(cx);
         let busy = model.busy().is_some();
@@ -592,7 +603,7 @@ impl AccountPane {
         let again = Button::new(SharedString::from(format!("sign-in-again-{id}")))
             .dense()
             .primary_action(!busy, cx)
-            .label("Sign in again")
+            .label(tr("account-sign-in-again"))
             .on_click({
                 let (server, email) = (account.server.clone(), account.email.clone());
                 // The fields follow the model, so a refusal shows beside them.
@@ -612,9 +623,9 @@ impl AccountPane {
             .dense()
             .outline()
             .label(if removing {
-                "Removing…"
+                tr("account-removing")
             } else {
-                "Remove from this Machine"
+                tr("account-remove-from-machine")
             })
             .disabled(busy)
             .on_click(cx.listener(move |this, _, _, cx| {
@@ -632,7 +643,7 @@ impl AccountPane {
                 Button::new(SharedString::from(format!("remove-anyway-{id}")))
                     .dense()
                     .outline()
-                    .label("Remove anyway…")
+                    .label(tr("account-remove-anyway"))
                     .disabled(busy)
                     .on_click(move |_, window, cx| {
                         confirm::remove_here(id, &email, model.clone(), window, cx);
@@ -662,14 +673,17 @@ impl AccountPane {
         // the one explanation that matters, then the two ways out.
         let at_stake = unsent.is_some() || refused.is_some();
         let title = match &unsent {
-            Some(unsent) => format!("Signed out elsewhere · {unsent}"),
-            None => "Signed out elsewhere".to_owned(),
+            Some(unsent) => tr_with(
+                "account-signed-out-elsewhere-unsent",
+                &[("unsent", unsent.as_str().into())],
+            ),
+            None => tr("account-signed-out-elsewhere").to_owned(),
         };
         let body = v_flex()
             .gap_1()
             .child(div().font_weight(FontWeight::MEDIUM).child(title))
             .child(note(
-                refused.unwrap_or_else(|| SIGNED_OUT_ELSEWHERE_LINE.to_owned()),
+                refused.unwrap_or_else(|| SIGNED_OUT_ELSEWHERE_LINE.to_string()),
                 cx,
             ));
         let notice = if at_stake {
@@ -727,7 +741,7 @@ impl Render for AccountPane {
                         .dense()
                         .outline()
                         .icon(IconName::Plus)
-                        .label("Add an Account")
+                        .label(tr("account-add-account"))
                         .on_click(adding),
                 )
                 .into_any_element()
@@ -754,8 +768,8 @@ impl Render for AccountPane {
             )
             .child(self.default_account(cx))
             .child(section(
-                "Accounts",
-                Some(ACCOUNTS_LINE),
+                tr("account-accounts"),
+                Some(ACCOUNTS_LINE.get()),
                 v_flex().gap_3().children(cards),
                 cx,
             ))

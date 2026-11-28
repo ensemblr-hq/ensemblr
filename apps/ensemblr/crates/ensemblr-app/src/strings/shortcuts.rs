@@ -1,52 +1,112 @@
 //! The shortcut reference's words: its scopes and its one line (phase 15,
 //! Builder B), the keys that come from no table, and each key's cap as
-//! macOS or Linux names it.
+//! macOS or Linux names it. The words are in the catalogue's `shortcuts.ftl`;
+//! the keycaps (`Ctrl`, `Esc`, `⌘`) stay as the keys carry them.
+
+use ensemblr_lang::Msg;
 
 use crate::model::shortcuts::Scope;
+use crate::strings::{msg, tr};
 
 /// The reference's title.
-pub(crate) const TITLE: &str = "Keyboard shortcuts";
+pub(crate) const TITLE: Msg = msg("shortcuts-title");
 
 /// Its one line.
-pub(crate) const READ_ONLY: &str = "Shortcuts can't be changed yet.";
+pub(crate) const READ_ONLY: Msg = msg("shortcuts-read-only");
 
 /// Its filter's placeholder.
-pub(crate) const FILTER: &str = "Filter shortcuts";
+pub(crate) const FILTER: Msg = msg("shortcuts-filter");
 
 /// When the filter leaves nothing.
-pub(crate) const NOTHING: &str = "No shortcut matches.";
+pub(crate) const NOTHING: Msg = msg("shortcuts-nothing");
 
 /// A scope's heading.
-pub(crate) const fn scope(scope: Scope) -> &'static str {
+pub(crate) fn scope(scope: Scope) -> &'static str {
     match scope {
-        Scope::Global => "Global",
-        Scope::Menus => "Menus",
-        Scope::Workspace => "Workspace",
-        Scope::Composer => "Composer",
-        Scope::Board => "Board",
-        Scope::Dialogs => "Dialogs",
-        Scope::Autocomplete => "Autocomplete",
-        Scope::Pickers => "Pickers",
+        Scope::Global => tr("shortcuts-scope-global"),
+        Scope::Menus => tr("shortcuts-scope-menus"),
+        Scope::Workspace => tr("shortcuts-scope-workspace"),
+        Scope::Composer => tr("shortcuts-scope-composer"),
+        Scope::Board => tr("shortcuts-scope-board"),
+        Scope::Dialogs => tr("shortcuts-scope-dialogs"),
+        Scope::Autocomplete => tr("shortcuts-scope-autocomplete"),
+        Scope::Pickers => tr("shortcuts-scope-pickers"),
     }
 }
 
 /// The keys no command table holds, as `(scope, what it does, chord)`:
 /// what menus, dialogs, autocomplete and pickers answer themselves.
-pub(crate) const BUILT_IN: [(Scope, &str, &str); 14] = [
-    (Scope::Menus, "Move through the items", "up"),
-    (Scope::Menus, "Open a submenu", "right"),
-    (Scope::Menus, "Pick the item", "enter"),
-    (Scope::Menus, "Close the menu", "escape"),
-    (Scope::Dialogs, "Confirm", "enter"),
-    (Scope::Dialogs, "Cancel", "escape"),
-    (Scope::Dialogs, "Next field", "tab"),
-    (Scope::Autocomplete, "Move through the suggestions", "up"),
-    (Scope::Autocomplete, "Take the suggestion", "tab"),
-    (Scope::Autocomplete, "Close the suggestions", "escape"),
-    (Scope::Pickers, "Move through the list", "down"),
-    (Scope::Pickers, "Open what is selected", "enter"),
-    (Scope::Pickers, "Pick an Open in target by its number", "1"),
-    (Scope::Pickers, "Close the picker", "escape"),
+pub(crate) const BUILT_IN: [(Scope, Msg, &str); 14] = [
+    (
+        Scope::Menus,
+        msg("shortcuts-built-in-menus-move-through-the-items"),
+        "up",
+    ),
+    (
+        Scope::Menus,
+        msg("shortcuts-built-in-menus-open-a-submenu"),
+        "right",
+    ),
+    (
+        Scope::Menus,
+        msg("shortcuts-built-in-menus-pick-the-item"),
+        "enter",
+    ),
+    (
+        Scope::Menus,
+        msg("shortcuts-built-in-menus-close-the-menu"),
+        "escape",
+    ),
+    (
+        Scope::Dialogs,
+        msg("shortcuts-built-in-dialogs-confirm"),
+        "enter",
+    ),
+    (
+        Scope::Dialogs,
+        msg("shortcuts-built-in-dialogs-cancel"),
+        "escape",
+    ),
+    (
+        Scope::Dialogs,
+        msg("shortcuts-built-in-dialogs-next-field"),
+        "tab",
+    ),
+    (
+        Scope::Autocomplete,
+        msg("shortcuts-built-in-autocomplete-move-through-the-suggestions"),
+        "up",
+    ),
+    (
+        Scope::Autocomplete,
+        msg("shortcuts-built-in-autocomplete-take-the-suggestion"),
+        "tab",
+    ),
+    (
+        Scope::Autocomplete,
+        msg("shortcuts-built-in-autocomplete-close-the-suggestions"),
+        "escape",
+    ),
+    (
+        Scope::Pickers,
+        msg("shortcuts-built-in-pickers-move-through-the-list"),
+        "down",
+    ),
+    (
+        Scope::Pickers,
+        msg("shortcuts-built-in-pickers-open-what-is-selected"),
+        "enter",
+    ),
+    (
+        Scope::Pickers,
+        msg("shortcuts-built-in-pickers-pick-an-open-in-target-by-its-number"),
+        "1",
+    ),
+    (
+        Scope::Pickers,
+        msg("shortcuts-built-in-pickers-close-the-picker"),
+        "escape",
+    ),
 ];
 
 /// `chord`, a GPUI keystroke such as `alt-secondary-down`, as keycaps:

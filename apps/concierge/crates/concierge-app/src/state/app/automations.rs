@@ -13,9 +13,10 @@ use concierge_core::{AccountChoice, AutomationId, ProjectId, TaskId};
 use gpui::{Context, Task};
 
 use super::projects::Dropped;
-use super::{AppState, NOT_CONNECTED};
+use super::{AppState, NOT_CONNECTED, failed};
 use crate::model::automations::run_deletion_note;
 use crate::model::selection::Selection;
+use crate::words::tr;
 
 /// How many Runs the history asks for. The daemon may send fewer.
 const RUN_HISTORY_LIMIT: u32 = 50;
@@ -169,7 +170,7 @@ impl AppState {
         }
         let account = account.filter(|_| spec.project.is_none() && self.accounts.offers_choice());
         self.automation_call(
-            "Couldn't save the Automation",
+            tr("app-couldnt-save-the-automation"),
             move |client| async move {
                 match (target, connectors) {
                     (Some(id), _) => client.update_automation(id, spec).await,
@@ -197,9 +198,9 @@ impl AppState {
         }
         self.automation_call(
             if enabled {
-                "Couldn't enable the Automation"
+                tr("app-couldnt-enable-the-automation")
             } else {
-                "Couldn't disable the Automation"
+                tr("app-couldnt-disable-the-automation")
             },
             move |client| async move { client.set_automation_enabled(automation, enabled).await },
             |this, switched, cx| this.automation_changed(switched.clone(), cx),
@@ -229,7 +230,7 @@ impl AppState {
     ) {
         self.update_spec(
             automation,
-            "Couldn't rename the Automation",
+            tr("app-couldnt-rename-the-automation"),
             |spec| spec.name = name,
             cx,
         );
@@ -245,7 +246,7 @@ impl AppState {
     ) {
         self.update_spec(
             automation,
-            "Couldn't move the Automation",
+            tr("app-couldnt-move-the-automation"),
             |spec| spec.project = project,
             cx,
         );
@@ -274,7 +275,7 @@ impl AppState {
             return;
         }
         if self.client.is_none() {
-            self.report(NOT_CONNECTED.to_owned(), cx);
+            self.report(NOT_CONNECTED.to_string(), cx);
             return;
         }
         // The list shows the change at once, so a second one made before
@@ -319,7 +320,7 @@ impl AppState {
                 dragged: automation,
                 target,
             },
-            "Couldn't move the Automation",
+            tr("app-couldnt-move-the-automation"),
             move |client, before| async move { client.place_automation(automation, before).await },
             Self::load_automations,
             cx,
@@ -404,7 +405,7 @@ impl AppState {
         cx: &mut Context<'_, Self>,
     ) -> Task<Result<(), String>> {
         self.automation_call(
-            "Couldn't delete the Automation",
+            tr("app-couldnt-delete-the-automation"),
             move |client| async move { client.delete_automation(automation).await },
             move |this, (), cx| {
                 this.loading_automations = None;
@@ -428,7 +429,7 @@ impl AppState {
             return refused;
         }
         self.automation_call(
-            "Couldn't start a Run",
+            tr("app-couldnt-start-a-run"),
             move |client| async move { client.run_automation_now(automation).await },
             move |this, run, cx| {
                 // Asked of the Run machines: their Runs arrive in the log.
@@ -449,7 +450,7 @@ impl AppState {
         cx: &mut Context<'_, Self>,
     ) -> Task<Result<AutomationInfo, String>> {
         self.automation_call(
-            "Couldn't make a new secret",
+            tr("app-couldnt-make-a-new-secret"),
             move |client| async move { client.rotate_webhook_secret(automation).await },
             |this, rotated, _| {
                 // A list read before this would put the old secret back.
@@ -476,7 +477,7 @@ impl AppState {
         F: Future<Output = Result<T, ClientError>> + Send + 'static,
     {
         let Some(client) = self.client.clone() else {
-            return Task::ready(Err(NOT_CONNECTED.to_owned()));
+            return Task::ready(Err(NOT_CONNECTED.to_string()));
         };
         let finished = self.io.run(call(client));
         cx.spawn(async move |this, cx| {
@@ -489,12 +490,12 @@ impl AppState {
                     }
                     Some(Err(error)) => Err(refusal(failure, &error)),
                     // The runtime is shutting down with the app.
-                    None => Err(NOT_CONNECTED.to_owned()),
+                    None => Err(NOT_CONNECTED.to_string()),
                 };
                 cx.notify();
                 answered
             })
-            .unwrap_or_else(|_gone| Err(NOT_CONNECTED.to_owned()))
+            .unwrap_or_else(|_gone| Err(NOT_CONNECTED.to_string()))
         })
     }
 }
@@ -503,7 +504,7 @@ impl AppState {
 fn refusal(failure: &str, error: &ClientError) -> String {
     match error {
         ClientError::Daemon(refused) => refused.message.clone(),
-        other => format!("{failure}. Try again. ({other})"),
+        other => failed(failure, other),
     }
 }
 

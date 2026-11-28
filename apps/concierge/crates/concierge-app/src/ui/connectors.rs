@@ -26,14 +26,15 @@ use crate::model::diagnostics::status::Tone;
 use crate::state::connectors::ConnectorsModel;
 use crate::ui::parts::muted;
 use crate::ui::settings::parts::{Waiting, alert, waiting};
+use crate::words::tr;
 
 pub(super) use ensemblr_ui::connectors::scrolling_list;
 
 /// What a list says while it has nothing to show yet.
 const WAITING: Waiting = Waiting {
     retry: "reload-connectors",
-    failed: "Couldn't read the Connectors",
-    loading: "Reading the Connectors…",
+    failed: crate::words::msg("settings-connectors-waiting-failed"),
+    loading: crate::words::msg("settings-connectors-waiting-loading"),
 };
 
 /// The icon for a Connector of `kind`. Its SVG must be one
@@ -178,14 +179,14 @@ pub(crate) fn not_shown(model: &gpui::Entity<ConnectorsModel>, cx: &App) -> AnyE
             .child(alert(
                 IconName::Info,
                 cx.theme().muted_foreground,
-                UNSUPPORTED,
+                UNSUPPORTED.get(),
                 cx,
             ))
             .child(
                 Button::new("connectors-restart-service")
                     .outline()
-                    .label("Restart service")
-                    .tip("Restarts Concierge's background service, after any running Task")
+                    .label(tr("connectors-restart-service"))
+                    .tip(tr("connectors-restart-service-tip"))
                     .on_click(move |_, _, cx| {
                         app.update(cx, |app, cx| app.restart_daemon(false, cx));
                     }),

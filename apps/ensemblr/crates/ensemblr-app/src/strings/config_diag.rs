@@ -8,42 +8,56 @@ use ensemblr_core::config::spec::Kind;
 use ensemblr_core::{DiagnosticCode, Format, ValueKind};
 use serde_json::Value;
 
+use crate::strings::{tr, tr_with};
+
 /// What a `settings.toml` diagnostic says under a Repository pane's row.
 pub(crate) fn toml_text(code: &DiagnosticCode) -> String {
-    format!("Ignored: {}.", problem(code, None))
+    tr_with(
+        "config-diag-ignored",
+        &[("problem", problem(code, None).into())],
+    )
 }
 
 /// What is wrong, as the end of a sentence; `kind` is the setting's, when
 /// the key is one.
 pub(crate) fn problem(code: &DiagnosticCode, kind: Option<Kind>) -> String {
     match code {
-        DiagnosticCode::Unparseable { line, column } => {
-            format!("config.json doesn't parse (line {line}, column {column})")
-        }
-        DiagnosticCode::UnsupportedSchemaVersion { found } => format!(
-            "schema version {} isn't one Ensemblr reads, so every setting uses its default",
-            json(found)
+        DiagnosticCode::Unparseable { line, column } => tr_with(
+            "config-diag-unparseable",
+            &[("line", (*line).into()), ("column", (*column).into())],
         ),
-        DiagnosticCode::UnknownKey => "Ensemblr doesn't know this key".to_owned(),
-        DiagnosticCode::WrongType { expected } => format!("expected {}", value_kind(*expected)),
+        DiagnosticCode::UnsupportedSchemaVersion { found } => tr_with(
+            "config-diag-unsupported-schema-version",
+            &[("version", json(found).into())],
+        ),
+        DiagnosticCode::UnknownKey => tr("config-diag-unknown-key").to_owned(),
+        DiagnosticCode::WrongType { expected } => value_kind(*expected).to_owned(),
         DiagnosticCode::InvalidValue => match kind {
-            Some(Kind::Choice(choices)) => format!("expected {}", one_of(choices)),
-            _ => "that isn't a value this setting takes".to_owned(),
+            Some(Kind::Choice(choices)) => tr_with(
+                "config-diag-expected-choice",
+                &[("choices", one_of(choices).into())],
+            ),
+            _ => tr("config-diag-invalid-value").to_owned(),
         },
-        DiagnosticCode::MissingRequired { key } => format!("it needs {key}"),
-        DiagnosticCode::EmptyValue => "expected some text".to_owned(),
-        DiagnosticCode::RunScriptWithoutCommand => "a Run script needs a command".to_owned(),
-        DiagnosticCode::SecondDefault => "another Run script is already the default".to_owned(),
-        DiagnosticCode::OutOfRange { min, max } => {
-            format!("expected a whole number from {min} to {max}")
+        DiagnosticCode::MissingRequired { key } => tr_with(
+            "config-diag-missing-required",
+            &[("key", key.as_str().into())],
+        ),
+        DiagnosticCode::EmptyValue => tr("config-diag-empty-value").to_owned(),
+        DiagnosticCode::RunScriptWithoutCommand => {
+            tr("config-diag-run-script-without-command").to_owned()
         }
-        DiagnosticCode::BadFormat { format } => format!("expected {}", self::format(*format)),
-        DiagnosticCode::LockedWithoutValue => {
-            "the managed settings lock this without giving it a value, so it keeps the one \
-             config.json gives it"
-                .to_owned()
-        }
-        DiagnosticCode::ToolNotMcp => "expected an MCP tool, mcp__<server>__<tool>".to_owned(),
+        DiagnosticCode::SecondDefault => tr("config-diag-second-default").to_owned(),
+        DiagnosticCode::OutOfRange { min, max } => tr_with(
+            "config-diag-out-of-range",
+            &[
+                ("min", min.to_string().into()),
+                ("max", max.to_string().into()),
+            ],
+        ),
+        DiagnosticCode::BadFormat { format } => self::format(*format).to_owned(),
+        DiagnosticCode::LockedWithoutValue => tr("config-diag-locked-without-value").to_owned(),
+        DiagnosticCode::ToolNotMcp => tr("config-diag-tool-not-mcp").to_owned(),
     }
 }
 
@@ -61,25 +75,33 @@ fn one_of(choices: &[&str]) -> String {
     match quoted.split_last() {
         None => String::new(),
         Some((last, [])) => last.clone(),
-        Some((last, rest)) => format!("{} or {last}", rest.join(", ")),
+        Some((last, rest)) => tr_with(
+            "config-diag-choice-list",
+            &[
+                ("rest", rest.join(", ").into()),
+                ("last", last.as_str().into()),
+            ],
+        ),
     }
 }
 
-const fn value_kind(kind: ValueKind) -> &'static str {
+/// What a value of `kind` is expected to look like, as a whole clause.
+fn value_kind(kind: ValueKind) -> &'static str {
     match kind {
-        ValueKind::String => "text in quotes",
-        ValueKind::Boolean => "true or false",
-        ValueKind::Number => "a number",
-        ValueKind::Array => "a list",
-        ValueKind::Table => "an object",
+        ValueKind::String => tr("config-diag-expected-string"),
+        ValueKind::Boolean => tr("config-diag-expected-boolean"),
+        ValueKind::Number => tr("config-diag-expected-number"),
+        ValueKind::Array => tr("config-diag-expected-array"),
+        ValueKind::Table => tr("config-diag-expected-table"),
     }
 }
 
-const fn format(format: Format) -> &'static str {
+/// What a value of `format` is expected to look like, as a whole clause.
+fn format(format: Format) -> &'static str {
     match format {
-        Format::Uri => "an address such as https://example.com",
-        Format::DateTime => "a date and time such as 2026-10-24T14:02:00Z",
-        Format::EnvName => "a name of letters, digits and _ that doesn't start with a digit",
+        Format::Uri => tr("config-diag-format-uri"),
+        Format::DateTime => tr("config-diag-format-date-time"),
+        Format::EnvName => tr("config-diag-format-env-name"),
     }
 }
 

@@ -123,13 +123,15 @@ pub(crate) fn action(command: WorktreeCommand) -> Box<dyn Action> {
 }
 
 /// Its menu and palette label.
-pub(crate) const fn label(command: WorktreeCommand) -> &'static str {
+pub(crate) fn label(command: WorktreeCommand) -> &'static str {
     match command {
-        WorktreeCommand::NewChat => "New Chat in Child Worktree…",
-        WorktreeCommand::Merge => "Merge Worktree…",
-        WorktreeCommand::Discard => "Discard Worktree…",
-        WorktreeCommand::OpenTerminal => "Open Terminal in Child Worktree…",
-        WorktreeCommand::Reveal => "Reveal Child Worktree Folder…",
+        WorktreeCommand::NewChat => crate::strings::tr("commands-label-worktree-new-chat"),
+        WorktreeCommand::Merge => crate::strings::tr("commands-label-worktree-merge"),
+        WorktreeCommand::Discard => crate::strings::tr("commands-label-worktree-discard"),
+        WorktreeCommand::OpenTerminal => {
+            crate::strings::tr("commands-label-worktree-open-terminal")
+        }
+        WorktreeCommand::Reveal => crate::strings::tr("commands-label-worktree-reveal"),
     }
 }
 

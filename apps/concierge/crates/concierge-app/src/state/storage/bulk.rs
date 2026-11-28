@@ -15,6 +15,7 @@ use crate::model::publishing::STILL_RUNNING;
 use crate::model::storage::bulk::{BulkDeletion, deleted_line, failed_line, selectable};
 use crate::model::storage::trashed_message;
 use crate::state::app::NOT_CONNECTED;
+use crate::words::tr_with;
 
 /// What the daemon said to a bulk deletion.
 struct Outcome {
@@ -94,13 +95,13 @@ impl StorageModel {
             return false;
         }
         if self.trashing.is_some() {
-            self.refusal = Some(STILL_RUNNING.to_owned());
+            self.refusal = Some(STILL_RUNNING.to_string());
             cx.notify();
             return false;
         }
         let app = self.app.read(cx);
         let Some(client) = app.client().cloned() else {
-            self.refusal = Some(NOT_CONNECTED.to_owned());
+            self.refusal = Some(NOT_CONNECTED.to_string());
             cx.notify();
             return false;
         };
@@ -147,7 +148,10 @@ impl StorageModel {
             }
             Some(Err(error)) => {
                 tracing::warn!(%error, "couldn't move deleted Tasks' files to the trash");
-                problems.push(format!("Couldn't move their files to the trash. ({error})"));
+                problems.push(tr_with(
+                    "settings-m-storage-bulk-trash-failed",
+                    &[("error", error.to_string().into())],
+                ));
             }
             None => {}
         }

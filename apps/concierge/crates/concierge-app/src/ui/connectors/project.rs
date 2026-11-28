@@ -16,6 +16,7 @@ use crate::model::connectors::PROJECT_LINE;
 use crate::state::app::AppState;
 use crate::state::connectors::{ConnectorsModel, Target};
 use crate::ui::settings::parts::note;
+use crate::words::tr_with;
 
 /// How tall the list gets before it scrolls.
 const LIST_HEIGHT: f32 = 460.;
@@ -42,7 +43,7 @@ pub(crate) fn show_project_connectors(
     cx: &mut gpui::App,
 ) {
     let list = cx.new(|cx| ConnectorList::new(model, Place::Project, cx));
-    let title: SharedString = format!("Connectors for “{name}”").into();
+    let title: SharedString = tr_with("connectors-project-title", &[("name", name.into())]).into();
     dialog::open(
         Kind::Info,
         Size::Large,

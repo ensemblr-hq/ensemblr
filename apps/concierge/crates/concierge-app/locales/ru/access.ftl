@@ -1,0 +1,140 @@
+## Access levels, Grants, Approval modes and permission prompts. Access level and Grant names (Sandboxed, Folder access, Home access, Full access, Browser control, Computer use) are glossary terms and arrive as variables.
+
+# The title of the question that comes first when a pick would start Never ask.
+access-never-ask-title = Включить режим «Не спрашивать»?
+
+# What the question before Never ask says.
+access-never-ask-detail =
+    В режиме «Не спрашивать» агент удаляет файлы безвозвратно и ничего не спрашивает, даже в автоматизации, за которой никто не следит. Уровень доступа по-прежнему ограничивает, до чего агент может добраться.
+
+# The button that goes ahead with Never ask. The other button is Cancel.
+access-never-ask-confirm = Включить «Не спрашивать»
+
+# The Access level picker's footer. $agent is the agent's name (Claude Code, Codex, Pi).
+access-change-note = При смене уровня { $agent } останавливается в этой задаче; ваше следующее сообщение запустит его снова на новом уровне.
+
+# The Grant picker's footer. $agent is the agent's name (Claude Code, Codex, Pi).
+access-grant-change-note = При переключении разрешения { $agent } останавливается в этой задаче; ваше следующее сообщение запустит его снова с новым разрешением.
+
+# Why something that widens a Task's reach can't be chosen while a Task uses the computer: its pointer could choose it.
+access-held-back = Недоступно, пока задача управляет вашим компьютером.
+
+# A Grant below its floor, when the floor is the top level. $level is an Access level name.
+access-grant-needs-top = Требуется: { $level }.
+
+# A Grant below its floor, when a higher level also works. $level is an Access level name.
+access-grant-needs-higher = Требуется: { $level } или выше.
+
+# What the Browser control Grant does. $agent is the agent's name.
+access-grant-browser = { $agent } работает в вашем обычном браузере, где вы уже вошли в аккаунты.
+
+# What the Computer use Grant does. $agent is the agent's name.
+access-grant-computer = { $agent } видит экран и управляет мышью и клавиатурой, если вы разрешаете это на каждом ходе.
+
+# What the Sandboxed Access level allows. "Scratch" is a glossary term.
+access-level-sandboxed = Без оболочки, файлы только в черновиках задачи.
+
+# What the Folder access level allows.
+access-level-folder = Изолированная оболочка и прикреплённые папки.
+
+# What the Home access level allows.
+access-level-home = Ваша домашняя папка, кроме секретов, и открытая сеть.
+
+# What the Full access level allows.
+access-level-full = Действует от вашего имени, без изоляции.
+
+# An Access level's description followed by the Grant it would switch off. $note is the description, $grants the Grant names.
+access-switches-off = { $note } Будут отключены: { $grants }.
+
+# An Access level's description followed by the reason it can't be chosen. $note is the description, $reason the reason.
+access-level-held-back = { $note } { $reason }
+
+# Two or more names joined into one list. $rest is the earlier names, $last the final one.
+access-list-and = { $rest } и { $last }
+
+# The Grants button's label with no Grant on.
+access-grants-none = Нет разрешений
+
+# The Grants button's label with several Grants on. $count is how many.
+access-grants-many = Разрешения: { $count }
+
+# The history line when Grants changed but none is named.
+access-grants-changed = Разрешения изменены.
+
+# The history line when Grants were switched on. $names is the Grant names.
+access-grants-on = Включено: { $names }.
+
+# The history line when Grants were switched off. $names is the Grant names.
+access-grants-off = Выключено: { $names }.
+
+# The history line when some Grants were switched on and others off.
+access-grants-on-off = Включено: { $on }. Выключено: { $off }.
+
+# The Task header's one button: Access level and Approval mode. Keep it short.
+access-reach = { $level } · { $approval }
+
+# The Task header's one button with at least one Grant on. Keep it short.
+access-reach-grants = { $level } · { $approval } · { $grants }
+
+# The reach menu's row that opens the Access levels. Keep it short.
+access-row-level = Уровень доступа: { $level }
+
+# The reach menu's row that opens the Approval modes. Keep it short.
+access-row-approval = Режим подтверждения: { $approval }
+
+# The reach menu's row that opens the Grants, with none on. Keep it short.
+access-row-grants-none = Разрешения: нет
+
+# The reach menu's row that opens the Grants, with one on. Keep it short.
+access-row-grants-one = Разрешения: { $grant }
+
+# The reach menu's row that opens the Grants, with several on. Keep it short.
+access-row-grants-many = Разрешения: включено { $count }
+
+# A permission prompt's sentence when the agent wants to run a command. $agent is the agent's name.
+access-asked-bash = { $agent } хочет выполнить команду
+
+# A permission prompt's sentence when the agent wants to read a file.
+access-asked-read = { $agent } хочет прочитать файл
+
+# A permission prompt's sentence when the agent wants to write a file.
+access-asked-write = { $agent } хочет записать файл
+
+# A permission prompt's sentence when the agent wants to change a file.
+access-asked-edit = { $agent } хочет изменить файл
+
+# A permission prompt's sentence when the agent wants to search the user's files.
+access-asked-search-files = { $agent } хочет поискать в ваших файлах
+
+# A permission prompt's sentence when the agent wants to open a web page.
+access-asked-web-fetch = { $agent } хочет открыть веб-страницу
+
+# A permission prompt's sentence when the agent wants to search the web.
+access-asked-web-search = { $agent } хочет поискать в интернете
+
+# A permission prompt's sentence for a tool with no everyday words. $shown is the tool's name.
+access-asked-other = { $agent } хочет использовать { $shown }
+
+# The third answer on a permanent-delete prompt in Auto, when the scope is too long for the button.
+access-allow-for-task = Разрешить до конца задачи
+
+# The third answer's button when it names its scope. $what is the program or tool; keep it short.
+access-allow-every = Разрешать «{ $what }» в этой задаче
+
+# The third answer's tooltip. $deleter is the deleting program or tool.
+access-allow-every-note = Все последующие вызовы «{ $deleter }» в этой задаче будут разрешены без вопросов.
+
+# How a permission prompt ended: allowed once.
+access-outcome-allowed = Разрешено
+
+# How a permission prompt ended: allowed for the rest of the Task. $deleter is the program or tool.
+access-outcome-allowed-for-task-named = «{ $deleter }» разрешено до конца этой задачи
+
+# How a permission prompt ended: allowed for the rest of the Task, with no program named.
+access-outcome-allowed-for-task = Разрешено до конца этой задачи
+
+# How a permission prompt ended: denied.
+access-outcome-denied = Отклонено
+
+# How a permission prompt ended: withdrawn.
+access-outcome-withdrawn = Отозвано

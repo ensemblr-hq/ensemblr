@@ -368,7 +368,7 @@ impl LinearView {
     /// answering, or that nothing matches, with the way to clear it.
     fn no_match(model: &LinearModel, cx: &mut Context<'_, Self>) -> AnyElement {
         if model.searching {
-            return quiet(words::SEARCHING, cx);
+            return quiet(words::SEARCHING.get(), cx);
         }
         v_flex()
             .size_full()
@@ -416,11 +416,11 @@ impl LinearView {
         let app = self.app.clone();
         let open = model.open.clone();
         if model.loading && issues.is_empty() {
-            return quiet(words::LOADING, cx);
+            return quiet(words::LOADING.get(), cx);
         }
         if issues.is_empty() {
             return if model.search.is_empty() {
-                quiet(words::EMPTY, cx)
+                quiet(words::EMPTY.get(), cx)
             } else {
                 Self::no_match(model, cx)
             };
@@ -558,7 +558,7 @@ fn issue_row(issue: &TrackerIssue, selected: bool, app: &Entity<AppState>, cx: &
             issue
                 .project_name
                 .clone()
-                .unwrap_or_else(|| words::NO_PROJECT.to_owned()),
+                .unwrap_or_else(|| words::NO_PROJECT.to_string()),
         ),
         issue.organization_name.clone(),
     ]

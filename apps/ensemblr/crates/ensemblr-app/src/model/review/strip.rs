@@ -13,6 +13,7 @@ use ensemblr_ui::icon_size::MARK;
 use ensemblr_ui::parts::DENSE_CONTROL;
 use ensemblr_ui::space::{INLINE, TIGHT};
 use ensemblr_ui::tab_strip::TAB_PAD;
+use unicode_width::UnicodeWidthStr;
 
 use super::PanelTab;
 use crate::ui::status_mark::TAB_ICON;
@@ -89,7 +90,7 @@ impl Trailing {
     reason = "a label's length is far below 2^23"
 )]
 pub(crate) fn full_width(label: &str, trailing: Trailing) -> f32 {
-    let label = label.chars().count() as f32 * CHAR_WIDTH;
+    let label = UnicodeWidthStr::width(label) as f32 * CHAR_WIDTH;
     2. * TAB_PAD + TAB_ICON + INLINE + label + trailing.after(INLINE)
 }
 

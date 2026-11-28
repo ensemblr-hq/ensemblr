@@ -1,0 +1,106 @@
+## Builder C's words (ADR 0115): the Backlog's and the Workspaces from issues' codes, the Board's issue cards and toolbar, and the new Workspace dialog's Issues tab.
+
+# What `failure` says. Case: no-linked-issue.
+integrations-trackers-failure-no-linked-issue = このワークスペースは課題から作成されたものではありません。
+# What `failure` says. Case: issue-not-taken.
+integrations-trackers-failure-issue-not-taken = そのリポジトリの [linear] teams に、この課題のチームが含まれていません。別のリポジトリを選ぶか、.ensemblr/settings.toml にチームを追加してください。
+# What `notice` says.
+integrations-trackers-notice-team-key-ambiguous = チームキー { $key } は { $organizations } で使われています。[linear] teams では、チームを ID で指定してください。
+# The toast after a dismissal.
+integrations-trackers-dismissed = このコンピューターのバックログから課題を非表示にしました。
+# The source facet's choices. Case: all.
+integrations-trackers-source-all = すべての課題
+# The source facet's choices. Case: linear.
+# Same as English.
+integrations-trackers-source-linear = Linear
+# The source facet's choices. Case: github.
+# Same as English.
+integrations-trackers-source-github = GitHub
+# The sort's choices. Case: priority.
+integrations-trackers-sort-priority = 優先度
+# The sort's choices. Case: updated.
+integrations-trackers-sort-updated = 最終更新
+# The Assignee filter with nobody chosen.
+integrations-trackers-anyone = すべての担当者
+# The Assignee filter's signed-in user.
+integrations-trackers-me = 自分
+# The Assignee filter's nobody.
+integrations-trackers-unassigned = 未割り当て
+# The Assignee menu's heading over the people.
+integrations-trackers-assignee = 担当者
+# The issue view menu's heading over its sources.
+integrations-trackers-source = ソース
+# The issue view menu's heading over its sorts.
+integrations-trackers-sort-by = 並べ替え
+# Refresh, the toolbar's.
+integrations-trackers-refresh = 課題を再読み込み
+# The toolbar's Refresh tooltip with when the issues were last refreshed. $stamp says it.
+integrations-trackers-refresh-stamped = 課題を再読み込み（{ $stamp }）
+
+# The stamp before the sources answered once.
+integrations-trackers-never-updated = まだ更新されていません
+# The freshness stamp: "Updated 4 min ago" while every source answers, "Last fetched 4 min ago" once one fails and the rows are the cache's.
+integrations-trackers-updated-stale = 最終取得：{ $ago }
+# The freshness stamp: "Updated 4 min ago" while every source answers, "Last fetched 4 min ago" once one fails and the rows are the cache's.
+integrations-trackers-updated-fresh = 更新：{ $ago }
+# One banner: the sources folded, and why they couldn't be read.
+integrations-trackers-banner-sources = { $count }個のソース
+# One banner: the sources folded, and why they couldn't be read. Case: gh-missing.
+integrations-trackers-banner-gh-missing = { $what }を読み取れませんでした。gh がインストールされていません。最後に取得した課題を表示しています。
+# One banner: the sources folded, and why they couldn't be read. Case: gh-not-authenticated.
+integrations-trackers-banner-gh-not-authenticated = { $what }を読み取れませんでした。gh にサインインしていません。最後に取得した課題を表示しています。
+# One banner: the sources folded, and why they couldn't be read. Case: gh-rate-limited.
+integrations-trackers-banner-gh-rate-limited = { $what }を読み取れませんでした。GitHub がリクエストを制限しています。しばらくしてからもう一度お試しください。最後に取得した課題を表示しています。
+# One banner: the sources folded, and why they couldn't be read. Case: gh-failed.
+integrations-trackers-banner-gh-failed = { $what }を読み取れませんでした。gh が失敗しました。理由はログに記録されています。最後に取得した課題を表示しています。
+# One banner: the sources folded, and why they couldn't be read. Case: linear.
+integrations-trackers-banner-linear = { $what }を読み取れませんでした。Linear が応答しませんでした。最後に取得した課題を表示しています。
+# A priority's name, Linear's scale.
+integrations-trackers-priority-urgent = 緊急
+# A priority's name, Linear's scale.
+integrations-trackers-priority-high = 高
+# A priority's name, Linear's scale.
+integrations-trackers-priority-medium = 中
+# A priority's name, Linear's scale.
+integrations-trackers-priority-low = 低
+# A priority's name, Linear's scale.
+integrations-trackers-priority-no-priority = 優先度なし
+# The empty Backlog when no tracker is connected.
+integrations-trackers-no-trackers = 課題はまだありません。設定で Linear を接続するか、GitHub リポジトリを追加してください。
+# Where a card's issue comes from: its tracker, then its Linear project, else its team's key, or its GitHub repository's name, short enough to stay whole on a narrow card.
+integrations-trackers-origin = { $tracker } · { $place }
+# The card menu's.
+integrations-trackers-open-in-linear = Linear で開く
+# The card menu's.
+integrations-trackers-open-in-github = GitHub で開く
+# The card menu's.
+integrations-trackers-create-workspace = 課題からワークスペースを作成…
+# The card menu's.
+integrations-trackers-dismiss = バックログから除外
+# A card waiting for its Workspace.
+integrations-trackers-creating = ワークスペースを作成中…
+# The repository choice's title.
+integrations-trackers-choose-repository = どのリポジトリ用ですか？
+# The Issues dialog's title.
+integrations-trackers-picker-title = 課題から新規ワークスペース
+# Its search field's placeholder.
+integrations-trackers-picker-search = 課題を検索
+# Its repository picker's label.
+integrations-trackers-picker-repository = リポジトリ
+# Its button.
+integrations-trackers-picker-create = ワークスペースを作成
+# Its cancel button.
+integrations-trackers-picker-cancel = キャンセル
+# Its list with nothing in it.
+integrations-trackers-picker-empty = このリポジトリにオープン中の課題はありません。
+# Its list when the search matches nothing.
+integrations-trackers-picker-no-match = 一致する課題はありません。
+# Its list with no Project yet.
+integrations-trackers-picker-no-project = 先にプロジェクトを開いてください。
+# How many issues the picker lists.
+integrations-trackers-picker-count = { $count ->
+       *[other] { $count }件の課題
+    }
+
+# The chip of a linked issue from a tracker the app has no name for; keep it short.
+integrations-trackers-linked-issue-label = 課題

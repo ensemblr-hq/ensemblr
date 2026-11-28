@@ -9,6 +9,7 @@
 //! UI thread and gives up after [`READ_TIMEOUT`]; GPUI's connection is never
 //! touched.
 
+use ensemblr_lang::Msg;
 use std::fs::File;
 use std::io::{self, Read as _};
 use std::os::fd::{AsFd, OwnedFd};
@@ -16,6 +17,7 @@ use std::os::unix::ffi::OsStringExt as _;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
+use crate::words::msg;
 use rustix::event::{PollFd, PollFlags, Timespec};
 
 mod copy;
@@ -25,8 +27,7 @@ mod x11;
 pub(super) use copy::image as copy_image;
 
 /// What the user hears when a pasted picture can't be kept.
-pub(super) const NOWHERE_FOR_PICTURES: &str =
-    "Neither XDG_CACHE_HOME nor HOME is set, so there's nowhere to keep a pasted picture.";
+pub(super) const NOWHERE_FOR_PICTURES: Msg = msg("app-nowhere-for-pictures-linux");
 
 /// How long a read of the clipboard's files waits for the app that owns it.
 const READ_TIMEOUT: Duration = Duration::from_secs(2);

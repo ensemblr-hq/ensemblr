@@ -126,14 +126,14 @@ pub(super) fn stop_control(
     if is_stopping(view, request) {
         StopControl::Stopping
     } else if stale {
-        StopControl::Off(words::STALE_OFF)
+        StopControl::Off(words::STALE_OFF.get())
     } else if !capabilities.stop_background {
-        StopControl::Off(words::NO_STOP_SUPPORT)
+        StopControl::Off(words::NO_STOP_SUPPORT.get())
     } else if !view.task.can_stop {
         StopControl::Off(if view.task.kind == BackgroundKind::Subagent {
-            words::NO_STOP_SUBAGENT
+            words::NO_STOP_SUBAGENT.get()
         } else {
-            words::NO_STOP_TASK
+            words::NO_STOP_TASK.get()
         })
     } else {
         StopControl::Available
@@ -147,8 +147,8 @@ pub(super) fn stop_note(
     request: Option<&StopRequest>,
 ) -> Option<String> {
     match (&view.stop_problem, request) {
-        (Some(StopProblem::Refused), _) => Some(words::STOP_REFUSED.to_owned()),
-        (Some(StopProblem::OutcomeUnknown), _) => Some(words::STOP_UNKNOWN.to_owned()),
+        (Some(StopProblem::Refused), _) => Some(words::STOP_REFUSED.get().to_owned()),
+        (Some(StopProblem::OutcomeUnknown), _) => Some(words::STOP_UNKNOWN.get().to_owned()),
         (None, Some(StopRequest::Failed(failure))) => Some(words::failure(failure)),
         (None, _) => None,
     }
@@ -163,13 +163,13 @@ pub(super) fn output_view(
 ) -> OutputView {
     if !view.task.has_output {
         return OutputView::NoOutput(if view.task.kind == BackgroundKind::Subagent {
-            words::SUBAGENT_OUTPUT
+            words::SUBAGENT_OUTPUT.get()
         } else {
-            words::NO_OUTPUT_KIND
+            words::NO_OUTPUT_KIND.get()
         });
     }
     if !capabilities.read_output {
-        return OutputView::Unsupported(words::NO_READ);
+        return OutputView::Unsupported(words::NO_READ.get());
     }
     if !shown {
         return OutputView::Closed;
@@ -385,7 +385,7 @@ mod tests {
         subagent.task.can_stop = false;
         assert_eq!(
             stop_control(&subagent, CAPS, None, false),
-            StopControl::Off(words::NO_STOP_TASK)
+            StopControl::Off(words::NO_STOP_TASK.get())
         );
         let none = SessionCapabilities {
             stop_background: false,
@@ -393,7 +393,7 @@ mod tests {
         };
         assert_eq!(
             stop_control(&view(task("a")), none, None, false),
-            StopControl::Off(words::NO_STOP_SUPPORT)
+            StopControl::Off(words::NO_STOP_SUPPORT.get())
         );
         assert_eq!(
             stop_control(&view(task("a")), CAPS, None, false),
@@ -405,7 +405,7 @@ mod tests {
     fn stop_is_off_while_contact_is_lost() {
         assert_eq!(
             stop_control(&view(task("a")), CAPS, None, true),
-            StopControl::Off(words::STALE_OFF)
+            StopControl::Off(words::STALE_OFF.get())
         );
     }
 
@@ -430,7 +430,7 @@ mod tests {
         let failed = StopRequest::Failed(Failure::Unsupported);
         assert_eq!(
             stop_note(&refused, Some(&failed)).as_deref(),
-            Some(words::STOP_REFUSED)
+            Some(words::STOP_REFUSED.get())
         );
         assert_eq!(
             stop_note(&view(task("a")), Some(&failed)).as_deref(),
@@ -449,7 +449,7 @@ mod tests {
         };
         assert_eq!(
             output_view(&quiet, CAPS, true, &read),
-            OutputView::NoOutput(words::NO_OUTPUT_KIND)
+            OutputView::NoOutput(words::NO_OUTPUT_KIND.get())
         );
         let blind = SessionCapabilities {
             read_output: false,
@@ -457,7 +457,7 @@ mod tests {
         };
         assert_eq!(
             output_view(&view(task("a")), blind, true, &read),
-            OutputView::Unsupported(words::NO_READ)
+            OutputView::Unsupported(words::NO_READ.get())
         );
         assert_eq!(
             output_view(&view(task("a")), CAPS, false, &read),

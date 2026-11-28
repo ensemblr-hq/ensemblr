@@ -20,12 +20,14 @@ use crate::markdown::Opened;
 use crate::timeline::model::{Id, ImageShown, Picture, ReadImage, ToolCall};
 use crate::timeline::words;
 use crate::type_ramp::TypeRamp as _;
+use crate::words::msg;
+use ensemblr_lang::Msg;
 
 /// The tallest a read picture shows.
 pub const PREVIEW_HEIGHT: f32 = 320.;
 
 /// What a picture's preview says on hover.
-const OPEN_PICTURE: &str = "Open in your image viewer";
+const OPEN_PICTURE: Msg = msg("ui-timeline-draw-open-picture");
 
 /// What the opened read `call` of `image` shows.
 pub(super) fn detail(
@@ -44,7 +46,7 @@ pub(super) fn detail(
         ImageShown::Loading => placeholder(
             id,
             &image.name,
-            words::LOADING,
+            words::LOADING.get(),
             gpui::assets::IconName::Image,
             cx,
         ),

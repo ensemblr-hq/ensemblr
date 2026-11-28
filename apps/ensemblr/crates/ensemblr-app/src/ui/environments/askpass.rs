@@ -141,8 +141,8 @@ fn ask(app: &Entity<AppState>, waiting: Rc<RefCell<Waiting>>, window: &mut Windo
     let title = match &kind {
         PromptKind::Password => words::password_title(&label),
         PromptKind::Passphrase { file } => words::passphrase_title(file),
-        PromptKind::HostKey => words::HOST_KEY_TITLE.to_owned(),
-        PromptKind::Other => words::OTHER_TITLE.to_owned(),
+        PromptKind::HostKey => words::HOST_KEY_TITLE.get().to_owned(),
+        PromptKind::Other => words::OTHER_TITLE.get().to_owned(),
     };
     dialog::open(Kind::Form, Size::Small, window, cx, move |dialog, _, _| {
         let enter = view.downgrade();
@@ -287,7 +287,7 @@ impl Render for PromptView {
                     column
                         .child(
                             Checkbox::new("askpass-remember")
-                                .label(words::REMEMBER)
+                                .label(words::REMEMBER.get())
                                 .checked(self.remember)
                                 .on_click(cx.listener(|this, checked: &bool, _, cx| {
                                     this.remember = *checked;

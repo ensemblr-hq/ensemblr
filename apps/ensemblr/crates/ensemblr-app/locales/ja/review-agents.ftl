@@ -1,0 +1,16 @@
+## The Agents tab's words: its empty line, what a closed row says and what a.
+
+# The tab with no Session in its Workspace.
+review-agents-empty = このワークスペースにはまだエージェントがいません。
+
+# The tab whose every Session is closed, while closed ones are hidden.
+review-agents-all-closed-hidden = 開いているエージェントはありません。閉じたものは非表示です。
+
+# A closed row's last line.
+review-agents-closed = 閉じています
+
+# A closed row's tooltip: what a click does.
+review-agents-reopen = 閉じています。クリックするとタブで開き直します。
+
+# A row's context reading, in whole percent. $percent is the number without the sign.
+review-agents-context = コンテキスト { $percent }%

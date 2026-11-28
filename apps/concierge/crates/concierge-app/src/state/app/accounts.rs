@@ -77,7 +77,7 @@ impl AppState {
         cx: &mut Context<'_, Self>,
     ) -> Task<Option<String>> {
         let Some(client) = self.client.clone() else {
-            return Task::ready(Some(NOT_CONNECTED.to_owned()));
+            return Task::ready(Some(NOT_CONNECTED.to_string()));
         };
         let moved = self
             .io
@@ -87,7 +87,7 @@ impl AppState {
                 Some(Ok(())) => None,
                 Some(Err(error)) => Some(failure_message(&error)),
                 // The runtime stopped with the app: the move didn't finish.
-                None => return Some(NOT_CONNECTED.to_owned()),
+                None => return Some(NOT_CONNECTED.to_string()),
             };
             let _gone = this.update(cx, |this, cx| {
                 if refusal.is_none() {

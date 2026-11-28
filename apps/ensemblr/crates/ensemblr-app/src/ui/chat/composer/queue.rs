@@ -124,6 +124,10 @@ fn drop_on(
 
 /// One queued message: its grip, its text, and Send now, Edit and Remove.
 /// The message dragged onto it by its grip takes its place.
+#[expect(
+    clippy::too_many_lines,
+    reason = "one row: its grip, text and buttons belong together"
+)]
 fn queue_row(
     index: usize,
     queued: &QueuedMessage,
@@ -206,7 +210,7 @@ fn queue_row(
             button(
                 "queued-send",
                 Icon::new(gpui::assets::IconName::Send),
-                words::SEND_QUEUED_NOW,
+                words::SEND_QUEUED_NOW.get(),
             )
             .on_click(move |_, _, cx| {
                 send.update(cx, |state, cx| state.send_queued_now(row, cx));
@@ -216,18 +220,21 @@ fn queue_row(
             button(
                 "queued-edit",
                 Icon::new(gpui::assets::IconName::Pencil),
-                words::EDIT_QUEUED,
+                words::EDIT_QUEUED.get(),
             )
             .on_click(move |_, _, cx| {
                 edit.update(cx, |state, cx| state.edit_queued(row, cx));
             }),
         )
         .child(
-            button("queued-remove", Icon::new(IconName::Close), words::REMOVE).on_click(
-                move |_, _, cx| {
-                    remove.update(cx, |state, cx| state.remove_queued(row, cx));
-                },
-            ),
+            button(
+                "queued-remove",
+                Icon::new(IconName::Close),
+                words::REMOVE.get(),
+            )
+            .on_click(move |_, _, cx| {
+                remove.update(cx, |state, cx| state.remove_queued(row, cx));
+            }),
         )
 }
 

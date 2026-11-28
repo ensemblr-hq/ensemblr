@@ -13,6 +13,7 @@
 //! Concierge stays in the menu bar; the menu-bar icon's Quit ends it (ADR
 //! 0063).
 
+use ensemblr_lang::Msg;
 use ensemblr_ui::timeline::rail::{NextPrompt, PreviousPrompt};
 use gpui::{App, KeyBinding, Menu, MenuItem, OsAction, SystemMenuType, actions};
 use gpui_component::input::{Copy, Cut, Paste, Redo, SelectAll, Undo};
@@ -20,6 +21,7 @@ use gpui_component::input::{Copy, Cut, Paste, Redo, SelectAll, Undo};
 use crate::ui::main_window::{
     NewChat, NextTask, OpenSettings, PreviousTask, Quit, SearchTasks, ToggleOutputs, ToggleSidebar,
 };
+use crate::words::msg;
 
 actions!(
     concierge_menu,
@@ -58,7 +60,14 @@ actions!(
 );
 
 /// The menu bar's menus, left to right.
-const TITLES: [&str; 6] = ["Concierge", "File", "Edit", "View", "Window", "Help"];
+const TITLES: [Msg; 6] = [
+    msg("menus-title-app"),
+    msg("menus-title-file"),
+    msg("menus-title-edit"),
+    msg("menus-title-view"),
+    msg("menus-title-window"),
+    msg("menus-title-help"),
+];
 
 /// Binds the keys every Mac app gives its own menu items. Call it before
 /// the in-app shortcuts are bound: a later binding wins, so a shortcut the
@@ -83,60 +92,59 @@ fn menus() -> [Menu; 6] {
     let [app, file, edit, view, window, help] = TITLES;
     [
         Menu::new(app).items([
-            MenuItem::action("About Concierge", About),
+            MenuItem::action(msg("menus-about"), About),
             MenuItem::separator(),
-            MenuItem::action("Settings…", OpenSettings),
+            MenuItem::action(msg("menus-settings"), OpenSettings),
             MenuItem::separator(),
-            MenuItem::os_submenu("Services", SystemMenuType::Services),
+            MenuItem::os_submenu(msg("menus-services"), SystemMenuType::Services),
             MenuItem::separator(),
-            MenuItem::action("Hide Concierge", HideApp),
-            MenuItem::action("Hide Others", HideOthers),
-            MenuItem::action("Show All", ShowAll),
+            MenuItem::action(msg("menus-hide-app"), HideApp),
+            MenuItem::action(msg("menus-hide-others"), HideOthers),
+            MenuItem::action(msg("menus-show-all"), ShowAll),
             MenuItem::separator(),
-            MenuItem::action("Close All Windows", Quit),
+            MenuItem::action(msg("menus-close-all-windows"), Quit),
         ]),
         Menu::new(file).items([
-            MenuItem::action("New Chat", NewChat),
-            MenuItem::action("New Cowork task…", NewCoworkTask),
-            MenuItem::action("New Project", NewProject),
-            MenuItem::action("New Automation", NewAutomation),
+            MenuItem::action(msg("menus-new-chat"), NewChat),
+            MenuItem::action(msg("menus-new-cowork-task"), NewCoworkTask),
+            MenuItem::action(msg("menus-new-project"), NewProject),
+            MenuItem::action(msg("menus-new-automation"), NewAutomation),
             MenuItem::separator(),
-            MenuItem::action("Close Window", CloseWindow),
+            MenuItem::action(msg("menus-close-window"), CloseWindow),
         ]),
         Menu::new(edit).items([
-            MenuItem::os_action("Undo", Undo, OsAction::Undo),
-            MenuItem::os_action("Redo", Redo, OsAction::Redo),
+            MenuItem::os_action(msg("menus-undo"), Undo, OsAction::Undo),
+            MenuItem::os_action(msg("menus-redo"), Redo, OsAction::Redo),
             MenuItem::separator(),
-            MenuItem::os_action("Cut", Cut, OsAction::Cut),
-            MenuItem::os_action("Copy", Copy, OsAction::Copy),
-            MenuItem::os_action("Paste", Paste, OsAction::Paste),
-            MenuItem::os_action("Select All", SelectAll, OsAction::SelectAll),
+            MenuItem::os_action(msg("menus-cut"), Cut, OsAction::Cut),
+            MenuItem::os_action(msg("menus-copy"), Copy, OsAction::Copy),
+            MenuItem::os_action(msg("menus-paste"), Paste, OsAction::Paste),
+            MenuItem::os_action(msg("menus-select-all"), SelectAll, OsAction::SelectAll),
             MenuItem::separator(),
-            MenuItem::action("Search Tasks", SearchTasks),
+            MenuItem::action(msg("menus-search-tasks"), SearchTasks),
         ]),
         Menu::new(view).items([
-            MenuItem::action("Toggle Sidebar", ToggleSidebar),
-            MenuItem::action("Toggle Outputs", ToggleOutputs),
+            MenuItem::action(msg("menus-toggle-sidebar"), ToggleSidebar),
+            MenuItem::action(msg("menus-toggle-outputs"), ToggleOutputs),
             MenuItem::separator(),
-            MenuItem::action("Previous Task", PreviousTask),
-            MenuItem::action("Next Task", NextTask),
+            MenuItem::action(msg("menus-previous-task"), PreviousTask),
+            MenuItem::action(msg("menus-next-task"), NextTask),
             MenuItem::separator(),
-            MenuItem::action("Previous Prompt", PreviousPrompt),
-            MenuItem::action("Next Prompt", NextPrompt),
+            MenuItem::action(msg("menus-previous-prompt"), PreviousPrompt),
+            MenuItem::action(msg("menus-next-prompt"), NextPrompt),
         ]),
-        // AppKit lists the open windows under a menu named "Window".
         Menu::new(window).items([
-            MenuItem::action("Minimize", Minimize),
-            MenuItem::action("Zoom", Zoom),
+            MenuItem::action(msg("menus-minimize"), Minimize),
+            MenuItem::action(msg("menus-zoom"), Zoom),
             MenuItem::separator(),
-            MenuItem::action("Quick panel", OpenQuickPanel),
+            MenuItem::action(msg("menus-quick-panel"), OpenQuickPanel),
         ]),
         Menu::new(help).items([
-            MenuItem::action("Keyboard Shortcuts", ShowShortcuts),
-            MenuItem::action("Diagnostics", ShowDiagnostics),
+            MenuItem::action(msg("menus-keyboard-shortcuts"), ShowShortcuts),
+            MenuItem::action(msg("menus-diagnostics"), ShowDiagnostics),
             MenuItem::separator(),
-            MenuItem::action("Claude Code Setup Guide", OpenSetupGuide),
-            MenuItem::action("Concierge on GitHub", OpenSource),
+            MenuItem::action(msg("menus-setup-guide"), OpenSetupGuide),
+            MenuItem::action(msg("menus-concierge-on-github"), OpenSource),
         ]),
     ]
 }

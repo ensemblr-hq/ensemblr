@@ -142,8 +142,8 @@ impl ActionsPane {
         let state = row_state(&shown, pending);
         let chip = state.badge.map(|badge| {
             let words = match badge {
-                Badge::Personal => words::YOURS_LABEL,
-                Badge::SettingsToml => words::FROM_SETTINGS_TOML,
+                Badge::Personal => words::YOURS_LABEL.get(),
+                Badge::SettingsToml => words::FROM_SETTINGS_TOML.get(),
                 other => crate::strings::settings_rows::badge(other),
             };
             status_pill(PillTone::Neutral, words, cx)
@@ -169,7 +169,7 @@ fn shared(shown: &KeyRow, cx: &gpui::App) -> AnyElement {
         return note(words::NO_SHARED, cx).into_any_element();
     };
     let heading = if layer.provenance == Provenance::Committed {
-        words::SHARED.to_owned()
+        words::SHARED.get().to_owned()
     } else {
         words::shared_from(layer.provenance)
     };
@@ -205,8 +205,8 @@ impl Render for ActionsPane {
             .collect();
         sections.push(
             section(
-                words::PROMPTS,
-                Some(words::ACTIONS_LINE),
+                words::PROMPTS.get(),
+                Some(words::ACTIONS_LINE.get()),
                 group(rows, cx),
                 cx,
             )

@@ -11,14 +11,15 @@ use concierge_client::{ProjectInfo, TaskInfo};
 use concierge_core::{ProjectId, TaskId};
 
 use crate::model::tasks::TaskList;
+use crate::words::{msg, tr_with};
+use ensemblr_lang::Msg;
 
 /// What the question before deleting a Project says goes with it.
-pub(crate) const DELETION_NOTE: &str =
-    "The Project's Instructions will be deleted. Its Tasks will remain outside any Project.";
+pub(crate) const DELETION_NOTE: Msg = msg("projects-delete-note");
 
 /// The question before deleting the Project called `name`.
 pub(crate) fn deletion_question(name: &str) -> String {
-    format!("Delete the Project “{name}”?")
+    tr_with("projects-delete-question", &[("name", name.into())])
 }
 
 /// Every Project the daemon reported, in the order it listed them: those

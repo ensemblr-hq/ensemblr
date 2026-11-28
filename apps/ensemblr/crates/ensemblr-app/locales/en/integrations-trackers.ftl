@@ -1,0 +1,104 @@
+## Builder C's words (ADR 0115): the Backlog's and the Workspaces from issues' codes, the Board's issue cards and toolbar, and the new Workspace dialog's Issues tab.
+
+# What `failure` says. Case: no-linked-issue.
+integrations-trackers-failure-no-linked-issue = This Workspace wasn't created from an issue.
+# What `failure` says. Case: issue-not-taken.
+integrations-trackers-failure-issue-not-taken = That repository's [linear] teams don't include this issue's team. Pick another repository, or add the team in .ensemblr/settings.toml.
+# What `notice` says.
+integrations-trackers-notice-team-key-ambiguous = The team key { $key } is used in { $organizations }. Name the team by its id in [linear] teams.
+# The toast after a dismissal.
+integrations-trackers-dismissed = Issue hidden from this computer's Backlog.
+# The source facet's choices. Case: all.
+integrations-trackers-source-all = All issues
+# The source facet's choices. Case: linear.
+integrations-trackers-source-linear = Linear
+# The source facet's choices. Case: github.
+integrations-trackers-source-github = GitHub
+# The sort's choices. Case: priority.
+integrations-trackers-sort-priority = Priority
+# The sort's choices. Case: updated.
+integrations-trackers-sort-updated = Last updated
+# The Assignee filter with nobody chosen.
+integrations-trackers-anyone = Anyone
+# The Assignee filter's signed-in user.
+integrations-trackers-me = Me
+# The Assignee filter's nobody.
+integrations-trackers-unassigned = Unassigned
+# The Assignee menu's heading over the people.
+integrations-trackers-assignee = Assignee
+# The issue view menu's heading over its sources.
+integrations-trackers-source = Source
+# The issue view menu's heading over its sorts.
+integrations-trackers-sort-by = Sort by
+# Refresh, the toolbar's.
+integrations-trackers-refresh = Refresh issues
+# The toolbar's Refresh tooltip with when the issues were last refreshed. $stamp says it.
+integrations-trackers-refresh-stamped = Refresh issues · { $stamp }
+# The stamp before the sources answered once.
+integrations-trackers-never-updated = Not updated yet
+# The freshness stamp: "Updated 4 min ago" while every source answers, "Last fetched 4 min ago" once one fails and the rows are the cache's.
+integrations-trackers-updated-stale = Last fetched { $ago }
+# The freshness stamp: "Updated 4 min ago" while every source answers, "Last fetched 4 min ago" once one fails and the rows are the cache's.
+integrations-trackers-updated-fresh = Updated { $ago }
+# One banner: the sources folded, and why they couldn't be read.
+integrations-trackers-banner-sources = { $count } sources
+# One banner: the sources folded, and why they couldn't be read. Case: gh-missing.
+integrations-trackers-banner-gh-missing = { $what } couldn't be read: gh isn't installed. Showing the last issues fetched.
+# One banner: the sources folded, and why they couldn't be read. Case: gh-not-authenticated.
+integrations-trackers-banner-gh-not-authenticated = { $what } couldn't be read: gh isn't signed in. Showing the last issues fetched.
+# One banner: the sources folded, and why they couldn't be read. Case: gh-rate-limited.
+integrations-trackers-banner-gh-rate-limited = { $what } couldn't be read: GitHub is limiting requests. Try again later. Showing the last issues fetched.
+# One banner: the sources folded, and why they couldn't be read. Case: gh-failed.
+integrations-trackers-banner-gh-failed = { $what } couldn't be read: gh failed. Its log says why. Showing the last issues fetched.
+# One banner: the sources folded, and why they couldn't be read. Case: linear.
+integrations-trackers-banner-linear = { $what } couldn't be read: Linear didn't answer. Showing the last issues fetched.
+# A priority's name, Linear's scale.
+integrations-trackers-priority-urgent = Urgent
+# A priority's name, Linear's scale.
+integrations-trackers-priority-high = High
+# A priority's name, Linear's scale.
+integrations-trackers-priority-medium = Medium
+# A priority's name, Linear's scale.
+integrations-trackers-priority-low = Low
+# A priority's name, Linear's scale.
+integrations-trackers-priority-no-priority = No priority
+# The empty Backlog when no tracker is connected.
+integrations-trackers-no-trackers = No issues yet. Connect Linear in Settings, or add a GitHub repository.
+# Where a card's issue comes from: its tracker, then its Linear project, else its team's key, or its GitHub repository's name, short enough to stay whole on a narrow card.
+integrations-trackers-origin = { $tracker } · { $place }
+# The card menu's.
+integrations-trackers-open-in-linear = Open in Linear
+# The card menu's.
+integrations-trackers-open-in-github = Open in GitHub
+# The card menu's.
+integrations-trackers-create-workspace = Create Workspace from Issue…
+# The card menu's.
+integrations-trackers-dismiss = Dismiss from Backlog
+# A card waiting for its Workspace.
+integrations-trackers-creating = Creating Workspace…
+# The repository choice's title.
+integrations-trackers-choose-repository = Which repository is this for?
+# The Issues dialog's title.
+integrations-trackers-picker-title = New Workspace from issue
+# Its search field's placeholder.
+integrations-trackers-picker-search = Search issues
+# Its repository picker's label.
+integrations-trackers-picker-repository = Repository
+# Its button.
+integrations-trackers-picker-create = Create Workspace
+# Its cancel button.
+integrations-trackers-picker-cancel = Cancel
+# Its list with nothing in it.
+integrations-trackers-picker-empty = No open issues for this repository.
+# Its list when the search matches nothing.
+integrations-trackers-picker-no-match = No issues match.
+# Its list with no Project yet.
+integrations-trackers-picker-no-project = Open a Project first.
+# How many issues the picker lists.
+integrations-trackers-picker-count = { $count ->
+        [one] { $count } issue
+       *[other] { $count } issues
+    }
+
+# The chip of a linked issue from a tracker the app has no name for; keep it short.
+integrations-trackers-linked-issue-label = Issue

@@ -140,12 +140,12 @@ impl TaskModel {
         F: Future<Output = Result<Vec<PublishedCopy>, ClientError>> + Send + 'static,
     {
         if self.publishing.busy {
-            self.publishing.error = Some(STILL_RUNNING.to_owned());
+            self.publishing.error = Some(STILL_RUNNING.to_string());
             cx.notify();
             return;
         }
         let Some(client) = self.app.read(cx).client().cloned() else {
-            self.publishing.error = Some(NOT_CONNECTED.to_owned());
+            self.publishing.error = Some(NOT_CONNECTED.to_string());
             cx.notify();
             return;
         };

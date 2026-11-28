@@ -28,6 +28,7 @@ use crate::model::connectors::ensemblr::links::{
 };
 use crate::state::ensemblr_links::{EnsemblrLinksModel, Listing, Owner};
 use crate::ui::settings::parts::{alert, note};
+use crate::words::tr_with;
 
 /// The most the offered Projects grow to before they scroll.
 const OFFERED_MOST: f32 = 240.;
@@ -267,7 +268,10 @@ fn chip(
                 .dense()
                 .icon(IconName::Close)
                 .disabled(locked)
-                .accessibility_label(format!("{UNLINK} {}", row.project.name))
+                .accessibility_label(tr_with(
+                    "connectors-links-unlink-named",
+                    &[("name", row.project.name.as_str().into())],
+                ))
                 .tip(UNLINK)
                 .on_click(move |_, _, cx| {
                     let _gone = removed.update(cx, |links, cx| links.toggle(&project, false, cx));

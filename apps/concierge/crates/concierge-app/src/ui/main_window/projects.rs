@@ -39,6 +39,7 @@ use crate::ui::folder_mode::READ_ONLY_GLYPH;
 use crate::ui::keyboard::Reach as _;
 use crate::ui::parts::brand;
 use crate::ui::placement::open_move;
+use crate::words::{tr, tr_with};
 
 /// What the hover group of a Project row is called, so its actions show
 /// while the pointer is over it.
@@ -124,7 +125,9 @@ impl MainWindow {
         cx: &mut Context<'_, Self>,
     ) {
         let account = account.unwrap_or_else(|| self.app.read(cx).accounts().default_choice());
-        let input = cx.new(|cx| InputState::new(window, cx).placeholder("Name the Project"));
+        let input = cx.new(|cx| {
+            InputState::new(window, cx).placeholder(tr("main-window-project-name-placeholder"))
+        });
         let events =
             cx.subscribe_in(
                 &input,
@@ -288,11 +291,15 @@ impl MainWindow {
             }));
         }
         if rows.is_empty() && account.is_none() {
-            rows.push(placeholder(Lucide::Box, "No Projects yet", cx));
+            rows.push(placeholder(
+                Lucide::Box,
+                tr("main-window-projects-none"),
+                cx,
+            ));
         }
         let connected = self.app.read(cx).connected();
         section(
-            "Projects",
+            tr("main-window-projects-heading"),
             Some(
                 // One per Account group: its own id, so each keeps its own
                 // focus and only the one the keyboard is on wears the ring.
@@ -300,7 +307,7 @@ impl MainWindow {
                     .ghost()
                     .dense()
                     .icon(IconName::Plus)
-                    .tip("New Project")
+                    .tip(tr("main-window-project-new-tip"))
                     .when(!connected, Styled::invisible)
                     .on_click(cx.listener(move |this, _, window, cx| {
                         this.start_naming_in(account, window, cx);
@@ -320,7 +327,11 @@ impl MainWindow {
         let accounts = self.app.read(cx).accounts().clone();
         let place = accounts.offers_choice().then(|| {
             let next = next_account(naming.account, &accounts.choices());
-            let tooltip: SharedString = format!("Click for {}", accounts.name(next)).into();
+            let tooltip: SharedString = tr_with(
+                "main-window-project-account-tip",
+                &[("account", accounts.name(next).into())],
+            )
+            .into();
             h_flex()
                 .id("new-project-account")
                 .reachable()
@@ -338,12 +349,10 @@ impl MainWindow {
                 .on_click(cx.listener(|this, _, _, cx| this.next_naming_account(cx)))
                 .tip(tooltip.clone())
                 .child(account_icon(naming.account).xsmall())
-                .child(
-                    div()
-                        .min_w_0()
-                        .truncate()
-                        .child(format!("In {}", accounts.name(naming.account))),
-                )
+                .child(div().min_w_0().truncate().child(tr_with(
+                    "main-window-project-in-account",
+                    &[("account", accounts.name(naming.account).into())],
+                )))
         });
         gpui_component::v_flex()
             .child(
@@ -456,9 +465,9 @@ impl MainWindow {
                     .dense()
                     .icon(IconName::Plus)
                     .tip(if held_back {
-                        HELD_BACK
+                        HELD_BACK.get()
                     } else {
-                        "New Task in this Project"
+                        tr("main-window-project-new-task-tip")
                     })
                     .disabled(blocked)
                     .on_click(cx.listener(move |this, _, _, cx| {
@@ -470,7 +479,7 @@ impl MainWindow {
                     .ghost()
                     .dense()
                     .icon(IconName::Ellipsis)
-                    .tip("Project actions")
+                    .tip(tr("main-window-project-actions"))
                     .dropdown_menu(move |menu, window, cx| project_menu(menu, &target, window, cx)),
             )
     }
@@ -490,9 +499,9 @@ impl MainWindow {
             .reachable()
             .flex_none()
             .tip(if collapsed {
-                "Show its Tasks"
+                tr("main-window-project-show-tasks")
             } else {
-                "Fold its Tasks away"
+                tr("main-window-project-fold-tasks")
             })
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .on_click(cx.listener(move |this, _, _, cx| {
@@ -549,12 +558,12 @@ fn project_menu(menu: PopupMenu, target: &ProjectTarget, window: &Window, cx: &A
     let held_back = target.app.read(cx).new_work_held_back();
     let view = target.view.clone();
     let screen = target.app.clone();
-    let open = Row::new("Open Project")
+    let open = Row::new(tr("main-window-project-open"))
         .icon(Lucide::Box)
         .on_click(move |_, _, cx| {
             screen.update(cx, |app, cx| app.select_project(project, cx));
         });
-    let rename = Row::new("Rename")
+    let rename = Row::new(tr("main-window-rename"))
         .icon(Lucide::Pencil)
         .on_click(move |_, window, cx| {
             let view = view.clone();
@@ -570,18 +579,17 @@ fn project_menu(menu: PopupMenu, target: &ProjectTarget, window: &Window, cx: &A
     let instructions = target.app.clone();
     let (folder, read_only_folder) = (target.app.clone(), target.app.clone());
     let (connectors_app, connectors_name) = (target.app.clone(), target.name.clone());
-    let connectors =
-        Row::new("Connectors…")
-            .icon(CONNECTORS_GLYPH)
-            .on_click(move |_, window, cx| {
-                let (app, name) = (connectors_app.clone(), connectors_name.clone());
-                // After the menu has closed, so the dialog takes the focus.
-                window.defer(cx, move |window, cx| {
-                    open_project_connectors(project, &name, app, window, cx);
-                });
+    let connectors = Row::new(tr("main-window-project-connectors"))
+        .icon(CONNECTORS_GLYPH)
+        .on_click(move |_, window, cx| {
+            let (app, name) = (connectors_app.clone(), connectors_name.clone());
+            // After the menu has closed, so the dialog takes the focus.
+            window.defer(cx, move |window, cx| {
+                open_project_connectors(project, &name, app, window, cx);
             });
+        });
     let (app, name) = (target.app.clone(), target.name.clone());
-    let delete = Row::new("Delete…")
+    let delete = Row::new(tr("main-window-delete"))
         .icon(Lucide::Trash)
         .danger()
         .on_click(move |_, window, cx| {
@@ -603,7 +611,7 @@ fn project_menu(menu: PopupMenu, target: &ProjectTarget, window: &Window, cx: &A
         .separator()
         .row(rename)
         .row(
-            Row::new("Instructions")
+            Row::new(tr("main-window-project-instructions"))
                 .icon(IconName::BookOpen)
                 .on_click(move |_, _, cx| {
                     instructions.update(cx, |app, cx| app.open_instructions(project, cx));
@@ -611,7 +619,7 @@ fn project_menu(menu: PopupMenu, target: &ProjectTarget, window: &Window, cx: &A
         )
         .row(connectors)
         .row(
-            Row::new("Attach Folder")
+            Row::new(tr("main-window-project-attach-folder"))
                 .icon(Lucide::FolderPlus)
                 .disabled(held_back)
                 .on_click(move |_, _, cx| {
@@ -621,7 +629,7 @@ fn project_menu(menu: PopupMenu, target: &ProjectTarget, window: &Window, cx: &A
                 }),
         )
         .row(
-            Row::new("Attach Folder Read Only")
+            Row::new(tr("main-window-project-attach-folder-read-only"))
                 .icon(READ_ONLY_GLYPH)
                 .disabled(held_back)
                 .on_click(move |_, _, cx| {
@@ -650,7 +658,7 @@ fn move_item(target: &ProjectTarget, cx: &App) -> Option<Row> {
     let (project, from) = (target.project, target.account);
     let (app, name) = (target.app.clone(), target.name.clone());
     Some(
-        Row::new("Move to…")
+        Row::new(tr("main-window-project-move-to"))
             .icon(Lucide::ArrowRightLeft)
             .on_click(move |_, window, cx| {
                 let (app, name) = (app.clone(), name.clone());
@@ -694,7 +702,11 @@ fn project_tooltip(project: &ProjectInfo) -> SharedString {
         })
         .collect();
     if folders.is_empty() {
-        format!("{}\nNo Folders yet", project.name).into()
+        tr_with(
+            "main-window-project-tooltip-no-folders",
+            &[("name", project.name.as_str().into())],
+        )
+        .into()
     } else {
         format!("{}\n{}", project.name, folders.join("\n")).into()
     }
@@ -710,7 +722,7 @@ pub(super) fn new_menu(
     let app = app.clone();
     super::raised(Button::new("new-menu"), cx)
         .icon(IconName::ChevronDown)
-        .tip("More ways to start")
+        .tip(tr("main-window-new-menu-tip"))
         .disabled(!connected)
         .dropdown_menu(move |menu, window, cx| start_menu(menu, &view, &app, window, cx))
 }
@@ -734,7 +746,7 @@ fn start_menu(
     // Grouped by Account, the sidebar has no Automations section of its
     // own to start one from.
     let new_automation = grouped.then(|| {
-        Row::new("New Automation")
+        Row::new(tr("main-window-new-automation"))
             .icon(Lucide::Zap)
             .on_click(move |_, _, cx| {
                 automation.update(cx, AppState::start_new_automation);
@@ -742,13 +754,13 @@ fn start_menu(
     });
     let rows = Menu::new()
         .row(
-            Row::new("New Cowork Task")
+            Row::new(tr("main-window-new-cowork-task"))
                 .icon(IconName::FolderOpen)
                 .disabled(blocked)
                 .on_click(move |_, _, cx| cowork.update(cx, AppState::new_cowork_task)),
         )
         .row(
-            Row::new("New Project")
+            Row::new(tr("main-window-new-project"))
                 .icon(Lucide::Box)
                 .on_click(move |_, window, cx| {
                     // The window is gone only when it closed.

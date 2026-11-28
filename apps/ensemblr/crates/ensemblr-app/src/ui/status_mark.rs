@@ -83,7 +83,7 @@ pub(crate) fn work_line(standing: Standing, cx: &App) -> Option<gpui::Div> {
         Standing::Ready => return None,
         Standing::Busy(busy) => (work_words::doing(busy), cx.theme().muted_foreground),
         Standing::Missing => (
-            work_words::MISSING,
+            work_words::MISSING.get(),
             ensemblr_ui::theme::hues(cx).failed_text,
         ),
     };

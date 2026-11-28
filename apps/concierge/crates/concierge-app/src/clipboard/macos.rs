@@ -4,16 +4,17 @@
 //! type after it, the way [`offer`](super::offer) offers it on Linux. The
 //! pasteboard can be read and written from any thread.
 
+use ensemblr_lang::Msg;
 use std::path::{Path, PathBuf};
 
 use objc2_app_kit::NSPasteboard;
 use objc2_foundation::{NSData, NSString, NSURL};
 
 use super::offer::{self, Format, PictureError};
+use crate::words::msg;
 
 /// What the user hears when a pasted picture can't be kept.
-pub(super) const NOWHERE_FOR_PICTURES: &str =
-    "HOME isn't set, so there's nowhere to keep a pasted picture.";
+pub(super) const NOWHERE_FOR_PICTURES: Msg = msg("app-nowhere-for-pictures-macos");
 
 /// The pasteboard type of a copied file.
 const FILE_URL: &str = "public.file-url";

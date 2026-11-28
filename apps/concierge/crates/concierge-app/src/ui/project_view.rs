@@ -40,6 +40,7 @@ use crate::ui::connectors::ensemblr_links::LinkField;
 use crate::ui::connectors::{ConnectorList, Place};
 use crate::ui::keyboard::{Reach as _, Reachable};
 use crate::ui::parts::muted;
+use crate::words::tr;
 
 actions!(
     project,
@@ -121,7 +122,7 @@ impl ProjectView {
             .unwrap_or_default();
         let name = cx.new(|cx| {
             InputState::new(window, cx)
-                .placeholder("Name this Project")
+                .placeholder(tr("projects-name-placeholder"))
                 .default_value(shown_name)
         });
         let listed = model.read(cx).connectors().clone();
@@ -388,26 +389,23 @@ fn loading(cx: &App) -> AnyElement {
         .into_any_element()
 }
 
-/// What a list shows when the daemon couldn't give it, `what` naming it,
+/// What a list shows when the daemon couldn't give it, `said` saying so,
 /// with the way to try again.
 fn failed(
     id: &'static str,
-    what: &'static str,
+    said: &'static str,
     model: &Entity<ProjectModel>,
     cx: &App,
 ) -> AnyElement {
     let model = model.clone();
     h_flex()
         .gap_3()
-        .child(muted(
-            SharedString::from(format!("Couldn't read {what}.")),
-            cx,
-        ))
+        .child(muted(SharedString::from(said), cx))
         .child(
             Button::new(id)
                 .dense()
                 .outline()
-                .label("Try again")
+                .label(tr("projects-try-again"))
                 .on_click(move |_, _, cx| model.update(cx, ProjectModel::refresh)),
         )
         .into_any_element()

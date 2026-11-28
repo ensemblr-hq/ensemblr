@@ -52,12 +52,12 @@ pub(crate) enum AddProblem {
 
 impl AddProblem {
     /// In words.
-    pub(crate) const fn text(self) -> &'static str {
+    pub(crate) fn text(self) -> &'static str {
         match self {
-            Self::Host => words::PROBLEM_HOST,
-            Self::HostDash => words::PROBLEM_HOST_DASH,
-            Self::Port => words::PROBLEM_PORT,
-            Self::User => words::PROBLEM_USER,
+            Self::Host => words::PROBLEM_HOST.get(),
+            Self::HostDash => words::PROBLEM_HOST_DASH.get(),
+            Self::Port => words::PROBLEM_PORT.get(),
+            Self::User => words::PROBLEM_USER.get(),
         }
     }
 }
@@ -169,7 +169,7 @@ impl Failure {
                 (words::dial_problem(host, dial), detail)
             }
             ClientError::Incompatible { .. } => (words::mismatch(host, older), error.to_string()),
-            other => (words::FAILED.to_owned(), other.to_string()),
+            other => (words::FAILED.get().to_owned(), other.to_string()),
         };
         Self {
             headline,
@@ -244,7 +244,7 @@ impl Adding {
         askpass::discard_parked();
         let Some(ssh) = app.read(cx).ssh_places() else {
             self.progress = Progress::Failed(Failure {
-                headline: words::FAILED.to_owned(),
+                headline: words::FAILED.get().to_owned(),
                 detail: String::new(),
                 older: None,
             });

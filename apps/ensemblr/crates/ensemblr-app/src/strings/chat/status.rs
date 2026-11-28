@@ -4,38 +4,40 @@
 
 use ensemblr_client::LiveStatus;
 use ensemblr_core::HarnessId;
+use ensemblr_lang::Msg;
 
 use crate::strings::sidebar::harness;
+use crate::strings::{msg, tr, tr_with};
 
 /// The trigger of a compaction.
-pub(crate) const COMPACTING: &str = "Compacting…";
+pub(crate) const COMPACTING: Msg = msg("chat-status-compacting");
 
 /// The popover's title while the Harness retries.
-pub(crate) const RETRYING_TITLE: &str = "Retrying";
+pub(crate) const RETRYING_TITLE: Msg = msg("chat-status-retrying-title");
 /// The popover's title while the Harness compacts.
-pub(crate) const COMPACTING_TITLE: &str = "Compacting";
+pub(crate) const COMPACTING_TITLE: Msg = msg("chat-status-compacting-title");
 /// The popover's title while the Harness is silent.
-pub(crate) const UNRESPONSIVE_TITLE: &str = "Not responding";
+pub(crate) const UNRESPONSIVE_TITLE: Msg = msg("chat-status-unresponsive-title");
 
 /// The retry's next attempt row.
-pub(crate) const NEXT_ATTEMPT: &str = "Next attempt";
+pub(crate) const NEXT_ATTEMPT: Msg = msg("chat-status-next-attempt");
 /// The last error's row.
-pub(crate) const LAST_ERROR: &str = "Last error";
+pub(crate) const LAST_ERROR: Msg = msg("chat-status-last-error");
 /// The row of how long the Harness has been silent.
-pub(crate) const SILENT_FOR: &str = "Silent for";
+pub(crate) const SILENT_FOR: Msg = msg("chat-status-silent-for");
 
 /// The Stop button on the Not responding popover.
-pub(crate) const STOP: &str = "Stop";
+pub(crate) const STOP: Msg = msg("chat-status-stop");
 /// The line under Stop: what it does, naming the Session's Harness `agent`
 /// ("The Harness" when unknown).
 pub(crate) fn stop_line(agent: Option<HarnessId>) -> String {
-    format!("Ends the turn only. {} keeps running.", named(agent))
+    tr_with("chat-status-stop-line", &[("agent", named(agent).into())])
 }
 
 /// The composer strip's button after a refused model change.
-pub(crate) const PICK_ANOTHER_MODEL: &str = "Pick another model";
+pub(crate) const PICK_ANOTHER_MODEL: Msg = msg("chat-status-pick-another-model");
 /// Its tooltip.
-pub(crate) const PICK_ANOTHER_MODEL_TIP: &str = "Open the model picker.";
+pub(crate) const PICK_ANOTHER_MODEL_TIP: Msg = msg("chat-status-pick-another-model-tip");
 
 /// A count of milliseconds as `m:ss`, never below zero.
 pub(crate) fn clock(ms: i64) -> String {
@@ -45,16 +47,25 @@ pub(crate) fn clock(ms: i64) -> String {
 
 /// Whole minutes in `ms`, at least one: "3 min".
 pub(crate) fn minutes(ms: i64) -> String {
-    format!("{} min", (ms.max(0) / 60_000).max(1))
+    tr_with(
+        "chat-status-minutes",
+        &[("count", (ms.max(0) / 60_000).max(1).into())],
+    )
 }
 
 /// "Retrying 2 of 10", "Retrying 2" or "Retrying", by what the Harness
 /// told.
 pub(crate) fn retrying(attempt: Option<u32>, max_attempts: Option<u32>) -> String {
     match (attempt, max_attempts) {
-        (Some(attempt), Some(max)) => format!("Retrying {attempt} of {max}"),
-        (Some(attempt), None) => format!("Retrying {attempt}"),
-        _ => "Retrying".to_owned(),
+        (Some(attempt), Some(max)) => tr_with(
+            "chat-status-retrying-of",
+            &[("attempt", attempt.into()), ("max", max.into())],
+        ),
+        (Some(attempt), None) => tr_with(
+            "chat-status-retrying-attempt",
+            &[("attempt", attempt.into())],
+        ),
+        _ => tr("chat-status-retrying-title").to_owned(),
     }
 }
 
@@ -71,15 +82,19 @@ pub(crate) fn status_label(status: &LiveStatus, now: i64, countdown: bool) -> St
             ..
         } => (
             retrying(*attempt, *max_attempts),
-            next_at.map(|at| format!("next in {}", clock(at - now))),
+            next_at.map(|at| tr_with("chat-status-next-in", &[("clock", clock(at - now).into())])),
         ),
-        LiveStatus::Compacting => return COMPACTING.to_owned(),
-        LiveStatus::Unresponsive { since } => {
-            (UNRESPONSIVE_TITLE.to_owned(), Some(minutes(now - since)))
-        }
+        LiveStatus::Compacting => return COMPACTING.get().to_owned(),
+        LiveStatus::Unresponsive { since } => (
+            UNRESPONSIVE_TITLE.get().to_owned(),
+            Some(minutes(now - since)),
+        ),
     };
     match tail.filter(|_| countdown) {
-        Some(tail) => format!("{head} · {tail}"),
+        Some(tail) => tr_with(
+            "chat-status-with-tail",
+            &[("head", head.into()), ("tail", tail.into())],
+        ),
         None => head,
     }
 }
@@ -87,17 +102,21 @@ pub(crate) fn status_label(status: &LiveStatus, now: i64, countdown: bool) -> St
 /// The Harness's name for a sentence, "The Harness" when the Session's isn't
 /// known.
 fn named(agent: Option<HarnessId>) -> String {
-    agent.map_or("The Harness", harness).to_owned()
+    agent
+        .map_or(tr("chat-status-the-harness"), harness)
+        .to_owned()
 }
 
 /// The trigger's tooltip, naming the Session's Harness `agent`.
 pub(crate) fn status_tip(status: &LiveStatus, agent: Option<HarnessId>) -> String {
     let name = named(agent);
     match status {
-        LiveStatus::Retrying { .. } => format!("{name} is trying the request again by itself."),
-        LiveStatus::Compacting => format!("{name} is shortening its context to carry on."),
+        LiveStatus::Retrying { .. } => {
+            tr_with("chat-status-tip-retrying", &[("name", name.into())])
+        }
+        LiveStatus::Compacting => tr_with("chat-status-tip-compacting", &[("name", name.into())]),
         LiveStatus::Unresponsive { .. } => {
-            format!("{name} has said nothing for a while. Restart it or stop the turn.")
+            tr_with("chat-status-tip-unresponsive", &[("name", name.into())])
         }
     }
 }
@@ -107,29 +126,30 @@ pub(crate) fn status_body(status: &LiveStatus, agent: Option<HarnessId>) -> Stri
     let name = named(agent);
     match status {
         LiveStatus::Retrying { .. } => {
-            format!("The request failed and {name} is trying again by itself. Nothing is lost.")
+            tr_with("chat-status-body-retrying", &[("name", name.into())])
         }
-        LiveStatus::Compacting => {
-            format!("{name} is summarising the conversation so the turn can carry on.")
+        LiveStatus::Compacting => tr_with("chat-status-body-compacting", &[("name", name.into())]),
+        LiveStatus::Unresponsive { .. } => {
+            tr_with("chat-status-body-unresponsive", &[("name", name.into())])
         }
-        LiveStatus::Unresponsive { .. } => format!(
-            "No word from {name} for three minutes while a turn runs. It may be stuck. \
-             Ensemblr won't act by itself."
-        ),
     }
 }
 
 /// The Restart button on the Not responding popover.
 pub(crate) fn restart(agent: Option<HarnessId>) -> String {
     agent.map_or_else(
-        || "Restart".to_owned(),
-        |agent| format!("Restart {}", harness(agent)),
+        || tr("chat-status-restart").to_owned(),
+        |agent| {
+            tr_with(
+                "chat-status-restart-named",
+                &[("name", harness(agent).into())],
+            )
+        },
     )
 }
 
 /// The line under Restart: what it does.
-pub(crate) const RESTART_LINE: &str =
-    "Ends this turn and leaves the Session idle until your next message.";
+pub(crate) const RESTART_LINE: Msg = msg("chat-status-restart-line");
 
 #[cfg(test)]
 mod tests {

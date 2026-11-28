@@ -176,7 +176,7 @@ fn facts(check: &Check, cx: &App) -> AnyElement {
                     .min_w_0()
                     .truncate()
                     .text_small()
-                    .child(format!("{} {account}", crate::strings::fixes::SIGNED_IN_AS))
+                    .child(crate::strings::fixes::signed_in_as(&account))
             }))
             // A long path truncates; its tooltip holds the whole of it.
             .children(program.map(|program| {

@@ -105,10 +105,10 @@ impl AddView {
                     .default_value(text)
             })
         };
-        let host = field(window, cx, &form.host, words::FIELD_HOST_PLACEHOLDER);
-        let user = field(window, cx, &form.user, words::FIELD_OPTIONAL);
-        let port = field(window, cx, &form.port, words::FIELD_OPTIONAL);
-        let command = field(window, cx, &form.command, words::FIELD_OPTIONAL);
+        let host = field(window, cx, &form.host, words::FIELD_HOST_PLACEHOLDER.get());
+        let user = field(window, cx, &form.user, words::FIELD_OPTIONAL.get());
+        let port = field(window, cx, &form.port, words::FIELD_OPTIONAL.get());
+        let command = field(window, cx, &form.command, words::FIELD_OPTIONAL.get());
         let adding = cx.new(|_| Adding::new());
         let subscription = cx.observe(&adding, |_, _, cx| cx.notify());
         Self {
@@ -277,14 +277,14 @@ impl AddView {
                 .dense()
                 .ghost()
                 .icon(IconName::Close)
-                .tip("Use the default key")
+                .tip(words::KEY_CLEAR_TIP)
                 .on_click(cx.listener(|this, _, _, cx| {
                     this.key = None;
                     cx.notify();
                 }))
         });
         Self::labelled(
-            words::FIELD_KEY,
+            words::FIELD_KEY.get(),
             h_flex()
                 .gap_2()
                 .items_center()
@@ -327,7 +327,7 @@ impl AddView {
             .when(open, |column| {
                 column
                     .child(Self::labelled(
-                        words::FIELD_COMMAND,
+                        words::FIELD_COMMAND.get(),
                         Input::new(&self.command),
                         cx,
                     ))
@@ -442,7 +442,7 @@ impl Render for AddView {
                     .child(words::ADD_BODY),
             )
             .child(Self::labelled(
-                words::FIELD_HOST,
+                words::FIELD_HOST.get(),
                 Input::new(&self.host),
                 cx,
             ))
@@ -451,12 +451,12 @@ impl Render for AddView {
                     .gap_3()
                     .items_start()
                     .child(div().flex_1().min_w_0().child(Self::labelled(
-                        words::FIELD_USER,
+                        words::FIELD_USER.get(),
                         Input::new(&self.user),
                         cx,
                     )))
                     .child(div().w(px(PORT_WIDTH)).flex_none().child(Self::labelled(
-                        words::FIELD_PORT,
+                        words::FIELD_PORT.get(),
                         Input::new(&self.port),
                         cx,
                     ))),

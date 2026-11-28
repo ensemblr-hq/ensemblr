@@ -20,6 +20,8 @@ use serde_json::{Map, Value};
 
 pub(crate) use keys::{KeyStyle, Keys, Modifiers};
 
+use crate::words::{tr, tr_with};
+
 /// A command the user can give from the keyboard.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub(crate) enum Command {
@@ -73,35 +75,37 @@ impl Command {
     }
 
     /// What Settings calls it.
-    pub(crate) const fn label(self) -> &'static str {
+    pub(crate) fn label(self) -> &'static str {
         match self {
-            Self::NewChat => "New Chat",
-            Self::OpenSettings => "Open Settings",
-            Self::SearchTasks => "Search every Task",
-            Self::PreviousTask => "Previous Task",
-            Self::NextTask => "Next Task",
-            Self::PreviousPrompt => "Previous Prompt",
-            Self::NextPrompt => "Next Prompt",
-            Self::ToggleSidebar => "Show or hide the sidebar",
-            Self::ToggleOutputs => "Show or hide Outputs",
+            Self::NewChat => tr("settings-m-shortcuts-label-new-chat"),
+            Self::OpenSettings => tr("settings-m-shortcuts-label-open-settings"),
+            Self::SearchTasks => tr("settings-m-shortcuts-label-search-tasks"),
+            Self::PreviousTask => tr("settings-m-shortcuts-label-previous-task"),
+            Self::NextTask => tr("settings-m-shortcuts-label-next-task"),
+            Self::PreviousPrompt => tr("settings-m-shortcuts-label-previous-prompt"),
+            Self::NextPrompt => tr("settings-m-shortcuts-label-next-prompt"),
+            Self::ToggleSidebar => tr("settings-m-shortcuts-label-toggle-sidebar"),
+            Self::ToggleOutputs => tr("settings-m-shortcuts-label-toggle-outputs"),
             // On macOS Concierge stays in the menu bar, and its icon's Quit
             // ends it (ADR 0063).
-            Self::Quit if cfg!(target_os = "macos") => "Close all windows",
-            Self::Quit => "Quit",
+            Self::Quit if cfg!(target_os = "macos") => {
+                tr("settings-m-shortcuts-label-close-all-windows")
+            }
+            Self::Quit => tr("settings-m-shortcuts-label-quit"),
         }
     }
 
     /// One line on what it does, where the label doesn't say it already.
-    pub(crate) const fn description(self) -> Option<&'static str> {
+    pub(crate) fn description(self) -> Option<&'static str> {
         match self {
-            Self::SearchTasks => Some("Puts the cursor in the sidebar's search box."),
+            Self::SearchTasks => Some(tr("settings-m-shortcuts-description-search-tasks")),
             Self::PreviousPrompt | Self::NextPrompt => {
-                Some("Scrolls the open Task to the message you wrote before or after.")
+                Some(tr("settings-m-shortcuts-description-prompt-jump"))
             }
             Self::Quit if cfg!(target_os = "macos") => {
-                Some("Concierge keeps running in the menu bar. Quit it from the menu-bar icon.")
+                Some(tr("settings-m-shortcuts-description-quit-mac"))
             }
-            Self::Quit => Some("Works from any Concierge window."),
+            Self::Quit => Some(tr("settings-m-shortcuts-description-quit")),
             Self::NewChat
             | Self::OpenSettings
             | Self::PreviousTask
@@ -294,8 +298,11 @@ impl Clash {
     /// The warning Settings shows under the command.
     pub(crate) fn message(self) -> String {
         match self {
-            Self::Command(other) => format!("Also the shortcut for {}", other.label()),
-            Self::TextFields => "Text fields use this key".to_owned(),
+            Self::Command(other) => tr_with(
+                "settings-m-shortcuts-clash-command",
+                &[("command", other.label().into())],
+            ),
+            Self::TextFields => tr("settings-m-shortcuts-clash-text-fields").to_owned(),
         }
     }
 }
@@ -340,22 +347,28 @@ impl SendKey {
     }
 
     /// How to start a new line instead, as `style` writes it.
-    pub(crate) const fn detail_in(self, style: KeyStyle) -> &'static str {
+    pub(crate) fn detail_in(self, style: KeyStyle) -> &'static str {
         match (self, style) {
-            (Self::Enter, KeyStyle::Linux) => "Shift+Enter adds a new line.",
-            (Self::Enter, KeyStyle::Mac) => "⇧Enter adds a new line.",
-            (Self::CtrlEnter, _) => "Enter adds a new line.",
+            (Self::Enter, KeyStyle::Linux) => tr("settings-m-shortcuts-detail-enter-linux"),
+            (Self::Enter, KeyStyle::Mac) => tr("settings-m-shortcuts-detail-enter-mac"),
+            (Self::CtrlEnter, _) => tr("settings-m-shortcuts-detail-ctrl-enter"),
         }
     }
 
     /// The start of the composer's hint, as `style` writes it.
     pub(crate) fn hint_in(self, style: KeyStyle) -> String {
-        format!("{} to send", self.label_in(style))
+        tr_with(
+            "settings-m-shortcuts-hint-send",
+            &[("keys", self.label_in(style).into())],
+        )
     }
 
     /// The Quick panel's hint under an answer, as `style` writes it.
     pub(crate) fn quick_panel_hint_in(self, style: KeyStyle) -> String {
-        format!("{} asks · Esc closes", self.label_in(style))
+        tr_with(
+            "settings-m-shortcuts-hint-quick-panel",
+            &[("keys", self.label_in(style).into())],
+        )
     }
 
     /// Whether an Enter with `shift` and `secondary` held, the secondary

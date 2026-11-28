@@ -2,71 +2,211 @@
 //! the line under it where it needs one.
 
 use ensemblr_core::config::spec::SettingId as S;
+use ensemblr_lang::{Language, Msg};
+
+use crate::strings::msg;
 
 /// Each choice's name, by setting and value.
-const OPTIONS: &[(S, &str, &str)] = &[
-    (S::Language, "system", "Match system"),
-    (S::Theme, "system", "System"),
-    (S::IncreaseContrast, "system", "System"),
-    (S::ReduceMotion, "system", "System"),
-    (S::FollowUpBehavior, "steer", "Steer at the next step"),
-    (S::FollowUpBehavior, "queue", "Queue until the turn ends"),
+const OPTIONS: &[(S, &str, Msg)] = &[
+    (
+        S::Language,
+        "system",
+        msg("settings-rows-options-language-system"),
+    ),
+    (
+        S::Theme,
+        "system",
+        msg("settings-rows-options-theme-system"),
+    ),
+    (
+        S::IncreaseContrast,
+        "system",
+        msg("settings-rows-options-increase-contrast-system"),
+    ),
+    (
+        S::ReduceMotion,
+        "system",
+        msg("settings-rows-options-reduce-motion-system"),
+    ),
+    (
+        S::FollowUpBehavior,
+        "steer",
+        msg("settings-rows-options-follow-up-behavior-steer"),
+    ),
+    (
+        S::FollowUpBehavior,
+        "queue",
+        msg("settings-rows-options-follow-up-behavior-queue"),
+    ),
     (
         S::FollowUpBehavior,
         "block",
-        "Disable sending during the turn",
+        msg("settings-rows-options-follow-up-behavior-block"),
     ),
-    (S::Language, "en", "English"),
-    (S::Language, "ru", "Russian"),
-    (S::Language, "el", "Greek"),
-    (S::ToolCallCollapse, "collapsed", "Collapsed"),
-    (S::ToolCallCollapse, "expanded", "Expanded"),
-    (S::DelegationInitiative, "automatic", "On their own"),
-    (S::DelegationInitiative, "on-request", "When asked"),
-    (S::ClaudeSubagentMode, "ensemblr", "As Ensemblr Chat tabs"),
-    (S::ClaudeSubagentMode, "native", "As Claude Code's own"),
+    (
+        S::ToolCallCollapse,
+        "collapsed",
+        msg("settings-rows-options-tool-call-collapse-collapsed"),
+    ),
+    (
+        S::ToolCallCollapse,
+        "expanded",
+        msg("settings-rows-options-tool-call-collapse-expanded"),
+    ),
+    (
+        S::DelegationInitiative,
+        "automatic",
+        msg("settings-rows-options-delegation-initiative-automatic"),
+    ),
+    (
+        S::DelegationInitiative,
+        "on-request",
+        msg("settings-rows-options-delegation-initiative-on-request"),
+    ),
+    (
+        S::ClaudeSubagentMode,
+        "ensemblr",
+        msg("settings-rows-options-claude-subagent-mode-ensemblr"),
+    ),
+    (
+        S::ClaudeSubagentMode,
+        "native",
+        msg("settings-rows-options-claude-subagent-mode-native"),
+    ),
     (
         S::BranchPrefixSource,
         "github-username",
-        "Your GitHub username",
+        msg("settings-rows-options-branch-prefix-source-github-username"),
     ),
-    (S::BranchPrefixSource, "custom", "Custom"),
-    (S::BranchPrefixSource, "none", "None"),
-    (S::Theme, "light", "Light"),
-    (S::Theme, "dark", "Dark"),
-    (S::AccessibleColors, "default", "Default"),
-    (S::MarkdownStyle, "default", "Default"),
-    (S::AccessibleColors, "protanopia", "Protanopia"),
-    (S::AccessibleColors, "deuteranopia", "Deuteranopia"),
-    (S::AccessibleColors, "tritanopia", "Tritanopia"),
-    (S::IncreaseContrast, "on", "On"),
-    (S::ReduceMotion, "on", "On"),
-    (S::IncreaseContrast, "off", "Off"),
-    (S::ReduceMotion, "off", "Off"),
-    (S::CodeTheme, "catppuccin-mocha", "Catppuccin"),
-    (S::CodeTheme, "catppuccin-latte", "Catppuccin"),
-    (S::CodeTheme, "github-dark", "GitHub"),
-    (S::CodeTheme, "github-light", "GitHub"),
-    (S::CodeTheme, "one-dark-pro", "One Dark Pro"),
-    (S::CodeTheme, "solarized-dark", "Solarized"),
-    (S::MarkdownStyle, "compact", "Compact"),
-    (S::MarkdownStyle, "prose", "Prose"),
-    // The glossary's names, as Repository → Security and the composer say
-    // them.
-    (S::PermissionMode, "workspace-trusted", "Workspace trusted"),
-    (S::PermissionMode, "approval-required", "Approval required"),
-    (S::PermissionMode, "read-only", "Read only"),
+    (
+        S::BranchPrefixSource,
+        "custom",
+        msg("settings-rows-options-branch-prefix-source-custom"),
+    ),
+    (
+        S::BranchPrefixSource,
+        "none",
+        msg("settings-rows-options-branch-prefix-source-none"),
+    ),
+    (S::Theme, "light", msg("settings-rows-options-theme-light")),
+    (S::Theme, "dark", msg("settings-rows-options-theme-dark")),
+    (
+        S::AccessibleColors,
+        "default",
+        msg("settings-rows-options-accessible-colors-default"),
+    ),
+    (
+        S::MarkdownStyle,
+        "default",
+        msg("settings-rows-options-markdown-style-default"),
+    ),
+    (
+        S::AccessibleColors,
+        "protanopia",
+        msg("settings-rows-options-accessible-colors-protanopia"),
+    ),
+    (
+        S::AccessibleColors,
+        "deuteranopia",
+        msg("settings-rows-options-accessible-colors-deuteranopia"),
+    ),
+    (
+        S::AccessibleColors,
+        "tritanopia",
+        msg("settings-rows-options-accessible-colors-tritanopia"),
+    ),
+    (
+        S::IncreaseContrast,
+        "on",
+        msg("settings-rows-options-increase-contrast-on"),
+    ),
+    (
+        S::ReduceMotion,
+        "on",
+        msg("settings-rows-options-reduce-motion-on"),
+    ),
+    (
+        S::IncreaseContrast,
+        "off",
+        msg("settings-rows-options-increase-contrast-off"),
+    ),
+    (
+        S::ReduceMotion,
+        "off",
+        msg("settings-rows-options-reduce-motion-off"),
+    ),
+    (
+        S::CodeTheme,
+        "catppuccin-mocha",
+        msg("settings-rows-options-code-theme-catppuccin-mocha"),
+    ),
+    (
+        S::CodeTheme,
+        "catppuccin-latte",
+        msg("settings-rows-options-code-theme-catppuccin-latte"),
+    ),
+    (
+        S::CodeTheme,
+        "github-dark",
+        msg("settings-rows-options-code-theme-github-dark"),
+    ),
+    (
+        S::CodeTheme,
+        "github-light",
+        msg("settings-rows-options-code-theme-github-light"),
+    ),
+    (
+        S::CodeTheme,
+        "one-dark-pro",
+        msg("settings-rows-options-code-theme-one-dark-pro"),
+    ),
+    (
+        S::CodeTheme,
+        "solarized-dark",
+        msg("settings-rows-options-code-theme-solarized-dark"),
+    ),
+    (
+        S::MarkdownStyle,
+        "compact",
+        msg("settings-rows-options-markdown-style-compact"),
+    ),
+    (
+        S::MarkdownStyle,
+        "prose",
+        msg("settings-rows-options-markdown-style-prose"),
+    ),
+    (
+        S::PermissionMode,
+        "workspace-trusted",
+        msg("settings-rows-options-permission-mode-workspace-trusted"),
+    ),
+    (
+        S::PermissionMode,
+        "approval-required",
+        msg("settings-rows-options-permission-mode-approval-required"),
+    ),
+    (
+        S::PermissionMode,
+        "read-only",
+        msg("settings-rows-options-permission-mode-read-only"),
+    ),
 ];
 
-/// A choice's name, by the setting and its value in `config.json`.
+/// A choice's name, by the setting and its value in `config.json`: a
+/// language's own name for each language choice, which is never translated.
 pub(crate) fn option(id: S, value: &str) -> &'static str {
     if id == S::SendShortcut {
         return send_shortcut(value, cfg!(target_os = "macos"));
     }
+    if id == S::Language
+        && let Some(language) = Language::from_code(value)
+    {
+        return language.endonym();
+    }
     OPTIONS
         .iter()
         .find(|(setting, choice, _)| *setting == id && *choice == value)
-        .map_or("", |(_, _, name)| name)
+        .map_or("", |(_, _, name)| name.get())
 }
 
 /// Send with's choices as the keys read on this platform: the Mac's key
@@ -82,74 +222,111 @@ fn send_shortcut(value: &str, mac: bool) -> &'static str {
 }
 
 /// The lines under the choices that need one.
-const OPTION_LINES: &[(S, &str, &str)] = &[
-    (S::BranchPrefixSource, "github-username", "you/fix-login"),
-    (S::BranchPrefixSource, "custom", "Your own, below."),
-    (S::BranchPrefixSource, "none", "fix-login"),
-    (S::Theme, "system", "Use the system setting."),
-    (S::AccessibleColors, "default", "Blue, red and green."),
+const OPTION_LINES: &[(S, &str, Msg)] = &[
+    (
+        S::Language,
+        "system",
+        msg("settings-rows-options-language-system-line"),
+    ),
+    (
+        S::BranchPrefixSource,
+        "github-username",
+        msg("settings-rows-options-branch-prefix-source-github-username-line"),
+    ),
+    (
+        S::BranchPrefixSource,
+        "custom",
+        msg("settings-rows-options-branch-prefix-source-custom-line"),
+    ),
+    (
+        S::BranchPrefixSource,
+        "none",
+        msg("settings-rows-options-branch-prefix-source-none-line"),
+    ),
+    (
+        S::Theme,
+        "system",
+        msg("settings-rows-options-theme-system-line"),
+    ),
+    (
+        S::AccessibleColors,
+        "default",
+        msg("settings-rows-options-accessible-colors-default-line"),
+    ),
     (
         S::AccessibleColors,
         "protanopia",
-        "Blue and orange, for red-green.",
+        msg("settings-rows-options-accessible-colors-protanopia-line"),
     ),
     (
         S::AccessibleColors,
         "deuteranopia",
-        "Blue and orange, for red-green.",
+        msg("settings-rows-options-accessible-colors-deuteranopia-line"),
     ),
     (
         S::AccessibleColors,
         "tritanopia",
-        "Blue and red, for blue-yellow.",
+        msg("settings-rows-options-accessible-colors-tritanopia-line"),
     ),
-    (S::IncreaseContrast, "system", "Use the system setting."),
-    (S::ReduceMotion, "system", "Use the system setting."),
+    (
+        S::IncreaseContrast,
+        "system",
+        msg("settings-rows-options-increase-contrast-system-line"),
+    ),
+    (
+        S::ReduceMotion,
+        "system",
+        msg("settings-rows-options-reduce-motion-system-line"),
+    ),
     (
         S::MarkdownStyle,
         "default",
-        "Headings and spacing as written.",
+        msg("settings-rows-options-markdown-style-default-line"),
     ),
     (
         S::MarkdownStyle,
         "compact",
-        "Tighter spacing for long answers.",
+        msg("settings-rows-options-markdown-style-compact-line"),
     ),
-    (S::MarkdownStyle, "prose", "Wider spacing for reading."),
+    (
+        S::MarkdownStyle,
+        "prose",
+        msg("settings-rows-options-markdown-style-prose-line"),
+    ),
     (
         S::PermissionMode,
         "workspace-trusted",
-        "Agents edit and run inside the Workspace.",
+        msg("settings-rows-options-permission-mode-workspace-trusted-line"),
     ),
     (
         S::PermissionMode,
         "approval-required",
-        "Agents ask before every change.",
+        msg("settings-rows-options-permission-mode-approval-required-line"),
     ),
     (
         S::PermissionMode,
         "read-only",
-        "Agents read and answer; they change nothing.",
+        msg("settings-rows-options-permission-mode-read-only-line"),
     ),
     (
         S::DelegationInitiative,
         "automatic",
-        "Agents hand work to others when it helps.",
+        msg("settings-rows-options-delegation-initiative-automatic-line"),
     ),
     (
         S::DelegationInitiative,
         "on-request",
-        "Agents do the work themselves until you ask them to delegate. AFK ignores it.",
+        msg("settings-rows-options-delegation-initiative-on-request-line"),
     ),
     (
         S::ClaudeSubagentMode,
         "ensemblr",
-        "Each sub-agent gets a tab you can follow.",
+        msg("settings-rows-options-claude-subagent-mode-ensemblr-line"),
     ),
     (
         S::ClaudeSubagentMode,
         "native",
-        "Claude Code runs them inside its Session.",
+        msg("settings-rows-options-claude-subagent-mode-native-line"),
     ),
 ];
 
@@ -158,7 +335,7 @@ pub(crate) fn option_line(id: S, value: &str) -> &'static str {
     OPTION_LINES
         .iter()
         .find(|(setting, choice, _)| *setting == id && *choice == value)
-        .map_or("", |(_, _, line)| line)
+        .map_or("", |(_, _, line)| line.get())
 }
 
 #[cfg(test)]

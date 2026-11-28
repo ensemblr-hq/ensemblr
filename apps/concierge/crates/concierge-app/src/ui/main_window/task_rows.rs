@@ -34,6 +34,7 @@ use crate::state::app::AppState;
 use crate::ui::composer::account_menu::account_icon;
 use crate::ui::folders::{OPEN_SCRATCH, place_icon};
 use crate::ui::placement::open_move;
+use crate::words::{tr, tr_with};
 
 /// A Task row the user is dragging, and what its preview shows.
 #[derive(Debug, Clone)]
@@ -211,7 +212,7 @@ impl MainWindow {
                 .on_drop(move |dragged: &DraggedTask, _, cx| {
                     app.update(cx, |app, cx| app.drop_on_pinned(dragged.id, None, cx));
                 })
-                .child(section("Pinned", None, rows, cx))
+                .child(section(tr("main-window-tasks-pinned"), None, rows, cx))
                 .into_any_element(),
         )
     }
@@ -231,7 +232,11 @@ impl MainWindow {
         cx: &Context<'_, Self>,
     ) -> AnyElement {
         let rows: Vec<AnyElement> = if standalone.is_empty() && account.is_none() {
-            vec![placeholder(IconName::Inbox, "Your Tasks show up here", cx)]
+            vec![placeholder(
+                IconName::Inbox,
+                tr("main-window-tasks-none"),
+                cx,
+            )]
         } else {
             standalone
                 .iter()
@@ -255,7 +260,7 @@ impl MainWindow {
             })
             .map(|target| {
                 if headed {
-                    target.child(section("Tasks", None, rows, cx))
+                    target.child(section(tr("main-window-tasks-heading"), None, rows, cx))
                 } else {
                     target.child(ensemblr_ui::nav_row::list().children(rows))
                 }
@@ -399,7 +404,7 @@ fn task_menu(
 ) -> PopupMenu {
     let task = target.task;
     let view = target.view.clone();
-    let rename = Row::new("Rename")
+    let rename = Row::new(tr("main-window-rename"))
         .icon(Lucide::Pencil)
         .on_click(move |_, window, cx| {
             let view = view.clone();
@@ -412,17 +417,17 @@ fn task_menu(
         });
     let app = target.app.clone();
     let pin = if target.pinned {
-        Row::new("Unpin")
+        Row::new(tr("main-window-task-unpin"))
             .icon(Lucide::PinOff)
             .on_click(move |_, _, cx| app.update(cx, |app, cx| app.unpin_task(task, cx)))
     } else {
-        Row::new("Pin")
+        Row::new(tr("main-window-task-pin"))
             .icon(Lucide::Pin)
             .on_click(move |_, _, cx| app.update(cx, |app, cx| app.pin_task(task, None, cx)))
     };
     let moves = target.clone();
     let (app, title) = (target.app.clone(), target.title.clone());
-    let delete = Row::new("Delete…")
+    let delete = Row::new(tr("main-window-delete"))
         .icon(Lucide::Trash)
         .danger()
         .on_click(move |_, window, cx| {
@@ -436,7 +441,7 @@ fn task_menu(
     // moves with it.
     let offers_move = target.project.is_none() && target.app.read(cx).accounts().offers_choice();
     let (move_app, move_title, from) = (target.app.clone(), target.title.clone(), target.account);
-    let move_to = Row::new("Move to Account…")
+    let move_to = Row::new(tr("main-window-move-to-account"))
         .icon(Lucide::ArrowRightLeft)
         .on_click(move |_, window, cx| {
             let (app, title) = (move_app.clone(), move_title.clone());
@@ -462,7 +467,7 @@ fn task_menu(
         .separator()
         .rows(places)
         .submenu(
-            "Move to Project",
+            tr("main-window-move-to-project"),
             Some(Icon::new(Lucide::FolderInput)),
             window,
             cx,
@@ -477,10 +482,13 @@ fn task_menu(
 fn places_rows(target: &MenuTarget, cx: &App) -> Vec<Row> {
     let task = target.task;
     let places = [
-        Some((TaskPlace::Scratch, OPEN_SCRATCH)),
-        target
-            .project
-            .map(|_| (TaskPlace::ProjectDirectory, "Open Project Directory")),
+        Some((TaskPlace::Scratch, OPEN_SCRATCH.get())),
+        target.project.map(|_| {
+            (
+                TaskPlace::ProjectDirectory,
+                tr("main-window-task-open-project-directory"),
+            )
+        }),
     ];
     places
         .into_iter()
@@ -502,7 +510,7 @@ fn places_rows(target: &MenuTarget, cx: &App) -> Vec<Row> {
 fn project_rows(rows: Menu, target: &MenuTarget) -> Menu {
     let task = target.task;
     if target.projects.is_empty() {
-        return rows.row(Row::new("No Projects Yet").disabled(true));
+        return rows.row(Row::new(tr("main-window-task-no-projects")).disabled(true));
     }
     let rows = target.projects.iter().fold(rows, |rows, (project, name)| {
         let project = *project;
@@ -522,7 +530,7 @@ fn project_rows(rows: Menu, target: &MenuTarget) -> Menu {
     let app = target.app.clone();
     // It moves the Task out, it destroys nothing: a plain row.
     rows.separator().row(
-        Row::new("Remove from Project")
+        Row::new(tr("main-window-task-remove-from-project"))
             .on_click(move |_, _, cx| app.update(cx, |app, cx| app.move_task(task, None, cx))),
     )
 }
@@ -545,7 +553,11 @@ fn ask_to_delete(
             let (note, storage) = (note.await, storage.await);
             let _closed = cx.update(|window, cx| {
                 confirm_delete_task(
-                    format!("Delete “{title}”?").into(),
+                    tr_with(
+                        "main-window-task-delete-question",
+                        &[("title", title.as_ref().into())],
+                    )
+                    .into(),
                     storage.as_ref().map(Deletion::of),
                     note.as_deref(),
                     move |trash, cx| app.update(cx, |app, cx| app.delete_task(task, trash, cx)),
