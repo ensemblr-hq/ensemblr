@@ -63,6 +63,7 @@ use std::sync::{Arc, Mutex};
 
 use ensemblr_core::events::WorkspaceEvent;
 use ensemblr_core::permission::{PermissionMode, effective_mode};
+use ensemblr_core::timeline::{EntryKind, SessionNotice};
 use ensemblr_core::{ProjectId, SessionId, SessionRecord, WorkspaceId};
 use ensemblr_protocol::{Failure, Request, RequestId, Response, SessionState};
 use rusqlite::OptionalExtension as _;
@@ -104,6 +105,10 @@ pub(crate) struct Sessions {
     writer: Arc<EntryWriter>,
     /// Where each Session's timeline ends while its Harness doesn't run.
     positions: Mutex<HashMap<SessionId, Position>>,
+    /// Whether each Session said its Connectors are down, once known: read
+    /// from the store at its first Harness run in this daemon, and set when
+    /// its actor records the notice.
+    connectors_said: Mutex<HashMap<SessionId, bool>>,
     /// Each Project's checkout, which config.json's rules match, so a
     /// Workspace's summary finds its mode without the records' lock.
     projects: Mutex<HashMap<ProjectId, PathBuf>>,
@@ -141,6 +146,7 @@ impl Sessions {
             resets: Mutex::default(),
             writer: Arc::new(EntryWriter::new()),
             positions: Mutex::default(),
+            connectors_said: Mutex::default(),
             projects: Mutex::default(),
             start_locks: Mutex::default(),
             tab_order_locks: Mutex::default(),
@@ -609,7 +615,9 @@ pub(crate) fn started(shared: &Arc<Shared>) {
 /// (phase 17): a feed for each one the hub doesn't know
 /// yet, and for every one with no Harness running here, its timeline's end
 /// as the store has it now, after the imported rows, so the next turn
-/// continues after them rather than writing over them from the start.
+/// continues after them rather than writing over them from the start. It
+/// forgets whether such a Session said its Connectors are down: the
+/// imported rows may say so, and its next run reads the store again.
 pub(crate) fn imported(shared: &Shared, workspace: WorkspaceId) {
     let recorded: Vec<(SessionId, SessionRecord)> = shared
         .state
@@ -628,6 +636,7 @@ pub(crate) fn imported(shared: &Shared, workspace: WorkspaceId) {
         if shared.sessions.commands(id).is_some() {
             continue;
         }
+        lock(&shared.sessions.connectors_said).remove(&id);
         if shared.live.hub.session(id).is_some() {
             lock(&shared.sessions.positions).insert(id, timeline_end(shared, id));
         } else {
@@ -709,6 +718,75 @@ pub(crate) fn timeline_end(shared: &Shared, session: SessionId) -> Position {
             Position::default()
         }
     }
+}
+
+/// Whether the Session `spawn` starts a Harness run of said its Connectors
+/// are down in an earlier run: a Session says so once, so this run says
+/// nothing of them. A Session with no timeline yet said nothing; any other
+/// reads the store at its first run in this daemon, and the daemon keeps
+/// the answer, so a run that ends and starts again within the writer's
+/// tick finds its own notice.
+pub(crate) fn connectors_said(shared: &Shared, spawn: &actor::Spawn) -> bool {
+    if spawn.position.seq == 0 {
+        return false;
+    }
+    if let Some(said) = lock(&shared.sessions.connectors_said).get(&spawn.id) {
+        return *said;
+    }
+    let said = timeline_says_connectors_down(shared, spawn.id);
+    *lock(&shared.sessions.connectors_said)
+        .entry(spawn.id)
+        .or_insert(said)
+}
+
+/// Whether `session`'s timeline records `kind`: a sub-agent's Session,
+/// whose `feed` says its depth, drops a notice of a problem that didn't
+/// stop its turn (`normalize::quiet_below_root`). A Connector down notice
+/// it records marks the Session's Connectors said, for its next run.
+pub(crate) fn records(
+    shared: &Shared,
+    session: SessionId,
+    feed: &SessionFeed,
+    kind: &EntryKind,
+) -> bool {
+    if !normalize::quiet_below_root(kind) {
+        return true;
+    }
+    if feed.summary().depth > 0 {
+        return false;
+    }
+    if let EntryKind::Notice {
+        notice: SessionNotice::ConnectorDown { .. },
+        ..
+    } = kind
+    {
+        lock(&shared.sessions.connectors_said).insert(session, true);
+    }
+    true
+}
+
+/// Whether `session`'s timeline in the store holds a Connector down
+/// notice. A read that fails says no, and the notice shows again rather
+/// than never.
+///
+/// The read walks the Session's rows, since no index holds notices: once
+/// per Session a daemon runs, a few milliseconds on a long timeline. An
+/// index would add a migration, and an older Ensemblr refuses a newer
+/// store.
+fn timeline_says_connectors_down(shared: &Shared, session: SessionId) -> bool {
+    let read = shared.state.store().read(|sql| {
+        let said = sql
+            .prepare_cached(
+                "SELECT EXISTS (SELECT 1 FROM timeline WHERE session = ?1 AND kind = 'notice'
+                   AND json_extract(body, '$.kind.notice.code') = 'connector_down')",
+            )?
+            .query_row([session.to_string()], |row| row.get(0))?;
+        Ok(said)
+    });
+    read.unwrap_or_else(|error| {
+        tracing::warn!(%error, %session, "couldn't read whether a Session's Connectors were said down");
+        false
+    })
 }
 
 /// The sub-agents `parent` spawned (phase 12): the Sessions whose

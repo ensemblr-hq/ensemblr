@@ -123,44 +123,60 @@ fn connector(status: &str, error: Option<&str>) -> Event {
 }
 
 #[test]
-fn a_connector_notice_repeats_only_after_the_connectors_status_changes() {
+fn a_session_says_its_connectors_are_down_once_from_the_first_init_that_has_any() {
+    let Event::Init(first) = connector("connected", None) else {
+        unreachable!()
+    };
+    let Event::Init(two_down) = connector("failed", Some("connection refused")) else {
+        unreachable!()
+    };
+    let notes = McpServer {
+        name: "notes".to_owned(),
+        status: "needs-auth".to_owned(),
+        extra: serde_json::Map::new(),
+    };
+    let two_down = Event::Init(ensemblr_harness::Init {
+        mcp_servers: [two_down.mcp_servers, vec![notes]].concat(),
+        ..two_down
+    });
     let changes = run(
         &mut Normalizer::default(),
         vec![
-            connector("failed", Some("connection refused")),
+            Event::Init(first),
+            two_down,
             result(true),
             connector("failed", Some("still down")),
-            connector("needs-auth", None),
             connector("needs-auth", None),
             connector("connected", None),
             connector("failed", Some("connection lost")),
         ],
     );
-    let down = |trouble| SessionNotice::ConnectorDown {
-        name: "linear".to_owned(),
+    let down = |name: &str, trouble| SessionNotice::ConnectorDown {
+        name: name.to_owned(),
         trouble,
     };
     assert_eq!(
         notices(&changes),
         [
-            (&down(ConnectorTrouble::Failed), Some("connection refused")),
-            (&down(ConnectorTrouble::NeedsSignIn), None),
-            (&down(ConnectorTrouble::Failed), Some("connection lost")),
+            (
+                &down("linear", ConnectorTrouble::Failed),
+                Some("connection refused")
+            ),
+            (&down("notes", ConnectorTrouble::NeedsSignIn), None),
         ]
     );
 }
 
 #[test]
-fn a_restarted_harness_can_report_the_same_connector_down_again() {
-    let down = SessionNotice::ConnectorDown {
-        name: "linear".to_owned(),
-        trouble: ConnectorTrouble::Failed,
-    };
-    for _ in 0..2 {
-        let changes = run(
-            &mut Normalizer::default(),
-            vec![connector("failed", Some("connection refused"))],
-        );
-        assert_eq!(notices(&changes), [(&down, Some("connection refused"))]);
-    }
+fn a_harness_run_after_the_connectors_were_said_down_says_nothing_of_them() {
+    let changes = run(
+        &mut Normalizer::new(true),
+        vec![connector("failed", Some("connection refused"))],
+    );
+    assert_eq!(notices(&changes), [] as [(&SessionNotice, Option<&str>); 0]);
+    let changes = run(
+        &mut Normalizer::new(false),
+        vec![connector("failed", Some("connection refused"))],
+    );
+    assert_eq!(notices(&changes).len(), 1);
 }

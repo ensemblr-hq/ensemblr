@@ -37,6 +37,8 @@ pub(crate) mod continue_at;
 pub(super) mod ending;
 pub(super) mod errors;
 mod points;
+#[cfg(test)]
+mod quiet_tests;
 pub(crate) mod status;
 mod usage;
 
@@ -175,7 +177,7 @@ pub(crate) fn spawn(
         workspace: spawn.workspace,
         harness: spawn.harness,
         feed,
-        normalizer: Normalizer::default(),
+        normalizer: Normalizer::new(super::connectors_said(shared, spawn)),
         changes: Vec::new(),
         seq: spawn.position.seq,
         turn: spawn.position.turn,
@@ -927,8 +929,12 @@ impl Publisher {
     }
 
     /// Adds an entry: encoded once, queued for the store, published, and
-    /// counted unread unless it is the user's own prompt.
+    /// counted unread unless it is the user's own prompt; nothing when the
+    /// Session doesn't record `kind` (`sessions::records`).
     async fn add(&mut self, kind: EntryKind, parent_call: Option<String>, completes: Option<u32>) {
+        if !super::records(&self.shared, self.id, &self.feed, &kind) {
+            return;
+        }
         self.seq += 1;
         let entry = TimelineEntry {
             seq: TimelineSeq(self.seq),

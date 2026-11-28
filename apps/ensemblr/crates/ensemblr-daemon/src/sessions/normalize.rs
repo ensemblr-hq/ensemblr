@@ -45,6 +45,7 @@ use serde_json::Value;
 
 use self::failure::{Failed, REFUSAL, Turn, detail};
 use self::notices::Notices;
+pub(super) use self::notices::quiet_below_root;
 use self::usage::Usage;
 
 /// The tool that writes the agent's task list.
@@ -121,6 +122,16 @@ enum Open {
 }
 
 impl Normalizer {
+    /// The normalizer of a Harness run of a Session whose timeline holds a
+    /// Connector down notice from an earlier run when `connectors_said`:
+    /// that notice stands for this run's Connectors too.
+    pub(crate) fn new(connectors_said: bool) -> Self {
+        Self {
+            notices: Notices::new(connectors_said),
+            ..Self::default()
+        }
+    }
+
     /// Sets the Workspace `redactor` used before storing Harness details.
     pub(crate) fn set_redactor(&mut self, redactor: Redactor) {
         self.redactor = redactor;
@@ -326,9 +337,8 @@ impl Normalizer {
     /// Starts a turn from `init`, adding its state, offers and Connector notices to `out`.
     fn init(&mut self, init: Init, out: &mut Vec<Change>) {
         out.push(Change::State(SessionState::Running));
-        for server in &init.mcp_servers {
-            self.notices.connector(server, &self.redactor, out);
-        }
+        self.notices
+            .connectors(&init.mcp_servers, &self.redactor, out);
         out.push(offered(init, &self.redactor));
     }
 

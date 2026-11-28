@@ -86,10 +86,13 @@ pub(super) fn waited(group: &[(usize, &EntryRow)]) -> i64 {
 }
 
 /// The lines of one turn's rows, `group`, each with the row it goes in.
+/// Its Connector notices show only when it is `connectors_turn`, the
+/// first turn of the timeline with any.
 pub(super) fn place(
     group: &[(usize, &EntryRow)],
     facts: &Facts<'_>,
     times: &Times,
+    connectors_turn: Option<u32>,
 ) -> Vec<(usize, Line)> {
     let Some(&(_, first)) = group.first() else {
         return Vec::new();
@@ -97,7 +100,7 @@ pub(super) fn place(
     let turn = first.entry.turn;
     let running = facts.running == Some(turn);
     let asks = Asks::of(group, facts);
-    let connectors = DownConnectors::of(group);
+    let connectors = DownConnectors::of(group, connectors_turn == Some(turn));
     let mut sent: Option<&str> = None;
     let rows: Vec<(usize, Vec<Line>)> = group
         .iter()
