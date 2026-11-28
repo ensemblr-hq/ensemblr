@@ -55,8 +55,7 @@ for the work, then the answer.
 | Approval card | both | The attention card (`rounded_xl`, border, surface, `shadow_sm`, an accent edge): the call in words ("Claude wants to run a command"), why it asks, the call's input in mono on the sunken step, then Details on the left and Deny, the lasting allow and the one-time allow on the right. |
 | Question card | Concierge | The card with its steps, options, Something else…, a note, a preview, then Decline, Back and the button that goes on. The row the keyboard is on takes the ink fill and edge. |
 | Approval or Question, resolved | Ensemblr | One line: the shield or the question mark, the outcome word in ink ("Allowed", "Denied", "Withdrawn"), and the tool and target, or the answer straight after the Question. |
-| Changes | both | What a turn made or changed, under its answer. Concierge shows files as tiles: pictures as thumbnails, the rest as file rows ("Created · CSV · 32 bytes"), each opening in one click. Ensemblr shows a diff summary, files with +/−, each opening its diff. One entry kind with two presentations, file tiles and diff rows. Tiles past the grid's first row fold away until the user shows them all (see "A turn's files" below). |
-| Checkpoint | Ensemblr | A notice line with Restore, where the Harness took a checkpoint. Only Ensemblr uses it for now. |
+| Changes | both | What a turn made or changed, under its answer. Concierge shows files as tiles: pictures as thumbnails, the rest as file rows ("Created · CSV · 32 bytes"), each opening in one click. Ensemblr shows a diff summary: a head with the tally, the +/− and Restore, then one row of chips with each file's name, the biggest change first, and "9 more" for the rest. Shown whole, each file gets a row with its folder and +/−. Every chip and row opens its diff. One entry kind with two presentations, file tiles and diff rows. Tiles past the grid's first row fold away until the user shows them all (see "A turn's files" below). |
 | Notice | Ensemblr | A centred line of `SMALL` secondary text between two hairlines: context compacted, a message queued, "You stopped the turn". |
 | Failure | Ensemblr | The triangle, one sentence in `BODY` 500, a second line in secondary saying what happens next, and only the recoveries that failure earns, as small outline buttons. A rate limit counts down. It is announced as an alert. A stopped turn is a notice, not a failure. |
 | Loading older | Ensemblr | Three flat bars at a line's height, with no shimmer. |
@@ -152,7 +151,6 @@ app. Each app maps its own events into it:
   - `Approval(Approval)`
   - `Questions(QuestionsState)`
   - `Changes(Changes)`
-  - `Checkpoint { label, can_restore }`
   - `Notice(text)`
   - `Failure(Failure)`
   - `Loading`
@@ -234,8 +232,13 @@ down to a later row, never up.
 
 - A call waiting for approval carries the diamond on its own line, and its
   request draws nothing. A denied call is `Refused`.
-- A settled turn that edited files ends with its diff summary, then its
-  Checkpoint with Restore, after the answer.
+- A settled turn that edited files ends with its diff summary after the
+  answer. Restore sits on the summary's head when the turn started from a
+  Checkpoint, and opens the restore dialog. Up to four chips show, as many
+  as fit the column; two files with the same name each get the shortest run
+  of folders that tells them apart. The summary stays shown whole once the
+  user opens it, for as long as the Session's timeline is open, and gets a
+  Show fewer line under it whenever the folded row hides files.
 - A test run's line reads its counts from what cargo, nextest, pytest, jest
   or vitest printed. When it failed, the work line says how many tests did.
 - Codex and Pi name their tools as Claude Code does. An edit's diff comes
@@ -343,7 +346,7 @@ components, never a fork of them. Each knob below is a field of the preset.
 | `input_shown` | `BehindDetails`: the raw command, arguments and JSON appear only when the line is opened, under a "Details" label. | `UpFront`: a shell call's command is the line's target. Opened, the line shows input and output at once. |
 | `edit_counts` | `Off`: "Changed totals.csv". | `On`: "+12 −3" in tabular figures at the line's end, before the duration. |
 | `rich_results` | `None`: every result opens as text. | `Diffs` and `Tests`: an edit opens as a −/+ diff. A test run's line says "612 passed · 2 failed", and the failed tests are listed when it opens. |
-| `changes` | `Files`: the turn's Outputs as tiles under the answer, pictures as thumbnails and the rest as file rows. | `Diff`: a diff summary under the answer, with files, +/− and each file's diff one click away. |
+| `changes` | `Files`: the turn's Outputs as tiles under the answer, pictures as thumbnails and the rest as file rows. | `Diff`: a diff summary under the answer, with files as chips until shown whole, +/−, Restore, and each file's diff one click away. |
 | `durations` | `Hover`: a call's duration shows on hover and on the working row. The work line says the turn's total. | `Always`: every line ends in its duration, the ledger's right edge. |
 | `sub_agents` | `Card`, the shared card with its steps folded. | `Card`, the same card, with its steps open while it runs. |
 | `sending` | `WorkingRow`: the working row says "Sending", and the prompt keeps the height its recorded copy will have, so nothing moves when the copy takes its place (ADR 0052). | `Under`: "Sending…" under the prompt. |
