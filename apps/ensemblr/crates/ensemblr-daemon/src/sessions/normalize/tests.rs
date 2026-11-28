@@ -4,6 +4,7 @@
 
 mod drivers;
 mod failures;
+mod notices;
 
 use ensemblr_core::timeline::{
     EntryKind, SubagentOutcome, TOOL_OUTPUT_MAX, TaskItem, TaskStatus, TurnFailure,
@@ -511,7 +512,7 @@ fn a_subagent_starts_works_under_its_call_and_ends() {
 }
 
 #[test]
-fn a_rate_limit_fails_the_turn_at_its_result_with_the_last_reset() {
+fn a_rate_limit_fails_the_turn_at_its_result_with_the_rejected_reset() {
     let mut normalizer = Normalizer::default();
     let limited = failing(AssistantError::RateLimit, "API Error: Rate limit reached");
     let report = RateLimit {
@@ -536,7 +537,11 @@ fn a_rate_limit_fails_the_turn_at_its_result_with_the_last_reset() {
             entry(
                 EntryKind::Failure {
                     failure,
-                    detail: None,
+                    detail: ensemblr_core::FailureDetail::new(
+                        ensemblr_core::DetailSource::Provider,
+                        "API Error: Rate limit reached",
+                        None,
+                    ),
                 },
                 None,
                 None

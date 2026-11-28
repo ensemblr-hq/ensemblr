@@ -8,8 +8,9 @@
 //!   knows: Codex, Pi, a Claude Code whose settings cap it, ADR 0176) or the
 //!   turn's result names for the answer's model, guessed from the model's
 //!   name until either says.
-//! - A rate-limit report: the last that names a reset is when a
-//!   rate-limited turn may try again.
+//! - A rate limit can name a reset when just one reported window is rejected.
+
+use std::collections::HashMap;
 
 use ensemblr_harness::{AssistantMessage, Compaction, RateLimit, TurnResult, context_window};
 use ensemblr_protocol::ContextUsage;
@@ -25,8 +26,8 @@ pub(super) struct Usage {
     window: Option<u64>,
     /// The reading last reported.
     reported: Option<ContextUsage>,
-    /// When the last report that said so resets its window.
-    resets_at: Option<i64>,
+    /// The rejected windows reported during this turn and their resets.
+    rejected: HashMap<Option<String>, Option<i64>>,
 }
 
 impl Usage {
@@ -61,17 +62,27 @@ impl Usage {
         self.report()
     }
 
-    /// A rate-limit report: when a rate-limited turn may try again, if it
-    /// says.
-    pub(super) fn rate_limit(&mut self, report: &RateLimit) {
-        if report.resets_at.is_some() {
-            self.resets_at = report.resets_at;
+    /// Updates the rejected-window snapshot from a rate-limit `report`.
+    pub(super) fn rate_limit(&mut self, report: RateLimit) {
+        match report.status.as_str() {
+            "rejected" | "exhausted" => {
+                self.rejected.insert(report.window, report.resets_at);
+            }
+            "allowed" | "allowed_warning" => {
+                self.rejected.remove(&report.window);
+            }
+            _ => {}
         }
     }
 
-    /// When the last report that named a reset said its window resets.
-    pub(super) const fn resets_at(&self) -> Option<i64> {
-        self.resets_at
+    /// Returns the only rejected window's reset, if known, and clears the turn's readings.
+    pub(super) fn take_reset(&mut self) -> Option<i64> {
+        let rejected = std::mem::take(&mut self.rejected);
+        if rejected.len() == 1 {
+            rejected.into_values().next().flatten()
+        } else {
+            None
+        }
     }
 
     /// The reading, if both numbers are known and it moved since the last
@@ -90,9 +101,9 @@ impl Usage {
 
 #[cfg(test)]
 mod tests {
-    use ensemblr_harness::{AssistantMessage, Compaction, RateLimit};
+    use ensemblr_harness::{AssistantMessage, Compaction};
     use ensemblr_protocol::ContextUsage;
-    use serde_json::{Map, json};
+    use serde_json::json;
 
     use super::Usage;
 
@@ -127,27 +138,6 @@ mod tests {
         assert_eq!(stated, Some(reading(258_400)));
         // The window stays what was last said; the reading didn't move.
         assert_eq!(silent, None);
-    }
-
-    fn report(window: &str, resets_at: Option<i64>) -> RateLimit {
-        RateLimit {
-            status: "allowed".to_owned(),
-            resets_at,
-            window: Some(window.to_owned()),
-            utilization: Some(0.5),
-            extra: Map::new(),
-        }
-    }
-
-    #[test]
-    fn the_last_report_that_names_a_reset_says_when_to_try_again() {
-        let mut usage = Usage::default();
-
-        usage.rate_limit(&report("seven_day", Some(1_791_594_000_000)));
-        usage.rate_limit(&report("five_hour", Some(1_791_472_200_000)));
-        usage.rate_limit(&report("five_hour", None));
-
-        assert_eq!(usage.resets_at(), Some(1_791_472_200_000));
     }
 
     #[test]
