@@ -39,6 +39,26 @@ The audits' own open questions, settled here:
 
 One audit claim didn't hold: `audit-ensemblr.md` §3 says nothing scans Ensemblr's app for foreign tooltips and plain refresh buttons. `ensemblr-ui`'s own tests scan `apps/ensemblr/crates` for both (`crates/ensemblr-ui/src/source_scan/tests.rs:20`, `:222`), so the scans already guard this phase's screens.
 
+## What review added
+
+Council loops reviewed the code and the screens after the build. Where they changed a rule, these lines replace the ones below.
+
+- Only the failure that ended the Session's newest turn gets a primary button, the rate-limit switch, the countdown and the in-place sign-in. Older rows keep their mark, sentence and Details, with secondary recoveries. A failure row has 24 px above and below it.
+- Details uses one disclosure everywhere: a chevron and "Details" in secondary text. Retry is a text button everywhere. The start block's Retry reads "Starting…" while its start runs.
+- The rate-limit row has one tabular line, "Resets in 1:42:10 · continues at 22:29". While the switch shows, Continue is the secondary "Continue now" and the switch is the main control. Once a later turn exists, the old row loses its countdown and switch.
+- A signed-out row has no command chip. The row and the start block offer the Harness's own Sign in in place, whatever Setup's check says. While the sign-in runs, its progress and Stop take the button's place and Retry waits for it. For a Workspace on another Environment the row shows the command to run there instead.
+- Turn off Plan Mode and Turn off AFK set the mode off and never toggle it. They show only while the mode is on.
+- The start block's Retry resends the message that didn't get through. With no such message, the block says that sending one starts the Harness again. While the block shows, the message's own tag is one muted "Not sent yet" line with Edit prompt. Copy path is gone: it copied the Workspace's root, not the directory that failed, and Details already carries the Harness's words with the path.
+- Not responding uses the needs-you tone. Its popover puts "Restart Claude Code" (the Harness's name) first, with one line on what each choice does. The notification reads `SessionSummary.unresponsive_since` (protocol 47), so a Session in a Workspace the user isn't looking at notifies too.
+- A refused Permission mode change stays a toast, since it is a Workspace request and not a Session's. The composer strip puts the Harness's reason after a colon.
+- Models unreadable carries no detail; the daemon logs the error with the Harness named. Setup offers "Check again", and Diagnostics shows it as quietly as the footer does, since the Harness still starts with a known model.
+- Every failure detail goes through one sanitizer, `FailureDetail::redacted`: it strips control sequences and masks the Workspace's secrets on the whole text before it caps it.
+- Continue at reset checks the wall clock at least once a minute, so a Machine that slept through the reset continues within a minute of waking. A firing that the send's checks refuse uses up that failure's one automatic attempt.
+- A send picks its Harness process and queues its command under one lock, so Restart and the reset timer can't come between them. A turn that settled with a failure before the process ended keeps that failure and gets no Crash row.
+- Pi keeps a sign-in or rate-limit failure that follows an overflow compaction. Codex keys its quota windows by bucket, and a reset counts down only when exactly one window ran out. A Codex final error that never gets its completion settles at once on EOF, or after 2 s with the queued messages held until the completion or EOF. A Codex Connector's startup error reaches the daemon at the next turn's Init. Claude's generic failed Result after a limit that came after work leaves the turn Idle.
+- A Connector down notice shows again after a Restart or a crash, since the Harness started again.
+- Follow-ups: Restart Agent is enabled for a Session whose Harness isn't running (the daemon answers, and the next message starts it); a start problem isn't tied to the prompt that caused it.
+
 ## Scope
 
 In:
@@ -79,7 +99,7 @@ Nothing is a window-wide banner. Each failure lives where its scope is.
 - **Activity strip** (phase 22's strip above the composer). A third trigger, on the left before the goal: Retrying 2 of 10 · 0:08, Compacting…, or Not responding · 3 min. It opens a popover with the detail and, for Not responding, Stop and Restart {Harness}. Nothing else in the strip moves.
 - **Tab and Workspace marks.** The failed glyph, as today, for a failed turn and for a start or resume problem. The tooltip uses the code's short phrase, the same words the row's sentence starts from, and adds "continues at 14:05" while a continue is armed. The Workspace mark's tooltip names the Session.
 - **Desktop notification.** One body per code ("Lost its sign-in in {workspace}", "Ran out of context in {workspace}"). Start problems and live status don't notify; Not responding does, once.
-- **Setup and the footer.** `ModelsUnreadable` gets a check row with Retry and the detail under Details, like `ProbeTimedOut`. A re-probe after a failed turn updates both at once.
+- **Setup and the footer.** `ModelsUnreadable` gets a check row with its sentence and "Check again". It carries no detail; the daemon logs the error. A re-probe after a failed turn updates both at once.
 - **Toasts** stay for transient request failures only (a branch that didn't start, a tab that didn't close), now with the cause's sentence.
 
 At 960×600 the row's buttons wrap under the sentence, and the strip's status trigger drops its countdown before the goal truncates.
@@ -115,7 +135,7 @@ The first main-thread failure of a turn wins, as today. A rate limit or billing 
 | Cause | From | Block recoveries |
 | --- | --- | --- |
 | `not_signed_in` | `StartError::NotLoggedIn`, Codex's `account: null`, Pi with no eligible model | Sign in (the Harness's own Setup fix), Retry |
-| `directory` | `StartError::WorkingDirectory`, `StartError::SessionDirectory` | Retry, Copy path |
+| `directory` | `StartError::WorkingDirectory`, `StartError::SessionDirectory` | Retry, Open diagnostics |
 | `program` | `StartError::Spawn` | Open Setup, Retry |
 | `unready { exit }` | `StartError::Exited` (exit code, stderr as detail), `StartError::Handshake` (no exit, the error as detail) | Retry, Open diagnostics, Open Setup |
 | resume `not_found` | the existing missing-conversation detection on each Harness | New Session, Retry |
