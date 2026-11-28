@@ -27,10 +27,6 @@ use crate::model::chat::activity::StopRequest;
 use crate::state::chat::timeline::SessionTimeline;
 use crate::strings::chat::activity as words;
 
-/// The least width the folded command keeps on the meta line, in px: the
-/// title gives way to it.
-const FOLDED_MIN: f32 = 96.;
-
 /// How far from the end still counts as following the tail.
 const AT_BOTTOM: f32 = 2.;
 
@@ -83,17 +79,19 @@ pub(super) fn detail(
         OutputView::Text { text, .. } => Some(text.clone()),
         _ => None,
     };
-    let folded = command_of(view).filter(|_| !plan.command);
     v_flex()
         .when(plan.tight, |column| column.gap_1().pt_1())
         .when(!plan.tight, |column| column.gap_2().pt_2())
         .border_t_1()
         .border_color(cx.theme().border)
-        .child(meta(view, now, folded, cx))
-        .when_some(
-            command_of(view).filter(|_| plan.command),
-            |column, command| column.child(command_box(command, cx)),
-        )
+        .child(meta(view, now, cx))
+        .when_some(command_of(view), |column, command| {
+            column.child(ensemblr_ui::commands::command_chip(
+                "activity-command",
+                command,
+                cx,
+            ))
+        })
         .child(output_area(
             handles,
             output,
@@ -147,9 +145,8 @@ pub(super) fn command_of(view: &BackgroundTaskView) -> Option<String> {
 /// What the selected task is, on one line under the divider: its title,
 /// cut to the room, then its kind, age and tokens. The list's row may be
 /// out of sight; this line says whose output and Stop these are. Its
-/// tooltip is the whole title, and under it the `folded` command when the
-/// popover has no room for the command's own line.
-fn meta(view: &BackgroundTaskView, now: u64, folded: Option<String>, cx: &App) -> impl IntoElement {
+/// tooltip is the whole title.
+fn meta(view: &BackgroundTaskView, now: u64, cx: &App) -> impl IntoElement {
     let task = &view.task;
     let facts = [
         Some(words::kind(&task.kind)),
@@ -185,62 +182,7 @@ fn meta(view: &BackgroundTaskView, now: u64, folded: Option<String>, cx: &App) -
                 .text_color(cx.theme().muted_foreground)
                 .child(facts),
         )
-        .children(folded.clone().map(|command| folded_command(command, cx)))
-        .tip(Tip::new(match folded {
-            Some(command) => format!("{}\n{command}", task_title(task)),
-            None => task_title(task),
-        }))
-}
-
-/// What stands for a command the popover has no line for: the command in
-/// mono on the meta line, cut to the room, and a Copy button beside it
-/// named for what it does, so the invocation reads without a hover and
-/// the keyboard copies it.
-fn folded_command(command: String, cx: &App) -> impl IntoElement {
-    let copied = command.clone();
-    h_flex()
-        .flex_1()
-        .min_w(px(FOLDED_MIN))
-        .gap_1()
-        .items_center()
-        .child(
-            div()
-                .min_w_0()
-                .flex_1()
-                .truncate()
-                .font_family(cx.theme().mono_font_family.clone())
-                .text_small()
-                .text_color(cx.theme().muted_foreground)
-                .child(command),
-        )
-        .child(
-            Button::new("activity-command-folded")
-                .dense()
-                .ghost()
-                .icon(IconName::Copy)
-                .accessibility_label(words::COPY_COMMAND)
-                .tip(Tip::new(words::COPY_COMMAND))
-                .on_click(move |_, _, cx| {
-                    cx.write_to_clipboard(ClipboardItem::new_string(copied.clone()));
-                }),
-        )
-}
-
-/// The command in mono on the sunken fill, one line, whole in its tooltip.
-fn command_box(command: String, cx: &App) -> impl IntoElement {
-    div()
-        .id("activity-command")
-        .w_full()
-        .px_2()
-        .py_1()
-        .rounded_md()
-        .bg(ensemblr_ui::parts::sunken(cx))
-        .font_family(cx.theme().mono_font_family.clone())
-        .text_small()
-        .text_color(cx.theme().foreground)
-        .truncate()
-        .child(command.clone())
-        .tip(Tip::code(command))
+        .tip(Tip::new(task_title(task)))
 }
 
 /// Whether `scroll` shows its end, or has not been laid out yet.

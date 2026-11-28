@@ -357,8 +357,6 @@ pub(crate) fn copy_tail_tip(kept: &str) -> String {
         kept.trim_end_matches('.')
     )
 }
-/// The folded command's copy button: its name, tooltip and accessible name.
-pub(crate) const COPY_COMMAND: &str = "Copy command";
 /// Why Copy is off.
 pub(crate) const COPY_OFF: &str = "There is no output to copy yet.";
 
