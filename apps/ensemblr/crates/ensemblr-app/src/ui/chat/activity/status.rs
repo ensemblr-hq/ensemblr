@@ -222,7 +222,7 @@ fn actions(
     cx: &App,
 ) -> AnyElement {
     let (stopper, restarter) = (timeline.clone(), timeline.clone());
-    let line = |text: &'static str| {
+    let line = |text: String| {
         div()
             .text_small()
             .text_color(cx.theme().muted_foreground)
@@ -243,7 +243,7 @@ fn actions(
                             SessionTimeline::restart_harness(&restarter, window, cx);
                         }),
                 )
-                .child(line(words::RESTART_LINE)),
+                .child(line(words::RESTART_LINE.to_owned())),
         )
         .child(
             v_flex()
@@ -258,7 +258,7 @@ fn actions(
                             SessionTimeline::stop_turn(&stopper, window, cx);
                         }),
                 )
-                .child(line(words::STOP_LINE)),
+                .child(line(words::stop_line(agent))),
         )
         .into_any_element()
 }

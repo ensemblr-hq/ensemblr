@@ -95,10 +95,26 @@ pub(super) fn facts<'a>(timeline: &'a SessionTimeline, cx: &App) -> ResetFacts<'
             .summary()
             .map(|summary| summary.modes)
             .or_else(|| row::summary_of(timeline, cx, |summary| summary.modes)),
-        sign_in: row::agent(timeline, cx)
-            .filter(|_| !on_another_environment(timeline, cx))
-            .and_then(|harness| sign_in_facts(harness, cx)),
+        sign_in: row::agent(timeline, cx).and_then(|harness| {
+            if on_another_environment(timeline, cx) {
+                remote_sign_in_facts(harness)
+            } else {
+                sign_in_facts(harness, cx)
+            }
+        }),
     }
+}
+
+/// The Sign-in facts of a Session on another Environment: its sign-in is the
+/// command to run there, which this computer's Setup can't report, so the
+/// row draws the slot (which shows that command) and never waits on it.
+/// `None` for a Harness with no sign-in command.
+fn remote_sign_in_facts(harness: HarnessId) -> Option<SignInFacts> {
+    fix_row::sign_in_command(harness)?;
+    Some(SignInFacts {
+        running: false,
+        signed_in: true,
+    })
 }
 
 /// The Sign-in controls of `timeline`'s Harness, drawn in a signed-out
@@ -115,4 +131,56 @@ pub(super) fn sign_in_controls(
     }
     let plan = sign_in_plan(harness, cx)?;
     fix_controls::controls(&plan, &format!("{key}-{harness:?}"), cx)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::chat::timeline::rows::EntryRow;
+    use crate::state::chat::timeline::tests::session;
+    use crate::ui::snapshots::chat::fixtures::entry;
+    use ensemblr_core::timeline::TurnFailure;
+    use gpui::{AppContext as _, TestAppContext};
+    use std::sync::Arc;
+
+    fn failure_rows() -> Vec<Row> {
+        vec![Row::Entry(Arc::new(EntryRow {
+            entry: entry(
+                7,
+                1,
+                EntryKind::Failure {
+                    failure: TurnFailure::Other,
+                    detail: None,
+                },
+            ),
+            followers: Vec::new(),
+            steps: Vec::new(),
+        }))]
+    }
+
+    #[gpui::test]
+    fn a_window_holding_the_newest_entry_lets_its_failure_claim_the_switch(
+        cx: &mut TestAppContext,
+    ) {
+        let timeline =
+            cx.new(|_| SessionTimeline::with_rows(session(), failure_rows(), Vec::new(), None));
+        timeline.read_with(cx, |timeline, _| {
+            assert!(timeline.holds_newest());
+            assert_eq!(latest_failure(timeline), Some(TimelineSeq(7)));
+        });
+    }
+
+    #[gpui::test]
+    fn a_timeline_without_the_newest_entry_gives_no_row_the_switch(cx: &mut TestAppContext) {
+        let timeline = cx.new(|cx| SessionTimeline::offline(session(), cx));
+        timeline.read_with(cx, |timeline, _| {
+            assert_eq!(latest_failure(timeline), None);
+        });
+    }
+
+    #[test]
+    fn a_remote_sign_in_never_waits_and_needs_a_command() {
+        let facts = remote_sign_in_facts(HarnessId::ClaudeCode).expect("claude has a command");
+        assert!(!facts.running && facts.signed_in);
+    }
 }

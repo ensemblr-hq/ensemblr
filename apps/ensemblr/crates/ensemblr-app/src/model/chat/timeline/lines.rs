@@ -205,6 +205,7 @@ impl Built {
 /// The lines of `rows`.
 pub(crate) fn build(rows: &[Row], facts: &Facts<'_>) -> Built {
     let times = turns::Times::of(rows);
+    let newest_failed = entries::newest_failed_echo(rows);
     let mut placed: Vec<(usize, Line)> = Vec::new();
     let mut at = 0;
     while let Some(row) = rows.get(at) {
@@ -214,7 +215,12 @@ pub(crate) fn build(rows: &[Row], facts: &Facts<'_>) -> Built {
                 at += 1;
             }
             Row::Pending { id, message, state } => {
-                placed.push((at, entries::pending(*id, message, state, facts.resets.start_blocked)));
+                placed.push((at, entries::pending(
+                        *id,
+                        message,
+                        state,
+                        facts.resets.start_blocked && newest_failed == Some(at),
+                    )));
                 at += 1;
             }
             Row::Live => at += 1,

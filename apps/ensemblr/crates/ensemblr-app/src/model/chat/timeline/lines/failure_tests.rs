@@ -248,7 +248,7 @@ fn a_refused_tool_names_its_rule_and_offers_turn_off_only_while_the_mode_is_on()
     let failure = failure_of(&lines(&rows, on, &[]), 0);
     assert_eq!(
         failure.detail.expect("a rule").text,
-        ["Rule: Plan Mode is on for this Session"]
+        ["Rule: Plan Mode was on for this Session"]
     );
     assert_eq!(failure.recoveries[0].id, "turn-off-plan-mode");
     let off = ResetFacts {
@@ -292,4 +292,41 @@ fn a_notice_carries_its_detail_and_a_down_connector_offers_its_panel() {
     assert!(compaction.detail.is_some());
     assert_eq!(compaction.action, None);
     assert_eq!(connector.action.as_deref(), Some("Open Connectors"));
+}
+
+/// A failed echo of `id` with `reason`.
+fn failed_echo(id: u64, reason: &str) -> Row {
+    Row::Pending {
+        id,
+        message: ensemblr_core::message::Message {
+            text: "again".to_owned(),
+            tokens: Vec::new(),
+            tray: Vec::new(),
+        },
+        state: crate::model::chat::echo::EchoState::Failed(reason.to_owned()),
+    }
+}
+
+#[test]
+fn a_start_block_marks_only_the_newest_failed_echo_not_sent_yet() {
+    use ensemblr_ui::timeline::PromptState;
+    let rows = [failed_echo(1, "Plan Mode"), failed_echo(2, "no start")];
+    let built = lines(
+        &rows,
+        ResetFacts {
+            start_blocked: true,
+            ..ResetFacts::default()
+        },
+        &[],
+    );
+    let states: Vec<PromptState> = built
+        .lines
+        .iter()
+        .map(|line| match &line.entry {
+            Entry::Prompt(prompt) => prompt.state.clone(),
+            _ => unreachable!(),
+        })
+        .collect();
+    assert!(matches!(states[0], PromptState::Refused { .. }));
+    assert!(matches!(states[1], PromptState::Unsent { .. }));
 }

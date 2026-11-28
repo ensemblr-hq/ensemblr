@@ -198,9 +198,7 @@ fn row(check: &Check, dimmed: bool, own_retry: bool, own: bool, cx: &App) -> Any
                                 .child(pill(tone, state, cx)),
                         )
                         .when(
-                            own_retry
-                                && check.state != CheckState::Passed
-                                && !models_unreadable(check, cx),
+                            own_retry && (check.state != CheckState::Passed || unreadable),
                             |head| {
                                 head.children(retry(check))
                             },
@@ -235,7 +233,7 @@ fn what_next(check: &Check, heading: Option<&str>, own: bool, cx: &App) -> gpui:
                     .child(line),
             )
         })
-        .children(models_unreadable_recovery(check, cx))
+        .children(models_unreadable_hint(check, cx))
         .children(fix_controls::controls(&plan, &key, cx))
         .when(failing && !replaced, |column| {
             column.children(check.fixes.iter().find_map(|fix| match fix {
@@ -287,23 +285,29 @@ pub(crate) fn retry(check: &Check) -> Option<AnyElement> {
 }
 
 /// A Harness whose models couldn't be read: the line on what Check again
-/// does and its labelled button, since no other fix exists and no detail
-/// travels. None for any other check.
+/// does, for a row that has the refresh icon at its right. None for any
+/// other check.
+pub(crate) fn models_unreadable_hint(check: &Check, cx: &App) -> Option<AnyElement> {
+    models_unreadable(check, cx).then(|| {
+        div()
+            .text_small()
+            .text_color(cx.theme().muted_foreground)
+            .child(words::MODELS_UNREADABLE_NEXT)
+            .into_any_element()
+    })
+}
+
+/// A Harness whose models couldn't be read: the line on what Check again
+/// does and its labelled button, for a card with no refresh icon of its own.
+/// None for any other check.
 pub(crate) fn models_unreadable_recovery(check: &Check, cx: &App) -> Option<AnyElement> {
-    if !models_unreadable(check, cx) {
-        return None;
-    }
+    let hint = models_unreadable_hint(check, cx)?;
     let id = check.id;
     Some(
         v_flex()
             .gap_1()
             .items_start()
-            .child(
-                div()
-                    .text_small()
-                    .text_color(cx.theme().muted_foreground)
-                    .child(words::MODELS_UNREADABLE_NEXT),
-            )
+            .child(hint)
             .child(
                 Button::new(SharedString::from(format!("retry-{id:?}")))
                     .outline()

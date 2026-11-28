@@ -30,6 +30,7 @@ use super::{Facts, SignInFacts, Source};
 use crate::model::chat::composer;
 use crate::model::chat::echo::EchoState;
 use crate::model::chat::failure;
+use crate::model::chat::timeline::Row;
 use crate::model::chat::timeline::rows::EntryRow;
 use crate::strings::chat::timeline as words;
 
@@ -293,10 +294,26 @@ fn prompt(row: &EntryRow, facts: &Facts<'_>) -> Entry {
     })
 }
 
+/// The index in `rows` of the newest failed echo: the one a start block's
+/// Retry resends. `None` when no echo failed.
+pub(super) fn newest_failed_echo(rows: &[Row]) -> Option<usize> {
+    rows.iter().rposition(|row| {
+        matches!(
+            row,
+            Row::Pending {
+                state: EchoState::Failed(_),
+                ..
+            }
+        )
+    })
+}
+
 /// A prompt sent and not yet recorded: "Sending…" under it, or why it
-/// wasn't sent with Retry and Edit. While a start block (`start_blocked`)
-/// says why, the failed prompt carries only "Not sent yet" and Edit prompt:
-/// the block keeps the cause and Retry.
+/// wasn't sent with Retry and Edit. When a start block says why
+/// (`start_blocked`, true only for the newest failed echo, the one the
+/// block's Retry resends), the failed prompt carries only "Not sent yet" and
+/// Edit prompt: the block keeps the cause and Retry. Older failed prompts
+/// keep their own reason and Retry.
 pub(super) fn pending(
     id: u64,
     message: &Message,
@@ -642,7 +659,9 @@ fn failed(
     Entry::Failure(Failure {
         title: words::failure(failure, facts.agent).into(),
         command: None,
-        next: words::failure_next(failure, facts.agent).map(SharedString::from),
+        next: words::failure_next(failure, facts.agent)
+            .or_else(|| reset_passed(failure, latest, facts.now))
+            .map(SharedString::from),
         recoveries,
         resets_at: match failure {
             TurnFailure::RateLimit { resets_at } if latest => {
@@ -654,6 +673,22 @@ fn failed(
         switch,
         armed,
     })
+}
+
+/// "It reset at 22:29." for a rate limit an older row still shows, once its
+/// reset (`failure`'s, in milliseconds since the Unix epoch) is before `now`:
+/// the newest failure has the countdown and the switch instead.
+fn reset_passed(failure: TurnFailure, latest: bool, now: i64) -> Option<String> {
+    let TurnFailure::RateLimit {
+        resets_at: Some(at),
+    } = failure
+    else {
+        return None;
+    };
+    (!latest && at <= now)
+        .then(|| u64::try_from(at).ok())
+        .flatten()
+        .map(|at| words::reset_passed(&ensemblr_ui::clock::time_of_day(at)))
 }
 
 /// Makes the first recovery of the newest failure primary: Retry once a
