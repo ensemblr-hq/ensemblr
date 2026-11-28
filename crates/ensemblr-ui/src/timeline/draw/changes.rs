@@ -8,7 +8,8 @@ use std::path::{Path, PathBuf};
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, Div, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _,
-    SharedString, Stateful, StatefulInteractiveElement, Styled as _, div, px, relative,
+    Pixels, SharedString, Stateful, StatefulInteractiveElement as _, Styled as _, div, px,
+    relative,
 };
 use gpui_component::button::Button;
 use gpui_component::{ActiveTheme as _, Icon, IconName, h_flex, v_flex};
@@ -30,9 +31,14 @@ use crate::type_ramp::{SMALL, TypeRamp as _};
 /// The most chips a folded diff summary shows before "N more".
 const MAX_CHIPS: usize = 4;
 
-/// How many files an opened diff summary shows before a "Show fewer" line
-/// ends it, so a short list isn't followed by a control that saves nothing.
-const FOLD_AFTER: usize = 8;
+/// The space between the parts of a diff summary: its head, its rows or its
+/// chip row, and the line that folds it.
+const BLOCK_GAP: f32 = 4.;
+
+/// What the chip "N more" and the line "Show fewer" are named, so the
+/// keyboard's place carries from one to the other: they are one control in
+/// two looks, under the same parent with no element of their own id between.
+const FOLD: &str = "diff-fold";
 
 /// The widest an opened row's file name gets, as a share of the row: the
 /// folder after it shrinks first.
@@ -236,20 +242,29 @@ fn presses(
 }
 
 /// The diff summary: a head with the tally and Restore, then the files as
-/// one row of chips, or a line each once the user showed them all. Without
-/// an app to fold them, the chips stay and nothing presses.
+/// one row of chips, or a line each once the user showed them all, or at
+/// once without an app to fold them. Whole, a "Show fewer" line ends it when
+/// the folded row would hide files: the line and the chip "N more" are one
+/// control, so the keyboard stays on it as it swaps.
 fn diff_summary(
     column: &Column,
     id: &Id,
     (files, all, restore): (&[FileDiff], bool, bool),
     cx: &App,
 ) -> AnyElement {
-    let open = all && column.actions.files.is_some();
+    let foldable = column.actions.files.is_some();
+    let open = all || !foldable;
+    let labels = chip_labels(files);
+    let shown = if foldable {
+        chips_shown(column, &labels, cx)
+    } else {
+        files.len()
+    };
     let key = id.key.clone();
     let block = no_text_selection(v_flex().id(frame::element_id("diff", id)))
         .debug_selector(move || format!("diff-{key}"))
         .relative()
-        .gap_1()
+        .gap(px(BLOCK_GAP))
         .child(column.width_probe())
         .child(head(column, id, (files, open, restore), cx));
     if open {
@@ -260,15 +275,28 @@ fn diff_summary(
                     .enumerate()
                     .map(|(n, file)| file_row(column, id, (n, file), cx)),
             )
-            .when(files.len() > FOLD_AFTER, |block| {
-                block.child(control(column, id, false, files.len(), cx))
+            .when(foldable && shown < files.len(), |block| {
+                block.child(fold_line(column, id, cx))
             })
             .into_any_element()
     } else {
         block
-            .child(chip_row(column, id, files, cx))
+            .child(chip_row(column, id, (files, &labels, shown), cx))
             .into_any_element()
     }
+}
+
+/// How much shorter a diff summary of `files` files gets when it folds from
+/// whole to its chips: the rows that show whole, each with the gap above it.
+/// The "Show fewer" line that ends the whole block and the chip row that
+/// replaces it are as tall as each other, with the same gap, so they cancel
+/// out; this holds when the folded row hides files, as it does whenever
+/// there is a "Show fewer" to press. The app keeps the folded block under the
+/// pointer by scrolling this much.
+#[must_use]
+pub fn fold_saves(files: usize) -> Pixels {
+    let rows = f32::from(u16::try_from(files).unwrap_or(u16::MAX));
+    px(rows * (frame::LINE + BLOCK_GAP))
 }
 
 /// The head: the tally with the files' +/− and a chevron, one control that
@@ -367,19 +395,37 @@ fn restore_button(column: &Column, id: &Id, cx: &App) -> Option<AnyElement> {
     )
 }
 
-/// The folded files: one row that never wraps, as many chips as fit the
-/// column (one at least, [`MAX_CHIPS`] at most), then "N more" for the rest.
-fn chip_row(column: &Column, id: &Id, files: &[FileDiff], cx: &App) -> AnyElement {
-    let labels = chip_labels(files);
-    let widths: Vec<f32> = labels.iter().map(|label| chip_width(label, cx)).collect();
-    let shown = chips_that_fit(&widths, |left| more_width(left, cx), column.width());
+/// How many chips the folded row shows for `labels`, one per file: as many
+/// as fit the column, measuring only the [`MAX_CHIPS`] first.
+fn chips_shown(column: &Column, labels: &[ChipLabel], cx: &App) -> usize {
+    let widths: Vec<f32> = labels
+        .iter()
+        .take(MAX_CHIPS)
+        .map(|label| chip_width(label, cx))
+        .collect();
+    chips_that_fit(
+        &widths,
+        labels.len(),
+        |left| more_width(left, cx),
+        column.width(),
+    )
+}
+
+/// The folded files: one row that never wraps, the first `shown` as chips,
+/// then "N more" for the rest.
+fn chip_row(
+    column: &Column,
+    id: &Id,
+    (files, labels, shown): (&[FileDiff], &[ChipLabel], usize),
+    cx: &App,
+) -> AnyElement {
     h_flex()
         .gap(px(GAP))
         .overflow_hidden()
         .children(
             files
                 .iter()
-                .zip(&labels)
+                .zip(labels)
                 .take(shown)
                 .enumerate()
                 .map(|(n, (file, label))| file_chip(column, id, (n, file, label), cx)),
@@ -395,13 +441,18 @@ fn chip_row(column: &Column, id: &Id, files: &[FileDiff], cx: &App) -> AnyElemen
         .into_any_element()
 }
 
-/// How many of `widths` fit one row `room` wide, with the "more" chip after
-/// them (`more` gives its width for the files left) when some are left out:
-/// at least one, at most [`MAX_CHIPS`]. The chips and the gaps between them
-/// are measured, so the row never needs to wrap.
-pub(super) fn chips_that_fit(widths: &[f32], more: impl Fn(usize) -> f32, room: f32) -> usize {
-    let total = widths.len();
-    (1..=total.min(MAX_CHIPS))
+/// How many of the files, `total` of them, fit one row `room` wide, given
+/// the `widths` of the first few: with the "more" chip after them (`more`
+/// gives its width for the files left) when some are left out. At least one,
+/// at most [`MAX_CHIPS`]. The chips and the gaps between them are measured,
+/// so the row never needs to wrap.
+pub(super) fn chips_that_fit(
+    widths: &[f32],
+    total: usize,
+    more: impl Fn(usize) -> f32,
+    room: f32,
+) -> usize {
+    (1..=widths.len().min(total))
         .rev()
         .find(|&shown| {
             let chips = widths
@@ -450,7 +501,7 @@ fn text_width(text: &str, cx: &App) -> f32 {
 
 /// `file`'s chip, the `n`th: its icon and name, the folders that tell it from
 /// a file of the same name before the name in muted ink. A press opens its
-/// diff.
+/// diff; without an app to open it, the chip is plain.
 fn file_chip(
     column: &Column,
     id: &Id,
@@ -458,7 +509,7 @@ fn file_chip(
     cx: &App,
 ) -> AnyElement {
     let key = id.key.clone();
-    let chip_id = Id::new(format!("{}-{n}", id.key), id.source);
+    let chip_id = frame::element_id("diff-chip", &Id::new(format!("{}-{n}", id.key), id.source));
     let words = h_flex()
         .max_w(px(tiles::CHIP_NAME))
         .min_w_0()
@@ -470,28 +521,33 @@ fn file_chip(
                 .child(prefix)
         }))
         .child(tiles::chip_name(label.name.clone()).flex_none());
-    let chip = tiles::chip(
-        frame::element_id("diff-chip", &chip_id),
-        ChipFill::Solid,
-        Tip::code(file.path.clone()),
-        [
-            tiles::chip_icon(file_icon(file).into(), cx),
-            words.into_any_element(),
-        ],
-        cx,
-    )
-    .debug_selector(move || format!("diff-chip-{key}-{n}"));
-    opens(chip, column, id, file).into_any_element()
+    let parts = [
+        tiles::chip_icon(file_icon(file).into(), cx),
+        words.into_any_element(),
+    ];
+    let tip = Tip::code(file.path.clone());
+    let Some(act) = column.actions.file.clone() else {
+        return tiles::pill(chip_id, ChipFill::Solid, parts, cx)
+            .debug_selector(move || format!("diff-chip-{key}-{n}"))
+            .tip(tip)
+            .into_any_element();
+    };
+    let (id, path) = (id.clone(), PathBuf::from(file.path.as_ref()));
+    tiles::chip(chip_id, ChipFill::Solid, tip, parts, cx)
+        .debug_selector(move || format!("diff-chip-{key}-{n}"))
+        .on_click(move |_, window, cx| act(&id, &path, FileAction::Open, window, cx))
+        .into_any_element()
 }
 
 /// The chip that ends a folded row: "9 more" with a chevron, in no fill. A
-/// press shows all the files, as the head does.
+/// press shows all the files, as the head does. It is [`fold_line`]'s other
+/// look.
 fn more_chip(column: &Column, id: &Id, (left, total): (usize, usize), cx: &App) -> AnyElement {
     let key = id.key.clone();
     let act = column.actions.files.clone();
     let target = id.clone();
     tiles::chip(
-        frame::element_id("diff-more", id),
+        frame::element_id(FOLD, id),
         ChipFill::Clear,
         Tip::from(words::show_all_files(total)),
         [
@@ -507,8 +563,22 @@ fn more_chip(column: &Column, id: &Id, (left, total): (usize, usize), cx: &App) 
     .into_any_element()
 }
 
+/// The line that ends a diff summary shown whole: "Show fewer", which folds
+/// it again. It is [`more_chip`]'s other look.
+fn fold_line(column: &Column, id: &Id, cx: &App) -> AnyElement {
+    let key = id.key.clone();
+    let line = frame::line(FOLD, id, cx)
+        .debug_selector(move || format!("diff-fold-{key}"))
+        .child(frame::icon(IconName::ChevronUp, cx))
+        .child(div().min_w_0().truncate().child(words::SHOW_FEWER));
+    presses(line, column, id, FilesPress::End, cx)
+        .tip(words::FOLD_FILES)
+        .into_any_element()
+}
+
 /// `file`'s line when the files show whole: icon, name in mono, its folder
-/// after it (which shrinks first), then +/−. A press opens its diff.
+/// after it (which shrinks first), then +/−. A press opens its diff; without
+/// an app to open it, the line is plain.
 fn file_row(column: &Column, id: &Id, (n, file): (usize, &FileDiff), cx: &App) -> AnyElement {
     let key = id.key.clone();
     let row_id = Id::new(format!("{}-{n}", id.key), id.source);
@@ -523,40 +593,21 @@ fn file_row(column: &Column, id: &Id, (n, file): (usize, &FileDiff), cx: &App) -
         )
         .child(frame::mono(file.folder().unwrap_or_default(), cx).flex_1())
         .child(frame::plus_minus(file.added, file.removed, cx))
-        .child(frame::chevron_slot());
-    opens(
-        line.cursor_pointer()
-            .hover({
-                let hover = Fill::Quiet.color(cx);
-                move |style| style.bg(hover)
-            })
-            .reachable()
-            .tip(Tip::code(file.path.clone())),
-        column,
-        id,
-        file,
-    )
-    .into_any_element()
+        .child(frame::chevron_slot())
+        .tip(Tip::code(file.path.clone()));
+    let Some(act) = column.actions.file.clone() else {
+        return line.into_any_element();
+    };
+    let hover = Fill::Quiet.color(cx);
+    let (id, path) = (id.clone(), PathBuf::from(file.path.as_ref()));
+    line.cursor_pointer()
+        .hover(move |style| style.bg(hover))
+        .on_click(move |_, window, cx| act(&id, &path, FileAction::Open, window, cx))
+        .reachable()
+        .into_any_element()
 }
 
 /// The icon of `file`'s type.
 fn file_icon(file: &FileDiff) -> FileIcon {
     crate::file_icon::file_at(Path::new(file.path.as_ref()))
-}
-
-/// `element`, which opens `file`'s diff on a click, Enter or Space; plain
-/// without an app to open it.
-fn opens<E: StatefulInteractiveElement>(
-    element: E,
-    column: &Column,
-    id: &Id,
-    file: &FileDiff,
-) -> E {
-    match column.actions.file.clone() {
-        Some(act) => {
-            let (id, path) = (id.clone(), PathBuf::from(file.path.as_ref()));
-            element.on_click(move |_, window, cx| act(&id, &path, FileAction::Open, window, cx))
-        }
-        None => element,
-    }
 }

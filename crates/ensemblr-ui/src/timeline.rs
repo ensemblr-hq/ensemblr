@@ -29,7 +29,7 @@ pub use self::draw::work_breath as breath;
 pub use self::draw::{
     CONTINUE_AT_RESET_OFF, CONTINUE_AT_RESET_ON, Column, GUTTER, LONE_TILE, NEEDS_YOU_EDGE,
     PREVIEW_HEIGHT, READING_WIDTH, ROW_GROUP, SNIPPET_LINES, STEP_INDENT, TILE, approval_card,
-    folded_row, tile_size, verbatim_style,
+    fold_saves, folded_row, tile_size, verbatim_style,
 };
 pub use self::model::*;
 pub use self::preset::{

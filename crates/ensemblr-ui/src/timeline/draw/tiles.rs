@@ -8,8 +8,8 @@ use crate::tooltip::{Tip, Tipped as _};
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, Div, ElementId, FontWeight, InteractiveElement as _, IntoElement, MouseButton,
-    ObjectFit, ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _,
-    StyledImage as _, div, img, px, rems,
+    ObjectFit, ParentElement as _, SharedString, Stateful, StatefulInteractiveElement as _,
+    Styled as _, StyledImage as _, div, img, px, rems,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::text::TextView;
@@ -110,36 +110,26 @@ pub(super) enum ChipFill {
     Clear,
 }
 
-/// The pill every chip is: `parts` in a row, `tip` on hover, one tab stop,
-/// its fill by `fill`. The caller adds what a press does. The border is on an
-/// inner row, so the keyboard ring spans the whole pill rather than what the
-/// border leaves.
-pub(super) fn chip(
+/// The pill every chip is, as a look only: `parts` in a row, filled by
+/// `fill`. The border is on an inner row, so the keyboard ring of a chip made
+/// of it spans the whole pill rather than what the border leaves.
+pub(super) fn pill(
     id: impl Into<ElementId>,
     fill: ChipFill,
-    tip: impl Into<Tip>,
     parts: impl IntoIterator<Item = AnyElement>,
     cx: &App,
-) -> Reachable {
+) -> Stateful<Div> {
     let theme = cx.theme();
     let ink = match fill {
         ChipFill::Solid => theme.secondary_foreground,
         ChipFill::Clear => theme.muted_foreground,
     };
-    let chip_hover = match fill {
-        ChipFill::Solid => Fill::Quiet.on(theme.secondary, cx),
-        ChipFill::Clear => Fill::Quiet.color(cx),
-    };
     h_flex()
         .id(id.into())
-        .reachable()
-        .cursor_pointer()
-        .tip(tip.into())
         .h(px(crate::parts::DENSE_CONTROL))
         .max_w_full()
         .rounded_full()
         .when(fill == ChipFill::Solid, |chip| chip.bg(theme.secondary))
-        .hover(move |style| style.bg(chip_hover))
         .text_small()
         .text_color(ink)
         .child(
@@ -153,6 +143,27 @@ pub(super) fn chip(
                 .border_color(theme.border)
                 .children(parts),
         )
+}
+
+/// A [`pill`] that presses: a pointer on it, the quiet fill under the
+/// pointer, `tip` on hover, one tab stop. The caller adds what a press does.
+pub(super) fn chip(
+    id: impl Into<ElementId>,
+    fill: ChipFill,
+    tip: impl Into<Tip>,
+    parts: impl IntoIterator<Item = AnyElement>,
+    cx: &App,
+) -> Reachable {
+    let theme = cx.theme();
+    let chip_hover = match fill {
+        ChipFill::Solid => Fill::Quiet.on(theme.secondary, cx),
+        ChipFill::Clear => Fill::Quiet.color(cx),
+    };
+    pill(id, fill, parts, cx)
+        .cursor_pointer()
+        .hover(move |style| style.bg(chip_hover))
+        .tip(tip.into())
+        .reachable()
 }
 
 /// A file's chip name, cut at [`CHIP_NAME`] wide.

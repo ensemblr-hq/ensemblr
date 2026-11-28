@@ -34,6 +34,7 @@ use super::spacing::gap_above;
 use crate::type_ramp::TypeRamp as _;
 
 pub use self::approval::{NEEDS_YOU_EDGE, approval_card};
+pub use self::changes::fold_saves;
 pub use self::frame::ROW_GROUP;
 pub use self::grid::folded_row;
 pub use self::notes::{CONTINUE_AT_RESET_OFF, CONTINUE_AT_RESET_ON};
