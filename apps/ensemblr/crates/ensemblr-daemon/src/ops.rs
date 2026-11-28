@@ -44,6 +44,8 @@ pub(crate) async fn handle(shared: &Arc<Shared>, request: Request) -> Result<Res
         | Request::Settings(_)
         | Request::ListBranches { .. }
         | Request::ListPullRequests { .. }
+        | Request::RestartHarness { .. }
+        | Request::ContinueAtReset { .. }
         | Request::ListIssues { .. } => Err(Failure::Unsupported),
         request @ (Request::ListProjects
         | Request::AddProject { .. }

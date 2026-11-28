@@ -229,7 +229,16 @@ fn claude_codes_interrupted_turn_leaves_its_cut_answer() {
         incomplete: true,
     };
     let failure = TurnFailure::Interrupted;
-    assert_eq!(kinds(&interrupted), [&cut, &EntryKind::Failure { failure }]);
+    assert_eq!(
+        kinds(&interrupted),
+        [
+            &cut,
+            &EntryKind::Failure {
+                failure,
+                detail: None,
+            }
+        ]
+    );
     // Nothing more cost anything.
     assert_eq!(usages(&interrupted), Vec::<&Change>::new());
     assert_eq!(states(&interrupted), [SessionState::Idle]);
@@ -300,7 +309,13 @@ fn codexs_recordings_end_interrupted_and_signed_out() {
     );
 
     let failure = TurnFailure::NotSignedIn;
-    assert_eq!(kinds(&signed_out), [&EntryKind::Failure { failure }]);
+    assert_eq!(
+        kinds(&signed_out),
+        [&EntryKind::Failure {
+            failure,
+            detail: None,
+        }]
+    );
     assert_eq!(
         states(&signed_out).last(),
         Some(&SessionState::Failed { failure })
@@ -353,7 +368,10 @@ fn pis_recording_ends_interrupted_and_its_compaction_is_a_notice() {
     let failure = TurnFailure::Interrupted;
     assert_eq!(
         kinds(&aborted).last(),
-        Some(&&EntryKind::Failure { failure })
+        Some(&&EntryKind::Failure {
+            failure,
+            detail: None
+        })
     );
     assert_eq!(
         usages(&aborted).last(),
@@ -377,7 +395,13 @@ fn pis_recording_ends_interrupted_and_its_compaction_is_a_notice() {
     );
 
     let notice = SessionNotice::Compacted;
-    assert_eq!(kinds(&compacted), [&EntryKind::Notice { notice }]);
+    assert_eq!(
+        kinds(&compacted),
+        [&EntryKind::Notice {
+            notice,
+            detail: None,
+        }]
+    );
     assert_eq!(
         usages(&compacted),
         [&Change::Usage(ContextUsage {

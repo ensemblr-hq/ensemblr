@@ -49,6 +49,7 @@ pub(super) fn activity() -> SessionActivity {
             interrupt_spares_background: true,
         },
         stale: true,
+        status: None,
     }
 }
 
@@ -139,5 +140,45 @@ fn activity_requests_and_output_use_the_protocol_type_tag() {
         }),
         "type",
         "background_output",
+    );
+}
+
+#[test]
+fn phase_23_statuses_round_trip_and_older_activity_defaults() {
+    use ensemblr_core::failure::{DetailSource, FailureDetail};
+    use ensemblr_protocol::LiveStatus;
+
+    for (status, tag) in [
+        (
+            LiveStatus::Retrying {
+                attempt: Some(2),
+                max_attempts: Some(4),
+                next_at: Some(1000),
+                detail: FailureDetail::new(DetailSource::Provider, "Busy", Some(503)),
+            },
+            "retrying",
+        ),
+        (LiveStatus::Compacting, "compacting"),
+        (LiveStatus::Unresponsive { since: 1000 }, "unresponsive"),
+    ] {
+        round_trip(&status, "status", tag);
+        let view = SessionActivity {
+            status: Some(status),
+            ..activity()
+        };
+        assert_eq!(
+            serde_json::from_value::<SessionActivity>(serde_json::to_value(&view).unwrap())
+                .unwrap(),
+            view
+        );
+    }
+
+    let old = serde_json::to_value(activity()).unwrap();
+    assert!(old.get("status").is_none());
+    assert!(
+        serde_json::from_value::<SessionActivity>(old)
+            .unwrap()
+            .status
+            .is_none()
     );
 }

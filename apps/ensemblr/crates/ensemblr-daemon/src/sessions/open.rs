@@ -263,7 +263,11 @@ async fn begin(
         Err(error) => {
             tracing::warn!(session = %id, harness = harness.word(), %error, "a Harness didn't start");
             feed.set_state(&shared.live.hub, SessionState::Idle);
-            return Err(Failure::HarnessStartFailed { harness });
+            return Err(Failure::HarnessStartFailed {
+                harness,
+                cause: ensemblr_core::failure::StartCause::Unknown,
+                detail: None,
+            });
         }
     };
     if backend.picks_id() {
@@ -493,7 +497,7 @@ async fn resume(
                 .await
                 .map_err(|resumed| {
                     tracing::warn!(harness = harness.word(), %new, %resumed, "a Harness started neither new nor resumed");
-                    Failure::HarnessStartFailed { harness }
+                    Failure::HarnessStartFailed { harness, cause: ensemblr_core::failure::StartCause::Unknown, detail: None, }
                 }),
         },
         Opening::Fresh => backend
@@ -501,7 +505,7 @@ async fn resume(
             .await
             .map_err(|error| {
                 tracing::warn!(harness = harness.word(), %error, "a Harness didn't start");
-                Failure::HarnessStartFailed { harness }
+                Failure::HarnessStartFailed { harness, cause: ensemblr_core::failure::StartCause::Unknown, detail: None, }
             }),
     }
 }
@@ -514,7 +518,11 @@ fn resume_failed(backend: &HarnessBackend, error: &StartError) -> Failure {
         ResumeProblem::Refused
     };
     tracing::warn!(harness = harness.word(), %error, ?reason, "a Harness didn't resume");
-    Failure::ResumeFailed { harness, reason }
+    Failure::ResumeFailed {
+        harness,
+        reason,
+        detail: None,
+    }
 }
 
 /// The model `record`'s Harness is told: its id without the Harness's

@@ -36,6 +36,8 @@ pub enum Readiness {
     /// It offers no model Ensemblr may run: Pi with only Anthropic's
     /// (ADR 0089).
     NoModels,
+    /// Its model list could not be read.
+    ModelsUnreadable,
     /// It didn't answer in time.
     ProbeTimedOut,
 }

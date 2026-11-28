@@ -533,7 +533,14 @@ fn a_rate_limit_fails_the_turn_at_its_result_with_the_last_reset() {
     assert_eq!(
         changes,
         [
-            entry(EntryKind::Failure { failure }, None, None),
+            entry(
+                EntryKind::Failure {
+                    failure,
+                    detail: None,
+                },
+                None,
+                None
+            ),
             Change::State(SessionState::Failed { failure }),
         ]
     );
@@ -581,7 +588,14 @@ fn an_interrupted_turn_ends_with_a_failure_and_idles() {
     assert_eq!(
         run(&mut normalizer, vec![result(false)]),
         [
-            entry(EntryKind::Failure { failure }, None, None),
+            entry(
+                EntryKind::Failure {
+                    failure,
+                    detail: None,
+                },
+                None,
+                None
+            ),
             Change::State(SessionState::Idle)
         ]
     );

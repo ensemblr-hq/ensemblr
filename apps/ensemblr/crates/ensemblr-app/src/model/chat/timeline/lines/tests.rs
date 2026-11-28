@@ -40,6 +40,7 @@ pub(super) fn prompt(seq: u64, turn: u32, checkpoint: bool) -> Row {
                     uuid::Uuid::from_u128(7),
                 )),
                 prompt_id: None,
+                continued_by: None,
             },
         ),
         Vec::new(),
@@ -266,6 +267,7 @@ fn a_long_answer_stays_in_view_when_the_agent_made_calls_and_spoke_again_after_i
                 linked: Vec::new(),
                 checkpoint: None,
                 prompt_id: None,
+                continued_by: None,
             },
         ),
         Vec::new(),
@@ -458,7 +460,19 @@ fn an_answered_request_is_one_line_and_a_denied_call_is_refused() {
 
 #[test]
 fn a_failure_offers_only_its_recoveries_and_a_stop_is_a_notice() {
-    let failed = |seq, failure| row(entry(seq, 1, EntryKind::Failure { failure }), Vec::new());
+    let failed = |seq, failure| {
+        row(
+            entry(
+                seq,
+                1,
+                EntryKind::Failure {
+                    failure,
+                    detail: None,
+                },
+            ),
+            Vec::new(),
+        )
+    };
     let rows = [
         prompt(1, 1, false),
         failed(2, TurnFailure::Crash { exit: Some(1) }),
@@ -709,6 +723,7 @@ fn a_prompts_chips_sit_in_its_words_whatever_its_shape() {
                     linked: Vec::new(),
                     checkpoint: None,
                     prompt_id: None,
+                    continued_by: None,
                 },
             ),
             Vec::new(),

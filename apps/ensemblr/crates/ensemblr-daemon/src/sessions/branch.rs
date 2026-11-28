@@ -251,7 +251,11 @@ pub(super) async fn branch(
                 StartError::BranchUnsupported => Failure::BranchUnsupported { harness },
                 error => {
                     tracing::warn!(%session, harness = harness.word(), %error, "a branch didn't start");
-                    Failure::HarnessStartFailed { harness }
+                    Failure::HarnessStartFailed {
+                        harness,
+                        cause: ensemblr_core::failure::StartCause::Unknown,
+                        detail: None,
+                    }
                 }
             });
         }

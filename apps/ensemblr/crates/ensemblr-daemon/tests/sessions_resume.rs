@@ -165,7 +165,8 @@ async fn a_missing_conversation_fails_resume_and_never_starts_fresh() {
             refused,
             Err(ClientError::Daemon(Failure::ResumeFailed {
                 harness: HarnessId::Fake,
-                reason: ResumeProblem::NotFound
+                reason: ResumeProblem::NotFound,
+                ..
             }))
         ),
         "{refused:?}"

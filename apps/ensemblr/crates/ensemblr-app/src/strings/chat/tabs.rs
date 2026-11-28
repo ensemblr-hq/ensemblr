@@ -129,7 +129,16 @@ pub(crate) fn failed(workspace: &str, failure: TurnFailure) -> String {
         TurnFailure::NotSignedIn => "Isn't signed in",
         TurnFailure::Refusal => "Declined",
         TurnFailure::Interrupted => "Was stopped",
-        TurnFailure::Crash { .. } | TurnFailure::Disconnected | TurnFailure::Other => "Failed",
+        TurnFailure::Crash { .. }
+        | TurnFailure::Disconnected
+        | TurnFailure::Other
+        | TurnFailure::AccountBlocked
+        | TurnFailure::ProviderUnavailable
+        | TurnFailure::InvalidRequest
+        | TurnFailure::ModelUnavailable
+        | TurnFailure::ContextFull
+        | TurnFailure::LimitReached { .. }
+        | TurnFailure::Cancelled { .. } => "Failed",
     };
     format!("{what} in {workspace}")
 }

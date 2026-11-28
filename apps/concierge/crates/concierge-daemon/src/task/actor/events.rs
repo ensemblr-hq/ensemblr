@@ -13,6 +13,8 @@ use super::{Actor, Asking, Conversation};
 use crate::task::record;
 
 impl Actor {
+    /// Folds a Harness event into the current Task and records its visible activity.
+    /// The initial event settles readiness and acquires a lease when needed.
     pub(super) async fn on_event(&mut self, event: ClaudeEvent) {
         let task = self.task.id();
         match event {
@@ -20,9 +22,6 @@ impl Actor {
                 self.turn.started = true;
                 self.subagents.turn_started();
                 self.settle_status();
-                // A turn that started without the lease its message claims,
-                // such as one the server couldn't be reached for, takes one
-                // now.
                 self.ensure_lease();
                 self.on_init(init.mcp_servers).await;
             }
@@ -58,7 +57,10 @@ impl Actor {
                     self.question_resolved(asking.prompt.request, QuestionResolution::Withdrawn);
                 }
             }
-            // Status changes and the rest stay out of the Task's history.
+            ClaudeEvent::Failure(_)
+            | ClaudeEvent::Retry(_)
+            | ClaudeEvent::Compaction(_)
+            | ClaudeEvent::Warning(_) => {}
             other => tracing::trace!(task = %task, event = ?other, "not recorded"),
         }
     }

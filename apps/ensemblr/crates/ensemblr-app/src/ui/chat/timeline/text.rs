@@ -230,7 +230,7 @@ pub(super) fn slot(timeline: WeakEntity<SessionTimeline>) -> DrawSlot {
                     &timeline,
                     cx,
                 )),
-                EntryKind::Notice { notice } => row::goal::draw(seq.0, notice, cx),
+                EntryKind::Notice { notice, .. } => row::goal::draw(seq.0, notice, cx),
                 EntryKind::CommandOutput { markdown, .. } => {
                     Some(row::more_lines::draw(seq, markdown, &timeline, cx))
                 }

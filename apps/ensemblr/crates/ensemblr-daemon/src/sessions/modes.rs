@@ -228,6 +228,7 @@ pub(crate) async fn set(
             modes,
             before: record.modes,
         },
+        detail: None,
     }];
     let waiting = record
         .plan

@@ -109,7 +109,14 @@ const fn failed(failure: TurnFailure) -> &'static str {
         TurnFailure::Billing => "Failed: billing",
         TurnFailure::Interrupted => "Stopped",
         TurnFailure::NotSignedIn => "Failed: not signed in",
-        TurnFailure::Other => "Failed",
+        TurnFailure::Other
+        | TurnFailure::AccountBlocked
+        | TurnFailure::ProviderUnavailable
+        | TurnFailure::InvalidRequest
+        | TurnFailure::ModelUnavailable
+        | TurnFailure::ContextFull
+        | TurnFailure::LimitReached { .. }
+        | TurnFailure::Cancelled { .. } => "Failed",
     }
 }
 

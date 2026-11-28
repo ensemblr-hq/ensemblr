@@ -60,6 +60,7 @@ fn kind(incoming: &Incoming) -> String {
 }
 
 /// The label used to compare an incoming `event` against the test transcript.
+/// Returns the fixture label for a parsed Harness event.
 fn event_kind(event: &Event) -> String {
     match event {
         Event::Init(_) => "init".to_owned(),
@@ -82,6 +83,9 @@ fn event_kind(event: &Event) -> String {
         Event::Question(_) => "question".to_owned(),
         Event::PermissionCancelled(_) => "permission_cancelled".to_owned(),
         Event::RateLimit(_) => "rate_limit".to_owned(),
+        Event::Failure(_) | Event::Retry(_) | Event::Compaction(_) | Event::Warning(_) => {
+            "harness_error".to_owned()
+        }
         Event::Unknown(raw) => format!("unknown:{}", raw["type"].as_str().unwrap_or("?")),
     }
 }

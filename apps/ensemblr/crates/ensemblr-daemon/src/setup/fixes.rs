@@ -189,7 +189,9 @@ pub(super) fn harness(harness: HarnessId, info: Option<&HarnessInfo>, offer: Off
                 url: PI_PROVIDERS.to_owned(),
             }],
         ),
-        Readiness::ProbeTimedOut => failed(HarnessProblem::ProbeTimedOut, Vec::new()),
+        Readiness::ProbeTimedOut | Readiness::ModelsUnreadable => {
+            failed(HarnessProblem::ProbeTimedOut, Vec::new())
+        }
     }
 }
 

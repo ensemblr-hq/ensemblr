@@ -500,6 +500,7 @@ fn a_feed_knows_a_prompt_its_actor_recorded() {
             linked: Vec::new(),
             checkpoint: None,
             prompt_id: Some(id(2)),
+            continued_by: None,
         },
         ..text(1, "")
     };

@@ -20,7 +20,14 @@ fn ending(events: Vec<Event>) -> Vec<Change> {
 
 fn failed(failure: TurnFailure) -> [Change; 2] {
     [
-        entry(EntryKind::Failure { failure }, None, None),
+        entry(
+            EntryKind::Failure {
+                failure,
+                detail: None,
+            },
+            None,
+            None,
+        ),
         Change::State(SessionState::Failed { failure }),
     ]
 }
@@ -155,7 +162,14 @@ fn an_interrupt_seals_the_text_being_written_as_cut_off() {
         changes,
         [
             entry(cut, None, Some(0)),
-            entry(EntryKind::Failure { failure }, None, None),
+            entry(
+                EntryKind::Failure {
+                    failure,
+                    detail: None,
+                },
+                None,
+                None
+            ),
             Change::State(SessionState::Idle),
         ]
     );
@@ -281,7 +295,17 @@ fn a_compaction_is_a_notice_and_a_new_reading() {
     let changes = run(&mut normalizer, vec![Event::Assistant(answer), boundary]);
 
     let notice = SessionNotice::Compacted;
-    assert_eq!(changes[1], entry(EntryKind::Notice { notice }, None, None));
+    assert_eq!(
+        changes[1],
+        entry(
+            EntryKind::Notice {
+                notice,
+                detail: None,
+            },
+            None,
+            None
+        )
+    );
     assert!(
         matches!(&changes[2], Change::Usage(context) if context.used == 19_848),
         "{changes:?}"
@@ -359,7 +383,14 @@ fn a_submitted_plans_turn_ends_with_its_notice_not_a_failure() {
         assert_eq!(
             changes,
             [
-                entry(EntryKind::Notice { notice }, None, None),
+                entry(
+                    EntryKind::Notice {
+                        notice,
+                        detail: None,
+                    },
+                    None,
+                    None
+                ),
                 Change::State(SessionState::Idle),
             ],
             "{completed}"

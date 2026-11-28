@@ -526,7 +526,15 @@ impl Actor {
         self.out.prompt(message, false, started).await;
         if let Err(problem) = checkpoint {
             let notice = SessionNotice::CheckpointFailed { problem };
-            self.out.record(EntryKind::Notice { notice }, None).await;
+            self.out
+                .record(
+                    EntryKind::Notice {
+                        notice,
+                        detail: None,
+                    },
+                    None,
+                )
+                .await;
         }
         if let Err(error) = sent {
             self.out.turn_open = false;
@@ -570,7 +578,15 @@ impl Actor {
                 tracing::info!(session = %self.out.id, %reason, "a Steer went into the queue");
                 self.out.enqueue(&message, prompt_id)?;
                 let notice = SessionNotice::SteerQueued;
-                self.out.record(EntryKind::Notice { notice }, None).await;
+                self.out
+                    .record(
+                        EntryKind::Notice {
+                            notice,
+                            detail: None,
+                        },
+                        None,
+                    )
+                    .await;
                 Ok(Disposition::Queue)
             }
             Err(error) => {
@@ -837,6 +853,7 @@ impl Publisher {
             linked: started.linked,
             checkpoint: started.checkpoint,
             prompt_id: started.prompt_id,
+            continued_by: None,
         };
         self.record(kind, None).await;
         self.unkept.push(self.seq);
@@ -854,6 +871,7 @@ impl Publisher {
                 linked: Vec::new(),
                 checkpoint: None,
                 prompt_id,
+                continued_by: None,
             },
             None,
         )
@@ -951,7 +969,14 @@ impl Publisher {
         self.turn_open = false;
         conversation::turn(&self.shared, self.id, false);
         let failure = TurnFailure::Crash { exit };
-        self.record(EntryKind::Failure { failure }, None).await;
+        self.record(
+            EntryKind::Failure {
+                failure,
+                detail: None,
+            },
+            None,
+        )
+        .await;
         self.feed.end_turn();
         self.feed
             .set_state(&self.shared.live.hub, SessionState::Failed { failure });

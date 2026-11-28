@@ -152,7 +152,7 @@ pub(crate) const BLOCKED: &str =
 /// Retry or Edit prompt on a turn whose prompt the window no longer holds.
 pub(crate) const PROMPT_GONE: &str =
     "That turn's prompt isn't loaded. Scroll up to it and try again.";
-/// The message Continue sends after a rate limit or a billing stop.
+/// The Continue recovery button label.
 pub(crate) const CONTINUE: &str = "Continue";
 
 /// The queue's strip, over its messages.

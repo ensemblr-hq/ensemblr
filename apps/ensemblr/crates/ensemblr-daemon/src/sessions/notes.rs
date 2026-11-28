@@ -37,5 +37,13 @@ pub(crate) fn flush_timeline(shared: &Shared) {
 /// change is (`modes::note`): through its actor while it runs, else after
 /// its last entry, where its next start picks up.
 pub(crate) async fn note(shared: &Arc<Shared>, session: SessionId, notice: SessionNotice) {
-    super::modes::note(shared, session, vec![EntryKind::Notice { notice }]).await;
+    super::modes::note(
+        shared,
+        session,
+        vec![EntryKind::Notice {
+            notice,
+            detail: None,
+        }],
+    )
+    .await;
 }

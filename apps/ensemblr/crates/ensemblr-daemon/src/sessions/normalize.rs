@@ -338,7 +338,13 @@ impl Normalizer {
             return;
         };
         let notice = SessionNotice::Compacted;
-        out.push(entry(EntryKind::Notice { notice }, None));
+        out.push(entry(
+            EntryKind::Notice {
+                notice,
+                detail: None,
+            },
+            None,
+        ));
         if let Some(context) = self.usage.compacted(compaction) {
             out.push(Change::Usage(context));
         }
@@ -388,7 +394,13 @@ impl Normalizer {
             _ => {}
         }
         let state = if let Some(failure) = failure {
-            out.push(entry(EntryKind::Failure { failure }, None));
+            out.push(entry(
+                EntryKind::Failure {
+                    failure,
+                    detail: None,
+                },
+                None,
+            ));
             if interrupted {
                 SessionState::Idle
             } else {
@@ -397,7 +409,13 @@ impl Normalizer {
         } else {
             if submitted {
                 let notice = SessionNotice::PlanSubmitted;
-                out.push(entry(EntryKind::Notice { notice }, None));
+                out.push(entry(
+                    EntryKind::Notice {
+                        notice,
+                        detail: None,
+                    },
+                    None,
+                ));
             }
             SessionState::Idle
         };

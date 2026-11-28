@@ -221,6 +221,18 @@ pub enum Request {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         prompt_id: Option<PromptId>,
     },
+    /// Ends the Harness process so the Session can resume on its next message.
+    RestartHarness {
+        /// The Session.
+        session: SessionId,
+    },
+    /// Sets whether the Session continues at its current rate limit reset.
+    ContinueAtReset {
+        /// The Session.
+        session: SessionId,
+        /// Whether to arm the continue.
+        on: bool,
+    },
     /// Stop the turn a Session runs; its queue is held → `Done`.
     InterruptSession {
         /// The Session.

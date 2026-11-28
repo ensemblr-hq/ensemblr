@@ -143,6 +143,7 @@ fn every_response_reads_back_as_it_was_written() {
                         1,
                         EntryKind::Notice {
                             notice: SessionNotice::Compacted,
+                            detail: None,
                         },
                     )],
                     more: true,
@@ -361,6 +362,9 @@ tag_fn! {
         Failure::ModelOnOtherHarness { .. } => "model_on_other_harness",
         Failure::BranchUnsupported { .. } => "branch_unsupported",
         Failure::BranchPointMissing { .. } => "branch_point_missing",
+        Failure::ChangeRefused { .. } => "change_refused",
+        Failure::HarnessTimedOut { .. } => "harness_timed_out",
+        Failure::NoResetWaiting { .. } => "no_reset_waiting",
         Failure::ResumeFailed { .. } => "resume_failed",
         Failure::TurnRunning => "turn_running",
         Failure::UnknownPrompt { .. } => "unknown_prompt",
@@ -469,6 +473,8 @@ fn every_failure_reads_back_as_it_was_written() {
             Failure::SessionNotRunning { session: session() },
             Failure::HarnessStartFailed {
                 harness: HarnessId::ClaudeCode,
+                cause: ensemblr_core::failure::StartCause::Unknown,
+                detail: None,
             },
             Failure::SessionClosed { session: session() },
             Failure::ModelOnOtherHarness {
@@ -484,7 +490,17 @@ fn every_failure_reads_back_as_it_was_written() {
             Failure::ResumeFailed {
                 harness: HarnessId::ClaudeCode,
                 reason: ResumeProblem::NotFound,
+                detail: None,
             },
+            Failure::ChangeRefused {
+                harness: HarnessId::Codex,
+                setting: ensemblr_protocol::SessionSetting::Model,
+                detail: None,
+            },
+            Failure::HarnessTimedOut {
+                harness: HarnessId::Codex,
+            },
+            Failure::NoResetWaiting { session: session() },
             Failure::TurnRunning,
             Failure::UnknownPrompt {
                 request: "perm-9".to_owned(),
@@ -510,5 +526,73 @@ fn every_failure_reads_back_as_it_was_written() {
         ],
         "code",
         failure_tag,
+    );
+}
+
+#[test]
+fn phase_23_request_failures_keep_their_details_and_read_older_frames() {
+    use ensemblr_core::failure::{DetailSource, FailureDetail, StartCause};
+    use ensemblr_protocol::SessionSetting;
+
+    let detail = FailureDetail::new(DetailSource::Harness, "Rejected", Some(400));
+    for cause in [
+        StartCause::NotSignedIn,
+        StartCause::Directory,
+        StartCause::Program,
+        StartCause::Unready { exit: Some(1) },
+        StartCause::Unknown,
+    ] {
+        let failure = Failure::HarnessStartFailed {
+            harness: HarnessId::Codex,
+            cause,
+            detail: detail.clone(),
+        };
+        round_trip(&failure, "code", "harness_start_failed");
+    }
+
+    round_trip(
+        &Failure::ResumeFailed {
+            harness: HarnessId::Codex,
+            reason: ResumeProblem::NotFound,
+            detail: detail.clone(),
+        },
+        "code",
+        "resume_failed",
+    );
+    for setting in [
+        SessionSetting::Model,
+        SessionSetting::ThinkingLevel,
+        SessionSetting::PermissionMode,
+    ] {
+        round_trip(
+            &Failure::ChangeRefused {
+                harness: HarnessId::Codex,
+                setting,
+                detail: detail.clone(),
+            },
+            "code",
+            "change_refused",
+        );
+    }
+
+    let signed_out = serde_json::to_value(HarnessId::Codex).unwrap();
+    let start = serde_json::json!({"code": "harness_start_failed", "harness": signed_out});
+    assert_eq!(
+        serde_json::from_value::<Failure>(start).unwrap(),
+        Failure::HarnessStartFailed {
+            harness: HarnessId::Codex,
+            cause: StartCause::Unknown,
+            detail: None
+        }
+    );
+    let resume =
+        serde_json::json!({"code": "resume_failed", "harness": signed_out, "reason": "refused"});
+    assert_eq!(
+        serde_json::from_value::<Failure>(resume).unwrap(),
+        Failure::ResumeFailed {
+            harness: HarnessId::Codex,
+            reason: ResumeProblem::Refused,
+            detail: None
+        }
     );
 }

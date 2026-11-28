@@ -68,6 +68,14 @@ pub enum Event {
     Partial(PartialMessage),
     /// The end of a turn.
     Result(TurnResult),
+    /// Why the turn is failing, as classified by the driver before its result.
+    Failure(HarnessFailure),
+    /// The Harness is retrying a request by itself.
+    Retry(Retry),
+    /// A compaction started, failed or was cancelled.
+    Compaction(CompactionPhase),
+    /// A warning that does not fail the turn.
+    Warning(HarnessWarning),
     /// What a local slash command such as `/mcp` or `/context` printed.
     /// Claude Code runs those itself, without the model, and answers them
     /// with this and a [`TurnResult`] whose `local_command` names the
@@ -101,6 +109,117 @@ pub enum Event {
     /// control request the session turned down for Claude Code arrives
     /// here too, for the record.
     Unknown(Value),
+}
+
+/// Why a turn is failing.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HarnessFailure {
+    /// The driver’s classification.
+    pub kind: FailureKind,
+    /// The original error text, if reported.
+    pub text: Option<String>,
+    /// The HTTP status, if reported.
+    pub http_status: Option<u16>,
+}
+
+/// A failed turn’s driver classification.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FailureKind {
+    /// The Harness has no eligible sign-in.
+    NotSignedIn,
+    /// The account cannot make the request.
+    AccountBlocked,
+    /// The account cannot pay for the request.
+    Billing,
+    /// The provider’s rate limit was reached.
+    RateLimit,
+    /// The provider could not serve the request.
+    ProviderUnavailable,
+    /// The provider connection was lost.
+    Disconnected,
+    /// The provider rejected the request.
+    InvalidRequest,
+    /// The chosen model could not be used.
+    ModelUnavailable,
+    /// The request no longer fits the context window.
+    ContextFull,
+    /// The turn reached a run or output limit.
+    Limit(LimitKind),
+    /// The model refused.
+    Refusal,
+    /// The Harness or a hook stopped the turn.
+    Cancelled {
+        /// Whether a hook stopped the turn.
+        by_hook: bool,
+    },
+    /// The failure has no more specific classification.
+    Other,
+}
+
+/// The limit that ended a turn.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LimitKind {
+    /// Output tokens.
+    Output,
+    /// Turns.
+    Turns,
+    /// Spend.
+    Spend,
+    /// Attempts.
+    Attempts,
+}
+
+/// A retry initiated by the Harness.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Retry {
+    /// The current attempt, if reported.
+    pub attempt: Option<u32>,
+    /// The maximum attempts, if reported.
+    pub max_attempts: Option<u32>,
+    /// Milliseconds until the next attempt, if reported.
+    pub delay_ms: Option<u64>,
+    /// The original error text, if reported.
+    pub text: Option<String>,
+    /// The HTTP status, if reported.
+    pub http_status: Option<u16>,
+}
+
+/// The start or unsuccessful end of a compaction.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CompactionPhase {
+    /// Compaction started.
+    Started,
+    /// Compaction failed.
+    Failed {
+        /// The original error text, if reported.
+        text: Option<String>,
+    },
+    /// Compaction was cancelled.
+    Cancelled,
+}
+
+/// A warning that did not fail the turn.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HarnessWarning {
+    /// What produced the warning.
+    pub source: HarnessWarningSource,
+    /// The name reported by the source, if available.
+    pub name: Option<String>,
+    /// The original warning text.
+    pub text: String,
+}
+
+/// What produced a warning in the Harness.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HarnessWarningSource {
+    /// A hook.
+    Hook,
+    /// An extension.
+    Extension,
+    /// Harness configuration.
+    Config,
+    /// The Harness itself.
+    Harness,
 }
 
 impl Event {

@@ -133,6 +133,7 @@ pub(crate) fn prompt(seq: u64, turn: u32, text: &str) -> Row {
             linked: Vec::new(),
             checkpoint: None,
             prompt_id: None,
+            continued_by: None,
         },
     ))
 }
@@ -159,6 +160,7 @@ pub(crate) fn shell_prompt(seq: u64, turn: u32, command: &str) -> Row {
             linked: Vec::new(),
             checkpoint: None,
             prompt_id: None,
+            continued_by: None,
         },
     ))
 }
@@ -326,6 +328,7 @@ fn lights_prompt(seq: u64) -> Row {
             linked: Vec::new(),
             checkpoint: None,
             prompt_id: None,
+            continued_by: None,
         },
     ))
 }
@@ -525,6 +528,7 @@ fn follow_up_rows() -> Vec<Row> {
             1,
             EntryKind::Notice {
                 notice: SessionNotice::Compacted,
+                detail: None,
             },
         )),
         alone(entry(
@@ -538,6 +542,7 @@ fn follow_up_rows() -> Vec<Row> {
                 linked: Vec::new(),
                 checkpoint: None,
                 prompt_id: None,
+                continued_by: None,
             },
         )),
         text(
@@ -676,7 +681,14 @@ pub(crate) fn live(cx: &mut App) -> Vec<LiveView> {
 }
 pub(crate) fn failures() -> Vec<Row> {
     let failure = |seq: u64, turn: u32, failure: TurnFailure| {
-        alone(entry(seq, turn, EntryKind::Failure { failure }))
+        alone(entry(
+            seq,
+            turn,
+            EntryKind::Failure {
+                failure,
+                detail: None,
+            },
+        ))
     };
     vec![
         prompt(1, 1, "Bench the switch time with 50 workspaces open."),
@@ -823,6 +835,7 @@ pub(crate) fn clamped() -> Vec<Row> {
                 linked: Vec::new(),
                 checkpoint: None,
                 prompt_id: None,
+                continued_by: None,
             },
         )),
         text(

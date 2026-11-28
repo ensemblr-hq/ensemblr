@@ -550,7 +550,7 @@ fn entry_line(entry: &TimelineEntry) -> String {
             format!("asks to run {tool}: `ensemblr session approve <SESSION> {request}`")
         }
         EntryKind::QuestionAsked { request, .. } => format!("asks Questions ({request})"),
-        EntryKind::Failure { failure } => format!("failed: {failure:?}"),
+        EntryKind::Failure { failure, .. } => format!("failed: {failure:?}"),
         other => other.code().replace('_', " "),
     };
     let first = said.lines().next().unwrap_or_default();
@@ -723,6 +723,7 @@ mod tests {
             parent_call: None,
             kind: EntryKind::Failure {
                 failure: ensemblr_core::timeline::TurnFailure::Interrupted,
+                detail: None,
             },
         };
 

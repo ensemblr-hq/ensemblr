@@ -71,6 +71,7 @@ async fn turn_failures_become_codes() {
 
     let Some(EntryKind::Failure {
         failure: failure @ TurnFailure::RateLimit { .. },
+        ..
     }) = last(&limited_entries)
     else {
         panic!("{limited_entries:#?}");
@@ -80,7 +81,10 @@ async fn turn_failures_become_codes() {
     assert_eq!(crashed, SessionState::Failed { failure });
     assert_eq!(
         last(&crashed_entries),
-        Some(&EntryKind::Failure { failure })
+        Some(&EntryKind::Failure {
+            failure,
+            detail: None
+        })
     );
     // The limit came after the turn read a file: it reads as the answer.
     assert_eq!(answered, SessionState::Idle);
@@ -139,7 +143,13 @@ async fn an_interrupt_leaves_the_answer_cut_off_then_interrupted() {
         "{cut:?} after {written:?}"
     );
     let failure = TurnFailure::Interrupted;
-    assert_eq!(interrupted.kind, EntryKind::Failure { failure });
+    assert_eq!(
+        interrupted.kind,
+        EntryKind::Failure {
+            failure,
+            detail: None,
+        }
+    );
     drop((subscription, summaries, world.client));
     world.daemon.shutdown().await;
 }

@@ -73,7 +73,14 @@ pub(crate) const fn recoveries(failure: TurnFailure) -> &'static [Recovery] {
         TurnFailure::Crash { .. }
         | TurnFailure::Disconnected
         | TurnFailure::NotSignedIn
-        | TurnFailure::Other => &[Recovery::Retry],
+        | TurnFailure::Other
+        | TurnFailure::AccountBlocked
+        | TurnFailure::ProviderUnavailable
+        | TurnFailure::InvalidRequest
+        | TurnFailure::ModelUnavailable
+        | TurnFailure::ContextFull
+        | TurnFailure::LimitReached { .. }
+        | TurnFailure::Cancelled { .. } => &[Recovery::Retry],
         TurnFailure::Interrupted => &[],
     }
 }

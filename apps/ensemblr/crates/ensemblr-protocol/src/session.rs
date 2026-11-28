@@ -8,6 +8,7 @@ use std::path::PathBuf;
 use ensemblr_core::connector::{
     ConnectorKind, ConnectorLock, ConnectorSetting, ConnectorSource, ConnectorStatus,
 };
+use ensemblr_core::failure::{ContinueBy, FailureDetail, StartCause};
 use ensemblr_core::message::{Message, PromptId};
 use ensemblr_core::modes::SessionModes;
 use ensemblr_core::permission::{AskReason, PermissionMode};
@@ -18,6 +19,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::activity::{ActivityBrief, SessionActivity};
+
+use crate::failure::ResumeProblem;
 
 /// The longest [`SessionSummary::last_line`], in characters.
 pub const LAST_LINE_MAX: usize = 120;
@@ -83,6 +86,47 @@ pub struct SessionSummary {
     /// Marks for the Session's goal and background work.
     #[serde(default)]
     pub activity: ActivityBrief,
+    /// Why its Harness did not start or resume. Live state.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub problem: Option<SessionProblem>,
+    /// The Continue at reset armed for this Session. Live state.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub continue_at: Option<ContinueAt>,
+}
+
+/// A Continue at reset armed on a Session.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ContinueAt {
+    /// When it sends, in milliseconds since the Unix epoch.
+    pub at: i64,
+    /// Who armed it.
+    pub by: ContinueBy,
+}
+
+/// Why a Session's Harness did not start or resume.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SessionProblem {
+    /// Which operation failed and why.
+    pub kind: ProblemKind,
+    /// The Harness’s detail about the failure, when available.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub detail: Option<FailureDetail>,
+}
+
+/// The code for a Session's start or resume problem.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "code", rename_all = "snake_case")]
+pub enum ProblemKind {
+    /// The Harness did not start.
+    StartFailed {
+        /// Why it did not start.
+        cause: StartCause,
+    },
+    /// The Harness did not resume.
+    ResumeFailed {
+        /// Why it did not resume.
+        reason: ResumeProblem,
+    },
 }
 
 impl SessionSummary {
@@ -114,6 +158,8 @@ impl SessionSummary {
             parent: None,
             worktree: None,
             activity: ActivityBrief::EMPTY,
+            problem: None,
+            continue_at: None,
         }
     }
 

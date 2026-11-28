@@ -70,6 +70,9 @@ pub(crate) fn refused(failure: &Failure) -> String {
         | Failure::Unsupported
         | Failure::UnknownSubscription
         | Failure::Internal
+        | Failure::ChangeRefused { .. }
+        | Failure::HarnessTimedOut { .. }
+        | Failure::NoResetWaiting { .. }
         | Failure::UnknownProject { .. }
         | Failure::UnknownWorkspace { .. }
         | Failure::WorkspaceBusy { .. }
@@ -353,7 +356,7 @@ fn session(failure: &Failure) -> String {
             format!("{} isn't available.", harness(*which))
         }
         Failure::SessionNotRunning { .. } => "That chat isn't running.".to_owned(),
-        Failure::HarnessStartFailed { harness: which } => {
+        Failure::HarnessStartFailed { harness: which, .. } => {
             format!("{} didn't start.", harness(*which))
         }
         Failure::ModelOnOtherHarness {

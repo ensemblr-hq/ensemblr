@@ -17,6 +17,9 @@ use serde_json::Value;
 
 use crate::attachment::Attachment;
 use crate::checkpoint::{CheckpointProblem, TurnId};
+use crate::failure::{
+    CancelledBy, ConnectorTrouble, ContinueBy, FailureDetail, Limit, WarningSource,
+};
 use crate::message::{PromptId, Token};
 use crate::modes::SessionModes;
 use crate::permission::{ApprovalAnswer, AskReason, RefuseReason};
@@ -73,6 +76,9 @@ pub enum EntryKind {
         /// older client, the CLI, an agent) and before r12.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         prompt_id: Option<PromptId>,
+        /// Who armed the Continue at reset that sent it, if any.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        continued_by: Option<ContinueBy>,
     },
     /// A finished block of the answer.
     Text {
@@ -226,11 +232,17 @@ pub enum EntryKind {
     Notice {
         /// What.
         notice: SessionNotice,
+        /// The Harness’s detail about the notice, when available.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        detail: Option<FailureDetail>,
     },
     /// The turn failed, or was interrupted.
     Failure {
         /// Why.
         failure: TurnFailure,
+        /// The Harness’s detail about the failure, when available.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        detail: Option<FailureDetail>,
     },
 }
 
@@ -317,6 +329,23 @@ pub enum SessionNotice {
         /// entry recorded before it was kept reads both off.
         #[serde(default)]
         before: SessionModes,
+    },
+    /// The Harness could not compact the conversation.
+    CompactionFailed,
+    /// A Connector failed to start or needs sign-in.
+    ConnectorDown {
+        /// Which Connector.
+        name: String,
+        /// Why the Connector is down.
+        trouble: ConnectorTrouble,
+    },
+    /// The Harness reported a warning that did not fail the turn.
+    HarnessWarning {
+        /// What produced the warning.
+        source: WarningSource,
+        /// The name reported by the source, when available.
+        #[serde(default)]
+        name: Option<String>,
     },
 }
 
@@ -425,6 +454,26 @@ pub enum TurnFailure {
     NotSignedIn,
     /// Something else.
     Other,
+    /// The account cannot make the request.
+    AccountBlocked,
+    /// The provider could not serve the request.
+    ProviderUnavailable,
+    /// The provider rejected the request.
+    InvalidRequest,
+    /// The chosen model could not be used.
+    ModelUnavailable,
+    /// The prompt no longer fits the context window.
+    ContextFull,
+    /// The turn reached a run or output limit.
+    LimitReached {
+        /// Which limit it reached.
+        limit: Limit,
+    },
+    /// The Harness or a hook stopped the turn.
+    Cancelled {
+        /// What stopped it.
+        by: CancelledBy,
+    },
 }
 
 #[cfg(test)]
@@ -442,6 +491,7 @@ mod tests {
             parent_call: Some("call-2".to_owned()),
             kind: EntryKind::Failure {
                 failure: TurnFailure::Crash { exit: Some(101) },
+                detail: None,
             },
         };
 
@@ -476,6 +526,130 @@ mod tests {
                 text: "Done.".to_owned(),
                 incomplete: false
             }
+        );
+    }
+}
+
+#[cfg(test)]
+mod phase_23_tests {
+    use serde_json::json;
+
+    use super::{
+        CancelledBy, ConnectorTrouble, ContinueBy, EntryKind, FailureDetail, Limit, SessionNotice,
+        TimelineEntry, TurnFailure, WarningSource,
+    };
+    use crate::failure::DetailSource;
+
+    #[test]
+    fn turn_failure_codes_round_trip_with_their_details() {
+        let detail = FailureDetail::new(DetailSource::Provider, "Busy", Some(503)).map(|detail| {
+            FailureDetail {
+                cut: true,
+                ..detail
+            }
+        });
+        for failure in [
+            TurnFailure::AccountBlocked,
+            TurnFailure::ProviderUnavailable,
+            TurnFailure::InvalidRequest,
+            TurnFailure::ModelUnavailable,
+            TurnFailure::ContextFull,
+            TurnFailure::LimitReached {
+                limit: Limit::Output,
+            },
+            TurnFailure::LimitReached {
+                limit: Limit::Turns,
+            },
+            TurnFailure::LimitReached {
+                limit: Limit::Spend,
+            },
+            TurnFailure::LimitReached {
+                limit: Limit::Attempts,
+            },
+            TurnFailure::Cancelled {
+                by: CancelledBy::Harness,
+            },
+            TurnFailure::Cancelled {
+                by: CancelledBy::Hook,
+            },
+        ] {
+            let entry = EntryKind::Failure {
+                failure,
+                detail: detail.clone(),
+            };
+            let value = serde_json::to_value(&entry).unwrap();
+            assert_eq!(serde_json::from_value::<EntryKind>(value).unwrap(), entry);
+        }
+    }
+
+    #[test]
+    fn notice_codes_round_trip_with_their_details() {
+        let warnings = [
+            WarningSource::Hook,
+            WarningSource::Extension,
+            WarningSource::Config,
+            WarningSource::Harness,
+        ]
+        .into_iter()
+        .map(|source| SessionNotice::HarnessWarning {
+            source,
+            name: Some("Check".to_owned()),
+        });
+        let connector = [ConnectorTrouble::Failed, ConnectorTrouble::NeedsSignIn]
+            .into_iter()
+            .map(|trouble| SessionNotice::ConnectorDown {
+                name: "Calendar".to_owned(),
+                trouble,
+            });
+        let detail = FailureDetail::new(DetailSource::Harness, "Failed", None);
+        for notice in std::iter::once(SessionNotice::CompactionFailed)
+            .chain(warnings)
+            .chain(connector)
+        {
+            let entry = EntryKind::Notice {
+                notice,
+                detail: detail.clone(),
+            };
+            let value = serde_json::to_value(&entry).unwrap();
+            assert_eq!(serde_json::from_value::<EntryKind>(value).unwrap(), entry);
+        }
+    }
+
+    #[test]
+    fn old_timeline_entries_default_new_fields_and_continues_round_trip() {
+        let value = json!({
+            "seq": 1, "turn": 1, "at": 0, "parent_call": null,
+            "kind": {"type": "user_prompt", "text": "Continue"},
+        });
+        let old = serde_json::from_value::<TimelineEntry>(value.clone()).unwrap();
+        assert!(matches!(
+            old.kind,
+            EntryKind::UserPrompt {
+                continued_by: None,
+                ..
+            }
+        ));
+        for by in [ContinueBy::User, ContinueBy::Afk] {
+            let mut value = value.clone();
+            value["kind"]["continued_by"] = serde_json::to_value(by).unwrap();
+            let current = serde_json::from_value::<TimelineEntry>(value).unwrap();
+            assert!(
+                matches!(current.kind, EntryKind::UserPrompt { continued_by: Some(sender), .. } if sender == by)
+            );
+            let encoded = serde_json::to_value(&current).unwrap();
+            assert_eq!(
+                serde_json::from_value::<TimelineEntry>(encoded).unwrap(),
+                current
+            );
+        }
+
+        let old_notice = json!({"type":"notice", "notice":{"code":"compacted"}});
+        assert_eq!(
+            serde_json::from_value::<EntryKind>(old_notice).unwrap(),
+            EntryKind::Notice {
+                notice: SessionNotice::Compacted,
+                detail: None
+            },
         );
     }
 }

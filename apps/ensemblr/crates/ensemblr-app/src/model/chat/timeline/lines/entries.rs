@@ -183,11 +183,12 @@ pub(super) fn lines(
         | EntryKind::Notice { .. } => activity_lines(entry, facts, sent),
         EntryKind::Failure {
             failure: TurnFailure::Interrupted,
+            ..
         } => line(Entry::Notice(Notice {
             text: words::YOU_STOPPED.into(),
             action: None,
         })),
-        EntryKind::Failure { failure } => line(failed(*failure, facts)),
+        EntryKind::Failure { failure, .. } => line(failed(*failure, facts)),
         EntryKind::ToolResult { .. }
         | EntryKind::SubagentEnded { .. }
         | EntryKind::ApprovalWithdrawn { .. }
@@ -229,10 +230,10 @@ fn activity_lines(entry: &TimelineEntry, facts: &Facts<'_>, sent: Option<&str>) 
                 ]
             }
         }
-        EntryKind::Notice { notice } if words::goal_notice(notice).is_some() => {
+        EntryKind::Notice { notice, .. } if words::goal_notice(notice).is_some() => {
             vec![Line::new(Source::Entry(seq).id(format!("goal-{key}")), Entry::Slot).as_compact()]
         }
-        EntryKind::Notice { notice } => vec![Line::new(
+        EntryKind::Notice { notice, .. } => vec![Line::new(
             Source::Entry(seq).id(key),
             Entry::Notice(Notice {
                 text: words::notice(notice).into(),

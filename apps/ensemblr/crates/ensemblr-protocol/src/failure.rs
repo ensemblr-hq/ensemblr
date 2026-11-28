@@ -4,6 +4,7 @@
 
 use std::path::PathBuf;
 
+use ensemblr_core::failure::{FailureDetail, StartCause};
 use ensemblr_core::timeline::TimelineSeq;
 use ensemblr_core::worktree::MergeRefusal;
 use ensemblr_core::{
@@ -96,6 +97,18 @@ pub enum ResumeProblem {
     /// The Harness wouldn't resume it, for another reason; the daemon's
     /// log says which.
     Refused,
+}
+
+/// A Session setting the Harness can refuse to change.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SessionSetting {
+    /// The model.
+    Model,
+    /// The Thinking level.
+    ThinkingLevel,
+    /// The Permission mode.
+    PermissionMode,
 }
 
 /// What was wrong with the replies to Questions.
@@ -368,6 +381,12 @@ pub enum Failure {
     HarnessStartFailed {
         /// The Harness.
         harness: HarnessId,
+        /// Why it did not start.
+        #[serde(default)]
+        cause: StartCause,
+        /// The Harness’s detail about the failure, when available.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        detail: Option<FailureDetail>,
     },
     /// The Session was closed.
     #[error("Session {session} is closed")]
@@ -404,6 +423,32 @@ pub enum Failure {
         harness: HarnessId,
         /// Why.
         reason: ResumeProblem,
+        /// The Harness’s detail about the refusal, when available.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        detail: Option<FailureDetail>,
+    },
+    /// The Harness refused a change to one of the Session's settings.
+    #[error("{} refused the {setting:?} change", harness.word())]
+    ChangeRefused {
+        /// The Harness.
+        harness: HarnessId,
+        /// The setting that was refused.
+        setting: SessionSetting,
+        /// The Harness’s detail about the refusal, when available.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        detail: Option<FailureDetail>,
+    },
+    /// The Harness didn't answer a control request in time.
+    #[error("{} didn't answer in time", harness.word())]
+    HarnessTimedOut {
+        /// The Harness.
+        harness: HarnessId,
+    },
+    /// No turn of the Session waits on a rate limit with a known reset.
+    #[error("Session {session} has no rate limit with a known reset waiting")]
+    NoResetWaiting {
+        /// The Session.
+        session: SessionId,
     },
     /// A turn runs, and the Workspace blocks follow-ups (spec 8).
     #[error("a turn runs")]

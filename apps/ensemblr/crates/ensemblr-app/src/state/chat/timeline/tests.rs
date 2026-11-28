@@ -47,6 +47,7 @@ pub(crate) fn prompt(seq: u64, words: &str) -> TimelineEntry {
             linked: Vec::new(),
             checkpoint: None,
             prompt_id: None,
+            continued_by: None,
         },
         ..text(seq, "")
     }
@@ -637,6 +638,7 @@ fn a_steered_message_never_stands_in_for_the_prompt_that_started_its_turn(cx: &m
             linked: Vec::new(),
             checkpoint: None,
             prompt_id: None,
+            continued_by: None,
         },
         ..text(40, "")
     };

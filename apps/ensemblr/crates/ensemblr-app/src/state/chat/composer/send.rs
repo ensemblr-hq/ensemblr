@@ -226,7 +226,7 @@ impl ComposerState {
             .and_then(|timeline| timeline.read(cx).prompt(turn));
         match (recovery, prompt) {
             (Recovery::Continue, _) if !self.sending => {
-                let carry_on = Message::text(words::CONTINUE);
+                let carry_on = Message::text(ensemblr_core::failure::CONTINUE_MESSAGE);
                 self.send_to(session, carry_on, (SendHow::Auto, None), cx);
             }
             (Recovery::Retry, Some(prompt)) if !self.sending => {

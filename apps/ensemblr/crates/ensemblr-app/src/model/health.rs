@@ -108,7 +108,7 @@ pub(crate) const fn harness(info: &HarnessInfo) -> Phrase {
         Readiness::VersionUnreadable => Problem::VersionUnreadable,
         Readiness::NotSignedIn => Problem::NotSignedIn,
         Readiness::NoModels => Problem::NoModels,
-        Readiness::ProbeTimedOut => Problem::TimedOut,
+        Readiness::ProbeTimedOut | Readiness::ModelsUnreadable => Problem::TimedOut,
     };
     Phrase::Harness(info.harness, problem)
 }

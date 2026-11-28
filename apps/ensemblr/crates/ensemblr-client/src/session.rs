@@ -134,6 +134,28 @@ impl Client {
             .await
     }
 
+    /// Ends the Harness for `session` and returns its updated summary.
+    ///
+    /// # Errors
+    ///
+    /// Returns a client error if the request fails.
+    pub async fn restart_harness(&self, session: SessionId) -> Result<SessionSummary, ClientError> {
+        self.session(Request::RestartHarness { session }).await
+    }
+
+    /// Sets Continue at reset to `on` for `session` and returns its updated summary.
+    ///
+    /// # Errors
+    ///
+    /// Returns a client error if the request fails.
+    pub async fn continue_at_reset(
+        &self,
+        session: SessionId,
+        on: bool,
+    ) -> Result<SessionSummary, ClientError> {
+        self.session(Request::ContinueAtReset { session, on }).await
+    }
+
     /// Stops the turn a Session runs.
     ///
     /// # Errors

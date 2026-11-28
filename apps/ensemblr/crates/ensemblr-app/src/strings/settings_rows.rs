@@ -492,7 +492,7 @@ pub(crate) mod harnesses {
             Readiness::VersionUnreadable => "Version unreadable",
             Readiness::NotSignedIn => "Not signed in",
             Readiness::NoModels => "No models",
-            Readiness::ProbeTimedOut => "Didn't answer",
+            Readiness::ProbeTimedOut | Readiness::ModelsUnreadable => "Didn't answer",
         }
     }
 }

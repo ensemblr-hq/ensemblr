@@ -131,6 +131,7 @@ impl Altered {
             parent,
             worktree,
             activity,
+            ..
         } = after;
         if (
             id, workspace, harness, model, thinking, name, state, unread, queued,

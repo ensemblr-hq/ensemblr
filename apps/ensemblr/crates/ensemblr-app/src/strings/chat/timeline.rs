@@ -121,7 +121,10 @@ pub(crate) const fn notice(notice: &SessionNotice) -> &'static str {
         | SessionNotice::GoalCleared
         | SessionNotice::GoalReached
         | SessionNotice::GoalPaused
-        | SessionNotice::GoalResumed => "",
+        | SessionNotice::GoalResumed
+        | SessionNotice::CompactionFailed
+        | SessionNotice::ConnectorDown { .. }
+        | SessionNotice::HarnessWarning { .. } => "",
         SessionNotice::SteerQueued => "Your message waits in the queue: the turn couldn't take it",
         SessionNotice::PlanSubmitted => "Plan submitted for your review",
         SessionNotice::CheckpointFailed { .. } => {
@@ -228,7 +231,14 @@ pub(crate) fn failure(failure: TurnFailure, agent: Option<HarnessId>) -> String 
         TurnFailure::Disconnected => format!("{agent} lost its connection to the provider."),
         TurnFailure::NotSignedIn => format!("{agent} isn't signed in."),
         TurnFailure::Interrupted => YOU_STOPPED.to_owned(),
-        TurnFailure::Other => "The turn failed.".to_owned(),
+        TurnFailure::Other
+        | TurnFailure::AccountBlocked
+        | TurnFailure::ProviderUnavailable
+        | TurnFailure::InvalidRequest
+        | TurnFailure::ModelUnavailable
+        | TurnFailure::ContextFull
+        | TurnFailure::LimitReached { .. }
+        | TurnFailure::Cancelled { .. } => "The turn failed.".to_owned(),
     }
 }
 
@@ -247,9 +257,16 @@ pub(crate) fn failure_next(
         }
         TurnFailure::Billing => plain("Check the plan and billing, then continue."),
         TurnFailure::Refusal => plain("Change the prompt and send it again."),
-        TurnFailure::Crash { .. } | TurnFailure::Disconnected | TurnFailure::Other => {
-            plain("Retry sends the prompt again.")
-        }
+        TurnFailure::Crash { .. }
+        | TurnFailure::Disconnected
+        | TurnFailure::Other
+        | TurnFailure::AccountBlocked
+        | TurnFailure::ProviderUnavailable
+        | TurnFailure::InvalidRequest
+        | TurnFailure::ModelUnavailable
+        | TurnFailure::ContextFull
+        | TurnFailure::LimitReached { .. }
+        | TurnFailure::Cancelled { .. } => plain("Retry sends the prompt again."),
         TurnFailure::NotSignedIn => match agent {
             Some(HarnessId::Pi) => plain("Run pi in a terminal, type /login, then retry."),
             _ => match agent.and_then(sign_in) {
@@ -280,7 +297,7 @@ const fn sign_in(agent: HarnessId) -> Option<&'static str> {
 /// A recovery's button.
 pub(crate) const fn recovery(recovery: Recovery) -> &'static str {
     match recovery {
-        Recovery::Continue => "Continue",
+        Recovery::Continue => super::composer::CONTINUE,
         Recovery::Retry => "Retry",
         Recovery::EditPrompt => "Edit prompt",
         Recovery::ChangePermissionMode => "Change permission mode",
