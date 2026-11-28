@@ -10,7 +10,8 @@ use std::time::Duration;
 
 use ensemblr_client::{
     ClientError, Failure, LiveStatus, NewSession, ProblemKind, ResumeProblem, SessionChange,
-    SessionEvent, SessionSetting, SessionState, SessionSubscription,
+    SessionEvent, SessionSetting, SessionState, SessionSubscription, WorkspacesEvent,
+    WorkspacesSubscription,
 };
 use ensemblr_core::message::Message;
 use ensemblr_core::modes::SessionModes;
@@ -427,7 +428,7 @@ async fn assert_recovers(world: &World, session: SessionId) {
     );
 }
 
-/// A quiet Harness reports Not responding after three minutes and clears it on output.
+/// A quiet Harness reports the same silence through activity and summaries, then clears both.
 #[tokio::test]
 async fn silence_reports_not_responding_until_the_harness_speaks() {
     let world = world().await;
@@ -436,6 +437,7 @@ async fn silence_reports_not_responding_until_the_harness_speaks() {
         .open_session(request(&world, "unresponsive", None))
         .await
         .unwrap();
+    let mut summaries = world.client.subscribe_workspaces().await.unwrap();
     let mut feed = world.client.subscribe_session(summary.id).await.unwrap();
     world.client.send_message(summary.id, "go").await.unwrap();
     world
@@ -455,9 +457,36 @@ async fn silence_reports_not_responding_until_the_harness_speaks() {
         |status| matches!(status, Some(LiveStatus::Unresponsive { since }) if *since > 0),
     )
     .await;
+    let view = world.client.subscribe_session(summary.id).await.unwrap();
+    let Some(LiveStatus::Unresponsive { since }) = view.view().detail.activity.status else {
+        panic!("the Harness is still silent");
+    };
+    silence_summary_until(&mut summaries, summary.id, Some(since)).await;
     jump(Duration::from_secs(10)).await;
+    silence_summary_until(&mut summaries, summary.id, None).await;
     assert_recovers(&world, summary.id).await;
     world.shutdown().await;
+}
+
+/// Waits for the summaries feed to report `since` for `session`.
+async fn silence_summary_until(
+    summaries: &mut WorkspacesSubscription,
+    session: SessionId,
+    since: Option<i64>,
+) {
+    timeout(PATIENCE, async {
+        loop {
+            if let WorkspacesEvent::SessionsChanged(changed) = summaries.next().await.unwrap()
+                && changed
+                    .iter()
+                    .any(|summary| summary.id == session && summary.unresponsive_since == since)
+            {
+                return;
+            }
+        }
+    })
+    .await
+    .unwrap();
 }
 
 /// Advances the daemon's monotonic clock by `elapsed`, then lets it run

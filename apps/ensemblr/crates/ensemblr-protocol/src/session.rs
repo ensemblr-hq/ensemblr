@@ -92,6 +92,10 @@ pub struct SessionSummary {
     /// The Continue at reset armed for this Session. Live state.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub continue_at: Option<ContinueAt>,
+    /// When the Harness last spoke, in Unix milliseconds, while the turn
+    /// is Not responding. Absent outside that live status.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unresponsive_since: Option<i64>,
 }
 
 /// A Continue at reset armed on a Session.
@@ -160,6 +164,7 @@ impl SessionSummary {
             activity: ActivityBrief::EMPTY,
             problem: None,
             continue_at: None,
+            unresponsive_since: None,
         }
     }
 

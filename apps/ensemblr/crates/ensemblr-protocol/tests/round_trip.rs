@@ -513,3 +513,26 @@ fn phase_23_session_problem_and_continue_round_trip_and_default_for_older_summar
         );
     }
 }
+
+/// Older summaries omit the timestamp, and a live silence preserves it.
+#[test]
+fn session_summary_round_trips_unresponsive_since() {
+    let summary = session_summary(SessionState::Running);
+    let value = serde_json::to_value(&summary).unwrap();
+    assert!(value.get("unresponsive_since").is_none());
+    assert_eq!(
+        serde_json::from_value::<SessionSummary>(value).unwrap(),
+        summary
+    );
+
+    let silent = SessionSummary {
+        unresponsive_since: Some(123_456),
+        ..summary
+    };
+    let value = serde_json::to_value(&silent).unwrap();
+    assert_eq!(value["unresponsive_since"], 123_456);
+    assert_eq!(
+        serde_json::from_value::<SessionSummary>(value).unwrap(),
+        silent
+    );
+}
