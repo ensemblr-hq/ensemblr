@@ -327,6 +327,8 @@ struct Turn {
     /// Claude took a message, by its turn's `Init` or a replay, and the
     /// turn's result hasn't arrived yet.
     started: bool,
+    /// When a failed Result last settled, while no later message has been written.
+    failed_result_at: Option<Instant>,
     /// A client interrupted it, so its end is an interruption.
     interrupting: bool,
     /// When `claude` is stopped if the interrupted turn hasn't ended by

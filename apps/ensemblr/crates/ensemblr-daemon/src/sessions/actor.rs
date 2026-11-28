@@ -394,16 +394,8 @@ impl Actor {
                 self.brief(&text).await;
                 let _gone = done.send(Ok(()));
             }
-            Command::Retire { done } => {
-                let stopped = self.interrupt().await;
-                self.retiring = stopped.is_ok();
-                let _gone = done.send(stopped);
-            }
-            Command::CloseWhenIdle { done } => {
-                self.gate.closing = true;
-                self.out.disarm_reset();
-                self.publish_gate();
-                let _gone = done.send(false);
+            command @ (Command::Retire { .. } | Command::CloseWhenIdle { .. }) => {
+                self.ending_command(command).await;
             }
             Command::Ask {
                 request,

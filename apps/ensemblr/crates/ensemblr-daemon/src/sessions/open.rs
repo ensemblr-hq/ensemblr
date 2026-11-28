@@ -12,7 +12,7 @@ use ensemblr_core::config::spec::SettingId;
 use ensemblr_core::control::{Delegation, Lineage};
 use ensemblr_core::events::WorkspaceEvent;
 use ensemblr_core::failure::{DetailSource, FailureDetail, StartCause};
-use ensemblr_core::followup::SendHow;
+use ensemblr_core::followup::{Disposition, SendHow};
 use ensemblr_core::message::{Message, PromptId};
 use ensemblr_core::modes::SessionModes;
 use ensemblr_core::resume::{Opening, opening};
@@ -444,7 +444,8 @@ pub(super) fn checked(message: &Message) -> Result<(), Failure> {
 /// Names the Session, and the Workspace, from the user's message if they
 /// still need a name, then enqueues the message on `commands` with its
 /// follow-up settings and optional `armed` ticket. Releases `start_lock`
-/// before waiting for the actor's disposition.
+/// before waiting for the actor's disposition. If the actor drops its inbox
+/// and gives no reply, resolves the route again once under a fresh start lock.
 async fn deliver(
     shared: &Arc<Shared>,
     (workspace, session): (WorkspaceId, SessionId),
@@ -453,22 +454,51 @@ async fn deliver(
     (how, prompt_id): (SendHow, Option<PromptId>),
     armed: Option<Armed>,
     start_lock: OwnedMutexGuard<()>,
-) -> Result<ensemblr_core::followup::Disposition, Failure> {
+) -> Result<Disposition, Failure> {
     naming::first_message(shared, workspace, session, &message.own_words());
     let gone = Failure::SessionNotRunning { session };
-    let (done, answer) = oneshot::channel();
-    commands
-        .send(Command::Send {
-            message,
-            how,
-            prompt_id,
-            armed,
-            done,
-        })
+    let send = |message, done| Command::Send {
+        message,
+        how,
+        prompt_id,
+        armed,
+        done,
+    };
+    if let Some(result) =
+        deliver_once(commands, |done| send(message.clone(), done), start_lock).await
+    {
+        return result;
+    }
+    if !commands.is_closed() {
+        return Err(gone);
+    }
+
+    let start_lock = shared.sessions.reopening(session).await;
+    let (_, record) = super::recorded(shared, session)?;
+    if let Some(armed) = armed {
+        actor::continue_at::ticket_owner(shared, session, armed, record.modes.afk)?;
+    }
+    send_checks(shared, workspace, session, record.harness, &message)?;
+    let current = ensure_running(shared, session).await?;
+    if current.same_channel(commands) {
+        return Err(gone);
+    }
+    deliver_once(&current, |done| send(message, done), start_lock)
         .await
-        .map_err(|_| gone.clone())?;
+        .unwrap_or(Err(gone))
+}
+
+/// Enqueues the command built by `build` on `commands` while holding `start_lock`.
+/// Returns the actor's reply, or `None` if the channel or reply was dropped.
+async fn deliver_once(
+    commands: &mpsc::Sender<Command>,
+    build: impl FnOnce(actor::Reply<Disposition>) -> Command,
+    start_lock: OwnedMutexGuard<()>,
+) -> Option<Result<Disposition, Failure>> {
+    let (done, answer) = oneshot::channel();
+    commands.send(build(done)).await.ok()?;
     drop(start_lock);
-    answer.await.unwrap_or(Err(gone))
+    answer.await.ok()
 }
 
 /// Where `session`'s commands go, starting its Harness again if it doesn't
@@ -726,7 +756,6 @@ mod tests {
         use crate::sessions::Running;
         use crate::state::lock;
         use ensemblr_core::control::Lineage;
-        use ensemblr_core::followup::Disposition;
 
         let fixture = Fixture::new().await;
         let shared = &fixture.shared;
@@ -767,6 +796,67 @@ mod tests {
                 disposition: Disposition::Start
             })
         ));
+    }
+
+    /// A send queued during actor retirement reaches the replacement after teardown.
+    #[tokio::test]
+    async fn send_retries_after_the_retiring_actor_drops_its_inbox() {
+        use std::future::pending;
+        use std::pin::pin;
+        use std::task::{Context, Waker};
+
+        use super::*;
+        use crate::control::ops::workspace::tests::fixture::Fixture;
+        use crate::sessions::Running;
+        use crate::state::lock;
+        use ensemblr_core::control::Lineage;
+
+        let fixture = Fixture::new().await;
+        let shared = &fixture.shared;
+        let session = fixture.session(Lineage::ROOT, SessionModes::OFF);
+        let worker = tokio::spawn(pending::<()>());
+        let (commands, retiring) = mpsc::channel(1);
+        lock(&shared.sessions.running).insert(
+            session,
+            Running {
+                commands: commands.clone(),
+                task: worker.abort_handle(),
+            },
+        );
+
+        let mut send = pin!(send(
+            shared,
+            session,
+            Message::text("try again"),
+            (SendHow::Auto, None),
+        ));
+        let cx = &mut Context::from_waker(Waker::noop());
+        assert!(send.as_mut().poll(cx).is_pending());
+        assert_eq!(commands.capacity(), 0);
+
+        let (commands, mut replacement) = mpsc::channel(1);
+        lock(&shared.sessions.running).insert(
+            session,
+            Running {
+                commands,
+                task: worker.abort_handle(),
+            },
+        );
+        drop(retiring);
+
+        assert!(send.as_mut().poll(cx).is_pending());
+        let Command::Send { message, done, .. } = replacement.try_recv().unwrap() else {
+            panic!("the replacement did not receive the prompt");
+        };
+        assert_eq!(message.own_words(), "try again");
+        done.send(Ok(Disposition::Start)).unwrap();
+        assert!(matches!(
+            send.await,
+            Ok(Response::Sent {
+                disposition: Disposition::Start
+            })
+        ));
+        worker.abort();
     }
 
     #[test]
