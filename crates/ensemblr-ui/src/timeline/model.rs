@@ -279,6 +279,10 @@ pub enum PromptState {
     },
 }
 
+/// The id of a recovery the app draws itself, through its slot, in the
+/// button's place: Sign in, while the Harness's sign-in runs.
+pub const SLOT_ID: &str = "slot";
+
 /// A way out of a failure, as a small button.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Recovery {

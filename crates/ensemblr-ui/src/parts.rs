@@ -8,7 +8,9 @@ use gpui::{
     App, FontWeight, ImageFormat, InteractiveElement, IntoElement, MouseButton, ParentElement as _,
     SharedString, Styled, div, px,
 };
-use gpui_component::{ActiveTheme as _, Disableable as _, GlobalState, Icon, IconName, Sizable as _};
+use gpui_component::{
+    ActiveTheme as _, Disableable as _, GlobalState, Icon, IconName, Sizable as _,
+};
 
 /// The ramp's roles, under the name views have imported it by. The ramp
 /// itself is in [`crate::type_ramp`].
@@ -111,6 +113,7 @@ pub fn disclosure(
     Button::new(id)
         .ghost()
         .dense()
+        .px_0()
         .text_color(cx.theme().muted_foreground)
         .icon(if open {
             IconName::ChevronDown

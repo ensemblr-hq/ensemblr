@@ -128,12 +128,27 @@ pub(crate) struct Facts<'a> {
 /// What a rate-limit row reads about Continue at reset and signing in.
 #[derive(Debug, Clone, Copy, Default)]
 pub(crate) struct ResetFacts<'a> {
-    /// The newest failure, the only row whose switch is live.
+    /// The newest failure when it ended the newest turn: the only row with
+    /// a primary button, a live countdown or switch, and the Sign-in run.
     pub(crate) latest_failure: Option<TimelineSeq>,
+    /// The Session's modes, once known: a Turn off row shows only while its
+    /// mode is on.
+    pub(crate) modes: Option<ensemblr_core::modes::SessionModes>,
+    /// The Harness's Sign-in as Setup offers it, when it offers one.
+    pub(crate) sign_in: Option<SignInFacts>,
     /// The Session's armed continue.
     pub(crate) armed: Option<ensemblr_client::ContinueAt>,
     /// Why the daemon refused the last press of the switch.
     pub(crate) refused: Option<&'a str>,
+}
+
+/// Where the Harness's Sign-in stands, for a signed-out row.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct SignInFacts {
+    /// Whether a sign-in runs now: Retry waits for it.
+    pub(crate) running: bool,
+    /// Whether Setup's check of the Harness passes now.
+    pub(crate) signed_in: bool,
 }
 
 impl Facts<'_> {

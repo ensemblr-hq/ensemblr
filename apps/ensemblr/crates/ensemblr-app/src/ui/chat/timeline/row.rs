@@ -205,6 +205,8 @@ pub(super) fn root(timeline: &SessionTimeline, cx: &App) -> Option<PathBuf> {
     model.read(cx).detail().map(|detail| detail.path.clone())
 }
 
+/// Reads `read` off the summary the app keeps of `timeline`'s Session, when
+/// the app has one: `None` without an app or a summary.
 pub(super) fn summary_of<T>(
     timeline: &SessionTimeline,
     cx: &App,

@@ -35,12 +35,7 @@ pub(crate) fn controls(plan: &Plan, key: &str, cx: &App) -> Option<AnyElement> {
 
 /// [`controls`], with the main way's button the primary when `primary`: for
 /// a place where starting it is the one thing to do.
-pub(crate) fn controls_for(
-    plan: &Plan,
-    key: &str,
-    primary: bool,
-    cx: &App,
-) -> Option<AnyElement> {
+pub(crate) fn controls_for(plan: &Plan, key: &str, primary: bool, cx: &App) -> Option<AnyElement> {
     match plan {
         Plan::Taken => None,
         Plan::Offer {
@@ -78,8 +73,8 @@ fn offer(
             button.outline()
         };
         let button = button.on_click(move |_, window, cx| {
-                window.dispatch_action(Box::new(StartFix { program, kind, way }), cx);
-            });
+            window.dispatch_action(Box::new(StartFix { program, kind, way }), cx);
+        });
         if n == 0 {
             button.into_any_element()
         } else {

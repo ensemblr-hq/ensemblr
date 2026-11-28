@@ -48,7 +48,10 @@ fn block(
             super::fixtures::echoed_message(),
             (prompt_id, EchoState::Sending),
         );
-        chat.set_echo(id, EchoState::Failed("Claude Code didn't start.".to_owned()));
+        chat.set_echo(
+            id,
+            EchoState::Failed("Claude Code didn't start.".to_owned()),
+        );
     }
     let build: MakeTimeline = Box::new(move |session, cx| {
         let rows = if rows {

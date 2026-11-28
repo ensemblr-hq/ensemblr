@@ -374,7 +374,13 @@ fn wrap(column: &Column, id: &Id, path: &Path, element: AnyElement, cx: &mut App
 }
 
 /// `content` with what its state says under it.
-fn state_under(column: &Column, id: &Id, prompt: &Prompt, content: Div, cx: &App) -> AnyElement {
+fn state_under(
+    column: &Column,
+    id: &Id,
+    prompt: &Prompt,
+    content: Div,
+    cx: &mut App,
+) -> AnyElement {
     let muted = |text: SharedString| {
         h_flex()
             .gap_1()

@@ -39,7 +39,7 @@ pub(crate) const fn continue_row(failure: TurnFailure, armed: Option<ContinueAt>
     }
 }
 
-/// The line under the countdown while a continue is armed, `time` the
+/// The tail of the countdown line while a continue is armed, `time` the
 /// clock time it sends at; `None` while it isn't.
 pub(crate) fn armed_line(row: ContinueRow, time: &str) -> Option<String> {
     use crate::strings::chat::problems::{afk_continues_at, continues_at};
@@ -90,7 +90,7 @@ mod tests {
         assert!(!off.on);
         assert_eq!(armed_line(off, "14:05"), None);
         for (by, line) in [
-            (ContinueBy::User, "Continues at 14:05"),
+            (ContinueBy::User, "continues at 14:05"),
             (ContinueBy::Afk, "AFK continues at 14:05"),
         ] {
             let row = continue_row(KNOWN, Some(ContinueAt { at: 5, by }));

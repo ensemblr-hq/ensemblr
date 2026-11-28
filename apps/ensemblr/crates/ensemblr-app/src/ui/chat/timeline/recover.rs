@@ -6,10 +6,10 @@
 use gpui::{App, Entity, Window};
 
 use super::row;
-use crate::command::agent::{ToggleAfkMode, TogglePlanMode};
 use crate::command::chat::ToggleModelPicker;
 use crate::command::failures::RestartAgent;
 use crate::command::settings::OpenSettingsPane;
+use crate::model::chat::TabKey;
 use crate::model::chat::failure::{Recovery, status_page};
 use crate::state::chat::timeline::SessionTimeline;
 use ensemblr_core::setup::SettingsPane;
@@ -31,12 +31,10 @@ pub(super) fn run(
             }
         }
         Recovery::SwitchModel => window.dispatch_action(Box::new(ToggleModelPicker), cx),
-        Recovery::OpenDiagnostics | Recovery::OpenSetup => {
-            open_pane(SettingsPane::Diagnostics, window, cx);
-        }
-        Recovery::SignIn => open_pane(SettingsPane::Harnesses, window, cx),
-        Recovery::TurnOffPlanMode => window.dispatch_action(Box::new(TogglePlanMode), cx),
-        Recovery::TurnOffAfk => window.dispatch_action(Box::new(ToggleAfkMode), cx),
+        Recovery::OpenDiagnostics => open_pane(SettingsPane::Diagnostics, window, cx),
+        Recovery::OpenSetup | Recovery::SignIn => open_pane(SettingsPane::Harnesses, window, cx),
+        Recovery::TurnOffPlanMode => turn_off(timeline, true, window, cx),
+        Recovery::TurnOffAfk => turn_off(timeline, false, window, cx),
         Recovery::Restart => window.dispatch_action(Box::new(RestartAgent), cx),
         _ => return false,
     }
@@ -46,4 +44,14 @@ pub(super) fn run(
 /// Shows Settings' `pane`.
 fn open_pane(pane: SettingsPane, window: &mut Window, cx: &mut App) {
     window.dispatch_action(Box::new(OpenSettingsPane { pane }), cx);
+}
+
+/// Sets the Session's Plan Mode (`plan`) or AFK off, whatever it is now,
+/// so a late click never turns it on.
+fn turn_off(timeline: &Entity<SessionTimeline>, plan: bool, window: &mut Window, cx: &mut App) {
+    let Some(app) = row::app(cx) else {
+        return;
+    };
+    let tab = TabKey::Session(timeline.read(cx).session());
+    crate::state::agent::modes::set_mode(&app, tab, plan, false, window.window_handle(), cx);
 }

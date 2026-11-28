@@ -5,46 +5,61 @@
 use ensemblr_core::HarnessId;
 use ensemblr_core::setup::CheckId;
 use ensemblr_core::timeline::{EntryKind, TimelineSeq};
-use gpui::{
-    AnyElement, App, IntoElement as _, ParentElement as _, SharedString, Styled as _, div, px,
-};
+use gpui::{AnyElement, App};
 
 use super::row;
 use crate::model::chat::timeline::Row;
-use crate::model::chat::timeline::lines::ResetFacts;
+use crate::model::chat::timeline::lines::{ResetFacts, SignInFacts};
 use crate::model::fix_row::{self, Plan};
 use crate::state::chat::timeline::SessionTimeline;
 use crate::state::prefs::Prefs;
-use crate::strings::chat::timeline::sign_in;
 use crate::ui::fix_controls;
 
-/// How far the Sign-in row sits in, under the failed mark's text.
-const SIGN_IN_INDENT: f32 = 24.;
-
-/// The seq of the newest failure entry of `timeline`.
+/// The seq of the newest failure entry of `timeline`, when it ended the
+/// newest turn: a failure a later turn followed is recovered, and has no
+/// live control.
 fn latest_failure(timeline: &SessionTimeline) -> Option<TimelineSeq> {
+    let newest = timeline.rows().iter().rev().find_map(|row| match row {
+        Row::Entry(entry) => Some(entry.entry.turn),
+        _ => None,
+    })?;
     timeline.rows().iter().rev().find_map(|row| match row {
-        Row::Entry(entry) if matches!(entry.entry.kind, EntryKind::Failure { .. }) => {
+        Row::Entry(entry)
+            if matches!(entry.entry.kind, EntryKind::Failure { .. })
+                && entry.entry.turn == newest =>
+        {
             Some(entry.entry.seq)
         }
         _ => None,
     })
 }
 
-/// The plan of `harness`'s Sign-in under a failure row: the controls the
-/// Setup report offers for this computer, `None` while it offers none.
-fn sign_in_plan(harness: HarnessId, cx: &App) -> Option<(Plan, String)> {
+/// The plan of `harness`'s Sign-in, as the start block offers it: the run
+/// when one goes on, else the buttons. `None` for a Harness with no sign-in
+/// of its own.
+fn sign_in_plan(harness: HarnessId, cx: &App) -> Option<Plan> {
     let prefs = Prefs::get(cx)?;
     let report = prefs.onboarding.read(cx).report();
-    let check = report
-        .checks
-        .iter()
-        .find(|check| check.id == CheckId::Harness(harness))?;
-    let plan = fix_row::plan(check, &report.runs, true);
-    fix_controls::replaces_buttons(&plan).then(|| (plan, format!("failure-{harness:?}")))
+    fix_row::sign_in_again(harness, &report.runs)
 }
 
-/// What the rows of `timeline` read about Continue at reset.
+/// Where `harness`'s Sign-in stands, when Setup can run one.
+fn sign_in_facts(harness: HarnessId, cx: &App) -> Option<SignInFacts> {
+    let plan = sign_in_plan(harness, cx)?;
+    let report = Prefs::get(cx)?.onboarding.read(cx).report();
+    Some(SignInFacts {
+        running: matches!(&plan, Plan::Run { run, .. } if run.is_active()),
+        signed_in: report
+            .checks
+            .iter()
+            .find(|check| check.id == CheckId::Harness(harness))
+            .is_some_and(|check| check.state.passes()),
+    })
+}
+
+/// What the rows of `timeline` read beyond their entries: the newest
+/// failure, the armed Continue at reset and its refusal, the Session's
+/// modes and its Harness's Sign-in.
 pub(super) fn facts<'a>(timeline: &'a SessionTimeline, cx: &App) -> ResetFacts<'a> {
     ResetFacts {
         latest_failure: latest_failure(timeline),
@@ -54,28 +69,23 @@ pub(super) fn facts<'a>(timeline: &'a SessionTimeline, cx: &App) -> ResetFacts<'
             .or_else(|| row::summary_of(timeline, cx, |summary| summary.continue_at))
             .flatten(),
         refused: timeline.continue_refused(),
+        modes: timeline
+            .summary()
+            .map(|summary| summary.modes)
+            .or_else(|| row::summary_of(timeline, cx, |summary| summary.modes)),
+        sign_in: row::agent(timeline, cx).and_then(|harness| sign_in_facts(harness, cx)),
     }
 }
 
-/// The Sign-in row under `timeline`'s newest signed-out failure: the
-/// Harness's Sign-in controls (its buttons, or the run in progress), or
-/// the command to run by hand while Setup offers none.
-pub(super) fn sign_in_row(timeline: &SessionTimeline, cx: &App) -> Option<AnyElement> {
+/// The Sign-in controls of `timeline`'s Harness, drawn in a signed-out
+/// row's recovery line in place of its Sign in button: the buttons, or the
+/// run in progress with its Stop. `key` keeps each row's controls apart.
+pub(super) fn sign_in_controls(
+    timeline: &SessionTimeline,
+    key: &str,
+    cx: &App,
+) -> Option<AnyElement> {
     let harness = row::agent(timeline, cx)?;
-    let controls = sign_in_plan(harness, cx)
-        .and_then(|(plan, key)| fix_controls::controls(&plan, &key, cx))
-        .or_else(|| {
-            let command = SharedString::from(sign_in(harness)?);
-            Some(ensemblr_ui::parts::command_chip(
-                "failure-sign-in-command",
-                command,
-                cx,
-            ))
-        })?;
-    Some(
-        div()
-            .pl(px(SIGN_IN_INDENT))
-            .child(controls)
-            .into_any_element(),
-    )
+    let plan = sign_in_plan(harness, cx)?;
+    fix_controls::controls(&plan, &format!("{key}-{harness:?}"), cx)
 }
