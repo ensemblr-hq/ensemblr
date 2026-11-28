@@ -95,8 +95,8 @@ pub(crate) struct Sidebar {
     /// Rows run on past the list's foot, as the last frame laid it out:
     /// only then does the list end in a fade.
     below: Rc<Cell<bool>>,
-    /// The first row shown is cut at the list's head, as the last frame
-    /// laid it out: only then does the list start in a fade.
+    /// Rows run on past the list's head, as the last frame laid it out:
+    /// only then does the list start in a fade.
     above: Rc<Cell<bool>>,
     /// The open health popover's top edge in the window, as it last
     /// painted: where the rows it covers are hidden from.
@@ -399,14 +399,13 @@ impl Sidebar {
     }
 
     /// What measures the list each frame, laid over the whole of it: its
-    /// right edge, where a row's menu opens, whether the first row shown is
-    /// cut at its head, and whether rows run on past its foot. A scroll or
-    /// a new layout that cuts or uncuts the first or the last row redraws
-    /// the sidebar (`cx`'s view), so its fades follow.
+    /// right edge, where a row's menu opens, and whether rows run on past
+    /// its head or its foot. A scroll or a new layout that leaves or reaches
+    /// either end redraws the sidebar (`cx`'s view), so its fades follow.
     ///
-    /// The head asks for a cut row, not for rows above: a row the keyboard
-    /// reveals with ↑ lands flush with the head, and stays clear of the
-    /// fade.
+    /// Both ends ask for rows past them, not for a row cut in half: a cut
+    /// row comes and goes each time a row's edge scrolls past, and a fade
+    /// that followed it flickered on and off the whole scroll long.
     ///
     /// It goes after the list among the area's children: the list settles
     /// a pending scroll, such as a row the keyboard reveals, while it lays
@@ -421,7 +420,7 @@ impl Sidebar {
             move |bounds, _, cx| {
                 right.set(Some(bounds.right()));
                 let scrolled = -rows.scroll_px_offset_for_scrollbar().y;
-                let past_head = rows.logical_scroll_top().offset_in_item > px(1.);
+                let past_head = scrolled > px(1.);
                 let past_foot = rows.max_offset_for_scrollbar().y - scrolled > px(1.);
                 let head_moved = above.replace(past_head) != past_head;
                 let foot_moved = below.replace(past_foot) != past_foot;
@@ -467,10 +466,10 @@ impl Sidebar {
 
 impl Render for Sidebar {
     /// The sidebar in `window`, with no background of its own: it is the
-    /// frame's chrome. Its list starts in a fade while a row sits cut under
-    /// the nav, and ends in one above the queue or the footer while
-    /// rows run on below, never on a row cut in half; with nothing cut, no
-    /// fade, which would only shade the chrome. The list's scrollbar lies
+    /// frame's chrome. Its list starts in a fade under the nav while rows
+    /// run on above, and ends in one above the queue or the footer while
+    /// rows run on below, never on a row cut in half; at an end with
+    /// nothing past it, no fade, which would only shade the chrome. The list's scrollbar lies
     /// over the fades at the sidebar's edge and shows while the list
     /// scrolls, as Concierge's does. Where the skeleton, the empty sidebar
     /// or No matches stands in for the list, neither fade nor bar shows:
