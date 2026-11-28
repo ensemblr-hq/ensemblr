@@ -63,13 +63,20 @@ impl Usage {
     }
 
     /// Updates the rejected-window snapshot from a rate-limit `report`.
+    /// Uses the Harness's stable window identity when it differs from the display label.
     pub(super) fn rate_limit(&mut self, report: RateLimit) {
+        let key = report
+            .extra
+            .get("window_identity")
+            .and_then(serde_json::Value::as_str)
+            .map(str::to_owned)
+            .or(report.window);
         match report.status.as_str() {
             "rejected" | "exhausted" => {
-                self.rejected.insert(report.window, report.resets_at);
+                self.rejected.insert(key, report.resets_at);
             }
             "allowed" | "allowed_warning" => {
-                self.rejected.remove(&report.window);
+                self.rejected.remove(&key);
             }
             _ => {}
         }

@@ -2,6 +2,8 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::terminal::Redactor;
+
 /// The most of a failure's detail an entry keeps, in bytes (4 KiB).
 pub const DETAIL_MAX: usize = 4 * 1024;
 
@@ -26,14 +28,54 @@ impl FailureDetail {
     /// nothing is left, and otherwise includes the supplied HTTP status.
     #[must_use]
     pub fn new(source: DetailSource, text: &str, http_status: Option<u16>) -> Option<Self> {
-        let text = without_controls(text);
+        Self::bounded(source, &without_controls(text), http_status, false)
+    }
+
+    /// Strips controls and masks known values from `redactor` in the full
+    /// `text`, then keeps a bounded detail with its `source` and `http_status`.
+    /// Stderr keeps its tail. A known HTTP status survives empty text.
+    #[must_use]
+    pub fn redacted(
+        source: DetailSource,
+        text: &str,
+        http_status: Option<u16>,
+        redactor: &Redactor,
+    ) -> Option<Self> {
+        let plain = without_controls(text);
+        let mut masked = Vec::with_capacity(plain.len());
+        redactor.clone().finish(plain.as_bytes(), &mut masked);
+        let masked = String::from_utf8_lossy(&masked);
+        Self::bounded(source, &masked, http_status, source == DetailSource::Stderr).or_else(|| {
+            http_status.map(|_| Self {
+                source,
+                text: String::new(),
+                http_status,
+                cut: false,
+            })
+        })
+    }
+
+    /// Caps trimmed `text` from `source` at a character boundary, keeping
+    /// its tail when `keep_tail` is set and preserving `http_status`.
+    fn bounded(
+        source: DetailSource,
+        text: &str,
+        http_status: Option<u16>,
+        keep_tail: bool,
+    ) -> Option<Self> {
         let text = text.trim();
-        let end = text.floor_char_boundary(DETAIL_MAX);
+        let kept = if keep_tail {
+            let start = text.ceil_char_boundary(text.len().saturating_sub(DETAIL_MAX));
+            text.get(start..).unwrap_or_default()
+        } else {
+            let end = text.floor_char_boundary(DETAIL_MAX);
+            text.get(..end).unwrap_or_default()
+        };
         (!text.is_empty()).then(|| Self {
             source,
-            text: text.get(..end).unwrap_or_default().to_owned(),
+            text: kept.to_owned(),
             http_status,
-            cut: end < text.len(),
+            cut: kept.len() < text.len(),
         })
     }
 }
@@ -186,7 +228,7 @@ pub enum ContinueBy {
 
 #[cfg(test)]
 mod tests {
-    use super::{DETAIL_MAX, DetailSource, FailureDetail};
+    use super::{DETAIL_MAX, DetailSource, FailureDetail, Redactor};
 
     #[test]
     fn detail_strips_control_sequences_and_trims_remaining_text() {
@@ -212,6 +254,18 @@ mod tests {
         let detail = FailureDetail::new(DetailSource::Harness, &exact, None).unwrap();
         assert_eq!(detail.text, exact);
         assert!(!detail.cut);
+    }
+
+    /// Checks that stderr keeps the tail after controls and secrets are removed.
+    #[test]
+    fn redacted_stderr_keeps_the_tail_after_sanitizing() {
+        let redactor = Redactor::with(vec![("KEY".to_owned(), b"credential".to_vec())]);
+        let text = format!("{}creden\x1b[31mtial", "é".repeat(DETAIL_MAX));
+        let detail = FailureDetail::redacted(DetailSource::Stderr, &text, None, &redactor).unwrap();
+
+        assert!(detail.text.ends_with("[redacted:KEY]"));
+        assert!(detail.text.len() <= DETAIL_MAX);
+        assert!(detail.cut);
     }
 
     #[test]

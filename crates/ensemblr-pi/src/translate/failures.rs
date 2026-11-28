@@ -60,9 +60,9 @@ impl Translator {
         out.push(Output::Event(event));
     }
 
-    /// Emits the final classification for the provider failure or aborted turn,
-    /// and returns the error text expected by legacy result consumers. An
-    /// abort Ensemblr requested leaves the failure classification to the daemon.
+    /// Appends the final failure to `out` from Pi's `terminal` candidate and
+    /// the `aborted` and `overflow` flags. Returns the error text for legacy
+    /// result consumers. Ensemblr-requested aborts are classified by the daemon.
     pub(super) fn finish_failure(
         &self,
         terminal: Option<HarnessFailure>,
@@ -81,7 +81,11 @@ impl Translator {
             return None;
         }
         let terminal = terminal?;
-        let terminal = if overflow && !matches!(terminal.kind, FailureKind::Limit(_)) {
+        let terminal = if overflow
+            && matches!(
+                terminal.kind,
+                FailureKind::Other | FailureKind::InvalidRequest | FailureKind::ProviderUnavailable
+            ) {
             HarnessFailure {
                 kind: FailureKind::ContextFull,
                 ..terminal

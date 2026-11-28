@@ -656,3 +656,31 @@ fn a_tool_calls_long_input_strings_are_cut_and_the_rest_kept() {
         assert!(cut.ends_with('…'));
     }
 }
+
+/// Checks that an explicit refusal survives a late account limit.
+#[test]
+fn a_late_limit_does_not_hide_a_terminal_refusal() {
+    let Event::Result(mut refused) = result(false) else {
+        unreachable!()
+    };
+    refused.stop_reason = Some("refusal".to_owned());
+    let changes = run(
+        &mut Normalizer::default(),
+        vec![
+            assistant(vec![tool_use("call-1", "Read", json!({}))], None),
+            Event::Failure(ensemblr_harness::HarnessFailure {
+                kind: ensemblr_harness::FailureKind::RateLimit,
+                text: Some("Account limit reached".to_owned()),
+                http_status: Some(429),
+            }),
+            Event::Result(refused),
+        ],
+    );
+
+    assert_eq!(
+        changes.last(),
+        Some(&Change::State(SessionState::Failed {
+            failure: TurnFailure::Refusal,
+        }))
+    );
+}

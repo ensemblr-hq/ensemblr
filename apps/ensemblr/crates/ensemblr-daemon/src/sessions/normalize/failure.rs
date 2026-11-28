@@ -7,8 +7,6 @@ use ensemblr_harness::{
     AssistantError, ContentBlock, FailureKind, HarnessFailure, LimitKind, TurnResult,
 };
 
-use crate::integrations::redact_with;
-
 /// The stop reason of a model that refused.
 pub(super) const REFUSAL: &str = "refusal";
 
@@ -20,25 +18,40 @@ pub(super) type Failed = (TurnFailure, Option<FailureDetail>);
 pub(super) struct Turn {
     pub(super) worked: bool,
     pub(super) refused: bool,
-    classified: Option<Stop>,
+    classified: Option<Failed>,
+    classified_late_limit: Option<String>,
     legacy: Option<Failed>,
     answered_limit: bool,
     late_limit: Option<String>,
 }
 
-/// The failure and whether the turn had already done work when it landed.
-#[derive(Debug)]
-struct Stop {
-    failed: Failed,
-    after_work: bool,
-}
-
 impl Turn {
-    /// Keeps the first classified failure `error`, redacting its provider text.
+    /// Keeps the first terminal classification and any late account limit,
+    /// masking provider text from `error` with the Workspace `redactor`.
     pub(super) fn classify(&mut self, error: &HarnessFailure, redactor: &Redactor) {
         let failure = mapped(error.kind);
-        if let Some(stop) = &mut self.classified {
-            stop.fill_status(error.http_status);
+        if self.worked && account_limit(failure) {
+            self.answered_limit = true;
+            if self.classified_late_limit.is_none() {
+                self.classified_late_limit = detail(
+                    redactor,
+                    DetailSource::Provider,
+                    error.text.as_deref(),
+                    error.http_status,
+                )
+                .map(|detail| detail.text)
+                .filter(|text| !text.is_empty());
+            }
+            return;
+        }
+        if let Some((_, first)) = &mut self.classified {
+            if let Some(status) = error.http_status {
+                if let Some(first) = first {
+                    first.http_status.get_or_insert(status);
+                } else {
+                    *first = detail(redactor, DetailSource::Provider, None, Some(status));
+                }
+            }
             return;
         }
         let detail = detail(
@@ -47,10 +60,7 @@ impl Turn {
             error.text.as_deref(),
             error.http_status,
         );
-        self.classified = Some(Stop {
-            failed: (failure, detail),
-            after_work: self.worked && account_limit(failure),
-        });
+        self.classified = Some((failure, detail));
     }
 
     /// Records a legacy `error` and the text from its synthetic answer
@@ -91,33 +101,20 @@ impl Turn {
         reset: Option<i64>,
         redactor: &Redactor,
     ) -> (Option<Failed>, Option<String>) {
-        let failed = if let Some(stop) = self.classified {
-            if stop.after_work {
-                let text = stop
-                    .failed
-                    .1
-                    .map(|detail| detail.text)
-                    .filter(|text| !text.is_empty())
-                    .or(self.late_limit);
-                return (None, text);
-            }
-            Some(stop.failed)
-        } else {
-            self.legacy
-        };
-        if let Some((failure, detail)) = failed {
+        let late_limit = self.classified_late_limit.or(self.late_limit);
+        if let Some((failure, detail)) = self.classified.or(self.legacy) {
             let failure = if matches!(failure, TurnFailure::RateLimit { .. }) {
                 TurnFailure::RateLimit { resets_at: reset }
             } else {
                 failure
             };
-            return (Some((failure, detail)), self.late_limit);
-        }
-        if self.answered_limit {
-            return (None, self.late_limit);
+            return (Some((failure, detail)), late_limit);
         }
         if self.refused || result.stop_reason.as_deref() == Some(REFUSAL) {
-            return (Some((TurnFailure::Refusal, None)), None);
+            return (Some((TurnFailure::Refusal, None)), late_limit);
+        }
+        if self.answered_limit {
+            return (None, late_limit);
         }
         let failure = (result.is_error || result.subtype.is_error()).then(|| {
             let errors = result.errors.join("\n");
@@ -135,19 +132,6 @@ impl Turn {
     }
 }
 
-impl Stop {
-    /// Keeps the first failure's text and fills its HTTP `status` when missing.
-    fn fill_status(&mut self, status: Option<u16>) {
-        if let Some(status) = status {
-            let detail = self
-                .failed
-                .1
-                .get_or_insert_with(|| status_only(DetailSource::Provider, status));
-            detail.http_status.get_or_insert(status);
-        }
-    }
-}
-
 /// Returns the bounded detail from `source` after masking Workspace values
 /// in `text`. A reported `http_status` is kept even without provider text.
 pub(super) fn detail(
@@ -156,19 +140,7 @@ pub(super) fn detail(
     text: Option<&str>,
     http_status: Option<u16>,
 ) -> Option<FailureDetail> {
-    let (text, _) = redact_with(redactor, text.unwrap_or_default());
-    FailureDetail::new(source, &text, http_status)
-        .or_else(|| http_status.map(|status| status_only(source, status)))
-}
-
-/// Makes a detail when `source` supplied an HTTP `status` without any text.
-const fn status_only(source: DetailSource, status: u16) -> FailureDetail {
-    FailureDetail {
-        source,
-        text: String::new(),
-        http_status: Some(status),
-        cut: false,
-    }
+    FailureDetail::redacted(source, text.unwrap_or_default(), http_status, redactor)
 }
 
 /// Whether `failure` is an account limit that permits preserving completed work.
