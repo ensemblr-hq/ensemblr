@@ -227,6 +227,13 @@ impl From<SharedString> for Tip {
     }
 }
 
+impl From<ensemblr_lang::Msg> for Tip {
+    /// A tip of the message, in the language on screen.
+    fn from(message: ensemblr_lang::Msg) -> Self {
+        Self::new(message.get())
+    }
+}
+
 /// The raised card every tooltip and hover preview floats on: the
 /// popover's surface, border, corners and shadow, and the tooltip's
 /// padding. A preview richer than a [`Tip`], such as the timeline rail's,

@@ -24,6 +24,7 @@ pub(crate) mod environments;
 pub(crate) mod fake_daemon;
 pub(crate) mod fleet;
 pub(crate) mod folders;
+pub(crate) mod language;
 pub(crate) mod layout;
 pub(crate) mod linear;
 pub(crate) mod moving;

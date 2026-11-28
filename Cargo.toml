@@ -38,6 +38,7 @@ ensemblr-fake-harness = { path = "crates/ensemblr-fake-harness" }
 ensemblr-fleet = { path = "apps/ensemblr/crates/ensemblr-fleet" }
 ensemblr-harness = { path = "crates/ensemblr-harness" }
 ensemblr-infisical = { path = "apps/ensemblr/crates/ensemblr-infisical" }
+ensemblr-lang = { path = "crates/ensemblr-lang" }
 ensemblr-linear = { path = "apps/ensemblr/crates/ensemblr-linear" }
 ensemblr-log = { path = "crates/ensemblr-log" }
 ensemblr-media = { path = "crates/ensemblr-media" }
@@ -366,6 +367,14 @@ ureq = { version = "3.4.2", default-features = false, features = ["rustls"] }
 sha2 = "0.10.9"
 # One pass over a terminal chunk for every secret at once (the redactor).
 aho-corasick = "1"
+# The system's preferred language, for the UI's `system` language (ADR
+# 0212). Already in the tree through GPUI.
+sys-locale = "0.3.2"
+# The UI's catalogues (ADR 0212): Project Fluent's messages, with CLDR plural
+# rules for every language, and its parser for the catalogues' test.
+fluent-bundle = "0.16.0"
+fluent-syntax = "0.12.0"
+unic-langid = "0.9.6"
 # The Fleet's handshake (ADR 0192): Noise IK, pure Rust. `default-resolver` is
 # what `snow::Builder::new` resolves its primitives through; without default
 # features it has to be named.

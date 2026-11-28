@@ -269,7 +269,7 @@ fn well(
                 // With a filter or a facet, an empty well says nothing matched.
                 let filtered = !view.filter_text.trim().is_empty() || view.facet.is_some();
                 let says = if filtered {
-                    words::NO_MATCHES
+                    words::NO_MATCHES.get()
                 } else if kind == BoardColumn::Backlog
                     && view.app.read(cx).trackers.backlog.freshness().is_empty()
                 {

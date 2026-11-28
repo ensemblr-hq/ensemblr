@@ -76,6 +76,7 @@ mod state;
 mod test_bus;
 mod tray;
 mod ui;
+mod words;
 
 fn main() -> std::process::ExitCode {
     #[cfg(feature = "ui-snapshots")]

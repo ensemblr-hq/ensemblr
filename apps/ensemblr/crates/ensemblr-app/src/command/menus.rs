@@ -24,6 +24,7 @@
 
 use ensemblr_core::WorkspaceId;
 use ensemblr_core::terminal::script_label;
+use ensemblr_lang::Language;
 use ensemblr_ui::menu::{Menu as Rows, Row};
 use gpui::{App, Context, Global, Menu, MenuItem, OsAction, SharedString, SystemMenuType, Window};
 use gpui_component::input::{Copy, Cut, Paste, Redo, SelectAll, Undo};
@@ -192,6 +193,8 @@ struct BarState {
     checks: Checks,
     /// The run scripts of the Workspace on screen, by name.
     scripts: Vec<String>,
+    /// The language its words were set in (ADR 0212).
+    language: Language,
 }
 
 impl Global for BarState {}
@@ -308,6 +311,12 @@ pub(crate) fn set_theme_check(theme: ThemeChoice, cx: &mut App) {
 /// changed: its Run submenu lists them (phase 9).
 pub(crate) fn set_run_scripts(scripts: Vec<String>, cx: &mut App) {
     reset_bar(cx, |state| state.scripts = scripts);
+}
+
+/// Sets the menu bar again in `language` when the UI's language changed
+/// (ADR 0212): every item's words are read as the bar is set.
+pub(crate) fn set_language(language: Language, cx: &mut App) {
+    reset_bar(cx, |state| state.language = language);
 }
 
 /// Sets the menu bar again with `change` made to what it was last set
@@ -680,6 +689,7 @@ mod tests {
         let state = super::BarState {
             checks: super::Checks::default(),
             scripts: vec!["dev-server".to_owned(), "storybook".to_owned()],
+            ..super::BarState::default()
         };
         let view = &super::bar_with(&state)[3];
         let run = view.items.iter().find_map(|item| match item {

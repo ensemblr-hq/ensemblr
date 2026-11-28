@@ -86,9 +86,9 @@
 						},
 						"language": {
 							"type": "string",
-							"enum": ["system", "en", "ru", "el"],
+							"enum": ["system", "en", "de", "es", "fr", "it", "ru", "el", "ja", "ko", "zh-Hans", "zh-Hant"],
 							"default": "system",
-							"description": "App language. `system` follows the macOS language when it is one Ensemblr ships."
+							"description": "App language. `system` follows the system's first language when it is one Ensemblr ships, and English otherwise. Agents answer in the conversation's language whatever this says."
 						},
 						"desktopNotifications": {
 							"type": "boolean",

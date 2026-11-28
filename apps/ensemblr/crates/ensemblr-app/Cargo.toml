@@ -48,6 +48,8 @@ tracing.workspace = true
 # C: the tray, opening at login and the single instance; the log;
 # CLOCK_MONOTONIC, which the bench's report gives its times on.
 ensemblr-desktop.workspace = true
+# The language the UI is in, and every string in each (ADR 0212).
+ensemblr-lang.workspace = true
 rustix = { workspace = true, features = ["time"], optional = true }
 tracing-subscriber.workspace = true
 # A draft tab names the Session its first message opens.

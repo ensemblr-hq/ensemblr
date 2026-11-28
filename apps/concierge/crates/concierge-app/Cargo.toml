@@ -26,6 +26,8 @@ concierge-core.workspace = true
 # The tray or menu-bar icon, the login item and the single instance's
 # socket, shared with Ensemblr (Ensemblr ADR 0105).
 ensemblr-desktop.workspace = true
+# The language the UI is in, and every string in each (ADR 0212).
+ensemblr-lang.workspace = true
 ensemblr-dictation.workspace = true
 dirs.workspace = true
 ensemblr-runtime.workspace = true

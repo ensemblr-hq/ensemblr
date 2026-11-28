@@ -136,7 +136,12 @@ pub(super) fn refresh(cx: &mut App) {
     };
     let app = ensemblr.app.read(cx);
     let window_open = ensemblr.main.is_some();
-    let key = (app.store().revision(), app.connection(), window_open);
+    let key = (
+        app.store().revision(),
+        app.connection(),
+        window_open,
+        ensemblr_lang::current(),
+    );
     if ensemblr.tray_key == Some(key) {
         return;
     }
