@@ -41,7 +41,11 @@ impl SessionTimeline {
     /// responding popover's Stop. A refusal is told in a toast on `window`.
     pub(crate) fn stop_turn(timeline: &Entity<Self>, window: AnyWindowHandle, cx: &mut App) {
         let request = timeline.read_with(cx, |timeline, _| {
-            Some((timeline.client.clone()?, timeline.io.clone()?, timeline.session))
+            Some((
+                timeline.client.clone()?,
+                timeline.io.clone()?,
+                timeline.session,
+            ))
         });
         let Some((client, io, session)) = request else {
             return;

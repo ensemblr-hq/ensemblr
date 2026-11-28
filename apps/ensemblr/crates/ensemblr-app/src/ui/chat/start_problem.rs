@@ -7,16 +7,17 @@
 
 use ensemblr_client::{ProblemKind, SessionProblem, SessionState, SessionSummary};
 use ensemblr_core::message::Message;
-use ensemblr_core::timeline::EntryKind;
 use ensemblr_core::setup::SettingsPane;
+use ensemblr_core::timeline::EntryKind;
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::refresh::Refresh;
 use ensemblr_ui::status_mark::{Shape, Tone, mark};
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, App, Context, Entity, FontWeight, InteractiveElement as _,
-    IntoElement, ParentElement as _, Render, RenderOnce, SharedString, Styled as _, Subscription, Window, div, px,
+    AnyElement, App, Context, Entity, FontWeight, InteractiveElement as _, IntoElement,
+    ParentElement as _, Render, RenderOnce, SharedString, Styled as _, Subscription, Window, div,
+    px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::{ActiveTheme as _, IconName, h_flex, v_flex};
@@ -207,18 +208,20 @@ impl StartProblem {
                 let open = self.details;
                 let this = this.clone();
                 let lines: Vec<String> = detail.text.lines().map(str::to_owned).collect();
-                card.child(h_flex().child(
-                    Button::new("start-problem-details")
-                        .ghost()
-                        .dense()
-                        .label(words::DETAILS)
-                        .icon(if open {
-                            IconName::ChevronDown
-                        } else {
-                            IconName::ChevronRight
-                        })
-                        .on_click(move |_, _, cx| this.update(cx, Self::toggle_details)),
-                ))
+                card.child(
+                    h_flex().child(
+                        Button::new("start-problem-details")
+                            .ghost()
+                            .dense()
+                            .label(words::DETAILS)
+                            .icon(if open {
+                                IconName::ChevronDown
+                            } else {
+                                IconName::ChevronRight
+                            })
+                            .on_click(move |_, _, cx| this.update(cx, Self::toggle_details)),
+                    ),
+                )
                 .when(open, |card| {
                     card.child(ensemblr_ui::commands::output_box(
                         "start-problem-output",
@@ -281,18 +284,31 @@ impl StartProblem {
     ) -> AnyElement {
         let id = SharedString::from(format!("start-problem-{}", recovery.id()));
         let label = recovery_label(recovery);
-        let act = acting(recovery, summary.clone(), prompt.cloned(), self.timeline.clone());
+        let act = acting(
+            recovery,
+            summary.clone(),
+            prompt.cloned(),
+            self.timeline.clone(),
+        );
         if recovery == Recovery::Retry {
             return Refresh::new(id, starting)
                 .map(move |button| {
                     let button = button.dense().label(label);
-                    if primary { button.primary() } else { button.outline() }
+                    if primary {
+                        button.primary()
+                    } else {
+                        button.outline()
+                    }
                 })
                 .on_click(move |_, window, cx| act(window, cx))
                 .into_any_element();
         }
         let button = Button::new(id).dense().label(label);
-        let button = if primary { button.primary() } else { button.outline() };
+        let button = if primary {
+            button.primary()
+        } else {
+            button.outline()
+        };
         button
             .on_click(move |_, window, cx| act(window, cx))
             .into_any_element()
@@ -336,11 +352,10 @@ fn new_session(summary: &SessionSummary, prompt: Option<&(u32, Message)>, cx: &m
     let Some(app) = crate::ui::chat::timeline::row::app(cx) else {
         return;
     };
-    let message = prompt.map(|(_, message)| message.clone()).unwrap_or_default();
-    let (workspace, pick) = (
-        summary.workspace,
-        (summary.model.clone(), summary.thinking),
-    );
+    let message = prompt
+        .map(|(_, message)| message.clone())
+        .unwrap_or_default();
+    let (workspace, pick) = (summary.workspace, (summary.model.clone(), summary.thinking));
     app.update(cx, |app, cx| {
         app.open_new_session_draft(workspace, message, pick);
         cx.notify();

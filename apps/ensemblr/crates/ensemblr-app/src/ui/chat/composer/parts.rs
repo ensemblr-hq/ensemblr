@@ -24,11 +24,11 @@ use gpui_component::input::{InlineTokenContext, TextareaState};
 use gpui_component::{ActiveTheme as _, Icon, IconName, h_flex, v_flex};
 
 use super::ComposerView;
+use crate::command::chat::ChatTabCommand;
+use crate::command::{self, CommandId};
 use crate::model::chat::composer::{
     CHAT_MARK, ChatRef, ISSUE_MARK, LINEAR_MARK, PULL_MARK, PullState, Reference, ReferenceKind,
 };
-use crate::command::chat::ChatTabCommand;
-use crate::command::{self, CommandId};
 use crate::state::chat::composer::{ComposerState, Popup, PopupItem, popup_label};
 use crate::strings::chat::composer as words;
 use crate::strings::chat::status as status_words;

@@ -19,9 +19,9 @@ use gpui_component::{ActiveTheme as _, Icon, h_flex, v_flex};
 use super::trigger::{ghost, raised};
 use super::{Facts, Handles, STATUS_WIDTH};
 use crate::state::chat::activity::ActivityPopover;
-use crate::ui::chat::timeline::row::tabular;
 use crate::state::chat::timeline::SessionTimeline;
 use crate::strings::chat::status as words;
+use crate::ui::chat::timeline::row::tabular;
 
 /// What the trigger's countdown needs of the strip, in px, before it drops
 /// so the goal doesn't truncate first.
@@ -146,14 +146,14 @@ fn rows(status: &LiveStatus, now: i64, cx: &App) -> AnyElement {
                 if let Some(code) = detail.http_status {
                     lines.push(crate::strings::chat::problems::http_status(code));
                 }
-                column = column.child(fact(words::LAST_ERROR, String::new(), cx)).child(
-                    ensemblr_ui::commands::output_box(
+                column = column
+                    .child(fact(words::LAST_ERROR, String::new(), cx))
+                    .child(ensemblr_ui::commands::output_box(
                         "activity-status-detail",
                         lines,
                         "",
                         cx,
-                    ),
-                );
+                    ));
             }
         }
         LiveStatus::Unresponsive { since } => {

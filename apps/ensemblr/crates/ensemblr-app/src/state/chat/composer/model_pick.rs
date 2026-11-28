@@ -82,13 +82,13 @@ impl ComposerState {
             TabKey::Session(session) => {
                 let asked = Some(entry.id.clone());
                 self.summary_work(cx, asked, move |client| async move {
-                let summary = client.set_session_model(session, Some(model)).await?;
-                match level {
-                    Some(level) if summary.thinking != Some(level) => {
-                        client.set_session_thinking(session, Some(level)).await
+                    let summary = client.set_session_model(session, Some(model)).await?;
+                    match level {
+                        Some(level) if summary.thinking != Some(level) => {
+                            client.set_session_thinking(session, Some(level)).await
+                        }
+                        _ => Ok(summary),
                     }
-                    _ => Ok(summary),
-                }
                 });
             }
         }
@@ -161,9 +161,14 @@ impl ComposerState {
         let picks_model = *setting == SessionSetting::Model;
         let value = asked.filter(|_| picks_model);
         let text = failures::change_refused(*harness, *setting, value);
-        let detail = detail.as_ref().map(|detail| SharedString::from(detail.text.clone()));
+        let detail = detail
+            .as_ref()
+            .map(|detail| SharedString::from(detail.text.clone()));
         self.say(text, cx);
-        self.refusal = Some(Refusal { detail, picks_model });
+        self.refusal = Some(Refusal {
+            detail,
+            picks_model,
+        });
     }
 
     /// Runs `work`, whose answer is the Session's summary, into the
@@ -185,7 +190,9 @@ impl ComposerState {
                 });
             }),
             Err(error) => {
-                let _closed = this.update(cx, |this, cx| this.say_failure(&error, asked.as_deref(), cx));
+                let _closed = this.update(cx, |this, cx| {
+                    this.say_failure(&error, asked.as_deref(), cx)
+                });
             }
         })
         .detach();

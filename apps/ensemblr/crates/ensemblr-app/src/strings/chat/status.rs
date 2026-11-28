@@ -71,10 +71,9 @@ pub(crate) fn status_label(status: &LiveStatus, now: i64, countdown: bool) -> St
             next_at.map(|at| clock(at - now)),
         ),
         LiveStatus::Compacting => return COMPACTING.to_owned(),
-        LiveStatus::Unresponsive { since } => (
-            UNRESPONSIVE_TITLE.to_owned(),
-            Some(minutes(now - since)),
-        ),
+        LiveStatus::Unresponsive { since } => {
+            (UNRESPONSIVE_TITLE.to_owned(), Some(minutes(now - since)))
+        }
     };
     match tail.filter(|_| countdown) {
         Some(tail) => format!("{head} · {tail}"),
@@ -153,7 +152,10 @@ mod tests {
     #[test]
     fn silence_counts_whole_minutes_and_compaction_is_one_word() {
         let silent = LiveStatus::Unresponsive { since: 0 };
-        assert_eq!(status_label(&silent, 180_000, true), "Not responding · 3 min");
+        assert_eq!(
+            status_label(&silent, 180_000, true),
+            "Not responding · 3 min"
+        );
         assert_eq!(
             status_label(&LiveStatus::Compacting, 0, true),
             "Compacting…"
