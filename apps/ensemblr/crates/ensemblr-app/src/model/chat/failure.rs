@@ -44,8 +44,6 @@ pub(crate) enum Recovery {
     OpenConnectors,
     /// Ends the Harness's process; the next message resumes the Session.
     Restart,
-    /// Copies the working directory that couldn't be used.
-    CopyPath,
     /// Turns Plan Mode off for the Session.
     TurnOffPlanMode,
     /// Turns AFK off for the Session.
@@ -53,7 +51,7 @@ pub(crate) enum Recovery {
 }
 
 /// Every recovery, in the order [`Recovery::of_id`] searches.
-const ALL: [Recovery; 15] = [
+const ALL: [Recovery; 14] = [
     Recovery::Continue,
     Recovery::Retry,
     Recovery::EditPrompt,
@@ -66,7 +64,6 @@ const ALL: [Recovery; 15] = [
     Recovery::OpenSetup,
     Recovery::OpenConnectors,
     Recovery::Restart,
-    Recovery::CopyPath,
     Recovery::TurnOffPlanMode,
     Recovery::TurnOffAfk,
 ];
@@ -87,7 +84,6 @@ impl Recovery {
             Self::OpenSetup => "open-setup",
             Self::OpenConnectors => "open-connectors",
             Self::Restart => "restart",
-            Self::CopyPath => "copy-path",
             Self::TurnOffPlanMode => "turn-off-plan-mode",
             Self::TurnOffAfk => "turn-off-afk",
         }

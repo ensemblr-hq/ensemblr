@@ -294,10 +294,21 @@ fn prompt(row: &EntryRow, facts: &Facts<'_>) -> Entry {
 }
 
 /// A prompt sent and not yet recorded: "Sending…" under it, or why it
-/// wasn't sent with Retry and Edit.
-pub(super) fn pending(id: u64, message: &Message, state: &EchoState) -> Line {
+/// wasn't sent with Retry and Edit. While a start block (`start_blocked`)
+/// says why, the failed prompt carries only "Not sent yet" and Edit prompt:
+/// the block keeps the cause and Retry.
+pub(super) fn pending(
+    id: u64,
+    message: &Message,
+    state: &EchoState,
+    start_blocked: bool,
+) -> Line {
     let state = match state {
         EchoState::Sending | EchoState::Deciding | EchoState::Queued => PromptState::Sending,
+        EchoState::Failed(_) if start_blocked => PromptState::Unsent {
+            note: crate::strings::chat::problems::NOT_SENT_YET.into(),
+            recoveries: vec![button(failure::Recovery::EditPrompt)],
+        },
         EchoState::Failed(reason) => PromptState::Refused {
             reason: reason.clone().into(),
             recoveries: [failure::Recovery::Retry, failure::Recovery::EditPrompt]
@@ -618,7 +629,7 @@ fn failed(
                 disabled: sign_in.running,
                 ..button(recovery)
             },
-            (failure::Recovery::Continue, _) if armed.is_some() => Recovery {
+            (failure::Recovery::Continue, _) if switch.is_some() => Recovery {
                 label: words::CONTINUE_NOW.into(),
                 ..button(recovery)
             },
@@ -626,7 +637,7 @@ fn failed(
         })
         .collect();
     if latest {
-        primary_of(&mut recoveries, sign_in, armed.is_some());
+        primary_of(&mut recoveries, sign_in, switch.is_some());
     }
     Entry::Failure(Failure {
         title: words::failure(failure, facts.agent).into(),
@@ -646,14 +657,14 @@ fn failed(
 }
 
 /// Makes the first recovery of the newest failure primary: Retry once a
-/// sign-in is done, never while one runs; none while a continue is armed,
-/// when the switch is the main control.
-fn primary_of(recoveries: &mut [Recovery], sign_in: Option<SignInFacts>, armed: bool) {
+/// sign-in is done, never while one runs; no Continue while the switch
+/// shows, on or off, since the switch is then the main control.
+fn primary_of(recoveries: &mut [Recovery], sign_in: Option<SignInFacts>, switch: bool) {
     let wait = sign_in.is_some_and(|sign_in| sign_in.running || !sign_in.signed_in);
     let first = recoveries.iter_mut().find(|recovery| {
         recovery.id != ensemblr_ui::timeline::SLOT_ID
             && !(wait && recovery.id == failure::Recovery::Retry.id())
-            && !(armed && recovery.id == failure::Recovery::Continue.id())
+            && !(switch && recovery.id == failure::Recovery::Continue.id())
     });
     if let Some(first) = first {
         first.style = ChoiceStyle::Primary;

@@ -336,7 +336,6 @@ pub(crate) const fn recovery(recovery: Recovery) -> &'static str {
         Recovery::OpenSetup => "Open Setup",
         Recovery::OpenConnectors => "Open Connectors",
         Recovery::Restart => "Restart",
-        Recovery::CopyPath => "Copy path",
         Recovery::TurnOffPlanMode => "Turn Plan Mode off",
         Recovery::TurnOffAfk => "Turn AFK off",
     }

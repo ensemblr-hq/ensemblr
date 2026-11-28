@@ -94,7 +94,7 @@ fn last_sentence(text: &str) -> String {
 }
 
 /// A notice: a centred line of small secondary text between two hairlines,
-/// with its link under it. A long one wraps, centred, and leaves the rules
+/// with its secondary button and Details on one centred line under it. A long one wraps, centred, and leaves the rules
 /// a stub either side. Only the column takes `min_w_0`: on the text inside
 /// it a min-content probe would wrap it to nothing (`docs/gpui.md`).
 pub(super) fn notice(column: &Column, id: &Id, notice: &Notice, cx: &App) -> AnyElement {
@@ -106,7 +106,7 @@ pub(super) fn notice(column: &Column, id: &Id, notice: &Notice, cx: &App) -> Any
             .debug_selector(move || format!("notice-remedy-{key}"))
             .child(
                 Button::new(frame::element_id("notice-remedy", &id))
-                    .link()
+                    .outline()
                     .dense()
                     .label(label)
                     .when_some(act, |button, act| {
@@ -132,6 +132,7 @@ pub(super) fn notice(column: &Column, id: &Id, notice: &Notice, cx: &App) -> Any
                 h_flex()
                     .flex_wrap()
                     .items_center()
+                    .justify_center()
                     .gap_x_3()
                     .children(link)
                     .children(
@@ -417,6 +418,32 @@ pub(super) fn not_sent(
                 .text_color(cx.theme().foreground)
                 .child(reason.clone()),
         )
+        .child(recoveries(column, id, recoveries_of, cx).flex_none())
+        .into_any_element()
+}
+
+/// The line under a prompt that wasn't sent while another block on screen
+/// says why: `note` in small secondary text with the recovery buttons beside
+/// it, on no fill.
+pub(super) fn unsent(
+    column: &Column,
+    id: &Id,
+    note: &SharedString,
+    recoveries_of: &[Recovery],
+    cx: &mut App,
+) -> AnyElement {
+    let key = id.key.clone();
+    let muted = cx.theme().muted_foreground;
+    h_flex()
+        .debug_selector(move || format!("not-sent-{key}"))
+        .flex_wrap()
+        .items_center()
+        .justify_end()
+        .gap_x_2()
+        .gap_y_1()
+        .text_small()
+        .text_color(muted)
+        .child(note.clone())
         .child(recoveries(column, id, recoveries_of, cx).flex_none())
         .into_any_element()
 }

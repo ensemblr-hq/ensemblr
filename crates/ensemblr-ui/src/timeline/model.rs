@@ -270,6 +270,14 @@ pub enum PromptState {
     Sending,
     /// Held until something else finishes, faded, with what it waits for.
     Held(SharedString),
+    /// Not sent, with the cause said elsewhere on screen: one muted line,
+    /// no tint, and the ways to take it back.
+    Unsent {
+        /// The line, in a few words.
+        note: SharedString,
+        /// What the user can do about it.
+        recoveries: Vec<Recovery>,
+    },
     /// Refused: why, and the ways to get it out again.
     Refused {
         /// Why, in a sentence.

@@ -49,6 +49,10 @@ pub(super) fn scenes() -> Vec<Scene> {
         scene("timeline-notices-harness", failure_scenes::notices),
         scene("timeline-refused-actions", failure_scenes::refused),
         scene(
+            "timeline-refused-actions-modes-off",
+            failure_scenes::refused_modes_off,
+        ),
+        scene(
             "timeline-continue-at-reset-off",
             failure_scenes::continue_off,
         ),

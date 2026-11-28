@@ -140,6 +140,9 @@ pub(crate) struct ResetFacts<'a> {
     pub(crate) armed: Option<ensemblr_client::ContinueAt>,
     /// Why the daemon refused the last press of the switch.
     pub(crate) refused: Option<&'a str>,
+    /// A start block shows the Session's cause: a prompt that wasn't sent
+    /// carries one muted line, not a second error.
+    pub(crate) start_blocked: bool,
 }
 
 /// Where the Harness's Sign-in stands, for a signed-out row.
@@ -211,7 +214,7 @@ pub(crate) fn build(rows: &[Row], facts: &Facts<'_>) -> Built {
                 at += 1;
             }
             Row::Pending { id, message, state } => {
-                placed.push((at, entries::pending(*id, message, state)));
+                placed.push((at, entries::pending(*id, message, state, facts.resets.start_blocked)));
                 at += 1;
             }
             Row::Live => at += 1,

@@ -218,6 +218,8 @@ fn a_signed_out_row_signs_in_in_place_and_retry_waits_for_the_run() {
     assert_eq!(failure.recoveries[1].style, ChoiceStyle::Primary);
 }
 
+/// The refused-action row a test reads: the entry at `seq` the daemon
+/// refused for `reason`, as the timeline folds it.
 fn refused_row(seq: u64, reason: RefuseReason) -> Row {
     row(
         entry(

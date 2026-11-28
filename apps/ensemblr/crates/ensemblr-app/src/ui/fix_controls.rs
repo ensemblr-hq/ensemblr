@@ -251,24 +251,23 @@ fn stop(program: Program, key: &str) -> Button {
         })
 }
 
-/// Show details or Hide details, for a run with output.
+/// The shared Details disclosure, for a run with output: its chevron
+/// toggles the run's output box.
 fn details_toggle(run: &FixRun, key: &str, cx: &App) -> AnyElement {
     let program = run.program;
     let open = Prefs::get(cx).is_some_and(|prefs| prefs.setup.read(cx).details_open(program));
-    Button::new(SharedString::from(format!("{key}-details")))
-        .ghost()
-        .dense()
-        .label(if open {
-            words::HIDE_DETAILS
-        } else {
-            words::SHOW_DETAILS
-        })
-        .on_click(move |_, _, cx| {
-            if let Some(setup) = Prefs::get(cx).map(|prefs| prefs.setup.clone()) {
-                setup.update(cx, |setup, cx| setup.toggle_details(program, cx));
-            }
-        })
-        .into_any_element()
+    ensemblr_ui::parts::disclosure(
+        SharedString::from(format!("{key}-details")),
+        crate::strings::chat::problems::DETAILS,
+        open,
+        cx,
+    )
+    .on_click(move |_, _, cx| {
+        if let Some(setup) = Prefs::get(cx).map(|prefs| prefs.setup.clone()) {
+            setup.update(cx, |setup, cx| setup.toggle_details(program, cx));
+        }
+    })
+    .into_any_element()
 }
 
 /// Lines a program printed: `ensemblr_ui`'s output box.

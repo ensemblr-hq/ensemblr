@@ -18,6 +18,8 @@ pub(crate) const SENT_AT_RESET: &str = "Sent at the reset";
 /// Under a prompt the daemon sent at the reset for AFK.
 pub(crate) const SENT_BY_AFK: &str = "Sent by AFK at the reset";
 /// A Session that never answered, in the start block's second sentence.
+/// The line under a prompt that wasn't sent while the start block says why.
+pub(crate) const NOT_SENT_YET: &str = "Not sent yet";
 pub(crate) const NEVER_ANSWERED: &str = "It hasn't answered yet.";
 /// The disclosure under a failure, a notice and a start block.
 pub(crate) const DETAILS: &str = "Details";

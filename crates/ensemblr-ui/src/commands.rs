@@ -144,14 +144,21 @@ pub fn output_box(
         .into_any_element()
 }
 
+/// How far a dark box's fill must sit from the page's lightness to be seen.
+const PAGE_LIGHTNESS_GAP: f32 = 0.03;
+
 /// The fill a command box and an output box sit on: the sunken step, and in
 /// dark the surface the chat's code blocks draw on, so a box in a card
-/// reads as the same kind of thing as a code block beside it.
+/// reads as the same kind of thing as a code block beside it. Where that
+/// surface is within a hair of the page, as in the timeline, the box would vanish, so
+/// it takes the `muted` step above the page.
 fn fill(cx: &App) -> gpui::Hsla {
-    if cx.theme().is_dark()
-        && let Some((surface, _)) = crate::theme::code_look().surface
-    {
-        return surface;
+    let fill = match crate::theme::code_look().surface {
+        Some((surface, _)) if cx.theme().is_dark() => surface,
+        _ => sunken(cx),
+    };
+    if cx.theme().is_dark() && (fill.l - cx.theme().background.l).abs() < PAGE_LIGHTNESS_GAP {
+        return cx.theme().muted;
     }
-    sunken(cx)
+    fill
 }

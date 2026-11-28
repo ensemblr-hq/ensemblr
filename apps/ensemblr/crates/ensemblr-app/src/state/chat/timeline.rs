@@ -423,6 +423,14 @@ impl SessionTimeline {
         cx.notify();
     }
 
+    /// Whether the rows hold the Session's newest entry: the window is
+    /// attached to the feed's end, or a fixture stands for it. The summary
+    /// doesn't name the newest turn, so a row can claim to be the latest
+    /// only while this holds.
+    pub(crate) fn holds_newest(&self) -> bool {
+        self.fixed.is_some() || self.window.attached()
+    }
+
     /// Its rows, in the list's order.
     pub(crate) fn rows(&self) -> &[Row] {
         &self.rows

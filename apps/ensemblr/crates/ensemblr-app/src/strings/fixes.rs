@@ -16,10 +16,6 @@ pub(crate) const SIGN_IN_AGAIN: &str = "Sign in again";
 pub(crate) const USE_CONSOLE: &str = "Use a Console account";
 /// Ends a run.
 pub(crate) const STOP: &str = "Stop";
-/// Shows the output of a run.
-pub(crate) const SHOW_DETAILS: &str = "Show details";
-/// Hides it again.
-pub(crate) const HIDE_DETAILS: &str = "Hide details";
 /// Starts a failed run again.
 pub(crate) const TRY_AGAIN: &str = "Try again";
 /// Clears a failed run.
