@@ -117,10 +117,12 @@ pub(super) fn notice(column: &Column, id: &Id, notice: &Notice, cx: &App) -> Any
     let key = id.key.clone();
     let below = link.is_some() || notice.detail.is_some();
     let title = ruled(
-        div()
-            .debug_selector(move || format!("notice-{key}"))
-            .text_center()
-            .child(notice.text.clone()),
+        v_flex().min_w_0().items_center().child(
+            div()
+                .debug_selector(move || format!("notice-{key}"))
+                .text_center()
+                .child(notice.text.clone()),
+        ),
         cx,
     );
     v_flex()
