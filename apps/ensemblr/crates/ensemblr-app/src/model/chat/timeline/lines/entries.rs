@@ -28,7 +28,7 @@ use super::turns::{Times, millis};
 use super::{Facts, Source};
 use crate::model::chat::composer;
 use crate::model::chat::echo::EchoState;
-use crate::model::chat::failure::{self, REFUSED};
+use crate::model::chat::failure;
 use crate::model::chat::timeline::rows::EntryRow;
 use crate::strings::chat::timeline as words;
 
@@ -236,7 +236,9 @@ fn activity_lines(entry: &TimelineEntry, facts: &Facts<'_>, sent: Option<&str>) 
         EntryKind::Notice { notice, .. } => vec![Line::new(
             Source::Entry(seq).id(key),
             Entry::Notice(Notice {
-                text: words::notice(notice).into(),
+                text: words::named_notice(notice)
+                    .unwrap_or_else(|| words::notice(notice).to_owned())
+                    .into(),
                 action: None,
             }),
         )],
@@ -597,9 +599,9 @@ fn failed(failure: TurnFailure, facts: &Facts<'_>) -> Entry {
         title: words::failure(failure, facts.agent).into(),
         command,
         next,
-        recoveries: failure::recoveries(failure)
-            .iter()
-            .map(|recovery| button(*recovery))
+        recoveries: failure::recoveries_on(failure, facts.agent)
+            .into_iter()
+            .map(button)
             .collect(),
         resets_at: match failure {
             TurnFailure::RateLimit { resets_at } => resets_at.and_then(|at| u64::try_from(at).ok()),
@@ -612,11 +614,7 @@ fn failed(failure: TurnFailure, facts: &Facts<'_>) -> Entry {
 /// Permission mode menu.
 fn refused(tool: &str, reason: RefuseReason, facts: &Facts<'_>) -> Entry {
     let mode = facts.detail.map(|detail| detail.mode);
-    let offers = if reason == RefuseReason::ReadOnly {
-        REFUSED
-    } else {
-        &[]
-    };
+    let offers = failure::refused_recoveries(reason);
     Entry::Failure(Failure {
         title: words::refused(tool, reason).into(),
         command: None,
@@ -624,19 +622,24 @@ fn refused(tool: &str, reason: RefuseReason, facts: &Facts<'_>) -> Entry {
         recoveries: offers
             .iter()
             .map(|recovery| Recovery {
-                menu: ensemblr_core::permission::PermissionMode::ALL
-                    .iter()
-                    .map(|choice| {
-                        // The names and lines Settings' Security pane uses.
-                        let (name, line) = crate::strings::repo_settings::permission_mode(*choice);
-                        MenuChoice {
-                            id: failure::mode_id(*choice).into(),
-                            label: name.into(),
-                            detail: Some(line.into()),
-                            checked: mode == Some(*choice),
-                        }
-                    })
-                    .collect(),
+                menu: if *recovery == failure::Recovery::ChangePermissionMode {
+                    ensemblr_core::permission::PermissionMode::ALL
+                        .iter()
+                        .map(|choice| {
+                            // The names and lines Settings' Security pane uses.
+                            let (name, line) =
+                                crate::strings::repo_settings::permission_mode(*choice);
+                            MenuChoice {
+                                id: failure::mode_id(*choice).into(),
+                                label: name.into(),
+                                detail: Some(line.into()),
+                                checked: mode == Some(*choice),
+                            }
+                        })
+                        .collect()
+                } else {
+                    Vec::new()
+                },
                 ..button(*recovery)
             })
             .collect(),

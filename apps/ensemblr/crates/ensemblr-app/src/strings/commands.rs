@@ -75,6 +75,7 @@ pub(crate) fn label(id: CommandId) -> &'static str {
         CommandId::Environment(id) => crate::command::environments::label(id),
         CommandId::Fixes(id) => crate::command::fixes::label(id),
         CommandId::Activity(id) => activity_label(id),
+        CommandId::Failure(crate::command::failures::FailureCommand::Restart) => "Restart Agent",
         CommandId::Worktree(id) => crate::command::worktrees::label(id),
         id => LABELS
             .iter()
@@ -203,6 +204,7 @@ const fn tab_reason(plain: DisabledReason) -> &'static str {
         DisabledReason::ActivityUnavailable => {
             "This activity action is unavailable in the focused Session."
         }
+        DisabledReason::NoHarnessRunning => "The agent isn't running in this Session.",
         DisabledReason::NoChatTabs => "Works in a Workspace's Chat tabs.",
         DisabledReason::NoTurn => "No turn is running in this tab.",
         DisabledReason::NoClosedTab => "No tab was closed in this Workspace.",

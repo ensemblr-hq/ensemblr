@@ -273,7 +273,7 @@ impl TabStrip {
                     mark: if branching {
                         Mark::Working
                     } else {
-                        summary.map_or(Mark::Idle, |summary| tabs::mark(summary.state, unread))
+                        summary.map_or(Mark::Idle, |summary| tabs::summary_mark(summary, unread))
                     },
                     unread,
                     tooltip: summary.map(|summary| words::tooltip(summary).into()),

@@ -75,6 +75,7 @@ fn every_id() -> Vec<CommandId> {
     ids.extend(super::fixes::FixCommand::ALL.map(CommandId::Fixes));
     ids.extend(super::worktrees::WorktreeCommand::ALL.map(CommandId::Worktree));
     ids.extend(super::activity::COMMANDS.iter().map(|command| command.id));
+    ids.extend(super::failures::COMMANDS.iter().map(|command| command.id));
     ids.iter().copied().for_each(exhaustive);
     ids
 }
@@ -144,6 +145,7 @@ const fn exhaustive(id: CommandId) {
         | CommandId::Environment(_)
         | CommandId::Fixes(_)
         | CommandId::Activity(_)
+        | CommandId::Failure(_)
         | CommandId::Worktree(_) => {}
     }
 }
@@ -169,6 +171,7 @@ pub(crate) fn contexts() -> Vec<(&'static str, Ctx)> {
         setup_runs: false,
         live_children: 0,
         activity: super::activity::Facts::default(),
+        failures: super::failures::Facts::default(),
     };
     vec![
         (
@@ -331,6 +334,7 @@ fn every_command_is_live_somewhere_or_says_why() {
                 // Live only while an Install or a Sign-in runs.
                 | CommandId::Fixes(_)
                 | CommandId::Activity(_)
+                | CommandId::Failure(_)
                 // Live while a Workspace has a live child, which
                 // `command::worktrees`' own test sets up.
                 | CommandId::Worktree(

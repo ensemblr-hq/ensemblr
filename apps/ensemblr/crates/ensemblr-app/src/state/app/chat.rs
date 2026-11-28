@@ -54,6 +54,22 @@ impl AppState {
             .unwrap_or_default()
     }
 
+    /// What the focused Session lets its failure commands do.
+    pub(crate) fn focused_failures(&self, cx: &App) -> crate::command::failures::Facts {
+        self.selected()
+            .and_then(|workspace| {
+                let tabs = self.activity_tabs.get(&workspace)?.upgrade()?;
+                let tabs = tabs.read(cx);
+                let crate::model::chat::TabKey::Session(session) = tabs.front_chat_tab()? else {
+                    return None;
+                };
+                let timeline = tabs.timeline()?.read(cx);
+                (session == timeline.session())
+                    .then(|| crate::command::failures::Facts::of(timeline))
+            })
+            .unwrap_or_default()
+    }
+
     /// Takes what `config.json` says about the chat tabs: phase 15's
     /// config model hands it on.
     pub(crate) fn take_config(&mut self, preferences: Preferences, cx: &mut Context<'_, Self>) {

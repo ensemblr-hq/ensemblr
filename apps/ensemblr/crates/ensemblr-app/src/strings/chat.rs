@@ -8,6 +8,7 @@
 pub(crate) mod activity;
 pub(crate) mod composer;
 pub(crate) mod pictures;
+pub(crate) mod problems;
 pub(crate) mod sub_agent;
 pub(crate) mod tabs;
 pub(crate) mod timeline;

@@ -3,7 +3,7 @@
 //! why a working sub-agent's tab can't close, how many queued messages
 //! closing a tab dropped, and each Session's notification.
 
-use ensemblr_client::SessionSummary;
+use ensemblr_client::{ProblemKind, SessionSummary};
 use ensemblr_core::timeline::TurnFailure;
 
 use super::composer::level;
@@ -121,26 +121,20 @@ pub(crate) fn needs_you(workspace: &str, question: bool) -> String {
     }
 }
 
-/// A Session whose turn failed.
+/// A Session whose turn failed: the code's phrase and where.
 pub(crate) fn failed(workspace: &str, failure: TurnFailure) -> String {
-    let what = match failure {
-        TurnFailure::RateLimit { .. } => "Hit a rate limit",
-        TurnFailure::Billing => "Stopped on billing",
-        TurnFailure::NotSignedIn => "Isn't signed in",
-        TurnFailure::Refusal => "Declined",
-        TurnFailure::Interrupted => "Was stopped",
-        TurnFailure::Crash { .. }
-        | TurnFailure::Disconnected
-        | TurnFailure::Other
-        | TurnFailure::AccountBlocked
-        | TurnFailure::ProviderUnavailable
-        | TurnFailure::InvalidRequest
-        | TurnFailure::ModelUnavailable
-        | TurnFailure::ContextFull
-        | TurnFailure::LimitReached { .. }
-        | TurnFailure::Cancelled { .. } => "Failed",
-    };
-    format!("{what} in {workspace}")
+    format!("{} in {workspace}", super::problems::phrase(failure))
+}
+
+/// A Session whose Harness didn't start or resume.
+pub(crate) fn problem(workspace: &str, kind: ProblemKind) -> String {
+    format!("{} in {workspace}", super::problems::problem_phrase(kind))
+}
+
+/// A tab's tooltip while a Continue at reset is armed: `said` and when
+/// (`time`, a clock time the caller formats) it sends.
+pub(crate) fn armed(said: &str, time: &str) -> String {
+    format!("{said} · {}", super::problems::tooltip_continues(time))
 }
 
 pub(crate) const CLOSE_QUESTION: &str = "Close this tab?";

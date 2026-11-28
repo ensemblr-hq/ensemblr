@@ -28,6 +28,7 @@ use crate::model::workspaces::testing::workspace_id;
 use crate::state::chat::timeline::LiveView;
 use crate::ui::snapshots::fixtures::SELECTED;
 
+pub(crate) mod errors;
 mod settled;
 mod subagents;
 
