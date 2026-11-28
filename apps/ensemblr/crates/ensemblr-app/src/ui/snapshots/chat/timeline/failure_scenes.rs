@@ -6,6 +6,7 @@ use std::sync::Arc;
 
 use ensemblr_client::{SessionState, SessionSummary, WorkspacesEvent};
 use ensemblr_core::HarnessId;
+use ensemblr_core::modes::SessionModes;
 use ensemblr_core::failure::ContinueBy;
 use ensemblr_core::setup::{FixKind, Program, RunState};
 use ensemblr_core::timeline::TimelineSeq;
@@ -103,7 +104,29 @@ pub(super) fn notices(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyV
 
 /// The tools refused, each with the buttons its reason earns.
 pub(super) fn refused(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
-    idle(fixtures::refused_rows(), &[], chrome, window, cx)
+    refused_scene(SessionModes { plan: true, afk: true }, chrome, window, cx)
+}
+
+/// The same refusals once the Session's Plan Mode and AFK are off: the
+/// rows offer no Turn off.
+pub(super) fn refused_modes_off(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    refused_scene(SessionModes::default(), chrome, window, cx)
+}
+
+/// The refused tools of an idle Session whose `modes` are as given, so the
+/// Turn off buttons show only for a mode that is on.
+fn refused_scene(
+    modes: SessionModes,
+    chrome: Chrome,
+    window: &mut Window,
+    cx: &mut App,
+) -> AnyView {
+    let mut app = super::app(SessionState::Idle);
+    update_session(&mut app, |summary| summary.modes = modes);
+    let built: MakeTimeline = Box::new(move |_, cx| {
+        timeline(fixtures::refused_rows(), Vec::new(), fixtures::idle_detail(), &[], cx)
+    });
+    timeline_window(app, Some(built), chrome, window, cx, |_, _, _, _| {})
 }
 
 /// A rate limit's row with its Continue at reset switch off.
@@ -146,6 +169,16 @@ fn continue_scene(
 
 /// `app` with the open Session's continue armed by `by`.
 fn arm(app: &mut AppState, by: Option<ContinueBy>) {
+    update_session(app, |summary| {
+        summary.continue_at = by.map(|by| ensemblr_client::ContinueAt {
+            by,
+            ..fixtures::errors::armed(by)
+        });
+    });
+}
+
+/// Applies `change` to the fixture Session's summary and tells `app`.
+fn update_session(app: &mut AppState, change: impl Fn(&mut SessionSummary)) {
     let workspace =
         crate::model::workspaces::testing::workspace_id(super::super::super::fixtures::SELECTED);
     let sessions: Vec<SessionSummary> = app
@@ -154,10 +187,7 @@ fn arm(app: &mut AppState, by: Option<ContinueBy>) {
         .cloned()
         .map(|mut summary| {
             if summary.id == fixtures::session() {
-                summary.continue_at = by.map(|by| ensemblr_client::ContinueAt {
-                    by,
-                    ..fixtures::errors::armed(by)
-                });
+                change(&mut summary);
             }
             summary
         })

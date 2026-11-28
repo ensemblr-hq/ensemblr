@@ -440,6 +440,18 @@ pub(super) fn shell_cue(cx: &App) -> impl IntoElement {
         .child(div().flex_1().min_w_0().child(words::SHELL_CUE))
 }
 
+/// `sentence` with the first line of the Harness's `detail` after a colon,
+/// so the strip says why in its own words; `sentence` alone without one.
+fn sentence_with_reason(sentence: SharedString, detail: Option<&str>) -> SharedString {
+    let reason = detail
+        .and_then(|detail| detail.lines().map(str::trim).find(|line| !line.is_empty()))
+        .filter(|reason| !sentence.contains(reason));
+    match reason {
+        Some(reason) => format!("{}: {reason}", sentence.trim_end_matches('.')).into(),
+        None => sentence,
+    }
+}
+
 /// The strip's one line over the field when a send or a change failed: the
 /// attention triangle, the sentence with the reason after it (it truncates
 /// first, its full words in the tooltip), Pick another model when the
@@ -456,6 +468,7 @@ pub(super) fn problem(
     let refusal = state.read(cx).refusal().cloned();
     let picks_model = refusal.as_ref().is_some_and(|refusal| refusal.picks_model);
     let detail = refusal.and_then(|refusal| refusal.detail);
+    let problem = sentence_with_reason(problem, detail.as_deref());
     let state = state.clone();
     h_flex()
         .id("composer-problem")

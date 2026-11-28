@@ -413,6 +413,12 @@ fn state_under(
                     .child(wait.clone()),
             )
             .into_any_element(),
+        PromptState::Unsent { note, recoveries } => v_flex()
+            .items_end()
+            .gap_1()
+            .child(content)
+            .child(notes::unsent(column, id, note, recoveries, cx))
+            .into_any_element(),
         PromptState::Refused { reason, recoveries } => v_flex()
             .items_end()
             .gap_1()
