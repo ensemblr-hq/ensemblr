@@ -726,3 +726,72 @@ fn a_final_failure_supplies_missing_http_status_without_replacing_the_first_fail
         ),
     );
 }
+
+/// Checks that a classified late limit leaves the later sign-in failure visible.
+#[test]
+fn a_classified_limit_after_work_can_be_followed_by_a_failure() {
+    let changes = ending(vec![
+        assistant(vec![tool_use("call-1", "Read", json!({}))], None),
+        classified(FailureKind::RateLimit, "account limit"),
+        classified(FailureKind::NotSignedIn, "sign-in expired"),
+        result(false),
+    ]);
+
+    assert_eq!(
+        changes.last(),
+        Some(&Change::State(SessionState::Failed {
+            failure: TurnFailure::NotSignedIn,
+        }))
+    );
+}
+
+/// Checks that Codex quota buckets with the same duration stay distinct.
+#[test]
+fn codex_quota_buckets_with_the_same_duration_have_distinct_resets() {
+    let quota = |bucket: &str, status: &str, reset| {
+        let Event::RateLimit(mut report) = rate_limit("five_hour", status, Some(reset)) else {
+            unreachable!()
+        };
+        report.extra.insert(
+            "window_identity".to_owned(),
+            json!(format!("{bucket}:primary")),
+        );
+        Event::RateLimit(report)
+    };
+    for (status, reset) in [("allowed", Some(500)), ("rejected", None)] {
+        let changes = ending(vec![
+            quota("codex", "rejected", 500),
+            quota("another", status, 900),
+            classified(FailureKind::RateLimit, "limited"),
+            result(false),
+        ]);
+        assert_eq!(
+            changes.last(),
+            Some(&Change::State(SessionState::Failed {
+                failure: TurnFailure::RateLimit { resets_at: reset },
+            })),
+        );
+    }
+}
+
+/// Checks that one secret split by controls is masked even across the detail cap.
+#[test]
+fn classified_detail_masks_a_split_secret_across_the_cap() {
+    let mut normalizer = Normalizer::default();
+    normalizer.set_redactor(ensemblr_core::terminal::Redactor::with(vec![(
+        "KEY".to_owned(),
+        b"sk-example-secret".to_vec(),
+    )]));
+    let prefix = "x".repeat(ensemblr_core::failure::DETAIL_MAX - 5);
+    let text = format!("{prefix}sk-example\x1b[0m-secret");
+    let changes = run(
+        &mut normalizer,
+        vec![classified(FailureKind::Other, &text), result(false)],
+    );
+
+    assert!(matches!(
+        changes.first(),
+        Some(Change::Entry { kind: EntryKind::Failure { detail: Some(detail), .. }, .. })
+            if detail.text.ends_with("[reda") && detail.cut
+    ));
+}

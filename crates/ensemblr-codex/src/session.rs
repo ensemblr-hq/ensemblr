@@ -771,31 +771,35 @@ impl Session for CodexSession {
         self.session_id
     }
 
-    /// Returns the next translated event, polling background terminals while the Session is live.
+    /// Returns the next translated event, polling terminal and final-error deadlines while live.
     async fn next_event(&mut self) -> Option<Event> {
         loop {
             if let Some(event) = self.ready.pop_front() {
                 return Some(event);
             }
-            let received = tokio::select! {
+            let outputs = tokio::select! {
                 event = activity::gate_event(&mut self.gate) => return Some(event),
-                received = self.incoming.recv() => received,
+                received = self.incoming.recv() => {
+                    if let Some(incoming) = received {
+                        if self.observe_activity(&incoming) {
+                            continue;
+                        }
+                        self.translator.incoming(incoming)
+                    } else {
+                        let outputs = self.translator.ended();
+                        if outputs.is_empty() {
+                            return None;
+                        }
+                        outputs
+                    }
+                }
+                () = activity::wait_until(self.translator.final_error_deadline()) => {
+                    self.translator.finish_final_error()
+                }
                 () = activity::wait_until(self.activity.deadline()) => {
                     self.refresh_due();
                     continue;
                 }
-            };
-            let outputs = if let Some(incoming) = received {
-                if self.observe_activity(&incoming) {
-                    continue;
-                }
-                self.translator.incoming(incoming)
-            } else {
-                let outputs = self.translator.ended();
-                if outputs.is_empty() {
-                    return None;
-                }
-                outputs
             };
             if let Err(error) = self.deliver(outputs) {
                 tracing::debug!(%error, "couldn't answer codex");

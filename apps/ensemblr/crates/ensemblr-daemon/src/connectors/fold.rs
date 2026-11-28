@@ -67,7 +67,7 @@ pub(crate) fn of_status(
 
 /// From a turn's `Init`: each server's name and its Harness's word, its
 /// tools counted from `tools` where the Harness lists them. What `before`
-/// knew of a server (where it comes from, a reason, a count) stays.
+/// knew of a server (where it comes from, a reason, a count) fills gaps.
 pub(crate) fn of_init(
     harness: HarnessId,
     servers: &[McpServerInfo],
@@ -91,7 +91,10 @@ pub(crate) fn of_init(
             tools: counted
                 .filter(|_| state == ConnectorStatus::Connected)
                 .or_else(|| known.and_then(|known| known.tools)),
-            error: known.and_then(|known| known.error.clone()),
+            error: server
+                .error
+                .clone()
+                .or_else(|| known.and_then(|known| known.error.clone())),
             source: known.map_or(ConnectorSource::Other, |known| known.source),
             kind: known.map_or(ConnectorKind::ProgramOnThisComputer, |known| known.kind),
             ..McpServerInfo::named(server.name.clone(), server.status.clone())

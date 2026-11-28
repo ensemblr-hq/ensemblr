@@ -25,7 +25,8 @@ const THREAD: &str = "01a15d9d-9385-7c73-9d4b-e17628db38e0";
 const FORK: &str = "01a15d9e-0000-7000-8000-000000000002";
 
 /// A `codex` in `directory` that writes its environment to `env` and what
-/// it reads to `stdin` there, and refuses a Steer that says "refuse".
+/// it reads to `stdin` there, and refuses a Steer that says "refuse". The
+/// `final-error` marker makes it report a final error without completing the turn.
 fn fake_codex(directory: &Path) -> Codex {
     let program = directory.join("codex");
     let script = format!(
@@ -92,7 +93,10 @@ while IFS= read -r line; do
 	printf '{{"id":%s,"result":%s}}\n' "$id" "$result"
 	case "$method" in
     turn/start)
-		printf '{{"method":"turn/started","params":{{"threadId":"%s","turn":{{"id":"t2"}}}}}}\n' "$thread" ;;
+		printf '{{"method":"turn/started","params":{{"threadId":"%s","turn":{{"id":"t2"}}}}}}\n' "$thread"
+        if [ -f "$here/final-error" ]; then
+            printf '{{"method":"error","params":{{"threadId":"%s","turnId":"t2","willRetry":false,"error":{{"message":"request failed","codexErrorInfo":"badRequest"}}}}}}\n' "$thread"
+        fi ;;
     thread/backgroundTerminals/list)
         case "$line" in
         *'"cursor":"next"'*)
@@ -257,6 +261,30 @@ async fn next_matching(session: &mut impl Session, matches: impl Fn(&Event) -> b
     })
     .await
     .expect("codex did not report activity")
+}
+
+/// Checks that the Session delivers the native failure and result when the live server omits completion.
+#[tokio::test]
+async fn a_final_error_completes_even_when_the_server_stays_open() {
+    let directory = tempfile::tempdir().unwrap();
+    fs::write(directory.path().join("final-error"), "").unwrap();
+    let backend = CodexBackend::new(fake_codex(directory.path()));
+    let mut session = backend
+        .start(
+            &SpawnSettings::new(directory.path()),
+            SessionStart::new_session(),
+        )
+        .await
+        .unwrap();
+
+    session.send_user_message("hello").await.unwrap();
+    let failure = next_matching(&mut session, |event| matches!(event, Event::Failure(_))).await;
+    assert!(matches!(failure, Event::Failure(failure)
+        if failure.kind == ensemblr_harness::FailureKind::InvalidRequest
+        && failure.text.as_deref() == Some("request failed")));
+    assert!(matches!(session.next_event().await, Some(Event::Result(result)) if result.is_error));
+    assert!(!session.has_exited());
+    session.stop().await.unwrap();
 }
 
 /// Confirms the start lookup and each user-origin goal mutation through the Session API.

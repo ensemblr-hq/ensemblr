@@ -173,6 +173,40 @@ fn overflow_compaction_failure_reports_progress_and_context_full() {
     ));
 }
 
+/// A provider error on the retry after an overflow keeps its own classification and detail.
+#[test]
+fn provider_errors_after_overflow_keep_their_recovery() {
+    for (detail, kind) in [
+        ("401 Unauthorized", FailureKind::NotSignedIn),
+        ("429 Too Many Requests", FailureKind::RateLimit),
+    ] {
+        let mut translator = translator();
+        let run = events(
+            &mut translator,
+            &[
+                json!({"type": "agent_start"}),
+                answer("error", Some("The input exceeds the context window")),
+                json!({"type": "compaction_start", "reason": "overflow"}),
+                json!({"type": "compaction_end", "reason": "overflow", "aborted": false,
+                       "willRetry": true, "result": {"tokensBefore": 150_000}}),
+                json!({"type": "agent_start"}),
+                answer("error", Some(detail)),
+                json!({"type": "agent_settled", "aborted": false}),
+            ],
+        );
+        assert!(
+            matches!(
+                run.events.as_slice(),
+                [.., Event::Failure(failure), Event::Result(result)]
+                    if failure.kind == kind && failure.text.as_deref() == Some(detail)
+                        && result.is_error
+            ),
+            "{detail}: {:?}",
+            run.events
+        );
+    }
+}
+
 /// An extension handler error supplies the path and error without failing the turn.
 #[test]
 fn extension_error_is_a_warning() {
