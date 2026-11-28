@@ -434,18 +434,48 @@ pub struct Checkpoint {
     pub can_restore: bool,
 }
 
+/// What the Harness said about a failure or a notice, behind a "Details"
+/// disclosure: its text in an output box, and the HTTP status on a line of
+/// its own.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Detail {
+    /// The disclosure's label.
+    pub label: SharedString,
+    /// The Harness's words, line by line.
+    pub text: Vec<String>,
+    /// "HTTP 529", when a status came with it.
+    pub status: Option<SharedString>,
+    /// Whether the disclosure is open.
+    pub open: bool,
+}
+
+/// A rate limit row's Continue at reset switch.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ContinueSwitch {
+    /// Its label.
+    pub label: SharedString,
+    /// Its tooltip.
+    pub tooltip: SharedString,
+    /// Whether a continue is armed.
+    pub on: bool,
+    /// Why the daemon refused the last press, shown in the row.
+    pub refused: Option<SharedString>,
+}
+
 /// Something that happened to the chat itself.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Notice {
     /// The sentence.
     pub text: SharedString,
     /// A link under it that deals with it, handed to the app's `act`
     /// callback with the line's id.
     pub action: Option<SharedString>,
+    /// What the Harness said, behind a disclosure.
+    pub detail: Option<Detail>,
 }
 
 /// What went wrong.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Failure {
     /// What happened, in one sentence.
     pub title: SharedString,
@@ -459,6 +489,12 @@ pub struct Failure {
     /// When a rate limit lifts, in milliseconds since the Unix epoch: the
     /// line counts down to it.
     pub resets_at: Option<u64>,
+    /// What the Harness said, behind a disclosure.
+    pub detail: Option<Detail>,
+    /// The Continue at reset switch, beside the recoveries.
+    pub switch: Option<ContinueSwitch>,
+    /// Under the countdown while a continue is armed: "Continues at 14:05".
+    pub armed: Option<SharedString>,
 }
 
 /// A settled turn's work, folded to one line.

@@ -29,6 +29,8 @@ use crate::state::chat::timeline::LiveView;
 use crate::ui::snapshots::fixtures::SELECTED;
 
 pub(crate) mod errors;
+mod failure_rows;
+pub(crate) use failure_rows::{DETAIL_OPEN, codes_rows, continue_rows, notice_rows, refused_rows};
 mod settled;
 mod subagents;
 

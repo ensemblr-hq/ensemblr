@@ -131,6 +131,7 @@ fn every_kind() -> Vec<Line> {
             Entry::Notice(Notice {
                 text: "Context compacted".into(),
                 action: Some("Continue".into()),
+                ..Notice::default()
             }),
         ),
         line(
@@ -148,6 +149,7 @@ fn every_kind() -> Vec<Line> {
                 next: Some("It goes on once the limit lifts.".into()),
                 recoveries: Vec::new(),
                 resets_at: Some(10_000),
+                ..Failure::default()
             }),
         ),
         line(

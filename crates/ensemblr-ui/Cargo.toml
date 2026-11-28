@@ -64,6 +64,8 @@ code-grammars = [
 ]
 
 [dependencies]
+# The local time of day a view shows (`clock::time_of_day`).
+chrono.workspace = true
 # The chart an answer draws from a fenced `chart` block (ADR 0132).
 ensemblr-chart.workspace = true
 gpui.workspace = true

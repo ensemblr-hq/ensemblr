@@ -120,6 +120,20 @@ pub(crate) struct Facts<'a> {
     /// The edited files git leaves out of the worktree, as the calls name
     /// them: no diff summary lists them.
     pub(crate) ignored: &'a HashSet<PathBuf>,
+    /// The Session's armed Continue at reset, and why the daemon last
+    /// refused the switch.
+    pub(crate) resets: ResetFacts<'a>,
+}
+
+/// What a rate-limit row reads about Continue at reset and signing in.
+#[derive(Debug, Clone, Copy, Default)]
+pub(crate) struct ResetFacts<'a> {
+    /// The newest failure, the only row whose switch is live.
+    pub(crate) latest_failure: Option<TimelineSeq>,
+    /// The Session's armed continue.
+    pub(crate) armed: Option<ensemblr_client::ContinueAt>,
+    /// Why the daemon refused the last press of the switch.
+    pub(crate) refused: Option<&'a str>,
 }
 
 impl Facts<'_> {
@@ -274,5 +288,7 @@ fn is_timed(entry: &Entry) -> bool {
     }
 }
 
+#[cfg(test)]
+mod failure_tests;
 #[cfg(test)]
 mod tests;

@@ -166,6 +166,9 @@ pub(crate) struct SessionTimeline {
     revision: u64,
     /// The prompt a Session branch was last asked from, and where it is.
     branch: Option<(TimelineSeq, ensemblr_ui::timeline::BranchState)>,
+    /// Why the daemon refused the last press of the Continue at reset
+    /// switch, said in the failure row until the next press.
+    pub(super) continue_refused: Option<String>,
     /// The view sits at the newest entry, and follows the stream.
     following: bool,
     /// Rows that arrived below the view while it didn't follow.
@@ -331,6 +334,7 @@ impl SessionTimeline {
             toggled_turns: HashSet::new(),
             revision: 0,
             branch: None,
+            continue_refused: None,
             following: true,
             below: 0,
             window: Window::default(),
@@ -389,6 +393,16 @@ impl SessionTimeline {
     /// Its Session.
     pub(crate) const fn session(&self) -> SessionId {
         self.session
+    }
+
+    /// Counts a change to what the rows show that the timeline didn't fold.
+    pub(super) const fn bump(&mut self) {
+        self.revision += 1;
+    }
+
+    /// Why the daemon refused the last Continue at reset press, if it did.
+    pub(crate) fn continue_refused(&self) -> Option<&str> {
+        self.continue_refused.as_deref()
     }
 
     /// Its Session's summary, once the subscription opened.

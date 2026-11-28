@@ -333,8 +333,14 @@ pub(crate) fn failure_next(
 /// terminal, then retry."
 pub(crate) const THIS_COMMAND: &str = "this";
 
+/// The line of a signed-out failure whose Sign-in controls draw under it.
+pub(crate) const SIGN_IN_BELOW: &str = "Sign in below, then retry.";
+
+/// The Continue at reset switch's tooltip.
+pub(crate) const CONTINUE_AT_RESET_TIP: &str = "Sends Continue by itself half a minute after the limit resets. Sending anything first turns it off.";
+
 /// The command that signs `agent` in.
-const fn sign_in(agent: HarnessId) -> Option<&'static str> {
+pub(crate) const fn sign_in(agent: HarnessId) -> Option<&'static str> {
     match agent {
         HarnessId::ClaudeCode => Some("claude auth login"),
         HarnessId::Codex => Some("codex login"),

@@ -136,6 +136,7 @@ pub(super) fn facts<'a>(detail: &'a SessionDetail, ignored: &'a HashSet<PathBuf>
         turns_flipped: &NONE.1,
         branch: None,
         ignored,
+        resets: super::ResetFacts::default(),
     }
 }
 

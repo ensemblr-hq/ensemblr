@@ -205,7 +205,7 @@ pub(super) fn root(timeline: &SessionTimeline, cx: &App) -> Option<PathBuf> {
     model.read(cx).detail().map(|detail| detail.path.clone())
 }
 
-fn summary_of<T>(
+pub(super) fn summary_of<T>(
     timeline: &SessionTimeline,
     cx: &App,
     read: impl FnOnce(&ensemblr_client::SessionSummary) -> T,

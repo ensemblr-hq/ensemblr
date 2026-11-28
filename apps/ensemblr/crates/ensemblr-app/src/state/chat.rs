@@ -15,9 +15,10 @@
 pub(crate) mod activity;
 pub(crate) mod branch;
 pub(crate) mod composer;
+mod continue_at;
+pub(crate) mod new_session;
 pub(crate) mod pictures;
 pub(crate) mod render_cache;
 mod restart;
-pub(crate) mod new_session;
 pub(crate) mod tabs;
 pub(crate) mod timeline;
