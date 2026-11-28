@@ -294,6 +294,7 @@ fn sessions(workspaces: &[WorkspaceSummary]) -> Vec<SessionSummary> {
                 activity: ensemblr_client::ActivityBrief::default(),
                 problem: None,
                 continue_at: None,
+                unresponsive_since: None,
             })
         })
         .collect()
