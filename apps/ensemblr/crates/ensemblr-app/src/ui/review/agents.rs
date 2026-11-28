@@ -290,6 +290,7 @@ impl AgentsTab {
             .children(row.context.map(|percent| {
                 div()
                     .flex_none()
+                    .ml_2()
                     .font_features(parts::tnum())
                     .child(words::context(percent))
             }))

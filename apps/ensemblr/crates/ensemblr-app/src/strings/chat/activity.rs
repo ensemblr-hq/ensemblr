@@ -346,12 +346,34 @@ pub(crate) fn bytes(count: u64) -> String {
 pub(crate) const COPY: &str = "Copy";
 /// The Copy button's tooltip.
 pub(crate) const COPY_TIP: &str = "Copy the output shown";
+/// The Copy button while earlier output was discarded: it copies the
+/// retained tail only.
+pub(crate) const COPY_TAIL: &str = "Copy tail";
+/// [`COPY_TAIL`]'s tooltip: `kept` is the note on the cut ("Showing the
+/// last 8 KB of 3 MB").
+pub(crate) fn copy_tail_tip(kept: &str) -> String {
+    format!(
+        "Copy the output shown. {}; earlier output is gone.",
+        kept.trim_end_matches('.')
+    )
+}
+/// The folded command's copy button: its name, tooltip and accessible name.
+pub(crate) const COPY_COMMAND: &str = "Copy command";
 /// Why Copy is off.
 pub(crate) const COPY_OFF: &str = "There is no output to copy yet.";
 
 /// Why a stop or a goal change is off: Ensemblr lost contact with the Harness.
 pub(crate) const STALE_OFF: &str =
     "Contact with the Harness was lost, so nothing can be sent until it is back.";
+
+/// A stale row's age: how long ago the task started, said so it cannot read
+/// as how fresh the report is. `elapsed` is [`elapsed`]'s text.
+pub(crate) fn started_ago(elapsed: &str) -> String {
+    format!("Started {elapsed} ago")
+}
+
+/// The footer's short reason while contact is lost: Stop is off.
+pub(crate) const STALE_STOP_NOTE: &str = "Stop needs contact with the Harness";
 
 /// Why Stop is off: the task already ended.
 pub(crate) const TASK_ENDED: &str = "This task has ended.";
@@ -394,12 +416,12 @@ pub(crate) fn failure(failure: &Failure) -> String {
 }
 
 /// The popover list's keys for the selected task: ↑↓ and Esc always, ↵
-/// where the task has an output to show, ⌫ where Stop is on, so the hint
-/// never offers what the buttons below have off.
+/// where the task has an output still hidden, ⌫ where Stop is on, so the
+/// hint never offers what the buttons below have off or what is done.
 pub(crate) fn keys_hint(output: bool, stop: bool) -> String {
     let mut keys = vec!["↑↓ select"];
     if output {
-        keys.push("↵ output");
+        keys.push("↵ show output");
     }
     if stop {
         keys.push("⌫ stop");
@@ -416,10 +438,13 @@ mod keys_tests {
     fn the_keys_name_only_what_the_selected_task_can_do() {
         assert_eq!(
             keys_hint(true, true),
-            "↑↓ select · ↵ output · ⌫ stop · Esc close"
+            "↑↓ select · ↵ show output · ⌫ stop · Esc close"
         );
         assert_eq!(keys_hint(false, false), "↑↓ select · Esc close");
-        assert_eq!(keys_hint(true, false), "↑↓ select · ↵ output · Esc close");
+        assert_eq!(
+            keys_hint(true, false),
+            "↑↓ select · ↵ show output · Esc close"
+        );
     }
 }
 

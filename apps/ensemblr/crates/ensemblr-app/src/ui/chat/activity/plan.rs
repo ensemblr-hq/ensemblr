@@ -36,22 +36,6 @@ const LINES_MAX: usize = 10;
 /// so the tail still reads as a tail while the command and the title stay.
 pub(super) const LINES_FLOOR: usize = 2;
 
-/// Lines of output a stale popover shows before it gives its banner's room
-/// up for them: the trigger and each row already say contact was lost.
-pub(super) const STALE_LINES: usize = 5;
-
-/// The lines of output `lines` grows to when `freed` px of notes give way
-/// to it.
-pub(super) fn lines_in(freed: f32, lines: usize) -> usize {
-    #[expect(
-        clippy::cast_possible_truncation,
-        clippy::cast_sign_loss,
-        reason = "a small positive count of whole lines"
-    )]
-    let more = (freed / LINE) as usize;
-    lines + more
-}
-
 /// What the popover takes besides its list and its output box: the
 /// popover's padding and edge, the title line, the detail's rule and
 /// meta line, the footer, the gaps between them, and a margin for the
@@ -159,13 +143,6 @@ pub(super) fn plan(room: f32, tasks: usize, extra: f32, has_command: bool, wante
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn a_banner_that_gives_way_hands_its_room_to_whole_lines() {
-        assert_eq!(lines_in(2. * LINE + 1., 2), 4);
-        assert_eq!(lines_in(LINE - 1., 2), 2);
-        assert_eq!(lines_in(0., 2), 2);
-    }
 
     #[test]
     fn a_tall_window_gives_every_part_its_full_share() {

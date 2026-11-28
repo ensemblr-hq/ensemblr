@@ -166,12 +166,15 @@ pub(crate) fn background_started(kind: &BackgroundKind) -> String {
     format!("Started {article} {}", background_kind(kind))
 }
 
-/// How background work ended, as one word.
+/// Returns the timeline wording for a background outcome.
 pub(crate) fn background_outcome(outcome: &BackgroundOutcome) -> String {
     match outcome {
         BackgroundOutcome::Completed => "completed".to_owned(),
         BackgroundOutcome::Stopped => "stopped".to_owned(),
         BackgroundOutcome::Failed => "failed".to_owned(),
+        BackgroundOutcome::Other(code) if matches!(code.as_str(), "replaced" | "was replaced") => {
+            "was replaced".to_owned()
+        }
         BackgroundOutcome::Other(word) => word.clone(),
     }
 }
@@ -430,9 +433,9 @@ mod tests {
     use ensemblr_core::modes::SessionModes;
     use ensemblr_core::timeline::SessionNotice;
 
-    use ensemblr_core::harness_activity::BackgroundKind;
+    use ensemblr_core::harness_activity::{BackgroundKind, BackgroundOutcome};
 
-    use super::{background_started, failure, failure_next, notice};
+    use super::{background_ended, background_started, failure, failure_next, notice};
 
     #[test]
     fn a_mode_divider_names_the_other_mode_only_when_the_change_turned_it_off() {
@@ -495,6 +498,20 @@ mod tests {
             failure(TurnFailure::NotSignedIn, None),
             "The agent isn't signed in."
         );
+    }
+
+    /// Checks the timeline sentence for both the replacement code and old entries.
+    #[test]
+    fn background_replacement_uses_the_same_text_for_new_and_old_entries() {
+        for code in ["replaced", "was replaced"] {
+            assert_eq!(
+                background_ended(
+                    &BackgroundKind::Shell,
+                    &BackgroundOutcome::Other(code.to_owned())
+                ),
+                "The shell command was replaced"
+            );
+        }
     }
 
     #[test]

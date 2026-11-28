@@ -4,7 +4,6 @@
 //! Stop.
 
 use ensemblr_client::{BackgroundKind, BackgroundTaskView, StopProblem};
-use ensemblr_ui::icon_size;
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::tooltip::{Tip, Tipped as _};
 use ensemblr_ui::type_ramp::TypeRamp as _;
@@ -16,7 +15,7 @@ use gpui::{
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::scroll::Scrollbar;
-use gpui_component::{ActiveTheme as _, Disableable as _, Icon, IconName, h_flex, v_flex};
+use gpui_component::{ActiveTheme as _, Disableable as _, IconName, h_flex, v_flex};
 
 use super::Handles;
 use super::format::{
@@ -27,6 +26,10 @@ use super::plan::{LINE, Plan};
 use crate::model::chat::activity::StopRequest;
 use crate::state::chat::timeline::SessionTimeline;
 use crate::strings::chat::activity as words;
+
+/// The least width the folded command keeps on the meta line, in px: the
+/// title gives way to it.
+const FOLDED_MIN: f32 = 96.;
 
 /// How far from the end still counts as following the tail.
 const AT_BOTTOM: f32 = 2.;
@@ -182,26 +185,45 @@ fn meta(view: &BackgroundTaskView, now: u64, folded: Option<String>, cx: &App) -
                 .text_color(cx.theme().muted_foreground)
                 .child(facts),
         )
-        .children(folded.clone().map(folded_command))
+        .children(folded.clone().map(|command| folded_command(command, cx)))
         .tip(Tip::new(match folded {
             Some(command) => format!("{}\n{command}", task_title(task)),
             None => task_title(task),
         }))
 }
 
-/// The icon button that stands for a command the popover has no room to
-/// show: its tip is the whole command and a press copies it, so the user
-/// can read the invocation before pressing Stop, with the keyboard too.
-fn folded_command(command: String) -> impl IntoElement {
-    let tip = Tip::code(command.clone());
-    Button::new("activity-command-folded")
-        .dense()
-        .ghost()
-        .icon(Icon::default().path("icons/terminal.svg"))
-        .tip(tip)
-        .on_click(move |_, _, cx| {
-            cx.write_to_clipboard(ClipboardItem::new_string(command.clone()));
-        })
+/// What stands for a command the popover has no line for: the command in
+/// mono on the meta line, cut to the room, and a Copy button beside it
+/// named for what it does, so the invocation reads without a hover and
+/// the keyboard copies it.
+fn folded_command(command: String, cx: &App) -> impl IntoElement {
+    let copied = command.clone();
+    h_flex()
+        .flex_1()
+        .min_w(px(FOLDED_MIN))
+        .gap_1()
+        .items_center()
+        .child(
+            div()
+                .min_w_0()
+                .flex_1()
+                .truncate()
+                .font_family(cx.theme().mono_font_family.clone())
+                .text_small()
+                .text_color(cx.theme().muted_foreground)
+                .child(command),
+        )
+        .child(
+            Button::new("activity-command-folded")
+                .dense()
+                .ghost()
+                .icon(IconName::Copy)
+                .accessibility_label(words::COPY_COMMAND)
+                .tip(Tip::new(words::COPY_COMMAND))
+                .on_click(move |_, _, cx| {
+                    cx.write_to_clipboard(ClipboardItem::new_string(copied.clone()));
+                }),
+        )
 }
 
 /// The command in mono on the sunken fill, one line, whole in its tooltip.
@@ -260,7 +282,7 @@ fn output_area(
                                 .text_color(muted)
                                 .child(words::SUBAGENT_OUTPUT_SHOWN),
                         )
-                        .child(show_in_conversation(handles, call, cx)),
+                        .child(show_in_conversation(handles, call)),
                 )
                 .into_any_element(),
             None => steady(div())
@@ -310,23 +332,12 @@ fn output_area(
 
 /// The ghost button beside a sub-agent's sentence that closes the popover
 /// and scrolls the conversation to the call that launched it.
-fn show_in_conversation(handles: &Handles, call: String, cx: &App) -> impl IntoElement {
+fn show_in_conversation(handles: &Handles, call: String) -> impl IntoElement {
     let timeline = handles.timeline.clone();
     Button::new("activity-show-call")
         .dense()
         .outline()
-        .child(
-            h_flex()
-                .gap_1()
-                .items_center()
-                .child(words::SHOW_IN_CONVERSATION)
-                .child(
-                    Icon::default()
-                        .path("icons/arrow-up-right.svg")
-                        .size(px(icon_size::META))
-                        .text_color(cx.theme().foreground),
-                ),
-        )
+        .label(words::SHOW_IN_CONVERSATION)
         .tip(Tip::new(words::SHOW_IN_CONVERSATION_TIP))
         .on_click(move |_, _, cx| {
             timeline.update(cx, |timeline, cx| {
@@ -404,11 +415,13 @@ fn sunken(cx: &App, height: f32) -> gpui::Div {
 }
 
 /// The reason Stop is off that the footer says in words: the ones a pointer
-/// would have to find in a tooltip. Lost contact is said once, by the
-/// banner over the list.
+/// would have to find in a tooltip. Lost contact is said in full by the
+/// banner over the list, and here in a few words so a greyed Stop has its
+/// reason beside it.
 fn visible_reason(stop: StopControl) -> Option<&'static str> {
     match stop {
-        StopControl::Off(reason) if reason != words::STALE_OFF => Some(reason),
+        StopControl::Off(reason) if reason == words::STALE_OFF => Some(words::STALE_STOP_NOTE),
+        StopControl::Off(reason) => Some(reason),
         _ => None,
     }
 }
@@ -427,6 +440,8 @@ fn footer(
     let id = view.task.id.clone();
     let run = view.run.clone();
     let timeline = handles.timeline.clone();
+    let cut = cut_note.is_some();
+    let kept = cut_note.clone();
     let reason = visible_reason(stop).map(str::to_owned).or(cut_note);
     let (label, tip, off) = match stop {
         StopControl::Available => (words::STOP, words::stop_tip(&task_title(&view.task)), false),
@@ -454,12 +469,12 @@ fn footer(
                     .dense()
                     .outline()
                     .icon(IconName::Copy)
-                    .label(words::COPY)
+                    .label(if cut { words::COPY_TAIL } else { words::COPY })
                     .disabled(copy.is_none())
-                    .tip(Tip::new(if copy.is_some() {
-                        words::COPY_TIP
-                    } else {
-                        words::COPY_OFF
+                    .tip(Tip::new(match (&copy, &kept) {
+                        (None, _) => words::COPY_OFF.to_owned(),
+                        (Some(_), Some(kept)) => words::copy_tail_tip(kept),
+                        (Some(_), None) => words::COPY_TIP.to_owned(),
                     }))
                     .on_click(move |_, _, cx| {
                         if let Some(text) = &copy {
@@ -495,7 +510,10 @@ mod tests {
             visible_reason(StopControl::Off(words::NO_STOP_SUBAGENT)),
             Some(words::NO_STOP_SUBAGENT)
         );
-        assert_eq!(visible_reason(StopControl::Off(words::STALE_OFF)), None);
+        assert_eq!(
+            visible_reason(StopControl::Off(words::STALE_OFF)),
+            Some(words::STALE_STOP_NOTE)
+        );
         assert_eq!(visible_reason(StopControl::Available), None);
         assert_eq!(visible_reason(StopControl::Stopping), None);
     }

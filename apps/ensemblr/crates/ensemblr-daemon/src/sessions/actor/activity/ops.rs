@@ -203,7 +203,7 @@ impl Actor {
             description: row.task.title().unwrap_or_default().to_owned(),
             run: Some(row.run.clone()),
             phase: BackgroundPhase::Ended {
-                outcome: BackgroundOutcome::Other("was replaced".to_owned()),
+                outcome: BackgroundOutcome::Other("replaced".to_owned()),
                 summary: String::new(),
             },
         };

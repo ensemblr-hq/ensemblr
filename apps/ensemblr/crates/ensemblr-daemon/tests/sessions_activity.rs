@@ -530,7 +530,7 @@ async fn stop_retires_the_old_run_after_an_undecodable_replacement() {
         [
             &BackgroundPhase::Started,
             &BackgroundPhase::Ended {
-                outcome: BackgroundOutcome::Other("was replaced".to_owned()),
+                outcome: BackgroundOutcome::Other("replaced".to_owned()),
                 summary: String::new(),
             },
         ]

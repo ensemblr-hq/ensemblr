@@ -68,16 +68,7 @@ pub(super) fn panel(handles: &Handles, window: &Window, cx: &App) -> AnyElement 
             },
         )
     };
-    let with_banner = planned(activity.stale);
-    let banner_gives_way = activity.stale && with_banner.lines < wanted.min(plan::STALE_LINES);
-    let plan = if banner_gives_way {
-        plan::Plan {
-            lines: plan::lines_in(notes_height(true, false), with_banner.lines).min(wanted),
-            ..with_banner
-        }
-    } else {
-        with_banner
-    };
+    let plan = planned(activity.stale);
     scroll_to_selected(handles, selected, chosen_id, plan.list);
     let keys = keys_for(chosen, activity, ui);
     v_flex()
@@ -85,9 +76,7 @@ pub(super) fn panel(handles: &Handles, window: &Window, cx: &App) -> AnyElement 
         .max_h(px(room))
         .gap_2()
         .child(header(tasks.len(), keys, cx))
-        .when(activity.stale && !banner_gives_way, |column| {
-            column.child(banner(cx))
-        })
+        .when(activity.stale, |column| column.child(banner(cx)))
         .when(!tasks.is_empty(), |column| {
             column.child(list(
                 handles,
@@ -171,7 +160,7 @@ fn keys_for(
     let Some(view) = chosen else {
         return words::keys_hint(true, true);
     };
-    let output = view.task.has_output && activity.capabilities.read_output;
+    let output = view.task.has_output && activity.capabilities.read_output && !ui.output_shown;
     let stop = stop_control(
         view,
         activity.capabilities,
@@ -361,7 +350,11 @@ fn row(
                             .flex_none()
                             .text_small()
                             .text_color(muted)
-                            .child(elapsed),
+                            .child(if stale {
+                                words::started_ago(&elapsed)
+                            } else {
+                                elapsed
+                            }),
                     )
                 }),
         )
