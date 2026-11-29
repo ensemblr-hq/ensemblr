@@ -96,7 +96,7 @@ struct Job {
     folder: PathBuf,
     /// The process group being sampled, if the command is still running.
     group: Option<Arc<detail::Group>>,
-    /// This job's completion row, excluded from the card's earlier runs.
+    /// The exclusive history row cutoff for runs with this job's end timestamp.
     history_row: Option<i64>,
     /// The environment the Workspace's terminals get (phase 9), as it was
     /// when the job was queued.

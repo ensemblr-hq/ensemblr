@@ -55,7 +55,9 @@ fn read_detail(shared: &Shared, job: JobId) -> Result<JobDetail, Failure> {
         let history = history::read(
             &shared.state.store(),
             history::key(known),
-            known.ended_at.zip(known.history_row),
+            known
+                .ended_at
+                .map(|ended_at| (ended_at, known.history_row.unwrap_or(i64::MAX))),
         )
         .map_err(|error| {
             tracing::warn!(%job, %error, "couldn't read a queue job's history");

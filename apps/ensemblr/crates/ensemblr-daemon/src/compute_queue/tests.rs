@@ -514,7 +514,7 @@ async fn job_detail_keeps_the_last_twenty_runs_by_command_and_folder_across_rest
     let shared = &fixture.shared;
     let workspace = fixture.workspace;
     let worktree = &fixture.worktree;
-    let command = "sleep 0.05; test ! -f fail";
+    let command = "test ! -f fail && sleep 0.05";
     let enqueue_run = |shared: &Shared, command: &str| {
         let job = live_job(&fixture, command);
         let id = job.view.id;
@@ -548,7 +548,14 @@ async fn job_detail_keeps_the_last_twenty_runs_by_command_and_folder_across_rest
     assert_eq!(detail(shared, failed).await.unwrap().history.runs, 2);
     for _ in 0..17 {
         let prior = enqueue_run(shared, command);
-        cancel(shared, prior).unwrap();
+        pump(shared);
+        assert_eq!(
+            timeout(PATIENCE, wait(shared, prior))
+                .await
+                .unwrap()
+                .unwrap(),
+            JobState::Exited { code: Some(1) }
+        );
     }
     let next = enqueue_run(shared, command);
     let history = detail(shared, next).await.unwrap().history;
@@ -558,9 +565,18 @@ async fn job_detail_keeps_the_last_twenty_runs_by_command_and_folder_across_rest
         Some(i64::midpoint(durations[0], durations[1]))
     );
     let last = history.last.unwrap();
-    assert_eq!(last.outcome, ensemblr_protocol::PastOutcome::Cancelled);
-    assert_eq!(last.duration_ms, 0);
-    cancel(shared, next).unwrap();
+    assert_eq!(
+        last.outcome,
+        ensemblr_protocol::PastOutcome::Exited { code: Some(1) }
+    );
+    pump(shared);
+    assert_eq!(
+        timeout(PATIENCE, wait(shared, next))
+            .await
+            .unwrap()
+            .unwrap(),
+        JobState::Exited { code: Some(1) }
+    );
     shared.close();
 
     let restarted = open(fixture.temp.path());
@@ -604,6 +620,7 @@ async fn job_detail_orders_runs_by_end_time_even_when_logs_finish_out_of_order()
     let command = "true";
     let known_later = {
         let mut job = live_job(&fixture, command);
+        job.started_at = Some(150);
         super::finish(shared, &mut job, PastOutcome::Cancelled, 200);
         let id = job.view.id;
         lock(&shared.agent.queue.inner).jobs.push(job);
@@ -627,4 +644,76 @@ async fn job_detail_orders_runs_by_end_time_even_when_logs_finish_out_of_order()
     let history = detail(shared, known_later).await.unwrap().history;
     assert_eq!(history.runs, 1);
     assert_eq!(history.last.unwrap().ended_at, 100);
+
+    let mut queued = live_job(&fixture, command);
+    super::finish(shared, &mut queued, PastOutcome::Cancelled, 200);
+    let queued_id = queued.view.id;
+    lock(&shared.agent.queue.inner).jobs.push(queued);
+    let mut same_time = live_job(&fixture, command);
+    super::finish(
+        shared,
+        &mut same_time,
+        PastOutcome::Exited { code: Some(2) },
+        200,
+    );
+
+    let history = detail(shared, queued_id).await.unwrap().history;
+    assert_eq!(history.runs, 2);
+    assert_eq!(history.last.unwrap().outcome, PastOutcome::Cancelled);
+}
+
+#[tokio::test]
+async fn job_detail_records_running_cancellations_and_ignores_queued_cancellations() {
+    use ensemblr_protocol::{JobHistory, PastOutcome};
+
+    let fixture = Fixture::new().await;
+    let shared = &fixture.shared;
+    let command = "exec sleep 10";
+    let enqueue_run = || {
+        let job = live_job(&fixture, command);
+        let id = job.view.id;
+        lock(&shared.agent.queue.inner).jobs.push(job);
+        id
+    };
+
+    let queued = enqueue_run();
+    cancel(shared, queued).unwrap();
+    assert_eq!(wait(shared, queued).await.unwrap(), JobState::Cancelled);
+
+    let running = enqueue_run();
+    assert_eq!(
+        detail(shared, running).await.unwrap().history,
+        JobHistory::default()
+    );
+    pump(shared);
+    assert!(matches!(state(shared, running), JobState::Running { .. }));
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    cancel(shared, running).unwrap();
+    assert_eq!(
+        timeout(PATIENCE, wait(shared, running))
+            .await
+            .unwrap()
+            .unwrap(),
+        JobState::Cancelled
+    );
+
+    assert_eq!(
+        detail(shared, queued).await.unwrap().history,
+        JobHistory::default()
+    );
+    let later_queued = enqueue_run();
+    cancel(shared, later_queued).unwrap();
+    let next = enqueue_run();
+    let history = detail(shared, next).await.unwrap().history;
+    assert_eq!(history.runs, 1);
+    assert_eq!(history.typical_ms, None);
+    let last = history.last.unwrap();
+    assert_eq!(last.outcome, PastOutcome::Cancelled);
+    assert!(last.duration_ms > 0);
+    let actual = report(shared, running).unwrap();
+    assert_eq!(
+        last.duration_ms,
+        actual.ended_at.unwrap() - actual.started_at.unwrap()
+    );
+    shared.close();
 }

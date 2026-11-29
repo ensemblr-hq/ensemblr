@@ -152,6 +152,7 @@ pub(super) fn key(job: &Job) -> Key<'_> {
 }
 
 /// Ends `job` in `shared` with `outcome` at `ended_at`, recording its run before notifying waiters.
+/// A cancellation before the job started has no run to record.
 pub(super) fn finish(shared: &Shared, job: &mut Job, outcome: PastOutcome, ended_at: i64) {
     job.group = None;
     job.ended_at = Some(ended_at);
@@ -159,20 +160,28 @@ pub(super) fn finish(shared: &Shared, job: &mut Job, outcome: PastOutcome, ended
         PastOutcome::Cancelled => JobState::Cancelled,
         PastOutcome::Exited { code } => JobState::Exited { code },
     };
-    let duration_ms = job
-        .started_at
-        .map_or(0, |start| ended_at.saturating_sub(start).max(0));
-    let run = PastRun {
-        outcome,
-        duration_ms,
-        ended_at,
+    let row = if outcome == PastOutcome::Cancelled && job.started_at.is_none() {
+        shared.state.store().read(|sql| {
+            let last: i64 =
+                sql.query_row("SELECT COALESCE(MAX(id), 0) FROM compute_runs", [], |row| {
+                    row.get(0)
+                })?;
+            Ok(Some(last.saturating_add(1)))
+        })
+    } else {
+        let duration_ms = job
+            .started_at
+            .map_or(0, |start| ended_at.saturating_sub(start).max(0));
+        let run = PastRun {
+            outcome,
+            duration_ms,
+            ended_at,
+        };
+        record(&mut shared.state.store(), key(job), run)
     };
-    job.history_row = match record(&mut shared.state.store(), key(job), run) {
-        Ok(row) => row,
-        Err(error) => {
-            tracing::warn!(job = %job.view.id, %error, "couldn't record a queue job's history");
-            None
-        }
-    };
+    job.history_row = row.unwrap_or_else(|error| {
+        tracing::warn!(job = %job.view.id, %error, "couldn't update a queue job's history cutoff");
+        None
+    });
     job.ended.send_replace(Some(job.view.state));
 }
