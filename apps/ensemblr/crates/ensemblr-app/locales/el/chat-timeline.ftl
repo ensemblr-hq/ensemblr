@@ -477,3 +477,9 @@ chat-timeline-tool-fetch = Ανάκτηση: { $target }
 chat-timeline-tool-search = Αναζήτηση στον ιστό: { $target }
 chat-timeline-tool-subagent = Υποπράκτορας: { $target }
 chat-timeline-tool-tasks = Λίστα εργασιών
+
+# A file's right click menu: a tool line's, or an opened picture's.
+chat-timeline-open-in-tab = Άνοιγμα σε καρτέλα
+chat-timeline-open-diff-in-tab = Άνοιγμα diff σε καρτέλα
+chat-timeline-open-in-image-viewer = Άνοιγμα στο πρόγραμμα προβολής εικόνων
+chat-timeline-show-in-folder = Εμφάνιση στον φάκελο

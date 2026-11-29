@@ -18,7 +18,7 @@ use super::{Column, READING_WIDTH, frame, tool_detail};
 use crate::focus::Reach as _;
 use crate::markdown::Opened;
 use crate::probe::Probe as _;
-use crate::timeline::actions::TabShown;
+use crate::timeline::actions::{FilePlace, TabShown};
 use crate::timeline::model::{Id, ImageShown, Picture, ReadImage, ToolCall};
 use crate::timeline::words;
 use crate::type_ramp::TypeRamp as _;
@@ -93,7 +93,7 @@ fn picture_of(
     call: &ToolCall,
     (picture, path): (&Picture, &Path),
     (name, size): (&SharedString, (u32, u32)),
-    cx: &App,
+    cx: &mut App,
 ) -> AnyElement {
     let (width, ratio) = fitted(size);
     let opened = path.to_path_buf();
@@ -155,6 +155,10 @@ fn picture_of(
             .on_click(move |_, _, cx| resolver.open(Opened::Picture(&opened), cx))
             .into_any_element(),
         (None, None) => preview.into_any_element(),
+    };
+    let preview = match (&call.file, &column.actions.wrap_file) {
+        (Some(_), Some(wrap)) => wrap(id, path, FilePlace::Picture, preview, cx),
+        _ => preview,
     };
     v_flex()
         .gap_1()

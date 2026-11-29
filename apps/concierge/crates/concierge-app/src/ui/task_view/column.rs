@@ -194,6 +194,9 @@ fn wrap_file(view: WeakEntity<TaskView>) -> ensemblr_ui::timeline::actions::Wrap
             let Some(view) = view.upgrade() else {
                 return element;
             };
+            if place == FilePlace::Picture {
+                return element;
+            }
             let this = view.read(cx);
             let model = this.model.read(cx);
             let app = model.app().clone();
@@ -210,6 +213,7 @@ fn wrap_file(view: WeakEntity<TaskView>) -> ensemblr_ui::timeline::actions::Wrap
                 FilePlace::ClosedTile if model.elsewhere_files().contains_key(path) => {
                     holder.into_any_element()
                 }
+                FilePlace::Picture => holder.into_any_element(),
                 FilePlace::Call | FilePlace::Tile | FilePlace::ClosedTile => {
                     with_menu(holder, FileTarget::of(path), MenuHost::Own, &app)
                 }

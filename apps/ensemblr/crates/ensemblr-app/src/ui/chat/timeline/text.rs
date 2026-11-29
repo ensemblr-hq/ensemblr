@@ -8,8 +8,9 @@
 //! 11's plan card and its decision.
 
 use ensemblr_core::timeline::{EntryKind, TimelineSeq};
+use ensemblr_ui::markdown::path_chips::OpenPath;
 use ensemblr_ui::markdown::verbatim;
-use ensemblr_ui::timeline::actions::{DrawSlot, DrawText};
+use ensemblr_ui::timeline::actions::{DrawSlot, DrawText, TabShown};
 use ensemblr_ui::timeline::chips::{self, Chip, Chips, OpenChip};
 use ensemblr_ui::timeline::{Id, TextPart, verbatim_style};
 use gpui::prelude::FluentBuilder as _;
@@ -23,7 +24,7 @@ use std::path::Path;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use super::{column, menu, row};
+use super::{column, menu, open_tab, row};
 use crate::model::chat::timeline::Row;
 use crate::model::chat::timeline::lines::{Source, prompt_file, token_ranges};
 use crate::state::chat::timeline::SessionTimeline;
@@ -98,9 +99,12 @@ fn draw(
             // the bubble's ink (`ensemblr_ui::markdown::verbatim`).
             .text_color(cx.theme().secondary_foreground)
             .when_some(chipped.map(|(_, plugin)| plugin), TextView::plugin),
-        TextPart::Answer | TextPart::Report | TextPart::Streaming => {
-            view.plugin(timeline.read(cx).answers())
-        }
+        TextPart::Answer | TextPart::Report => view.plugin(timeline.read(cx).answers_at(
+            seq,
+            SharedString::from(format!("{}-{slot}", id.key)),
+            path_opener(timeline),
+        )),
+        TextPart::Streaming => view.plugin(timeline.read(cx).answers()),
         TextPart::Printed | TextPart::Thinking => view,
     };
     let element = div()
@@ -112,6 +116,20 @@ fn draw(
         _ => (None, None),
     };
     menu::with_menu(element, state, branching, restoring).into_any_element()
+}
+
+/// What pressing a path chip in an answer of `timeline` does: the file's
+/// diff when it changed in the Session's Workspace, else the file, at the
+/// first line the answer wrote after the path.
+fn path_opener(timeline: &Entity<SessionTimeline>) -> OpenPath {
+    let weak = timeline.downgrade();
+    Arc::new(
+        move |path: &Path, line: Option<u32>, window: &mut Window, cx: &mut App| {
+            if let Some(timeline) = weak.upgrade() {
+                open_tab::open_tool_file(&timeline, path, TabShown::Change { line }, window, cx);
+            }
+        },
+    )
 }
 
 /// The prompt `source` stands for, its words `shown` as Markdown with its

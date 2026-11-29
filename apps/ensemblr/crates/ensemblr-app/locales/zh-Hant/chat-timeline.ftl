@@ -452,3 +452,9 @@ chat-timeline-tool-fetch = 擷取：{ $target }
 chat-timeline-tool-search = 網路搜尋：{ $target }
 chat-timeline-tool-subagent = 子代理程式：{ $target }
 chat-timeline-tool-tasks = 待辦清單
+
+# A file's right click menu: a tool line's, or an opened picture's.
+chat-timeline-open-in-tab = 在分頁中開啟
+chat-timeline-open-diff-in-tab = 在分頁中開啟差異
+chat-timeline-open-in-image-viewer = 在影像檢視器中開啟
+chat-timeline-show-in-folder = 在資料夾中顯示

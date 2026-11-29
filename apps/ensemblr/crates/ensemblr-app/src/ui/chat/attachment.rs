@@ -105,11 +105,7 @@ pub(crate) fn click(
         ChipClick::Preview => open(workspace, path, window, cx),
         ChipClick::Reveal => {
             // A folder of another Machine can't be shown in this one's file manager.
-            let state = app.read(cx);
-            let remote = state
-                .client_of(state.key(workspace))
-                .is_some_and(|client| client.socket().is_none());
-            if remote {
+            if is_remote(app.read(cx), workspace) {
                 crate::state::toast::error(window, crate::strings::folders::REVEAL_REMOTE, cx);
             } else if let Some(folder) = absolute(app, workspace, path, cx) {
                 cx.reveal_path(&folder);
@@ -120,6 +116,17 @@ pub(crate) fn click(
         ChipClick::Chat => show_chat(app, &path.to_string_lossy(), cx),
         ChipClick::Terminal => show_terminal(workspace, &path.to_string_lossy(), window, cx),
     }
+}
+
+/// Whether `workspace` lives on another computer, whose files this
+/// Machine's file manager and system viewer can't reach.
+///
+/// `state` is the app's state and `workspace` the Workspace asked about.
+/// Returns `true` when its client has no local socket.
+pub(crate) fn is_remote(state: &AppState, workspace: WorkspaceId) -> bool {
+    state
+        .client_of(state.key(workspace))
+        .is_some_and(|client| client.socket().is_none())
 }
 
 /// Shows the terminal whose id is `id` in `workspace`'s Dock, opening it,

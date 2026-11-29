@@ -17,6 +17,7 @@
 //! sits in (ADR 0135). `docs/gpui.md` has the details.
 
 pub mod links;
+pub mod path_chips;
 pub mod paths;
 mod rich;
 mod table;

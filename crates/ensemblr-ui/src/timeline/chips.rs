@@ -25,6 +25,7 @@ use gpui_component::{ActiveTheme as _, h_flex};
 
 use crate::focus::Reach as _;
 use crate::markdown::verbatim;
+use crate::probe::Probe as _;
 use crate::state::Fill;
 use crate::timeline::model::Attachment;
 use crate::tooltip::{Tip, Tipped as _};
@@ -227,59 +228,114 @@ impl MarkdownPlugin for Chips {
     ) -> Option<InlineElement> {
         let n = *node.data::<usize>()?;
         let chip = self.files.get(n)?;
-        let height = context.line_height();
-        let font = context.font_size();
-        // Its name on the line's baseline: the text box's own, as gpui-base
-        // places an inline object's.
-        let style = context.text_style();
-        let shaped = window.text_system().shape_line(
-            node.as_text().to_owned().into(),
-            font,
-            &[style.to_run(node.as_text().len())],
-            None,
-        );
-        let baseline = (height - shaped.ascent - shaped.descent) / 2. + shaped.ascent;
         let key = format!("{}-{n}", self.key);
-        let selector = format!("inline-chip-{key}");
-        let muted = cx.theme().muted;
-        let hover = Fill::Quiet.on(muted, cx);
-        let path = chip.path.clone();
-        let element = h_flex()
-            .id(SharedString::from(format!("prompt-chip-{key}")))
-            .debug_selector(move || selector)
-            .h(height)
-            .max_w(px(NAME_WIDTH))
-            .px_2()
-            .gap_1()
-            .rounded_full()
-            .border_1()
-            .border_color(cx.theme().border)
-            .bg(muted)
-            // The prompt's own size: its words are on the reading step.
-            .text_reading()
-            .text_color(cx.theme().foreground)
-            .tip(Tip::code(chip.path.display().to_string()))
-            .child(
-                chip.icon
-                    .render(px(crate::icon_size::INLINE), cx.theme().muted_foreground),
-            )
-            .child(
-                div()
-                    .min_w_0()
-                    .truncate()
-                    .child(SharedString::from(node.as_text().to_owned())),
-            );
-        let element = match self.open.clone() {
-            Some(open) => element
-                .cursor_pointer()
-                .hover(move |style| style.bg(hover))
-                .on_click(move |_, window, cx| open(&path, window, cx))
-                .reachable()
-                .into_any_element(),
-            None => element.into_any_element(),
+        let look = ChipLook {
+            id: "prompt-chip",
+            key: &key,
+            path: &chip.path,
+            icon: chip.icon,
+            text: node.as_text(),
+            aria: None,
+            probe: None,
         };
-        Some(InlineElement::new(element).with_baseline(baseline))
+        let press = self.open.clone().map(|open| {
+            let path = chip.path.clone();
+            let press: Press = Arc::new(move |window, cx| open(&path, window, cx));
+            press
+        });
+        Some(chip_element(&look, press, context, window, cx))
     }
+}
+
+/// What a click on a chip does.
+pub(crate) type Press = Arc<dyn Fn(&mut Window, &mut App) + Send + Sync>;
+
+/// What one inline chip shows and how it is found.
+pub(crate) struct ChipLook<'a> {
+    /// The element id's prefix, which says what kind of chip it is.
+    pub id: &'static str,
+    /// Tells this chip from its neighbours: its id's tail and the name of
+    /// its selector.
+    pub key: &'a str,
+    /// The file its tooltip names in full.
+    pub path: &'a Path,
+    /// Its kind's glyph.
+    pub icon: crate::file_icon::Glyph,
+    /// What it says on the pill, cut at [`NAME_WIDTH`].
+    pub text: &'a str,
+    /// Its accessible name, when it isn't just its text.
+    pub aria: Option<String>,
+    /// The name a snapshot scene finds it by.
+    pub probe: Option<&'static str>,
+}
+
+/// An inline chip on the text's own line: the pill, its file's icon and
+/// `look.text`, the tooltip with the file's full path, and, when `press`
+/// is given, a pointer, a hover and a press the keyboard reaches too. Its
+/// baseline is the text box's, as gpui-base places an inline object's.
+pub(crate) fn chip_element(
+    look: &ChipLook<'_>,
+    press: Option<Press>,
+    context: &InlineRenderContext,
+    window: &mut Window,
+    cx: &mut App,
+) -> InlineElement {
+    let height = context.line_height();
+    let font = context.font_size();
+    let style = context.text_style();
+    let shaped = window.text_system().shape_line(
+        look.text.to_owned().into(),
+        font,
+        &[style.to_run(look.text.len())],
+        None,
+    );
+    let baseline = (height - shaped.ascent - shaped.descent) / 2. + shaped.ascent;
+    let selector = format!("inline-chip-{}", look.key);
+    let muted = cx.theme().muted;
+    let hover = Fill::Quiet.on(muted, cx);
+    let element = h_flex()
+        .id(SharedString::from(format!("{}-{}", look.id, look.key)))
+        .debug_selector(move || selector)
+        .h(height)
+        .max_w(px(NAME_WIDTH))
+        .px_2()
+        .gap_1()
+        .rounded_full()
+        .border_1()
+        .border_color(cx.theme().border)
+        .bg(muted)
+        // The prompt's own size: its words are on the reading step.
+        .text_reading()
+        .text_color(cx.theme().foreground)
+        .tip(Tip::code(look.path.display().to_string()))
+        .child(
+            look.icon
+                .render(px(crate::icon_size::INLINE), cx.theme().muted_foreground),
+        )
+        .child(
+            div()
+                .min_w_0()
+                .truncate()
+                .child(SharedString::from(look.text.to_owned())),
+        );
+    let element = match look.aria.clone() {
+        Some(aria) => element.aria_label(aria),
+        None => element,
+    };
+    let element = match look.probe {
+        Some(name) => element.probe(name),
+        None => element,
+    };
+    let element = match press {
+        Some(press) => element
+            .cursor_pointer()
+            .hover(move |style| style.bg(hover))
+            .on_click(move |_, window, cx| press(window, cx))
+            .reachable()
+            .into_any_element(),
+        None => element.into_any_element(),
+    };
+    InlineElement::new(element).with_baseline(baseline)
 }
 
 #[cfg(test)]

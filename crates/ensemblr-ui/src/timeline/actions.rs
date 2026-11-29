@@ -110,6 +110,9 @@ pub enum FilePlace {
     ClosedTile,
     /// A prompt's attachment.
     Attachment,
+    /// The picture an opened image read shows, given the path it was drawn
+    /// from rather than the agent's.
+    Picture,
 }
 
 /// Which part of a line a text is.

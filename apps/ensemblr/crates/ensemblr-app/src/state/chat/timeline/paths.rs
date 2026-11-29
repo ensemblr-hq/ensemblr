@@ -6,7 +6,9 @@ use std::path::{Path, PathBuf};
 use ensemblr_client::Client;
 use ensemblr_core::timeline::TimelineSeq;
 use ensemblr_core::{RepoPath, WorkspaceId, WorktreeId, WorktreeState};
-use gpui::{Context, Entity, Subscription, WeakEntity};
+use ensemblr_ui::markdown::Answers;
+use ensemblr_ui::markdown::path_chips::{OpenPath, PathChips};
+use gpui::{Context, Entity, SharedString, Subscription, WeakEntity};
 
 use super::SessionTimeline;
 use crate::model::chat::timeline::lines::paths::{asked_paths, settled_markdown};
@@ -158,6 +160,42 @@ impl SessionTimeline {
     /// Returns the confirmed code texts and absolute destinations for the answer at `seq`.
     pub(crate) fn confirmed_paths(&self, seq: TimelineSeq) -> Option<&HashMap<String, PathBuf>> {
         self.paths.confirmed.get(&seq)
+    }
+
+    /// The Markdown plugin the settled answer at `seq` draws with: its
+    /// pictures, as [`Self::answers`], and its confirmed files as chips that
+    /// call `open` when pressed. `key` tells its chips from other answers'.
+    /// While none is confirmed it is exactly [`Self::answers`].
+    pub(crate) fn answers_at(
+        &self,
+        seq: TimelineSeq,
+        key: SharedString,
+        open: OpenPath,
+    ) -> Answers {
+        let answers = self.answers();
+        match self.confirmed_paths(seq) {
+            Some(confirmed) if !confirmed.is_empty() => answers.paths(PathChips::new(
+                key,
+                std::sync::Arc::new(confirmed.clone()),
+                self.generation(seq),
+                open,
+            )),
+            _ => answers,
+        }
+    }
+
+    /// The same timeline, the code spans of the answer at `seq` confirmed
+    /// as files: the snapshots' stand-in for the daemon.
+    #[cfg(any(test, feature = "ui-snapshots"))]
+    pub(crate) fn with_paths(
+        mut self,
+        seq: TimelineSeq,
+        confirmed: impl IntoIterator<Item = (String, PathBuf)>,
+    ) -> Self {
+        self.paths
+            .confirmed
+            .insert(seq, confirmed.into_iter().collect());
+        self
     }
 
     /// Returns the path generation of the answer at `seq`, zero until it gains confirmed files.

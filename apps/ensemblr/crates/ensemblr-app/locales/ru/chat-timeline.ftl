@@ -486,3 +486,9 @@ chat-timeline-tool-fetch = Загрузка: { $target }
 chat-timeline-tool-search = Поиск в интернете: { $target }
 chat-timeline-tool-subagent = Суб-агент: { $target }
 chat-timeline-tool-tasks = Список задач
+
+# A file's right click menu: a tool line's, or an opened picture's.
+chat-timeline-open-in-tab = Открыть во вкладке
+chat-timeline-open-diff-in-tab = Открыть diff во вкладке
+chat-timeline-open-in-image-viewer = Открыть в просмотрщике изображений
+chat-timeline-show-in-folder = Показать в папке

@@ -69,6 +69,16 @@ pub(super) fn surfaces() -> Vec<Surface> {
             }),
         },
         Surface {
+            name: "tooltip-answer-path-chip",
+            sizes: &SIZES,
+            chromes: Chromes::Both,
+            build: super::chat::rich::answer_path_chips,
+            act: Some(|d| {
+                d.hover("answer-path-chip");
+                d.wait(REST);
+            }),
+        },
+        Surface {
             name: "tooltip-read-picture",
             sizes: &SIZES,
             chromes: Chromes::Both,

@@ -185,10 +185,9 @@ fn a_running_edits_path_opens_the_file(cx: &mut TestAppContext) {
     );
 }
 
-/// A click on an opened image read's picture opens the file the agent
-/// read, as the file, in a tab.
-#[gpui::test]
-fn a_picture_click_opens_the_read_file_in_a_tab(cx: &mut TestAppContext) {
+/// An opened image read of `/work/shot.png`, whose picture was drawn from
+/// `/cache/thumb.png`.
+fn picture_line() -> ToolCall {
     use crate::timeline::{ImageShown, ReadImage};
     use gpui::RenderImage;
     use image::{Frame, RgbaImage};
@@ -208,8 +207,15 @@ fn a_picture_click_opens_the_read_file_in_a_tab(cx: &mut TestAppContext) {
         },
         details_open: false,
     });
+    line
+}
+
+/// A click on an opened image read's picture opens the file the agent
+/// read, as the file, in a tab.
+#[gpui::test]
+fn a_picture_click_opens_the_read_file_in_a_tab(cx: &mut TestAppContext) {
     let seen = Seen::default();
-    let cx = drawn(cx, recording(&seen, true), line);
+    let cx = drawn(cx, recording(&seen, true), picture_line());
     let shot = cx
         .debug_bounds("read-picture-start")
         .expect("picture is drawn");
@@ -221,4 +227,34 @@ fn a_picture_click_opens_the_read_file_in_a_tab(cx: &mut TestAppContext) {
             TabShown::File { line: None }
         )]
     );
+}
+
+/// The picture is handed to the app's wrapper with the path it was drawn
+/// from and the picture place, and keeps its own click.
+#[gpui::test]
+fn a_pictures_wrapper_gets_the_picture_place_and_keeps_its_click(cx: &mut TestAppContext) {
+    use crate::timeline::actions::FilePlace;
+
+    let seen = Seen::default();
+    let wrapped = seen.clone();
+    let mut actions = recording(&seen, true);
+    actions.wrap_file = Some(Rc::new(move |_, path, place, element, _| {
+        if place == FilePlace::Picture {
+            wrapped
+                .borrow_mut()
+                .push(format!("wrap {} {place:?}", path.display()));
+        }
+        element
+    }));
+    let cx = drawn(cx, actions, picture_line());
+    let shot = cx
+        .debug_bounds("read-picture-start")
+        .expect("picture is drawn");
+    cx.simulate_click(shot.center(), Modifiers::none());
+    let seen = seen.borrow();
+    assert!(seen.contains(&"wrap /cache/thumb.png Picture".to_owned()));
+    assert!(seen.contains(&format!(
+        "/work/shot.png {:?}",
+        TabShown::File { line: None }
+    )));
 }

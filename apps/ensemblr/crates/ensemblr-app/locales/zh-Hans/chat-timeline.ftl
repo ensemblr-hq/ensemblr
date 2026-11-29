@@ -452,3 +452,9 @@ chat-timeline-tool-fetch = 获取：{ $target }
 chat-timeline-tool-search = 网络搜索：{ $target }
 chat-timeline-tool-subagent = 子智能体：{ $target }
 chat-timeline-tool-tasks = 任务列表
+
+# A file's right click menu: a tool line's, or an opened picture's.
+chat-timeline-open-in-tab = 在标签页中打开
+chat-timeline-open-diff-in-tab = 在标签页中打开差异
+chat-timeline-open-in-image-viewer = 在图像查看器中打开
+chat-timeline-show-in-folder = 在文件夹中显示

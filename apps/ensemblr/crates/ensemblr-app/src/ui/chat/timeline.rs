@@ -22,6 +22,7 @@
 
 mod column;
 pub(crate) mod empty;
+mod file_menu;
 mod ignored;
 mod menu;
 mod open_tab;

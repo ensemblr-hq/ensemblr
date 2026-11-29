@@ -50,7 +50,7 @@ pub(super) fn open_tool_file(
 
 /// Returns the root diff source for `path` under `root` in `workspace` if the
 /// list shown by `review` confirms the file changed.
-fn changed_file(
+pub(super) fn changed_file(
     review: &ReviewState,
     workspace: WorkspaceId,
     path: &Path,
@@ -90,7 +90,7 @@ fn changed_source(
 /// The `..` components collapse by their text alone, as the daemon's own
 /// anchoring does: a `..` after a symlinked folder names the folder's
 /// textual parent, not the link target's, and one past `/` stays at `/`.
-fn tool_path(path: &Path, worktree: &Path) -> PathBuf {
+pub(super) fn tool_path(path: &Path, worktree: &Path) -> PathBuf {
     if path.starts_with("~") {
         path.to_owned()
     } else {

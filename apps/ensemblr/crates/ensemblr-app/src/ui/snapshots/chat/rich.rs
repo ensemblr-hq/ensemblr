@@ -53,6 +53,16 @@ const CHART: &str = "Cold start across the last six builds, in milliseconds:\n\n
 \"y\": {\"field\": \"ms\", \"type\": \"quantitative\", \"title\": \"Cold start\", \"unit\": \"ms\"}}}\n```\n\n\
 The drop at #415 is the lazy font load.";
 
+/// An answer citing two files of the worktree, a type and a command in
+/// code: the first two are chips, the others stay code.
+const CITED: &str = "The guard is in `apps/x/src/lib.rs` and its caller at `src/a.rs:40`. It returns a `Vec<T>`; run `cargo test` to check it.";
+
+/// The code spans of [`CITED`] the daemon confirms, and where each is.
+const CONFIRMED: [(&str, &str); 2] = [
+    ("apps/x/src/lib.rs", "/work/apps/x/src/lib.rs"),
+    ("src/a.rs:40", "/work/src/a.rs"),
+];
+
 /// Ensemblr's rich answers' scenes.
 pub(super) fn scenes() -> Vec<Scene> {
     let scene = |name, build| Scene {
@@ -67,6 +77,7 @@ pub(super) fn scenes() -> Vec<Scene> {
         scene("timeline-rich-picture", picture),
         scene("timeline-rich-blocked", blocked),
         scene("timeline-rich-image-read", image_read),
+        scene("answer-path-chips", answer_path_chips),
     ]
 }
 
@@ -129,16 +140,23 @@ fn picture_file() -> PathBuf {
     .clone()
 }
 
-/// The Main window, its open tab's one turn `prompt` answered by `answer`.
+/// The Main window, its open tab's one turn `prompt` answered by `answer`,
+/// whose code spans in `files` the daemon confirmed as files.
 fn turn(
     prompt: &'static str,
     answer: &'static str,
+    files: &[(&str, &str)],
     chrome: Chrome,
     window: &mut Window,
     cx: &mut App,
 ) -> AnyView {
+    let files: Vec<(String, PathBuf)> = files
+        .iter()
+        .map(|(code, path)| ((*code).to_owned(), PathBuf::from(path)))
+        .collect();
     let make: MakeTimeline = Box::new(move |_, cx| {
         let rows = vec![fixtures::prompt(1, 1, prompt), fixtures::text(2, 1, answer)];
+        let files = files.clone();
         cx.new(|_| {
             SessionTimeline::with_rows(
                 fixtures::session(),
@@ -147,6 +165,7 @@ fn turn(
                 Some(fixtures::idle_detail()),
             )
             .with_media(Arc::new(Pictures))
+            .with_paths(TimelineSeq(2), files)
         })
     });
     timeline_window(
@@ -164,6 +183,7 @@ fn code(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     turn(
         "Why does the login redirect go off-site?",
         CODE,
+        &[],
         chrome,
         window,
         cx,
@@ -175,6 +195,7 @@ fn chart(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     turn(
         "How has cold start moved lately?",
         CHART,
+        &[],
         chrome,
         window,
         cx,
@@ -186,6 +207,7 @@ fn picture(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     turn(
         "Show me the login screen before and after.",
         "Before on the left, after on the right:\n\n![The login screen](docs/login-before-after.png)\n\nThe button now sits under the fields.",
+        &[],
         chrome,
         window,
         cx,
@@ -198,6 +220,24 @@ fn blocked(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     turn(
         "What's the coverage badge say?",
         "CI publishes it here:\n\n![Coverage](https://ci.example.com/badges/coverage.png)\n\nThe last run was 84%.",
+        &[],
+        chrome,
+        window,
+        cx,
+    )
+}
+
+/// An answer citing files in code: two are chips, a type and a command
+/// stay code.
+pub(in crate::ui::snapshots) fn answer_path_chips(
+    chrome: Chrome,
+    window: &mut Window,
+    cx: &mut App,
+) -> AnyView {
+    turn(
+        "Where is the sign-in guard?",
+        CITED,
+        &CONFIRMED,
         chrome,
         window,
         cx,
