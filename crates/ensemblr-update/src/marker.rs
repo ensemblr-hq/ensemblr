@@ -38,6 +38,12 @@ pub struct Marker {
     /// Size of the reserved candidate at verification.
     #[serde(default)]
     pub new_size: u64,
+    /// Inode of the original installed copy.
+    #[serde(default)]
+    pub old_ino: Option<u64>,
+    /// Recovery began restoring an empty install path.
+    #[serde(default)]
+    pub(crate) restoring_empty: bool,
     /// When the swap was armed, in seconds since the epoch.
     pub armed_at: u64,
 }
@@ -64,7 +70,9 @@ impl Marker {
             new_dev: metadata.dev(),
             new_ino: metadata.ino(),
             new_size: metadata.len(),
-            armed_at,
+            old_ino: None,
+            restoring_empty: false,
+            armed_at: 0,
         })
     }
 
@@ -79,8 +87,13 @@ impl Marker {
     /// Whether `path` is the staged copy, wherever the swap left it.
     #[must_use]
     pub fn is_new_copy(&self, path: &Path) -> bool {
-        identity(path).is_ok_and(|identity| identity == (self.new_dev, self.new_ino))
+        inode(path).is_ok_and(|ino| ino == self.new_ino)
     }
+}
+
+/// The inode at `path`, without following the final symlink.
+pub(crate) fn inode(path: &Path) -> io::Result<u64> {
+    fs::symlink_metadata(path).map(|metadata| metadata.ino())
 }
 
 /// The device and inode of the file or folder at `path`, not following a
@@ -253,6 +266,15 @@ mod tests {
         assert!(marker.is_new_copy(&elsewhere));
         fs::write(&staged, "other").expect("another file at the old path");
         assert!(!marker.is_new_copy(&staged));
+    }
+
+    #[test]
+    fn a_changed_device_id_only_invalidates_same_boot_verification() {
+        let (_folder, path) = staged();
+        let mut marker = Marker::new("0.3.1", &path).expect("marker");
+        marker.new_dev ^= 1;
+        assert!(marker.is_new_copy(&path));
+        assert!(!marker.candidate_unchanged().expect("metadata"));
     }
 
     #[test]

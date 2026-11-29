@@ -71,6 +71,9 @@ pub enum UpdateError {
     /// staged, is a symlink or is no longer newer than the running version.
     #[error("there is no staged update to install")]
     NothingStaged,
+    /// An update download already owns the download directory.
+    #[error("another update download is running")]
+    DownloadPending,
     /// An earlier install's marker is still in the staging folder: that swap
     /// is in flight, or its watchdog never settled it.
     #[error("another install is pending")]

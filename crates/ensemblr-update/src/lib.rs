@@ -17,11 +17,11 @@
 //!    requirement and is the release's app and version. The callback can
 //!    cancel it.
 //! 4. For **Install now**, use [`Updater::begin_install`] to recheck and
-//!    reserve the staged copy. Start [`watchdog::spawn`] with an absolute
-//!    path to the backup AppImage (outside its FUSE mount) or the backup
-//!    bundle's daemon binary on macOS. Keep that executable outside the
-//!    transaction's swap slots until the watchdog exits. Its hidden
-//!    subcommand calls [`watchdog::run`] with native OS arguments.
+//!    reserve the staged copy. Start [`watchdog::spawn`] with the original
+//!    installed executable: the `$APPIMAGE` file on Linux or the installed
+//!    bundle's daemon binary on macOS. The watchdog opens the marker before
+//!    the exchange, which preserves the running executable's inode. Its
+//!    hidden subcommand calls [`watchdog::run`] with native OS arguments.
 //!    [`PendingInstall::commit`] waits for the watchdog's acknowledgment,
 //!    then exchanges the copies atomically and keeps the old one. On a spawn
 //!    error, call [`PendingInstall::abort`]. On

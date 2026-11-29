@@ -106,7 +106,10 @@ impl PendingInstall {
             marker::clear(&self.layout.marker())?;
             return Err(UpdateError::NothingStaged);
         }
-        self.layout.install_path().symlink_metadata()?;
+        if Some(marker::inode(self.layout.install_path())?) != self.marker.old_ino {
+            marker::clear(&self.layout.marker())?;
+            return Err(UpdateError::InstallSuperseded);
+        }
         match swap::replace(
             self.layout.install_path(),
             &self.marker.incoming,
@@ -122,7 +125,6 @@ impl PendingInstall {
             }
         }
         let _ = swap::remove_any(&self.layout.staged_file());
-        let _ = swap::remove_any(&self.layout.deferred_file());
         Ok(Installed {
             layout: self.layout,
             marker: self.marker,

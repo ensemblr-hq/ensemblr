@@ -1,7 +1,7 @@
 //! Downloading an update into the staging folder, trusting it, and checking
 //! again before it goes in.
 
-use std::fs;
+use std::fs::{self, TryLockError};
 use std::ops::ControlFlow;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
@@ -53,11 +53,35 @@ impl Updater {
             });
         }
         download::prepare_staging(&self.config.staging_dir, &self.config.install_path)?;
-        {
+        let download_parent = self.layout.download_dir();
+        let (_download_lock, download_dir) = {
             let lock = self.layout.lock()?;
             self.require_unreserved(&lock)?;
+            let download_lock = self
+                .layout
+                .try_download_lock()
+                .map_err(|error| match error {
+                    TryLockError::WouldBlock => UpdateError::DownloadPending,
+                    TryLockError::Error(error) => error.into(),
+                })?;
+            crate::swap::remove_any(&download_parent)?;
             self.clear_staging(&lock)?;
-        }
+            fs::create_dir_all(&download_parent)?;
+            (download_lock, tempfile::tempdir_in(&download_parent)?)
+        };
+        let result = self.transfer(feed, download_dir.path(), on_step);
+        drop(download_dir);
+        let _ = fs::remove_dir(download_parent);
+        result
+    }
+
+    /// Downloads and verifies the artifact named by `feed` inside `folder`.
+    fn transfer(
+        &self,
+        feed: &crate::FeedDocument,
+        folder: &Path,
+        on_step: &mut dyn FnMut(Step) -> ControlFlow<()>,
+    ) -> Result<Staged, UpdateError> {
         if on_step(Step::Downloading(Progress {
             received: 0,
             total: None,
@@ -71,8 +95,7 @@ impl Updater {
             .app
             .artifact_name(&feed.name, self.config.target);
         let signature = self.signature(&artifact_name, &feed.name)?;
-        let download_dir = tempfile::tempdir_in(self.layout.staging())?;
-        let artifact = download_dir.path().join(&artifact_name);
+        let artifact = folder.join(&artifact_name);
         download::download(
             &self.client,
             &feed.url,

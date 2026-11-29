@@ -131,6 +131,18 @@ impl Layout {
         Ok(LockGuard { _file: file })
     }
 
+    /// Reserves the download directory for a transfer or cleanup.
+    pub(crate) fn try_download_lock(&self) -> Result<LockGuard, TryLockError> {
+        let file = OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .open(self.staging.join("download.lock"))
+            .map_err(TryLockError::Error)?;
+        file.try_lock()?;
+        Ok(LockGuard { _file: file })
+    }
+
     /// Opens the stable lock file for this staging folder.
     fn open_lock(&self) -> io::Result<File> {
         fs::create_dir_all(&self.staging)?;

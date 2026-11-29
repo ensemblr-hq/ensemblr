@@ -1,9 +1,8 @@
 //! Replacing the running bundle or AppImage so that a failure or a crash
 //! leaves an app at the install path (ADR 0220).
 //!
-//! Where the file system has an atomic exchange (`renamex_np(RENAME_SWAP)` on
-//! macOS, `renameat2(RENAME_EXCHANGE)` on Linux) the new copy and the old one
-//! trade places in one step. Both install and rollback require that exchange
+//! An atomic exchange (`renamex_np(RENAME_SWAP)` on
+//! macOS, `renameat2(RENAME_EXCHANGE)` on Linux) trades the copies in one step. Both install and rollback require that exchange
 //! when a copy is already at the install path.
 //!
 //! Installing a staged update and rolling one back are the same move, so both
@@ -112,16 +111,43 @@ pub(crate) fn exchange(first: &Path, second: &Path) -> io::Result<()> {
 /// `current` at `displaced`. All three paths have to be on one volume. A
 /// stale copy already at `displaced` is deleted to make room.
 ///
-/// The two copies change places atomically where the file system can. When
+/// The two copies change places atomically or the operation fails. When
 /// `current` doesn't exist, which an interrupted earlier swap leaves, only
 /// the move into place happens.
 ///
 /// # Errors
 ///
-/// A [`SwapError`]: in every case the old copy is at `current` again, except
-/// [`SwapError::Stranded`], which says where it is.
+/// [`SwapError::Stranded`] or [`SwapError::Durability`] can leave the
+/// old copy away from `current`.
 pub(crate) fn replace(current: &Path, incoming: &Path, displaced: &Path) -> Result<(), SwapError> {
     replace_with(&Real, current, incoming, displaced)
+}
+
+/// Restores `original` at `current` and syncs both directories. If `current`
+/// was occupied, the displaced copy stays at `original` for history cleanup.
+pub(crate) fn restore(current: &Path, original: &Path) -> Result<(), SwapError> {
+    match current.symlink_metadata() {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {
+            fs::rename(original, current).map_err(|source| SwapError::NotPlaced { source })?;
+        }
+        Err(source) => {
+            return Err(SwapError::Aside {
+                path: current.to_owned(),
+                source,
+            });
+        }
+        Ok(_) => Real.exchange(current, original).map_err(|source| {
+            if is_unsupported(&source) {
+                SwapError::Unsupported
+            } else {
+                SwapError::Aside {
+                    path: original.to_owned(),
+                    source,
+                }
+            }
+        })?,
+    }
+    sync_parents(&Real, &[current, original])
 }
 
 /// [`replace`] with the moves as a parameter.
