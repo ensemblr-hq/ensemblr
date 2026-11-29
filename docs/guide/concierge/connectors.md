@@ -1,0 +1,155 @@
+# Connectors
+
+A Connector gives a Task tools it doesn't have on its own: your mail, a chat service, a file server, a program on your computer. This page covers the three kinds of Connector, the three settings each one can have, where you change them, and the Ensemblr Bridge, which lets a Task work with Ensemblr on the same computer.
+
+## What a Connector is
+
+A Connector is an MCP server that Claude Code would load in a Task. It can come from claude.ai, from a plugin, from your own Claude Code settings, or from a Project's `.mcp.json`. If you use Codex, each app on your Codex account is a Connector too, named `Codex <app>`, and only a Codex Task gets it.
+
+Concierge learns your Connectors from Claude Code itself. Settings lists them once a Task has started and its agent has reported them. Until then the list says "Your Connectors show here once a Task has started and its agent has listed them." Without Claude Code installed, Claude Code's own Connectors and the claude.ai ones stay off, and Settings says so.
+
+Each row shows the Connector's name, where it comes from (a plugin name or claude.ai), a status dot, its kind and how many tools it offers.
+
+| Status | Meaning |
+| --- | --- |
+| **Connected** | The Connector started and reported its tools. |
+| **Starting** | The Connector is still starting. |
+| **Needs sign-in** | The Connector needs you to sign in. Sign in with `/mcp` in Claude Code. A Codex app asks for `codex login`. |
+| **Didn't start** | The Connector failed to start. Concierge tries again with the next Task. |
+| **Turned off in Claude Code** or **Turned off in Codex** | The agent itself turned it off. |
+
+Open a row to see its tools. A tool that only reads carries a **Read-only** tag, and one that can delete things carries **Can delete**. **Technical details** shows where the Connector runs or lives.
+
+## The three kinds
+
+Every Connector is one of three kinds, shown on its row.
+
+- **Online service**: a Connector on another host, reached over the network. Every Connector claude.ai provides is an Online service.
+- **App on this computer**: a Connector an app runs on your computer and offers on its loopback address, such as Mailspring's.
+- **Program on this computer**: a Connector Claude Code starts as a program.
+
+A Program on this computer needs more care than the other two. When it is **Allowed**, Concierge runs it outside the Task's sandbox, with your permissions, so a Task at any Access level can use it to reach your files. Its row carries a warning while it isn't Off: "Runs on this computer with your permissions. Tasks at any Access level can use it to reach your files." Set a Program to Allowed only when you trust it. **Ask first** doesn't host it (see below).
+
+## Allowed, Ask first and Off
+
+Each Connector has one setting.
+
+| Setting | What the Task gets |
+| --- | --- |
+| **Allowed** | The agent uses the Connector, and the Task's Approval mode applies to its tools like to any other tool. |
+| **Ask first** | Every call to the Connector's tools asks you first, even in Auto and Never ask. |
+| **Off** | The agent doesn't get the Connector. It doesn't start, and its tools are gone. |
+
+An allowed Connector works at every Access level. Concierge gives the Task's sandbox what the Connector needs: the Online service's host, or the port of the App on this computer. You never type a host, a path or a port. Access levels are described in [access.md](access.md).
+
+Ask first on a Program on this computer leaves the program in the Task's own environment: inside the sandbox below Full access, and with no sandbox at Full access unless the Task has paths to keep read only: a Read only Folder, the Workspaces of a Linked Ensemblr Project it reads, or, where Ensemblr is installed, Ensemblr's own folder (see [Access](access.md)). Concierge asks before each call Claude makes to its tools. Anything else running in that environment could still reach the program.
+
+A Connector with no setting anywhere is Allowed.
+
+## Where you set them
+
+Four places set Connectors, and the most specific one wins. A Task uses its own setting first. A Run of an Automation uses its Automation's. Then come the Project's, and last the defaults.
+
+![The Connectors section of Settings with filesystem, mailspring, n8n-mcp, Paperless, rea, Slack and GitHub rows](images/connectors-settings-list.png)
+
+1. **Defaults.** Open **Settings**, then **Connectors**. The list under **Default for every Task** sets what every Task gets, unless its Project, its Automation or the Task itself chooses otherwise. Each row has **Allowed**, **Ask first** and **Off** buttons.
+2. **A Project.** Open the Project and choose its **Connectors** tab. This sets what every Task in the Project gets. Each Task picks a change up the next time its agent starts.
+3. **An Automation.** The Automation editor has a Connectors section for what each Run gets. See [automations.md](automations.md).
+4. **A single Task.** Click the Connectors button in the bar under the Composer, which shows a plug icon and a count such as **5 Connectors**.
+
+![The Connectors for this Task popover, with a setting picker per Connector and the Other Connectors row](images/connectors-task-popover.png)
+
+In a Project, an Automation or a Task, each row's picker starts at **Default**, shown as **Default · Allowed** or whatever the layer below says. Choose **Default** to follow it again.
+
+The last row, **Other Connectors**, covers every Connector not set above, and any added later. Its choices are **Follow the default** and **Off**. Choose **Off** to limit a Project, Automation or Task to the Connectors it names, and keep new ones out.
+
+Changing a setting for one Task stops Claude Code in that Task, because a running sandbox can't be widened. Your next message starts it again with the new setting. The popover says so. **Defaults…** in the popover opens Settings' Connectors section.
+
+If Concierge's background service is older than the app, the section says "Concierge's background service is older than this app. Restart it to see your Connectors here." and offers **Restart service**.
+
+The list of Connectors and the defaults belong to the computer you set them on. What a Project, an Automation or a Task says about a Connector is saved with it and travels to your other Machines.
+
+The `concierge connectors` command lists and sets Connectors from a terminal. See [cli.md](cli.md).
+
+## The Ensemblr Connector
+
+Ensemblr is Concierge's sibling app: it runs coding agents in isolated Git worktrees. The Ensemblr Connector lets a Task start and steer those agents. It is Concierge's own Connector, not one of the three kinds above, and it has two differences from the others.
+
+- It is Off unless a setting names it. A setting for "every Connector not named" never turns it on.
+- It never appears in a list of Connectors. Its controls are the Ensemblr Bridge's own, described next.
+
+Once on, it works at every Access level. Ensemblr's agents run without a sandbox, so Settings warns: "Starts and steers Ensemblr agents on this computer, which run without a sandbox. A Task at any Access level can use it to change your repositories."
+
+## The Ensemblr Bridge
+
+The Ensemblr Bridge is how Concierge supervises repository work in Ensemblr on the same computer. A Task with the Connector on can drive only its Linked Ensemblr Projects. Concierge creates Workspaces there and starts and steers Ensemblr's agents, and it can also review, run a Project's declared scripts and merge pull requests. The Task's Approval mode applies to those calls. Concierge never writes to a Workspace itself: changes go through Ensemblr's agents. For how Ensemblr sees the same link, read the Bridge section of Ensemblr's [integrations guide](../ensemblr/integrations.md).
+
+The Bridge reaches the release build of Ensemblr only. It finds Ensemblr through a control file Ensemblr writes when it starts, so Ensemblr must be running. Concierge and Ensemblr ship together, and their versions must match.
+
+A Task reaches Ensemblr only when both conditions hold: the setting is not Off, and the Task has at least one Linked Ensemblr Project.
+
+Where Ensemblr was never run, no part of the Bridge shows: not the Composer button, the Settings section or the Project tab.
+
+### Status
+
+The Bridge shows how Ensemblr is, in Settings and at the top of the Composer menu.
+
+| Status | Meaning |
+| --- | --- |
+| **Ensemblr is running** | The Bridge works. |
+| **Ensemblr isn't running** | Open Ensemblr. A Task reaches its linked Projects once it runs. |
+| **Ensemblr X and Concierge Y must match. Update both.** | The two versions differ, so the Bridge attaches nothing. |
+| **Ensemblr didn't answer** | Ensemblr is open but didn't reply. |
+| **Ensemblr is blocked to keep it safe** | Concierge refuses to use this Ensemblr. Settings says why. |
+
+### Settings, Project and Task controls
+
+**Settings, then Ensemblr Bridge**, holds three things:
+
+- **Status**, as above.
+- **Default for every Task**: the **Allowed**, **Ask first** and **Off** setting for every Task. A Task also needs a Linked Ensemblr Project.
+- **Messages**: where Ensemblr's agents' messages go (see Bridge Tasks below).
+
+![The Ensemblr Bridge section of Settings with its status, default setting and the Bridge Task picker open](images/connectors-bridge-settings.png)
+
+A Project's **Ensemblr** tab has the setting for the Project's Tasks and the Project's links. A single Task uses the Ensemblr Bridge button in the Composer, covered below.
+
+### Linked Ensemblr Projects
+
+A Linked Ensemblr Project is an Ensemblr Project you link to a Concierge Project or Task so the Task can drive it. A Task reaches the union of its Project's links and its own. A Run of an Automation takes its Project's links. You can link at most 64 Projects to one Task and its Project together.
+
+To link a Project to every Task in a Concierge Project:
+
+1. Open the Project and choose its **Ensemblr** tab.
+2. Under **Ensemblr Projects**, click **Link an Ensemblr Project…** and type to search, or pick one of the Projects listed below it.
+3. To remove a link, click the x on its chip (**Unlink**).
+
+![A Project's Ensemblr tab with the Bridge setting and two linked Ensemblr Projects](images/connectors-project-links.png)
+
+A linked Project the computer doesn't have carries the tag **Not on this computer**. If Ensemblr has no Projects, the field says "Ensemblr has no Projects yet." If reading the list fails, you get **Try again**. While Ensemblr isn't running, blocked or on another version, you can't link a new Project, and the field says why.
+
+At Folder access and above, a Task reads each linked Project's clone and its Workspaces with its own tools, and never writes them. At Sandboxed it reads none of them. Ensemblr's root folder is read-only for every Concierge Task whenever Ensemblr is installed, whether or not the Connector is on. Ensemblr refuses any operation that names a Project that isn't linked, with the message "`<Project>` isn't linked to this Concierge Task. Ask the user to link it in Concierge."
+
+### The Composer's Ensemblr Bridge button
+
+The Composer has an Ensemblr Bridge button, after Attach, drawn as Ensemblr's e. It shows the Task's first linked Project and how many more, for example **Website +1**. The e is blue while the Task reaches its links. It is muted otherwise, and a button for a Task whose Bridge is Off adds **· Off**.
+
+![The Ensemblr Bridge menu open over a Task, with the setting, the Project's link and a Task's own link](images/connectors-bridge-button.png)
+
+Click the button to open the menu. It shows the Bridge's state, **For this Task** with the setting picker, the warning while the setting is not Off, and the Task's links. A link made by the Task's Project appears as a chip tagged **From the Project** without a remove button: change it in the Project. The search field offers the Projects that aren't linked yet, five at most until you type.
+
+### Bridge Tasks
+
+Ensemblr's agents can write back to Concierge. A message from an agent goes to the Task that started its Session tree, when this computer has that Task. When no starting Task is known, for example after Ensemblr restarts, or that Task is archived or gone, it goes to the Bridge Task.
+
+The Bridge Task is a Task you pick in **Settings, then Ensemblr Bridge**, under **Messages**. Open **Messages from Ensemblr go to** and choose a Task, or **None**. A message waits until the Bridge Task is free, then starts its next turn. **None** turns that fallback off. Messages that name their starting Task still reach it, and an Ensemblr agent whose starting Task is unknown is told nobody is listening.
+
+## See also
+
+- [access.md](access.md): Access levels, Grants and Approval modes that apply to Connector tools
+- [tasks.md](tasks.md): the Connectors button and the Composer
+- [projects.md](projects.md): a Project's Connectors and Ensemblr tabs
+- [automations.md](automations.md): the Connectors a Run gets
+- [machines.md](machines.md): which settings travel between your Machines
+- [cli.md](cli.md): `concierge connectors`
+- [Concierge guide index](README.md)

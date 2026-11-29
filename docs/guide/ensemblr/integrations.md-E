@@ -1,0 +1,198 @@
+# Integrations
+
+Ensemblr works with GitHub, Linear and Infisical, and it lets Concierge drive it on the same computer. This page covers each one: how to connect it, what it adds to the window, and what happens when it is missing or fails.
+
+Credentials stay on the computer they were entered on, unless you copy a sign-in to another Environment with **Copy Sign-in to…**, which sends it over your connection to that Machine (see [Environments](environments.md)). Ensemblr keeps them in the system keyring (see [Secret storage](#secret-storage)) and never writes one to `.ensemblr/settings.toml`.
+
+## GitHub through `gh`
+
+Ensemblr talks to GitHub only through the GitHub CLI, `gh`, and git. It does not ask for a GitHub token of its own. Whatever account `gh` is signed in to is the account Ensemblr uses.
+
+Two setup checks cover it: **GitHub CLI** (is `gh` installed) and **GitHub sign-in**. When one fails, the Setup screen offers the matching fix: install `gh` (through Homebrew, or by downloading it from GitHub's releases and checking its signature) or open `gh`'s sign-in in your browser. See [Settings](settings.md) for the Fix, Install and Sign-in buttons. You can also sign in yourself with `gh auth login` in a terminal.
+
+What `gh` powers:
+
+- **Cloning and publishing.** **Open GitHub Project…** lists your repositories to clone, or takes a URL. A new Project can be published to GitHub as a repository. If `gh` is missing or signed out, the Project stays on this computer and a notice says why.
+- **Pull requests and checks.** Creating, reading and merging pull requests, and their checks, all run through `gh`. A repository with no GitHub remote has no pull requests in Ensemblr. [Review](review.md) covers the pull request flow.
+- **Issues.** GitHub issues appear in the Board's Backlog and in the New Workspace dialog (see [Tracker issues](#tracker-issues)). Merging a pull request closes the GitHub issue its Workspace was created from, with `gh issue close --reason completed`. An issue that is already closed is left alone.
+- **Forks.** In a fork, the repository's **Upstream issues** setting (under **Push and issues**) makes issues come from the repository it was forked from.
+
+When `gh` fails, the pull request or issue surface says so: GitHub's CLI isn't signed in, GitHub is limiting requests, or `gh` failed and Ensemblr's log says why. Issues you already fetched stay on screen, marked as the last ones fetched.
+
+## Linear
+
+Linear gives Ensemblr issues to read, edit and start Workspaces from. It is optional. Without it, Workspaces don't link to Linear issues.
+
+### Connect Linear
+
+You can connect Linear from the setup wizard (**Connect Linear**, which you may skip and do later), from **Settings**, **Integrations**, **Linear**, or with the **Connect Linear…** command in the command palette.
+
+1. Choose a secret store first (see [Secret storage](#secret-storage)). Linear's tokens need one, and the button says **Choose a secret store above first** until you do.
+2. Click **Connect Linear**. Ensemblr opens Linear's sign-in in your browser and waits for it on a local callback port.
+3. Approve access in the browser. Ensemblr asks for read and write access.
+
+Each Linear organization is its own account, and the section lists the organizations connected on this computer. Connect Linear again to add another organization. An account shows **Signed in as** your name with a state: **Connected**, or **Reconnect required** when Linear no longer accepts the token. **Reconnect** signs in again. **Cancel sign-in** stops a sign-in in progress.
+
+**Disconnect** asks for confirmation (**Confirm disconnect**) and then removes the account's token and cached issues from this computer. Ensemblr also asks Linear to revoke the token. If Linear doesn't confirm that, a notice says the account was removed here but not confirmed revoked there.
+
+Sign-in failures are named: timed out, denied, canceled, or no free local callback port. If the build has no Linear app configured, the section says **This build has no Linear app to sign in with** and points to the `app.linear.clientId` setting in `config.json`.
+
+### The Linear view
+
+Once an account is connected, a **Linear** row appears in the sidebar. The view lists issues on the left and the open issue on the right.
+
+- **Search title or number** searches Linear itself. **Clear search** and **Reset filters** undo your narrowing.
+- The toolbar filters by **Organization**, **Team**, **State** (**Triage**, **Backlog**, **Unstarted**, **Started**, **Completed**, **Canceled**, **Open**) and **Assignee** (**Assigned to me**, **Unassigned**, or a person).
+- **Reload issues from Linear** refreshes the list. Ensemblr fetches when something asks, and doesn't poll.
+- Pick an issue to read its **Description**, **Priority** and **Comments**. **Open in Linear** opens its page.
+- **Edit issue** edits the title and description in place. While editing, **State**, **Assignee** and **Priority** (**Urgent**, **High**, **Medium**, **Low**, **No priority**) are pickers, and **Save** writes what changed.
+
+If one organization can't be read, the view shows the issues it loaded before and says so, with **Retry**. A read that touches several organizations narrows to the ones that answered.
+
+![The Linear view with a banner saying one organization couldn't be loaded, the issue list on the left and the open issue on the right](images/integrations-linear-view.png)
+
+### Linked issues
+
+When you create a Workspace from an issue (see [Tracker issues](#tracker-issues) and [Workspaces](workspaces.md)), the Workspace keeps a link to it, and its header shows the issue. Three things follow from the link.
+
+- **Open Linked Issue** in the command palette opens the issue in the Linear view when it is a Linear issue, and in your browser when the link points to a web issue from another tracker. In a Workspace not created from an issue it is unavailable: **This Workspace wasn't created from an issue.**
+- The agent knows the issue. Ensemblr adds the linked issue to the instructions each turn carries, and the agent can read it with the control layer's Linear tools: `ensemblr_linear_list_issues`, `ensemblr_linear_get_issue`, `ensemblr_linear_get_metadata`, `ensemblr_linear_create_comment`, `ensemblr_linear_create_issue` and `ensemblr_linear_update_issue`. See [Orchestration](orchestration.md) for the control layer.
+- Merging the Workspace's pull request closes the issue out. Ensemblr moves it to its team's completed state, **Done** when the team has one. An issue already completed or canceled is left alone. The move runs as your decision to merge, not as an agent call. If the issue's organization isn't connected on this computer, nothing moves and a notice says so; in the merge dialog, **Its Linear issue closes once Linear is connected**.
+
+### Which team belongs to which repository
+
+Linear issues aren't tied to a repository. Without help, every connected account's issues show next to every repository. To scope them, list a repository's teams in `.ensemblr/settings.toml`:
+
+```toml
+[linear]
+teams = ["ENG", "design-team-id"]
+```
+
+Each entry is a team key (matched case-insensitively) or a team id. The New Workspace dialog then lists only those teams' issues for that repository. On the Board, an issue whose team no repository takes is left off the Backlog. When two connected organizations use the same key, name the team by its id; Ensemblr says so when a key is ambiguous. [Terminals](terminals.md) has the full `settings.toml` reference.
+
+## Infisical
+
+Infisical supplies a repository's secrets to the terminals and scripts Ensemblr starts. You set it up in three parts: a place to keep credentials, a Machine Identity per Infisical instance, and a Secrets link per repository.
+
+![The Integrations pane of Settings with the Dictation, Secret storage, Infisical machine identities and Linear sections](images/integrations-settings-pane.png)
+
+### Secret storage
+
+**Settings**, **Integrations** has a **Secret storage** section, which says that credentials and Secret rows stay on this computer. **Stored in** shows where they go:
+
+| Value | Meaning |
+| --- | --- |
+| **System keyring** | The operating system's keyring. The default. |
+| **Encrypted file (weaker)** | A file under Ensemblr's data folder. |
+| **Memory only** | Nothing is kept past this run. |
+| **Unavailable** | No store answered. |
+
+When no keyring answers, saving a secret is refused until you choose **Use encrypted file** and confirm. The warning is exact: the file is encrypted, but its key is stored beside it, so anyone who can read both files can recover the secrets. While it is in use, a notice reminds you it is weaker than the system keyring. Nothing is stored this way without your confirmation.
+
+### Machine identities
+
+The **Infisical machine identities** section lists the identities on this computer. Each is local to the computer and reads only the Infisical projects it was granted. To add one:
+
+1. Click **Add machine identity**.
+2. Fill in **Name** (for example `production`), **Instance**, **Client ID** and **Client secret**. The instance address must start with `https://`, except for an instance on this computer. The hint lists the US and EU cloud addresses.
+3. Click **Add**. Ensemblr logs in with the credentials to check them first. The client secret is sent once and never shown again.
+
+Each identity shows its state: **Connected**, **Client credentials refused**, **Instance unreachable**, **Keyring unavailable, so its client secret couldn't be read**, or **Client secret missing: add the Machine Identity again**. **Check again** retests it. **Remove** drops the identity; projects linked through it stop getting their secrets until you add it again.
+
+### The Secrets link
+
+A Secrets link names an Infisical project, an environment and a path. It is set per repository, under the repository's **Secrets** pane in Settings (also reachable with **Repository Secrets…** in the command palette).
+
+- **Project**, **Environment** and **Path** pick what to read. A path of `/` reads the environment's root folder.
+- **Save link** writes the choice to `.ensemblr/settings.toml` as an `[infisical]` block (`project_id`, `environment`, and optionally `path`, `recursive` and `site_url`). The block holds no credential, so a teammate who clones the repository is already pointed at the right secrets.
+- A repository that already has a `.infisical.json` shows its link as **Detected from .infisical.json**. Ensemblr never writes it back. **Save** commits the selection to `.ensemblr/settings.toml`, or **Dismiss** hides the detected link. A saved link reads **Saved in .ensemblr/settings.toml**.
+- Ensemblr picks the Machine Identity whose instance matches the link. When several match, the pane says **More than one identity matches this instance** and **Choose identity** lets you decide.
+
+![The Secrets pane of a repository showing a link detected from .infisical.json, the resolved names and the Secret rows](images/integrations-secrets-link.png)
+
+Values are resolved only when something starts: every terminal, setup script, run script and compute-queue job asks Infisical as it launches. A native chat launch never does. If Infisical doesn't answer, the launch uses the last values it returned and a notice says so. If it has none, the process starts without its variables. If no identity on this computer can read the link, the launch gets none of its secrets, and a notice in the Workspace offers **Open Secrets settings** or hiding the notice until Ensemblr restarts.
+
+### Secret rows
+
+A Secret row is a name and a value you type in yourself, for secrets Infisical doesn't hold. A row has a scope:
+
+| Scope | Reaches |
+| --- | --- |
+| **App** | Every Project and Workspace on this computer. |
+| **Repository** | Every Workspace in this Project. |
+| **Workspace** | Only the selected Workspace. |
+
+Values are write-only. Ensemblr lists names and a **New value** field, never a stored value, and shows **Stored on this computer. The value stays hidden.** Using an existing name replaces its value. Names look like `API_KEY`; names starting with `ENSEMBLR_` are reserved. **Delete** removes a row and its value for good.
+
+When a process gets the same name from more than one place, the later source wins: Infisical, then plain environment variables, then Secret rows (App, then Repository, then Workspace). Ensemblr's own `ENSEMBLR_` variables come last. Every value resolved for a process of four or more bytes is also redacted from terminal output Ensemblr reads.
+
+## Tracker issues
+
+Tracker issues are the issues Ensemblr pulls in from GitHub and Linear, so you can start a Workspace from one. They show in two places: the Board's **Backlog** column and the **New Workspace from issue** dialog.
+
+The Backlog holds:
+
+- each Project's repository's open GitHub issues that nobody is assigned to, and
+- the unstarted issues of every connected Linear account,
+
+minus any you dismissed and any issue a live Workspace was created from. Linear issues appear only for repositories whose `[linear] teams` take their team, or for every repository when no repository sets `teams`.
+
+The Backlog toolbar filters by **Source** (**All issues**, **Linear**, **GitHub**), **Assignee** (**Anyone**, **Me**, **Unassigned**) and, when Linear issues of several teams are present, by team. **Sort by** is **Priority** or **Last updated**. **Refresh issues** reloads every source at once and shows when the data was last updated. A source older than five minutes refreshes as the Board opens. When a source fails (`gh` missing or signed out, GitHub rate limited, Linear not answering), a banner names it and the Backlog keeps the last issues it fetched.
+
+![The Board's Backlog column holding three GitHub issues, each with its priority and assignee](images/integrations-backlog-issues.png)
+
+On a card:
+
+1. **Open in Linear** or **Open in GitHub** opens the issue's page.
+2. **Create Workspace from Issue…** creates a Workspace for it. If several repositories take the issue, Ensemblr asks **Which repository is this for?**
+3. **Dismiss from Backlog** hides it on this computer only. The issue itself isn't touched.
+
+The **New Workspace from issue** dialog has the same issues in a searchable list with a **Repository** picker, and **Create Workspace** starts the Workspace. A Workspace created from an issue starts with the issue linked (see [Linked issues](#linked-issues)).
+
+## Other trackers
+
+Ensemblr supports GitHub and Linear as issue trackers and no others. There is no Jira, GitLab or other tracker integration. A repository with no GitHub remote shows only its Linear issues.
+
+## Ensemblr Bridge and Concierge
+
+The Ensemblr Bridge lets a Concierge Task supervise repository work in Ensemblr on the same computer. Concierge, the other app in this repository, owns the controls that turn it on; this section describes what Ensemblr does with them. The Bridge works only with the released Ensemblr (the Release channel) and only between two programs on one computer.
+
+### How the two apps meet
+
+When Ensemblr's daemon starts, it writes a control file, `control.json`, with owner-only permissions (`0600`). It sits beside Ensemblr's socket: under `$XDG_RUNTIME_DIR/ensemblr/` on Linux and `~/Library/Application Support/Ensemblr/` on macOS. The file holds the address of Ensemblr's control server, which listens on this computer's loopback only, and a **Bridge token**. Only Concierge's daemon reads the file. Concierge never depends on Ensemblr's code; the two talk over loopback HTTP and this one file.
+
+The Bridge token lets Concierge:
+
+- list your Projects so you can link them,
+- mint, renew and release a token for each Concierge Task, which is what a Task's agent uses to drive Ensemblr,
+- permit one exact app-settings change you approved in Concierge, and
+- collect messages Ensemblr's agents send to Concierge.
+
+### Linked Ensemblr Projects
+
+You choose which Ensemblr Projects a Concierge Task can reach, in Concierge: you link an Ensemblr Project to a Concierge Project or to a single Task. These are Linked Ensemblr Projects, and a Task reaches the union of its Project's links and its own. See the Concierge guide's [Connectors](../concierge/connectors.md) page for the Ensemblr Connector and where the links are set.
+
+On Ensemblr's side the limit is enforced by the token: a Concierge Task's token reaches only its linked Projects, and Ensemblr's own `ensemblr_list_projects` and `ensemblr_list_workspaces` show it only those. The Concierge has no Workspace of its own, so each call that acts on a Workspace names one. Several tools are withheld from it, among them writing to a terminal and the compute-queue tools. See [Orchestration](orchestration.md) for the control layer and `apps/ensemblr/docs/control-tools.md` for the full tool reference.
+
+A Task token is a 120-second lease. Concierge renews it while the Task's agent process lives, and releases it when the process stops. An expired or released token is refused and must be minted again. If Ensemblr has none of the Projects a Task links, nothing is minted.
+
+### Changing settings from Concierge
+
+A Concierge Task can read and change Ensemblr's app settings, including a **Concierge** section of settings. Concierge asks you first. After you approve, the Bridge token grants a permit for that one change, which expires after 120 seconds and works once, for exactly the change you approved. Ensemblr then applies it without opening its own prompt.
+
+### Messages from Ensemblr's agents to Concierge
+
+An agent in Ensemblr can send Concierge a message with `ensemblr_message_concierge`, with a reason: `need_decision`, `blocked`, `brief_wrong`, `progress` or `done`. The Session's timeline shows **Messaging Concierge** and then **Messaged Concierge**. A message reaches the Concierge Task that started the agent's tree. If none did, it reaches the Bridge Task you picked in Concierge's settings, and waits while that Task is busy.
+
+Ensemblr keeps a message only while Concierge is listening. With no Concierge listening, the call fails with `not-found`, nothing is stored, and the agent puts what it meant to say in its final message instead. A conversation may send 10 messages, and 3 a minute, each at most 4000 characters.
+
+If Concierge isn't running or the Bridge isn't turned on in Concierge, nothing here applies, and Ensemblr works as usual.
+
+## See also
+
+- [Settings](settings.md): Integrations, Secrets and setup checks, the Fix, Install and Sign-in buttons
+- [Workspaces](workspaces.md): creating a Workspace from an issue, the Board and its Backlog
+- [Review](review.md): pull requests, checks and merging through `gh`
+- [Orchestration](orchestration.md): the control layer that Linear tools and the Bridge use
+- [Terminals](terminals.md): scripts that receive secrets, and the `settings.toml` reference
+- [Environments](environments.md): **Copy Sign-in to…**, which copies a sign-in to another Environment

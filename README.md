@@ -1,0 +1,129 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="apps/ensemblr/crates/ensemblr-app/assets/brand/wordmark-dark@2x.png">
+    <img alt="Ensemblr" src="apps/ensemblr/crates/ensemblr-app/assets/brand/wordmark-light@2x.png" width="360">
+  </picture>
+</p>
+
+<p align="center">
+  Desktop apps for running AI agents on your own machine, for macOS and Linux.
+</p>
+
+This repository holds two desktop apps that drive the agent programs you already have installed: Claude Code, Codex and Pi.
+
+- **Ensemblr** runs coding agents side by side in Workspaces, each Workspace on its own git worktree and branch, and helps you review and ship what they write.
+- **Concierge** gives agents work outside code repositories: documents, invoices, photo archives, recurring chores.
+
+Both apps are written in Rust with GPUI, the UI framework from the Zed editor. Each one is a background daemon that owns all the work, plus a thin app window and a command-line client that talk to it. The apps never read, store or proxy your Claude, Codex or Pi credentials: each agent program keeps its own sign-in.
+
+![Ensemblr's Main window: the sidebar with Projects and Workspaces, a Session in a chat tab, the composer and the Dock](docs/guide/ensemblr/images/readme-main-window.png)
+
+## Ensemblr
+
+You add a git repository as a **Project** and start **Workspaces** on it. Each Workspace has its own worktree and branch, so several agents can work on the same codebase at once without touching each other's files. Inside a Workspace you talk to agents in **Sessions**, one per chat tab, and watch their changes appear in the diff as they work.
+
+What Ensemblr does:
+
+- Runs Claude Code, Codex and Pi Sessions in any number of Workspaces at once, with a model and thinking level per Session.
+- Shows every Workspace on a **Board** with five columns: Backlog, In progress, In review, Done and Canceled.
+- Puts Sessions in **Plan Mode**, **AFK** or a stricter **Permission mode**, and checks every tool call an agent makes against the mode it is in.
+- Lets one agent orchestrate others: an Orchestrator starts sub-agents in their own chat tabs, or in child worktrees it merges back when they finish.
+- Runs setup scripts, run scripts and terminals in a **Dock** under each Workspace, configured by a `.ensemblr/settings.toml` checked into your repository.
+- Reviews changes in a diff with comments and viewed marks, opens pull requests through the GitHub CLI, shows their checks and merges them.
+- Links Linear issues to Workspaces and loads secrets from Infisical.
+- Works across your computers: add another computer's Ensemblr as an Environment over SSH or pair your computers in a Fleet, then Move a Workspace from one to another when you choose.
+
+![The Board with Workspaces in its columns](docs/guide/ensemblr/images/workspaces-board.png)
+
+Start with the [Ensemblr guide](docs/guide/ensemblr/README.md).
+
+## Concierge
+
+Concierge is for work that isn't code. You describe a job in a **Task**, choose the Folders the agent may use and how far it may reach, and the files it creates or changes appear beside the conversation.
+
+What Concierge does:
+
+- Runs Tasks as Chats, with no Folder, or as Cowork tasks that read and write the files in the Folders you attach. Projects group Tasks that share Folders, Instructions and Memory, and Skills teach every Task how to do a kind of work.
+- Sets how far each agent reaches with its **Access level**. Below Full access the agent runs inside an OS sandbox; at Full access it acts as you. Concierge can also stop and ask before an agent acts.
+- Connects agents to online services, apps and programs on your computer through **Connectors**, with Browser control and Computer use for the jobs that need them.
+- Runs **Automations** on a schedule, when files land in a Folder, or when a webhook fires.
+- Opens a **Quick panel** from a global shortcut, takes files, links and text shared from other apps, and puts an icon in the tray or menu bar.
+- Syncs Tasks and Projects across your Machines through a Sync server you can host yourself, with end-to-end encryption, Published copies and Collaborators.
+
+![Concierge's Main window with a Task asking to create a file](docs/guide/concierge/images/readme-main-window-task.png)
+
+Start with the [Concierge guide](docs/guide/concierge/README.md).
+
+## Install
+
+Both apps run on macOS 15 or later and on Linux. Each release on the [Releases page](https://github.com/ensemblr-hq/ensemblr/releases) carries signed and notarized DMGs of both apps for macOS and an AppImage of Concierge for Linux, with one `SHA256SUMS` file.
+
+| App | Linux | macOS |
+| --- | --- | --- |
+| Ensemblr | Nix package and Home Manager module | DMG |
+| Concierge | Nix package, Home Manager module, or AppImage | DMG |
+
+The install steps for each app and platform:
+
+- Ensemblr: [Install](docs/guide/ensemblr/README.md#install) in the Ensemblr guide.
+- Concierge: [Installing Concierge on Linux](docs/linux-install.md) and [Installing Concierge on macOS](docs/macos-install.md).
+
+Either app needs at least one of Claude Code, Codex or Pi installed and signed in. Ensemblr also needs git, and the GitHub CLI `gh`, signed in, to clone from GitHub and open pull requests. On first launch each app checks for them and helps you set one up. Depending on the app, the platform and the Harness, it runs the Harness's own installer, starts its sign-in, or links its setup guide.
+
+## Build from source
+
+Everything builds inside the Nix dev shell, which pins the Rust toolchain and every native library. On macOS the shell uses Xcode's linker and SDK, so install Xcode 26 or later first.
+
+```sh
+git clone https://github.com/ensemblr-hq/ensemblr.git
+cd ensemblr
+nix develop          # or `direnv allow` once
+just setup           # fetches crates and prepares the checkout
+```
+
+Then, inside the shell:
+
+| Command | What it does |
+| --- | --- |
+| `cargo build -p ensemblr-daemon --bins` | Builds Ensemblr's daemon. The app and the CLI start the daemon they find beside themselves when none is running. |
+| `cargo run -p ensemblr-app` | Builds and opens Ensemblr. |
+| `just ensemblr project list` | Runs the `ensemblr` CLI. |
+| `just daemon-start` | Builds Concierge's daemon and starts it as a user service: a systemd unit on Linux, a launchd agent on macOS. `just daemon-stop` stops it. |
+| `just app` | Builds and opens Concierge. |
+| `just concierge chat "hello"` | Runs the `concierge` CLI against Concierge's running daemon. |
+| `just check` | Runs every gate: formatting, Clippy, rust-doctor, cargo-deny, the crate boundaries and the tests. |
+| `just` | Lists every recipe available on this platform. |
+
+## Repository layout
+
+| Path | Holds |
+| --- | --- |
+| `apps/ensemblr/` | Ensemblr's own crates: its domain model, daemon, protocol, client, CLI and GPUI app, plus its terminals, policy gate, control layer, Fleet, Linear and Infisical clients. |
+| `apps/concierge/` | Concierge's own crates: its domain model, daemon, store, protocol, client, CLI and GPUI app, plus Computer use and Published copies. |
+| `crates/` | What both apps share: the Harness drivers for Claude Code, Codex and Pi, the sandbox, the event log, the UI's look and dictation. Concierge's Sync server, its wire types and its encryption live here too, though only Concierge uses them. |
+| `docs/guide/` | The user guides for both apps. |
+| `docs/adr/` | Architecture decision records for both apps, numbered in one sequence. |
+| `docs/plan/` | The implementation plans, one file per phase: Concierge's at the top, Ensemblr's in `docs/plan/ensemblr/`. |
+| `nix/`, `packaging/` | The dev shell, the Nix packages and modules, and the AppImage, macOS bundle and server image builds. |
+| `integrations/` | KDE's Share menu plugin and the browser extension for Concierge. |
+
+## Documentation
+
+- User guides: [Ensemblr](docs/guide/ensemblr/README.md) and [Concierge](docs/guide/concierge/README.md).
+- Ensemblr's [control tools reference](apps/ensemblr/docs/control-tools.md): every tool an agent can call to drive the app.
+- The glossaries, which define each term the apps and their docs use: [Concierge and shared terms](GLOSSARY.md), [Ensemblr](apps/ensemblr/GLOSSARY.md).
+- [`AGENTS.md`](AGENTS.md): the rules for working in this repository, for people and coding agents alike.
+
+## Contributing
+
+Read [`AGENTS.md`](AGENTS.md) before you change anything. In short:
+
+- Behaviour lives in each app's daemon; the windows only present what it reports.
+- A new decision, or a change to an old one, gets the next ADR number in `docs/adr/`.
+- `just check` must pass before work is done. CI compiles nothing: it runs `just ci`, and `just signoff` posts the result of `just check` on a clean, pushed commit to GitHub.
+- Commits follow Conventional Commits (`feat:`, `fix:`, `docs:` and so on).
+- Ensemblr is a clean-room build. Don't copy code from the Electron-based Ensemblr 0.2, and don't bring GPL code into Ensemblr or the shared crates.
+
+## License
+
+Both apps and every crate in this repository are licensed under the [Apache License, Version 2.0](LICENSE-APACHE).
