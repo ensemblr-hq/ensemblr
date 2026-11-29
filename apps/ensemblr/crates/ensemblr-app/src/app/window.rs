@@ -145,19 +145,12 @@ mod tests {
     }
 
     #[test]
-    fn each_channel_has_its_own_desktop_identity() {
+    fn the_product_has_one_desktop_identity() {
         let release = Product {
             channel: Channel::Release,
             update_policy: UpdatePolicy::Developer,
         };
-        assert_eq!(app_id(release), "dev.ensemblr.ensemblr");
-        assert_eq!(
-            app_id(Product {
-                channel: Channel::Dev,
-                ..release
-            }),
-            "dev.ensemblr.ensemblr-next"
-        );
+        assert_eq!(app_id(release), "dev.ensemblr.app");
     }
 
     #[gpui::test]

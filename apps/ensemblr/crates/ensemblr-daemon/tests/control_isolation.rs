@@ -54,8 +54,12 @@ async fn a_session_sees_the_daemons_control_variables_and_no_others() {
     assert_eq!(found.variables["ENSEMBLR_CONTROL_ROLE"], "orchestrator");
     assert_eq!(found.variables["ENSEMBLR_CONTROL_DEPTH"], "0");
     let dumped: Vec<&String> = found.variables.keys().collect();
+    let overrides = ensemblr_core::product::Channel::Release
+        .spec()
+        .environment
+        .variables();
     assert!(
-        !dumped.iter().any(|name| name.starts_with("ENSEMBLR_NEXT_")),
+        !dumped.iter().any(|name| overrides.contains(&name.as_str())),
         "{dumped:?}"
     );
     world.shutdown().await;

@@ -345,7 +345,7 @@ fn on_workspace() -> RepoSettingsView {
     RepoSettingsView {
         workspace: Some(workspace_id(WORKSPACE)),
         path: PathBuf::from(
-            "/home/you/Ensemblr-next/workspaces/concierge/status-marks/.ensemblr/settings.toml",
+            "/home/you/Ensemblr/workspaces/concierge/status-marks/.ensemblr/settings.toml",
         ),
         ..checkout()
     }

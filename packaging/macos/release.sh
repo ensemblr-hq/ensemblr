@@ -171,7 +171,7 @@ ensemblr_preflight() {
     local identity tool target
     identity=$("$here/ensemblr/common.sh" describe) ||
         fail "Ensemblr's Release channel doesn't resolve"
-    grep -qx 'app_id=dev.ensemblr.ensemblr' <<<"$identity" ||
+    grep -qx 'app_id=dev.ensemblr.app' <<<"$identity" ||
         fail "Ensemblr would build another channel than Release"
     for tool in cargo rustc plutil otool lipo hdiutil ditto; do
         command -v "$tool" >/dev/null || fail "no $tool; Ensemblr's bundle needs it"

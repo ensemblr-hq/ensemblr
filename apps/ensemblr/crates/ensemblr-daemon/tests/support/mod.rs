@@ -1,5 +1,5 @@
 //! A daemon's state in a temporary directory, for the lifecycle tests: its
-//! places under one folder (`ENSEMBLR_NEXT_DIRS`' layout), the fake `gh`
+//! places under one folder (`ENSEMBLR_DIRS`' layout), the fake `gh`
 //! from `fake-gh` first on its `PATH`, a bare "origin" and a root clone of
 //! it to open as a Project. Nothing here touches the user's own places
 //! (ADR 0106), and no child it starts keeps an `ENSEMBLR_*` variable.

@@ -11,7 +11,7 @@ Concierge doesn't hold Claude, Codex or Pi credentials. It drives the Claude Cod
 Pick the page for your system and follow it:
 
 - [Installing Concierge on Linux](../../linux-install.md): the Nix flake, with or without home-manager, or the AppImage for x86_64 distributions with glibc 2.39 or newer.
-- [Installing Concierge on macOS](../../macos-install.md): drag `Concierge.app` from the DMG onto Applications, or run `brew install --cask ensemblr-hq/tap/concierge`. It needs macOS 15 or later on Apple silicon.
+- [Installing Concierge on macOS](../../macos-install.md): drag `Concierge.app` from the DMG onto Applications. It needs macOS 14 or later, on Apple silicon or Intel.
 
 The AppImage, the home-manager module and the macOS app set the background service to start at login, and Concierge then starts with no window open. Open the app from the launcher, from Applications, or from the tray or menu-bar icon. Closing the window doesn't stop the service.
 

@@ -102,8 +102,8 @@ pub enum CutoverApplyProblem {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]
 #[serde(tag = "problem", rename_all = "snake_case")]
 pub enum CutoverFailure {
-    /// Only Release performs the legacy cutover.
-    #[error("cutover is unavailable on the {channel:?} channel")]
+    /// Only a release build performs the legacy cutover.
+    #[error("cutover is unavailable in a developer build ({channel:?} channel)")]
     WrongChannel {
         /// The running channel.
         channel: Channel,

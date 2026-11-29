@@ -1,6 +1,6 @@
 //! Phase 17's command-table entry and Release-only availability.
 
-use ensemblr_core::product::{Channel, Product};
+use ensemblr_core::product::Product;
 use gpui::{Action, actions};
 
 use super::{Availability, Command, CommandId, Ctx, DisabledReason, Keys, MenuPlace, Scope};
@@ -41,13 +41,13 @@ pub(crate) fn availability(_: CutoverCommand, ctx: &Ctx) -> Availability {
     availability_for(command_product(), ctx)
 }
 
-/// Tests exercise every command's live path in an ordinary Dev build.
+/// Tests exercise every command's live path as a release build would.
 fn command_product() -> Product {
     #[cfg(test)]
     {
         Product {
-            channel: Channel::Release,
-            update_policy: ensemblr_core::product::UpdatePolicy::Developer,
+            channel: ensemblr_core::product::Channel::Release,
+            update_policy: ensemblr_core::product::UpdatePolicy::SelfUpdating,
         }
     }
     #[cfg(not(test))]
@@ -57,7 +57,7 @@ fn command_product() -> Product {
 }
 
 fn availability_for(product: Product, ctx: &Ctx) -> Availability {
-    if product.channel != Channel::Release {
+    if !product.is_release_build() {
         Availability::Disabled(DisabledReason::WrongChannel)
     } else if !ctx.window_open {
         Availability::Disabled(DisabledReason::NoWindow)

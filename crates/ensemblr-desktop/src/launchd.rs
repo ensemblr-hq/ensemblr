@@ -333,29 +333,15 @@ mod tests {
     }
 
     #[test]
-    fn each_channel_gets_its_own_agent_identity() {
-        for (app_id, label, plist) in [
-            (
-                "dev.ensemblr.ensemblr",
-                "dev.ensemblr.ensemblr.daemon",
-                "dev.ensemblr.ensemblr.daemon.plist",
-            ),
-            (
-                "dev.ensemblr.ensemblr-next",
-                "dev.ensemblr.ensemblr-next.daemon",
-                "dev.ensemblr.ensemblr-next.daemon.plist",
-            ),
-        ] {
-            let identity = Identity::new(app_id);
-
-            assert_eq!(identity.label(), label);
-            assert_eq!(identity.plist(), plist);
-        }
+    fn the_app_gets_its_agent_identity() {
+        let identity = Identity::new("dev.ensemblr.app");
+        assert_eq!(identity.label(), "dev.ensemblr.app.daemon");
+        assert_eq!(identity.plist(), "dev.ensemblr.app.daemon.plist");
     }
 
     #[test]
-    fn a_loaded_channel_agent_is_kickstarted() {
-        let (agent, registrations) = agent("dev.ensemblr.ensemblr-next", Status::Enabled);
+    fn a_loaded_agent_is_kickstarted() {
+        let (agent, registrations) = agent("dev.ensemblr.app", Status::Enabled);
 
         let (outcome, calls) = asked(&agent, Some(PROGRAM));
 
@@ -363,8 +349,8 @@ mod tests {
         assert_eq!(
             calls,
             [
-                "print gui/501/dev.ensemblr.ensemblr-next.daemon",
-                "kickstart gui/501/dev.ensemblr.ensemblr-next.daemon",
+                "print gui/501/dev.ensemblr.app.daemon",
+                "kickstart gui/501/dev.ensemblr.app.daemon",
             ]
         );
         assert_eq!(*registrations.borrow(), NONE);
@@ -377,7 +363,7 @@ mod tests {
             "/Applications/Ensemblr.app.old/Contents/MacOS/ensemblr-daemon",
             "",
         ] {
-            let (agent, registrations) = agent("dev.ensemblr.ensemblr", Status::Enabled);
+            let (agent, registrations) = agent("dev.ensemblr.app", Status::Enabled);
 
             let (outcome, calls) = asked(&agent, Some(stale));
 
@@ -385,8 +371,8 @@ mod tests {
             assert_eq!(
                 calls,
                 [
-                    "print gui/501/dev.ensemblr.ensemblr.daemon",
-                    "bootout gui/501/dev.ensemblr.ensemblr.daemon",
+                    "print gui/501/dev.ensemblr.app.daemon",
+                    "bootout gui/501/dev.ensemblr.app.daemon",
                 ]
             );
             assert_eq!(*registrations.borrow(), ["unregister", "register"]);
@@ -399,13 +385,13 @@ mod tests {
             (Status::NotRegistered, &["register"][..]),
             (Status::Enabled, &["unregister", "register"][..]),
         ] {
-            let (agent, registrations) = agent("dev.ensemblr.ensemblr", status);
+            let (agent, registrations) = agent("dev.ensemblr.app", status);
 
             let (outcome, launchctl) = asked(&agent, None);
 
             outcome.unwrap();
             assert_eq!(*registrations.borrow(), expected);
-            assert_eq!(launchctl, ["print gui/501/dev.ensemblr.ensemblr.daemon"]);
+            assert_eq!(launchctl, ["print gui/501/dev.ensemblr.app.daemon"]);
         }
     }
 
@@ -415,7 +401,7 @@ mod tests {
             (Status::RequiresApproval, "Login Items"),
             (Status::NotFound, "doesn't carry"),
         ] {
-            let (agent, registrations) = agent("dev.ensemblr.ensemblr", status);
+            let (agent, registrations) = agent("dev.ensemblr.app", status);
             let (outcome, _) = asked(&agent, None);
 
             assert!(outcome.unwrap_err().contains(reason));

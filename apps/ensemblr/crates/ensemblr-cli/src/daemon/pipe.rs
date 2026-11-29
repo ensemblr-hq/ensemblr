@@ -125,22 +125,11 @@ fn keep_alive_after_logout() {
     if !cfg!(target_os = "linux") {
         return;
     }
-    let channel = Product::built().channel;
-    let spec = channel.spec();
-    let variables = spec.environment;
-    if [
-        variables.dirs,
-        variables.root,
-        variables.config_dir,
-        variables.data_dir,
-        variables.socket,
-    ]
-    .iter()
-    .any(|name| std::env::var_os(name).is_some())
-    {
+    let product = Product::built();
+    if !product.is_release_build() || places::overridden() {
         return;
     }
-    let unit = format!("{}-daemon.service", spec.service_name);
+    let unit = format!("{}-daemon.service", product.channel.spec().service_name);
     let systemctl = |verb: &str| {
         Command::new("systemctl")
             .args(["--user", verb, &unit])

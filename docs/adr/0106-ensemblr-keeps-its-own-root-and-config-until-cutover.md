@@ -1,5 +1,7 @@
 # Ensemblr keeps its own root and config until cutover
 
+Amended by ADR 0218.
+
 The new Ensemblr is built inside Ensemblr 0.2, which uses `~/Ensemblr` for clones and workspaces, `~/.config/ensemblr/config.json` for its settings, and its own database. The agents building the new app run in one of those workspaces. A bug in the new daemon that adopted, archived or rewrote something under `~/Ensemblr` could break the very session building it, or a workspace the user cares about. Concierge, which runs on the same machine, has its own state too.
 
 ## Decision

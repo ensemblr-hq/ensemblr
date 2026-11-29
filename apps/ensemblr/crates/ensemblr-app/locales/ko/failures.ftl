@@ -38,7 +38,7 @@ failures-folder-not-a-folder = 폴더가 아니에요.
 failures-folder-denied = Ensemblr가 해당 폴더를 읽을 수 없어요.
 
 # Why the one-time move from Ensemblr 0.2 was refused.
-failures-cutover-wrong-channel = 릴리스 빌드에서만 Ensemblr 0.2 설치 데이터를 옮길 수 있어요.
+failures-cutover-wrong-channel = 설치된 릴리스 빌드에서만 Ensemblr 0.2의 작업 공간을 가져올 수 있어요.
 failures-cutover-unsupported-platform = 이 운영체제에서는 Ensemblr 0.2 설치 데이터를 옮길 수 없어요.
 failures-cutover-legacy-running = Ensemblr 0.2를 종료하고 해당 데몬을 중지한 뒤 다시 확인해 주세요.
 failures-cutover-stale-plan = 검토 이후에 Ensemblr 0.2 파일이 변경됐어요. 전환을 실행하기 전에 다시 확인해 주세요.

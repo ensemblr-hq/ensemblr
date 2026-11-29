@@ -38,7 +38,7 @@ failures-folder-not-a-folder = 这不是文件夹。
 failures-folder-denied = Ensemblr 无法读取此文件夹。
 
 # Why the one-time move from Ensemblr 0.2 was refused.
-failures-cutover-wrong-channel = 只有正式版可以迁移 Ensemblr 0.2。
+failures-cutover-wrong-channel = 只有已安装的正式版才能接管 Ensemblr 0.2 的工作区。
 failures-cutover-unsupported-platform = 当前操作系统不支持迁移 Ensemblr 0.2。
 failures-cutover-legacy-running = 请退出 Ensemblr 0.2 并停止其守护进程，再重新检查。
 failures-cutover-stale-plan = 审查后 Ensemblr 0.2 的文件发生了变化。请重新检查，再执行迁移。

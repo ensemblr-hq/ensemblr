@@ -1,7 +1,7 @@
 //! The Secret Service over D-Bus (`org.freedesktop.secrets`), which
 //! gnome-keyring and `KWallet` both answer, through oo7. Every item sits in
 //! the default collection with the attributes `application` and
-//! `ensemblr-key`, labelled `Ensemblr Next: <name>`.
+//! `ensemblr-key`, labelled `Ensemblr: <name>`.
 
 use std::fmt;
 
@@ -14,7 +14,7 @@ const APPLICATION: &str = "application";
 /// The attribute that names an item's [`Key`].
 const KEY: &str = "ensemblr-key";
 /// What a keyring browser shows before an item's name.
-const LABEL: &str = "Ensemblr Next";
+const LABEL: &str = "Ensemblr";
 
 /// The default collection, unlocked, for one app.
 pub(crate) struct Service {

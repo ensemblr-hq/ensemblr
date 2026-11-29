@@ -12,6 +12,13 @@ use crate::dial::DialError;
 /// A call to the daemon that failed.
 #[derive(Debug, thiserror::Error)]
 pub enum ClientError {
+    /// A developer client was given protected local state.
+    #[error(transparent)]
+    LocalPlaces(#[from] ensemblr_core::paths::PlacesError),
+    /// A developer client was given the installed app's keyring service.
+    #[error(transparent)]
+    LocalKeyring(#[from] ensemblr_core::product::InstalledKeyring),
+
     /// Nothing answers on the socket: the daemon isn't running.
     #[error("the Ensemblr daemon isn't running: nothing answers at {}", socket.display())]
     Unreachable {

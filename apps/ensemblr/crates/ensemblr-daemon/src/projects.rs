@@ -7,8 +7,8 @@ use std::sync::Arc;
 use ensemblr_core::events::{self, ProjectEvent, WorkspaceEvent, fold_project};
 use ensemblr_core::layers::PersonalSetting;
 use ensemblr_core::naming::{self, Taken};
+use ensemblr_core::paths::Isolation;
 use ensemblr_core::paths::Places;
-use ensemblr_core::product::Channel;
 use ensemblr_core::{Lifecycle, ProjectId, ProjectName};
 use ensemblr_protocol::{Failure, ProjectInfo, Response};
 
@@ -65,8 +65,9 @@ pub(crate) fn publish_all(shared: &Shared) {
     }
 }
 
-/// `path`, if it is a place Ensemblr Next never touches (ADR 0106).
-pub(crate) fn forbidden(path: &Path, channel: Channel) -> Option<PathBuf> {
+/// `path`, if it is a place `isolation` keeps this daemon off (ADR 0106,
+/// ADR 0218).
+pub(crate) fn forbidden(path: &Path, isolation: &Isolation) -> Option<PathBuf> {
     let home = ensemblr_protocol::places::home()?;
     let places = Places {
         root: path.to_owned(),
@@ -74,7 +75,7 @@ pub(crate) fn forbidden(path: &Path, channel: Channel) -> Option<PathBuf> {
         data_dir: path.to_owned(),
         socket: path.to_owned(),
     };
-    crate::daemon::forbidden_places(&places, &home, channel)
+    crate::daemon::forbidden_places(&places, &home, isolation)
 }
 
 /// `AddProject`: the checkout at `path`, in place.
@@ -86,13 +87,13 @@ pub(crate) async fn add(shared: &Arc<Shared>, path: PathBuf) -> Result<Response,
     }
     let real =
         std::fs::canonicalize(&path).map_err(|_| Failure::NotARepository { path: path.clone() })?;
-    if let Some(path) = forbidden(&real, shared.config.product.channel) {
+    if let Some(path) = forbidden(&real, &shared.config.isolation) {
         return Err(Failure::ForbiddenPlace { path });
     }
     let found = cli::discover(&shared.config, &real)
         .await?
         .ok_or_else(|| Failure::NotARepository { path: path.clone() })?;
-    if let Some(path) = forbidden(&found.common_dir, shared.config.product.channel) {
+    if let Some(path) = forbidden(&found.common_dir, &shared.config.isolation) {
         return Err(Failure::ForbiddenPlace { path });
     }
     let Some(toplevel) = found.toplevel else {
@@ -134,7 +135,7 @@ pub(crate) async fn add(shared: &Arc<Shared>, path: PathBuf) -> Result<Response,
 
 /// `CloneProject`: `gh repo clone` into `<root>/repos/<repo>`, or into
 /// `destination/<repo>` (phase 15, Builder B: the wizard's Location), an
-/// absolute folder outside the places Ensemblr Next never touches. The
+/// absolute folder outside the places this daemon never touches. The
 /// clone's log goes to `log` as it runs.
 pub(crate) async fn clone(
     shared: &Arc<Shared>,
@@ -148,7 +149,7 @@ pub(crate) async fn clone(
                 field: "destination".to_owned(),
             });
         }
-        if let Some(path) = forbidden(destination, shared.config.product.channel) {
+        if let Some(path) = forbidden(destination, &shared.config.isolation) {
             return Err(Failure::ForbiddenPlace { path });
         }
     }

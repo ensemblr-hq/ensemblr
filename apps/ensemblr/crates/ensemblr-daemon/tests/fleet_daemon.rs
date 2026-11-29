@@ -34,7 +34,7 @@ use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, ReadBuf};
 use tokio::net::{TcpStream, UnixStream};
 use tokio::time::timeout;
 
-const CHANNEL: Channel = Channel::Dev;
+const CHANNEL: Channel = Channel::Release;
 
 struct Node {
     _daemon: Daemon,

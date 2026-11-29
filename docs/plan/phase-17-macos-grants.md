@@ -58,7 +58,7 @@ Browser control and Computer use behave on macOS the way they do on Linux.
 ## Manual tests
 
 The test suite uses fakes, so the backend is checked by hand. Run these on
-macOS 15 and on macOS 26 or later, with the signed app from `just bundle`
+macOS 14 and on macOS 26 or later, with the signed app from `just bundle`
 (or a development daemon from `just daemon-start`, whose permissions macOS
 forgets at every rebuild, ADR 0069).
 
@@ -106,5 +106,5 @@ Linear issue.
 
 ## Done when
 
-- The checks from [phase 10](phase-10-linux-grants.md) pass on macOS 15 and
+- The checks from [phase 10](phase-10-linux-grants.md) pass on macOS 14 and
   on macOS 26 or later.

@@ -312,7 +312,7 @@ pub(crate) async fn create(
         });
     }
     let destination = parent.join(name);
-    if let Some(path) = projects::forbidden(&destination, shared.config.product.channel) {
+    if let Some(path) = projects::forbidden(&destination, &shared.config.isolation) {
         return Err(Failure::ForbiddenPlace { path });
     }
     make_folder(&parent, &destination)?;
