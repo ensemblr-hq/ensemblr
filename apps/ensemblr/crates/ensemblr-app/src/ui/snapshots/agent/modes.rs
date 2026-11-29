@@ -326,20 +326,52 @@ fn refining(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     shown(app, rows, detail, &[], chrome, window, cx)
 }
 
-/// The sidebar's queue: a test run running for 1:42, two jobs queued.
-fn queue_panel(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
-    let job = |n: u128, workspace: u128, label: &str, state| JobView {
+/// A job of the queue: job `n`, of Workspace `workspace`, called `label`
+/// and running `command`, in `state`.
+pub(super) fn queue_job(
+    n: u128,
+    workspace: u128,
+    label: &str,
+    command: &str,
+    state: JobState,
+) -> JobView {
+    JobView {
         id: JobId::from_uuid(uuid::Uuid::from_u128(
             0x0197_0000_0000_7000_8000_0000_0000_0000 + n,
         )),
         workspace: workspace_id(workspace),
         session: None,
         label: label.to_owned(),
-        command: label.to_owned(),
+        command: command.to_owned(),
         state,
         queued_at: fixtures::NOW - 300_000,
         log: format!(".context/compute-queue/{n}.log"),
-    };
+    }
+}
+
+/// The window with `jobs` in the sidebar's queue.
+pub(super) fn queue_shown(
+    jobs: Vec<JobView>,
+    chrome: Chrome,
+    window: &mut Window,
+    cx: &mut App,
+) -> AnyView {
+    let _queue = Queue::showing(jobs, cx);
+    let app = app(SessionState::Running, SessionModes::OFF, &[]);
+    shown(
+        app,
+        fixtures::kinds(),
+        fixtures::idle_detail(),
+        &fixtures::KINDS_OPEN,
+        chrome,
+        window,
+        cx,
+    )
+}
+
+/// The sidebar's queue: a test run running for 1:42, two jobs queued.
+fn queue_panel(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    let job = |n, workspace, label: &str, state| queue_job(n, workspace, label, label, state);
     let jobs = vec![
         job(
             1,
@@ -362,15 +394,5 @@ fn queue_panel(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
             JobState::Queued { position: 2 },
         ),
     ];
-    let _queue = Queue::showing(jobs, cx);
-    let app = app(SessionState::Running, SessionModes::OFF, &[]);
-    shown(
-        app,
-        fixtures::kinds(),
-        fixtures::idle_detail(),
-        &fixtures::KINDS_OPEN,
-        chrome,
-        window,
-        cx,
-    )
+    queue_shown(jobs, chrome, window, cx)
 }

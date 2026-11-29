@@ -76,5 +76,50 @@ agent-modes-toggle-tip-off = { $name }：已关闭。{ $does }
 # The review bar while a plan waits and has no title.
 agent-modes-plan-ready-untitled = 计划待审查
 
-# A job that runs, with the time it has run as hours:minutes:seconds or minutes:seconds.
-agent-modes-running = 已运行 { $time }
+# The job card the compute queue's rows open on hover.
+# The job card's label for who queued the job.
+agent-modes-card-queued-by = 加入者
+# Who queued a job the user put in the queue themselves.
+agent-modes-card-you = 你
+# The job card's label for when the job was queued.
+agent-modes-card-queued = 加入时间
+# The job card's label for the job's Workspace.
+agent-modes-card-workspace = 工作区
+# The job card's label for where the job runs: a Child worktree and a folder in it.
+agent-modes-card-runs-in = 运行位置
+# The job card's label for the job's log file.
+agent-modes-card-log = 日志
+# The job card's label for the latest earlier run of the command.
+agent-modes-card-last-run = 上次运行
+# The job card's label for what the job's processes use.
+agent-modes-card-usage = 资源占用
+# When a job that runs was queued, `time`, and how long it waited for a slot, `waited`.
+agent-modes-card-queued-waited = { $time } · 等待了 { $waited }
+# The folder `folder` a job runs in, inside the Child worktree `worktree`.
+agent-modes-card-runs-in-both = { $worktree } › { $folder }
+# The latest earlier run exited with 0 after `duration`, `ago` ago.
+agent-modes-card-last-passed = 成功，用时 { $duration } · { $ago }
+# The latest earlier run exited with the code `code` after `duration`, `ago` ago.
+agent-modes-card-last-failed = 失败，用时 { $duration }（退出码 { $code }）· { $ago }
+# The latest earlier run was ended by a signal after `duration`, `ago` ago.
+agent-modes-card-last-signal = 被信号终止，用时 { $duration } · { $ago }
+# The latest earlier run was cancelled after `duration`, `ago` ago.
+agent-modes-card-last-cancelled = 已取消，用时 { $duration } · { $ago }
+# What a job's processes use: CPU, `cpu`, resident memory, `memory`, and how many processes there are.
+agent-modes-card-usage-cpu = CPU { $cpu } · { $memory } · { $processes } 个进程
+# What a job's processes use before a CPU reading exists: resident memory, `memory`, and how many processes there are.
+agent-modes-card-usage-idle = { $memory } · { $processes } 个进程
+# A CPU share in whole percent of one core.
+agent-modes-card-percent = { $percent }%
+# The job card's status line for a running job: how long it has run, `elapsed`, of the typical duration, `typical`.
+agent-modes-card-status-progress = { $elapsed } / 通常 { $typical }
+# The job card's status line for a running job past the typical duration: how long it has run, `elapsed`, and by how much it is over, `over`.
+agent-modes-card-status-over = { $elapsed } / 通常 { $typical } · 已超出 { $over }
+# The job card's status line for a queued job: its place in line, `position`, from 1, and how long it has waited, `waited`.
+agent-modes-card-status-queued = 排队第 { $position } 位 · 已等待 { $waited }
+# The job card's status line for a running job with no earlier run to measure against: how long it has run, `elapsed`.
+agent-modes-card-status-running = 已运行 { $elapsed }
+# The job card's status line for a queued job whose command ran before: place in line `position`, wait `waited`, and the typical duration `typical`.
+agent-modes-card-status-queued-usually = 排队第 { $position } 位 · 已等待 { $waited } · 通常 { $typical }
+# The job card's history line when the command never ran before.
+agent-modes-card-no-history = 没有之前的运行

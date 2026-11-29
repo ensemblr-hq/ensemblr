@@ -14,6 +14,7 @@ pub(crate) struct Reveal {
     id: ElementId,
     group: SharedString,
     control: AnyElement,
+    held: bool,
 }
 
 impl Reveal {
@@ -27,20 +28,38 @@ impl Reveal {
             id: id.into(),
             group,
             control: control.into_any_element(),
+            held: false,
         }
+    }
+
+    /// Keeps the control shown while `held`, pointer or not: a row whose
+    /// card is open stays as it is under the pointer.
+    pub(crate) fn held(mut self, held: bool) -> Self {
+        self.held = held;
+        self
     }
 }
 
 impl RenderOnce for Reveal {
+    /// Draws the control in a focusable slot that is transparent until its
+    /// group is hovered, `held` is set, or the keyboard is inside the slot.
+    ///
+    /// Only the keyboard inside the slot shows it: GPUI's `in_focus` also
+    /// holds while a region around it has the keyboard, so the slot asks
+    /// `contains_focused` of its own handle.
+    ///
+    /// # Arguments
+    /// `window` and `cx` read and create the slot's keyed focus handle.
+    ///
+    /// # Returns
+    /// The slot element wrapping the control.
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let focus = window
             .use_keyed_state(self.id.clone(), cx, |_, cx| cx.focus_handle())
             .read(cx)
             .clone();
         let group = self.group;
-        // Only the keyboard inside the slot shows it: GPUI's `in_focus`
-        // also holds while a region around it has the keyboard.
-        let shown = focus.contains_focused(window, cx);
+        let shown = self.held || focus.contains_focused(window, cx);
         div()
             .id(self.id)
             .flex_none()

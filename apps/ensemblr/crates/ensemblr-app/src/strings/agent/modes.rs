@@ -2,6 +2,7 @@
 //! tooltips, the review bar, the Plan card, and the compute queue's
 //! panel.
 
+use crate::model::agent::job_card::{Outcome, PastRun, Usage};
 use crate::strings::{msg, tr, tr_with};
 use ensemblr_core::plan::PlanDecision;
 use ensemblr_lang::Msg;
@@ -86,16 +87,16 @@ pub(crate) fn jobs(count: usize) -> String {
 pub(crate) fn queued(position: u32) -> String {
     tr_with("agent-modes-queued", &[("position", position.into())])
 }
-/// A job that runs, for `seconds`.
+/// How long a job has run, `seconds`, as `m:ss` or `h:mm:ss`: all its row
+/// says of a running job, since the spinner mark says that it runs.
 pub(crate) fn running(seconds: i64) -> String {
     let seconds = seconds.max(0);
     let (hours, minutes, seconds) = (seconds / 3600, seconds / 60 % 60, seconds % 60);
-    let time = if hours > 0 {
+    if hours > 0 {
         format!("{hours}:{minutes:02}:{seconds:02}")
     } else {
         format!("{minutes}:{seconds:02}")
-    };
-    tr_with("agent-modes-running", &[("time", time.into())])
+    }
 }
 /// Runs a queued job now, past the slots.
 pub(crate) const START_NOW: Msg = msg("agent-modes-start-now");
@@ -115,6 +116,160 @@ pub(crate) fn on_machine(place: &str, machine: &str) -> String {
         )
     }
 }
+/// The job card's label for who queued the job.
+pub(crate) const CARD_QUEUED_BY: Msg = msg("agent-modes-card-queued-by");
+/// Who queued a job the user put in the queue.
+pub(crate) const CARD_YOU: Msg = msg("agent-modes-card-you");
+/// The job card's label for when the job was queued.
+pub(crate) const CARD_QUEUED: Msg = msg("agent-modes-card-queued");
+/// The job card's label for the job's Workspace.
+pub(crate) const CARD_WORKSPACE: Msg = msg("agent-modes-card-workspace");
+/// The job card's label for where the job runs.
+pub(crate) const CARD_RUNS_IN: Msg = msg("agent-modes-card-runs-in");
+/// The job card's label for the job's log file.
+pub(crate) const CARD_LOG: Msg = msg("agent-modes-card-log");
+/// The job card's label for the latest earlier run.
+pub(crate) const CARD_LAST_RUN: Msg = msg("agent-modes-card-last-run");
+/// The job card's label for what the job's processes use.
+pub(crate) const CARD_USAGE: Msg = msg("agent-modes-card-usage");
+
+/// A moment as a clock time of day, in milliseconds since the Unix epoch.
+pub(crate) fn clock_time(ms: i64) -> String {
+    ensemblr_ui::clock::time_of_day(u64::try_from(ms).unwrap_or_default())
+}
+
+/// A span of `ms` milliseconds as `m:ss` or `h:mm:ss`, as the row's clock
+/// reads one.
+pub(crate) fn span(ms: i64) -> String {
+    running(ms / 1000)
+}
+
+/// A running job's status: how long it has run, `elapsed`, of the typical
+/// duration, `typical`, and when it has run past it, by how much, `over`.
+pub(crate) fn status_running(elapsed: &str, typical: &str, over: Option<&str>) -> String {
+    match over {
+        Some(over) => tr_with(
+            "agent-modes-card-status-over",
+            &[
+                ("elapsed", elapsed.into()),
+                ("typical", typical.into()),
+                ("over", over.into()),
+            ],
+        ),
+        None => tr_with(
+            "agent-modes-card-status-progress",
+            &[("elapsed", elapsed.into()), ("typical", typical.into())],
+        ),
+    }
+}
+
+/// A running job's status when no earlier run gives a typical duration: how
+/// long it has run, `elapsed`.
+pub(crate) fn status_running_alone(elapsed: &str) -> String {
+    tr_with(
+        "agent-modes-card-status-running",
+        &[("elapsed", elapsed.into())],
+    )
+}
+
+/// A queued job's status: its place in line, `position`, how long it has
+/// waited, `waited`, and where its command has a typical duration, that,
+/// `typical`.
+pub(crate) fn status_queued(position: u32, waited: &str, typical: Option<&str>) -> String {
+    match typical {
+        Some(typical) => tr_with(
+            "agent-modes-card-status-queued-usually",
+            &[
+                ("position", position.into()),
+                ("waited", waited.into()),
+                ("typical", typical.into()),
+            ],
+        ),
+        None => tr_with(
+            "agent-modes-card-status-queued",
+            &[("position", position.into()), ("waited", waited.into())],
+        ),
+    }
+}
+
+/// The card's history line for a command that never ran before.
+pub(crate) const CARD_NO_HISTORY: Msg = msg("agent-modes-card-no-history");
+
+/// When a job was queued, `time`, and for a job that runs, how long it
+/// waited for its slot, `waited`.
+pub(crate) fn queued_at(time: &str, waited: Option<&str>) -> String {
+    match waited {
+        Some(waited) => tr_with(
+            "agent-modes-card-queued-waited",
+            &[("time", time.into()), ("waited", waited.into())],
+        ),
+        None => time.to_owned(),
+    }
+}
+
+/// Where a job runs: the Child worktree `worktree`, the folder `folder`
+/// in it, or both. `None` when it runs at the root of the Workspace's own.
+pub(crate) fn runs_in(worktree: Option<&str>, folder: Option<&str>) -> Option<String> {
+    match (worktree, folder) {
+        (Some(worktree), Some(folder)) => Some(tr_with(
+            "agent-modes-card-runs-in-both",
+            &[("worktree", worktree.into()), ("folder", folder.into())],
+        )),
+        (Some(only), None) | (None, Some(only)) => Some(only.to_owned()),
+        (None, None) => None,
+    }
+}
+
+/// How the latest earlier run ended, after `duration`, and how long ago
+/// that was at `now` (milliseconds since the Unix epoch).
+pub(crate) fn last_run(run: &PastRun, now: i64) -> String {
+    let args = [
+        ("duration", span(run.duration_ms).into()),
+        ("ago", crate::strings::review::ago(run.ended_at, now).into()),
+    ];
+    match run.outcome {
+        Outcome::Exited(Some(0)) => tr_with("agent-modes-card-last-passed", &args),
+        Outcome::Exited(Some(code)) => {
+            let args = [args[0].clone(), args[1].clone(), ("code", code.into())];
+            tr_with("agent-modes-card-last-failed", &args)
+        }
+        Outcome::Exited(None) => tr_with("agent-modes-card-last-signal", &args),
+        Outcome::Cancelled => tr_with("agent-modes-card-last-cancelled", &args),
+    }
+}
+
+/// What a running job's processes use: CPU where the first interval has
+/// passed, resident memory and how many processes.
+pub(crate) fn usage(usage: &Usage) -> String {
+    let memory = crate::strings::setup::bytes(usage.rss_bytes);
+    let processes = usage.processes;
+    match usage.cpu_percent {
+        Some(cpu) => tr_with(
+            "agent-modes-card-usage-cpu",
+            &[
+                ("cpu", percent(cpu).into()),
+                ("memory", memory.into()),
+                ("processes", processes.into()),
+            ],
+        ),
+        None => tr_with(
+            "agent-modes-card-usage-idle",
+            &[("memory", memory.into()), ("processes", processes.into())],
+        ),
+    }
+}
+
+/// A CPU share in whole percent of one core: `42%`, `310%` on several.
+fn percent(cpu: f32) -> String {
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "a reading rounded to whole percent and kept from 0 to a million"
+    )]
+    let whole = cpu.round().clamp(0., 1_000_000.) as u32;
+    tr_with("agent-modes-card-percent", &[("percent", whole.into())])
+}
+
 /// Show Compute Queue with nothing in it.
 pub(crate) const QUEUE_EMPTY: Msg = msg("agent-modes-queue-empty");
 /// Where a file the app can't open yet is: `path` in the Workspace
@@ -136,10 +291,10 @@ mod tests {
 
     #[test]
     fn a_running_job_counts_minutes_then_hours() {
-        assert_eq!(running(0), "Running 0:00");
-        assert_eq!(running(102), "Running 1:42");
-        assert_eq!(running(3_725), "Running 1:02:05");
-        assert_eq!(running(-4), "Running 0:00");
+        assert_eq!(running(0), "0:00");
+        assert_eq!(running(102), "1:42");
+        assert_eq!(running(3_725), "1:02:05");
+        assert_eq!(running(-4), "0:00");
     }
 
     #[test]

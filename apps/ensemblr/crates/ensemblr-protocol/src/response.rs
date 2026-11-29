@@ -31,7 +31,7 @@ use crate::terminals::TerminalResponse;
 use crate::upload::UploadStarted;
 
 /// An answer. [`crate::Request`] says which request gets which.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Response {
     /// It's done.
