@@ -168,6 +168,18 @@ fn an_action_gets_its_own_tip_alone() {
 }
 
 #[test]
+fn resting_on_another_rows_action_while_bridged_closes_the_open_card() {
+    let mut hover = Hover::default();
+    hover.set_open(Some(target(1)));
+    hover.set_bridged(true);
+    hover.row(target(2), true);
+    assert_eq!(hover.step(), Step::OpenAfter(target(2), OPEN_DELAY));
+
+    hover.action(target(2).job, true);
+    assert_eq!(hover.step(), Step::CloseAfter(OPEN_DELAY));
+}
+
+#[test]
 fn a_job_that_left_takes_its_card_and_hover_with_it() {
     let mut hover = Hover::default();
     hover.set_open(Some(target(1)));

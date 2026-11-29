@@ -203,7 +203,7 @@ impl JobCard {
     }
 
     /// Closes the card and forgets the pointer on every job `keep` refuses:
-    /// one that left the queue or scrolled out of the panel.
+    /// one that left the queue.
     pub(crate) fn retain(&mut self, keep: impl Fn(JobId) -> bool, cx: &mut Context<'_, Self>) {
         let (was, before) = (self.hover.open(), self.hover);
         if self.hover.retain(keep) {

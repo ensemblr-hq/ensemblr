@@ -530,6 +530,11 @@ fn width_in(viewport: Size<Pixels>, clear: Edges<Pixels>) -> Pixels {
 /// edge and the first row. It lays the card out to learn its height, then
 /// hands it to the window to draw last, and tells `job_card` that the card
 /// was drawn and whether it is bridged, which writes no notification.
+///
+/// A row whose bounds miss the content mask, the visible part of the list
+/// that holds it, draws no card and is not marked drawn: GPUI still lays out
+/// the first row when only its gap shows, and a card beside nothing would
+/// stay. The draw watchdog then closes it.
 pub(super) fn anchor(
     card: Card,
     job_card: Entity<JobCard>,
@@ -539,6 +544,9 @@ pub(super) fn anchor(
     let drawn = job_card.clone();
     canvas(
         move |row, window, cx| {
+            if !row.intersects(&window.content_mask().bounds) {
+                return false;
+            }
             let viewport = window.viewport_size();
             let clear = keep_clear(window);
             let width = width_in(viewport, clear);
@@ -574,8 +582,13 @@ pub(super) fn anchor(
             } else {
                 window.defer_draw(element, at, PRIORITY, None);
             }
+            true
         },
-        move |_, (), _, cx| drawn.update(cx, |card, _| card.mark_drawn()),
+        move |_, visible, _, cx| {
+            if visible {
+                drawn.update(cx, |card, _| card.mark_drawn());
+            }
+        },
     )
     .absolute()
     .size_full()
