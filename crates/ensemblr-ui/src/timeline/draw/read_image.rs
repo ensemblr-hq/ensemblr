@@ -126,7 +126,7 @@ fn picture_of(
                 .object_fit(ObjectFit::Contain),
         );
     let tip = match &call.target_full {
-        Some(_) => Tip::new(words::OPEN_IN_TAB.get()).detail(path.to_string_lossy().into_owned()),
+        Some(full) => Tip::new(words::OPEN_IN_TAB.get()).detail(full.clone()),
         None => Tip::new(words::OPEN_IN_TAB.get()),
     };
     let preview = match (opens_tab, resolver) {

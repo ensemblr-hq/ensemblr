@@ -92,6 +92,7 @@ fn words_of(column: &Column, id: &Id, call: &ToolCall, cx: &App) -> Div {
         ToolLine::Technical => h_flex()
             .flex_1()
             .min_w_0()
+            .h_full()
             .gap_2()
             .children(
                 Some(call.verb.trim().to_owned())
@@ -128,7 +129,9 @@ fn path_link_of(column: &Column, call: &ToolCall) -> Option<(OpenTab, PathBuf)> 
 /// At rest it looks like plain text. While the pointer is anywhere on the
 /// line the path takes an underline in its own ink; under the pointer the path alone
 /// takes link ink and a link-coloured underline, which wins over the line's;
-/// a press dims it. The keyboard rings the path alone. Its tip says "Open
+/// a press dims it. It is as tall as the line, so a press anywhere in the
+/// band over the path opens it rather than folding the call. The
+/// keyboard rings the path alone. Its tip says "Open
 /// in a tab" and shows the full path in mono only when the shown one was
 /// shortened.
 ///
@@ -159,7 +162,10 @@ fn target_of(
         Some(full) => tip.detail(full.clone()),
         None => tip,
     };
-    let link = frame::mono(target, cx)
+    let link = h_flex()
+        .h_full()
+        .min_w_0()
+        .child(frame::mono(target, cx))
         .probe(probe_name)
         .id(frame::element_id("tool-path", &id))
         .relative()
@@ -181,7 +187,12 @@ fn target_of(
             open(&id, &file, shown, window, cx);
         })
         .reachable();
-    h_flex().flex_1().min_w_0().child(link).into_any_element()
+    h_flex()
+        .flex_1()
+        .min_w_0()
+        .h_full()
+        .child(link)
+        .into_any_element()
 }
 
 /// Draws the control action, optional chat tab, and description in a single ledger row.

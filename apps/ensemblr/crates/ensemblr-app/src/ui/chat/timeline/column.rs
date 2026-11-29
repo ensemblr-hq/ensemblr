@@ -460,6 +460,10 @@ fn changed_source(
 
 /// Returns `path` anchored on the Session's `worktree` and normalized lexically.
 /// Home paths are returned verbatim for the daemon.
+///
+/// The `..` components collapse by their text alone, as the daemon's own
+/// anchoring does: a `..` after a symlinked folder names the folder's
+/// textual parent, not the link target's, and one past `/` stays at `/`.
 fn tool_path(path: &Path, worktree: &Path) -> PathBuf {
     if path.starts_with("~") {
         path.to_owned()
