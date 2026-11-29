@@ -65,8 +65,6 @@ pub struct Env {
     pub xdg_data_home: Option<OsString>,
     /// `XDG_STATE_HOME`.
     pub xdg_state_home: Option<OsString>,
-    /// `TMPDIR`.
-    pub tmpdir: Option<OsString>,
     /// `XDG_RUNTIME_DIR`.
     pub xdg_runtime_dir: Option<OsString>,
     /// [`DIRS`].
@@ -91,7 +89,6 @@ impl Env {
             xdg_config_home: lookup("XDG_CONFIG_HOME"),
             xdg_data_home: lookup("XDG_DATA_HOME"),
             xdg_state_home: lookup("XDG_STATE_HOME"),
-            tmpdir: lookup("TMPDIR"),
             xdg_runtime_dir: lookup("XDG_RUNTIME_DIR").or_else(runtime_dir_fallback),
             dirs: lookup(environment.dirs),
             root: lookup(environment.root),
@@ -109,17 +106,17 @@ impl Env {
 #[cfg(target_os = "linux")]
 fn runtime_dir_fallback() -> Option<OsString> {
     use std::os::unix::fs::MetadataExt as _;
-    let (uid, dir) = runtime_dir_for_user()?;
+    let dir = runtime_dir_for_user();
     let meta = std::fs::metadata(&dir).ok()?;
-    (meta.is_dir() && meta.uid() == uid).then(|| dir.into_os_string())
+    (meta.is_dir() && meta.uid() == rustix::process::getuid().as_raw())
+        .then(|| dir.into_os_string())
 }
 
 /// The current Linux user's conventional runtime directory, even before it exists.
 #[cfg(target_os = "linux")]
-fn runtime_dir_for_user() -> Option<(u32, PathBuf)> {
-    use std::os::unix::fs::MetadataExt as _;
-    let uid = std::fs::metadata("/proc/self").ok()?.uid();
-    Some((uid, PathBuf::from(format!("/run/user/{uid}"))))
+fn runtime_dir_for_user() -> PathBuf {
+    let uid = rustix::process::getuid().as_raw();
+    PathBuf::from(format!("/run/user/{uid}"))
 }
 
 /// Other platforms have no Linux runtime directory fallback.
@@ -269,6 +266,14 @@ pub enum PlacesError {
         /// The refused place.
         path: PathBuf,
     },
+    /// The default developer socket directory could not be made private.
+    #[error("could not prepare private socket directory {}: {reason}", path.display())]
+    SocketDirectory {
+        /// The directory.
+        path: PathBuf,
+        /// Why preparation failed.
+        reason: String,
+    },
     /// A variable a default needs isn't set, such as `HOME`, or
     /// `XDG_RUNTIME_DIR` for the socket on Linux.
     #[error("{variable} is not set")]
@@ -355,9 +360,7 @@ fn resolve_with(
         variables.socket,
         under.map(|p| &p.socket),
         || match checkout {
-            Some(hash) => Ok(xdg(env.tmpdir.as_ref())
-                .unwrap_or_else(|| PathBuf::from("/tmp"))
-                .join(format!("ensemblr-local-{hash}/daemon.sock"))),
+            Some(hash) => Ok(developer_socket_for(hash)),
             None => default_socket(env, platform, channel, &data_dir),
         },
     )?;
@@ -367,6 +370,18 @@ fn resolve_with(
         data_dir,
         socket,
     })
+}
+
+/// The build's default developer socket on either platform, for this user.
+#[must_use]
+pub fn developer_socket() -> PathBuf {
+    developer_socket_for(&checkout_hash())
+}
+
+/// Builds the short, stable socket path for the checkout identified by `hash`.
+fn developer_socket_for(hash: &str) -> PathBuf {
+    let uid = rustix::process::getuid().as_raw();
+    PathBuf::from(format!("/tmp/ensemblr-local-{uid}-{hash}/daemon.sock"))
 }
 
 /// The base directory for developer state on `platform`, from `env`.
@@ -491,8 +506,6 @@ impl Isolation {
     #[must_use]
     pub fn scratch(env: &Env) -> Self {
         let runtime_dir = xdg(env.xdg_runtime_dir.as_ref());
-        #[cfg(target_os = "linux")]
-        let runtime_dir = runtime_dir.or_else(|| runtime_dir_for_user().map(|(_, dir)| dir));
 
         Self::Scratch {
             config_home: xdg(env.xdg_config_home.as_ref()),
@@ -507,7 +520,8 @@ impl Isolation {
 /// `~/.local/share/concierge` and `~/Library/Application Support/Concierge`.
 /// Under [`Isolation::Scratch`] also the installed app's defaults:
 /// `~/Ensemblr`, `~/.config/ensemblr`, `~/.local/share/ensemblr`,
-/// `~/Library/Application Support/Ensemblr` and `$XDG_RUNTIME_DIR/ensemblr`.
+/// `~/Library/Application Support/Ensemblr` and, on Linux, both
+/// `$XDG_RUNTIME_DIR/ensemblr` and `/run/user/<uid>/ensemblr`.
 /// Compared by component, so `~/Ensemblr-old` is not flagged, ignoring ASCII
 /// case, as macOS's file system does, and after resolving `..`. The daemon
 /// refuses to start on `Some`.
@@ -585,6 +599,8 @@ fn protected(home: &Path, isolation: &Isolation) -> Vec<PathBuf> {
             home.join("Library/Application Support")
                 .join(spec.mac_support_dir),
         ]);
+        #[cfg(target_os = "linux")]
+        protected.push(runtime_dir_for_user().join(spec.xdg_dir));
         protected.extend(
             [config_home, data_home, runtime_dir]
                 .into_iter()

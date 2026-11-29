@@ -423,6 +423,7 @@ async fn a_workspace_nobody_has_open_shows_its_edits_in_its_summary() {
 /// The developer daemon starts on its own root and short socket without place overrides.
 #[tokio::test]
 async fn a_developer_daemon_starts_on_its_checkout_defaults() {
+    use ensemblr_core::paths::developer_socket;
     use ensemblr_core::product::Product;
 
     if Product::built().is_release_build() {
@@ -440,22 +441,11 @@ async fn a_developer_daemon_starts_on_its_checkout_defaults() {
         .unwrap();
     let mut running = Running(Pid::from_raw(i32::try_from(child.id()).unwrap()));
 
+    let socket = developer_socket();
     let client = timeout(PATIENCE, async {
         loop {
             assert!(child.try_wait().unwrap().is_none(), "daemon stopped");
-            let socket = fs::read_dir(runtime.path())
-                .unwrap()
-                .flatten()
-                .find(|entry| {
-                    entry
-                        .file_name()
-                        .as_encoded_bytes()
-                        .starts_with(b"ensemblr-local-")
-                })
-                .map(|entry| entry.path().join("daemon.sock"));
-            if let Some(socket) = socket
-                && let Ok(client) = Client::connect(socket, "identity test").await
-            {
+            if let Ok(client) = Client::connect(&socket, "identity test").await {
                 break client;
             }
             sleep(Duration::from_millis(20)).await;
@@ -474,7 +464,7 @@ async fn a_developer_daemon_starts_on_its_checkout_defaults() {
     assert!(status.places.data_dir.starts_with(&state));
     assert!(!home.path().join("Ensemblr").exists());
     assert!(!runtime.path().join("ensemblr").exists());
-    assert!(status.places.socket.as_os_str().len() <= 103);
+    assert_eq!(status.places.socket, socket);
     client.stop().await.unwrap();
     let status = child.wait().unwrap();
     running.0 = None;

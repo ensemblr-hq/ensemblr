@@ -3,9 +3,9 @@
 //! cleared, a live one refused, the socket made 0600, and every peer
 //! checked to be this user (as Concierge's `socket.rs`).
 
-use std::fs::{self, DirBuilder, File, OpenOptions, Permissions};
+use std::fs::{self, File, OpenOptions, Permissions};
 use std::io::{self, ErrorKind};
-use std::os::unix::fs::{DirBuilderExt, FileTypeExt, MetadataExt, OpenOptionsExt, PermissionsExt};
+use std::os::unix::fs::{FileTypeExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 
 use rustix::fs::{FlockOperation, flock};
@@ -13,8 +13,6 @@ use tokio::net::{UnixListener, UnixStream};
 
 use crate::shared::StartError;
 
-/// The socket's directory: the user alone may list or enter it.
-const DIRECTORY_MODE: u32 = 0o700;
 /// The socket itself, and its lock: the user alone may connect. The
 /// directory already keeps everyone else out; this is a second lock on the
 /// same door.
@@ -43,19 +41,40 @@ pub(crate) fn lock(socket: &Path) -> Result<File, StartError> {
         path: path.clone(),
         source,
     };
+    match lock_file(&path) {
+        Ok(file) => Ok(file),
+        Err(error) if error.kind() == ErrorKind::WouldBlock => Err(StartError::InUse {
+            socket: socket.to_owned(),
+        }),
+        Err(error) => Err(failed(error)),
+    }
+}
+
+/// Opens and exclusively locks `path`, returning the file that holds the lock.
+fn lock_file(path: &Path) -> io::Result<File> {
     let file = OpenOptions::new()
         .create(true)
         .truncate(false)
         .write(true)
         .mode(SOCKET_MODE)
-        .open(&path)
-        .map_err(failed)?;
-    match flock(&file, FlockOperation::NonBlockingLockExclusive) {
-        Ok(()) => Ok(file),
-        Err(error) if error == rustix::io::Errno::WOULDBLOCK => Err(StartError::InUse {
-            socket: socket.to_owned(),
+        .open(path)?;
+    flock(&file, FlockOperation::NonBlockingLockExclusive)?;
+    Ok(file)
+}
+
+/// Locks `data_dir` for the life of the store, even if another daemon uses a different socket.
+pub(crate) fn lock_data(data_dir: &Path) -> Result<File, StartError> {
+    fs::create_dir_all(data_dir).map_err(|source| StartError::Directory {
+        path: data_dir.to_owned(),
+        source,
+    })?;
+    let path = data_dir.join("daemon.lock");
+    match lock_file(&path) {
+        Ok(file) => Ok(file),
+        Err(error) if error.kind() == ErrorKind::WouldBlock => Err(StartError::DataInUse {
+            path: data_dir.to_owned(),
         }),
-        Err(error) => Err(failed(error.into())),
+        Err(source) => Err(StartError::Directory { path, source }),
     }
 }
 
@@ -113,34 +132,12 @@ pub(crate) fn listen_beside(socket: &Path) -> Result<UnixListener, StartError> {
 /// Creates `directory` with mode 0700, or checks that the one there belongs
 /// to this user and makes it 0700.
 fn prepare_directory(directory: &Path) -> Result<(), StartError> {
-    let failed = |source| StartError::Directory {
-        path: directory.to_owned(),
-        source,
-    };
-    let metadata = match fs::symlink_metadata(directory) {
-        Ok(metadata) => metadata,
-        Err(error) if error.kind() == ErrorKind::NotFound => {
-            DirBuilder::new()
-                .recursive(true)
-                .mode(DIRECTORY_MODE)
-                .create(directory)
-                .map_err(failed)?;
-            fs::symlink_metadata(directory).map_err(failed)?
+    ensemblr_protocol::places::prepare_socket_directory(directory).map_err(|source| {
+        StartError::Directory {
+            path: directory.to_owned(),
+            source,
         }
-        Err(error) => return Err(failed(error)),
-    };
-    // A symlink reads as not a directory here, so it can't redirect the
-    // socket somewhere else.
-    if !metadata.is_dir() || metadata.uid() != own_uid() {
-        return Err(failed(io::Error::new(
-            ErrorKind::PermissionDenied,
-            "not a directory of this user's",
-        )));
-    }
-    if metadata.mode() & 0o777 != DIRECTORY_MODE {
-        fs::set_permissions(directory, Permissions::from_mode(DIRECTORY_MODE)).map_err(failed)?;
-    }
-    Ok(())
+    })
 }
 
 /// Removes a socket nobody answers on. A socket somebody answers on means

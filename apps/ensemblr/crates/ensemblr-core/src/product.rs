@@ -14,7 +14,7 @@ pub use ensemblr_base::build::{PackageManager, UpdatePolicy};
 
 /// Which independently installable Ensemblr a build belongs to. Ensemblr has
 /// one, the product users install; a checkout's own build runs under the same
-/// names, in a scratch root its recipes choose (ADR 0218).
+/// names, in a scratch root chosen by the build (ADR 0218).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Channel {
@@ -135,8 +135,7 @@ pub struct ChannelSpec {
 }
 
 impl Channel {
-    /// The TCP port an Environment listens on in a Fleet unless its settings
-    /// say otherwise (ADR 0192). It is unassigned at IANA.
+    /// The installed channel's default TCP port in a Fleet (ADR 0192).
     #[must_use]
     pub const fn fleet_port(self) -> u16 {
         match self {
@@ -179,6 +178,16 @@ impl Product {
     #[must_use]
     pub const fn is_release_build(self) -> bool {
         !matches!(self.update_policy, UpdatePolicy::Developer)
+    }
+
+    /// The default TCP port for this product's Fleet listener (ADR 0192, ADR 0218).
+    #[must_use]
+    pub const fn fleet_port(self) -> u16 {
+        if self.is_release_build() {
+            self.channel.fleet_port()
+        } else {
+            7363
+        }
     }
 
     /// The identity fixed into this crate by the build.
@@ -254,9 +263,23 @@ const fn environment() -> ProductEnvironment {
 mod tests {
     use super::{Channel, PackageManager, Product, UpdatePolicy, service_named};
 
+    /// Developer Fleet listeners can coexist with installed listeners.
     #[test]
-    fn the_fleet_port_is_7362() {
-        assert_eq!(Channel::Release.fleet_port(), 7362);
+    fn the_developer_fleet_port_is_7363() {
+        assert_eq!(Product::development().fleet_port(), 7363);
+    }
+
+    /// Installed Fleet listeners keep the Release port.
+    #[test]
+    fn the_release_fleet_port_is_7362() {
+        assert_eq!(
+            Product {
+                channel: Channel::Release,
+                update_policy: UpdatePolicy::SelfUpdating,
+            }
+            .fleet_port(),
+            7362
+        );
     }
 
     #[test]

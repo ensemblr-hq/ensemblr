@@ -164,7 +164,7 @@ fn refusal(error: &MainError) -> Option<StartRefusal> {
         }
         MainError::Start(start) => match start {
             StartError::Forbidden { .. } => Some(StartRefusal::ForbiddenPlace),
-            StartError::InUse { .. } => None,
+            StartError::InUse { .. } | StartError::DataInUse { .. } => None,
             StartError::Occupied { .. } => Some(StartRefusal::SocketOccupied),
             StartError::Listen { .. } => Some(StartRefusal::Listen),
             StartError::Directory { .. } => Some(StartRefusal::Directory),

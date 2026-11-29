@@ -63,7 +63,7 @@ pub(super) async fn rebind(shared: &Arc<Shared>) {
         return;
     };
     let setting = fleet.setting();
-    let (listeners, problem) = bind(&setting, shared.config.product.channel.fleet_port());
+    let (listeners, problem) = bind(&setting, shared.config.product.fleet_port());
     if let Some(problem) = &problem {
         tracing::warn!(%problem, "the Fleet's listener isn't fully up");
     }
@@ -155,23 +155,19 @@ fn one(address: SocketAddr) -> io::Result<TcpListener> {
 }
 
 /// What this Machine's own entry says about its reach: the addresses it
-/// listens on and its port, from the setting and what is bound.
+/// listens on and its port, from the setting and what is bound. Returns
+/// no addresses when nothing listens.
 pub(super) fn reach(shared: &Shared) -> (Vec<IpAddr>, u16) {
     let fleet = &shared.fleet;
     let setting = fleet.setting();
     let bound = lock(&fleet.listeners).bound.clone();
     let port = bound.first().map_or_else(
-        || {
-            setting
-                .port
-                .unwrap_or(shared.config.product.channel.fleet_port())
-        },
+        || setting.port.unwrap_or(shared.config.product.fleet_port()),
         SocketAddr::port,
     );
     let mut addresses = match setting.mode {
         Listen::Off => Vec::new(),
         Listen::Addresses(chosen) => bound_only(chosen, &bound),
-        // Nothing listens: no address is reachable.
         Listen::All if bound.is_empty() => Vec::new(),
         Listen::All => crate::environment::facts(shared)
             .addresses

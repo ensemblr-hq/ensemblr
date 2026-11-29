@@ -122,6 +122,12 @@ pub enum StartError {
         /// The socket.
         socket: PathBuf,
     },
+    /// Another daemon holds the data directory.
+    #[error("another daemon is using {}", path.display())]
+    DataInUse {
+        /// The data directory.
+        path: PathBuf,
+    },
     /// Something that isn't a socket is where the socket goes.
     #[error("something that isn't a socket is at {}", socket.display())]
     Occupied {

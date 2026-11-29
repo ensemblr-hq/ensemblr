@@ -129,13 +129,33 @@ just ensemblr-zip arm64
 
 The release outputs are `target/macos/Ensemblr.app`,
 `Ensemblr-<version>-arm64.dmg` and `Ensemblr-<version>-arm64.zip`. Replace
-`arm64` with `x64` for the Intel artifacts. Set
+`arm64` with `x64` for the Intel artifacts.
 `ENSEMBLR_BUILD_CHANNEL` accepts only `release`; the bundle id is
 `dev.ensemblr.app`.
 
 Without `APPLE_SIGNING_IDENTITY`, `just ensemblr-bundle` signs ad hoc for a
-local test. A release uses the existing Apple credential variables and runs
-the steps in this order:
+local test. The ad hoc bundle still has the Release identity and uses the
+installed app's places by default. It can reach the installed app and its
+data.
+
+To test in isolation, launch the bundle executable directly with a fresh
+directory and a separate keyring service:
+
+```sh
+scratch="$(mktemp -d /tmp/ensemblr-release.XXXXXXXX)" &&
+  env -u ENSEMBLR_ROOT -u ENSEMBLR_CONFIG_DIR -u ENSEMBLR_DATA_DIR \
+    -u ENSEMBLR_LOG_FILE \
+    ENSEMBLR_DIRS="$scratch" \
+    ENSEMBLR_SOCKET="$scratch/daemon.sock" \
+    ENSEMBLR_KEYRING_SERVICE="ensemblr-release-test-${scratch##*.}" \
+    target/macos/Ensemblr.app/Contents/MacOS/ensemblr-app
+```
+
+Never register this bundle's launchd agent on a machine with an installed
+copy.
+
+A release uses the existing Apple credential variables and runs the steps
+in this order:
 
 ```sh
 just ensemblr-bundle arm64
