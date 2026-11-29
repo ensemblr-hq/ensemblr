@@ -126,12 +126,12 @@ main() {
 
     local rust_branch=rust-$version bump_branch=bump-$version
     local branch=$bump_branch pr
-    pr=$(gh pr list --repo "$tap_repo" --state open --head "$rust_branch" --json number --jq '.[0].number // empty')
+    pr=$(gh pr list --repo "$tap_repo" --state open --base "$base" --head "$rust_branch" --json number,isCrossRepository --jq '[.[] | select(.isCrossRepository | not)][0].number // empty')
     if [ -n "$pr" ]; then
         branch=$rust_branch
         git checkout --quiet "$rust_branch"
     else
-        pr=$(gh pr list --repo "$tap_repo" --state open --head "$bump_branch" --json number --jq '.[0].number // empty')
+        pr=$(gh pr list --repo "$tap_repo" --state open --base "$base" --head "$bump_branch" --json number,isCrossRepository --jq '[.[] | select(.isCrossRepository | not)][0].number // empty')
         if git ls-remote --exit-code --heads origin "$bump_branch" >/dev/null 2>&1; then
             git fetch --quiet origin "$bump_branch"
             git checkout --quiet -B "$bump_branch" "origin/$bump_branch"
@@ -156,7 +156,7 @@ main() {
         git add Casks
         git commit --quiet -m "chore: bump the casks to $version"
     fi
-    git push --quiet --set-upstream origin "$branch"
+    git -c credential.helper= -c 'credential.helper=!gh auth git-credential' push --quiet --set-upstream origin "$branch"
     local sha
     sha=$(git rev-parse HEAD)
 
@@ -169,8 +169,9 @@ main() {
 
     wait_for_head "$pr" "$sha"
     wait_for_checks "$pr"
+    wait_for_head "$pr" "$sha"
     gh pr ready "$pr" --repo "$tap_repo" >/dev/null 2>&1 || true
-    gh pr merge "$pr" --repo "$tap_repo" --squash --delete-branch
+    gh pr merge "$pr" --repo "$tap_repo" --squash --delete-branch --match-head-commit "$sha"
     echo "tap: casks are at $version"
 }
 
