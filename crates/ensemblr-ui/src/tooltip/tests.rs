@@ -220,6 +220,10 @@ fn row_at(top: f32, height: f32) -> Bounds<Pixels> {
     Bounds::new(point(px(8.), px(top)), size(px(240.), px(height)))
 }
 
+/// Where [`place_beside`] puts a surface of size `tip` for `row` in a
+/// `viewport`, with the usual margin kept clear of the window's edges.
+///
+/// Returns the surface's top left, or `None` when it fits on neither side.
 fn beside(row: Bounds<Pixels>, tip: Size<Pixels>, viewport: Size<Pixels>) -> Option<Point<Pixels>> {
     place_beside(row, tip, viewport, Edges::all(px(MARGIN)))
 }

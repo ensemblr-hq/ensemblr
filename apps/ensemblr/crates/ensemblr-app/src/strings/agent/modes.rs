@@ -150,7 +150,11 @@ pub(crate) fn status_running(elapsed: &str, typical: &str, over: Option<&str>) -
     match over {
         Some(over) => tr_with(
             "agent-modes-card-status-over",
-            &[("elapsed", elapsed.into()), ("over", over.into())],
+            &[
+                ("elapsed", elapsed.into()),
+                ("typical", typical.into()),
+                ("over", over.into()),
+            ],
         ),
         None => tr_with(
             "agent-modes-card-status-progress",
@@ -159,13 +163,33 @@ pub(crate) fn status_running(elapsed: &str, typical: &str, over: Option<&str>) -
     }
 }
 
-/// A queued job's status: its place in line, `position`, and how long it
-/// has waited, `waited`.
-pub(crate) fn status_queued(position: u32, waited: &str) -> String {
+/// A running job's status when no earlier run gives a typical duration: how
+/// long it has run, `elapsed`.
+pub(crate) fn status_running_alone(elapsed: &str) -> String {
     tr_with(
-        "agent-modes-card-status-queued",
-        &[("position", position.into()), ("waited", waited.into())],
+        "agent-modes-card-status-running",
+        &[("elapsed", elapsed.into())],
     )
+}
+
+/// A queued job's status: its place in line, `position`, how long it has
+/// waited, `waited`, and where its command has a typical duration, that,
+/// `typical`.
+pub(crate) fn status_queued(position: u32, waited: &str, typical: Option<&str>) -> String {
+    match typical {
+        Some(typical) => tr_with(
+            "agent-modes-card-status-queued-usually",
+            &[
+                ("position", position.into()),
+                ("waited", waited.into()),
+                ("typical", typical.into()),
+            ],
+        ),
+        None => tr_with(
+            "agent-modes-card-status-queued",
+            &[("position", position.into()), ("waited", waited.into())],
+        ),
+    }
 }
 
 /// The card's history line for a command that never ran before.

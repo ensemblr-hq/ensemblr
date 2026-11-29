@@ -100,7 +100,7 @@ agent-modes-card-usage = Uso
 # When a job that runs was queued, `time`, and how long it waited for a slot, `waited`.
 agent-modes-card-queued-waited = { $time } · esperó { $waited }
 # The folder `folder` a job runs in, inside the Child worktree `worktree`.
-agent-modes-card-runs-in-both = { $folder } en { $worktree }
+agent-modes-card-runs-in-both = { $worktree } › { $folder }
 # The latest earlier run exited with 0 after `duration`, `ago` ago.
 agent-modes-card-last-passed = Correcta en { $duration } · { $ago }
 # The latest earlier run exited with the code `code` after `duration`, `ago` ago.
@@ -124,8 +124,12 @@ agent-modes-card-percent = { $percent } %
 # The job card's status line for a running job: how long it has run, `elapsed`, of the typical duration, `typical`.
 agent-modes-card-status-progress = { $elapsed } de { $typical }
 # The job card's status line for a running job past the typical duration: how long it has run, `elapsed`, and by how much it is over, `over`.
-agent-modes-card-status-over = { $elapsed } · { $over } de más
+agent-modes-card-status-over = { $elapsed } de { $typical } · { $over } de más
 # The job card's status line for a queued job: its place in line, `position`, from 1, and how long it has waited, `waited`.
 agent-modes-card-status-queued = n.º { $position } en la cola · esperando { $waited }
+# The job card's status line for a running job with no earlier run to measure against: how long it has run, `elapsed`.
+agent-modes-card-status-running = En ejecución desde hace { $elapsed }
+# The job card's status line for a queued job whose command ran before: place in line `position`, wait `waited`, and the typical duration `typical`.
+agent-modes-card-status-queued-usually = n.º { $position } en la cola · esperando { $waited } · normalmente { $typical }
 # The job card's history line when the command never ran before.
 agent-modes-card-no-history = Sin ejecuciones anteriores

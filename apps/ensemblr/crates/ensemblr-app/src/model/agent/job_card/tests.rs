@@ -22,6 +22,7 @@ fn row(n: u128, waiting: Waiting) -> QueueRow {
         workspace: workspace_id(1),
         label: "cargo nextest run".to_owned(),
         command: "cargo nextest run -p ensemblr-app".to_owned(),
+        command_line: "cargo nextest run -p ensemblr-app".to_owned(),
         place: "Telemann".to_owned(),
         waiting,
         log: format!(".context/compute-queue/{n}.log"),
@@ -108,6 +109,37 @@ fn the_pointer_going_to_another_row_moves_the_card_at_once() {
     hover.row(target(2), true);
 
     assert_eq!(hover.step(), Step::OpenNow(target(2)));
+}
+
+#[test]
+fn a_bridged_card_is_not_moved_by_the_rows_the_pointer_crosses_to_it() {
+    let mut hover = Hover::default();
+    hover.set_open(Some(target(3)));
+    hover.set_bridged(true);
+    hover.row(target(3), true);
+
+    hover.row(target(3), false);
+    hover.row(target(2), true);
+
+    assert_eq!(hover.step(), Step::OpenAfter(target(2), OPEN_DELAY));
+    hover.row(target(2), false);
+    hover.row(target(1), true);
+    assert_eq!(hover.step(), Step::OpenAfter(target(1), OPEN_DELAY));
+    hover.row(target(1), false);
+    hover.card(true);
+    assert_eq!(hover.step(), Step::Keep);
+}
+
+#[test]
+fn a_reset_forgets_the_pointer_and_the_card() {
+    let mut hover = Hover::default();
+    hover.set_open(Some(target(1)));
+    hover.row(target(1), true);
+    hover.set_bridged(true);
+
+    hover.reset();
+
+    assert_eq!(hover, Hover::default());
 }
 
 #[test]
@@ -349,4 +381,18 @@ fn a_command_the_daemon_never_saw_before_is_a_first_run_only_once_it_answered() 
 
     assert!(answered.first_run);
     assert!(!pending.first_run && !missing.first_run && !known.first_run);
+}
+
+#[test]
+fn a_card_copies_the_command_exactly_as_queued_and_shows_it_trimmed() {
+    let queued = QueueRow {
+        command: "cargo test".to_owned(),
+        command_line: "\n cargo test \n".to_owned(),
+        ..row(1, Waiting::Queued(1))
+    };
+
+    let card = Card::of(&queued, &Fetch::Missing, 10);
+
+    assert_eq!(card.command, "cargo test");
+    assert_eq!(card.command_line, "\n cargo test \n");
 }

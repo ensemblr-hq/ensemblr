@@ -18,8 +18,8 @@ use std::time::Duration;
 
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    App, Context, Entity, FontWeight, Pixels, InteractiveElement as _, IntoElement, ParentElement as _,
-    Render, ScrollStrategy, SharedString, StatefulInteractiveElement as _, Styled as _,
+    App, Context, Entity, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _,
+    Pixels, Render, ScrollStrategy, SharedString, StatefulInteractiveElement as _, Styled as _,
     Subscription, Task, UniformListScrollHandle, Window, canvas, div, px, uniform_list,
 };
 use gpui_component::{ActiveTheme as _, h_flex, v_flex};
@@ -134,47 +134,19 @@ impl QueuePanel {
             cx.notify();
         }
     }
-
-    /// Closes the open card when its row has scrolled out of the list, since
-    /// a row that isn't drawn can't tell that the pointer left it. Reads the
-    /// card first and writes only to close it: a write on every frame would
-    /// draw every reader again on the next.
-    fn close_scrolled_away(&self, cx: &mut Context<'_, Self>) {
-        let Some(open) = self.card.read(cx).open() else {
-            return;
-        };
-        let top = -self.scroll.0.borrow().base_handle.offset().y;
-        #[expect(
-            clippy::cast_possible_truncation,
-            clippy::cast_sign_loss,
-            reason = "a scroll offset in px turned into the index of the first row in view"
-        )]
-        let first = (top.max(Pixels::ZERO) / px(ITEM)).floor() as usize;
-        let shown: Vec<_> = self
-            .rows
-            .iter()
-            .skip(first)
-            .take(SHOWN + 1)
-            .map(|row| row.id)
-            .collect();
-        if !shown.contains(&open.job) {
-            self.card
-                .update(cx, |card, cx| card.retain(|job| shown.contains(&job), cx));
-        }
-    }
 }
 
 impl Render for QueuePanel {
     /// The panel: nothing while the queue is empty; else a header with the
     /// count over the virtualized rows, under a solid top edge so a row the
     /// sidebar's list cuts reads as scrolled under, not as half a row. A
-    /// running job's clock ticks once a second until nothing runs.
+    /// running job's clock ticks once a second until nothing runs, and while a
+    /// card is open, whose waiting time counts too.
     fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         if self.rows.is_empty() {
             self.tick = None;
             return div().into_any_element();
         }
-        self.close_scrolled_away(cx);
         let now = i64::try_from(ensemblr_ui::clock::now_ms(cx)).unwrap_or(i64::MAX);
         let frozen = matches!(
             cx.try_global::<ensemblr_ui::clock::Clock>(),
@@ -184,7 +156,8 @@ impl Render for QueuePanel {
             .rows
             .iter()
             .any(|row| matches!(row.waiting, Waiting::Running(_)));
-        self.tick = (running && !frozen).then(|| {
+        let carded = self.card.read(cx).open().is_some();
+        self.tick = ((running || carded) && !frozen).then(|| {
             cx.spawn(async move |this, cx| {
                 cx.background_executor().timer(TICK).await;
                 let _gone = this.update(cx, |_, cx| cx.notify());
@@ -210,11 +183,14 @@ impl Render for QueuePanel {
             .pt_1()
             .px_2()
             .child(
-                canvas(move |bounds, _, _| top.set(Some(bounds.top())), |_, (), _, _| {})
-                    .absolute()
-                    .top_0()
-                    .left_0()
-                    .size_full(),
+                canvas(
+                    move |bounds, _, _| top.set(Some(bounds.top())),
+                    |_, (), _, _| {},
+                )
+                .absolute()
+                .top_0()
+                .left_0()
+                .size_full(),
             )
             .child(header(count, cx))
             .child(
@@ -322,14 +298,18 @@ fn job_row(
     };
     let group = SharedString::from(format!("compute-job-{key}"));
     let state_group = group.clone();
-    let fill = ensemblr_ui::nav_row::hover_bg(cx);
     let target = Target {
         job: row.id,
         workspace: row.workspace,
     };
-    let actions = actions(row, index, key, fill, app, hover);
     let opened = (hover.open == Some(target)).then(|| Card::of(row, &hover.fetch, now));
     let held = opened.is_some();
+    let fill = if held {
+        ensemblr_ui::nav_row::selected_bg(cx)
+    } else {
+        ensemblr_ui::nav_row::hover_bg(cx)
+    };
+    let actions = actions(row, index, key, fill, app, hover);
     let panel_top = Rc::clone(&hover.panel_top);
     let handle = hover.handle.clone();
     let tell = hover.handle.clone();

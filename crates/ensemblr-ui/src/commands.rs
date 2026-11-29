@@ -45,14 +45,16 @@ pub fn command_chip(
     chip(id.into(), command.into(), Chip::Command, cx)
 }
 
-/// A command to run in a terminal that may be long: a command box showing at
-/// most `lines` lines, ending in an ellipsis past them, its text never broken
-/// after a hyphen ([`no_break_after_hyphens`]). Its Copy icon copies the whole
-/// command, not the part shown.
+/// A command to run in a terminal that may be long: a command box as wide as
+/// its container, showing at most `lines` lines, ending in an ellipsis past
+/// them, its text never broken after a hyphen ([`no_break_after_hyphens`]),
+/// its Copy icon at the right edge. The icon copies `copy`, whole, not the
+/// part shown.
 ///
 /// # Arguments
 /// * `id` - the box's element id; its Copy icon's is derived from it.
-/// * `command` - the command as the user would paste it.
+/// * `command` - the command as the box shows it.
+/// * `copy` - the command exactly as the user would paste it.
 /// * `lines` - how many lines the box shows before it cuts.
 /// * `cx` - the app, for the theme.
 ///
@@ -60,21 +62,24 @@ pub fn command_chip(
 pub fn command_chip_clamped(
     id: impl Into<ElementId>,
     command: impl Into<SharedString>,
+    copy: impl Into<SharedString>,
     lines: usize,
     cx: &App,
 ) -> gpui::AnyElement {
     let command: SharedString = command.into();
     let shown = SharedString::from(no_break_after_hyphens(&command));
     let text = mono(&shown, cx)
+        .flex_1()
         .py_1()
         .text_small()
         .line_clamp(lines)
         .text_ellipsis();
     boxed(
         id.into(),
-        command,
+        copy.into(),
         text,
         msg("ui-commands-copy-command"),
+        Width::Full,
         cx,
     )
 }
@@ -106,7 +111,7 @@ fn chip(id: ElementId, value: SharedString, kind: Chip, cx: &App) -> gpui::AnyEl
             msg("ui-commands-copy-code"),
         ),
     };
-    boxed(id, value, text, tip, cx)
+    boxed(id, value, text, tip, Width::Content, cx)
 }
 
 /// `value` in the code face, as both boxes show it.
@@ -118,20 +123,32 @@ fn mono(value: &SharedString, cx: &App) -> gpui::Div {
         .child(value.clone())
 }
 
-/// `text` and its Copy icon in one box on the sunken fill.
+/// How wide a box is.
+#[derive(Clone, Copy)]
+enum Width {
+    /// As wide as its text and icon, up to its container.
+    Content,
+    /// As wide as its container.
+    Full,
+}
+
+/// `text` and its Copy icon in one box on the sunken fill, `width` wide.
 fn boxed(
     id: ElementId,
     value: SharedString,
     text: gpui::Div,
     tip: Msg,
+    width: Width,
     cx: &App,
 ) -> gpui::AnyElement {
     let copy = Clipboard::new(id.clone())
         .value(value)
         .accessibility_label(tip.get());
     let chip = h_flex()
-        .flex_none()
-        .max_w_full()
+        .when(matches!(width, Width::Content), |chip| {
+            chip.flex_none().max_w_full()
+        })
+        .when(matches!(width, Width::Full), gpui::Styled::w_full)
         .items_center()
         .gap_1()
         .pl_2()
