@@ -323,7 +323,7 @@ fn daemon_command(daemon: &Path) -> Command {
 /// runtime uses an image's checksum to name its extraction. Each start
 /// gets its own parent directory so the app, CLI and other daemon starts
 /// cannot touch its files. The runtime deletes the extraction when the
-/// daemon exits, and AppRun restores the caller's `TMPDIR` before exec.
+/// daemon exits, and `AppRun` restores the caller's `TMPDIR` before exec.
 fn spawn(places: &Places, daemon: &Path) -> Result<Child, ClientError> {
     let product = Product::built();
     let variables = product.channel.spec().environment;

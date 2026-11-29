@@ -399,7 +399,7 @@ fn app_command() -> io::Result<(Command, Option<tempfile::TempDir>)> {
 
 /// Runs `image` using the same launch mode as `appdir`. Returns its
 /// command and, for extraction, a fresh parent directory which the
-/// caller keeps alive after spawning. AppRun restores the caller's
+/// caller keeps alive after spawning. `AppRun` restores the caller's
 /// `tmpdir` before launching the app.
 ///
 /// # Errors

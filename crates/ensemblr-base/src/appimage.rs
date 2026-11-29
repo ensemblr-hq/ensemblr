@@ -75,13 +75,13 @@ pub fn is_extracted(extract_and_run: Option<&OsStr>, appdir: Option<&OsStr>) -> 
 pub const ORIGINAL_TMPDIR: &str = "ENSEMBLR_ORIGINAL_TMPDIR";
 
 /// Set to `1`, in place of [`ORIGINAL_TMPDIR`], when the caller had no
-/// `TMPDIR`: AppRun then unsets it rather than restoring an empty one.
+/// `TMPDIR`: `AppRun` then unsets it rather than restoring an empty one.
 pub const TMPDIR_WAS_UNSET: &str = "ENSEMBLR_TMPDIR_WAS_UNSET";
 
 /// The variables that start a program from an unpacked image into `base`,
 /// a private folder of its own: unpack instead of mounting and put the
 /// runtime's `TMPDIR` there, with the caller's carried in
-/// [`ORIGINAL_TMPDIR`], or [`TMPDIR_WAS_UNSET`] when it had none, for AppRun
+/// [`ORIGINAL_TMPDIR`], or [`TMPDIR_WAS_UNSET`] when it had none, for `AppRun`
 /// to restore before it runs the program. An explicitly empty `TMPDIR` is
 /// restored empty, not unset. `base` is never empty, which matters because
 /// the runtime reads an empty `TMPDIR` as a base of `/`.

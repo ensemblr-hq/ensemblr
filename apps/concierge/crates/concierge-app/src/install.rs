@@ -195,7 +195,7 @@ impl AppImage {
     /// Resolves the AppImage from its `path` and whether its runtime unpacked
     /// it. The runtime names the extraction `appimage_extracted_*` in
     /// `appdir`, including when the app uses the extract-and-run flag or
-    /// AppRun has cleared the extract variable.
+    /// `AppRun` has cleared the extract variable.
     ///
     /// # Errors
     ///
