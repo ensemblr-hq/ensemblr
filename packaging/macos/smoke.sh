@@ -53,7 +53,7 @@ smoke_app() {
     app="$scratch/$name.app"
     unpack "$name"
     if [ "$arch" = x64 ] && [ "$(uname -m)" = arm64 ]; then
-        prefix=(arch -x86_64)
+        prefix=(/usr/bin/arch -x86_64)
     fi
     if [ "$dry_run" != 1 ]; then
         xcrun stapler validate "$app"
