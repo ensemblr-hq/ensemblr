@@ -28,7 +28,7 @@ use crate::ui::review::fixtures;
 use crate::ui::review::tests::{offline, opened};
 
 /// The previews a tab opened, in order.
-type Seen = Rc<RefCell<Vec<Preview>>>;
+pub(super) type Seen = Rc<RefCell<Vec<Preview>>>;
 
 /// How tall the short list's window is: about seven rows.
 const SHORT: f32 = 200.;
@@ -59,7 +59,7 @@ impl Render for Short {
 }
 
 /// Runs what is pending and draws the window.
-fn draw(cx: &mut VisualTestContext) {
+pub(super) fn draw(cx: &mut VisualTestContext) {
     cx.run_until_parked();
     cx.update(|window, cx| {
         let _drawn = window.draw(cx);
@@ -67,31 +67,31 @@ fn draw(cx: &mut VisualTestContext) {
 }
 
 /// Presses `key` and draws.
-fn press(key: &str, cx: &mut VisualTestContext) {
+pub(super) fn press(key: &str, cx: &mut VisualTestContext) {
     cx.simulate_keystrokes(key);
     draw(cx);
 }
 
 /// Where the row `probe` names drew.
-fn row(probe: &str) -> gpui::Bounds<gpui::Pixels> {
+pub(super) fn row(probe: &str) -> gpui::Bounds<gpui::Pixels> {
     ensemblr_ui::probe::bounds(probe).unwrap_or_else(|| panic!("{probe} drew"))
 }
 
 /// Clicks the row `probe` names and draws.
-fn click(probe: &str, cx: &mut VisualTestContext) {
+pub(super) fn click(probe: &str, cx: &mut VisualTestContext) {
     cx.simulate_click(row(probe).center(), Modifiers::none());
     draw(cx);
 }
 
 /// Whether the keyboard's ring sits on the row `probe` names.
-fn ring_on(probe: &str, cx: &mut VisualTestContext) -> bool {
+pub(super) fn ring_on(probe: &str, cx: &mut VisualTestContext) -> bool {
     let row = row(probe);
     cx.debug_bounds(RING)
         .is_some_and(|ring| row.contains(&ring.center()))
 }
 
 /// The paths of the previews `seen` holds, in the order they opened.
-fn paths(seen: &Seen) -> Vec<String> {
+pub(super) fn paths(seen: &Seen) -> Vec<String> {
     seen.borrow()
         .iter()
         .filter_map(Preview::path)
@@ -100,7 +100,7 @@ fn paths(seen: &Seen) -> Vec<String> {
 }
 
 /// An entry of `kind` at `path`.
-fn entry(path: &str, kind: DirEntryKind) -> DirEntry {
+pub(super) fn entry(path: &str, kind: DirEntryKind) -> DirEntry {
     DirEntry {
         path: RepoPath::parse(path).unwrap(),
         kind,
@@ -134,7 +134,10 @@ fn thirty_files() -> Vec<DirListing> {
 
 /// The review side of an offline app, with `listings` received, and the
 /// previews it opens from now on.
-fn listed(listings: Vec<DirListing>, cx: &mut TestAppContext) -> (Entity<ReviewState>, Seen) {
+pub(super) fn listed(
+    listings: Vec<DirListing>,
+    cx: &mut TestAppContext,
+) -> (Entity<ReviewState>, Seen) {
     cx.update(gpui_component::init);
     let (_, review) = offline(cx);
     review.update(cx, |review, cx| {
@@ -147,10 +150,10 @@ fn listed(listings: Vec<DirListing>, cx: &mut TestAppContext) -> (Entity<ReviewS
 }
 
 /// The review side, the previews it opens, and its window.
-type Shown<'a> = (Entity<ReviewState>, Seen, &'a mut VisualTestContext);
+pub(super) type Shown<'a> = (Entity<ReviewState>, Seen, &'a mut VisualTestContext);
 
 /// A window showing the All files tab over the fixture's root.
-fn all_files(cx: &mut TestAppContext) -> Shown<'_> {
+pub(super) fn all_files(cx: &mut TestAppContext) -> Shown<'_> {
     let (review, seen) = listed(fixtures::listings(), cx);
     let shown = review.clone();
     let (_, cx) = cx.add_window_view(move |window, cx| {
@@ -164,13 +167,13 @@ fn all_files(cx: &mut TestAppContext) -> Shown<'_> {
 
 /// A window `SHORT` tall showing the All files tab over a closed folder
 /// `a` and thirty files.
-fn short_files(cx: &mut TestAppContext) -> Shown<'_> {
+pub(super) fn short_files(cx: &mut TestAppContext) -> Shown<'_> {
     let (review, seen, _, cx) = short_files_beside(cx);
     (review, seen, cx)
 }
 
 /// `short_files`, and the handle of another place the keyboard can go.
-fn short_files_beside(
+pub(super) fn short_files_beside(
     cx: &mut TestAppContext,
 ) -> (
     Entity<ReviewState>,
@@ -192,7 +195,7 @@ fn short_files_beside(
 }
 
 /// Opens or closes the folder at `dir` in the shown tree, as a click does.
-fn toggle(review: &Entity<ReviewState>, dir: &str, cx: &mut VisualTestContext) {
+pub(super) fn toggle(review: &Entity<ReviewState>, dir: &str, cx: &mut VisualTestContext) {
     let dir = RepoPath::parse(dir).unwrap();
     review.update(cx, |review, cx| {
         review.update_view(
@@ -207,7 +210,7 @@ fn toggle(review: &Entity<ReviewState>, dir: &str, cx: &mut VisualTestContext) {
 }
 
 /// Whether the folder at `dir` is open in the shown tree.
-fn open(review: &Entity<ReviewState>, dir: &str, cx: &mut VisualTestContext) -> bool {
+pub(super) fn open(review: &Entity<ReviewState>, dir: &str, cx: &mut VisualTestContext) -> bool {
     review.read_with(cx, |review, _| {
         review.view().tree.rows().iter().any(|row| {
             matches!(row, FileRow::Entry { entry, open: true, .. } if entry.path.as_str() == dir)
@@ -216,7 +219,7 @@ fn open(review: &Entity<ReviewState>, dir: &str, cx: &mut VisualTestContext) -> 
 }
 
 /// Turns the wheel by `dy` over `at`: the list scrolls down when negative.
-fn wheel(at: gpui::Point<gpui::Pixels>, dy: f32, cx: &mut VisualTestContext) {
+pub(super) fn wheel(at: gpui::Point<gpui::Pixels>, dy: f32, cx: &mut VisualTestContext) {
     cx.simulate_event(ScrollEvent {
         position: at,
         delta: ScrollDelta::Pixels(point(px(0.), px(dy))),
@@ -230,7 +233,7 @@ fn wheel(at: gpui::Point<gpui::Pixels>, dy: f32, cx: &mut VisualTestContext) {
 
 /// Presses and lets go of Enter: GPUI clicks a focused row on the release,
 /// which `simulate_keystrokes` doesn't send.
-fn enter(cx: &mut VisualTestContext) {
+pub(super) fn enter(cx: &mut VisualTestContext) {
     cx.simulate_keystrokes("enter");
     cx.simulate_event(KeyUpEvent {
         keystroke: Keystroke::parse("enter").unwrap(),
@@ -240,7 +243,7 @@ fn enter(cx: &mut VisualTestContext) {
 
 /// A window showing the Changes tab over the fixture's list, a conflict
 /// first under its own heading.
-fn changes(cx: &mut TestAppContext) -> (Seen, &mut VisualTestContext) {
+pub(super) fn changes(cx: &mut TestAppContext) -> (Seen, &mut VisualTestContext) {
     let (review, seen) = listed(Vec::new(), cx);
     review.update(cx, |review, cx| {
         review.receive_changes(fixtures::changes(), cx);

@@ -25,13 +25,13 @@ use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::scrollbars;
 use gpui::{
     AnyElement, App, Context, Entity, FontWeight, InteractiveElement as _, IntoElement,
-    KeyDownEvent, MouseDownEvent, ParentElement as _, Render, Styled as _, Subscription,
+    KeyDownEvent, ParentElement as _, Pixels, Point, Render, Styled as _, Subscription,
     UniformListScrollHandle, Window, div, px, uniform_list,
 };
 use gpui_component::button::Button;
 use gpui_component::{ActiveTheme as _, Icon, h_flex, v_flex};
 
-use super::list_keys::ListKeys;
+use super::list_keys::{Landed, ListKeys, Stop};
 use super::{commands, menus, parts};
 use crate::command::review::ReviewCommand;
 use crate::model::review::PanelTab;
@@ -70,21 +70,36 @@ impl ChangesTab {
 
     /// Where the keyboard stops in a list of `files`: a file's row, by its
     /// path, never a heading or a folder.
-    fn stop<'f>(
-        files: &'f [ChangedFile],
-    ) -> impl Fn(&ChangeRow) -> Option<(&'f RepoPath, bool)> + 'f {
+    fn stop<'f>(files: &'f [ChangedFile]) -> impl Fn(&ChangeRow) -> Option<Stop<'f>> + 'f {
         move |row: &ChangeRow| match row {
-            ChangeRow::File { index, .. } => files.get(*index).map(|file| (&file.path, true)),
+            ChangeRow::File { index, .. } => files.get(*index).map(|file| Stop::Path {
+                path: &file.path,
+                file: true,
+            }),
             ChangeRow::Heading { .. } | ChangeRow::Folder { .. } => None,
         }
     }
 
-    /// ↑ and ↓ while the keyboard is in the list: it steps to the file
-    /// before or after, and opens its diff in the preview tab.
+    /// The keys the list answers while the keyboard is in it: ↑ and ↓ step
+    /// to the file before or after and open its diff in the preview tab;
+    /// Shift+F10 opens the menu of the file the keyboard is on.
     fn arrow(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<'_, Self>) {
         let Some(list) = self.review.read(cx).shown().changes.clone() else {
             return;
         };
+        let menu = self.keys.menu_at(
+            event,
+            &self.rows,
+            Self::stop(&list.files),
+            &self.scroll,
+            window,
+            cx,
+        );
+        if let Some((Stop::Path { path, .. }, at)) = menu {
+            let path = path.clone();
+            self.open_menu(path, false, at, window, cx);
+            return;
+        }
         let landed = self.keys.arrow(
             event,
             &self.rows,
@@ -93,8 +108,10 @@ impl ChangesTab {
             window,
             cx,
         );
-        if let Some((path, _)) = landed {
-            commands::on_file(ReviewCommand::OpenDiff, &self.review, path, window, cx);
+        if let Some(landed) = landed {
+            if let Landed::File(path) = landed {
+                commands::on_file(ReviewCommand::OpenDiff, &self.review, path, window, cx);
+            }
             cx.notify();
         }
     }
@@ -130,13 +147,13 @@ impl ChangesTab {
         &mut self,
         path: RepoPath,
         folder: bool,
-        event: &MouseDownEvent,
+        at: Point<Pixels>,
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
         let review = self.review.clone();
         self.menu = Some(OpenMenu::open(
-            event.position,
+            at,
             window,
             cx,
             move |menu, window, cx| {

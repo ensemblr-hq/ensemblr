@@ -128,7 +128,7 @@ impl ChangesTab {
             .on_mouse_down(MouseButton::Right, {
                 let path = path.clone();
                 cx.listener(move |this, event: &MouseDownEvent, window, cx| {
-                    this.open_menu(path.clone(), true, event, window, cx);
+                    this.open_menu(path.clone(), true, event.position, window, cx);
                 })
             })
             .on_click(move |_, _, cx| {
@@ -212,7 +212,7 @@ impl ChangesTab {
             .on_mouse_down(
                 MouseButton::Right,
                 cx.listener(move |this, event: &MouseDownEvent, window, cx| {
-                    this.open_menu(menu.clone(), false, event, window, cx);
+                    this.open_menu(menu.clone(), false, event.position, window, cx);
                 }),
             )
             .reachable_by(focus)

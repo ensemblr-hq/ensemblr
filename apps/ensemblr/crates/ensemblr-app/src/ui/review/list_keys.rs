@@ -13,27 +13,77 @@
 //! the user makes is never a loss, so it always stands.
 //!
 //! A list names the rows the keyboard stops on with a `stop` function: a
-//! row's path and whether it is a file, or `None` for a row it passes.
+//! [`Stop`], or `None` for a row it passes. A stop is a path (and whether it
+//! is a file) or a folder's "N more" row.
+//!
+//! Shift+F10 on the row the keyboard is on opens that row's menu below it,
+//! from the row's place, which the list derives from its scroll handle.
 
 use std::collections::HashSet;
 
 use ensemblr_core::RepoPath;
 use gpui::{
-    App, Context, FocusHandle, KeyDownEvent, ScrollStrategy, Subscription, UniformListScrollHandle,
-    Window,
+    App, Bounds, Context, FocusHandle, KeyDownEvent, Pixels, Point, ScrollStrategy, Subscription,
+    UniformListScrollHandle, Window, point, px, size,
 };
 
+use super::parts;
 use crate::ui::focus_set::FocusSet;
+
+/// A row the keyboard stops on, borrowed from the list's rows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Stop<'a> {
+    /// A file or a folder, by path; `file` when landing on it opens it.
+    Path {
+        /// Where it sits in the tree.
+        path: &'a RepoPath,
+        /// Whether it is a file.
+        file: bool,
+    },
+    /// A folder's "N more" row; `None` for the root's.
+    More(Option<&'a RepoPath>),
+}
+
+/// Where a step landed: a file the list opens, or a row that opens nothing.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) enum Landed {
+    /// A file, at this path.
+    File(RepoPath),
+    /// A folder or a "N more" row.
+    Row,
+}
+
+/// The row the keyboard was last on, owned.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Key {
+    /// A file or folder.
+    Path(RepoPath),
+    /// A folder's "N more" row; `None` for the root's.
+    More(Option<RepoPath>),
+}
+
+impl Key {
+    /// Whether `stop` is the row this key names.
+    fn is(&self, stop: Stop<'_>) -> bool {
+        match (self, stop) {
+            (Self::Path(held), Stop::Path { path, .. }) => held == path,
+            (Self::More(held), Stop::More(dir)) => held.as_ref() == dir,
+            _ => false,
+        }
+    }
+}
 
 /// The keyboard in one list: its rows' handles and its own.
 pub(super) struct ListKeys {
-    /// The rows' handles, by path.
+    /// The entries' handles, by path.
     rows: FocusSet<RepoPath>,
+    /// The "N more" rows' handles, by folder.
+    mores: FocusSet<Option<RepoPath>>,
     /// The list's handle, on the element around its rows: it holds the
     /// keyboard while the row that had it isn't drawn.
     list: FocusHandle,
     /// The row last drawn with the keyboard on it.
-    held: Option<RepoPath>,
+    held: Option<Key>,
     /// Hears the window lose the keyboard, once the list has a window.
     watching: Option<Subscription>,
 }
@@ -43,6 +93,7 @@ impl ListKeys {
     pub(super) fn new(cx: &mut App) -> Self {
         Self {
             rows: FocusSet::default(),
+            mores: FocusSet::default(),
             list: cx.focus_handle(),
             held: None,
             watching: None,
@@ -60,16 +111,58 @@ impl ListKeys {
     pub(super) fn row(&mut self, path: &RepoPath, window: &Window, cx: &mut App) -> FocusHandle {
         let handle = self.rows.of(path.clone(), cx);
         if handle.contains_focused(window, cx) {
-            self.held = Some(path.clone());
+            self.held = Some(Key::Path(path.clone()));
         }
         handle
+    }
+
+    /// The handle of the "N more" row of `dir`, made the first time it is
+    /// drawn, noting the row as held when the keyboard is on it.
+    pub(super) fn more_row(
+        &mut self,
+        dir: Option<&RepoPath>,
+        window: &Window,
+        cx: &mut App,
+    ) -> FocusHandle {
+        let handle = self.mores.of(dir.cloned(), cx);
+        if handle.contains_focused(window, cx) {
+            self.held = Some(Key::More(dir.cloned()));
+        }
+        handle
+    }
+
+    /// Whether the keyboard is on the "N more" row of `dir`.
+    pub(super) fn on_more(&self, dir: Option<&RepoPath>, window: &Window, cx: &App) -> bool {
+        self.mores
+            .get(&dir.cloned())
+            .is_some_and(|handle| handle.contains_focused(window, cx))
     }
 
     /// Puts the keyboard on the row at `path` and holds it, before the row
     /// is drawn with the keyboard on it.
     pub(super) fn focus(&mut self, path: &RepoPath, window: &mut Window, cx: &mut App) {
-        self.held = Some(path.clone());
+        self.held = Some(Key::Path(path.clone()));
         window.focus(&self.rows.of(path.clone(), cx), cx);
+    }
+
+    /// Puts the keyboard on `stop`'s row and holds it; the file `stop` is,
+    /// if it is one, for the list to open.
+    fn land(&mut self, stop: Stop<'_>, window: &mut Window, cx: &mut App) -> Landed {
+        match stop {
+            Stop::Path { path, file } => {
+                self.focus(path, window, cx);
+                if file {
+                    Landed::File(path.clone())
+                } else {
+                    Landed::Row
+                }
+            }
+            Stop::More(dir) => {
+                self.held = Some(Key::More(dir.cloned()));
+                window.focus(&self.mores.of(dir.cloned(), cx), cx);
+                Landed::Row
+            }
+        }
     }
 
     /// Whether the list has the keyboard and is waiting for its first row.
@@ -83,7 +176,7 @@ impl ListKeys {
         &mut self,
         rows: &'a [T],
         preferred: Option<&RepoPath>,
-        stop: impl Fn(&'a T) -> Option<(&'a RepoPath, bool)>,
+        stop: impl Fn(&'a T) -> Option<Stop<'a>>,
         scroll: &UniformListScrollHandle,
         window: &mut Window,
         cx: &mut App,
@@ -91,17 +184,19 @@ impl ListKeys {
         let mut stops = rows
             .iter()
             .enumerate()
-            .filter_map(|(index, row)| stop(row).map(|(path, _)| (index, path)));
+            .filter_map(|(index, row)| stop(row).map(|stop| (index, stop)));
         let first = stops.next();
-        let at = match (first, preferred) {
-            (Some((_, path)), Some(wanted)) if path != wanted => {
-                stops.find(|(_, path)| *path == wanted).or(first)
+        let wanted =
+            |stop: &Stop<'_>| matches!(stop, Stop::Path { path, .. } if Some(*path) == preferred);
+        let at = match first {
+            Some((_, stop)) if preferred.is_some() && !wanted(&stop) => {
+                stops.find(|(_, stop)| wanted(stop)).or(first)
             }
             _ => first,
         };
-        if let Some((index, path)) = at {
+        if let Some((index, stop)) = at {
             scroll.scroll_to_item(index, ScrollStrategy::Nearest);
-            self.focus(path, window, cx);
+            self.land(stop, window, cx);
         } else {
             self.held = None;
             window.focus(&self.list, cx);
@@ -139,10 +234,10 @@ impl ListKeys {
     /// The index in `rows` the keyboard steps from: the row holding it, or
     /// the held row while the list itself holds it; `None` when it is
     /// elsewhere.
-    fn from<'a, T>(
+    pub(super) fn from<'a, T>(
         &self,
         rows: &'a [T],
-        stop: &impl Fn(&'a T) -> Option<(&'a RepoPath, bool)>,
+        stop: &impl Fn(&'a T) -> Option<Stop<'a>>,
         window: &Window,
         cx: &App,
     ) -> Option<usize> {
@@ -151,22 +246,49 @@ impl ListKeys {
         }
         let on_list = self.list.is_focused(window);
         rows.iter().position(|row| {
-            stop(row).is_some_and(|(path, _)| {
+            stop(row).is_some_and(|stop| {
                 if on_list {
-                    self.held.as_ref() == Some(path)
+                    self.held.as_ref().is_some_and(|held| held.is(stop))
                 } else {
-                    self.rows
-                        .get(path)
+                    self.handle(stop)
                         .is_some_and(|handle| handle.contains_focused(window, cx))
                 }
             })
         })
     }
 
+    /// The handle of `stop`'s row, if it has one yet.
+    fn handle(&self, stop: Stop<'_>) -> Option<&FocusHandle> {
+        match stop {
+            Stop::Path { path, .. } => self.rows.get(path),
+            Stop::More(dir) => self.mores.get(&dir.cloned()),
+        }
+    }
+
+    /// Where Shift+F10 opens a menu: the stop the keyboard is on and the
+    /// bottom-left of its row, when `event` is that chord and the row is
+    /// drawn. The chord is heard either way, so it never reaches the window.
+    pub(super) fn menu_at<'a, T>(
+        &self,
+        event: &KeyDownEvent,
+        rows: &'a [T],
+        stop: impl Fn(&'a T) -> Option<Stop<'a>>,
+        scroll: &UniformListScrollHandle,
+        window: &Window,
+        cx: &mut App,
+    ) -> Option<(Stop<'a>, Point<Pixels>)> {
+        if !parts::menu_key(&event.keystroke) {
+            return None;
+        }
+        let from = self.from(rows, &stop, window, cx)?;
+        cx.stop_propagation();
+        let at = row_bounds(scroll, from)?.bottom_left();
+        Some((rows.get(from).and_then(&stop)?, at))
+    }
+
     /// Answers ↑ or ↓ in a list of `rows`: moves the keyboard from the row
     /// it steps from to the next row `stop` takes, and scrolls `scroll` to
-    /// show it. Returns the landing row's path and whether it is a file,
-    /// for the list to open.
+    /// show it. Returns where it landed, for the list to open a file.
     ///
     /// At either end the key stops there and nothing moves. Any other key,
     /// or the keyboard outside the list, passes on untouched.
@@ -174,30 +296,35 @@ impl ListKeys {
         &mut self,
         event: &KeyDownEvent,
         rows: &'a [T],
-        stop: impl Fn(&'a T) -> Option<(&'a RepoPath, bool)>,
+        stop: impl Fn(&'a T) -> Option<Stop<'a>>,
         scroll: &UniformListScrollHandle,
         window: &mut Window,
         cx: &mut App,
-    ) -> Option<(RepoPath, bool)> {
+    ) -> Option<Landed> {
         let forward = step(event)?;
         let from = self.from(rows, &stop, window, cx)?;
         cx.stop_propagation();
-        let (at, path, file) = next_stop(rows, from, forward, &stop)?;
+        let (at, landing) = next_stop(rows, from, forward, &stop)?;
         scroll.scroll_to_item(at, ScrollStrategy::Nearest);
-        let path = path.clone();
-        self.focus(&path, window, cx);
-        Some((path, file))
+        Some(self.land(landing, window, cx))
     }
 
     /// Forgets the handles of rows `rows`, as laid out now, no longer holds.
-    pub(super) fn keep<'a, T>(
-        &mut self,
-        rows: &'a [T],
-        stop: impl Fn(&'a T) -> Option<(&'a RepoPath, bool)>,
-    ) {
-        let listed: HashSet<&RepoPath> =
-            rows.iter().filter_map(stop).map(|(path, _)| path).collect();
-        self.rows.keep(|path| listed.contains(path));
+    pub(super) fn keep<'a, T>(&mut self, rows: &'a [T], stop: impl Fn(&'a T) -> Option<Stop<'a>>) {
+        let mut paths: HashSet<&RepoPath> = HashSet::new();
+        let mut mores: HashSet<Option<&RepoPath>> = HashSet::new();
+        for stop in rows.iter().filter_map(stop) {
+            match stop {
+                Stop::Path { path, .. } => {
+                    paths.insert(path);
+                }
+                Stop::More(dir) => {
+                    mores.insert(dir);
+                }
+            }
+        }
+        self.rows.keep(|path| paths.contains(path));
+        self.mores.keep(|dir| mores.contains(&dir.as_ref()));
     }
 }
 
@@ -216,18 +343,14 @@ fn step(event: &KeyDownEvent) -> Option<bool> {
 }
 
 /// The nearest row of `rows` past index `from`, down when `forward`, that
-/// `stop` takes: its index, its path and whether it is a file.
+/// `stop` takes: its index and its stop.
 fn next_stop<'a, T>(
     rows: &'a [T],
     from: usize,
     forward: bool,
-    stop: impl Fn(&'a T) -> Option<(&'a RepoPath, bool)>,
-) -> Option<(usize, &'a RepoPath, bool)> {
-    let taken = |index: usize| {
-        rows.get(index)
-            .and_then(&stop)
-            .map(|(path, file)| (index, path, file))
-    };
+    stop: impl Fn(&'a T) -> Option<Stop<'a>>,
+) -> Option<(usize, Stop<'a>)> {
+    let taken = |index: usize| rows.get(index).and_then(&stop).map(|stop| (index, stop));
     if forward {
         (from + 1..rows.len()).find_map(taken)
     } else {
@@ -235,5 +358,25 @@ fn next_stop<'a, T>(
     }
 }
 
+/// Where the list drew its row `index`, derived from its scroll handle:
+/// the list is `uniform_list`, whose rows have no bounds of their own. The
+/// rows sit inside the padding the list's bounds and its viewport differ by
+/// (the same on every side), `parts::ROW` tall, shifted by the scroll.
+/// `None` before the first frame, and for a row outside the viewport.
+fn row_bounds(scroll: &UniformListScrollHandle, index: usize) -> Option<Bounds<Pixels>> {
+    let state = scroll.0.borrow();
+    let viewport = state.last_item_size?.item;
+    let list = state.base_handle.bounds();
+    let padding = (list.size.height - viewport.height) / 2.;
+    let top = list.top() + padding + state.base_handle.offset().y + px(parts::ROW) * index;
+    let row = Bounds::new(
+        point(list.left() + padding, top),
+        size(viewport.width, px(parts::ROW)),
+    );
+    list.intersects(&row).then_some(row)
+}
+
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tree_tests;

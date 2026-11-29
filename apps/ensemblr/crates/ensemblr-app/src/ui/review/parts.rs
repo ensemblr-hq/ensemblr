@@ -336,3 +336,21 @@ pub(crate) fn tab<T: 'static>(
     relayout(&mut tab, cx);
     tab
 }
+
+/// Whether `keys` open a row's menu: Shift+F10, the Board's chord, held
+/// with no other modifier.
+pub(crate) fn menu_key(keys: &gpui::Keystroke) -> bool {
+    let mods = keys.modifiers;
+    keys.key == "f10" && mods.shift && !(mods.control || mods.alt || mods.platform)
+}
+
+#[cfg(test)]
+mod menu_key_tests {
+    #[test]
+    fn shift_f10_alone_opens_the_row_menu() {
+        let keys = |text: &'static str| gpui::Keystroke::parse(text).unwrap();
+        assert!(super::menu_key(&keys("shift-f10")));
+        assert!(!super::menu_key(&keys("f10")));
+        assert!(!super::menu_key(&keys("ctrl-shift-f10")));
+    }
+}
