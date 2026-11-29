@@ -38,7 +38,7 @@ failures-folder-not-a-folder = Это не папка.
 failures-folder-denied = Ensemblr не может прочитать эту папку.
 
 # Why the one-time move from Ensemblr 0.2 was refused.
-failures-cutover-wrong-channel = Перенести установку Ensemblr 0.2 может только релизная сборка.
+failures-cutover-wrong-channel = Только установленная релизная сборка может перенять рабочие пространства Ensemblr 0.2.
 failures-cutover-unsupported-platform = Эта операционная система не может перенести установку Ensemblr 0.2.
 failures-cutover-legacy-running = Завершите Ensemblr 0.2, остановите его демон и проверьте снова.
 failures-cutover-stale-plan = Файлы Ensemblr 0.2 изменились после проверки. Проверьте их снова, прежде чем выполнять переход.

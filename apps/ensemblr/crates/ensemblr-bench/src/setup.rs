@@ -19,7 +19,7 @@ use std::time::{Duration, Instant};
 use ensemblr_client::{Client, NewWorkspace, SourceRequest, WorkspacesEvent, places};
 use ensemblr_core::SessionId;
 use ensemblr_core::env::is_inherited_ensemblr;
-use ensemblr_core::paths::{self, Isolation, Places};
+use ensemblr_core::paths::{self, Places};
 use ensemblr_core::product::Product;
 use tempfile::TempDir;
 
@@ -94,12 +94,9 @@ const LONG_PATIENCE: Duration = Duration::from_secs(300);
 /// Concierge's config and data (`Isolation::Scratch`, ADR 0218).
 pub(crate) fn guard(parent: &Path, home: &Path) -> Result<(), BenchError> {
     let places = Places::under(parent);
-    let isolation = Isolation::scratch(std::env::var_os("XDG_RUNTIME_DIR").as_ref());
-    let forbidden = paths::forbidden(&places, home, &isolation).or_else(|| {
-        paths::forbidden_resolved(&places, home, &isolation, |path| {
-            fs::canonicalize(path).unwrap_or_else(|_| path.to_owned())
-        })
-    });
+    let isolation = places::scratch();
+    let forbidden = paths::forbidden(&places, home, &isolation)
+        .or_else(|| paths::forbidden_resolved(&places, home, &isolation, places::physical));
     match forbidden {
         Some(place) => Err(BenchError::Setup(format!(
             "the temporary root can't go in {}: {} is a place a bench never touches",

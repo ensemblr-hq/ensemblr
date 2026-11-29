@@ -191,31 +191,40 @@ impl Product {
     }
 }
 
-/// The keyring service name that scopes every secret this process stores:
-/// `ENSEMBLR_KEYRING_SERVICE` when it is set and not empty, else the
-/// product's own (`ensemblr`). A local build gives itself another one, so it
-/// never reads or writes the installed app's secrets (ADR 0218). Read once,
-/// at the first call, so the daemon and the app each see one name for as long
-/// as they run.
-#[must_use]
-pub fn keyring_service(channel: Channel) -> &'static str {
-    static SERVICE: OnceLock<String> = OnceLock::new();
-    SERVICE
-        .get_or_init(|| {
-            let variable = channel.spec().environment.keyring_service;
-            service_named(channel, std::env::var(variable).ok().as_deref())
-        })
-        .as_str()
+/// A developer build cannot use the installed app's keyring service.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[error("the keyring service belongs to the installed Ensemblr app")]
+pub struct InstalledKeyring;
+
+/// The keyring service for `product`, taking the process's explicit
+/// override when set. The override is read once per process.
+///
+/// # Errors
+///
+/// [`InstalledKeyring`] when a developer build selects the installed service.
+pub fn keyring_service(product: Product) -> Result<&'static str, InstalledKeyring> {
+    static OVERRIDE: OnceLock<Option<String>> = OnceLock::new();
+    let named = OVERRIDE
+        .get_or_init(|| std::env::var(product.channel.spec().environment.keyring_service).ok());
+    service_named(product, named.as_deref())
 }
 
-/// The keyring service name for `channel` when `variable` holds `value`.
-fn service_named(channel: Channel, value: Option<&str>) -> String {
-    value
-        .filter(|value| !value.is_empty())
-        .unwrap_or(channel.spec().service_name)
-        .to_owned()
+/// The service for `product` with an optional override `value`.
+fn service_named(product: Product, value: Option<&str>) -> Result<&str, InstalledKeyring> {
+    let installed = product.channel.spec().service_name;
+    let default = if product.is_release_build() {
+        installed
+    } else {
+        "ensemblr-local"
+    };
+    let service = value.filter(|value| !value.is_empty()).unwrap_or(default);
+    if !product.is_release_build() && service.eq_ignore_ascii_case(installed) {
+        return Err(InstalledKeyring);
+    }
+    Ok(service)
 }
 
+/// Environment names the product accepts.
 const fn environment() -> ProductEnvironment {
     ProductEnvironment {
         dirs: "ENSEMBLR_DIRS",
@@ -266,14 +275,19 @@ mod tests {
         );
     }
 
+    /// Developer builds default to their own service and refuse the installed one.
     #[test]
-    fn the_keyring_service_is_the_products_unless_an_override_names_one() {
-        assert_eq!(service_named(Channel::Release, None), "ensemblr");
-        assert_eq!(service_named(Channel::Release, Some("")), "ensemblr");
-        assert_eq!(
-            service_named(Channel::Release, Some("ensemblr-local")),
-            "ensemblr-local"
-        );
+    fn developer_secrets_stay_off_the_installed_keyring_service() {
+        let installed = Product {
+            channel: Channel::Release,
+            update_policy: UpdatePolicy::SelfUpdating,
+        };
+        let developer = Product::development();
+        assert_eq!(service_named(installed, None), Ok("ensemblr"));
+        assert_eq!(service_named(developer, None), Ok("ensemblr-local"));
+        assert_eq!(service_named(developer, Some("")), Ok("ensemblr-local"));
+        assert_eq!(service_named(developer, Some("scratch")), Ok("scratch"));
+        assert!(service_named(developer, Some("ENSEMBLR")).is_err());
     }
 
     #[test]

@@ -1,7 +1,7 @@
 //! `ensemblr-daemon`: `--version`, or the daemon. It detaches into its own
 //! session, logs to `places.log_file()` (or journald under systemd),
-//! refuses Concierge's places (and, when it runs the fake Harness or looks
-//! for no Harness, the installed app's too), registers its signals
+//! refuses Concierge's places (and in developer builds, the installed
+//! app's too), registers its signals
 //! before it listens, and shuts down on SIGTERM, SIGINT or a client's
 //! `Stop`.
 //!
@@ -20,8 +20,8 @@
 //! (`fake_from_env`), and refuses to start when the fake's other variables
 //! don't read. `ENSEMBLR_HARNESSES=0` keeps it from looking for
 //! Claude Code, Codex and Pi, for the tests that start this binary. Under
-//! the fake it keeps secrets in memory and reaches no Linear but the one
-//! `ENSEMBLR_FAKE_LINEAR` names, the bench's fake (phase 14).
+//! either test switch it keeps secrets in memory. The fake Harness reaches
+//! only the Linear endpoint in `ENSEMBLR_FAKE_LINEAR`, when set (phase 14).
 //!
 //! `ENSEMBLR_PORT_RANGE`, such as `50000-50999`, moves the ports new Workspaces get from 41000-41999; it
 //! refuses to start when the value doesn't read (ADR 0196).
@@ -37,10 +37,11 @@ use std::time::Duration;
 
 use ensemblr_core::paths::{Isolation, Places, PlacesError};
 use ensemblr_core::port::{self, InvalidRange};
-use ensemblr_core::product::Product;
+use ensemblr_core::product::{Product, keyring_service};
 use ensemblr_daemon::{
     Config, Daemon, FakeEnvError, IntegrationsConfig, StartError, StoreChoice, fake_from_env_for,
 };
+use ensemblr_protocol::places as local_places;
 use ensemblr_protocol::start::{StartRefusal, clear_refusal, write_refusal};
 use tokio::signal::unix::{SignalKind, signal};
 use tracing::level_filters::LevelFilter;
@@ -79,6 +80,8 @@ enum MainError {
     Start(#[from] StartError),
     #[error(transparent)]
     Fake(#[from] FakeEnvError),
+    #[error(transparent)]
+    Keyring(#[from] ensemblr_core::product::InstalledKeyring),
     #[error("{name} doesn't read")]
     PortRange {
         name: &'static str,
@@ -87,6 +90,8 @@ enum MainError {
     },
 }
 
+/// Validates the daemon's places and starts it in its own process group
+/// so it survives the client's terminal closing, or prints its version.
 fn main() -> ExitCode {
     let product = Product::built();
     if env::args_os()
@@ -95,27 +100,40 @@ fn main() -> ExitCode {
     {
         return print_version();
     }
-    // A client that starts the daemon leaves it in the client's process
-    // group; a session of its own keeps it running when the client's
-    // terminal goes. Under systemd, or in a shell's foreground, it leads a
-    // process group already and this fails, which is fine.
-    let detached = rustix::process::setsid().is_ok();
-    let places = match ensemblr_protocol::places::places() {
+    let places = match local_places::resolve() {
         Ok(places) => places,
         Err(error) => return places_failed(&error),
     };
-    init_logging(&places, product);
+    let config = base_config(places, product);
+    let places = &config.places;
+    let log = named_log(product);
+    let default_log = places.log_file();
     let refusal_file = places.refusal_file();
-    match run(places, detached, product) {
+    if let Err(error) = local_places::check(
+        places,
+        &config.isolation,
+        &[
+            log.as_deref().unwrap_or(&default_log),
+            &default_log,
+            &refusal_file,
+            &places.config_file(),
+            &places.database(),
+        ],
+    ) {
+        return places_failed(&error);
+    }
+    let detached = rustix::process::setsid().is_ok();
+    init_logging(log.as_deref(), &default_log, product);
+    match run(config, detached) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             tracing::error!(error = %describe(&error), "the daemon stopped");
             let Some(refusal) = refusal(&error) else {
                 return exit_code(&error);
             };
-            // launchd's daemon has no parent to read its exit status: the
-            // app reads the refusal from this file instead.
-            if let Err(error) = write_refusal(&refusal_file, refusal) {
+            if refusal != StartRefusal::ForbiddenPlace
+                && let Err(error) = write_refusal(&refusal_file, refusal)
+            {
                 tracing::warn!(%error, file = %refusal_file.display(), "couldn't write why the daemon stopped");
             }
             ExitCode::from(refusal.code())
@@ -123,11 +141,27 @@ fn main() -> ExitCode {
     }
 }
 
+/// Configures `places` for `product` before reading the Harness switches.
+fn base_config(places: Places, product: Product) -> Config {
+    let base = Config::new(places);
+    Config {
+        product,
+        isolation: if product.is_release_build() {
+            Isolation::Installed
+        } else {
+            base.isolation
+        },
+        ..base
+    }
+}
+
 /// The refusal that stopped the daemon, when a client can be told one.
 fn refusal(error: &MainError) -> Option<StartRefusal> {
     match error {
         MainError::Runtime(_) | MainError::Signals(_) => None,
-        MainError::Fake(_) | MainError::PortRange { .. } => Some(StartRefusal::Environment),
+        MainError::Fake(_) | MainError::Keyring(_) | MainError::PortRange { .. } => {
+            Some(StartRefusal::Environment)
+        }
         MainError::Start(start) => match start {
             StartError::Forbidden { .. } => Some(StartRefusal::ForbiddenPlace),
             StartError::InUse { .. } => None,
@@ -150,34 +184,36 @@ fn exit_code(error: &MainError) -> ExitCode {
     }
 }
 
-fn run(places: Places, detached: bool, product: Product) -> Result<(), MainError> {
+/// Runs `config` on a runtime, handling hangups only when `detached`.
+fn run(config: Config, detached: bool) -> Result<(), MainError> {
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()
         .map_err(MainError::Runtime)?;
-    let served = runtime.block_on(serve(places, detached, product));
-    // Dropping the runtime would wait for its blocking work however long it
-    // takes, a store write the disk holds up included.
+    let served = runtime.block_on(serve(config, detached));
     runtime.shutdown_timeout(EXIT_GRACE);
     served
 }
 
-async fn serve(places: Places, detached: bool, product: Product) -> Result<(), MainError> {
-    // Signals are set up before the socket, so no client can start
-    // anything that a signal would then leave running.
+/// Starts `base` with the requested Harnesses, then serves until stopped.
+/// Registers signals before opening the socket, including SIGHUP when `detached`.
+async fn serve(base: Config, detached: bool) -> Result<(), MainError> {
     let mut terminate = signal(SignalKind::terminate()).map_err(MainError::Signals)?;
     let mut interrupt = signal(SignalKind::interrupt()).map_err(MainError::Signals)?;
     if detached {
-        // tokio's handler replaces SIGHUP's default for the rest of the
-        // process, so a hangup no longer ends the daemon.
         drop(signal(SignalKind::hangup()).map_err(MainError::Signals)?);
     }
+    let product = base.product;
     let fake = fake_from_env_for(product.channel, |name| env::var_os(name))?;
     if fake.is_some() {
         tracing::info!("the fake Harness is on");
     }
-    let integrations = integrations(fake.is_some(), product);
     let environment = product.channel.spec().environment;
+    let harnesses = env::var_os(environment.harnesses).is_none_or(|value| value != "0");
+    let integrations = integrations(fake.is_some(), harnesses, product);
+    if integrations.secret_store == StoreChoice::Os {
+        keyring_service(product)?;
+    }
     let ports =
         port::ports_from(env::var_os(environment.port_range).as_deref()).map_err(|source| {
             MainError::PortRange {
@@ -192,22 +228,11 @@ async fn serve(places: Places, detached: bool, product: Product) -> Result<(), M
             "new Workspaces get ports in this range"
         );
     }
-    let refusal_file = places.refusal_file();
-    let base = Config::new(places);
-    let harnesses = env::var_os(environment.harnesses).is_none_or(|value| value != "0");
-    let isolation = if harnesses && fake.is_none() {
-        Isolation::Installed
-    } else {
-        base.isolation.clone()
-    };
+    let refusal_file = base.places.refusal_file();
     let config = Config {
-        product,
-        isolation,
         fake,
         harnesses,
         integrations,
-        // A launchd agent's PATH has neither Homebrew nor Nix: without
-        // them `gh` reads as missing on a Mac that has it.
         path: ensemblr_harness::with_install_directories(&base.path),
         ports,
         ..base
@@ -215,14 +240,11 @@ async fn serve(places: Places, detached: bool, product: Product) -> Result<(), M
     let daemon = match Daemon::start(config).await {
         Ok(daemon) => daemon,
         Err(StartError::InUse { socket }) => {
-            // Two clients started a daemon at once: the other one serves
-            // them both.
             tracing::info!(socket = %socket.display(), "another daemon is running; leaving it be");
             return Ok(());
         }
         Err(error) => return Err(error.into()),
     };
-    // This start is good: a refusal left by an earlier one no longer holds.
     if let Err(error) = clear_refusal(&refusal_file) {
         tracing::warn!(%error, file = %refusal_file.display(), "couldn't clear an old refusal");
     }
@@ -235,11 +257,18 @@ async fn serve(places: Places, detached: bool, product: Product) -> Result<(), M
     Ok(())
 }
 
-/// Where phase 14's services are: the real ones, but under the fake switch,
-/// where secrets stay in memory and Linear is the bench's fake or none.
-fn integrations(fake: bool, product: Product) -> IntegrationsConfig {
+/// The integrations for `product`, with in-memory secrets under the fake
+/// Harness or when real Harness discovery is disabled.
+fn integrations(fake: bool, harnesses: bool, product: Product) -> IntegrationsConfig {
     if !fake {
-        return IntegrationsConfig::production();
+        return if harnesses {
+            IntegrationsConfig::production()
+        } else {
+            IntegrationsConfig {
+                secret_store: StoreChoice::Memory,
+                ..IntegrationsConfig::production()
+            }
+        };
     }
     let environment = product.channel.spec().environment;
     let linear = env::var(environment.fake_linear).ok().map(|base| {
@@ -273,19 +302,18 @@ fn print_version() -> ExitCode {
 /// Says why the places couldn't be worked out, before there is a log.
 fn places_failed(error: &PlacesError) -> ExitCode {
     eprintln!("ensemblr-daemon: couldn't work out where to keep its state: {error}");
-    ExitCode::from(StartRefusal::Places.code())
+    let refusal = if matches!(error, PlacesError::Forbidden { .. }) {
+        StartRefusal::ForbiddenPlace
+    } else {
+        StartRefusal::Places
+    };
+    ExitCode::from(refusal.code())
 }
 
-/// Sets up logging: to the file [`LOG_FILE`] names, else the journal under
-/// systemd, else `places.log_file()`, with stderr when a file can't be
-/// opened.
-fn init_logging(places: &Places, product: Product) {
+/// Resolves the optional log-file override for `product` without opening it.
+fn named_log(product: Product) -> Option<PathBuf> {
     let environment = product.channel.spec().environment;
-    let filter = env::var(environment.log)
-        .ok()
-        .and_then(|targets| targets.parse::<Targets>().ok())
-        .unwrap_or_else(|| Targets::new().with_default(LevelFilter::INFO));
-    let named = env::var_os(environment.log_file).and_then(|value| {
+    env::var_os(environment.log_file).and_then(|value| {
         let path = log_file_path(&value, env::var_os("HOME").as_deref().map(Path::new));
         if path.is_none() {
             eprintln!(
@@ -294,19 +322,27 @@ fn init_logging(places: &Places, product: Product) {
             );
         }
         path
-    });
-    // systemd sets JOURNAL_STREAM for a unit whose output goes to the
-    // journal; write structured entries there instead of plain lines.
+    })
+}
+
+/// Logs to `named` if set, else journald or `default`, with stderr as a fallback.
+fn init_logging(named: Option<&Path>, default: &Path, product: Product) {
+    let environment = product.channel.spec().environment;
+    let filter = env::var(environment.log)
+        .ok()
+        .and_then(|targets| targets.parse::<Targets>().ok())
+        .unwrap_or_else(|| Targets::new().with_default(LevelFilter::INFO));
     if named.is_none() && env::var_os("JOURNAL_STREAM").is_some() {
         match tracing_journald::layer() {
             Ok(journald) => {
                 tracing_subscriber::registry()
                     .with(
                         journald
-                            .with_syslog_identifier(format!(
-                                "{}-daemon",
-                                product.channel.spec().service_name
-                            ))
+                            .with_syslog_identifier(if product.is_release_build() {
+                                "ensemblr-daemon".to_owned()
+                            } else {
+                                "ensemblr-local-daemon".to_owned()
+                            })
                             .with_filter(filter),
                     )
                     .init();
@@ -315,8 +351,8 @@ fn init_logging(places: &Places, product: Product) {
             Err(error) => eprintln!("couldn't reach the journal: {error}"),
         }
     }
-    let file = named.unwrap_or_else(|| places.log_file());
-    if let Err(error) = append_output_to(&file) {
+    let file = named.unwrap_or(default);
+    if let Err(error) = append_output_to(file) {
         eprintln!(
             "couldn't open {}, logging to stderr: {error}",
             file.display()
@@ -327,14 +363,13 @@ fn init_logging(places: &Places, product: Product) {
         .init();
 }
 
-/// The file [`LOG_FILE`] names: an absolute path, or one that starts with
-/// `~/`, under `home`.
+/// The file `ENSEMBLR_LOG_FILE` names: an absolute path, or one that starts with
+/// `~/`, under `home`. A bare `~` names no file.
 fn log_file_path(value: &OsStr, home: Option<&Path>) -> Option<PathBuf> {
     let path = Path::new(value);
     let Ok(rest) = path.strip_prefix("~") else {
         return path.is_absolute().then(|| path.to_path_buf());
     };
-    // `~` alone names no file.
     if rest.as_os_str().is_empty() {
         return None;
     }
@@ -369,8 +404,52 @@ fn describe(error: &dyn std::error::Error) -> String {
 mod tests {
     use std::path::{Path, PathBuf};
 
-    use super::log_file_path;
+    use ensemblr_core::paths::{Env, Isolation, resolve, resolve_for};
+    use ensemblr_core::product::Product;
+    use ensemblr_daemon::StoreChoice;
+    use ensemblr_protocol::places::platform;
 
+    use super::{base_config, integrations, log_file_path};
+
+    /// Real Harness discovery leaves the developer daemon in scratch places.
+    #[test]
+    fn a_developer_daemon_uses_scratch_places_with_real_harnesses() {
+        let product = Product::development();
+        let env = Env {
+            home: Some("/home/tester".into()),
+            xdg_runtime_dir: Some("/run/user/123".into()),
+            ..Env::default()
+        };
+        let installed = resolve(&env, platform(), product.channel).unwrap();
+        let places = resolve_for(&env, platform(), product).unwrap();
+        let config = base_config(places, product);
+        assert!(config.harnesses);
+        assert!(matches!(config.isolation, Isolation::Scratch { .. }));
+        assert_ne!(config.places.root, installed.root);
+        assert_ne!(config.places.config_dir, installed.config_dir);
+        assert_ne!(config.places.data_dir, installed.data_dir);
+        assert_ne!(config.places.socket, installed.socket);
+    }
+
+    /// Either test switch keeps secrets off the OS keyring.
+    #[test]
+    fn test_daemons_keep_secrets_in_memory() {
+        let developer = Product::development();
+        assert_eq!(
+            integrations(false, false, developer).secret_store,
+            StoreChoice::Memory
+        );
+        assert_eq!(
+            integrations(true, true, developer).secret_store,
+            StoreChoice::Memory
+        );
+        assert_eq!(
+            integrations(false, true, developer).secret_store,
+            StoreChoice::Os
+        );
+    }
+
+    /// Accepts absolute paths and expands paths under the home directory.
     #[test]
     fn the_log_file_is_absolute_or_under_the_home_folder() {
         let home = Some(Path::new("/home/me"));

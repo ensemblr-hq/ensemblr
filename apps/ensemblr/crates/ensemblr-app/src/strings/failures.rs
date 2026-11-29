@@ -30,7 +30,9 @@ pub(crate) fn of(error: &ClientError) -> String {
         | ClientError::Unexpected => tr("failures-lost-daemon").to_owned(),
         ClientError::Unroutable(_) => tr("failures-unroutable").to_owned(),
         ClientError::Incompatible { .. } => tr("failures-incompatible").to_owned(),
-        ClientError::Spawn { .. }
+        ClientError::LocalPlaces(_)
+        | ClientError::LocalKeyring(_)
+        | ClientError::Spawn { .. }
         | ClientError::Launchd { .. }
         | ClientError::DaemonFailed { .. }
         | ClientError::DaemonRefused { .. }

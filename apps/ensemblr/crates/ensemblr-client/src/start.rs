@@ -19,7 +19,8 @@ use std::time::{Duration, SystemTime};
 
 use ensemblr_core::env::{is_inherited_ensemblr, is_ours};
 use ensemblr_core::paths::{Isolation, Places, forbidden};
-use ensemblr_core::product::Product;
+use ensemblr_core::product::{Product, keyring_service};
+use ensemblr_protocol::places as local_places;
 use ensemblr_protocol::start::{StartRefusal, read_refusal};
 use tokio::process::{Child, Command};
 use tokio::time::{Instant, sleep};
@@ -39,12 +40,16 @@ const START_PATIENCE: Duration = Duration::from_secs(10);
 const START_RETRY: Duration = Duration::from_millis(20);
 
 /// The daemon's program: `ensemblr-daemon` beside this process's own
-/// executable, else `ensemblr-daemon` on `PATH`.
+/// executable. Only release builds fall back to `ensemblr-daemon` on `PATH`.
 #[must_use]
 pub fn daemon_program() -> PathBuf {
-    std::env::current_exe()
+    let sibling = std::env::current_exe()
         .ok()
-        .map(|exe| exe.with_file_name(DAEMON))
+        .map(|exe| exe.with_file_name(DAEMON));
+    if !Product::built().is_release_build() {
+        return sibling.unwrap_or_else(|| PathBuf::from(".").join(DAEMON));
+    }
+    sibling
         .filter(|program| program.is_file())
         .unwrap_or_else(|| PathBuf::from(DAEMON))
 }
@@ -52,6 +57,10 @@ pub fn daemon_program() -> PathBuf {
 /// Connects to the daemon at `places.socket`, starting `daemon` first when
 /// nothing is there to answer. The daemon is told `places` through its
 /// `ENSEMBLR_*` variables, so it listens where this client looks.
+///
+/// A daemon that exits successfully lost the socket race. A launchd
+/// daemon reports a refusal through its refusal file. If launchd holds
+/// back a repeatedly failing daemon, its last refusal explains the timeout.
 ///
 /// # Errors
 ///
@@ -63,6 +72,13 @@ pub async fn connect_or_start(
     name: &str,
     daemon: &Path,
 ) -> Result<Client, ClientError> {
+    if !Product::built().is_release_build() {
+        local_places::check(
+            places,
+            &local_places::scratch(),
+            &[&places.log_file(), &places.refusal_file()],
+        )?;
+    }
     match Client::connect(&places.socket, name).await {
         Err(ClientError::Unreachable { source, .. }) if is_absent(&source) => {}
         connected => return connected,
@@ -81,19 +97,13 @@ pub async fn connect_or_start(
             Err(ClientError::Unreachable { source, .. }) if is_absent(&source) => {}
             connected => return connected,
         }
-        // Exiting 0 is losing the race to another daemon, which will
-        // answer; anything else is a daemon that can't run.
         if let Some(status) = started.failed() {
             return Err(refused(status.0));
         }
-        // A daemon launchd started can't hand its status here; it leaves
-        // its refusal in a file, written since this start was asked for.
         if let Some(refusal) = read_refusal(&places.refusal_file(), Some(asked)) {
             return Err(refused(Some(refusal.code().into())));
         }
         if Instant::now() >= deadline {
-            // launchd may hold back a daemon that keeps refusing, so the
-            // last refusal still says more than a timeout does.
             if let Some(refusal) = read_refusal(&places.refusal_file(), None) {
                 return Err(refused(Some(refusal.code().into())));
             }
@@ -126,14 +136,11 @@ fn stopped(status: Option<i32>, places: &Places, home: Option<&Path>) -> ClientE
 }
 
 /// The place under `places` that a daemon refused to start on: one Concierge
-/// owns, else, for a daemon that runs the fake Harness or no Harness, one
-/// the installed app owns. The refusal carries no [`Isolation`], so both are
-/// tried, the weaker first.
+/// owns, or one the installed app owns in a scratch run. The refusal
+/// carries no [`Isolation`], so both are tried, the weaker first.
 fn forbidden_place(places: &Places, home: &Path) -> Option<PathBuf> {
-    forbidden(places, home, &Isolation::Installed).or_else(|| {
-        let runtime_dir = std::env::var_os("XDG_RUNTIME_DIR");
-        forbidden(places, home, &Isolation::scratch(runtime_dir.as_ref()))
-    })
+    forbidden(places, home, &Isolation::Installed)
+        .or_else(|| forbidden(places, home, &local_places::scratch()))
 }
 
 /// How this client asked the daemon to start.
@@ -221,7 +228,9 @@ fn launchd_compatible(places: &Places, daemon: &Path) -> bool {
     ) && ensemblr_desktop::login::main_app::from_bundle(product.channel.spec().app_id)
 }
 
-/// Pure half of [`launchd_compatible`], also exercised on Linux.
+/// Checks whether `places` and `daemon` match the installed bundle's
+/// defaults, using the process and login homes and the build's `product`.
+/// Runtime overrides require direct spawning.
 #[cfg(any(target_os = "macos", test))]
 fn matches_launchd_defaults(
     places: &Places,
@@ -232,7 +241,11 @@ fn matches_launchd_defaults(
     product: Product,
     overridden: bool,
 ) -> bool {
-    if overridden || daemon != bundled_daemon || process_home != login_home {
+    if !product.is_release_build()
+        || overridden
+        || daemon != bundled_daemon
+        || process_home != login_home
+    {
         return false;
     }
     let Some(home) = process_home else {
@@ -255,8 +268,9 @@ fn is_absent(error: &io::Error) -> bool {
     )
 }
 
-/// Starts `daemon`, detached from this process's standard streams. The
-/// child isn't waited for; tokio reaps it if it exits first.
+/// Starts `daemon` with `places` and detached standard streams. It cannot
+/// inherit the parent's journald stream or use its installed keyring service
+/// in a developer build. Tokio reaps the child if it exits first.
 fn spawn(places: &Places, daemon: &Path) -> Result<Child, ClientError> {
     let product = Product::built();
     let variables = product.channel.spec().environment;
@@ -266,8 +280,10 @@ fn spawn(places: &Places, daemon: &Path) -> Result<Child, ClientError> {
             command.env_remove(name);
         }
     }
+    if !product.is_release_build() {
+        command.env(variables.keyring_service, keyring_service(product)?);
+    }
     command
-        // Its standard error isn't the journal, whatever this process's is.
         .env_remove("JOURNAL_STREAM")
         .env(variables.root, &places.root)
         .env(variables.config_dir, &places.config_dir)
@@ -342,6 +358,7 @@ mod tests {
         );
     }
 
+    /// Installed defaults may use launchd only for the bundled daemon.
     #[test]
     fn launchd_is_only_for_the_bundled_daemon_at_channel_defaults() {
         let home = Path::new("/Users/tester");
@@ -350,7 +367,7 @@ mod tests {
             let channel = Channel::Release;
             let product = Product {
                 channel,
-                update_policy: UpdatePolicy::Developer,
+                update_policy: UpdatePolicy::SelfUpdating,
             };
             let defaults = resolve(
                 &Env {

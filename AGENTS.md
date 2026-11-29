@@ -147,9 +147,9 @@ matter:
 | `just release-check` | From Linux: checks that HEAD could be released, the Mac's signing and notarization for both apps included, and builds nothing. |
 | `just daemon-start` | Builds the daemon and `concierge-sandbox-init` and (re)starts this checkout's debug build as a systemd user unit on Linux, or a launchd agent on macOS. `daemon-stop` and `daemon-logs` go with it; on macOS `daemon-stop` also removes the agent, so it doesn't start at the next login. |
 | `just concierge …` | Runs the `concierge` CLI against the running daemon, e.g. `just concierge chat "hello"`. |
-| `just ensemblr …` | Runs the `ensemblr` CLI, which starts Ensemblr's daemon when no socket answers, e.g. `just ensemblr project list`. A local build never reaches the installed app: the recipe puts every place under `target/local/` with `ENSEMBLR_DIRS` and gives the keyring the service name `ensemblr-local` with `ENSEMBLR_KEYRING_SERVICE` (ADR 0218). |
-| `just ensemblr-daemon-start` | Linux: builds Ensemblr's daemon and (re)starts this checkout's debug build as the systemd user unit `ensemblr-local-daemon.service`, in `target/local/` with the keyring service `ensemblr-local`; `ensemblr-daemon-stop` stops it. There is no local launchd agent: on macOS an unbundled build starts its daemon itself. |
-| `just ensemblr-app` | Builds and runs Ensemblr's GPUI app in `target/local/` with the keyring service `ensemblr-local`, so it talks to this checkout's daemon and never to the installed one. `just app` runs Concierge's. |
+| `just ensemblr …` | Runs the `ensemblr` CLI, which starts Ensemblr's daemon when no socket answers, e.g. `just ensemblr project list`. Local builds use scratch places outside `~/Ensemblr` and the `ensemblr-local` keyring service (ADR 0218). |
+| `just ensemblr-daemon-start` | Linux: builds Ensemblr's daemon and (re)starts this checkout's debug build as the systemd user unit `ensemblr-local-daemon.service`; `ensemblr-daemon-stop` stops it. There is no local launchd agent: on macOS an unbundled build starts its daemon itself. |
+| `just ensemblr-app` | Builds and runs Ensemblr's GPUI app and its daemon with the checkout's scratch places. `just app` runs Concierge's. |
 | `just ensemblr-test-live-claude` | Ensemblr's daemon against the installed, logged-in `claude`: a Session answers, resumes after a restart, asks in Approval required, is refused in Read only, and branches. Uses the real API on your account; CI never runs it. |
 | `just ensemblr-test-live-codex` | The same against the installed, signed-in `codex`. Uses your ChatGPT account; CI never runs it. |
 | `just ensemblr-test-live-pi` | The same against the installed `pi`, without the branch; `ENSEMBLR_LIVE_PI_MODEL` names the `<provider>/<id>`. Uses that provider's account; CI never runs it. |
@@ -162,10 +162,10 @@ matter:
 | `just server-image` | Builds the Sync server's Docker image, `concierge-server:dev`, the way the `server-v<version>` workflow does. |
 | `just server-test` | Linux: the NixOS module's VM test. Needs KVM; signs up over SMTP, signs a second Machine in, runs the admin commands. `check` and CI never run it. |
 
-A local build of Ensemblr runs in `target/local/` and uses the keyring service
-`ensemblr-local` (`ENSEMBLR_KEYRING_SERVICE` overrides the default `ensemblr`),
-so it never touches the installed app's socket, root, config, data or keyring
-(ADR 0218). Ensemblr has one id, `dev.ensemblr.app`, and no Dev channel.
+A local build of Ensemblr uses checkout-specific scratch places outside
+`~/Ensemblr` and the `ensemblr-local` keyring service (ADR 0218).
+Developer builds protect the installed app's places and keyring service.
+Ensemblr has one id, `dev.ensemblr.app`.
 
 `.ensemblr/settings.toml` wires these into Ensemblr: `just setup` runs in
 every new workspace, and the run scripts are `check` (the default), `test`,

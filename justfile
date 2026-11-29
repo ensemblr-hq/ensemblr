@@ -388,36 +388,25 @@ daemon-logs:
 
 # --- Ensemblr's daemon and CLI (phase 4) ------------------------------------
 
-# Starts the daemon when no socket answers. A local build never reaches the
-# installed app: ENSEMBLR_DIRS puts the root, config, data and socket under
-# target/local, and ENSEMBLR_KEYRING_SERVICE gives it a keyring service of its
-# own (ADR 0218).
-# Talk to Ensemblr's daemon: `just ensemblr project list`.
+# Talk to this checkout's daemon: `just ensemblr project list`.
 [positional-arguments]
 ensemblr *args:
-    mkdir -p "{{ justfile_directory() }}/target/local"
-    ENSEMBLR_DIRS="{{ justfile_directory() }}/target/local" ENSEMBLR_KEYRING_SERVICE=ensemblr-local \
-        cargo run --quiet -p ensemblr-cli -- "$@"
+    cargo build --quiet -p ensemblr-daemon --bin ensemblr-daemon
+    cargo run --quiet -p ensemblr-cli -- "$@"
 
-# The same places and keyring service as `just ensemblr`, so the app talks to
-# this checkout's daemon and never to the installed one.
-# Build and start Ensemblr's app.
+# Build and start Ensemblr's app with this checkout's daemon.
 ensemblr-app:
-    mkdir -p "{{ justfile_directory() }}/target/local"
-    ENSEMBLR_DIRS="{{ justfile_directory() }}/target/local" ENSEMBLR_KEYRING_SERVICE=ensemblr-local \
-        cargo run -p ensemblr-app
+    cargo build -p ensemblr-daemon --bin ensemblr-daemon
+    cargo run -p ensemblr-app
 
-# Runs this checkout's debug build in target/local with the keyring service
-# ensemblr-local; `journalctl --user --unit ensemblr-local-daemon.service`
-# follows it. There is no local launchd agent: on macOS an unbundled build
-# starts its daemon itself (`just ensemblr`, `just ensemblr-app`).
+# The local unit uses the developer build's scratch places (ADR 0218).
+# On macOS the unbundled app and CLI start the daemon themselves.
 # Build Ensemblr's daemon and (re)start it as a systemd user unit.
 [linux]
 ensemblr-daemon-start:
     cargo build -p ensemblr-daemon -p ensemblr-cli --bins
-    mkdir -p "{{ justfile_directory() }}/target/local" "{{ config_directory() }}/systemd/user"
+    mkdir -p "{{ config_directory() }}/systemd/user"
     sed -e "s|@daemon@|{{ justfile_directory() }}/target/debug/ensemblr-daemon|" \
-        -e "s|@local@|{{ justfile_directory() }}/target/local|" \
         apps/ensemblr/crates/ensemblr-daemon/systemd/ensemblr-local-daemon.service \
         > "{{ config_directory() }}/systemd/user/ensemblr-local-daemon.service"
     systemctl --user daemon-reload
@@ -594,7 +583,7 @@ mac-ui-capture:
     out={{ mac_dir }}/target/mac-ui-capture
     rm -rf "$out" && mkdir -p "$out/root"
     bin={{ mac_dir }}/target/release
-    clean="env -u ENSEMBLR_CONTROL_URL -u ENSEMBLR_CONTROL_TOKEN ENSEMBLR_DIRS=$out/root ENSEMBLR_KEYRING_SERVICE=ensemblr-local"
+    clean="env -u ENSEMBLR_CONTROL_URL -u ENSEMBLR_CONTROL_TOKEN -u ENSEMBLR_ROOT -u ENSEMBLR_CONFIG_DIR -u ENSEMBLR_DATA_DIR -u ENSEMBLR_SOCKET ENSEMBLR_DIRS=$out/root ENSEMBLR_KEYRING_SERVICE=ensemblr-local"
     launchctl asuser "$(id -u)" $clean "$bin/ensemblr-daemon" >"$out/daemon.log" 2>&1 &
     sleep 2
     launchctl asuser "$(id -u)" $clean "$bin/ensemblr-app" >"$out/app.log" 2>&1 &

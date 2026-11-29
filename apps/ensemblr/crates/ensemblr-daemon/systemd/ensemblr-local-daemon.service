@@ -1,8 +1,5 @@
-# The unit of a local build of Ensemblr's daemon, never the installed app's
-# (that is ensemblr-daemon.service). @daemon@ is the daemon's binary and
-# @local@ the directory every place lives in: `just ensemblr-daemon-start`
-# fills them with this checkout's debug build and its target/local, and
-# installs the unit into ~/.config/systemd/user.
+# The developer daemon uses its scratch defaults. `just ensemblr-daemon-start`
+# replaces @daemon@ with this checkout's binary and installs this unit.
 #
 # Without the unit, a client starts the daemon itself when it finds no
 # socket. Under it the daemon logs to the journal:
@@ -14,8 +11,7 @@ Description=Ensemblr local daemon
 [Service]
 Type=simple
 ExecStart=@daemon@
-Environment=ENSEMBLR_DIRS=@local@
-Environment=ENSEMBLR_KEYRING_SERVICE=ensemblr-local
+UnsetEnvironment=ENSEMBLR_DIRS ENSEMBLR_ROOT ENSEMBLR_CONFIG_DIR ENSEMBLR_DATA_DIR ENSEMBLR_SOCKET ENSEMBLR_LOG_FILE ENSEMBLR_KEYRING_SERVICE TMPDIR
 # SIGTERM goes to the daemon alone, which stops the scripts it started
 # itself; whatever is left after TimeoutStopSec gets SIGKILL.
 KillMode=mixed

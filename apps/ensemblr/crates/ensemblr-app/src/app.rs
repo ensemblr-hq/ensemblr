@@ -159,9 +159,16 @@ struct Ensemblr {
 impl Global for Ensemblr {}
 
 /// Runs the app until the user quits, or hands this launch to the app
-/// already running.
+/// already running. Finder or the Dock can reopen the Main window.
+/// On exit, releases the single-instance lock before dropping the runtime
+/// and any outstanding daemon requests.
 pub(crate) fn run() -> ExitCode {
-    init_logging(Product::built());
+    let product = Product::built();
+    if let Err(error) = ensemblr_core::product::keyring_service(product) {
+        eprintln!("ensemblr-app: {error}");
+        return ExitCode::FAILURE;
+    }
+    init_logging(product);
     let launch = match Launch::parse(std::env::args().skip(1)) {
         Ok(launch) => launch,
         Err(refusal) => {
@@ -217,14 +224,11 @@ pub(crate) fn run() -> ExitCode {
     let application = gpui::application()
         .with_assets(ensemblr_ui::assets::Assets)
         .with_quit_mode(QuitMode::Explicit);
-    // A click on the Dock icon, or opening the app again from Finder.
     application.on_reopen(|cx| {
         show_main(cx);
     });
     application.run(move |cx| start(&io, &places, &launch, activations, cx));
-    // Gives up the socket and the lock before the runtime stops.
     drop(listening);
-    // Requests still waiting on the daemon are dropped, not waited for.
     runtime.shutdown_background();
     ExitCode::SUCCESS
 }

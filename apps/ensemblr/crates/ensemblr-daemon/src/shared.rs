@@ -110,8 +110,8 @@ impl Shared {
 /// Why the daemon couldn't start.
 #[derive(Debug, thiserror::Error)]
 pub enum StartError {
-    /// One of its places is Ensemblr 0.2's or Concierge's (ADR 0106).
-    #[error("{} belongs to Ensemblr 0.2 or Concierge", path.display())]
+    /// An installed app owns one of the daemon's places (ADR 0218).
+    #[error("protected place: {}", path.display())]
     Forbidden {
         /// The place.
         path: PathBuf,

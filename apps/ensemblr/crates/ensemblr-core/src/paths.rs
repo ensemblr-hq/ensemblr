@@ -4,17 +4,18 @@
 //!
 //! The product owns one set of defaults and exact environment variables
 //! (ADR 0218). [`forbidden`] refuses Concierge's places to every run, and the
-//! installed app's own defaults to a test or a bench ([`Isolation`]).
+//! installed app's own defaults to scratch runs ([`Isolation`]).
 //!
-//! Pure: the caller reads the environment into an [`Env`] and says which
-//! [`Platform`] it is on.
+//! Path resolution takes the environment as an [`Env`] and the
+//! [`Platform`] whose defaults apply.
 
 use std::ffi::OsString;
 use std::path::{Component, Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
+use sha2::{Digest as _, Sha256};
 
-use crate::product::Channel;
+use crate::product::{Channel, Product};
 use crate::root::ManagedDir;
 
 /// Moves every place under one directory, for tests and `just bench`.
@@ -62,6 +63,10 @@ pub struct Env {
     pub xdg_config_home: Option<OsString>,
     /// `XDG_DATA_HOME`.
     pub xdg_data_home: Option<OsString>,
+    /// `XDG_STATE_HOME`.
+    pub xdg_state_home: Option<OsString>,
+    /// `TMPDIR`.
+    pub tmpdir: Option<OsString>,
     /// `XDG_RUNTIME_DIR`.
     pub xdg_runtime_dir: Option<OsString>,
     /// [`DIRS`].
@@ -85,6 +90,8 @@ impl Env {
             home: lookup("HOME"),
             xdg_config_home: lookup("XDG_CONFIG_HOME"),
             xdg_data_home: lookup("XDG_DATA_HOME"),
+            xdg_state_home: lookup("XDG_STATE_HOME"),
+            tmpdir: lookup("TMPDIR"),
             xdg_runtime_dir: lookup("XDG_RUNTIME_DIR").or_else(runtime_dir_fallback),
             dirs: lookup(environment.dirs),
             root: lookup(environment.root),
@@ -102,12 +109,20 @@ impl Env {
 #[cfg(target_os = "linux")]
 fn runtime_dir_fallback() -> Option<OsString> {
     use std::os::unix::fs::MetadataExt as _;
-    let uid = std::fs::metadata("/proc/self").ok()?.uid();
-    let dir = PathBuf::from(format!("/run/user/{uid}"));
+    let (uid, dir) = runtime_dir_for_user()?;
     let meta = std::fs::metadata(&dir).ok()?;
     (meta.is_dir() && meta.uid() == uid).then(|| dir.into_os_string())
 }
 
+/// The current Linux user's conventional runtime directory, even before it exists.
+#[cfg(target_os = "linux")]
+fn runtime_dir_for_user() -> Option<(u32, PathBuf)> {
+    use std::os::unix::fs::MetadataExt as _;
+    let uid = std::fs::metadata("/proc/self").ok()?.uid();
+    Some((uid, PathBuf::from(format!("/run/user/{uid}"))))
+}
+
+/// Other platforms have no Linux runtime directory fallback.
 #[cfg(not(target_os = "linux"))]
 const fn runtime_dir_fallback() -> Option<OsString> {
     None
@@ -248,6 +263,12 @@ pub enum PlacesError {
         /// The variable.
         variable: &'static str,
     },
+    /// A scratch process tried to use an installed app's place.
+    #[error("protected place: {}", path.display())]
+    Forbidden {
+        /// The refused place.
+        path: PathBuf,
+    },
     /// A variable a default needs isn't set, such as `HOME`, or
     /// `XDG_RUNTIME_DIR` for the socket on Linux.
     #[error("{variable} is not set")]
@@ -276,33 +297,69 @@ pub enum PlacesError {
 /// [`PlacesError::Relative`] for a relative path, [`PlacesError::Unset`]
 /// for a missing variable a default needs.
 pub fn resolve(env: &Env, platform: Platform, channel: Channel) -> Result<Places, PlacesError> {
+    resolve_with(env, platform, channel, None)
+}
+
+/// The places for `product`, using checkout-specific defaults for a developer build.
+///
+/// # Errors
+///
+/// As [`resolve`].
+pub fn resolve_for(env: &Env, platform: Platform, product: Product) -> Result<Places, PlacesError> {
+    let checkout = (!product.is_release_build()).then(checkout_hash);
+    resolve_with(env, platform, product.channel, checkout.as_deref())
+}
+
+/// A short hash of the Cargo workspace root, four levels above the crate.
+fn checkout_hash() -> String {
+    let manifest_dir = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let root = manifest_dir.ancestors().nth(4).unwrap_or(manifest_dir);
+    let digest = format!("{:x}", Sha256::digest(root.as_os_str().as_encoded_bytes()));
+    digest[..12].to_owned()
+}
+
+/// Resolves the four places from `env`, using developer defaults when `checkout` names a checkout hash.
+fn resolve_with(
+    env: &Env,
+    platform: Platform,
+    channel: Channel,
+    checkout: Option<&str>,
+) -> Result<Places, PlacesError> {
     let spec = channel.spec();
     let variables = spec.environment;
+    let developer_dir = |name: &str| -> Option<Result<PathBuf, PlacesError>> {
+        checkout.map(|hash| developer_state(env, platform).map(|state| state.join(hash).join(name)))
+    };
     let under = own(env.dirs.as_ref(), variables.dirs)?.map(|dir| Places::under(&dir));
     let under = under.as_ref();
     let root = place(
         env.root.as_ref(),
         variables.root,
         under.map(|p| &p.root),
-        || Ok(home(env)?.join(spec.root_dir)),
+        || developer_dir("root").unwrap_or_else(|| Ok(home(env)?.join(spec.root_dir))),
     )?;
     let config_dir = place(
         env.config_dir.as_ref(),
         variables.config_dir,
         under.map(|p| &p.config_dir),
-        || default_config_dir(env, platform, channel),
+        || developer_dir("config").unwrap_or_else(|| default_config_dir(env, platform, channel)),
     )?;
     let data_dir = place(
         env.data_dir.as_ref(),
         variables.data_dir,
         under.map(|p| &p.data_dir),
-        || default_data_dir(env, platform, channel),
+        || developer_dir("data").unwrap_or_else(|| default_data_dir(env, platform, channel)),
     )?;
     let socket = place(
         env.socket.as_ref(),
         variables.socket,
         under.map(|p| &p.socket),
-        || default_socket(env, platform, channel, &data_dir),
+        || match checkout {
+            Some(hash) => Ok(xdg(env.tmpdir.as_ref())
+                .unwrap_or_else(|| PathBuf::from("/tmp"))
+                .join(format!("ensemblr-local-{hash}/daemon.sock"))),
+            None => default_socket(env, platform, channel, &data_dir),
+        },
     )?;
     Ok(Places {
         root,
@@ -312,6 +369,17 @@ pub fn resolve(env: &Env, platform: Platform, channel: Channel) -> Result<Places
     })
 }
 
+/// The base directory for developer state on `platform`, from `env`.
+fn developer_state(env: &Env, platform: Platform) -> Result<PathBuf, PlacesError> {
+    match platform {
+        Platform::Linux => {
+            Ok(xdg_or(env, env.xdg_state_home.as_ref(), ".local/state")?.join("ensemblr-local"))
+        }
+        Platform::Macos => Ok(home(env)?.join("Library/Caches/dev.ensemblr.app.local")),
+    }
+}
+
+/// The installed config directory for `channel` on `platform`, from `env`.
 fn default_config_dir(
     env: &Env,
     platform: Platform,
@@ -401,35 +469,35 @@ fn xdg(value: Option<&OsString>) -> Option<PathBuf> {
     value.map(PathBuf::from).filter(|path| path.is_absolute())
 }
 
-/// How strictly the daemon guards the places it may start on (ADR 0218).
-/// Ensemblr has one set of default places, the installed app's, so a build
-/// that is not the installed app must stay off them.
+/// Which installed apps' places a process must stay off (ADR 0218).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Isolation {
-    /// The installed app, or a local build in a scratch root of its own:
-    /// refuses only Concierge's places. Its own defaults are what it is
-    /// for.
+    /// Protects Concierge's places.
     Installed,
-    /// A test, `just bench`, or any daemon that runs the fake Harness or looks
-    /// for no real one: also refuses the installed app's default places, so
-    /// such a run can never reach the user's real root, config, data or
-    /// daemon socket. It is the daemon configuration's default, so a test
-    /// that forgets its temporary directories fails; only the production
-    /// entry point asks for [`Isolation::Installed`].
+    /// Also protects the installed Ensemblr places. Used by developer builds,
+    /// tests and the bench.
     Scratch {
-        /// `XDG_RUNTIME_DIR`, which holds the installed daemon's socket on
-        /// Linux.
+        /// The installed Linux config directory's base.
+        config_home: Option<PathBuf>,
+        /// The installed Linux data directory's base.
+        data_home: Option<PathBuf>,
+        /// The installed Linux socket's runtime directory.
         runtime_dir: Option<PathBuf>,
     },
 }
 
 impl Isolation {
-    /// [`Isolation::Scratch`] for a process whose `XDG_RUNTIME_DIR` is
-    /// `runtime_dir`, when it is an absolute path.
+    /// Scratch isolation for the installed places described by `env`.
     #[must_use]
-    pub fn scratch(runtime_dir: Option<&OsString>) -> Self {
+    pub fn scratch(env: &Env) -> Self {
+        let runtime_dir = xdg(env.xdg_runtime_dir.as_ref());
+        #[cfg(target_os = "linux")]
+        let runtime_dir = runtime_dir.or_else(|| runtime_dir_for_user().map(|(_, dir)| dir));
+
         Self::Scratch {
-            runtime_dir: xdg(runtime_dir),
+            config_home: xdg(env.xdg_config_home.as_ref()),
+            data_home: xdg(env.xdg_data_home.as_ref()),
+            runtime_dir,
         }
     }
 }
@@ -459,33 +527,56 @@ pub fn forbidden_resolved(
     isolation: &Isolation,
     mut resolve: impl FnMut(&Path) -> PathBuf,
 ) -> Option<PathBuf> {
+    forbidden_paths(
+        [
+            &places.root,
+            &places.config_dir,
+            &places.data_dir,
+            &places.socket,
+        ]
+        .into_iter()
+        .map(PathBuf::as_path),
+        home,
+        isolation,
+        &mut resolve,
+    )
+}
+
+/// The first candidate under a protected namespace, with `resolve` applied
+/// to candidates and protected paths. Returns the candidate's written path.
+#[must_use]
+pub fn forbidden_paths<'a>(
+    candidates: impl IntoIterator<Item = &'a Path>,
+    home: &Path,
+    isolation: &Isolation,
+    mut resolve: impl FnMut(&Path) -> PathBuf,
+) -> Option<PathBuf> {
     let forbidden: Vec<_> = protected(home, isolation)
         .iter()
         .map(|dir| resolve(dir))
         .collect();
-    [
-        &places.root,
-        &places.config_dir,
-        &places.data_dir,
-        &places.socket,
-    ]
-    .into_iter()
-    .find(|place| {
-        let place = resolve(place);
-        forbidden.iter().any(|dir| is_within(&place, dir))
-    })
-    .cloned()
+    candidates
+        .into_iter()
+        .find(|path| {
+            let path = resolve(path);
+            forbidden.iter().any(|dir| is_within(&path, dir))
+        })
+        .map(Path::to_owned)
 }
 
 /// The namespaces `isolation` protects, by their written names under `home`.
 fn protected(home: &Path, isolation: &Isolation) -> Vec<PathBuf> {
-    let home = lexical(home);
     let mut protected = vec![
         home.join(".config/concierge"),
         home.join(".local/share/concierge"),
         home.join("Library/Application Support/Concierge"),
     ];
-    if let Isolation::Scratch { runtime_dir } = isolation {
+    if let Isolation::Scratch {
+        config_home,
+        data_home,
+        runtime_dir,
+    } = isolation
+    {
         let spec = Channel::Release.spec();
         protected.extend([
             home.join(spec.root_dir),
@@ -495,9 +586,10 @@ fn protected(home: &Path, isolation: &Isolation) -> Vec<PathBuf> {
                 .join(spec.mac_support_dir),
         ]);
         protected.extend(
-            runtime_dir
-                .iter()
-                .map(|dir| lexical(dir).join(spec.xdg_dir)),
+            [config_home, data_home, runtime_dir]
+                .into_iter()
+                .flatten()
+                .map(|dir| dir.join(spec.xdg_dir)),
         );
     }
     protected
@@ -505,7 +597,8 @@ fn protected(home: &Path, isolation: &Isolation) -> Vec<PathBuf> {
 
 /// `path` with `.` and `..` resolved by name, without asking the file
 /// system.
-pub(crate) fn lexical(path: &Path) -> PathBuf {
+#[must_use]
+pub fn lexical(path: &Path) -> PathBuf {
     path.components()
         .fold(PathBuf::new(), |mut resolved, component| {
             match component {
@@ -555,8 +648,53 @@ mod tests {
 
     const LINUX: &[(&str, &str)] = &[("HOME", "/h"), ("XDG_RUNTIME_DIR", "/run/user/1000")];
 
+    /// Scratch protection with a fixed Linux runtime directory for these fixtures.
     fn scratch(runtime_dir: Option<&str>) -> Isolation {
-        Isolation::scratch(runtime_dir.map(OsString::from).as_ref())
+        Isolation::scratch(&Env {
+            xdg_runtime_dir: runtime_dir.map(OsString::from),
+            ..Env::default()
+        })
+    }
+
+    /// Scratch places protect the installed Linux socket even without XDG_RUNTIME_DIR.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn scratch_protects_the_linux_runtime_fallback() {
+        use std::os::unix::fs::MetadataExt as _;
+
+        let env = env(&[("HOME", "/h")]);
+        let uid = std::fs::metadata("/proc/self").unwrap().uid();
+        let socket = PathBuf::from(format!("/run/user/{uid}/ensemblr/daemon.sock"));
+        let places = Places {
+            socket: socket.clone(),
+            ..Places::under(Path::new("/scratch"))
+        };
+        assert_eq!(
+            forbidden(&places, Path::new("/h"), &Isolation::scratch(&env)),
+            Some(socket)
+        );
+    }
+
+    /// An installed app's custom XDG config, data and runtime dirs stay protected.
+    #[test]
+    fn scratch_protects_custom_xdg_places() {
+        let env = env(&[
+            ("HOME", "/h"),
+            ("XDG_CONFIG_HOME", "/config"),
+            ("XDG_DATA_HOME", "/data"),
+            ("XDG_RUNTIME_DIR", "/runtime"),
+        ]);
+        let installed = resolve(&env, Platform::Linux, Channel::Release).unwrap();
+        for path in [installed.config_dir, installed.data_dir, installed.socket] {
+            let places = Places {
+                socket: path.clone(),
+                ..Places::under(Path::new("/scratch"))
+            };
+            assert_eq!(
+                forbidden(&places, Path::new("/h"), &Isolation::scratch(&env)),
+                Some(path)
+            );
+        }
     }
 
     #[test]

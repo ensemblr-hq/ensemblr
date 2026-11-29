@@ -103,11 +103,11 @@ pub fn workspace_env(vars: &WorkspaceVars<'_>) -> Vec<(&'static str, OsString)> 
     env
 }
 
-/// Every variable [`workspace_env`] and `ENSEMBLR_ROOT_WORKTREE` give a
-/// Workspace's processes. No override of
+/// Reserved variables given to Workspaces, control clients and SSH's askpass.
+/// No override of
 /// [`crate::product::ProductEnvironment`] shares a name with one.
 #[must_use]
-pub const fn workspace_variables() -> [&'static str; 6] {
+pub const fn workspace_variables() -> [&'static str; 9] {
     [
         WORKSPACE_NAME,
         WORKSPACE_PATH,
@@ -115,6 +115,9 @@ pub const fn workspace_variables() -> [&'static str; 6] {
         ROOT_WORKTREE,
         DEFAULT_BRANCH,
         PORT,
+        "ENSEMBLR_CONTROL_URL",
+        "ENSEMBLR_CONTROL_TOKEN",
+        "ENSEMBLR_ASKPASS",
     ]
 }
 

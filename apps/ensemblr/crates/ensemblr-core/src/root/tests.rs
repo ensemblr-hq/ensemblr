@@ -23,8 +23,13 @@ fn judged(listing: &RootListing) -> RootVerdict {
     verdict(listing, Path::new(HOME), &Isolation::Installed)
 }
 
+/// Judges a listing under the scratch policy.
 fn judged_in_a_scratch_run(listing: &RootListing) -> RootVerdict {
-    verdict(listing, Path::new(HOME), &Isolation::scratch(None))
+    verdict(
+        listing,
+        Path::new(HOME),
+        &Isolation::scratch(&Env::default()),
+    )
 }
 
 fn refused(problem: RootProblem) -> RootVerdict {

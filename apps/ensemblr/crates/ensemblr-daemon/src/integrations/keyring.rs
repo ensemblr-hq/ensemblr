@@ -91,8 +91,8 @@ impl Cache {
 /// How the store opens, again after it didn't.
 #[derive(Debug, Clone)]
 enum Opener {
-    /// The OS keyring, for a Product channel's service.
-    Os(&'static str),
+    /// The OS keyring for the given build.
+    Os(Product),
     /// The weaker file store the user accepted.
     Weak,
     /// Each attempt takes the next of these, `None` never answering, as
@@ -106,9 +106,14 @@ enum Opener {
 type Script = Arc<Mutex<std::collections::VecDeque<Option<Result<Store, StoreError>>>>>;
 
 impl Opener {
+    /// Opens the configured store, using `weak_dir` for the file store.
     async fn open(&self, weak_dir: &Path) -> Result<Store, StoreError> {
         match self {
-            Self::Os(service) => Store::open(service).await,
+            Self::Os(product) => {
+                let service = ensemblr_core::product::keyring_service(*product)
+                    .map_err(|_| StoreError::Denied)?;
+                Store::open(service).await
+            }
             Self::Weak => Store::open_weak(weak_dir).await,
             #[cfg(test)]
             Self::Scripted(attempts) => {
@@ -168,7 +173,7 @@ impl Keyring {
             if accepted_weak(&config.places.database()) {
                 Opener::Weak
             } else {
-                Opener::Os(service(config.product))
+                Opener::Os(config.product)
             }
         });
         Self::with(config.places.data_dir.join(WEAK_DIR), opener)
@@ -538,10 +543,6 @@ impl Keyring {
     pub(crate) fn replace_for_tests(&self, store: Store) {
         self.inner.settle(Ok(store));
     }
-}
-
-fn service(product: Product) -> &'static str {
-    ensemblr_core::product::keyring_service(product.channel)
 }
 
 impl Inner {

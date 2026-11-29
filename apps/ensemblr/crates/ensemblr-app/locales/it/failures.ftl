@@ -38,7 +38,7 @@ failures-folder-not-a-folder = Il percorso non è una cartella.
 failures-folder-denied = Ensemblr non può leggere questa cartella.
 
 # Why the one-time move from Ensemblr 0.2 was refused.
-failures-cutover-wrong-channel = La migrazione da Ensemblr 0.2 richiede una build del canale Release.
+failures-cutover-wrong-channel = Solo una versione ufficiale installata può acquisire gli spazi di lavoro di Ensemblr 0.2.
 failures-cutover-unsupported-platform = Questo sistema operativo non supporta la migrazione da Ensemblr 0.2.
 failures-cutover-legacy-running = Chiudi Ensemblr 0.2 e ferma il suo demone, poi verifica di nuovo.
 failures-cutover-stale-plan = I file di Ensemblr 0.2 sono cambiati dopo la verifica. Controllali di nuovo prima della migrazione.

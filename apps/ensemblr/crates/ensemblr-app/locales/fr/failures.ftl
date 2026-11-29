@@ -38,7 +38,7 @@ failures-folder-not-a-folder = Ce n'est pas un dossier.
 failures-folder-denied = Ensemblr ne peut pas lire ce dossier.
 
 # Why the one-time move from Ensemblr 0.2 was refused.
-failures-cutover-wrong-channel = Seule une version Release peut migrer une installation d'Ensemblr 0.2.
+failures-cutover-wrong-channel = Seule une version officielle installée peut reprendre les espaces de travail d’Ensemblr 0.2.
 failures-cutover-unsupported-platform = Ce système d'exploitation ne peut pas migrer une installation d'Ensemblr 0.2.
 failures-cutover-legacy-running = Quittez Ensemblr 0.2 et arrêtez son daemon, puis vérifiez à nouveau.
 failures-cutover-stale-plan = Les fichiers d'Ensemblr 0.2 ont changé après la revue. Vérifiez-les à nouveau avant de lancer la bascule.

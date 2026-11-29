@@ -27,8 +27,7 @@ pub struct Config {
     /// Which places it refuses to start on (ADR 0218): [`Isolation::Scratch`]
     /// in [`Config::new`], so a test or a bench that forgets its temporary
     /// directories fails instead of reaching the installed app's;
-    /// `main.rs` asks for [`Isolation::Installed`] only when the daemon runs
-    /// the user's own Harnesses.
+    /// `main.rs` asks for [`Isolation::Installed`] only in release builds.
     pub isolation: Isolation,
     /// The `PATH` every child gets: this process's, to which the daemon's
     /// binary appends where installers, Nix and Homebrew put programs
@@ -170,7 +169,7 @@ impl Config {
         Self {
             product: Product::development(),
             places,
-            isolation: Isolation::scratch(std::env::var_os("XDG_RUNTIME_DIR").as_ref()),
+            isolation: ensemblr_protocol::places::scratch(),
             path: std::env::var_os("PATH").unwrap_or_default(),
             git: PathBuf::from("git"),
             gh: PathBuf::from("gh"),

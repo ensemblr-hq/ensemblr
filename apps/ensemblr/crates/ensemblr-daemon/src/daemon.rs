@@ -39,20 +39,6 @@ const CLOSE_GRACE: Duration = Duration::from_secs(10);
 /// the daemon is still there to say what it lost.
 const STORE_GRACE: Duration = Duration::from_secs(15);
 
-/// Resolves every existing ancestor, then puts a not-yet-created suffix
-/// back. This catches a symlinked parent before the daemon creates files
-/// through it without requiring the final path to exist already.
-pub(crate) fn physical(path: &Path) -> std::path::PathBuf {
-    let Some(existing) = path.ancestors().find(|ancestor| ancestor.exists()) else {
-        return path.to_owned();
-    };
-    let Ok(real) = fs::canonicalize(existing) else {
-        return path.to_owned();
-    };
-    path.strip_prefix(existing)
-        .map_or_else(|_| path.to_owned(), |suffix| real.join(suffix))
-}
-
 /// A forbidden place by its written name or by the existing filesystem
 /// objects that name resolves through.
 pub(crate) fn forbidden_places(
@@ -61,7 +47,7 @@ pub(crate) fn forbidden_places(
     isolation: &Isolation,
 ) -> Option<std::path::PathBuf> {
     paths::forbidden(places, home, isolation)
-        .or_else(|| paths::forbidden_resolved(places, home, isolation, physical))
+        .or_else(|| paths::forbidden_resolved(places, home, isolation, places::physical))
 }
 
 /// A running daemon.

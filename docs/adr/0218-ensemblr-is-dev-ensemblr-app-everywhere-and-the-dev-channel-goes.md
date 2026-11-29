@@ -1,6 +1,6 @@
 # Ensemblr is dev.ensemblr.app everywhere, and the Dev channel goes
 
-Amends ADR 0106, ADR 0127, ADR 0181 and ADR 0216.
+Amends ADR 0106, ADR 0127, ADR 0181, ADR 0196 and ADR 0216.
 
 ADR 0216 gave Ensemblr's Release channel the id `dev.ensemblr.ensemblr` and its Dev channel `dev.ensemblr.ensemblr-next`. Ensemblr 0.2, the Electron app, shipped as `dev.ensemblr.app`, signed by the Developer ID team MSU5X4VMMP. Its updater installs a new bundle only when that bundle meets the running app's designated requirement, which names both the bundle id and the team (ADR 0220). An Ensemblr under any other id can't arrive through it.
 
@@ -10,9 +10,9 @@ The Dev channel (ADR 0106, ADR 0127) kept a build of the new app away from `~/En
 
 **Ensemblr's one id is `dev.ensemblr.app`.** It replaces `dev.ensemblr.ensemblr` everywhere ADR 0216 put it: the Mac bundle id, the Linux app id (the Wayland app id, the X11 WM class, the desktop entry and its icons), the D-Bus names, and the launchd and systemd labels built from it. Concierge keeps `dev.ensemblr.concierge`.
 
-**The Dev channel goes.** No build uses `dev.ensemblr.ensemblr-next`, `~/Ensemblr-next`, the XDG name `ensemblr-next` or the `ENSEMBLR_NEXT_` prefix again. Every build has Release's names: `~/Ensemblr`, the XDG name `ensemblr`, `~/Library/Application Support/Ensemblr`, the `ENSEMBLR_` prefix and the keyring service `ensemblr`. `ENSEMBLR_BUILD_CHANNEL` accepts only `release`.
+**The Dev channel goes.** No build uses `dev.ensemblr.ensemblr-next`, `~/Ensemblr-next`, the XDG name `ensemblr-next` or the `ENSEMBLR_NEXT_` prefix again. Installed builds keep these defaults: `~/Ensemblr`, the XDG name `ensemblr`, `~/Library/Application Support/Ensemblr`, the `ENSEMBLR_` prefix and the keyring service `ensemblr`. `ENSEMBLR_BUILD_CHANNEL` accepts only `release`.
 
-**A local build never updates itself and runs in a scratch root.** A build made without the release scripts' compile-time marker still reports `UpdatePolicy::Developer`, as ADR 0127 has it. `just app`, `just ensemblr` and `just ensemblr-daemon-start` point every place at `target/local/` through the overrides (`ENSEMBLR_DIRS`, `ENSEMBLR_ROOT`, `ENSEMBLR_CONFIG_DIR`, `ENSEMBLR_DATA_DIR`, `ENSEMBLR_SOCKET`) and give the keyring a service name of their own, so a local build never reaches the installed app's daemon, workspaces or secrets. Tests and `just bench` keep their temporary directories through the same overrides, and a test that would touch a default place still fails.
+**A local build never updates itself and uses a scratch root outside `~/Ensemblr`.** Without the compile-time release marker, `UpdatePolicy::Developer` applies (ADR 0127). Root, config and data are under `~/Library/Caches/dev.ensemblr.app.local/<checkout-hash>/` on macOS and `${XDG_STATE_HOME:-~/.local/state}/ensemblr-local/<checkout-hash>/` on Linux. The socket is at `${TMPDIR:-/tmp}/ensemblr-local-<checkout-hash>/daemon.sock`, and the keyring service is `ensemblr-local`. Nix dev shells use `/tmp` when their `TMPDIR` is a per-run build directory, so separate shell runs share one daemon. The local recipes use these defaults. Developer overrides may choose other scratch places or keyring services. The installed app's places and keyring service are protected. Tests and `just bench` use temporary places and keep secrets in memory.
 
 **Inherited `ENSEMBLR_*` variables still mean nothing to the daemon.** It keeps removing them from every child process before it adds the Workspace variables the child needs (ADR 0106, ADR 0127). With one prefix left, no override shares a name with a Workspace variable (`ENSEMBLR_ROOT_PATH`, `ENSEMBLR_WORKSPACE_PATH`, `ENSEMBLR_PORT`, `ENSEMBLR_CONTROL_URL`, `ENSEMBLR_CONTROL_TOKEN` and the rest), and the daemon never exports an override.
 
