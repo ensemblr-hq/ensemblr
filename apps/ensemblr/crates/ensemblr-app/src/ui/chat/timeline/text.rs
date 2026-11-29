@@ -48,6 +48,12 @@ pub(super) fn drawing(timeline: WeakEntity<SessionTimeline>) -> DrawText {
     )
 }
 
+/// One text of the timeline as an element.
+///
+/// `timeline` is the Session's, `id` the row, `part` which text of it and
+/// `text` its source. Returns the text's view. A prompt with a link is a
+/// paragraph, not a code block, so it takes the bubble's ink
+/// (`ensemblr_ui::markdown::verbatim`).
 fn draw(
     timeline: &Entity<SessionTimeline>,
     id: &Id,
@@ -95,8 +101,6 @@ fn draw(
     let view = match part {
         TextPart::Prompt => view
             .style(verbatim_style(cx))
-            // A prompt with a link is a paragraph, not a code block: it takes
-            // the bubble's ink (`ensemblr_ui::markdown::verbatim`).
             .text_color(cx.theme().secondary_foreground)
             .when_some(chipped.map(|(_, plugin)| plugin), TextView::plugin),
         TextPart::Answer | TextPart::Report => view.plugin(timeline.read(cx).answers_at(

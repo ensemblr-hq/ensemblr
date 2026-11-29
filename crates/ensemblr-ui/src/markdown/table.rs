@@ -20,6 +20,7 @@
 mod measure;
 mod parse;
 
+use super::path_chips::PathChips;
 use crate::tooltip::Tipped as _;
 use gpui::{
     AnyElement, App, Div, Entity, HitboxBehavior, MouseButton, MouseMoveEvent, Point,
@@ -73,13 +74,16 @@ pub(super) enum Surface {
 
 /// The Markdown extensions that parse tables into `Table`s and draw them on
 /// `surface`.
-pub(super) fn extensions(surface: Surface) -> MarkdownExtensions {
+///
+/// `paths` is the answer's chip plugin, if it has one: each cell draws its
+/// confirmed paths as chips too, since a cell is a `TextView` of its own.
+pub(super) fn extensions(surface: Surface, paths: Option<PathChips>) -> MarkdownExtensions {
     MarkdownExtensions::default()
         .block_parser(parse::table)
         .block_renderer(
             NAME,
             move |node: &MarkdownNode, window: &mut Window, cx: &mut App| {
-                render(node, surface, window, cx)
+                render(node, (surface, paths.as_ref()), window, cx)
             },
         )
 }
@@ -118,8 +122,14 @@ impl TableState {
     }
 }
 
-/// Draws the table `node` holds on `surface`.
-fn render(node: &MarkdownNode, surface: Surface, window: &mut Window, cx: &mut App) -> AnyElement {
+/// Draws the table `node` holds on `surface`, its cells' paths drawn by
+/// `paths` when given.
+fn render(
+    node: &MarkdownNode,
+    (surface, paths): (Surface, Option<&PathChips>),
+    window: &mut Window,
+    cx: &mut App,
+) -> AnyElement {
     let Some(table) = node.data::<Table>() else {
         return node.as_text().to_owned().into_any_element();
     };
@@ -152,7 +162,7 @@ fn render(node: &MarkdownNode, surface: Surface, window: &mut Window, cx: &mut A
         // A table that fits again shows its first column.
         scroll.set_offset(Point::default());
     }
-    let rows = rows(table, &layout, state.read(cx).armed, cx);
+    let rows = rows(table, &layout, (state.read(cx).armed, paths), cx);
     let frame = frame(&state, &layout, rows, &scroll, key, surface, cx);
     let leaving = state.clone();
     // "Copy table" floats above the box's top right while the pointer is
@@ -348,16 +358,36 @@ fn needs(
 
 /// The Markdown extensions of a cell: a picture in it is its words, as in
 /// the answer around the table, so none loads outside the resolver.
-fn cell_extensions() -> MarkdownExtensions {
-    // Built once: a `TextView` parses again for extensions it hasn't seen.
+///
+/// `paths` is the chip plugin of the answer around the table, if any, already
+/// keyed to this cell. Without it the extensions are built once, since a
+/// `TextView` parses again for extensions it hasn't seen; with it they follow
+/// its parser revision.
+fn cell_extensions(paths: Option<PathChips>) -> MarkdownExtensions {
     static CELL: std::sync::LazyLock<MarkdownExtensions> =
         std::sync::LazyLock::new(|| super::rich::guard(MarkdownExtensions::default()));
-    CELL.clone()
+    match paths {
+        Some(paths) => {
+            let revision = paths.revision();
+            super::rich::guard(
+                MarkdownExtensions::default()
+                    .plugin(paths)
+                    .parser_revision(revision),
+            )
+        }
+        None => CELL.clone(),
+    }
 }
 
 /// The rows of `table`, the header first, its columns `layout` wide, the
-/// cells' text selectable when they are `armed`.
-fn rows(table: &Table, layout: &ColumnWidths, armed: bool, cx: &App) -> Vec<AnyElement> {
+/// cells' text selectable when they are `armed`, their paths drawn by
+/// `paths` when given. `(armed, paths)` is that pair.
+fn rows(
+    table: &Table,
+    layout: &ColumnWidths,
+    (armed, paths): (bool, Option<&PathChips>),
+    cx: &App,
+) -> Vec<AnyElement> {
     let theme = cx.theme();
     let columns = layout.widths.len();
     let count = table.rows.len();
@@ -394,7 +424,9 @@ fn rows(table: &Table, layout: &ColumnWidths, armed: bool, cx: &App) -> Vec<AnyE
                     .child(
                         TextView::markdown(("table-cell", row * columns + column), markdown)
                             .selectable(armed)
-                            .markdown_extensions(cell_extensions())
+                            .markdown_extensions(cell_extensions(
+                                paths.map(|paths| paths.in_cell(row, column)),
+                            ))
                             .on_link_click(super::open_address),
                     )
             });

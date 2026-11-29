@@ -54,8 +54,9 @@ const CHART: &str = "Cold start across the last six builds, in milliseconds:\n\n
 The drop at #415 is the lazy font load.";
 
 /// An answer citing two files of the worktree, a type and a command in
-/// code: the first two are chips, the others stay code.
-const CITED: &str = "The guard is in `apps/x/src/lib.rs` and its caller at `src/a.rs:40`. It returns a `Vec<T>`; run `cargo test` to check it.";
+/// code: the first two are chips, the others stay code. A second paragraph
+/// wraps with chips on consecutive lines.
+const CITED: &str = "The guard is in `apps/x/src/lib.rs` and its caller at `src/a.rs:40`. It returns a `Vec<T>`; run `cargo test` to check it.\n\nA wider sweep touches `src/a.rs:40`, `apps/x/src/lib.rs`, `src/a.rs:40`, `apps/x/src/lib.rs`, `src/a.rs:40` and `apps/x/src/lib.rs` in turn, so chips sit on consecutive lines of one wrapped paragraph.";
 
 /// The code spans of [`CITED`] the daemon confirms, and where each is.
 const CONFIRMED: [(&str, &str); 2] = [

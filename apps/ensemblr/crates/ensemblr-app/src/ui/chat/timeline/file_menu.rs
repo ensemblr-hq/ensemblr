@@ -23,7 +23,7 @@ use gpui_component::{Icon, IconName};
 use super::{TimelineView, open_tab, row};
 use crate::state::chat::timeline::SessionTimeline;
 use crate::state::review::ReviewState;
-use crate::strings::chat::timeline as words;
+use crate::strings::chat::file_menu as words;
 use crate::ui::chat::attachment::is_remote;
 use crate::ui::main_window::MainWindow;
 
@@ -82,13 +82,14 @@ pub(super) fn tool_items(changed: bool, reach: Reach) -> Vec<Item> {
 ///
 /// `svg` says the shown picture is an SVG, which the system's viewer is not
 /// offered, and `reach` where the file is. Returns Open in Tab, Open in
-/// Image Viewer unless `svg` or remote, Show in Folder where it can show,
-/// and Copy Path.
+/// Image Viewer unless `svg` or remote, a line, Show in Folder where it can
+/// show, and Copy Path.
 pub(super) fn picture_items(svg: bool, reach: Reach) -> Vec<Item> {
     let mut items = vec![Item::OpenInTab];
     if !svg && !reach.remote {
         items.push(Item::OpenInImageViewer);
     }
+    items.push(Item::Separator);
     if reach.can_reveal() {
         items.push(Item::ShowInFolder);
     }
@@ -133,6 +134,8 @@ struct Target {
     workspace: WorkspaceId,
     /// The Workspace's worktree, once its detail came.
     root: Option<PathBuf>,
+    /// The Session's own root: its Child worktree's, else the Workspace's.
+    own_root: Option<PathBuf>,
     /// The agent's file, anchored as the link opens it.
     anchored: PathBuf,
     /// The agent's file, as the call names it.
@@ -164,11 +167,13 @@ fn call_of(view: &WeakEntity<TimelineView>, id: &Id, cx: &App) -> Option<Call> {
 
 /// Where the menu of row `id` finds its file.
 ///
-/// `timeline` is the Session's, `view` its view. Returns `None` while the
-/// Workspace, its worktree or the call is not known.
+/// `timeline` is the Session's, `view` its view and `shown` the path the
+/// element was drawn from. A streaming line is not in the built lines yet, so
+/// its file is `shown` and it has no line: the menu is never empty for a line
+/// that shows a file. Returns `None` while the Workspace is not known.
 fn target_of(
     timeline: &Entity<SessionTimeline>,
-    view: &WeakEntity<TimelineView>,
+    (view, shown): (&WeakEntity<TimelineView>, &Path),
     id: &Id,
     cx: &App,
 ) -> Option<Target> {
@@ -176,9 +181,13 @@ fn target_of(
     let workspace = row::workspace(read, cx)?;
     let root = row::root(read, cx);
     let child = row::child_root(read, cx);
-    let call = call_of(view, id, cx)?;
-    let anchored = match &root {
-        Some(root) => open_tab::tool_path(&call.file, child.as_deref().unwrap_or(root)),
+    let call = call_of(view, id, cx).unwrap_or_else(|| Call {
+        file: shown.to_path_buf(),
+        line: None,
+    });
+    let own_root = child.or_else(|| root.clone());
+    let anchored = match &own_root {
+        Some(own) => open_tab::tool_path(&call.file, own),
         None => call.file.clone(),
     };
     let app = row::app(cx)?;
@@ -189,6 +198,7 @@ fn target_of(
     Some(Target {
         workspace,
         root,
+        own_root,
         anchored,
         file: call.file,
         line: call.line,
@@ -238,12 +248,15 @@ pub(super) fn wrap(
         shown.to_path_buf(),
     );
     div()
-        .id(SharedString::from(format!("file-menu-{}", id.key)))
+        .id(SharedString::from(format!(
+            "file-menu-{}-{place:?}",
+            id.key
+        )))
         .flex_none()
         .max_w_full()
         .child(element)
         .context_menu(move |menu, window, cx| {
-            let Some(target) = target_of(&timeline, &view, &id, cx) else {
+            let Some(target) = target_of(&timeline, (&view, &shown), &id, cx) else {
                 return menu;
             };
             let items = match place {
@@ -299,7 +312,7 @@ fn row_of(
     let anchored = target.anchored.clone();
     let copied = copied_path(
         &target.anchored,
-        target.root.as_deref().unwrap_or(Path::new("")),
+        target.own_root.as_deref().unwrap_or(Path::new("")),
     );
     let shown = shown.to_path_buf();
     let row = match item {
@@ -396,7 +409,7 @@ mod tests {
         };
         assert_eq!(
             picture_items(false, remote),
-            vec![Item::OpenInTab, Item::CopyPath]
+            vec![Item::OpenInTab, Item::Separator, Item::CopyPath]
         );
     }
 
@@ -408,6 +421,7 @@ mod tests {
             vec![
                 Item::OpenInTab,
                 Item::OpenInImageViewer,
+                Item::Separator,
                 Item::ShowInFolder,
                 Item::CopyPath
             ]

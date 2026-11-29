@@ -39,6 +39,10 @@ struct Drawn {
 }
 
 impl Render for Drawn {
+    /// Draws the answer.
+    ///
+    /// The inputs are the window and context, unused. Returns the answer's
+    /// Markdown view.
     fn render(&mut self, _: &mut Window, _: &mut Context<'_, Self>) -> impl IntoElement {
         let answers = Answers::answer(Shown::DEFAULT);
         let answers = match &self.paths {
@@ -115,6 +119,25 @@ fn a_confirmed_inline_path_draws_as_a_chip(cx: &mut TestAppContext) {
     let paths = confirmed(&[("src/a.rs:40", "/work/src/a.rs")]);
     let (_, cx) = open(markdown, Some((paths, 1)), no_open(), cx);
     assert!(cx.debug_bounds(chip(4)).is_some());
+}
+
+#[gpui::test]
+fn a_confirmed_path_in_a_table_cell_draws_as_a_chip(cx: &mut TestAppContext) {
+    let markdown = "| File | Note |\n| --- | --- |\n| `src/a.rs:40` | `cargo test` |";
+    let paths = confirmed(&[("src/a.rs:40", "/work/src/a.rs")]);
+    let (_, cx) = open(markdown, Some((paths, 1)), no_open(), cx);
+    assert!(
+        cx.debug_bounds(Box::leak(
+            format!("inline-chip-{KEY}-cell-1-0-0").into_boxed_str()
+        ))
+        .is_some()
+    );
+    assert!(
+        cx.debug_bounds(Box::leak(
+            format!("inline-chip-{KEY}-cell-1-1-0").into_boxed_str()
+        ))
+        .is_none()
+    );
 }
 
 #[gpui::test]

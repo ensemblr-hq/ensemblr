@@ -251,7 +251,8 @@ impl TextViewPlugin for Titled {
 pub(crate) fn tables() -> MarkdownExtensions {
     // Built once: a `TextView` parses its text again whenever it is given
     // extensions it hasn't seen, and each new set counts as unseen.
-    static TABLES: LazyLock<MarkdownExtensions> = LazyLock::new(|| table::extensions(Surface::Box));
+    static TABLES: LazyLock<MarkdownExtensions> =
+        LazyLock::new(|| table::extensions(Surface::Box, None));
     TABLES.clone()
 }
 
@@ -262,7 +263,7 @@ pub fn pane_tables() -> MarkdownExtensions {
     // Guarded as an answer is: a picture in the pane loads only through a
     // resolver, and a pane has none.
     static TABLES: LazyLock<MarkdownExtensions> =
-        LazyLock::new(|| rich::guard(table::extensions(Surface::Pane)));
+        LazyLock::new(|| rich::guard(table::extensions(Surface::Pane, None)));
     TABLES.clone()
 }
 

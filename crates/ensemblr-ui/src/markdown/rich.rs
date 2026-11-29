@@ -127,7 +127,7 @@ impl Answers {
     /// The Markdown extensions this answer draws with.
     fn extensions(&self) -> MarkdownExtensions {
         let resolver = self.media.clone().unwrap_or_else(|| Arc::new(NoMedia));
-        let base = table::extensions(self.surface);
+        let base = table::extensions(self.surface, self.paths.clone());
         let (base, revision) = match &self.paths {
             Some(paths) => (base.plugin(paths.clone()), paths.revision()),
             None => (base, 0),

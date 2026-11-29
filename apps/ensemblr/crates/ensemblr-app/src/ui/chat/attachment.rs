@@ -94,6 +94,11 @@ pub(crate) fn preview_of(workspace: WorkspaceId, path: &Path) -> Option<Preview>
 
 /// Does what a click on the chip of `kind` at `path` of `workspace` does,
 /// in `window`.
+///
+/// `app` is the app state, `(workspace, kind)` the chip's Workspace and kind,
+/// `path` its target, `window` the window to act in and `cx` the app. A
+/// folder of another Machine can't be shown in this one's file manager, so a
+/// Reveal there toasts an error instead.
 pub(crate) fn click(
     app: &Entity<AppState>,
     (workspace, kind): (WorkspaceId, AttachmentKind),
@@ -104,7 +109,6 @@ pub(crate) fn click(
     match ChipClick::of(kind) {
         ChipClick::Preview => open(workspace, path, window, cx),
         ChipClick::Reveal => {
-            // A folder of another Machine can't be shown in this one's file manager.
             if is_remote(app.read(cx), workspace) {
                 crate::state::toast::error(window, crate::strings::folders::REVEAL_REMOTE, cx);
             } else if let Some(folder) = absolute(app, workspace, path, cx) {

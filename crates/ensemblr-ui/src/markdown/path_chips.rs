@@ -67,6 +67,15 @@ impl PathChips {
         }
     }
 
+    /// These chips for the cell at `row` and `column` of a table: the same
+    /// files, keyed apart, since every cell's source starts at 0.
+    pub(super) fn in_cell(&self, row: usize, column: usize) -> Self {
+        Self {
+            key: SharedString::from(format!("{}-cell-{row}-{column}", self.key)),
+            ..self.clone()
+        }
+    }
+
     /// The part of an answer's parser revision these chips decide.
     pub(super) fn revision(&self) -> u64 {
         self.generation << 40
@@ -74,6 +83,9 @@ impl PathChips {
 }
 
 impl std::fmt::Debug for PathChips {
+    /// Writes the plugin's key and its parts for a debug print.
+    ///
+    /// `f` is the formatter. Returns its result.
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("PathChips")
             .field("key", &self.key)
@@ -96,10 +108,18 @@ fn label(cited: &Cited) -> String {
 }
 
 impl MarkdownPlugin for PathChips {
+    /// The plugin's node name.
+    ///
+    /// Returns [`NAME`].
     fn name(&self) -> &str {
         NAME
     }
 
+    /// Claims an inline code span the host confirmed as a file.
+    ///
+    /// `node` is the Markdown node and the second input the parse context,
+    /// unused. Returns the path-chip node, or `None` for any other node or an
+    /// unconfirmed span.
     fn parse(&self, node: &Node, _: &MarkdownParseContext<'_>) -> Option<MarkdownNode> {
         let Node::InlineCode(code) = node else {
             return None;
@@ -111,6 +131,11 @@ impl MarkdownPlugin for PathChips {
         Some(MarkdownNode::new(NAME, cited).text(written.to_owned()))
     }
 
+    /// Draws a path-chip node as a compact inline chip.
+    ///
+    /// `node` is the path-chip node, `context` the text it sits in, `window`
+    /// and `cx` shape its text. Returns the chip, or `None` when `node` holds
+    /// no cited file.
     fn render_inline(
         &self,
         node: &MarkdownNode,
@@ -130,6 +155,7 @@ impl MarkdownPlugin for PathChips {
             text: &text,
             aria: Some(words::open_file_in_tab(&cited.path.to_string_lossy())),
             probe: Some("answer-path-chip"),
+            compact: true,
         };
         let open = self.open.clone();
         let (path, line) = (cited.path.clone(), cited.line);

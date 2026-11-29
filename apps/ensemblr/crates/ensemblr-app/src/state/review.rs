@@ -380,10 +380,16 @@ impl ReviewState {
         self.chats.insert(workspace, session);
     }
 
-    /// The preview tab in front of the chat, none while a chat tab is:
-    /// phase 8's tab strip sets it. Notifies only when it changed.
+    /// Records the front `preview`, discards reveals for other tabs, and notifies `cx` on a change.
     pub(crate) fn set_front(&mut self, preview: Option<Preview>, cx: &mut Context<'_, Self>) {
         if self.front != preview {
+            if self
+                .reveal
+                .as_ref()
+                .is_some_and(|(target, _)| Some(target) != preview.as_ref())
+            {
+                self.reveal = None;
+            }
             self.front = preview;
             cx.notify();
         }
@@ -713,9 +719,31 @@ mod tests {
     use ensemblr_core::review::DiffSource;
     use ensemblr_core::review::anchor::Side;
 
-    use super::{Preview, still_kept};
+    use gpui::{AppContext as _, TestAppContext};
+
+    use super::{Preview, ReviewState, still_kept};
     use crate::model::workspaces::Store;
     use crate::model::workspaces::testing::{workspace, workspace_id};
+
+    /// Checks that leaving a preview discards its reveal before a document can consume it.
+    #[gpui::test]
+    fn changing_the_front_preview_clears_an_unconsumed_reveal(cx: &mut TestAppContext) {
+        let app = cx.new(|_| crate::state::app::AppState::offline());
+        let review = cx.new(|cx| ReviewState::new(app, cx));
+        let preview = Preview::File {
+            workspace: workspace_id(1),
+            file: FileRef::External {
+                path: "/example.rs".into(),
+            },
+        };
+        review.update(cx, |review, cx| {
+            review.open_at(preview.clone(), 2, cx);
+            review.set_front(Some(preview.clone()), cx);
+            assert!(review.has_reveal(&preview));
+            review.set_front(None, cx);
+            assert_eq!(review.take_reveal(&preview), None);
+        });
+    }
 
     #[test]
     fn review_state_is_kept_only_for_live_or_shown_workspaces() {
