@@ -9,7 +9,6 @@ mod scan;
 
 use std::sync::Arc;
 
-use ensemblr_core::product::Channel;
 #[cfg(target_os = "linux")]
 use ensemblr_protocol::CutoverResponse;
 use ensemblr_protocol::{CutoverFailure, CutoverRequest, Failure, Response};
@@ -22,7 +21,7 @@ pub(crate) async fn handle(
     shared: &Arc<Shared>,
     request: CutoverRequest,
 ) -> Result<Response, Failure> {
-    if shared.config.product.channel != Channel::Release {
+    if !shared.config.product.is_release_build() {
         return Err(Failure::Cutover(CutoverFailure::WrongChannel {
             channel: shared.config.product.channel,
         }));
@@ -60,7 +59,7 @@ pub(crate) fn handle(
     shared: &Arc<Shared>,
     _request: CutoverRequest,
 ) -> std::future::Ready<Result<Response, Failure>> {
-    let failure = if shared.config.product.channel == Channel::Release {
+    let failure = if shared.config.product.is_release_build() {
         CutoverFailure::UnsupportedPlatform
     } else {
         CutoverFailure::WrongChannel {
@@ -79,14 +78,24 @@ mod tests {
     use crate::config::Config;
 
     #[tokio::test]
-    async fn the_release_channel_is_unsupported_off_linux() {
-        {
-            let (channel, expected) = (Channel::Release, CutoverFailure::UnsupportedPlatform);
+    async fn a_release_build_is_unsupported_and_a_developer_build_is_refused_off_linux() {
+        for (update_policy, expected) in [
+            (
+                UpdatePolicy::SelfUpdating,
+                CutoverFailure::UnsupportedPlatform,
+            ),
+            (
+                UpdatePolicy::Developer,
+                CutoverFailure::WrongChannel {
+                    channel: Channel::Release,
+                },
+            ),
+        ] {
             let temp = tempfile::tempdir().unwrap();
             let mut config = Config::new(Places::under(temp.path()));
             config.product = Product {
-                channel,
-                update_policy: UpdatePolicy::Developer,
+                channel: Channel::Release,
+                update_policy,
             };
             let shared = Shared::open(config).unwrap();
 

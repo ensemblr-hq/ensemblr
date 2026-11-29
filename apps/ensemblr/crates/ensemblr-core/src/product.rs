@@ -172,6 +172,15 @@ impl Product {
         }
     }
 
+    /// Whether the release scripts or a package manager made this build: the
+    /// only kind that may move an Ensemblr 0.2 installation, since a
+    /// developer build runs in a scratch root and must never touch the real
+    /// one (ADR 0218).
+    #[must_use]
+    pub const fn is_release_build(self) -> bool {
+        !matches!(self.update_policy, UpdatePolicy::Developer)
+    }
+
     /// The identity fixed into this crate by the build.
     #[must_use]
     pub const fn built() -> Self {
@@ -300,6 +309,18 @@ mod tests {
         {
             assert_eq!(Product::built(), Product::development());
         }
+    }
+
+    #[test]
+    fn only_a_build_the_release_scripts_or_a_package_manager_made_is_a_release_build() {
+        let with = |update_policy| Product {
+            channel: Channel::Release,
+            update_policy,
+        };
+
+        assert!(!with(UpdatePolicy::Developer).is_release_build());
+        assert!(with(UpdatePolicy::SelfUpdating).is_release_build());
+        assert!(with(UpdatePolicy::ManagedExternally(PackageManager::Nix)).is_release_build());
     }
 
     #[test]

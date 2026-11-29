@@ -27,7 +27,7 @@ use support::legacy_root::{ConfigCase, LegacyRoot};
 use support::manifest::Manifest;
 use tokio::time::{sleep, timeout};
 
-fn config(fixture: &LegacyRoot, channel: Channel) -> Config {
+fn config(fixture: &LegacyRoot, update_policy: UpdatePolicy) -> Config {
     let places = Places {
         root: fixture.places.root.clone(),
         config_dir: fixture.places.config_dir.clone(),
@@ -36,8 +36,8 @@ fn config(fixture: &LegacyRoot, channel: Channel) -> Config {
     };
     let mut config = Config::new(places);
     config.product = Product {
-        channel,
-        update_policy: UpdatePolicy::Developer,
+        channel: Channel::Release,
+        update_policy,
     };
     config.harnesses = false;
     config.path = fixture
@@ -75,7 +75,7 @@ async fn dry_run_is_pure_deterministic_and_explicit() {
         &fixture.workspaces,
         &fixture.harness,
     );
-    let daemon = InProcess::open(config(&fixture, Channel::Release)).unwrap();
+    let daemon = InProcess::open(config(&fixture, UpdatePolicy::SelfUpdating)).unwrap();
     let before = fixture.manifest().unwrap();
     let outside_before = fixture.outside_manifest().unwrap();
 
@@ -128,9 +128,25 @@ async fn dry_run_is_pure_deterministic_and_explicit() {
 }
 
 #[tokio::test]
+async fn cutover_is_for_release_builds_only() {
+    let fixture = LegacyRoot::build(ConfigCase::Valid).unwrap();
+    let developer = InProcess::open(config(&fixture, UpdatePolicy::Developer)).unwrap();
+    assert_eq!(
+        developer
+            .request(Request::Cutover(CutoverRequest::DryRun))
+            .await,
+        Err(Failure::Cutover(CutoverFailure::WrongChannel {
+            channel: Channel::Release,
+        }))
+    );
+    developer.close();
+}
+
+#[tokio::test]
 async fn cutover_refuses_malformed_or_running_legacy() {
     let malformed_fixture = LegacyRoot::build(ConfigCase::Malformed).unwrap();
-    let malformed = InProcess::open(config(&malformed_fixture, Channel::Release)).unwrap();
+    let malformed =
+        InProcess::open(config(&malformed_fixture, UpdatePolicy::SelfUpdating)).unwrap();
     assert_eq!(
         malformed
             .request(Request::Cutover(CutoverRequest::DryRun))
@@ -145,7 +161,7 @@ async fn cutover_refuses_malformed_or_running_legacy() {
     let legacy = running_fixture.spawn_legacy_process().unwrap();
     assert_ne!(legacy.id(), 0);
     fs::remove_file(&running_fixture.singleton_lock).unwrap();
-    let running = InProcess::open(config(&running_fixture, Channel::Release)).unwrap();
+    let running = InProcess::open(config(&running_fixture, UpdatePolicy::SelfUpdating)).unwrap();
     assert_eq!(
         running
             .request(Request::Cutover(CutoverRequest::DryRun))
@@ -161,7 +177,8 @@ async fn cutover_refuses_malformed_or_running_legacy() {
         &unrelated_fixture.singleton_lock,
     )
     .unwrap();
-    let unrelated = InProcess::open(config(&unrelated_fixture, Channel::Release)).unwrap();
+    let unrelated =
+        InProcess::open(config(&unrelated_fixture, UpdatePolicy::SelfUpdating)).unwrap();
     let _ = dry_run(&unrelated).await;
     unrelated.close();
 }
@@ -173,7 +190,8 @@ async fn scanner_rejects_symlinked_containers_and_bounded_config() {
     let moved = symlinked_fixture.top().join("moved-repos");
     fs::rename(&repos, &moved).unwrap();
     symlink(&moved, &repos).unwrap();
-    let symlinked = InProcess::open(config(&symlinked_fixture, Channel::Release)).unwrap();
+    let symlinked =
+        InProcess::open(config(&symlinked_fixture, UpdatePolicy::SelfUpdating)).unwrap();
     assert_eq!(
         symlinked
             .request(Request::Cutover(CutoverRequest::DryRun))
@@ -186,7 +204,8 @@ async fn scanner_rejects_symlinked_containers_and_bounded_config() {
 
     let oversized_fixture = LegacyRoot::build(ConfigCase::Valid).unwrap();
     fs::write(&oversized_fixture.config, vec![b' '; 1024 * 1024 + 1]).unwrap();
-    let oversized = InProcess::open(config(&oversized_fixture, Channel::Release)).unwrap();
+    let oversized =
+        InProcess::open(config(&oversized_fixture, UpdatePolicy::SelfUpdating)).unwrap();
     assert_eq!(
         oversized
             .request(Request::Cutover(CutoverRequest::DryRun))
@@ -209,7 +228,7 @@ async fn scanner_bounds_hostile_git_deadlines_and_output() {
         &hanging_command,
         "#!/bin/sh\nprintf '%s\\n' \"$$\" > \"$HOSTILE_GIT_PID\"\nexec sleep 300\n",
     );
-    let mut hanging_config = config(&hanging_fixture, Channel::Release);
+    let mut hanging_config = config(&hanging_fixture, UpdatePolicy::SelfUpdating);
     hanging_config.git = hanging_command;
     hanging_config
         .git_env
@@ -232,7 +251,7 @@ async fn scanner_bounds_hostile_git_deadlines_and_output() {
     let oversized_fixture = LegacyRoot::build(ConfigCase::Valid).unwrap();
     let oversized_command = oversized_fixture.top().join("hostile-git-output");
     write_executable(&oversized_command, "#!/bin/sh\nhead -c 131072 /dev/zero\n");
-    let mut oversized_config = config(&oversized_fixture, Channel::Release);
+    let mut oversized_config = config(&oversized_fixture, UpdatePolicy::SelfUpdating);
     oversized_config.git = oversized_command;
     let oversized = InProcess::open(oversized_config).unwrap();
     assert_eq!(
@@ -252,7 +271,7 @@ async fn scanner_bounds_hostile_git_deadlines_and_output() {
 async fn duplicate_harness_ids_are_deduplicated_or_reported_as_collisions() {
     let same_fixture = LegacyRoot::build(ConfigCase::Valid).unwrap();
     same_fixture.duplicate_claude_session("schubert").unwrap();
-    let same = InProcess::open(config(&same_fixture, Channel::Release)).unwrap();
+    let same = InProcess::open(config(&same_fixture, UpdatePolicy::SelfUpdating)).unwrap();
     let same_plan = dry_run(&same).await;
     assert_eq!(
         same_plan
@@ -269,7 +288,8 @@ async fn duplicate_harness_ids_are_deduplicated_or_reported_as_collisions() {
     collision_fixture
         .duplicate_claude_session("locked")
         .unwrap();
-    let collision = InProcess::open(config(&collision_fixture, Channel::Release)).unwrap();
+    let collision =
+        InProcess::open(config(&collision_fixture, UpdatePolicy::SelfUpdating)).unwrap();
     let first = dry_run(&collision).await;
     let second = dry_run(&collision).await;
     assert_eq!(first, second);
@@ -295,7 +315,7 @@ async fn duplicate_harness_ids_are_deduplicated_or_reported_as_collisions() {
 #[tokio::test]
 async fn apply_checks_the_exact_rescan_and_a_repeat_is_idempotent() {
     let fixture = LegacyRoot::build(ConfigCase::Valid).unwrap();
-    let daemon = InProcess::open(config(&fixture, Channel::Release)).unwrap();
+    let daemon = InProcess::open(config(&fixture, UpdatePolicy::SelfUpdating)).unwrap();
     let reviewed = dry_run(&daemon).await;
     fs::write(
         &fixture.config,
@@ -372,7 +392,7 @@ async fn apply_checks_the_exact_rescan_and_a_repeat_is_idempotent() {
 #[tokio::test]
 async fn simultaneous_apply_requests_are_serialized_around_the_rescan_and_writes() {
     let fixture = LegacyRoot::build(ConfigCase::Valid).unwrap();
-    let daemon = InProcess::open(config(&fixture, Channel::Release)).unwrap();
+    let daemon = InProcess::open(config(&fixture, UpdatePolicy::SelfUpdating)).unwrap();
     let plan = dry_run(&daemon).await;
     let request = Request::Cutover(CutoverRequest::Apply {
         fingerprint: plan.fingerprint,
@@ -411,7 +431,7 @@ async fn simultaneous_apply_requests_are_serialized_around_the_rescan_and_writes
 #[tokio::test]
 async fn apply_refuses_a_path_swap_before_any_daemon_write() {
     let fixture = LegacyRoot::build(ConfigCase::Valid).unwrap();
-    let daemon = InProcess::open(config(&fixture, Channel::Release)).unwrap();
+    let daemon = InProcess::open(config(&fixture, UpdatePolicy::SelfUpdating)).unwrap();
     let plan = dry_run(&daemon).await;
     let beta = fixture.places.root.join("repos/beta");
     let moved = fixture.top().join("moved-beta");
@@ -462,7 +482,7 @@ exec git "$@"
     .unwrap();
     fs::set_permissions(&git, fs::Permissions::from_mode(0o755)).unwrap();
     fs::write(&counter, "0\n").unwrap();
-    let mut daemon_config = config(&fixture, Channel::Release);
+    let mut daemon_config = config(&fixture, UpdatePolicy::SelfUpdating);
     daemon_config.git = git;
     daemon_config.git_env.extend([
         ("CUTOVER_GIT_COUNT".into(), counter.as_os_str().to_owned()),
