@@ -225,6 +225,19 @@ measures its own text, sets an explicit width, and draws its card through
 `Clipboard` and `Switch` aren't interactive elements; put the tip on a div
 around them.
 
+Tooltips nest: a row with a tip can hold a button with its own. GPUI draws
+one tooltip per window, the last registered of those showing:
+`prepaint_tooltip` walks `tooltip_requests` in reverse, a parent registers
+before its children, and a tip still in its delay registers nothing. On the
+button, the row's tip stays until the button's delay ends, then the button's
+tip replaces it; leaving the button brings the row's back. The compute
+queue's rows rely on this (scene `queue-command-action`).
+`hoverable_tooltip` exists, but a card drawn through `anchored()` seems to
+lay out at zero size, which would leave GPUI no bounds to hit-test for "the
+pointer is on the tooltip". That is read from the source, not tried; the
+house `Tip` is not hoverable (`gpui-fast` 0.1.14, `elements/div.rs`,
+`window.rs`).
+
 A headless scene can show a real tooltip: dispatch a `MouseMoveEvent`,
 `advance_clock` past the 500 ms delay, and run until parked.
 

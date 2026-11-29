@@ -9,6 +9,7 @@ mod files;
 mod modes;
 
 use super::Scene;
+use super::surface::Surface;
 
 /// Every phase 11 scene.
 pub(super) fn scenes() -> Vec<Scene> {
@@ -16,4 +17,9 @@ pub(super) fn scenes() -> Vec<Scene> {
     scenes.extend(files::scenes());
     scenes.extend(connectors::scenes());
     scenes
+}
+
+/// The phase 11 scenes a pointer opens: the queue's command tips.
+pub(super) fn surfaces() -> Vec<Surface> {
+    modes::surfaces()
 }
