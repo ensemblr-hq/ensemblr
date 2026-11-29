@@ -2941,6 +2941,7 @@ name = "ensemblr-ui"
 version = "0.3.0"
 dependencies = [
  "chrono",
+ "ensemblr-base",
  "ensemblr-chart",
  "ensemblr-lang",
  "gpui-component",
