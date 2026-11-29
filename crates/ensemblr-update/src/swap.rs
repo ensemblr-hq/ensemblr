@@ -7,7 +7,7 @@
 //! when a copy is already at the install path.
 //!
 //! Installing a staged update and rolling one back are the same move, so both
-//! go through [`replace`].
+//! go through `replace`.
 
 use std::fs::{self, File};
 use std::io;

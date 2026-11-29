@@ -170,10 +170,7 @@ mod tests {
         let layout = Layout::new(folder.path(), &folder.path().join("App")).expect("layout");
         let first = layout.lock().expect("locked");
         let second = File::open(folder.path().join("update.lock")).expect("lock file");
-        assert!(matches!(
-            second.try_lock(),
-            Err(fs::TryLockError::WouldBlock)
-        ));
+        assert!(matches!(second.try_lock(), Err(TryLockError::WouldBlock)));
         drop(first);
         assert!(second.try_lock().is_ok());
     }

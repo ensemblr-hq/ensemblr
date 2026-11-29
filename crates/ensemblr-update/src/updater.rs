@@ -199,6 +199,27 @@ impl Updater {
         self.preflight()?;
         let lock = self.layout.lock()?;
         self.require_unreserved(&lock)?;
+        let marker = self.verify_candidate(staged, &lock)?;
+        marker::sync_parent(&self.layout.marker())?;
+        swap::remove_any(&self.layout.backup())?;
+        for folder in [self.layout.backup(), self.layout.failed()] {
+            if let Some(parent) = folder.parent() {
+                fs::create_dir_all(parent)?;
+            }
+        }
+        let watchdog = WatchdogArgs {
+            staging: std::path::absolute(&self.config.staging_dir)?,
+            install_path: std::path::absolute(&self.config.install_path)?,
+            id: marker.id.clone(),
+            deadline: DEFAULT_DEADLINE,
+            restart,
+        };
+        marker::arm(&self.layout.marker(), &marker)?;
+        Ok(PendingInstall::new(self.layout.clone(), marker, watchdog))
+    }
+
+    /// Identifies, verifies and syncs the candidate reserved under `lock`.
+    fn verify_candidate(&self, staged: &Staged, _lock: &LockGuard) -> Result<Marker, UpdateError> {
         if !self.applies(staged) {
             return Err(UpdateError::NothingStaged);
         }
@@ -216,22 +237,7 @@ impl Updater {
         if !marker.candidate_unchanged()? {
             return Err(UpdateError::NothingStaged);
         }
-        marker::sync_parent(&self.layout.marker())?;
-        swap::remove_any(&self.layout.backup())?;
-        for folder in [self.layout.backup(), self.layout.failed()] {
-            if let Some(parent) = folder.parent() {
-                fs::create_dir_all(parent)?;
-            }
-        }
-        let watchdog = WatchdogArgs {
-            staging: std::path::absolute(&self.config.staging_dir)?,
-            install_path: std::path::absolute(&self.config.install_path)?,
-            id: marker.id.clone(),
-            deadline: DEFAULT_DEADLINE,
-            restart,
-        };
-        marker::arm(&self.layout.marker(), &marker)?;
-        Ok(PendingInstall::new(self.layout.clone(), marker, watchdog))
+        Ok(marker)
     }
 
     /// Confirms that this version started from the installed candidate.
