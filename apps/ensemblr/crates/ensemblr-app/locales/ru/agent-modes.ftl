@@ -80,6 +80,3 @@ agent-modes-toggle-tip-off = { $name }: выключен. { $does }
 
 # The review bar while a plan waits and has no title.
 agent-modes-plan-ready-untitled = План готов к проверке
-
-# A job that runs, with the time it has run as hours:minutes:seconds or minutes:seconds.
-agent-modes-running = Выполняется { $time }

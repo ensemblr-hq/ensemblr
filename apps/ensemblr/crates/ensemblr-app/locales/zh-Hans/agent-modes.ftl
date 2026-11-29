@@ -75,6 +75,3 @@ agent-modes-toggle-tip-off = { $name }：已关闭。{ $does }
 
 # The review bar while a plan waits and has no title.
 agent-modes-plan-ready-untitled = 计划待审查
-
-# A job that runs, with the time it has run as hours:minutes:seconds or minutes:seconds.
-agent-modes-running = 已运行 { $time }
