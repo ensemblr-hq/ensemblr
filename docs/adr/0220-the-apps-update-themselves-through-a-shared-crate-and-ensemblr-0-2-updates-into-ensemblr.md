@@ -23,11 +23,11 @@ The crate has no UI. Each app shows the update's state with words from its own c
 
 Every document has exactly Ensemblr 0.2's shape, and its `url` names an asset of the same release. A release without its documents would strand every installed copy, so `just release` refuses to publish one. Linux ships x64 only.
 
-**A download is trusted only after two checks.** First, its minisign signature has to verify against the public key built into the app. The private key lives in Infisical beside the Apple secrets, and only the release scripts get it (ADR 0171). Second, on macOS, the staged bundle has to meet the running app's designated requirement, the same check Squirrel makes. The signature's trusted comment has to name the exact asset, which carries the app, version and target, so an older signed artifact under a new name is refused. The swap is an atomic exchange. Where the file system can't do one, the app links to the download instead. The watchdog keeps the old copy until the new daemon confirms it started, and puts it back if that takes longer than a minute. A version that failed isn't offered again.
+**A download is trusted only after two checks.** First, its minisign signature has to verify against the public key built into the app. The private key lives in Infisical beside the Apple secrets, and only the release scripts get it (ADR 0171). Second, on macOS, the staged bundle has to meet the running app's designated requirement, the same check Squirrel makes. The signature's trusted comment has to name the exact asset, which carries the app, version and target, so an older signed artifact under a new name is refused. The swap is an atomic exchange. Where the file system can't do one, the app links to the download instead. The watchdog keeps the old copy until the new daemon confirms it started, and puts it back if that takes longer than a minute. If the new daemon has to migrate a database, it confirms before it migrates, so a rollback never leaves the old app with a database it can't read. A version that failed isn't offered again.
 
 **Ensemblr 0.2 updates into Ensemblr.** The Rust Ensemblr is `dev.ensemblr.app` (ADR 0218) and is signed by the same team, so these releases are also 0.2's next update: through Squirrel on macOS, through 0.2's own swap on Linux. No Electron release ships for it. The first launch after the hand-off opens the cutover review of ADR 0127, which adopts 0.2's projects and workspaces once the user confirms the plan. Ensemblr never writes 0.2's files, so reinstalling 0.2.6 still works. Ensemblr 0.2's Canary copies read the `nightly` tag, which no release carries, and stay on their last nightly.
 
-**The two apps update together.** When both are installed, the first daemon to see a newer version tells the other over the Bridge (ADR 0112), and both install it at the same restart. Concierge installed alone updates by itself.
+**The two apps tell each other about updates, and each installs its own.** Each app checks, installs, confirms and rolls back by itself. While both run the same version, the Bridge (ADR 0112) carries two hints between them. One names a version an app has seen, and the other app checks its own feed for it. The other names a version the user has chosen to install. An app that gets that hint installs the version at once if it has it ready, updates are on and no turn is running. If a turn is running, it installs the version the next time its daemon starts. So one click on Restart usually updates both. A hint never skips a check and never interrupts a turn. If one app's update fails, the other keeps its own, and the Bridge refuses to connect them until their versions match again. A missing, older or silent app never holds the other back.
 
 **A copy the user can't replace gets a message, never an admin prompt.** If the user can't write to the folder that holds the app, or macOS runs it translocated from a disk image or the Downloads folder, the daemon downloads nothing. The app shows the new version with a link to its DMG, or asks to be moved to Applications. No part of the updater runs as root.
 
@@ -39,7 +39,9 @@ Every document has exactly Ensemblr 0.2's shape, and its `url` names an asset of
 - **Velopack.** One library for both platforms, with delta updates, but it replaces the DMG and notarization pipeline of ADR 0067 and needs .NET in the dev shell.
 - **An admin prompt for standard users.** New code that runs as root, for users Squirrel never updated either.
 - **SHA-256 alone on Linux.** Anyone who can write to the release can replace the AppImage and `SHA256SUMS` together.
-- **A range of compatible versions on the Bridge.** The apps can update together instead, and the Bridge keeps one exact version.
+- **A range of compatible versions on the Bridge.** One click usually updates both apps, and the Bridge keeps one exact version.
+- **One transaction across both apps,** where both commit or both roll back. It was built first, and the council found that two apps on different versions would wait for each other forever, a failure in one app rolled back a working update in the other, and a removed app could block the one that was left.
+- **Copying the database before each update, to restore it on a rollback.** The databases can be large, and copying them could take longer than the minute the new daemon has to start.
 
 ## Consequences
 
@@ -47,5 +49,6 @@ Every document has exactly Ensemblr 0.2's shape, and its `url` names an asset of
 - `just release` builds both apps' DMGs and update zips for each Mac architecture and both apps' AppImages, signs every artifact with minisign, writes the feed documents, publishes them and bumps the tap's casks.
 - The feed's names and shapes are frozen from the first release on, as 0.2's were.
 - There are no delta updates. Each update downloads the whole zip or AppImage.
-- An update whose daemon won't start rolls back once. A release that starts but misbehaves is fixed by the next release.
+- An update whose daemon won't start rolls back once. A release that starts but misbehaves is fixed by the next release. So is one whose database migration fails, but if its daemon can't start afterwards, the user has to install that release by hand.
+- The two apps can end up on different versions: one update fails, a turn is running, or one app has updates off. Each app still updates itself, and the Bridge works again once the versions match.
 - Electron users on macOS 13 update into an app that won't open (ADR 0219).
