@@ -38,6 +38,9 @@ pub struct Marker {
     /// Size of the reserved candidate at verification.
     #[serde(default)]
     pub new_size: u64,
+    /// Modification time (seconds and nanoseconds) for a regular-file candidate.
+    #[serde(default)]
+    pub(crate) new_file_mtime: Option<(i64, i64)>,
     /// Inode of the original installed copy.
     #[serde(default)]
     pub old_ino: Option<u64>,
@@ -49,8 +52,8 @@ pub struct Marker {
 }
 
 impl Marker {
-    /// A marker for installing `version` from `incoming`, identifying the
-    /// staged copy by its device and inode.
+    /// A marker for installing `version` from `incoming`. Records the
+    /// candidate metadata that commit must recheck just before exchanging it.
     ///
     /// # Errors
     ///
@@ -70,6 +73,9 @@ impl Marker {
             new_dev: metadata.dev(),
             new_ino: metadata.ino(),
             new_size: metadata.len(),
+            new_file_mtime: metadata
+                .is_file()
+                .then(|| (metadata.mtime(), metadata.mtime_nsec())),
             old_ino: None,
             restoring_empty: false,
             armed_at: 0,
@@ -80,14 +86,28 @@ impl Marker {
     /// before verification.
     pub(crate) fn candidate_unchanged(&self) -> io::Result<bool> {
         let metadata = fs::symlink_metadata(&self.incoming)?;
-        Ok((metadata.dev(), metadata.ino(), metadata.len())
-            == (self.new_dev, self.new_ino, self.new_size))
+        Ok(metadata.dev() == self.new_dev
+            && metadata.len() == self.new_size
+            && self.matches_candidate(&metadata))
     }
 
     /// Whether `path` is the staged copy, wherever the swap left it.
     #[must_use]
     pub fn is_new_copy(&self, path: &Path) -> bool {
-        inode(path).is_ok_and(|ino| ino == self.new_ino)
+        fs::symlink_metadata(path).is_ok_and(|metadata| self.matches_candidate(&metadata))
+    }
+
+    /// Matches an inode across reboots and checks the recorded file metadata
+    /// so an in-place overwrite cannot be mistaken for the committed candidate.
+    pub(crate) fn matches_candidate(&self, metadata: &fs::Metadata) -> bool {
+        metadata.ino() == self.new_ino
+            && if let Some(mtime) = self.new_file_mtime {
+                metadata.is_file()
+                    && metadata.len() == self.new_size
+                    && (metadata.mtime(), metadata.mtime_nsec()) == mtime
+            } else {
+                !metadata.is_file() || self.new_size == 0 || metadata.len() == self.new_size
+            }
     }
 }
 
@@ -275,6 +295,14 @@ mod tests {
         marker.new_dev ^= 1;
         assert!(marker.is_new_copy(&path));
         assert!(!marker.candidate_unchanged().expect("metadata"));
+    }
+
+    #[test]
+    fn the_candidate_file_size_is_part_of_its_identity() {
+        let (_folder, path) = staged();
+        let mut marker = Marker::new("0.3.1", &path).expect("marker");
+        marker.new_size += 1;
+        assert!(!marker.is_new_copy(&path));
     }
 
     #[test]

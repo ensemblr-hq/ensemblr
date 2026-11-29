@@ -258,6 +258,8 @@ impl Updater {
 
     /// Leaves a fresh install for its watchdog. For a stale install, confirms
     /// the running candidate or settles the interrupted transaction.
+    /// Call again before each update check while a marker remains, so
+    /// recovery can retry any rollback history that could not be recorded.
     ///
     /// # Errors
     ///

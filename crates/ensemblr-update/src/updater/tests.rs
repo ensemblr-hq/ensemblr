@@ -1018,6 +1018,46 @@ fn a_deferred_attempt_leaves_the_staged_update_but_consumes_the_request() {
 }
 
 #[test]
+fn the_watchdog_preserves_an_appimage_overwritten_in_place() {
+    let rig = Rig::new("0.2.6");
+    let pending = rig
+        .updater
+        .begin_install(&rig.staged(), Vec::new())
+        .expect("armed");
+    let args = pending.watchdog_args().clone();
+    let pending = std::cell::Cell::new(Some(pending));
+    let clock = VirtualClock::new(TICK, |wait| {
+        if wait == 1 {
+            let pending = pending.take().expect("armed");
+            pending.commit().expect("committed");
+            let path = rig.install_path();
+            let inode = marker::inode(&path).expect("candidate inode");
+            let modified = fs::metadata(&path)
+                .expect("candidate metadata")
+                .modified()
+                .expect("mtime");
+            let replacement = vec![0x42; PAYLOAD.len()];
+            fs::write(&path, &replacement).expect("overwrite without replacing inode");
+            fs::File::options()
+                .write(true)
+                .open(&path)
+                .expect("open replacement")
+                .set_times(fs::FileTimes::new().set_modified(modified + Duration::from_secs(2)))
+                .expect("distinct mtime");
+            assert_eq!(marker::inode(&path).expect("replacement inode"), inode);
+        }
+    });
+    assert_eq!(
+        watchdog::watch_with(&args, &clock).expect("watchdog outcome"),
+        Outcome::Superseded
+    );
+    assert_eq!(
+        fs::read(rig.install_path()).expect("manual install retained"),
+        vec![0x42; PAYLOAD.len()]
+    );
+}
+
+#[test]
 fn a_different_copy_at_the_install_path_cannot_confirm_the_same_version() {
     let rig = Rig::new("0.2.6");
     let _installed = rig.installed(&rig.staged());
