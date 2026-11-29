@@ -38,7 +38,7 @@ failures-folder-not-a-folder = フォルダではありません。
 failures-folder-denied = Ensemblr はそのフォルダを読み取れません。
 
 # Why the one-time move from Ensemblr 0.2 was refused.
-failures-cutover-wrong-channel = Ensemblr 0.2 のインストールを移行できるのは Release ビルドだけです。
+failures-cutover-wrong-channel = Ensemblr 0.2 のワークスペースを引き継げるのは、インストール済みのリリースビルドだけです。
 failures-cutover-unsupported-platform = このオペレーティングシステムでは、Ensemblr 0.2 のインストールを移行できません。
 failures-cutover-legacy-running = Ensemblr 0.2 を終了してそのデーモンを停止してから、もう一度確認してください。
 failures-cutover-stale-plan = 確認後に Ensemblr 0.2 のファイルが変更されました。移行を実行する前に、もう一度確認してください。

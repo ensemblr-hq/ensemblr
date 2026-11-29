@@ -1,5 +1,7 @@
 # The Concierge Bridge mints a token per Concierge Task and takes agents' messages by long poll
 
+Amended by ADR 0218, which removes the Dev channel and its `ensemblr-next` control path.
+
 > Amended by ADR 0180: Release-only discovery, control file v2, linked Projects, a read-only Ensemblr root and reports to the initiating Task.
 
 > Amended by ADR 0186: the Ensemblr Connector leaves the Connectors lists for controls of its own; its Off default stays.

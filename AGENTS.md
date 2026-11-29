@@ -147,8 +147,9 @@ matter:
 | `just release-check` | From Linux: checks that HEAD could be released, the Mac's signing and notarization for both apps included, and builds nothing. |
 | `just daemon-start` | Builds the daemon and `concierge-sandbox-init` and (re)starts this checkout's debug build as a systemd user unit on Linux, or a launchd agent on macOS. `daemon-stop` and `daemon-logs` go with it; on macOS `daemon-stop` also removes the agent, so it doesn't start at the next login. |
 | `just concierge …` | Runs the `concierge` CLI against the running daemon, e.g. `just concierge chat "hello"`. |
-| `just ensemblr …` | Runs the `ensemblr` CLI, which starts Ensemblr's daemon when no socket answers, e.g. `just ensemblr project list`. `ENSEMBLR_NEXT_DIRS` moves every place under one directory (ADR 0106). |
-| `just ensemblr-daemon-start` | Linux: builds Ensemblr's daemon and (re)starts this checkout's debug build as the systemd user unit `ensemblr-next-daemon.service`; `ensemblr-daemon-stop` stops it. |
+| `just ensemblr …` | Runs the `ensemblr` CLI, which starts Ensemblr's daemon when no socket answers, e.g. `just ensemblr project list`. Local builds use scratch places outside `~/Ensemblr` and the `ensemblr-local` keyring service (ADR 0218). |
+| `just ensemblr-daemon-start` | Linux: builds Ensemblr's daemon and (re)starts this checkout's debug build as the systemd user unit `ensemblr-local-daemon.service`; `ensemblr-daemon-stop` stops it. There is no local launchd agent: on macOS an unbundled build starts its daemon itself. |
+| `just ensemblr-app` | Builds and runs Ensemblr's GPUI app and its daemon with the checkout's scratch places. `just app` runs Concierge's. |
 | `just ensemblr-test-live-claude` | Ensemblr's daemon against the installed, logged-in `claude`: a Session answers, resumes after a restart, asks in Approval required, is refused in Read only, and branches. Uses the real API on your account; CI never runs it. |
 | `just ensemblr-test-live-codex` | The same against the installed, signed-in `codex`. Uses your ChatGPT account; CI never runs it. |
 | `just ensemblr-test-live-pi` | The same against the installed `pi`, without the branch; `ENSEMBLR_LIVE_PI_MODEL` names the `<provider>/<id>`. Uses that provider's account; CI never runs it. |
@@ -160,6 +161,11 @@ matter:
 | `just server` | Builds and runs the Sync server from this checkout on `127.0.0.1:8470`, with its config and database in `target/server/`. It logs sign-in codes instead of mailing them. |
 | `just server-image` | Builds the Sync server's Docker image, `concierge-server:dev`, the way the `server-v<version>` workflow does. |
 | `just server-test` | Linux: the NixOS module's VM test. Needs KVM; signs up over SMTP, signs a second Machine in, runs the admin commands. `check` and CI never run it. |
+
+A local build of Ensemblr uses checkout-specific scratch places outside
+`~/Ensemblr` and the `ensemblr-local` keyring service (ADR 0218).
+Developer builds protect the installed app's places and keyring service.
+Ensemblr has one id, `dev.ensemblr.app`.
 
 `.ensemblr/settings.toml` wires these into Ensemblr: `just setup` runs in
 every new workspace, and the run scripts are `check` (the default), `test`,
@@ -214,7 +220,7 @@ Xcode installed.
 ```
 Cargo.toml                 virtual workspace for both apps: shared package fields, deps, lints
 crates/                    shared ensemblr-* crates, Apache-2.0:
-  ensemblr-base/           the domain types both apps share: ids, Harness, Model, Thinking level, Access level, Grants, host patterns (ADR 0102)
+  ensemblr-base/           the domain types both apps share: ids, Harness, Model, Thinking level, Access level, Grants, host patterns, and the build's identity and update policy (`UpdatePolicy`, `PackageManager`; ADR 0102, 0127, 0218)
   ensemblr-event/          a replicated log's mechanics: event ids, the HLC, Subjects, blob hashes, the envelope, the codec framework (ADR 0011, 0073, 0074, 0117)
   ensemblr-log/            the log in SQLite: migrations, own and other Machines' events, Subject reads, late-event rebuilds (ADR 0073, 0117)
   ensemblr-harness/        what every Harness shares: the event model, the backend and session traits, the process plumbing (ADR 0087)
@@ -419,7 +425,7 @@ Ensemblr's own rules are in its ADRs, from 0102 on, and its plan's
 - `Cargo.lock` is committed. Release builds keep `overflow-checks` on.
 - The macOS app ships with a Developer ID, the hardened runtime and no App
   Sandbox (ADR 0010); `just bundle` builds it (ADR 0067). Local builds sign
-  ad hoc. The minimum is macOS 15. The
+  ad hoc. The minimum is macOS 14 (ADR 0219). The
   bundle ID is `dev.ensemblr.concierge`, the app id the Linux app uses too
   (ADR 0216).
 

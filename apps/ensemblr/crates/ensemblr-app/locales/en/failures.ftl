@@ -38,7 +38,7 @@ failures-folder-not-a-folder = That isn't a folder.
 failures-folder-denied = Ensemblr can't read that folder.
 
 # Why the one-time move from Ensemblr 0.2 was refused.
-failures-cutover-wrong-channel = Only a Release build can move an Ensemblr 0.2 installation.
+failures-cutover-wrong-channel = Only an installed release build can adopt Ensemblr 0.2 Workspaces.
 failures-cutover-unsupported-platform = This operating system can't move an Ensemblr 0.2 installation.
 failures-cutover-legacy-running = Quit Ensemblr 0.2 and stop its daemon, then check again.
 failures-cutover-stale-plan = The Ensemblr 0.2 files changed after review. Check them again before running cutover.

@@ -1,48 +1,33 @@
-//! The identity compiled into one Ensemblr build (ADR 0127).
+//! The identity compiled into one Ensemblr build (ADR 0127, ADR 0218).
 //!
-//! Product identity is a build input, never a runtime guess.  A package
-//! manager sets the two `ENSEMBLR_BUILD_*` variables while compiling; an
-//! ordinary developer build leaves both unset.
+//! Ensemblr has one set of names, `dev.ensemblr.app` and `~/Ensemblr` among
+//! them. What a build knows about itself is who may replace it, and
+//! `ensemblr_base::build` computes that from the two `ENSEMBLR_BUILD_*`
+//! variables the release scripts and package managers set while compiling;
+//! an ordinary developer build leaves both unset.
+
+use std::sync::OnceLock;
 
 use serde::{Deserialize, Serialize};
 
-/// Which independently installable Ensemblr a build belongs to.
+pub use ensemblr_base::build::{PackageManager, UpdatePolicy};
+
+/// Which independently installable Ensemblr a build belongs to. Ensemblr has
+/// one, the product users install; a checkout's own build runs under the same
+/// names, in a scratch root its recipes choose (ADR 0218).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Channel {
-    /// The stable product.
+    /// The product.
     Release,
-    /// A checkout's developer build.
-    Dev,
 }
 
 impl std::fmt::Display for Channel {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(match self {
             Self::Release => "release",
-            Self::Dev => "dev",
         })
     }
-}
-
-/// The package manager that owns updates for a packaged build.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum PackageManager {
-    /// A Nix derivation, profile or system generation.
-    Nix,
-    /// A Homebrew cask or formula.
-    Homebrew,
-}
-
-/// Who is allowed to replace this build.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
-#[serde(tag = "owner", content = "package_manager", rename_all = "snake_case")]
-pub enum UpdatePolicy {
-    /// A developer owns the binary directly.
-    Developer,
-    /// The package manager owns the binary and all updates.
-    ManagedExternally(PackageManager),
 }
 
 /// The product identity attached to the daemon and every client.
@@ -54,7 +39,7 @@ pub struct Product {
     pub update_policy: UpdatePolicy,
 }
 
-/// Exact variable names owned by one channel.
+/// Exact variable names a client may pass to the daemon.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ProductEnvironment {
     /// Move every place under this directory.
@@ -67,6 +52,8 @@ pub struct ProductEnvironment {
     pub data_dir: &'static str,
     /// Replace the daemon socket.
     pub socket: &'static str,
+    /// Replace the keyring service name that scopes every stored secret.
+    pub keyring_service: &'static str,
     /// Override the daemon log filter.
     pub log: &'static str,
     /// Override the daemon log file.
@@ -98,15 +85,18 @@ pub struct ProductEnvironment {
 }
 
 impl ProductEnvironment {
-    /// Every variable a client may pass to the daemon, exactly.
+    /// Every variable a client may pass to the daemon, exactly. None of them
+    /// is a Workspace variable (`crate::env::workspace_variables`), and the
+    /// daemon never exports one to a process it starts.
     #[must_use]
-    pub const fn variables(self) -> [&'static str; 19] {
+    pub const fn variables(self) -> [&'static str; 20] {
         [
             self.dirs,
             self.root,
             self.config_dir,
             self.data_dir,
             self.socket,
+            self.keyring_service,
             self.log,
             self.log_file,
             self.harnesses,
@@ -125,7 +115,7 @@ impl ProductEnvironment {
     }
 }
 
-/// All names and default path components owned by one channel.
+/// All names and default path components of the product.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ChannelSpec {
     /// Desktop application identifier.
@@ -136,144 +126,113 @@ pub struct ChannelSpec {
     pub xdg_dir: &'static str,
     /// macOS Application Support directory name.
     pub mac_support_dir: &'static str,
-    /// Prefix used by the channel's private runtime variables.
+    /// Prefix used by the runtime variables.
     pub env_prefix: &'static str,
-    /// systemd unit and keyring service base name.
+    /// systemd unit name base and default keyring service name.
     pub service_name: &'static str,
     /// Exact runtime variables.
     pub environment: ProductEnvironment,
 }
 
 impl Channel {
-    /// The TCP port an Environment of this Channel listens on in a Fleet
-    /// unless its settings say otherwise (ADR 0192). Both are unassigned at
-    /// IANA.
+    /// The TCP port an Environment listens on in a Fleet unless its settings
+    /// say otherwise (ADR 0192). It is unassigned at IANA.
     #[must_use]
     pub const fn fleet_port(self) -> u16 {
         match self {
             Self::Release => 7362,
-            Self::Dev => 7363,
         }
     }
 
-    /// The complete identity table for this channel.
+    /// The complete identity table.
     #[must_use]
     pub const fn spec(self) -> ChannelSpec {
         match self {
             Self::Release => ChannelSpec {
-                app_id: "dev.ensemblr.ensemblr",
+                app_id: "dev.ensemblr.app",
                 root_dir: "Ensemblr",
                 xdg_dir: "ensemblr",
                 mac_support_dir: "Ensemblr",
                 env_prefix: "ENSEMBLR_",
                 service_name: "ensemblr",
-                environment: release_environment(),
-            },
-            Self::Dev => ChannelSpec {
-                app_id: "dev.ensemblr.ensemblr-next",
-                root_dir: "Ensemblr-next",
-                xdg_dir: "ensemblr-next",
-                mac_support_dir: "Ensemblr Next",
-                env_prefix: "ENSEMBLR_NEXT_",
-                service_name: "ensemblr-next",
-                environment: dev_environment(),
+                environment: environment(),
             },
         }
     }
 }
 
 impl Product {
-    /// The identity of an ordinary build from a checkout.
+    /// The identity of an ordinary build from a checkout: never updates
+    /// itself.
     #[must_use]
     pub const fn development() -> Self {
         Self {
-            channel: Channel::Dev,
+            channel: Channel::Release,
             update_policy: UpdatePolicy::Developer,
         }
+    }
+
+    /// Whether the release scripts or a package manager made this build: the
+    /// only kind that may move an Ensemblr 0.2 installation, since a
+    /// developer build runs in a scratch root and must never touch the real
+    /// one (ADR 0218).
+    #[must_use]
+    pub const fn is_release_build(self) -> bool {
+        !matches!(self.update_policy, UpdatePolicy::Developer)
     }
 
     /// The identity fixed into this crate by the build.
     #[must_use]
     pub const fn built() -> Self {
-        BUILT_PRODUCT
-    }
-}
-
-const BUILT_CHANNEL: Option<Channel> = parse_channel(option_env!("ENSEMBLR_BUILD_CHANNEL"));
-const BUILT_PACKAGE_MANAGER: Option<UpdatePolicy> =
-    parse_package_manager(option_env!("ENSEMBLR_BUILD_PACKAGE_MANAGER"));
-
-const _: () = assert!(BUILT_CHANNEL.is_some(), "unknown ENSEMBLR_BUILD_CHANNEL");
-const _: () = assert!(
-    BUILT_PACKAGE_MANAGER.is_some(),
-    "unknown ENSEMBLR_BUILD_PACKAGE_MANAGER"
-);
-const _: () = assert!(
-    option_env!("ENSEMBLR_BUILD_PACKAGE_MANAGER").is_none()
-        || option_env!("ENSEMBLR_BUILD_CHANNEL").is_some(),
-    "ENSEMBLR_BUILD_CHANNEL must be set for a packaged build"
-);
-
-const BUILT_PRODUCT: Product = Product {
-    channel: match BUILT_CHANNEL {
-        Some(channel) => channel,
-        None => Channel::Dev,
-    },
-    update_policy: match BUILT_PACKAGE_MANAGER {
-        Some(update_policy) => update_policy,
-        None => UpdatePolicy::Developer,
-    },
-};
-
-const fn parse_channel(value: Option<&str>) -> Option<Channel> {
-    match value {
-        None => Some(Channel::Dev),
-        Some(value) if const_eq(value, "release") => Some(Channel::Release),
-        Some(value) if const_eq(value, "dev") => Some(Channel::Dev),
-        Some(_) => None,
-    }
-}
-
-const fn parse_package_manager(value: Option<&str>) -> Option<UpdatePolicy> {
-    match value {
-        None => Some(UpdatePolicy::Developer),
-        Some(value) if const_eq(value, "nix") => {
-            Some(UpdatePolicy::ManagedExternally(PackageManager::Nix))
+        Self {
+            channel: Channel::Release,
+            update_policy: UpdatePolicy::built(),
         }
-        Some(value) if const_eq(value, "homebrew") => {
-            Some(UpdatePolicy::ManagedExternally(PackageManager::Homebrew))
-        }
-        Some(_) => None,
     }
 }
 
-#[expect(
-    clippy::indexing_slicing,
-    reason = "equal lengths and the loop bound prove both byte indexes are in range"
-)]
-const fn const_eq(left: &str, right: &str) -> bool {
-    let left = left.as_bytes();
-    let right = right.as_bytes();
-    if left.len() != right.len() {
-        return false;
-    }
-    let mut index = 0;
-    while index < left.len() {
-        if left[index] != right[index] {
-            return false;
-        }
-        index += 1;
-    }
-    true
+/// A developer build cannot use the installed app's keyring service.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[error("the keyring service belongs to the installed Ensemblr app")]
+pub struct InstalledKeyring;
+
+/// The keyring service for `product`, taking the process's explicit
+/// override when set. The override is read once per process.
+///
+/// # Errors
+///
+/// [`InstalledKeyring`] when a developer build selects the installed service.
+pub fn keyring_service(product: Product) -> Result<&'static str, InstalledKeyring> {
+    static OVERRIDE: OnceLock<Option<String>> = OnceLock::new();
+    let named = OVERRIDE
+        .get_or_init(|| std::env::var(product.channel.spec().environment.keyring_service).ok());
+    service_named(product, named.as_deref())
 }
 
-const fn release_environment() -> ProductEnvironment {
+/// The service for `product` with an optional override `value`.
+fn service_named(product: Product, value: Option<&str>) -> Result<&str, InstalledKeyring> {
+    let installed = product.channel.spec().service_name;
+    let default = if product.is_release_build() {
+        installed
+    } else {
+        "ensemblr-local"
+    };
+    let service = value.filter(|value| !value.is_empty()).unwrap_or(default);
+    if !product.is_release_build() && service.eq_ignore_ascii_case(installed) {
+        return Err(InstalledKeyring);
+    }
+    Ok(service)
+}
+
+/// Environment names the product accepts.
+const fn environment() -> ProductEnvironment {
     ProductEnvironment {
         dirs: "ENSEMBLR_DIRS",
         root: "ENSEMBLR_ROOT",
         config_dir: "ENSEMBLR_CONFIG_DIR",
         data_dir: "ENSEMBLR_DATA_DIR",
         socket: "ENSEMBLR_SOCKET",
+        keyring_service: "ENSEMBLR_KEYRING_SERVICE",
         log: "ENSEMBLR_LOG",
         log_file: "ENSEMBLR_LOG_FILE",
         harnesses: "ENSEMBLR_HARNESSES",
@@ -291,63 +250,63 @@ const fn release_environment() -> ProductEnvironment {
     }
 }
 
-const fn dev_environment() -> ProductEnvironment {
-    ProductEnvironment {
-        dirs: "ENSEMBLR_NEXT_DIRS",
-        root: "ENSEMBLR_NEXT_ROOT",
-        config_dir: "ENSEMBLR_NEXT_CONFIG_DIR",
-        data_dir: "ENSEMBLR_NEXT_DATA_DIR",
-        socket: "ENSEMBLR_NEXT_SOCKET",
-        log: "ENSEMBLR_NEXT_LOG",
-        log_file: "ENSEMBLR_NEXT_LOG_FILE",
-        harnesses: "ENSEMBLR_NEXT_HARNESSES",
-        port_range: "ENSEMBLR_NEXT_PORT_RANGE",
-        fake_harness: "ENSEMBLR_NEXT_FAKE_HARNESS",
-        fake_scripts: "ENSEMBLR_NEXT_FAKE_SCRIPTS",
-        fake_rate: "ENSEMBLR_NEXT_FAKE_RATE",
-        fake_seed: "ENSEMBLR_NEXT_FAKE_SEED",
-        fake_stamp_every: "ENSEMBLR_NEXT_FAKE_STAMP_EVERY",
-        fake_stall_ms: "ENSEMBLR_NEXT_FAKE_STALL_MS",
-        fake_exec_bash: "ENSEMBLR_NEXT_FAKE_EXEC_BASH",
-        fake_control: "ENSEMBLR_NEXT_FAKE_CONTROL",
-        fake_linear: "ENSEMBLR_NEXT_FAKE_LINEAR",
-        fake_linear_client: "ENSEMBLR_NEXT_FAKE_LINEAR_CLIENT",
-    }
-}
-
 #[cfg(test)]
 mod tests {
-    use super::{Channel, PackageManager, Product, UpdatePolicy};
+    use super::{Channel, PackageManager, Product, UpdatePolicy, service_named};
 
     #[test]
-    fn the_fleet_ports_are_7362_for_release_and_7363_for_dev() {
+    fn the_fleet_port_is_7362() {
         assert_eq!(Channel::Release.fleet_port(), 7362);
-        assert_eq!(Channel::Dev.fleet_port(), 7363);
     }
 
     #[test]
-    fn the_channel_table_has_every_independent_identity() {
+    fn the_product_has_one_identity() {
         let release = Channel::Release.spec();
-        assert_eq!(release.app_id, "dev.ensemblr.ensemblr");
+        assert_eq!(release.app_id, "dev.ensemblr.app");
         assert_eq!(release.root_dir, "Ensemblr");
         assert_eq!(release.xdg_dir, "ensemblr");
+        assert_eq!(release.mac_support_dir, "Ensemblr");
         assert_eq!(release.env_prefix, "ENSEMBLR_");
         assert_eq!(release.service_name, "ensemblr");
+        assert_eq!(release.environment.root, "ENSEMBLR_ROOT");
+        assert_eq!(
+            release.environment.keyring_service,
+            "ENSEMBLR_KEYRING_SERVICE"
+        );
+    }
 
-        let dev = Channel::Dev.spec();
-        assert_eq!(dev.app_id, "dev.ensemblr.ensemblr-next");
-        assert_eq!(dev.environment.root, "ENSEMBLR_NEXT_ROOT");
+    /// Developer builds default to their own service and refuse the installed one.
+    #[test]
+    fn developer_secrets_stay_off_the_installed_keyring_service() {
+        let installed = Product {
+            channel: Channel::Release,
+            update_policy: UpdatePolicy::SelfUpdating,
+        };
+        let developer = Product::development();
+        assert_eq!(service_named(installed, None), Ok("ensemblr"));
+        assert_eq!(service_named(developer, None), Ok("ensemblr-local"));
+        assert_eq!(service_named(developer, Some("")), Ok("ensemblr-local"));
+        assert_eq!(service_named(developer, Some("scratch")), Ok("scratch"));
+        assert!(service_named(developer, Some("ENSEMBLR")).is_err());
     }
 
     #[test]
-    fn each_channel_reads_its_own_port_range_and_a_client_passes_it_on() {
-        let release = Channel::Release.spec().environment;
-        let dev = Channel::Dev.spec().environment;
+    fn a_client_passes_the_port_range_and_the_keyring_service_on() {
+        let variables = Channel::Release.spec().environment.variables();
 
-        assert_eq!(release.port_range, "ENSEMBLR_PORT_RANGE");
-        assert_eq!(dev.port_range, "ENSEMBLR_NEXT_PORT_RANGE");
-        assert!(release.variables().contains(&"ENSEMBLR_PORT_RANGE"));
-        assert!(dev.variables().contains(&"ENSEMBLR_NEXT_PORT_RANGE"));
+        assert!(variables.contains(&"ENSEMBLR_PORT_RANGE"));
+        assert!(variables.contains(&"ENSEMBLR_KEYRING_SERVICE"));
+    }
+
+    #[test]
+    fn every_override_name_is_distinct_and_has_the_one_prefix() {
+        let variables = Channel::Release.spec().environment.variables();
+
+        for (index, name) in variables.iter().enumerate() {
+            assert!(name.starts_with("ENSEMBLR_"), "{name}");
+            assert!(!name.contains("NEXT"), "{name}");
+            assert!(!variables[..index].contains(name), "{name} is listed twice");
+        }
     }
 
     #[test]
@@ -355,7 +314,7 @@ mod tests {
         assert_eq!(
             Product::development(),
             Product {
-                channel: Channel::Dev,
+                channel: Channel::Release,
                 update_policy: UpdatePolicy::Developer,
             }
         );
@@ -367,10 +326,26 @@ mod tests {
     }
 
     #[test]
-    fn package_manager_is_a_serializable_fact() {
+    fn only_a_build_the_release_scripts_or_a_package_manager_made_is_a_release_build() {
+        let with = |update_policy| Product {
+            channel: Channel::Release,
+            update_policy,
+        };
+
+        assert!(!with(UpdatePolicy::Developer).is_release_build());
+        assert!(with(UpdatePolicy::SelfUpdating).is_release_build());
+        assert!(with(UpdatePolicy::ManagedExternally(PackageManager::Nix)).is_release_build());
+    }
+
+    #[test]
+    fn the_update_policy_is_a_serializable_fact() {
         assert_eq!(
             serde_json::to_string(&UpdatePolicy::ManagedExternally(PackageManager::Nix)).unwrap(),
             r#"{"owner":"managed_externally","package_manager":"nix"}"#
+        );
+        assert_eq!(
+            serde_json::to_string(&UpdatePolicy::SelfUpdating).unwrap(),
+            r#"{"owner":"self_updating"}"#
         );
     }
 }

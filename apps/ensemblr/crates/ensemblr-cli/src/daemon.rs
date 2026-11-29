@@ -133,15 +133,16 @@ pub(crate) async fn logs(target: &Target, follow: bool) -> Result<ExitCode, CliE
     let mut file = match File::open(&log) {
         Ok(file) => file,
         Err(error) if error.kind() == ErrorKind::NotFound => {
-            let unit = format!(
-                "{}-daemon.service",
-                Product::built().channel.spec().service_name
-            );
+            let unit = if Product::built().is_release_build() && !places::overridden() {
+                "ensemblr-daemon.service"
+            } else {
+                "ensemblr-local-daemon.service"
+            };
             eprintln!(
                 "There is no log at {} yet. Under systemd the daemon logs to the journal: \
                  `journalctl --user --unit {}`.",
                 visible(&log.display().to_string()),
-                visible(&unit)
+                visible(unit)
             );
             return Ok(ExitCode::SUCCESS);
         }

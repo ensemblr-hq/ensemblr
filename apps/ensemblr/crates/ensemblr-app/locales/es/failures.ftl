@@ -38,7 +38,7 @@ failures-folder-not-a-folder = La ruta no corresponde a una carpeta.
 failures-folder-denied = Ensemblr no puede leer la carpeta.
 
 # Why the one-time move from Ensemblr 0.2 was refused.
-failures-cutover-wrong-channel = Solo la versión Release puede trasladar una instalación de Ensemblr 0.2.
+failures-cutover-wrong-channel = Solo una versión oficial instalada puede adoptar los espacios de trabajo de Ensemblr 0.2.
 failures-cutover-unsupported-platform = Este sistema operativo no permite trasladar una instalación de Ensemblr 0.2.
 failures-cutover-legacy-running = Cierra Ensemblr 0.2, detén su servicio en segundo plano y vuelve a comprobar.
 failures-cutover-stale-plan = Los archivos de Ensemblr 0.2 cambiaron después de la revisión. Compruébalos de nuevo antes de ejecutar la transición.

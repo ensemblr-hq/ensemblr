@@ -1,5 +1,5 @@
 //! The Concierge Bridge on Ensemblr's side (phase 13, ADR 0124), against
-//! a daemon on the fake in temporary places (`ENSEMBLR_NEXT_DIRS`'
+//! a daemon on the fake in temporary places (`ENSEMBLR_DIRS`'
 //! layout): the control file, private and beside the socket, rotated at
 //! every start and gone at a clean stop; the Bridge token's six ops; a
 //! Concierge Task token driving `/mcp` as the Concierge, inside the

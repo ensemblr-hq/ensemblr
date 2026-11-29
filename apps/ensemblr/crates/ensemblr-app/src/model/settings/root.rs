@@ -100,8 +100,8 @@ mod tests {
     fn home_is_written_as_a_tilde() {
         let home = Path::new("/home/me");
         assert_eq!(
-            tilde(Path::new("/home/me/Ensemblr-next"), Some(home)),
-            "~/Ensemblr-next"
+            tilde(Path::new("/home/me/Ensemblr"), Some(home)),
+            "~/Ensemblr"
         );
         assert_eq!(tilde(Path::new("/home/me"), Some(home)), "~");
         assert_eq!(tilde(Path::new("/srv/work"), Some(home)), "/srv/work");

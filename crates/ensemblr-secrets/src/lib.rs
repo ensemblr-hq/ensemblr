@@ -107,7 +107,7 @@ enum Backend {
 }
 
 impl Store {
-    /// The OS keyring, for a Product channel's `service` (`ensemblr-next`,
+    /// The OS keyring, for a Product channel's `service` (`ensemblr`,
     /// say): its items carry it, so two channels never read each other's.
     ///
     /// # Errors

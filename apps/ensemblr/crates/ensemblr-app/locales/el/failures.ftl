@@ -38,7 +38,7 @@ failures-folder-not-a-folder = Η διαδρομή δεν αντιστοιχεί
 failures-folder-denied = Το Ensemblr δεν μπορεί να διαβάσει αυτόν τον φάκελο.
 
 # Why the one-time move from Ensemblr 0.2 was refused.
-failures-cutover-wrong-channel = Μόνο μια έκδοση Release μπορεί να μεταφέρει μια εγκατάσταση του Ensemblr 0.2.
+failures-cutover-wrong-channel = Μόνο μια εγκατεστημένη επίσημη έκδοση μπορεί να υιοθετήσει τους χώρους εργασίας του Ensemblr 0.2.
 failures-cutover-unsupported-platform = Αυτό το λειτουργικό σύστημα δεν μπορεί να μεταφέρει μια εγκατάσταση του Ensemblr 0.2.
 failures-cutover-legacy-running = Κλείστε το Ensemblr 0.2 και σταματήστε το daemon του, και μετά ελέγξτε ξανά.
 failures-cutover-stale-plan = Τα αρχεία του Ensemblr 0.2 άλλαξαν μετά τον έλεγχο. Ελέγξτε τα ξανά πριν εκτελέσετε τη μετάβαση.

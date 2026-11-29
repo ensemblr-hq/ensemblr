@@ -36,7 +36,7 @@ fn ensemblr(home: &Path, arguments: &[&str], input: &str) -> Output {
     }
     let mut child = command
         .env("HOME", home)
-        .env("ENSEMBLR_NEXT_DIRS", home.join("dirs"))
+        .env("ENSEMBLR_DIRS", home.join("dirs"))
         .args(arguments)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())

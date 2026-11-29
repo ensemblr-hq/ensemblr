@@ -165,7 +165,7 @@ impl Sshd {
     /// The app's client of B, through `ssh` and `ensemblr daemon pipe`.
     async fn over_ssh(&self) -> Client {
         let command = format!(
-            "env ENSEMBLR_NEXT_DIRS={} {} daemon pipe",
+            "env ENSEMBLR_DIRS={} {} daemon pipe",
             self.dir().join("far").display(),
             env!("CARGO_BIN_EXE_ensemblr")
         );

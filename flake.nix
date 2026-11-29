@@ -91,7 +91,7 @@
             ensemblrSlice = pkgs.callPackage ./nix/slice.nix { concierge = ensemblr; };
             ensemblrHeadlessSlice = pkgs.callPackage ./nix/slice.nix { concierge = ensemblr-headless; };
             appId = "dev.ensemblr.concierge";
-            ensemblrAppId = "dev.ensemblr.ensemblr";
+            ensemblrAppId = "dev.ensemblr.app";
           in
           {
             inherit concierge ensemblr ensemblr-headless;

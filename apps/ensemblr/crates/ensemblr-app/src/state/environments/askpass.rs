@@ -15,7 +15,7 @@ use std::time::{Duration, Instant};
 
 use ensemblr_client::Askpass;
 use ensemblr_core::EnvironmentId;
-use ensemblr_core::product::{Channel, Product};
+use ensemblr_core::product::Product;
 use ensemblr_secrets::{Key, Secret, Store};
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 
@@ -398,17 +398,10 @@ pub(crate) fn take_parked() -> Vec<(PromptKind, String)> {
         .unwrap_or_default()
 }
 
-/// The keyring's service name for this channel, as the daemon's.
-const fn service(channel: Channel) -> &'static str {
-    match channel {
-        Channel::Release => "ensemblr",
-        Channel::Dev => "ensemblr-next",
-    }
-}
-
 /// The app's keyring, where it has one.
 pub(crate) async fn keyring() -> Option<Store> {
-    Store::open(service(Product::built().channel)).await.ok()
+    let service = ensemblr_core::product::keyring_service(Product::built()).ok()?;
+    Store::open(service).await.ok()
 }
 
 /// What the keyring holds for `key`.

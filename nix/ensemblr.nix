@@ -44,7 +44,7 @@ let
     vulkan-loader
     wayland
   ];
-  appId = "dev.ensemblr.ensemblr";
+  appId = "dev.ensemblr.app";
 
   # Cargo loads every workspace member's manifest before it chooses the three
   # packages above. Keep Concierge's manifests available for that resolution,
@@ -69,7 +69,7 @@ rustPlatform.buildRustPackage {
       ../crates
       ../vendor
       ../apps/ensemblr/crates/ensemblr-daemon/systemd/ensemblr-daemon.service
-      ../packaging/linux/dev.ensemblr.ensemblr.desktop
+      ../packaging/linux/dev.ensemblr.app.desktop
       ../packaging/linux/ensemblr-icons
       ../LICENSE-APACHE
     ];

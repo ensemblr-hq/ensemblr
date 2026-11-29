@@ -66,7 +66,6 @@ impl Banner {
                 let (version, channel) = rest.split_once(' ')?;
                 let channel = match channel {
                     "release" => Channel::Release,
-                    "dev" => Channel::Dev,
                     _ => return None,
                 };
                 Some(Self::Ready {
@@ -104,18 +103,15 @@ mod tests {
     fn the_ready_banner_is_one_line_of_three_words() {
         let ready = Banner::Ready {
             version: 1,
-            channel: Channel::Dev,
+            channel: Channel::Release,
         };
 
-        assert_eq!(ready.line(), "ENSEMBLR-PIPE 1 dev");
-        assert_eq!(Banner::parse("ENSEMBLR-PIPE 1 dev\n"), Some(ready));
+        assert_eq!(ready.line(), "ENSEMBLR-PIPE 1 release");
         assert_eq!(
-            Banner::parse("ENSEMBLR-PIPE 1 release\r\n"),
-            Some(Banner::Ready {
-                version: 1,
-                channel: Channel::Release
-            })
+            Banner::parse("ENSEMBLR-PIPE 1 release\n"),
+            Some(ready.clone())
         );
+        assert_eq!(Banner::parse("ENSEMBLR-PIPE 1 release\r\n"), Some(ready));
     }
 
     #[test]
@@ -135,10 +131,11 @@ mod tests {
             "",
             "Last login: Sat Nov 14 on ttys001",
             "ENSEMBLR-PIPE",
-            "ENSEMBLR-PIPE x dev",
+            "ENSEMBLR-PIPE x release",
+            "ENSEMBLR-PIPE 1 dev",
             "ENSEMBLR-PIPE 1 canary",
             "ENSEMBLR-PIPE-FAILED not json",
-            "ENSEMBLR-PIPES 1 dev",
+            "ENSEMBLR-PIPES 1 release",
         ] {
             assert_eq!(Banner::parse(line), None, "{line:?}");
         }

@@ -21,8 +21,8 @@ describe() {
 
 release=$(describe release arm64)
 grep -qx 'app_name=Ensemblr' <<<"$release" || fail "release app name changed"
-grep -qx 'app_id=dev.ensemblr.ensemblr' <<<"$release" || fail "release bundle id changed"
-grep -qx 'agent_label=dev.ensemblr.ensemblr.daemon' <<<"$release" || fail "release agent label changed"
+grep -qx 'app_id=dev.ensemblr.app' <<<"$release" || fail "release bundle id changed"
+grep -qx 'agent_label=dev.ensemblr.app.daemon' <<<"$release" || fail "release agent label changed"
 grep -qx 'rust_target=aarch64-apple-darwin' <<<"$release" || fail "arm64 target changed"
 grep -qx 'artifact_arch=arm64' <<<"$release" || fail "arm64 artifact name changed"
 
@@ -35,9 +35,9 @@ if ENSEMBLR_BUILD_CHANNEL=canary ENSEMBLR_MAC_ARCH=arm64 "$common" describe >/de
     fail "the retired canary channel was accepted"
 fi
 
-dev=$(describe dev arm64)
-grep -qx 'app_name=Ensemblr Next' <<<"$dev" || fail "development app name changed"
-grep -qx 'app_id=dev.ensemblr.ensemblr-next' <<<"$dev" || fail "development bundle id changed"
+if ENSEMBLR_BUILD_CHANNEL=dev ENSEMBLR_MAC_ARCH=arm64 "$common" describe >/dev/null 2>&1; then
+    fail "the retired dev channel was accepted"
+fi
 
 if ENSEMBLR_BUILD_CHANNEL=other ENSEMBLR_MAC_ARCH=arm64 "$common" describe >/dev/null 2>&1; then
     fail "an unknown channel was accepted"
@@ -94,8 +94,8 @@ for script in "${scripts[@]}"; do
     bash -n "$script"
 done
 
-grep -q '<string>15.0</string>' "$root/packaging/macos/ensemblr/Info.plist.in" ||
-    fail "the bundle no longer requires macOS 15"
+grep -q '<string>14.0</string>' "$root/packaging/macos/ensemblr/Info.plist.in" ||
+    fail "the bundle no longer requires macOS 14"
 if grep -qE 'EnvironmentVariables|Library/Logs|@log_variable@' \
     "$root/packaging/macos/ensemblr/daemon.plist.in"; then
     fail "the launch agent overrides the daemon's canonical log file"
@@ -145,7 +145,7 @@ grep -q -- '--generate-notes.*Ensemblr-\*' "$linux_release" ||
     fail "the release no longer publishes Ensemblr's DMG"
 
 # The app icon is Icon Composer's file (ADR 0137, 0213): every layer it names
-# is there, and the bundle points macOS 26 at Assets.car and macOS 15 at the icns.
+# is there, and the bundle points macOS 26 at Assets.car and macOS 14 at the icns.
 icon="$root/packaging/macos/ensemblr/Ensemblr.icon"
 for layer in $(sed -n 's/.*"image-name" : "\(.*\)".*/\1/p' "$icon/icon.json"); do
     [ -s "$icon/Assets/$layer" ] || fail "the app icon names $layer, which is missing"

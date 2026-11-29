@@ -1,5 +1,7 @@
 # Both apps are Apache-2.0, ship one channel and release together
 
+Amended by ADR 0218 and ADR 0219.
+
 Amends ADR 0068, ADR 0102 and ADR 0127.
 
 ADR 0102 kept Concierge private: its crates were `LicenseRef-Proprietary`, and the plan was to move the repository to `ensemblr-hq/ensemblr-next` and keep it private. ADR 0127 gave Ensemblr three channels, Release, Canary and Dev, and gave each app its own release tag, `ensemblr-v<version>` and `concierge-v<version>`. ADR 0068 released Concierge alone. The two apps now meet at run time through the Concierge Bridge (ADR 0112), which works only when both sides speak the same version. Neither app updates itself yet, so the user has to keep the two versions in step by hand.

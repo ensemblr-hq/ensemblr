@@ -101,7 +101,7 @@ continue while the old app or its single-instance lock is active.
 
 The cutover reads `config.json`, git metadata, files and Harness session
 stores. It does not open Ensemblr 0.2's SQLite database, run repository
-scripts, or delete `~/Ensemblr-next`. Repeating the command adopts nothing a
+scripts, or delete anything under `~/Ensemblr`. Repeating the command adopts nothing a
 second time.
 
 ## Roll back
@@ -130,9 +130,8 @@ just ensemblr-zip arm64
 The release outputs are `target/macos/Ensemblr.app`,
 `Ensemblr-<version>-arm64.dmg` and `Ensemblr-<version>-arm64.zip`. Replace
 `arm64` with `x64` for the Intel artifacts. Set
-`ENSEMBLR_BUILD_CHANNEL=canary` for `Ensemblr Canary.app`, or `dev` for
-`Ensemblr Next.app`; each channel has its own bundle id, launch agent and
-state directories.
+`ENSEMBLR_BUILD_CHANNEL` accepts only `release`; the bundle id is
+`dev.ensemblr.app`.
 
 Without `APPLE_SIGNING_IDENTITY`, `just ensemblr-bundle` signs ad hoc for a
 local test. A release uses the existing Apple credential variables and runs
