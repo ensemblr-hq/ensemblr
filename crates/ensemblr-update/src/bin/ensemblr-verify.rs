@@ -1,39 +1,66 @@
-//! Verifies a release artifact with the same minisign check as the updater.
+//! Verifies release signatures and feed documents using the updater's checks.
 
 use std::fs;
 use std::ops::ControlFlow;
 use std::path::PathBuf;
 
-use clap::Parser;
+use clap::{Parser, Subcommand};
+use ensemblr_update::FeedDocument;
 use ensemblr_update::verify::{RELEASE_PUBLIC_KEY, verify_file};
 
-/// Check that a minisign signature is valid for an artifact and its release name.
+/// Verify a release asset using the updater's checks.
 #[derive(Parser)]
 struct Args {
-    /// Path to the artifact.
-    artifact: PathBuf,
-    /// Path to its minisign signature.
-    signature: PathBuf,
-    /// Exact asset name required in the signature's trusted comment.
-    expected_name: String,
-    /// Base64 public key for a secret-free dry run.
-    #[arg(long, default_value = RELEASE_PUBLIC_KEY)]
-    public_key: String,
+    #[command(subcommand)]
+    check: Check,
 }
 
-/// Reads the CLI inputs and signature, then returns the updater's verification result.
+/// The updater check to apply to the supplied file.
+#[derive(Subcommand)]
+enum Check {
+    /// Check a signed artifact and the asset name in its signature.
+    Signature {
+        /// Path to the artifact.
+        artifact: PathBuf,
+        /// Path to its minisign signature.
+        signature: PathBuf,
+        /// Exact asset name required in the signature's trusted comment.
+        expected_name: String,
+        /// Base64 public key for a secret-free dry run.
+        #[arg(long, default_value = RELEASE_PUBLIC_KEY)]
+        public_key: String,
+    },
+    /// Check that the updater can parse a feed document.
+    Feed {
+        /// Path to the feed document.
+        document: PathBuf,
+    },
+}
+
+/// Reads the CLI inputs and returns the updater's verification result.
 ///
 /// # Errors
-/// Returns an error when the signature file cannot be read or verification fails.
+/// Returns an error when a file cannot be read or verification fails.
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let args = Args::parse();
-    let signature = fs::read_to_string(args.signature)?;
-    verify_file(
-        &args.artifact,
-        &signature,
-        &args.public_key,
-        &args.expected_name,
-        &mut || ControlFlow::Continue(()),
-    )?;
+    match Args::parse().check {
+        Check::Signature {
+            artifact,
+            signature,
+            expected_name,
+            public_key,
+        } => {
+            let signature = fs::read_to_string(signature)?;
+            verify_file(
+                &artifact,
+                &signature,
+                &public_key,
+                &expected_name,
+                &mut || ControlFlow::Continue(()),
+            )?;
+        }
+        Check::Feed { document } => {
+            FeedDocument::parse(&fs::read(document)?)?;
+        }
+    }
     Ok(())
 }

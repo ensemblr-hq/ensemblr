@@ -42,11 +42,12 @@ check_release() {
 # is one, is an ancestor of it.
 check_branch() {
     local tag=$1 sha branch
-    git fetch --quiet origin "refs/tags/$tag:refs/tags/$tag"
-    sha=$(git rev-parse "refs/tags/$tag^{commit}")
-    branch=$(git ls-remote origin refs/heads/release)
+    git fetch --quiet origin "refs/tags/$tag:refs/tags/$tag" || fail "could not fetch $tag from origin"
+    sha=$(git rev-parse "refs/tags/$tag^{commit}") || fail "$tag does not point to a commit"
+    branch=$(git ls-remote origin refs/heads/release) || fail "could not check the release branch on origin"
     if [ -n "$branch" ]; then
-        git fetch --quiet origin "+refs/heads/release:refs/remotes/origin/release"
+        git fetch --quiet origin "+refs/heads/release:refs/remotes/origin/release" ||
+            fail "could not fetch the release branch from origin"
         git merge-base --is-ancestor refs/remotes/origin/release "$sha" ||
             fail "the release branch has commits $tag lacks, so it can't fast-forward; look at \`git log $tag..origin/release\`"
     fi
@@ -60,6 +61,7 @@ check_assets() (
     scratch=$(mktemp -d)
     trap 'find "$scratch" -depth -delete' EXIT
     gh release download "v$version" --repo "$repository" --pattern '*' --dir "$scratch"
+    unset APPLE_CERT_P12 APPLE_CERT_PASSWORD APPLE_API_KEY APPLE_API_KEY_ID APPLE_API_ISSUER MINISIGN_SECRET_KEY_B64
     cargo build --locked --release --target-dir "$tools" -p ensemblr-update --bin ensemblr-verify
     RELEASE_DRY_RUN=0 "$root/packaging/draft.sh" verify "$version" "$scratch" "$tools/release/ensemblr-verify"
 )

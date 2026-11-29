@@ -395,10 +395,12 @@ jobs:
 
   sign:
     name: Sign the updates
-    needs: [mac-seal, linux, smoke-mac, smoke-linux]
+    needs: [gate, mac-seal, linux, smoke-mac, smoke-linux]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     environment: ${{ github.ref_type == 'tag' && 'release' || '' }}
+    env:
+      VERSION: ${{ needs.gate.outputs.version }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -406,9 +408,11 @@ jobs:
 
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          pattern: '@(mac-*|linux)'
-          path: dist
-          merge-multiple: true
+          pattern: '@(mac-arm64|mac-x64|linux)'
+          path: incoming
+
+      - name: Stage the smoke-tested update payloads
+        run: packaging/draft.sh stage "$VERSION" incoming dist
 
       - name: Install minisign
         run: sudo apt-get update && sudo apt-get install -y -q minisign
@@ -416,7 +420,7 @@ jobs:
       - name: Sign the zips and AppImages
         env:
           MINISIGN_SECRET_KEY_B64: ${{ secrets.MINISIGN_SECRET_KEY_B64 }}
-        run: packaging/draft.sh sign dist
+        run: packaging/draft.sh sign "$VERSION" dist
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -427,9 +431,9 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-  verify:
-    name: Verify the release assets
-    needs: [gate, feeds, sign, tools]
+  assemble:
+    name: Assemble the release assets
+    needs: [gate, feeds, sign]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     env:
@@ -441,11 +445,53 @@ jobs:
 
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          pattern: '@(mac-*|linux|feeds)'
-          path: dist
-          merge-multiple: true
+          pattern: '@(mac-arm64|mac-x64|linux)'
+          path: incoming
 
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: feeds
+          path: dist
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: signatures
+          path: signatures
+
+      - name: Assemble the release and write its checksums
+        run: |
+          packaging/draft.sh stage "$VERSION" incoming dist
+          mv signatures/*.minisig dist/
+          packaging/draft.sh checksums dist
+
+      # The verifier and the draft download the same immutable artifact.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-assets
+          path: dist
+          if-no-files-found: error
+          retention-days: 7
+          overwrite: true
+
+  verify:
+    name: Verify the release assets
+    needs: [gate, assemble, tools]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      VERSION: ${{ needs.gate.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-assets
+          path: dist
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: env.RELEASE_DRY_RUN == '1'
         with:
           name: signatures
           path: signatures
@@ -455,30 +501,19 @@ jobs:
           name: tools
           path: tools
 
-      - name: Check the assets against the contract
+      - name: Check the uploaded assets against the contract
         run: |
-          mv signatures/*.minisig dist/
           chmod +x tools/ensemblr-verify
-          packaging/draft.sh checksums dist
           packaging/draft.sh verify "$VERSION" dist "$PWD/tools/ensemblr-verify" "$PWD/signatures/minisign.pub"
-
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: release-assets
-          path: dist
-          if-no-files-found: error
-          retention-days: 7
 
   draft:
     name: Draft release
     if: github.ref_type == 'tag'
-    needs: [gate, verify]
+    needs: verify
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
       contents: write
-    env:
-      VERSION: ${{ needs.gate.outputs.version }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -492,4 +527,6 @@ jobs:
       - name: Create the draft release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: packaging/draft.sh create "$VERSION" dist "docs/releases/v$VERSION.md"
+        run: |
+          version=$(packaging/version.sh)
+          packaging/draft.sh create "$version" dist "docs/releases/v$version.md"

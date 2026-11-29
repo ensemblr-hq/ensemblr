@@ -48,7 +48,7 @@ unpack_dmg() {
 # isolated home in $4. Gatekeeper accepts it, the CLI prints the version,
 # and the app stays up for $seconds.
 smoke_app() {
-    local app=$1 app_binary=$2 cli=$3 home=$4 prefix=() output pid
+    local app=$1 app_binary=$2 cli=$3 home=$4 prefix=() output reported_version pid
     if [ "$arch" = x64 ] && [ "$(uname -m)" = arm64 ]; then
         prefix=(/usr/bin/arch -x86_64)
     fi
@@ -58,7 +58,8 @@ smoke_app() {
     fi
     output=$(HOME="$home" "${prefix[@]+"${prefix[@]}"}" "$app/Contents/MacOS/$cli" --version) ||
         fail "$app's $cli exited with an error"
-    grep -Fq "$version" <<<"$output" || fail "$app's $cli says '$output', expected $version"
+    read -r _ reported_version _ <<<"$output"
+    [ "$reported_version" = "$version" ] || fail "$app's $cli says '$output', expected $version"
     echo "smoke: $app's $cli says '$output'"
 
     HOME="$home" "${prefix[@]+"${prefix[@]}"}" "$app/Contents/MacOS/$app_binary" \

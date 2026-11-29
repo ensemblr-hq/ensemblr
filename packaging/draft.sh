@@ -12,10 +12,36 @@ fail() {
     exit 1
 }
 
-# Signs the update assets in $1 under their final names, writing the dry-run
+# Prints the names of artifacts that need signatures for version $1.
+signature_assets() {
+    "$assets" list "$1" | sed -n 's/\.minisig$//p'
+}
+
+# Copies version $1's payloads from their platform artifact dirs under $2
+# into $3. Only the contract's ten payloads can cross into the release.
+stage() {
+    local version=$1 incoming=$2 dist=$3 name names source
+    names=$("$assets" list "$version")
+    mkdir -p "$dist"
+    while IFS= read -r name; do
+        case $name in
+        *-arm64.dmg | *-darwin-arm64.zip) source=mac-arm64 ;;
+        *-x64.dmg | *-darwin-x64.zip) source=mac-x64 ;;
+        *-x86_64.AppImage) source=linux ;;
+        *) continue ;;
+        esac
+        cp "$incoming/$source/$name" "$dist/$name"
+    done <<<"$names"
+}
+
+# Signs the update assets for version $1 in $2, writing the dry-run
 # public key beside them when needed. The private key stays in a scratch dir.
 sign() (
-    local dir=$1 scratch key file
+    local version=$1 dir=$2 scratch key name names
+    names=$(signature_assets "$version")
+    while IFS= read -r name; do
+        [ -f "$dir/$name" ] || fail "missing $dir/$name"
+    done <<<"$names"
     scratch=$(mktemp -d)
     trap 'find "$scratch" -depth -delete' EXIT
     key="$scratch/minisign.key"
@@ -27,11 +53,10 @@ sign() (
         (umask 077 && printf '%s' "$MINISIGN_SECRET_KEY_B64" | base64 --decode >"$key")
         unset MINISIGN_SECRET_KEY_B64
     fi
-    for file in "$dir"/*.zip "$dir"/*.AppImage; do
-        [ -f "$file" ] || fail "no file matches $file"
-        minisign -S -s "$key" -m "$file" -x "$file.minisig" >/dev/null
-        echo "draft: signed $(basename "$file")"
-    done
+    while IFS= read -r name; do
+        minisign -S -s "$key" -m "$dir/$name" -x "$dir/$name.minisig" >/dev/null
+        echo "draft: signed $name"
+    done <<<"$names"
 )
 
 # For version $2, checks the six feed docs in $3. In write mode ($1), first
@@ -57,10 +82,11 @@ feeds() {
                     --notes-file "$notes" >"$dir/$doc"
             fi
             url="https://github.com/ensemblr-hq/ensemblr/releases/download/v$version/$asset"
-            jq -e --arg url "$url" --arg version "$version" '
-                (keys_unsorted == ["url", "name", "notes", "pub_date"]) and
-                (.name == $version) and (.url == $url) and
-                (.notes | type == "string") and (.pub_date | type == "string")
+            jq -es --arg url "$url" --arg version "$version" '
+                length == 1 and (.[0] |
+                    (keys_unsorted == ["url", "name", "notes", "pub_date"]) and
+                    (.name == $version) and (.url == $url) and
+                    (.notes | type == "string") and (.pub_date | type == "string"))
             ' "$dir/$doc" >/dev/null || fail "$doc must describe $url"
         done
     done
@@ -95,9 +121,12 @@ verify() (
     if [ "$dry_run" = 1 ]; then
         options=(--public-key "$(cat "${key_file:?dry-run public key file}")")
     fi
-    for file in *.zip *.AppImage; do
-        "$verifier" "$file" "$file.minisig" "$file" ${options[@]+"${options[@]}"}
-    done
+    while IFS= read -r file; do
+        case $file in
+        *.json) "$verifier" feed "$file" ;;
+        *.minisig) "$verifier" signature "${file%.minisig}" "$file" "${file%.minisig}" ${options[@]+"${options[@]}"} ;;
+        esac
+    done <<<"$expected"
 )
 
 # Creates the draft for $1 with assets from $2 and the notes at $3. Replaces
@@ -127,12 +156,13 @@ create() {
 # Dispatches the subcommand and validates its required arguments.
 main() {
     case ${1:-} in
-    sign) sign "${2:?dir}" ;;
+    stage) stage "${2:?version}" "${3:?incoming directory}" "${4:?release directory}" ;;
+    sign) sign "${2:?version}" "${3:?dir}" ;;
     feeds) feeds write "${2:?version}" "${3:?dir}" "${4:?feed writer}" "${5:?notes}" ;;
     checksums) checksums "${2:?dir}" ;;
     verify) verify "${2:?version}" "${3:?dir}" "${4:?verifier}" "${5:-}" ;;
     create) create "${2:?version}" "${3:?dir}" "${4:?notes}" ;;
-    *) fail "usage: draft.sh sign|feeds|checksums|verify|create ..." ;;
+    *) fail "usage: draft.sh stage|sign|feeds|checksums|verify|create ..." ;;
     esac
 }
 
