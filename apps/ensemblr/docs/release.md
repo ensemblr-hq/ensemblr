@@ -78,27 +78,29 @@ nix run github:ensemblr-hq/ensemblr/master#ensemblr-cli -- --version
 ## Cut over from Ensemblr 0.2
 
 Quit Ensemblr 0.2 before scanning or applying a plan. The daemon checks for
-a running copy on macOS and Linux. If you moved the root in 0.2, select
-that same directory in the new app’s Settings before reviewing the plan.
+a running copy on macOS and Linux. The legacy config is
+`~/.config/ensemblr/config.json` on both systems. If the config paths
+differ, apply imports supported missing keys and keeps existing settings.
 
-On both systems, the legacy config is `~/.config/ensemblr/config.json` and
-the usual root is `~/Ensemblr`. Confirm the actual root in the first-launch
-review. You can open cutover manually if only the config or worktrees
-remain. Settings preserves the previous bytes before changing a shared
-config. When the config paths differ, apply imports supported missing
-keys and keeps existing settings.
+In the app, choose **Move from Ensemblr 0.2…**, then select the old root in
+the folder picker. Review the plan before starting the move.
 
-1. Inspect the plan:
+1. Preview the plan for the suggested root, usually `~/Ensemblr`. If the
+   suggestion is missing or you used a different root in 0.2, append
+   `--root /absolute/path/to/old/root`.
 
    ```sh
    nix run github:ensemblr-hq/ensemblr/master#ensemblr-cli -- cutover --dry-run
    ```
 
-2. Check every adoptable Workspace, skipped item and resumable Session in the
-   report. The report also lists Board layout, pins and tabs that cannot be
-   migrated from documented files.
+2. Check the config changes, adoptable Workspaces, skipped items and
+   resumable Sessions in the report. The report also lists Board layout,
+   pins and tabs that cannot be migrated from documented files.
 
-3. Apply a fresh plan:
+3. Run cutover with the same `--root` option if you supplied one. Check
+   the source root and the fresh plan, then type `yes` once to confirm both.
+   If the source changes between review and apply, the daemon refuses the
+   plan before writing.
 
    ```sh
    nix run github:ensemblr-hq/ensemblr/master#ensemblr-cli -- cutover
@@ -211,8 +213,9 @@ Run the gate from the exact pushed commit that will receive the
    theme and window chrome. Run each live Harness test and the live GitHub
    test with the intended release binaries.
 5. Copy a real 0.2 root into a temporary directory with `rsync`, then run the
-   dry run and apply against the copy. Confirm a second apply is empty and
-   that the original root has not changed.
+   dry run and apply in an isolated Release installation. Pass the copy
+   with `--root`. Confirm a second apply is empty and that the
+   original root has not changed.
 
 Concierge releases use `concierge-v<version>` tags. Ensemblr releases use
 `ensemblr-v<version>` tags. The developer machines build and publish the

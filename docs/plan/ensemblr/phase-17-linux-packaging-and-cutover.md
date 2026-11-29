@@ -32,11 +32,15 @@ Ensemblr installs on NixOS from this repository's flake. The user switches from 
 - **Desktop integration.**
   - A `.desktop` file, icons, and a single instance.
   - The daemon starts on demand, as Concierge's does.
-- **Cutover command** (ADR 0106): `ensemblr cutover --dry-run`, and then `ensemblr cutover`.
+- **Cutover command** (ADR 0106). Preview the suggested root with
+  `ensemblr cutover --dry-run`. Pass `--root PATH` to preview or apply
+  from a different root, or when the suggested root is missing. Run
+  `ensemblr cutover` to review the selected root and its fresh plan, then
+  type `yes` once to confirm both and apply.
   - Only a Release build offers it. Dev returns `wrong_channel`.
-  - Apply rescans and requires the dry run's SHA-256 fingerprint. A changed source returns `stale_plan` before any write.
+  - Apply rescans the same confirmed root and requires the SHA-256 fingerprint from the plan just shown. A changed source returns `stale_plan` before any write.
   - It refuses to run while the Electron app is running. Detect it by its process or its single-instance lock.
-  - It switches the root to `~/Ensemblr` and the config to `~/.config/ensemblr`, and reads 0.2's `config.json` as it is (ADR 0107).
+  - It reads the explicitly confirmed root and 0.2's `~/.config/ensemblr/config.json` (ADR 0107). The usual source root is `~/Ensemblr`.
   - It adopts the existing `repos/` and `workspaces/` from git and the filesystem alone (Ensemblr 0.2 ADRs 0011, 0015).
   - It doesn't read 0.2's SQLite database beyond what 0.2's docs describe. Adopted workspaces land in In progress.
   - Board columns, pins and chat tabs from 0.2 aren't migrated unless the docs describe where they're stored. The dry run lists what will be lost.
