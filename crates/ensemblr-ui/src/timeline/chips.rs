@@ -13,6 +13,7 @@ use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use gpui::prelude::FluentBuilder as _;
 use gpui::{
     App, InteractiveElement as _, IntoElement as _, ParentElement as _, SharedString,
     StatefulInteractiveElement as _, Styled as _, Window, div, px,
@@ -27,6 +28,7 @@ use crate::focus::Reach as _;
 use crate::markdown::verbatim;
 use crate::probe::Probe as _;
 use crate::state::Fill;
+use crate::timeline::draw::PRESSED_OPACITY;
 use crate::timeline::model::Attachment;
 use crate::tooltip::{Tip, Tipped as _};
 use crate::type_ramp::TypeRamp as _;
@@ -49,10 +51,6 @@ const NAME_WIDTH: f32 = 220.;
 /// A compact chip's horizontal padding in px, 6 so a comma or period after it
 /// doesn't read as detached.
 const COMPACT_PAD: f32 = 6.;
-
-/// A pressed chip's opacity: the same dim as a tool line's path link
-/// (`draw::frame::PRESSED_OPACITY`, not reachable from here).
-const PRESSED_OPACITY: f32 = 0.7;
 
 /// What a compact chip is shorter than the line it sits on, so chips on
 /// consecutive wrapped lines don't touch: it is about as tall as a code span.
@@ -309,8 +307,9 @@ pub(crate) struct ChipLook<'a> {
 /// text it sits in, and `window` and `cx` shape its text and read the theme.
 /// Its text is on the prompt's own size, the reading step. A press shows the
 /// hover fill and the strong edge under the pointer and the ring on the
-/// keyboard. Returns the inline element, one code span tall when
-/// `look.compact`.
+/// keyboard; a compact one, an answer's, also takes link ink on its label
+/// under the pointer and dims while pressed, as a tool line's path does.
+/// Returns the inline element, one code span tall when `look.compact`.
 pub(crate) fn chip_element(
     look: &ChipLook<'_>,
     press: Option<Press>,
@@ -343,7 +342,7 @@ pub(crate) fn chip_element(
         .min_w_0()
         .truncate()
         .child(SharedString::from(look.text.to_owned()));
-    let label = if press.is_some() {
+    let label = if press.is_some() && look.compact {
         label.group_hover(group.clone(), move |style| style.text_color(ink))
     } else {
         label
@@ -400,7 +399,9 @@ pub(crate) fn chip_element(
     let element = match press {
         Some(press) => element
             .cursor_pointer()
-            .active(|style| style.opacity(PRESSED_OPACITY))
+            .when(look.compact, |chip| {
+                chip.active(|style| style.opacity(PRESSED_OPACITY))
+            })
             .on_click(move |_, window, cx| press(window, cx))
             .reachable()
             .into_any_element(),

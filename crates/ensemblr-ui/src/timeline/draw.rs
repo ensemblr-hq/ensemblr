@@ -18,6 +18,8 @@ mod tool;
 mod tool_detail;
 mod work;
 
+pub(super) use self::frame::PRESSED_OPACITY;
+
 use std::cell::Cell;
 use std::rc::Rc;
 
