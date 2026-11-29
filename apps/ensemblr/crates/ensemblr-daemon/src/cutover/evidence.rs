@@ -71,8 +71,13 @@ fn regular_file(path: &Path) -> bool {
 
 /// Whether the source and destination refer to the same config file.
 pub(super) fn shared_config(config: &Config) -> bool {
-    physical(&config_dir(config).join(ensemblr_core::config::FILE))
-        == physical(&config.places.config_file())
+    identity(&config_dir(config).join(ensemblr_core::config::FILE))
+        == identity(&config.places.config_file())
+}
+
+/// Canonicalizes an existing `path`, or resolves its existing ancestors.
+pub(super) fn identity(path: &Path) -> PathBuf {
+    path.canonicalize().unwrap_or_else(|_| physical(path))
 }
 
 /// Finds legacy evidence and retains the first metadata failure for review.
@@ -93,7 +98,7 @@ fn installation(config: &Config) -> (bool, Option<CutoverEvidenceProblem>) {
 pub(super) fn offer(config: &Config, root: &Path) -> Option<ensemblr_protocol::CutoverOffer> {
     if !config.product.is_release_build()
         || regular_file(&config.places.data_dir.join("cutover-declined"))
-        || applied_root(config).is_some_and(|applied| Path::new(applied.as_str()) == physical(root))
+        || applied_root(config).is_some_and(|applied| Path::new(applied.as_str()) == identity(root))
     {
         return None;
     }

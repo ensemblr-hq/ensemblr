@@ -46,13 +46,10 @@ pub(crate) fn claim(shared: &Shared, connection: ConnectionId, acknowledge: bool
     let offer = offer(shared).filter(|offer| match &*state {
         Claim::Available => true,
         Claim::Held(..) => false,
-        Claim::Opened(root) => *root != ensemblr_protocol::places::physical(&offer.suggested_root),
+        Claim::Opened(root) => *root != evidence::identity(&offer.suggested_root),
     });
     if let Some(offer) = &offer {
-        *state = Claim::Held(
-            connection,
-            ensemblr_protocol::places::physical(&offer.suggested_root),
-        );
+        *state = Claim::Held(connection, evidence::identity(&offer.suggested_root));
     }
     Response::Cutover(CutoverResponse::Offer { offer })
 }
