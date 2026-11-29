@@ -434,19 +434,13 @@ pub fn use_desktop_ui_font(cx: &mut App) -> Option<SharedString> {
     {
         return None;
     }
-    let family = ui_font::desktop_family().filter(|family| family.as_str() != SANS)?;
-    if !cx
-        .text_system()
-        .all_font_names()
-        .iter()
-        .any(|name| name == &family)
-    {
-        tracing::debug!(
-            family,
-            "the desktop's UI font isn't installed here; using Inter"
-        );
+    let names = cx.text_system().all_font_names();
+    let Some(family) =
+        ui_font::desktop_family(|family| family != SANS && names.iter().any(|name| name == family))
+    else {
+        tracing::debug!("the desktop names no UI font installed here; using Inter");
         return None;
-    }
+    };
     let family = SharedString::from(family);
     let theme = Theme::global(cx);
     let (mut light, mut dark) = ((*theme.light_theme).clone(), (*theme.dark_theme).clone());

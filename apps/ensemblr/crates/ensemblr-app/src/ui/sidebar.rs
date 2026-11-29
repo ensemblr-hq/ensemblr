@@ -22,6 +22,7 @@ mod running;
 use std::cell::Cell;
 use std::rc::Rc;
 
+use ensemblr_ui::language::FollowsLanguage as _;
 use ensemblr_ui::probe::Probe as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
@@ -235,7 +236,8 @@ impl Sidebar {
             return filter.clone();
         }
         let filter = cx.new(|cx| {
-            InputState::new(window, cx).placeholder(crate::strings::sidebar::FILTER_PLACEHOLDER)
+            InputState::new(window, cx)
+                .placeholder_following(window, cx, || crate::strings::sidebar::FILTER_PLACEHOLDER)
         });
         let changes = cx.subscribe_in(
             &filter,

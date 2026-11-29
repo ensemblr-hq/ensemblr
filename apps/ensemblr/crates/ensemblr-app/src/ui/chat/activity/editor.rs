@@ -2,6 +2,7 @@
 //! where the Harness takes one, an optional token budget.
 
 use ensemblr_client::{GoalCapability, GoalChange};
+use ensemblr_ui::language::FollowsLanguage as _;
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::tooltip::{Tip, Tipped as _};
 use ensemblr_ui::type_ramp::TypeRamp as _;
@@ -95,7 +96,7 @@ impl GoalEditor {
         };
         let objective = cx.new(|cx| {
             TextareaState::new(window, cx)
-                .placeholder(words::EDITOR_OBJECTIVE_PLACEHOLDER)
+                .placeholder_following(window, cx, || words::EDITOR_OBJECTIVE_PLACEHOLDER)
                 .auto_grow(OBJECTIVE_ROWS.0, OBJECTIVE_ROWS.1)
                 .submit_on_enter(true)
                 .default_value(
@@ -106,7 +107,7 @@ impl GoalEditor {
         let budget = native.then(|| {
             cx.new(|cx| {
                 InputState::new(window, cx)
-                    .placeholder(words::BUDGET_PLACEHOLDER)
+                    .placeholder_following(window, cx, || words::BUDGET_PLACEHOLDER)
                     .default_value(
                         goal.as_ref()
                             .and_then(|g| g.token_budget)

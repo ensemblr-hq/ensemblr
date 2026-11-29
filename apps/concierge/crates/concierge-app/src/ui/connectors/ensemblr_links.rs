@@ -6,6 +6,7 @@
 //! isn't running, the field says why no new one can be linked. The
 //! composer's Ensemblr Bridge menu and a Project's Ensemblr tab show it.
 
+use ensemblr_ui::language::FollowsLanguage as _;
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::parts::SmallText as _;
 use ensemblr_ui::state::Fill;
@@ -51,7 +52,8 @@ impl LinkField {
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) -> Self {
-        let search = cx.new(|cx| InputState::new(window, cx).placeholder(SEARCH));
+        let search =
+            cx.new(|cx| InputState::new(window, cx).placeholder_following(window, cx, || SEARCH));
         let subscriptions = vec![
             cx.observe(&links, |_, _, cx| cx.notify()),
             cx.subscribe(&search, |this, _, event: &InputEvent, cx| match event {

@@ -74,6 +74,9 @@ pub(crate) struct AutomationModel {
     connector_choices: bool,
     /// The prompt's file while the user's editor has it.
     prompt_file: Option<prompt_file::PromptFile>,
+    /// The error the prompt's file failed to open with, as it was worded,
+    /// so a later success clears it in whatever language it was worded.
+    prompt_failure: Option<String>,
     /// The Account's Machines, to pick where Runs happen. Empty until read,
     /// and while this Machine isn't signed in to an Account.
     machines: Vec<AccountMachine>,
@@ -157,6 +160,7 @@ impl AutomationModel {
             connectors,
             connector_choices: false,
             prompt_file: None,
+            prompt_failure: None,
             machines: Vec::new(),
             // Set by the read below.
             roster: AccountChoice::ThisMachineOnly,

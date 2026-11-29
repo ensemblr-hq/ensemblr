@@ -79,6 +79,11 @@ impl GitPane {
         subscriptions.push(cx.observe_in(&state, window, |this, _, window, cx| {
             this.sync(window, cx);
         }));
+        subscriptions.push(ensemblr_ui::language::observe_in(
+            window,
+            cx,
+            |this, window, cx| this.sync(window, cx),
+        ));
         let mut fields = BTreeMap::new();
         for key in TEXT_KEYS {
             let field = cx.new(|cx| InputState::new(window, cx));

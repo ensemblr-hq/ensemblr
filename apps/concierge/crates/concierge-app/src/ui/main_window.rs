@@ -32,6 +32,7 @@ use concierge_core::{AccountChoice, ProjectId, TaskId};
 use ensemblr_ui::chrome::{
     PANEL_INSET, PANEL_RADIUS, panel, raised, raised_edge, raised_fill_color,
 };
+use ensemblr_ui::language::FollowsLanguage as _;
 use ensemblr_ui::parts::SmallText as _;
 use ensemblr_ui::title_bar::Chrome;
 use gpui::prelude::FluentBuilder as _;
@@ -193,7 +194,8 @@ impl MainWindow {
         cx: &mut Context<'_, Self>,
     ) -> Self {
         let search = cx.new(|cx| {
-            InputState::new(window, cx).placeholder(tr("main-window-search-placeholder"))
+            InputState::new(window, cx)
+                .placeholder_following(window, cx, || tr("main-window-search-placeholder"))
         });
         let mut subscriptions = vec![
             cx.observe_in(&app, window, |this, _, window, cx| {

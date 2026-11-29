@@ -45,8 +45,6 @@ tray-stop-all-body = Κάθε πράκτορας σε αυτό το μηχάνη
 # The button that stops them; keep it short.
 tray-stop-all-ok = Διακοπή και έξοδος
 
-# What a second launch is told when the running app is already quitting.
-tray-quitting = Το Ensemblr κλείνει.
 # What a notification on the lock screen says when an agent has an update; it names no Workspace or Session.
 tray-agent-update = Ένας πράκτορας έχει νέα.
 # A desktop notification's default action, as a server that shows actions labels it.

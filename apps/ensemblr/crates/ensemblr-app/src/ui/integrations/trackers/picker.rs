@@ -4,6 +4,7 @@
 use ensemblr_core::ProjectId;
 use ensemblr_core::integrations::{TrackerIssue, TrackerKey};
 use ensemblr_ui::focus::{ArrowKeys as _, Reach as _};
+use ensemblr_ui::language::FollowsLanguage as _;
 use ensemblr_ui::menu::{Menu, Row};
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::parts::PrimaryAction as _;
@@ -48,7 +49,9 @@ impl IssuePicker {
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) -> Self {
-        let search = cx.new(|cx| InputState::new(window, cx).placeholder(words::PICKER_SEARCH));
+        let search = cx.new(|cx| {
+            InputState::new(window, cx).placeholder_following(window, cx, || words::PICKER_SEARCH)
+        });
         let changed = cx.subscribe(&search, |this, search, event: &InputEvent, cx| {
             if matches!(event, InputEvent::Change) {
                 search.read(cx).value().trim().clone_into(&mut this.text);

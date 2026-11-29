@@ -5,6 +5,7 @@ use crate::model::settings::{Pane, Route};
 use ensemblr_client::integrations::{AccountMatch, LinkOrigin};
 use ensemblr_core::integrations::InfisicalAccountId;
 use ensemblr_core::settings::Infisical;
+use ensemblr_ui::language::FollowsLanguage as _;
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::parts::PrimaryAction as _;
 use ensemblr_ui::settings_parts::choices::{Pick, picker};
@@ -47,10 +48,12 @@ impl SecretsPane {
     fn new(context: &PaneContext, window: &mut Window, cx: &mut Context<'_, Self>) -> Self {
         let state = cx.new(|cx| RepoSecrets::new(context.app.clone(), context.project, cx));
         let path = cx.new(|cx| InputState::new(window, cx).placeholder("/"));
-        let name = cx.new(|cx| InputState::new(window, cx).placeholder(words::NAME));
+        let name = cx.new(|cx| {
+            InputState::new(window, cx).placeholder_following(window, cx, || words::NAME)
+        });
         let value = cx.new(|cx| {
             InputState::new(window, cx)
-                .placeholder(words::VALUE)
+                .placeholder_following(window, cx, || words::VALUE)
                 .masked(true)
         });
         let followed = cx.observe_in(&state, window, |this, _, window, cx| {

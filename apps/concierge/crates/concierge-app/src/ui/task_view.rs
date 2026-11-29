@@ -20,6 +20,7 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use concierge_client::{ConnectorScope, PermissionPrompt, TaskStatus};
+use ensemblr_ui::language::FollowsLanguage as _;
 use ensemblr_ui::parts::SmallText as _;
 use ensemblr_ui::timeline::ReadPictures;
 use gpui::prelude::FluentBuilder as _;
@@ -117,6 +118,8 @@ struct LaidOut {
     live: bool,
     /// Whether the history ends with the row that says Claude is at work.
     working: bool,
+    /// The language's epoch, which moves every row's words and height.
+    language: u64,
 }
 
 /// The Outputs panel in a window too narrow for it.
@@ -253,8 +256,11 @@ impl TaskView {
         let connector_list = cx.new(|cx| ConnectorList::new(connectors.clone(), Place::Task, cx));
         let connector_others =
             cx.new(|cx| ConnectorList::others(connectors.clone(), Place::Task, cx));
-        let invite = cx.new(|cx| InputState::new(window, cx).placeholder(INVITE_PLACEHOLDER));
+        let invite = cx.new(|cx| {
+            InputState::new(window, cx).placeholder_following(window, cx, || INVITE_PLACEHOLDER)
+        });
         let subscriptions = vec![
+            ensemblr_ui::language::observe_in(window, cx, |this, _, cx| this.redraw_history(cx)),
             // A new address makes the last refusal stale, and Enter invites.
             cx.subscribe_in(&invite, window, {
                 let model = model.clone();
@@ -356,6 +362,7 @@ impl TaskView {
             shared: model.sharing().is_shared(),
             live: model.is_on_a_turn(),
             working: model.is_working(),
+            language: ensemblr_ui::language::epoch(cx),
         };
         let before = self.laid_out.replace(laid_out);
         if before == Some(laid_out) {
@@ -364,7 +371,9 @@ impl TaskView {
         }
         // The sender labels come and go with the sharing, which changes
         // every message's height without changing its row.
-        let relabelled = before.is_some_and(|before| before.shared != laid_out.shared);
+        let relabelled = before.is_some_and(|before| {
+            before.shared != laid_out.shared || before.language != laid_out.language
+        });
         let rebuilt = model.rebuilds() != self.rebuilds;
         self.rebuilds = model.rebuilds();
         // A history read again can lose notices only live updates bring, so

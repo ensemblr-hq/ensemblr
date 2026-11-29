@@ -164,11 +164,11 @@ ui-timeline-picture-unreadable = No se pudo leer como imagen.
 # A picture placeholder's reason when what came back was a link, not a picture.
 ui-timeline-picture-not-a-picture = El archivo no es una imagen.
 
-# The verb of a shell call's line while it runs, before the command's name: "Running git status". Keep it short.
-ui-timeline-shell-running = En ejecución
+# A shell call's whole line while it runs: "Running git status". $target is the command's name.
+ui-timeline-shell-running = Ejecutando { $target }
 
-# The verb of a shell call's line once done, before the command's name: "Ran git status". Keep it short.
-ui-timeline-shell-ran = Ejecutado
+# A shell call's whole line once done: "Ran git status". $target is the command's name.
+ui-timeline-shell-ran = Ejecutó { $target }
 
 # A shell call's whole line while it runs, when its command can't be summed up.
 ui-timeline-shell-running-a-command = Ejecutando un comando

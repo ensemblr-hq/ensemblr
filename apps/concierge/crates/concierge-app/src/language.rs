@@ -161,6 +161,7 @@ pub(crate) fn pick(choice: Choice, cx: &mut App) {
 fn show(choice: Choice, cx: &mut App) {
     let language = choice.resolve(ensemblr_lang::system());
     if ensemblr_lang::set(language) {
+        ensemblr_ui::language::changed(cx);
         rebuild_outside_windows(cx);
     }
     cx.refresh_windows();

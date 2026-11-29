@@ -10,6 +10,7 @@ use std::collections::BTreeMap;
 use ensemblr_client::settings::{RepoKey, RepoSettingsView};
 use ensemblr_core::layers::prompts::PromptKey;
 use ensemblr_core::layers::{PersonalSetting, Provenance};
+use ensemblr_ui::language::FollowsLanguage as _;
 use ensemblr_ui::settings_parts::{group, note, section};
 use gpui::{
     AnyElement, AppContext as _, Context, Entity, Focusable as _, IntoElement, ParentElement as _,
@@ -49,7 +50,7 @@ impl ActionsPane {
         for key in PromptKey::ALL {
             let field = cx.new(|cx| {
                 TextareaState::new(window, cx)
-                    .placeholder(words::YOURS_PLACEHOLDER)
+                    .placeholder_following(window, cx, || words::YOURS_PLACEHOLDER)
                     .auto_grow(ROWS.0, ROWS.1)
             });
             subscriptions.push(cx.subscribe_in(

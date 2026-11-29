@@ -33,8 +33,6 @@ tray-stop-all-body = 이 기기의 모든 에이전트가 턴 도중에 중지�
 # The button that stops them; keep it short.
 tray-stop-all-ok = 중지하고 종료
 
-# What a second launch is told when the running app is already quitting.
-tray-quitting = Ensemblr가 종료되는 중이에요.
 # What a notification on the lock screen says when an agent has an update; it names no Workspace or Session.
 tray-agent-update = 에이전트의 새 소식이 있어요.
 # A desktop notification's default action, as a server that shows actions labels it.

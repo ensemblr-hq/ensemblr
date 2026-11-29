@@ -2,6 +2,8 @@
 //! among them and the system's own.
 
 use std::sync::atomic::{AtomicU8, Ordering};
+#[cfg(test)]
+use std::sync::{Mutex, MutexGuard, PoisonError};
 
 /// A language the UI ships in.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -244,6 +246,18 @@ pub fn set(language: Language) -> bool {
     changed
 }
 
+/// Holds the language on screen for one test, which the threads of a
+/// single-process test run would otherwise change under each other.
+///
+/// # Returns
+///
+/// A guard; the next test that asks waits until it is dropped.
+#[cfg(test)]
+pub(crate) fn serial() -> MutexGuard<'static, ()> {
+    static HELD: Mutex<()> = Mutex::new(());
+    HELD.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
 #[cfg(test)]
 mod tests {
     use super::{Choice, Language, current, set};
@@ -320,6 +334,7 @@ mod tests {
 
     #[test]
     fn setting_the_language_says_whether_it_changed() {
+        let _language = crate::language::serial();
         assert_eq!(current(), Language::English);
         assert!(set(Language::Japanese));
         assert!(!set(Language::Japanese));

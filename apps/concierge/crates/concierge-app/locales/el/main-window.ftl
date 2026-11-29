@@ -391,3 +391,42 @@ main-window-account-syncs-through = { $name }
 
 # The line under the new Project's naming box. $account is the Account it will go in.
 main-window-project-in-account = Στο { $account }
+
+## Notices about an app and a background service of different versions.
+
+# The notice's title when the background service is newer than the app.
+main-window-skew-newer-title = Κλείστε το Concierge και ανοίξτε το ξανά για να ενημερωθεί.
+# Under that title. $app is the app's version, $daemon the service's.
+main-window-skew-newer-detail = Η εφαρμογή έχει έκδοση { $app } και η υπηρεσία παρασκηνίου της έχει έκδοση { $daemon }.
+# The notice's title when the app was updated under a running background service.
+main-window-skew-older-title = Το Concierge ενημερώθηκε. Επανεκκινήστε την υπηρεσία παρασκηνίου του για να ολοκληρωθεί η ενημέρωση.
+# Under that title. $app is the app's version, $daemon the service's.
+main-window-skew-older-detail = Η εφαρμογή έχει έκδοση { $app }, ενώ η υπηρεσία εκτελεί ακόμη την έκδοση { $daemon }. Αν επιλέξετε επανεκκίνηση σε αδράνεια, η υπηρεσία θα περιμένει να ολοκληρωθούν οι ενεργές εργασίες. Αν την επανεκκινήσετε τώρα, οι εργασίες θα σταματήσουν και θα συνεχιστούν με το επόμενο μήνυμά σας.
+# The notice's title while the app asks the service to restart.
+main-window-skew-asking = Αίτημα επανεκκίνησης προς την υπηρεσία παρασκηνίου…
+# Under the waiting title: when the restart happens.
+main-window-skew-waiting-detail = Η επανεκκίνηση γίνεται μόλις ολοκληρωθούν.
+# The notice's title while the service restarts.
+main-window-skew-restarting = Επανεκκίνηση της υπηρεσίας παρασκηνίου…
+# The notice's title when the service couldn't be asked to restart.
+main-window-skew-failed = Το Concierge δεν κατάφερε να ζητήσει επανεκκίνηση από την υπηρεσία παρασκηνίου του.
+# The notice's title while the restart waits for working Tasks. $busy is how many.
+main-window-skew-waiting-title = { $busy ->
+        [one] Επανεκκίνηση μόλις ολοκληρωθεί 1 εργασία…
+       *[other] Επανεκκίνηση μόλις ολοκληρωθούν { $busy } εργασίες…
+    }
+# The notice's title when the app is older than a service that speaks another protocol.
+main-window-skew-incompatible-newer-title = Ενημερώστε το Concierge για να συνεχίσετε.
+# Under that title. $app and $daemon are the two protocol versions.
+main-window-skew-incompatible-newer-detail = Μετά ανοίξτε το ξανά. Αυτή η εφαρμογή είναι παλαιότερη από την υπηρεσία παρασκηνίου της ({ $app } και { $daemon }).
+# The notice's title when the service speaks an older protocol than the app.
+main-window-skew-incompatible-older-title = Επανεκκινήστε την υπηρεσία για να ολοκληρωθεί η ενημέρωση.
+# Under that title.
+main-window-skew-incompatible-older-detail = Οι εργασίες που τρέχουν σταματούν και συνεχίζουν με το επόμενο μήνυμά σας.
+# The notice's title when the protocol versions are equal but the service refuses.
+main-window-skew-incompatible-equal-title = Επανεκκινήστε το Concierge για να ταιριάξουν οι εκδόσεις.
+
+# The header's menu entry for the Task's own scratch folder.
+main-window-place-scratch = Πρόχειρος χώρος
+# The header's menu entry for the Project's own folder.
+main-window-place-project-directory = Φάκελος έργου

@@ -10,6 +10,7 @@ use ensemblr_client::{HunkWords, NewComment};
 use ensemblr_core::review::anchor::Side;
 use ensemblr_core::review::rows::{FILE_MODE, GAP_STEP};
 use ensemblr_ui::grow::GrowCap;
+use ensemblr_ui::language::FollowsLanguage as _;
 use gpui::{App, AppContext as _, Context, Entity, EntityId, Task, Window};
 use gpui_component::input::TextareaState;
 
@@ -109,7 +110,7 @@ impl CodeDoc {
         let (side, line) = at.map_or((Side::New, None), |(side, line)| (side, Some(line)));
         let input = cx.new(|cx| {
             TextareaState::new(window, cx)
-                .placeholder(words::COMPOSER_PLACEHOLDER)
+                .placeholder_following(window, cx, || words::COMPOSER_PLACEHOLDER)
                 .submit_on_enter(false)
                 .auto_grow(1, GrowCap::for_window(window, COMPOSER_LINE).rows())
         });

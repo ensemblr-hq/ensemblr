@@ -182,6 +182,7 @@ mod tests {
 
     #[test]
     fn a_message_reads_in_the_language_on_screen_each_time_it_is_shown() {
+        let _language = crate::language::serial();
         assert_eq!(DONE, "Done");
         set(Language::Greek);
         assert_eq!(DONE.to_string(), "Έγινε");

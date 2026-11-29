@@ -6,6 +6,7 @@
 use concierge_client::{AccountThing, ProjectInfo};
 use concierge_core::{AccountChoice, FolderMode, Name, ProjectId, TaskId};
 use ensemblr_ui::icon_size::Row as _;
+use ensemblr_ui::language::FollowsLanguage as _;
 use ensemblr_ui::menu::{Menu, Row};
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::parts::SmallText as _;
@@ -126,7 +127,8 @@ impl MainWindow {
     ) {
         let account = account.unwrap_or_else(|| self.app.read(cx).accounts().default_choice());
         let input = cx.new(|cx| {
-            InputState::new(window, cx).placeholder(tr("main-window-project-name-placeholder"))
+            InputState::new(window, cx)
+                .placeholder_following(window, cx, || tr("main-window-project-name-placeholder"))
         });
         let events =
             cx.subscribe_in(

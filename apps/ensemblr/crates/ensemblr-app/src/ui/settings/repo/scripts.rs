@@ -9,6 +9,7 @@ use std::collections::BTreeSet;
 
 use ensemblr_client::settings::{RepoFile, RepoKey, RepoSettingsView};
 use ensemblr_core::settings::Scripts;
+use ensemblr_ui::language::FollowsLanguage as _;
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::settings_parts::{group, note, section};
 use gpui::{
@@ -89,10 +90,18 @@ impl ScriptsPane {
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) -> Self {
-        let setup = cx.new(|cx| InputState::new(window, cx).placeholder(words::NO_COMMAND));
-        let archive = cx.new(|cx| InputState::new(window, cx).placeholder(words::NO_COMMAND));
-        let new_name = cx.new(|cx| InputState::new(window, cx).placeholder(words::NEW_NAME));
-        let new_command = cx.new(|cx| InputState::new(window, cx).placeholder(words::NEW_COMMAND));
+        let setup = cx.new(|cx| {
+            InputState::new(window, cx).placeholder_following(window, cx, || words::NO_COMMAND)
+        });
+        let archive = cx.new(|cx| {
+            InputState::new(window, cx).placeholder_following(window, cx, || words::NO_COMMAND)
+        });
+        let new_name = cx.new(|cx| {
+            InputState::new(window, cx).placeholder_following(window, cx, || words::NEW_NAME)
+        });
+        let new_command = cx.new(|cx| {
+            InputState::new(window, cx).placeholder_following(window, cx, || words::NEW_COMMAND)
+        });
         let app = state.read(cx).app().clone();
         let subscriptions = vec![
             follow(&state, cx),
@@ -176,7 +185,7 @@ impl ScriptsPane {
                 .map(|(index, script)| {
                     let field = cx.new(|cx| {
                         InputState::new(window, cx)
-                            .placeholder(words::NO_COMMAND)
+                            .placeholder_following(window, cx, || words::NO_COMMAND)
                             .default_value(script.command.clone())
                     });
                     self.subscriptions.push(commit_on_leave(

@@ -7,6 +7,7 @@ pub(crate) mod settings;
 use ensemblr_client::integrations::{LinearIssueDetail, LinearScope};
 use ensemblr_core::integrations::{TrackerIssue, TrackerKey};
 use ensemblr_ui::focus::{ArrowKeys as _, Reach as _};
+use ensemblr_ui::language::FollowsLanguage as _;
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::refresh::Refresh;
 use ensemblr_ui::settings_parts::note;
@@ -163,7 +164,7 @@ impl LinearView {
             .get_or_insert_with(|| {
                 let input = cx.new(|cx| {
                     InputState::new(window, cx)
-                        .placeholder(words::SEARCH)
+                        .placeholder_following(window, cx, || words::SEARCH)
                         .default_value(held)
                 });
                 let typed = cx.subscribe(&input, |this, input, event: &InputEvent, cx| {

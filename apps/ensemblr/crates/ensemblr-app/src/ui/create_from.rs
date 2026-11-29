@@ -106,7 +106,7 @@ pub(crate) struct CreateFrom {
     /// The row whose Workspace couldn't be made, and why: said on the row,
     /// whose button tries again.
     failed: Option<(SharedString, String)>,
-    _subscriptions: [Subscription; 2],
+    _subscriptions: [Subscription; 3],
 }
 
 /// Opens Create from… on `project`'s pull requests, and answers its view.
@@ -205,6 +205,12 @@ impl CreateFrom {
                 this.refilter(true, cx);
             }
         });
+        let language = ensemblr_ui::language::observe_in(window, cx, |this, window, cx| {
+            let tab = this.tab;
+            this.search.update(cx, |search, cx| {
+                search.set_placeholder(words::search(tab), window, cx)
+            });
+        });
         // The issues and which Workspace has which branch follow the app.
         let followed = cx.observe(&app, |this, _, cx| {
             if revisions(&this.app, cx) == this.made_at {
@@ -228,7 +234,7 @@ impl CreateFrom {
             scroll: UniformListScrollHandle::new(),
             creating: None,
             failed: None,
-            _subscriptions: [typed, followed],
+            _subscriptions: [typed, followed, language],
         };
         dialog.load(cx);
         dialog

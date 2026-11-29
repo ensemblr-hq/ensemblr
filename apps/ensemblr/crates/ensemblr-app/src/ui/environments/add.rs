@@ -6,6 +6,7 @@
 use std::path::PathBuf;
 
 use ensemblr_ui::dialog::{self, Kind, Size};
+use ensemblr_ui::language::FollowsLanguage as _;
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::settings_parts::{alert, code, note};
 use ensemblr_ui::tooltip::Tipped as _;
@@ -97,18 +98,21 @@ impl AddView {
             .as_ref()
             .map(|(_, saved)| AddForm::of(saved))
             .unwrap_or_default();
-        let field = |window: &mut Window, cx: &mut Context<'_, Self>, text: &str, hint: &str| {
-            let (text, hint) = (text.to_owned(), hint.to_owned());
+        let field = |window: &mut Window,
+                     cx: &mut Context<'_, Self>,
+                     text: &str,
+                     hint: ensemblr_lang::Msg| {
+            let text = text.to_owned();
             cx.new(|cx| {
                 InputState::new(window, cx)
-                    .placeholder(hint)
+                    .placeholder_following(window, cx, move || hint)
                     .default_value(text)
             })
         };
-        let host = field(window, cx, &form.host, words::FIELD_HOST_PLACEHOLDER.get());
-        let user = field(window, cx, &form.user, words::FIELD_OPTIONAL.get());
-        let port = field(window, cx, &form.port, words::FIELD_OPTIONAL.get());
-        let command = field(window, cx, &form.command, words::FIELD_OPTIONAL.get());
+        let host = field(window, cx, &form.host, words::FIELD_HOST_PLACEHOLDER);
+        let user = field(window, cx, &form.user, words::FIELD_OPTIONAL);
+        let port = field(window, cx, &form.port, words::FIELD_OPTIONAL);
+        let command = field(window, cx, &form.command, words::FIELD_OPTIONAL);
         let adding = cx.new(|_| Adding::new());
         let subscription = cx.observe(&adding, |_, _, cx| cx.notify());
         Self {

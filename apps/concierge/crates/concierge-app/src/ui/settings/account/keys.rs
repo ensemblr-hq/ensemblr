@@ -5,6 +5,7 @@
 
 use concierge_client::AccountEntry;
 use concierge_core::AccountId;
+use ensemblr_ui::language::FollowsLanguage as _;
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::parts::PrimaryAction as _;
 use ensemblr_ui::parts::SmallText as _;
@@ -54,7 +55,9 @@ impl AccountPane {
             if self.unlock.contains_key(&account) {
                 continue;
             }
-            let field = cx.new(|cx| InputState::new(window, cx).placeholder(KEY_PLACEHOLDER.get()));
+            let field = cx.new(|cx| {
+                InputState::new(window, cx).placeholder_following(window, cx, || KEY_PLACEHOLDER)
+            });
             let subscription = cx.subscribe_in(
                 &field,
                 window,

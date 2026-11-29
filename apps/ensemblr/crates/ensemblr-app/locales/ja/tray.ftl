@@ -41,8 +41,6 @@ tray-stop-all-body = このマシン上のすべてのエージェントがタ�
 # The button that stops them; keep it short.
 tray-stop-all-ok = 停止して終了
 
-# What a second launch is told when the running app is already quitting.
-tray-quitting = Ensemblr は終了中です。
 # What a notification on the lock screen says when an agent has an update; it names no Workspace or Session.
 tray-agent-update = エージェントから更新があります。
 # A desktop notification's default action, as a server that shows actions labels it.

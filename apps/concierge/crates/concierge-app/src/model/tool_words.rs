@@ -60,6 +60,10 @@ const WRITE_LINES: usize = 12;
 
 /// `call`'s words, `running` while it has no result, with files named from
 /// `folders`.
+#[expect(
+    clippy::too_many_lines,
+    reason = "one arm per tool the plain preset has words for"
+)]
 pub(crate) fn words(call: &ToolCall, running: bool, folders: &[PathBuf]) -> Words {
     let input: Value = serde_json::from_str(&call.input).unwrap_or(Value::Null);
     let field = |name: &str| input.get(name).and_then(Value::as_str).map(str::to_owned);

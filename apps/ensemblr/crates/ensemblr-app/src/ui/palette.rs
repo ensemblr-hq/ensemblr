@@ -19,6 +19,7 @@ use ensemblr_ui::type_ramp::TypeRamp as _;
 use std::ops::Range;
 
 use ensemblr_core::{Lifecycle, ProjectId, SessionId, WorkspaceId};
+use ensemblr_ui::language::FollowsLanguage as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, AppContext as _, Context, Entity, FontWeight, HighlightStyle,
@@ -93,7 +94,9 @@ impl PaletteView {
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) -> Self {
-        let input = cx.new(|cx| InputState::new(window, cx).placeholder(words::PLACEHOLDER));
+        let input = cx.new(|cx| {
+            InputState::new(window, cx).placeholder_following(window, cx, || words::PLACEHOLDER)
+        });
         let ctx = Ctx::of(app.read(cx), layout.read(cx).saved(), true, cx);
         let recent = layout.read(cx).saved().palette_recent.clone();
         palette.update(cx, |palette, cx| palette.begin(recent, &ctx, cx));

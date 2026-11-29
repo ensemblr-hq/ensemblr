@@ -122,3 +122,6 @@ moving-refused-failed = Η μετακίνηση απέτυχε: { $reason }. Δ�
 
 # What a busy Workspace names when the Session has no name: used in the lines that say where a turn runs or messages wait.
 moving-busy-a-session = μια συνεδρία
+
+# What a Move's check says for a destination whose name isn't known yet, inside a sentence.
+moving-the-target = μηχάνημα προορισμού

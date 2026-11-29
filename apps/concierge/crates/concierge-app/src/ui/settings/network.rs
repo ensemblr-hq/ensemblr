@@ -12,6 +12,7 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 
 use concierge_client::NetworkSettings;
+use ensemblr_ui::language::FollowsLanguage as _;
 use ensemblr_ui::parts::Dense as _;
 use gpui::{
     AnyElement, AppContext as _, Context, Entity, IntoElement, ParentElement as _, Render,
@@ -109,7 +110,7 @@ impl NetworkPane {
             let draft = self.model.read(cx).draft(&list).to_owned();
             let field = cx.new(|cx| {
                 InputState::new(window, cx)
-                    .placeholder(PLACEHOLDER)
+                    .placeholder_following(window, cx, || PLACEHOLDER)
                     .default_value(draft)
             });
             let followed = list.clone();

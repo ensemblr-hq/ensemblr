@@ -106,17 +106,17 @@ impl AutomationModel {
                             stamp,
                             _watching: watching,
                         });
-                        if this
-                            .error
-                            .as_deref()
-                            .is_some_and(|error| error.starts_with(NOT_OPENED.get()))
-                        {
+                        if this.prompt_failure.take().is_some_and(|failure| {
+                            this.error.as_deref() == Some(failure.as_str())
+                        }) {
                             this.error = None;
                         }
                     }
                     Err(error) => {
                         tracing::warn!(path = %path.display(), %error, "couldn't write the prompt's file");
-                        this.error = Some(failed(&NOT_OPENED, &error));
+                        let failure = failed(&NOT_OPENED, &error);
+                        this.prompt_failure = Some(failure.clone());
+                        this.error = Some(failure);
                     }
                 }
                 cx.notify();

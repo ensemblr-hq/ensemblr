@@ -231,6 +231,14 @@ pub(crate) fn bar(open_at_login: bool) -> Vec<Menu> {
     })
 }
 
+/// Sets the menu bar `state` makes, and on macOS hands AppKit its Window
+/// menu, which GPUI registers only under the literal title `Window`.
+fn set_bar(state: &BarState, cx: &mut App) {
+    cx.set_menus(bar_with(state));
+    #[cfg(target_os = "macos")]
+    ensemblr_ui::appkit::set_windows_menu(words::MENU_WINDOW.get());
+}
+
 /// The menu bar `state` makes.
 fn bar_with(state: &BarState) -> Vec<Menu> {
     BAR.iter()
@@ -314,9 +322,10 @@ pub(crate) fn set_menu_bar(open_at_login: bool, cx: &mut App) {
             open_at_login,
             ..before.checks
         },
+        language: ensemblr_lang::current(),
         ..before
     };
-    cx.set_menus(bar_with(&state));
+    set_bar(&state, cx);
     cx.set_global(state);
 }
 
@@ -349,7 +358,7 @@ fn reset_bar(cx: &mut App, change: impl FnOnce(&mut BarState)) {
     let mut state = before.clone();
     change(&mut state);
     if state != *before {
-        cx.set_menus(bar_with(&state));
+        set_bar(&state, cx);
         cx.set_global(state);
     }
 }
@@ -574,12 +583,25 @@ mod tests {
     use ensemblr_lang::Msg;
     use gpui::MenuItem;
 
-    use super::{BAR, Entry, bar, entries, runs_on_workspace_row};
+    use super::{BAR, BarState, Entry, bar, entries, runs_on_workspace_row, set_menu_bar};
     use crate::command::integrations::IntegrationsCommand;
     use crate::command::review::ReviewPlace;
     use crate::command::{CommandId, Keys, MenuPlace, find};
     use crate::strings::commands as words;
     use crate::strings::tray::APP_NAME;
+
+    #[gpui::test]
+    fn the_bar_records_the_language_it_was_set_in(cx: &mut gpui::TestAppContext) {
+        ensemblr_lang::set(ensemblr_lang::Language::German);
+        cx.update(|cx| {
+            set_menu_bar(false, cx);
+            assert_eq!(
+                cx.global::<BarState>().language,
+                ensemblr_lang::Language::German
+            );
+        });
+        ensemblr_lang::set(ensemblr_lang::Language::English);
+    }
 
     #[test]
     fn the_menu_bar_has_the_menus_every_mac_app_has() {
@@ -708,10 +730,10 @@ mod tests {
 
     #[test]
     fn view_runs_each_script_with_no_key() {
-        let state = super::BarState {
+        let state = BarState {
             checks: super::Checks::default(),
             scripts: vec!["dev-server".to_owned(), "storybook".to_owned()],
-            ..super::BarState::default()
+            ..BarState::default()
         };
         let view = &super::bar_with(&state)[3];
         let run = view.items.iter().find_map(|item| match item {
@@ -771,9 +793,9 @@ mod tests {
             open_at_login: false,
             theme: Some(ThemeChoice::Dark),
         };
-        let state = super::BarState {
+        let state = BarState {
             checks: dark,
-            ..super::BarState::default()
+            ..BarState::default()
         };
         let checked: Vec<String> = super::bar_with(&state)[3]
             .items

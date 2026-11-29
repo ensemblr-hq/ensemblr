@@ -466,3 +466,27 @@ chat-timeline-worktree-why-nothing-to-merge = there is nothing to merge
 chat-timeline-worktree-why-git-too-old = this git is too old
 chat-timeline-worktree-why-not-live = it is no longer live
 chat-timeline-worktree-why-failed = it failed
+# A Read call's line in the ledger. { $target } is the file and its lines, shown in the target's own style: a language that puts the file first or last writes the message that way.
+chat-timeline-tool-read = Read { $target }
+# A Write call's line. { $target } is the file written.
+chat-timeline-tool-write = Write { $target }
+# An Edit call's line. { $target } is the file edited.
+chat-timeline-tool-edit = Edit { $target }
+# An apply-patch call's line. { $target } is the first file the patch touches.
+chat-timeline-tool-patch = Patch { $target }
+# A shell call's line. { $target } is the command, shown as code.
+chat-timeline-tool-bash = Bash { $target }
+# A text search call's line. { $target } is the pattern, and where it looked when that is named.
+chat-timeline-tool-grep = Grep { $target }
+# A file-name search call's line. { $target } is the pattern.
+chat-timeline-tool-glob = Glob { $target }
+# A directory listing call's line. { $target } is the folder.
+chat-timeline-tool-list = List { $target }
+# A web fetch call's line. { $target } is the address.
+chat-timeline-tool-fetch = Fetch { $target }
+# A web search call's line. { $target } is the query.
+chat-timeline-tool-search = Search { $target }
+# A Subagent launch's line. { $target } is its short description.
+chat-timeline-tool-subagent = Subagent { $target }
+# The line of a task list update, which names no target.
+chat-timeline-tool-tasks = Tasks

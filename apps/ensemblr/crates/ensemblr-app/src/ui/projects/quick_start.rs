@@ -13,6 +13,7 @@ use std::path::PathBuf;
 use ensemblr_client::ClientError;
 use ensemblr_client::settings::{GhOwners, OwnerKind};
 use ensemblr_core::EnvironmentId;
+use ensemblr_ui::language::FollowsLanguage as _;
 use ensemblr_ui::menu::Menu;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
@@ -74,7 +75,10 @@ impl QuickStartDialog {
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) -> Self {
-        let name = cx.new(|cx| InputState::new(window, cx).placeholder(words::NAME_PLACEHOLDER));
+        let name = cx.new(|cx| {
+            InputState::new(window, cx)
+                .placeholder_following(window, cx, || words::NAME_PLACEHOLDER)
+        });
         let changed = cx.subscribe(&name, |_, _, event: &InputEvent, cx| {
             if matches!(event, InputEvent::Change) {
                 cx.notify();

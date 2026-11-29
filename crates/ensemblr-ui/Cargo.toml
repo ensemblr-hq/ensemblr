@@ -132,6 +132,9 @@ wayland-protocols.workspace = true
 objc2.workspace = true
 objc2-app-kit = { workspace = true, features = [
   "NSAccessibility",
+  "NSApplication",
+  "NSMenu",
+  "NSMenuItem",
   "NSResponder",
   "NSView",
   "NSWindow",

@@ -5,6 +5,7 @@
 //! here, and the names Infisical resolves arrive with it.
 
 use ensemblr_core::layers::PersonalSetting;
+use ensemblr_ui::language::FollowsLanguage as _;
 use ensemblr_ui::settings_parts::{alert, code, group, note, section};
 use gpui::{
     AnyElement, AppContext as _, Context, Entity, Focusable as _, IntoElement, ParentElement as _,
@@ -41,7 +42,7 @@ impl EnvironmentPane {
     ) -> Self {
         let field = cx.new(|cx| {
             TextareaState::new(window, cx)
-                .placeholder(words::VARIABLES_PLACEHOLDER)
+                .placeholder_following(window, cx, || words::VARIABLES_PLACEHOLDER)
                 .auto_grow(ROWS.0, ROWS.1)
         });
         let subscriptions = vec![

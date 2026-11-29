@@ -262,3 +262,6 @@ composer-parts-service-stopping-detail = Επιλέξτε «Επανάληψη»
 
 # Notice title while the app starts the daemon.
 composer-parts-service-starting = Εκκίνηση του Concierge…
+
+# Shown in the history when Edit can't put a message back. $held is how many Attachments the message box holds, $most how many a message takes.
+composer-too-many-attachments = Το πλαίσιο μηνύματος περιέχει { $held } συνημμένα, ενώ ένα μήνυμα δέχεται το πολύ { $most }. Αφαιρέστε μερικά και επιλέξτε ξανά Επεξεργασία.

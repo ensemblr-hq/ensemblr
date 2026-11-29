@@ -77,3 +77,6 @@ dictation-try-again = Νέα προσπάθεια
 
 # The tooltip on Remove.
 dictation-remove-tip = Διαγραφή του μοντέλου ομιλίας από αυτόν τον υπολογιστή
+
+# The voice button's way out after the speech model came down damaged.
+dictation-download-again = Λήψη ξανά

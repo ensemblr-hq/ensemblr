@@ -14,6 +14,7 @@ use std::rc::Rc;
 use ensemblr_client::settings::{CloneLine, GhRepo};
 use ensemblr_client::{ClientError, ProjectInfo};
 use ensemblr_core::EnvironmentId;
+use ensemblr_ui::language::FollowsLanguage as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, AppContext as _, Context, Entity, FontWeight, InteractiveElement as _,
@@ -98,7 +99,9 @@ impl GithubDialog {
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) -> Self {
-        let filter = cx.new(|cx| InputState::new(window, cx).placeholder(words::GITHUB_FILTER));
+        let filter = cx.new(|cx| {
+            InputState::new(window, cx).placeholder_following(window, cx, || words::GITHUB_FILTER)
+        });
         let changed = cx.subscribe(&filter, |this, filter, event: &InputEvent, cx| {
             if matches!(event, InputEvent::Change) {
                 filter.read(cx).value().trim().clone_into(&mut this.text);

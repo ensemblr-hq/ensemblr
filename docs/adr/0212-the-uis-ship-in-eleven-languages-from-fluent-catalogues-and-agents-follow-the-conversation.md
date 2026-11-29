@@ -18,7 +18,7 @@ ADR 0115 shipped Ensemblr in English and kept Russian and Greek for a later phas
 
 **GPUI's components keep their own words** in the languages gpui-component ships (Russian, Italian, simplified and traditional Chinese) and in English for the rest; `ensemblr_lang::set` switches them with the app.
 
-**The UI font on Linux is the desktop's.** macOS keeps the system font. On Linux the UI text is set in the desktop's own UI font (KDE's `kdeglobals`, GNOME's `font-name`, then fontconfig's `sans-serif`), with Inter bundled behind it for glyphs that font lacks and for desktops that name none. Inter replaces Geist, which has no Greek; Geist came in with the Linux restyle (#13) rather than through an ADR, and ADR 0119's note that Geist and SF Pro share their metrics now holds for Inter. Japanese, Korean and Chinese on Linux use the desktop's CJK fonts, such as Noto Sans CJK, which the app doesn't bundle.
+**The UI font on Linux is the desktop's.** macOS keeps the system font. On Linux the UI text is set in the desktop's own UI font (KDE's `kdeglobals` on KDE, GNOME's `font-name` on GNOME and its relatives, fontconfig's `sans-serif` behind either and alone elsewhere, chosen by `XDG_CURRENT_DESKTOP` and passed on when a family isn't installed), with Inter bundled behind it for glyphs that font lacks and for desktops that name none. Inter replaces Geist, which has no Greek; Geist came in with the Linux restyle (#13) rather than through an ADR, and ADR 0119's note that Geist and SF Pro share their metrics now holds for Inter. Japanese, Korean and Chinese on Linux use the desktop's CJK fonts, such as Noto Sans CJK, which the app doesn't bundle.
 
 ## Considered options
 

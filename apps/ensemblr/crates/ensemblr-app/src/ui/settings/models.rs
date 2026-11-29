@@ -17,6 +17,7 @@ use std::ops::Range;
 use ensemblr_core::catalogue::{Catalogue, ModelEntry};
 use ensemblr_core::config::spec::SettingId;
 use ensemblr_core::{HarnessId, ThinkingLevel};
+use ensemblr_ui::language::FollowsLanguage as _;
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::probe::Probe as _;
 use ensemblr_ui::settings_parts::choices::{Pick, picker};
@@ -207,7 +208,7 @@ impl ModelsPane {
         let start = String::new();
         let filter = cx.new(|cx| {
             InputState::new(window, cx)
-                .placeholder(words::FILTER)
+                .placeholder_following(window, cx, || words::FILTER)
                 .default_value(start)
         });
         let changes = cx.subscribe(&filter, |_, _, event: &InputEvent, cx| {

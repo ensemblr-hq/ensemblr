@@ -18,6 +18,7 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use ensemblr_core::WorkspaceId;
+use ensemblr_ui::language::FollowsLanguage as _;
 use ensemblr_ui::probe::Probe as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
@@ -240,13 +241,19 @@ impl ChecksTab {
 
     /// The fields, each keeping the draft as the user types.
     fn make_fields(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> Fields {
-        let title = cx.new(|cx| InputState::new(window, cx).placeholder(words::TITLE_PLACEHOLDER));
+        let title = cx.new(|cx| {
+            InputState::new(window, cx)
+                .placeholder_following(window, cx, || words::TITLE_PLACEHOLDER)
+        });
         let body = cx.new(|cx| {
             TextareaState::new(window, cx)
-                .placeholder(words::BODY_PLACEHOLDER)
+                .placeholder_following(window, cx, || words::BODY_PLACEHOLDER)
                 .submit_on_enter(false)
         });
-        let todo = cx.new(|cx| InputState::new(window, cx).placeholder(words::TODO_PLACEHOLDER));
+        let todo = cx.new(|cx| {
+            InputState::new(window, cx)
+                .placeholder_following(window, cx, || words::TODO_PLACEHOLDER)
+        });
         self.subscriptions
             .push(cx.subscribe(&title, |this, input, event: &InputEvent, cx| {
                 if matches!(event, InputEvent::Change) {

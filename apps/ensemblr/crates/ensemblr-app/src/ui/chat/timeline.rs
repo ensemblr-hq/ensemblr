@@ -70,8 +70,8 @@ const TICK: Duration = Duration::from_secs(1);
 #[cfg(test)]
 type RowFn = fn(&Row, &Entity<SessionTimeline>, &mut Window, &mut App) -> AnyElement;
 
-/// Revisions of the timeline, clock, pictures, ignored files, code look and linked Session summaries.
-type BuildRevisions = (u64, Option<i64>, u64, u64, u64, Option<u64>);
+/// Revisions of the timeline, clock, pictures, ignored files, the look (the code look's revision and the language's epoch) and linked Session summaries.
+type BuildRevisions = (u64, Option<i64>, u64, u64, (u64, u64), Option<u64>);
 
 /// One on-screen tab's timeline.
 pub(crate) struct TimelineView {
@@ -89,8 +89,9 @@ pub(crate) struct TimelineView {
     ignored: Ignored,
     /// The rows' lines, and what they were laid out from: the timeline's
     /// revision, the second when a line reads the clock, and the
-    /// pictures' and the ignored files' revisions, and the code look's: a
-    /// font or density change moves every line's height. Lines with tab
+    /// pictures' and the ignored files' revisions, and the code look's and
+    /// the language's: a font, density or language change moves every
+    /// line's height. Lines with tab
     /// destinations also depend on the store's Session summaries.
     built: Rc<Built>,
     built_from: Option<BuildRevisions>,
@@ -197,7 +198,10 @@ impl TimelineView {
             self.built.timed.then_some(now / 1_000),
             self.pictures.revision,
             self.ignored.revision,
-            ensemblr_ui::theme::code_look().revision,
+            (
+                ensemblr_ui::theme::code_look().revision,
+                ensemblr_ui::language::epoch(cx),
+            ),
             self.built.control_tabs_revision(store),
         );
         if self.built_from == Some(from) {

@@ -9,7 +9,9 @@ use ensemblr_client::integrations::{
     AccountFailure, IntegrationsInfo, KeyringState, LinearFilter, LinearIssueDetail,
     LinearMetadata, LinearScope,
 };
-use ensemblr_core::integrations::{LinearAccountId, LinearTeamId, Person, SignInId, TrackerIssue};
+use ensemblr_core::integrations::{
+    IssueState, LinearAccountId, LinearTeamId, Person, SignInId, TrackerIssue,
+};
 use serde::{Deserialize, Serialize};
 
 use crate::model::issue_mark::state_label;
@@ -42,14 +44,48 @@ pub(crate) enum AssigneeFilter {
     Unassigned,
 }
 
+/// A state the filter picks: Linear's own name for it, or, for a row that
+/// carries no name (a GitHub issue, one cached before names were kept), its
+/// workflow type, which is drawn in the language on screen.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub(crate) enum StateKey {
+    /// Linear's name for the state, as its workflow has it.
+    Named(String),
+    /// The workflow type.
+    Kind {
+        /// Where the issue stands.
+        kind: IssueState,
+    },
+}
+
+impl StateKey {
+    /// The key of `issue`'s state.
+    pub(crate) fn of(issue: &TrackerIssue) -> Self {
+        if issue.state_name.is_empty() {
+            Self::Kind { kind: issue.state }
+        } else {
+            Self::Named(issue.state_name.clone())
+        }
+    }
+
+    /// What the state is called on screen now.
+    pub(crate) fn label(&self) -> &str {
+        match self {
+            Self::Named(name) => name,
+            Self::Kind { kind } => words::state(*kind),
+        }
+    }
+}
+
 /// The Linear view state kept in the app's layout file.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub(crate) struct LinearSaved {
     pub(crate) filter: LinearFilter,
     pub(crate) assignee: AssigneeFilter,
-    /// The state filter: one state's name, or every state.
-    pub(crate) state: Option<String>,
+    /// The state filter: one state, or every state.
+    pub(crate) state: Option<StateKey>,
 }
 
 /// A team this surface can filter by, and the organization it is in.
@@ -131,7 +167,7 @@ pub(crate) struct LinearModel {
     /// This surface's own Assignee choice.
     pub(crate) assignee: AssigneeFilter,
     /// This surface's own state filter: one state's name, or every state.
-    pub(crate) state: Option<String>,
+    pub(crate) state: Option<StateKey>,
     /// The issue asked for, highlighted in the list.
     pub(crate) open: Option<OpenIssue>,
     /// One more each time the list scrolls to the open issue: a jump from
@@ -314,32 +350,35 @@ impl LinearModel {
     /// The state filter's choices: every state, then each state the rows
     /// are in by its name, in workflow order, and the chosen one though
     /// no row is in it now.
-    pub(crate) fn state_options(&self) -> Vec<(Option<String>, String)> {
+    pub(crate) fn state_options(&self) -> Vec<(Option<StateKey>, String)> {
         let mut ranked = self
             .issues
             .iter()
-            .map(|issue| (state_label(issue).to_owned(), state_rank(issue.state)))
+            .map(|issue| (StateKey::of(issue), state_rank(issue.state)))
             .chain(self.state.clone().map(|chosen| (chosen, u8::MAX)))
-            .fold(BTreeMap::new(), |mut names, (name, rank)| {
-                let held: &mut u8 = names.entry(name).or_insert(rank);
-                *held = (*held).min(rank);
-                names
-            })
+            .fold(
+                BTreeMap::<String, (StateKey, u8)>::new(),
+                |mut names, (key, rank)| {
+                    let held = names
+                        .entry(key.label().to_owned())
+                        .or_insert_with(|| (key, rank));
+                    held.1 = held.1.min(rank);
+                    names
+                },
+            )
             .into_iter()
             .collect::<Vec<_>>();
-        ranked.sort_by(|(left, a), (right, b)| a.cmp(b).then_with(|| left.cmp(right)));
+        ranked.sort_by(|(left, (_, a)), (right, (_, b))| a.cmp(b).then_with(|| left.cmp(right)));
         std::iter::once((None, words::ALL_STATES.to_string()))
-            .chain(
-                ranked
-                    .into_iter()
-                    .map(|(name, _)| (Some(name.clone()), name)),
-            )
+            .chain(ranked.into_iter().map(|(name, (key, _))| (Some(key), name)))
             .collect()
     }
 
     /// The state filter's compact label.
     pub(crate) fn state_label(&self) -> &str {
-        self.state.as_deref().unwrap_or(words::ALL_STATES.get())
+        self.state
+            .as_ref()
+            .map_or(words::ALL_STATES.get(), StateKey::label)
     }
 
     /// The organization filter's choices: every organization, then each
@@ -485,8 +524,8 @@ impl LinearModel {
             .into_iter()
             .filter(|issue| {
                 self.state
-                    .as_deref()
-                    .is_none_or(|state| state_label(issue) == state)
+                    .as_ref()
+                    .is_none_or(|state| state_label(issue) == state.label())
             })
             .filter(|issue| match self.assignee {
                 AssigneeFilter::All => true,
@@ -537,7 +576,7 @@ fn order(left: &TrackerIssue, right: &TrackerIssue) -> Ordering {
         .then_with(|| right.updated_at.cmp(&left.updated_at))
 }
 
-const fn state_rank(state: ensemblr_core::integrations::IssueState) -> u8 {
+const fn state_rank(state: IssueState) -> u8 {
     use ensemblr_core::integrations::IssueState;
     match state {
         IssueState::Started => 0,
@@ -567,7 +606,7 @@ mod tests {
         TrackerKey,
     };
 
-    use super::LinearModel;
+    use super::{LinearModel, StateKey};
 
     fn issue(identifier: &str, updated_at: &str) -> TrackerIssue {
         TrackerIssue {
@@ -913,7 +952,7 @@ mod tests {
             ]
         );
 
-        model.state = Some("In Progress".to_owned());
+        model.state = Some(StateKey::Named("In Progress".to_owned()));
         let shown: Vec<_> = model
             .shown()
             .iter()
@@ -936,7 +975,7 @@ mod tests {
             vec![named("ENG-1", IssueState::Started, "In Progress")],
             Vec::new(),
         );
-        model.state = Some("In Progress".to_owned());
+        model.state = Some(StateKey::Named("In Progress".to_owned()));
         model.open = Some(OpenIssue {
             account: done.account,
             identifier: "ENG-9".to_owned(),

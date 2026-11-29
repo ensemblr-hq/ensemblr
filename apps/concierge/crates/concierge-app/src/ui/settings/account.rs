@@ -23,6 +23,7 @@ use std::time::Duration;
 
 use concierge_client::{AccountEntry, PendingSignIn};
 use concierge_core::AccountId;
+use ensemblr_ui::language::FollowsLanguage as _;
 use ensemblr_ui::parts::Dense as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
@@ -105,13 +106,15 @@ impl AccountPane {
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) -> Self {
-        let field = |placeholder: &'static str, window: &mut Window, cx: &mut Context<'_, Self>| {
-            cx.new(|cx| InputState::new(window, cx).placeholder(placeholder))
+        let field = |placeholder: Msg, window: &mut Window, cx: &mut Context<'_, Self>| {
+            cx.new(|cx| {
+                InputState::new(window, cx).placeholder_following(window, cx, move || placeholder)
+            })
         };
-        let server = field(SERVER_PLACEHOLDER.get(), window, cx);
-        let email = field(EMAIL_PLACEHOLDER.get(), window, cx);
-        let code = field(CODE_PLACEHOLDER.get(), window, cx);
-        let recovery_key = field(KEY_PLACEHOLDER.get(), window, cx);
+        let server = field(SERVER_PLACEHOLDER, window, cx);
+        let email = field(EMAIL_PLACEHOLDER, window, cx);
+        let code = field(CODE_PLACEHOLDER, window, cx);
+        let recovery_key = field(KEY_PLACEHOLDER, window, cx);
         // The fields follow the model, so a code that was spent leaves its
         // field empty.
         let mut subscriptions = vec![cx.observe_in(&model, window, |this, _, window, cx| {

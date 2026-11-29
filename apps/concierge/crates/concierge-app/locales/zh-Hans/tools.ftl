@@ -1,43 +1,43 @@
 ## What an agent's tools did, in the present and past tense, as the timeline and the permission card say it.
 
-## The verbs of a tool call's line. Each pair is the present tense while it runs, then the past once it is done; the line goes on with what it acted on.
+## A tool call's line. Each pair is the present tense while it runs, then the past once it is done. $target is what the call acted on; its place in the line is the language's own.
 
-# A tool call's verb while a file is being read.
-tools-verb-reading = 正在读取
-# A tool call's verb once a file was read.
-tools-verb-read = 已读取
-# A tool call's verb while a file is being created.
-tools-verb-creating = 正在创建
-# A tool call's verb once a file was created.
-tools-verb-created = 已创建
-# A tool call's verb while a file is being changed.
-tools-verb-changing = 正在更改
-# A tool call's verb once a file was changed.
-tools-verb-changed = 已更改
-# A tool call's verb while file names are being matched; the pattern follows.
-tools-verb-looking-for = 正在查找
-# A tool call's verb once file names were matched; the pattern follows.
-tools-verb-looked-for = 已查找
-# A tool call's verb while text is being searched for; the pattern follows.
-tools-verb-searching-for = 正在搜索
-# A tool call's verb once text was searched for; the pattern follows.
-tools-verb-searched-for = 已搜索
-# A tool call's verb while the web is being searched; the query follows.
-tools-verb-searching-web-for = 正在网上搜索
-# A tool call's verb once the web was searched; the query follows.
-tools-verb-searched-web-for = 已在网上搜索
+# A tool call's whole line while a file is being read. $target is the file's name.
+tools-reading = 正在读取 { $target }
+# A tool call's whole line once a file was read. $target is the file's name.
+tools-read = 已读取 { $target }
+# A tool call's whole line while a file is being created. $target is the file's name.
+tools-creating = 正在创建 { $target }
+# A tool call's whole line once a file was created. $target is the file's name.
+tools-created = 已创建 { $target }
+# A tool call's whole line while a file is being changed. $target is the file's name.
+tools-changing = 正在更改 { $target }
+# A tool call's whole line once a file was changed. $target is the file's name.
+tools-changed = 已更改 { $target }
+# A tool call's whole line while file names are being matched. $target is the pattern.
+tools-looking-for = 正在查找 { $target }
+# A tool call's whole line once file names were matched. $target is the pattern.
+tools-looked-for = 已查找 { $target }
+# A tool call's whole line while text is being searched for. $target is the pattern.
+tools-searching-for = 正在搜索 { $target }
+# A tool call's whole line once text was searched for. $target is the pattern.
+tools-searched-for = 已搜索 { $target }
+# A tool call's whole line while the web is being searched. $target is the query.
+tools-searching-web-for = 正在网上搜索 { $target }
+# A tool call's whole line once the web was searched. $target is the query.
+tools-searched-web-for = 已在网上搜索 { $target }
 # A tool call's whole line while the task list is being updated.
 tools-verb-updating-task-list = 正在更新任务列表
 # A tool call's whole line once the task list was updated.
 tools-verb-updated-task-list = 已更新任务列表
-# A tool call's verb while a skill is in use; the skill's name follows.
-tools-verb-using-skill = 正在使用技能
-# A tool call's verb once a skill was used; the skill's name follows.
-tools-verb-used-skill = 已使用技能
-# A tool call's verb while the agent asks a helper; the helper's task follows.
-tools-verb-asking-helper = 正在请求协助：
-# A tool call's verb once the agent asked a helper; the helper's task follows.
-tools-verb-asked-helper = 已请求协助：
+# A tool call's whole line while a skill is in use; $target is the skill's name.
+tools-using-skill = 正在使用技能 { $target }
+# A tool call's whole line once a skill was used; $target is the skill's name.
+tools-used-skill = 已使用技能 { $target }
+# A tool call's whole line while the agent asks a helper; $target is the helper's task.
+tools-asking-helper = 正在请子智能体协助：{ $target }
+# A tool call's whole line once the agent asked a helper; $target is the helper's task.
+tools-asked-helper = 已请子智能体协助：{ $target }
 # A search pattern shown in quotes. $text is the pattern.
 tools-quoted = 「{ $text }」
 
@@ -64,16 +64,16 @@ tools-under-way-server = 正在使用 { $server }
 # The working row while a tool with no special words runs. $tool is its name.
 tools-under-way-tool = 正在运行 { $tool }
 
-## An MCP tool's line; the query or the tool's name follows.
+## An MCP tool's line. $target is the query, or the tool's name.
 
-# A connected app's search, while it runs. $server is the app's name.
-tools-mcp-searching = 正在 { $server } 中搜索
-# A connected app's search, once it ran. $server is the app's name.
-tools-mcp-searched = 已在 { $server } 中搜索
-# A connected app's tool, while it runs. $server is the app's name.
-tools-mcp-using = 正在使用 { $server }：
-# A connected app's tool, once it ran. $server is the app's name.
-tools-mcp-used = 已使用 { $server }：
+# A connected app's search, while it runs. $server is the app's name, $target the query or the tool.
+tools-mcp-searching = 正在 { $server } 中搜索 { $target }
+# A connected app's search, once it ran. $server is the app's name, $target the query or the tool.
+tools-mcp-searched = 已在 { $server } 中搜索 { $target }
+# A connected app's tool, while it runs. $server is the app's name, $target the query or the tool.
+tools-mcp-using = 正在使用 { $server }：{ $target }
+# A connected app's tool, once it ran. $server is the app's name, $target the query or the tool.
+tools-mcp-used = 已使用 { $server }：{ $target }
 
 ## The panel heading over a turn's questions.
 

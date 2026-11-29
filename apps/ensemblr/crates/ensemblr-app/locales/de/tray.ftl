@@ -45,8 +45,6 @@ tray-stop-all-body = Der Daemon dieses Rechners und alle seine Agenten werden au
 # The button that stops them; keep it short.
 tray-stop-all-ok = Stoppen und beenden
 
-# What a second launch is told when the running app is already quitting.
-tray-quitting = Ensemblr wird beendet.
 # What a notification on the lock screen says when an agent has an update; it names no Workspace or Session.
 tray-agent-update = Ein Agent hat ein Update.
 # A desktop notification's default action, as a server that shows actions labels it.

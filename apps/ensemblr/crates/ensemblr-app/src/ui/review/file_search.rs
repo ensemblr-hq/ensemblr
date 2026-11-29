@@ -11,6 +11,7 @@ use std::time::Duration;
 
 use ensemblr_client::{FileMatch, IndexState, SEARCH_MAX};
 use ensemblr_core::RepoPath;
+use ensemblr_ui::language::FollowsLanguage as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, AppContext as _, Context, ElementId, Entity, FontWeight, HighlightStyle,
@@ -84,7 +85,10 @@ impl FileSearch {
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) -> Self {
-        let input = cx.new(|cx| InputState::new(window, cx).placeholder(words::SEARCH_PLACEHOLDER));
+        let input = cx.new(|cx| {
+            InputState::new(window, cx)
+                .placeholder_following(window, cx, || words::SEARCH_PLACEHOLDER)
+        });
         let subscriptions = vec![cx.subscribe_in(
             &input,
             window,

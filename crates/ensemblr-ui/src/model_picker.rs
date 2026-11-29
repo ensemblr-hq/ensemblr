@@ -33,6 +33,7 @@ use ensemblr_lang::Msg;
 
 use crate::words::{msg, tr_with};
 
+use crate::language::FollowsLanguage as _;
 use gpui::{
     App, AppContext as _, Context, DismissEvent, Entity, EventEmitter, FocusHandle, Focusable,
     Subscription, UniformListScrollHandle, Window, actions,
@@ -192,7 +193,8 @@ impl ModelPicker {
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) -> Self {
-        let query = cx.new(|cx| InputState::new(window, cx).placeholder(SEARCH));
+        let query =
+            cx.new(|cx| InputState::new(window, cx).placeholder_following(window, cx, || SEARCH));
         let subscriptions =
             vec![
                 cx.subscribe_in(&query, window, |this, _, event: &InputEvent, _, cx| {

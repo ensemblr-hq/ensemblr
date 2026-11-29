@@ -607,10 +607,15 @@ fn approval(
         }
         Some(Ended::Withdrawn) | None => (ApprovalOutcome::Withdrawn, words::WITHDRAWN.get()),
     };
+    let sentence = call
+        .verb_after
+        .as_ref()
+        .filter(|_| call.verb.trim().is_empty())
+        .map_or_else(|| call.verb.clone(), |after| after.trim().to_owned().into());
     Entry::Approval(Approval::Resolved {
         outcome,
         word: word.into(),
-        sentence: call.verb,
+        sentence,
         trigger: call.target,
         lasting: None,
     })

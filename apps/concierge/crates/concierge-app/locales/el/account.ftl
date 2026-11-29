@@ -235,3 +235,6 @@ account-confirm-forget-description = Οι εργασίες και τα έργα 
 
 # Confirm button of that dialog; keep it short.
 account-confirm-forget-ok = Αποσύνδεση μόνο εδώ
+
+# What the move dialog says when it can't count the Account's Skills, so it signs nothing out.
+account-placement-unreadable = Δεν ήταν δυνατή η ανάγνωση των δεξιοτήτων αυτού του λογαριασμού, οπότε δεν μπορεί να μετρηθεί τι φεύγει από αυτό το μηχάνημα. Κλείστε το και δοκιμάστε ξανά.

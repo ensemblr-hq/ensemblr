@@ -1,43 +1,43 @@
 ## What an agent's tools did, in the present and past tense, as the timeline and the permission card say it.
 
-## The verbs of a tool call's line. Each pair is the present tense while it runs, then the past once it is done; the line goes on with what it acted on.
+## A tool call's line. Each pair is the present tense while it runs, then the past once it is done. $target is what the call acted on; its place in the line is the language's own.
 
-# A tool call's verb while a file is being read.
-tools-verb-reading = Liest
-# A tool call's verb once a file was read.
-tools-verb-read = Gelesen
-# A tool call's verb while a file is being created.
-tools-verb-creating = Erstellt
-# A tool call's verb once a file was created.
-tools-verb-created = Erstellt
-# A tool call's verb while a file is being changed.
-tools-verb-changing = Ändert
-# A tool call's verb once a file was changed.
-tools-verb-changed = Geändert
-# A tool call's verb while file names are being matched; the pattern follows.
-tools-verb-looking-for = Sucht Dateien:
-# A tool call's verb once file names were matched; the pattern follows.
-tools-verb-looked-for = Dateien gesucht:
-# A tool call's verb while text is being searched for; the pattern follows.
-tools-verb-searching-for = Sucht nach
-# A tool call's verb once text was searched for; the pattern follows.
-tools-verb-searched-for = Gesucht nach
-# A tool call's verb while the web is being searched; the query follows.
-tools-verb-searching-web-for = Sucht im Web nach
-# A tool call's verb once the web was searched; the query follows.
-tools-verb-searched-web-for = Im Web gesucht nach
+# A tool call's whole line while a file is being read. $target is the file's name.
+tools-reading = Liest { $target }
+# A tool call's whole line once a file was read. $target is the file's name.
+tools-read = Gelesen: { $target }
+# A tool call's whole line while a file is being created. $target is the file's name.
+tools-creating = Erstellt { $target }
+# A tool call's whole line once a file was created. $target is the file's name.
+tools-created = Erstellt: { $target }
+# A tool call's whole line while a file is being changed. $target is the file's name.
+tools-changing = Ändert { $target }
+# A tool call's whole line once a file was changed. $target is the file's name.
+tools-changed = Geändert: { $target }
+# A tool call's whole line while file names are being matched. $target is the pattern.
+tools-looking-for = Sucht Dateien: { $target }
+# A tool call's whole line once file names were matched. $target is the pattern.
+tools-looked-for = Dateien gesucht: { $target }
+# A tool call's whole line while text is being searched for. $target is the pattern.
+tools-searching-for = Sucht nach { $target }
+# A tool call's whole line once text was searched for. $target is the pattern.
+tools-searched-for = Nach { $target } gesucht
+# A tool call's whole line while the web is being searched. $target is the query.
+tools-searching-web-for = Sucht im Web nach { $target }
+# A tool call's whole line once the web was searched. $target is the query.
+tools-searched-web-for = Im Web nach { $target } gesucht
 # A tool call's whole line while the task list is being updated.
 tools-verb-updating-task-list = Aktualisiert die Aufgabenliste
 # A tool call's whole line once the task list was updated.
 tools-verb-updated-task-list = Aufgabenliste aktualisiert
-# A tool call's verb while a skill is in use; the skill's name follows.
-tools-verb-using-skill = Nutzt den Skill
-# A tool call's verb once a skill was used; the skill's name follows.
-tools-verb-used-skill = Skill genutzt:
-# A tool call's verb while the agent asks a helper; the helper's task follows.
-tools-verb-asking-helper = Fragt einen Helfer:
-# A tool call's verb once the agent asked a helper; the helper's task follows.
-tools-verb-asked-helper = Helfer gefragt:
+# A tool call's whole line while a skill is in use; $target is the skill's name.
+tools-using-skill = Nutzt den Skill { $target }
+# A tool call's whole line once a skill was used; $target is the skill's name.
+tools-used-skill = Skill genutzt: { $target }
+# A tool call's whole line while the agent asks a helper; $target is the helper's task.
+tools-asking-helper = Fragt einen Helfer: { $target }
+# A tool call's whole line once the agent asked a helper; $target is the helper's task.
+tools-asked-helper = Helfer gefragt: { $target }
 # A search pattern shown in quotes. $text is the pattern.
 tools-quoted = „{ $text }“
 
@@ -64,16 +64,16 @@ tools-under-way-server = Nutzt { $server }
 # The working row while a tool with no special words runs. $tool is its name.
 tools-under-way-tool = Führt { $tool } aus
 
-## An MCP tool's line; the query or the tool's name follows.
+## An MCP tool's line. $target is the query, or the tool's name.
 
-# A connected app's search, while it runs. $server is the app's name.
-tools-mcp-searching = Sucht in { $server } nach
-# A connected app's search, once it ran. $server is the app's name.
-tools-mcp-searched = In { $server } gesucht nach
-# A connected app's tool, while it runs. $server is the app's name.
-tools-mcp-using = Nutzt { $server }:
-# A connected app's tool, once it ran. $server is the app's name.
-tools-mcp-used = { $server } genutzt:
+# A connected app's search, while it runs. $server is the app's name, $target the query or the tool.
+tools-mcp-searching = Sucht in { $server } nach { $target }
+# A connected app's search, once it ran. $server is the app's name, $target the query or the tool.
+tools-mcp-searched = In { $server } nach { $target } gesucht
+# A connected app's tool, while it runs. $server is the app's name, $target the query or the tool.
+tools-mcp-using = Nutzt { $server }: { $target }
+# A connected app's tool, once it ran. $server is the app's name, $target the query or the tool.
+tools-mcp-used = { $server } genutzt: { $target }
 
 ## The panel heading over a turn's questions.
 

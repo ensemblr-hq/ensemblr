@@ -1,6 +1,7 @@
 //! The keyring, Infisical Machine Identities and their commands.
 
 use ensemblr_client::integrations::{InfisicalProblem, KeyringState};
+use ensemblr_ui::language::FollowsLanguage as _;
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::probe::Probe as _;
 use ensemblr_ui::refresh::Refresh;
@@ -403,14 +404,18 @@ impl AddIdentity {
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) -> Self {
-        let field = |placeholder: &'static str, window: &mut Window, cx: &mut Context<'_, Self>| {
-            cx.new(|cx| InputState::new(window, cx).placeholder(placeholder))
+        let field = |placeholder: ensemblr_lang::Msg,
+                     window: &mut Window,
+                     cx: &mut Context<'_, Self>| {
+            cx.new(|cx| {
+                InputState::new(window, cx).placeholder_following(window, cx, move || placeholder)
+            })
         };
         Self {
             accounts,
-            label: field(words::LABEL_PLACEHOLDER.get(), window, cx),
+            label: field(words::LABEL_PLACEHOLDER, window, cx),
             site: cx.new(|cx| InputState::new(window, cx).default_value(words::US_CLOUD)),
-            client_id: field(words::CLIENT_ID_PLACEHOLDER.get(), window, cx),
+            client_id: field(words::CLIENT_ID_PLACEHOLDER, window, cx),
             secret: cx.new(|cx| InputState::new(window, cx).masked(true)),
             refused: None,
             adding: false,

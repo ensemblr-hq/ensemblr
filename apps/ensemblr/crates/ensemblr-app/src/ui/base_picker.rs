@@ -9,6 +9,7 @@ use std::rc::Rc;
 
 use ensemblr_client::{BranchInfo, ClientError};
 use ensemblr_core::WorkspaceId;
+use ensemblr_ui::language::FollowsLanguage as _;
 use ensemblr_ui::state::Fill;
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
@@ -70,7 +71,9 @@ impl BasePicker {
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) -> Self {
-        let search = cx.new(|cx| InputState::new(window, cx).placeholder(words::SEARCH));
+        let search = cx.new(|cx| {
+            InputState::new(window, cx).placeholder_following(window, cx, || words::SEARCH)
+        });
         let typed = cx.subscribe(&search, |this, search, event: &InputEvent, cx| {
             if matches!(event, InputEvent::Change) {
                 search.read(cx).value().trim().clone_into(&mut this.text);

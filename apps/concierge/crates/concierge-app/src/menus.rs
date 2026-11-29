@@ -82,9 +82,12 @@ pub(crate) fn bind_keys(cx: &mut App) {
 }
 
 /// Puts Concierge's menus in the menu bar, each item with the key the
-/// keymap has for it now.
+/// keymap has for it now, and on macOS hands AppKit the Window menu, which
+/// GPUI registers only under the literal title `Window`.
 pub(crate) fn set(cx: &App) {
     cx.set_menus(menus());
+    #[cfg(target_os = "macos")]
+    ensemblr_ui::appkit::set_windows_menu(TITLES[4].get());
 }
 
 /// The menus, in [`TITLES`]' order.

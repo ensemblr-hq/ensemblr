@@ -395,7 +395,7 @@ fn a_code_look_change_measures_the_rows_again_once(cx: &mut TestAppContext) {
     cx.simulate_resize(size(px(WIDTH), px(HEIGHT)));
     draw(cx);
     let seen = |cx: &mut VisualTestContext| {
-        view.read_with(cx, |view, _| view.built_from.map(|from| from.4))
+        view.read_with(cx, |view, _| view.built_from.map(|from| from.4.0))
     };
     assert_eq!(seen(cx), Some(theme::code_look().revision));
     let tall = list.max_offset_for_scrollbar().y;
@@ -417,5 +417,36 @@ fn a_code_look_change_measures_the_rows_again_once(cx: &mut TestAppContext) {
     assert!(
         short < tall,
         "the rows took their compact height: {tall:?} then {short:?}"
+    );
+}
+
+#[gpui::test]
+fn a_language_change_lays_the_lines_out_again(cx: &mut TestAppContext) {
+    let shown = timeline(cx);
+    feed(&shown, view(entries(1..=5), Vec::new(), false), cx);
+    cx.update(gpui_component::init);
+    cx.update(|cx| ensemblr_ui::theme::init_with(ensemblr_ui::theme::Look::Ensemblr, cx));
+    let made = std::rc::Rc::new(std::cell::RefCell::new(None));
+    let slot = made.clone();
+    let window = cx.add_window(move |window, cx| {
+        let view = cx.new(|cx| TimelineView::new(shown, cx).drawing_rows_with(by_density));
+        *slot.borrow_mut() = Some(view.clone());
+        Root::new(view, window, cx)
+    });
+    let cx = &mut VisualTestContext::from_window(window.into(), cx);
+    let view = made.borrow().clone().expect("the view");
+    cx.simulate_resize(size(px(WIDTH), px(HEIGHT)));
+    draw(cx);
+    let epoch = |cx: &mut VisualTestContext| {
+        view.read_with(cx, |view, _| view.built_from.map(|from| from.4.1))
+    };
+    assert_eq!(epoch(cx), Some(0));
+
+    cx.update(|_, cx| ensemblr_ui::language::changed(cx));
+    draw(cx);
+    assert_eq!(
+        epoch(cx),
+        Some(1),
+        "the lines were built for the new language"
     );
 }

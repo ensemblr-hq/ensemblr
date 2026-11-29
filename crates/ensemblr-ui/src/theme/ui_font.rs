@@ -1,8 +1,12 @@
 //! The desktop's own UI font on Linux.
 //!
-//! The family is read once at start, synchronously: KDE Plasma's
-//! `kdeglobals` first (a file read), then GNOME's `font-name` through
-//! `gsettings`, then fontconfig's `sans-serif` match through `fc-match`. The
+//! The family is read once at start, synchronously, from the provider the
+//! active desktop names (`XDG_CURRENT_DESKTOP`): KDE Plasma's `kdeglobals`
+//! (a file read), or GNOME's `font-name` through `gsettings` on GNOME and its
+//! relatives, and fontconfig's `sans-serif` match through `fc-match` behind
+//! either and alone on any other desktop. A provider whose family the text
+//! system lacks passes to the next, and a leftover config of another
+//! desktop is never asked. The
 //! XDG settings portal carries no font key, and a D-Bus client would pull an
 //! async runtime into a start that has none yet, so a file read and at most
 //! two short child processes are the least that is reliable on every desktop.
@@ -107,6 +111,69 @@ fn first_family(list: &str) -> Option<String> {
     (!family.is_empty()).then(|| family.to_owned())
 }
 
+/// Where a desktop's UI font family can be read from.
+#[cfg(any(target_os = "linux", test))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Provider {
+    /// Plasma's `kdeglobals`.
+    KdeGlobals,
+    /// GNOME's `font-name` setting.
+    GnomeSettings,
+    /// Fontconfig's `sans-serif`.
+    Fontconfig,
+}
+
+/// The providers to ask on the desktop `desktop` names, in order: its own,
+/// then fontconfig's.
+///
+/// A leftover `kdeglobals` on a GNOME session, or the other way round, never
+/// answers for the wrong desktop.
+///
+/// # Arguments
+///
+/// * `desktop` - `XDG_CURRENT_DESKTOP`: a colon-separated list such as
+///   `ubuntu:GNOME`, in any case.
+///
+/// # Returns
+///
+/// KDE asks `kdeglobals`; GNOME, Unity, Cinnamon, MATE and Budgie ask
+/// `gsettings`; anything else asks fontconfig only.
+#[cfg(any(target_os = "linux", test))]
+pub(super) fn providers_for(desktop: &str) -> Vec<Provider> {
+    let names: Vec<String> = desktop.split(':').map(str::to_ascii_uppercase).collect();
+    let on = |wanted: &[&str]| names.iter().any(|name| wanted.contains(&name.as_str()));
+    if on(&["KDE"]) {
+        vec![Provider::KdeGlobals, Provider::Fontconfig]
+    } else if on(&["GNOME", "UNITY", "X-CINNAMON", "CINNAMON", "MATE", "BUDGIE"]) {
+        vec![Provider::GnomeSettings, Provider::Fontconfig]
+    } else {
+        vec![Provider::Fontconfig]
+    }
+}
+
+/// The first family `providers` name that `installed` accepts.
+///
+/// # Arguments
+///
+/// * `providers` - Who to ask, in order.
+/// * `read` - A provider's family, if it names one.
+/// * `installed` - Whether the text system has the family.
+///
+/// # Returns
+///
+/// The first accepted family; a provider whose family isn't installed passes
+/// the turn to the next.
+#[cfg(any(target_os = "linux", test))]
+pub(super) fn first_installed(
+    providers: &[Provider],
+    mut read: impl FnMut(Provider) -> Option<String>,
+    installed: impl Fn(&str) -> bool,
+) -> Option<String> {
+    providers
+        .iter()
+        .find_map(|provider| read(*provider).filter(|family| installed(family)))
+}
+
 #[cfg(target_os = "linux")]
 pub(super) use linux::desktop_family;
 
@@ -116,13 +183,15 @@ pub(super) use linux::desktop_family;
 ///
 /// Always `None`.
 #[cfg(not(target_os = "linux"))]
-pub(super) fn desktop_family() -> Option<String> {
+pub(super) fn desktop_family(_installed: impl Fn(&str) -> bool) -> Option<String> {
     None
 }
 
 #[cfg(target_os = "linux")]
 mod linux {
     use std::path::PathBuf;
+
+    use super::{Provider, first_installed, providers_for};
     use std::process::{Command, Stdio};
 
     /// Where `kdeglobals` is: `$XDG_CONFIG_HOME` or `~/.config`.
@@ -157,33 +226,46 @@ mod linux {
             .then(|| String::from_utf8_lossy(&output.stdout).into_owned())
     }
 
-    /// The desktop's UI font family: Plasma's, GNOME's, then fontconfig's
-    /// `sans-serif`.
+    /// The desktop's UI font family, from the providers its
+    /// `XDG_CURRENT_DESKTOP` names ([`providers_for`]), the first whose
+    /// family `installed` accepts.
+    ///
+    /// # Arguments
+    ///
+    /// * `installed` - Whether the text system has a family.
     ///
     /// # Returns
     ///
-    /// The first family any of the three names, or `None`.
-    pub(in crate::theme) fn desktop_family() -> Option<String> {
-        kdeglobals()
-            .and_then(|path| std::fs::read_to_string(path).ok())
-            .and_then(|ini| super::kde_general_font(&ini))
-            .or_else(|| {
-                output_of(
+    /// The family, or `None`.
+    pub(in crate::theme) fn desktop_family(installed: impl Fn(&str) -> bool) -> Option<String> {
+        let desktop = std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_default();
+        first_installed(
+            &providers_for(&desktop),
+            |provider| match provider {
+                Provider::KdeGlobals => kdeglobals()
+                    .and_then(|path| std::fs::read_to_string(path).ok())
+                    .and_then(|ini| super::kde_general_font(&ini)),
+                Provider::GnomeSettings => output_of(
                     "gsettings",
                     &["get", "org.gnome.desktop.interface", "font-name"],
                 )
-                .and_then(|value| super::gsettings_font_name(&value))
-            })
-            .or_else(|| {
-                output_of("fc-match", &["-f", "%{family[0]}", "sans-serif"])
-                    .and_then(|value| super::fc_match_family(&value))
-            })
+                .and_then(|value| super::gsettings_font_name(&value)),
+                Provider::Fontconfig => {
+                    output_of("fc-match", &["-f", "%{family[0]}", "sans-serif"])
+                        .and_then(|value| super::fc_match_family(&value))
+                }
+            },
+            installed,
+        )
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{fc_match_family, gsettings_font_name, kde_general_font};
+    use super::{
+        Provider, fc_match_family, first_installed, gsettings_font_name, kde_general_font,
+        providers_for,
+    };
 
     #[test]
     fn plasma_names_its_family_before_the_first_comma() {
@@ -242,5 +324,53 @@ mod tests {
             Some("DejaVu Sans")
         );
         assert_eq!(fc_match_family(""), None);
+    }
+
+    #[test]
+    fn each_desktop_asks_its_own_provider_then_fontconfig() {
+        use Provider::{Fontconfig, GnomeSettings, KdeGlobals};
+        assert_eq!(providers_for("KDE"), [KdeGlobals, Fontconfig]);
+        assert_eq!(providers_for("ubuntu:GNOME"), [GnomeSettings, Fontconfig]);
+        assert_eq!(providers_for("X-Cinnamon"), [GnomeSettings, Fontconfig]);
+        for desktop in ["Unity", "MATE", "Budgie:GNOME"] {
+            assert_eq!(
+                providers_for(desktop),
+                [GnomeSettings, Fontconfig],
+                "{desktop}"
+            );
+        }
+        assert_eq!(providers_for("sway"), [Fontconfig]);
+        assert_eq!(providers_for(""), [Fontconfig]);
+    }
+
+    #[test]
+    fn a_gnome_session_ignores_a_leftover_plasma_font() {
+        let providers = providers_for("GNOME");
+        let family = first_installed(
+            &providers,
+            |provider| match provider {
+                Provider::KdeGlobals => Some("Noto Sans".to_owned()),
+                Provider::GnomeSettings => Some("Cantarell".to_owned()),
+                Provider::Fontconfig => Some("DejaVu Sans".to_owned()),
+            },
+            |_| true,
+        );
+        assert_eq!(family.as_deref(), Some("Cantarell"));
+    }
+
+    #[test]
+    fn a_provider_whose_family_is_not_installed_passes_to_fontconfig() {
+        let providers = providers_for("KDE");
+        let family = first_installed(
+            &providers,
+            |provider| match provider {
+                Provider::KdeGlobals => Some("Missing Sans".to_owned()),
+                Provider::GnomeSettings => Some("Cantarell".to_owned()),
+                Provider::Fontconfig => Some("DejaVu Sans".to_owned()),
+            },
+            |family| family != "Missing Sans",
+        );
+        assert_eq!(family.as_deref(), Some("DejaVu Sans"));
+        assert_eq!(first_installed(&providers, |_| None, |_| true), None);
     }
 }

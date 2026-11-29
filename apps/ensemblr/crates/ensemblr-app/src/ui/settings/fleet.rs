@@ -9,6 +9,7 @@ use std::collections::BTreeSet;
 
 use ensemblr_client::{FleetMember, FleetView, ListenSetting};
 use ensemblr_core::fleet::{HostnameProblem, MachineKey, check_hostname};
+use ensemblr_ui::language::FollowsLanguage as _;
 use ensemblr_ui::parts::{Dense as _, heading};
 use ensemblr_ui::pill::{self, Tone};
 use ensemblr_ui::probe::Probe as _;
@@ -89,11 +90,13 @@ impl FleetSection {
             .as_ref()
             .and_then(|view| view.setting.port);
         let port_now = port_text(port_shown);
-        let hostname =
-            cx.new(|cx| InputState::new(window, cx).placeholder(words::HOSTNAME_PLACEHOLDER));
+        let hostname = cx.new(|cx| {
+            InputState::new(window, cx)
+                .placeholder_following(window, cx, || words::HOSTNAME_PLACEHOLDER)
+        });
         let port = cx.new(|cx| {
             InputState::new(window, cx)
-                .placeholder(words::PORT_PLACEHOLDER)
+                .placeholder_following(window, cx, || words::PORT_PLACEHOLDER)
                 .default_value(port_now)
         });
         let subscriptions = vec![

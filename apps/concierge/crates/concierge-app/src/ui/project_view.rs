@@ -17,6 +17,7 @@ mod tasks;
 
 use concierge_client::ProjectInfo;
 use concierge_core::{Name, ProjectId};
+use ensemblr_ui::language::FollowsLanguage as _;
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::state::Fill;
 use ensemblr_ui::tab_strip;
@@ -122,7 +123,7 @@ impl ProjectView {
             .unwrap_or_default();
         let name = cx.new(|cx| {
             InputState::new(window, cx)
-                .placeholder(tr("projects-name-placeholder"))
+                .placeholder_following(window, cx, || tr("projects-name-placeholder"))
                 .default_value(shown_name)
         });
         let listed = model.read(cx).connectors().clone();

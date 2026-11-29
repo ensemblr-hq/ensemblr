@@ -18,6 +18,7 @@ use std::rc::Rc;
 
 use ensemblr_core::integrations::TrackerKey;
 use ensemblr_core::{BoardColumn, ProjectId, WorkspaceId};
+use ensemblr_ui::language::FollowsLanguage as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyWindowHandle, AppContext as _, Bounds, Context, Entity, FocusHandle,
@@ -40,8 +41,8 @@ use crate::ui::sidebar::menu::{OpenMenu, runner};
 pub(crate) struct BoardView {
     app: Entity<AppState>,
     columns: [Column; 5],
-    /// The store's and the Backlog's revisions the columns were made at.
-    revision: Option<(u64, u64)>,
+    /// The store's and the Backlog's revisions and the language's epoch the columns were made at.
+    revision: Option<(u64, u64, u64)>,
     state: BoardState,
     filter: Option<Entity<InputState>>,
     filter_text: String,
@@ -82,6 +83,10 @@ impl BoardView {
                 cx.notify();
             }),
             cx.subscribe(&app, |this, _, ask: &Ask, cx| this.asked(*ask, cx)),
+            ensemblr_ui::language::observe(cx, |this, cx| {
+                this.refresh(false, cx);
+                cx.notify();
+            }),
         ];
         let mut view = Self {
             app,
@@ -118,7 +123,11 @@ impl BoardView {
     fn refresh(&mut self, force: bool, cx: &mut Context<'_, Self>) {
         let app = self.app.read(cx);
         let backlog = &app.trackers.backlog;
-        let revision = (app.store().revision(), backlog.revision());
+        let revision = (
+            app.store().revision(),
+            backlog.revision(),
+            ensemblr_ui::language::epoch(cx),
+        );
         if !force && self.revision == Some(revision) {
             return;
         }
@@ -258,7 +267,8 @@ impl BoardView {
             return filter.clone();
         }
         let filter = cx.new(|cx| {
-            InputState::new(window, cx).placeholder(crate::strings::board::FILTER_PLACEHOLDER)
+            InputState::new(window, cx)
+                .placeholder_following(window, cx, || crate::strings::board::FILTER_PLACEHOLDER)
         });
         let changes = cx.subscribe(&filter, |this, filter, event: &InputEvent, cx| {
             if matches!(event, InputEvent::Change) {

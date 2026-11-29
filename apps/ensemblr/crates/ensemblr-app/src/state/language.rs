@@ -82,6 +82,7 @@ impl LanguageModel {
         if !ensemblr_lang::set(language) {
             return;
         }
+        ensemblr_ui::language::changed(cx);
         set_language(language, cx);
         crate::app::language_changed(cx);
         cx.refresh_windows();

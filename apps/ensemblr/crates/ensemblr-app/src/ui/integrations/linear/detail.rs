@@ -4,6 +4,7 @@
 //! foot writes what changed.
 
 use ensemblr_client::integrations::{IssuePatch, LinearIssueDetail};
+use ensemblr_ui::language::FollowsLanguage as _;
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::parts::PrimaryAction as _;
 use ensemblr_ui::type_ramp::TypeRamp as _;
@@ -289,7 +290,7 @@ impl LinearView {
         self.fields.get_or_insert_with(|| {
             let title = cx.new(|cx| {
                 InputState::new(window, cx)
-                    .placeholder(words::TITLE)
+                    .placeholder_following(window, cx, || words::TITLE)
                     .default_value(detail.issue.title.clone())
             });
             let description = cx.new(|cx| TextareaState::new(window, cx).submit_on_enter(false));

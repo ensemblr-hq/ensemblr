@@ -24,6 +24,7 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use concierge_core::AutomationId;
+use ensemblr_ui::language::FollowsLanguage as _;
 use ensemblr_ui::parts::SmallText as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
@@ -144,7 +145,7 @@ impl AutomationView {
         });
         let name = cx.new(|cx| {
             InputState::new(window, cx)
-                .placeholder(tr("automations-name-placeholder"))
+                .placeholder_following(window, cx, || tr("automations-name-placeholder"))
                 .default_value(draft.name.clone())
         });
         let prompt = cx.new(|cx| {
@@ -155,7 +156,7 @@ impl AutomationView {
                 .line_number(false)
                 .soft_wrap(true)
                 .auto_close(false)
-                .placeholder(tr("automations-prompt-placeholder"))
+                .placeholder_following(window, cx, || tr("automations-prompt-placeholder"))
                 .default_value(draft.prompt.clone())
         });
         // A saved prompt that is fine opens to read; a new, empty or

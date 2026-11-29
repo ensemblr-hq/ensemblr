@@ -9,6 +9,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use ensemblr_ui::dialog::{self, Kind, Size};
+use ensemblr_ui::language::FollowsLanguage as _;
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::settings_parts::{code, note};
 use ensemblr_ui::type_ramp::TypeRamp as _;
@@ -188,7 +189,11 @@ impl PromptView {
             PromptKind::Passphrase { .. } => words::PASSPHRASE_PLACEHOLDER,
             PromptKind::HostKey | PromptKind::Other => words::OTHER_PLACEHOLDER,
         };
-        let input = cx.new(|cx| InputState::new(window, cx).placeholder(hint).masked(secret));
+        let input = cx.new(|cx| {
+            InputState::new(window, cx)
+                .placeholder_following(window, cx, move || hint)
+                .masked(secret)
+        });
         Self {
             app,
             waiting,

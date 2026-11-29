@@ -16,7 +16,7 @@ use tokio::sync::watch;
 use crate::command::UiCommand;
 use crate::mark;
 use crate::runtime::Io;
-use crate::words::{msg, tr, tr_with};
+use crate::words::{msg, tr_with};
 
 /// What the tray tells the app.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -58,7 +58,7 @@ const MENU: [Option<(Msg, TrayEvent)>; 6] = [
 fn spec() -> TraySpec {
     TraySpec {
         id: "concierge",
-        title: tr("app-tray-title").to_owned(),
+        title: "Concierge".to_owned(),
         glyph: mark::cut_out,
         attention_rgb: ensemblr_ui::theme::ATTENTION_TRAY_RGB,
     }

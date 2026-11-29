@@ -236,7 +236,7 @@ fn activation(line: &str, activate: &mpsc::UnboundedSender<()>) -> Result<(), St
     match request.get("activate").and_then(serde_json::Value::as_str) {
         Some("main") => activate
             .send(())
-            .map_err(|_closed| strings::tr("tray-quitting").to_owned()),
+            .map_err(|_closed| "Ensemblr is quitting.".to_owned()),
         _ => Err(
             "the request asks for nothing Ensemblr does: give {\"activate\":\"main\"}".to_owned(),
         ),

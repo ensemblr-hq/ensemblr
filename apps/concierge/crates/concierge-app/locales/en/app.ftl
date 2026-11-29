@@ -1,7 +1,5 @@
 ## The app shell: the tray icon, and the notices the app raises when a request fails.
 
-# The tray icon's name in the panel.
-app-tray-title = Concierge
 # The tray menu's first item: brings the Main window forward.
 app-tray-open = Open Concierge
 # The tray menu's item that opens the Quick panel.

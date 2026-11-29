@@ -6,6 +6,7 @@
 
 use concierge_core::Share;
 use ensemblr_lang::Msg;
+use ensemblr_ui::language::FollowsLanguage as _;
 use ensemblr_ui::parts::SmallText as _;
 use ensemblr_ui::state::Fill;
 use gpui::prelude::FluentBuilder as _;
@@ -98,8 +99,10 @@ impl SharePicker {
         cx: &mut Context<'_, Self>,
     ) -> Self {
         let state = cx.new(|cx| SharePickerState::new(app, share, for_selection, cx));
-        let search =
-            cx.new(|cx| InputState::new(window, cx).placeholder(tr("sharing-picker-find-a-task")));
+        let search = cx.new(|cx| {
+            InputState::new(window, cx)
+                .placeholder_following(window, cx, || tr("sharing-picker-find-a-task"))
+        });
         let subscriptions = vec![
             cx.observe(&state, |_, _, cx| cx.notify()),
             cx.subscribe(&state, |_, _, picked: &Picked, cx| cx.emit(*picked)),

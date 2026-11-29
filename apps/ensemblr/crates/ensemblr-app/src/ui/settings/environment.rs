@@ -11,6 +11,7 @@ use ensemblr_ui::type_ramp::TypeRamp as _;
 use std::collections::BTreeMap;
 
 use ensemblr_core::config::spec::SettingId;
+use ensemblr_ui::language::FollowsLanguage as _;
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::settings_parts::{group, note, section};
 use gpui::{
@@ -131,8 +132,12 @@ fn is_name(name: &str) -> bool {
 
 impl EnvironmentPane {
     fn new(config: Entity<ConfigModel>, window: &mut Window, cx: &mut Context<'_, Self>) -> Self {
-        let name = cx.new(|cx| InputState::new(window, cx).placeholder(words::NAME));
-        let value = cx.new(|cx| InputState::new(window, cx).placeholder(words::VALUE));
+        let name = cx.new(|cx| {
+            InputState::new(window, cx).placeholder_following(window, cx, || words::NAME)
+        });
+        let value = cx.new(|cx| {
+            InputState::new(window, cx).placeholder_following(window, cx, || words::VALUE)
+        });
         // Enter in either field adds, as Add does.
         let on_enter = |this: &mut Self,
                         _: &Entity<InputState>,

@@ -1,6 +1,7 @@
 //! Shortcuts: the shortcut reference, the same table as the ⌘/ dialog (B's
 //! `ui::shortcuts`), read-only (phase 15 §1.8, Builder C).
 
+use ensemblr_ui::language::FollowsLanguage as _;
 use ensemblr_ui::parts::Dense as _;
 use gpui::{
     AnyView, App, AppContext as _, Context, Entity, IntoElement, ParentElement as _, Render,
@@ -16,7 +17,10 @@ use crate::strings::settings_rows as words;
 pub(super) fn pane(context: &PaneContext, window: &mut Window, cx: &mut App) -> AnyView {
     let _ = context;
     cx.new(|cx| {
-        let filter = cx.new(|cx| InputState::new(window, cx).placeholder(words::FILTER_SHORTCUTS));
+        let filter = cx.new(|cx| {
+            InputState::new(window, cx)
+                .placeholder_following(window, cx, || words::FILTER_SHORTCUTS)
+        });
         let changes = cx.subscribe(&filter, |_, _, event: &InputEvent, cx| {
             if matches!(event, InputEvent::Change) {
                 cx.notify();

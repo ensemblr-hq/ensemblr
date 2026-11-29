@@ -1,43 +1,43 @@
 ## What an agent's tools did, in the present and past tense, as the timeline and the permission card say it.
 
-## The verbs of a tool call's line. Each pair is the present tense while it runs, then the past once it is done; the line goes on with what it acted on.
+## A tool call's line. Each pair is the present tense while it runs, then the past once it is done. $target is what the call acted on; its place in the line is the language's own.
 
-# A tool call's verb while a file is being read.
-tools-verb-reading = Ανάγνωση
-# A tool call's verb once a file was read.
-tools-verb-read = Διαβάστηκε
-# A tool call's verb while a file is being created.
-tools-verb-creating = Δημιουργία
-# A tool call's verb once a file was created.
-tools-verb-created = Δημιουργήθηκε
-# A tool call's verb while a file is being changed.
-tools-verb-changing = Αλλαγή
-# A tool call's verb once a file was changed.
-tools-verb-changed = Άλλαξε
-# A tool call's verb while file names are being matched; the pattern follows.
-tools-verb-looking-for = Αναζήτηση ονομάτων:
-# A tool call's verb once file names were matched; the pattern follows.
-tools-verb-looked-for = Αναζητήθηκαν ονόματα:
-# A tool call's verb while text is being searched for; the pattern follows.
-tools-verb-searching-for = Αναζήτηση κειμένου:
-# A tool call's verb once text was searched for; the pattern follows.
-tools-verb-searched-for = Αναζητήθηκε κείμενο:
-# A tool call's verb while the web is being searched; the query follows.
-tools-verb-searching-web-for = Αναζήτηση στον ιστό:
-# A tool call's verb once the web was searched; the query follows.
-tools-verb-searched-web-for = Έγινε αναζήτηση στον ιστό για:
+# A tool call's whole line while a file is being read. $target is the file's name.
+tools-reading = Ανάγνωση { $target }
+# A tool call's whole line once a file was read. $target is the file's name.
+tools-read = Διαβάστηκε { $target }
+# A tool call's whole line while a file is being created. $target is the file's name.
+tools-creating = Δημιουργία { $target }
+# A tool call's whole line once a file was created. $target is the file's name.
+tools-created = Δημιουργήθηκε { $target }
+# A tool call's whole line while a file is being changed. $target is the file's name.
+tools-changing = Αλλαγή { $target }
+# A tool call's whole line once a file was changed. $target is the file's name.
+tools-changed = Άλλαξε { $target }
+# A tool call's whole line while file names are being matched. $target is the pattern.
+tools-looking-for = Αναζήτηση ονομάτων: { $target }
+# A tool call's whole line once file names were matched. $target is the pattern.
+tools-looked-for = Αναζητήθηκαν ονόματα: { $target }
+# A tool call's whole line while text is being searched for. $target is the pattern.
+tools-searching-for = Αναζήτηση κειμένου: { $target }
+# A tool call's whole line once text was searched for. $target is the pattern.
+tools-searched-for = Αναζητήθηκε κείμενο: { $target }
+# A tool call's whole line while the web is being searched. $target is the query.
+tools-searching-web-for = Αναζήτηση στον ιστό: { $target }
+# A tool call's whole line once the web was searched. $target is the query.
+tools-searched-web-for = Έγινε αναζήτηση στον ιστό: { $target }
 # A tool call's whole line while the task list is being updated.
 tools-verb-updating-task-list = Ενημέρωση της λίστας εργασιών
 # A tool call's whole line once the task list was updated.
 tools-verb-updated-task-list = Ενημερώθηκε η λίστα εργασιών
-# A tool call's verb while a skill is in use; the skill's name follows.
-tools-verb-using-skill = Χρήση της δεξιότητας
-# A tool call's verb once a skill was used; the skill's name follows.
-tools-verb-used-skill = Χρησιμοποιήθηκε η δεξιότητα
-# A tool call's verb while the agent asks a helper; the helper's task follows.
-tools-verb-asking-helper = Ερώτηση σε βοηθό:
-# A tool call's verb once the agent asked a helper; the helper's task follows.
-tools-verb-asked-helper = Ρώτησε έναν βοηθό:
+# A tool call's whole line while a skill is in use; $target is the skill's name.
+tools-using-skill = Χρήση της δεξιότητας { $target }
+# A tool call's whole line once a skill was used; $target is the skill's name.
+tools-used-skill = Χρησιμοποιήθηκε η δεξιότητα { $target }
+# A tool call's whole line while the agent asks a helper; $target is the helper's task.
+tools-asking-helper = Ερώτηση σε βοηθό: { $target }
+# A tool call's whole line once the agent asked a helper; $target is the helper's task.
+tools-asked-helper = Ρώτησε έναν βοηθό: { $target }
 # A search pattern shown in quotes. $text is the pattern.
 tools-quoted = «{ $text }»
 
@@ -64,16 +64,16 @@ tools-under-way-server = Χρήση του { $server }
 # The working row while a tool with no special words runs. $tool is its name.
 tools-under-way-tool = Εκτέλεση του { $tool }
 
-## An MCP tool's line; the query or the tool's name follows.
+## An MCP tool's line. $target is the query, or the tool's name.
 
-# A connected app's search, while it runs. $server is the app's name.
-tools-mcp-searching = Αναζήτηση στο { $server }:
-# A connected app's search, once it ran. $server is the app's name.
-tools-mcp-searched = Έγινε αναζήτηση στο { $server }:
-# A connected app's tool, while it runs. $server is the app's name.
-tools-mcp-using = Χρήση του { $server }:
-# A connected app's tool, once it ran. $server is the app's name.
-tools-mcp-used = Χρησιμοποιήθηκε το { $server }:
+# A connected app's search, while it runs. $server is the app's name, $target the query or the tool.
+tools-mcp-searching = Αναζήτηση στο { $server }: { $target }
+# A connected app's search, once it ran. $server is the app's name, $target the query or the tool.
+tools-mcp-searched = Έγινε αναζήτηση στο { $server }: { $target }
+# A connected app's tool, while it runs. $server is the app's name, $target the query or the tool.
+tools-mcp-using = Χρήση του { $server }: { $target }
+# A connected app's tool, once it ran. $server is the app's name, $target the query or the tool.
+tools-mcp-used = Χρησιμοποιήθηκε το { $server }: { $target }
 
 ## The panel heading over a turn's questions.
 

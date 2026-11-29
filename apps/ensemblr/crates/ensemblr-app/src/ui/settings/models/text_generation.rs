@@ -10,6 +10,7 @@ use ensemblr_core::catalogue::{Catalogue, ModelEntry};
 use ensemblr_core::config::spec::SettingId;
 use ensemblr_core::text_generation::default_model;
 use ensemblr_core::{HarnessId, ThinkingLevel};
+use ensemblr_ui::language::FollowsLanguage as _;
 use ensemblr_ui::model_picker::{ModelPicker, OnPick, Pick, PickerData, PickerHarness};
 use ensemblr_ui::model_trigger::{model_trigger, trigger_label};
 use ensemblr_ui::parts::Dense as _;
@@ -70,7 +71,7 @@ impl TextGeneration {
         let text = instructions_of(config, cx);
         let instructions = cx.new(|cx| {
             TextareaState::new(window, cx)
-                .placeholder(words::PLACEHOLDER)
+                .placeholder_following(window, cx, || words::PLACEHOLDER)
                 .auto_grow(ROWS.0, ROWS.1)
                 .default_value(text)
         });

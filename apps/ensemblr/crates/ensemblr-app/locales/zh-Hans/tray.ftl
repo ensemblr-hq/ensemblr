@@ -33,8 +33,6 @@ tray-stop-all-body = 本机的所有智能体都将在当前轮次中途停止�
 # The button that stops them; keep it short.
 tray-stop-all-ok = 停止并退出
 
-# What a second launch is told when the running app is already quitting.
-tray-quitting = Ensemblr 正在退出。
 # What a notification on the lock screen says when an agent has an update; it names no Workspace or Session.
 tray-agent-update = 有智能体发来了更新。
 # A desktop notification's default action, as a server that shows actions labels it.

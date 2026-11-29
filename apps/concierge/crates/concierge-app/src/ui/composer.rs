@@ -116,6 +116,10 @@ impl Composer {
                 this.follow_harness(task.read(cx).harness(), window, cx);
                 cx.notify();
             }),
+            ensemblr_ui::language::observe_in(window, cx, |this, window, cx| {
+                this.refresh_placeholder(window, cx);
+                cx.notify();
+            }),
             // Every change to the text or the cursor, for the popup.
             cx.observe(&input, |this, _, cx| this.sync(cx)),
             // The box clears the moment the message shows in the history,

@@ -45,8 +45,6 @@ tray-stop-all-body = Se detendrán todos los agentes en este equipo, incluso si 
 # The button that stops them; keep it short.
 tray-stop-all-ok = Detener y salir
 
-# What a second launch is told when the running app is already quitting.
-tray-quitting = Ensemblr se está cerrando.
 # What a notification on the lock screen says when an agent has an update; it names no Workspace or Session.
 tray-agent-update = Un agente tiene novedades.
 # A desktop notification's default action, as a server that shows actions labels it.
