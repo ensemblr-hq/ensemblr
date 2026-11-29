@@ -1,9 +1,11 @@
 //! The last completed runs for each command and folder on this Machine.
 
-use std::path::Path;
+use std::path::PathBuf;
+use std::sync::Arc;
 
 use ensemblr_core::WorkspaceId;
-use ensemblr_protocol::{JobHistory, JobState, PastOutcome, PastRun};
+use ensemblr_core::queue::JobId;
+use ensemblr_protocol::{JobHistory, PastOutcome, PastRun};
 use rusqlite::{OptionalExtension as _, params};
 use sha2::{Digest as _, Sha256};
 
@@ -31,11 +33,11 @@ CREATE INDEX compute_runs_key ON compute_runs (workspace, command, folder, ended
 const KEEP: u32 = 20;
 
 /// The key of a job's history. A digest keeps command lines out of the database.
-#[derive(Debug, Clone, Copy)]
-pub(super) struct Key<'a> {
-    pub(super) workspace: WorkspaceId,
-    pub(super) command: &'a str,
-    pub(super) folder: &'a Path,
+#[derive(Debug)]
+pub(super) struct Key {
+    workspace: WorkspaceId,
+    command: String,
+    folder: PathBuf,
 }
 
 /// Records `run` for `key` in `store`, pruning that key in the same transaction.
@@ -45,11 +47,7 @@ pub(super) struct Key<'a> {
 /// # Errors
 ///
 /// Returns a store error if the transaction fails.
-pub(super) fn record(
-    store: &mut Store,
-    key: Key<'_>,
-    run: PastRun,
-) -> Result<Option<i64>, StoreError> {
+fn record(store: &mut Store, key: &Key, run: PastRun) -> Result<Option<i64>, StoreError> {
     let workspace = key.workspace.to_string();
     let command = Sha256::digest(key.command.trim().as_bytes());
     let folder = key.folder.as_os_str().as_encoded_bytes();
@@ -89,7 +87,7 @@ pub(super) fn record(
 /// Returns a store error if the history cannot be read.
 pub(super) fn read(
     store: &Store,
-    key: Key<'_>,
+    key: &Key,
     before: Option<(i64, i64)>,
 ) -> Result<JobHistory, StoreError> {
     let command = Sha256::digest(key.command.trim().as_bytes());
@@ -144,46 +142,33 @@ pub(super) fn read(
     })
 }
 
-/// The history key for `job`, sharing the same relative folder across Child worktrees.
-pub(super) fn key(job: &Job) -> Key<'_> {
+/// Copies the history key from `job`, sharing the same relative folder across Child worktrees.
+pub(super) fn key(job: &Job) -> Key {
     Key {
         workspace: job.view.workspace,
-        command: &job.view.command,
-        folder: &job.folder,
+        command: job.view.command.clone(),
+        folder: job.folder.clone(),
     }
 }
 
-/// Ends `job` in `shared` with `outcome` at `ended_at`, recording its run before notifying waiters.
-/// A cancellation before the job started has no run to record.
-pub(super) fn finish(shared: &Shared, job: &mut Job, outcome: PastOutcome, ended_at: i64) {
-    job.group = None;
-    job.ended_at = Some(ended_at);
-    job.view.state = match outcome {
-        PastOutcome::Cancelled => JobState::Cancelled,
-        PastOutcome::Exited { code } => JobState::Exited { code },
-    };
-    let row = if outcome == PastOutcome::Cancelled && job.started_at.is_none() {
-        shared.state.store().read(|sql| {
-            let last: i64 =
-                sql.query_row("SELECT COALESCE(MAX(id), 0) FROM compute_runs", [], |row| {
-                    row.get(0)
-                })?;
-            Ok(Some(last.saturating_add(1)))
-        })
-    } else {
-        let duration_ms = job
-            .started_at
-            .map_or(0, |start| ended_at.saturating_sub(start).max(0));
-        let run = PastRun {
-            outcome,
-            duration_ms,
-            ended_at,
-        };
-        record(&mut shared.state.store(), key(job), run)
-    };
-    job.history_row = row.unwrap_or_else(|error| {
-        tracing::warn!(job = %job.view.id, %error, "couldn't update a queue job's history cutoff");
-        None
-    });
-    job.ended.send_replace(Some(job.view.state));
+/// Records `run` under `key` in `shared` on the blocking pool.
+/// Returns the inserted row ID, logging any failure for `job`.
+pub(super) async fn persist(
+    shared: &Arc<Shared>,
+    job: JobId,
+    key: Key,
+    run: PastRun,
+) -> Option<i64> {
+    let shared = Arc::clone(shared);
+    match tokio::task::spawn_blocking(move || record(&mut shared.state.store(), &key, run)).await {
+        Ok(Ok(row)) => row,
+        Ok(Err(error)) => {
+            tracing::warn!(%job, %error, "couldn't record a queue job's history");
+            None
+        }
+        Err(error) => {
+            tracing::warn!(%job, %error, "queue history writer did not finish");
+            None
+        }
+    }
 }

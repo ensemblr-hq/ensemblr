@@ -483,11 +483,12 @@ async fn a_trees_unfinished_jobs_are_counted_and_reported() {
     shared.close();
 }
 
+/// A running command exposes group usage and stops reporting it after completion.
 #[tokio::test]
 async fn job_detail_samples_the_running_process_group_on_request() {
     let top = tempfile::tempdir().unwrap();
     let shared = open(top.path());
-    let job = queue(&shared, top.path(), 1, None, "sleep 2 & wait");
+    let job = queue(&shared, top.path(), 1, None, "sleep 10 & wait");
 
     assert_eq!(detail(&shared, job).await.unwrap().usage, None);
     pump(&shared);
@@ -495,17 +496,58 @@ async fn job_detail_samples_the_running_process_group_on_request() {
     assert!(first.processes >= 1);
     assert!(first.rss_bytes > 0);
     assert_eq!(first.cpu_percent, None);
-    tokio::time::sleep(Duration::from_millis(350)).await;
+    tokio::time::sleep(Duration::from_millis(1100)).await;
     let second = detail(&shared, job).await.unwrap().usage.unwrap();
     assert!(second.processes >= 2);
     assert!(second.cpu_percent.is_some());
 
+    cancel(&shared, job).unwrap();
     timeout(PATIENCE, wait(&shared, job))
         .await
         .unwrap()
         .unwrap();
     assert_eq!(detail(&shared, job).await.unwrap().usage, None);
     shared.close();
+}
+
+/// A process that fails to launch leaves the most recent real run in history.
+#[tokio::test]
+async fn job_detail_ignores_launch_failures() {
+    let fixture = Fixture::new().await;
+    let shared = &fixture.shared;
+    let first = queue(
+        shared,
+        &fixture.worktree,
+        fixture.workspace.uuid().as_u128(),
+        None,
+        "true",
+    );
+    pump(shared);
+    assert_eq!(
+        wait(shared, first).await.unwrap(),
+        JobState::Exited { code: Some(0) }
+    );
+
+    let mut failed = live_job(&fixture, "true");
+    failed.cwd = failed.cwd.join("missing");
+    let failed_id = failed.view.id;
+    lock(&shared.agent.queue.inner).jobs.push(failed);
+    let before = detail(shared, failed_id).await.unwrap().history;
+    assert_eq!(before.runs, 1);
+    pump(shared);
+    assert_eq!(
+        wait(shared, failed_id).await.unwrap(),
+        JobState::Exited { code: None }
+    );
+
+    let next = queue(
+        shared,
+        &fixture.worktree,
+        fixture.workspace.uuid().as_u128(),
+        None,
+        "true",
+    );
+    assert_eq!(detail(shared, next).await.unwrap().history, before);
 }
 
 #[tokio::test]
@@ -611,25 +653,65 @@ async fn job_detail_keeps_the_last_twenty_runs_by_command_and_folder_across_rest
     restarted.close();
 }
 
-#[tokio::test]
+/// History follows process end time and a detail read racing persistence excludes its own run.
+/// A second worker lets the fixture's terminal prefetch wait without blocking the test.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn job_detail_orders_runs_by_end_time_even_when_logs_finish_out_of_order() {
     use ensemblr_protocol::PastOutcome;
+    use tokio::sync::oneshot;
 
     let fixture = Fixture::new().await;
     let shared = &fixture.shared;
     let command = "true";
-    let known_later = {
+    let running = |started_at| {
         let mut job = live_job(&fixture, command);
-        job.started_at = Some(150);
-        super::finish(shared, &mut job, PastOutcome::Cancelled, 200);
+        job.started_at = Some(started_at);
+        job.view.state = JobState::Running { started_at };
         let id = job.view.id;
         lock(&shared.agent.queue.inner).jobs.push(job);
         id
     };
-    {
-        let mut job = live_job(&fixture, command);
-        super::finish(shared, &mut job, PastOutcome::Exited { code: Some(1) }, 100);
-    }
+    let known_later = running(150);
+    let known_earlier = running(50);
+    let (locked, ready) = oneshot::channel();
+    let (release, held) = std::sync::mpsc::channel();
+    let holding = Arc::clone(shared);
+    let blocker = tokio::task::spawn_blocking(move || {
+        let _store = holding.state.store();
+        locked.send(()).unwrap();
+        held.recv_timeout(PATIENCE).unwrap();
+    });
+    ready.await.unwrap();
+    let finishing = Arc::clone(shared);
+    let writer = tokio::spawn(async move {
+        super::finish_running(&finishing, known_later, PastOutcome::Cancelled, 200).await;
+    });
+    timeout(PATIENCE, async {
+        while state(shared, known_later) != JobState::Cancelled {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .unwrap();
+    let reading = detail(shared, known_later);
+    tokio::pin!(reading);
+    assert!(
+        timeout(Duration::from_millis(25), &mut reading)
+            .await
+            .is_err()
+    );
+    release.send(()).unwrap();
+    blocker.await.unwrap();
+    writer.await.unwrap();
+    assert_eq!(reading.await.unwrap().history.runs, 0);
+
+    super::finish_running(
+        shared,
+        known_earlier,
+        PastOutcome::Exited { code: Some(1) },
+        100,
+    )
+    .await;
     let next = queue(
         shared,
         &fixture.worktree,
@@ -637,29 +719,12 @@ async fn job_detail_orders_runs_by_end_time_even_when_logs_finish_out_of_order()
         None,
         command,
     );
-
     let history = detail(shared, next).await.unwrap().history;
     assert_eq!(history.runs, 2);
     assert_eq!(history.last.unwrap().ended_at, 200);
     let history = detail(shared, known_later).await.unwrap().history;
     assert_eq!(history.runs, 1);
     assert_eq!(history.last.unwrap().ended_at, 100);
-
-    let mut queued = live_job(&fixture, command);
-    super::finish(shared, &mut queued, PastOutcome::Cancelled, 200);
-    let queued_id = queued.view.id;
-    lock(&shared.agent.queue.inner).jobs.push(queued);
-    let mut same_time = live_job(&fixture, command);
-    super::finish(
-        shared,
-        &mut same_time,
-        PastOutcome::Exited { code: Some(2) },
-        200,
-    );
-
-    let history = detail(shared, queued_id).await.unwrap().history;
-    assert_eq!(history.runs, 2);
-    assert_eq!(history.last.unwrap().outcome, PastOutcome::Cancelled);
 }
 
 #[tokio::test]
