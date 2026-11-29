@@ -13,7 +13,8 @@ use super::Facts;
 use super::calls::{self, control};
 use super::turns::millis;
 use crate::model::chat::timeline::rows::EntryRow;
-use crate::strings::chat::timeline as words;
+use crate::strings::chat::question_heads as words;
+use crate::strings::chat::timeline::WAITING_ANSWER;
 use crate::strings::control_calls::Op;
 
 /// Questions at `row`: waiting, answered, dismissed, or withdrawn.
@@ -55,7 +56,7 @@ pub(super) fn asked(
             took: took(row, at),
         }),
         Some((_, true, at)) => closed(words::dismissed_questions(questions.len()), took(row, at)),
-        None if waiting => Questions::Waiting(words::WAITING_ANSWER.into()),
+        None if waiting => Questions::Waiting(WAITING_ANSWER.into()),
         None => closed(words::withdrawn_questions(questions.len()), None),
     }
 }

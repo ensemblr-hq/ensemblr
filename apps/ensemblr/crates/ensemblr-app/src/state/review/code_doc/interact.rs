@@ -70,6 +70,22 @@ impl CodeDoc {
         self.line_at(row).filter(|(side, _)| self.anchors(*side))
     }
 
+    /// Returns the first new-side row at or after the one-based `line`, or
+    /// the last new-side row if the line is beyond the document.
+    pub(super) fn row_of_line(&self, line: u32) -> Option<usize> {
+        let index = line.saturating_sub(1);
+        let mut last = None;
+        for (row, _) in self.rows.iter().enumerate() {
+            if let Some((Side::New, current)) = self.line_at(row) {
+                if current >= index {
+                    return Some(row);
+                }
+                last = Some(row);
+            }
+        }
+        last
+    }
+
     /// Row `row`'s line and side.
     fn line_at(&self, row: usize) -> Option<(Side, u32)> {
         match self.rows.get(row)? {

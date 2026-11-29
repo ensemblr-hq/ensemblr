@@ -66,6 +66,11 @@ pub enum ReviewResponse {
         /// Those paths.
         paths: Vec<ensemblr_core::RepoPath>,
     },
+    /// The requested paths that name regular files in the selected worktree.
+    Existing {
+        /// Those paths.
+        paths: Vec<ensemblr_core::RepoPath>,
+    },
     /// A files subscription opened: list what shows.
     FilesSubscribed,
     /// The Workspace's conflicts.

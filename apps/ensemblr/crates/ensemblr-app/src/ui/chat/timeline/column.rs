@@ -22,7 +22,7 @@ use gpui::{
     SharedString, StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, div,
 };
 
-use super::{TimelineView, menu, row, text};
+use super::{TimelineView, file_menu, menu, open_tab, row, text};
 use crate::command::chat::Recover;
 use crate::model::chat::failure::{Recovery, mode_of_id};
 use crate::model::chat::timeline::lines::Source;
@@ -40,6 +40,7 @@ pub(super) fn column(
     timeline: &WeakEntity<SessionTimeline>,
     view: &WeakEntity<TimelineView>,
 ) -> Column {
+    let tool_timeline = timeline.clone();
     let actions = Actions {
         toggle: Some(on(timeline, toggle)),
         focus_chat_tab: Some(Rc::new(|id, _, cx| {
@@ -59,10 +60,15 @@ pub(super) fn column(
         recover: Some(recover(timeline, view)),
         act: Some(open_connectors(view)),
         file: Some(file(timeline)),
+        open_tab: Some(Rc::new(move |_, path, shown, window, cx| {
+            if let Some(timeline) = tool_timeline.upgrade() {
+                open_tab::open_tool_file(&timeline, path, shown, window, cx);
+            }
+        })),
         files: Some(toggle_changes(timeline, view)),
         text: Some(text::drawing(timeline.clone())),
         slot: Some(text::slot(timeline.clone())),
-        wrap_file: Some(wrap_file(timeline)),
+        wrap_file: Some(wrap_file(timeline, view)),
         ..Actions::default()
     };
     Column::new(Preset::ensemblr(), actions)
@@ -284,18 +290,19 @@ fn continue_press(choice: &SharedString) -> Option<bool> {
 
 /// A prompt's file chip or stored text's card, sent or on its way, with a
 /// click that opens its file in a preview tab, or shows its folder
-/// (`ui::chat::attachment`). The shared chip and card draw the pointer, the
-/// hover and its path's tooltip.
-fn wrap_file(timeline: &WeakEntity<SessionTimeline>) -> WrapFile {
-    let timeline = timeline.clone();
+/// (`ui::chat::attachment`); and a tool line's or an opened picture's file,
+/// with a right click menu (`file_menu`). The shared chip and card draw the
+/// pointer, the hover and its path's tooltip.
+fn wrap_file(timeline: &WeakEntity<SessionTimeline>, view: &WeakEntity<TimelineView>) -> WrapFile {
+    let (timeline, view) = (timeline.clone(), view.clone());
     Rc::new(
         move |id: &Id, path: &Path, place: FilePlace, element: AnyElement, cx: &mut App| {
-            let Some(timeline) = timeline
-                .upgrade()
-                .filter(|_| place == FilePlace::Attachment)
-            else {
+            let Some(timeline) = timeline.upgrade() else {
                 return element;
             };
+            if place != FilePlace::Attachment {
+                return file_menu::wrap((&timeline, &view), id, path, place, element);
+            }
             if row::workspace(timeline.read(cx), cx).is_none() {
                 return element;
             }

@@ -73,6 +73,7 @@ pub struct Tip {
     text: SharedString,
     shortcut: Option<SharedString>,
     code: bool,
+    detail: Option<SharedString>,
 }
 
 impl Tip {
@@ -82,6 +83,7 @@ impl Tip {
             text: text.into(),
             shortcut: None,
             code: false,
+            detail: None,
         }
     }
 
@@ -92,6 +94,18 @@ impl Tip {
         Self {
             code: true,
             ..Self::new(no_break_after_hyphens(&text))
+        }
+    }
+
+    /// Adds `text` under the tip's words, muted and in the mono font: the
+    /// path or command the words act on, with no line break allowed after a
+    /// hyphen, as [`Tip::code`] has.
+    #[must_use]
+    pub fn detail(self, text: impl Into<SharedString>) -> Self {
+        let text: SharedString = text.into();
+        Self {
+            detail: Some(no_break_after_hyphens(&text).into()),
+            ..self
         }
     }
 
@@ -179,17 +193,32 @@ impl Tip {
         });
         let chrome = px(2. * (PAD_X + BORDER)) + shortcut;
         let room = (max_width - chrome).max(px(1.));
-        let Some(natural) = measure(&self.text, self.code, None) else {
-            return Shape::new(max_width, 1);
-        };
-        if natural.widest <= room {
-            return Shape::new(natural.widest.ceil() + chrome, natural.lines);
+        let parts = [(Some(&self.text), self.code), (self.detail.as_ref(), true)];
+        let mut widest = Pixels::ZERO;
+        let mut lines = [0, 0];
+        for (slot, (text, code)) in lines.iter_mut().zip(parts.iter()) {
+            let Some(text) = text else { continue };
+            let Some(natural) = measure(text, *code, None) else {
+                return Shape::new(max_width, 1);
+            };
+            widest = widest.max(natural.widest);
+            *slot = natural.lines;
         }
-        let wrapped = measure(&self.text, self.code, Some(room)).map_or(MAX_LINES, |m| m.lines);
-        Shape::new(max_width, wrapped)
+        if widest <= room {
+            return Shape::split(widest.ceil() + chrome, lines);
+        }
+        let mut wrapped = [0, 0];
+        for (slot, (text, code)) in wrapped.iter_mut().zip(parts.iter()) {
+            let Some(text) = text else { continue };
+            *slot = measure(text, *code, Some(room)).map_or(MAX_LINES, |m| m.lines);
+        }
+        Shape::split(max_width, wrapped)
     }
 
-    /// The raised card, `shape` wide.
+    /// The raised card, `shape` wide. The text keeps at most [`MAX_LINES`]
+    /// lines and the detail what is left of them (one at least), the same
+    /// budget `shape` measured, so the card is as tall as it was sized. A tip
+    /// without a detail is the plain card.
     fn card(&self, shape: &Shape, cx: &App) -> impl IntoElement {
         let theme = cx.theme();
         let family = if self.code {
@@ -205,15 +234,37 @@ impl Tip {
             .gap(px(SHORTCUT_GAP))
             .font_family(theme.font_family.clone())
             .text_small()
-            .child(
-                div()
+            .child(match self.detail.clone() {
+                None => div()
                     .flex_1()
                     .min_w_0()
                     .font_family(family)
                     .line_clamp(MAX_LINES)
                     .text_ellipsis()
                     .child(self.text.clone()),
-            )
+                Some(detail) => div()
+                    .flex()
+                    .flex_col()
+                    .flex_1()
+                    .min_w_0()
+                    .child(
+                        div()
+                            .min_w_0()
+                            .font_family(family)
+                            .line_clamp(MAX_LINES - shape.detail_lines)
+                            .text_ellipsis()
+                            .child(self.text.clone()),
+                    )
+                    .child(
+                        div()
+                            .min_w_0()
+                            .font_family(theme.mono_font_family.clone())
+                            .text_color(theme.muted_foreground)
+                            .line_clamp(shape.detail_lines)
+                            .text_ellipsis()
+                            .child(detail),
+                    ),
+            })
             .children(self.shortcut.clone().map(|keys| {
                 div()
                     .flex_none()
@@ -378,6 +429,7 @@ struct Measured {
 struct Shape {
     width: Pixels,
     lines: usize,
+    detail_lines: usize,
 }
 
 impl Shape {
@@ -386,6 +438,24 @@ impl Shape {
         Self {
             width,
             lines: lines.clamp(1, MAX_LINES),
+            detail_lines: 0,
+        }
+    }
+
+    /// A card of the words' `lines[0]` and the detail's `lines[1]` (0 for
+    /// none), within one [`MAX_LINES`] budget: the words keep at most
+    /// `MAX_LINES - 1` while a detail follows, and the detail gets what is
+    /// left, one line at least. [`Tip::card`] clamps by the same numbers.
+    fn split(width: Pixels, lines: [usize; 2]) -> Self {
+        if lines[1] == 0 {
+            return Self::new(width, lines[0]);
+        }
+        let words = lines[0].clamp(1, MAX_LINES - 1);
+        let detail_lines = lines[1].clamp(1, MAX_LINES - words);
+        Self {
+            width,
+            lines: words + detail_lines,
+            detail_lines,
         }
     }
 

@@ -116,7 +116,11 @@ impl Review {
     }
 }
 
-/// The answer to a review request that isn't a subscription.
+/// Answers the one-off review `request` against the daemon's `shared` state.
+///
+/// # Errors
+///
+/// Refuses subscription requests and propagates the handler's failure.
 pub(crate) async fn handle(
     shared: &Arc<Shared>,
     request: ReviewRequest,
@@ -136,6 +140,7 @@ pub(crate) async fn handle(
         | ReviewRequest::Discard { .. }
         | ReviewRequest::ListDirectory { .. }
         | ReviewRequest::IgnoredPaths { .. }
+        | ReviewRequest::ExistingFiles { .. }
         | ReviewRequest::ListConflicts { .. }
         | ReviewRequest::ReadConflict { .. }) => changes::handle(shared, request).await,
         request @ (ReviewRequest::AddComments { .. }

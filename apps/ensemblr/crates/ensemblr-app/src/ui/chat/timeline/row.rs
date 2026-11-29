@@ -125,7 +125,7 @@ fn with_copied(built: &Built, seq: TimelineSeq) -> Vec<Line> {
 
 /// The live row's lines: the blocks still being written, then the working
 /// row while the turn runs.
-fn live(built: &Built, timeline: &Entity<SessionTimeline>, cx: &App) -> Vec<Line> {
+pub(super) fn live(built: &Built, timeline: &Entity<SessionTimeline>, cx: &App) -> Vec<Line> {
     let read = timeline.read(cx);
     let blocks: Vec<LiveBlock<'_>> = read
         .live()
@@ -203,6 +203,20 @@ pub(super) fn root(timeline: &SessionTimeline, cx: &App) -> Option<PathBuf> {
     let app = app(cx)?;
     let model = app.read(cx).model(workspace)?.clone();
     model.read(cx).detail().map(|detail| detail.path.clone())
+}
+
+/// The folder of `timeline`'s Child worktree, if its summary and path are in `cx`.
+pub(super) fn child_root(timeline: &SessionTimeline, cx: &App) -> Option<PathBuf> {
+    let app = app(cx)?;
+    let store = app.read(cx).store();
+    let session = store
+        .sessions
+        .get(&timeline.session())
+        .or_else(|| timeline.summary())?;
+    let workspace = store.workspace(session.workspace)?;
+    crate::model::worktree_marks::of_session(workspace, session)?
+        .path
+        .clone()
 }
 
 /// Reads `read` off the summary the app keeps of `timeline`'s Session, when

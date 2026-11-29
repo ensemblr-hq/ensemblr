@@ -27,6 +27,7 @@ pub(crate) use self::media::openable;
 pub use self::media::{Media, NOT_SHOWN, NoMedia, Opened, Resolver, Resolving, is_web, name_of};
 pub use self::picture::LOAD_IMAGE;
 pub use self::store::forget_answers;
+use super::path_chips::PathChips;
 use super::table::{self, Surface};
 
 /// Which of an answer's rich pieces show. Each app's timeline preset sets
@@ -82,6 +83,7 @@ pub struct Answers {
     surface: Surface,
     shown: Shown,
     media: Option<Arc<dyn Resolver>>,
+    paths: Option<PathChips>,
 }
 
 impl std::fmt::Debug for Answers {
@@ -89,6 +91,7 @@ impl std::fmt::Debug for Answers {
         f.debug_struct("Answers")
             .field("shown", &self.shown)
             .field("media", &self.media)
+            .field("paths", &self.paths)
             .finish_non_exhaustive()
     }
 }
@@ -101,6 +104,7 @@ impl Answers {
             surface: Surface::Box,
             shown,
             media: None,
+            paths: None,
         }
     }
 
@@ -112,10 +116,23 @@ impl Answers {
         self
     }
 
+    /// The same, its confirmed paths drawn as chips. Without it an
+    /// answer's inline code stays code, which is all Concierge's does.
+    #[must_use]
+    pub fn paths(mut self, paths: PathChips) -> Self {
+        self.paths = Some(paths);
+        self
+    }
+
     /// The Markdown extensions this answer draws with.
     fn extensions(&self) -> MarkdownExtensions {
         let resolver = self.media.clone().unwrap_or_else(|| Arc::new(NoMedia));
-        extensions(table::extensions(self.surface), self.shown, resolver)
+        let base = table::extensions(self.surface, self.paths.clone());
+        let (base, revision) = match &self.paths {
+            Some(paths) => (base.plugin(paths.clone()), paths.revision()),
+            None => (base, 0),
+        };
+        extensions(base, self.shown, revision, resolver)
     }
 }
 
@@ -135,13 +152,15 @@ pub(super) fn defaults() -> MarkdownExtensions {
 }
 
 /// `base` with the parsers and renderers of the pieces `shown` turns on,
-/// pictures asked of `resolver`.
+/// pictures asked of `resolver`. A view parses its text again when
+/// `revision`, what the plugins in `base` decided, or `shown` changes.
 fn extensions(
     base: MarkdownExtensions,
     shown: Shown,
+    revision: u64,
     resolver: Arc<dyn Resolver>,
 ) -> MarkdownExtensions {
-    let extensions = guard(base.parser_revision(shown.revision()))
+    let extensions = guard(base.parser_revision(shown.revision() | revision))
         .block_parser(move |node, cx| parse::media(node, cx, shown))
         .block_parser(move |node, cx| parse::chart(node, cx).filter(|_| shown.charts))
         .block_renderer(parse::CHART, chart::render);

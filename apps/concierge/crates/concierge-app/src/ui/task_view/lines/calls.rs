@@ -66,6 +66,7 @@ pub(super) fn tool(
             output_cut,
             rich: None,
             file: tool_file(&call.tool, &call.input),
+            line: None,
             image,
             open,
         }),

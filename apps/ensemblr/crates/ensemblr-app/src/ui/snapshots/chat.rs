@@ -11,7 +11,7 @@ pub(super) mod composer;
 pub(crate) mod fixtures;
 mod harness_errors;
 mod picker;
-mod rich;
+pub(super) mod rich;
 mod tabs;
 pub(crate) mod timeline;
 

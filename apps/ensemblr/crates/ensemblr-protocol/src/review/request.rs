@@ -119,6 +119,16 @@ pub enum ReviewRequest {
         /// The paths, at most 500.
         paths: Vec<RepoPath>,
     },
+    /// Which of the paths name regular files in the selected worktree → `existing`.
+    ExistingFiles {
+        /// The Workspace.
+        workspace: WorkspaceId,
+        /// The paths, at most 500.
+        paths: Vec<RepoPath>,
+        /// The Child worktree to check instead of the root.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        worktree: Option<WorktreeId>,
+    },
     /// Follow the worktree's files and folders → `files_subscribed`, then
     /// a `files` update whenever one appears, goes or is renamed outside
     /// the folders git ignores, so All files lists again. The app holds it

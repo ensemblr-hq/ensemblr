@@ -26,6 +26,7 @@
 mod branch;
 mod echoes;
 mod fold;
+mod paths;
 mod prompts;
 mod pump;
 mod scroll;
@@ -221,6 +222,7 @@ pub(crate) struct SessionTimeline {
     /// Where its answers' pictures come from: the daemon, through the
     /// client (ADR 0132); `None` shows each as its placeholder.
     media: Option<Arc<dyn Resolver>>,
+    paths: paths::KnownPaths,
 }
 
 /// The prompts the timeline saw recorded: their echoes' ids, for
@@ -364,10 +366,11 @@ impl SessionTimeline {
             paging: Paging::default(),
             _highlights: None,
             media: None,
+            paths: paths::KnownPaths::default(),
         }
     }
 
-    /// Takes what the subscription or a page brought.
+    /// Folds `feed` from the subscription or a page and updates this timeline in `cx`.
     pub(crate) fn receive(&mut self, feed: TimelineFeed, cx: &mut Context<'_, Self>) {
         self.read_prompts_for(&feed, cx);
         match feed {
@@ -386,6 +389,7 @@ impl SessionTimeline {
             }
         }
         self.settle();
+        self.ask_paths(cx);
         self.land(cx);
         self.ask_for_pages(cx);
         if !self.retired.is_empty() {

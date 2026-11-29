@@ -487,3 +487,9 @@ chat-timeline-tool-search = Search { $target }
 chat-timeline-tool-subagent = Subagent { $target }
 # The line of a task list update, which names no target.
 chat-timeline-tool-tasks = Tasks
+
+# A file's right click menu: a tool line's, or an opened picture's.
+chat-timeline-open-in-tab = Open in Tab
+chat-timeline-open-diff-in-tab = Open Diff in Tab
+chat-timeline-open-in-image-viewer = Open in Image Viewer
+chat-timeline-show-in-folder = Show in Folder

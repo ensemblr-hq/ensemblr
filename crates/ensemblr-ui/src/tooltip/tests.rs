@@ -215,6 +215,37 @@ fn a_tip_stays_away_while_the_pointer_rests_where_it_pressed() {
     );
 }
 
+/// A detail line sits under the words, so the tip is two lines and as wide
+/// as the longer of them; a long one wraps within the max width.
+#[test]
+fn a_detail_adds_a_mono_line_under_the_words() {
+    let plain = shape_of(&Tip::new("Open in a tab"), 1280.);
+    let detailed = shape_of(&Tip::new("Open in a tab").detail("src/lib.rs"), 1280.);
+    assert_eq!(detailed.lines, plain.lines + 1);
+    assert!(detailed.width >= plain.width);
+
+    let long = "a/".repeat(300);
+    let wrapped = shape_of(&Tip::new("Open in a tab").detail(long), 1280.);
+    assert_eq!(wrapped.width, px(MAX_WIDTH));
+    assert!(wrapped.lines > 2, "{wrapped:?}");
+}
+
+/// Words and detail share one `MAX_LINES` budget: a long detail under a
+/// short title is cut so the card never draws more lines than it measured,
+/// and the title keeps its line.
+#[test]
+fn a_long_detail_shares_the_line_budget_with_the_words() {
+    let long = "a/".repeat(600);
+    let shape = shape_of(&Tip::new("Open in a tab").detail(long), 1280.);
+    assert_eq!(shape.lines, MAX_LINES);
+    assert_eq!(shape.detail_lines, MAX_LINES - 1);
+
+    let wordy = "word ".repeat(300);
+    let both = shape_of(&Tip::new(wordy).detail("a/".repeat(600)), 1280.);
+    assert_eq!(both.lines, MAX_LINES);
+    assert_eq!(both.detail_lines, 1);
+}
+
 /// A row `height` tall at `top`, 240 wide from x = 8, as a sidebar's row.
 fn row_at(top: f32, height: f32) -> Bounds<Pixels> {
     Bounds::new(point(px(8.), px(top)), size(px(240.), px(height)))

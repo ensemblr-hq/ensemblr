@@ -3,6 +3,8 @@
 //! runs, failed, waits for the user or was stopped. One click opens its
 //! input and the start of its output under it (`tool_detail`).
 
+use std::path::PathBuf;
+
 use crate::tooltip::{Tip, Tipped as _};
 use gpui::{
     AnyElement, App, Div, InteractiveElement as _, IntoElement, ParentElement as _, SharedString,
@@ -11,16 +13,24 @@ use gpui::{
 use gpui_component::{ActiveTheme as _, h_flex, v_flex};
 
 use crate::focus::Reach as _;
+use crate::probe::Probe as _;
 
 use super::{Column, frame, read_image, tool_detail};
 use crate::status_mark::{self as marks, Shape, Tone};
-use crate::timeline::actions::FilePlace;
+use crate::timeline::actions::{FilePlace, OpenTab, TabShown};
 use crate::timeline::model::{CallState, ChatTab, Id, RichResult, ToolCall, ToolKind};
 use crate::timeline::preset::{RichResults, ToolLine};
 use crate::timeline::words;
 use crate::words::msg;
 
 /// The line of `call`, and once opened what it opens to.
+///
+/// A shell command or a path shortened for the line shows whole in a tip in
+/// the mono font, wrapping anywhere, unless the path is a link with a tip of
+/// its own.
+///
+/// `column` holds the preset and actions, `id` names the row, `call` is the
+/// tool call. Returns the line, with its detail under it when open.
 pub(super) fn call(column: &Column, id: &Id, call: &ToolCall, cx: &mut App) -> AnyElement {
     let key = id.key.clone();
     let mut line = frame::line("tool", id, cx)
@@ -30,8 +40,8 @@ pub(super) fn call(column: &Column, id: &Id, call: &ToolCall, cx: &mut App) -> A
         .children(counts(column, call, cx))
         .child(end(column, call, cx))
         .child(frame::chevron(call.open, cx));
-    if let Some(full) = call.target_full.clone() {
-        // A shell command or a path: the mono font, wrapping anywhere.
+    let linked = path_link_of(column, call).is_some();
+    if let Some(full) = call.target_full.clone().filter(|_| !linked) {
         line = line.tip(Tip::code(full));
     }
     let line = frame::toggles(line, column, id, cx).into_any_element();
@@ -82,6 +92,7 @@ fn words_of(column: &Column, id: &Id, call: &ToolCall, cx: &App) -> Div {
         ToolLine::Technical => h_flex()
             .flex_1()
             .min_w_0()
+            .h_full()
             .gap_2()
             .children(
                 Some(call.verb.trim().to_owned())
@@ -91,7 +102,7 @@ fn words_of(column: &Column, id: &Id, call: &ToolCall, cx: &App) -> Div {
             .children(
                 call.target
                     .clone()
-                    .map(|target| frame::mono(target, cx).flex_1()),
+                    .map(|target| target_of(column, id, call, target, cx)),
             )
             .children(
                 call.verb_after
@@ -101,6 +112,87 @@ fn words_of(column: &Column, id: &Id, call: &ToolCall, cx: &App) -> Div {
                     .map(|after| frame::strong(after.to_owned(), cx)),
             ),
     }
+}
+
+/// The action and file a path link opens, when the technical line is drawn
+/// by a column that can open a tab and the call names a file.
+fn path_link_of(column: &Column, call: &ToolCall) -> Option<(OpenTab, PathBuf)> {
+    if column.preset.tool_line != ToolLine::Technical || call.target.is_none() {
+        return None;
+    }
+    column.actions.open_tab.clone().zip(call.file.clone())
+}
+
+/// The target in mono: a quiet link that opens the call's file in a tab
+/// when `path_link_of` allows, else plain text.
+///
+/// At rest it looks like plain text. While the pointer is anywhere on the
+/// line the path takes an underline in its own ink; under the pointer the path alone
+/// takes link ink and a link-coloured underline, which wins over the line's;
+/// a press dims it. It is as tall as the line, so a press anywhere in the
+/// band over the path opens it rather than folding the call. The
+/// keyboard rings the path alone. Its tip says "Open
+/// in a tab" and shows the full path in mono only when the shown one was
+/// shortened.
+///
+/// `column`, `id` and `call` say where the line is; `target` is the shown
+/// path. Returns the link, or plain mono text.
+fn target_of(
+    column: &Column,
+    id: &Id,
+    call: &ToolCall,
+    target: SharedString,
+    cx: &App,
+) -> AnyElement {
+    let Some((open, file)) = path_link_of(column, call) else {
+        return frame::mono(target, cx).flex_1().into_any_element();
+    };
+    let full = call.target_full.clone().unwrap_or_else(|| target.clone());
+    let shown = TabShown::of(call);
+    let key = format!("tool-path-{}", id.key);
+    let probe_name = if call.target_full.is_some() {
+        "tool-path-detail"
+    } else {
+        "tool-path"
+    };
+    let id = id.clone();
+    let hovered = cx.theme().link;
+    let tip = Tip::new(words::OPEN_IN_TAB.get());
+    let tip = match &call.target_full {
+        Some(full) => tip.detail(full.clone()),
+        None => tip,
+    };
+    let link = h_flex()
+        .h_full()
+        .min_w_0()
+        .child(frame::mono(target, cx))
+        .probe(probe_name)
+        .id(frame::element_id("tool-path", &id))
+        .relative()
+        .rounded_sm()
+        .cursor_pointer()
+        .group_hover(frame::LINE_GROUP, gpui::Styled::underline)
+        .hover(move |style| {
+            style
+                .text_color(hovered)
+                .underline()
+                .text_decoration_color(hovered)
+        })
+        .active(|style| style.opacity(frame::PRESSED_OPACITY))
+        .debug_selector(move || key)
+        .aria_label(words::open_file_in_tab(&full))
+        .tip(tip)
+        .on_click(move |_, window, cx| {
+            cx.stop_propagation();
+            open(&id, &file, shown, window, cx);
+        })
+        .reachable();
+    h_flex()
+        .flex_1()
+        .min_w_0()
+        .h_full()
+        .child(link)
+        .into_any_element()
 }
 
 /// Draws the control action, optional chat tab, and description in a single ledger row.

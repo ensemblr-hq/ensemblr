@@ -7,8 +7,10 @@
 
 pub(crate) mod activity;
 pub(crate) mod composer;
+pub(crate) mod file_menu;
 pub(crate) mod pictures;
 pub(crate) mod problems;
+pub(crate) mod question_heads;
 pub(crate) mod status;
 pub(crate) mod sub_agent;
 pub(crate) mod tabs;

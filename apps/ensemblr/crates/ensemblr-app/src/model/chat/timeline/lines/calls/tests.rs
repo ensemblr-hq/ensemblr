@@ -66,6 +66,22 @@ fn a_call_reads_as_its_verb_and_its_target_under_the_worktree() {
     );
 }
 
+/// Checks that both listing tool names display their folder without a file link.
+#[test]
+fn directory_listing_displays_a_path_without_a_file_link() {
+    for tool in ["LS", "ls"] {
+        let call = said(
+            tool,
+            &json!({"path": "/work/tree/src"}),
+            Some(Path::new("/work/tree")),
+        )
+        .call;
+        assert_eq!(call.kind, ToolKind::Read);
+        assert_eq!(call.target.as_deref(), Some("src"));
+        assert_eq!(call.file, None);
+    }
+}
+
 #[test]
 fn a_known_tool_with_no_target_shows_its_own_name_in_any_language() {
     let _language = ensemblr_lang::serial();
@@ -235,10 +251,12 @@ fn a_long_reason_ends_on_a_whole_word_with_an_ellipsis() {
     );
 }
 
+/// Checks that an oversized offset saturates both range and preview line.
 #[test]
 fn a_read_with_an_enormous_offset_names_its_lines_without_overflowing() {
-    let range = lines_read(&json!({"offset": u64::MAX, "limit": 2}));
+    let (range, first) = lines_read(&json!({"offset": u64::MAX, "limit": 2}));
     assert_eq!(range, Some(format!(":{}–{}", u64::MAX, u64::MAX)));
+    assert_eq!(first, Some(u32::MAX));
 }
 
 /// An Ensemblr launch shows the authored title in both states.
@@ -259,5 +277,20 @@ fn a_control_launch_reads_as_an_action_and_its_title() {
         );
         assert_eq!(line.verb.as_ref(), expected);
         assert_eq!(line.target.as_deref(), Some("Inspect the cache"));
+    }
+}
+
+/// Checks the file line carried by ranged and unranged Reads.
+#[test]
+fn a_read_reveals_the_first_line_of_its_range() {
+    for (input, line, label) in [
+        (json!({"path": "a.rs", "offset": 40}), Some(40), "a.rs:40–"),
+        (json!({"path": "a.rs", "offset": 0}), Some(1), "a.rs:1–"),
+        (json!({"path": "a.rs", "limit": 5}), Some(1), "a.rs:1–5"),
+        (json!({"path": "a.rs"}), None, "a.rs"),
+    ] {
+        let call = said("Read", &input, None).call;
+        assert_eq!(call.line, line);
+        assert_eq!(call.target.as_deref(), Some(label));
     }
 }

@@ -7,6 +7,7 @@
 use std::path::PathBuf;
 
 use ensemblr_client::{FileMatch, IndexState, SessionDetail};
+use ensemblr_ui::snapshots::SIZES;
 use ensemblr_ui::title_bar::Chrome;
 use gpui::{AnyView, App, Entity, Window};
 
@@ -17,6 +18,10 @@ use crate::model::chat::TabKey;
 use crate::model::chat::composer::{Sigil, Trigger};
 use crate::state::chat::composer::{Popup, PopupItem};
 use crate::ui::chat::composer::ComposerView;
+
+/// The sizes at which the ledger's opened tool line shows: not the
+/// smallest, where it sits above the fold.
+const LEDGER_SHOWN: [(&str, f32, f32); 4] = [SIZES[1], SIZES[2], SIZES[3], SIZES[4]];
 
 /// Every chat surface.
 pub(super) fn scenes() -> Vec<Surface> {
@@ -41,6 +46,23 @@ pub(super) fn scenes() -> Vec<Surface> {
             // The last answer's text, just above the composer.
             d.right_click_above_bottom("chat-timeline", 170.);
         }),
+        Surface {
+            sizes: &LEDGER_SHOWN,
+            ..surface(
+                "surface-chat-tool-line-menu",
+                super::super::chat::timeline::ledger_open,
+                |d| {
+                    d.right_click("tool-path-detail");
+                },
+            )
+        },
+        surface(
+            "surface-chat-read-picture-menu",
+            super::super::chat::rich::image_read,
+            |d| {
+                d.right_click("read-picture");
+            },
+        ),
         surface(
             "surface-chat-permission-mode",
             super::on("timeline-failures"),

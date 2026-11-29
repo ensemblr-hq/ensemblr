@@ -13,6 +13,7 @@ use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use gpui::prelude::FluentBuilder as _;
 use gpui::{
     App, InteractiveElement as _, IntoElement as _, ParentElement as _, SharedString,
     StatefulInteractiveElement as _, Styled as _, Window, div, px,
@@ -25,7 +26,9 @@ use gpui_component::{ActiveTheme as _, h_flex};
 
 use crate::focus::Reach as _;
 use crate::markdown::verbatim;
+use crate::probe::Probe as _;
 use crate::state::Fill;
+use crate::timeline::draw::PRESSED_OPACITY;
 use crate::timeline::model::Attachment;
 use crate::tooltip::{Tip, Tipped as _};
 use crate::type_ramp::TypeRamp as _;
@@ -44,6 +47,14 @@ const CLOSE: char = '\u{E001}';
 
 /// The widest a chip's name gets before it is cut.
 const NAME_WIDTH: f32 = 220.;
+
+/// A compact chip's horizontal padding in px, 6 so a comma or period after it
+/// doesn't read as detached.
+const COMPACT_PAD: f32 = 6.;
+
+/// What a compact chip is shorter than the line it sits on, so chips on
+/// consecutive wrapped lines don't touch: it is about as tall as a code span.
+const COMPACT_TRIM: f32 = 6.;
 
 /// A prompt's words as Markdown, with its tokens that show as chips.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -191,6 +202,9 @@ impl Chips {
 }
 
 impl std::fmt::Debug for Chips {
+    /// Writes the plugin's key and its chip count for a debug print.
+    ///
+    /// `f` is the formatter. Returns its result.
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Chips")
             .field("key", &self.key)
@@ -201,10 +215,18 @@ impl std::fmt::Debug for Chips {
 }
 
 impl MarkdownPlugin for Chips {
+    /// The plugin's node name.
+    ///
+    /// Returns [`NAME`].
     fn name(&self) -> &str {
         NAME
     }
 
+    /// Claims a link to `ensemblr-chip:<n>` as a chip node.
+    ///
+    /// `node` is the Markdown node and the second input the parse context,
+    /// unused. Returns the chip node holding `n` and the link's text, or
+    /// `None` for any other node.
     fn parse(
         &self,
         node: &markdown_ast::Node,
@@ -218,6 +240,11 @@ impl MarkdownPlugin for Chips {
         Some(MarkdownNode::new(NAME, n).text(text.clone()).markdown(text))
     }
 
+    /// Draws the chip node as an inline chip.
+    ///
+    /// `node` is the chip node, `context` the text it sits in, `window` and
+    /// `cx` shape its text. Returns the chip, or `None` when `node` holds no
+    /// known file.
     fn render_inline(
         &self,
         node: &MarkdownNode,
@@ -227,59 +254,160 @@ impl MarkdownPlugin for Chips {
     ) -> Option<InlineElement> {
         let n = *node.data::<usize>()?;
         let chip = self.files.get(n)?;
-        let height = context.line_height();
-        let font = context.font_size();
-        // Its name on the line's baseline: the text box's own, as gpui-base
-        // places an inline object's.
-        let style = context.text_style();
-        let shaped = window.text_system().shape_line(
-            node.as_text().to_owned().into(),
-            font,
-            &[style.to_run(node.as_text().len())],
-            None,
-        );
-        let baseline = (height - shaped.ascent - shaped.descent) / 2. + shaped.ascent;
         let key = format!("{}-{n}", self.key);
-        let selector = format!("inline-chip-{key}");
-        let muted = cx.theme().muted;
-        let hover = Fill::Quiet.on(muted, cx);
-        let path = chip.path.clone();
-        let element = h_flex()
-            .id(SharedString::from(format!("prompt-chip-{key}")))
-            .debug_selector(move || selector)
-            .h(height)
-            .max_w(px(NAME_WIDTH))
-            .px_2()
-            .gap_1()
-            .rounded_full()
-            .border_1()
-            .border_color(cx.theme().border)
-            .bg(muted)
-            // The prompt's own size: its words are on the reading step.
-            .text_reading()
-            .text_color(cx.theme().foreground)
-            .tip(Tip::code(chip.path.display().to_string()))
-            .child(
-                chip.icon
-                    .render(px(crate::icon_size::INLINE), cx.theme().muted_foreground),
-            )
-            .child(
-                div()
-                    .min_w_0()
-                    .truncate()
-                    .child(SharedString::from(node.as_text().to_owned())),
-            );
-        let element = match self.open.clone() {
-            Some(open) => element
-                .cursor_pointer()
-                .hover(move |style| style.bg(hover))
-                .on_click(move |_, window, cx| open(&path, window, cx))
-                .reachable()
-                .into_any_element(),
-            None => element.into_any_element(),
+        let look = ChipLook {
+            id: "prompt-chip",
+            key: &key,
+            path: &chip.path,
+            icon: chip.icon,
+            text: node.as_text(),
+            aria: None,
+            probe: None,
+            compact: false,
         };
-        Some(InlineElement::new(element).with_baseline(baseline))
+        let press = self.open.clone().map(|open| {
+            let path = chip.path.clone();
+            let press: Press = Arc::new(move |window, cx| open(&path, window, cx));
+            press
+        });
+        Some(chip_element(&look, press, context, window, cx))
     }
+}
+
+/// What a click on a chip does.
+pub(crate) type Press = Arc<dyn Fn(&mut Window, &mut App) + Send + Sync>;
+
+/// What one inline chip shows and how it is found.
+pub(crate) struct ChipLook<'a> {
+    /// The element id's prefix, which says what kind of chip it is.
+    pub id: &'static str,
+    /// Tells this chip from its neighbours: its id's tail and the name of
+    /// its selector.
+    pub key: &'a str,
+    /// The file its tooltip names in full.
+    pub path: &'a Path,
+    /// Its kind's glyph.
+    pub icon: crate::file_icon::Glyph,
+    /// What it says on the pill, cut at [`NAME_WIDTH`].
+    pub text: &'a str,
+    /// Its accessible name, when it isn't just its text.
+    pub aria: Option<String>,
+    /// The name a snapshot scene finds it by.
+    pub probe: Option<&'static str>,
+    /// As tall as a code span rather than the whole line: an answer's chip.
+    pub compact: bool,
+}
+
+/// An inline chip on the text's own line: the pill, its file's icon and
+/// `look.text`, the tooltip with the file's full path, and, when `press`
+/// is given, a pointer, a hover and a press the keyboard reaches too. Its
+/// baseline is the text box's, as gpui-base places an inline object's.
+///
+/// `look` says what it shows, `press` what a click does, `context` is the
+/// text it sits in, and `window` and `cx` shape its text and read the theme.
+/// Its text is on the prompt's own size, the reading step. A press shows the
+/// hover fill and the strong edge under the pointer and the ring on the
+/// keyboard; a compact one, an answer's, also takes link ink on its label
+/// under the pointer and dims while pressed, as a tool line's path does.
+/// Returns the inline element, one code span tall when `look.compact`.
+pub(crate) fn chip_element(
+    look: &ChipLook<'_>,
+    press: Option<Press>,
+    context: &InlineRenderContext,
+    window: &mut Window,
+    cx: &mut App,
+) -> InlineElement {
+    let line = context.line_height();
+    let height = if look.compact {
+        line - px(COMPACT_TRIM)
+    } else {
+        line
+    };
+    let font = context.font_size();
+    let style = context.text_style();
+    let shaped = window.text_system().shape_line(
+        look.text.to_owned().into(),
+        font,
+        &[style.to_run(look.text.len())],
+        None,
+    );
+    let baseline = (line - shaped.ascent - shaped.descent) / 2. + shaped.ascent;
+    let selector = format!("inline-chip-{}", look.key);
+    let group = SharedString::from(format!("{}-{}", look.id, look.key));
+    let muted = cx.theme().muted;
+    let hover = Fill::Hover.on(muted, cx);
+    let edge = crate::theme::control_edge(cx);
+    let ink = cx.theme().link;
+    let label = div()
+        .min_w_0()
+        .truncate()
+        .child(SharedString::from(look.text.to_owned()));
+    let label = if press.is_some() && look.compact {
+        label.group_hover(group.clone(), move |style| style.text_color(ink))
+    } else {
+        label
+    };
+    let pill = h_flex()
+        .h(height)
+        .max_w_full()
+        .gap_1()
+        .rounded_full()
+        .border_1()
+        .border_color(if look.compact {
+            edge
+        } else {
+            cx.theme().border
+        })
+        .bg(muted)
+        .text_reading()
+        .text_color(cx.theme().foreground)
+        .child(
+            look.icon
+                .render(px(crate::icon_size::INLINE), cx.theme().muted_foreground),
+        )
+        .child(label);
+    let pill = if look.compact {
+        pill.px(px(COMPACT_PAD))
+    } else {
+        pill.px_2()
+    };
+    let pill = if press.is_some() {
+        pill.group_hover(group.clone(), move |style| {
+            style.bg(hover).border_color(edge)
+        })
+    } else {
+        pill
+    };
+    let element = h_flex()
+        .relative()
+        .id(group.clone())
+        .group(group)
+        .debug_selector(move || selector)
+        .h(line)
+        .max_w(px(NAME_WIDTH))
+        .rounded_full()
+        .tip(Tip::code(look.path.display().to_string()))
+        .child(pill);
+    let element = match look.aria.clone() {
+        Some(aria) => element.aria_label(aria),
+        None => element,
+    };
+    let element = match look.probe {
+        Some(name) => element.probe(name),
+        None => element,
+    };
+    let element = match press {
+        Some(press) => element
+            .cursor_pointer()
+            .when(look.compact, |chip| {
+                chip.active(|style| style.opacity(PRESSED_OPACITY))
+            })
+            .on_click(move |_, window, cx| press(window, cx))
+            .reachable()
+            .into_any_element(),
+        None => element.into_any_element(),
+    };
+    InlineElement::new(element).with_baseline(baseline)
 }
 
 #[cfg(test)]

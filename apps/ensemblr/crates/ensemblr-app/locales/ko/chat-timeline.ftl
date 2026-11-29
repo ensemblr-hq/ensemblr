@@ -452,3 +452,9 @@ chat-timeline-tool-fetch = 가져오기: { $target }
 chat-timeline-tool-search = 웹 검색: { $target }
 chat-timeline-tool-subagent = 하위 에이전트: { $target }
 chat-timeline-tool-tasks = 작업 목록
+
+# A file's right click menu: a tool line's, or an opened picture's.
+chat-timeline-open-in-tab = 탭에서 열기
+chat-timeline-open-diff-in-tab = 탭에서 변경 내용 열기
+chat-timeline-open-in-image-viewer = 이미지 뷰어에서 열기
+chat-timeline-show-in-folder = 폴더에서 보기

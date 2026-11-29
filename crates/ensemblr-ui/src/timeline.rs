@@ -24,7 +24,7 @@ pub mod shell_words;
 pub mod spacing;
 pub mod words;
 
-pub use self::actions::{Actions, FileAction, FilePlace, FilesPress, TextPart};
+pub use self::actions::{Actions, FileAction, FilePlace, FilesPress, OpenTab, TabShown, TextPart};
 pub use self::draw::work_breath as breath;
 pub use self::draw::{
     CONTINUE_AT_RESET_OFF, CONTINUE_AT_RESET_ON, Column, GUTTER, LONE_TILE, NEEDS_YOU_EDGE,

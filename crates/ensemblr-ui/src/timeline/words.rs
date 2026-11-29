@@ -368,5 +368,13 @@ pub(crate) fn focus_tab(title: &str) -> String {
     tr_with("ui-timeline-focus-tab", &[("title", title.into())])
 }
 
+/// The tooltip's first line on a path or picture that opens in a tab.
+pub(crate) const OPEN_IN_TAB: Msg = msg("ui-timeline-open-in-tab");
+
+/// The accessible name of the link that opens `path` in a tab.
+pub(crate) fn open_file_in_tab(path: &str) -> String {
+    tr_with("ui-timeline-open-file-in-tab", &[("path", path.into())])
+}
+
 /// What a Question left unanswered says in an answered-questions panel.
 pub(crate) const NO_ANSWER: Msg = msg("ui-timeline-no-answer");

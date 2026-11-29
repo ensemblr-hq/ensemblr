@@ -17,6 +17,8 @@
 //! sits in (ADR 0135). `docs/gpui.md` has the details.
 
 pub mod links;
+pub mod path_chips;
+pub mod paths;
 mod rich;
 mod table;
 mod target;
@@ -246,21 +248,24 @@ impl TextViewPlugin for Titled {
 }
 
 /// The Markdown extensions that draw tables in a box of their own.
+///
+/// Built once: a `TextView` parses its text again whenever it is given
+/// extensions it hasn't seen, and each new set counts as unseen.
 pub(crate) fn tables() -> MarkdownExtensions {
-    // Built once: a `TextView` parses its text again whenever it is given
-    // extensions it hasn't seen, and each new set counts as unseen.
-    static TABLES: LazyLock<MarkdownExtensions> = LazyLock::new(|| table::extensions(Surface::Box));
+    static TABLES: LazyLock<MarkdownExtensions> =
+        LazyLock::new(|| table::extensions(Surface::Box, None));
     TABLES.clone()
 }
 
 /// The Markdown extensions that draw tables on the surface around them, as
 /// a pane that is its own box does.
+///
+/// Guarded as an answer is: a picture in the pane loads only through a
+/// resolver, and a pane has none. Built once, like [`tables`].
 #[must_use]
 pub fn pane_tables() -> MarkdownExtensions {
-    // Guarded as an answer is: a picture in the pane loads only through a
-    // resolver, and a pane has none.
     static TABLES: LazyLock<MarkdownExtensions> =
-        LazyLock::new(|| rich::guard(table::extensions(Surface::Pane)));
+        LazyLock::new(|| rich::guard(table::extensions(Surface::Pane, None)));
     TABLES.clone()
 }
 

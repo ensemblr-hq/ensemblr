@@ -465,3 +465,9 @@ chat-timeline-tool-fetch = 取得：{ $target }
 chat-timeline-tool-search = Web 検索：{ $target }
 chat-timeline-tool-subagent = サブエージェント：{ $target }
 chat-timeline-tool-tasks = タスクリスト
+
+# A file's right click menu: a tool line's, or an opened picture's.
+chat-timeline-open-in-tab = タブで開く
+chat-timeline-open-diff-in-tab = 差分をタブで開く
+chat-timeline-open-in-image-viewer = 画像ビューアで開く
+chat-timeline-show-in-folder = フォルダで表示
