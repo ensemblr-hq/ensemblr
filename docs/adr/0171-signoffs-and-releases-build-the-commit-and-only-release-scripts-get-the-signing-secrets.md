@@ -1,5 +1,7 @@
 # Signoffs and releases build the commit, and only the release scripts get the signing secrets
 
+The rule that `.ensemblr/settings.toml` has no `[infisical]` block is superseded by ADR 0217. The rest of this decision stands.
+
 ADR 0068 had `.ensemblr/settings.toml` link the "Apple Developer Secrets" Infisical project, and meant only `release` and `release-check` to use it. Ensemblr's `[infisical]` block can't be scoped to one script, though: it puts `APPLE_CERT_P12`, `APPLE_CERT_PASSWORD` and `APPLE_API_KEY` in the environment of every run script and terminal in the Workspace. `just check` runs the build scripts and proc macros of about 1,100 third-party crates, so one compromised crate could read the Developer ID certificate and its password.
 
 The same audit found that a release or a signoff could vouch for code it never built. `just mac-check`, `just mac-signoff` and `just release` all rsynced into one folder on the Mac, `/tmp/concierge`, shared by every worktree, so a `mac-check` from another worktree could swap the sources under a DMG being built. On Linux, `just signoff` and the AppImage built from the live worktree, which an agent could edit after the clean-tree check passed.
