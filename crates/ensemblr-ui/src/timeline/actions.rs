@@ -33,11 +33,17 @@ pub type OpenTab = Rc<dyn Fn(&Id, &Path, TabShown, &mut Window, &mut App)>;
 pub enum TabShown {
     /// What a finished edit or write changed: the file's diff while the
     /// worktree has a change to it, else the file as it is.
-    Change,
+    Change {
+        /// The first line to reveal if the file opens instead.
+        line: Option<u32>,
+    },
     /// The file as it is now: a read's, an image read's picture, or the
     /// file of a call that changed nothing (still running, waiting for the
     /// user, failed, refused or stopped).
-    File,
+    File {
+        /// The first line to reveal in the file.
+        line: Option<u32>,
+    },
 }
 
 impl TabShown {
@@ -51,7 +57,11 @@ impl TabShown {
     pub fn of(call: &ToolCall) -> Self {
         let changed =
             matches!(call.kind, ToolKind::Edit | ToolKind::Write) && call.state == CallState::Done;
-        if changed { Self::Change } else { Self::File }
+        if changed {
+            Self::Change { line: None }
+        } else {
+            Self::File { line: call.line }
+        }
     }
 }
 
@@ -199,19 +209,30 @@ mod tests {
         }
     }
 
+    /// Checks that a ranged Read reveals the first line of its file.
+    #[test]
+    fn a_ranged_read_opens_its_file_at_its_first_line() {
+        let read = ToolCall {
+            line: Some(40),
+            ..call(ToolKind::Read, CallState::Done)
+        };
+        assert_eq!(TabShown::of(&read), TabShown::File { line: Some(40) });
+    }
+
+    /// Checks that only completed writes and edits open their changes.
     #[test]
     fn only_a_finished_edit_or_write_opens_its_change() {
         assert_eq!(
             TabShown::of(&call(ToolKind::Edit, CallState::Done)),
-            TabShown::Change
+            TabShown::Change { line: None }
         );
         assert_eq!(
             TabShown::of(&call(ToolKind::Write, CallState::Done)),
-            TabShown::Change
+            TabShown::Change { line: None }
         );
         assert_eq!(
             TabShown::of(&call(ToolKind::Read, CallState::Done)),
-            TabShown::File
+            TabShown::File { line: None }
         );
         for state in [
             CallState::Running,
@@ -219,7 +240,10 @@ mod tests {
             CallState::Stopped,
             CallState::Refused,
         ] {
-            assert_eq!(TabShown::of(&call(ToolKind::Edit, state)), TabShown::File);
+            assert_eq!(
+                TabShown::of(&call(ToolKind::Edit, state)),
+                TabShown::File { line: None }
+            );
         }
     }
 }

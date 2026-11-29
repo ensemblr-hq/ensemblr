@@ -203,7 +203,7 @@ impl TabsModel {
         })
     }
 
-    /// A timeline following `session`, while connected.
+    /// Creates a timeline following `session` in `cx` if its Workspace is connected.
     fn new_timeline(
         &self,
         session: SessionId,
@@ -216,7 +216,14 @@ impl TabsModel {
         );
         let tool_calls = app.chat().preferences.tool_calls;
         let known = app.store().sessions.get(&session).cloned();
-        Some(cx.new(|cx| SessionTimeline::new(session, known, client, &io, tool_calls, cx)))
+        let model = app.model(self.workspace).cloned();
+        Some(cx.new(|cx| {
+            let mut timeline = SessionTimeline::new(session, known, client, &io, tool_calls, cx);
+            if let Some(model) = model {
+                timeline.track_paths(&model, cx);
+            }
+            timeline
+        }))
     }
 }
 

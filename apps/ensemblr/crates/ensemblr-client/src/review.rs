@@ -11,7 +11,7 @@ use ensemblr_core::review::comment::Document;
 use ensemblr_core::review::merge::{MergeMethod, MergeOutcome, MergePreview};
 use ensemblr_core::review::prompts::PromptAction;
 use ensemblr_core::review::{CommentId, CommitId, ContentHash, DiffSource, ReplyId, TodoId};
-use ensemblr_core::{RepoPath, SessionId, WorkspaceId};
+use ensemblr_core::{RepoPath, SessionId, WorkspaceId, WorktreeId};
 use ensemblr_protocol::{
     CommitInfo, ConflictDiff, ConflictList, DiffKey, DirListing, DiscardPreview, DiscardScope,
     DiscardToken, DocumentSelection, FileDiff, HunkWords, NewComment, Request, Response,
@@ -308,6 +308,42 @@ impl Client {
         let request = ReviewRequest::IgnoredPaths { workspace, paths };
         match self.review(request).await? {
             ReviewResponse::Ignored { paths } => Ok(paths),
+            _ => Err(ClientError::Unexpected),
+        }
+    }
+
+    /// Returns the regular files among `paths` (up to 500) in `workspace`'s root worktree.
+    ///
+    /// # Errors
+    ///
+    /// A [`ClientError`] when the daemon can't be reached or refuses.
+    pub async fn existing_files(
+        &self,
+        workspace: WorkspaceId,
+        paths: Vec<RepoPath>,
+    ) -> Result<Vec<RepoPath>, ClientError> {
+        self.existing_files_in(workspace, None, paths).await
+    }
+
+    /// Returns the regular files among `paths` (up to 500) in `workspace`'s selected
+    /// Child `worktree`, or its root when no Child is given.
+    ///
+    /// # Errors
+    ///
+    /// A [`ClientError`] when the daemon can't be reached or refuses.
+    pub async fn existing_files_in(
+        &self,
+        workspace: WorkspaceId,
+        worktree: Option<WorktreeId>,
+        paths: Vec<RepoPath>,
+    ) -> Result<Vec<RepoPath>, ClientError> {
+        let request = ReviewRequest::ExistingFiles {
+            workspace,
+            paths,
+            worktree,
+        };
+        match self.review(request).await? {
+            ReviewResponse::Existing { paths } => Ok(paths),
             _ => Err(ClientError::Unexpected),
         }
     }

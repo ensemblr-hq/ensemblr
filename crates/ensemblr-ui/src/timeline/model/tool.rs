@@ -43,6 +43,8 @@ pub struct ToolCall {
     pub rich: Option<RichResult>,
     /// The file it read, wrote or edited, for the app's file menu.
     pub file: Option<PathBuf>,
+    /// The first line this call is about, numbered from one when known.
+    pub line: Option<u32>,
     /// The picture it read, when it is an image read
     /// ([`super::super::image_read`]): its line shows the image icon and
     /// opens to the picture.
@@ -73,6 +75,7 @@ impl ToolCall {
             output_cut: false,
             rich: None,
             file: None,
+            line: None,
             image: None,
             open: false,
         }

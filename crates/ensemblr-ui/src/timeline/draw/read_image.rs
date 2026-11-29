@@ -144,7 +144,9 @@ fn picture_of(
             )
             .aria_label(words::open_file_in_tab(&file.to_string_lossy()))
             .tip(tip)
-            .on_click(move |_, window, cx| open(&owner, &file, TabShown::File, window, cx))
+            .on_click(move |_, window, cx| {
+                open(&owner, &file, TabShown::File { line: None }, window, cx);
+            })
             .reachable()
             .into_any_element(),
         (None, Some(resolver)) => preview

@@ -138,7 +138,10 @@ fn a_path_click_opens_the_change_without_toggling(cx: &mut TestAppContext) {
     cx.simulate_click(path.center(), Modifiers::none());
     assert_eq!(
         seen.borrow().as_slice(),
-        [format!("/work/src/lib.rs {:?}", TabShown::Change)]
+        [format!(
+            "/work/src/lib.rs {:?}",
+            TabShown::Change { line: None }
+        )]
     );
 }
 
@@ -175,7 +178,10 @@ fn a_running_edits_path_opens_the_file(cx: &mut TestAppContext) {
     cx.simulate_click(path.center(), Modifiers::none());
     assert_eq!(
         seen.borrow().as_slice(),
-        [format!("/work/src/lib.rs {:?}", TabShown::File)]
+        [format!(
+            "/work/src/lib.rs {:?}",
+            TabShown::File { line: None }
+        )]
     );
 }
 
@@ -210,6 +216,9 @@ fn a_picture_click_opens_the_read_file_in_a_tab(cx: &mut TestAppContext) {
     cx.simulate_click(shot.center(), Modifiers::none());
     assert_eq!(
         seen.borrow().as_slice(),
-        [format!("/work/shot.png {:?}", TabShown::File)]
+        [format!(
+            "/work/shot.png {:?}",
+            TabShown::File { line: None }
+        )]
     );
 }

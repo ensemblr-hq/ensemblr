@@ -24,6 +24,7 @@ mod column;
 pub(crate) mod empty;
 mod ignored;
 mod menu;
+mod open_tab;
 mod pictures;
 mod recover;
 mod resets;

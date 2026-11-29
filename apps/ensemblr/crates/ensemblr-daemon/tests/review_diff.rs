@@ -276,6 +276,71 @@ async fn files_outside_the_worktree_are_badged_and_one_that_climbs_out_starts_at
     world.daemon.shutdown().await;
 }
 
+/// The daemon confirms regular files and refuses directories, symlinks and oversized batches.
+#[tokio::test(flavor = "multi_thread")]
+async fn existing_files_names_only_files_inside_the_worktree() {
+    let world = world().await;
+    let tree = &world.worktree;
+    fs::create_dir_all(tree.join("node_modules")).unwrap();
+    let outside = &world.fixture.root;
+    fs::write(outside.join("outside.md"), "outside").unwrap();
+    symlink(outside, tree.join("linked")).unwrap();
+    symlink(outside.join("outside.md"), tree.join("linked.md")).unwrap();
+
+    let asked = [
+        "README.md",
+        "node_modules",
+        "missing.md",
+        "linked/outside.md",
+        "linked.md",
+    ]
+    .map(path)
+    .to_vec();
+    assert_eq!(
+        world
+            .client
+            .existing_files(world.workspace, asked)
+            .await
+            .unwrap(),
+        [path("README.md")]
+    );
+    let child = world
+        .client
+        .cut_worktree(world.workspace, "Check citations".to_owned())
+        .await
+        .unwrap()
+        .summary;
+    let child_file = path("child-only.md");
+    fs::write(child.path.unwrap().join(child_file.as_str()), "child").unwrap();
+    assert_eq!(
+        world
+            .client
+            .existing_files_in(world.workspace, Some(child.id), vec![child_file.clone()])
+            .await
+            .unwrap(),
+        std::slice::from_ref(&child_file)
+    );
+    assert_eq!(
+        world
+            .client
+            .existing_files(world.workspace, vec![child_file])
+            .await
+            .unwrap(),
+        []
+    );
+
+    assert!(RepoPath::parse("../outside.md").is_err());
+    let too_many = vec![path("README.md"); 501];
+    assert!(
+        world
+            .client
+            .existing_files(world.workspace, too_many)
+            .await
+            .is_err()
+    );
+    world.daemon.shutdown().await;
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn ignored_paths_names_only_what_git_leaves_out() {
     let world = world().await;

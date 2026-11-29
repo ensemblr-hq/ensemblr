@@ -32,6 +32,7 @@ pub(crate) use blobs::{file_path, git_blob};
 pub(crate) use child::Child;
 
 use std::collections::HashMap;
+use std::os::fd::AsFd;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 
@@ -44,6 +45,7 @@ use ensemblr_protocol::{
     ReviewRequest, ReviewResponse, ReviewUpdate,
 };
 use gix::{ObjectId, Repository};
+use rustix::fs::{self, AtFlags, FileType, Mode, OFlags};
 use tokio::sync::Semaphore;
 use tokio::task::spawn_blocking;
 
@@ -315,11 +317,14 @@ async fn file_diff_in(
     }
 }
 
-/// The most paths one `IgnoredPaths` asks about.
+/// The most paths one ignored or existing paths request asks about.
 const MOST_PATHS: usize = 500;
 
-/// The rest of [`handle`]: `ListDirectory`, `IgnoredPaths`,
-/// `ListConflicts`, `ReadConflict`.
+/// Answers the directory, path lookup and conflict queries in `request` via `shared`.
+///
+/// # Errors
+///
+/// Refuses unsupported requests, oversized batches and failed repository reads.
 async fn directories_and_conflicts(
     shared: &Arc<Shared>,
     request: ReviewRequest,
@@ -353,6 +358,13 @@ async fn directories_and_conflicts(
                 .await?,
             }
         }
+        ReviewRequest::ExistingFiles {
+            workspace,
+            paths,
+            worktree,
+        } => ReviewResponse::Existing {
+            paths: existing_files(shared, workspace, worktree, paths).await?,
+        },
         ReviewRequest::ListConflicts { workspace } => ReviewResponse::Conflicts {
             conflicts: conflicts(shared, workspace).await?,
         },
@@ -372,6 +384,71 @@ async fn directories_and_conflicts(
         _ => return Err(Failure::Unsupported),
     };
     Ok(Response::Review(answer))
+}
+
+/// Returns the regular files among `paths` in `workspace`'s selected `worktree`, using `shared`.
+///
+/// # Errors
+///
+/// Refuses an oversized batch or a worktree that can't be opened.
+async fn existing_files(
+    shared: &Arc<Shared>,
+    workspace: WorkspaceId,
+    worktree: Option<WorktreeId>,
+    paths: Vec<RepoPath>,
+) -> Result<Vec<RepoPath>, Failure> {
+    if paths.len() > MOST_PATHS {
+        return Err(Failure::InvalidRequest {
+            field: "paths".to_owned(),
+        });
+    }
+    let git = match worktree {
+        Some(child) => workspaces::children::git(shared, workspace, child)?,
+        None => workspaces::git(shared, workspace)?,
+    };
+    blocking_in(shared, workspace, git, move |repo, _, _| {
+        let Some(root) = repo.workdir().map(ensemblr_core::links::lexical) else {
+            return Ok(Vec::new());
+        };
+        let dir = fs::open(&root, LOOKUP_DIRECTORY_FLAGS, Mode::empty()).map_err(|error| {
+            tracing::debug!(%error, %workspace, "a review file lookup could not open the worktree");
+            read_failed()
+        })?;
+        Ok(paths
+            .into_iter()
+            .filter(|path| {
+                let full = ensemblr_core::links::lexical(&root.join(path.as_str()));
+                full.strip_prefix(&root)
+                    .is_ok_and(|relative| regular_file_at(&dir, relative))
+            })
+            .collect())
+    })
+    .await
+}
+
+/// Opens a directory for file lookup without following its final component.
+const LOOKUP_DIRECTORY_FLAGS: OFlags = OFlags::DIRECTORY
+    .union(OFlags::NOFOLLOW)
+    .union(OFlags::CLOEXEC);
+
+/// Reports whether `path` is a regular file below `root`, opening each
+/// directory relative to its parent descriptor without following symlinks.
+fn regular_file_at(root: &impl AsFd, path: &Path) -> bool {
+    let mut parts = path.iter();
+    let Some(file) = parts.next_back() else {
+        return false;
+    };
+    let mut dir = None;
+    for part in parts {
+        let parent = dir.as_ref().map_or_else(|| root.as_fd(), AsFd::as_fd);
+        let Ok(next) = fs::openat(parent, part, LOOKUP_DIRECTORY_FLAGS, Mode::empty()) else {
+            return false;
+        };
+        dir = Some(next);
+    }
+    let parent = dir.as_ref().map_or_else(|| root.as_fd(), AsFd::as_fd);
+    fs::statat(parent, file, AtFlags::SYMLINK_NOFOLLOW)
+        .is_ok_and(|stat| FileType::from_raw_mode(stat.st_mode) == FileType::RegularFile)
 }
 
 /// Opens a change list subscription: follows

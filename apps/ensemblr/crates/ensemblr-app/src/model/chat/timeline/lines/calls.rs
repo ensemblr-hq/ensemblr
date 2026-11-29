@@ -220,9 +220,9 @@ pub(crate) fn said(tool: &str, input: &Value, root: Option<&Path>) -> Said {
 /// relative to `root`. Directory listings display their path as plain text.
 fn base(tool: &str, input: &Value, root: Option<&Path>) -> Said {
     let (kind, verb, target) = words(tool, input);
-    let (target, target_full, file) = match target {
-        Target::Path { path, .. } if path.is_empty() => (None, None, None),
-        Target::Path { path, range } => {
+    let (target, target_full, file, line) = match target {
+        Target::Path { path, .. } if path.is_empty() => (None, None, None, None),
+        Target::Path { path, range, first } => {
             let shown = shorten(&path, root);
             let file = (!matches!(tool, "LS" | "ls")).then(|| PathBuf::from(&path));
             let full = (shown != path || range.is_some()).then(|| path.clone().into());
@@ -230,9 +230,10 @@ fn base(tool: &str, input: &Value, root: Option<&Path>) -> Said {
                 Some(format!("{shown}{range}", range = range.unwrap_or_default())),
                 full,
                 file,
+                first,
             )
         }
-        Target::Text(text) => (Some(text).filter(|text| !text.is_empty()), None, None),
+        Target::Text(text) => (Some(text).filter(|text| !text.is_empty()), None, None, None),
     };
     let diff = edits::diff(tool, input);
     let shown_input = match (&kind, &diff) {
@@ -252,6 +253,7 @@ fn base(tool: &str, input: &Value, root: Option<&Path>) -> Said {
     call.target_full = target_full;
     call.input = shown_input;
     call.file = file;
+    call.line = line;
     Said { call, diff }
 }
 
@@ -284,7 +286,11 @@ fn target_place() -> [(&'static str, Arg); 1] {
 /// What a call acted on.
 enum Target {
     /// A file, and the lines it read.
-    Path { path: String, range: Option<String> },
+    Path {
+        path: String,
+        range: Option<String>,
+        first: Option<u32>,
+    },
     /// Anything else.
     Text(String),
 }
@@ -320,16 +326,21 @@ fn known(tool: &str, input: &Value) -> (Option<ToolKind>, String, Target) {
     let path = || Target::Path {
         path: field(&["file_path", "path", "notebook_path"]),
         range: None,
+        first: None,
     };
     match tool {
-        "Read" | "read" | "NotebookRead" => (
-            Some(ToolKind::Read),
-            tr_with("chat-timeline-tool-read", &target_place()),
-            Target::Path {
-                path: field(&["file_path", "path", "notebook_path"]),
-                range: lines_read(input),
-            },
-        ),
+        "Read" | "read" | "NotebookRead" => {
+            let (range, first) = lines_read(input);
+            (
+                Some(ToolKind::Read),
+                tr_with("chat-timeline-tool-read", &target_place()),
+                Target::Path {
+                    path: field(&["file_path", "path", "notebook_path"]),
+                    range,
+                    first,
+                },
+            )
+        }
         "Write" | "write" => (
             Some(ToolKind::Write),
             tr_with("chat-timeline-tool-write", &target_place()),
@@ -346,6 +357,7 @@ fn known(tool: &str, input: &Value) -> (Option<ToolKind>, String, Target) {
             Target::Path {
                 path: patched_file(input),
                 range: None,
+                first: None,
             },
         ),
         tool if is_shell(tool) => (
@@ -429,21 +441,22 @@ fn first_text(input: &Value, names: &[&str]) -> String {
         .unwrap_or_default()
 }
 
-/// The lines a read covers, ":10–40", from its `offset` and `limit`.
-fn lines_read(input: &Value) -> Option<String> {
+/// Returns the displayed range and first preview line from `input`'s
+/// offset and limit. A limit alone starts at one. Oversized line numbers
+/// saturate at the largest line the preview can address.
+fn lines_read(input: &Value) -> (Option<String>, Option<u32>) {
     let number = |name: &str| input.get(name).and_then(Value::as_u64);
-    match (number("offset"), number("limit")) {
-        (None, None) => None,
-        (Some(start), None) => Some(format!(":{start}–")),
-        (start, Some(limit)) => {
-            let start = start.unwrap_or(1).max(1);
-            // An agent may send any number: saturate rather than overflow.
-            Some(format!(
-                ":{start}–{}",
-                start.saturating_add(limit.saturating_sub(1))
-            ))
-        }
+    let (offset, limit) = (number("offset"), number("limit"));
+    if offset.is_none() && limit.is_none() {
+        return (None, None);
     }
+    let start = offset.unwrap_or(1).max(1);
+    let range = match limit {
+        Some(limit) => format!(":{start}–{}", start.saturating_add(limit.saturating_sub(1))),
+        None => format!(":{start}–"),
+    };
+    let first = u32::try_from(start).unwrap_or(u32::MAX);
+    (Some(range), Some(first))
 }
 
 /// `path` relative to `root` when it is inside it.

@@ -257,6 +257,8 @@ pub(crate) struct ReviewState {
     chats: HashMap<WorkspaceId, SessionId>,
     /// The preview tab in front of the chat, as the tab strip last said.
     front: Option<Preview>,
+    /// The line to reveal when this preview has its rows.
+    reveal: Option<(Preview, u32)>,
     views: HashMap<WorkspaceId, PanelView>,
     shown: Shown,
     follows: Follows,
@@ -307,6 +309,7 @@ impl ReviewState {
             layout: None,
             chats: HashMap::new(),
             front: None,
+            reveal: None,
             views: HashMap::new(),
             shown: Shown::default(),
             follows: Follows::default(),
@@ -399,8 +402,35 @@ impl ReviewState {
             .and_then(Preview::path)
     }
 
-    /// Opens `preview` in a preview tab.
+    /// Opens `preview` in a preview tab and clears a pending line reveal.
     pub(crate) fn open(&mut self, preview: Preview, cx: &mut Context<'_, Self>) {
+        self.open_preview(preview, None, cx);
+    }
+
+    /// Opens `preview` and requests a one-shot reveal of its `line`.
+    pub(crate) fn open_at(&mut self, preview: Preview, line: u32, cx: &mut Context<'_, Self>) {
+        self.open_preview(preview, Some(line), cx);
+    }
+
+    /// Returns whether `preview` owns the pending reveal.
+    pub(super) fn has_reveal(&self, preview: &Preview) -> bool {
+        self.reveal
+            .as_ref()
+            .is_some_and(|(target, _)| target == preview)
+    }
+
+    /// Takes the pending line if it belongs to `preview`.
+    pub(super) fn take_reveal(&mut self, preview: &Preview) -> Option<u32> {
+        if self.has_reveal(preview) {
+            self.reveal.take().map(|(_, line)| line)
+        } else {
+            None
+        }
+    }
+
+    /// Opens `preview` and replaces the pending reveal with its optional `line`.
+    fn open_preview(&mut self, preview: Preview, line: Option<u32>, cx: &mut Context<'_, Self>) {
+        self.reveal = line.map(|line| (preview.clone(), line));
         if let Preview::Diff { path, .. } | Preview::Conflict { path, .. } = &preview
             && let Some(view) = self.views.get_mut(&preview.workspace())
         {

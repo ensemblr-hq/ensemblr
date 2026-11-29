@@ -334,7 +334,7 @@ fn is_word(token: &str) -> bool {
 
 /// Whether `token` names a file or a folder: a path, or a name with an
 /// extension. An address isn't one.
-fn is_path(token: &str) -> bool {
+pub(crate) fn is_path(token: &str) -> bool {
     if token.contains("://") {
         return false;
     }
