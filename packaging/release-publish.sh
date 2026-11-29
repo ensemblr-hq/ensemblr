@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
 # Makes a checked draft release public (ADR 0221):
 #
-#   1. refuses unless v<version> is a draft with every asset of the contract,
-#      and the `release` branch can fast-forward to the tag
+#   1. checks the uploaded assets and that `release` can fast-forward to the tag
 #   2. publishes it as a full release marked Latest, never a pre-release (the
 #      updater skips both pre-releases and pre-release version tags), which hands
 #      every Ensemblr 0.2 install the update (ADR 0220)
@@ -14,6 +13,7 @@
 set -euo pipefail
 
 root=$(cd "$(dirname "$0")/.." && pwd)
+repository=ensemblr-hq/ensemblr
 cd "$root"
 
 fail() {
@@ -21,22 +21,31 @@ fail() {
     exit 1
 }
 
-# The release is a draft, not yet public.
-check_draft() {
-    local tag=$1 draft
-    draft=$(gh api "repos/{owner}/{repo}/releases" --paginate \
-        --jq ".[] | select(.tag_name == \"$tag\") | .draft")
-    [ -n "$draft" ] || fail "$tag has no release; push the tag with \`just release\` first"
-    [ "$draft" = true ] || fail "$tag is already published"
+# Prints true for a draft and false for a published full release that is
+# Latest. Refuses any other state for $1.
+check_release() {
+    local tag=$1 release latest
+    release=$(gh release view "$tag" --repo "$repository" --json isDraft,isPrerelease) ||
+        fail "$tag has no readable release"
+    if jq -e '.isDraft' <<<"$release" >/dev/null; then
+        echo true
+        return
+    fi
+    jq -e '.isPrerelease == false' <<<"$release" >/dev/null || fail "$tag is a pre-release"
+    latest=$(gh api "repos/$repository/releases/latest" --jq '.tag_name') ||
+        fail "could not identify the Latest release"
+    [ "$latest" = "$tag" ] || fail "$tag is published but $latest is Latest"
+    echo false
 }
 
 # Prints the tag's commit, after checking that the `release` branch, when there
 # is one, is an ancestor of it.
 check_branch() {
-    local tag=$1 sha
+    local tag=$1 sha branch
     git fetch --quiet origin "refs/tags/$tag:refs/tags/$tag"
-    sha=$(git rev-parse "$tag^{commit}")
-    if git ls-remote --exit-code --heads origin release >/dev/null; then
+    sha=$(git rev-parse "refs/tags/$tag^{commit}")
+    branch=$(git ls-remote origin refs/heads/release)
+    if [ -n "$branch" ]; then
         git fetch --quiet origin "+refs/heads/release:refs/remotes/origin/release"
         git merge-base --is-ancestor refs/remotes/origin/release "$sha" ||
             fail "the release branch has commits $tag lacks, so it can't fast-forward; look at \`git log $tag..origin/release\`"
@@ -44,16 +53,31 @@ check_branch() {
     echo "$sha"
 }
 
+# Downloads every uploaded asset for $1 and verifies the files locally.
+check_assets() (
+    local version=$1 scratch tools="$root/target/release-tools"
+    "$root/packaging/release-assets.sh" check "$version" "$repository"
+    scratch=$(mktemp -d)
+    trap 'find "$scratch" -depth -delete' EXIT
+    gh release download "v$version" --repo "$repository" --pattern '*' --dir "$scratch"
+    cargo build --locked --release --target-dir "$tools" -p ensemblr-update --bin ensemblr-verify
+    RELEASE_DRY_RUN=0 "$root/packaging/draft.sh" verify "$version" "$scratch" "$tools/release/ensemblr-verify"
+)
+
+# Publishes version $1 (or the workspace version), then updates both package
+# channels. An already-published Latest release resumes at the channel update.
 main() {
-    local version=${1:-$("$root/packaging/version.sh")} tag sha
+    local version=${1:-$("$root/packaging/version.sh")} tag sha draft
     tag=v$version
     [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] ||
         fail "version $version has a pre-release suffix; the updater skips pre-releases"
-    check_draft "$tag"
-    "$root/packaging/release-assets.sh" check "$version"
+    draft=$(check_release "$tag")
     sha=$(check_branch "$tag")
-    [ -x "$root/packaging/tap.sh" ] || fail "packaging/tap.sh is missing, so the casks can't follow; nothing was published"
-    gh release edit "$tag" --draft=false --prerelease=false --latest
+    [ -x "$root/packaging/tap.sh" ] || fail "packaging/tap.sh is missing, so the casks can't follow"
+    check_assets "$version"
+    if [ "$draft" = true ]; then
+        gh release edit "$tag" --repo "$repository" --draft=false --prerelease=false --latest
+    fi
     echo "publish: $tag is public and the Latest release"
     git push origin "$sha:refs/heads/release"
     echo "publish: the release branch is at $tag"

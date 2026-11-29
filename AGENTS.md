@@ -145,7 +145,7 @@ matter:
 | `just mac-ui-capture` | From Linux: builds Ensemblr on the Mac, opens it on an empty root and captures the menu bar and the screen into `docs/plan/ensemblr/design/mac/`. Needs a logged-in GUI session on the Mac that allows screen capture over SSH. |
 | `just release` | Checks that HEAD could be released, then creates and pushes the `v<version>` tag, which runs `.github/workflows/release.yml` (ADR 0221). The checks: a clean tree, a pushed HEAD, both signoffs, release notes in `docs/releases/v<version>.md`, no `v<version>` tag or release yet, and every secret name in the GitHub environment `release` (`gh secret list --env release`). The workflow leaves a draft. |
 | `just release-check` | The same checks as `just release`, and no tag. |
-| `just release-publish` | Refuses a draft that lacks any asset of the contract (`packaging/release-assets.sh`), publishes it as the Latest release, moves the flake's `release` branch to the tag, fast-forward only, and runs `packaging/tap.sh` to bump the Homebrew casks. Run it after the draft has been checked. |
+| `just release-publish` | Downloads and verifies all 23 release assets, publishes the draft as Latest, moves the flake's `release` branch to the tag by fast-forward and runs `packaging/tap.sh`. Run it again to resume channel updates for the published Latest release. |
 | `just workflow-lint` | `actionlint` over `.github/workflows`, shellcheck on the steps included. Part of `check` and `ci`. |
 | `just daemon-start` | Builds the daemon and `concierge-sandbox-init` and (re)starts this checkout's debug build as a systemd user unit on Linux, or a launchd agent on macOS. `daemon-stop` and `daemon-logs` go with it; on macOS `daemon-stop` also removes the agent, so it doesn't start at the next login. |
 | `just concierge …` | Runs the `concierge` CLI against the running daemon, e.g. `just concierge chat "hello"`. |
@@ -180,24 +180,24 @@ CI (`.github/workflows/ci.yml`) compiles nothing (ADR 0019). It runs
 `just check`, and in `just ci` too if it compiles nothing; never give CI its
 own list of steps.
 
-Releases build on GitHub, from a tag (ADR 0221). `just release` checks HEAD and
-pushes `v<version>`, which runs `.github/workflows/release.yml`: it checks the
-tag against `version` in `Cargo.toml` and the commit's two signoffs, builds
-both apps for arm64 and x64 on macos-26 and both AppImages on ubuntu-24.04,
-signs and notarizes the Mac apps, checks every Mac program's minimum macOS
-is 14, smoke-tests every artifact on macos-15 (arm64, x64 under Rosetta),
-macos-15-intel and ubuntu-24.04, signs the zips and AppImages with minisign, writes the feed
-documents (`ensemblr-feed`, ADR 0220) and `SHA256SUMS`, and leaves a DRAFT
-release, "Concierge and Ensemblr <version>", with the notes from
-`docs/releases/v<version>.md`. Nothing is public until `just release-publish`,
-which the user decides after the draft's assets are checked. A failed run is
-cleaned up with `gh release delete v<version> --cleanup-tag --yes`, then fixed
-and tagged again. The signing secrets are in the GitHub environment `release`,
-which only `v*` tags can use, copied from Infisical, the source; the workflow
-gives them to the steps that sign and to no step that runs cargo. A branch
-named `ci/release-dry-run/**` runs the same jobs without secrets: ad hoc
-signatures, no notarization, no draft. Every third-party action is pinned to
-a commit SHA. Bump `version` in `Cargo.toml` for each release.
+Releases build on GitHub from a tag (ADR 0221). `just release` checks HEAD and
+pushes `v<version>`, which runs `.github/workflows/release.yml`. It checks the
+version and both signoffs, builds both Mac architectures and both AppImages,
+and signs and notarizes the Mac bundles on fresh runners. It checks the
+macOS 14 minimum from the binaries, smoke-tests the DMGs, update zips and
+AppImages, signs the updates with minisign, writes and verifies the feed
+documents and `SHA256SUMS`, and leaves a draft with 23 assets and the notes from
+`docs/releases/v<version>.md`. The user approves `just release-publish` after
+the draft has been checked. Re-run failed jobs to replace an incomplete draft.
+ADR 0221 covers re-tagging a fixed commit.
+
+The GitHub environment `release` admits only `v*` tags and holds the signing
+secrets copied from Infisical. Cargo builds run on separate VMs from signing.
+Admin-only GitHub rulesets protect the release tags and the `release` branch.
+A branch named `ci/release-dry-run/**` runs with read-only tokens and no secrets,
+signs ad hoc, skips notarization and skips creating the release. Every
+third-party action is pinned to a commit SHA. Bump `version` in `Cargo.toml`
+for each release.
 
 The Sync server is the exception (ADR 0070). Pushing a `server-v<version>`
 tag runs `.github/workflows/server-release.yml`, which builds

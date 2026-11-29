@@ -9,7 +9,7 @@
 # the signoff gate is skipped, and the artifacts stay on the run. The
 # `release` environment admits only `v*` tags, so a branch can't reach a
 # secret. The secrets (the Apple certificate and key, and the minisign key) are
-# set only on the steps that sign, never on a step that runs cargo.
+# set only in fresh signing jobs that do not run cargo or its build output.
 #
 # Actions are pinned to commit SHAs; the comment after each names its tag.
 
@@ -38,8 +38,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
-      # Lists drafts, which a read-only token can't see.
-      contents: write
+      contents: read
       statuses: read
     outputs:
       version: ${{ steps.version.outputs.version }}
@@ -87,25 +86,24 @@ jobs:
             fi
           done
 
-      - name: No release exists for the tag
+      - name: No published release exists for the tag
         if: env.RELEASE_DRY_RUN == '0'
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
         run: |
           existing=$(gh api "repos/$GH_REPO/releases" --paginate \
-            --jq ".[] | select(.tag_name == \"$TAG\") | .id")
+            --jq ".[] | select(.tag_name == \"$TAG\" and .draft == false) | .id")
           if [ -n "$existing" ]; then
-            echo "::error::$TAG already has a release; delete it and the tag (gh release delete $TAG --cleanup-tag --yes), then tag again"
+            echo "::error::$TAG is already published"
             exit 1
           fi
 
-  mac:
-    name: Mac (${{ matrix.arch }})
+  mac-build:
+    name: Build Mac (${{ matrix.arch }})
     needs: gate
     runs-on: macos-26
     timeout-minutes: 150
-    environment: ${{ github.ref_type == 'tag' && 'release' || '' }}
     strategy:
       matrix:
         include:
@@ -150,22 +148,71 @@ jobs:
       - name: Build the dev shell
         run: nix develop --profile "$RUNNER_TEMP/dev-shell" -c true
 
-      # Fails in seconds on a bad key or certificate, before the build.
-      - name: Check the signing secrets
-        if: env.RELEASE_DRY_RUN == '0'
-        env:
-          APPLE_CERT_P12: ${{ secrets.APPLE_CERT_P12 }}
-          APPLE_CERT_PASSWORD: ${{ secrets.APPLE_CERT_PASSWORD }}
-          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
-          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
-          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
-          APPLE_TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
-        run: nix develop -c packaging/macos/release.sh preflight
-
       - name: Build both apps
         env:
           ARCH: ${{ matrix.arch }}
         run: nix develop -c packaging/macos/release.sh build "$ARCH"
+
+      - name: Archive the unsigned apps with their permissions and symlinks
+        run: tar --no-mac-metadata -cf "$RUNNER_TEMP/bundles.tar" -C target/macos Concierge.app Ensemblr.app
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: unsigned-mac-${{ matrix.arch }}
+          path: ${{ runner.temp }}/bundles.tar
+          if-no-files-found: error
+          retention-days: 7
+
+  mac-seal:
+    name: Seal Mac (${{ matrix.arch }})
+    needs: mac-build
+    runs-on: macos-26
+    timeout-minutes: 90
+    environment: ${{ github.ref_type == 'tag' && 'release' || '' }}
+    strategy:
+      matrix:
+        arch: [arm64, x64]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: unsigned-mac-${{ matrix.arch }}
+          path: ${{ runner.temp }}/unsigned
+
+      - name: Restore the unsigned apps
+        run: |
+          mkdir -p target/macos
+          python3 - "$RUNNER_TEMP/unsigned/bundles.tar" <<'PYTHON'
+          import posixpath
+          import sys
+          import tarfile
+
+          def bundle_member(member, destination):
+              """Keep safe entries within the app bundle that owns them."""
+              name = posixpath.normpath(member.name)
+              bundle = name.split("/")[0]
+              if name != member.name.rstrip("/") or bundle not in {"Concierge.app", "Ensemblr.app"}:
+                  raise ValueError(f"Archive entry is outside the app bundles: {name}")
+              if name == bundle and not member.isdir():
+                  raise ValueError(f"An app bundle root must be a directory: {name}")
+              if member.issym() or member.islnk():
+                  parent = posixpath.dirname(name) if member.issym() else ""
+                  target = posixpath.normpath(posixpath.join(parent, member.linkname))
+                  if target.split("/")[0] != bundle:
+                      raise ValueError(f"Archive link points outside its bundle: {name}")
+              return tarfile.data_filter(member, destination).replace(mode=member.mode & 0o777)
+
+          with tarfile.open(sys.argv[1]) as archive:
+              archive.extractall("target/macos", filter=bundle_member)
+          PYTHON
+          for app in Concierge Ensemblr; do
+            for program in "target/macos/$app.app/Contents/MacOS/"*; do
+              test -f "$program" && test -x "$program" || exit 1
+            done
+          done
 
       - name: Sign, notarize and pack both apps
         env:
@@ -176,7 +223,7 @@ jobs:
           APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
           APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
           APPLE_TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
-        run: nix develop -c packaging/macos/release.sh seal "$ARCH"
+        run: packaging/macos/release.sh seal "$ARCH"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -231,7 +278,7 @@ jobs:
   # again under Rosetta.
   smoke-mac:
     name: Smoke (${{ matrix.label }})
-    needs: [gate, mac]
+    needs: mac-seal
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 20
     strategy:
@@ -294,12 +341,140 @@ jobs:
       - name: Start Ensemblr's AppImage
         run: just ensemblr-appimage-smoke
 
-  draft:
-    name: Draft release
-    needs: [gate, mac, linux, smoke-mac, smoke-linux]
+  tools:
+    name: Build the feed writer and verifier
+    needs: gate
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Build release tools
+        run: cargo build --locked --release -p ensemblr-update --bin ensemblr-feed --bin ensemblr-verify
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: tools
+          path: |
+            target/release/ensemblr-feed
+            target/release/ensemblr-verify
+          if-no-files-found: error
+          retention-days: 7
+
+  feeds:
+    name: Write the update feeds
+    needs: [gate, tools]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      VERSION: ${{ needs.gate.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: tools
+          path: tools
+
+      - name: Write the feeds
+        run: |
+          mkdir dist
+          chmod +x tools/ensemblr-feed
+          packaging/draft.sh feeds "$VERSION" dist "$PWD/tools/ensemblr-feed" "docs/releases/v$VERSION.md"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: feeds
+          path: dist/*.json
+          if-no-files-found: error
+          retention-days: 7
+
+  sign:
+    name: Sign the updates
+    needs: [mac-seal, linux, smoke-mac, smoke-linux]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
     environment: ${{ github.ref_type == 'tag' && 'release' || '' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: '@(mac-*|linux)'
+          path: dist
+          merge-multiple: true
+
+      - name: Install minisign
+        run: sudo apt-get update && sudo apt-get install -y -q minisign
+
+      - name: Sign the zips and AppImages
+        env:
+          MINISIGN_SECRET_KEY_B64: ${{ secrets.MINISIGN_SECRET_KEY_B64 }}
+        run: packaging/draft.sh sign dist
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: signatures
+          path: |
+            dist/*.minisig
+            dist/minisign.pub
+          if-no-files-found: error
+          retention-days: 7
+
+  verify:
+    name: Verify the release assets
+    needs: [gate, feeds, sign, tools]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      VERSION: ${{ needs.gate.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: '@(mac-*|linux|feeds)'
+          path: dist
+          merge-multiple: true
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: signatures
+          path: signatures
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: tools
+          path: tools
+
+      - name: Check the assets against the contract
+        run: |
+          mv signatures/*.minisig dist/
+          chmod +x tools/ensemblr-verify
+          packaging/draft.sh checksums dist
+          packaging/draft.sh verify "$VERSION" dist "$PWD/tools/ensemblr-verify" "$PWD/signatures/minisign.pub"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-assets
+          path: dist
+          if-no-files-found: error
+          retention-days: 7
+
+  draft:
+    name: Draft release
+    if: github.ref_type == 'tag'
+    needs: [gate, verify]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
     permissions:
       contents: write
     env:
@@ -311,38 +486,10 @@ jobs:
 
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          path: dist
-          merge-multiple: true
-
-      - name: Install minisign
-        run: sudo apt-get install -y -q minisign
-
-      # A dry run signs with a key made for the run.
-      - name: Sign the zips and AppImages
-        env:
-          MINISIGN_SECRET_KEY_B64: ${{ secrets.MINISIGN_SECRET_KEY_B64 }}
-        run: packaging/draft.sh sign "$VERSION" dist
-
-      - name: Write the feed documents
-        run: packaging/draft.sh feeds "$VERSION" dist "docs/releases/v$VERSION.md"
-
-      - name: Write SHA256SUMS
-        run: packaging/draft.sh checksums dist
-
-      - name: Check the assets against the contract
-        run: packaging/draft.sh verify "$VERSION" dist
-
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
           name: release-assets
           path: dist
-          if-no-files-found: error
-          retention-days: 7
 
-      # Uploads one asset at a time, Ensemblr's AppImage first, then asks
-      # GitHub whether every asset of the contract is there.
       - name: Create the draft release
-        if: env.RELEASE_DRY_RUN == '0'
         env:
           GH_TOKEN: ${{ github.token }}
         run: packaging/draft.sh create "$VERSION" dist "docs/releases/v$VERSION.md"

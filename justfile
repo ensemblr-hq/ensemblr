@@ -609,10 +609,9 @@ release:
 release-check:
     packaging/release-check.sh
 
-# Refuses a draft that lacks any asset of the contract. It publishes the draft as
-# the Latest release, moves the `release` branch to its tag, fast-forward only,
-# and bumps the Homebrew casks. Run it after the draft has been checked.
-# Publish the draft release for the workspace version.
+# Verifies the 23 assets downloaded from GitHub, publishes the draft as Latest,
+# advances the release branch by fast-forward and bumps the Homebrew casks.
+# Run after the draft has been checked. Re-run to resume channel updates.
 release-publish:
     packaging/release-publish.sh
 

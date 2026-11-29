@@ -10,25 +10,42 @@ Nothing a user can see changes until a person publishes. Publishing hands every 
 
 **Pushing a `v<version>` tag runs `.github/workflows/release.yml`, which builds everything and leaves a draft GitHub Release.** Its jobs:
 
-1. `gate` checks that the tag is `v` plus the workspace `version` in `Cargo.toml`, that the tagged commit has successful `just check (Linux)` and `just check (macOS)` statuses, and that no release exists for the tag.
-2. `mac` runs twice, for arm64 and x64, on a macos-26 runner in the `release` environment. It builds both apps with `ENSEMBLR_BUILD_CHANNEL=release` and, for x64, cross-compiles `x86_64-apple-darwin`. It signs with the Developer ID, notarizes and staples each app, makes the update zip, then makes, signs, notarizes and staples the DMG. It checks each bundle with `lipo -archs`, `codesign --verify --deep --strict` and `spctl`.
-3. `linux` builds both AppImages on ubuntu-24.04 with the scripts ADR 0024 describes, outside Nix.
-4. `smoke` starts every artifact where it has to run: both arm64 apps on a macos-15 runner, both x64 apps natively on a macos-15-intel runner and again under Rosetta on the arm64 one, and both AppImages on ubuntu-24.04. Each has to stay up for 20 seconds, and its CLI has to print the version. GitHub retired its macOS 14 runners in November 2026, so the macOS 14 minimum (ADR 0219) is proved from the binaries instead: `mac` fails unless every program in each app has a `minos` of 14.0 or lower and the app's `LSMinimumSystemVersion` is no higher than 14.0.
-5. `draft` signs every zip and AppImage with minisign under its final asset name, with the default trusted comment, whose `file:` the updater requires to equal the asset's name, so nothing is renamed afterwards. It writes the six feed documents and `SHA256SUMS`, and creates the draft "Concierge and Ensemblr <version>" with the notes from `docs/releases/v<version>.md`. The run fails when that file is missing. Ensemblr's AppImage is uploaded before Concierge's, because the oldest Electron clients on Linux take the first asset that ends in `.appimage`. A last step checks that every asset in the release contract is there.
+1. `gate` checks that the tag matches the workspace version and that the commit has successful `just check (Linux)` and `just check (macOS)` statuses. It refuses a tag that is already published.
+2. `mac-build` bundles both apps unsigned for arm64 and x64 on macos-26. A tar archive carries the bundle permissions and symlinks to `mac-seal`. The seal job signs with Developer ID, notarizes and staples each app, makes the update zip, and makes, signs, notarizes and staples the DMG. It checks the architecture, signatures and tickets, and requires a Mach-O `minos` and plist `LSMinimumSystemVersion` of 14.0 or lower.
+3. `linux` builds both AppImages on ubuntu-24.04 with the scripts ADR 0024 describes. The smoke jobs start the apps from the DMGs and the update zips on macos-15 arm64, macos-15-intel and under Rosetta. They also start both AppImages on ubuntu-24.04. Each app has to stay up for 20 seconds and its CLI has to print the version.
+4. `tools` builds the feed writer and verifier, and `feeds` writes the six feed documents. `sign` uses minisign to sign the zips and AppImages under their final names. `verify` writes `SHA256SUMS`, then checks all 23 assets, including the manifest, the exact feed URLs and the signatures. The verifier uses the updater's public key and requires each signature's trusted `file:` comment to name the expected asset.
+5. `draft` creates the draft "Concierge and Ensemblr <version>" with the notes from `docs/releases/v<version>.md`, then checks GitHub's asset list. Only this job gets a write token, and it runs only for a tag.
 
 Every third-party action is pinned to a commit SHA.
 
-**`just release-publish` makes the draft public.** It refuses a draft that lacks any asset of the contract, then runs `gh release edit --draft=false --prerelease=false --latest`: the release is never a pre-release, because the updater skips pre-releases and tags like `v0.3.0-rc.1`. The gate, `just release` and `just release-publish` all refuse a version that isn't plain `X.Y.Z`. It moves the `release` branch to the tag, fast-forward only, and creates the branch the first time. It then runs `packaging/tap.sh <version>`, which bumps the casks in `ensemblr-hq/homebrew-tap`. Before it runs, the orchestrator looks over the draft and the user says yes.
+**`just release-publish` makes the draft public.** It downloads all 23 assets from GitHub and verifies their names, checksums, minisign signatures and exact feed URLs before setting the release to Latest. It moves the flake's `release` branch to the tag by fast-forward, creating the branch on first publication, then runs `packaging/tap.sh <version>` to bump the casks in `ensemblr-hq/homebrew-tap`. If the release is already public and is a full release marked Latest, the command verifies the assets again and resumes the branch and tap updates. Both updates are safe to repeat. The gate, `just release` and `just release-publish` accept only a plain `X.Y.Z` version. The orchestrator checks the draft and the user approves before publication.
 
 **`just release` starts a release and `just release-check` rehearses it.** Both check that the tree is clean, HEAD is pushed, both signoffs are green, no `v<version>` tag or release exists, and the `release` environment has every secret name the workflow reads (`gh secret list --env release`). `just release` then creates and pushes the tag. Neither needs Docker, a Mac or Infisical any more.
 
-**The signing secrets are in the GitHub environment `release`, copied from Infisical.** Infisical stays the source: a rotated secret is changed there and copied again. The environment admits only `v*` tags, so a branch or a pull request never receives a secret. Inside a run, the secrets are set only on the steps that sign, notarize or write signatures, never on a step that runs `cargo`, so a build script in a dependency can't read them. The Developer ID travels as a base64 `.p12` that a step imports into a keychain made for that run. The notary key is written to a file readable by its owner only while `notarytool` runs. `security import -P` takes the `.p12` password on its command line; that is the one way in that needs no GUI prompt, and the runner is a fresh VM that runs nothing else.
+**The signing secrets are in the GitHub environment `release`, copied from Infisical.** Infisical stays the source: a rotated secret is changed there and copied again. The environment admits only `v*` tags, so a branch or a pull request never receives a secret. Only `mac-seal` and `sign` use the environment. Each starts on a fresh runner with a clean checkout and runs packaging scripts and platform signing tools. The build jobs run on separate VMs. The signing jobs treat build output as data and never run the apps or tools built by Cargo. The Developer ID travels as a base64 `.p12` that a step imports into a keychain made for that run. The notary key is written to a file readable by its owner only while `notarytool` runs. `security import -P` takes the `.p12` password on its command line; that is the one way in that needs no GUI prompt, and the runner is a fresh VM that runs nothing else.
 
 **The flake has a release channel.** `release` is a branch that `just release-publish` moves to each published tag. `github:ensemblr-hq/ensemblr/release` is the last release; `github:ensemblr-hq/ensemblr` stays on `master`.
 
-**A run that fails leaves no release.** The workflow never publishes, so nobody has seen a failed run's output. Delete the draft and the tag with `gh release delete v<version> --cleanup-tag --yes`, fix the problem on a branch, merge it, sign the new commit off and tag again. The same version can be tagged again; no feed document or `release` branch pointed at it. Notarization submissions from the failed run are harmless.
+**Recover from a failed run before publishing.** For an incomplete draft, use **Re-run failed jobs** in Actions. The draft job deletes the old draft, keeps the tag and uploads the verified assets again. If the run stopped before creating a draft, re-run the failed jobs for transient failures. If a code fix needs a new tagged commit, delete the draft and tag with `gh release delete v<version> --cleanup-tag --yes`. When only the tag exists, delete it with `git push origin --delete v<version>` and `git tag -d v<version>` if it exists locally. Merge the fix, sign off the new commit and run `just release`. Only an administrator can change the protected refs.
 
-**A branch named `ci/release-dry-run/**` runs the workflow without secrets.** It skips the gate's signoff check, signs ad hoc, skips notarization and the draft, and uploads the artifacts as workflow artifacts. The `release` environment doesn't admit branches, so the dry run can't reach a secret by mistake.
+**A branch named `ci/release-dry-run/**` runs the workflow with read-only tokens and without secrets.** It skips the signoff gate, signs Mac apps ad hoc, uses a temporary minisign key, skips notarization and skips creating the release. The verified assets stay on the workflow run.
+
+**Repository admins control the release refs.** Ruleset 28355458 protects `refs/tags/v*`. Ruleset 28355459 protects `refs/heads/release`. Both restrict creation, updates and deletion, and grant the repository Admin role an always bypass. These are the calls used to create them.
+
+```bash
+for target in tag branch; do
+    case "$target" in
+        tag) name='Release tags'; ref='refs/tags/v*' ;;
+        branch) name='Release branch'; ref='refs/heads/release' ;;
+    esac
+    jq -n --arg name "$name" --arg target "$target" --arg ref "$ref" '{
+      name: $name, target: $target, enforcement: "active",
+      bypass_actors: [{actor_type: "RepositoryRole", actor_id: 5, bypass_mode: "always"}],
+      conditions: {ref_name: {include: [$ref], exclude: []}},
+      rules: [{type: "creation"}, {type: "update"}, {type: "deletion"}]
+    }' | gh api --method POST repos/ensemblr-hq/ensemblr/rulesets --input - --jq '{id,name,target,enforcement}'
+done
+```
 
 ## What this changes
 

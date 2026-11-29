@@ -13,9 +13,8 @@
 #   release.sh build ARCH       builds both apps, unsigned: no secret is in reach
 #   release.sh seal ARCH        signs, notarizes, packs and checks what `build` made
 #
-# The secrets come in the environment, set by the workflow on the `preflight`
-# and `seal` steps only, never on `build`, so a build script in a dependency
-# can't read them:
+# The workflow gives the seal job a fresh VM and a clean checkout. It runs
+# these scripts and Apple's signing tools, with no cargo build or app startup.
 #   APPLE_CERT_P12       the Developer ID Application .p12, itself in base64
 #   APPLE_CERT_PASSWORD  the password it was exported with
 #   APPLE_API_KEY        the App Store Connect API key, the .p8 file's text

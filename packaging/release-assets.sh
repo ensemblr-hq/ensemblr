@@ -1,14 +1,12 @@
 #!/usr/bin/env bash
 # The assets a release carries, as a contract (ADR 0221). The updater (ADR 0220)
-# and Ensemblr 0.2 depend on these names: 0.2 reads the three `update-*.json`
-# documents and takes the first asset that ends in `.appimage`, so Ensemblr's
-# AppImage comes first and the release uploads in this order.
+# and Ensemblr 0.2 depend on these names. The contract has 23 assets.
 #
 #   packaging/release-assets.sh list <version>
-#       prints every asset name, one per line, in upload order
-#   packaging/release-assets.sh check <version>
+#       prints every asset name, one per line
+#   packaging/release-assets.sh check <version> [repository]
 #       reads v<version>'s release, a draft or published, from GitHub and fails
-#       unless it has every asset, with Ensemblr's AppImage first
+#       unless it has exactly the contract's assets
 set -euo pipefail
 
 fail() {
@@ -38,28 +36,23 @@ list() {
     echo SHA256SUMS
 }
 
-# Fails unless the release has every asset of the contract, and its first
-# `.appimage` asset is Ensemblr's.
+# Checks that the GitHub release for version $1 in repository $2 has exactly
+# the contract's assets.
 check() {
-    local version=$1 tag=v$1 assets missing first
-    assets=$(gh api "repos/{owner}/{repo}/releases" --paginate \
-        --jq ".[] | select(.tag_name == \"$tag\") | .assets | sort_by(.id) | .[].name")
-    [ -n "$assets" ] || fail "$tag has no release, or it has no assets"
-    missing=$(comm -23 <(list "$version" | sort) <(sort <<<"$assets"))
-    [ -z "$missing" ] || fail "$tag lacks: $(tr '\n' ' ' <<<"$missing")"
-    first=$(grep -i '\.appimage$' <<<"$assets" | head -n 1)
-    [ "$first" = "Ensemblr-$version-x86_64.AppImage" ] ||
-        fail "the first .appimage asset of $tag is $first, not Ensemblr's"
-    echo "release-assets: $tag has all $(list "$version" | wc -l | tr -d ' ') assets"
+    local version=$1 tag=v$1 repository=$2 assets expected
+    assets=$(gh release view "$tag" --repo "$repository" --json assets --jq '.assets[].name' | LC_ALL=C sort)
+    expected=$(list "$version" | LC_ALL=C sort)
+    [ "$assets" = "$expected" ] || fail "$tag does not have exactly the 23 release assets"
+    echo "release-assets: $tag has exactly the 23 release assets"
 }
 
 main() {
     local mode=${1:-} version=${2:-}
-    [ -n "$version" ] || fail "usage: release-assets.sh list|check <version>"
+    [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail "usage: release-assets.sh list|check <version> [repository]"
     case $mode in
     list) list "$version" ;;
-    check) check "$version" ;;
-    *) fail "usage: release-assets.sh list|check <version>" ;;
+    check) check "$version" "${3:-ensemblr-hq/ensemblr}" ;;
+    *) fail "usage: release-assets.sh list|check <version> [repository]" ;;
     esac
 }
 
