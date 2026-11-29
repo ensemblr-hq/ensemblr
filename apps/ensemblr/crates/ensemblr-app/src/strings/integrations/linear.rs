@@ -157,6 +157,24 @@ pub(crate) fn state(state: ensemblr_core::integrations::IssueState) -> &'static 
         S::Open => tr("integrations-linear-state-open"),
     }
 }
+
+/// A workflow type's name in English, which a layout file saved before the
+/// language was a setting holds for a state Linear gave no name.
+pub(crate) fn state_in_english(
+    state: ensemblr_core::integrations::IssueState,
+) -> Option<&'static str> {
+    use ensemblr_core::integrations::IssueState as S;
+    let id = match state {
+        S::Triage => "integrations-linear-state-triage",
+        S::Backlog => "integrations-linear-state-backlog",
+        S::Unstarted => "integrations-linear-state-unstarted",
+        S::Started => "integrations-linear-state-started",
+        S::Completed => "integrations-linear-state-completed",
+        S::Canceled => "integrations-linear-state-canceled",
+        S::Open => "integrations-linear-state-open",
+    };
+    crate::strings::catalogue().text_in(ensemblr_lang::Language::English, id)
+}
 pub(crate) const ASSIGNEE: Msg = msg("integrations-linear-assignee");
 pub(crate) const NO_STATES: Msg = msg("integrations-linear-no-states");
 pub(crate) const TITLE: Msg = msg("integrations-linear-title");

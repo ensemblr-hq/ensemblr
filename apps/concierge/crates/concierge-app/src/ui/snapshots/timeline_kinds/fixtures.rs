@@ -416,6 +416,7 @@ pub(super) fn approvals() -> Vec<Line> {
                 word: word.to_owned().into(),
                 sentence: "This permanently deletes files.".into(),
                 trigger: Some("rm drafts/march-*.pdf".into()),
+                sentence_after: None,
                 lasting: lasting.map(|lasting| lasting.to_owned().into()),
             }),
         )

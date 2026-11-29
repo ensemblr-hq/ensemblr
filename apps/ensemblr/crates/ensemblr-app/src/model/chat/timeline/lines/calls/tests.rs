@@ -67,6 +67,16 @@ fn a_call_reads_as_its_verb_and_its_target_under_the_worktree() {
 }
 
 #[test]
+fn a_known_tool_with_no_target_shows_its_own_name_in_any_language() {
+    let _language = ensemblr_lang::serial();
+    ensemblr_lang::set(ensemblr_lang::Language::Japanese);
+    let said = said("Read", &json!({}), Some(Path::new("/work/tree")));
+    assert_eq!(said.call.verb.as_ref(), "Read");
+    assert_eq!(said.call.verb_after, None);
+    assert_eq!(said.call.target, None);
+}
+
+#[test]
 fn every_harness_shell_reads_as_the_same_line() {
     let lines: Vec<_> = [
         ("Bash", json!({"command": "git status"})),

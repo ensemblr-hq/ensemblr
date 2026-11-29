@@ -14,7 +14,6 @@ use ensemblr_core::integrations::{
 };
 use serde::{Deserialize, Serialize};
 
-use crate::model::issue_mark::state_label;
 use crate::strings::integrations::linear as words;
 
 /// A selected Workspace's linked issue.
@@ -66,6 +65,28 @@ impl StateKey {
             Self::Kind { kind: issue.state }
         } else {
             Self::Named(issue.state_name.clone())
+        }
+    }
+
+    /// Whether `issue` is in the state this key names.
+    pub(crate) fn matches(&self, issue: &TrackerIssue) -> bool {
+        *self == Self::of(issue)
+    }
+
+    /// The key a saved label stands for once the rows are known: a label no
+    /// row's own state carries but an unnamed row's English type name does
+    /// was saved for that type.
+    fn migrated(self, issues: &[TrackerIssue]) -> Self {
+        let Self::Named(name) = &self else {
+            return self;
+        };
+        let named = issues.iter().any(|issue| issue.state_name == *name);
+        let legacy = issues.iter().find(|issue| {
+            issue.state_name.is_empty() && words::state_in_english(issue.state) == Some(name)
+        });
+        match legacy {
+            Some(issue) if !named => Self::Kind { kind: issue.state },
+            _ => self,
         }
     }
 
@@ -288,6 +309,7 @@ impl LinearModel {
             let (account, id, key) = team;
             self.known_teams.insert(id, KnownTeam { account, key });
         }
+        self.state = self.state.take().map(|state| state.migrated(&issues));
         self.issues = issues;
         self.narrowed = narrowed;
         self.loading = false;
@@ -351,26 +373,28 @@ impl LinearModel {
     /// are in by its name, in workflow order, and the chosen one though
     /// no row is in it now.
     pub(crate) fn state_options(&self) -> Vec<(Option<StateKey>, String)> {
-        let mut ranked = self
+        let mut ranked: Vec<(StateKey, u8)> = Vec::new();
+        for (key, rank) in self
             .issues
             .iter()
             .map(|issue| (StateKey::of(issue), state_rank(issue.state)))
             .chain(self.state.clone().map(|chosen| (chosen, u8::MAX)))
-            .fold(
-                BTreeMap::<String, (StateKey, u8)>::new(),
-                |mut names, (key, rank)| {
-                    let held = names
-                        .entry(key.label().to_owned())
-                        .or_insert_with(|| (key, rank));
-                    held.1 = held.1.min(rank);
-                    names
-                },
-            )
-            .into_iter()
-            .collect::<Vec<_>>();
-        ranked.sort_by(|(left, (_, a)), (right, (_, b))| a.cmp(b).then_with(|| left.cmp(right)));
+        {
+            match ranked.iter_mut().find(|(held, _)| *held == key) {
+                Some(held) => held.1 = held.1.min(rank),
+                None => ranked.push((key, rank)),
+            }
+        }
+        ranked.sort_by(|(left, a), (right, b)| {
+            a.cmp(b).then_with(|| left.label().cmp(right.label()))
+        });
         std::iter::once((None, words::ALL_STATES.to_string()))
-            .chain(ranked.into_iter().map(|(name, (key, _))| (Some(key), name)))
+            .chain(
+                ranked
+                    .into_iter()
+                    .map(|(key, _)| (key.label().to_owned(), key))
+                    .map(|(name, key)| (Some(key), name)),
+            )
             .collect()
     }
 
@@ -522,11 +546,7 @@ impl LinearModel {
     fn filtered_rows(&self) -> Vec<&TrackerIssue> {
         self.searched_rows()
             .into_iter()
-            .filter(|issue| {
-                self.state
-                    .as_ref()
-                    .is_none_or(|state| state_label(issue) == state.label())
-            })
+            .filter(|issue| self.state.as_ref().is_none_or(|state| state.matches(issue)))
             .filter(|issue| match self.assignee {
                 AssigneeFilter::All => true,
                 AssigneeFilter::Me => issue.assignee.as_ref().is_some_and(|person| {
@@ -963,6 +983,63 @@ mod tests {
         assert!(model.filtered());
         model.reset_filter();
         assert!(model.state.is_none() && !model.filtered());
+    }
+
+    #[test]
+    fn an_unnamed_backlog_and_a_state_named_backlog_are_two_filters() {
+        let mut model = LinearModel::default();
+        let mut unnamed = named("ENG-1", IssueState::Backlog, "");
+        unnamed.state_name.clear();
+        model.set_list(
+            vec![unnamed, named("ENG-2", IssueState::Started, "Backlog")],
+            Vec::new(),
+        );
+        assert_eq!(model.state_options().len(), 3);
+
+        model.state = Some(StateKey::Named("Backlog".to_owned()));
+        let shown: Vec<_> = model
+            .shown()
+            .iter()
+            .map(|row| row.identifier.clone())
+            .collect();
+        assert_eq!(shown, ["ENG-2"]);
+        model.state = Some(StateKey::Kind {
+            kind: IssueState::Backlog,
+        });
+        let shown: Vec<_> = model
+            .shown()
+            .iter()
+            .map(|row| row.identifier.clone())
+            .collect();
+        assert_eq!(shown, ["ENG-1"]);
+    }
+
+    #[test]
+    fn a_saved_english_label_for_an_unnamed_state_becomes_its_type() {
+        let mut model = LinearModel {
+            state: Some(StateKey::Named("Backlog".to_owned())),
+            ..LinearModel::default()
+        };
+        model.set_list(vec![named("ENG-1", IssueState::Backlog, "")], Vec::new());
+        assert_eq!(
+            model.state,
+            Some(StateKey::Kind {
+                kind: IssueState::Backlog
+            })
+        );
+
+        let mut model = LinearModel {
+            state: Some(StateKey::Named("Backlog".to_owned())),
+            ..LinearModel::default()
+        };
+        model.set_list(
+            vec![
+                named("ENG-1", IssueState::Backlog, ""),
+                named("ENG-2", IssueState::Started, "Backlog"),
+            ],
+            Vec::new(),
+        );
+        assert_eq!(model.state, Some(StateKey::Named("Backlog".to_owned())));
     }
 
     #[test]

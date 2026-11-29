@@ -452,6 +452,7 @@ mod tests {
 
     #[test]
     fn the_copied_report_stays_english_in_another_language() {
+        let _language = ensemblr_lang::serial();
         let report_in = |language| {
             ensemblr_lang::set(language);
             let mut model = CutoverModel::default();

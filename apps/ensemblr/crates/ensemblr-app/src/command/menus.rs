@@ -592,6 +592,7 @@ mod tests {
 
     #[gpui::test]
     fn the_bar_records_the_language_it_was_set_in(cx: &mut gpui::TestAppContext) {
+        let _language = ensemblr_lang::serial();
         ensemblr_lang::set(ensemblr_lang::Language::German);
         cx.update(|cx| {
             set_menu_bar(false, cx);
@@ -600,7 +601,6 @@ mod tests {
                 ensemblr_lang::Language::German
             );
         });
-        ensemblr_lang::set(ensemblr_lang::Language::English);
     }
 
     #[test]

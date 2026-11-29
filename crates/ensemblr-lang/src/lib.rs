@@ -25,7 +25,7 @@ pub use catalogue::{Arg, Catalogue};
 pub use format::{
     TARGET_MARKER, decimal, decimal_in, join_sentences, join_sentences_in, split_at_target,
 };
-pub use language::{Choice, Language, current, set, system};
+pub use language::{Choice, Language, Serial, current, serial, set, system};
 pub use msg::Msg;
 
 /// Builds the calling crate's catalogue in from `locales/<language>/<file>.ftl`

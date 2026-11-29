@@ -208,7 +208,7 @@ impl CreateFrom {
         let language = ensemblr_ui::language::observe_in(window, cx, |this, window, cx| {
             let tab = this.tab;
             this.search.update(cx, |search, cx| {
-                search.set_placeholder(words::search(tab), window, cx)
+                search.set_placeholder(words::search(tab), window, cx);
             });
         });
         // The issues and which Workspace has which branch follow the app.

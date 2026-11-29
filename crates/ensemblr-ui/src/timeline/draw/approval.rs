@@ -42,11 +42,12 @@ pub(super) fn approval(column: &Column, id: &Id, approval: &Approval, cx: &App) 
             word,
             sentence,
             trigger,
+            sentence_after,
             lasting,
         } => resolved(
             id,
             (*outcome, word, sentence),
-            trigger.as_ref(),
+            (trigger.as_ref(), sentence_after.as_ref()),
             lasting.as_ref(),
             cx,
         ),
@@ -297,15 +298,18 @@ fn quoted(trigger: SharedString, cx: &App) -> AnyElement {
 }
 
 /// A request that ended, as one quiet line: the shield, the outcome word in
-/// ink, why it asked, and what made it ask in mono; what a lasting allow
-/// covers goes under it.
+/// ink, why it asked, what made it ask in mono and the words that follow it;
+/// what a lasting allow covers goes under it.
+///
+/// `around` is the trigger and the words after it.
 fn resolved(
     id: &Id,
     (outcome, word, sentence): (ApprovalOutcome, &SharedString, &SharedString),
-    trigger: Option<&SharedString>,
+    around: (Option<&SharedString>, Option<&SharedString>),
     lasting: Option<&SharedString>,
     cx: &App,
 ) -> AnyElement {
+    let (trigger, after) = around;
     let key = id.key.clone();
     v_flex()
         .debug_selector(move || format!("permission-line-{key}"))
@@ -326,8 +330,16 @@ fn resolved(
                     cx,
                 ))
                 .child(frame::strong(word.clone(), cx))
-                .child(div().min_w_0().truncate().child(sentence.clone()))
-                .children(trigger.map(|trigger| frame::mono(trigger.clone(), cx).flex_1())),
+                .children(
+                    (!sentence.trim().is_empty())
+                        .then(|| div().min_w_0().truncate().child(sentence.trim().to_owned())),
+                )
+                .children(trigger.map(|trigger| frame::mono(trigger.clone(), cx).flex_1()))
+                .children(
+                    after
+                        .filter(|after| !after.trim().is_empty())
+                        .map(|after| div().min_w_0().truncate().child(after.trim().to_owned())),
+                ),
         )
         .children(lasting.map(|lasting| {
             div()

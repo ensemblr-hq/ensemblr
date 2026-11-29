@@ -243,6 +243,7 @@ mod tests {
 
     #[test]
     fn the_copied_version_report_stays_english_in_another_language() {
+        let _language = ensemblr_lang::serial();
         let english = version_report(Some("1.0"));
         ensemblr_lang::set(Language::German);
         assert_eq!(version_report(Some("1.0")), english);

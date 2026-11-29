@@ -119,6 +119,10 @@ pub(super) enum Provider {
     KdeGlobals,
     /// GNOME's `font-name` setting.
     GnomeSettings,
+    /// Cinnamon's `font-name` setting.
+    CinnamonSettings,
+    /// MATE's `font-name` setting.
+    MateSettings,
     /// Fontconfig's `sans-serif`.
     Fontconfig,
 }
@@ -136,18 +140,38 @@ pub(super) enum Provider {
 ///
 /// # Returns
 ///
-/// KDE asks `kdeglobals`; GNOME, Unity, Cinnamon, MATE and Budgie ask
-/// `gsettings`; anything else asks fontconfig only.
+/// KDE asks `kdeglobals`; Cinnamon and MATE ask their own `gsettings`
+/// schema; GNOME, Unity and Budgie ask GNOME's; anything else asks
+/// fontconfig only.
 #[cfg(any(target_os = "linux", test))]
 pub(super) fn providers_for(desktop: &str) -> Vec<Provider> {
     let names: Vec<String> = desktop.split(':').map(str::to_ascii_uppercase).collect();
     let on = |wanted: &[&str]| names.iter().any(|name| wanted.contains(&name.as_str()));
     if on(&["KDE"]) {
         vec![Provider::KdeGlobals, Provider::Fontconfig]
-    } else if on(&["GNOME", "UNITY", "X-CINNAMON", "CINNAMON", "MATE", "BUDGIE"]) {
+    } else if on(&["X-CINNAMON", "CINNAMON"]) {
+        vec![Provider::CinnamonSettings, Provider::Fontconfig]
+    } else if on(&["MATE"]) {
+        vec![Provider::MateSettings, Provider::Fontconfig]
+    } else if on(&["GNOME", "UNITY", "BUDGIE"]) {
         vec![Provider::GnomeSettings, Provider::Fontconfig]
     } else {
         vec![Provider::Fontconfig]
+    }
+}
+
+/// The `gsettings` schema whose `font-name` a provider reads.
+///
+/// # Returns
+///
+/// The schema, or `None` for a provider that isn't a `gsettings` one.
+#[cfg(any(target_os = "linux", test))]
+pub(super) const fn gsettings_schema(provider: Provider) -> Option<&'static str> {
+    match provider {
+        Provider::GnomeSettings => Some("org.gnome.desktop.interface"),
+        Provider::CinnamonSettings => Some("org.cinnamon.desktop.interface"),
+        Provider::MateSettings => Some("org.mate.interface"),
+        Provider::KdeGlobals | Provider::Fontconfig => None,
     }
 }
 
@@ -191,7 +215,7 @@ pub(super) fn desktop_family(_installed: impl Fn(&str) -> bool) -> Option<String
 mod linux {
     use std::path::PathBuf;
 
-    use super::{Provider, first_installed, providers_for};
+    use super::{Provider, first_installed, gsettings_schema, providers_for};
     use std::process::{Command, Stdio};
 
     /// Where `kdeglobals` is: `$XDG_CONFIG_HOME` or `~/.config`.
@@ -245,11 +269,11 @@ mod linux {
                 Provider::KdeGlobals => kdeglobals()
                     .and_then(|path| std::fs::read_to_string(path).ok())
                     .and_then(|ini| super::kde_general_font(&ini)),
-                Provider::GnomeSettings => output_of(
-                    "gsettings",
-                    &["get", "org.gnome.desktop.interface", "font-name"],
-                )
-                .and_then(|value| super::gsettings_font_name(&value)),
+                Provider::GnomeSettings | Provider::CinnamonSettings | Provider::MateSettings => {
+                    gsettings_schema(provider)
+                        .and_then(|schema| output_of("gsettings", &["get", schema, "font-name"]))
+                        .and_then(|value| super::gsettings_font_name(&value))
+                }
                 Provider::Fontconfig => {
                     output_of("fc-match", &["-f", "%{family[0]}", "sans-serif"])
                         .and_then(|value| super::fc_match_family(&value))
@@ -263,8 +287,8 @@ mod linux {
 #[cfg(test)]
 mod tests {
     use super::{
-        Provider, fc_match_family, first_installed, gsettings_font_name, kde_general_font,
-        providers_for,
+        Provider, fc_match_family, first_installed, gsettings_font_name, gsettings_schema,
+        kde_general_font, providers_for,
     };
 
     #[test]
@@ -328,11 +352,12 @@ mod tests {
 
     #[test]
     fn each_desktop_asks_its_own_provider_then_fontconfig() {
-        use Provider::{Fontconfig, GnomeSettings, KdeGlobals};
+        use Provider::{CinnamonSettings, Fontconfig, GnomeSettings, KdeGlobals, MateSettings};
         assert_eq!(providers_for("KDE"), [KdeGlobals, Fontconfig]);
         assert_eq!(providers_for("ubuntu:GNOME"), [GnomeSettings, Fontconfig]);
-        assert_eq!(providers_for("X-Cinnamon"), [GnomeSettings, Fontconfig]);
-        for desktop in ["Unity", "MATE", "Budgie:GNOME"] {
+        assert_eq!(providers_for("X-Cinnamon"), [CinnamonSettings, Fontconfig]);
+        assert_eq!(providers_for("MATE"), [MateSettings, Fontconfig]);
+        for desktop in ["Unity", "Budgie:GNOME"] {
             assert_eq!(
                 providers_for(desktop),
                 [GnomeSettings, Fontconfig],
@@ -351,6 +376,7 @@ mod tests {
             |provider| match provider {
                 Provider::KdeGlobals => Some("Noto Sans".to_owned()),
                 Provider::GnomeSettings => Some("Cantarell".to_owned()),
+                Provider::CinnamonSettings | Provider::MateSettings => Some("Wrong".to_owned()),
                 Provider::Fontconfig => Some("DejaVu Sans".to_owned()),
             },
             |_| true,
@@ -365,12 +391,45 @@ mod tests {
             &providers,
             |provider| match provider {
                 Provider::KdeGlobals => Some("Missing Sans".to_owned()),
-                Provider::GnomeSettings => Some("Cantarell".to_owned()),
+                Provider::GnomeSettings | Provider::CinnamonSettings | Provider::MateSettings => {
+                    Some("Cantarell".to_owned())
+                }
                 Provider::Fontconfig => Some("DejaVu Sans".to_owned()),
             },
             |family| family != "Missing Sans",
         );
         assert_eq!(family.as_deref(), Some("DejaVu Sans"));
         assert_eq!(first_installed(&providers, |_| None, |_| true), None);
+    }
+
+    #[test]
+    fn cinnamon_and_mate_read_their_own_schema_not_gnomes() {
+        assert_eq!(
+            gsettings_schema(Provider::CinnamonSettings),
+            Some("org.cinnamon.desktop.interface")
+        );
+        assert_eq!(
+            gsettings_schema(Provider::MateSettings),
+            Some("org.mate.interface")
+        );
+        assert_eq!(
+            gsettings_schema(Provider::GnomeSettings),
+            Some("org.gnome.desktop.interface")
+        );
+        assert_eq!(gsettings_schema(Provider::Fontconfig), None);
+    }
+
+    #[test]
+    fn a_desktop_that_names_inter_stops_the_search_there() {
+        let providers = providers_for("GNOME");
+        let family = first_installed(
+            &providers,
+            |provider| match provider {
+                Provider::GnomeSettings => Some("Inter".to_owned()),
+                _ => Some("DejaVu Sans".to_owned()),
+            },
+            |_| true,
+        );
+        assert_eq!(family.as_deref(), Some("Inter"));
     }
 }

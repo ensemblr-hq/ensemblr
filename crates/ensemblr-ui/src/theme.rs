@@ -436,9 +436,10 @@ pub fn use_desktop_ui_font(cx: &mut App) -> Option<SharedString> {
     }
     let names = cx.text_system().all_font_names();
     let Some(family) =
-        ui_font::desktop_family(|family| family != SANS && names.iter().any(|name| name == family))
+        ui_font::desktop_family(|family| family == SANS || names.iter().any(|name| name == family))
+            .filter(|family| family != SANS)
     else {
-        tracing::debug!("the desktop names no UI font installed here; using Inter");
+        tracing::debug!("the desktop names no UI font installed here, or names Inter; using Inter");
         return None;
     };
     let family = SharedString::from(family);

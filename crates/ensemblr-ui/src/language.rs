@@ -68,6 +68,10 @@ pub trait FollowsLanguage: Sized {
     /// called for every reading, so it must read its words then (a `Msg`, or a
     /// catalogue lookup made inside it), never hold a string read earlier. The input returned
     /// is the one given, so it chains like `InputState::placeholder`.
+    ///
+    /// The observer is not kept by the input: GPUI drops it at the first
+    /// language change after the input is released, so a closed picker
+    /// costs one idle closure until then.
     #[must_use]
     fn placeholder_following<T: Into<SharedString>>(
         self,

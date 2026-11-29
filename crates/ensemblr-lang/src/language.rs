@@ -2,7 +2,6 @@
 //! among them and the system's own.
 
 use std::sync::atomic::{AtomicU8, Ordering};
-#[cfg(test)]
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 /// A language the UI ships in.
@@ -246,16 +245,34 @@ pub fn set(language: Language) -> bool {
     changed
 }
 
+/// What [`serial`] returns: while it lives, no other test holding one runs,
+/// and when it drops the language on screen is English again.
+#[must_use = "the language is held only while the guard lives"]
+#[derive(Debug)]
+pub struct Serial {
+    _held: MutexGuard<'static, ()>,
+}
+
+impl Drop for Serial {
+    /// Puts English back on screen, before the lock is released.
+    fn drop(&mut self) {
+        set(Language::English);
+    }
+}
+
 /// Holds the language on screen for one test, which the threads of a
-/// single-process test run would otherwise change under each other.
+/// single-process test run would otherwise change under each other. For
+/// tests only: every test that calls [`set`] holds it for its whole body.
 ///
 /// # Returns
 ///
-/// A guard; the next test that asks waits until it is dropped.
-#[cfg(test)]
-pub(crate) fn serial() -> MutexGuard<'static, ()> {
+/// A guard; the next test that asks waits until it is dropped, and the
+/// language on screen is English again by then.
+pub fn serial() -> Serial {
     static HELD: Mutex<()> = Mutex::new(());
-    HELD.lock().unwrap_or_else(PoisonError::into_inner)
+    Serial {
+        _held: HELD.lock().unwrap_or_else(PoisonError::into_inner),
+    }
 }
 
 #[cfg(test)]

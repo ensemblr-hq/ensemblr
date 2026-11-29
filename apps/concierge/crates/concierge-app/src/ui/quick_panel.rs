@@ -192,7 +192,7 @@ impl QuickPanel {
             ensemblr_ui::language::observe_in(window, cx, |this, window, cx| {
                 let text = ask_anything(this.harness);
                 this.composer.update(cx, |composer, cx| {
-                    composer.set_placeholder(text, window, cx)
+                    composer.set_placeholder(text, window, cx);
                 });
             }),
             cx.observe_in(&state, window, |this, _, window, cx| {

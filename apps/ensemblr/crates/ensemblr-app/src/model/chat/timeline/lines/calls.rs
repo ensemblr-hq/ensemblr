@@ -220,6 +220,7 @@ pub(crate) fn said(tool: &str, input: &Value, root: Option<&Path>) -> Said {
 fn base(tool: &str, input: &Value, root: Option<&Path>) -> Said {
     let (kind, verb, target) = words(tool, input);
     let (target, target_full, file) = match target {
+        Target::Path { path, .. } if path.is_empty() => (None, None, None),
         Target::Path { path, range } => {
             let shown = shorten(&path, root);
             let file = Some(PathBuf::from(&path));
@@ -239,7 +240,11 @@ fn base(tool: &str, input: &Value, root: Option<&Path>) -> Said {
         (ToolKind::Web, None) => CallInput::Url(target.clone().unwrap_or_default().into()),
         _ => CallInput::Json(pretty(input).into()),
     };
-    let (verb, verb_after) = cut_line(&verb, target.is_some());
+    let (verb, verb_after) = if target.is_none() && verb.contains(TARGET_MARKER) {
+        (tool.to_owned(), None)
+    } else {
+        cut_line(&verb, target.is_some())
+    };
     let mut call = ToolCall::new(kind, verb);
     call.verb_after = verb_after.map(Into::into);
     call.target = target.map(Into::into);
@@ -256,7 +261,8 @@ fn base(tool: &str, input: &Value, root: Option<&Path>) -> Said {
 /// them from the target and nothing follows, which is how the line has
 /// always been drawn ("Read", then the target). Without a target the marker
 /// goes and what is left is the whole line; a message with no marker (a
-/// tool's own name) is the verb as it stands.
+/// tool's own name) is the verb as it stands. A known tool's line with no
+/// target never gets here: [`said`] shows the tool's own name instead.
 fn cut_line(line: &str, has_target: bool) -> (String, Option<String>) {
     match (has_target, split_at_target(line)) {
         (true, Some((before, after))) if after.is_empty() && before.ends_with(' ') => {

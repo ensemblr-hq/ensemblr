@@ -260,7 +260,9 @@ impl TaskView {
             InputState::new(window, cx).placeholder_following(window, cx, || INVITE_PLACEHOLDER)
         });
         let subscriptions = vec![
-            ensemblr_ui::language::observe_in(window, cx, |this, _, cx| this.redraw_history(cx)),
+            ensemblr_ui::language::observe_in(window, cx, |this, _, cx| {
+                this.redraw_for_language(cx)
+            }),
             // A new address makes the last refusal stale, and Enter invites.
             cx.subscribe_in(&invite, window, {
                 let model = model.clone();
@@ -453,6 +455,14 @@ impl TaskView {
     /// image read shows changes its row's height.
     fn redraw_history(&mut self, cx: &mut Context<'_, Self>) {
         self.lay_out_again(cx);
+        cx.notify();
+    }
+
+    /// Lays the rows out and draws them after a language change. It keeps
+    /// the previous layout key, so the changed language epoch is what
+    /// resets every row's measured height.
+    fn redraw_for_language(&mut self, cx: &mut Context<'_, Self>) {
+        self.lay_out(cx);
         cx.notify();
     }
 

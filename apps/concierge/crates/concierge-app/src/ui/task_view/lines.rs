@@ -227,6 +227,7 @@ fn resolved(line: &PermissionLine) -> Approval {
         word: word.into(),
         sentence: line.sentence.clone().into(),
         trigger: line.trigger.clone().map(Into::into),
+        sentence_after: None,
         lasting: (line.resolution == Resolution::AllowedForTask)
             .then(|| line.outcome.clone().into()),
     }
