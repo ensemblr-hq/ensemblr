@@ -39,7 +39,8 @@ fn world(deadline: Duration) -> World {
     let staged = staging.join("staged");
     fs::write(&staged, "new").expect("staged");
     let layout = Layout::new(&staging, &install).expect("layout");
-    let marker = Marker::new("0.3.1", &staged).expect("marker");
+    let mut marker = Marker::new("0.3.1", &staged).expect("marker");
+    marker.old_ino = Some(marker::inode(&install).expect("old inode"));
     marker::arm(&layout.marker(), &marker).expect("armed");
     let args = WatchdogArgs {
         staging,
@@ -103,12 +104,50 @@ fn watchdog_paths_round_trip_without_utf8_and_must_be_absolute() {
         WatchdogArgs::parse(args.to_args()),
         Err(WatchdogError::Args(_))
     ));
+    assert!(matches!(
+        spawn(Path::new("relative-watchdog"), &[] as &[OsString], &args),
+        Err(WatchdogError::InvalidProgram)
+    ));
+}
+
+#[test]
+fn the_watchdog_program_must_come_from_the_original_install() {
+    let world = world(MINUTE);
+    let outside = &world.marker.incoming;
+    assert!(matches!(
+        original_program(outside, &world.args),
+        Err(WatchdogError::InvalidProgram)
+    ));
+    #[cfg(target_os = "linux")]
+    let program = world.args.install_path.clone();
+    #[cfg(target_os = "macos")]
+    let program = {
+        fs::remove_file(&world.args.install_path).expect("replace fixture with bundle");
+        let bin = world.args.install_path.join("Contents/MacOS");
+        fs::create_dir_all(&bin).expect("bundle layout");
+        let program = bin.join("ensemblr-daemon");
+        fs::write(&program, "original daemon").expect("bundle executable");
+        program
+    };
     assert_eq!(
-        spawn(Path::new("relative-watchdog"), &[] as &[OsString], &args)
-            .expect_err("relative program")
-            .kind(),
-        io::ErrorKind::InvalidInput
+        original_program(&program, &world.args).expect("original"),
+        fs::canonicalize(program).expect("path")
     );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn systemd_rejects_native_paths_that_a_direct_child_can_use() {
+    use std::os::unix::ffi::OsStringExt as _;
+
+    let mut args = world(MINUTE).args;
+    args.staging.push(OsString::from_vec(vec![0xff]));
+    let leading: [&str; 0] = [];
+    assert!(matches!(
+        systemd_route(&args.install_path, &leading, &args, true),
+        Err(WatchdogError::NonUtf8SystemdArgument)
+    ));
+    assert!(!systemd_route(&args.install_path, &leading, &args, false).expect("direct route"));
 }
 
 #[test]
@@ -167,6 +206,20 @@ fn a_marker_still_armed_at_the_deadline_rolls_back_and_restarts() {
             .is_none()
     );
     assert!(witness.exists());
+}
+
+#[test]
+fn the_watchdog_restarts_the_original_even_if_it_cannot_record_history() {
+    let mut world = world(MINUTE);
+    world.commit();
+    world.args.restart = vec!["true".into()];
+    fs::create_dir(world.layout.rolled_back_file()).expect("history unavailable");
+    assert_eq!(
+        watch_idle(&world.args).expect("restored"),
+        Outcome::RolledBack { restarted: true }
+    );
+    assert_eq!(text(world.layout.install_path()), "old");
+    assert!(world.layout.marker().exists());
 }
 
 #[test]

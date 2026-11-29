@@ -53,6 +53,10 @@ impl Updater {
     /// and [`UpdateError::BadInstallPath`] when the install path has no file
     /// name.
     pub fn new(config: Config) -> Result<Self, UpdateError> {
+        let config = Config {
+            install_path: resolve_install_path(&config.install_path)?,
+            ..config
+        };
         let current = version::parse(&config.current_version)?;
         let client = Client::new(&config.source);
         let layout = Layout::new(&config.staging_dir, &config.install_path)
@@ -180,7 +184,7 @@ impl Updater {
     /// macOS the bundle against the requirement and the release), and arms the
     /// marker. Nothing is swapped yet.
     ///
-    /// Start a watchdog from a stable backup executable with
+    /// Start a watchdog from the original installed copy with
     /// [`PendingInstall::watchdog_args`], then call [`PendingInstall::commit`].
     /// If spawn fails, call [`PendingInstall::abort`]. The watchdog runs
     /// `restart` after rollback, with the program first.
@@ -196,10 +200,12 @@ impl Updater {
         staged: &Staged,
         restart: Vec<OsString>,
     ) -> Result<PendingInstall, UpdateError> {
-        self.preflight()?;
         let lock = self.layout.lock()?;
         self.require_unreserved(&lock)?;
-        let marker = self.verify_candidate(staged, &lock)?;
+        marker::clear(&self.layout.deferred_file())?;
+        self.preflight()?;
+        let mut marker = self.verify_candidate(staged, &lock)?;
+        marker.old_ino = Some(marker::inode(self.layout.install_path())?);
         marker::sync_parent(&self.layout.marker())?;
         swap::remove_any(&self.layout.backup())?;
         for folder in [self.layout.backup(), self.layout.failed()] {
@@ -214,6 +220,7 @@ impl Updater {
             deadline: DEFAULT_DEADLINE,
             restart,
         };
+        marker.armed_at = marker::now_secs();
         marker::arm(&self.layout.marker(), &marker)?;
         Ok(PendingInstall::new(self.layout.clone(), marker, watchdog))
     }
@@ -290,7 +297,7 @@ impl Updater {
         };
         let age = now.saturating_sub(marker.armed_at);
         let stale = age > DEFAULT_DEADLINE.as_secs() + IN_FLIGHT_GRACE_SECS;
-        if !stale {
+        if !stale || crate::watchdog::acknowledged(&self.layout, &marker.id)? {
             return Ok(Recovery::InFlight);
         }
         #[cfg(feature = "daemon")]
@@ -322,6 +329,11 @@ impl Updater {
     /// Cleans the staging area under `lock` only when no transaction owns it.
     fn discard_unreserved(&self, lock: &LockGuard) -> Result<(), UpdateError> {
         if marker::read(&self.layout.marker())?.is_none() {
+            match self.layout.try_download_lock() {
+                Ok(_download) => swap::remove_any(&self.layout.download_dir())?,
+                Err(fs::TryLockError::WouldBlock) => {}
+                Err(fs::TryLockError::Error(error)) => return Err(error.into()),
+            }
             self.clear_staging(lock)?;
         }
         Ok(())
@@ -339,7 +351,6 @@ impl Updater {
     fn clear_staging(&self, _lock: &LockGuard) -> Result<(), UpdateError> {
         marker::sync_parent(&self.layout.marker())?;
         for path in [
-            self.layout.download_dir(),
             self.layout.unpacked_dir(),
             self.layout.ready_dir(),
             self.layout.staged_file(),
@@ -380,4 +391,32 @@ impl Updater {
         feed.check_asset(&self.config.source, self.config.app, self.config.target)?;
         Ok(feed)
     }
+}
+
+/// Resolves the install target, including a symlinked AppImage. An absent
+/// copy can still be recovered if its parent exists.
+fn resolve_install_path(path: &std::path::Path) -> Result<std::path::PathBuf, UpdateError> {
+    let mut path = std::path::absolute(path)?;
+    for _ in 0..40 {
+        let name = path.file_name().ok_or(UpdateError::BadInstallPath)?;
+        match fs::canonicalize(&path) {
+            Ok(resolved) => return Ok(resolved),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+            Err(error) => return Err(error.into()),
+        }
+        let parent = fs::canonicalize(path.parent().ok_or(UpdateError::BadInstallPath)?)?;
+        match fs::read_link(&path) {
+            Ok(target) => path = parent.join(target),
+            Err(error)
+                if matches!(
+                    error.kind(),
+                    io::ErrorKind::InvalidInput | io::ErrorKind::NotFound
+                ) =>
+            {
+                return Ok(parent.join(name));
+            }
+            Err(error) => return Err(error.into()),
+        }
+    }
+    Err(UpdateError::BadInstallPath)
 }

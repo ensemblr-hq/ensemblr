@@ -2,7 +2,7 @@
 //! one to clear the marker and swaps the old copy back if it doesn't
 //! (ADR 0220).
 //!
-//! The daemon starts it from a stable backup executable through a hidden
+//! The daemon starts it from the original installed copy through a hidden
 //! subcommand, after arming the transaction and before committing it. The
 //! watchdog acknowledges the matching marker before the commit can proceed.
 
@@ -47,6 +47,13 @@ pub struct WatchdogArgs {
 /// What a watchdog fails with.
 #[derive(Debug, thiserror::Error)]
 pub enum WatchdogError {
+    /// The program is outside the original install or the paths are relative.
+    #[error("watchdog requires absolute paths and a program from the original install")]
+    InvalidProgram,
+    /// systemd cannot carry a non-UTF-8 argument in its D-Bus request.
+    #[cfg(target_os = "linux")]
+    #[error("systemd cannot start a watchdog with non-UTF-8 paths or arguments")]
+    NonUtf8SystemdArgument,
     /// The arguments aren't the ones [`WatchdogArgs::to_args`] writes.
     #[error("bad watchdog arguments: {0}")]
     Args(String),
@@ -289,10 +296,9 @@ pub fn restarted(outcome: Outcome, restart: &[OsString]) -> Outcome {
 /// Starts the watchdog as a process of its own, so that it outlives the
 /// daemon that starts it: `program` is the binary to run, `leading` the
 /// arguments that reach the hidden subcommand, and `args` what follows it.
-/// Use an absolute path to a stable backup copy outside the transaction's
-/// swap slots. On Linux pass the backup AppImage file, outside the old
-/// daemon's FUSE mount. On macOS pass the backup bundle's daemon binary.
-/// Keep this copy for the lifetime of the watchdog.
+/// Start it before commit from the original install: the `$APPIMAGE` file
+/// on Linux, or the installed bundle's daemon binary on macOS. The exchange
+/// preserves the open executable inode. The AppImage gets its own FUSE mount.
 ///
 /// On Linux the process starts in a transient systemd user unit, so that
 /// restarting the daemon's own unit doesn't kill it with the rest of the
@@ -310,16 +316,11 @@ pub fn spawn<S: AsRef<OsStr>>(
     program: &Path,
     leading: &[S],
     args: &WatchdogArgs,
-) -> io::Result<()> {
-    if !program.is_absolute() || !args.staging.is_absolute() || !args.install_path.is_absolute() {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidInput,
-            "watchdog paths must be absolute",
-        ));
-    }
+) -> Result<(), WatchdogError> {
+    let program = original_program(program, args)?;
     #[cfg(target_os = "linux")]
-    {
-        let started = systemd_run_command(program, leading, args)
+    if systemd_route(&program, leading, args, under_systemd())? {
+        let started = systemd_run_command(&program, leading, args)
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::piped())
@@ -333,12 +334,60 @@ pub fn spawn<S: AsRef<OsStr>>(
                 };
                 return Err(io::Error::other(format!(
                     "systemd-run couldn't start the watchdog: {reason}"
-                )));
+                ))
+                .into());
             }
             Ok(_) | Err(_) => {}
         }
     }
-    spawn_direct(program, leading, args)
+    Ok(spawn_direct(&program, leading, args)?)
+}
+
+/// Resolves `program` and checks it belongs to the original installed copy.
+fn original_program(program: &Path, args: &WatchdogArgs) -> Result<PathBuf, WatchdogError> {
+    if !program.is_absolute() || !args.staging.is_absolute() || !args.install_path.is_absolute() {
+        return Err(WatchdogError::InvalidProgram);
+    }
+    let program = fs::canonicalize(program)?;
+    let install = fs::canonicalize(&args.install_path)?;
+    #[cfg(target_os = "linux")]
+    let valid = program == install;
+    #[cfg(target_os = "macos")]
+    let valid = program.parent() == Some(install.join("Contents/MacOS").as_path());
+    if !valid || !program.is_file() {
+        return Err(WatchdogError::InvalidProgram);
+    }
+    Ok(program)
+}
+
+/// Chooses systemd when it can represent all arguments. Under systemd a
+/// direct child would share the daemon's cgroup, so surface the error instead.
+#[cfg(target_os = "linux")]
+fn systemd_route<S: AsRef<OsStr>>(
+    program: &Path,
+    leading: &[S],
+    args: &WatchdogArgs,
+    required: bool,
+) -> Result<bool, WatchdogError> {
+    match systemd_arguments(program, leading, args) {
+        Ok(()) => Ok(true),
+        Err(error) if required => Err(error),
+        Err(_) => Ok(false),
+    }
+}
+
+/// Checks that systemd can pass the program and arguments over D-Bus.
+#[cfg(target_os = "linux")]
+fn systemd_arguments<S: AsRef<OsStr>>(
+    program: &Path,
+    leading: &[S],
+    args: &WatchdogArgs,
+) -> Result<(), WatchdogError> {
+    let utf8 = program.to_str().is_some()
+        && leading.iter().all(|arg| arg.as_ref().to_str().is_some())
+        && args.to_args().iter().all(|arg| arg.to_str().is_some());
+    utf8.then_some(())
+        .ok_or(WatchdogError::NonUtf8SystemdArgument)
 }
 
 /// Whether this process runs as a systemd unit, which sets `INVOCATION_ID`.

@@ -29,6 +29,8 @@ pub enum Outcome {
         /// Whether the restart command ran and succeeded.
         restarted: bool,
     },
+    /// Recovery found the old copy already restored and retried its history.
+    AlreadyRestored,
     /// The swap was armed but never happened: nothing was replaced, and the
     /// marker is cleared.
     Aborted,
@@ -79,8 +81,8 @@ pub(crate) fn confirm_locked(
 ///
 /// - the new copy is at the install path: rolls back;
 /// - the install path is empty: puts the old copy there;
-/// - another copy: finishes an interrupted rollback, restores a verified
-///   backup, or clears an uncommitted marker.
+/// - the original copy: finishes an interrupted rollback or clears an armed marker;
+/// - an unrelated copy: clears the marker and leaves the copy in place.
 ///
 /// # Errors
 ///
@@ -91,11 +93,9 @@ pub(crate) fn settle(
     lock: &LockGuard,
 ) -> Result<Outcome, UpdateError> {
     let current = layout.install_path();
-    match marker::identity(current) {
-        Ok(identity) if identity == (marker.new_dev, marker.new_ino) => {
-            roll_back(layout, marker, lock)
-        }
-        Ok(_) => settle_other_copy(layout, marker, lock),
+    match marker::inode(current) {
+        Ok(ino) if ino == marker.new_ino => roll_back(layout, marker, lock),
+        Ok(ino) => settle_other_copy(layout, marker, ino),
         Err(error) if error.kind() == io::ErrorKind::NotFound => roll_back(layout, marker, lock),
         Err(source) => Err(SwapError::Aside {
             path: current.to_owned(),
@@ -109,31 +109,40 @@ pub(crate) fn settle(
 fn settle_other_copy(
     layout: &Layout,
     marker: &Marker,
-    lock: &LockGuard,
+    installed: u64,
 ) -> Result<Outcome, UpdateError> {
     let backup = layout.backup();
     let failed = layout.failed();
+    let original = marker.old_ino == Some(installed);
     let displaced = if marker.is_new_copy(&backup) {
         Some(backup.as_path())
-    } else if marker.is_new_copy(&marker.incoming) && was_rolled_back(layout, &marker.version)? {
+    } else if marker.restoring_empty && marker.is_new_copy(&marker.incoming) {
         Some(marker.incoming.as_path())
     } else {
         None
     };
-    if let Some(displaced) = displaced {
-        fs::rename(displaced, &failed)?;
-    }
-    if displaced.is_some() || marker.is_new_copy(&failed) {
+    if original && (displaced.is_some() || marker.is_new_copy(&failed) || marker.restoring_empty) {
         swap::sync_exchange(layout.install_path(), &marker.incoming, &backup)?;
-        marker::sync_parent(&failed)?;
-        marker::clear(&layout.marker())?;
-        return Ok(Outcome::RolledBack { restarted: false });
+        finish_rollback(layout, marker, displaced);
+        return Ok(Outcome::AlreadyRestored);
     }
-    if backup.exists() {
-        return roll_back(layout, marker, lock);
+    if original && marker.is_new_copy(&marker.incoming) && !backup.exists() {
+        marker::clear(&layout.marker())?;
+        return Ok(Outcome::Aborted);
     }
     marker::clear(&layout.marker())?;
-    Ok(Outcome::Aborted)
+    Ok(Outcome::Superseded)
+}
+
+/// Moves the failed candidate from `source` to its holding path.
+fn move_failed(source: &std::path::Path, failed: &std::path::Path) -> io::Result<()> {
+    if let Some(parent) = failed.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    swap::remove_any(failed)?;
+    fs::rename(source, failed)?;
+    marker::sync_parent(source)?;
+    marker::sync_parent(failed)
 }
 
 /// Puts the old copy back at the install path, moves the new one to the failed
@@ -145,17 +154,57 @@ fn settle_other_copy(
 /// errors otherwise.
 fn roll_back(layout: &Layout, marker: &Marker, _lock: &LockGuard) -> Result<Outcome, UpdateError> {
     let old = old_copy(layout, marker).ok_or(SwapError::NoOldCopy)?;
-    let failed = layout.failed();
-    if let Some(folder) = failed.parent() {
-        fs::create_dir_all(folder).map_err(|source| SwapError::Aside {
-            path: failed.clone(),
-            source,
-        })?;
+    let old = if old == marker.incoming {
+        let backup = layout.backup();
+        if let Some(parent) = backup.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        fs::rename(&old, &backup)?;
+        marker::sync_parent(&old)?;
+        marker::sync_parent(&backup)?;
+        backup
+    } else {
+        old
+    };
+    if !layout.install_path().exists() {
+        record_empty_restore(layout, marker);
     }
-    record_rolled_back(layout, &marker.version)?;
-    swap::replace(layout.install_path(), &old, &failed)?;
-    marker::clear(&layout.marker())?;
+    swap::restore(layout.install_path(), &old)?;
+    let displaced = [&old, &marker.incoming]
+        .into_iter()
+        .find(|path| marker.is_new_copy(path));
+    finish_rollback(layout, marker, displaced.map(PathBuf::as_path));
     Ok(Outcome::RolledBack { restarted: false })
+}
+
+/// Leaves recovery evidence before a restore into an empty path. If the
+/// marker cannot be rewritten, restoring the app still takes priority.
+fn record_empty_restore(layout: &Layout, marker: &Marker) {
+    let restoring = Marker {
+        restoring_empty: true,
+        ..marker.clone()
+    };
+    if let Err(error) = marker::arm(&layout.marker(), &restoring) {
+        tracing::warn!(%error, "couldn't record the empty install recovery phase");
+    }
+}
+
+/// Makes any displaced candidate and history durable, then clears the marker.
+/// The restored app can restart if these bookkeeping steps fail.
+fn finish_rollback(layout: &Layout, marker: &Marker, displaced: Option<&std::path::Path>) {
+    let failed = layout.failed();
+    let saved = (|| {
+        if let Some(path) = displaced {
+            move_failed(path, &failed)?;
+        } else if marker.is_new_copy(&failed) {
+            marker::sync_parent(&failed)?;
+        }
+        record_rolled_back(layout, &marker.version)?;
+        marker::clear(&layout.marker())
+    })();
+    if let Err(error) = saved {
+        tracing::warn!(%error, version = %marker.version, "couldn't finish recording rollback");
+    }
 }
 
 /// Deletes the backup, which a confirmed install no longer needs.
@@ -168,9 +217,13 @@ fn drop_backup(layout: &Layout, _lock: &LockGuard) {
 /// Reads the rollback history, returning an empty set for a first install.
 fn rollback_history(layout: &Layout) -> io::Result<BTreeSet<String>> {
     match fs::read(layout.rolled_back_file()) {
-        Ok(bytes) => match serde_json::from_slice(&bytes).map_err(io::Error::other)? {
-            RollbackHistory::Versions(versions) => Ok(versions),
-            RollbackHistory::Legacy { version } => Ok(BTreeSet::from([version])),
+        Ok(bytes) => match serde_json::from_slice(&bytes) {
+            Ok(RollbackHistory::Versions(versions)) => Ok(versions),
+            Ok(RollbackHistory::Legacy { version }) => Ok(BTreeSet::from([version])),
+            Err(error) => {
+                tracing::warn!(%error, "ignoring malformed rollback history");
+                Ok(BTreeSet::new())
+            }
         },
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(BTreeSet::new()),
         Err(error) => Err(error),
@@ -202,15 +255,18 @@ pub fn run_restart(command: &[OsString]) -> bool {
 /// Where the old copy is: in the backup, or, when the swap stopped after its
 /// exchange, where the new copy was staged.
 fn old_copy(layout: &Layout, marker: &Marker) -> Option<PathBuf> {
-    let backup = layout.backup();
-    if backup.symlink_metadata().is_ok() && !marker.is_new_copy(&backup) {
-        return Some(backup);
-    }
-    let staged = &marker.incoming;
-    (staged.symlink_metadata().is_ok() && !marker.is_new_copy(staged)).then(|| staged.clone())
+    [layout.backup(), marker.incoming.clone()]
+        .into_iter()
+        .find(|path| {
+            marker::inode(path).is_ok_and(|ino| {
+                marker
+                    .old_ino
+                    .map_or(ino != marker.new_ino, |old| old == ino)
+            })
+        })
 }
 
-/// Persists the decision to roll back `version` before moving either copy.
+/// Persists the failure of `version` after restoring the original copy.
 fn record_rolled_back(layout: &Layout, version: &str) -> io::Result<()> {
     let mut history = rollback_history(layout)?;
     history.insert(version.to_owned());
@@ -233,7 +289,8 @@ mod tests {
         let staged = staging.join("staged");
         fs::write(&staged, "new").expect("staged");
         let layout = Layout::new(&staging, &install).expect("layout");
-        let marker = Marker::new("0.3.1", &staged).expect("marker");
+        let mut marker = Marker::new("0.3.1", &staged).expect("marker");
+        marker.old_ino = Some(marker::inode(&install).expect("old inode"));
         marker::arm(&layout.marker(), &marker).expect("armed");
         (folder, layout, marker)
     }
@@ -310,11 +367,10 @@ mod tests {
         let (_folder, layout, marker) = armed();
         commit(&layout, &marker);
         fs::create_dir_all(layout.failed().parent().expect("parent")).expect("failed folder");
-        record_rolled_back(&layout, &marker.version).expect("rollback decision");
         swap::exchange(layout.install_path(), &layout.backup()).expect("rollback exchange");
         assert_eq!(
             settled(&layout, &marker).expect("settled"),
-            Outcome::RolledBack { restarted: false }
+            Outcome::AlreadyRestored
         );
         assert_eq!(text(layout.install_path()), "old");
         assert!(was_rolled_back(&layout, &marker.version).expect("history"));
@@ -339,10 +395,36 @@ mod tests {
         let (_folder, layout, marker) = armed();
         commit(&layout, &marker);
         fs::create_dir(layout.rolled_back_file()).expect("block history writes");
-        assert!(matches!(settled(&layout, &marker), Err(UpdateError::Io(_))));
-        assert_eq!(text(layout.install_path()), "new");
-        assert_eq!(text(&layout.backup()), "old");
-        assert_eq!(marker::read(&layout.marker()).expect("read"), Some(marker));
+        assert_eq!(
+            settled(&layout, &marker).expect("restored"),
+            Outcome::RolledBack { restarted: false }
+        );
+        assert_eq!(text(layout.install_path()), "old");
+        assert_eq!(text(&layout.failed()), "new");
+        assert_eq!(
+            marker::read(&layout.marker()).expect("read"),
+            Some(marker.clone())
+        );
+        fs::remove_dir(layout.rolled_back_file()).expect("allow history");
+        assert_eq!(
+            settled(&layout, &marker).expect("history recorded"),
+            Outcome::AlreadyRestored
+        );
+        assert!(was_rolled_back(&layout, &marker.version).expect("history"));
+        assert!(!layout.marker().exists());
+    }
+
+    #[test]
+    fn malformed_history_is_replaced_at_the_next_rollback() {
+        let (_folder, layout, marker) = armed();
+        fs::write(layout.rolled_back_file(), "{").expect("malformed history");
+        assert!(!was_rolled_back(&layout, &marker.version).expect("readable"));
+        commit(&layout, &marker);
+        assert_eq!(
+            settled(&layout, &marker).expect("restored"),
+            Outcome::RolledBack { restarted: false }
+        );
+        assert!(was_rolled_back(&layout, &marker.version).expect("history"));
     }
 
     #[test]
@@ -364,7 +446,42 @@ mod tests {
         let outcome = settled(&layout, &marker).expect("settled");
         assert_eq!(outcome, Outcome::RolledBack { restarted: false });
         assert_eq!(text(layout.install_path()), "old");
-        assert_eq!(text(&marker.incoming), "new");
+        assert_eq!(text(&layout.failed()), "new");
+    }
+
+    #[test]
+    fn recovery_records_an_empty_path_restore_interrupted_before_history() {
+        let (_folder, layout, marker) = armed();
+        let backup = layout.backup();
+        fs::create_dir_all(backup.parent().expect("backup parent")).expect("backup");
+        fs::rename(layout.install_path(), &backup).expect("old copy moved aside");
+        record_empty_restore(&layout, &marker);
+        swap::restore(layout.install_path(), &backup).expect("old copy restored");
+        let marker = marker::read(&layout.marker())
+            .expect("read")
+            .expect("armed");
+        assert_eq!(
+            settled(&layout, &marker).expect("history written"),
+            Outcome::AlreadyRestored
+        );
+        assert_eq!(text(layout.install_path()), "old");
+        assert!(was_rolled_back(&layout, &marker.version).expect("history"));
+    }
+
+    #[test]
+    fn an_unavailable_failed_slot_cannot_undo_the_restore() {
+        let (_folder, layout, marker) = armed();
+        commit(&layout, &marker);
+        let failed = layout.failed();
+        let parent = failed.parent().expect("failed parent");
+        fs::write(parent, "folder unavailable").expect("block failed slot");
+        assert_eq!(
+            settled(&layout, &marker).expect("restored"),
+            Outcome::RolledBack { restarted: false }
+        );
+        assert_eq!(text(layout.install_path()), "old");
+        assert_eq!(text(&layout.backup()), "new");
+        assert!(layout.marker().exists());
     }
 
     #[test]

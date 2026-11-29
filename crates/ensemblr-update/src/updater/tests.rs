@@ -159,7 +159,7 @@ impl Rig {
                 entries
                     .flatten()
                     .map(|entry| entry.file_name().to_string_lossy().into_owned())
-                    .filter(|name| name != "update.lock")
+                    .filter(|name| !matches!(name.as_str(), "update.lock" | "download.lock"))
                     .collect()
             })
             .unwrap_or_default();
@@ -901,12 +901,129 @@ fn quit_records_a_request_for_the_next_daemon_without_swapping() {
 }
 
 #[test]
+fn a_matching_live_watchdog_keeps_an_old_marker_in_flight() {
+    let rig = Rig::new("0.2.6");
+    let pending = rig
+        .updater
+        .begin_install(&rig.staged(), Vec::new())
+        .expect("armed");
+    let liveness = acknowledge(&pending);
+    let _installed = pending.commit().expect("committed");
+    let marker = marker::read(&rig.updater.layout.marker())
+        .expect("read")
+        .expect("armed");
+    assert!(marker.armed_at > 0);
+    let started = rig.updater_at("0.3.0");
+    assert_eq!(
+        started
+            .recover_at(marker.armed_at + 1000)
+            .expect("watchdog alive"),
+        Recovery::InFlight
+    );
+    drop(liveness);
+    assert_eq!(
+        started
+            .recover_at(marker.armed_at + 1000)
+            .expect("watchdog gone"),
+        Recovery::Settled(Outcome::Confirmed)
+    );
+}
+
+#[test]
+fn a_symlink_to_an_appimage_survives_install_and_rollback() {
+    let mut rig = Rig::new("0.2.6");
+    let alias = rig.install_path();
+    let target = alias.with_extension("real");
+    fs::rename(&alias, &target).expect("original target");
+    symlink(&target, &alias).expect("AppImage link");
+    rig.updater = rig.updater_at("0.2.6");
+    rig.updater.preflight().expect("target is writable");
+    let installed = rig.installed(&rig.staged());
+    assert!(alias.symlink_metadata().expect("link").is_symlink());
+    assert_eq!(fs::read(&target).expect("updated target"), PAYLOAD);
+    installed.roll_back().expect("rolled back");
+    assert_eq!(text(&alias), "old");
+    assert!(alias.symlink_metadata().expect("link").is_symlink());
+}
+
+#[test]
+fn a_dangling_appimage_alias_chain_resolves_to_its_missing_install_target() {
+    let rig = Rig::new("0.2.6");
+    let alias = rig.install_path();
+    let intermediate = alias.with_extension("current");
+    let target = alias.with_extension("target");
+    fs::remove_file(&alias).expect("missing installed copy");
+    symlink(&target, &intermediate).expect("intermediate link");
+    symlink(&intermediate, &alias).expect("launch link");
+    let updater = rig.updater_at("0.2.6");
+    assert_eq!(
+        updater.layout.install_path(),
+        fs::canonicalize(rig.folder.path())
+            .expect("parent")
+            .join(target.file_name().expect("target leaf"))
+    );
+}
+
+#[test]
+fn a_second_download_cannot_delete_an_active_transfer() {
+    let rig = Rig::new("0.2.6");
+    let offered = rig.available();
+    let staged = rig
+        .updater
+        .download(&offered, &mut |step| {
+            if step == Step::Unpacking {
+                assert!(matches!(
+                    rig.updater.download(&offered, &mut keep_going),
+                    Err(UpdateError::DownloadPending)
+                ));
+            }
+            ControlFlow::Continue(())
+        })
+        .expect("first download still has its artifact");
+    assert_eq!(fs::read(staged.path).expect("artifact"), PAYLOAD);
+}
+
+#[test]
+fn a_leftover_download_is_removed_before_transfer_and_on_discard() {
+    let rig = Rig::new("0.2.6");
+    let leftover = rig.updater.layout.download_dir().join("interrupted");
+    fs::create_dir_all(&leftover).expect("interrupted transfer");
+    fs::write(leftover.join("artifact.part"), "partial").expect("partial artifact");
+    let staged = rig.staged();
+    assert_eq!(fs::read(staged.path).expect("verified artifact"), PAYLOAD);
+    assert!(!leftover.exists());
+    fs::create_dir_all(&leftover).expect("another interruption");
+    rig.updater.discard_staged().expect("discarded");
+    assert!(!leftover.exists());
+}
+
+#[test]
+fn a_deferred_attempt_leaves_the_staged_update_but_consumes_the_request() {
+    let rig = Rig::new("0.2.6");
+    let staged = rig.staged();
+    rig.updater.defer_install(&staged).expect("queued");
+    let pending = rig
+        .updater
+        .begin_install(&staged, Vec::new())
+        .expect("armed");
+    assert!(matches!(
+        pending.commit_with(&VirtualClock::idle(TICK), TICK),
+        Err(UpdateError::WatchdogNotReady)
+    ));
+    assert_eq!(
+        rig.updater.deferred_install().expect("request consumed"),
+        None
+    );
+    assert_eq!(rig.updater.staged().expect("still staged"), Some(staged));
+}
+
+#[test]
 fn a_different_copy_at_the_install_path_cannot_confirm_the_same_version() {
     let rig = Rig::new("0.2.6");
     let _installed = rig.installed(&rig.staged());
     let install = rig.install_path();
     fs::rename(&install, install.with_extension("moved")).expect("move candidate");
-    fs::write(&install, PAYLOAD).expect("replacement");
+    fs::write(&install, "manual replacement").expect("replacement");
     let new_daemon = rig.updater_at("0.3.0");
     assert!(!new_daemon.confirm_started().expect("identity mismatch"));
     let marker = marker::read(&rig.updater.layout.marker())
@@ -916,9 +1033,10 @@ fn a_different_copy_at_the_install_path_cannot_confirm_the_same_version() {
         new_daemon
             .recover_at(marker.armed_at + 1000)
             .expect("recovered"),
-        Recovery::Settled(Outcome::RolledBack { restarted: false })
+        Recovery::Settled(Outcome::Superseded)
     );
-    assert_eq!(text(&install), "old");
+    assert_eq!(text(&install), "manual replacement");
+    assert!(!rig.updater.layout.marker().exists());
 }
 
 #[test]
