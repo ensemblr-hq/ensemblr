@@ -334,7 +334,7 @@ mod tests {
                 destination_data: path("/home/p/.local/share/ensemblr"),
             },
             config_digest: ConfigDigest::of(b"{}"),
-            config: Default::default(),
+            config: ensemblr_core::cutover::CutoverConfig::default(),
             projects: vec![CutoverProject {
                 name: "concierge".to_owned(),
                 source: path("/home/p/Ensemblr/repos/concierge"),

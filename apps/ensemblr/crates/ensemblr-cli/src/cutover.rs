@@ -216,7 +216,7 @@ mod tests {
                 destination_data: path("/destination-data"),
             },
             config_digest: ConfigDigest::of(b"{}"),
-            config: Default::default(),
+            config: ensemblr_core::cutover::CutoverConfig::default(),
             projects: vec![CutoverProject {
                 name: "alpha".to_owned(),
                 source: path("/source/repos/alpha"),

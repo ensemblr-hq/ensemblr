@@ -439,7 +439,7 @@ mod tests {
                 destination_data: path("/var/lib/ensemblr"),
             },
             config_digest: ConfigDigest::of(b"{}"),
-            config: Default::default(),
+            config: super::CutoverConfig::default(),
             projects: vec![
                 CutoverProject {
                     name: "zeta".to_owned(),

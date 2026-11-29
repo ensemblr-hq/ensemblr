@@ -23,7 +23,7 @@ fn plan() -> CutoverPlan {
             destination_data: path("/var/lib/ensemblr"),
         },
         config_digest: ConfigDigest::of(b"config"),
-        config: Default::default(),
+        config: ensemblr_core::cutover::CutoverConfig::default(),
         projects: Vec::new(),
         workspaces: Vec::new(),
         sessions: Vec::new(),
