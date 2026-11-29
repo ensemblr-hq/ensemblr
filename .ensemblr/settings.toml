@@ -56,3 +56,9 @@ icon = "list-checks"
 [scripts.run.release]
 command = "nix develop -c just require-pushed && infisical run --projectId a79a0de4-2054-4c44-8814-742f5ae80894 --env dev --domain https://infisical.theswisscheese.com -- nix develop -c just release"
 icon = "rocket"
+
+[infisical]
+project_id = "a79a0de4-2054-4c44-8814-742f5ae80894"
+environment = "dev"
+site_url = "https://infisical.theswisscheese.com"
+project_name = "Apple Developer Secrets"

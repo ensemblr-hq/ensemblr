@@ -26,12 +26,12 @@ const COMMIT_LENGTH: usize = 12;
 pub(crate) const CREATOR: &str = "Philipp Soldunov";
 
 /// Concierge's source on GitHub.
-pub(crate) const SOURCE: &str = "https://github.com/psoldunov/concierge";
+pub(crate) const SOURCE: &str = "https://github.com/ensemblr-hq/ensemblr";
 
 /// The creator's profile and the source, as (shown, link).
 pub(crate) const LINKS: [(&str, &str); 2] = [
     ("github.com/psoldunov", "https://github.com/psoldunov"),
-    ("psoldunov/concierge", SOURCE),
+    ("ensemblr-hq/ensemblr", SOURCE),
 ];
 
 /// Concierge's own license.
@@ -246,7 +246,7 @@ mod tests {
         let info = VersionInfo {
             build: Build::Development,
             install: Install::Nix,
-            app_id: "dev.soldunov.concierge",
+            app_id: "dev.ensemblr.concierge",
             daemon: Some("0.1.0".to_owned()),
         };
 
@@ -254,7 +254,7 @@ mod tests {
             info.text(),
             format!(
                 "Concierge {VERSION}\nDevelopment build\nInstalled: Nix\n\
-                 App id: dev.soldunov.concierge\nBackground service: 0.1.0"
+                 App id: dev.ensemblr.concierge\nBackground service: 0.1.0"
             )
         );
     }

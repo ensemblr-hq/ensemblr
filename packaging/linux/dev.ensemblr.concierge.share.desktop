@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Send to Concierge
+GenericName=Share with Claude
+Comment=Put the files in a Concierge Task's Composer, ready to send
+Exec=concierge-app --share %U
+Icon=dev.ensemblr.concierge
+Terminal=false
+NoDisplay=true
+StartupNotify=false
+MimeType=image/png;image/jpeg;image/gif;image/webp;image/tiff;image/bmp;image/svg+xml;application/pdf;text/plain;application/msword;application/vnd.openxmlformats-officedocument.wordprocessingml.document;application/vnd.ms-excel;application/vnd.openxmlformats-officedocument.spreadsheetml.sheet;application/vnd.ms-powerpoint;application/vnd.openxmlformats-officedocument.presentationml.presentation;application/vnd.oasis.opendocument.text;application/vnd.oasis.opendocument.spreadsheet;application/vnd.oasis.opendocument.presentation;application/rtf;audio/mpeg;audio/ogg;audio/flac;audio/x-wav;video/mp4;video/webm;video/quicktime;

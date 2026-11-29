@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Concierge
+Comment=Stops Computer use when you press its kill switch
+Exec=concierge-daemon
+Icon=dev.ensemblr.concierge
+Terminal=false
+NoDisplay=true

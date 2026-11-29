@@ -30,15 +30,15 @@ const NOTIFICATIONS: &str = "org.freedesktop.Notifications";
 /// Where the notification server serves it.
 const NOTIFICATIONS_PATH: &str = "/org/freedesktop/Notifications";
 
-/// The app id (ADR 0037): the Linux UI's desktop entry, and the name the
+/// The app id (ADR 0216): the Linux UI's desktop entry, and the name the
 /// running UI owns on the session bus (ADR 0020).
-const APP_ID: &str = "dev.soldunov.concierge";
+const APP_ID: &str = "dev.ensemblr.concierge";
 
 /// Where the running UI serves its Control object.
-const CONTROL_PATH: &str = "/dev/soldunov/concierge";
+const CONTROL_PATH: &str = "/dev/ensemblr/concierge";
 
 /// The Control object's interface.
-const CONTROL: &str = "dev.soldunov.concierge.Control";
+const CONTROL: &str = "dev.ensemblr.concierge.Control";
 
 /// The action a click on a notification invokes.
 const DEFAULT_ACTION: &str = "default";

@@ -24,13 +24,13 @@ fail() {
 }
 
 # The identifier a program inside the app is signed under. The app itself
-# takes CFBundleIdentifier, dev.soldunov.concierge.
+# takes CFBundleIdentifier, dev.ensemblr.concierge.
 identifier() {
     case $1 in
-    concierge-daemon) echo dev.soldunov.concierge.daemon ;;
-    concierge-sandbox-init) echo dev.soldunov.concierge.sandbox-init ;;
-    concierge-computer-use-mcp) echo dev.soldunov.concierge.computer-use-mcp ;;
-    concierge) echo dev.soldunov.concierge.cli ;;
+    concierge-daemon) echo dev.ensemblr.concierge.daemon ;;
+    concierge-sandbox-init) echo dev.ensemblr.concierge.sandbox-init ;;
+    concierge-computer-use-mcp) echo dev.ensemblr.concierge.computer-use-mcp ;;
+    concierge) echo dev.ensemblr.concierge.cli ;;
     *) fail "no identifier for $1" ;;
     esac
 }

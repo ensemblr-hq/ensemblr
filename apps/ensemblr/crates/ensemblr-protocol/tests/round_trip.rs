@@ -228,11 +228,11 @@ fn project_info() -> ProjectInfo {
     ProjectInfo {
         id: project(),
         name: ProjectName::new("concierge").unwrap(),
-        remote: Some("psoldunov/concierge".to_owned()),
+        remote: Some("ensemblr-hq/ensemblr".to_owned()),
         path: path(),
         cloned: false,
-        origin: Some("github.com/psoldunov/concierge".to_owned()),
-        origin_url: Some("git@github.com:psoldunov/concierge.git".to_owned()),
+        origin: Some("github.com/ensemblr-hq/ensemblr".to_owned()),
+        origin_url: Some("git@github.com:ensemblr-hq/ensemblr.git".to_owned()),
     }
 }
 

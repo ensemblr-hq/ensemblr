@@ -353,7 +353,7 @@ daemon-stop:
 daemon-logs:
     journalctl --user --unit concierge-daemon.service --follow
 
-launchd_label := "dev.soldunov.concierge.daemon"
+launchd_label := "dev.ensemblr.concierge.daemon"
 launch_agent := home_directory() / "Library/LaunchAgents" / (launchd_label + ".plist")
 daemon_log := home_directory() / "Library/Logs/Concierge/daemon.log"
 

@@ -66,7 +66,7 @@ ones.
 
 Ensemblr is a clean-room build (ADR 0103):
 
-- Ensemblr 0.2, the Electron app in `ensemblr-hq/ensemblr`, describes what
+- Ensemblr 0.2, the Electron app in `ensemblr-hq/ensemblr-electron`, describes what
   to build, never how. Read only its `apps/desktop/docs/**` and
   `apps/desktop/schemas/*.json`, never
   `apps/desktop/src/**` or `apps/desktop/resources/**`, and don't port,
@@ -167,10 +167,10 @@ every new workspace, and the run scripts are `check` (the default), `test`,
 Each is
 `nix develop -c just <recipe>`, so the same line works on Linux and macOS
 under any login shell; `release-check` and `release` run it under
-`infisical run`, the only way the Apple secrets reach a command (ADR 0171).
-The file has no `[infisical]` block, which would hand them to every run
-script and terminal. Keep platform logic in the justfile, never in
-`settings.toml`.
+`infisical run` (ADR 0171). The file's `[infisical]` block links the "Apple
+Developer Secrets" project too, so Ensemblr hands the Apple secrets to every
+run script, terminal and agent of a Workspace whose link the user approved
+(ADR 0217). Keep platform logic in the justfile, never in `settings.toml`.
 
 CI (`.github/workflows/ci.yml`) compiles nothing (ADR 0019). It runs
 `nix develop -c just ci` on Linux for every pull request and every push to
@@ -185,9 +185,10 @@ both apps' DMGs on the Mac, which signs and notarizes them with the Developer
 ID, then publishes all three as one GitHub Release, `v<version>`, with one
 `SHA256SUMS` (ADR 0181). It builds the commit from a
 detached worktree, and the Mac from a folder of that commit's own, so no edit
-or other worktree reaches the build. It needs the Apple secrets, which only
-Ensemblr's `release` and `release-check` run scripts get, each through
-`infisical run --projectId … --env dev --domain … --` (ADR 0171); anywhere
+or other worktree reaches the build. It needs the Apple secrets, which
+Ensemblr's `release` and `release-check` run scripts get through
+`infisical run --projectId … --env dev --domain … --` (ADR 0171), and a
+Workspace's terminals through the `[infisical]` block (ADR 0217); anywhere
 else, run it under that same `infisical run`. It releases only a pushed
 commit with both signoffs: run `just signoff` and `just mac-signoff` first,
 and bump `version` in `Cargo.toml` for each release.
@@ -419,8 +420,8 @@ Ensemblr's own rules are in its ADRs, from 0102 on, and its plan's
 - The macOS app ships with a Developer ID, the hardened runtime and no App
   Sandbox (ADR 0010); `just bundle` builds it (ADR 0067). Local builds sign
   ad hoc. The minimum is macOS 15. The
-  bundle ID is `dev.soldunov.concierge`, the app id the Linux app uses too
-  (ADR 0037).
+  bundle ID is `dev.ensemblr.concierge`, the app id the Linux app uses too
+  (ADR 0216).
 
 ## Git
 

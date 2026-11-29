@@ -587,7 +587,7 @@ pub(crate) mod testing {
             state,
             required: None,
             link: Some(format!(
-                "https://github.com/ensemblr/ensemblr/actions/runs/1849{}",
+                "https://github.com/ensemblr-hq/ensemblr/actions/runs/1849{}",
                 name.len()
             )),
             workflow: Some("CI".to_owned()),
@@ -601,7 +601,7 @@ pub(crate) mod testing {
             pr: Some(PrSnapshot {
                 pr: PrRef {
                     number: 482,
-                    url: "https://github.com/ensemblr/ensemblr/pull/482".to_owned(),
+                    url: "https://github.com/ensemblr-hq/ensemblr/pull/482".to_owned(),
                     head: BranchName::new("phil/review-diff").unwrap(),
                     base: BranchName::new("main").unwrap(),
                 },

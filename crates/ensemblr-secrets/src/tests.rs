@@ -315,7 +315,7 @@ mod weak {
     async fn open_in_a_child_without_a_bus() {
         assert_eq!(std::env::var(CHILD).as_deref(), Ok("1"));
         assert_eq!(
-            Store::open("dev.soldunov.ensemblr-next-test")
+            Store::open("dev.ensemblr.ensemblr-next-test")
                 .await
                 .unwrap_err(),
             StoreError::NoKeyring

@@ -21,7 +21,7 @@ projects-folder-warning-one = { $name } 폴더가 이 기기에 없어요.
 projects-folder-warning-many = { $names } 및 { $last } 폴더가 이 기기에 없어요.
 
 # The confirmation before deleting a Project says what goes with it.
-projects-delete-note = 프로젝트의 지침이 삭제돼요. 작업은 프로젝트에 속하지 않은 상태로 남아요.
+projects-delete-note = 프로젝트의 지침과 메모리가 삭제돼요. 작업은 프로젝트에 속하지 않은 상태로 남아요.
 # The confirmation's question before deleting a Project. $name is the Project's name.
 projects-delete-question = '{ $name }' 프로젝트를 삭제할까요?
 

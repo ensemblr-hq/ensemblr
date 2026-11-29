@@ -1,5 +1,5 @@
 {
-  "name": "dev.soldunov.concierge",
+  "name": "dev.ensemblr.concierge",
   "description": "Concierge native messaging host for the Send to Concierge extension",
   "path": "@host@",
   "type": "stdio",

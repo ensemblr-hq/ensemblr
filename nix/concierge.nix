@@ -65,7 +65,7 @@ let
     wayland
   ];
 
-  appId = "dev.soldunov.concierge";
+  appId = "dev.ensemblr.concierge";
   # The id the daemon gives the desktop portal when it binds the Computer use
   # kill switch (ADR 0022). Its desktop entry names the daemon in the
   # desktop's shortcut settings and is hidden from menus.
@@ -241,7 +241,7 @@ rustPlatform.buildRustPackage {
 
   meta = {
     description = "Claude for work outside code repositories";
-    homepage = "https://github.com/psoldunov/concierge";
+    homepage = "https://github.com/ensemblr-hq/ensemblr";
     platforms = lib.platforms.linux;
     mainProgram = "concierge-app";
   };

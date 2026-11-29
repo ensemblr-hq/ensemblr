@@ -18,7 +18,7 @@
   },
   "browser_specific_settings": {
     "gecko": {
-      "id": "share@concierge.soldunov.dev",
+      "id": "share@concierge.ensemblr.dev",
       "strict_min_version": "115.0"
     }
   }

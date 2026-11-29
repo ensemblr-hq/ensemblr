@@ -18,7 +18,7 @@ impl Bus for IoPm {
                 .idle(true)
                 .reason("An agent is working")
                 .app_name("Ensemblr")
-                .app_reverse_domain("dev.soldunov.ensemblr")
+                .app_reverse_domain("dev.ensemblr.ensemblr")
                 .create()
                 .map(|assertion| -> Held { Box::new(assertion) })
                 .map_err(|error| error.to_string()),

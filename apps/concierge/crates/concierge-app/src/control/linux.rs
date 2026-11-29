@@ -1,8 +1,8 @@
 //! The single instance on Linux, reached over D-Bus (ADR 0020).
 //!
-//! The running UI owns the bus name `dev.soldunov.concierge` and serves
+//! The running UI owns the bus name `dev.ensemblr.concierge` and serves
 //! `Activate(action, platform_data)`, `Share(share, platform_data)` and
-//! `OpenTask(task, platform_data)` at `/dev/soldunov/concierge`. A second
+//! `OpenTask(task, platform_data)` at `/dev/ensemblr/concierge`. A second
 //! `concierge-app` finds the name taken, asks the owner to do what it was
 //! launched for and exits. That is how `concierge-app --quick-panel`,
 //! bound to a key in a compositor without the `GlobalShortcuts` portal,
@@ -41,10 +41,10 @@ pub(crate) type Connection = zbus::Connection;
 pub(crate) const BUS_NAME: &str = crate::app::APP_ID;
 
 /// Where the control object lives.
-pub(crate) const OBJECT_PATH: &str = "/dev/soldunov/concierge";
+pub(crate) const OBJECT_PATH: &str = "/dev/ensemblr/concierge";
 
 /// The control object's interface.
-pub(crate) const INTERFACE: &str = "dev.soldunov.concierge.Control";
+pub(crate) const INTERFACE: &str = "dev.ensemblr.concierge.Control";
 
 /// How long a second launch waits for the running UI to answer.
 const FORWARD_TIMEOUT: Duration = Duration::from_secs(5);
@@ -235,7 +235,7 @@ struct Control {
     commands: UnboundedSender<Received>,
 }
 
-#[zbus::interface(name = "dev.soldunov.concierge.Control")]
+#[zbus::interface(name = "dev.ensemblr.concierge.Control")]
 impl Control {
     /// Does `action`: "main" brings the Main window forward, "quick-panel"
     /// opens the Quick panel or closes it. `platform_data` may carry the

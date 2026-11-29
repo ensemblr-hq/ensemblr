@@ -195,7 +195,7 @@ mod tests {
         let folder = tempfile::tempdir().unwrap();
         let path = folder
             .path()
-            .join("autostart/dev.soldunov.ensemblr-next.desktop");
+            .join("autostart/dev.ensemblr.ensemblr-next.desktop");
         let contents = entry("Ensemblr", Path::new("/bin/ensemblr-app"), &["--hidden"]).unwrap();
         let items = XdgAutostart::new(path.clone(), contents.clone());
 

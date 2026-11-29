@@ -362,7 +362,7 @@ settings-m-about-build-line = 构建：{ $build }
 # Copied version info line. { $install } is AppImage, Nix or the built-from-source text.
 settings-m-about-installed-line = 安装方式：{ $install }
 
-# Copied version info line. { $id } is the app id, such as dev.soldunov.concierge.
+# Copied version info line. { $id } is the app id, such as dev.ensemblr.concierge.
 settings-m-about-app-id-line = 应用 ID：{ $id }
 
 # Copied version info line. { $version } is the daemon's version.

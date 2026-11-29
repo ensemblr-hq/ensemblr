@@ -343,9 +343,9 @@ mod tests {
     #[test]
     fn a_url_without_a_password_stays() {
         for text in [
-            "https://github.com/psoldunov/concierge",
+            "https://github.com/ensemblr-hq/ensemblr",
             "https://user@example.com/x",
-            "ssh://git@github.com/psoldunov/concierge.git",
+            "ssh://git@github.com/ensemblr-hq/ensemblr.git",
             "https://example.com:8080/a@b:c",
         ] {
             assert_eq!(redact(text), text);

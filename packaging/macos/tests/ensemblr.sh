@@ -21,8 +21,8 @@ describe() {
 
 release=$(describe release arm64)
 grep -qx 'app_name=Ensemblr' <<<"$release" || fail "release app name changed"
-grep -qx 'app_id=dev.soldunov.ensemblr' <<<"$release" || fail "release bundle id changed"
-grep -qx 'agent_label=dev.soldunov.ensemblr.daemon' <<<"$release" || fail "release agent label changed"
+grep -qx 'app_id=dev.ensemblr.ensemblr' <<<"$release" || fail "release bundle id changed"
+grep -qx 'agent_label=dev.ensemblr.ensemblr.daemon' <<<"$release" || fail "release agent label changed"
 grep -qx 'rust_target=aarch64-apple-darwin' <<<"$release" || fail "arm64 target changed"
 grep -qx 'artifact_arch=arm64' <<<"$release" || fail "arm64 artifact name changed"
 
@@ -37,7 +37,7 @@ fi
 
 dev=$(describe dev arm64)
 grep -qx 'app_name=Ensemblr Next' <<<"$dev" || fail "development app name changed"
-grep -qx 'app_id=dev.soldunov.ensemblr-next' <<<"$dev" || fail "development bundle id changed"
+grep -qx 'app_id=dev.ensemblr.ensemblr-next' <<<"$dev" || fail "development bundle id changed"
 
 if ENSEMBLR_BUILD_CHANNEL=other ENSEMBLR_MAC_ARCH=arm64 "$common" describe >/dev/null 2>&1; then
     fail "an unknown channel was accepted"

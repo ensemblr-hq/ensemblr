@@ -1,9 +1,0 @@
-[Nemo Action]
-Active=true
-Name=Send to Concierge
-Comment=Put the selected files in a Concierge Task's Composer
-Exec=concierge-app --share %F
-Icon-Name=dev.soldunov.concierge
-Selection=notnone
-Extensions=nodirs;
-Quote=double

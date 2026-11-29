@@ -108,7 +108,7 @@ fn every_request_reads_back_as_it_was_written() {
             Request::ListProjects,
             Request::AddProject { path: path() },
             Request::CloneProject {
-                repository: "psoldunov/concierge".to_owned(),
+                repository: "ensemblr-hq/ensemblr".to_owned(),
                 destination: Some(path()),
             },
             Request::RemoveProject { project: project() },

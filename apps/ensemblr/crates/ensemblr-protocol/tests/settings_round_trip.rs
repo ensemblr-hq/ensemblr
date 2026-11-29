@@ -440,7 +440,7 @@ fn every_settings_response_reads_back_through_the_shared_enum() {
         },
         SettingsResponse::GhRepositories {
             repositories: vec![GhRepo {
-                name_with_owner: "psoldunov/concierge".to_owned(),
+                name_with_owner: "ensemblr-hq/ensemblr".to_owned(),
                 description: None,
                 private: true,
                 updated_at: Some("2026-10-24T12:00:00Z".to_owned()),
@@ -539,13 +539,13 @@ fn every_settings_notice_reads_back_through_the_shared_enum() {
 fn a_clone_without_a_destination_still_reads() {
     let read: Request = serde_json::from_value(json!({
         "type": "clone_project",
-        "repository": "psoldunov/concierge",
+        "repository": "ensemblr-hq/ensemblr",
     }))
     .unwrap();
     assert_eq!(
         read,
         Request::CloneProject {
-            repository: "psoldunov/concierge".to_owned(),
+            repository: "ensemblr-hq/ensemblr".to_owned(),
             destination: None,
         }
     );

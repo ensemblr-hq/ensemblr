@@ -72,7 +72,7 @@ rustPlatform.buildRustPackage {
 
   meta = {
     description = "Concierge's Sync server: Accounts and, from phase 19, Machines' history";
-    homepage = "https://github.com/psoldunov/concierge";
+    homepage = "https://github.com/ensemblr-hq/ensemblr";
     platforms = lib.platforms.linux;
     mainProgram = "concierge-server";
   };

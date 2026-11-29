@@ -130,7 +130,7 @@ repo-settings-run-mode-hint = 執行指令碼能否在多個工作區同時執�
 repo-settings-run-mode-concurrent = 可同時在多個工作區執行
 repo-settings-run-mode-concurrent-hint = 啟動指令碼時，其他工作區中的指令碼會繼續執行。
 repo-settings-run-mode-nonconcurrent = 一次限一個工作區
-repo-settings-run-mode-nonconcurrent-hint = 啟動指令碼時，會停止它在其他工作區的執行。
+repo-settings-run-mode-nonconcurrent-hint = 啟動指令碼時，會停止此專案其他工作區中正在執行的執行指令碼。
 # The "run after setup" row: label, then the line under it.
 repo-settings-auto-run = 設定後執行
 repo-settings-auto-run-hint = 完成設定後啟動預設的執行指令碼。

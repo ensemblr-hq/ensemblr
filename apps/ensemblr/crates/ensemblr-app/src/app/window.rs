@@ -150,13 +150,13 @@ mod tests {
             channel: Channel::Release,
             update_policy: UpdatePolicy::Developer,
         };
-        assert_eq!(app_id(release), "dev.soldunov.ensemblr");
+        assert_eq!(app_id(release), "dev.ensemblr.ensemblr");
         assert_eq!(
             app_id(Product {
                 channel: Channel::Dev,
                 ..release
             }),
-            "dev.soldunov.ensemblr-next"
+            "dev.ensemblr.ensemblr-next"
         );
     }
 

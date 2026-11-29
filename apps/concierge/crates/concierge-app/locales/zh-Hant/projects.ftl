@@ -21,7 +21,7 @@ projects-folder-warning-one = { $name } 不在此裝置上。
 projects-folder-warning-many = { $names } 和 { $last } 不在此裝置上。
 
 # The confirmation before deleting a Project says what goes with it.
-projects-delete-note = 專案的指示將被刪除。任務會保留並移出專案。
+projects-delete-note = 專案的指示和記憶將被刪除。任務會保留並移出專案。
 # The confirmation's question before deleting a Project. $name is the Project's name.
 projects-delete-question = 要刪除專案「{ $name }」嗎？
 

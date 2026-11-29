@@ -140,7 +140,7 @@ repo-settings-run-mode-hint = Ob ein Run-Skript in mehreren Workspaces gleichzei
 repo-settings-run-mode-concurrent = Mehreren Workspaces gleichzeitig
 repo-settings-run-mode-concurrent-hint = Beim Start läuft das Skript in anderen Workspaces weiter.
 repo-settings-run-mode-nonconcurrent = Einem Workspace nach dem anderen
-repo-settings-run-mode-nonconcurrent-hint = Beim Start wird das Skript im bisherigen Workspace gestoppt.
+repo-settings-run-mode-nonconcurrent-hint = Beim Start werden die Run-Skripte in den anderen Workspaces des Projekts gestoppt.
 # The "run after setup" row: label, then the line under it.
 repo-settings-auto-run = Nach dem Setup ausführen
 repo-settings-auto-run-hint = Startet das Standard-Run-Skript, sobald das Setup fertig ist.

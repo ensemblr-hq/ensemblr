@@ -101,9 +101,9 @@ concierge share --task 0190f0e2 notes.md  # straight into a Task, by the start o
 Over D-Bus, the running app takes a Share with `Share(a{sv} share, a{sv} platform_data)`:
 
 ```sh
-gdbus call --session --dest dev.soldunov.concierge \
-  --object-path /dev/soldunov/concierge \
-  --method dev.soldunov.concierge.Control.Share \
+gdbus call --session --dest dev.ensemblr.concierge \
+  --object-path /dev/ensemblr/concierge \
+  --method dev.ensemblr.concierge.Control.Share \
   "{'text': <'Hello'>, 'files': <['/tmp/a.png']>}" "{}"
 ```
 

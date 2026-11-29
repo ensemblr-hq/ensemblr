@@ -48,8 +48,8 @@ const CREATOR: &str = "Philipp Soldunov";
 const LINKS: [(&str, &str); 2] = [
     ("github.com/psoldunov", "https://github.com/psoldunov"),
     (
-        "psoldunov/concierge",
-        "https://github.com/psoldunov/concierge",
+        "ensemblr-hq/ensemblr",
+        "https://github.com/ensemblr-hq/ensemblr",
     ),
 ];
 const BUILT_ON: [(&str, &str); 3] = [

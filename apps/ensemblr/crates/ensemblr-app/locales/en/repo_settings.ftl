@@ -133,7 +133,7 @@ repo-settings-run-mode-hint = Whether a Run script may run in several Workspaces
 repo-settings-run-mode-concurrent = Several Workspaces at once
 repo-settings-run-mode-concurrent-hint = Starting a script leaves it running elsewhere.
 repo-settings-run-mode-nonconcurrent = One Workspace at a time
-repo-settings-run-mode-nonconcurrent-hint = Starting a script stops it in the Workspace it runs in.
+repo-settings-run-mode-nonconcurrent-hint = Starting a script stops the Run scripts in the Project's other Workspaces.
 # The "run after setup" row: label, then the line under it.
 repo-settings-auto-run = Run after setup
 repo-settings-auto-run-hint = Starts the default Run script once setup finishes.

@@ -1,0 +1,17 @@
+[Desktop Entry]
+Type=Application
+Name=Concierge
+GenericName=Assistant
+Comment=Claude for work outside code repositories
+Exec=concierge-app %U
+Icon=dev.ensemblr.concierge
+Terminal=false
+Categories=Utility;
+Keywords=Claude;AI;Assistant;Chat;
+MimeType=x-scheme-handler/concierge;
+StartupWMClass=dev.ensemblr.concierge
+Actions=quick-panel;
+
+[Desktop Action quick-panel]
+Name=Quick panel
+Exec=concierge-app --quick-panel

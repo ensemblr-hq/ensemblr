@@ -1,4 +1,4 @@
-//! The daemon's launchd agent, `dev.soldunov.concierge.daemon`, in the
+//! The daemon's launchd agent, `dev.ensemblr.concierge.daemon`, in the
 //! user's GUI domain. The Mac app carries it and registers it with
 //! `SMAppService` (ADR 0067). The binary `just app` builds loads the
 //! development one `just daemon-start` installs in `~/Library/LaunchAgents`
@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 use crate::app_service::{DAEMON_AGENT, NOT_CARRIED, Registration, Status, turned_off};
 
 /// The agent's label.
-const LABEL: &str = "dev.soldunov.concierge.daemon";
+const LABEL: &str = "dev.ensemblr.concierge.daemon";
 
 /// Runs `launchctl` with the given arguments.
 pub(super) type Launchctl<'a> = &'a mut dyn FnMut(&[&str]) -> Result<(), String>;
@@ -141,7 +141,7 @@ mod tests {
     use super::Agent;
     use crate::app_service::{Registration, Status};
 
-    const SERVICE: &str = "gui/501/dev.soldunov.concierge.daemon";
+    const SERVICE: &str = "gui/501/dev.ensemblr.concierge.daemon";
 
     /// No calls at all.
     const NONE: [&str; 0] = [];
@@ -156,7 +156,7 @@ mod tests {
         fs::create_dir_all(&agents).unwrap();
         if installed {
             fs::write(
-                agents.join("dev.soldunov.concierge.daemon.plist"),
+                agents.join("dev.ensemblr.concierge.daemon.plist"),
                 "<plist/>",
             )
             .unwrap();
@@ -244,7 +244,7 @@ mod tests {
         let home = home(true);
         let plist = home
             .path()
-            .join("Library/LaunchAgents/dev.soldunov.concierge.daemon.plist");
+            .join("Library/LaunchAgents/dev.ensemblr.concierge.daemon.plist");
 
         for act in [Agent::start as Act, Agent::restart] {
             let (outcome, calls) = asked(&Agent::installed(501, home.path()), false, act);
@@ -272,7 +272,7 @@ mod tests {
             "{said}"
         );
         assert!(
-            said.contains("dev.soldunov.concierge.daemon.plist"),
+            said.contains("dev.ensemblr.concierge.daemon.plist"),
             "{said}"
         );
         assert_eq!(calls, [format!("print {SERVICE}")]);

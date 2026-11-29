@@ -131,7 +131,7 @@ repo-settings-run-mode-hint = 여러 워크스페이스에서 동시에 실행 �
 repo-settings-run-mode-concurrent = 여러 워크스페이스에서 동시에
 repo-settings-run-mode-concurrent-hint = 스크립트를 시작해도 다른 워크스페이스에서 계속 실행돼요.
 repo-settings-run-mode-nonconcurrent = 한 번에 한 워크스페이스에서
-repo-settings-run-mode-nonconcurrent-hint = 스크립트를 시작하면 다른 워크스페이스에서 실행 중인 같은 스크립트를 중지해요.
+repo-settings-run-mode-nonconcurrent-hint = 스크립트를 시작하면 프로젝트의 다른 워크스페이스에서 실행 중인 실행 스크립트를 중지해요.
 # The "run after setup" row: label, then the line under it.
 repo-settings-auto-run = 설정 후 실행
 repo-settings-auto-run-hint = 설정이 끝나면 기본 실행 스크립트를 시작해요.

@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Ensemblr
+GenericName=Development Environment
+Comment=Run coding agents in isolated workspaces
+Exec=ensemblr-app
+Icon=dev.ensemblr.ensemblr
+Terminal=false
+Categories=Development;
+Keywords=AI;Agent;Development;Git;
+StartupWMClass=dev.ensemblr.ensemblr

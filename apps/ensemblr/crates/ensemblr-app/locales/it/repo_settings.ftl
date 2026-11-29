@@ -137,7 +137,7 @@ repo-settings-run-mode-hint = Indica se uno script di esecuzione può essere avv
 repo-settings-run-mode-concurrent = Più spazi di lavoro alla volta
 repo-settings-run-mode-concurrent-hint = Avviare uno script non lo ferma negli altri spazi di lavoro.
 repo-settings-run-mode-nonconcurrent = Uno spazio di lavoro alla volta
-repo-settings-run-mode-nonconcurrent-hint = L’avvio di uno script lo ferma nello spazio di lavoro in cui era già in esecuzione.
+repo-settings-run-mode-nonconcurrent-hint = L’avvio di uno script ferma gli script di esecuzione negli altri spazi di lavoro del progetto.
 # The "run after setup" row: label, then the line under it.
 repo-settings-auto-run = Esegui dopo la configurazione
 repo-settings-auto-run-hint = Avvia lo script di esecuzione predefinito al termine della configurazione.

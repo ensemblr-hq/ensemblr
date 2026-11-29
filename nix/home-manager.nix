@@ -58,7 +58,7 @@ let
   browser = cfg.share.browserPackage.override {
     hostPath = "${cfg.package}/libexec/concierge/browser-host";
   };
-  hostManifest = "dev.soldunov.concierge.json";
+  hostManifest = "dev.ensemblr.concierge.json";
   hostOf = kind: "${browser}/share/concierge/browser/host/${kind}/${hostManifest}";
   # Where each browser looks for native messaging hosts, under the home
   # directory (Firefox) or the XDG config directory (the Chromium family).
