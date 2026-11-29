@@ -7,6 +7,7 @@ use std::collections::BTreeSet;
 use std::ffi::OsString;
 use std::fs;
 use std::io;
+use std::os::unix::fs::MetadataExt;
 use std::path::PathBuf;
 use std::process::Command;
 
@@ -93,9 +94,9 @@ pub(crate) fn settle(
     lock: &LockGuard,
 ) -> Result<Outcome, UpdateError> {
     let current = layout.install_path();
-    match marker::inode(current) {
-        Ok(ino) if ino == marker.new_ino => roll_back(layout, marker, lock),
-        Ok(ino) => settle_other_copy(layout, marker, ino),
+    match fs::symlink_metadata(current) {
+        Ok(metadata) if marker.matches_candidate(&metadata) => roll_back(layout, marker, lock),
+        Ok(metadata) => settle_other_copy(layout, marker, metadata.ino()),
         Err(error) if error.kind() == io::ErrorKind::NotFound => roll_back(layout, marker, lock),
         Err(source) => Err(SwapError::Aside {
             path: current.to_owned(),
