@@ -114,7 +114,9 @@ fn messages(
         };
         let resource = parser::parse(source.as_str()).unwrap_or_else(|(resource, errors)| {
             for error in errors {
-                let line = source[..error.pos.start.min(source.len())]
+                let line = source
+                    .get(..error.pos.start)
+                    .unwrap_or(source.as_str())
                     .lines()
                     .count()
                     .max(1);
@@ -308,17 +310,17 @@ fn uses(source: &str) -> Vec<(Option<&str>, Use)> {
     let mut found = Vec::new();
     for (call, used) in calls {
         let mut rest = source;
-        while let Some(at) = rest.find(call) {
-            let before = rest[..at].chars().next_back();
-            let after = &rest[at + call.len()..];
+        while let Some((head, after)) = rest.split_once(call) {
             rest = after;
+            let before = head.chars().next_back();
             if before.is_some_and(|ch| ch.is_alphanumeric() || ch == '_') {
                 continue;
             }
             let id = after
                 .trim_start()
                 .strip_prefix('"')
-                .and_then(|literal| literal.find('"').map(|end| &literal[..end]));
+                .and_then(|literal| literal.split_once('"'))
+                .map(|(id, _)| id);
             found.push((id, used));
         }
     }
