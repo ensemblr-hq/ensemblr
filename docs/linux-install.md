@@ -138,6 +138,16 @@ The AppImage also runs the daemon and the terminal client: `Concierge-<version>-
 
 Follow the daemon with `journalctl --user -u concierge-daemon -f`.
 
+## Ensemblr's AppImage
+
+Ensemblr has its own AppImage, `Ensemblr-<version>-x86_64.AppImage`, built the same way as Concierge's and for the same distributions. It holds the app, the daemon and the `ensemblr` client. The app id is `dev.ensemblr.app`. The distribution provides FUSE, Vulkan, the X11 and Wayland libraries and PipeWire, as listed for Concierge above, and you install whichever agent CLIs you use.
+
+Download it and `SHA256SUMS` from GitHub Releases, check it, make it executable and start it. There is no install step: the app starts the daemon from beside its own executable when none answers, so nothing is written to `~/.config/systemd`. `Ensemblr-<version>-x86_64.AppImage daemon` runs the daemon by hand, and `Ensemblr-<version>-x86_64.AppImage cli --version` is `ensemblr --version`.
+
+It is built with `ENSEMBLR_BUILD_CHANNEL=release`, so it is the copy that updates itself.
+
+`just ensemblr-appimage-docker` builds it on any machine with Docker, and `just ensemblr-appimage-smoke` starts it in a clean `ubuntu:24.04` container under a virtual display: the app has to stay up for 20 seconds, the CLI print its version and the daemon start.
+
 ## Ensemblr on a server with no display
 
 Ensemblr's app can use an Environment on another Machine over SSH. That Machine needs only the daemon and the CLI, so the flake has a package without the app and its graphics libraries: `ensemblr-headless`.

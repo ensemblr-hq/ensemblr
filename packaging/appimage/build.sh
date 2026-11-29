@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Builds target/appimage/Concierge-<version>-x86_64.AppImage (ADR 0024).
+# Builds target/appimage/<App>-<version>-x86_64.AppImage (ADR 0024), for the
+# app its first argument names: `concierge` (the default) or `ensemblr`.
 #
 # Runs on Ubuntu 24.04, whose glibc is the oldest the AppImage runs on, after
 # build-deps.sh. `just appimage` runs it on the release workflow's runner and
@@ -26,7 +27,7 @@ root=$(cd "$(dirname "$0")/../.." && pwd)
 here="$root/packaging/appimage"
 out="$root/target/appimage"
 version=$("$root/packaging/version.sh")
-appimage="$out/Concierge-$version-x86_64.AppImage"
+app=${1:-concierge}
 
 linuxdeploy_url=https://github.com/linuxdeploy/linuxdeploy/releases/download/1-alpha-20251107-1/linuxdeploy-x86_64.AppImage
 linuxdeploy_sha256=c20cd71e3a4e3b80c3483cef793cda3f4e990aca14014d23c544ca3ce1270b4d
@@ -35,10 +36,36 @@ appimagetool_sha256=ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb38
 runtime_url=https://github.com/AppImage/type2-runtime/releases/download/20251108/runtime-x86_64
 runtime_sha256=2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d
 
-# The Cargo packages whose binaries ship, and the binaries. The daemon finds
-# concierge-sandbox-init and concierge-computer-use-mcp next to itself.
-packages=(concierge-daemon ensemblr-sandbox concierge-computer-use concierge-cli concierge-app)
-binaries=(concierge-daemon concierge-sandbox-init concierge-computer-use-mcp concierge concierge-app)
+# Per app: the Cargo packages whose binaries ship, the binaries, the desktop
+# entry's id and the file name's prefix. Concierge's daemon finds
+# concierge-sandbox-init and concierge-computer-use-mcp next to itself;
+# Ensemblr's ships its daemon, CLI and app, as its Nix package does.
+case "$app" in
+concierge)
+    name=Concierge
+    app_id=dev.ensemblr.concierge
+    packages=(concierge-daemon ensemblr-sandbox concierge-computer-use concierge-cli concierge-app)
+    binaries=(concierge-daemon concierge-sandbox-init concierge-computer-use-mcp concierge concierge-app)
+    desktop_file="$root/packaging/linux/$app_id.desktop"
+    icon_file="$root/packaging/linux/$app_id.svg"
+    apprun="$here/AppRun"
+    ;;
+ensemblr)
+    name=Ensemblr
+    app_id=dev.ensemblr.app
+    packages=(ensemblr-daemon ensemblr-cli ensemblr-app)
+    binaries=(ensemblr-daemon ensemblr ensemblr-app)
+    desktop_file="$here/$app_id.desktop"
+    icon_file="$root/packaging/linux/ensemblr-icons/512.png"
+    apprun="$here/AppRun.ensemblr"
+    export ENSEMBLR_BUILD_CHANNEL=release
+    ;;
+*)
+    echo "appimage: unknown app '$app'; use concierge or ensemblr" >&2
+    exit 1
+    ;;
+esac
+appimage="$out/$name-$version-x86_64.AppImage"
 
 # Neither GPU drivers nor PipeWire come from the AppImage; see above.
 host_libraries=('libvulkan.so*' 'libGL.so*' 'libGLX*' 'libGLdispatch*' 'libEGL*'
@@ -84,12 +111,14 @@ build_binaries() {
     # The build Settings' About shows (ADR 0040). The release passes them in,
     # as git can't read its worktree in the container. Without either, as in a
     # bare container, About says "development build".
-    local commit=${CONCIERGE_GIT_COMMIT:-} date=${CONCIERGE_BUILD_DATE:-}
+    local commit=${CONCIERGE_GIT_COMMIT:-${ENSEMBLR_GIT_COMMIT:-}}
+    local date=${CONCIERGE_BUILD_DATE:-${ENSEMBLR_BUILD_DATE:-}}
     [ -n "$commit" ] || commit=$(git_head --short=12 2>/dev/null || true)
     [ -n "$date" ] || date=$(git_show --format=%cs 2>/dev/null || true)
     # A target directory of its own: these binaries link Ubuntu's libraries
     # and the dev shell's link Nix's, so neither should overwrite the other.
     CONCIERGE_GIT_COMMIT="$commit" CONCIERGE_BUILD_DATE="$date" \
+        ENSEMBLR_GIT_COMMIT="$commit" ENSEMBLR_BUILD_DATE="$date" \
         CARGO_TARGET_DIR="$out/cargo" cargo build --release --locked "${arguments[@]}"
 }
 
@@ -113,10 +142,12 @@ make_appdir() {
         arguments+=(--exclude-library "$library")
     done
     rm -rf "$appdir"
+    local icon=$out/icon/$app_id.${icon_file##*.}
+    mkdir -p "$out/icon"
+    cp "$icon_file" "$icon"
     "$out/tools/linuxdeploy" --appdir "$appdir" "${arguments[@]}" \
-        --desktop-file "$root/packaging/linux/dev.ensemblr.concierge.desktop" \
-        --icon-file "$root/packaging/linux/dev.ensemblr.concierge.svg" \
-        --custom-apprun "$here/AppRun"
+        --desktop-file "$desktop_file" --icon-file "$icon" \
+        --custom-apprun "$apprun"
 }
 
 # Unpacks the AppImage, asks every program for its version and makes sure
@@ -126,9 +157,12 @@ check_appimage() {
     scratch=$(mktemp -d)
     (cd "$scratch" && env -u APPIMAGE_EXTRACT_AND_RUN "$appimage" --appimage-extract >/dev/null)
     local bin="$scratch/squashfs-root/usr/bin" lib="$scratch/squashfs-root/usr/lib"
-    "$bin/concierge-daemon" --version
-    "$bin/concierge" --version
-    "$bin/concierge-app" --version
+    for binary in "${binaries[@]}"; do
+        case "$binary" in
+        *-init | *-mcp | ensemblr-app) ;;
+        *) "$bin/$binary" --version ;;
+        esac
+    done
     for library in "${host_libraries[@]}"; do
         if compgen -G "$lib/$library" >/dev/null; then
             fail "bundled $library, which has to come from the host"
@@ -149,10 +183,10 @@ main() {
     export APPIMAGE_EXTRACT_AND_RUN=1
 
     build_binaries
-    make_appdir "$out/AppDir"
+    make_appdir "$out/AppDir-$app"
     rm -f "$appimage"
     ARCH=x86_64 VERSION=$version "$out/tools/appimagetool" --no-appstream \
-        --runtime-file "$out/tools/runtime-x86_64" "$out/AppDir" "$appimage"
+        --runtime-file "$out/tools/runtime-x86_64" "$out/AppDir-$app" "$appimage"
     check_appimage
     echo "appimage: built $appimage ($(du -h "$appimage" | cut -f1))"
 }

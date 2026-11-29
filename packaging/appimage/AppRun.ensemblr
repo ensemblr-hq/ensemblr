@@ -1,0 +1,27 @@
+#!/bin/sh
+# Ensemblr's AppImage entry point (ADR 0024). The AppImage runtime mounts the
+# image and sets APPDIR to it.
+#
+#   Ensemblr.AppImage [flags]        the app, ensemblr-app
+#   Ensemblr.AppImage daemon [flags] the daemon, ensemblr-daemon
+#   Ensemblr.AppImage cli [args]     the terminal client, ensemblr
+#
+# The app starts the daemon from beside its own executable, in usr/bin.
+# Libraries come from each binary's RUNPATH, which linuxdeploy set. Nothing
+# here sets LD_LIBRARY_PATH: the daemon hands its environment down to the
+# agents and everything they start.
+set -e
+dir=${APPDIR:-$(dirname "$(readlink -f "$0")")}
+case "${1-}" in
+daemon)
+    shift
+    exec "$dir/usr/bin/ensemblr-daemon" "$@"
+    ;;
+cli)
+    shift
+    exec "$dir/usr/bin/ensemblr" "$@"
+    ;;
+*)
+    exec "$dir/usr/bin/ensemblr-app" "$@"
+    ;;
+esac

@@ -38,6 +38,17 @@ icon = "upload"
 command = "nix develop -c just mac-signoff"
 icon = "badge-check"
 
+# macOS only: runs `just check` on BigTasty over SSH (ENSEMBLR_LINUX_HOST), in
+# ~/ensemblr-ci/<worktree>/, removed afterwards unless KEEP=1.
+[scripts.run.linux-check]
+command = "nix develop -c just linux-check"
+icon = "upload"
+
+# macOS only: `just linux-check` on the pushed HEAD, posted as Linux's signoff.
+[scripts.run.linux-signoff]
+command = "nix develop -c just linux-signoff"
+icon = "badge-check"
+
 # The two release scripts below are the only commands that get the Apple
 # signing and notarization secrets, from the "Apple Developer Secrets"
 # Infisical project through the logged-in `infisical` CLI. This file has no

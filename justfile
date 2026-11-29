@@ -8,6 +8,10 @@ nix_files := "flake.nix nix/*.nix"
 mac_host := env("CONCIERGE_MAC_HOST", "10.24.24.6")
 # One folder on the Mac per worktree, so two worktrees' copies never mix.
 mac_dir := "/tmp/concierge-" + file_name(justfile_directory())
+linux_host := env("ENSEMBLR_LINUX_HOST", "bigtasty")
+# Relative to the host's home; one folder per worktree, so two worktrees' copies never mix.
+linux_dir := "ensemblr-ci"
+linux_name := file_name(justfile_directory())
 platform := if os() == "macos" { "macOS" } else { "Linux" }
 
 default:
@@ -123,7 +127,27 @@ app:
 # Build the AppImage into target/appimage/.
 [linux]
 appimage:
-    packaging/appimage/build.sh
+    packaging/appimage/build.sh concierge
+
+# Ensemblr's own, built with ENSEMBLR_BUILD_CHANNEL=release so it updates
+# itself; its daemon, CLI and app share one AppImage (ADR 0024, 0219).
+# Build target/appimage/Ensemblr-<version>-x86_64.AppImage.
+[linux]
+ensemblr-appimage:
+    packaging/appimage/build.sh ensemblr
+
+# Starts the AppImage in a clean ubuntu:24.04 container under Xvfb: the app
+# stays up for 20 s, the CLI prints its version and the daemon starts. Needs
+# Docker and a built AppImage; the release workflow runs it too.
+# Smoke-test Concierge's AppImage.
+[linux]
+appimage-smoke:
+    packaging/appimage/smoke.sh concierge
+
+# Smoke-test Ensemblr's AppImage, as `just appimage-smoke` does Concierge's.
+[linux]
+ensemblr-appimage-smoke:
+    packaging/appimage/smoke.sh ensemblr
 
 # Crates and the Rust toolchain stay in two Docker volumes between runs, and
 # what the build writes is handed back to you: target/appimage is made as you
@@ -141,7 +165,23 @@ appimage-docker:
         --env CONCIERGE_GIT_COMMIT --env CONCIERGE_BUILD_DATE \
         ubuntu:24.04@sha256:73b999393d07f2bf65a40373778a44dc9a6d54ad7718d29247d8ff9413c4d6a8 \
         bash -c 'trap "chown -R \$OWNER target/appimage" EXIT; \
-            packaging/appimage/build-deps.sh && packaging/appimage/build.sh'
+            packaging/appimage/build-deps.sh && packaging/appimage/build.sh concierge'
+
+# The same container and volumes as `just appimage-docker`; the release passes
+# ENSEMBLR_GIT_COMMIT and ENSEMBLR_BUILD_DATE in, as git can't read its
+# worktree there.
+# Build Ensemblr's AppImage in an ubuntu:24.04 container, as the release does.
+[linux]
+ensemblr-appimage-docker:
+    mkdir -p "{{ justfile_directory() }}/target/appimage"
+    docker run --rm --volume "{{ justfile_directory() }}:/src" --workdir /src \
+        --volume concierge-appimage-cargo:/root/.cargo \
+        --volume concierge-appimage-rustup:/root/.rustup \
+        --env OWNER="$(id -u):$(id -g)" \
+        --env ENSEMBLR_GIT_COMMIT --env ENSEMBLR_BUILD_DATE \
+        ubuntu:24.04@sha256:73b999393d07f2bf65a40373778a44dc9a6d54ad7718d29247d8ff9413c4d6a8 \
+        bash -c 'trap "chown -R \$OWNER target/appimage" EXIT; \
+            packaging/appimage/build-deps.sh && packaging/appimage/build.sh ensemblr'
 
 # Signs ad hoc unless APPLE_SIGNING_IDENTITY names a Developer ID
 # certificate (ADR 0067).
@@ -592,6 +632,65 @@ mac-ui-capture:
     EOF
     mkdir -p docs/plan/ensemblr/design/mac
     scp "{{ mac_host }}:{{ mac_dir }}/target/mac-ui-capture/*.png" docs/plan/ensemblr/design/mac/
+
+# --- Remote Linux (from a Mac) ----------------------------------------------
+
+# ENSEMBLR_LINUX_HOST picks the machine (BigTasty by default, `ssh bigtasty`);
+# it needs Nix. Work happens in ~/ensemblr-ci/<worktree>/ there, never in
+# ~/Ensemblr, and the folder is removed afterwards unless KEEP=1. Whopper
+# is often asleep, so it isn't the default. Nothing on the host is restarted
+# or installed. A CONCIERGE_REQUIRE_SANDBOX and ENSEMBLR_REQUIRE_SSHD set here
+# go with it.
+# Copy this checkout to the Linux host and run `just check` there.
+[macos]
+linux-check:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    dir="{{ linux_dir }}/{{ linux_name }}"
+    if [ -z "${KEEP-}" ]; then
+        trap 'ssh -o BatchMode=yes {{ linux_host }} "rm -rf $dir" || echo "linux-check: could not remove {{ linux_host }}:$dir" >&2' EXIT
+    fi
+    just linux-check-tree . "$dir"
+
+# Copies the tree at `src` to the host's folder `dir`, a fresh git repository
+# so the flake sees every file, and runs `just check` there.
+[macos]
+[private]
+linux-check-tree src dir:
+    ssh -o BatchMode=yes {{ linux_host }} "mkdir -p {{ dir }}"
+    rsync -a --delete --filter=':- .gitignore' --exclude=.git --exclude=/target {{ src }}/ {{ linux_host }}:{{ dir }}/
+    ssh -o BatchMode=yes {{ linux_host }} "bash -lc 'cd {{ dir }} && (test -d .git || git init -q) && git add -A && ${CONCIERGE_REQUIRE_SANDBOX:+CONCIERGE_REQUIRE_SANDBOX=1} ${ENSEMBLR_REQUIRE_SSHD:+ENSEMBLR_REQUIRE_SSHD=1} nix develop -c just check'"
+
+# `just signoff` for Linux, from a Mac: the host checks a detached worktree of
+# a clean, pushed HEAD, in a folder of that commit's own (ADR 0171). This
+# machine posts the status. The escape tests must run a real bubblewrap
+# sandbox, not skip.
+# Run `just check` on the Linux host and post it to GitHub as `just check (Linux)`.
+[macos]
+linux-signoff: require-pushed
+    #!/usr/bin/env bash
+    set -euo pipefail
+    sha=$(git rev-parse HEAD)
+    dir="{{ linux_dir }}/{{ linux_name }}-signoff-$sha"
+    if [ -z "${KEEP-}" ]; then
+        trap 'ssh -o BatchMode=yes {{ linux_host }} "rm -rf $dir" || echo "linux-signoff: could not remove {{ linux_host }}:$dir" >&2' EXIT
+    fi
+    state=success result=Passed
+    CONCIERGE_REQUIRE_SANDBOX=1 ENSEMBLR_REQUIRE_SSHD=1 scripts/at-commit.sh "$sha" \
+        just linux-check-tree . "$dir" || { state=failure result=Failed; }
+    gh api --method POST "repos/{owner}/{repo}/statuses/$sha" --silent \
+        -f state="$state" -f context="just check (Linux)" \
+        -f description="$result on {{ linux_host }} over SSH"
+    echo "linux-signoff: marked $sha as $state for just check (Linux)"
+    [ "$state" = success ]
+
+# Removes ~/ensemblr-ci/<this worktree> and ~/ensemblr-ci/<this worktree>-signoff-*
+# on the host: what `just linux-check` and `just linux-signoff` leave behind
+# when KEEP=1 or a dropped connection stopped them cleaning up.
+# Delete this worktree's scratch folders on the Linux host.
+[macos]
+linux-clean:
+    ssh -o BatchMode=yes {{ linux_host }} "bash -c 'rm -rf {{ linux_dir }}/{{ linux_name }} {{ linux_dir }}/{{ linux_name }}-signoff-*'"
 
 # --- Releases (ADR 0068) ----------------------------------------------------
 
