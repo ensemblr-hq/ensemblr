@@ -26,7 +26,10 @@ pub(crate) fn run(
     window: &mut Window,
     cx: &mut App,
 ) {
-    if pull_request(command, review, window, cx) || surface(command, review, window, cx) {
+    if pull_request(command, review, window, cx)
+        || surface(command, review, window, cx)
+        || navigate(command, review, window, cx)
+    {
         return;
     }
     match command {
@@ -47,6 +50,40 @@ pub(crate) fn run(
                 review.to_chat(DocumentSelection::AllUnresolved, handle, cx);
             });
         }
+        ReviewCommand::OpenDiff
+        | ReviewCommand::OpenFile
+        | ReviewCommand::AttachToChat
+        | ReviewCommand::AttachDiffToChat
+        | ReviewCommand::DiscardFile
+        | ReviewCommand::CopyPath
+        | ReviewCommand::ToggleViewed => {
+            if let Some((path, source)) = current_file(review, cx) {
+                on_file_from(command, review, path, source, false, window, cx);
+            }
+        }
+        ReviewCommand::AddCommentToChat
+        | ReviewCommand::ResolveComment
+        | ReviewCommand::ReplyToComment
+        | ReviewCommand::DeleteComment
+        | ReviewCommand::OpenOnGithub => {
+            if let Some(thread) = review.read(cx).thread().cloned() {
+                on_thread(command, review, &thread, window, cx);
+            }
+        }
+        _ => tracing::debug!(?command, "not a panel command"),
+    }
+}
+
+/// The commands that move around the panel: showing a tab, the lists with
+/// the keyboard in them, and the next or previous changed file's diff.
+/// Returns whether `command` was one.
+fn navigate(
+    command: ReviewCommand,
+    review: &Entity<ReviewState>,
+    window: &mut Window,
+    cx: &mut App,
+) -> bool {
+    match command {
         ReviewCommand::ShowAgents => show(review, PanelTab::Agents, window, cx),
         ReviewCommand::ShowAllFiles | ReviewCommand::ShowChanges => {
             let tab = if command == ReviewCommand::ShowAllFiles {
@@ -80,28 +117,9 @@ pub(crate) fn run(
             }
             show(review, PanelTab::Changes, window, cx);
         }
-        ReviewCommand::OpenDiff
-        | ReviewCommand::OpenFile
-        | ReviewCommand::AttachToChat
-        | ReviewCommand::AttachDiffToChat
-        | ReviewCommand::DiscardFile
-        | ReviewCommand::CopyPath
-        | ReviewCommand::ToggleViewed => {
-            if let Some((path, source)) = current_file(review, cx) {
-                on_file_from(command, review, path, source, false, window, cx);
-            }
-        }
-        ReviewCommand::AddCommentToChat
-        | ReviewCommand::ResolveComment
-        | ReviewCommand::ReplyToComment
-        | ReviewCommand::DeleteComment
-        | ReviewCommand::OpenOnGithub => {
-            if let Some(thread) = review.read(cx).thread().cloned() {
-                on_thread(command, review, &thread, window, cx);
-            }
-        }
-        _ => tracing::debug!(?command, "not a panel command"),
+        _ => return false,
     }
+    true
 }
 
 /// Shows `tab`, opening the panel.
