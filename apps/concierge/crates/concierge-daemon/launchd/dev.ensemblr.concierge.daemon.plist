@@ -13,7 +13,7 @@
 <plist version="1.0">
 <dict>
   <key>Label</key>
-  <string>dev.soldunov.concierge.daemon</string>
+  <string>dev.ensemblr.concierge.daemon</string>
   <key>ProgramArguments</key>
   <array>
     <string>@daemon@</string>

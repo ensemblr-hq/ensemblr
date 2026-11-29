@@ -15,14 +15,14 @@ ensemblr_packaging_identity() {
     case $ENSEMBLR_BUILD_CHANNEL in
     release)
         ENSEMBLR_APP_NAME=Ensemblr
-        ENSEMBLR_APP_ID=dev.soldunov.ensemblr
+        ENSEMBLR_APP_ID=dev.ensemblr.ensemblr
         ENSEMBLR_ARTIFACT_NAME=Ensemblr
         ENSEMBLR_LOG_VARIABLE=ENSEMBLR_LOG_FILE
         ;;
     # Never released: local builds only.
     dev)
         ENSEMBLR_APP_NAME="Ensemblr Next"
-        ENSEMBLR_APP_ID=dev.soldunov.ensemblr-next
+        ENSEMBLR_APP_ID=dev.ensemblr.ensemblr-next
         ENSEMBLR_ARTIFACT_NAME=Ensemblr-Next
         ENSEMBLR_LOG_VARIABLE=ENSEMBLR_NEXT_LOG_FILE
         ;;

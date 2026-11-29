@@ -18,7 +18,7 @@ build loses them on every rebuild.
 
 - `Concierge.app` built from the Rust binaries by `just bundle`
   (`packaging/macos/bundle.sh`): an `Info.plist` with the bundle id
-  `dev.soldunov.concierge` and `LSUIElement`, the icon as `.icns`, the app,
+  `dev.ensemblr.concierge` and `LSUIElement`, the icon as `.icns`, the app,
   the daemon and its helpers, and the daemon's launchd plist (ADR 0067).
 - Developer ID signing with the hardened runtime and no App Sandbox, for the
   app and every program inside it, each under an identifier that stays the

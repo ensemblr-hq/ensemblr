@@ -19,7 +19,7 @@ use ensemblr_lang::Msg;
 /// The daemon's launchd agent, by the name of the plist the app carries in
 /// `Contents/Library/LaunchAgents`, and `just daemon-start` installs in
 /// `~/Library/LaunchAgents`.
-pub(crate) const DAEMON_AGENT: &str = "dev.soldunov.concierge.daemon.plist";
+pub(crate) const DAEMON_AGENT: &str = "dev.ensemblr.concierge.daemon.plist";
 
 /// What the system says about something the app registers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

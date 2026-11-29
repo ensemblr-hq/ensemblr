@@ -14,9 +14,9 @@
   <string>concierge-app</string>
   <key>CFBundleIconFile</key>
   <string>Concierge</string>
-  <!-- The app id on both platforms (ADR 0037). -->
+  <!-- The app id on both platforms (ADR 0216). -->
   <key>CFBundleIdentifier</key>
-  <string>dev.soldunov.concierge</string>
+  <string>dev.ensemblr.concierge</string>
   <key>CFBundleInfoDictionaryVersion</key>
   <string>6.0</string>
   <key>CFBundleName</key>

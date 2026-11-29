@@ -14,20 +14,20 @@ const UNIT_TEMPLATE: &str =
 /// The app's desktop entry, shared with the Nix package. Its `Exec` lines
 /// name the program bare, so they can be pointed at the AppImage.
 const APP_ENTRY: &str =
-    include_str!("../../../../../../packaging/linux/dev.soldunov.concierge.desktop");
+    include_str!("../../../../../../packaging/linux/dev.ensemblr.concierge.desktop");
 
 /// "Send to Concierge", hidden from menus, which puts the app in Open with
 /// for the files it can share (ADR 0039).
 const SHARE_ENTRY: &str =
-    include_str!("../../../../../../packaging/linux/dev.soldunov.concierge.share.desktop");
+    include_str!("../../../../../../packaging/linux/dev.ensemblr.concierge.share.desktop");
 
 /// The daemon's hidden desktop entry, which the `GlobalShortcuts` portal looks
 /// its app id up in for the Computer use kill switch.
 const DAEMON_ENTRY: &str =
-    include_str!("../../../../../../packaging/linux/dev.soldunov.concierge.daemon.desktop");
+    include_str!("../../../../../../packaging/linux/dev.ensemblr.concierge.daemon.desktop");
 
 /// The app's icon.
-const ICON: &str = include_str!("../../../../../../packaging/linux/dev.soldunov.concierge.svg");
+const ICON: &str = include_str!("../../../../../../packaging/linux/dev.ensemblr.concierge.svg");
 
 /// The program the AppImage starts when it is run with no subcommand.
 const UI_PROGRAM: &str = "concierge-app";
@@ -76,7 +76,7 @@ pub(super) struct Entry {
 /// The app's desktop entry, the only one also written to the autostart
 /// directory.
 pub(super) const APP: Entry = Entry {
-    name: "dev.soldunov.concierge.desktop",
+    name: "dev.ensemblr.concierge.desktop",
     template: APP_ENTRY,
 };
 
@@ -84,17 +84,17 @@ pub(super) const APP: Entry = Entry {
 pub(super) const ENTRIES: &[Entry] = &[
     APP,
     Entry {
-        name: "dev.soldunov.concierge.daemon.desktop",
+        name: "dev.ensemblr.concierge.daemon.desktop",
         template: DAEMON_ENTRY,
     },
     Entry {
-        name: "dev.soldunov.concierge.share.desktop",
+        name: "dev.ensemblr.concierge.share.desktop",
         template: SHARE_ENTRY,
     },
 ];
 
 /// The icon's file name in the hicolor theme's `scalable/apps`.
-pub(super) const ICON_NAME: &str = "dev.soldunov.concierge.svg";
+pub(super) const ICON_NAME: &str = "dev.ensemblr.concierge.svg";
 
 /// The unit's file name in the systemd user directory.
 pub(super) const UNIT_NAME: &str = "concierge-daemon.service";

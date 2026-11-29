@@ -66,7 +66,7 @@ ones.
 
 Ensemblr is a clean-room build (ADR 0103):
 
-- Ensemblr 0.2, the Electron app in `ensemblr-hq/ensemblr`, describes what
+- Ensemblr 0.2, the Electron app in `ensemblr-hq/ensemblr-electron`, describes what
   to build, never how. Read only its `apps/desktop/docs/**` and
   `apps/desktop/schemas/*.json`, never
   `apps/desktop/src/**` or `apps/desktop/resources/**`, and don't port,
@@ -420,8 +420,8 @@ Ensemblr's own rules are in its ADRs, from 0102 on, and its plan's
 - The macOS app ships with a Developer ID, the hardened runtime and no App
   Sandbox (ADR 0010); `just bundle` builds it (ADR 0067). Local builds sign
   ad hoc. The minimum is macOS 15. The
-  bundle ID is `dev.soldunov.concierge`, the app id the Linux app uses too
-  (ADR 0037).
+  bundle ID is `dev.ensemblr.concierge`, the app id the Linux app uses too
+  (ADR 0216).
 
 ## Git
 

@@ -222,7 +222,7 @@ pub(crate) fn review() -> ReviewView {
                 comments: vec![GithubComment {
                     login: "mkovacs".to_owned(),
                     body: "Does this keep the scroll position when a comment lands above the viewport?".to_owned(),
-                    url: "https://github.com/ensemblr/ensemblr/pull/482#discussion_r1849302".to_owned(),
+                    url: "https://github.com/ensemblr-hq/ensemblr/pull/482#discussion_r1849302".to_owned(),
                     at: NOW - 35 * MINUTE,
                 }],
             }],

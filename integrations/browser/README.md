@@ -20,7 +20,7 @@ context menu event provides.
 | `manifest.firefox.json` | MV3 manifest with `background.scripts` and a fixed Gecko id. |
 | `manifest.chromium.json` | MV3 manifest with `background.service_worker` and a `key` that fixes the id. |
 | `host/firefox.json`, `host/chromium.json` | Native messaging host manifest templates. `@host@` is replaced with the host's path. |
-| `icons/` | 16, 32, 48 and 128 px PNGs rendered from `packaging/linux/dev.soldunov.concierge.svg`. |
+| `icons/` | 16, 32, 48 and 128 px PNGs rendered from `packaging/linux/dev.ensemblr.concierge.svg`. |
 
 `nix build .#concierge-browser` lays them out under `share/concierge/browser/`:
 
@@ -28,8 +28,8 @@ context menu event provides.
 firefox/                 unpacked Firefox extension
 chromium/                unpacked Chromium extension
 concierge-firefox.xpi    the firefox/ directory, zipped
-host/firefox/dev.soldunov.concierge.json     only when built with hostPath
-host/chromium/dev.soldunov.concierge.json    only when built with hostPath
+host/firefox/dev.ensemblr.concierge.json     only when built with hostPath
+host/chromium/dev.ensemblr.concierge.json    only when built with hostPath
 ```
 
 The extension version is the workspace version in `Cargo.toml`. The package's
@@ -39,7 +39,7 @@ install check fails if a manifest differs.
 
 | Browser | Id |
 | --- | --- |
-| Firefox | `share@concierge.soldunov.dev` |
+| Firefox | `share@concierge.ensemblr.dev` |
 | Chromium, Chrome, Brave | `jicbjkfnggdimfalaojaaigifckdeaic` |
 
 The Chromium id is derived from the `key` in `manifest.chromium.json`: the
@@ -77,7 +77,7 @@ The home-manager module installs it for the browsers in
 ## Host contract
 
 On each click the extension calls
-`runtime.sendNativeMessage("dev.soldunov.concierge", message)`. Absent or
+`runtime.sendNativeMessage("dev.ensemblr.concierge", message)`. Absent or
 empty fields are left out.
 
 | Menu | Message |

@@ -31,7 +31,7 @@ Ensemblr runs on macOS on Apple silicon and Intel, signed and notarized. Its sec
 - **Bundle, signing, notarization** (Concierge ADR 0067).
   - `just ensemblr-bundle` builds `target/macos/Ensemblr.app` from release binaries.
   - It signs ad hoc unless `APPLE_SIGNING_IDENTITY` names a Developer ID certificate. Notarizing uses the Infisical-held secrets, as Concierge's release does.
-  - Release, the one channel that ships, is `dev.soldunov.ensemblr`. Dev keeps `dev.soldunov.ensemblr-next` and is never released (ADR 0181).
+  - Release, the one channel that ships, is `dev.ensemblr.ensemblr`. Dev keeps `dev.ensemblr.ensemblr-next` and is never released (ADR 0181).
 - **Per-arch builds.** `just ensemblr-macos-artifacts` builds a `.dmg` and a `.zip` for arm64 or x64. `just release` ships only the DMG, built for the release Mac's own architecture, in the one `v<version>` GitHub Release both apps share (ADR 0181). A feed per architecture waits for the in-app updater that updates both apps together.
   - If the new app ships as an update to existing 0.2 Mac installs, the feed name `update-darwin-arm64.json` is frozen (Ensemblr 0.2 ADR 0074). Otherwise, record that it doesn't apply.
   - A copy installed by Homebrew never updates itself (Ensemblr 0.2 ADR 0076).

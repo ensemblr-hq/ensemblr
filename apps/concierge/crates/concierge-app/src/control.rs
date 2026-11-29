@@ -5,7 +5,7 @@
 //! Concierge does (ADR 0039), and how the daemon opens the Task a clicked
 //! notification is about (ADR 0049).
 //!
-//! Linux owns the D-Bus name `dev.soldunov.concierge` (ADR 0020); macOS
+//! Linux owns the D-Bus name `dev.ensemblr.concierge` (ADR 0020); macOS
 //! listens on a Unix socket in the app's data directory (ADR 0063). Either
 //! way the owner checks every request again, and the same [`Forward`]s
 //! travel. Run [`claim`] on the tokio runtime.

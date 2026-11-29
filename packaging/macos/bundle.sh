@@ -15,7 +15,7 @@
 #   Contents/MacOS/concierge-computer-use-mcp
 #   Contents/MacOS/concierge               the terminal client (ADR 0036)
 #   Contents/Resources/Concierge.icns      from packaging/linux's SVG
-#   Contents/Library/LaunchAgents/dev.soldunov.concierge.daemon.plist
+#   Contents/Library/LaunchAgents/dev.ensemblr.concierge.daemon.plist
 #                                          the agent SMAppService registers
 set -euo pipefail
 
@@ -25,7 +25,7 @@ out="$root/target/macos"
 app="$out/Concierge.app"
 release="${CARGO_TARGET_DIR:-$root/target}/release"
 version=$("$root/packaging/version.sh")
-label=dev.soldunov.concierge.daemon
+label=dev.ensemblr.concierge.daemon
 
 # The Cargo packages whose binaries ship, and the binaries.
 packages=(concierge-daemon ensemblr-sandbox concierge-computer-use concierge-cli concierge-app)
@@ -66,9 +66,9 @@ make_icon() {
     mkdir -p "$iconset"
     for size in 16 32 128 256 512; do
         resvg --width "$size" --height "$size" \
-            "$root/packaging/linux/dev.soldunov.concierge.svg" "$iconset/icon_${size}x${size}.png"
+            "$root/packaging/linux/dev.ensemblr.concierge.svg" "$iconset/icon_${size}x${size}.png"
         resvg --width $((size * 2)) --height $((size * 2)) \
-            "$root/packaging/linux/dev.soldunov.concierge.svg" "$iconset/icon_${size}x${size}@2x.png"
+            "$root/packaging/linux/dev.ensemblr.concierge.svg" "$iconset/icon_${size}x${size}@2x.png"
     done
     iconutil --convert icns --output "$icns" "$iconset"
     rm -rf "$iconset"

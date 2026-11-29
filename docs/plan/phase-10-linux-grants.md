@@ -72,7 +72,7 @@ it, with the consent prompt, overlay and kill switch that ADR 0008 requires.
    daemon binds the kill switch through GlobalShortcuts (`kill-switch`,
    `CTRL+ALT+SHIFT+Escape` by default) for the length of each session, on
    a connection of its own registered as
-   `dev.soldunov.concierge.daemon`, and fails closed when it can't.
+   `dev.ensemblr.concierge.daemon`, and fails closed when it can't.
    `CheckGrants` reports Computer use as available only when
    `concierge-computer-use-mcp` is installed and the portal offers all
    three portals, and otherwise names the gap; the answer is kept for 30

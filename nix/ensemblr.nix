@@ -44,7 +44,7 @@ let
     vulkan-loader
     wayland
   ];
-  appId = "dev.soldunov.ensemblr";
+  appId = "dev.ensemblr.ensemblr";
 
   # Cargo loads every workspace member's manifest before it chooses the three
   # packages above. Keep Concierge's manifests available for that resolution,
@@ -69,7 +69,7 @@ rustPlatform.buildRustPackage {
       ../crates
       ../vendor
       ../apps/ensemblr/crates/ensemblr-daemon/systemd/ensemblr-daemon.service
-      ../packaging/linux/dev.soldunov.ensemblr.desktop
+      ../packaging/linux/dev.ensemblr.ensemblr.desktop
       ../packaging/linux/ensemblr-icons
       ../LICENSE-APACHE
     ];
@@ -205,7 +205,7 @@ rustPlatform.buildRustPackage {
 
   meta = {
     description = "Run coding agents in isolated workspaces";
-    homepage = "https://github.com/ensemblr-hq/ensemblr-next";
+    homepage = "https://github.com/ensemblr-hq/ensemblr";
     license = lib.licenses.asl20;
     platforms = lib.platforms.linux;
     mainProgram = if headless then "ensemblr" else "ensemblr-app";

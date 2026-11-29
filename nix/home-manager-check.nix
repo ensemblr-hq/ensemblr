@@ -76,7 +76,7 @@ let
   daemonOf = config: config.systemd.user.services.concierge-daemon;
   ui = plain.systemd.user.services.concierge-ui;
 
-  hostManifest = "dev.soldunov.concierge.json";
+  hostManifest = "dev.ensemblr.concierge.json";
   firefoxHost = plain.home.file.".mozilla/native-messaging-hosts/${hostManifest}";
   chromiumHost = plain.xdg.configFile."chromium/NativeMessagingHosts/${hostManifest}";
 

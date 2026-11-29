@@ -161,7 +161,7 @@ impl Channel {
     pub const fn spec(self) -> ChannelSpec {
         match self {
             Self::Release => ChannelSpec {
-                app_id: "dev.soldunov.ensemblr",
+                app_id: "dev.ensemblr.ensemblr",
                 root_dir: "Ensemblr",
                 xdg_dir: "ensemblr",
                 mac_support_dir: "Ensemblr",
@@ -170,7 +170,7 @@ impl Channel {
                 environment: release_environment(),
             },
             Self::Dev => ChannelSpec {
-                app_id: "dev.soldunov.ensemblr-next",
+                app_id: "dev.ensemblr.ensemblr-next",
                 root_dir: "Ensemblr-next",
                 xdg_dir: "ensemblr-next",
                 mac_support_dir: "Ensemblr Next",
@@ -328,14 +328,14 @@ mod tests {
     #[test]
     fn the_channel_table_has_every_independent_identity() {
         let release = Channel::Release.spec();
-        assert_eq!(release.app_id, "dev.soldunov.ensemblr");
+        assert_eq!(release.app_id, "dev.ensemblr.ensemblr");
         assert_eq!(release.root_dir, "Ensemblr");
         assert_eq!(release.xdg_dir, "ensemblr");
         assert_eq!(release.env_prefix, "ENSEMBLR_");
         assert_eq!(release.service_name, "ensemblr");
 
         let dev = Channel::Dev.spec();
-        assert_eq!(dev.app_id, "dev.soldunov.ensemblr-next");
+        assert_eq!(dev.app_id, "dev.ensemblr.ensemblr-next");
         assert_eq!(dev.environment.root, "ENSEMBLR_NEXT_ROOT");
     }
 

@@ -6,7 +6,7 @@
 //! left and bottom right. Where they overlap, the lens, ends on the other two
 //! points, so every edge of the mark is a quarter or three quarters of a
 //! circle. The app icon renders the same geometry in glass
-//! (`packaging/linux/dev.soldunov.concierge.svg`); change them
+//! (`packaging/linux/dev.ensemblr.concierge.svg`); change them
 //! together.
 
 /// A point on the mark, in fractions of its side from the top left.

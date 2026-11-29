@@ -53,7 +53,7 @@ stdenv.mkDerivation {
 
   meta = {
     description = "Send to Concierge from KDE's Share menu";
-    homepage = "https://github.com/psoldunov/concierge";
+    homepage = "https://github.com/ensemblr-hq/ensemblr";
     platforms = lib.platforms.linux;
   };
 }

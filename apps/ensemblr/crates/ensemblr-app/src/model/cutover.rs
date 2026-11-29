@@ -338,7 +338,7 @@ mod tests {
                 name: "concierge".to_owned(),
                 source: path("/home/p/Ensemblr/repos/concierge"),
                 destination: path("/home/p/Ensemblr-release/repos/concierge"),
-                remote: Some("psoldunov/concierge".to_owned()),
+                remote: Some("ensemblr-hq/ensemblr".to_owned()),
                 branch: Some("master".to_owned()),
                 head: Some("01234567".to_owned()),
                 common_dir: path("/home/p/Ensemblr/repos/concierge/.git"),

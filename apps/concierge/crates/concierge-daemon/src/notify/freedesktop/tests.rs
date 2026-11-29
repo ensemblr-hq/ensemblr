@@ -272,7 +272,7 @@ struct FakeApp {
     opened: mpsc::UnboundedSender<(String, HashMap<String, OwnedValue>)>,
 }
 
-#[zbus::interface(name = "dev.soldunov.concierge.Control")]
+#[zbus::interface(name = "dev.ensemblr.concierge.Control")]
 impl FakeApp {
     fn open_task(&self, task: String, platform_data: HashMap<String, OwnedValue>) {
         let _sent = self.opened.send((task, platform_data));

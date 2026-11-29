@@ -16,7 +16,7 @@
 
 let
   version = (lib.importTOML ../Cargo.toml).workspace.package.version;
-  hostName = "dev.soldunov.concierge";
+  hostName = "dev.ensemblr.concierge";
 in
 stdenvNoCC.mkDerivation {
   pname = "concierge-browser";
@@ -76,7 +76,7 @@ stdenvNoCC.mkDerivation {
 
   meta = {
     description = "Send to Concierge: browser extension and native messaging host manifests";
-    homepage = "https://github.com/psoldunov/concierge";
+    homepage = "https://github.com/ensemblr-hq/ensemblr";
     platforms = lib.platforms.linux;
   };
 }

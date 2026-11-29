@@ -336,14 +336,14 @@ mod tests {
     fn each_channel_gets_its_own_agent_identity() {
         for (app_id, label, plist) in [
             (
-                "dev.soldunov.ensemblr",
-                "dev.soldunov.ensemblr.daemon",
-                "dev.soldunov.ensemblr.daemon.plist",
+                "dev.ensemblr.ensemblr",
+                "dev.ensemblr.ensemblr.daemon",
+                "dev.ensemblr.ensemblr.daemon.plist",
             ),
             (
-                "dev.soldunov.ensemblr-next",
-                "dev.soldunov.ensemblr-next.daemon",
-                "dev.soldunov.ensemblr-next.daemon.plist",
+                "dev.ensemblr.ensemblr-next",
+                "dev.ensemblr.ensemblr-next.daemon",
+                "dev.ensemblr.ensemblr-next.daemon.plist",
             ),
         ] {
             let identity = Identity::new(app_id);
@@ -355,7 +355,7 @@ mod tests {
 
     #[test]
     fn a_loaded_channel_agent_is_kickstarted() {
-        let (agent, registrations) = agent("dev.soldunov.ensemblr-next", Status::Enabled);
+        let (agent, registrations) = agent("dev.ensemblr.ensemblr-next", Status::Enabled);
 
         let (outcome, calls) = asked(&agent, Some(PROGRAM));
 
@@ -363,8 +363,8 @@ mod tests {
         assert_eq!(
             calls,
             [
-                "print gui/501/dev.soldunov.ensemblr-next.daemon",
-                "kickstart gui/501/dev.soldunov.ensemblr-next.daemon",
+                "print gui/501/dev.ensemblr.ensemblr-next.daemon",
+                "kickstart gui/501/dev.ensemblr.ensemblr-next.daemon",
             ]
         );
         assert_eq!(*registrations.borrow(), NONE);
@@ -377,7 +377,7 @@ mod tests {
             "/Applications/Ensemblr.app.old/Contents/MacOS/ensemblr-daemon",
             "",
         ] {
-            let (agent, registrations) = agent("dev.soldunov.ensemblr", Status::Enabled);
+            let (agent, registrations) = agent("dev.ensemblr.ensemblr", Status::Enabled);
 
             let (outcome, calls) = asked(&agent, Some(stale));
 
@@ -385,8 +385,8 @@ mod tests {
             assert_eq!(
                 calls,
                 [
-                    "print gui/501/dev.soldunov.ensemblr.daemon",
-                    "bootout gui/501/dev.soldunov.ensemblr.daemon",
+                    "print gui/501/dev.ensemblr.ensemblr.daemon",
+                    "bootout gui/501/dev.ensemblr.ensemblr.daemon",
                 ]
             );
             assert_eq!(*registrations.borrow(), ["unregister", "register"]);
@@ -399,13 +399,13 @@ mod tests {
             (Status::NotRegistered, &["register"][..]),
             (Status::Enabled, &["unregister", "register"][..]),
         ] {
-            let (agent, registrations) = agent("dev.soldunov.ensemblr", status);
+            let (agent, registrations) = agent("dev.ensemblr.ensemblr", status);
 
             let (outcome, launchctl) = asked(&agent, None);
 
             outcome.unwrap();
             assert_eq!(*registrations.borrow(), expected);
-            assert_eq!(launchctl, ["print gui/501/dev.soldunov.ensemblr.daemon"]);
+            assert_eq!(launchctl, ["print gui/501/dev.ensemblr.ensemblr.daemon"]);
         }
     }
 
@@ -415,7 +415,7 @@ mod tests {
             (Status::RequiresApproval, "Login Items"),
             (Status::NotFound, "doesn't carry"),
         ] {
-            let (agent, registrations) = agent("dev.soldunov.ensemblr", status);
+            let (agent, registrations) = agent("dev.ensemblr.ensemblr", status);
             let (outcome, _) = asked(&agent, None);
 
             assert!(outcome.unwrap_err().contains(reason));

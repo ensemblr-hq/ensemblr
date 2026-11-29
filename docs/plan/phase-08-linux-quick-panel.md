@@ -40,7 +40,7 @@ ADR 0020 records the decisions. In `concierge-linux`:
 - `command`: `UiCommand`, what the tray, the hotkey and a second launch ask
   for. One consumer in `app` carries every command out.
 - `control` and `launch`: the UI is one instance per session. It owns
-  `dev.soldunov.concierge` on the session bus and serves
+  `dev.ensemblr.concierge` on the session bus and serves
   `Activate("main" | "quick-panel")`. A second `concierge-linux` forwards its
   request and exits; `--quick-panel` toggles the panel, a plain launch brings
   the Main window forward, `--hidden` forwards nothing.

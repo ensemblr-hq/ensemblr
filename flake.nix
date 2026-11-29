@@ -90,8 +90,8 @@
             # don't pull GPUI; the app's own slice comes from the full one.
             ensemblrSlice = pkgs.callPackage ./nix/slice.nix { concierge = ensemblr; };
             ensemblrHeadlessSlice = pkgs.callPackage ./nix/slice.nix { concierge = ensemblr-headless; };
-            appId = "dev.soldunov.concierge";
-            ensemblrAppId = "dev.soldunov.ensemblr";
+            appId = "dev.ensemblr.concierge";
+            ensemblrAppId = "dev.ensemblr.ensemblr";
           in
           {
             inherit concierge ensemblr ensemblr-headless;

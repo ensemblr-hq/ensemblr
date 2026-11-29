@@ -12,7 +12,7 @@ The release is signed with a Developer ID and notarized, so it opens without a G
 
 On its first start the app sets up two things, and macOS shows a notification that Concierge added items that can run in the background:
 
-- The daemon's launchd agent, `dev.soldunov.concierge.daemon`. It starts the daemon right away and again at every login.
+- The daemon's launchd agent, `dev.ensemblr.concierge.daemon`. It starts the daemon right away and again at every login.
 - Concierge itself as a login item. At login it starts in the menu bar without opening a window.
 
 Both show in System Settings › General › Login Items & Extensions: the app under Open at Login, the daemon under Allow in the Background. Turn either off there and Concierge leaves it off. With the daemon turned off, the app says so and tells you where to turn it back on.
@@ -34,7 +34,7 @@ CONCIERGE_LOG=debug /Applications/Concierge.app/Contents/MacOS/concierge-app
 Quit Concierge from the menu-bar icon, stop the daemon, and drag the app from Applications to the Bin:
 
 ```sh
-launchctl bootout gui/$(id -u)/dev.soldunov.concierge.daemon
+launchctl bootout gui/$(id -u)/dev.ensemblr.concierge.daemon
 ```
 
 Concierge's data stays in `~/Library/Application Support/Concierge`. Delete that folder to remove your Tasks and Projects too.

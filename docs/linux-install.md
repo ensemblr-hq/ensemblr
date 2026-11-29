@@ -15,8 +15,8 @@ The repository is private, so the flake input has three forms, depending on how 
 | Input | When to use it |
 | --- | --- |
 | `git+file:///path/to/concierge` | A checkout on this machine. Nix reads it as a Git repository, so it needs no token, and `nix flake update concierge` picks up new commits. |
-| `git+ssh://git@github.com/psoldunov/concierge` | Fetches over SSH with your GitHub key, the way `git clone` does. |
-| `github:psoldunov/concierge` | Fetches GitHub's tarball. Nix needs a GitHub token for it in its `access-tokens` setting (`access-tokens = github.com=<token>` in `nix.conf`). |
+| `git+ssh://git@github.com/ensemblr-hq/ensemblr` | Fetches over SSH with your GitHub key, the way `git clone` does. |
+| `github:ensemblr-hq/ensemblr` | Fetches GitHub's tarball. Nix needs a GitHub token for it in its `access-tokens` setting (`access-tokens = github.com=<token>` in `nix.conf`). |
 
 The examples below use `github:`; any of the three works in their place.
 
@@ -45,7 +45,7 @@ Add the flake as an input and import its module:
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
     home-manager.url = "github:nix-community/home-manager";
     home-manager.inputs.nixpkgs.follows = "nixpkgs";
-    concierge.url = "github:psoldunov/concierge";
+    concierge.url = "github:ensemblr-hq/ensemblr";
     concierge.inputs.nixpkgs.follows = "nixpkgs";
   };
 
@@ -88,7 +88,7 @@ Follow the daemon with `journalctl --user -u concierge-daemon -f`.
 Install the package into your profile and enable the unit it ships:
 
 ```sh
-nix profile install github:psoldunov/concierge
+nix profile install github:ensemblr-hq/ensemblr
 systemctl --user enable --now ~/.nix-profile/lib/systemd/user/concierge-daemon.service
 ```
 
@@ -114,7 +114,7 @@ The AppImage is for x86_64 distributions with glibc 2.39 or newer: Ubuntu 24.04,
 2. Move it where it will stay, for example `~/Applications`, and make it executable with `chmod +x`. The installation points at this path, so moving the file later breaks the daemon until you start the new path once.
 3. Start it. The first start installs:
    - the daemon's systemd user unit, `~/.config/systemd/user/concierge-daemon.service`, then enables and starts it;
-   - a login autostart entry, `~/.config/autostart/dev.soldunov.concierge.desktop`, which starts the app with its window hidden;
+   - a login autostart entry, `~/.config/autostart/dev.ensemblr.concierge.desktop`, which starts the app with its window hidden;
    - desktop entries in `~/.local/share/applications` and the icon in `~/.local/share/icons`. One of them, "Send to Concierge", puts Concierge in Open with; the file managers' menus, KDE's Share menu and the browser extension come only with the Nix package.
 
 `XDG_CONFIG_HOME` and `XDG_DATA_HOME` move those directories when they are set.
@@ -155,7 +155,7 @@ programs.ensemblr = {
 
 The package becomes `ensemblr-headless`, the module starts no `ensemblr-ui` service, and `ui.autostart` defaults to off. Turning it on with `headless` set fails the evaluation.
 
-Without `nix`, or without home-manager, `nix profile install github:ensemblr-hq/ensemblr-next#ensemblr-headless` installs the same two programs.
+Without `nix`, or without home-manager, `nix profile install github:ensemblr-hq/ensemblr#ensemblr-headless` installs the same two programs.
 
 ### Keep the daemon running after you log out
 

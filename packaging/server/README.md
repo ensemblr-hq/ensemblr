@@ -39,7 +39,7 @@ the level, such as `info` (the default) or `info,ensemblr_server=debug`.
 ## Docker
 
 A tag named `server-v<version>` publishes
-`ghcr.io/psoldunov/concierge-server:<version>` and `:latest`, for linux/amd64.
+`ghcr.io/ensemblr-hq/concierge-server:<version>` and `:latest`, for linux/amd64.
 To build the image from a checkout instead, run `just server-image`, which
 makes `concierge-server:dev`.
 
@@ -78,7 +78,7 @@ from = "Concierge <concierge@example.com>"
 ```yaml
 services:
   concierge-server:
-    image: ghcr.io/psoldunov/concierge-server:latest
+    image: ghcr.io/ensemblr-hq/concierge-server:latest
     restart: unless-stopped
     ports:
       - "127.0.0.1:8470:8470"
@@ -143,7 +143,7 @@ Add this flake as an input and import its module:
 
 ```nix
 {
-  inputs.concierge.url = "github:psoldunov/concierge";
+  inputs.concierge.url = "github:ensemblr-hq/ensemblr";
 
   outputs = { nixpkgs, concierge, ... }: {
     nixosConfigurations.sync = nixpkgs.lib.nixosSystem {

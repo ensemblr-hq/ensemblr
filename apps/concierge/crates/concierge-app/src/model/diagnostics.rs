@@ -270,7 +270,7 @@ mod tests {
                     Some("2026-10-09"),
                 ),
                 install: Install::Nix,
-                app_id: "dev.soldunov.concierge",
+                app_id: "dev.ensemblr.concierge",
                 daemon: None,
             },
             display: Some("Wayland".to_owned()),

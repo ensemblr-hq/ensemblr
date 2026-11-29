@@ -73,9 +73,9 @@ use crate::ui::share_picker::SharePicker;
 use crate::ui::{assets, theme};
 use crate::ui::{automation_view, computer_use, project_view};
 
-/// The app id: the Wayland app id, the macOS bundle id (ADR 0037), and the
+/// The app id: the Wayland app id, the macOS bundle id (ADR 0216), and the
 /// D-Bus name the running UI owns on Linux.
-pub(crate) const APP_ID: &str = "dev.soldunov.concierge";
+pub(crate) const APP_ID: &str = "dev.ensemblr.concierge";
 
 /// The app's own state, reachable from anywhere in GPUI.
 struct Concierge {

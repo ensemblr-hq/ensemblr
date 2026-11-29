@@ -57,7 +57,7 @@ FROM gcr.io/distroless/cc-debian12:nonroot@sha256:9dac0a79194e45a7da0158a9c6da57
 
 LABEL org.opencontainers.image.title="concierge-server" \
       org.opencontainers.image.description="Concierge's Sync server" \
-      org.opencontainers.image.source="https://github.com/psoldunov/concierge"
+      org.opencontainers.image.source="https://github.com/ensemblr-hq/ensemblr"
 
 COPY --from=builder /out/usr/local/bin/concierge-server /usr/local/bin/concierge-server
 COPY --from=builder --chown=65532:65532 /out/var/lib/concierge-server /var/lib/concierge-server

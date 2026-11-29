@@ -10,7 +10,7 @@ NixOS QA.
 Build the current `master` package without changing the profile:
 
 ```sh
-nix build github:psoldunov/concierge/master#ensemblr
+nix build github:ensemblr-hq/ensemblr/master#ensemblr
 ./result/bin/ensemblr --version
 ./result/bin/ensemblr-daemon --version
 ```
@@ -23,7 +23,7 @@ For Home Manager, add the repository as an input and import its named module:
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
     home-manager.url = "github:nix-community/home-manager";
     home-manager.inputs.nixpkgs.follows = "nixpkgs";
-    ensemblr.url = "github:psoldunov/concierge/master";
+    ensemblr.url = "github:ensemblr-hq/ensemblr/master";
     ensemblr.inputs.nixpkgs.follows = "nixpkgs";
   };
 
@@ -72,7 +72,7 @@ are present during cutover, the old profile command still wins. Run the new
 CLI by flake reference until cutover is complete:
 
 ```sh
-nix run github:psoldunov/concierge/master#ensemblr-cli -- --version
+nix run github:ensemblr-hq/ensemblr/master#ensemblr-cli -- --version
 ```
 
 ## Cut over from Ensemblr 0.2
@@ -83,7 +83,7 @@ continue while the old app or its single-instance lock is active.
 1. Inspect the plan:
 
    ```sh
-   nix run github:psoldunov/concierge/master#ensemblr-cli -- cutover --dry-run
+   nix run github:ensemblr-hq/ensemblr/master#ensemblr-cli -- cutover --dry-run
    ```
 
 2. Check every adoptable Workspace, skipped item and resumable Session in the
@@ -93,7 +93,7 @@ continue while the old app or its single-instance lock is active.
 3. Apply a fresh plan:
 
    ```sh
-   nix run github:psoldunov/concierge/master#ensemblr-cli -- cutover
+   nix run github:ensemblr-hq/ensemblr/master#ensemblr-cli -- cutover
    ```
 
 4. Start the release app from the Nix package. Remove Ensemblr 0.2 from the
@@ -156,17 +156,16 @@ These builds do not use Ensemblr 0.2's `update-darwin-arm64.json`. The new app
 has no self-update feed. Nix and Homebrew replace the builds they install;
 direct DMG and ZIP installations are replaced by another signed download.
 
-## Transfer the repository
+## The repository
 
-Repository transfer is a manual owner action:
+The repository moved from `psoldunov/concierge` to `ensemblr-hq/ensemblr`,
+and Ensemblr 0.2 moved to `ensemblr-hq/ensemblr-electron`. A clone made
+before the move still pushes and pulls through GitHub's redirect. Point it at
+the new name on each Machine:
 
-1. Transfer `psoldunov/concierge` to `ensemblr-hq/ensemblr-next` and keep it
-   private.
-2. Update the remote URL on each Machine.
-3. Decide later what happens to the public `ensemblr-hq/ensemblr` repository.
-
-Do not automate these steps in a release script. The transfer must preserve
-the repository history, pull requests and access controls.
+```sh
+git remote set-url origin git@github.com:ensemblr-hq/ensemblr.git
+```
 
 ## Release gate
 
