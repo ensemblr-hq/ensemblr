@@ -34,6 +34,7 @@ use gpui_component::{ActiveTheme as _, Icon, h_flex, v_flex};
 use super::list_keys::{Landed, ListKeys, Stop};
 use super::{commands, menus, parts};
 use crate::command::review::ReviewCommand;
+use crate::model::review::PanelTab;
 use crate::model::review::changes::{self, ChangeRow, Grouping};
 use crate::state::review::ReviewState;
 use crate::strings::review::panel as words;
@@ -333,6 +334,23 @@ impl Render for ChangesTab {
             let state = self.review.read(cx);
             (state.shown().changes.clone(), state.view().source)
         };
+        let requested = self.review.read(cx).wants_list_focus(PanelTab::Changes);
+        if requested || self.keys.waiting_for_rows(window) {
+            let preferred = self.review.read(cx).front_path().cloned();
+            let files = list.as_ref().map_or(&[][..], |list| list.files.as_slice());
+            self.keys.enter(
+                &self.rows,
+                preferred.as_ref(),
+                Self::stop(files),
+                &self.scroll,
+                window,
+                cx,
+            );
+            if requested {
+                self.review
+                    .update(cx, |review, _| review.clear_list_focus());
+            }
+        }
         let body: AnyElement = match &list {
             None => parts::quiet(words::LOADING, cx).pt_3().into_any_element(),
             Some(list) if list.files.is_empty() => empty(
@@ -347,8 +365,6 @@ impl Render for ChangesTab {
                 .relative()
                 .flex_1()
                 .min_h_0()
-                .track_focus(self.keys.list())
-                .on_key_down(cx.listener(Self::arrow))
                 .child(
                     uniform_list(
                         "changes-rows",
@@ -368,6 +384,8 @@ impl Render for ChangesTab {
         let notes = list.as_ref().and_then(|list| self.notes(list, cx));
         v_flex()
             .size_full()
+            .track_focus(self.keys.list())
+            .on_key_down(cx.listener(Self::arrow))
             .children(notes)
             .child(body)
             .children(self.menu.as_ref().map(OpenMenu::render))
