@@ -391,20 +391,20 @@ daemon-logs:
 # Talk to this checkout's daemon: `just ensemblr project list`.
 [positional-arguments]
 ensemblr *args:
-    cargo build --quiet -p ensemblr-daemon --bin ensemblr-daemon
-    cargo run --quiet -p ensemblr-cli -- "$@"
+    env -u ENSEMBLR_BUILD_CHANNEL -u ENSEMBLR_BUILD_PACKAGE_MANAGER cargo build --quiet -p ensemblr-daemon --bin ensemblr-daemon
+    env -u ENSEMBLR_BUILD_CHANNEL -u ENSEMBLR_BUILD_PACKAGE_MANAGER cargo run --quiet -p ensemblr-cli -- "$@"
 
 # Build and start Ensemblr's app with this checkout's daemon.
 ensemblr-app:
-    cargo build -p ensemblr-daemon --bin ensemblr-daemon
-    cargo run -p ensemblr-app
+    env -u ENSEMBLR_BUILD_CHANNEL -u ENSEMBLR_BUILD_PACKAGE_MANAGER cargo build -p ensemblr-daemon --bin ensemblr-daemon
+    env -u ENSEMBLR_BUILD_CHANNEL -u ENSEMBLR_BUILD_PACKAGE_MANAGER cargo run -p ensemblr-app
 
 # The local unit uses the developer build's scratch places (ADR 0218).
 # On macOS the unbundled app and CLI start the daemon themselves.
 # Build Ensemblr's daemon and (re)start it as a systemd user unit.
 [linux]
 ensemblr-daemon-start:
-    cargo build -p ensemblr-daemon -p ensemblr-cli --bins
+    env -u ENSEMBLR_BUILD_CHANNEL -u ENSEMBLR_BUILD_PACKAGE_MANAGER cargo build -p ensemblr-daemon -p ensemblr-cli --bins
     mkdir -p "{{ config_directory() }}/systemd/user"
     sed -e "s|@daemon@|{{ justfile_directory() }}/target/debug/ensemblr-daemon|" \
         apps/ensemblr/crates/ensemblr-daemon/systemd/ensemblr-local-daemon.service \

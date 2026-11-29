@@ -2,7 +2,9 @@
 //! the variables of [`ensemblr_core::paths`], for the daemon and the
 //! clients alike.
 
-use std::ffi::OsString;
+use std::fs::{self, DirBuilder, Permissions};
+use std::io::{self, ErrorKind};
+use std::os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt};
 use std::path::{Component, Path, PathBuf};
 
 use ensemblr_core::paths::{self, Env, Isolation, Places, PlacesError, Platform};
@@ -22,7 +24,7 @@ pub const fn platform() -> Platform {
 ///
 /// # Errors
 ///
-/// Invalid values or a developer build's use of an installed place.
+/// Invalid values, protected places, or a developer socket directory that cannot be made private.
 pub fn places() -> Result<Places, PlacesError> {
     let places = resolve()?;
     if !Product::built().is_release_build() {
@@ -31,6 +33,7 @@ pub fn places() -> Result<Places, PlacesError> {
             &scratch(),
             &[&places.log_file(), &places.refusal_file()],
         )?;
+        prepare_developer_socket(&places.socket)?;
     }
     Ok(places)
 }
@@ -42,33 +45,18 @@ pub fn places() -> Result<Places, PlacesError> {
 /// As [`paths::resolve_for`].
 pub fn resolve() -> Result<Places, PlacesError> {
     let product = Product::built();
-    paths::resolve_for(
-        &environment(|name| std::env::var_os(name)),
-        platform(),
-        product,
-    )
+    paths::resolve_for(&environment(), platform(), product)
 }
 
 /// Scratch isolation for the installed places in this process's environment.
 #[must_use]
 pub fn scratch() -> Isolation {
-    Isolation::scratch(&environment(|name| std::env::var_os(name)))
+    Isolation::scratch(&environment())
 }
 
-/// Reads places from `lookup`. An ephemeral Nix build directory uses the
-/// stable /tmp default so separate dev shells reach one checkout's daemon.
-fn environment(lookup: impl Fn(&str) -> Option<OsString>) -> Env {
-    let env = Env::from_vars(Product::built().channel, &lookup);
-    if env.tmpdir.is_some()
-        && lookup("IN_NIX_SHELL").is_some()
-        && env.tmpdir == lookup("NIX_BUILD_TOP")
-    {
-        return Env {
-            tmpdir: None,
-            ..env
-        };
-    }
-    env
+/// Gets the places environment for the build's channel.
+fn environment() -> Env {
+    Env::from_vars(Product::built().channel, |name| std::env::var_os(name))
 }
 
 /// Checks `places` and any `extra` files against the protected namespaces.
@@ -94,12 +82,57 @@ pub fn check(places: &Places, isolation: &Isolation, extra: &[&Path]) -> Result<
 ///
 /// # Errors
 ///
-/// A developer build cannot dial a protected place.
+/// A developer build cannot dial protected places or use an unsafe default socket directory.
 pub fn check_socket(socket: &Path) -> Result<(), PlacesError> {
     if Product::built().is_release_build() {
         return Ok(());
     }
-    check_paths([socket].into_iter(), &scratch())
+    check_paths([socket].into_iter(), &scratch())?;
+    prepare_developer_socket(socket)
+}
+
+/// Makes the default developer socket's parent safe before clients or the app use it.
+fn prepare_developer_socket(socket: &Path) -> Result<(), PlacesError> {
+    if socket == paths::developer_socket()
+        && let Some(directory) = socket.parent()
+    {
+        prepare_socket_directory(directory).map_err(|error| PlacesError::SocketDirectory {
+            path: directory.to_owned(),
+            reason: error.to_string(),
+        })?;
+    }
+    Ok(())
+}
+
+/// Creates `directory` with mode 0700, or verifies its owner and sets that mode.
+///
+/// # Errors
+///
+/// Returns the filesystem error or refuses a symlink, non-directory or foreign owner.
+pub fn prepare_socket_directory(directory: &Path) -> io::Result<()> {
+    const DIRECTORY_MODE: u32 = 0o700;
+
+    let metadata = match fs::symlink_metadata(directory) {
+        Ok(metadata) => metadata,
+        Err(error) if error.kind() == ErrorKind::NotFound => {
+            DirBuilder::new()
+                .recursive(true)
+                .mode(DIRECTORY_MODE)
+                .create(directory)?;
+            fs::symlink_metadata(directory)?
+        }
+        Err(error) => return Err(error),
+    };
+    if !metadata.is_dir() || metadata.uid() != rustix::process::getuid().as_raw() {
+        return Err(io::Error::new(
+            ErrorKind::PermissionDenied,
+            "not a directory of this user's",
+        ));
+    }
+    if metadata.mode() & 0o777 != DIRECTORY_MODE {
+        fs::set_permissions(directory, Permissions::from_mode(DIRECTORY_MODE))?;
+    }
+    Ok(())
 }
 
 /// Rejects the first protected path in `candidates`, including symlink aliases.
@@ -137,7 +170,7 @@ pub fn physical(path: &Path) -> PathBuf {
                 Component::CurDir => {}
                 other => resolved.push(other),
             }
-            if let Ok(target) = std::fs::read_link(&resolved) {
+            if let Ok(target) = fs::read_link(&resolved) {
                 resolved.pop();
                 path = resolved.join(target).join(components.as_path());
                 continue 'links;
@@ -160,26 +193,4 @@ pub fn overridden() -> bool {
     paths::VARIABLES
         .iter()
         .any(|name| std::env::var_os(name).is_some_and(|value| !value.is_empty()))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::environment;
-
-    /// Nix's per-invocation directory is ignored, while a caller's TMPDIR wins.
-    #[test]
-    fn a_dev_shell_keeps_a_stable_socket_base() {
-        for (tmpdir, expected) in [
-            ("/tmp/nix-shell.new", None),
-            ("/tmp/custom", Some("/tmp/custom")),
-        ] {
-            let env = environment(|name| match name {
-                "IN_NIX_SHELL" => Some("impure".into()),
-                "NIX_BUILD_TOP" => Some("/tmp/nix-shell.new".into()),
-                "TMPDIR" => Some(tmpdir.into()),
-                _ => None,
-            });
-            assert_eq!(env.tmpdir, expected.map(std::ffi::OsString::from));
-        }
-    }
 }

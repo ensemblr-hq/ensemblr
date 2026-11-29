@@ -56,6 +56,8 @@ pub struct Daemon {
     shared: Arc<Shared>,
     /// The single-instance lock, held until the socket is gone.
     lock: File,
+    /// The store's single-instance lock, held through shutdown.
+    data_lock: File,
     /// Set once a client asks the daemon to stop.
     stop: Arc<watch::Sender<bool>>,
     /// Tells the acceptor and every connection to end.
@@ -65,13 +67,15 @@ pub struct Daemon {
 
 impl Daemon {
     /// Starts the daemon on `config`: refuses a place that is Concierge's, or,
-    /// under [`Isolation::Scratch`], the installed app's, takes the socket's lock, opens its state, and
-    /// listens on its socket. Call it inside a tokio runtime.
+    /// under [`Isolation::Scratch`], the installed app's, then locks the socket
+    /// and the data directory before opening the store and listening. If
+    /// Harnesses are enabled, it loads the user's login shell asynchronously.
+    /// Call it inside a tokio runtime.
     ///
     /// # Errors
     ///
     /// [`StartError`]: [`StartError::InUse`] when another daemon holds the
-    /// socket.
+    /// socket, or [`StartError::DataInUse`] when it holds the data directory.
     pub async fn start(config: Config) -> Result<Self, StartError> {
         if let Some(home) = places::home()
             && let Some(path) = forbidden_places(&config.places, &home, &config.isolation)
@@ -79,16 +83,17 @@ impl Daemon {
             return Err(StartError::Forbidden { path });
         }
         let socket = config.places.socket.clone();
-        // Before the state: a second daemon never opens the store.
         let lock = socket::lock(&socket)?;
         let database = config.places.database();
-        // Opening folds the whole log: off the runtime's workers.
-        let shared = tokio::task::spawn_blocking(move || Shared::open(config))
-            .await
-            .map_err(|error| StartError::Store {
-                path: database,
-                source: Box::new(error),
-            })??;
+        let (shared, data_lock) = tokio::task::spawn_blocking(move || {
+            let data_lock = socket::lock_data(&config.places.data_dir)?;
+            Shared::open(config).map(|shared| (shared, data_lock))
+        })
+        .await
+        .map_err(|error| StartError::Store {
+            path: database,
+            source: Box::new(error),
+        })??;
         let listener = match socket::listen(&socket) {
             Ok(listener) => listener,
             Err(error) => {
@@ -96,9 +101,6 @@ impl Daemon {
                 return Err(error);
             }
         };
-        // The login shell's startup files are the user's: only a daemon that
-        // runs their own programs starts it. Off the start's path, as it can
-        // take seconds.
         if shared.config.harnesses {
             let config = shared.config.clone();
             tokio::spawn(async move { crate::spawn::adopt_login_agent(&config).await });
@@ -116,6 +118,7 @@ impl Daemon {
         Ok(Self {
             shared,
             lock,
+            data_lock,
             stop,
             stopping,
             acceptor,
@@ -148,8 +151,10 @@ impl Daemon {
         let _lost = self.shutdown_within(CLOSE_GRACE, STORE_GRACE).await;
     }
 
-    /// [`Daemon::shutdown`] with its two graces → how many timeline
-    /// entries the store didn't take.
+    /// Shuts down with a grace period for closing and another for flushing
+    /// the timeline. Aborting the acceptor also drops its connections.
+    /// Releases the locks after socket cleanup and returns the number of
+    /// timeline entries the store didn't take.
     async fn shutdown_within(mut self, close_grace: Duration, store_grace: Duration) -> usize {
         tracing::info!("shutting down");
         self.stopping.send_replace(true);
@@ -161,8 +166,6 @@ impl Daemon {
                     grace = ?CONNECTIONS_GRACE,
                     "a connection didn't end in time; dropping it"
                 );
-                // Its connections are in its JoinSet, which aborts them as
-                // it drops.
                 self.acceptor.abort();
             }
         }
@@ -186,9 +189,9 @@ impl Daemon {
                 tracing::warn!(%error, socket = %socket.display(), "couldn't remove the socket");
             }
         }
-        // Last, so a daemon that starts next finds the socket gone.
+        drop(self.shared);
+        socket::unlock(&self.data_lock);
         socket::unlock(&self.lock);
-        drop(self.lock);
         lost
     }
 

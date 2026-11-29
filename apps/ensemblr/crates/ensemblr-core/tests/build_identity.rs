@@ -4,8 +4,8 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use ensemblr_core::paths::{Env, Isolation, Places, Platform, forbidden, resolve};
-use ensemblr_core::product::Channel;
+use ensemblr_core::paths::{Env, Isolation, Places, Platform, forbidden, resolve, resolve_for};
+use ensemblr_core::product::{Channel, Product};
 
 const REFUSAL: &str = "ENSEMBLR_BUILD_CHANNEL must be unset or `release`";
 
@@ -92,25 +92,62 @@ fn installed_env() -> Env {
     }
 }
 
-/// Scratch places protect the installed Linux socket even without XDG_RUNTIME_DIR.
+/// Each platform uses one short, UID-scoped socket for the checkout across shells.
+#[test]
+fn developer_socket_is_stable_across_shells() {
+    for platform in [Platform::Linux, Platform::Macos] {
+        let sockets = ["/tmp/nix-shell.new", "/tmp/custom"].map(|tmpdir| {
+            let env = Env::from_vars(Channel::Release, |name| match name {
+                "HOME" => Some("/h".into()),
+                "TMPDIR" => Some(tmpdir.into()),
+                _ => None,
+            });
+            resolve_for(&env, platform, Product::development())
+                .unwrap()
+                .socket
+        });
+        assert_eq!(sockets[0], sockets[1]);
+        let socket = sockets[0].to_str().unwrap();
+        let uid = rustix::process::getuid().as_raw();
+        assert!(
+            socket.starts_with(&format!("/tmp/ensemblr-local-{uid}-")),
+            "{socket}"
+        );
+        assert!(
+            socket.ends_with("/daemon.sock") && socket.len() < 104,
+            "{socket}"
+        );
+    }
+}
+
+/// Scratch places protect both Linux runtime directories when XDG_RUNTIME_DIR is set.
 #[cfg(target_os = "linux")]
 #[test]
-fn scratch_protects_the_linux_runtime_fallback() {
-    use std::os::unix::fs::MetadataExt as _;
-
+fn scratch_protects_both_linux_runtime_directories() {
     let env = Env::from_vars(Channel::Release, |name| {
         (name == "HOME").then(|| "/h".into())
     });
-    let uid = std::fs::metadata("/proc/self").unwrap().uid();
-    let socket = PathBuf::from(format!("/run/user/{uid}/ensemblr/daemon.sock"));
-    let places = Places {
-        socket: socket.clone(),
-        ..Places::under(Path::new("/scratch"))
+    let uid = rustix::process::getuid().as_raw();
+    let conventional = PathBuf::from(format!("/run/user/{uid}/ensemblr/daemon.sock"));
+    let custom = PathBuf::from("/custom/runtime/ensemblr/daemon.sock");
+    let custom_env = Env {
+        xdg_runtime_dir: Some("/custom/runtime".into()),
+        ..env.clone()
     };
-    assert_eq!(
-        forbidden(&places, Path::new("/h"), &Isolation::scratch(&env)),
-        Some(socket)
-    );
+    for (env, socket) in [
+        (&env, conventional.clone()),
+        (&custom_env, conventional),
+        (&custom_env, custom),
+    ] {
+        let places = Places {
+            socket: socket.clone(),
+            ..Places::under(Path::new("/scratch"))
+        };
+        assert_eq!(
+            forbidden(&places, Path::new("/h"), &Isolation::scratch(env)),
+            Some(socket)
+        );
+    }
 }
 
 /// An installed app's custom XDG config, data and runtime dirs stay protected.

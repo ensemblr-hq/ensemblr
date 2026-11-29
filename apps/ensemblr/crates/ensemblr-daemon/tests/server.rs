@@ -106,6 +106,29 @@ async fn a_second_daemon_on_the_same_socket_is_refused() {
     first.shutdown().await;
 }
 
+/// A second daemon with a different socket cannot use the live daemon's data.
+#[tokio::test]
+async fn a_second_daemon_with_the_same_data_is_refused() {
+    let (directory, first) = daemon().await;
+    let socket = directory.path().join("other.sock");
+    let places = Places {
+        socket: socket.clone(),
+        ..Places::under(directory.path())
+    };
+
+    let second = Daemon::start(config(places.clone())).await;
+    assert!(matches!(second, Err(StartError::DataInUse { path }) if path == places.data_dir));
+    assert!(!socket.exists());
+    connect(first.socket()).await;
+    first.shutdown().await;
+
+    Daemon::start(config(places))
+        .await
+        .unwrap()
+        .shutdown()
+        .await;
+}
+
 #[tokio::test]
 async fn a_second_daemon_process_that_loses_the_socket_exits_0() {
     let (directory, first) = daemon().await;

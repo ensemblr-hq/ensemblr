@@ -11,7 +11,7 @@ Description=Ensemblr local daemon
 [Service]
 Type=simple
 ExecStart=@daemon@
-UnsetEnvironment=ENSEMBLR_DIRS ENSEMBLR_ROOT ENSEMBLR_CONFIG_DIR ENSEMBLR_DATA_DIR ENSEMBLR_SOCKET ENSEMBLR_LOG_FILE ENSEMBLR_KEYRING_SERVICE TMPDIR
+UnsetEnvironment=ENSEMBLR_DIRS ENSEMBLR_ROOT ENSEMBLR_CONFIG_DIR ENSEMBLR_DATA_DIR ENSEMBLR_SOCKET ENSEMBLR_LOG_FILE ENSEMBLR_KEYRING_SERVICE
 # SIGTERM goes to the daemon alone, which stops the scripts it started
 # itself; whatever is left after TimeoutStopSec gets SIGKILL.
 KillMode=mixed
