@@ -138,6 +138,7 @@ integrations-secrets-link-project = Progetto
 integrations-secrets-link-environment = Ambiente
 # Link path.
 integrations-secrets-link-path = Percorso
+integrations-secrets-link-path-line = / legge la cartella radice dell’ambiente.
 # Save link.
 integrations-secrets-save-link = Salva collegamento
 # Save detected line.

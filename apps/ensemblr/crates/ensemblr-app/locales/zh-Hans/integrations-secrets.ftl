@@ -136,6 +136,7 @@ integrations-secrets-link-project = 项目
 integrations-secrets-link-environment = 环境
 # Link path.
 integrations-secrets-link-path = 路径
+integrations-secrets-link-path-line = / 读取环境的根文件夹。
 # Save link.
 integrations-secrets-save-link = 保存关联
 # Save detected line.

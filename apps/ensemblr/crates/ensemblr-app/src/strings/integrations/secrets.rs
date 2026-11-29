@@ -155,6 +155,7 @@ pub(crate) const WORKSPACE_SCOPE: Msg = msg("integrations-secrets-workspace-scop
 pub(crate) const LINK_PROJECT: Msg = msg("integrations-secrets-link-project");
 pub(crate) const LINK_ENVIRONMENT: Msg = msg("integrations-secrets-link-environment");
 pub(crate) const LINK_PATH: Msg = msg("integrations-secrets-link-path");
+pub(crate) const LINK_PATH_LINE: Msg = msg("integrations-secrets-link-path-line");
 pub(crate) const SAVE_LINK: Msg = msg("integrations-secrets-save-link");
 pub(crate) const SAVE_DETECTED_LINE: Msg = msg("integrations-secrets-save-detected-line");
 pub(crate) const DETECTED: Msg = msg("integrations-secrets-detected");

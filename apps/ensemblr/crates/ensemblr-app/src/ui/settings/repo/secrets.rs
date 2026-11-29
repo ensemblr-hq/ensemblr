@@ -428,7 +428,7 @@ impl SecretsPane {
             ),
             row(
                 words::LINK_PATH,
-                Some("/ reads the environment's root folder.".into()),
+                Some(words::LINK_PATH_LINE.into()),
                 field(Input::new(&self.path).dense()),
                 None,
                 cx,

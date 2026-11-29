@@ -137,6 +137,7 @@ integrations-secrets-link-project = プロジェクト
 integrations-secrets-link-environment = 環境
 # Link path.
 integrations-secrets-link-path = パス
+integrations-secrets-link-path-line = / は環境のルートフォルダーを読み取ります。
 # Save link.
 integrations-secrets-save-link = リンクを保存
 # Save detected line.

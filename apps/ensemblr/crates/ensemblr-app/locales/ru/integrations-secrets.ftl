@@ -134,6 +134,7 @@ integrations-secrets-link-project = Проект
 integrations-secrets-link-environment = Окружение
 # Link path.
 integrations-secrets-link-path = Путь
+integrations-secrets-link-path-line = / читает корневую папку окружения.
 # Save link.
 integrations-secrets-save-link = Сохранить связь
 # Save detected line.

@@ -137,6 +137,7 @@ integrations-secrets-link-project = Έργο
 integrations-secrets-link-environment = Περιβάλλον
 # Link path.
 integrations-secrets-link-path = Διαδρομή
+integrations-secrets-link-path-line = Η / διαβάζει τον ριζικό φάκελο του περιβάλλοντος.
 # Save link.
 integrations-secrets-save-link = Αποθήκευση συνδέσμου
 # Save detected line.

@@ -136,6 +136,7 @@ integrations-secrets-link-project = Proyecto
 integrations-secrets-link-environment = Entorno
 # Link path.
 integrations-secrets-link-path = Ruta
+integrations-secrets-link-path-line = / lee la carpeta raíz del entorno.
 # Save link.
 integrations-secrets-save-link = Guardar vínculo
 # Save detected line.

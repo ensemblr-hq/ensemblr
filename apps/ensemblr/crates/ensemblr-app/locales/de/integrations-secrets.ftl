@@ -140,6 +140,7 @@ integrations-secrets-link-project = Projekt
 integrations-secrets-link-environment = Umgebung
 # Link path.
 integrations-secrets-link-path = Pfad
+integrations-secrets-link-path-line = / liest den Stammordner der Umgebung.
 # Save link.
 integrations-secrets-save-link = Verknüpfung speichern
 # Save detected line.

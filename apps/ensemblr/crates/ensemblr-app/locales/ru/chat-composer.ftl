@@ -1,7 +1,7 @@
 ## The composer: placeholders, the send key hint, the tray, the queue, the popups, the model picker and the context gauge.
 
 # The empty field, in a draft tab and a Session's alike.
-chat-composer-placeholder = Напишите агенту. @ чтобы прикрепить файл или чат, / для команд, ! для оболочки
+chat-composer-placeholder = Напишите агенту. @ файл или чат, / команды, ! оболочка
 
 # The line in the box while the draft is a `!` shell command.
 chat-composer-shell-cue = Выполнится в новом терминале в доке. Агент следит за ним.

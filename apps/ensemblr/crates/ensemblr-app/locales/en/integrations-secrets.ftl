@@ -136,6 +136,8 @@ integrations-secrets-link-project = Project
 integrations-secrets-link-environment = Environment
 # Link path.
 integrations-secrets-link-path = Path
+# Under the link's Path field: what a bare slash means.
+integrations-secrets-link-path-line = / reads the environment's root folder.
 # Save link.
 integrations-secrets-save-link = Save link
 # Save detected line.

@@ -136,6 +136,7 @@ integrations-secrets-link-project = 專案
 integrations-secrets-link-environment = 環境
 # Link path.
 integrations-secrets-link-path = 路徑
+integrations-secrets-link-path-line = / 讀取環境的根資料夾。
 # Save link.
 integrations-secrets-save-link = 儲存連結
 # Save detected line.

@@ -136,6 +136,7 @@ integrations-secrets-link-project = 프로젝트
 integrations-secrets-link-environment = 환경
 # Link path.
 integrations-secrets-link-path = 경로
+integrations-secrets-link-path-line = /는 환경의 루트 폴더를 읽습니다.
 # Save link.
 integrations-secrets-save-link = 연결 저장
 # Save detected line.
