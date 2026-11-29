@@ -180,21 +180,21 @@ impl Tip {
         let parts = [(Some(&self.text), self.code), (self.detail.as_ref(), true)];
         let mut widest = Pixels::ZERO;
         let mut lines = [0, 0];
-        for (slot, (text, code)) in parts.iter().enumerate() {
+        for (slot, (text, code)) in lines.iter_mut().zip(parts.iter()) {
             let Some(text) = text else { continue };
             let Some(natural) = measure(text, *code, None) else {
                 return Shape::new(max_width, 1);
             };
             widest = widest.max(natural.widest);
-            lines[slot] = natural.lines;
+            *slot = natural.lines;
         }
         if widest <= room {
             return Shape::split(widest.ceil() + chrome, lines);
         }
         let mut wrapped = [0, 0];
-        for (slot, (text, code)) in parts.iter().enumerate() {
+        for (slot, (text, code)) in wrapped.iter_mut().zip(parts.iter()) {
             let Some(text) = text else { continue };
-            wrapped[slot] = measure(text, *code, Some(room)).map_or(MAX_LINES, |m| m.lines);
+            *slot = measure(text, *code, Some(room)).map_or(MAX_LINES, |m| m.lines);
         }
         Shape::split(max_width, wrapped)
     }

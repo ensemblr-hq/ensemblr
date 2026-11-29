@@ -41,6 +41,10 @@ pub const ROW_GROUP: &str = "timeline-row";
 /// the pointer is over it.
 pub(super) const LINE_GROUP: &str = "timeline-line";
 
+/// How far a pressed link or picture dims: the opacity it keeps while the
+/// button is down.
+pub(super) const PRESSED_OPACITY: f32 = 0.7;
+
 /// The element id of `id`'s part `kind`: `kind-key`.
 pub(super) fn element_id(kind: &str, id: &Id) -> ElementId {
     SharedString::from(format!("{kind}-{}", id.key)).into()

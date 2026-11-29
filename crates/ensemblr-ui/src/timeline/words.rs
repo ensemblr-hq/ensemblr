@@ -371,9 +371,6 @@ pub(crate) fn focus_tab(title: &str) -> String {
 /// The tooltip's first line on a path or picture that opens in a tab.
 pub(crate) const OPEN_IN_TAB: Msg = msg("ui-timeline-open-in-tab");
 
-/// "Open the diff in a tab": the tip of a path whose tab shows a change.
-pub(crate) const OPEN_DIFF_IN_TAB: Msg = msg("ui-timeline-open-diff-in-tab");
-
 /// The accessible name of the link that opens `path` in a tab.
 pub(crate) fn open_file_in_tab(path: &str) -> String {
     tr_with("ui-timeline-open-file-in-tab", &[("path", path.into())])

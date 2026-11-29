@@ -64,7 +64,7 @@ pub(super) fn surfaces() -> Vec<Surface> {
             chromes: Chromes::Both,
             build: super::chat::timeline::ledger_open,
             act: Some(|d| {
-                d.hover("tool-path");
+                d.hover("tool-path-detail");
                 d.wait(REST);
             }),
         },
@@ -73,7 +73,10 @@ pub(super) fn surfaces() -> Vec<Surface> {
             sizes: &SIZES,
             chromes: Chromes::Both,
             build: super::chat::rich::image_read,
-            act: Some(|d| d.rest_on("read-picture", REST)),
+            act: Some(|d| {
+                d.hover("read-picture");
+                d.wait(REST);
+            }),
         },
     ]
 }

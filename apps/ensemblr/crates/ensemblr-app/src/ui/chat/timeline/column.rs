@@ -458,12 +458,13 @@ fn changed_source(
         .then_some(source)
 }
 
-/// Anchors `path` on the Session's `worktree`, preserving home paths for the daemon.
+/// Returns `path` anchored on the Session's `worktree` and normalized lexically.
+/// Home paths are returned verbatim for the daemon.
 fn tool_path(path: &Path, worktree: &Path) -> PathBuf {
     if path.starts_with("~") {
         path.to_owned()
     } else {
-        worktree.join(path)
+        ensemblr_core::links::lexical(&worktree.join(path))
     }
 }
 
@@ -569,7 +570,7 @@ mod tests {
             (TabShown::Change, None, &file),
             (TabShown::File, Some(DiffSource::AllChanges), &file),
         ] {
-            for clicked in ["src/a.rs", "./src/a.rs", "/work/root/src/a.rs"] {
+            for clicked in ["src/a.rs", "/work/root/src/a.rs"] {
                 let path = tool_path(Path::new(clicked), root);
                 assert_eq!(
                     tool_tab_preview(workspace, &path, shown, root, None, changed),
@@ -590,8 +591,9 @@ mod tests {
                 "/work/root/.context/child/src/a.rs",
             ),
             ("/other/a.rs", None, "/other/a.rs"),
-            ("../a.rs", None, "/work/root/../a.rs"),
-            ("~/a.rs", Some(child), "~/a.rs"),
+            ("../a.rs", None, "/work/a.rs"),
+            ("../../../a.rs", None, "/a.rs"),
+            ("~/src/../a.rs", Some(child), "~/src/../a.rs"),
         ] {
             let path = tool_path(Path::new(clicked), child.unwrap_or(root));
             assert_eq!(
@@ -609,6 +611,42 @@ mod tests {
                         path: absolute.into()
                     },
                 }
+            );
+        }
+    }
+
+    /// Checks that tool paths with dot components open the matching changed file.
+    #[test]
+    fn tool_tab_preview_matches_changes_after_collapsing_dot_components() {
+        let workspace = workspace_id(1);
+        let root = Path::new("/work/root");
+        let source = DiffSource::AllChanges;
+        for (behavior, clicked, expected) in [
+            ("relative parent", "src/../README.md", "README.md"),
+            (
+                "absolute parent",
+                "/work/root/src/../README.md",
+                "README.md",
+            ),
+            ("leading current directory", "./src/a.rs", "src/a.rs"),
+        ] {
+            let file = file(expected, ChangeStatus::Modified, 1, 0);
+            let path = tool_path(Path::new(clicked), root);
+            assert_eq!(
+                path.as_os_str(),
+                root.join(expected).as_os_str(),
+                "{behavior}"
+            );
+            let changed = repo_path(&path, root)
+                .and_then(|path| changed_source(&path, source, None, std::slice::from_ref(&file)));
+            assert_eq!(
+                tool_tab_preview(workspace, &path, TabShown::Change, root, None, changed),
+                Preview::Diff {
+                    workspace,
+                    source,
+                    path: file.path,
+                },
+                "{behavior}"
             );
         }
     }

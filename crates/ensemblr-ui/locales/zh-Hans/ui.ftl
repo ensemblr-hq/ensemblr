@@ -146,7 +146,6 @@ ui-timeline-try-again = 重试
 # The tooltip and accessible name of a control that focuses the chat tab called $title.
 ui-timeline-focus-tab = 前往 { $title }
 ui-timeline-open-in-tab = 在标签页中打开
-ui-timeline-open-diff-in-tab = 在标签页中打开差异
 ui-timeline-open-file-in-tab = 在标签页中打开 { $path }
 
 # What a Question the user left unanswered says in an answered-questions panel.

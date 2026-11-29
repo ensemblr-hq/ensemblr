@@ -126,11 +126,11 @@ fn path_link_of(column: &Column, call: &ToolCall) -> Option<(OpenTab, PathBuf)> 
 /// when `path_link_of` allows, else plain text.
 ///
 /// At rest it looks like plain text. While the pointer is anywhere on the
-/// line the path takes a muted underline; under the pointer the path alone
+/// line the path takes an underline in its own ink; under the pointer the path alone
 /// takes link ink and a link-coloured underline, which wins over the line's;
 /// a press dims it. The keyboard rings the path alone. Its tip says "Open
-/// the diff in a tab" for a change, else "Open in a tab", and shows the full
-/// path in mono only when the shown one was shortened.
+/// in a tab" and shows the full path in mono only when the shown one was
+/// shortened.
 ///
 /// `column`, `id` and `call` say where the line is; `target` is the shown
 /// path. Returns the link, or plain mono text.
@@ -147,34 +147,32 @@ fn target_of(
     let full = call.target_full.clone().unwrap_or_else(|| target.clone());
     let shown = TabShown::of(call);
     let key = format!("tool-path-{}", id.key);
+    let probe_name = if call.target_full.is_some() {
+        "tool-path-detail"
+    } else {
+        "tool-path"
+    };
     let id = id.clone();
     let hovered = cx.theme().link;
-    let muted = cx.theme().muted_foreground;
-    let words = match shown {
-        TabShown::Change => words::OPEN_DIFF_IN_TAB.get(),
-        TabShown::File => words::OPEN_IN_TAB.get(),
-    };
-    let tip = Tip::new(words);
+    let tip = Tip::new(words::OPEN_IN_TAB.get());
     let tip = match &call.target_full {
         Some(full) => tip.detail(full.clone()),
         None => tip,
     };
     let link = frame::mono(target, cx)
-        .probe("tool-path")
+        .probe(probe_name)
         .id(frame::element_id("tool-path", &id))
         .relative()
         .rounded_sm()
         .cursor_pointer()
-        .group_hover(frame::LINE_GROUP, move |style| {
-            style.underline().text_decoration_color(muted)
-        })
+        .group_hover(frame::LINE_GROUP, gpui::Styled::underline)
         .hover(move |style| {
             style
                 .text_color(hovered)
                 .underline()
                 .text_decoration_color(hovered)
         })
-        .active(|style| style.opacity(0.7))
+        .active(|style| style.opacity(frame::PRESSED_OPACITY))
         .debug_selector(move || key)
         .aria_label(words::open_file_in_tab(&full))
         .tip(tip)

@@ -107,7 +107,7 @@ fn picture_of(
     let opens_tab = column.actions.open_tab.clone().zip(call.file.clone());
     let owner = id.clone();
     let ring_group = SharedString::from(format!("read-picture-ring-{}", id.key));
-    let link = cx.theme().link.opacity(0.6);
+    let link = cx.theme().link;
     let preview = div()
         .probe("read-picture")
         .id(frame::element_id("read-picture", id))
@@ -125,10 +125,14 @@ fn picture_of(
                 .rounded_lg()
                 .object_fit(ObjectFit::Contain),
         );
+    let tip = match &call.target_full {
+        Some(_) => Tip::new(words::OPEN_IN_TAB.get()).detail(path.to_string_lossy().into_owned()),
+        None => Tip::new(words::OPEN_IN_TAB.get()),
+    };
     let preview = match (opens_tab, resolver) {
         (Some((open, file)), _) => preview
             .cursor_pointer()
-            .active(|style| style.opacity(0.85))
+            .active(|style| style.opacity(frame::PRESSED_OPACITY))
             .child(
                 div()
                     .absolute()
@@ -139,7 +143,7 @@ fn picture_of(
                     .group_hover(ring_group, move |style| style.border_color(link)),
             )
             .aria_label(words::open_file_in_tab(&file.to_string_lossy()))
-            .tip(Tip::new(words::OPEN_IN_TAB.get()).detail(file.to_string_lossy().into_owned()))
+            .tip(tip)
             .on_click(move |_, window, cx| open(&owner, &file, TabShown::File, window, cx))
             .reachable()
             .into_any_element(),
