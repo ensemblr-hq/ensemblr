@@ -15,6 +15,8 @@
 //! The panel follows the queue through `SubscribeQueue`: every job, then
 //! all of them again at most once per frame after a change (ADR 0108).
 
+mod detail;
+pub(crate) mod history;
 mod runner;
 mod slots;
 
@@ -30,12 +32,13 @@ use ensemblr_core::terminal::Redactor;
 use ensemblr_core::{SessionId, WorkspaceId};
 use ensemblr_harness::{Registration, leftovers};
 use ensemblr_protocol::{
-    AgentFailure, AgentResponse, AgentUpdate, Failure, JobState, JobView, RequestId, Response,
-    Update,
+    AgentFailure, AgentResponse, AgentUpdate, Failure, JobState, JobView, PastOutcome, PastRun,
+    RequestId, Response, Update,
 };
 use rustix::process::Signal;
 use tokio::sync::watch;
 
+pub(crate) use self::detail::detail;
 use self::slots::Slotted;
 use crate::outbox::{ConnectionId, Delivery, Subscriber};
 use crate::shared::Shared;
@@ -86,6 +89,14 @@ struct Job {
     cwd: PathBuf,
     /// Its Workspace's worktree, where its log goes.
     worktree: PathBuf,
+    /// The Child worktree's display name, captured while it is live.
+    child: Option<String>,
+    /// The working directory relative to the root or Child worktree.
+    folder: PathBuf,
+    /// The process group being sampled, if the command is still running.
+    group: Option<Arc<detail::Group>>,
+    /// The exclusive history row cutoff for runs with this job's end timestamp.
+    history_row: Option<i64>,
     /// The environment the Workspace's terminals get (phase 9), as it was
     /// when the job was queued.
     env: Vec<(OsString, Option<OsString>)>,
@@ -95,7 +106,7 @@ struct Job {
     /// Set once it is cancelled; a running one stays `Running`, its slot
     /// taken, until `watch_exit` has seen its process go.
     cancelling: watch::Sender<bool>,
-    /// Its state once it ended, for `wait`.
+    /// Its final state, published after its history write, for waiters and job details.
     ended: watch::Sender<Option<JobState>>,
     /// The delegation tree whose budget it spends; `None` for the user's.
     tree: Option<Tree>,
@@ -105,6 +116,11 @@ struct Job {
 }
 
 impl fmt::Debug for Job {
+    /// Writes the job's queue state to `f` without exposing its environment values.
+    ///
+    /// # Errors
+    ///
+    /// Returns a formatter error if the destination cannot be written.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Job")
             .field("view", &self.view)
@@ -117,7 +133,7 @@ impl fmt::Debug for Job {
             .field("tree", &self.tree)
             .field("started_at", &self.started_at)
             .field("ended_at", &self.ended_at)
-            .finish()
+            .finish_non_exhaustive()
     }
 }
 
@@ -180,18 +196,33 @@ pub(crate) struct Report {
     pub(crate) ended_at: Option<i64>,
 }
 
-/// Queues `submit` → the job as it stands, started at once if a slot is
-/// free.
+/// Queues `submit` in `shared` and returns the job as it stands, started at once if a slot is free.
+/// A Workspace held for a Move admits no new jobs (ADR 0194).
 ///
 /// # Errors
 ///
-/// `no_live_workspace` and the Workspace's lookups.
+/// Returns `no_live_workspace` for a missing worktree or an invalid working folder,
+/// or the failure from the Workspace or Child worktree lookup.
 pub(crate) async fn submit(shared: &Arc<Shared>, submit: Submit) -> Result<JobView, Failure> {
-    // A Workspace held for a Move queues no job (ADR 0194); the queue drains
-    // only jobs admitted before it, and a Move waits for those.
     shared.state.refuse_if_held(submit.workspace)?;
     let worktree = workspaces::live_worktree(shared, submit.workspace)?;
-    let (_, env) = terminals::environment_in(shared, submit.workspace, submit.worktree).await?;
+    let (run_root, env) =
+        terminals::environment_in(shared, submit.workspace, submit.worktree).await?;
+    let child = submit
+        .worktree
+        .map(|id| {
+            shared
+                .state
+                .records()
+                .workspaces
+                .get(&submit.workspace)
+                .and_then(|entry| entry.workspace.children.get(&id))
+                .map(|child| child.name.to_string())
+                .ok_or(Failure::WorktreeNotFound)
+        })
+        .transpose()?;
+    let cwd = submit.cwd.unwrap_or_else(|| run_root.clone());
+    let folder = detail::relative_folder(&run_root, &cwd).ok_or(Failure::NoLiveWorkspace)?;
     let redactor = crate::integrations::secrets::redactor(shared, submit.workspace);
     let id = JobId::from_uuid(uuid::Uuid::now_v7());
     let view = JobView {
@@ -206,8 +237,12 @@ pub(crate) async fn submit(shared: &Arc<Shared>, submit: Submit) -> Result<JobVi
     };
     let job = Job {
         view,
-        cwd: submit.cwd.unwrap_or_else(|| worktree.clone()),
+        cwd,
         worktree,
+        child,
+        folder,
+        group: None,
+        history_row: None,
         env,
         redactor,
         cancelling: watch::channel(false).0,
@@ -372,7 +407,7 @@ pub(crate) fn disconnected(shared: &Shared, connection: ConnectionId) {
         .retain(|follower| follower.subscriber.connection() != connection);
 }
 
-/// `CancelJob` → `Done`. A job that ended already stays as it ended.
+/// Cancels `job` in `shared` and returns `Done`. A job that ended already stays as it ended.
 ///
 /// # Errors
 ///
@@ -416,7 +451,7 @@ pub(crate) fn start_now(shared: &Arc<Shared>, job: JobId) -> Result<Response, Fa
     Ok(Response::Done)
 }
 
-/// `session` closed: its jobs are cancelled.
+/// Cancels jobs in `shared` after their `session` closed.
 pub(crate) fn session_ended(shared: &Arc<Shared>, session: SessionId) {
     let mut cancelled = false;
     for job in &mut lock(&shared.agent.queue.inner).jobs {
@@ -430,16 +465,16 @@ pub(crate) fn session_ended(shared: &Arc<Shared>, session: SessionId) {
     }
 }
 
-/// `workspace` is being archived or deleted: its jobs are cancelled, and it
-/// returns once the running ones are gone or [`CANCEL_WAIT`] is over, so no
-/// build writes into a worktree that is going.
+/// Cancels jobs in `shared` when `workspace` is being archived or deleted.
+/// Returns once the running ones are gone and their history is published, or [`CANCEL_WAIT`] is over.
+/// A job the queue forgot has ended too.
 pub(crate) async fn workspace_closed(shared: &Arc<Shared>, workspace: WorkspaceId) {
     let mut cancelled = false;
     let mut running = Vec::new();
     for job in &mut lock(&shared.agent.queue.inner).jobs {
         if job.view.workspace == workspace {
             cancelled |= stop(job);
-            if matches!(job.view.state, JobState::Running { .. }) {
+            if job.ended.borrow().is_none() {
                 running.push(job.ended.subscribe());
             }
         }
@@ -450,7 +485,6 @@ pub(crate) async fn workspace_closed(shared: &Arc<Shared>, workspace: WorkspaceI
     }
     let gone = async {
         for mut ended in running {
-            // A job the queue forgot has ended too.
             let _ended = ended.wait_for(Option::is_some).await.is_ok();
         }
     };
@@ -459,14 +493,12 @@ pub(crate) async fn workspace_closed(shared: &Arc<Shared>, workspace: WorkspaceI
     }
 }
 
-/// The daemon stops: every job is cancelled, and it waits, off the async
-/// threads, until the running ones are gone or [`CANCEL_GRACE`] and the
-/// kill are over.
+/// Cancels every job in `shared` at shutdown and waits for running jobs or [`CANCEL_WAIT`].
+/// On a current-thread runtime it returns after cancellation because the watchers need that thread.
 pub(crate) fn stopping(shared: &Shared) {
     for job in &mut lock(&shared.agent.queue.inner).jobs {
         stop(job);
     }
-    // A current-thread runtime runs the watchers only once this returns.
     if tokio::runtime::Handle::try_current().is_ok_and(|runtime| {
         runtime.runtime_flavor() == tokio::runtime::RuntimeFlavor::CurrentThread
     }) {
@@ -477,21 +509,23 @@ pub(crate) fn stopping(shared: &Shared) {
         && lock(&shared.agent.queue.inner)
             .jobs
             .iter()
-            .any(|job| matches!(job.view.state, JobState::Running { .. }))
+            .any(|job| job.ended.borrow().is_none())
     {
         std::thread::sleep(STOP_POLL);
     }
 }
 
-/// Cancels `job` if it hasn't ended. Whether it was. A queued one ends at
+/// Cancels `job` and returns whether it changed. A queued one ends at
 /// once; a running one is only marked, and `watch_exit` signals its group
 /// and ends it once its process is gone, so its slot stays taken till then.
 fn stop(job: &mut Job) -> bool {
     match job.view.state {
         JobState::Queued { .. } => {
-            job.ended_at = Some(chrono::Utc::now().timestamp_millis());
-            job.view.state = JobState::Cancelled;
-            job.ended.send_replace(Some(JobState::Cancelled));
+            finish_unstarted(
+                job,
+                PastOutcome::Cancelled,
+                chrono::Utc::now().timestamp_millis(),
+            );
             true
         }
         JobState::Running { .. } => !job.cancelling.send_replace(true),
@@ -499,13 +533,11 @@ fn stop(job: &mut Job) -> bool {
     }
 }
 
-/// Starts queued jobs while slots are free.
+/// Starts queued jobs in `shared` while slots are free. Each slot is assigned and started under one lock.
 fn pump(shared: &Arc<Shared>) {
     let settings = shared.state.user_config().policy.compute_queue;
     let mut started = false;
     loop {
-        // The free slot, the job it goes to and its start under one lock:
-        // another pump, or an exit that prunes, can't come between them.
         let mut inner = lock(&shared.agent.queue.inner);
         let free = slots::free(
             &inner.jobs,
@@ -527,8 +559,9 @@ fn pump(shared: &Arc<Shared>) {
     }
 }
 
-/// Starts the queued job at `at` of `inner`, the queue as locked. Whether
-/// it was one to start; one that can't start ends at once.
+/// Starts job `at` of the locked queue `inner` using `shared` and `niceness`.
+/// Returns whether a queued job was selected. One that can't start ends at once.
+/// Its watcher takes the queue lock only after it is spawned.
 fn launch(shared: &Arc<Shared>, inner: &mut Inner, at: usize, niceness: u8) -> bool {
     let Some(job) = inner.jobs.get_mut(at) else {
         return false;
@@ -550,26 +583,29 @@ fn launch(shared: &Arc<Shared>, inner: &mut Inner, at: usize, niceness: u8) -> b
         Ok(runner::Started { child, copied }) => {
             let now = chrono::Utc::now().timestamp_millis();
             job.started_at = Some(now);
+            job.group = child.id().map(|pid| Arc::new(detail::Group::new(pid)));
             job.view.state = JobState::Running { started_at: now };
             let id = job.view.id;
             let cancelling = job.cancelling.subscribe();
             inner.last = Some(workspace);
-            // It only spawns the watcher, which takes the lock once it runs.
             watch_exit(shared, id, child, copied, cancelling);
         }
         Err(error) => {
             tracing::warn!(job = %job.view.id, %error, "a queued job couldn't start");
-            job.ended_at = Some(chrono::Utc::now().timestamp_millis());
-            job.view.state = JobState::Exited { code: None };
-            job.ended.send_replace(Some(job.view.state));
+            finish_unstarted(
+                job,
+                PastOutcome::Exited { code: None },
+                chrono::Utc::now().timestamp_millis(),
+            );
         }
     }
     true
 }
 
-/// Waits for `child`, the running `job`, to exit, and for its log to be
-/// written (`copied`, a moment at most): its slot frees. It ends
-/// `Cancelled` if `cancelling` turned before it exited.
+/// Spawns a watcher in `shared` for the running `job`'s `child` and optional log copy `copied`.
+/// It frees the slot after exit and the log wait, recording cancellation when `cancelling`
+/// turned before exit. Registering the group runs alongside the wait so a slow ledger write
+/// cannot delay a cancellation signal.
 fn watch_exit(
     shared: &Arc<Shared>,
     job: JobId,
@@ -579,11 +615,22 @@ fn watch_exit(
 ) {
     let shared = Arc::downgrade(shared);
     tokio::spawn(async move {
-        // Side by side: a slow ledger write mustn't hold back a cancel's TERM,
-        // or a closing Workspace's wait ends before the build is gone.
         let leader = child.id();
-        let (registration, (code, cancelled)) =
-            tokio::join!(register(&shared, leader), run_out(child, cancelling));
+        let ended = async {
+            let (code, cancelled) = run_out(child, cancelling).await;
+            let ended_at = chrono::Utc::now().timestamp_millis();
+            if let Some(shared) = shared.upgrade()
+                && let Some(known) = lock(&shared.agent.queue.inner)
+                    .jobs
+                    .iter_mut()
+                    .find(|known| known.view.id == job)
+            {
+                known.group = None;
+            }
+            (code, cancelled, ended_at)
+        };
+        let (registration, (code, cancelled, ended_at)) =
+            tokio::join!(register(&shared, leader), ended);
         drop(registration);
         if let Some(copied) = copied {
             drop(tokio::time::timeout(runner::LOG_PATIENCE, copied).await);
@@ -591,24 +638,68 @@ fn watch_exit(
         let Some(shared) = shared.upgrade() else {
             return;
         };
-        {
-            let mut inner = lock(&shared.agent.queue.inner);
-            if let Some(known) = inner.jobs.iter_mut().find(|known| known.view.id == job)
-                && matches!(known.view.state, JobState::Running { .. })
-            {
-                known.ended_at = Some(chrono::Utc::now().timestamp_millis());
-                known.view.state = if cancelled {
-                    JobState::Cancelled
-                } else {
-                    JobState::Exited { code }
-                };
-                known.ended.send_replace(Some(known.view.state));
-            }
-            prune(&mut inner);
-        }
-        pump(&shared);
-        changed(&shared);
+        let outcome = if cancelled {
+            PastOutcome::Cancelled
+        } else {
+            PastOutcome::Exited { code }
+        };
+        finish_running(&shared, job, outcome, ended_at).await;
     });
+}
+
+/// Ends a queued job that could not start or was cancelled, with its final state and time.
+fn finish_unstarted(job: &mut Job, outcome: PastOutcome, ended_at: i64) {
+    finish(job, outcome, ended_at);
+    job.ended.send_replace(Some(job.view.state));
+}
+
+/// Sets `job`'s final state from `outcome` at `ended_at` and discards its process sampler.
+fn finish(job: &mut Job, outcome: PastOutcome, ended_at: i64) {
+    job.group = None;
+    job.ended_at = Some(ended_at);
+    job.view.state = match outcome {
+        PastOutcome::Cancelled => JobState::Cancelled,
+        PastOutcome::Exited { code } => JobState::Exited { code },
+    };
+}
+
+/// Releases `job`'s slot in `shared` at `ended_at` and persists its `outcome` before waking waiters.
+/// Refreshes subscribers again after the write so other cards can see the new run.
+async fn finish_running(shared: &Arc<Shared>, job: JobId, outcome: PastOutcome, ended_at: i64) {
+    let run = {
+        let mut inner = lock(&shared.agent.queue.inner);
+        let Some(known) = inner.jobs.iter_mut().find(|known| {
+            known.view.id == job && matches!(known.view.state, JobState::Running { .. })
+        }) else {
+            return;
+        };
+        finish(known, outcome, ended_at);
+        known.started_at.map(|start| {
+            (
+                history::key(known),
+                PastRun {
+                    outcome,
+                    duration_ms: ended_at.saturating_sub(start).max(0),
+                    ended_at,
+                },
+            )
+        })
+    };
+    pump(shared);
+    changed(shared);
+    let row = match run {
+        Some((key, run)) => history::persist(shared, job, key, run).await,
+        None => None,
+    };
+    {
+        let mut inner = lock(&shared.agent.queue.inner);
+        if let Some(known) = inner.jobs.iter_mut().find(|known| known.view.id == job) {
+            known.history_row = row;
+            known.ended.send_replace(Some(known.view.state));
+        }
+        prune(&mut inner);
+    }
+    changed(shared);
 }
 
 /// Puts the group `leader` leads on the daemon's ledger, off the async
@@ -680,16 +771,16 @@ const fn ended(job: &Job) -> bool {
     )
 }
 
-/// Forgets the oldest ended jobs past [`ENDED_KEPT`].
+/// Forgets the oldest jobs in `inner` past [`ENDED_KEPT`] once their completion is published.
 fn prune(inner: &mut Inner) {
     let mut extra = inner
         .jobs
         .iter()
-        .filter(|job| ended(job))
+        .filter(|job| job.ended.borrow().is_some())
         .count()
         .saturating_sub(ENDED_KEPT);
     inner.jobs.retain(|job| {
-        if extra > 0 && ended(job) {
+        if extra > 0 && job.ended.borrow().is_some() {
             extra -= 1;
             return false;
         }

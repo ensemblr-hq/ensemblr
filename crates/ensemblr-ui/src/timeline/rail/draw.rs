@@ -121,7 +121,7 @@ fn tick(
     let near = at.and_then(|at| falloff(at.abs_diff(index)));
     let resting = resting(rail.lit(), cx);
     let (length, color) = if at == Some(index) {
-        (CURRENT_TICK, theme::accent(cx))
+        (CURRENT_TICK, theme::accent_mark(cx))
     } else if hovered {
         (HOVERED_TICK, cx.theme().foreground.opacity(0.7))
     } else if let Some((length, lift)) = near {

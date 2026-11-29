@@ -16,16 +16,20 @@ use crate::command::handlers::on;
 use crate::command::review::{self as table, ReviewCommand};
 use crate::command::{CommandId, Ctx};
 use crate::model::review::PanelTab;
+use crate::model::review::changes::{self, ChangeRow};
 use crate::state::review::{KeepPreview, Preview, ReviewState, ThreadRef};
 
-/// Runs `command` from the root, a button or a menu.
+/// Runs `command` on `review` from the root, a button or a menu in `window`.
 pub(crate) fn run(
     command: ReviewCommand,
     review: &Entity<ReviewState>,
     window: &mut Window,
     cx: &mut App,
 ) {
-    if pull_request(command, review, window, cx) || surface(command, review, window, cx) {
+    if pull_request(command, review, window, cx)
+        || surface(command, review, window, cx)
+        || navigate(command, review, window, cx)
+    {
         return;
     }
     match command {
@@ -46,18 +50,6 @@ pub(crate) fn run(
                 review.to_chat(DocumentSelection::AllUnresolved, handle, cx);
             });
         }
-        ReviewCommand::ShowAgents => show(review, PanelTab::Agents, window, cx),
-        ReviewCommand::ShowAllFiles => show(review, PanelTab::AllFiles, window, cx),
-        ReviewCommand::ShowChanges => show(review, PanelTab::Changes, window, cx),
-        ReviewCommand::ShowChecks => show(review, PanelTab::Checks, window, cx),
-        ReviewCommand::ShowUncommitted => {
-            if let Some(workspace) = review.read(cx).shown().workspace {
-                review.update(cx, |review, cx| {
-                    review.update_view(workspace, |view| view.source = DiffSource::Uncommitted, cx);
-                });
-            }
-            show(review, PanelTab::Changes, window, cx);
-        }
         ReviewCommand::OpenDiff
         | ReviewCommand::OpenFile
         | ReviewCommand::AttachToChat
@@ -66,7 +58,7 @@ pub(crate) fn run(
         | ReviewCommand::CopyPath
         | ReviewCommand::ToggleViewed => {
             if let Some((path, source)) = current_file(review, cx) {
-                on_file_from(command, review, path, source, window, cx);
+                on_file_from(command, review, path, source, false, window, cx);
             }
         }
         ReviewCommand::AddCommentToChat
@@ -80,6 +72,54 @@ pub(crate) fn run(
         }
         _ => tracing::debug!(?command, "not a panel command"),
     }
+}
+
+/// The commands that move around the panel: showing a tab, the lists with
+/// the keyboard in them, and the next or previous changed file's diff.
+/// Returns whether `command` was one.
+fn navigate(
+    command: ReviewCommand,
+    review: &Entity<ReviewState>,
+    window: &mut Window,
+    cx: &mut App,
+) -> bool {
+    match command {
+        ReviewCommand::ShowAgents => show(review, PanelTab::Agents, window, cx),
+        ReviewCommand::ShowAllFiles | ReviewCommand::ShowChanges => {
+            let tab = if command == ReviewCommand::ShowAllFiles {
+                PanelTab::AllFiles
+            } else {
+                PanelTab::Changes
+            };
+            let width = window.viewport_size().width;
+            review.update(cx, |review, cx| review.show_list(tab, width, cx));
+        }
+        ReviewCommand::NextFile | ReviewCommand::PreviousFile => {
+            let forward = command == ReviewCommand::NextFile;
+            if let Some(path) = adjacent_changed_file(review.read(cx), forward) {
+                on_file_from(
+                    ReviewCommand::OpenDiff,
+                    review,
+                    path,
+                    None,
+                    true,
+                    window,
+                    cx,
+                );
+            }
+        }
+        ReviewCommand::ShowChecks => show(review, PanelTab::Checks, window, cx),
+        ReviewCommand::ShowUncommitted => {
+            if let Some(workspace) = review.read(cx).shown().workspace {
+                review.update(cx, |review, cx| {
+                    review.update_view(workspace, |view| view.source = DiffSource::Uncommitted, cx);
+                });
+            }
+            show(review, PanelTab::Changes, window, cx);
+        }
+        _ => return false,
+    }
+    true
 }
 
 /// Shows `tab`, opening the panel.
@@ -299,6 +339,32 @@ fn surface(
     true
 }
 
+/// The next or previous visible changed file from the diff in front of
+/// `state`, in the Changes tab's current order. Closed folders are skipped.
+fn adjacent_changed_file(state: &ReviewState, forward: bool) -> Option<RepoPath> {
+    let front = state.front()?;
+    if !matches!(front, Preview::Diff { .. } | Preview::Conflict { .. }) {
+        return None;
+    }
+    let path = state.front_path()?;
+    let list = state.shown().changes.as_ref()?;
+    let view = state.view();
+    let rows = changes::rows(list, view.grouping, &view.collapsed);
+    let mut files = rows.iter().filter_map(|row| match row {
+        ChangeRow::File { index, .. } => list.files.get(*index).map(|file| &file.path),
+        ChangeRow::Folder { .. } | ChangeRow::Heading { .. } => None,
+    });
+    let next = if forward {
+        files.find(|file| *file == path)?;
+        files.next()
+    } else {
+        let mut files = files.rev();
+        files.find(|file| *file == path)?;
+        files.next()
+    };
+    next.cloned()
+}
+
 /// The file the file commands act on: the document in front's, else the
 /// Changes row the keyboard is on. A file outside the worktree in front
 /// has none: the row behind it isn't what the user is looking at.
@@ -336,16 +402,19 @@ pub(crate) fn on_file(
     window: &mut Window,
     cx: &mut App,
 ) {
-    on_file_from(command, review, path, None, window, cx);
+    on_file_from(command, review, path, None, false, window, cx);
 }
 
-/// Runs a file command on `path`, its diff from `source` or else the
-/// panel's.
+/// Runs `command` on `path` in `review`'s Workspace, using `window` for
+/// dialogs. A diff with its own `source` keeps it even if the panel shows
+/// a conflict in another source. Otherwise the panel's source and conflicts
+/// apply. When `focus_diff` is set, the opened diff takes the keyboard.
 fn on_file_from(
     command: ReviewCommand,
     review: &Entity<ReviewState>,
     path: RepoPath,
     source: Option<DiffSource>,
+    focus_diff: bool,
     window: &mut Window,
     cx: &mut App,
 ) {
@@ -354,8 +423,6 @@ fn on_file_from(
     let Some(workspace) = state.shown().workspace else {
         return;
     };
-    // A diff in front names its own source: the panel's conflict is
-    // another source's.
     let front = source.is_some();
     let source = source.unwrap_or(state.view().source);
     let changed = state
@@ -380,7 +447,13 @@ fn on_file_from(
                         path,
                     }
                 };
-            review.update(cx, |review, cx| review.open(preview, cx));
+            review.update(cx, |review, cx| {
+                if focus_diff {
+                    review.open_focused_diff(preview, cx);
+                } else {
+                    review.open(preview, cx);
+                }
+            });
         }
         ReviewCommand::OpenFile => review.update(cx, |review, cx| {
             review.open(
@@ -507,7 +580,7 @@ fn bind<A: Action>(
 }
 
 /// Each command's handler, by its action.
-const BINDS: [(ReviewCommand, Bind); 41] = [
+const BINDS: [(ReviewCommand, Bind); 43] = [
     (ReviewCommand::SearchFiles, bind::<table::SearchFiles>),
     (
         ReviewCommand::KeepPreviewTabOpen,
@@ -563,6 +636,8 @@ const BINDS: [(ReviewCommand, Bind); 41] = [
     (ReviewCommand::ToggleViewed, bind::<table::ToggleViewed>),
     (ReviewCommand::NextChange, bind::<table::NextChange>),
     (ReviewCommand::PreviousChange, bind::<table::PreviousChange>),
+    (ReviewCommand::NextFile, bind::<table::NextFile>),
+    (ReviewCommand::PreviousFile, bind::<table::PreviousFile>),
     (ReviewCommand::AddComment, bind::<table::AddComment>),
     (ReviewCommand::SubmitComment, bind::<table::SubmitComment>),
     (ReviewCommand::OpenDiff, bind::<table::OpenDiff>),

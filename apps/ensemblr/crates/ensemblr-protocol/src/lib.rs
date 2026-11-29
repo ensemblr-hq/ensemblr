@@ -70,7 +70,7 @@ pub use activity::{
 };
 pub use agent::{
     AgentFailure, AgentRequest, AgentResponse, AgentUpdate, CheckpointInfo, CheckpointPreview,
-    JobState, JobView, PlanAnswer,
+    JobDetail, JobHistory, JobState, JobUsage, JobView, PastOutcome, PastRun, PlanAnswer,
 };
 pub use blob::{
     BLOB_CHUNK_MAX, BlobChunk, BlobFailure, BlobHash, BlobPlace, BlobRequest, BlobStat,

@@ -30,6 +30,7 @@ use gpui_component::{ActiveTheme as _, Icon, h_flex};
 
 use crate::command::agent::AgentCommand;
 use crate::command::{CommandId, Keys, find};
+use crate::model::View;
 use crate::model::chat::TabKey;
 use crate::model::status::Tone;
 use crate::state::agent::modes::{self as state, ModesWatch, Queue, Reveal};
@@ -252,9 +253,12 @@ fn open_plan(composer: &Entity<ComposerState>, window: AnyWindowHandle, cx: &mut
     }
 }
 
-/// Opens `path`, relative to `workspace`'s worktree, for reading in a
-/// preview tab of `window`'s Main window; a toast names it where there is
-/// none (a window of the tests').
+/// Selects `workspace` in `app` when it is off screen, then opens `path`
+/// relative to its worktree in a preview tab. A toast names the path in
+/// `window` if it is invalid or the window has no review state.
+///
+/// Deferring through `cx` lets the window become available after the click
+/// and lets the chat tabs follow the selection before the preview is emitted.
 fn open_file(
     app: &Entity<AppState>,
     workspace: WorkspaceId,
@@ -274,7 +278,10 @@ fn open_file(
         say(window, &toast, cx);
         return;
     };
-    // Deferred: a click's window is out of reach until its handler returns.
+    let state = app.read(cx);
+    if state.view() != View::Workspace || state.selected() != Some(workspace) {
+        app.update(cx, |app, cx| app.select(workspace, cx));
+    }
     cx.defer(move |cx| {
         let review = window.update(cx, |root, _, cx| {
             let main = root.downcast::<Root>().ok()?.read(cx).view().clone();

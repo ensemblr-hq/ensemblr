@@ -225,6 +225,36 @@ measures its own text, sets an explicit width, and draws its card through
 `Clipboard` and `Switch` aren't interactive elements; put the tip on a div
 around them.
 
+Tooltips nest: a row with a tip can hold a button with its own. GPUI draws
+one tooltip per window, the last registered of those showing:
+`prepaint_tooltip` walks `tooltip_requests` in reverse, a parent registers
+before its children, and a tip still in its delay registers nothing. On the
+button, the row's tip stays until the button's delay ends, then the button's
+tip replaces it; leaving the button brings the row's back. The queue's rows
+used to rely on this for the command tip; their card (below) gives way to an
+action's tip itself (scene `queue-card-action`).
+`hoverable_tooltip` exists, but a card drawn through `anchored()` seems to
+lay out at zero size, which would leave GPUI no bounds to hit-test for "the
+pointer is on the tooltip". That is read from the source, not tried; the
+house `Tip` is not hoverable (`gpui-fast` 0.1.14, `elements/div.rs`,
+`window.rs`).
+
+A hover card the pointer may enter (the compute queue's job card) can't be a
+tooltip, and isn't one. A row is rebuilt every frame by a virtualized list, so
+the open card lives in an entity (`state::agent::job_card::JobCard`) that
+the rows tell where the pointer is through `on_hover` (`row`, its actions,
+the card). The card is drawn by a `canvas` over the hovered row: in its
+prepaint, where the row's bounds of *this* frame are known, it lays the card
+out with `AnyElement::layout_as_root` to learn its height, places it with
+`tooltip::place_beside` (else under or over the row), and hands it to
+`window.defer_draw`, which draws it last with no clip. Crossing the gap is
+safe because the card is wrapped in an invisible, `occlude`d halo as wide
+as the gap; the entity also waits 160 ms before closing, and moves the card
+at once when the pointer goes to another row. An element whose row was
+scrolled away gets no leave event, so the panel closes the card itself, reading
+the open card first and writing only to close it: a write on every frame
+makes every reader draw again on the next (gpui-fast retains views).
+
 A headless scene can show a real tooltip: dispatch a `MouseMoveEvent`,
 `advance_clock` past the 500 ms delay, and run until parked.
 

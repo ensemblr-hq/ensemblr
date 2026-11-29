@@ -49,8 +49,8 @@ controls.
   name keeps its room at the minimum window. On the Board and in History the
   breadcrumb is the view's name. Before a Workspace is open it is the
   product's name.
-- The mark is a trunk branching into three worktrees, drawn in ink, 16 px
-  (`icons/ensemblr.svg` in `ensemblr-ui`; design language §6 Q8).
+- The mark is the coloured two-line e, 18 px (`lockup::mark`
+  in `ensemblr-app`; ADR 0166, 0213).
 - The Linux menu button opens the menu bar's five menus from the command
   table (phase 7 Q12). It is a controlled popover, so Escape and the
   snapshots can open and close it.
@@ -79,7 +79,7 @@ leaves the old layout or the new one.
 | Connecting | The chat tabs' frame: the strip with flat bars for two tabs, and the composer's box at the bottom of the column with bars for its line and toolbar, so nothing moves when the Workspace's chat lands. No shimmer. (Phase 7 drew the landing card's frame here.) |
 | Daemon unreachable | The failed mark and one sentence in the centre: "Can't reach the Ensemblr daemon." Under it: "Ensemblr keeps trying every few seconds.", then Retry, a text button that runs the command table's Retry Connecting. The sidebar shows no second error; its footer names the problem. |
 | Other protocol version | The same block: the running daemon is from another version, and how to restart both. Retry is the way back once the user has restarted the daemon, since the app stops trying on its own. |
-| Connected, no Projects | The welcome screen (ADR 0128): the dot-matrix wordmark, "Run coding agents side by side, each in its own worktree.", and three cards, Open a project, Open a GitHub project and Quick start, which run the command table's commands. The sidebar says nothing more on this view; on the Board and in History it says "No projects yet." with its own Open project… link. |
+| Connected, no Projects | The welcome screen (ADR 0128): the banded wordmark (ADR 0137), "Run coding agents side by side, each in its own worktree.", and three cards, Open a project, Open a GitHub project and Quick start, which run the command table's commands. The sidebar says nothing more on this view; on the Board and in History it says "No projects yet." with its own Open project… link. |
 | A Workspace selected | Its chat tabs (phase 8, [`timeline.md`](timeline.md)). |
 | None selected | The welcome screen, its line "Pick a workspace in the sidebar, or add another project." An archived selection lands here too. |
 | Board, History | Their views. |

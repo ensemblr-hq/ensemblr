@@ -41,7 +41,7 @@ pub struct ClientFrame {
 }
 
 /// What the daemon sends.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "frame", rename_all = "snake_case")]
 #[expect(
     clippy::large_enum_variant,
@@ -65,7 +65,7 @@ pub enum ServerFrame {
 }
 
 /// Whether a request succeeded.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 #[expect(
     clippy::large_enum_variant,

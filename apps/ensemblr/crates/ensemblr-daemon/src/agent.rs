@@ -11,7 +11,7 @@
 
 use std::sync::Arc;
 
-use ensemblr_protocol::{AgentRequest, Failure, RequestId, Response};
+use ensemblr_protocol::{AgentRequest, AgentResponse, Failure, RequestId, Response};
 
 use crate::outbox::{ConnectionId, Subscriber};
 use crate::sessions::modes::Modes;
@@ -37,7 +37,11 @@ pub(crate) struct Agent {
 }
 
 /// The answer to `request`, but `subscribe_queue`, which the connection's
-/// subscription lane sends to [`subscribe`].
+/// subscription lane sends to [`subscribe`]. Uses `shared` for the daemon state.
+///
+/// # Errors
+///
+/// Returns the failure for the requested agent operation.
 pub(crate) async fn handle(
     shared: &Arc<Shared>,
     request: AgentRequest,
@@ -72,6 +76,10 @@ pub(crate) async fn handle(
         } => crate::connectors::set(shared, session, &server, setting),
         AgentRequest::ListJobs => Ok(compute_queue::list(shared)),
         AgentRequest::CancelJob { job } => compute_queue::cancel(shared, job),
+        AgentRequest::JobDetail { job } => {
+            let detail = compute_queue::detail(shared, job).await?;
+            Ok(Response::Agent(AgentResponse::JobDetail(detail)))
+        }
         AgentRequest::StartJobNow { job } => compute_queue::start_now(shared, job),
         AgentRequest::SubscribeQueue => Err(Failure::Unsupported),
     }

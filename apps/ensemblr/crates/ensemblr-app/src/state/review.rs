@@ -259,6 +259,10 @@ pub(crate) struct ReviewState {
     front: Option<Preview>,
     /// The line to reveal when this preview has its rows.
     reveal: Option<(Preview, u32)>,
+    /// The list a Show command asked to take the keyboard on its next draw.
+    list_focus: Option<PanelTab>,
+    /// The preview a changed-file step asked to take the keyboard on its next draw.
+    diff_focus: Option<Preview>,
     views: HashMap<WorkspaceId, PanelView>,
     shown: Shown,
     follows: Follows,
@@ -290,13 +294,11 @@ impl EventEmitter<Preview> for ReviewState {}
 impl EventEmitter<KeepPreview> for ReviewState {}
 
 impl ReviewState {
-    /// The review side for `app`'s selection.
+    /// The review side for `app`'s selection. Observes the app and only
+    /// reconciles when needed, so daemon updates don't redraw a code surface
+    /// that is scrolling.
     pub(crate) fn new(app: Entity<AppState>, cx: &mut Context<'_, Self>) -> Self {
         let this = cx.weak_entity();
-        // Updated only when reconciling changes something: AppState
-        // notifies with every daemon update, and gpui-fast takes an update
-        // of an entity a notified view read, as a scrolled code surface is
-        // on every frame, for a change, and draws its rows afresh.
         let subscriptions = vec![App::observe(cx, &app, move |_, cx| {
             if let Some(this) = this.upgrade()
                 && this.read(cx).wants_reconcile(cx)
@@ -310,6 +312,8 @@ impl ReviewState {
             chats: HashMap::new(),
             front: None,
             reveal: None,
+            list_focus: None,
+            diff_focus: None,
             views: HashMap::new(),
             shown: Shown::default(),
             follows: Follows::default(),
@@ -442,8 +446,25 @@ impl ReviewState {
         {
             view.cursor = Some(path.clone());
         }
+        self.diff_focus = None;
         cx.emit(preview);
         cx.notify();
+    }
+
+    /// Opens `preview` and asks its code surface to take the keyboard when drawn.
+    pub(crate) fn open_focused_diff(&mut self, preview: Preview, cx: &mut Context<'_, Self>) {
+        self.open(preview.clone(), cx);
+        self.diff_focus = Some(preview);
+    }
+
+    /// Clears the keyboard request after the code surface takes it.
+    pub(crate) fn clear_diff_focus(&mut self) {
+        self.diff_focus = None;
+    }
+
+    /// Whether the keyboard request names the code surface's `preview`.
+    pub(crate) fn wants_diff_focus(&self, preview: &Preview) -> bool {
+        self.diff_focus.as_ref() == Some(preview)
     }
 
     /// The app's state.
@@ -504,7 +525,29 @@ impl ReviewState {
                 layout.toggle(crate::state::layout::Region::RightPanel, width, cx);
             });
         }
+        self.list_focus = None;
         self.update_view(workspace, |view| view.tab = tab, cx);
+    }
+
+    /// Shows a file list's `tab` at window `width` and asks it to take the keyboard.
+    pub(crate) fn show_list(
+        &mut self,
+        tab: PanelTab,
+        width: gpui::Pixels,
+        cx: &mut Context<'_, Self>,
+    ) {
+        self.show_tab(tab, width, cx);
+        self.list_focus = self.shown.workspace.map(|_| tab);
+    }
+
+    /// Whether `tab` is the shown list and was asked to take the keyboard.
+    pub(crate) fn wants_list_focus(&self, tab: PanelTab) -> bool {
+        self.list_focus == Some(tab) && self.view().tab == tab
+    }
+
+    /// Clears the keyboard request after the shown list takes it.
+    pub(crate) fn clear_list_focus(&mut self) {
+        self.list_focus = None;
     }
 
     /// The code surface's toggles.
@@ -592,6 +635,8 @@ impl ReviewState {
         let workspace = Self::shown_workspace(self.app.read(cx));
         if workspace != self.shown.workspace {
             self.follows = Follows::default();
+            self.list_focus = None;
+            self.diff_focus = None;
             self.shown = Shown {
                 workspace,
                 revision: self.shown.revision + 1,
@@ -612,7 +657,6 @@ impl ReviewState {
         if self.drop_left_draft(workspace, cx) {
             cx.notify();
         }
-        // A child merged or discarded elsewhere leaves Changes on the root.
         if self.picked_worktree_gone(workspace, cx)
             && let Some(view) = self.views.get_mut(&workspace)
         {
@@ -626,12 +670,7 @@ impl ReviewState {
             });
         self.follow_changes(workspace, source, worktree, cx);
         self.follow_review(workspace, cx);
-        // The status band sits over every tab, and at the chat tab strip's
-        // end while the panel is closed: Checks follows while a Workspace
-        // shows.
         self.follow_checks(workspace, true, cx);
-        // All files follows the worktree's entries while it shows, so it
-        // lists again when it shows and whenever one appears or goes.
         self.follow_files(workspace, tab == PanelTab::AllFiles, cx);
     }
 

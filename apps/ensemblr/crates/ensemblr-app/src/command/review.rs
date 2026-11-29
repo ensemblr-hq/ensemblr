@@ -76,6 +76,10 @@ actions!(
         NextChange,
         /// Moves to the previous change (⇧F7).
         PreviousChange,
+        /// Opens the next changed file's diff (Alt+F7).
+        NextFile,
+        /// Opens the previous changed file's diff (Alt+Shift+F7).
+        PreviousFile,
         /// Comments on the line under the cursor (Enter).
         AddComment,
         /// Sends the comment being written (⌘↵).
@@ -136,6 +140,8 @@ pub(crate) enum ReviewCommand {
     ToggleViewed,
     NextChange,
     PreviousChange,
+    NextFile,
+    PreviousFile,
     AddComment,
     SubmitComment,
     OpenDiff,
@@ -154,7 +160,7 @@ pub(crate) enum ReviewCommand {
 impl ReviewCommand {
     /// Every one, in order: what the tests hold the table to.
     #[cfg(test)]
-    pub(crate) const ALL: [Self; 41] = [
+    pub(crate) const ALL: [Self; 43] = [
         Self::SearchFiles,
         Self::KeepPreviewTabOpen,
         Self::PushBranch,
@@ -183,6 +189,8 @@ impl ReviewCommand {
         Self::ToggleViewed,
         Self::NextChange,
         Self::PreviousChange,
+        Self::NextFile,
+        Self::PreviousFile,
         Self::AddComment,
         Self::SubmitComment,
         Self::OpenDiff,
@@ -402,13 +410,13 @@ pub(crate) const COMMANDS: &[Command] = &[
     command(
         ReviewCommand::ShowAllFiles,
         &[(MenuPlace::View, VIEW_TABS)],
-        Keys::None,
+        Keys::Global("secondary-shift-e"),
         Scope::Window,
     ),
     command(
         ReviewCommand::ShowChanges,
         &[(MenuPlace::View, VIEW_TABS)],
-        Keys::None,
+        Keys::Global("secondary-shift-g"),
         Scope::Window,
     ),
     command(
@@ -461,14 +469,26 @@ pub(crate) const COMMANDS: &[Command] = &[
     ),
     command(
         ReviewCommand::NextChange,
-        &[],
+        &[(MenuPlace::View, VIEW_DIFF)],
         Keys::Context(CODE_SURFACE_CONTEXT, "f7"),
         Scope::Window,
     ),
     command(
         ReviewCommand::PreviousChange,
-        &[],
+        &[(MenuPlace::View, VIEW_DIFF)],
         Keys::Context(CODE_SURFACE_CONTEXT, "shift-f7"),
+        Scope::Window,
+    ),
+    command(
+        ReviewCommand::NextFile,
+        &[(MenuPlace::View, VIEW_DIFF)],
+        Keys::Context(CODE_SURFACE_CONTEXT, "alt-f7"),
+        Scope::Window,
+    ),
+    command(
+        ReviewCommand::PreviousFile,
+        &[(MenuPlace::View, VIEW_DIFF)],
+        Keys::Context(CODE_SURFACE_CONTEXT, "alt-shift-f7"),
         Scope::Window,
     ),
     command(
@@ -621,6 +641,8 @@ const fn needs_changes(command: ReviewCommand) -> bool {
             | ReviewCommand::OpenDiff
             | ReviewCommand::AttachDiffToChat
             | ReviewCommand::ToggleViewed
+            | ReviewCommand::NextFile
+            | ReviewCommand::PreviousFile
     )
 }
 
@@ -660,7 +682,7 @@ const fn pull_request(command: ReviewCommand, pr: Option<PrPill>) -> Option<Revi
 type Build = fn() -> Box<dyn Action>;
 
 /// Each command's action, built when asked for.
-const ACTIONS: [(ReviewCommand, Build); 41] = [
+const ACTIONS: [(ReviewCommand, Build); 43] = [
     (ReviewCommand::SearchFiles, || Box::new(SearchFiles)),
     (ReviewCommand::KeepPreviewTabOpen, || {
         Box::new(KeepPreviewTabOpen)
@@ -705,6 +727,8 @@ const ACTIONS: [(ReviewCommand, Build); 41] = [
     (ReviewCommand::ToggleViewed, || Box::new(ToggleViewed)),
     (ReviewCommand::NextChange, || Box::new(NextChange)),
     (ReviewCommand::PreviousChange, || Box::new(PreviousChange)),
+    (ReviewCommand::NextFile, || Box::new(NextFile)),
+    (ReviewCommand::PreviousFile, || Box::new(PreviousFile)),
     (ReviewCommand::AddComment, || Box::new(AddComment)),
     (ReviewCommand::SubmitComment, || Box::new(SubmitComment)),
     (ReviewCommand::OpenDiff, || Box::new(OpenDiff)),
@@ -739,91 +763,4 @@ pub(crate) fn action(command: ReviewCommand) -> Box<dyn Action> {
 }
 
 #[cfg(test)]
-mod tests {
-    use std::collections::BTreeSet;
-
-    use ensemblr_core::review::pr::PrPill;
-
-    use super::{ACTIONS, COMMANDS, Facts, ReviewCommand, ReviewReason, availability};
-    use crate::command::tests::contexts;
-    use crate::command::{Availability, CommandId, Ctx, DisabledReason};
-    use crate::strings::review::label;
-
-    #[test]
-    fn the_pull_request_commands_follow_its_pill() {
-        let contexts = contexts();
-        let selected = &contexts[3].1;
-        let with = |pr: Option<PrPill>, files: Option<u32>| Ctx {
-            review: Facts { pr, files },
-            ..selected.clone()
-        };
-        let why = |reason| Availability::Disabled(DisabledReason::Review(reason));
-        let draft = with(Some(PrPill::Draft), Some(3));
-        assert!(availability(ReviewCommand::MarkPrReady, &draft).is_live());
-        assert_eq!(
-            availability(ReviewCommand::MergePr, &draft),
-            why(ReviewReason::Draft)
-        );
-        let ready = with(Some(PrPill::Ready), Some(3));
-        assert!(availability(ReviewCommand::MergePr, &ready).is_live());
-        assert_eq!(
-            availability(ReviewCommand::MarkPrReady, &ready),
-            why(ReviewReason::NotDraft)
-        );
-        assert_eq!(
-            availability(ReviewCommand::FixErrors, &ready),
-            why(ReviewReason::NoFailingChecks)
-        );
-        assert_eq!(
-            availability(ReviewCommand::CreateDraftPr, &ready),
-            why(ReviewReason::PullRequestOpen)
-        );
-        let failing = with(Some(PrPill::Failing), Some(3));
-        assert!(availability(ReviewCommand::FixErrors, &failing).is_live());
-        let merged = with(Some(PrPill::Merged), Some(3));
-        assert_eq!(
-            availability(ReviewCommand::MergePr, &merged),
-            why(ReviewReason::NotOpen)
-        );
-        assert!(availability(ReviewCommand::CreateDraftPr, &merged).is_live());
-        let none = with(None, Some(0));
-        assert_eq!(
-            availability(ReviewCommand::MergePr, &none),
-            why(ReviewReason::NoPullRequest)
-        );
-        assert_eq!(
-            availability(ReviewCommand::DiscardAllUncommitted, &none),
-            why(ReviewReason::NoChanges)
-        );
-    }
-
-    #[test]
-    fn the_toggles_are_live_wherever_the_window_is_open() {
-        let contexts = contexts();
-        let (nothing, no_window) = (&contexts[4].1, &contexts[0].1);
-        assert!(availability(ReviewCommand::ToggleSplit, nothing).is_live());
-        assert!(!availability(ReviewCommand::ToggleSplit, no_window).is_live());
-        assert!(!availability(ReviewCommand::PushBranch, nothing).is_live());
-    }
-
-    #[test]
-    fn every_command_is_in_the_table_once_with_its_action_and_words() {
-        let listed: BTreeSet<CommandId> = COMMANDS.iter().map(|command| command.id).collect();
-        let acted: BTreeSet<CommandId> = ACTIONS
-            .iter()
-            .map(|(command, _)| CommandId::Review(*command))
-            .collect();
-
-        let every: BTreeSet<CommandId> = ReviewCommand::ALL.map(CommandId::Review).into();
-
-        assert_eq!(listed.len(), COMMANDS.len());
-        assert_eq!(listed, acted);
-        assert_eq!(listed, every);
-        for (command, _) in ACTIONS {
-            assert!(
-                !label(command).trim().is_empty(),
-                "{command:?} has no label"
-            );
-        }
-    }
-}
+mod tests;

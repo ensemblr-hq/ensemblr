@@ -287,9 +287,10 @@ pub fn look(cx: &App) -> Look {
         .map_or_else(Look::default, |applied| applied.look)
 }
 
-/// The app's one accent, for fills, marks and edges: the primary action,
-/// the selection, the focus ring and "needs you" (ADR 0129). Concierge's is
-/// the amber of its mark; Ensemblr's is its blue.
+/// The app's one accent, for fills: the primary action, the selection, a
+/// lit toggle's tint and "needs you" (ADR 0129). Concierge's is the amber
+/// of its mark; Ensemblr's is its blue. A mark or an edge drawn in it takes
+/// [`accent_mark`].
 #[must_use]
 pub fn accent(cx: &App) -> Hsla {
     match look(cx) {
@@ -298,8 +299,17 @@ pub fn accent(cx: &App) -> Hsla {
     }
 }
 
-/// Ensemblr's blue for its e, whichever app draws it: ADR 0140's royal
-/// blue in light mode and, in dark mode, the palette's lighter needs-you
+/// The accent for marks and edges, such as a running dot, a keyboard edge
+/// or a picked card's border: the ring's cut, which reads at 3:1 on every
+/// surface, the popovers included (ADR 0214). The fill doesn't: Ensemblr's
+/// deep dark fill and Concierge's light amber fall under 3:1 on a popover.
+#[must_use]
+pub fn accent_mark(cx: &App) -> Hsla {
+    cx.theme().ring
+}
+
+/// Ensemblr's blue for its e, whichever app draws it: ADR 0214's azure
+/// accent in light mode and, in dark mode, the palette's lighter needs-you
 /// blue, which keeps a small glyph readable on the dark chrome where the
 /// deep fill wouldn't be. Concierge lights its Ensemblr Bridge button's e
 /// with it (ADR 0186).

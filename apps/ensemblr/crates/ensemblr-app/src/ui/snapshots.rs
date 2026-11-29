@@ -81,6 +81,7 @@ fn all() -> Vec<surface::Surface> {
         .chain(surfaces::scenes())
         .chain(settings_scrolled::surfaces())
         .chain(tooltips::surfaces())
+        .chain(agent::surfaces())
         .chain(chat::code::surfaces())
         .collect()
 }

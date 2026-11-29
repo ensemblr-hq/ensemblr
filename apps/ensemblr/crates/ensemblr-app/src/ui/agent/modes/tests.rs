@@ -17,8 +17,9 @@ use ensemblr_core::{HarnessId, SessionId};
 use gpui::{AppContext as _, Entity, TestAppContext, VisualTestContext};
 use serde_json::json;
 
-use super::{QueuePanel, plan_bar, run};
+use super::{QueuePanel, open_file, plan_bar, run};
 use crate::command::agent::AgentCommand;
+use crate::model::View;
 use crate::model::agent::modes::Review;
 use crate::model::chat::TabKey;
 use crate::model::workspaces::testing::{project, workspace, workspace_id};
@@ -28,7 +29,9 @@ use crate::state::app::{AppState, Feed};
 use crate::state::chat::timeline::SessionTimeline;
 use crate::state::fake_daemon::{FakeDaemon, done, wait_until};
 use crate::state::layout::Layout;
+use crate::state::prefs::Prefs;
 use crate::ui::chat::view::ChatTabsView;
+use crate::ui::main_window::MainWindow;
 
 /// A Session of Workspace 1 in `state`.
 fn session(n: u128, state: SessionState) -> SessionSummary {
@@ -285,4 +288,77 @@ fn the_queue_panel_is_absent_while_empty(cx: &mut TestAppContext) {
         "the panel stays once the queue empties"
     );
     drop(panel);
+}
+
+#[gpui::test]
+fn opening_a_job_log_selects_its_workspace_and_shows_the_preview(cx: &mut TestAppContext) {
+    use gpui::base::Root;
+
+    FakeDaemon::allow(cx);
+    let workspaces = json!([workspace(1, 1, "One"), workspace(2, 1, "Two")]);
+    let projects = json!([project(1, "ensemblr")]);
+    let fake = FakeDaemon::start(move |request| match request["type"].as_str() {
+        Some("subscribe_workspaces") => json!({"ok": {
+            "type": "workspaces_subscribed",
+            "projects": projects,
+            "workspaces": workspaces,
+            "sessions": [],
+            "harnesses": [],
+        }}),
+        _ => done(),
+    });
+    let runtime = runtime::start().unwrap();
+    let io = Io::new(runtime.handle().clone());
+    let dir = std::env::temp_dir().join("ensemblr-app-test-open-job-log");
+    let places = Places {
+        root: dir.join("root"),
+        config_dir: dir.join("config"),
+        data_dir: dir.join("data"),
+        socket: fake.socket().to_path_buf(),
+    };
+    cx.update(ensemblr_ui::theme::init);
+    let app = cx.new(|cx| AppState::connect(&io, places, cx));
+    let layout = cx.new(|_| Layout::in_memory());
+    cx.update(|cx| Prefs::offline(&app, cx));
+    wait_until(cx, |cx| {
+        app.read_with(cx, |app, _| app.store().live().count() == 2)
+    });
+    app.update(cx, |app, cx| app.select(workspace_id(2), cx));
+    let (root, cx) = cx.add_window_view(|window, cx| {
+        let chrome = ensemblr_ui::title_bar::Chrome::of(window);
+        let main = cx.new(|cx| MainWindow::new(app.clone(), layout, chrome, window, cx));
+        Root::new(main, window, cx)
+    });
+    cx.run_until_parked();
+
+    let job = JobView {
+        id: JobId::from_uuid(uuid::Uuid::from_u128(7)),
+        workspace: workspace_id(1),
+        session: None,
+        label: "check".to_owned(),
+        command: "just check".to_owned(),
+        state: JobState::Running { started_at: 0 },
+        queued_at: 0,
+        log: ".context/compute-queue/7.log".to_owned(),
+    };
+    cx.update(|window, cx| open_file(&app, job.workspace, &job.log, window.window_handle(), cx));
+    cx.run_until_parked();
+
+    cx.update(|_, cx| {
+        assert_eq!(app.read(cx).view(), View::Workspace);
+        assert_eq!(app.read(cx).selected(), Some(job.workspace));
+        let main = root
+            .read(cx)
+            .view()
+            .clone()
+            .downcast::<MainWindow>()
+            .unwrap();
+        let tabs = main.read(cx).chat().read(cx).current().unwrap().read(cx);
+        assert_eq!(tabs.workspace(), job.workspace);
+        let preview = tabs.previews().shown_preview().unwrap();
+        assert_eq!(
+            preview.path(),
+            Some(&ensemblr_core::RepoPath::parse(&job.log).unwrap())
+        );
+    });
 }

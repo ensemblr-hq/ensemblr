@@ -289,6 +289,11 @@ impl CodeDoc {
         }
     }
 
+    /// The preview this document was opened for.
+    pub(crate) const fn preview(&self) -> &Preview {
+        &self.preview
+    }
+
     /// The name the header shows.
     pub(crate) fn title(&self) -> String {
         match &self.preview {

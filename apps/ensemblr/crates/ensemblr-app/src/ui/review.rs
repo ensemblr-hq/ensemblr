@@ -19,6 +19,7 @@ pub(crate) mod file_search;
 pub(crate) mod files;
 #[cfg(any(test, feature = "ui-snapshots"))]
 pub(crate) mod fixtures;
+mod list_keys;
 pub(crate) mod markdown_preview;
 pub(crate) mod menus;
 pub(crate) mod palette;

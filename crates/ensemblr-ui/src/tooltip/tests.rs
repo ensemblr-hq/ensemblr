@@ -245,3 +245,71 @@ fn a_long_detail_shares_the_line_budget_with_the_words() {
     assert_eq!(both.lines, MAX_LINES);
     assert_eq!(both.detail_lines, 1);
 }
+
+/// A row `height` tall at `top`, 240 wide from x = 8, as a sidebar's row.
+fn row_at(top: f32, height: f32) -> Bounds<Pixels> {
+    Bounds::new(point(px(8.), px(top)), size(px(240.), px(height)))
+}
+
+/// Where [`place_beside`] puts a surface of size `tip` for `row` in a
+/// `viewport`, with the usual margin kept clear of the window's edges.
+///
+/// Returns the surface's top left, or `None` when it fits on neither side.
+fn beside(row: Bounds<Pixels>, tip: Size<Pixels>, viewport: Size<Pixels>) -> Option<Point<Pixels>> {
+    place_beside(row, tip, viewport, Edges::all(px(MARGIN)))
+}
+
+#[test]
+fn a_surface_beside_a_row_starts_past_its_right_edge_on_its_top() {
+    let row = row_at(200., 44.);
+    let at = beside(row, size(px(300.), px(120.)), size(px(1280.), px(800.)));
+    assert_eq!(at, Some(point(row.right() + px(BESIDE_GAP), row.top())));
+}
+
+#[test]
+fn a_surface_beside_a_row_near_the_bottom_ends_on_the_rows_bottom() {
+    let row = row_at(740., 44.);
+    let tip = size(px(300.), px(120.));
+    let at = beside(row, tip, size(px(1280.), px(800.))).expect("fits on the right");
+    assert_eq!(at.y + tip.height, row.bottom());
+}
+
+#[test]
+fn a_surface_beside_a_row_is_clamped_inside_the_window() {
+    let viewport = size(px(1280.), px(800.));
+    let tip = size(px(300.), px(120.));
+    let at = beside(row_at(790., 44.), tip, viewport).expect("fits on the right");
+    assert_eq!(at.y + tip.height, viewport.height - px(MARGIN));
+    let at = beside(row_at(-30., 44.), tip, viewport).expect("fits on the right");
+    assert_eq!(at.y, px(MARGIN));
+}
+
+#[test]
+fn a_surface_with_no_room_right_of_the_row_falls_back() {
+    let row = row_at(200., 44.);
+    assert_eq!(
+        beside(row, size(px(300.), px(120.)), size(px(500.), px(800.))),
+        None
+    );
+    assert_eq!(
+        beside(row, size(px(300.), px(900.)), size(px(1280.), px(800.))),
+        None
+    );
+}
+
+#[test]
+fn no_break_after_hyphens_puts_a_joiner_after_each_hyphen_and_nowhere_else() {
+    let joined = no_break_after_hyphens("cargo doc --no-deps");
+    assert_eq!(joined, "cargo doc -\u{2060}-\u{2060}no-\u{2060}deps");
+    assert_eq!(joined.replace(NO_BREAK, ""), "cargo doc --no-deps");
+    assert_eq!(no_break_after_hyphens("plain text"), "plain text");
+}
+
+#[test]
+fn a_code_tip_holds_the_joined_text() {
+    assert_eq!(
+        Tip::code("run --workspace").text.as_ref(),
+        no_break_after_hyphens("run --workspace")
+    );
+    assert_eq!(Tip::new("a-b").text.as_ref(), "a-b");
+}

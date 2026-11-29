@@ -79,5 +79,56 @@ agent-modes-toggle-tip-off = { $name }: ανενεργό. { $does }
 # The review bar while a plan waits and has no title.
 agent-modes-plan-ready-untitled = Το σχέδιο είναι έτοιμο για αξιολόγηση
 
-# A job that runs, with the time it has run as hours:minutes:seconds or minutes:seconds.
-agent-modes-running = Εκτελείται { $time }
+# The job card the compute queue's rows open on hover.
+# The job card's label for who queued the job.
+agent-modes-card-queued-by = Προστέθηκε από
+# Who queued a job the user put in the queue themselves.
+agent-modes-card-you = Εσείς
+# The job card's label for when the job was queued.
+agent-modes-card-queued = Προστέθηκε
+# The job card's label for the job's Workspace.
+agent-modes-card-workspace = Χώρος εργασίας
+# The job card's label for where the job runs: a Child worktree and a folder in it.
+agent-modes-card-runs-in = Εκτελείται σε
+# The job card's label for the job's log file.
+agent-modes-card-log = Καταγραφή
+# The job card's label for the latest earlier run of the command.
+agent-modes-card-last-run = Τελευταία εκτέλεση
+# The job card's label for what the job's processes use.
+agent-modes-card-usage = Χρήση
+# When a job that runs was queued, `time`, and how long it waited for a slot, `waited`.
+agent-modes-card-queued-waited = { $time } · περίμενε { $waited }
+# The folder `folder` a job runs in, inside the Child worktree `worktree`.
+agent-modes-card-runs-in-both = { $worktree } › { $folder }
+# The latest earlier run exited with 0 after `duration`, `ago` ago.
+agent-modes-card-last-passed = Πέτυχε σε { $duration } · { $ago }
+# The latest earlier run exited with the code `code` after `duration`, `ago` ago.
+agent-modes-card-last-failed = Απέτυχε μετά από { $duration } (κωδικός { $code }) · { $ago }
+# The latest earlier run was ended by a signal after `duration`, `ago` ago.
+agent-modes-card-last-signal = Τερματίστηκε από σήμα μετά από { $duration } · { $ago }
+# The latest earlier run was cancelled after `duration`, `ago` ago.
+agent-modes-card-last-cancelled = Ακυρώθηκε μετά από { $duration } · { $ago }
+# What a job's processes use: CPU, `cpu`, resident memory, `memory`, and how many processes there are.
+agent-modes-card-usage-cpu = { $cpu } CPU · { $memory } · { $processes ->
+        [one] 1 διεργασία
+       *[other] { $processes } διεργασίες
+    }
+# What a job's processes use before a CPU reading exists: resident memory, `memory`, and how many processes there are.
+agent-modes-card-usage-idle = { $memory } · { $processes ->
+        [one] 1 διεργασία
+       *[other] { $processes } διεργασίες
+    }
+# A CPU share in whole percent of one core.
+agent-modes-card-percent = { $percent }%
+# The job card's status line for a running job: how long it has run, `elapsed`, of the typical duration, `typical`.
+agent-modes-card-status-progress = { $elapsed } από { $typical }
+# The job card's status line for a running job past the typical duration: how long it has run, `elapsed`, and by how much it is over, `over`.
+agent-modes-card-status-over = { $elapsed } από { $typical } · { $over } παραπάνω
+# The job card's status line for a queued job: its place in line, `position`, from 1, and how long it has waited, `waited`.
+agent-modes-card-status-queued = #{ $position } στη σειρά · αναμονή { $waited }
+# The job card's status line for a running job with no earlier run to measure against: how long it has run, `elapsed`.
+agent-modes-card-status-running = Εκτελείται εδώ και { $elapsed }
+# The job card's status line for a queued job whose command ran before: place in line `position`, wait `waited`, and the typical duration `typical`.
+agent-modes-card-status-queued-usually = #{ $position } στη σειρά · αναμονή { $waited } · συνήθως { $typical }
+# The job card's history line when the command never ran before.
+agent-modes-card-no-history = Καμία προηγούμενη εκτέλεση

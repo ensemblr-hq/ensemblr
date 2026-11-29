@@ -1,5 +1,9 @@
 # Ensemblr's accent is a royal blue, deep enough for a white label in dark mode
 
+> Amended by ADR 0214: the default accent is the azure `#0963c4` in light and `#146cd1` in dark. The two cuts and the derived steps below still hold.
+>
+> Amended by ADR 0215: marks and edges take the ring's cut, not the fill.
+
 ADR 0136 made Ensemblr's accent one blue that follows the colour-blind palette: `#2160d0` in light and `#5c9cf5` in dark. The owner found it washed out, the dark one most of all: a pale blue fill under a near-black label reads as pastel, and its chroma (OKLCH 0.148) is lower than the mark's own blues. The brand guide calls its accent value a stand-in, so the app may choose its own within the mark's family.
 
 ## Decision

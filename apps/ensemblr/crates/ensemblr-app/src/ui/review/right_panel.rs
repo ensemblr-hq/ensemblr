@@ -14,14 +14,15 @@
 //! strip's end; a panel narrower still cuts the labels short instead.
 
 use ensemblr_core::review::DiffSource;
+use ensemblr_ui::focus::ring_when_on;
 use ensemblr_ui::tab_strip;
 use ensemblr_ui::tooltip::Tipped as _;
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, App, AppContext as _, Bounds, Context, Entity, IntoElement, ParentElement as _,
-    Pixels, Render, StatefulInteractiveElement as _, Styled as _, Subscription, Window, canvas,
-    div, px,
+    AnyElement, App, AppContext as _, Bounds, Context, Entity, InteractiveElement as _,
+    IntoElement, ParentElement as _, Pixels, Render, StatefulInteractiveElement as _, Styled as _,
+    Subscription, Window, canvas, div, px,
 };
 use gpui_component::{ActiveTheme as _, Icon, h_flex, v_flex};
 
@@ -37,6 +38,7 @@ use crate::model::review::strip::{
 use crate::state::review::ReviewState;
 use crate::strings::review::panel as words;
 use crate::ui::chat::view::ChatTabsView;
+use crate::ui::focus_set::FocusSet;
 use crate::ui::review::agents::dialogs::live_children;
 use crate::ui::status_mark::TAB_ICON;
 
@@ -52,6 +54,7 @@ pub(crate) struct RightPanel {
     files: Entity<FilesTab>,
     changes: Entity<ChangesTab>,
     checks: Entity<ChecksTab>,
+    tab_focus: FocusSet<PanelTab>,
     /// The strip's width as it last drew; until it has drawn, every tab
     /// keeps its label.
     width: f32,
@@ -72,6 +75,7 @@ const fn icon(tab: PanelTab) -> &'static str {
 
 impl RightPanel {
     /// The panel for `review`, its Agents tab opening Sessions in `chat`.
+    /// The strip observes Agents separately and redraws when its count changes.
     pub(crate) fn new(
         review: Entity<ReviewState>,
         chat: Entity<ChatTabsView>,
@@ -84,9 +88,6 @@ impl RightPanel {
         let checks = cx.new(|cx| ChecksTab::new(review.clone(), cx));
         let subscriptions = vec![
             cx.observe(&review, |_, _, cx| cx.notify()),
-            // The strip counts the Agents tab's open Sessions: it draws
-            // again when that count changes, not with every line an agent
-            // streams into a row.
             cx.observe(&agents, |this, agents, cx| {
                 let count = agents.read(cx).open_count();
                 if this.agents_count != count {
@@ -101,6 +102,7 @@ impl RightPanel {
             files,
             changes,
             checks,
+            tab_focus: FocusSet::default(),
             width: f32::MAX,
             agents_count,
             _subscriptions: subscriptions,
@@ -167,15 +169,18 @@ impl RightPanel {
 
     /// One tab of the strip: its icon, its label unless it gave it up, and
     /// what trails it, `width` wide. A tab that gave its label up is named
-    /// in its tooltip; a labelled one never shrinks past its icon and that.
+    /// in its tooltip; a labelled one keeps room for its icon and trailing
+    /// content. Each tab is reachable by keyboard at either width in `window`.
     fn tab(
-        &self,
+        &mut self,
         tab: PanelTab,
         shown: PanelTab,
         labelled: bool,
         (width, trailing): (Trailing, Option<AnyElement>),
-        cx: &App,
-    ) -> impl IntoElement {
+        window: &Window,
+        cx: &mut App,
+    ) -> impl IntoElement + use<> {
+        let focus = self.tab_focus.of(tab, cx).tab_stop(true);
         let active = tab == shown;
         let name = words::tab(tab);
         let compact = !labelled && !active;
@@ -186,8 +191,12 @@ impl RightPanel {
         } else {
             cx.theme().muted_foreground
         };
-        tab_strip::tab(name, active, cx)
+        let element = tab_strip::tab(name, active, cx)
             .aria_label(name)
+            .track_focus(&focus)
+            .on_mouse_down(gpui::MouseButton::Left, |_, window, _| {
+                window.prevent_default();
+            })
             .child(
                 Icon::default()
                     .path(icon(tab))
@@ -201,8 +210,6 @@ impl RightPanel {
                     .gap(px(COMPACT_GAP))
                     .tip(name)
             })
-            // A narrow panel cuts the labels short, so the tools at the
-            // strip's end keep their room instead of drawing over the tabs.
             .when(!compact, |tab| {
                 tab.flex_shrink(TAB_SHRINK)
                     .min_w(px(strip::least_width(width)))
@@ -216,7 +223,8 @@ impl RightPanel {
                         review.update_view(workspace, |view| view.tab = tab, cx);
                     });
                 }
-            })
+            });
+        ring_when_on(element, &focus, window, cx)
     }
 }
 
@@ -257,7 +265,10 @@ fn pill(review: &Entity<ReviewState>, cx: &App) -> Option<ensemblr_core::review:
 }
 
 impl Render for RightPanel {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
+    /// Draws the tab strip and the shown tab in `window`, with the tab's tools
+    /// at the strip's end. When space is short, inactive tabs give up their
+    /// labels. The strip's first child measures the room available.
+    fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         let state = self.review.read(cx);
         if state.shown().workspace.is_none() {
             return v_flex()
@@ -276,8 +287,6 @@ impl Render for RightPanel {
                 (tab, width, element)
             })
             .collect();
-        // Every tab keeps its label while they all fit with the shown tab's
-        // tools; else the tabs behind keep their icon.
         let chip = source != DiffSource::AllChanges;
         let widths: Vec<_> = facts
             .iter()
@@ -288,12 +297,10 @@ impl Render for RightPanel {
         let tabs: Vec<_> = facts
             .into_iter()
             .map(|(tab, width, element)| {
-                self.tab(tab, shown, labelled, (width, element), cx)
+                self.tab(tab, shown, labelled, (width, element), window, cx)
                     .into_any_element()
             })
             .collect();
-        // The shown tab's tools sit at the strip's end: Changes' grouping
-        // and source, Checks' pull request, Agents' closed toggle.
         let tools = match shown {
             PanelTab::Changes => super::changes::tools(&self.changes, cx),
             PanelTab::Checks => super::checks::tools(&self.checks, cx),
@@ -311,7 +318,6 @@ impl Render for RightPanel {
             .size_full()
             .child(
                 tab_strip::strip("right-panel-tabs", cx)
-                    // The first child measures the strip.
                     .child(
                         canvas(
                             move |bounds: Bounds<Pixels>, _, cx| {

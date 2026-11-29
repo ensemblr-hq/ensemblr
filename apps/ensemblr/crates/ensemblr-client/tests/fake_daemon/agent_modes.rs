@@ -2,8 +2,8 @@
 //! the request its name says and reads the answer the daemon gives it.
 
 use ensemblr_client::{
-    AgentFailure, Client, ClientError, Failure, FeedEvent, JobState, JobView, PlanAnswer,
-    SessionState, SessionSummary,
+    AgentFailure, Client, ClientError, Failure, FeedEvent, JobDetail, JobHistory, JobState,
+    JobView, PlanAnswer, SessionState, SessionSummary,
 };
 use ensemblr_core::modes::{ModeChange, SessionModes};
 use ensemblr_core::plan::{PlanRecord, PlanState};
@@ -191,4 +191,46 @@ async fn the_queue_lists_cancels_starts_and_follows() {
     assert_eq!(jobs, [job()]);
     assert_eq!(started, Vec::<JobView>::new());
     assert_eq!(next, FeedEvent::Changed(vec![job()]));
+}
+
+#[tokio::test]
+async fn job_detail_reads_the_card_and_propagates_an_unknown_job() {
+    let daemon = FakeDaemon::bind();
+    let job = job().id;
+    let detail = JobDetail {
+        job,
+        worktree: Some("worker".to_owned()),
+        dir: Some("crates/daemon".to_owned()),
+        history: JobHistory::default(),
+        usage: None,
+    };
+    let server = async {
+        let mut peer = daemon.accept().await;
+        let frame = peer.request().await;
+        assert_eq!(
+            frame.request,
+            Request::Agent(AgentRequest::JobDetail { job })
+        );
+        peer.respond(
+            frame.id,
+            Response::Agent(AgentResponse::JobDetail(detail.clone())),
+        )
+        .await;
+        let frame = peer.request().await;
+        assert_eq!(
+            frame.request,
+            Request::Agent(AgentRequest::JobDetail { job })
+        );
+        peer.refuse(frame.id, Failure::Agent(AgentFailure::UnknownJob { job }))
+            .await;
+    };
+    let client = async {
+        let client = Client::connect(&daemon.socket, "test").await.unwrap();
+        assert_eq!(client.job_detail(job).await.unwrap(), detail);
+        assert!(matches!(
+            client.job_detail(job).await,
+            Err(ClientError::Daemon(Failure::Agent(AgentFailure::UnknownJob { job: id }))) if id == job
+        ));
+    };
+    within(async { tokio::join!(server, client) }).await;
 }

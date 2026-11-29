@@ -11,9 +11,9 @@ use ensemblr_ui::tooltip::Tipped as _;
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, App, Context, ElementId, FontWeight, HighlightStyle, InteractiveElement as _,
-    IntoElement, MouseButton, MouseDownEvent, ParentElement as _, SharedString,
-    StatefulInteractiveElement as _, Styled as _, StyledText, div, px,
+    AnyElement, App, ClickEvent, Context, ElementId, FocusHandle, FontWeight, HighlightStyle,
+    InteractiveElement as _, IntoElement, MouseButton, MouseDownEvent, ParentElement as _,
+    SharedString, StatefulInteractiveElement as _, Styled as _, StyledText, div, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::{ActiveTheme as _, Icon, IconName, h_flex};
@@ -128,7 +128,7 @@ impl ChangesTab {
             .on_mouse_down(MouseButton::Right, {
                 let path = path.clone();
                 cx.listener(move |this, event: &MouseDownEvent, window, cx| {
-                    this.open_menu(path.clone(), true, event, window, cx);
+                    this.open_menu(path.clone(), true, event.position, window, cx);
                 })
             })
             .on_click(move |_, _, cx| {
@@ -150,14 +150,18 @@ impl ChangesTab {
             .into_any_element()
     }
 
-    /// A file's row: a click opens its diff in the preview tab, a double
-    /// click keeps it open, a right click opens its menu.
+    /// A file's row, `depth` deep, faded while `viewed`, filled while
+    /// `selected`: a click opens its diff in the preview tab and gives the
+    /// row the keyboard through `focus`, so ↑ ↓ step the list from it and
+    /// ↵ opens its diff; a double click keeps it open, a right click opens
+    /// its menu. Hover never hides the selection, and shows a viewed row
+    /// whole.
     pub(super) fn file(
         &self,
         file: &ChangedFile,
         depth: u16,
-        viewed: bool,
-        selected: bool,
+        (viewed, selected): (bool, bool),
+        focus: &FocusHandle,
         cx: &mut Context<'_, Self>,
     ) -> AnyElement {
         let path = file.path.clone();
@@ -166,10 +170,12 @@ impl ChangesTab {
             Some((_, name)) => (name.to_owned(), None),
             None => (path.to_string(), None),
         };
-        let (open, menu) = (self.review.clone(), path.clone());
+        let menu = path.clone();
         let hover = parts::hover_fill(cx);
         h_flex()
-            .id(ElementId::from(SharedString::from(format!("change-{path}"))))
+            .id(ElementId::from(SharedString::from(format!(
+                "change-{path}"
+            ))))
             .probe(format!("change-{name}"))
             .aria_label(words::file_label(&name, &file.status))
             .group(GROUP)
@@ -181,7 +187,6 @@ impl ChangesTab {
             .rounded_md()
             .when(selected, |row| row.bg(parts::selected_fill(cx)))
             .when(viewed, |row| row.opacity(VIEWED_OPACITY))
-            // Hover never hides the selection, and shows a viewed row whole.
             .hover(move |style| {
                 let style = if viewed { style.opacity(1.) } else { style };
                 if selected { style } else { style.bg(hover) }
@@ -195,22 +200,22 @@ impl ChangesTab {
                 cx,
             ))
             .child(self.trailing(file, viewed, cx))
-            .on_click(move |event, window, cx| {
-                let path = path.clone();
+            .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
+                this.keys.focus(&path, window, cx);
+                let (open, path) = (this.review.clone(), path.clone());
                 if event.click_count() == 2 {
                     commands::keep_open(ReviewCommand::OpenDiff, &open, path, window, cx);
                 } else {
                     commands::on_file(ReviewCommand::OpenDiff, &open, path, window, cx);
                 }
-            })
+            }))
             .on_mouse_down(
                 MouseButton::Right,
                 cx.listener(move |this, event: &MouseDownEvent, window, cx| {
-                    this.open_menu(menu.clone(), false, event, window, cx);
+                    this.open_menu(menu.clone(), false, event.position, window, cx);
                 }),
             )
-            // Tab reaches it, ↑ ↓ step the list, ↵ opens its diff.
-            .reachable()
+            .reachable_by(focus)
             .into_any_element()
     }
 

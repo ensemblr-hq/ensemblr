@@ -1,7 +1,8 @@
 //! Every popup, context and dropdown menu in both apps, built one way.
 //!
 //! A [`Row`] is one item: its label in Title Case, an icon in the leading
-//! slot (blank when it has none, the same width in every menu), the
+//! slot (blank when it has none, the same width in every menu), a short
+//! code's mono badge before the label when it has one, the
 //! command's shortcut on the right, and one of a few looks: destructive in
 //! the danger ink, unavailable in the muted ink with its reason beside it,
 //! checked with a check in the icon slot, running with a dot on the right.
@@ -36,6 +37,15 @@ pub const EDGE: f32 = 12.;
 /// The running dot's size.
 const DOT: f32 = 6.;
 
+/// A badge's height, well inside a row's so it reads as a tag on the line.
+const BADGE_HEIGHT: f32 = 16.;
+
+/// A badge's padding on either side of its code.
+const BADGE_PAD: f32 = 4.;
+
+/// A badge's corner radius.
+const BADGE_RADIUS: f32 = 3.;
+
 /// The inks a row's looks read, named once so they follow the theme's
 /// state tokens. The highlight and the disabled label are gpui-component's
 /// own, from the theme (`accent.background`, `muted.foreground`).
@@ -59,7 +69,7 @@ impl Ink {
 
     /// A running row's dot.
     fn running(cx: &App) -> gpui::Hsla {
-        crate::theme::accent(cx)
+        crate::theme::accent_mark(cx)
     }
 }
 
@@ -127,6 +137,7 @@ type Click = Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
 )]
 pub struct Row {
     label: SharedString,
+    badge: Option<SharedString>,
     icon: Option<Icon>,
     shortcut: Option<Box<dyn Action>>,
     danger: bool,
@@ -143,6 +154,7 @@ impl Row {
     pub fn new(label: impl Into<SharedString>) -> Self {
         Self {
             label: label.into(),
+            badge: None,
             icon: None,
             shortcut: None,
             danger: false,
@@ -151,6 +163,14 @@ impl Row {
             mark: Mark::None,
             on_click: None,
         }
+    }
+
+    /// A short code before its label, a commit's id say: mono, on the
+    /// neutral pill's fill. Codes of one length line their labels up.
+    #[must_use]
+    pub fn badge(mut self, code: impl Into<SharedString>) -> Self {
+        self.badge = Some(code.into());
+        self
     }
 
     /// Its icon, in the leading slot.
@@ -233,48 +253,14 @@ impl Row {
     /// The gpui-component item that draws it.
     #[must_use]
     pub fn into_item(self, cx: &App) -> PopupMenuItem {
-        let plain = !self.danger && self.reason.is_none() && self.mark != Mark::Running;
+        let plain = !self.danger
+            && self.reason.is_none()
+            && self.badge.is_none()
+            && self.mark != Mark::Running;
         let item = if plain {
-            PopupMenuItem::new(self.label)
+            PopupMenuItem::new(self.label.clone())
         } else {
-            let (label, reason, danger, mark) = (self.label, self.reason, self.danger, self.mark);
-            PopupMenuItem::element(move |_, cx| {
-                h_flex()
-                    .w_full()
-                    .min_w_0()
-                    .gap(px(space::STACK))
-                    .justify_between()
-                    .child(
-                        h_flex()
-                            .min_w_0()
-                            .gap(px(space::INLINE))
-                            .child(
-                                div()
-                                    .flex_none()
-                                    .when(danger, |this| this.text_color(Ink::danger(cx)))
-                                    .child(label.clone()),
-                            )
-                            .when_some(reason.clone(), |this, reason| {
-                                this.child(
-                                    div()
-                                        .min_w_0()
-                                        .truncate()
-                                        .text_small()
-                                        .text_color(Ink::secondary(cx))
-                                        .child(reason),
-                                )
-                            }),
-                    )
-                    .when(mark == Mark::Running, |this| {
-                        this.child(
-                            div()
-                                .flex_none()
-                                .size(px(DOT))
-                                .rounded_full()
-                                .bg(Ink::running(cx)),
-                        )
-                    })
-            })
+            self.drawn()
         };
         let checked = self.mark == Mark::Checked;
         // A checked row's check takes the slot its icon would.
@@ -292,6 +278,74 @@ impl Row {
                 item.on_click(move |event, window, cx| click(event, window, cx))
             })
     }
+
+    /// The item for a row gpui-component's plain label can't draw: its
+    /// badge, its label in the danger ink, its reason, its running dot.
+    fn drawn(&self) -> PopupMenuItem {
+        let (label, badge, reason, danger, mark) = (
+            self.label.clone(),
+            self.badge.clone(),
+            self.reason.clone(),
+            self.danger,
+            self.mark,
+        );
+        PopupMenuItem::element(move |_, cx| {
+            h_flex()
+                .w_full()
+                .min_w_0()
+                .gap(px(space::STACK))
+                .justify_between()
+                .child(
+                    h_flex()
+                        .min_w_0()
+                        .gap(px(space::INLINE))
+                        .when_some(badge.clone(), |this, code| this.child(code_badge(code, cx)))
+                        .child(
+                            div()
+                                .flex_none()
+                                .when(danger, |this| this.text_color(Ink::danger(cx)))
+                                .child(label.clone()),
+                        )
+                        .when_some(reason.clone(), |this, reason| {
+                            this.child(
+                                div()
+                                    .min_w_0()
+                                    .truncate()
+                                    .text_small()
+                                    .text_color(Ink::secondary(cx))
+                                    .child(reason),
+                            )
+                        }),
+                )
+                .when(mark == Mark::Running, |this| {
+                    this.child(
+                        div()
+                            .flex_none()
+                            .size(px(DOT))
+                            .rounded_full()
+                            .bg(Ink::running(cx)),
+                    )
+                })
+        })
+    }
+}
+
+/// A row's badge: `code` in the mono face at the small step, in the
+/// neutral pill's ink on its fill.
+fn code_badge(code: SharedString, cx: &App) -> gpui::Div {
+    let (fill, ink) = crate::pill::colors(crate::pill::Tone::Neutral, cx);
+    div()
+        .flex_none()
+        .flex()
+        .items_center()
+        .h(px(BADGE_HEIGHT))
+        .px(px(BADGE_PAD))
+        .rounded(px(BADGE_RADIUS))
+        .bg(fill)
+        .text_color(ink)
+        .text_small()
+        .font_family(cx.theme().mono_font_family.clone())
+        .child(code)
 }
 
 /// One line of a [`Menu`].

@@ -298,7 +298,7 @@ CREATE TABLE moves_in (
 ";
 
 /// The store's migrations, in order. Append only.
-const MIGRATIONS: [&str; 19] = [
+const MIGRATIONS: [&str; 20] = [
     LOG_V1,
     LOCAL_V1,
     LOCAL_V2,
@@ -320,6 +320,7 @@ const MIGRATIONS: [&str; 19] = [
     crate::fleet::MIGRATION,
     // The process groups the daemon started (ADR 0203).
     crate::leftovers::MIGRATION,
+    crate::compute_queue::history::MIGRATION,
 ];
 
 /// How many events the startup fold reads at once, so the daemon never
@@ -729,7 +730,11 @@ pub(crate) fn put_workspace_place(
     Ok(())
 }
 
-/// Forgets everything this Machine keeps about `workspace`.
+/// Forgets this Machine's local rows for `workspace` in transaction `sql`.
+///
+/// # Errors
+///
+/// Returns a store error if any deletion fails.
 pub(crate) fn drop_workspace(
     sql: &Transaction<'_>,
     workspace: WorkspaceId,
@@ -741,6 +746,7 @@ pub(crate) fn drop_workspace(
             "workspace_places",
             "setup_marks",
             "archives",
+            "compute_runs",
             // Phase 10's: comments' places, the pull request, its threads.
             "comment_positions",
             "pr_snapshots",

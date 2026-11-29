@@ -101,6 +101,8 @@ review-label-next-change = Следующее изменение
 
 # The menu item that runs the previous change command.
 review-label-previous-change = Предыдущее изменение
+review-label-next-file = Следующий изменённый файл
+review-label-previous-file = Предыдущий изменённый файл
 
 # The menu item that runs the add comment command.
 review-label-add-comment = Добавить комментарий

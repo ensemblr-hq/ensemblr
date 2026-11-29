@@ -18,8 +18,9 @@ use ensemblr_core::queue::JobId;
 use ensemblr_core::{HarnessId, SessionId, WorkspaceId};
 use ensemblr_protocol::{
     AgentFailure, AgentRequest, AgentResponse, AgentUpdate, AttachmentProblem, CheckpointInfo,
-    CheckpointPreview, Failure, FileChange, FileStatus, JobState, JobView, NewSession, PlanAnswer,
-    Request, Response, SessionDetail, SessionState, SessionSummary, Update,
+    CheckpointPreview, Failure, FileChange, FileStatus, JobDetail, JobHistory, JobState, JobUsage,
+    JobView, NewSession, PastOutcome, PastRun, PlanAnswer, Request, Response, SessionDetail,
+    SessionState, SessionSummary, Update,
 };
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -116,6 +117,7 @@ fn every_agent_request_reads_back_under_its_tag() {
         (AgentRequest::ListLinkedRecents, "list_linked_recents"),
         (AgentRequest::ListJobs, "list_jobs"),
         (AgentRequest::SubscribeQueue, "subscribe_queue"),
+        (AgentRequest::JobDetail { job: job().id }, "job_detail"),
         (AgentRequest::CancelJob { job: job().id }, "cancel_job"),
         (AgentRequest::StartJobNow { job: job().id }, "start_job_now"),
     ];
@@ -313,5 +315,36 @@ fn every_phase_11_notice_reads_back_under_its_code() {
     ];
     for (notice, code) in notices {
         assert_eq!(round_trip(&notice)["code"], code);
+    }
+}
+
+#[test]
+fn job_detail_round_trips_history_and_live_usage() {
+    for outcome in [
+        PastOutcome::Exited { code: Some(0) },
+        PastOutcome::Exited { code: None },
+        PastOutcome::Cancelled,
+    ] {
+        let detail = JobDetail {
+            job: job().id,
+            worktree: Some("worker".to_owned()),
+            dir: Some("crates/daemon".to_owned()),
+            history: JobHistory {
+                runs: 2,
+                typical_ms: Some(250),
+                last: Some(PastRun {
+                    outcome,
+                    duration_ms: 500,
+                    ended_at: 1000,
+                }),
+            },
+            usage: Some(JobUsage {
+                cpu_percent: Some(125.5),
+                rss_bytes: 4096,
+                processes: 3,
+            }),
+        };
+        let value = round_trip(&Response::Agent(AgentResponse::JobDetail(detail)));
+        assert_eq!(value["agent"], "job_detail");
     }
 }

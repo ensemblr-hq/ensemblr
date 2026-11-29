@@ -19,12 +19,16 @@ use crate::strings::onboarding as words;
 /// A start card's icon side.
 const ICON: f32 = 20.;
 
-/// The three start cards.
+/// The three start cards, with `onboarding`'s pick checked in the accent
+/// mark; a click on one tells `entity`.
+///
+/// Tab reaches the cards, ↑ ↓ step them, ↵ or Space picks one. A card not
+/// picked takes a fill under the pointer, as the Main window's start cards
+/// do, which shows in Dark where the border alone doesn't.
 pub(super) fn body(entity: &Entity<Onboarding>, onboarding: &Onboarding, cx: &App) -> AnyElement {
     let picked = onboarding.wizard().start;
     v_flex()
         .gap_2()
-        // Tab reaches the cards, ↑ ↓ step them, ↵ or Space picks one.
         .arrow_keys()
         .children(Start::ALL.map(|start| {
             let chosen = picked == Some(start);
@@ -36,8 +40,6 @@ pub(super) fn body(entity: &Entity<Onboarding>, onboarding: &Onboarding, cx: &Ap
             )
             .cursor_pointer()
             .when(!chosen, |card| {
-                // As the Main window's start cards: a fill, which shows in
-                // Dark where the border alone doesn't.
                 card.hover(|style| {
                     style
                         .border_color(cx.theme().input)
@@ -77,7 +79,7 @@ pub(super) fn body(entity: &Entity<Onboarding>, onboarding: &Onboarding, cx: &Ap
                         row.child(
                             Icon::new(IconName::Check)
                                 .small()
-                                .text_color(ensemblr_ui::theme::accent(cx)),
+                                .text_color(ensemblr_ui::theme::accent_mark(cx)),
                         )
                     }),
             )

@@ -26,7 +26,7 @@ use crate::state::review::code_doc::{CodeDoc, Content};
 use crate::state::review::{Preview, ReviewState, ToChat};
 
 /// An offline app showing Workspace 1, and its review side.
-fn offline(cx: &mut TestAppContext) -> (Entity<AppState>, Entity<ReviewState>) {
+pub(super) fn offline(cx: &mut TestAppContext) -> (Entity<AppState>, Entity<ReviewState>) {
     cx.update(ensemblr_ui::theme::init);
     let app = cx.new(|_| AppState::offline());
     app.update(cx, |app, cx| {
@@ -279,7 +279,10 @@ fn attach_and_open_ask_the_chat_and_the_tab_strip(cx: &mut TestAppContext) {
 }
 
 /// The tab-strip events `review` emits from now on.
-fn opened(review: &Entity<ReviewState>, cx: &mut TestAppContext) -> Rc<RefCell<Vec<Preview>>> {
+pub(super) fn opened(
+    review: &Entity<ReviewState>,
+    cx: &mut TestAppContext,
+) -> Rc<RefCell<Vec<Preview>>> {
     let seen: Rc<RefCell<Vec<Preview>>> = Rc::default();
     let tabs = Rc::clone(&seen);
     cx.update(|cx| {

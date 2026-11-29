@@ -80,5 +80,56 @@ agent-modes-toggle-tip-off = { $name } : désactivé. { $does }
 # The review bar while a plan waits and has no title.
 agent-modes-plan-ready-untitled = Plan prêt à relire
 
-# A job that runs, with the time it has run as hours:minutes:seconds or minutes:seconds.
-agent-modes-running = En cours { $time }
+# The job card the compute queue's rows open on hover.
+# The job card's label for who queued the job.
+agent-modes-card-queued-by = Mis en file par
+# Who queued a job the user put in the queue themselves.
+agent-modes-card-you = Vous
+# The job card's label for when the job was queued.
+agent-modes-card-queued = Mis en file à
+# The job card's label for the job's Workspace.
+agent-modes-card-workspace = Espace de travail
+# The job card's label for where the job runs: a Child worktree and a folder in it.
+agent-modes-card-runs-in = S'exécute dans
+# The job card's label for the job's log file.
+agent-modes-card-log = Journal
+# The job card's label for the latest earlier run of the command.
+agent-modes-card-last-run = Dernière exécution
+# The job card's label for what the job's processes use.
+agent-modes-card-usage = Utilisation
+# When a job that runs was queued, `time`, and how long it waited for a slot, `waited`.
+agent-modes-card-queued-waited = { $time } · attente de { $waited }
+# The folder `folder` a job runs in, inside the Child worktree `worktree`.
+agent-modes-card-runs-in-both = { $worktree } › { $folder }
+# The latest earlier run exited with 0 after `duration`, `ago` ago.
+agent-modes-card-last-passed = Réussie en { $duration } · { $ago }
+# The latest earlier run exited with the code `code` after `duration`, `ago` ago.
+agent-modes-card-last-failed = Échec après { $duration } (code { $code }) · { $ago }
+# The latest earlier run was ended by a signal after `duration`, `ago` ago.
+agent-modes-card-last-signal = Arrêtée par un signal après { $duration } · { $ago }
+# The latest earlier run was cancelled after `duration`, `ago` ago.
+agent-modes-card-last-cancelled = Annulée après { $duration } · { $ago }
+# What a job's processes use: CPU, `cpu`, resident memory, `memory`, and how many processes there are.
+agent-modes-card-usage-cpu = { $cpu } de CPU · { $memory } · { $processes ->
+        [one] 1 processus
+       *[other] { $processes } processus
+    }
+# What a job's processes use before a CPU reading exists: resident memory, `memory`, and how many processes there are.
+agent-modes-card-usage-idle = { $memory } · { $processes ->
+        [one] 1 processus
+       *[other] { $processes } processus
+    }
+# A CPU share in whole percent of one core.
+agent-modes-card-percent = { $percent } %
+# The job card's status line for a running job: how long it has run, `elapsed`, of the typical duration, `typical`.
+agent-modes-card-status-progress = { $elapsed } sur { $typical }
+# The job card's status line for a running job past the typical duration: how long it has run, `elapsed`, and by how much it is over, `over`.
+agent-modes-card-status-over = { $elapsed } sur { $typical } · { $over } de plus
+# The job card's status line for a queued job: its place in line, `position`, from 1, and how long it has waited, `waited`.
+agent-modes-card-status-queued = n° { $position } dans la file · attend depuis { $waited }
+# The job card's status line for a running job with no earlier run to measure against: how long it has run, `elapsed`.
+agent-modes-card-status-running = En cours depuis { $elapsed }
+# The job card's status line for a queued job whose command ran before: place in line `position`, wait `waited`, and the typical duration `typical`.
+agent-modes-card-status-queued-usually = n° { $position } dans la file · attend depuis { $waited } · habituellement { $typical }
+# The job card's history line when the command never ran before.
+agent-modes-card-no-history = Aucune exécution précédente

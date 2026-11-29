@@ -6,7 +6,8 @@
 //! shortcut muted at its right; at most [`MAX_WIDTH`] wide when it is long,
 //! wrapping inside, and cut with an ellipsis past [`MAX_LINES`] lines.
 //! [`Tip::code`] sets a command or a path in the mono font, which breaks a
-//! token anywhere when it has no space to break at.
+//! token anywhere when it has no space to break at, and never inside a token
+//! at a hyphen ([`no_break_after_hyphens`]).
 //!
 //! The tip places itself. GPUI puts a tooltip at the pointer and, near the
 //! window's right edge, clamps it wrongly, so the card is drawn through
@@ -15,14 +16,15 @@
 //! control on the title band opens below the band, centred on the pointer,
 //! so it never covers the breadcrumb beside the control. GPUI hands a
 //! tooltip no bounds of the control it belongs to, so the band's height
-//! stands in for them.
+//! stands in for them. A card that belongs beside a row, not at the pointer,
+//! is placed by [`place_beside`].
 
 use std::cell::Cell;
 
 use gpui::{
     Action, AnchoredPositionMode, AnyElement, AnyView, App, AppContext as _, AsKeystroke as _,
-    Context, Decorations, Div, Edges, InteractiveElement, IntoElement, ParentElement as _, Pixels,
-    Point, Render, SharedString, Size, Styled as _, Window, anchored, div, point, px, size,
+    Bounds, Context, Decorations, Div, Edges, InteractiveElement, IntoElement, ParentElement as _,
+    Pixels, Point, Render, SharedString, Size, Styled as _, Window, anchored, div, point, px, size,
 };
 use gpui_component::{ActiveTheme as _, kbd::Kbd};
 
@@ -54,6 +56,16 @@ const BORDER: f32 = 1.;
 const SHORTCUT_GAP: f32 = 12.;
 /// How far below the title band a tip of one of its controls hangs, in px.
 const BELOW_BAND: f32 = crate::space::TIGHT;
+/// How far right of a row's edge a surface placed beside it starts, in px:
+/// clear of the border of the panel the row is in. A hover card that stays
+/// open while the pointer crosses to it fills this gap with an invisible
+/// bridge of its own.
+pub const BESIDE_GAP: f32 = MARGIN;
+/// U+2060 WORD JOINER. UAX #14 forbids a line break on either side of it,
+/// and it is zero-width and drawn as nothing. GPUI's line wrapper may break
+/// after a hyphen-minus; code puts this after each one so a token such as
+/// `--document-private-items` breaks at a space or not at all.
+pub const NO_BREAK: char = '\u{2060}';
 
 /// What a tooltip says.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -75,20 +87,24 @@ impl Tip {
         }
     }
 
-    /// A tip for a command, a path or other code: the mono font.
+    /// A tip for a command, a path or other code: the mono font, with no
+    /// line break allowed after a hyphen ([`no_break_after_hyphens`]).
     pub fn code(text: impl Into<SharedString>) -> Self {
+        let text: SharedString = text.into();
         Self {
             code: true,
-            ..Self::new(text)
+            ..Self::new(no_break_after_hyphens(&text))
         }
     }
 
     /// Adds `text` under the tip's words, muted and in the mono font: the
-    /// path or command the words act on.
+    /// path or command the words act on, with no line break allowed after a
+    /// hyphen, as [`Tip::code`] has.
     #[must_use]
     pub fn detail(self, text: impl Into<SharedString>) -> Self {
+        let text: SharedString = text.into();
         Self {
-            detail: Some(text.into()),
+            detail: Some(no_break_after_hyphens(&text).into()),
             ..self
         }
     }
@@ -380,6 +396,27 @@ impl Render for TipView {
     }
 }
 
+/// `text` with [`NO_BREAK`] after every hyphen-minus, for mono command text
+/// that GPUI's line wrapper would otherwise break after a hyphen, inside a
+/// token. The joiner is zero-width and drawn as nothing, so measure and draw
+/// this text, not the original.
+///
+/// # Arguments
+/// * `text` - the command or path as the user knows it.
+///
+/// Returns the text to measure and draw.
+#[must_use]
+pub fn no_break_after_hyphens(text: &str) -> String {
+    let mut joined = String::with_capacity(text.len());
+    for c in text.chars() {
+        joined.push(c);
+        if c == '-' {
+            joined.push(NO_BREAK);
+        }
+    }
+    joined
+}
+
 /// What a text measures: its widest line, and how many lines it takes.
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct Measured {
@@ -430,7 +467,7 @@ impl Shape {
 
 /// What a tip keeps clear of on each side: [`MARGIN`], plus the client
 /// inset where the window draws its own frame and shadow and isn't tiled.
-fn keep_clear(window: &Window) -> Edges<Pixels> {
+pub fn keep_clear(window: &Window) -> Edges<Pixels> {
     let inset = window.client_inset().unwrap_or_default();
     let frame = match window.window_decorations() {
         Decorations::Server => Edges::default(),
@@ -481,6 +518,37 @@ fn place(
         clear.top
     };
     point(x, y.min(bottom - tip.height).max(clear.top))
+}
+
+/// Where a surface of `tip` size goes beside the row at `row`: [`BESIDE_GAP`]
+/// right of the row's right edge, its top on the row's top, or its bottom on
+/// the row's bottom when it would run past the window's bottom; kept `clear`
+/// of the window's edges. `None` when it doesn't fit to the row's right, for
+/// the caller to place it at the pointer with [`place`].
+///
+/// # Arguments
+/// * `row` - the hovered row's bounds, in window coordinates.
+/// * `tip` - the size of the surface to place.
+/// * `viewport` - the window's size.
+/// * `clear` - what to keep clear of on each side, see [`keep_clear`].
+#[must_use]
+pub fn place_beside(
+    row: Bounds<Pixels>,
+    tip: Size<Pixels>,
+    viewport: Size<Pixels>,
+    clear: Edges<Pixels>,
+) -> Option<Point<Pixels>> {
+    let x = row.right() + px(BESIDE_GAP);
+    let bottom = viewport.height - clear.bottom;
+    if x + tip.width > viewport.width - clear.right || tip.height > bottom - clear.top {
+        return None;
+    }
+    let y = if row.top() + tip.height <= bottom {
+        row.top()
+    } else {
+        row.bottom() - tip.height
+    };
+    Some(point(x, y.min(bottom - tip.height).max(clear.top)))
 }
 
 /// A title-band tip's spot: [`BELOW_BAND`] under `band`, centred on the
