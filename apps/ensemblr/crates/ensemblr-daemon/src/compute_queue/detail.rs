@@ -217,7 +217,7 @@ mod platform {
         )
     }
 
-    /// Reads `pid`'s live counters, confirming it still belongs to `leader`'s group.
+    /// Returns live counters for `pid` if it still belongs to `leader`'s group.
     fn process(pid: u32, leader: u32) -> Option<Process> {
         let stat = std::fs::read(format!("/proc/{pid}/stat")).ok()?;
         let stat = String::from_utf8_lossy(&stat);
@@ -227,6 +227,13 @@ mod platform {
         if fields.nth(1)?.parse::<u32>().ok()? != leader {
             return None;
         }
+        let cpu = cpu(&mut fields)?;
+        let rss = rss(state, &mut fields)?;
+        Some(Process { cpu, rss })
+    }
+
+    /// Parses CPU time from `fields`, advancing past the four tick counters.
+    fn cpu(fields: &mut std::str::SplitAsciiWhitespace<'_>) -> Option<Duration> {
         let user = fields.nth(8)?.parse::<u64>().ok()?;
         let system = fields.next()?.parse::<u64>().ok()?;
         let child_user = fields.next()?.parse::<u64>().ok()?;
@@ -236,14 +243,20 @@ mod platform {
             .checked_add(child_user)?
             .checked_add(child_system)?;
         let hz = rustix::param::clock_ticks_per_second();
-        let cpu =
-            Duration::from_secs(ticks / hz) + Duration::from_nanos(ticks % hz * 1_000_000_000 / hz);
-        let rss = if matches!(state, "Z" | "X") {
-            None
+        Some(
+            Duration::from_secs(ticks / hz) + Duration::from_nanos(ticks % hz * 1_000_000_000 / hz),
+        )
+    }
+
+    /// Parses RSS from `fields` for `state`, returning no RSS for dead processes.
+    fn rss(state: &str, fields: &mut std::str::SplitAsciiWhitespace<'_>) -> Option<Option<u64>> {
+        if matches!(state, "Z" | "X") {
+            Some(None)
         } else {
             let pages = fields.nth(6)?.parse::<u64>().ok()?;
-            Some(pages.checked_mul(u64::try_from(rustix::param::page_size()).ok()?)?)
-        };
-        Some(Process { cpu, rss })
+            Some(Some(pages.checked_mul(
+                u64::try_from(rustix::param::page_size()).ok()?,
+            )?))
+        }
     }
 }

@@ -82,7 +82,7 @@ pub(super) fn record(
     })
 }
 
-/// Reads retained runs for `key` in `store`, before the given (end time, row id) if the job ended.
+/// Returns retained runs for `key` in `store`, before `before` (end time, row id) if set.
 ///
 /// # Errors
 ///
@@ -131,9 +131,11 @@ pub(super) fn read(
             .map(|run| run.duration_ms)
             .collect();
         successful.sort_unstable();
-        let typical_ms = successful
-            .get(successful.len() / 2)
-            .map(|&upper| i64::midpoint(successful[(successful.len() - 1) / 2], upper));
+        let typical_ms = successful.get(successful.len() / 2).and_then(|&upper| {
+            successful
+                .get((successful.len() - 1) / 2)
+                .map(|&lower| i64::midpoint(lower, upper))
+        });
         Ok(JobHistory {
             runs: u32::try_from(runs.len()).unwrap_or(KEEP),
             typical_ms,
