@@ -2,7 +2,9 @@
 //! and the files in a virtualized list of 28 px rows, conflicts first,
 //! flat or by folder: each its type's icon, its path in mono, its numbers
 //! and its status's mark (shape, not colour alone); a viewed file fades.
-//! A click opens its diff, a right click its menu. Its tools, the
+//! A click opens its diff, a right click its menu; the click gives the list
+//! the keyboard, and ↑ ↓ step it through the files, opening each diff they
+//! land on (`list_keys`). Its tools, the
 //! grouping and the source, sit at the tab strip's end (`tools`). Its one
 //! question: what did this Workspace change, and what is left to look at?
 
@@ -16,19 +18,20 @@ use std::ops::Range;
 
 use ensemblr_client::{ChangeList, ChangesProblem};
 use ensemblr_core::RepoPath;
+use ensemblr_core::review::ChangedFile;
 use ensemblr_core::review::DiffSource;
 use ensemblr_lang::Msg;
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::scrollbars;
 use gpui::{
-    AnyElement, App, Context, Entity, FontWeight, IntoElement, MouseDownEvent, ParentElement as _,
-    Render, Styled as _, Subscription, UniformListScrollHandle, Window, div, px, uniform_list,
+    AnyElement, App, Context, Entity, FontWeight, InteractiveElement as _, IntoElement,
+    KeyDownEvent, MouseDownEvent, ParentElement as _, Render, Styled as _, Subscription,
+    UniformListScrollHandle, Window, div, px, uniform_list,
 };
 use gpui_component::button::Button;
 use gpui_component::{ActiveTheme as _, Icon, h_flex, v_flex};
 
-use ensemblr_ui::focus::ArrowKeys as _;
-
+use super::list_keys::ListKeys;
 use super::{commands, menus, parts};
 use crate::command::review::ReviewCommand;
 use crate::model::review::changes::{self, ChangeRow, Grouping};
@@ -43,6 +46,8 @@ pub(crate) struct ChangesTab {
     /// What the rows were laid out for.
     laid: Option<(u64, Grouping, usize)>,
     scroll: UniformListScrollHandle,
+    /// Where the keyboard is in the list, for ↑ and ↓.
+    keys: ListKeys,
     menu: Option<OpenMenu>,
     _subscriptions: Vec<Subscription>,
 }
@@ -50,14 +55,47 @@ pub(crate) struct ChangesTab {
 impl ChangesTab {
     /// The tab for `review`.
     pub(crate) fn new(review: Entity<ReviewState>, cx: &mut Context<'_, Self>) -> Self {
+        let keys = ListKeys::new(cx);
         parts::tab(review, Self::relayout, cx, |review, subscriptions| Self {
             review,
             rows: Vec::new(),
             laid: None,
             scroll: UniformListScrollHandle::new(),
+            keys,
             menu: None,
             _subscriptions: subscriptions,
         })
+    }
+
+    /// Where the keyboard stops in a list of `files`: a file's row, by its
+    /// path, never a heading or a folder.
+    fn stop<'f>(
+        files: &'f [ChangedFile],
+    ) -> impl Fn(&ChangeRow) -> Option<(&'f RepoPath, bool)> + 'f {
+        move |row: &ChangeRow| match row {
+            ChangeRow::File { index, .. } => files.get(*index).map(|file| (&file.path, true)),
+            ChangeRow::Heading { .. } | ChangeRow::Folder { .. } => None,
+        }
+    }
+
+    /// ↑ and ↓ while the keyboard is in the list: it steps to the file
+    /// before or after, and opens its diff in the preview tab.
+    fn arrow(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<'_, Self>) {
+        let Some(list) = self.review.read(cx).shown().changes.clone() else {
+            return;
+        };
+        let landed = self.keys.arrow(
+            event,
+            &self.rows,
+            Self::stop(&list.files),
+            &self.scroll,
+            window,
+            cx,
+        );
+        if let Some((path, _)) = landed {
+            commands::on_file(ReviewCommand::OpenDiff, &self.review, path, window, cx);
+            cx.notify();
+        }
     }
 
     /// How many rows it lays out.
@@ -67,7 +105,8 @@ impl ChangesTab {
     }
 
     /// Lays the rows out again when the list, the layout or the closed
-    /// folders changed: never in `render`.
+    /// folders changed: never in `render`. Forgets the handles of files no
+    /// longer shown.
     fn relayout(&mut self, cx: &App) {
         let state = self.review.read(cx);
         let view = state.view();
@@ -75,13 +114,13 @@ impl ChangesTab {
         if self.laid == Some(laid) {
             return;
         }
-        self.rows = state
-            .shown()
-            .changes
-            .as_ref()
+        let list = state.shown().changes.as_ref();
+        self.rows = list
             .map(|list| changes::rows(list, view.grouping, &view.collapsed))
             .unwrap_or_default();
         self.laid = Some(laid);
+        let files = list.map_or(&[][..], |list| &list.files);
+        self.keys.keep(&self.rows, Self::stop(files));
     }
 
     /// Opens a row's menu at `at`: a file's, or a folder's as All files
@@ -114,17 +153,23 @@ impl ChangesTab {
         cx.notify();
     }
 
-    /// The rows in `range`.
-    fn rows_in(&self, range: Range<usize>, cx: &mut Context<'_, Self>) -> Vec<AnyElement> {
+    /// The rows in `range`, each file on its handle in `keys`. A child
+    /// worktree's changes carry no Viewed marks.
+    fn rows_in(
+        &mut self,
+        range: Range<usize>,
+        window: &Window,
+        cx: &mut Context<'_, Self>,
+    ) -> Vec<AnyElement> {
         let state = self.review.read(cx);
         let Some(list) = state.shown().changes.clone() else {
             return Vec::new();
         };
         let front = state.front_path().cloned();
         let read_only = state.read_only();
-        range
-            .filter_map(|index| self.rows.get(index).cloned())
-            .map(|row| match row {
+        let mut drawn = Vec::with_capacity(range.len());
+        for row in range.filter_map(|index| self.rows.get(index).cloned()) {
+            drawn.push(match row {
                 ChangeRow::Heading { group, count } => row::heading(group, count, cx),
                 ChangeRow::Folder {
                     path,
@@ -137,17 +182,16 @@ impl ChangesTab {
                     depth,
                     viewed,
                 } => match list.files.get(index) {
-                    // A child worktree's changes carry no Viewed marks.
-                    Some(file) if read_only => {
-                        self.file(file, depth, false, front.as_ref() == Some(&file.path), cx)
-                    }
                     Some(file) => {
-                        self.file(file, depth, viewed, front.as_ref() == Some(&file.path), cx)
+                        let focus = self.keys.row(&file.path, window, cx);
+                        let marks = (viewed && !read_only, front.as_ref() == Some(&file.path));
+                        self.file(file, depth, marks, &focus, cx)
                     }
                     None => div().h(px(parts::ROW)).into_any_element(),
                 },
-            })
-            .collect()
+            });
+        }
+        drawn
     }
 
     /// What shows above the list: a stopped operation, a degraded list.
@@ -260,10 +304,14 @@ fn empty((title, line): (Msg, Msg), cx: &App) -> AnyElement {
 }
 
 impl Render for ChangesTab {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
-        // A no-op unless the feed moved since the rows were laid out: a
-        // view drawn before its observer ran still shows the latest.
+    /// The tab: the notes above the list, then its rows, laid out again
+    /// only when the feed moved (so a view drawn before its observer ran
+    /// still shows the latest), keeping the bar's strip clear so a file's
+    /// counts never run under it, and taking ↑ and ↓ while the keyboard is
+    /// in the list.
+    fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         self.relayout(cx);
+        self.keys.watch(window, cx);
         let (list, source) = {
             let state = self.review.read(cx);
             (state.shown().changes.clone(), state.view().source)
@@ -278,25 +326,24 @@ impl Render for ChangesTab {
                 },
                 cx,
             ),
-            // The rows keep the bar's strip clear, so a file's counts never
-            // run under it.
             Some(_) => div()
                 .relative()
                 .flex_1()
                 .min_h_0()
+                .track_focus(self.keys.list())
+                .on_key_down(cx.listener(Self::arrow))
                 .child(
                     uniform_list(
                         "changes-rows",
                         self.rows.len(),
-                        cx.processor(|this: &mut Self, range: Range<usize>, _, cx| {
-                            this.rows_in(range, cx)
+                        cx.processor(|this: &mut Self, range: Range<usize>, window, cx| {
+                            this.rows_in(range, window, cx)
                         }),
                     )
                     .track_scroll(&self.scroll)
                     .size_full()
                     .p_1()
-                    .pr(px(scrollbars::GUTTER))
-                    .arrow_keys(),
+                    .pr(px(scrollbars::GUTTER)),
                 )
                 .child(scrollbars::pane_edge(&self.scroll))
                 .into_any_element(),
