@@ -17,6 +17,7 @@ use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, FontWeight, IntoElement, ParentElement as _, SharedString, Styled as _, div,
+    px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::{ActiveTheme as _, h_flex, v_flex};
@@ -189,6 +190,10 @@ fn waiting_on_code(run: &FixRun, code: &str, url: &str, key: &str, cx: &App) -> 
 
 /// What went wrong, the last lines and what to do: run it by hand, try
 /// again, or clear it.
+///
+/// Details keeps an inline step of its own after Try again: the disclosure
+/// is pulled out by its padding, which would lay its hover fill against
+/// Try again's border.
 fn failure(
     run: &FixRun,
     message: &str,
@@ -238,7 +243,11 @@ fn failure(
                             window.dispatch_action(Box::new(StartFix { program, kind, way }), cx);
                         }),
                 )
-                .child(details_toggle(run, key, cx))
+                .child(
+                    div()
+                        .ml(px(ensemblr_ui::space::INLINE))
+                        .child(details_toggle(run, key, cx)),
+                )
                 .child(
                     Button::new(SharedString::from(format!("{key}-dismiss")))
                         .ghost()
