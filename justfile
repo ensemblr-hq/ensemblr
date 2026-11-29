@@ -637,7 +637,8 @@ mac-ui-capture:
 
 # ENSEMBLR_LINUX_HOST picks the machine (BigTasty by default, `ssh bigtasty`);
 # it needs Nix. Work happens in ~/ensemblr-ci/<worktree>/ there, never in
-# ~/Ensemblr, and the folder is removed afterwards unless KEEP=1. Whopper
+# ~/Ensemblr. Afterwards its `target/` is always removed, and the folder with
+# it unless KEEP=1 (the sources stay, for a retry). Whopper
 # is often asleep, so it isn't the default. Nothing on the host is restarted
 # or installed. A CONCIERGE_REQUIRE_SANDBOX and ENSEMBLR_REQUIRE_SSHD set here
 # go with it.
@@ -647,10 +648,15 @@ linux-check:
     #!/usr/bin/env bash
     set -euo pipefail
     dir="{{ linux_dir }}/{{ linux_name }}"
-    if [ -z "${KEEP-}" ]; then
-        trap 'ssh -o BatchMode=yes {{ linux_host }} "rm -rf $dir" || echo "linux-check: could not remove {{ linux_host }}:$dir" >&2' EXIT
-    fi
+    trap 'just linux-remove "$dir" "${KEEP-}"' EXIT
     just linux-check-tree . "$dir"
+
+# The host's disk is shared with a media server, so `target/` always goes, and
+# the whole folder with it unless `keep` is set.
+[macos]
+[private]
+linux-remove dir keep="":
+    ssh -o BatchMode=yes {{ linux_host }} "rm -rf {{ dir }}/target{{ if keep == "" { " " + dir } else { "" } }}" || echo "linux: could not remove {{ linux_host }}:{{ dir }}" >&2
 
 # Copies the tree at `src` to the host's folder `dir`, a fresh git repository
 # so the flake sees every file, and runs `just check` there.
@@ -672,9 +678,7 @@ linux-signoff: require-pushed
     set -euo pipefail
     sha=$(git rev-parse HEAD)
     dir="{{ linux_dir }}/{{ linux_name }}-signoff-$sha"
-    if [ -z "${KEEP-}" ]; then
-        trap 'ssh -o BatchMode=yes {{ linux_host }} "rm -rf $dir" || echo "linux-signoff: could not remove {{ linux_host }}:$dir" >&2' EXIT
-    fi
+    trap 'just linux-remove "$dir" "${KEEP-}"' EXIT
     state=success result=Passed
     CONCIERGE_REQUIRE_SANDBOX=1 ENSEMBLR_REQUIRE_SSHD=1 scripts/at-commit.sh "$sha" \
         just linux-check-tree . "$dir" || { state=failure result=Failed; }

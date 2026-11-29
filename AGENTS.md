@@ -125,7 +125,7 @@ matter:
 | `just appimage-docker` | Linux: runs the AppImage build in an `ubuntu:24.04` container. `just release` builds the AppImage this way. |
 | `just ensemblr-appimage` | Linux, Ubuntu 24.04 only, outside the dev shell: builds `target/appimage/Ensemblr-<version>-x86_64.AppImage` (daemon, CLI and app, `ENSEMBLR_BUILD_CHANNEL=release`, app id `dev.ensemblr.app`). `just ensemblr-appimage-docker` runs it in a container. |
 | `just appimage-smoke`, `just ensemblr-appimage-smoke` | Linux, needs Docker and a built AppImage: starts it in a clean `ubuntu:24.04` container under Xvfb; the app must stay up 20 s, the CLI print its version and the daemon start. |
-| `just linux-check` | macOS: copies this checkout to `ENSEMBLR_LINUX_HOST` (default `bigtasty`), into `~/ensemblr-ci/<worktree>/`, and runs `just check` there. Removes the folder afterwards unless `KEEP=1`. |
+| `just linux-check` | macOS: copies this checkout to `ENSEMBLR_LINUX_HOST` (default `bigtasty`), into `~/ensemblr-ci/<worktree>/`, and runs `just check` there. Removes `target/` afterwards always, and the folder unless `KEEP=1`. |
 | `just linux-signoff` | macOS: `just signoff` for Linux. Checks a detached worktree of a clean, pushed HEAD on that host, with the sandbox tests required, and posts `just check (Linux)` to GitHub. |
 | `just linux-clean` | macOS: removes this worktree's folders under `~/ensemblr-ci/` on that host. |
 | `just bundle` | macOS: builds `target/macos/Concierge.app` from release binaries and signs it, ad hoc unless `APPLE_SIGNING_IDENTITY` names a Developer ID certificate (ADR 0067). |
