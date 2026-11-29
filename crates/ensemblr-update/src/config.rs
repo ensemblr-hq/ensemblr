@@ -33,6 +33,7 @@ pub struct Config {
     pub staging_dir: PathBuf,
     pub(crate) source: Source,
     pub(crate) public_key: String,
+    #[cfg(target_os = "macos")]
     pub(crate) requirement: Option<String>,
 }
 
@@ -55,6 +56,7 @@ impl Config {
             staging_dir: staging_dir.to_owned(),
             source: Source::github(),
             public_key: RELEASE_PUBLIC_KEY.to_owned(),
+            #[cfg(target_os = "macos")]
             requirement: None,
         }
     }
@@ -76,8 +78,9 @@ impl Config {
     }
 
     /// The same configuration requiring a staged bundle to meet `requirement`
-    /// instead of the running app's own designated requirement.
-    #[cfg(any(test, feature = "test-support"))]
+    /// instead of the running app's own designated requirement. macOS only:
+    /// Linux has no such check.
+    #[cfg(all(target_os = "macos", any(test, feature = "test-support")))]
     #[must_use]
     pub fn with_requirement(mut self, requirement: &str) -> Self {
         self.requirement = Some(requirement.to_owned());
