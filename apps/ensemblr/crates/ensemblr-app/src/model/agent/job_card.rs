@@ -250,7 +250,12 @@ pub(crate) enum Fetch {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Timing {
     /// It waits at this place in line.
-    Queued(u32),
+    Queued {
+        /// Its place in line, from 1.
+        position: u32,
+        /// How long it has waited so far, in milliseconds.
+        waiting_ms: i64,
+    },
     /// It runs.
     Running {
         /// How long it waited for its slot, in milliseconds.
@@ -328,6 +333,8 @@ pub(crate) struct Card {
     pub(crate) last: Option<PastRun>,
     /// What it uses; running jobs only.
     pub(crate) usage: Option<Usage>,
+    /// Whether the daemon answered and reports no earlier run of the command.
+    pub(crate) first_run: bool,
     /// What the card holds room for while the detail is on its way.
     pub(crate) room: Room,
     /// The moment it was worked out at, in milliseconds since the Unix
@@ -340,7 +347,13 @@ impl Card {
     /// the daemon's answer as `fetch` has it.
     pub(crate) fn of(row: &QueueRow, fetch: &Fetch, now: i64) -> Self {
         let (timing, running_ms) = match row.waiting {
-            Waiting::Queued(position) => (Timing::Queued(position), None),
+            Waiting::Queued(position) => (
+                Timing::Queued {
+                    position,
+                    waiting_ms: (now - row.queued_at).max(0),
+                },
+                None,
+            ),
             Waiting::Running(since) => (
                 Timing::Running {
                     waited_ms: (since - row.queued_at).max(0),
@@ -385,6 +398,7 @@ impl Card {
                 }),
             last: detail.and_then(|detail| detail.history.last),
             usage: detail.and_then(|detail| detail.usage).filter(|_| running),
+            first_run: detail.is_some_and(|detail| detail.history.runs == 0),
             room: Room {
                 history: pending,
                 usage: pending && running,

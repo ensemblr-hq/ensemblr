@@ -83,30 +83,20 @@ agent-modes-card-queued-by = 加入者
 agent-modes-card-you = 你
 # The job card's label for when the job was queued.
 agent-modes-card-queued = 加入时间
-# The job card's label for how long a running job has run.
-agent-modes-card-running = 已运行
-# The job card's label for a queued job's place in line.
-agent-modes-card-in-line = 排队位置
 # The job card's label for the job's Workspace.
 agent-modes-card-workspace = 工作区
 # The job card's label for where the job runs: a Child worktree and a folder in it.
 agent-modes-card-runs-in = 运行位置
 # The job card's label for the job's log file.
 agent-modes-card-log = 日志
-# The job card's label for the typical duration of earlier runs of the command.
-agent-modes-card-typical = 通常耗时
 # The job card's label for the latest earlier run of the command.
 agent-modes-card-last-run = 上次运行
 # The job card's label for what the job's processes use.
 agent-modes-card-usage = 资源占用
-# A queued job's place in line, `position`, from 1.
-agent-modes-card-place = 第 { $position } 位
 # When a job that runs was queued, `time`, and how long it waited for a slot, `waited`.
 agent-modes-card-queued-waited = { $time } · 等待了 { $waited }
 # The folder `folder` a job runs in, inside the Child worktree `worktree`.
 agent-modes-card-runs-in-both = { $worktree } 中的 { $folder }
-# The typical duration of earlier runs, `typical`, and how much longer than it this run has taken, `over`.
-agent-modes-card-typical-over = { $typical } · 已超出 { $over }
 # The latest earlier run exited with 0 after `duration`, `ago` ago.
 agent-modes-card-last-passed = 成功，用时 { $duration } · { $ago }
 # The latest earlier run exited with the code `code` after `duration`, `ago` ago.
@@ -121,3 +111,11 @@ agent-modes-card-usage-cpu = CPU { $cpu } · { $memory } · { $processes } 个�
 agent-modes-card-usage-idle = { $memory } · { $processes } 个进程
 # A CPU share in whole percent of one core.
 agent-modes-card-percent = { $percent }%
+# The job card's status line for a running job: how long it has run, `elapsed`, of the typical duration, `typical`.
+agent-modes-card-status-progress = { $elapsed } / 通常 { $typical }
+# The job card's status line for a running job past the typical duration: how long it has run, `elapsed`, and by how much it is over, `over`.
+agent-modes-card-status-over = { $elapsed } · 已超出 { $over }
+# The job card's status line for a queued job: its place in line, `position`, from 1, and how long it has waited, `waited`.
+agent-modes-card-status-queued = 排队第 { $position } 位 · 已等待 { $waited }
+# The job card's history line when the command never ran before.
+agent-modes-card-no-history = 没有之前的运行

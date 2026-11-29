@@ -122,18 +122,12 @@ pub(crate) const CARD_QUEUED_BY: Msg = msg("agent-modes-card-queued-by");
 pub(crate) const CARD_YOU: Msg = msg("agent-modes-card-you");
 /// The job card's label for when the job was queued.
 pub(crate) const CARD_QUEUED: Msg = msg("agent-modes-card-queued");
-/// The job card's label for how long a running job has run.
-pub(crate) const CARD_RUNNING: Msg = msg("agent-modes-card-running");
-/// The job card's label for a queued job's place in line.
-pub(crate) const CARD_IN_LINE: Msg = msg("agent-modes-card-in-line");
 /// The job card's label for the job's Workspace.
 pub(crate) const CARD_WORKSPACE: Msg = msg("agent-modes-card-workspace");
 /// The job card's label for where the job runs.
 pub(crate) const CARD_RUNS_IN: Msg = msg("agent-modes-card-runs-in");
 /// The job card's label for the job's log file.
 pub(crate) const CARD_LOG: Msg = msg("agent-modes-card-log");
-/// The job card's label for the typical duration of earlier runs.
-pub(crate) const CARD_TYPICAL: Msg = msg("agent-modes-card-typical");
 /// The job card's label for the latest earlier run.
 pub(crate) const CARD_LAST_RUN: Msg = msg("agent-modes-card-last-run");
 /// The job card's label for what the job's processes use.
@@ -150,10 +144,32 @@ pub(crate) fn span(ms: i64) -> String {
     running(ms / 1000)
 }
 
-/// A place in line, `#2`.
-pub(crate) fn in_line(position: u32) -> String {
-    tr_with("agent-modes-card-place", &[("position", position.into())])
+/// A running job's status: how long it has run, `elapsed`, of the typical
+/// duration, `typical`, and when it has run past it, by how much, `over`.
+pub(crate) fn status_running(elapsed: &str, typical: &str, over: Option<&str>) -> String {
+    match over {
+        Some(over) => tr_with(
+            "agent-modes-card-status-over",
+            &[("elapsed", elapsed.into()), ("over", over.into())],
+        ),
+        None => tr_with(
+            "agent-modes-card-status-progress",
+            &[("elapsed", elapsed.into()), ("typical", typical.into())],
+        ),
+    }
 }
+
+/// A queued job's status: its place in line, `position`, and how long it
+/// has waited, `waited`.
+pub(crate) fn status_queued(position: u32, waited: &str) -> String {
+    tr_with(
+        "agent-modes-card-status-queued",
+        &[("position", position.into()), ("waited", waited.into())],
+    )
+}
+
+/// The card's history line for a command that never ran before.
+pub(crate) const CARD_NO_HISTORY: Msg = msg("agent-modes-card-no-history");
 
 /// When a job was queued, `time`, and for a job that runs, how long it
 /// waited for its slot, `waited`.
@@ -177,18 +193,6 @@ pub(crate) fn runs_in(worktree: Option<&str>, folder: Option<&str>) -> Option<St
         )),
         (Some(only), None) | (None, Some(only)) => Some(only.to_owned()),
         (None, None) => None,
-    }
-}
-
-/// The typical duration, `typical`, of earlier runs, and how much longer
-/// than it a run has taken, `over`, when it has.
-pub(crate) fn typical(typical: &str, over: Option<&str>) -> String {
-    match over {
-        Some(over) => tr_with(
-            "agent-modes-card-typical-over",
-            &[("typical", typical.into()), ("over", over.into())],
-        ),
-        None => typical.to_owned(),
     }
 }
 

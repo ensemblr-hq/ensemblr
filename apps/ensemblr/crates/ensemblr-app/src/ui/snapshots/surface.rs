@@ -365,6 +365,14 @@ impl<'a> Driver<'a> {
         });
     }
 
+    /// Moves the pointer onto the control probed as `name`, for a scene in
+    /// which that is meant to change nothing: the row it comes from stays as
+    /// it was.
+    pub(super) fn move_onto(&mut self, name: &str) {
+        let at = self.centre(name);
+        self.move_to(at);
+    }
+
     /// Holds the left button down on the control probed as `name`, for its
     /// pressed look.
     pub(super) fn hold(&mut self, name: &str) {

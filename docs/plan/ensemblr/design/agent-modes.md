@@ -96,44 +96,60 @@ Resting on a row opens the job's card after the tooltip delay (500 ms). It is
 a raised card of the tooltip's surface, 360 wide, placed 8 px to the right of
 the row with its top on the row's top, or its bottom on the row's bottom near
 the window's foot (`ensemblr_ui::tooltip::place_beside`). Where it doesn't fit
-beside the row it goes under it, else over it, never over the row's own
-actions. Moving the pointer to another row moves the card at once; leaving
-the row and the card closes it after 160 ms.
+beside the row it goes just above the queue panel, its bottom 8 px over the
+panel's top edge, so it covers neither the "Compute queue" header nor the
+rows; where that doesn't fit either, under the row, else over it, never over
+the row's own actions. Moving the pointer to another row moves the card at
+once; leaving the row and the card closes it after 160 ms.
 
 It stays open while the pointer is on its row, on it, or in the 8 px between:
 the card carries an invisible halo of that width that counts as the card for
-the pointer. The command is in it, so its Copy icon can be pressed. The
-card closes when its job leaves the queue or its row scrolls out of the
-list. Resting on one of the row's actions (Start now, Open log, Cancel) shows
-that action's own tip and nothing else: a card that is open closes when the
-tip would show, and none opens.
+the pointer. Above the panel the halo stretches down to the first row, over
+the header, so the pointer crossing to the card keeps it open. The command is
+in it, so its Copy icon can be pressed. The card closes when its job leaves
+the queue or its row scrolls out of the list. Resting on one of the row's
+actions (Start now, Open log, Cancel) shows that action's own tip and nothing
+else: a card that is open closes when the tip would show, and none opens.
 
-Top to bottom, in one column of 12 px padding:
+While the card is open its row keeps its hover fill and shows its actions,
+pointer on the row, on the card or between. A row under the pointer, or with
+its card open, hides its state text (`Queued #2`, the clock), which the
+actions would otherwise cut.
+
+Top to bottom, in one column of 12 px padding and 12 px between the parts:
 
 1. **The command**, whole, in the command box with its Copy icon inside (mono,
    cut with an ellipsis after eight lines; Copy takes all of it).
-2. **Who and when**, as quiet label and value rows (12, labels secondary, 96
+2. **The status**, one line with no label. A running job: `1:42 of 3:30` (how
+   long it has run, of the typical duration) with a 4 px bar under it; past
+   the typical duration the line reads `1:42 · 0:37 over`, in the warning
+   colour with a full warning bar. With no typical duration there is only the
+   clock `1:42` and no bar. A queued job: `#2 in line · waiting 2:10`. While
+   the detail is on its way a running job's bar is held as an empty track, so
+   the card doesn't grow when the typical duration arrives. The unfilled bar
+   is the ink at 10%, the neutral fill the ink at 55%, so it reads in both
+   themes.
+3. **Who and when**, as quiet label and value rows (12, labels secondary, 96
    wide): Queued by (the chat's name, or "You"); Queued (the clock time, and
-   for a running job `· waited 3:18`); Running for (`1:42`, ticking) or In
-   line (`#2`).
-3. **Where**: Workspace (with its Machine where the app has several); Runs in
-   (`apps/ensemblr in cq-card`: the folder and the Child worktree, only
+   for a running job `· waited 3:18`).
+4. **Where**, after a 12 px gap: Workspace (with its Machine where the app has
+   several; one line, cut with an ellipsis, the row has the whole name); Runs
+   in (`apps/ensemblr in cq-card`: the folder and the Child worktree, only
    when it isn't the Workspace's own root); Log (the path, while it runs).
-4. **Earlier runs of the command**: Typical (the median of the runs that
-   exited with 0), with a 4 px bar of how far a running job is through it,
-   which turns to the warning colour and stays full once the job runs longer,
-   the row then reading `1:05 · 0:37 over`; Last run, a dot (green passed, red
-   failed, grey cancelled or killed by a signal) and `Passed in 3:24 · 47 min
-   ago`.
-5. **Usage**, running jobs only: `386% CPU · 1.5 GB · 7 processes`. CPU is
-   left out until a second reading exists.
+5. **Earlier runs of the command**, after a 12 px gap: Last run, a dot (green
+   passed, red failed, grey cancelled or killed by a signal) and `Passed in
+   3:24 · 47 min ago`; or `No earlier runs` when the daemon answered that the
+   command never ran. A detail that never came leaves the line out.
+6. **Usage**, running jobs only, after a 12 px gap: `386% CPU · 1.5 GB · 7
+   processes`. CPU is left out until a second reading exists.
 
 A fact that is unknown or doesn't apply is left out, not shown as "-". The
-facts of items 3 (Runs in), 4 and 5 come from the daemon's `job_detail` a
-moment after the card opens. Until then the rows of the history and the usage
-that this job will have show their label and a quiet bar for the value, so
-the card doesn't shift when they arrive; after 2 s with no answer the bars go
-and the card shows what the row knows. Numbers are tabular. Every word is in
+facts of items 2 (the bar), 4 (Runs in), 5 and 6 come from the daemon's
+`job_detail` a moment after the card opens. Until then the rows of the history
+and the usage that this job will have show their label and a quiet bar for the
+value, so the card doesn't shift when they arrive (Runs in can't be held: only
+the answer says whether the job runs outside the Workspace's root); after 2 s
+with no answer the bars go and the card shows what the row knows. Numbers are tabular. Every word is in
 the catalogue in all eleven languages.
 
 ## Taste review

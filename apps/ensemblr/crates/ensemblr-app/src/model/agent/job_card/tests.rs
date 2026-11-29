@@ -164,7 +164,13 @@ fn a_queued_job_shows_its_place_and_no_log_or_usage() {
 
     let card = Card::of(&queued, &Fetch::Ready(detail()), 50_000);
 
-    assert_eq!(card.timing, Timing::Queued(2));
+    assert_eq!(
+        card.timing,
+        Timing::Queued {
+            position: 2,
+            waiting_ms: 49_000
+        }
+    );
     assert_eq!(card.log, None);
     assert_eq!(card.usage, None);
     assert_eq!(card.worktree.as_deref(), Some("cq-card"));
@@ -330,4 +336,17 @@ fn job_detail_can_have_no_history_or_usage() {
         usage: None,
     };
     assert_eq!(Detail::from(wire), Detail::default());
+}
+
+#[test]
+fn a_command_the_daemon_never_saw_before_is_a_first_run_only_once_it_answered() {
+    let running = row(1, Waiting::Running(13_000));
+
+    let answered = Card::of(&running, &Fetch::Ready(Detail::default()), 55_000);
+    let pending = Card::of(&running, &Fetch::Pending, 55_000);
+    let missing = Card::of(&running, &Fetch::Missing, 55_000);
+    let known = Card::of(&running, &Fetch::Ready(detail()), 55_000);
+
+    assert!(answered.first_run);
+    assert!(!pending.first_run && !missing.first_run && !known.first_run);
 }
