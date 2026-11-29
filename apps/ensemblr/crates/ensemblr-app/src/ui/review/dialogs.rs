@@ -445,7 +445,8 @@ impl MergeDialog {
     }
 
     /// Cancel and Merge, on the right; with blockers, the override first.
-    /// With no summary yet, Merge waits and what it waits for shows first.
+    /// With no summary yet, Merge waits and what it waits for shows first. The
+    /// override's label wraps in the room the buttons leave; the buttons never shrink.
     fn footer(
         &self,
         preview: Option<&MergePreview>,
@@ -482,25 +483,30 @@ impl MergeDialog {
             .when(check.is_none(), |row| row.child(asking(cx)))
             .when(matches!(check, Some(Confirm::Override { .. })), |row| {
                 row.child(
-                    Checkbox::new("merge-override")
-                        .checked(self.ticked)
-                        .label(words::OVERRIDE.get())
-                        .on_click(cx.listener(|dialog, ticked: &bool, _, cx| {
-                            dialog.set_ticked(*ticked, cx);
-                        })),
+                    div().flex_1().min_w_0().child(
+                        Checkbox::new("merge-override")
+                            .checked(self.ticked)
+                            .label(words::OVERRIDE.get())
+                            .on_click(cx.listener(|dialog, ticked: &bool, _, cx| {
+                                dialog.set_ticked(*ticked, cx);
+                            })),
+                    ),
                 )
             })
-            .child(div().flex_1())
+            .when(!matches!(check, Some(Confirm::Override { .. })), |row| {
+                row.child(div().flex_1())
+            })
             .child(
-                Button::new("merge-cancel")
-                    .dense()
-                    .outline()
-                    .label(words::CANCEL)
-                    // A merge sent can't be called back.
-                    .disabled(merging)
-                    .on_click(|_, window, cx| window.close_dialog(cx)),
+                div().flex_none().child(
+                    Button::new("merge-cancel")
+                        .dense()
+                        .outline()
+                        .label(words::CANCEL)
+                        .disabled(merging)
+                        .on_click(|_, window, cx| window.close_dialog(cx)),
+                ),
             )
-            .child(ok)
+            .child(div().flex_none().child(ok))
             .into_any_element()
     }
 }

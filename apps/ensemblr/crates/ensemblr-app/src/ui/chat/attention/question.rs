@@ -662,7 +662,8 @@ fn review(form: &QuestionForm, cx: &mut Context<'_, AttentionCard>) -> AnyElemen
 
 /// The footer: Add a note, the two keys that matter where the user is (or,
 /// after a first Esc, what a second does), then Decline, Back and the
-/// button that goes on.
+/// button that goes on. The hints truncate with an ellipsis, so a long
+/// translation never clips mid-glyph, wraps, or runs under a button.
 fn footer(
     card: &AttentionCard,
     form: &QuestionForm,
@@ -689,6 +690,8 @@ fn footer(
         });
     let middle = if card.armed.is_some() {
         div()
+            .min_w_0()
+            .truncate()
             .text_small()
             .font_weight(FontWeight::MEDIUM)
             .child(words::ESC_AGAIN)
@@ -696,15 +699,16 @@ fn footer(
     } else if engaged {
         let hints = hints(form);
         h_flex()
+            .min_w_0()
             .gap_4()
             .children(hints.into_iter().map(|(key, what)| {
                 h_flex()
-                    .flex_none()
+                    .min_w_0()
                     .gap_2()
                     .text_small()
                     .text_color(muted)
-                    .child(ensemblr_ui::parts::keycap(key, cx))
-                    .child(what)
+                    .child(div().flex_none().child(ensemblr_ui::parts::keycap(key, cx)))
+                    .child(div().min_w_0().truncate().child(what))
             }))
             .into_any_element()
     } else {
