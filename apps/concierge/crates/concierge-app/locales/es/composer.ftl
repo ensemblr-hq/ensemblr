@@ -10,7 +10,7 @@ composer-stop = Detener
 composer-send = Enviar
 
 # What the empty field says: $agent is the Harness's agent name, such as Claude. Keep it on one line.
-composer-placeholder = Pregúntale lo que quieras a { $agent }. Escribe / para ver los comandos o @ para ver los archivos.
+composer-placeholder = Pregunta a { $agent } lo que quieras. / para comandos, @ para archivos.
 
 # Shown when a directory is dropped on the composer.
 composer-attachments-no-folders = No puedes enviar una carpeta en un mensaje. Adjúntala a la tarea con el botón de carpeta de arriba.

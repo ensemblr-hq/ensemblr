@@ -25,6 +25,7 @@ use concierge_client::{AccountEntry, PendingSignIn};
 use concierge_core::AccountId;
 use ensemblr_ui::language::FollowsLanguage as _;
 use ensemblr_ui::parts::Dense as _;
+use ensemblr_ui::probe::Probe as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, AppContext as _, Context, Entity, FontWeight, IntoElement, ParentElement as _,
@@ -447,6 +448,7 @@ impl AccountPane {
             )
             .child(
                 Button::new(SharedString::from(format!("forget-account-{id}")))
+                    .probe(format!("forget-account-{id}"))
                     .dense()
                     .outline()
                     .label(tr("account-sign-out-here-only"))
@@ -572,6 +574,7 @@ impl AccountPane {
     /// "Details", which shows or hides `id`'s Alias, Machines and key.
     fn details_toggle(id: AccountId, open: bool, cx: &Context<'_, Self>) -> Button {
         Button::new(SharedString::from(format!("account-details-{id}")))
+            .probe(format!("account-details-{id}"))
             .dense()
             .ghost()
             .icon(if open {
@@ -644,6 +647,7 @@ impl AccountPane {
             .map(|id| {
                 let (model, email) = (self.model.clone(), account.email.clone());
                 Button::new(SharedString::from(format!("remove-anyway-{id}")))
+                    .probe(format!("remove-anyway-{id}"))
                     .dense()
                     .outline()
                     .label(tr("account-remove-anyway"))

@@ -379,7 +379,7 @@ main-window-offline-try-again = Réessayer
 ## The sidebar's search.
 
 # The placeholder of the sidebar's search box.
-main-window-search-placeholder = Rechercher dans toutes les tâches
+main-window-search-placeholder = Rechercher dans les tâches
 # The sidebar section's heading over the search hits.
 main-window-search-results = Résultats de recherche
 # The sidebar's placeholder when a search matches nothing.

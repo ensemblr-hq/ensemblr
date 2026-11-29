@@ -10,7 +10,7 @@ composer-stop = 停止
 composer-send = 送信
 
 # What the empty field says: $agent is the Harness's agent name, such as Claude. Keep it on one line.
-composer-placeholder = { $agent } に何でも聞いてください。/ でコマンド、@ でファイルを指定できます。
+composer-placeholder = { $agent } に何でも質問。/ でコマンド、@ でファイル。
 
 # Shown when a directory is dropped on the composer.
 composer-attachments-no-folders = フォルダはメッセージに添付できません。代わりに、上部のフォルダボタンでタスクに添付してください。

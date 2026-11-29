@@ -10,7 +10,7 @@ composer-stop = Διακοπή
 composer-send = Αποστολή
 
 # What the empty field says: $agent is the Harness's agent name, such as Claude. Keep it on one line.
-composer-placeholder = Ρωτήστε τον { $agent } οτιδήποτε. Πληκτρολογήστε / για εντολές ή @ για αρχεία.
+composer-placeholder = Ρωτήστε τον { $agent }. / για εντολές, @ για αρχεία.
 
 # Shown when a directory is dropped on the composer.
 composer-attachments-no-folders = Ένας φάκελος δεν μπορεί να συνοδεύει ένα μήνυμα. Συνδέστε τον στην εργασία με το κουμπί φακέλου στο πάνω μέρος.

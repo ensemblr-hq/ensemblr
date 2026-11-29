@@ -11,7 +11,7 @@ use std::path::Path;
 use gpui_component::ThemeMode;
 
 use super::settings::{self, Scene as Settings};
-use super::surfaces::Opened;
+use super::surfaces::{Opened, topmost_probed};
 use super::surfaces_menus::{open_automation, sidebar};
 use super::surfaces_pickers::open_skills;
 use super::surfaces_popovers::open_publish_panel;
@@ -67,9 +67,10 @@ fn opened(scene: Scene, mode: ThemeMode) -> (Opened, (f32, f32)) {
 
 /// Renders `scene` in `mode` to `path`: its window, then the click that
 /// asks the question. The Memory's trash button, Unpublish, a
-/// collaborator's Remove, a Skill's Delete and the open Account's New
-/// recovery key are found by their probes, since longer words in another
-/// language move them.
+/// collaborator's Remove, a Skill's Delete, the open Account's New
+/// recovery key, a Machine's Sign out, Remove anyway, Sign out here only and
+/// a Storage row's Move to trash are found by their probes, since longer
+/// words in another language move them.
 fn render(scene: Scene, mode: ThemeMode, path: &Path) {
     let (mut opened, (x, y)) = opened(scene, mode);
     opened.redraw();
@@ -81,12 +82,14 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
         Scene::RemoveCollaborator => opened.click_probed_for_dialog("collaborator-remove-1"),
         Scene::DeleteSkill => opened.click_probed_for_dialog("delete-skill-tax-prep"),
         Scene::NewRecoveryKey => {
-            let name = ensemblr_ui::probe::names()
-                .into_iter()
-                .find(|name| name.starts_with("new-recovery-key-"))
-                .unwrap_or_default();
-            opened.click_probed_for_dialog(&name);
+            opened.click_probed_for_dialog(&topmost_probed("new-recovery-key-"));
         }
+        Scene::SignMachineOut => {
+            opened.click_probed_for_dialog(&topmost_probed("sign-out-machine-"));
+        }
+        Scene::RemoveHere => opened.click_probed_for_dialog(&topmost_probed("remove-anyway-")),
+        Scene::ForgetHere => opened.click_probed_for_dialog(&topmost_probed("forget-account-")),
+        Scene::MoveToTrash => opened.click_probed_for_dialog(&topmost_probed("trash-")),
         _ => opened.click_for_dialog(x, y),
     }
     opened.save(path);
@@ -97,7 +100,7 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
 fn accounts_with_details(mode: ThemeMode) -> Opened {
     let mut opened = settings::open(Settings::AccountsSeveral, mode);
     opened.redraw();
-    opened.click(1005., 362.);
+    opened.click_probed(&topmost_probed("account-details-"));
     opened
 }
 

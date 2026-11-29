@@ -446,7 +446,9 @@ impl MergeDialog {
 
     /// Cancel and Merge, on the right; with blockers, the override first.
     /// With no summary yet, Merge waits and what it waits for shows first. The
-    /// override's label wraps in the room the buttons leave; the buttons never shrink.
+    /// override's label wraps in the room the buttons leave; the buttons never
+    /// shrink. Cancel turns off while merging: a merge sent can't be called
+    /// back.
     fn footer(
         &self,
         preview: Option<&MergePreview>,

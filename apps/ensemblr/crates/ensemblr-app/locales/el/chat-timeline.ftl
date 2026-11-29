@@ -193,7 +193,7 @@ chat-timeline-pick-several = Επιλέξτε όσα θέλετε
 chat-timeline-something-else = Κάτι άλλο…
 
 # Opens the note.
-chat-timeline-add-note = Προσθήκη σημείωσης
+chat-timeline-add-note = Σημείωση
 
 # The question card's buttons.
 chat-timeline-decline = Απόρριψη

@@ -63,7 +63,7 @@ environments-field-user = Χρήστης
 # Field label.
 environments-field-port = Θύρα
 # Placeholder.
-environments-field-optional = Προαιρετικό
+environments-field-optional = Προαιρ.
 # Field label.
 environments-field-key = Αρχείο κλειδιού
 # The key file's picker.

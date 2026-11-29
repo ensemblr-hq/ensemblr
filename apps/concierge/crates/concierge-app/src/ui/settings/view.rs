@@ -10,6 +10,7 @@ use concierge_client::{ConnectorScope, Support};
 use ensemblr_ui::chrome::panel;
 use ensemblr_ui::menu::{Menu, Row};
 use ensemblr_ui::parts::Dense as _;
+use ensemblr_ui::probe::Probe as _;
 use ensemblr_ui::settings_parts::{self, nav, with_code};
 use ensemblr_ui::tooltip::Tipped as _;
 use ensemblr_ui::type_ramp::TypeRamp as _;
@@ -455,6 +456,7 @@ impl SettingsView {
     ) -> impl IntoElement {
         let app = cx.entity().downgrade();
         Button::new("settings-section-menu")
+            .probe("settings-section-menu")
             .dense()
             .ghost()
             .label(current.label())

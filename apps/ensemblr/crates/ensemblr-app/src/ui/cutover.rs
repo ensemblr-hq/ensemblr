@@ -8,6 +8,7 @@ use ensemblr_core::product::Product;
 use ensemblr_ui::chrome;
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::parts::PrimaryAction as _;
+use ensemblr_ui::settings_parts::label_column;
 use ensemblr_ui::tooltip::{Tip, Tipped as _};
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
@@ -196,7 +197,8 @@ impl CutoverView {
 
     /// Two rows, each flowing on its own: what was found, then what
     /// happens to it.
-    fn counts(counts: CutoverCounts, moved: bool, cx: &App) -> AnyElement {
+    fn counts(counts: CutoverCounts, moved: bool, window: &Window, cx: &App) -> AnyElement {
+        let width = count_label_width(window);
         let found = [
             count(
                 words::project_count(counts.projects),
@@ -240,11 +242,13 @@ impl CutoverView {
             .gap_2()
             .child(count_row(
                 words::FOUND.get(),
+                width,
                 found.into_iter().collect(),
                 cx,
             ))
             .child(count_row(
                 words::OUTCOME.get(),
+                width,
                 outcome.into_iter().chain(uncounted).collect(),
                 cx,
             ))
@@ -380,8 +384,12 @@ impl CutoverView {
             .into_any_element()
     }
 
-    fn body(model: &CutoverModel, cx: &App) -> AnyElement {
-        // After a run the rows and counts say what happened, not the plan.
+    /// The plan's verdict, places, counts and ledger. After a run the rows
+    /// and counts say what happened, not the plan.
+    ///
+    /// `model` is the cutover, `window` measures the counts' labels, `cx`
+    /// is the app. Returns the body.
+    fn body(model: &CutoverModel, window: &Window, cx: &App) -> AnyElement {
         let moved = model.ran();
         v_flex()
             .w_full()
@@ -389,7 +397,7 @@ impl CutoverView {
             .child(Self::verdict(model, cx))
             .when_some(model.plan(), |body, plan| {
                 body.child(Self::places(plan, cx))
-                    .child(Self::counts(model.counts(), moved, cx))
+                    .child(Self::counts(model.counts(), moved, window, cx))
                     .when(
                         !model.empty() || !plan.facts.not_migrated.is_empty(),
                         |body| body.child(Self::ledger(plan, moved, cx)),
@@ -490,7 +498,7 @@ impl CutoverView {
 }
 
 impl Render for CutoverView {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         let shown = self.app.read(cx);
         let model = shown.cutover();
         // No plan to show yet: the stage alone, centred.
@@ -532,7 +540,7 @@ impl Render for CutoverView {
                                 .child(if stateful {
                                     self.state_block(model, cx)
                                 } else {
-                                    Self::body(model, cx)
+                                    Self::body(model, window, cx)
                                 }),
                         ),
                     ),
@@ -632,17 +640,36 @@ const STATE_ICON: f32 = 20.;
 const STATE_WIDTH: f32 = 480.;
 /// The rows' own labels' column.
 const COUNT_LABEL: f32 = 72.;
+/// The gap between a count row's label and its counts.
+const LABEL_GAP: f32 = 8.;
 
-/// One row of counts behind its label; it wraps only in a narrow window. A
+/// The width of the counts' label column, its gap included: the widest of
+/// Found and Outcome in the language on screen, at least `COUNT_LABEL`, so
+/// both rows' counts start at one edge. `window` measures the labels.
+fn count_label_width(window: &Window) -> f32 {
+    let labels = [
+        SharedString::from(words::FOUND.get()),
+        SharedString::from(words::OUTCOME.get()),
+    ];
+    label_column(
+        &labels,
+        COUNT_LABEL - LABEL_GAP,
+        ensemblr_ui::type_ramp::SMALL.size,
+        FontWeight::SEMIBOLD,
+        window,
+    ) + LABEL_GAP
+}
+
+/// One row of counts behind its label, `width` wide; it wraps only in a narrow window. A
 /// label longer than its column keeps a gap before the counts.
-fn count_row(label: &'static str, cells: Vec<AnyElement>, cx: &App) -> AnyElement {
+fn count_row(label: &'static str, width: f32, cells: Vec<AnyElement>, cx: &App) -> AnyElement {
     h_flex()
         .w_full()
         .items_start()
         .child(
             div()
                 .flex_none()
-                .min_w(px(COUNT_LABEL))
+                .w(px(width))
                 .pr_2()
                 .whitespace_nowrap()
                 .text_small()
