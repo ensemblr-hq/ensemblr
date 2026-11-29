@@ -284,6 +284,10 @@ jobs:
           name: linux
           path: target/appimage
 
+      # Artifacts lose the executable bit.
+      - name: Make the AppImages executable
+        run: chmod +x target/appimage/*.AppImage
+
       - name: Start Concierge's AppImage
         run: just appimage-smoke
 
