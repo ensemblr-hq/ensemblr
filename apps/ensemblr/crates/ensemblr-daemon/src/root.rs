@@ -18,7 +18,9 @@ use ensemblr_core::Lifecycle;
 use ensemblr_core::paths::Isolation;
 use ensemblr_core::paths::Places;
 use ensemblr_core::product::Channel;
-use ensemblr_core::root::{ManagedDir, RootInfo, RootListing, RootSource, RootVerdict, verdict};
+use ensemblr_core::root::{
+    ManagedDir, RootInfo, RootListing, RootProblem, RootSource, RootVerdict, verdict,
+};
 use ensemblr_core::setup::CheckId;
 use ensemblr_protocol::settings::{SettingsFailure, SettingsNotice, SettingsResponse};
 use ensemblr_protocol::{Failure, Notice, Response, WorkState};
@@ -185,10 +187,14 @@ fn prepare(path: &Path, known: &[PathBuf], isolation: &Isolation) -> Result<u32,
     Ok(u32::try_from(clones).unwrap_or(u32::MAX))
 }
 
-/// Judges both the path as written and the filesystem location reached
-/// through existing symlinked ancestors.
+/// Judges a proposed absolute root against `isolation` before reading it,
+/// including the location reached through symlinked ancestors.
 fn disk_verdict(path: &Path, isolation: &Isolation) -> RootVerdict {
-    let listing = listing(path);
+    if !path.is_absolute() {
+        return RootVerdict::Refused {
+            problem: RootProblem::Relative,
+        };
+    }
     let home = home();
     let only = Places {
         root: path.to_owned(),
@@ -198,10 +204,10 @@ fn disk_verdict(path: &Path, isolation: &Isolation) -> RootVerdict {
     };
     if crate::daemon::forbidden_places(&only, &home, isolation).is_some() {
         return RootVerdict::Refused {
-            problem: ensemblr_core::root::RootProblem::Forbidden,
+            problem: RootProblem::Forbidden,
         };
     }
-    verdict(&listing, &home, isolation)
+    verdict(&listing(path), &home, isolation)
 }
 
 /// What is at `path`, for its verdict.

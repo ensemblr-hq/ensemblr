@@ -315,7 +315,7 @@ fn checkout_hash() -> String {
     let manifest_dir = Path::new(env!("CARGO_MANIFEST_DIR"));
     let root = manifest_dir.ancestors().nth(4).unwrap_or(manifest_dir);
     let digest = format!("{:x}", Sha256::digest(root.as_os_str().as_encoded_bytes()));
-    digest[..12].to_owned()
+    digest.get(..12).unwrap_or(&digest).to_owned()
 }
 
 /// Resolves the four places from `env`, using developer defaults when `checkout` names a checkout hash.
@@ -656,47 +656,6 @@ mod tests {
         })
     }
 
-    /// Scratch places protect the installed Linux socket even without XDG_RUNTIME_DIR.
-    #[cfg(target_os = "linux")]
-    #[test]
-    fn scratch_protects_the_linux_runtime_fallback() {
-        use std::os::unix::fs::MetadataExt as _;
-
-        let env = env(&[("HOME", "/h")]);
-        let uid = std::fs::metadata("/proc/self").unwrap().uid();
-        let socket = PathBuf::from(format!("/run/user/{uid}/ensemblr/daemon.sock"));
-        let places = Places {
-            socket: socket.clone(),
-            ..Places::under(Path::new("/scratch"))
-        };
-        assert_eq!(
-            forbidden(&places, Path::new("/h"), &Isolation::scratch(&env)),
-            Some(socket)
-        );
-    }
-
-    /// An installed app's custom XDG config, data and runtime dirs stay protected.
-    #[test]
-    fn scratch_protects_custom_xdg_places() {
-        let env = env(&[
-            ("HOME", "/h"),
-            ("XDG_CONFIG_HOME", "/config"),
-            ("XDG_DATA_HOME", "/data"),
-            ("XDG_RUNTIME_DIR", "/runtime"),
-        ]);
-        let installed = resolve(&env, Platform::Linux, Channel::Release).unwrap();
-        for path in [installed.config_dir, installed.data_dir, installed.socket] {
-            let places = Places {
-                socket: path.clone(),
-                ..Places::under(Path::new("/scratch"))
-            };
-            assert_eq!(
-                forbidden(&places, Path::new("/h"), &Isolation::scratch(&env)),
-                Some(path)
-            );
-        }
-    }
-
     #[test]
     fn linux_defaults_follow_xdg() {
         let places = resolve(&env(LINUX), Platform::Linux, Channel::Release).unwrap();
@@ -868,56 +827,6 @@ mod tests {
         assert_eq!(
             Places::under(Path::new("/tmp/e")).control_file(),
             Path::new("/tmp/e/run/control.json")
-        );
-    }
-
-    #[test]
-    fn the_defaults_touch_nothing_of_concierge_and_an_installed_app_may_use_its_own() {
-        for platform in [Platform::Linux, Platform::Macos] {
-            let places = resolve(&env(LINUX), platform, Channel::Release).unwrap();
-
-            assert_eq!(
-                forbidden(&places, Path::new("/h"), &Isolation::Installed),
-                None,
-                "{platform:?}"
-            );
-            for place in [
-                &places.root,
-                &places.config_dir,
-                &places.data_dir,
-                &places.socket,
-            ] {
-                assert!(!place.starts_with("/h/.config/concierge"), "{place:?}");
-            }
-        }
-    }
-
-    #[test]
-    fn a_scratch_run_may_not_use_the_installed_apps_defaults() {
-        for platform in [Platform::Linux, Platform::Macos] {
-            let places = resolve(&env(LINUX), platform, Channel::Release).unwrap();
-            let isolation = scratch(Some("/run/user/1000"));
-
-            let refused = forbidden(&places, Path::new("/h"), &isolation);
-
-            assert!(refused.is_some(), "{platform:?}");
-        }
-    }
-
-    #[test]
-    fn a_scratch_run_may_not_use_the_installed_daemons_socket() {
-        let places = Places {
-            socket: "/run/user/1000/ensemblr/daemon.sock".into(),
-            ..Places::under(Path::new("/tmp/e"))
-        };
-
-        assert_eq!(
-            forbidden(&places, Path::new("/h"), &scratch(Some("/run/user/1000"))),
-            Some(PathBuf::from("/run/user/1000/ensemblr/daemon.sock"))
-        );
-        assert_eq!(
-            forbidden(&places, Path::new("/h"), &Isolation::Installed),
-            None
         );
     }
 

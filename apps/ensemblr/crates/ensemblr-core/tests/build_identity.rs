@@ -1,8 +1,11 @@
 //! Compile-failure probes for the build inputs `ensemblr_base::build` reads.
 //! The ordinary suite runs them so accepting an unknown present value cannot
-//! pass a gate.
+//! pass a gate. Also checks which places installed and scratch builds can use.
 use std::path::{Path, PathBuf};
 use std::process::Command;
+
+use ensemblr_core::paths::{Env, Isolation, Places, Platform, forbidden, resolve};
+use ensemblr_core::product::Channel;
 
 const REFUSAL: &str = "ENSEMBLR_BUILD_CHANNEL must be unset or `release`";
 
@@ -77,5 +80,115 @@ fn a_package_manager_without_a_channel_fails_the_build() {
     rejects(
         "unpaired-package-manager",
         &[("ENSEMBLR_BUILD_PACKAGE_MANAGER", "nix")],
+    );
+}
+
+/// Installed Linux defaults for the path-protection tests.
+fn installed_env() -> Env {
+    Env {
+        home: Some("/h".into()),
+        xdg_runtime_dir: Some("/run/user/1000".into()),
+        ..Env::default()
+    }
+}
+
+/// Scratch places protect the installed Linux socket even without XDG_RUNTIME_DIR.
+#[cfg(target_os = "linux")]
+#[test]
+fn scratch_protects_the_linux_runtime_fallback() {
+    use std::os::unix::fs::MetadataExt as _;
+
+    let env = Env::from_vars(Channel::Release, |name| {
+        (name == "HOME").then(|| "/h".into())
+    });
+    let uid = std::fs::metadata("/proc/self").unwrap().uid();
+    let socket = PathBuf::from(format!("/run/user/{uid}/ensemblr/daemon.sock"));
+    let places = Places {
+        socket: socket.clone(),
+        ..Places::under(Path::new("/scratch"))
+    };
+    assert_eq!(
+        forbidden(&places, Path::new("/h"), &Isolation::scratch(&env)),
+        Some(socket)
+    );
+}
+
+/// An installed app's custom XDG config, data and runtime dirs stay protected.
+#[test]
+fn scratch_protects_custom_xdg_places() {
+    let env = Env {
+        home: Some("/h".into()),
+        xdg_config_home: Some("/config".into()),
+        xdg_data_home: Some("/data".into()),
+        xdg_runtime_dir: Some("/runtime".into()),
+        ..Env::default()
+    };
+    let installed = resolve(&env, Platform::Linux, Channel::Release).unwrap();
+    for path in [installed.config_dir, installed.data_dir, installed.socket] {
+        let places = Places {
+            socket: path.clone(),
+            ..Places::under(Path::new("/scratch"))
+        };
+        assert_eq!(
+            forbidden(&places, Path::new("/h"), &Isolation::scratch(&env)),
+            Some(path)
+        );
+    }
+}
+
+/// The installed build can use its own defaults, which stay off Concierge.
+#[test]
+fn the_defaults_touch_nothing_of_concierge_and_an_installed_app_may_use_its_own() {
+    for platform in [Platform::Linux, Platform::Macos] {
+        let places = resolve(&installed_env(), platform, Channel::Release).unwrap();
+
+        assert_eq!(
+            forbidden(&places, Path::new("/h"), &Isolation::Installed),
+            None,
+            "{platform:?}"
+        );
+        for place in [
+            &places.root,
+            &places.config_dir,
+            &places.data_dir,
+            &places.socket,
+        ] {
+            assert!(!place.starts_with("/h/.config/concierge"), "{place:?}");
+        }
+    }
+}
+
+/// The installed default places are forbidden to a scratch build.
+#[test]
+fn a_scratch_run_may_not_use_the_installed_apps_defaults() {
+    for platform in [Platform::Linux, Platform::Macos] {
+        let places = resolve(&installed_env(), platform, Channel::Release).unwrap();
+        let isolation = Isolation::scratch(&installed_env());
+
+        let refused = forbidden(&places, Path::new("/h"), &isolation);
+
+        assert!(refused.is_some(), "{platform:?}");
+    }
+}
+
+/// Only installed builds may use the installed daemon’s Linux socket.
+#[test]
+fn a_scratch_run_may_not_use_the_installed_daemons_socket() {
+    let places = Places {
+        socket: "/run/user/1000/ensemblr/daemon.sock".into(),
+        ..Places::under(Path::new("/tmp/e"))
+    };
+
+    assert_eq!(
+        forbidden(
+            &places,
+            Path::new("/h"),
+            &Isolation::scratch(&installed_env())
+        ),
+        Some(PathBuf::from("/run/user/1000/ensemblr/daemon.sock"))
+    );
+    assert_eq!(
+        forbidden(&places, Path::new("/h"), &Isolation::Installed),
+        None
     );
 }
