@@ -195,6 +195,18 @@ fn the_defaults_touch_nothing_of_concierge_and_an_installed_app_may_use_its_own(
     }
 }
 
+/// A checkout can use a temporary directory outside either installed app's places.
+#[test]
+fn a_scratch_run_under_a_temporary_directory_is_free() {
+    let places = Places::under(Path::new("/tmp/e"));
+    for env in [installed_env(), Env::default()] {
+        assert_eq!(
+            forbidden(&places, Path::new("/h"), &Isolation::scratch(&env)),
+            None
+        );
+    }
+}
+
 /// The installed default places are forbidden to a scratch build.
 #[test]
 fn a_scratch_run_may_not_use_the_installed_apps_defaults() {
