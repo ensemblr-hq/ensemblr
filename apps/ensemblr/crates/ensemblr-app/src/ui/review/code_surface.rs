@@ -215,7 +215,7 @@ impl CodeSurface {
     /// Keys the rows answer while the surface has the keyboard: ↑ and ↓
     /// move the row the keyboard is on.
     fn key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<'_, Self>) {
-        if menu_key(&event.keystroke) {
+        if parts::menu_key(&event.keystroke) {
             // The row menu (Copy Line, Copy Hunk) from the keyboard, at the
             // cursor's row, with the Board's chord (ADR 0116).
             let doc = self.doc.read(cx);
@@ -529,12 +529,22 @@ impl Under {
 }
 
 impl Render for CodeSurface {
+    /// Draws the document in `window`, taking the keyboard after a changed-file step.
     fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         if let Some(input) = self.doc.read(cx).composer().map(|c| c.input.clone()) {
             self.grow.fit(&input, COMPOSER_LINE, window, cx);
         }
+        let focus = self.doc.read(cx).focus().clone();
+        if self
+            .review
+            .read(cx)
+            .wants_diff_focus(self.doc.read(cx).preview())
+        {
+            self.review
+                .update(cx, |review, _| review.clear_diff_focus());
+            window.focus(&focus, cx);
+        }
         let doc = self.doc.read(cx);
-        let focus = doc.focus().clone();
         let header = header::header(doc, &self.review, window, cx);
         let notices = header::notices(doc, &self.review, cx);
         let (review, active) = (self.review.clone(), self.doc.clone());
@@ -621,12 +631,6 @@ fn has_line_menu(row: &DiffRow) -> bool {
     !matches!(row, DiffRow::Thread(_) | DiffRow::Composer { .. })
 }
 
-/// Whether `keys` open a row's menu: Shift+F10, the Board's chord.
-fn menu_key(keys: &gpui::Keystroke) -> bool {
-    let mods = keys.modifiers;
-    keys.key == "f10" && mods.shift && !(mods.control || mods.alt || mods.platform)
-}
-
 #[cfg(test)]
 mod menu_tests {
     use ensemblr_core::review::anchor::Side;
@@ -646,13 +650,5 @@ mod menu_tests {
         };
         assert!(!has_line_menu(&composer));
         assert!(has_line_menu(&gap));
-    }
-
-    #[test]
-    fn shift_f10_alone_opens_the_row_menu() {
-        let keys = |text: &'static str| gpui::Keystroke::parse(text).unwrap();
-        assert!(super::menu_key(&keys("shift-f10")));
-        assert!(!super::menu_key(&keys("f10")));
-        assert!(!super::menu_key(&keys("ctrl-shift-f10")));
     }
 }

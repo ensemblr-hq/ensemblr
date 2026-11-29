@@ -18,7 +18,7 @@ impl<K> Default for FocusSet<K> {
     }
 }
 
-impl<K: Copy + Eq + Hash> FocusSet<K> {
+impl<K: Eq + Hash> FocusSet<K> {
     /// `key`'s handle, made the first time it is asked for.
     pub(crate) fn of(&mut self, key: K, cx: &mut App) -> FocusHandle {
         self.0
