@@ -25,6 +25,13 @@ ignore = [
   # Our crates use it for dates, and gix and other dependencies pull it in too,
   # so moving ours to another crate wouldn't drop it. Drop this once they move.
   { id = "RUSTSEC-2026-0543", reason = "chrono, ours and through gix and others" },
+  # The bug is in curve25519-dalek's AVX-512 backend, which 4.1.3 builds only
+  # on a nightly compiler or when curve25519_dalek_backend selects it. We build
+  # on stable (rust-toolchain.toml) and set no backend, target-cpu or
+  # RUSTFLAGS, so the advisory's "compile on stable" workaround holds. The fix
+  # is in 5.1, but snow 0.10 (the Fleet), x25519-dalek 2 and hpke 0.13
+  # (ensemblr-crypto) all need 4. Drop this once they move to 5.1.
+  { id = "RUSTSEC-2026-0620", reason = "curve25519-dalek 4, AVX-512 backend not built on stable" },
 ]
 
 [licenses]
