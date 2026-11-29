@@ -140,7 +140,7 @@ create() {
     while IFS= read -r name; do
         [ -f "$dir/$name" ] || fail "missing $dir/$name"
         if [ "$name" = SHA256SUMS ]; then
-            files+=("$dir/$name#built-from:$sha")
+            files+=("$dir/$name#SHA256SUMS (built from $sha)")
         else
             files+=("$dir/$name")
         fi
@@ -154,7 +154,7 @@ create() {
         missing=$(LC_ALL=C comm -23 <(printf '%s\n' "$names") <(printf '%s\n' "$uploaded"))
         if [ -z "$missing" ]; then
             if [ "$uploaded" != "$names" ] ||
-                ! jq -e --arg label "built-from:$sha" '
+                ! jq -e --arg label "SHA256SUMS (built from $sha)" '
                     (.assets | length) == 23 and any(.assets[]; .name == "SHA256SUMS" and .label == $label)
                 ' <<<"$existing" >/dev/null; then
                 fail "$tag has a complete draft with unexpected assets or a different build commit"
@@ -176,7 +176,7 @@ create() {
     current=$("$assets" find "$tag" "$repository")
     uploaded=$("$assets" uploaded <<<"$current" | LC_ALL=C sort)
     [ "$uploaded" = "$names" ] || fail "$tag does not have exactly the 23 release assets"
-    jq -e --arg label "built-from:$sha" \
+    jq -e --arg label "SHA256SUMS (built from $sha)" \
         '.draft and any(.assets[]; .name == "SHA256SUMS" and .label == $label)' <<<"$current" >/dev/null ||
         fail "$tag does not have the build commit on its draft checksum asset"
 }

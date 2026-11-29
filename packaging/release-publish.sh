@@ -23,19 +23,6 @@ fail() {
     exit 1
 }
 
-# Requires both origin URLs to point at the repository whose release is edited.
-check_origin() {
-    local fetch push url
-    fetch=$(git remote get-url origin) || fail "could not read the origin fetch URL"
-    push=$(git remote get-url --push --all origin) || fail "could not read the origin push URL"
-    for url in "$fetch" "$push"; do
-        case ${url%.git} in
-        "https://github.com/$repository" | "git@github.com:$repository" | "ssh://git@github.com/$repository") ;;
-        *) fail "origin must point to $repository for release publication" ;;
-        esac
-    done
-}
-
 # Fails unless release ID $1 is the latest published release.
 check_latest() {
     local id=$1 latest
@@ -44,19 +31,36 @@ check_latest() {
     [ "$latest" = "$id" ] || fail "release $id is published but $latest is Latest"
 }
 
-# Requires the fetched tag $1 to match build commit $2 and the release branch
-# to be able to fast-forward to it.
-check_branch() {
-    local tag=$1 expected=$2 sha branch
+# Requires the fetched tag $1 to match build commit $2.
+check_tag() {
+    local tag=$1 expected=$2 sha
     git fetch --quiet origin "refs/tags/$tag:refs/tags/$tag" || fail "could not fetch $tag from origin"
     sha=$(git rev-parse "refs/tags/$tag^{commit}") || fail "$tag does not point to a commit"
     [ "$sha" = "$expected" ] || fail "$tag points to $sha, but the release was built from $expected"
+}
+
+# Requires the remote release branch to fast-forward to $2 for tag $1.
+check_release_branch() {
+    local tag=$1 sha=$2 branch
     branch=$(git ls-remote origin refs/heads/release) || fail "could not check the release branch on origin"
     if [ -n "$branch" ]; then
         git fetch --quiet origin "+refs/heads/release:refs/remotes/origin/release" ||
             fail "could not fetch the release branch from origin"
         git merge-base --is-ancestor refs/remotes/origin/release "$sha" ||
             fail "the release branch has commits $tag lacks, so it can't fast-forward; look at \`git log $tag..origin/release\`"
+    fi
+}
+
+# Refuses publication of $1 if GitHub marks a newer stable version Latest.
+check_newer_latest() {
+    local version=$1 latest
+    latest=$(gh api graphql -f query='
+        query { repository(owner: "ensemblr-hq", name: "ensemblr") { latestRelease { tagName } } }
+    ' | jq -er '.data.repository | if . == null then error("release repository not found")
+                       else .latestRelease.tagName // "" end') || fail "could not identify the Latest release"
+    if [[ "$latest" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] && [ "$latest" != "v$version" ] &&
+        [ "$(printf '%s\n' "v$version" "$latest" | sort -V | tail -n 1)" = "$latest" ]; then
+        fail "$latest is already published as Latest"
     fi
 }
 
@@ -84,11 +88,11 @@ check_assets() (
 # Publishes version $1 (or the workspace version), then updates both package
 # channels. An already-published Latest release resumes at the channel update.
 main() {
-    local version=${1:-$("$root/packaging/version.sh")} tag sha draft release id remote current
+    local version=${1:-$("$root/packaging/version.sh")} tag sha label draft release id remote current response
     tag=v$version
     [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] ||
         fail "version $version has a pre-release suffix; the updater skips pre-releases"
-    check_origin
+    "$assets" check-origin "$repository"
     release=$("$assets" find "$tag" "$repository")
     [ "$release" != null ] || fail "$tag has no release"
     id=$(jq -er '.id' <<<"$release")
@@ -97,11 +101,12 @@ main() {
         jq -e '.prerelease == false' <<<"$release" >/dev/null || fail "$tag is a pre-release"
         check_latest "$id"
     fi
-    sha=$(jq -er '.assets[] | select(.name == "SHA256SUMS") | .label | select(type == "string")' <<<"$release") ||
+    label=$(jq -er '.assets[] | select(.name == "SHA256SUMS") | .label | select(type == "string")' <<<"$release") ||
         fail "$tag has no build commit on its checksum asset"
-    [[ "$sha" =~ ^built-from:[0-9a-f]{40}$ ]] || fail "$tag has an invalid build commit label"
-    sha=${sha#built-from:}
-    check_branch "$tag" "$sha"
+    [[ "$label" =~ ^SHA256SUMS\ \(built\ from\ ([0-9a-f]{40})\)$ ]] || fail "$tag has an invalid build commit label"
+    sha=${BASH_REMATCH[1]}
+    check_tag "$tag" "$sha"
+    check_release_branch "$tag" "$sha"
     [ -x "$root/packaging/tap.sh" ] || fail "packaging/tap.sh is missing, so the casks can't follow"
     check_assets "$version" "$release"
     remote=$("$assets" tag-commit "$tag")
@@ -109,7 +114,13 @@ main() {
     current=$(gh api "repos/$repository/releases/$id" | "$assets" snapshot)
     [ "$current" = "$release" ] || fail "$tag changed during release verification"
     if [ "$draft" = true ]; then
-        gh api --method PATCH "repos/$repository/releases/$id" -F draft=false -F prerelease=false -f make_latest=true --silent
+        check_newer_latest "$version"
+        check_release_branch "$tag" "$sha"
+        response=$(gh api --method PATCH "repos/$repository/releases/$id" \
+            -f tag_name="$tag" -F draft=false -F prerelease=false -f make_latest=true)
+        jq -e --argjson id "$id" --arg tag "$tag" \
+            '.id == $id and .tag_name == $tag and .draft == false and .prerelease == false' \
+            <<<"$response" >/dev/null || fail "GitHub did not confirm publication of release $id for $tag"
     else
         check_latest "$id"
     fi

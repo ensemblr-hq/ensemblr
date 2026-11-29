@@ -65,6 +65,19 @@ uploaded() {
     jq -r '.assets[] | select(.state == "uploaded") | .name'
 }
 
+# Requires both origin URLs to point at the repository named by $1.
+check_origin() {
+    local repository=$1 fetch push url
+    fetch=$(git remote get-url origin) || fail "could not read the origin fetch URL"
+    push=$(git remote get-url --push --all origin) || fail "could not read the origin push URL"
+    for url in "$fetch" "$push"; do
+        case ${url%.git} in
+        "https://github.com/$repository" | "git@github.com:$repository" | "ssh://git@github.com/$repository") ;;
+        *) fail "origin must point to $repository for releases" ;;
+        esac
+    done
+}
+
 # Reads tag $1 from origin and prints its peeled commit, failing on lookup errors.
 tag_commit() {
     local ref="refs/tags/$1" refs sha
@@ -93,9 +106,10 @@ main() {
     find) find_release "${2:?tag}" "${3:?repository}" ;;
     snapshot) snapshot ;;
     uploaded) uploaded ;;
+    check-origin) check_origin "${2:?repository}" ;;
     tag-commit) tag_commit "${2:?tag}" ;;
     notes) notes "${2:?release notes path}" ;;
-    *) fail "usage: release-assets.sh list|find|snapshot|uploaded|tag-commit|notes ..." ;;
+    *) fail "usage: release-assets.sh list|find|snapshot|uploaded|check-origin|tag-commit|notes ..." ;;
     esac
 }
 

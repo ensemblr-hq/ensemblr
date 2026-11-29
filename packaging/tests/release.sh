@@ -33,7 +33,10 @@ case "$1 $2" in
     'ls-remote origin')
         if [[ "$3" == refs/tags/* ]]; then
             printf '%s\t%s\n' "$TAG_SHA" "$3" "${PEELED_COMMIT:-${REMOTE_COMMIT:-$BUILD_SHA}}" "$3^{}"
+        elif [ "${BRANCH_ADVANCED:-}" = 1 ] && grep -q '^gh api graphql ' "$CALLS"; then
+            printf '%s\trefs/heads/release\n' "$TAG_SHA"
         fi ;;
+    'merge-base --is-ancestor') exit 1 ;;
     'fetch --quiet'|'push origin') ;;
     'remote get-url') echo "${ORIGIN_URL:-git@github.com:ensemblr-hq/ensemblr.git}" ;;
     'rev-parse HEAD') echo "$BUILD_SHA" ;;
@@ -49,7 +52,9 @@ case "$1 $2" in
     'api --method')
         case $3 in
             DELETE) echo null >"$RELEASE_STATE" ;;
-            PATCH) ;;
+            PATCH)
+                jq -nc --arg tag "${PATCH_TAG:-v0.3.0}" \
+                    '{id:42, tag_name:$tag, draft:false, prerelease:false}' ;;
             *) exit 9 ;;
         esac ;;
     'api -H')
@@ -58,6 +63,9 @@ case "$1 $2" in
         cat "$FIXTURE/$name" ;;
     api\ */commits/*/status) echo success ;;
     api\ */commits/*) ;;
+    'api graphql')
+        jq -nc --arg tag "${LATEST_TAG:-}" \
+            '{data:{repository:{latestRelease:(if $tag == "" then null else {tagName:$tag} end)}}}' ;;
     api\ */releases/latest) echo 42 ;;
     api\ */releases/42)
         jq -c --arg changed "${CHANGE_ON_REREAD:-}" 'if $changed == "1" then .draft = false else . end' "$RELEASE_STATE" ;;
@@ -101,7 +109,7 @@ done < <("$assets" list "$version")
 "$assets" list "$version" | jq -Rn --arg sha "$BUILD_SHA" '
     {id:42, tag_name:"v0.3.0", draft:true, prerelease:false,
      assets: ([inputs] | to_entries | map({id: (.key + 100), name: .value, state:"uploaded",
-         label: (if .value == "SHA256SUMS" then "built-from:" + $sha else null end)}))}
+         label: (if .value == "SHA256SUMS" then "SHA256SUMS (built from " + $sha + ")" else null end)}))}
 ' >"$RELEASE_STATE.complete"
 
 # Runs a command and exits with status 1 unless it fails with diagnostic $1.
@@ -131,9 +139,18 @@ refuses 'the workflow built' env REMOTE_COMMIT="$TAG_SHA" "$draft" create "$vers
 refuses 'the release was built from' env REMOTE_COMMIT="$TAG_SHA" "$publish" "$version"
 refuses 'moved during release verification' env PEELED_COMMIT="$TAG_SHA" "$publish" "$version"
 refuses 'origin must point to' env ORIGIN_URL='https://github.com/example/ensemblr' "$publish" "$version"
+refuses 'origin must point to' env ORIGIN_URL='https://github.com/example/ensemblr' "$check"
+refuses 'is already published as Latest' env LATEST_TAG=v0.10.0 "$publish" "$version"
+no_mutation
+: >"$CALLS"
+refuses "can't fast-forward" env BRANCH_ADVANCED=1 "$publish" "$version"
 refuses 'changed during release verification' env CHANGE_ON_REREAD=1 "$publish" "$version"
 refuses 'gh lookup fixture failed' env LOOKUP_FAIL=gh "$draft" create "$version" "$FIXTURE" "$notes" "$BUILD_SHA"
 no_mutation
+: >"$CALLS"
+refuses 'did not confirm publication' env PATCH_TAG=v0.3.1 "$publish" "$version"
+if grep -q '^git push ' "$CALLS"; then exit 1; fi
+: >"$CALLS"
 jq '(.assets[] | select(.name == "SHA256SUMS") | .label) = "stale"' "$RELEASE_STATE.complete" >"$RELEASE_STATE"
 refuses 'complete draft with unexpected assets or a different build commit' "$draft" create "$version" "$FIXTURE" "$notes" "$BUILD_SHA"
 no_mutation
@@ -141,9 +158,9 @@ no_mutation
 jq '.assets[0].state = "starter"' "$RELEASE_STATE.complete" >"$RELEASE_STATE"
 "$draft" create "$version" "$FIXTURE" "$notes" "$BUILD_SHA"
 grep -Fxq 'gh api --method DELETE repos/ensemblr-hq/ensemblr/releases/42' "$CALLS"
-grep -Fq "SHA256SUMS#built-from:$BUILD_SHA" "$CALLS"
+grep -Fq "SHA256SUMS#SHA256SUMS (built from $BUILD_SHA)" "$CALLS"
 "$publish" "$version"
-grep -Fq 'gh api --method PATCH repos/ensemblr-hq/ensemblr/releases/42 ' "$CALLS"
+grep -Fq 'gh api --method PATCH repos/ensemblr-hq/ensemblr/releases/42 -f tag_name=v0.3.0 ' "$CALLS"
 
 : >"$CALLS"
 jq '.draft = false' "$RELEASE_STATE.complete" >"$RELEASE_STATE"
@@ -155,7 +172,9 @@ grep -Fxq "git push origin $BUILD_SHA:refs/heads/release" "$CALLS"
 echo null >"$RELEASE_STATE"
 refuses 'git lookup fixture failed' env LOOKUP_FAIL=git "$check"
 refuses 'gh lookup fixture failed' env LOOKUP_FAIL=gh "$check"
-"$check"
+env GH_REPO=example/ensemblr "$check"
+grep -Fq 'gh api repos/ensemblr-hq/ensemblr/commits/' "$CALLS"
+grep -Fq 'gh secret list --repo ensemblr-hq/ensemblr --env release' "$CALLS"
 printf '\n \t\n' >"$notes"
 refuses 'write complete release notes' "$check"
 printf 'macOS compatibility note\n\nPlaceholder: write the notes\n' >"$notes"

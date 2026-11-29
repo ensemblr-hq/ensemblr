@@ -13,6 +13,7 @@
 set -euo pipefail
 
 root=$(cd "$(dirname "$0")/.." && pwd)
+repository=ensemblr-hq/ensemblr
 cd "$root"
 
 # The secret names the workflow reads from the `release` environment, and the
@@ -31,7 +32,7 @@ check_commit() {
     local status
     status=$(git status --porcelain) || fail "could not check the worktree"
     [ -z "$status" ] || fail "commit or stash your changes first"
-    gh api "repos/{owner}/{repo}/commits/$1" --silent ||
+    gh api "repos/$repository/commits/$1" --silent ||
         fail "push $1 first; GitHub can only build a commit it has"
 }
 
@@ -39,7 +40,7 @@ check_commit() {
 check_signoffs() {
     local context state
     for context in "just check (Linux)" "just check (macOS)"; do
-        state=$(gh api "repos/{owner}/{repo}/commits/$1/status" \
+        state=$(gh api "repos/$repository/commits/$1/status" \
             --jq "[.statuses[] | select(.context == \"$context\")][0].state // \"missing\"") ||
             fail "could not read the $context signoff"
         [ "$state" = success ] ||
@@ -55,7 +56,7 @@ check_untagged() {
     found=$(git ls-remote --tags origin "refs/tags/$tag") || fail "could not check tags on origin"
     [ -z "$found" ] ||
         fail "$tag already exists on GitHub; delete it, or bump version in Cargo.toml"
-    found=$("$root/packaging/release-assets.sh" find "$tag" '{owner}/{repo}') || fail "could not check GitHub releases"
+    found=$("$root/packaging/release-assets.sh" find "$tag" "$repository") || fail "could not check GitHub releases"
     [ "$found" = null ] ||
         fail "$tag already has a release, a draft perhaps: \`gh release delete $tag --cleanup-tag --yes\`"
 }
@@ -63,12 +64,12 @@ check_untagged() {
 # The release environment has every secret and variable the workflow reads.
 check_environment() {
     local present name missing=""
-    present=$(gh secret list --env release --json name --jq '.[].name') ||
+    present=$(gh secret list --repo "$repository" --env release --json name --jq '.[].name') ||
         fail "can't read the release environment's secrets; \`gh auth status\` needs repo access"
     for name in "${secrets[@]}"; do
         grep -qx "$name" <<<"$present" || missing="$missing $name"
     done
-    present=$(gh variable list --env release --json name --jq '.[].name') ||
+    present=$(gh variable list --repo "$repository" --env release --json name --jq '.[].name') ||
         fail "could not read the release environment's variables"
     for name in "${variables[@]}"; do
         grep -qx "$name" <<<"$present" || missing="$missing $name"
@@ -83,6 +84,7 @@ main() {
     check | --tag) ;;
     *) fail "usage: release-check.sh [--tag]" ;;
     esac
+    "$root/packaging/release-assets.sh" check-origin "$repository"
     sha=$(git rev-parse HEAD)
     version=$("$root/packaging/version.sh")
     tag=v$version
