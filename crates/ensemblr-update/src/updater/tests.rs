@@ -7,6 +7,9 @@ use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+/// One virtual second, which a watchdog's wait passes in these tests.
+const TICK: Duration = Duration::from_secs(1);
+
 use super::*;
 use crate::config::{Available, Step};
 use crate::feed::FeedError;
@@ -14,7 +17,7 @@ use crate::fetch::FetchError;
 use crate::install::Installed;
 use crate::source::Source;
 use crate::target::{App, Arch, Platform, Target};
-use crate::test_support::{Reply, Stub};
+use crate::test_support::{Reply, Stub, VirtualClock};
 use crate::verify::VerifyError;
 use crate::watchdog;
 
@@ -580,15 +583,16 @@ fn the_new_daemon_confirms_and_the_watchdog_deletes_the_backup() {
         .updater
         .begin_install(&staged, Vec::new())
         .expect("begun");
-    let mut watching = pending.watchdog_args().clone();
-    watching.deadline = Duration::from_secs(20);
-    let guard = std::thread::spawn(move || watchdog::watch(&watching));
+    let watching = pending.watchdog_args().clone();
     let installed = pending.commit().expect("committed");
     let new_daemon = rig.updater_at("0.3.0");
-    std::thread::sleep(Duration::from_millis(300));
-    assert!(new_daemon.confirm_started().expect("confirmed"));
+    let clock = VirtualClock::new(TICK, |wait| {
+        if wait == 2 {
+            assert!(new_daemon.confirm_started().expect("confirmed"));
+        }
+    });
     assert_eq!(
-        guard.join().expect("thread").expect("watched"),
+        watchdog::watch_with(&watching, &clock).expect("watched"),
         Outcome::Confirmed
     );
     assert_eq!(fs::read(rig.install_path()).expect("new copy"), PAYLOAD);
@@ -621,11 +625,10 @@ fn a_new_daemon_that_never_answers_is_rolled_back_and_that_version_is_not_offere
         .updater
         .begin_install(&staged, Vec::new())
         .expect("begun");
-    let mut watching = pending.watchdog_args().clone();
-    watching.deadline = Duration::from_millis(300);
+    let watching = pending.watchdog_args().clone();
     let _installed = pending.commit().expect("committed");
     assert_eq!(
-        watchdog::watch(&watching).expect("watched"),
+        watchdog::watch_with(&watching, &VirtualClock::idle(TICK)).expect("watched"),
         Outcome::RolledBack { restarted: false }
     );
     assert_eq!(text(&rig.install_path()), "old");
@@ -672,12 +675,8 @@ fn a_commit_after_the_watchdog_gave_up_swaps_nothing() {
         .updater
         .begin_install(&staged, Vec::new())
         .expect("begun");
-    let mut watching = pending.watchdog_args().clone();
-    watching.deadline = Duration::ZERO;
-    assert_eq!(
-        watchdog::watch(&watching).expect("watched"),
-        Outcome::Aborted
-    );
+    let outcome = watchdog::watch_with(pending.watchdog_args(), &VirtualClock::idle(TICK));
+    assert_eq!(outcome.expect("watched"), Outcome::Aborted);
     assert!(matches!(
         pending.commit(),
         Err(UpdateError::InstallSuperseded)
@@ -708,20 +707,22 @@ fn an_aborted_install_clears_its_marker_and_swaps_nothing() {
 #[test]
 fn start_up_recovery_settles_a_stale_install_by_what_is_on_disk() {
     let rig = Rig::new("0.2.6");
-    assert_eq!(rig.updater.recover().expect("recovered"), Recovery::Idle);
+    assert_eq!(
+        rig.updater.recover_at(0).expect("recovered"),
+        Recovery::Idle
+    );
     let staged = rig.staged();
     let _installed = rig.installed(&staged);
+    let armed_at = marker::read(&rig.updater.layout.marker())
+        .expect("read")
+        .expect("armed")
+        .armed_at;
     assert_eq!(
-        rig.updater.recover().expect("recovered"),
+        rig.updater.recover_at(armed_at + 10).expect("recovered"),
         Recovery::InFlight
     );
-    let mut marker = marker::read(&rig.updater.layout.marker())
-        .expect("read")
-        .expect("armed");
-    marker.armed_at = 0;
-    marker::arm(&rig.updater.layout.marker(), &marker).expect("aged");
     assert_eq!(
-        rig.updater.recover().expect("recovered"),
+        rig.updater.recover_at(armed_at + 1000).expect("recovered"),
         Recovery::Settled(Outcome::RolledBack { restarted: false })
     );
     assert_eq!(text(&rig.install_path()), "old");
@@ -732,13 +733,15 @@ fn start_up_recovery_leaves_the_new_daemons_own_install_for_it_to_confirm() {
     let rig = Rig::new("0.2.6");
     let staged = rig.staged();
     let _installed = rig.installed(&staged);
-    let mut marker = marker::read(&rig.updater.layout.marker())
+    let armed_at = marker::read(&rig.updater.layout.marker())
         .expect("read")
-        .expect("armed");
-    marker.armed_at = 0;
-    marker::arm(&rig.updater.layout.marker(), &marker).expect("aged");
+        .expect("armed")
+        .armed_at;
     let new_daemon = rig.updater_at("0.3.0");
-    assert_eq!(new_daemon.recover().expect("recovered"), Recovery::InFlight);
+    assert_eq!(
+        new_daemon.recover_at(armed_at + 1000).expect("recovered"),
+        Recovery::InFlight
+    );
     assert_eq!(fs::read(rig.install_path()).expect("new copy"), PAYLOAD);
 }
 

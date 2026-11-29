@@ -6,6 +6,18 @@ use std::path::Path;
 use super::*;
 use crate::marker::Marker;
 use crate::swap;
+use crate::test_support::VirtualClock;
+
+/// One virtual minute, which is what a deadline is in these tests.
+const MINUTE: Duration = Duration::from_secs(60);
+
+/// One poll of virtual time.
+const TICK: Duration = Duration::from_secs(1);
+
+/// Watches with a clock that only passes time.
+fn watch_idle(args: &WatchdogArgs) -> Result<Outcome, WatchdogError> {
+    watch_with(args, &VirtualClock::idle(TICK))
+}
 
 /// A watchdog's world: its folder, the layout, the marker armed for
 /// installing `0.3.1` from a staged file saying `new` over an install path
@@ -93,33 +105,38 @@ fn bad_arguments_are_typed_errors() {
 
 #[test]
 fn a_marker_cleared_in_time_confirms_the_update_and_deletes_the_backup() {
-    let world = world(Duration::from_secs(30));
+    let world = world(MINUTE);
     world.commit();
-    let layout = world.layout.clone();
-    let confirming = thread::spawn(move || {
-        thread::sleep(Duration::from_millis(400));
-        transaction::confirm(&layout, "0.3.1").expect("confirmed")
+    let clock = VirtualClock::new(TICK, |wait| {
+        if wait == 3 {
+            assert!(transaction::confirm(&world.layout, "0.3.1").expect("confirmed"));
+        }
     });
-    assert_eq!(watch(&world.args).expect("watched"), Outcome::Confirmed);
-    assert!(confirming.join().expect("thread"));
+    assert_eq!(
+        watch_with(&world.args, &clock).expect("watched"),
+        Outcome::Confirmed
+    );
     assert_eq!(text(world.layout.install_path()), "new");
     assert!(!world.layout.backup().exists());
 }
 
 #[test]
 fn a_marker_gone_before_the_watchdog_starts_counts_as_cleared() {
-    let world = world(Duration::from_secs(30));
+    let world = world(MINUTE);
     marker::clear(&world.layout.marker()).expect("cleared");
-    assert_eq!(watch(&world.args).expect("watched"), Outcome::Confirmed);
+    assert_eq!(
+        watch_idle(&world.args).expect("watched"),
+        Outcome::Confirmed
+    );
 }
 
 #[test]
 fn a_marker_still_armed_at_the_deadline_rolls_back_and_restarts() {
-    let mut world = world(Duration::from_millis(300));
+    let mut world = world(MINUTE);
     world.commit();
     let witness = world.folder.path().join("restarted");
     world.args.restart = vec!["touch".to_owned(), witness.to_string_lossy().into_owned()];
-    let outcome = watch(&world.args).expect("watched");
+    let outcome = watch_idle(&world.args).expect("watched");
     assert_eq!(outcome, Outcome::RolledBack { restarted: true });
     assert_eq!(text(world.layout.install_path()), "old");
     assert_eq!(text(&world.layout.failed()), "new");
@@ -137,20 +154,20 @@ fn a_marker_still_armed_at_the_deadline_rolls_back_and_restarts() {
 
 #[test]
 fn a_failing_restart_command_is_reported_but_the_rollback_stands() {
-    let mut world = world(Duration::ZERO);
+    let mut world = world(MINUTE);
     world.commit();
     world.args.restart = vec!["/nonexistent/restart".to_owned()];
-    let outcome = watch(&world.args).expect("watched");
+    let outcome = watch_idle(&world.args).expect("watched");
     assert_eq!(outcome, Outcome::RolledBack { restarted: false });
     assert_eq!(text(world.layout.install_path()), "old");
 }
 
 #[test]
 fn a_swap_that_was_armed_but_never_committed_is_aborted_without_a_restart() {
-    let mut world = world(Duration::ZERO);
+    let mut world = world(MINUTE);
     let witness = world.folder.path().join("restarted");
     world.args.restart = vec!["touch".to_owned(), witness.to_string_lossy().into_owned()];
-    assert_eq!(watch(&world.args).expect("watched"), Outcome::Aborted);
+    assert_eq!(watch_idle(&world.args).expect("watched"), Outcome::Aborted);
     assert_eq!(text(world.layout.install_path()), "old");
     assert_eq!(text(&world.marker.incoming), "new");
     assert!(!witness.exists());
@@ -159,19 +176,22 @@ fn a_swap_that_was_armed_but_never_committed_is_aborted_without_a_restart() {
 
 #[test]
 fn an_empty_install_path_is_repaired_at_the_deadline() {
-    let world = world(Duration::ZERO);
+    let world = world(MINUTE);
     fs::create_dir_all(world.layout.backup().parent().expect("parent")).expect("backup folder");
     fs::rename(world.layout.install_path(), world.layout.backup()).expect("first rename");
-    let outcome = watch(&world.args).expect("watched");
+    let outcome = watch_idle(&world.args).expect("watched");
     assert_eq!(outcome, Outcome::RolledBack { restarted: false });
     assert_eq!(text(world.layout.install_path()), "old");
 }
 
 #[test]
 fn a_marker_of_a_later_install_is_left_alone() {
-    let mut world = world(Duration::ZERO);
+    let mut world = world(MINUTE);
     world.args.id = "another-install".to_owned();
-    assert_eq!(watch(&world.args).expect("watched"), Outcome::Superseded);
+    assert_eq!(
+        watch_idle(&world.args).expect("watched"),
+        Outcome::Superseded
+    );
     assert!(
         marker::read(&world.layout.marker())
             .expect("read")
@@ -181,10 +201,10 @@ fn a_marker_of_a_later_install_is_left_alone() {
 
 #[test]
 fn a_confirm_that_comes_after_the_rollback_finds_nothing_to_confirm() {
-    let world = world(Duration::ZERO);
+    let world = world(MINUTE);
     world.commit();
     assert_eq!(
-        watch(&world.args).expect("watched"),
+        watch_idle(&world.args).expect("watched"),
         Outcome::RolledBack { restarted: false }
     );
     assert!(!transaction::confirm(&world.layout, "0.3.1").expect("confirm"));

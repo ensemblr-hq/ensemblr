@@ -150,9 +150,44 @@ pub fn run<I: IntoIterator<Item = String>>(args: I) -> Result<Outcome, WatchdogE
 /// [`WatchdogError::Rollback`] when the old copy can't be put back, and
 /// [`WatchdogError::Io`] when the marker or the lock can't be used.
 pub fn watch(args: &WatchdogArgs) -> Result<Outcome, WatchdogError> {
+    watch_with(
+        args,
+        &WallClock {
+            started: Instant::now(),
+        },
+    )
+}
+
+/// The time the watchdog keeps: how long it has waited, and how it waits
+/// between two looks at the marker. Tests keep a virtual one.
+pub(crate) trait Clock {
+    /// How long the watchdog has been waiting.
+    fn elapsed(&self) -> Duration;
+    /// Waits until the next look at the marker.
+    fn wait(&self);
+}
+
+/// The real clock.
+struct WallClock {
+    started: Instant,
+}
+
+impl Clock for WallClock {
+    /// Time since the watchdog started.
+    fn elapsed(&self) -> Duration {
+        self.started.elapsed()
+    }
+
+    /// Sleeps for [`POLL`].
+    fn wait(&self) {
+        thread::sleep(POLL);
+    }
+}
+
+/// [`watch`] with the clock as a parameter.
+pub(crate) fn watch_with(args: &WatchdogArgs, clock: &dyn Clock) -> Result<Outcome, WatchdogError> {
     let layout = Layout::new(&args.staging, &args.install_path)
         .ok_or_else(|| WatchdogError::Args("the install path has no file name".to_owned()))?;
-    let started = Instant::now();
     loop {
         let lock = layout.lock()?;
         match marker::read(&layout.marker())? {
@@ -161,7 +196,7 @@ pub fn watch(args: &WatchdogArgs) -> Result<Outcome, WatchdogError> {
                 return Ok(Outcome::Confirmed);
             }
             Some(marker) if marker.id != args.id => return Ok(Outcome::Superseded),
-            Some(marker) if started.elapsed() >= args.deadline => {
+            Some(marker) if clock.elapsed() >= args.deadline => {
                 let outcome = transaction::settle(&layout, &marker, &lock)?;
                 drop(lock);
                 return Ok(restarted(outcome, &args.restart));
@@ -169,7 +204,7 @@ pub fn watch(args: &WatchdogArgs) -> Result<Outcome, WatchdogError> {
             Some(_) => {}
         }
         drop(lock);
-        thread::sleep(POLL);
+        clock.wait();
     }
 }
 

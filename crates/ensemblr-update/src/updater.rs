@@ -209,11 +209,17 @@ impl Updater {
     /// [`UpdateError::Swap`] when the old copy can't be put back or found,
     /// [`UpdateError::Io`] when the marker or the lock can't be used.
     pub fn recover(&self) -> Result<Recovery, UpdateError> {
+        self.recover_at(marker::now_secs())
+    }
+
+    /// [`Updater::recover`] with the time, in seconds since the epoch, as a
+    /// parameter.
+    pub(crate) fn recover_at(&self, now: u64) -> Result<Recovery, UpdateError> {
         let lock = self.layout.lock()?;
         let Some(marker) = marker::read(&self.layout.marker())? else {
             return Ok(Recovery::Idle);
         };
-        let age = marker::now_secs().saturating_sub(marker.armed_at);
+        let age = now.saturating_sub(marker.armed_at);
         let stale = age > DEFAULT_DEADLINE.as_secs() + IN_FLIGHT_GRACE_SECS;
         if marker.version == self.config.current_version || !stale {
             return Ok(Recovery::InFlight);

@@ -143,18 +143,16 @@ mod tests {
     }
 
     #[test]
-    fn the_lock_is_taken_after_the_holder_drops_it() {
+    fn the_lock_excludes_a_second_holder_until_it_is_dropped() {
         let folder = tempfile::tempdir().expect("scratch folder");
         let layout = Layout::new(folder.path(), &folder.path().join("App")).expect("layout");
         let first = layout.lock().expect("locked");
-        let other = layout.clone();
-        let waiter = std::thread::spawn(move || other.lock().map(drop));
-        std::thread::sleep(std::time::Duration::from_millis(150));
-        assert!(!waiter.is_finished());
+        let second = File::open(folder.path().join("update.lock")).expect("lock file");
+        assert!(matches!(
+            second.try_lock(),
+            Err(fs::TryLockError::WouldBlock)
+        ));
         drop(first);
-        waiter
-            .join()
-            .expect("thread")
-            .expect("locked after release");
+        assert!(second.try_lock().is_ok());
     }
 }
