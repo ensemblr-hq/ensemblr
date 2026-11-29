@@ -86,16 +86,16 @@ pub(crate) fn jobs(count: usize) -> String {
 pub(crate) fn queued(position: u32) -> String {
     tr_with("agent-modes-queued", &[("position", position.into())])
 }
-/// A job that runs, for `seconds`.
+/// How long a job has run, `seconds`, as `m:ss` or `h:mm:ss`: all its row
+/// says of a running job, since the spinner mark says that it runs.
 pub(crate) fn running(seconds: i64) -> String {
     let seconds = seconds.max(0);
     let (hours, minutes, seconds) = (seconds / 3600, seconds / 60 % 60, seconds % 60);
-    let time = if hours > 0 {
+    if hours > 0 {
         format!("{hours}:{minutes:02}:{seconds:02}")
     } else {
         format!("{minutes}:{seconds:02}")
-    };
-    tr_with("agent-modes-running", &[("time", time.into())])
+    }
 }
 /// Runs a queued job now, past the slots.
 pub(crate) const START_NOW: Msg = msg("agent-modes-start-now");
@@ -136,10 +136,10 @@ mod tests {
 
     #[test]
     fn a_running_job_counts_minutes_then_hours() {
-        assert_eq!(running(0), "Running 0:00");
-        assert_eq!(running(102), "Running 1:42");
-        assert_eq!(running(3_725), "Running 1:02:05");
-        assert_eq!(running(-4), "Running 0:00");
+        assert_eq!(running(0), "0:00");
+        assert_eq!(running(102), "1:42");
+        assert_eq!(running(3_725), "1:02:05");
+        assert_eq!(running(-4), "0:00");
     }
 
     #[test]

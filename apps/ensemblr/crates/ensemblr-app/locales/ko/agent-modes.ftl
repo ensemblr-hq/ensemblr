@@ -75,6 +75,3 @@ agent-modes-toggle-tip-off = { $name } 끔. { $does }
 
 # The review bar while a plan waits and has no title.
 agent-modes-plan-ready-untitled = 계획 검토 대기
-
-# A job that runs, with the time it has run as hours:minutes:seconds or minutes:seconds.
-agent-modes-running = 실행 중 { $time }

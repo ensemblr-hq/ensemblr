@@ -1,7 +1,7 @@
 //! The compute queue's panel, in the sidebar above its footer (DL §3.5;
 //! 0.2 guide 09): absent while the queue is empty; a header with the count,
 //! then a virtualized row per job, its label and Workspace, `Queued #n` or
-//! `Running m:ss`, and Start now, Cancel and Open log. A running job's
+//! `m:ss`, and Start now, Cancel and Open log. A running job's
 //! clock ticks once a second while the panel is drawn and the clock runs.
 //! Resting on a row shows the command it runs, whole, as a code tip: the
 //! row's actions keep their own tips, which win over it where the pointer
@@ -10,14 +10,15 @@
 use ensemblr_ui::probe::Probe as _;
 use ensemblr_ui::tooltip::{Tip, Tipped};
 use ensemblr_ui::type_ramp::TypeRamp as _;
+use std::cell::Cell;
 use std::rc::Rc;
 use std::time::Duration;
 
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    App, Context, Entity, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _,
-    Render, ScrollStrategy, SharedString, StatefulInteractiveElement as _, Styled as _,
-    Subscription, Task, UniformListScrollHandle, Window, div, px, uniform_list,
+    App, Bounds, Context, Entity, FontWeight, InteractiveElement as _, IntoElement,
+    ParentElement as _, Pixels, Render, ScrollStrategy, SharedString,
+    StatefulInteractiveElement as _, Styled as _, Subscription, Task, UniformListScrollHandle, Window, canvas, div, px, uniform_list,
 };
 use gpui_component::{ActiveTheme as _, h_flex, v_flex};
 
@@ -38,6 +39,13 @@ const ROW: f32 = ensemblr_ui::space::rows::TWO_LINE;
 /// The rows shown before the list scrolls.
 const SHOWN: usize = 4;
 
+/// The space under each row, so the hover fill of one never touches the
+/// next, in px. A `uniform_list` item has one height: the row plus this.
+const ROW_GAP: f32 = ensemblr_ui::space::TIGHT;
+
+/// One list item's height: a row and the gap under it.
+const ITEM: f32 = ROW + ROW_GAP;
+
 /// The header's height, a nav row's.
 const HEADER: f32 = 28.;
 
@@ -53,7 +61,7 @@ const TICK: Duration = Duration::from_secs(1);
 
 /// The compute queue's panel, in the sidebar above its footer: absent
 /// while the queue is empty; a row per job with its label, Workspace,
-/// `Queued #n` or `Running m:ss`, Start now, Cancel and Open log.
+/// `Queued #n` or `m:ss`, Start now, Cancel and Open log.
 pub(crate) struct QueuePanel {
     app: Entity<AppState>,
     queue: Entity<Queue>,
@@ -185,18 +193,44 @@ impl Render for QueuePanel {
                                 .unwrap_or_default()
                                 .iter()
                                 .enumerate()
-                                .map(|(offset, row)| job_row(row, first + offset, now, &app, cx))
+                                .map(|(offset, row)| {
+                                    div()
+                                        .w_full()
+                                        .h(px(ITEM))
+                                        .pb(px(ROW_GAP))
+                                        .child(job_row(row, first + offset, now, &app, cx))
+                                })
                                 .collect()
                         })
                         .track_scroll(&self.scroll)
                         .h(px(
-                            ROW * f32::from(u8::try_from(count.min(SHOWN)).unwrap_or(1))
+                            ITEM * f32::from(u8::try_from(count.min(SHOWN)).unwrap_or(1))
                         )),
                     )
                     .child(ensemblr_ui::scrollbars::pane_edge(&self.scroll)),
             )
             .into_any_element()
     }
+}
+
+/// Where a job row was laid out, in window coordinates, as of its last
+/// paint: what a card placed beside the row (`ensemblr_ui::tooltip::place_beside`)
+/// reads. A row is rebuilt every frame, so each frame's row has a cell of its
+/// own; `None` until the row has been laid out once.
+type RowBounds = Rc<Cell<Option<Bounds<Pixels>>>>;
+
+/// An invisible element over the whole row that writes the row's bounds into
+/// `at` while the row is laid out.
+///
+/// # Arguments
+/// * `at` - the row's cell, shared with whatever reads its bounds.
+///
+/// Returns the element, to be a child of the row, which is `relative`.
+fn track_bounds(at: &RowBounds) -> impl IntoElement + use<> {
+    let at = at.clone();
+    canvas(move |bounds, _, _| at.set(Some(bounds)), |_, (), _, _| {})
+        .absolute()
+        .size_full()
 }
 
 /// One job, the `index`th of the queue: its mark (Working, or the idle
@@ -230,6 +264,7 @@ fn job_row(
     let group = SharedString::from(format!("compute-job-{key}"));
     let fill = ensemblr_ui::nav_row::hover_bg(cx);
     let actions = actions(row, index, key, fill, app);
+    let bounds = RowBounds::default();
     let command = (!row.command.is_empty()).then(|| Tip::code(row.command.clone()));
     h_flex()
         .id(("compute-job", key))
@@ -243,6 +278,7 @@ fn job_row(
         .rounded_md()
         .hover(move |row| row.bg(fill))
         .when_some(command, Tipped::tip)
+        .child(track_bounds(&bounds))
         .child(
             v_flex()
                 .flex_1()

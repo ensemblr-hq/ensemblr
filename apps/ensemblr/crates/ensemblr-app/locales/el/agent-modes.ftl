@@ -78,6 +78,3 @@ agent-modes-toggle-tip-off = { $name }: ανενεργό. { $does }
 
 # The review bar while a plan waits and has no title.
 agent-modes-plan-ready-untitled = Το σχέδιο είναι έτοιμο για αξιολόγηση
-
-# A job that runs, with the time it has run as hours:minutes:seconds or minutes:seconds.
-agent-modes-running = Εκτελείται { $time }
