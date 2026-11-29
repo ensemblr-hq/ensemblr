@@ -20,6 +20,9 @@ use crate::state::workspace::WorkspaceModel;
 /// The most paths the daemon accepts in one lookup.
 const MOST_PATHS: usize = 500;
 
+/// Allows transient failures to recover without polling older daemons that lack file lookups forever.
+const MAX_PROBE_ATTEMPTS: u8 = 3;
+
 /// One validated path in a particular worktree of this Session's Workspace.
 #[derive(Clone, PartialEq, Eq, Hash)]
 struct Probe {
@@ -27,10 +30,11 @@ struct Probe {
     path: RepoPath,
 }
 
-/// What the daemon reported about a requested path.
+/// The progress or result of a lookup, including the attempt number while unresolved.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum ProbeState {
-    Pending,
+    Pending(u8),
+    Failed(u8),
     Missing,
     Exists,
 }
@@ -70,12 +74,16 @@ impl KnownPaths {
         let mut fresh = Vec::new();
         for (seq, candidates) in entries {
             for citation in &candidates {
-                if let std::collections::hash_map::Entry::Vacant(slot) =
-                    self.checked.entry(citation.probe.clone())
-                {
-                    fresh.push(slot.key().clone());
-                    slot.insert(ProbeState::Pending);
-                }
+                let attempt = match self.checked.get(&citation.probe) {
+                    None => 1,
+                    Some(ProbeState::Failed(attempt)) if *attempt < MAX_PROBE_ATTEMPTS => {
+                        attempt + 1
+                    }
+                    _ => continue,
+                };
+                fresh.push(citation.probe.clone());
+                self.checked
+                    .insert(citation.probe.clone(), ProbeState::Pending(attempt));
             }
             if !candidates.is_empty() {
                 self.pending.insert(seq, candidates);
@@ -84,14 +92,17 @@ impl KnownPaths {
         fresh
     }
 
-    /// Publishes answers whose checks have returned and yields sequences with changed destinations.
+    /// Publishes answers whose checks have returned and returns sequences with changed destinations.
+    /// Keeps failed citations queued while any of their probes can still retry.
     fn settled(&mut self) -> Vec<TimelineSeq> {
         let mut changed = Vec::new();
         self.pending.retain(|seq, candidates| {
-            if candidates
-                .iter()
-                .any(|citation| self.checked.get(&citation.probe) == Some(&ProbeState::Pending))
-            {
+            if candidates.iter().any(|citation| {
+                matches!(
+                    self.checked.get(&citation.probe),
+                    Some(ProbeState::Pending(_))
+                )
+            }) {
                 return true;
             }
             let mut retry = false;
@@ -103,7 +114,9 @@ impl KnownPaths {
                             .entry(citation.code.clone())
                             .or_insert_with(|| citation.absolute.clone());
                     }
-                    None => retry = true,
+                    Some(ProbeState::Failed(attempt)) if *attempt < MAX_PROBE_ATTEMPTS => {
+                        retry = true;
+                    }
                     _ => {}
                 }
             }
@@ -312,6 +325,7 @@ impl SessionTimeline {
     }
 
     /// Registers scanned `entries`, asks about new probes in `workspace`, and publishes in `cx`.
+    /// Queues the entries for the next scan pass if the lookup connection is unavailable.
     fn check_paths(
         &mut self,
         workspace: WorkspaceId,
@@ -319,6 +333,11 @@ impl SessionTimeline {
         cx: &mut Context<'_, Self>,
     ) {
         let (Some(client), Some(io)) = (&self.client, &self.io) else {
+            self.paths.revision = None;
+            for (seq, candidates) in entries {
+                self.paths.seen.remove(&seq);
+                self.paths.pending.insert(seq, candidates);
+            }
             return;
         };
         let fresh = self.paths.collect(entries);
@@ -349,7 +368,7 @@ impl SessionTimeline {
     }
 }
 
-/// Asks through `client` on `io` about `paths` in the selected worktree of
+/// Asks through `client` on `io` about `paths` in the optional `worktree` of
 /// `workspace`, then publishes the result to the timeline in `cx`.
 fn ask_batch(
     client: Client,
@@ -377,16 +396,17 @@ fn ask_batch(
         let _gone = timeline.update(cx, |timeline, cx| {
             for path in paths {
                 let probe = Probe { worktree, path };
-                if let Some(existing) = &existing {
-                    let state = if existing.contains(&probe.path) {
-                        ProbeState::Exists
-                    } else {
-                        ProbeState::Missing
-                    };
-                    timeline.paths.checked.insert(probe, state);
-                } else {
-                    timeline.paths.checked.remove(&probe);
-                }
+                let Some(ProbeState::Pending(attempt)) =
+                    timeline.paths.checked.get(&probe).copied()
+                else {
+                    continue;
+                };
+                let state = match &existing {
+                    Some(existing) if existing.contains(&probe.path) => ProbeState::Exists,
+                    Some(_) => ProbeState::Missing,
+                    None => ProbeState::Failed(attempt),
+                };
+                timeline.paths.checked.insert(probe, state);
             }
             timeline.publish_paths(cx);
         });
@@ -513,9 +533,9 @@ mod tests {
         let child = WorktreeId::from_uuid(uuid::Uuid::from_u128(7));
         let seq = TimelineSeq(1);
         for (state, destination) in [
-            (None, root.join("src/a.rs")),
-            (Some(ProbeState::Exists), child_root.join("src/a.rs")),
-            (Some(ProbeState::Missing), root.join("src/a.rs")),
+            (ProbeState::Failed(1), root.join("src/a.rs")),
+            (ProbeState::Exists, child_root.join("src/a.rs")),
+            (ProbeState::Missing, root.join("src/a.rs")),
         ] {
             let mut known = KnownPaths::default();
             let candidates = citations("`src/a.rs`", root, Some((child, child_root)));
@@ -525,11 +545,7 @@ mod tests {
             };
             known.checked.insert(fallback.clone(), ProbeState::Exists);
             assert_eq!(known.settled(), []);
-            if let Some(state) = state {
-                known.checked.insert(preferred.clone(), state);
-            } else {
-                known.checked.remove(preferred);
-            }
+            known.checked.insert(preferred.clone(), state);
             known.settled();
             let found = known
                 .confirmed
@@ -539,7 +555,7 @@ mod tests {
         }
     }
 
-    /// Checks that a failed lookup is retried only on a later timeline revision.
+    /// Checks that a failed lookup in `cx` is retried only on a later timeline revision.
     #[gpui::test]
     fn paths_retry_a_failed_lookup_on_the_next_revision(cx: &mut TestAppContext) {
         let calls = std::sync::atomic::AtomicUsize::new(0);
@@ -566,7 +582,7 @@ mod tests {
                     .paths
                     .checked
                     .values()
-                    .any(|state| *state == ProbeState::Pending)
+                    .any(|state| matches!(state, ProbeState::Pending(_)))
             })
         });
         ask(&timeline, cx);
@@ -579,7 +595,70 @@ mod tests {
         assert_eq!(fake.requests("review").len(), 2);
     }
 
-    /// Large settled answers start their file lookups only after the background scan.
+    /// Stops asking after three failed lookups and leaves the answer as inline code in `cx`.
+    #[gpui::test]
+    fn paths_stop_retrying_after_three_failures(cx: &mut TestAppContext) {
+        let fake = FakeDaemon::start(|_| crate::state::fake_daemon::done());
+        let runtime = runtime::start().unwrap();
+        let timeline = connected(&fake, &runtime, cx);
+        feed(
+            &timeline,
+            view(vec![text(1, "`a.rs`")], Vec::new(), false),
+            cx,
+        );
+        for expected in [1, 2, 3, 3, 3] {
+            ask(&timeline, cx);
+            wait_until(cx, |cx| {
+                timeline.read_with(cx, |timeline, _| {
+                    !timeline
+                        .paths
+                        .checked
+                        .values()
+                        .any(|state| matches!(state, ProbeState::Pending(_)))
+                })
+            });
+            assert_eq!(fake.requests("review").len(), expected);
+            timeline.update(cx, |timeline, _| timeline.revision += 1);
+        }
+        timeline.read_with(cx, |timeline, _| {
+            assert!(timeline.confirmed_paths(TimelineSeq(1)).is_none());
+        });
+    }
+
+    /// Resumes a completed background scan when the lookup connection returns in `cx`.
+    #[gpui::test]
+    fn paths_resume_a_scan_finished_without_io(cx: &mut TestAppContext) {
+        let fake = FakeDaemon::start(
+            |_| json!({"ok": {"type": "review", "review": "existing", "paths": ["a.rs"]}}),
+        );
+        let runtime = runtime::start().unwrap();
+        let timeline = connected(&fake, &runtime, cx);
+        let markdown = format!("{} `a.rs`", "word ".repeat(1024));
+        feed(
+            &timeline,
+            view(vec![text(1, &markdown)], Vec::new(), false),
+            cx,
+        );
+        let io = timeline.update(cx, |timeline, cx| {
+            let workspace = timeline.summary().unwrap().workspace;
+            timeline.ask_paths_in(workspace, Path::new("/workspace"), None, cx);
+            assert!(timeline.paths.scanning);
+            timeline.io.take()
+        });
+        wait_until(cx, |cx| {
+            timeline.read_with(cx, |timeline, _| !timeline.paths.scanning)
+        });
+        assert_eq!(fake.requests("review"), [] as [serde_json::Value; 0]);
+        timeline.update(cx, |timeline, _| timeline.io = io);
+        ask(&timeline, cx);
+        assert!(!timeline.read_with(cx, |timeline, _| timeline.paths.scanning));
+        wait_until(cx, |cx| {
+            timeline.read_with(cx, |timeline, _| timeline.generation(TimelineSeq(1)) == 1)
+        });
+        assert_eq!(fake.requests("review").len(), 1);
+    }
+
+    /// Large settled answers start their file lookups only after the background scan in `cx`.
     #[gpui::test]
     fn paths_scan_large_answers_in_the_background(cx: &mut TestAppContext) {
         let fake = FakeDaemon::start(

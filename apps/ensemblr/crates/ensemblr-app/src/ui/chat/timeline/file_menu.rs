@@ -12,7 +12,7 @@ use ensemblr_core::WorkspaceId;
 use ensemblr_ui::markdown::Opened;
 use ensemblr_ui::menu::{Menu, Row};
 use ensemblr_ui::timeline::actions::{FilePlace, TabShown};
-use ensemblr_ui::timeline::{Entry, Id};
+use ensemblr_ui::timeline::{Entry, Id, Line};
 use gpui::{
     AnyElement, App, Entity, InteractiveElement as _, IntoElement as _, ParentElement as _,
     SharedString, Styled as _, WeakEntity, Window, div,
@@ -146,31 +146,39 @@ struct Target {
     reach: Reach,
 }
 
-/// The call of row `id` in `view`'s built lines.
+/// The call of row `id` in the built lines of `view` or, for a call still
+/// streaming, in the live lines of `timeline`.
 ///
-/// `view` is the timeline's view, `id` the row. Returns its file and line,
-/// or `None` when the view is gone or the row holds no call.
-fn call_of(view: &WeakEntity<TimelineView>, id: &Id, cx: &App) -> Option<Call> {
+/// `timeline` is the Session's, `view` its view and `id` the row. Returns the
+/// call's file and line, or `None` when the view is gone or no line of the row
+/// holds a call.
+fn call_of(
+    timeline: &Entity<SessionTimeline>,
+    view: &WeakEntity<TimelineView>,
+    id: &Id,
+    cx: &App,
+) -> Option<Call> {
     let view = view.upgrade()?;
-    view.read(cx)
-        .built
-        .lines
-        .iter()
-        .find_map(|line| match &line.entry {
+    let built = &view.read(cx).built;
+    let call_in = |lines: &[Line]| {
+        lines.iter().find_map(|line| match &line.entry {
             Entry::Tool(call) if line.id == *id => Some(Call {
                 file: call.file.clone()?,
                 line: call.line,
             }),
             _ => None,
         })
+    };
+    call_in(&built.lines).or_else(|| call_in(&row::live(built, timeline, cx)))
 }
 
 /// Where the menu of row `id` finds its file.
 ///
 /// `timeline` is the Session's, `view` its view and `shown` the path the
-/// element was drawn from. A streaming line is not in the built lines yet, so
-/// its file is `shown` and it has no line: the menu is never empty for a line
-/// that shows a file. Returns `None` while the Workspace is not known.
+/// element was drawn from. A streaming line is found in the live lines, so its
+/// range opens as a click's does; only when no call is found is the file
+/// `shown` with no line, so the menu is never empty for a line that shows a
+/// file. Returns `None` while the Workspace is not known.
 fn target_of(
     timeline: &Entity<SessionTimeline>,
     (view, shown): (&WeakEntity<TimelineView>, &Path),
@@ -181,7 +189,7 @@ fn target_of(
     let workspace = row::workspace(read, cx)?;
     let root = row::root(read, cx);
     let child = row::child_root(read, cx);
-    let call = call_of(view, id, cx).unwrap_or_else(|| Call {
+    let call = call_of(timeline, view, id, cx).unwrap_or_else(|| Call {
         file: shown.to_path_buf(),
         line: None,
     });

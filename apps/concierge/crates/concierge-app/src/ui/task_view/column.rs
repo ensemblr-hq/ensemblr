@@ -194,6 +194,9 @@ fn wrap_file(view: WeakEntity<TaskView>) -> ensemblr_ui::timeline::actions::Wrap
             let Some(view) = view.upgrade() else {
                 return element;
             };
+            if place == FilePlace::Picture {
+                return element;
+            }
             let this = view.read(cx);
             let model = this.model.read(cx);
             let app = model.app().clone();

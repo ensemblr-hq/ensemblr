@@ -124,6 +124,13 @@ impl TableState {
 
 /// Draws the table `node` holds on `surface`, its cells' paths drawn by
 /// `paths` when given.
+///
+/// The first frame doesn't know the column's width yet, so the columns take
+/// what their cells need and the box squeezes them to fit until the next. A
+/// table that fits again shows its first column. "Copy table" floats above
+/// the box's top right while the pointer is over the table, over no cell and
+/// taking no room between the table and the paragraph before it. The outer
+/// column is the one the box fills.
 fn render(
     node: &MarkdownNode,
     (surface, paths): (Surface, Option<&PathChips>),
@@ -147,8 +154,6 @@ fn render(
         over_copy: false,
     });
     let needs = needs(&state, table, window, cx);
-    // The first frame doesn't know the column's width yet: the columns take
-    // what their cells need and the box squeezes them to fit, until the next.
     let width = state.read(cx).width.map_or_else(
         || needs.iter().map(|column| column.cell).sum(),
         |column| (column - 2. * BORDER).max(0.),
@@ -159,15 +164,11 @@ fn render(
         (state.scroll.clone(), state.copied, state.over_copy)
     };
     if !layout.scrolls && scroll.offset() != Point::default() {
-        // A table that fits again shows its first column.
         scroll.set_offset(Point::default());
     }
     let rows = rows(table, &layout, (state.read(cx).armed, paths), cx);
     let frame = frame(&state, &layout, rows, &scroll, key, surface, cx);
     let leaving = state.clone();
-    // "Copy table" floats above the box's top right while the pointer is
-    // over the table: over no cell, and taking no room between the table and
-    // the paragraph before it.
     let boxed = div()
         .id(("table", key))
         .debug_selector(move || format!("table-{key}"))
@@ -191,7 +192,6 @@ fn render(
             (copied, copied || over_copy),
             key,
         ));
-    // The column, which the box fills.
     div()
         .relative()
         .w_full()
@@ -382,6 +382,10 @@ fn cell_extensions(paths: Option<PathChips>) -> MarkdownExtensions {
 /// The rows of `table`, the header first, its columns `layout` wide, the
 /// cells' text selectable when they are `armed`, their paths drawn by
 /// `paths` when given. `(armed, paths)` is that pair.
+///
+/// A cell of a table that doesn't scroll fills the box, by the fraction of a
+/// pixel the columns are rounded by once its width is known and by whatever it
+/// takes before.
 fn rows(
     table: &Table,
     layout: &ColumnWidths,
@@ -404,9 +408,6 @@ fn rows(
                         if layout.scrolls {
                             cell.w(px(width)).flex_none()
                         } else {
-                            // Fills the box: by the fraction of a pixel the
-                            // columns are rounded by once its width is known,
-                            // and by whatever it takes before.
                             cell.flex_basis(px(width))
                                 .flex_grow(1.)
                                 .flex_shrink(1.)

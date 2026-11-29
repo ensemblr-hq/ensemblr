@@ -125,7 +125,7 @@ fn with_copied(built: &Built, seq: TimelineSeq) -> Vec<Line> {
 
 /// The live row's lines: the blocks still being written, then the working
 /// row while the turn runs.
-fn live(built: &Built, timeline: &Entity<SessionTimeline>, cx: &App) -> Vec<Line> {
+pub(super) fn live(built: &Built, timeline: &Entity<SessionTimeline>, cx: &App) -> Vec<Line> {
     let read = timeline.read(cx);
     let blocks: Vec<LiveBlock<'_>> = read
         .live()

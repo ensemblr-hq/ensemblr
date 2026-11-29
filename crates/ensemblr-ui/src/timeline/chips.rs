@@ -46,6 +46,14 @@ const CLOSE: char = '\u{E001}';
 /// The widest a chip's name gets before it is cut.
 const NAME_WIDTH: f32 = 220.;
 
+/// A compact chip's horizontal padding in px, 6 so a comma or period after it
+/// doesn't read as detached.
+const COMPACT_PAD: f32 = 6.;
+
+/// A pressed chip's opacity: the same dim as a tool line's path link
+/// (`draw::frame::PRESSED_OPACITY`, not reachable from here).
+const PRESSED_OPACITY: f32 = 0.7;
+
 /// What a compact chip is shorter than the line it sits on, so chips on
 /// consecutive wrapped lines don't touch: it is about as tall as a code span.
 const COMPACT_TRIM: f32 = 6.;
@@ -329,15 +337,28 @@ pub(crate) fn chip_element(
     let group = SharedString::from(format!("{}-{}", look.id, look.key));
     let muted = cx.theme().muted;
     let hover = Fill::Hover.on(muted, cx);
-    let hover_edge = crate::theme::control_edge(cx);
+    let edge = crate::theme::control_edge(cx);
+    let ink = cx.theme().link;
+    let label = div()
+        .min_w_0()
+        .truncate()
+        .child(SharedString::from(look.text.to_owned()));
+    let label = if press.is_some() {
+        label.group_hover(group.clone(), move |style| style.text_color(ink))
+    } else {
+        label
+    };
     let pill = h_flex()
         .h(height)
         .max_w_full()
-        .px_2()
         .gap_1()
         .rounded_full()
         .border_1()
-        .border_color(cx.theme().border)
+        .border_color(if look.compact {
+            edge
+        } else {
+            cx.theme().border
+        })
         .bg(muted)
         .text_reading()
         .text_color(cx.theme().foreground)
@@ -345,15 +366,15 @@ pub(crate) fn chip_element(
             look.icon
                 .render(px(crate::icon_size::INLINE), cx.theme().muted_foreground),
         )
-        .child(
-            div()
-                .min_w_0()
-                .truncate()
-                .child(SharedString::from(look.text.to_owned())),
-        );
+        .child(label);
+    let pill = if look.compact {
+        pill.px(px(COMPACT_PAD))
+    } else {
+        pill.px_2()
+    };
     let pill = if press.is_some() {
         pill.group_hover(group.clone(), move |style| {
-            style.bg(hover).border_color(hover_edge)
+            style.bg(hover).border_color(edge)
         })
     } else {
         pill
@@ -379,6 +400,7 @@ pub(crate) fn chip_element(
     let element = match press {
         Some(press) => element
             .cursor_pointer()
+            .active(|style| style.opacity(PRESSED_OPACITY))
             .on_click(move |_, window, cx| press(window, cx))
             .reachable()
             .into_any_element(),
