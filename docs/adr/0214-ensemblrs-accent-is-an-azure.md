@@ -14,7 +14,7 @@ ADR 0140 set Ensemblr's default accent to a royal blue, `#2357dc` in light and `
 | Hover, pressed | `#0859b0`, `#074f9d` | `#2275d4`, `#115cb2` |
 | Label on fill, hover, pressed | white, 5.84:1 or more | white, 4.60:1 or more |
 | Text, ring, caret, link | `#0963c4`, 4.73:1 or more on every surface | `#5b98df`, 4.57:1 or more on every surface |
-| Fill as a mark on the panel | 5.69:1 | 3.39:1 |
+| Marks and edges (ADR 0215) | `#0963c4`, 5.74:1 on a popover | `#5b98df`, 4.85:1 on a popover |
 
 The colour-blind palettes keep their own blues (ADR 0136). The shared info blue, `#2160d0` and `#5c9cf5`, stays Concierge's. The Ensemblr Bridge's lit e in Concierge (ADR 0186) takes the new light accent through `theme::ensemblr_mark`, and in dark mode keeps `#5c9cf5`, already an azure at hue 257.
 
