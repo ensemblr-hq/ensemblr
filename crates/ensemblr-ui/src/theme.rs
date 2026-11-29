@@ -298,8 +298,8 @@ pub fn accent(cx: &App) -> Hsla {
     }
 }
 
-/// Ensemblr's blue for its e, whichever app draws it: ADR 0140's royal
-/// blue in light mode and, in dark mode, the palette's lighter needs-you
+/// Ensemblr's blue for its e, whichever app draws it: ADR 0214's azure
+/// accent in light mode and, in dark mode, the palette's lighter needs-you
 /// blue, which keeps a small glyph readable on the dark chrome where the
 /// deep fill wouldn't be. Concierge lights its Ensemblr Bridge button's e
 /// with it (ADR 0186).

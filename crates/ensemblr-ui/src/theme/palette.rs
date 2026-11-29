@@ -291,14 +291,14 @@ pub(super) fn accent_keys(fill: u32, dark: bool) -> [(&'static str, u32, u32); 1
 }
 
 impl Palette {
-    /// Ensemblr's accent in light or `dark` mode: ADR 0140's royal blue
-    /// with the default palette, each colour-blind palette's own blue
-    /// otherwise. The default palette's `needs` stays the shared info blue
-    /// Concierge's toasts and notices draw.
+    /// Ensemblr's accent in light or `dark` mode: ADR 0214's azure with the
+    /// default palette, each colour-blind palette's own blue otherwise. The
+    /// default palette's `needs` stays the shared info blue Concierge's
+    /// toasts and notices draw.
     pub(super) const fn accent(self, dark: bool) -> u32 {
         match (self, dark) {
-            (Self::Default, false) => 0x0023_57dc,
-            (Self::Default, true) => 0x0028_62f7,
+            (Self::Default, false) => 0x0009_63c4,
+            (Self::Default, true) => 0x0014_6cd1,
             _ => self.hex(dark).needs,
         }
     }
