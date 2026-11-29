@@ -34,6 +34,7 @@ use super::spacing::gap_above;
 use crate::type_ramp::TypeRamp as _;
 
 pub use self::approval::{NEEDS_YOU_EDGE, approval_card};
+pub use self::changes::fold_lift;
 pub use self::frame::ROW_GROUP;
 pub use self::grid::folded_row;
 pub use self::notes::{CONTINUE_AT_RESET_OFF, CONTINUE_AT_RESET_ON};
@@ -173,7 +174,6 @@ impl Column {
             Entry::Approval(approval) => approval::approval(self, id, approval, cx),
             Entry::Questions(questions) => questions::questions(self, id, questions, cx),
             Entry::Changes(changes) => changes::changes(self, id, changes, cx),
-            Entry::Checkpoint(checkpoint) => notes::checkpoint(self, id, checkpoint, cx),
             Entry::Notice(notice) => notes::notice(self, id, notice, cx),
             Entry::Failure(failure) => notes::failure(self, id, failure, cx),
             Entry::Loading => lines::loading(cx),

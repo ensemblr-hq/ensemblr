@@ -98,6 +98,13 @@ pub fn show_all_files(n: usize) -> String {
     tr_with("ui-timeline-show-all-files", &[("count", n.into())])
 }
 
+/// The chip that ends a folded diff summary's row of files, for those left
+/// out: "9 more". No "+", which would read as an addition next to the tally.
+#[must_use]
+pub fn more_files(n: usize) -> String {
+    tr_with("ui-timeline-more-files", &[("count", n.into())])
+}
+
 /// The control under a file grid shown whole, which folds it again.
 pub const SHOW_FEWER: Msg = msg("ui-timeline-show-fewer");
 
@@ -230,6 +237,8 @@ pub const MORE_COPY: Msg = msg("ui-timeline-more-copy");
 
 /// A checkpoint's action.
 pub const RESTORE: Msg = msg("ui-timeline-restore");
+/// [`RESTORE`]'s tooltip: what the press does to the files.
+pub const RESTORE_TIP: Msg = msg("ui-timeline-restore-tip");
 
 /// A branchable prompt's action.
 pub const BRANCH: Msg = msg("ui-timeline-branch");

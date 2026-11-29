@@ -663,3 +663,21 @@ fn a_call_finds_the_card_it_launched_and_a_missing_one_finds_none(cx: &mut TestA
         assert_eq!(timeline.row_of_call("call-4"), None);
     });
 }
+
+/// Toggling a Turn's changes revises the timeline and preserves other Turns' folds.
+#[gpui::test]
+fn changes_expand_per_turn_and_fold_again(cx: &mut TestAppContext) {
+    let timeline = timeline(cx);
+    timeline.update(cx, |timeline, cx| {
+        let initial = timeline.revision();
+        assert!(timeline.shown_changes().is_empty());
+        timeline.toggle_changes(1, cx);
+        timeline.toggle_changes(2, cx);
+        assert!(timeline.shown_changes().contains(&1));
+        assert!(timeline.shown_changes().contains(&2));
+        timeline.toggle_changes(1, cx);
+        assert!(!timeline.shown_changes().contains(&1));
+        assert!(timeline.shown_changes().contains(&2));
+        assert_eq!(timeline.revision(), initial + 3);
+    });
+}

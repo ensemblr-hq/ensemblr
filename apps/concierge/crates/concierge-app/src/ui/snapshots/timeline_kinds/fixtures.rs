@@ -7,11 +7,10 @@ use std::time::Duration;
 
 use ensemblr_ui::timeline::{
     Answer, Answered, Approval, ApprovalCard, ApprovalOutcome, Asked, Attachment, CallInput,
-    CallState, Changes, Checkpoint, Choice, ChoiceStyle, DiffLine, DiffSide, Entry, Failure,
-    FileDiff, FileLines, FileTile, Id, Line, Notice, Picture, Printed, Prompt, PromptState,
-    Questions, Recovery, RichResult, Stored, SubAgent, SubAgentResult, TaskItem, TaskList,
-    TaskState, TestRun, Thinking, TileChange, TileKind, ToolCall, ToolKind, Why, WhyTone, WorkLine,
-    Working,
+    CallState, Changes, Choice, ChoiceStyle, DiffLine, DiffSide, Entry, Failure, FileDiff,
+    FileLines, FileTile, Id, Line, Notice, Picture, Printed, Prompt, PromptState, Questions,
+    Recovery, RichResult, Stored, SubAgent, SubAgentResult, TaskItem, TaskList, TaskState, TestRun,
+    Thinking, TileChange, TileKind, ToolCall, ToolKind, Why, WhyTone, WorkLine, Working,
 };
 use gpui::RenderImage;
 use image::{Frame, RgbaImage};
@@ -645,11 +644,7 @@ pub(super) fn working() -> Vec<Line> {
 
 /// An Ensemblr session through the shared module with Ensemblr's preset:
 /// technical lines with durations, an edit with its counts and diff, a
-/// test run, a checkpoint and a diff summary.
-#[expect(
-    clippy::too_many_lines,
-    reason = "one session, spelled out line by line"
-)]
+/// test run, and a diff summary with Restore.
 pub(super) fn ensemblr() -> Vec<Line> {
     let timed = |mut call: ToolCall, ms: u64| {
         call.duration = Some(Duration::from_millis(ms));
@@ -726,31 +721,28 @@ pub(super) fn ensemblr() -> Vec<Line> {
         line("edit", Entry::Tool(edit)),
         line("tests", Entry::Tool(tests)),
         line("running", Entry::Tool(running)),
-        line(
-            "checkpoint",
-            Entry::Checkpoint(Checkpoint {
-                label: "Checkpoint before the edit".into(),
-                can_restore: true,
-            }),
-        ),
         answer(
             "a",
             "Void rows are left out now; two tests still expect them.",
         ),
         line(
             "diff",
-            Entry::Changes(Changes::Diff(vec![
-                FileDiff {
-                    path: "src/totals.rs".into(),
-                    added: 12,
-                    removed: 3,
-                },
-                FileDiff {
-                    path: "tests/totals.rs".into(),
-                    added: 4,
-                    removed: 0,
-                },
-            ])),
+            Entry::Changes(Changes::Diff {
+                files: vec![
+                    FileDiff {
+                        path: "src/totals.rs".into(),
+                        added: 12,
+                        removed: 3,
+                    },
+                    FileDiff {
+                        path: "tests/totals.rs".into(),
+                        added: 4,
+                        removed: 0,
+                    },
+                ],
+                all: false,
+                restore: true,
+            }),
         ),
     ]
 }

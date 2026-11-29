@@ -19,8 +19,6 @@ chat-timeline-on-the-web = Durchsucht das Web
 chat-timeline-subagent-at-work = Ein Subagent arbeitet
 # The working row, when nothing says more.
 chat-timeline-working = Arbeitet
-# A settled turn's Checkpoint, under what it changed.
-chat-timeline-checkpoint = Checkpoint vor diesem Turn
 # A prompt's menu item and button.
 chat-timeline-branch = Ab hier verzweigen
 # The right click menu's items.

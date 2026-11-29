@@ -219,6 +219,7 @@ impl TimelineView {
             calls_open: timeline.calls_open(),
             flipped: timeline.toggled(),
             turns_flipped: timeline.toggled_turns(),
+            shown_changes: timeline.shown_changes(),
             branch: timeline.branch(),
             ignored: self.ignored.files(),
             resets: resets::facts(timeline, cx),

@@ -3440,3 +3440,15 @@ The user asked for "software factories": a Workspace whose agents each work in a
 - **The Linux font** comes from `kdeglobals` on KDE, `font-name` on GNOME-like desktops, else fontconfig's `sans-serif`, falling through when a family isn't installed. Inter ships as six static TTFs (about 1.6 MB). This code was never compiled on Linux: no Linux machine was reachable during the run.
 - **Long text that can't flex.** gpui-component's inputs can't ellipsize a placeholder, so a placeholder too long for its field was shortened in that language instead (the composers in fr, el, es, ja and ru, a few fields in es and el). The permission-mode list keeps the picker's height and scrolls, since an option drawn outside the popover would close it on a click.
 - **Greek keeps its Latin terms.** The second layout pass's reviewers read Harness, Fleet, Connector, Todo, Prompt and the git words in the Greek UI as untranslated. `docs/i18n/el.md` keeps them Latin on purpose, so they stay until a native reader says otherwise.
+
+## A turn's changes as chips, with Restore on their head (2026-11-29)
+
+- Asked by the user: the diff summary under a turn ran to a full-width row per file, and Restore sat apart on its own hairline line. They wanted a few files as chips with only their names, a way to show the whole list, and a quieter Restore inside the new block. A design council of Opus 5.5 and GPT-6.2-Sol proposed the layout; Codex models built the model and the app's wiring, Claude models the drawing.
+- **Chips.** At most four, as many as fit the column, then "9 more". No "+" on that chip: next to the green "+629" it would read as an addition. Chips show no +/−; the rows have it.
+- **Order.** The biggest change first (lines added and removed), then by path, so the few chips that show are the files that changed most. The rows keep that order, so showing them all only adds.
+- **Same names.** Two files with the same name each get the shortest run of parent folders that tells them apart, muted before the name, as editor tabs do. A unique name stays bare.
+- **Restore.** A quiet button with its icon at the right end of the summary's head, always visible, shown only when the turn started from a Checkpoint. It opens the same restore dialog. The Checkpoint entry kind is gone: nothing else drew it.
+- **Folding.** Every turn starts folded. Shown whole, a turn stays so while the Session's timeline is open; a Show fewer line ends the list whenever the folded row hides files, and folding from it brings the head back to where the line was.
+- **Chip widths.** The draw code measures names from the text system's per-character advances, without kerning. A name measured a little short can only drop one chip early.
+- **Languages.** The two new words, "9 more" and Restore's tooltip, are in all eleven catalogues of `ensemblr-ui`. The Checkpoint line's message left the app's catalogues with the line. The translations reuse each catalogue's word for a turn.
+- **Left out.** Marks for new, deleted or renamed files: the summary comes from the turn's Edit and Write calls, which don't say which. Grouping by folder, and a scroller inside the list.

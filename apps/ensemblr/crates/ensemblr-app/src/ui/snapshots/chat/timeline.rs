@@ -81,6 +81,8 @@ pub(super) fn scenes() -> Vec<Scene> {
         scene("timeline-prompt-clamped", clamped),
         scene("timeline-prompt-expanded", expanded),
         scene("timeline-settled", settled),
+        scene("timeline-changes", changes),
+        scene("timeline-changes-open", changes_open),
         scene("timeline-ledger-open", ledger_open),
         scene("timeline-failed-call", failed_call),
         scene("timeline-chart", chart),
@@ -505,6 +507,39 @@ fn settled(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
             &[],
             cx,
         )
+    };
+    scene(SessionState::Idle, chrome, window, cx, make, as_made)
+}
+
+/// A turn that changed 13 files: its diff summary folded to chips, with
+/// Restore on its head.
+fn changes(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    let make = |cx: &mut App| {
+        timeline(
+            fixtures::changed(),
+            Vec::new(),
+            fixtures::idle_detail(),
+            &[],
+            cx,
+        )
+    };
+    scene(SessionState::Idle, chrome, window, cx, make, as_made)
+}
+
+/// The same turn with its files shown whole.
+fn changes_open(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    let make = |cx: &mut App| {
+        let timeline = timeline(
+            fixtures::changed(),
+            Vec::new(),
+            fixtures::idle_detail(),
+            &[],
+            cx,
+        );
+        timeline.update(cx, |timeline, cx| {
+            timeline.toggle_changes(fixtures::TURN, cx);
+        });
+        timeline
     };
     scene(SessionState::Idle, chrome, window, cx, make, as_made)
 }

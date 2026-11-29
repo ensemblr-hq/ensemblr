@@ -7,8 +7,7 @@
 //! A settled turn folds by the shared rule (`ensemblr_ui::timeline::fold`):
 //! its work up to its last call becomes one line at its first row, which
 //! opens the ledger in place; its answer, its long messages, Subagents and
-//! what still needs the user stay in view; its diff summary and its
-//! Checkpoint follow the
+//! what still needs the user stay in view; its diff summary follows the
 //! answer. A line keeps the row it came from when it can, and moves down
 //! only to keep the fold's order.
 
@@ -49,7 +48,7 @@ use crate::model::workspaces::Store;
 pub(crate) enum Source {
     /// An entry: a row's own, or one of a Subagent's steps.
     Entry(TimelineSeq),
-    /// A settled turn: its work line, its diff summary, its Checkpoint.
+    /// A settled turn: its work line or its diff summary.
     Turn(u32),
     /// A prompt sent and not yet recorded.
     Pending(u64),
@@ -116,6 +115,8 @@ pub(crate) struct Facts<'a> {
     pub(crate) flipped: &'a HashSet<TimelineSeq>,
     /// The settled turns whose work line the user toggled.
     pub(crate) turns_flipped: &'a HashSet<u32>,
+    /// The settled Turns whose full diff summaries are shown.
+    pub(crate) shown_changes: &'a HashSet<u32>,
     /// The prompt a Session branch was last asked from, and where it is.
     pub(crate) branch: Option<(TimelineSeq, &'a ensemblr_ui::timeline::BranchState)>,
     /// The edited files git leaves out of the worktree, as the calls name

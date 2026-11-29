@@ -18,7 +18,8 @@ pub use self::cards::{
     WhyTone,
 };
 pub use self::changes::{
-    Changes, DiffLine, DiffSide, FileDiff, FileLines, FileTile, TileChange, TileKind,
+    Changes, ChipLabel, DiffLine, DiffSide, FileDiff, FileLines, FileTile, TileChange, TileKind,
+    chip_labels,
 };
 pub use self::tool::{
     CallInput, CallState, ChatTab, ControlIcon, ImageShown, OUTPUT_HEAD, ReadImage, RichResult,
@@ -118,8 +119,6 @@ pub enum Entry {
     Questions(Questions),
     /// What a turn made or changed.
     Changes(Changes),
-    /// Where the Harness took a checkpoint.
-    Checkpoint(Checkpoint),
     /// Something that happened to the chat itself.
     Notice(Notice),
     /// What went wrong, and what to do about it.
@@ -435,15 +434,6 @@ pub enum TaskState {
     Doing,
     /// Done: the check in ink, its text secondary.
     Done,
-}
-
-/// Where the Harness took a checkpoint.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Checkpoint {
-    /// What it says.
-    pub label: SharedString,
-    /// Whether Restore shows.
-    pub can_restore: bool,
 }
 
 /// What the Harness said about a failure or a notice, behind a "Details"

@@ -135,7 +135,7 @@ impl Part {
     }
 }
 
-/// What the rule needs to know of `entry`.
+/// What the rule needs to know of `entry`, including whether to keep it in view.
 fn part(entry: &Entry) -> Part {
     match entry {
         Entry::Answer(answer) => Part::said(&answer.markdown),
@@ -148,13 +148,10 @@ fn part(entry: &Entry) -> Part {
         Entry::Thinking(_)
         | Entry::Printed(_)
         | Entry::Tasks(_)
-        | Entry::Checkpoint(_)
         | Entry::Notice(_)
         | Entry::Loading
         | Entry::Work(_)
         | Entry::Approval(Approval::Resolved { .. }) => Part::Other,
-        // Sub-agents, Questions, a waiting approval, failures, changes and
-        // what the app draws itself stay where they came.
         _ => Part::Kept,
     }
 }

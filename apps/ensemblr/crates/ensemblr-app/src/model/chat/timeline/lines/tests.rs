@@ -134,6 +134,7 @@ pub(super) fn facts<'a>(detail: &'a SessionDetail, ignored: &'a HashSet<PathBuf>
         calls_open: false,
         flipped: &NONE.0,
         turns_flipped: &NONE.1,
+        shown_changes: &NONE.1,
         branch: None,
         ignored,
         resets: super::ResetFacts::default(),
@@ -145,6 +146,7 @@ pub(super) fn kinds(built: &Built) -> Vec<String> {
     built.lines.iter().map(kind).collect()
 }
 
+/// Returns a short description of `line` for assertions.
 fn kind(line: &Line) -> String {
     let word = match &line.entry {
         Entry::Prompt(_) => "prompt".to_owned(),
@@ -153,7 +155,6 @@ fn kind(line: &Line) -> String {
         Entry::Tool(call) => format!("tool:{}", call.verb),
         Entry::Work(work) => format!("work:{}/{}", work.calls, work.failed_calls),
         Entry::Changes(_) => "changes".to_owned(),
-        Entry::Checkpoint(_) => "checkpoint".to_owned(),
         Entry::Approval(_) => "approval".to_owned(),
         Entry::Failure(_) => "failure".to_owned(),
         Entry::Notice(_) => "notice".to_owned(),
@@ -301,8 +302,9 @@ fn a_long_answer_stays_in_view_when_the_agent_made_calls_and_spoke_again_after_i
     );
 }
 
+/// The diff summary follows the answer and owns Restore and the fold.
 #[test]
-fn an_edit_leaves_a_diff_summary_and_the_checkpoint_after_the_answer() {
+fn edits_leave_one_sorted_diff_summary_with_restore_after_the_answer() {
     let rows = [
         prompt(1, 1, true),
         call(
@@ -312,22 +314,60 @@ fn an_edit_leaves_a_diff_summary_and_the_checkpoint_after_the_answer() {
             json!({"file_path": "src/a.rs", "old_string": "a", "new_string": "b\nc"}),
             Some(false),
         ),
-        said(4, 1, "Changed it."),
+        call(
+            4,
+            1,
+            "Write",
+            json!({"file_path": "src/z.rs", "content": "1\n2\n3\n4"}),
+            Some(false),
+        ),
+        call(
+            6,
+            1,
+            "Write",
+            json!({"file_path": "src/0.rs", "content": "1\n2\n3"}),
+            Some(false),
+        ),
+        said(8, 1, "Changed them."),
     ];
-    let built = lines_of(&rows, None, &idle_detail(), &[]);
-    assert_eq!(
-        kinds(&built),
-        ["prompt", "work:1/0", "answer!", "changes", "checkpoint"]
-    );
-    let Entry::Changes(Changes::Diff(files)) = &built.lines[3].entry else {
+    let detail = idle_detail();
+    let ignored = HashSet::new();
+    let facts = facts(&detail, &ignored);
+    let built = build(&rows, &facts);
+    assert_eq!(kinds(&built), ["prompt", "work:3/0", "answer!", "changes"]);
+    let Entry::Changes(Changes::Diff {
+        files,
+        all: false,
+        restore: true,
+    }) = &built.lines[3].entry
+    else {
         unreachable!();
     };
+    let paths: Vec<&str> = files.iter().map(|file| file.path.as_ref()).collect();
+    assert_eq!(paths, ["src/z.rs", "src/0.rs", "src/a.rs"]);
     assert_eq!(
-        (files[0].path.as_ref(), files[0].added, files[0].removed),
+        (files[2].path.as_ref(), files[2].added, files[2].removed),
         ("src/a.rs", 2, 1)
     );
+    let shown_changes = HashSet::from([1]);
+    let expanded = build(
+        &rows,
+        &Facts {
+            shown_changes: &shown_changes,
+            ..facts
+        },
+    );
+    assert!(matches!(
+        expanded.lines[3].entry,
+        Entry::Changes(Changes::Diff {
+            all: true,
+            restore: true,
+            ..
+        })
+    ));
 }
 
+/// A summary omits ignored files and offers Restore only with a Checkpoint.
 #[test]
 fn a_diff_summary_leaves_out_the_files_git_ignores() {
     let write = |seq, path: &str| {
@@ -340,7 +380,7 @@ fn a_diff_summary_leaves_out_the_files_git_ignores() {
         )
     };
     let rows = [
-        prompt(1, 1, true),
+        prompt(1, 1, false),
         write(2, "src/a.rs"),
         write(4, ".context/plan.md"),
         said(6, 1, "Wrote them."),
@@ -354,7 +394,11 @@ fn a_diff_summary_leaves_out_the_files_git_ignores() {
 
     let ignored = HashSet::from([PathBuf::from(".context/plan.md")]);
     let built = build(&rows, &facts(&detail, &ignored));
-    let Some(Entry::Changes(Changes::Diff(files))) = built
+    let Some(Entry::Changes(Changes::Diff {
+        files,
+        restore: false,
+        ..
+    })) = built
         .lines
         .iter()
         .map(|line| &line.entry)

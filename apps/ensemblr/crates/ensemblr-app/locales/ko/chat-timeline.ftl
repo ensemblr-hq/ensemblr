@@ -30,9 +30,6 @@ chat-timeline-subagent-at-work = 하위 에이전트 작업 중
 # The working row, when nothing says more.
 chat-timeline-working = 작업 중
 
-# A settled turn's Checkpoint, under what it changed.
-chat-timeline-checkpoint = 이 턴 이전의 체크포인트
-
 # A prompt's menu item and button.
 chat-timeline-branch = 여기서 분기
 

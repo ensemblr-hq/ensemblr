@@ -36,7 +36,7 @@ pub(crate) use failure_rows::{
 mod settled;
 mod subagents;
 
-pub(crate) use self::settled::{TEST_RUN, TURN, charted, failed_last, settled};
+pub(crate) use self::settled::{TEST_RUN, TURN, changed, charted, failed_last, settled};
 pub(crate) use self::subagents::{OPEN_SUBAGENT, subagents};
 use self::subagents::{launch, subagent};
 

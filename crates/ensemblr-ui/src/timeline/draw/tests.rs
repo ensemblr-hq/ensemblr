@@ -14,6 +14,8 @@ use crate::timeline::actions::Actions;
 use crate::timeline::model::*;
 use crate::timeline::preset::Preset;
 
+mod changes;
+
 /// The lines of `lines`, as rows of one column.
 struct Rows {
     column: Column,
@@ -135,13 +137,6 @@ fn every_kind() -> Vec<Line> {
             }),
         ),
         line(
-            "c",
-            Entry::Checkpoint(Checkpoint {
-                label: "Checkpoint".into(),
-                can_restore: true,
-            }),
-        ),
-        line(
             "f",
             Entry::Failure(Failure {
                 title: "Rate limited".into(),
@@ -154,11 +149,15 @@ fn every_kind() -> Vec<Line> {
         ),
         line(
             "d",
-            Entry::Changes(Changes::Diff(vec![FileDiff {
-                path: "src/lib.rs".into(),
-                added: 12,
-                removed: 3,
-            }])),
+            Entry::Changes(Changes::Diff {
+                files: vec![FileDiff {
+                    path: "src/lib.rs".into(),
+                    added: 12,
+                    removed: 3,
+                }],
+                all: false,
+                restore: true,
+            }),
         ),
         line("o", Entry::Loading),
         line(

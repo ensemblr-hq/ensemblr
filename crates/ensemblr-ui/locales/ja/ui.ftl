@@ -48,6 +48,9 @@ ui-timeline-show-all-files = { $count ->
    *[other] { $count }個のファイルをすべて表示
 }
 
+# The chip that ends a folded diff summary's row, for the files left out: "9 more". No "+", which would read as an added-lines count. Keep it short.
+ui-timeline-more-files = 他{ $count }件
+
 # The control under a file grid shown whole, which folds it again. Keep it short.
 ui-timeline-show-fewer = 一部のみ表示
 
@@ -127,6 +130,9 @@ ui-timeline-more-copy = ほかのコピー方法
 
 # A checkpoint's action, which restores the chat to it. Keep it short.
 ui-timeline-restore = 復元
+
+# The tooltip of Restore on a diff summary's head: what the press does to the files.
+ui-timeline-restore-tip = ファイルをこのターン前の状態に戻す
 
 # A branchable prompt's action. Keep it short.
 ui-timeline-branch = ここから分岐

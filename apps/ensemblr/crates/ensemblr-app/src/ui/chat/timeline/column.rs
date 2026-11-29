@@ -13,8 +13,10 @@ use ensemblr_core::attachment::AttachmentKind;
 use ensemblr_core::review::DiffSource;
 use ensemblr_core::timeline::{EntryKind, TimelineSeq};
 use ensemblr_ui::probe::Probe as _;
-use ensemblr_ui::timeline::actions::{FilePlace, OnChoice, OnFile, OnLine, WrapFile};
-use ensemblr_ui::timeline::{Actions, Column, FileAction, Id, Preset};
+use ensemblr_ui::timeline::actions::{
+    FilePlace, FilesPress, OnChoice, OnFile, OnFiles, OnLine, WrapFile,
+};
+use ensemblr_ui::timeline::{Actions, Changes, Column, Entry, FileAction, Id, Preset, fold_lift};
 use gpui::{
     AnyElement, App, ClipboardItem, InteractiveElement as _, IntoElement as _, ParentElement as _,
     SharedString, StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, div,
@@ -57,6 +59,7 @@ pub(super) fn column(
         recover: Some(recover(timeline, view)),
         act: Some(open_connectors(view)),
         file: Some(file(timeline)),
+        files: Some(toggle_changes(timeline, view)),
         text: Some(text::drawing(timeline.clone())),
         slot: Some(text::slot(timeline.clone())),
         wrap_file: Some(wrap_file(timeline)),
@@ -115,6 +118,48 @@ fn toggle(timeline: &gpui::Entity<SessionTimeline>, id: &Id, _: &mut Window, cx:
         }
         _ => {}
     }
+}
+
+/// Returns the handler for a Turn's diff summary in `timeline`. When the
+/// user folds it from the end without following, `view` supplies the file
+/// count so the list scrolls up and the head lands under the pointer.
+fn toggle_changes(
+    timeline: &WeakEntity<SessionTimeline>,
+    view: &WeakEntity<TimelineView>,
+) -> OnFiles {
+    let (timeline, view) = (timeline.clone(), view.clone());
+    Rc::new(move |id, press, _, cx| {
+        let (Some(timeline), Some(Source::Turn(turn))) = (timeline.upgrade(), Source::of(id))
+        else {
+            return;
+        };
+        let state = timeline.read(cx);
+        let lift = if press == FilesPress::End
+            && !state.following()
+            && state.shown_changes().contains(&turn)
+        {
+            view.upgrade().and_then(|view| {
+                view.read(cx)
+                    .built
+                    .lines
+                    .iter()
+                    .find_map(|line| match &line.entry {
+                        Entry::Changes(Changes::Diff { files, .. }) if line.id == *id => {
+                            Some(fold_lift(files.len()))
+                        }
+                        _ => None,
+                    })
+            })
+        } else {
+            None
+        };
+        timeline.update(cx, |timeline, cx| {
+            if let Some(lift) = lift {
+                timeline.list().scroll_by(-lift);
+            }
+            timeline.toggle_changes(turn, cx);
+        });
+    })
 }
 
 /// Copies an answer, as its Markdown or as plain text.

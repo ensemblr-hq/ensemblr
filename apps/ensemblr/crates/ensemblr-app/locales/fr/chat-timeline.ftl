@@ -30,9 +30,6 @@ chat-timeline-subagent-at-work = Un sous-agent travaille
 # The working row, when nothing says more.
 chat-timeline-working = Travail en cours
 
-# A settled turn's Checkpoint, under what it changed.
-chat-timeline-checkpoint = Point de contrôle avant ce tour
-
 # A prompt's menu item and button.
 chat-timeline-branch = Créer une branche à partir d'ici
 

@@ -86,6 +86,87 @@ pub(crate) fn settled() -> Vec<Row> {
     ]
 }
 
+/// The 13 files of [`changed`], each with the lines the turn added and
+/// removed. Two are named `notices.rs` and one sits at the repository's root.
+const CHANGED: [(&str, usize, usize); 13] = [
+    (
+        "apps/ensemblr/crates/ensemblr-daemon/src/session/normalize/notices.rs",
+        185,
+        29,
+    ),
+    ("crates/ensemblr-ui/src/timeline/draw/changes.rs", 160, 40),
+    (
+        "apps/ensemblr/crates/ensemblr-daemon/tests/notices.rs",
+        120,
+        0,
+    ),
+    (
+        "apps/ensemblr/crates/ensemblr-daemon/src/session/mod.rs",
+        111,
+        33,
+    ),
+    ("crates/ensemblr-ui/src/timeline/draw/tiles.rs", 48, 20),
+    (
+        "apps/ensemblr/crates/ensemblr-app/src/model/chat/timeline/lines/turns.rs",
+        40,
+        16,
+    ),
+    ("crates/ensemblr-ui/src/timeline/model/changes.rs", 36, 12),
+    (
+        "apps/ensemblr/crates/ensemblr-app/src/ui/chat/timeline/column.rs",
+        22,
+        8,
+    ),
+    ("crates/ensemblr-ui/src/timeline/draw/tests.rs", 18, 4),
+    (
+        "apps/ensemblr/crates/ensemblr-app/src/state/chat/timeline.rs",
+        12,
+        2,
+    ),
+    ("crates/ensemblr-ui/src/timeline/words.rs", 8, 1),
+    (
+        "apps/ensemblr/crates/ensemblr-app/src/strings/chat/timeline.rs",
+        2,
+        3,
+    ),
+    ("Cargo.toml", 2, 1),
+];
+
+/// `count` numbered lines for an edit's old or new text.
+fn lines(count: usize, tag: &str) -> String {
+    (0..count)
+        .map(|n| format!("{tag} {n}"))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// A settled turn that edited 13 files, two named `notices.rs` and one at
+/// the root, from a prompt that has a Checkpoint: its diff summary folds to
+/// chips with Restore on its head.
+pub(crate) fn changed() -> Vec<Row> {
+    let mut rows = vec![settled().remove(0)];
+    for (n, (path, added, removed)) in (0u64..).zip(CHANGED) {
+        let input = if removed == 0 {
+            json!({"file_path": path, "content": lines(added, "new")})
+        } else {
+            json!({"file_path": path, "old_string": lines(removed, "old"), "new_string": lines(added, "new")})
+        };
+        let tool = if removed == 0 { "Write" } else { "Edit" };
+        rows.push(timed_call(
+            (3 + 2 * n, TURN),
+            tool,
+            input,
+            (110, "The file has been updated.", false),
+        ));
+    }
+    rows.push(text(
+        40,
+        TURN,
+        "The diff summary now folds to chips, with Restore on its head.",
+    ));
+    rows
+}
+
 /// A settled turn whose last call failed with nothing said after it.
 pub(crate) fn failed_last() -> Vec<Row> {
     vec![
