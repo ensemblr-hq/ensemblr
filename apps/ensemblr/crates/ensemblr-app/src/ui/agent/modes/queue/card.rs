@@ -29,8 +29,8 @@ use std::rc::Rc;
 
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, App, AvailableSpace, Bounds, Edges, Entity, Hsla, InteractiveElement as _,
-    IntoElement, ParentElement as _, Pixels, Point, SharedString, Size,
+    AnyElement, App, AvailableSpace, Bounds, Edges, Entity, FontWeight, Hsla,
+    InteractiveElement as _, IntoElement, ParentElement as _, Pixels, Point, SharedString, Size,
     StatefulInteractiveElement as _, Styled as _, canvas, div, point, px, relative, size,
 };
 use gpui_component::{ActiveTheme as _, h_flex, v_flex};
@@ -56,6 +56,9 @@ const BAR: f32 = space::TIGHT;
 
 /// The size of the dot that tells how the last run ended, in px.
 const DOT: f32 = space::INLINE - 2.;
+
+/// The lines a Workspace's name takes before the card cuts it.
+const VALUE_LINES: usize = 2;
 
 /// How wide the quiet bars are that stand in for facts on their way, in px.
 const WAITING_LAST: f32 = 168.;
@@ -83,6 +86,12 @@ enum Value {
     Text(String),
     /// Text on one line, cut with an ellipsis: a Session's title.
     Line(String),
+    /// Text on at most [`VALUE_LINES`] lines, cut with an ellipsis: a
+    /// Workspace's name.
+    Clamped(String),
+    /// Text in the muted ink: what says nothing about the job, only that
+    /// there is nothing to say.
+    Quiet(String),
     /// A bar of this width in place of a value that is on its way.
     Waiting(f32),
     /// How a run ended, with a dot saying so.
@@ -150,8 +159,12 @@ fn who_and_when(card: &Card) -> Vec<Fact> {
 
 /// The job's Workspace, where it runs and its log, those it has.
 fn where_it_runs(card: &Card) -> Vec<Fact> {
-    let place = (!card.place.is_empty())
-        .then(|| Fact::new(words::CARD_WORKSPACE.get(), Value::Line(card.place.clone())));
+    let place = (!card.place.is_empty()).then(|| {
+        Fact::new(
+            words::CARD_WORKSPACE.get(),
+            Value::Clamped(card.place.clone()),
+        )
+    });
     let runs_in = words::runs_in(card.worktree.as_deref(), card.folder.as_deref())
         .map(|text| Fact::new(words::CARD_RUNS_IN.get(), Value::Text(text)));
     let log = card
@@ -170,7 +183,7 @@ fn history(card: &Card) -> Vec<Fact> {
             tone: tone_of(run.outcome),
         },
         (None, true) => Value::Waiting(WAITING_LAST),
-        (None, false) if card.first_run => Value::Text(words::CARD_NO_HISTORY.get().to_owned()),
+        (None, false) if card.first_run => Value::Quiet(words::CARD_NO_HISTORY.get().to_owned()),
         (None, false) => return Vec::new(),
     };
     vec![Fact::new(words::CARD_LAST_RUN.get(), value)]
@@ -216,8 +229,8 @@ struct Status {
     bar: Bar,
 }
 
-/// The status of `card`: a queued job's place in line and how long it has
-/// waited; a running job's time against the typical one, with a bar when
+/// The status of `card`: a queued job's place in line, how long it has
+/// waited and, where its command has one, its typical duration; a running job's time against the typical one, with a bar when
 /// there is one to measure against, or room for it while it is on its way.
 fn status(card: &Card) -> Status {
     match card.timing {
@@ -225,7 +238,13 @@ fn status(card: &Card) -> Status {
             position,
             waiting_ms,
         } => Status {
-            text: words::status_queued(position, &words::span(waiting_ms)),
+            text: words::status_queued(
+                position,
+                &words::span(waiting_ms),
+                card.typical
+                    .map(|typical| words::span(typical.typical_ms))
+                    .as_deref(),
+            ),
             over: false,
             bar: Bar::Absent,
         },
@@ -245,7 +264,7 @@ fn status(card: &Card) -> Status {
                     }
                 }
                 None => Status {
-                    text: elapsed,
+                    text: words::status_running_alone(&elapsed),
                     over: false,
                     bar: if card.room.history {
                         Bar::Reserved
@@ -278,19 +297,32 @@ fn status_view(status: Status, cx: &App) -> gpui::Div {
             .rounded_full()
             .bg(theme.foreground.opacity(FAINT))
     };
+    let placeholder = || {
+        div()
+            .h(px(BAR))
+            .w(px(WAITING_LAST))
+            .rounded_full()
+            .bg(theme.foreground.opacity(FAINT))
+    };
     v_flex()
         .gap(px(space::TIGHT))
-        .child(div().text_color(ink).child(status.text))
-        .when(status.bar == Bar::Reserved, |column| column.child(track()))
+        .child(
+            div()
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(ink)
+                .child(status.text),
+        )
+        .when(status.bar == Bar::Reserved, |column| {
+            column.child(placeholder())
+        })
         .when_some(
             match status.bar {
                 Bar::Progress(share) => Some(share),
                 Bar::Absent | Bar::Reserved => None,
             },
             |column, share| {
-                column.child(
-                    track().child(div().h_full().w(relative(share)).rounded_full().bg(fill)),
-                )
+                column
+                    .child(track().child(div().h_full().w(relative(share)).rounded_full().bg(fill)))
             },
         )
 }
@@ -313,6 +345,15 @@ fn value_view(value: Value, cx: &App) -> AnyElement {
         Value::Line(text) => div()
             .truncate()
             .child(SharedString::from(text))
+            .into_any_element(),
+        Value::Clamped(text) => div()
+            .line_clamp(VALUE_LINES)
+            .text_ellipsis()
+            .child(SharedString::from(text))
+            .into_any_element(),
+        Value::Quiet(text) => div()
+            .text_color(theme.muted_foreground)
+            .child(text)
             .into_any_element(),
         Value::Waiting(width) => div()
             .h(px(SMALL.line))
@@ -364,6 +405,7 @@ fn body(card: &Card, width: Pixels, cx: &App) -> impl IntoElement + use<> {
         command_chip_clamped(
             "compute-job-card-command",
             card.command.clone(),
+            card.command_line.clone(),
             COMMAND_LINES,
             cx,
         )
@@ -485,14 +527,16 @@ fn width_in(viewport: Size<Pixels>, clear: Edges<Pixels>) -> Pixels {
 /// An invisible element over the whole row (which is `relative`) that draws
 /// `card` over everything, placed by the row's bounds in this frame and by
 /// the panel's top edge, which `panel_top` holds, with `head` between that
-/// edge and the first row. The canvas writes nothing: it lays the card out to
-/// learn its height, then hands it to the window to draw last.
+/// edge and the first row. It lays the card out to learn its height, then
+/// hands it to the window to draw last, and tells `job_card` that the card
+/// was drawn and whether it is bridged, which writes no notification.
 pub(super) fn anchor(
     card: Card,
     job_card: Entity<JobCard>,
     panel_top: Rc<Cell<Option<Pixels>>>,
     head: Pixels,
 ) -> impl IntoElement + use<> {
+    let drawn = job_card.clone();
     canvas(
         move |row, window, cx| {
             let viewport = window.viewport_size();
@@ -513,9 +557,11 @@ pub(super) fn anchor(
             let top = panel_top.get();
             let spot = place(row, top, inner, viewport, clear);
             let at = spot.at - point(halo, halo);
+            if job_card.read(cx).bridged() != spot.bridged {
+                job_card.update(cx, |card, _| card.set_bridged(spot.bridged));
+            }
             if spot.bridged {
-                let mut bridged =
-                    floating(&card, width, head, &job_card, cx).into_any_element();
+                let mut bridged = floating(&card, width, head, &job_card, cx).into_any_element();
                 bridged.layout_as_root(
                     size(
                         AvailableSpace::Definite(width + px(2. * BESIDE_GAP)),
@@ -529,7 +575,7 @@ pub(super) fn anchor(
                 window.defer_draw(element, at, PRIORITY, None);
             }
         },
-        |_, (), _, _| {},
+        move |_, (), _, cx| drawn.update(cx, |card, _| card.mark_drawn()),
     )
     .absolute()
     .size_full()

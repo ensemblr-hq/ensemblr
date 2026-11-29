@@ -52,6 +52,9 @@ pub(crate) struct Hover {
     card: bool,
     /// The card that is open.
     open: Option<Target>,
+    /// Whether the open card sits over the panel, joined to its row by a
+    /// corridor of rows the pointer must cross.
+    bridged: bool,
 }
 
 /// What a card does after the pointer moved.
@@ -103,6 +106,24 @@ impl Hover {
     /// Records that the card of `open` is showing, or that none is.
     pub(crate) fn set_open(&mut self, open: Option<Target>) {
         self.open = open;
+        self.bridged = false;
+    }
+
+    /// Says whether the open card is bridged to its row over the panel's
+    /// rows, so the pointer crossing them on its way up doesn't move it.
+    pub(crate) fn set_bridged(&mut self, bridged: bool) {
+        self.bridged = bridged;
+    }
+
+    /// Whether the open card is bridged.
+    pub(crate) const fn bridged(&self) -> bool {
+        self.bridged
+    }
+
+    /// Forgets where the pointer is and every card: nothing that could
+    /// tell it has left is drawn any more.
+    pub(crate) fn reset(&mut self) {
+        *self = Self::default();
     }
 
     /// Forgets every job that `keep` refuses: the pointer can't be on a row
@@ -118,6 +139,7 @@ impl Hover {
         let gone = self.open.is_some_and(|target| !keep(target.job));
         if gone {
             self.open = None;
+            self.bridged = false;
             self.card = false;
         }
         gone
@@ -125,7 +147,9 @@ impl Hover {
 
     /// What the card does now. On the card, it stays. On a row, it opens
     /// after the pointer rested, or at once when another card is open (the
-    /// pointer is going down the list); on an action of the open card's row
+    /// pointer is going down the list), unless that card is bridged: then
+    /// the rows between it and the panel's top are its corridor, and the
+    /// pointer must rest on one as long as for a first card; on an action of the open card's row
     /// it closes after the action's own tip would show, so the tip stands
     /// alone; off both, it closes after a short grace.
     pub(crate) fn step(&self) -> Step {
@@ -141,6 +165,7 @@ impl Hover {
                 }
             }
             (Some(row), Some(open)) if open == row => Step::Keep,
+            (Some(row), Some(_)) if self.bridged => Step::OpenAfter(row, OPEN_DELAY),
             (Some(row), Some(_)) => Step::OpenNow(row),
             (Some(row), None) => Step::OpenAfter(row, OPEN_DELAY),
             (None, Some(_)) => Step::CloseAfter(CLOSE_GRACE),
@@ -311,8 +336,10 @@ pub(crate) struct Room {
 pub(crate) struct Card {
     /// The job.
     pub(crate) target: Target,
-    /// The command line, whole.
+    /// The command line, whole and trimmed, as the card shows it.
     pub(crate) command: String,
+    /// The command line exactly as queued, which Copy puts on the clipboard.
+    pub(crate) command_line: String,
     /// Who queued it.
     pub(crate) queued_by: QueuedBy,
     /// When it was queued, in milliseconds since the Unix epoch.
@@ -380,6 +407,7 @@ impl Card {
                 workspace: row.workspace,
             },
             command: row.command.clone(),
+            command_line: row.command_line.clone(),
             queued_by: row.queued_by.clone(),
             queued_at: row.queued_at,
             timing,

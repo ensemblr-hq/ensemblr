@@ -7,7 +7,7 @@ use gpui::{Entity, TestAppContext};
 
 use super::{CardEvent, JobCard};
 use crate::model::agent::job_card::{
-    CLOSE_GRACE, Detail, Fetch, History, OPEN_DELAY, PENDING_FOR, Target,
+    CLOSE_GRACE, Detail, Fetch, History, OPEN_DELAY, PENDING_FOR, POLL, Target,
 };
 use crate::model::workspaces::testing::workspace_id;
 
@@ -53,6 +53,19 @@ fn pass(cx: &mut TestAppContext, by: Duration) {
     cx.run_until_parked();
 }
 
+/// Lets `by` pass in steps of half a [`POLL`], the open card drawn at each,
+/// as a visible card is by its panel's clock.
+fn pass_drawn(card: &Entity<JobCard>, cx: &mut TestAppContext, by: Duration) {
+    let step = POLL / 2;
+    let mut left = by;
+    while !left.is_zero() {
+        let now = step.min(left);
+        card.update(cx, |card, _| card.mark_drawn());
+        pass(cx, now);
+        left -= now;
+    }
+}
+
 /// The open card's job, if any.
 fn open(card: &Entity<JobCard>, cx: &mut TestAppContext) -> Option<Target> {
     card.read_with(cx, |card, _| card.open())
@@ -69,6 +82,40 @@ fn a_card_opens_when_the_pointer_has_rested_on_a_row(cx: &mut TestAppContext) {
     pass(cx, NUDGE * 2);
     assert_eq!(open(&card, cx), Some(target(1)));
     assert_eq!(*events.borrow(), [CardEvent::Opened(target(1))]);
+}
+
+#[gpui::test]
+fn an_open_card_that_is_no_longer_drawn_closes_and_forgets_the_pointer(cx: &mut TestAppContext) {
+    let (card, events) = card_with_events(cx);
+    card.update(cx, |card, cx| card.row_hover(target(1), true, cx));
+    pass(cx, OPEN_DELAY + NUDGE);
+    assert_eq!(open(&card, cx), Some(target(1)));
+
+    pass(cx, POLL * 3);
+
+    assert_eq!(open(&card, cx), None);
+    assert_eq!(
+        *events.borrow(),
+        [CardEvent::Opened(target(1)), CardEvent::Closed(target(1))]
+    );
+    card.update(cx, |card, cx| card.card_hover(false, cx));
+    pass(cx, OPEN_DELAY + NUDGE);
+    assert_eq!(
+        open(&card, cx),
+        None,
+        "the old row is forgotten, not reopened"
+    );
+}
+
+#[gpui::test]
+fn an_open_card_that_keeps_being_drawn_stays_open(cx: &mut TestAppContext) {
+    let (card, _) = card_with_events(cx);
+    card.update(cx, |card, cx| card.row_hover(target(1), true, cx));
+    pass(cx, OPEN_DELAY + NUDGE);
+
+    pass_drawn(&card, cx, POLL * 6);
+
+    assert_eq!(open(&card, cx), Some(target(1)));
 }
 
 #[gpui::test]
@@ -212,7 +259,7 @@ fn a_card_stops_holding_room_when_no_detail_comes(cx: &mut TestAppContext) {
         Fetch::Pending
     );
 
-    pass(cx, PENDING_FOR + NUDGE);
+    pass_drawn(&card, cx, PENDING_FOR + NUDGE);
 
     assert_eq!(
         card.read_with(cx, |card, _| card.fetch().clone()),

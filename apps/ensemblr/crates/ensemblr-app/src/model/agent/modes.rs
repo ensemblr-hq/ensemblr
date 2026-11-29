@@ -131,6 +131,9 @@ pub(crate) struct QueueRow {
     /// The command line it runs, without the whitespace around it; what the
     /// row's card shows whole.
     pub(crate) command: String,
+    /// The command line exactly as it was queued: what Copy puts on the
+    /// clipboard.
+    pub(crate) command_line: String,
     /// Its Workspace's name, or nothing when the store doesn't know it;
     /// with the Machine's after it where the app has several.
     pub(crate) place: String,
@@ -170,6 +173,7 @@ pub(crate) fn rows(jobs: &[JobView], store: &Store) -> Vec<QueueRow> {
                 workspace: job.workspace,
                 label: job.label.clone(),
                 command: job.command.trim().to_owned(),
+                command_line: job.command.clone(),
                 place: store
                     .workspaces
                     .get(&job.workspace)
@@ -259,6 +263,7 @@ mod tests {
 
         assert_eq!(shown.len(), 1);
         assert_eq!(shown[0].command, command);
+        assert_eq!(shown[0].command_line, format!("\n  {command}  \n"));
     }
 
     #[test]

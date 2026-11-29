@@ -11,9 +11,7 @@
 //! with what the row knows.
 
 use ensemblr_core::queue::JobId;
-use gpui::{
-    App, Context, Entity, EventEmitter, Subscription, Task, WeakEntity,
-};
+use gpui::{App, Context, Entity, EventEmitter, Subscription, Task, WeakEntity};
 
 use crate::model::agent::job_card::{Detail, Fetch, Hover, PENDING_FOR, POLL, Step, Target};
 use crate::state::app::AppState;
@@ -47,6 +45,8 @@ pub(crate) struct JobCard {
     timer: Option<Task<()>>,
     waiting: Option<Task<()>>,
     polling: Option<Task<()>>,
+    watch: Option<Task<()>>,
+    drawn: bool,
     subscription: Option<Subscription>,
 }
 
@@ -166,6 +166,24 @@ impl JobCard {
         }
     }
 
+    /// The card's draw says it is on screen: the open card, with its
+    /// pending hover, stays another [`POLL`]. Writes no notification, so
+    /// drawing never asks for another frame.
+    pub(crate) fn mark_drawn(&mut self) {
+        self.drawn = true;
+    }
+
+    /// The card's draw says whether it sits bridged over the panel's header,
+    /// so its corridor of rows keeps it open. Writes no notification.
+    pub(crate) fn set_bridged(&mut self, bridged: bool) {
+        self.hover.set_bridged(bridged);
+    }
+
+    /// Whether the open card is bridged to its row.
+    pub(crate) const fn bridged(&self) -> bool {
+        self.hover.bridged()
+    }
+
     /// The pointer entered or left the row of `target`.
     pub(crate) fn row_hover(&mut self, target: Target, on: bool, cx: &mut Context<'_, Self>) {
         self.hover.row(target, on);
@@ -233,6 +251,39 @@ impl JobCard {
         }
     }
 
+    /// Watches the open card: each [`POLL`] it checks that the card was
+    /// drawn since the last check, and when it wasn't (the sidebar hid, an
+    /// overlay covers the window, the row scrolled out of the list) closes
+    /// it and forgets the pointer, which can no longer tell that it left.
+    fn watch(cx: &mut Context<'_, Self>) -> Task<()> {
+        cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor().timer(POLL).await;
+                let kept = this.update(cx, |card, cx| {
+                    if card.hover.open().is_none() {
+                        return false;
+                    }
+                    if std::mem::take(&mut card.drawn) {
+                        return true;
+                    }
+                    card.dismiss(cx);
+                    false
+                });
+                if !matches!(kept, Ok(true)) {
+                    break;
+                }
+            }
+        })
+    }
+
+    /// Closes the open card and forgets every hover, timers included.
+    fn dismiss(&mut self, cx: &mut Context<'_, Self>) {
+        let was = self.hover.open();
+        self.hover.reset();
+        self.timer = None;
+        self.closed(was, cx);
+    }
+
     /// Opens the card of `target`, closing the one that is open.
     fn show(&mut self, target: Target, cx: &mut Context<'_, Self>) {
         let was = self.hover.open();
@@ -241,6 +292,8 @@ impl JobCard {
         }
         self.closed(was, cx);
         self.hover.set_open(Some(target));
+        self.drawn = true;
+        self.watch = Some(Self::watch(cx));
         self.fetch = Fetch::Pending;
         self.waiting = Some(Self::later(PENDING_FOR, Fire::GiveUp(target), cx));
         cx.emit(CardEvent::Opened(target));
@@ -261,6 +314,7 @@ impl JobCard {
         };
         self.fetch = Fetch::Pending;
         self.waiting = None;
+        self.watch = None;
         cx.emit(CardEvent::Closed(was));
         cx.notify();
     }
@@ -275,6 +329,8 @@ impl Default for JobCard {
             timer: None,
             waiting: None,
             polling: None,
+            watch: None,
+            drawn: false,
             subscription: None,
         }
     }
