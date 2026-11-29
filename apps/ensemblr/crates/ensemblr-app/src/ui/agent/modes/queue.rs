@@ -12,14 +12,15 @@ mod card;
 
 use ensemblr_ui::probe::Probe as _;
 use ensemblr_ui::type_ramp::TypeRamp as _;
+use std::cell::Cell;
 use std::rc::Rc;
 use std::time::Duration;
 
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    App, Context, Entity, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _,
+    App, Context, Entity, FontWeight, Pixels, InteractiveElement as _, IntoElement, ParentElement as _,
     Render, ScrollStrategy, SharedString, StatefulInteractiveElement as _, Styled as _,
-    Subscription, Task, UniformListScrollHandle, Window, div, px, uniform_list,
+    Subscription, Task, UniformListScrollHandle, Window, canvas, div, px, uniform_list,
 };
 use gpui_component::{ActiveTheme as _, h_flex, v_flex};
 
@@ -51,6 +52,10 @@ const ITEM: f32 = ROW + ROW_GAP;
 
 /// The header's height, a nav row's.
 const HEADER: f32 = 28.;
+
+/// How far the first row is under the panel's top edge: the solid edge, the
+/// padding and the header. The card's bridge over them keeps it open.
+const HEAD: f32 = 1. + 4. + HEADER;
 
 /// An action's slot, so every row's actions and figures share one edge.
 const SLOT: f32 = 22.;
@@ -144,7 +149,7 @@ impl QueuePanel {
             clippy::cast_sign_loss,
             reason = "a scroll offset in px turned into the index of the first row in view"
         )]
-        let first = (top.max(gpui::Pixels::ZERO) / px(ITEM)).floor() as usize;
+        let first = (top.max(Pixels::ZERO) / px(ITEM)).floor() as usize;
         let shown: Vec<_> = self
             .rows
             .iter()
@@ -187,7 +192,9 @@ impl Render for QueuePanel {
         });
         let count = self.rows.len();
         let (rows, app) = (Rc::clone(&self.rows), self.app.clone());
+        let top = Rc::new(Cell::new(None));
         let hover = Hover {
+            panel_top: Rc::clone(&top),
             handle: self.card.clone(),
             open: self.card.read(cx).open(),
             fetch: self.card.read(cx).fetch().clone(),
@@ -196,37 +203,20 @@ impl Render for QueuePanel {
         v_flex()
             .id("compute-queue")
             .debug_selector(|| "compute-queue".to_owned())
+            .relative()
             .flex_none()
             .border_t_1()
             .border_color(theme.sidebar_border)
             .pt_1()
             .px_2()
             .child(
-                h_flex()
-                    .h(px(HEADER))
-                    .px_2()
-                    .gap_2()
-                    .text_small()
-                    .font_weight(FontWeight::MEDIUM)
-                    .text_color(theme.muted_foreground)
-                    .child(div().flex_1().min_w_0().truncate().child(words::QUEUE))
-                    .child(
-                        tabular(div())
-                            .id("compute-queue-count")
-                            .flex_none()
-                            .h(px(20.))
-                            .min_w(px(20.))
-                            .px_2()
-                            .rounded_full()
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .bg(theme.foreground.opacity(0.06))
-                            .text_color(theme.sidebar_foreground)
-                            .aria_label(words::jobs(count))
-                            .child(count.to_string()),
-                    ),
+                canvas(move |bounds, _, _| top.set(Some(bounds.top())), |_, (), _, _| {})
+                    .absolute()
+                    .top_0()
+                    .left_0()
+                    .size_full(),
             )
+            .child(header(count, cx))
             .child(
                 div()
                     .relative()
@@ -260,8 +250,40 @@ impl Render for QueuePanel {
     }
 }
 
+/// The panel's header: its name and the count of jobs in a badge.
+fn header(count: usize, cx: &App) -> impl IntoElement + use<> {
+    let theme = cx.theme();
+    h_flex()
+        .h(px(HEADER))
+        .px_2()
+        .gap_2()
+        .text_small()
+        .font_weight(FontWeight::MEDIUM)
+        .text_color(theme.muted_foreground)
+        .child(div().flex_1().min_w_0().truncate().child(words::QUEUE))
+        .child(
+            tabular(div())
+                .id("compute-queue-count")
+                .flex_none()
+                .h(px(20.))
+                .min_w(px(20.))
+                .px_2()
+                .rounded_full()
+                .flex()
+                .items_center()
+                .justify_center()
+                .bg(theme.foreground.opacity(0.06))
+                .text_color(theme.sidebar_foreground)
+                .aria_label(words::jobs(count))
+                .child(count.to_string()),
+        )
+}
+
 /// What a row needs to open its card and show it.
 struct Hover {
+    /// The window y of the panel's top edge, written by a canvas in the
+    /// frame; `None` before the first one.
+    panel_top: Rc<Cell<Option<Pixels>>>,
     /// The card's state, told where the pointer is.
     handle: Entity<JobCard>,
     /// The card that is open.
@@ -299,6 +321,7 @@ fn job_row(
         ),
     };
     let group = SharedString::from(format!("compute-job-{key}"));
+    let state_group = group.clone();
     let fill = ensemblr_ui::nav_row::hover_bg(cx);
     let target = Target {
         job: row.id,
@@ -306,6 +329,8 @@ fn job_row(
     };
     let actions = actions(row, index, key, fill, app, hover);
     let opened = (hover.open == Some(target)).then(|| Card::of(row, &hover.fetch, now));
+    let held = opened.is_some();
+    let panel_top = Rc::clone(&hover.panel_top);
     let handle = hover.handle.clone();
     let tell = hover.handle.clone();
     h_flex()
@@ -318,12 +343,18 @@ fn job_row(
         .px_2()
         .gap_2()
         .rounded_md()
+        .when(held, |row| row.bg(fill))
         .hover(move |row| row.bg(fill))
         .on_hover(move |on, _, cx| {
             tell.update(cx, |card, cx| card.row_hover(target, *on, cx));
         })
         .when_some(opened, |row, card| {
-            row.child(card::anchor(card, handle.clone()))
+            row.child(card::anchor(
+                card,
+                handle.clone(),
+                Rc::clone(&panel_top),
+                px(HEAD),
+            ))
         })
         .child(
             v_flex()
@@ -348,7 +379,14 @@ fn job_row(
                         .text_small()
                         .text_color(theme.muted_foreground)
                         .child(div().flex_1().min_w_0().truncate().child(row.place.clone()))
-                        .child(tabular(div()).flex_none().text_color(ink).child(state)),
+                        .child(
+                            tabular(div())
+                                .flex_none()
+                                .text_color(ink)
+                                .when(held, |state| state.opacity(0.))
+                                .group_hover(state_group, |state| state.opacity(0.))
+                                .child(state),
+                        ),
                 ),
         )
         .child(
@@ -359,11 +397,10 @@ fn job_row(
                 .right_0()
                 .flex()
                 .items_center()
-                .child(crate::ui::reveal::Reveal::new(
-                    ("compute-job-actions", key),
-                    group,
-                    actions,
-                )),
+                .child(
+                    crate::ui::reveal::Reveal::new(("compute-job-actions", key), group, actions)
+                        .held(held),
+                ),
         )
 }
 

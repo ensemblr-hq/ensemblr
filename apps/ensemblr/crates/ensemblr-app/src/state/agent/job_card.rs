@@ -12,7 +12,7 @@
 
 use ensemblr_core::queue::JobId;
 use gpui::{
-    App, AppContext as _, Context, Entity, EventEmitter, Global, Subscription, Task, WeakEntity,
+    App, Context, Entity, EventEmitter, Subscription, Task, WeakEntity,
 };
 
 use crate::model::agent::job_card::{Detail, Fetch, Hover, PENDING_FOR, POLL, Step, Target};
@@ -52,20 +52,10 @@ pub(crate) struct JobCard {
 
 impl EventEmitter<CardEvent> for JobCard {}
 
-/// The app's one [`JobCard`].
-struct Shared(Entity<JobCard>);
-
-impl Global for Shared {}
-
 impl JobCard {
     /// The app's job card, made the first time it is asked for.
     pub(crate) fn of(cx: &mut App) -> Entity<Self> {
-        if let Some(Shared(card)) = cx.try_global::<Shared>() {
-            return card.clone();
-        }
-        let card = cx.new(|_| Self::default());
-        cx.set_global(Shared(card.clone()));
-        card
+        crate::state::shared::of(cx, Self::default)
     }
 
     /// Returns the shared card in `cx` and attaches its one detail subscription to `app`.
@@ -88,9 +78,8 @@ impl JobCard {
 
     /// Clears any hover and closes the shared card in `cx` when its window closes.
     pub(crate) fn clear(cx: &mut App) {
-        if let Some(Shared(card)) = cx.try_global::<Shared>() {
-            card.clone()
-                .update(cx, |card, cx| card.retain(|_| false, cx));
+        if let Some(card) = crate::state::shared::get::<Self>(cx) {
+            card.update(cx, |card, cx| card.retain(|_| false, cx));
         }
     }
 

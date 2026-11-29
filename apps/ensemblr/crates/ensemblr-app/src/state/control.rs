@@ -15,7 +15,7 @@ use ensemblr_client::{
 };
 use ensemblr_core::control::ConfirmationId;
 use ensemblr_core::{EnvironmentId, WorkspaceId};
-use gpui::{App, AppContext as _, Context, Entity, EventEmitter, Global, Subscription, Task};
+use gpui::{App, Context, Entity, EventEmitter, Subscription, Task};
 use tokio::sync::mpsc::UnboundedSender;
 
 use crate::state::app::AppState;
@@ -57,11 +57,6 @@ pub(crate) struct Confirmations {
 
 impl EventEmitter<Focus> for Confirmations {}
 
-/// The app's one [`Confirmations`].
-struct Shared(Entity<Confirmations>);
-
-impl Global for Shared {}
-
 impl Confirmations {
     fn empty() -> Self {
         Self {
@@ -81,18 +76,12 @@ impl Confirmations {
     /// The app's confirmations, following nothing until [`Self::start`]:
     /// the views read them through this, with or without a daemon.
     pub(crate) fn of(cx: &mut App) -> Entity<Self> {
-        if let Some(Shared(confirmations)) = cx.try_global::<Shared>() {
-            return confirmations.clone();
-        }
-        let confirmations = cx.new(|_| Self::empty());
-        cx.set_global(Shared(confirmations.clone()));
-        confirmations
+        crate::state::shared::of(cx, Self::empty)
     }
 
     /// The app's confirmations, if anything made them.
     pub(crate) fn get(cx: &App) -> Option<Entity<Self>> {
-        cx.try_global::<Shared>()
-            .map(|Shared(confirmations)| confirmations.clone())
+        crate::state::shared::get(cx)
     }
 
     /// Follows the control subscription once `app` has a client; the

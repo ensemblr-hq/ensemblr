@@ -1,7 +1,7 @@
 use ensemblr_core::queue::JobId;
 use gpui::{Bounds, Edges, point, px, size};
 
-use super::{Fact, Tone, Value, groups, place, width_in};
+use super::{Bar, Fact, Status, Tone, Value, groups, place, status, width_in};
 use crate::model::agent::job_card::{Card, Detail, Fetch, History, Outcome, PastRun, Usage};
 use crate::model::agent::modes::{QueueRow, QueuedBy, Waiting};
 use crate::model::workspaces::testing::workspace_id;
@@ -74,18 +74,12 @@ fn a_running_job_with_a_full_detail_shows_every_fact() {
         [
             "Queued by",
             "Queued",
-            "Running for",
             "Workspace",
             "Runs in",
             "Log",
-            "Typical",
             "Last run",
             "Usage"
         ]
-    );
-    assert_eq!(
-        fact_of(&card, "Running for").value,
-        Value::Text("0:42".into())
     );
     assert_eq!(
         fact_of(&card, "Runs in").value,
@@ -98,23 +92,43 @@ fn a_running_job_with_a_full_detail_shows_every_fact() {
 }
 
 #[test]
-fn a_queued_job_says_its_place_and_leaves_out_log_and_usage() {
+fn the_facts_come_in_groups_who_and_when_then_where_then_history_then_usage() {
+    let card = Card::of(
+        &row(Waiting::Running(13_000)),
+        &Fetch::Ready(full()),
+        55_000,
+    );
+
+    let sizes: Vec<usize> = groups(&card).iter().map(Vec::len).collect();
+
+    assert_eq!(sizes, [2, 3, 1, 1]);
+}
+
+#[test]
+fn the_workspace_is_cut_to_one_line() {
+    let card = Card::of(&row(Waiting::Running(13_000)), &Fetch::Missing, 55_000);
+
+    assert_eq!(
+        fact_of(&card, "Workspace").value,
+        Value::Line("Telemann".into())
+    );
+}
+
+#[test]
+fn a_queued_job_leaves_out_log_and_usage() {
     let card = Card::of(&row(Waiting::Queued(2)), &Fetch::Ready(full()), 55_000);
 
     let shown = labels(&card);
 
-    assert!(shown.contains(&"In line"));
-    assert!(!shown.contains(&"Running for"));
     assert!(!shown.contains(&"Log"));
     assert!(!shown.contains(&"Usage"));
-    assert_eq!(fact_of(&card, "In line").value, Value::Text("#2".into()));
 }
 
 #[test]
 fn what_is_on_its_way_holds_its_place_as_a_bar() {
     let card = Card::of(&row(Waiting::Running(13_000)), &Fetch::Pending, 55_000);
 
-    for label in ["Typical", "Last run", "Usage"] {
+    for label in ["Last run", "Usage"] {
         assert!(
             matches!(fact_of(&card, label).value, Value::Waiting(_)),
             "{label} waits"
@@ -128,10 +142,23 @@ fn what_is_on_its_way_holds_its_place_as_a_bar() {
 fn a_detail_that_never_came_leaves_only_what_the_row_knows() {
     let card = Card::of(&row(Waiting::Running(13_000)), &Fetch::Missing, 55_000);
 
-    assert_eq!(
-        labels(&card),
-        ["Queued by", "Queued", "Running for", "Workspace", "Log"]
+    assert_eq!(labels(&card), ["Queued by", "Queued", "Workspace", "Log"]);
+}
+
+#[test]
+fn a_first_run_says_so_where_a_missing_detail_says_nothing() {
+    let first = Card::of(
+        &row(Waiting::Running(13_000)),
+        &Fetch::Ready(Detail::default()),
+        55_000,
     );
+    let missing = Card::of(&row(Waiting::Running(13_000)), &Fetch::Missing, 55_000);
+
+    assert_eq!(
+        fact_of(&first, "Last run").value,
+        Value::Text("No earlier runs".into())
+    );
+    assert!(!labels(&missing).contains(&"Last run"));
 }
 
 #[test]
@@ -156,30 +183,82 @@ fn a_job_with_no_cpu_reading_yet_still_shows_memory_and_processes() {
     );
 }
 
+/// The status line of a job in `waiting` as the daemon answered with `fetch`,
+/// at `now`.
+fn status_of(waiting: Waiting, fetch: &Fetch, now: i64) -> Status {
+    status(&Card::of(&row(waiting), fetch, now))
+}
+
 #[test]
-fn a_run_past_the_typical_duration_says_by_how_much() {
-    let card = Card::of(&row(Waiting::Running(0)), &Fetch::Ready(full()), 160_000);
+fn a_running_job_says_how_far_through_its_typical_time_it_is() {
+    let line = status_of(Waiting::Running(13_000), &Fetch::Ready(full()), 55_000);
 
     assert_eq!(
-        fact_of(&card, "Typical").value,
-        Value::Typical {
-            text: "1:40 \u{b7} 1:00 over".into(),
-            progress: Some(1.),
-            over: true,
+        line,
+        Status {
+            text: "0:42 of 1:40".into(),
+            over: false,
+            bar: Bar::Progress(0.42)
         }
     );
 }
 
 #[test]
-fn a_queued_job_shows_the_typical_duration_without_a_bar() {
-    let card = Card::of(&row(Waiting::Queued(1)), &Fetch::Ready(full()), 5_000);
+fn a_run_past_the_typical_duration_says_by_how_much() {
+    let line = status_of(Waiting::Running(0), &Fetch::Ready(full()), 160_000);
 
     assert_eq!(
-        fact_of(&card, "Typical").value,
-        Value::Typical {
-            text: "1:40".into(),
-            progress: None,
+        line,
+        Status {
+            text: "2:40 \u{b7} 1:00 over".into(),
+            over: true,
+            bar: Bar::Progress(1.)
+        }
+    );
+}
+
+#[test]
+fn a_running_job_with_no_typical_time_is_only_its_clock() {
+    let known = Detail {
+        history: History {
+            typical_ms: None,
+            ..full().history
+        },
+        ..full()
+    };
+
+    let line = status_of(Waiting::Running(13_000), &Fetch::Ready(known), 55_000);
+
+    assert_eq!(
+        line,
+        Status {
+            text: "0:42".into(),
             over: false,
+            bar: Bar::Absent
+        }
+    );
+}
+
+#[test]
+fn a_running_job_holds_the_bars_room_until_the_typical_time_arrives() {
+    let pending = status_of(Waiting::Running(13_000), &Fetch::Pending, 55_000);
+    let missing = status_of(Waiting::Running(13_000), &Fetch::Missing, 55_000);
+
+    assert_eq!(pending.text, "0:42");
+    assert_eq!(pending.bar, Bar::Reserved);
+    assert_eq!(missing.bar, Bar::Absent);
+}
+
+#[test]
+fn a_queued_job_says_its_place_and_how_long_it_has_waited() {
+    let line = status_of(Waiting::Queued(2), &Fetch::Ready(full()), 131_000);
+
+    assert_eq!(
+        line,
+        Status {
+            text: "#2 in line \u{b7} waiting 2:10".into(),
+            over: false,
+            bar: Bar::Absent
         }
     );
 }
@@ -280,38 +359,63 @@ fn row_at(top: f32) -> Bounds<gpui::Pixels> {
 fn the_card_goes_beside_the_row_top_aligned() {
     let (viewport, clear) = window();
 
-    let at = place(row_at(300.), size(px(360.), px(240.)), viewport, clear);
+    let spot = place(row_at(300.), None, size(px(360.), px(240.)), viewport, clear);
 
-    assert_eq!(at, point(px(280.), px(300.)));
+    assert_eq!(spot.at, point(px(280.), px(300.)));
+    assert!(!spot.bridged);
 }
 
 #[test]
 fn the_card_near_the_bottom_lines_up_with_the_rows_bottom() {
     let (viewport, clear) = window();
 
-    let at = place(row_at(800.), size(px(360.), px(240.)), viewport, clear);
+    let spot = place(row_at(800.), None, size(px(360.), px(240.)), viewport, clear);
 
-    assert_eq!(at, point(px(280.), px(604.)));
+    assert_eq!(spot.at, point(px(280.), px(604.)));
 }
 
 #[test]
-fn a_card_with_no_room_beside_goes_under_the_row() {
+fn a_card_with_no_room_beside_sits_just_above_the_panel() {
     let viewport = size(px(600.), px(900.));
     let clear = Edges::all(px(8.));
 
-    let at = place(row_at(300.), size(px(360.), px(240.)), viewport, clear);
+    let spot = place(
+        row_at(500.),
+        Some(px(460.)),
+        size(px(360.), px(240.)),
+        viewport,
+        clear,
+    );
 
-    assert_eq!(at, point(px(8.), px(352.)));
+    assert_eq!(spot.at, point(px(8.), px(212.)));
+    assert!(spot.bridged);
 }
 
 #[test]
-fn a_card_with_no_room_beside_or_below_goes_over_the_row() {
+fn a_card_that_does_not_fit_above_the_panel_goes_under_the_row() {
+    let viewport = size(px(600.), px(900.));
+    let clear = Edges::all(px(8.));
+
+    let spot = place(
+        row_at(300.),
+        Some(px(200.)),
+        size(px(360.), px(240.)),
+        viewport,
+        clear,
+    );
+
+    assert_eq!(spot.at, point(px(8.), px(352.)));
+    assert!(!spot.bridged);
+}
+
+#[test]
+fn a_card_with_no_room_beside_above_or_below_goes_over_the_row() {
     let viewport = size(px(600.), px(600.));
     let clear = Edges::all(px(8.));
 
-    let at = place(row_at(500.), size(px(360.), px(240.)), viewport, clear);
+    let spot = place(row_at(500.), None, size(px(360.), px(240.)), viewport, clear);
 
-    assert_eq!(at, point(px(8.), px(252.)));
+    assert_eq!(spot.at, point(px(8.), px(252.)));
 }
 
 #[test]

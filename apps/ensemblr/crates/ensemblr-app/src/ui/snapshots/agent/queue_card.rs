@@ -188,7 +188,7 @@ pub(super) fn surfaces() -> Vec<Surface> {
             d.hover("compute-job-0");
             d.wait(REST);
             arrive(d, 1, full());
-            d.hover("compute-job-card");
+            d.move_onto("compute-job-card");
         }),
         scene("queue-card-action", |d| {
             d.hover("compute-job-0");

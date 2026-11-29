@@ -36,6 +36,7 @@ pub(crate) mod repo_settings;
 pub(crate) mod review;
 pub(crate) mod secrets;
 pub(crate) mod setup;
+pub(crate) mod shared;
 pub(crate) mod terminal;
 pub(crate) mod toast;
 pub(crate) mod trackers;
