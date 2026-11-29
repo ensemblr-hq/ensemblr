@@ -9,7 +9,7 @@ use std::sync::Arc;
 
 use gpui::{AnyElement, App, SharedString, Window};
 
-use super::model::Id;
+use super::model::{CallState, Id, ToolCall, ToolKind};
 use crate::markdown::Resolver;
 
 /// An action on a line.
@@ -23,6 +23,37 @@ pub type OnChoice = Rc<dyn Fn(&Id, &SharedString, &mut Window, &mut App)>;
 
 /// An action on a file a line shows.
 pub type OnFile = Rc<dyn Fn(&Id, &Path, FileAction, &mut Window, &mut App)>;
+
+/// Opens the file a tool call names in a tab of the app's own, showing it
+/// as [`TabShown`] asks.
+pub type OpenTab = Rc<dyn Fn(&Id, &Path, TabShown, &mut Window, &mut App)>;
+
+/// What a tool call's file opens to in a tab.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TabShown {
+    /// What a finished edit or write changed: the file's diff while the
+    /// worktree has a change to it, else the file as it is.
+    Change,
+    /// The file as it is now: a read's, an image read's picture, or the
+    /// file of a call that changed nothing (still running, waiting for the
+    /// user, failed, refused or stopped).
+    File,
+}
+
+impl TabShown {
+    /// What the file of `call` opens to: its change for an edit or a write
+    /// that finished, else the file.
+    ///
+    /// # Remarks
+    /// A call that hasn't finished made no change of its own, so its diff
+    /// would show earlier edits as if they were this one.
+    #[must_use]
+    pub fn of(call: &ToolCall) -> Self {
+        let changed = matches!(call.kind, ToolKind::Edit | ToolKind::Write)
+            && call.state == CallState::Done;
+        if changed { Self::Change } else { Self::File }
+    }
+}
 
 /// Shows all of a turn's files, or folds them to their first row again.
 pub type OnFiles = Rc<dyn Fn(&Id, FilesPress, &mut Window, &mut App)>;
@@ -114,6 +145,11 @@ pub struct Actions {
     pub answer: Option<OnChoice>,
     /// Acts on a file a line shows.
     pub file: Option<OnFile>,
+    /// Opens the file a read, write or edit names in a tab: under the
+    /// technical tool line its path is a link, and an image read's
+    /// picture opens there too. Without it the path is plain text and the
+    /// picture opens through `media`, in the system's viewer.
+    pub open_tab: Option<OpenTab>,
     /// Shows all of a turn's files, or folds them to their first row;
     /// without it they all show.
     pub files: Option<OnFiles>,
@@ -139,9 +175,39 @@ impl fmt::Debug for Actions {
             .field("answer", &on(self.answer.is_some()))
             .field("file", &on(self.file.is_some()))
             .field("files", &on(self.files.is_some()))
+            .field("open_tab", &on(self.open_tab.is_some()))
             .field("text", &on(self.text.is_some()))
             .field("slot", &on(self.slot.is_some()))
             .field("media", &on(self.media.is_some()))
             .finish_non_exhaustive()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::TabShown;
+    use crate::timeline::model::{CallState, ToolCall, ToolKind};
+
+    /// A call of `kind` in `state`, with nothing else known.
+    fn call(kind: ToolKind, state: CallState) -> ToolCall {
+        ToolCall {
+            state,
+            ..ToolCall::new(kind, "Edit")
+        }
+    }
+
+    #[test]
+    fn only_a_finished_edit_or_write_opens_its_change() {
+        assert_eq!(TabShown::of(&call(ToolKind::Edit, CallState::Done)), TabShown::Change);
+        assert_eq!(TabShown::of(&call(ToolKind::Write, CallState::Done)), TabShown::Change);
+        assert_eq!(TabShown::of(&call(ToolKind::Read, CallState::Done)), TabShown::File);
+        for state in [
+            CallState::Running,
+            CallState::AwaitingApproval,
+            CallState::Stopped,
+            CallState::Refused,
+        ] {
+            assert_eq!(TabShown::of(&call(ToolKind::Edit, state)), TabShown::File);
+        }
     }
 }
