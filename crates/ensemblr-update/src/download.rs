@@ -1,0 +1,234 @@
+//! The staging folder, and downloading an artifact into it.
+
+use std::fs::{self, File};
+use std::io::{Read, Write};
+use std::os::unix::fs::{MetadataExt, PermissionsExt};
+use std::path::{Path, PathBuf};
+
+use crate::fetch::{Client, FetchError};
+
+/// The most an artifact may be: a zipped app or an AppImage is a few hundred
+/// megabytes.
+pub const MAX_ARTIFACT_BYTES: u64 = 2 * 1024 * 1024 * 1024;
+
+/// How many bytes pass between two progress reports.
+const PROGRESS_STEP: u64 = 256 * 1024;
+
+/// The size of each read.
+const CHUNK: usize = 64 * 1024;
+
+/// What a download, or the folder it goes to, fails with.
+#[derive(Debug, thiserror::Error)]
+pub enum DownloadError {
+    /// The staging folder is on another volume than the app, so the swap
+    /// would be a copy and not a rename.
+    #[error("{staging} is on another volume than {target}")]
+    OtherVolume {
+        /// The staging folder.
+        staging: PathBuf,
+        /// The app's bundle or AppImage.
+        target: PathBuf,
+    },
+    /// The request failed.
+    #[error(transparent)]
+    Fetch(#[from] FetchError),
+    /// The body is longer than the limit, or longer than it said.
+    #[error("the download is larger than {limit} bytes")]
+    TooLarge {
+        /// The limit that was passed.
+        limit: u64,
+    },
+    /// The body ended before the length the server announced.
+    #[error("the download ended after {received} of {expected} bytes")]
+    Truncated {
+        /// The bytes that arrived.
+        received: u64,
+        /// The bytes the server announced.
+        expected: u64,
+    },
+    /// Writing to the staging folder failed.
+    #[error("couldn't write to the staging folder: {0}")]
+    Io(#[from] std::io::Error),
+}
+
+/// How far a download has come.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Progress {
+    /// The bytes received so far.
+    pub received: u64,
+    /// The bytes in all, when the server said.
+    pub total: Option<u64>,
+}
+
+/// Creates `staging` if it doesn't exist, private to the user, and checks it
+/// is on the same volume as `target` (the app's bundle or AppImage), so
+/// moving between them is a rename.
+///
+/// # Errors
+///
+/// [`DownloadError::OtherVolume`] when the volumes differ, and
+/// [`DownloadError::Io`] when the folder can't be made or `target` can't be
+/// read.
+pub fn prepare_staging(staging: &Path, target: &Path) -> Result<(), DownloadError> {
+    fs::create_dir_all(staging)?;
+    fs::set_permissions(staging, fs::Permissions::from_mode(0o700))?;
+    if fs::metadata(staging)?.dev() != fs::metadata(target)?.dev() {
+        return Err(DownloadError::OtherVolume {
+            staging: staging.to_owned(),
+            target: target.to_owned(),
+        });
+    }
+    Ok(())
+}
+
+/// Downloads `url` to `destination`, through a `.part` file beside it that
+/// is renamed into place only once the whole body has arrived, so a file at
+/// `destination` is always complete. `progress` hears about every
+/// 256 KiB and the end.
+///
+/// # Errors
+///
+/// A [`DownloadError`]; no file is left at `destination` when it fails.
+pub fn download(
+    client: &Client,
+    url: &str,
+    destination: &Path,
+    max_bytes: u64,
+    progress: &mut dyn FnMut(Progress),
+) -> Result<u64, DownloadError> {
+    let mut stream = client.stream(url)?;
+    if stream.length.is_some_and(|length| length > max_bytes) {
+        return Err(DownloadError::TooLarge { limit: max_bytes });
+    }
+    let partial = partial_path(destination);
+    let result = write_body(
+        &mut stream.reader,
+        stream.length,
+        &partial,
+        max_bytes,
+        progress,
+    );
+    match result {
+        Ok(received) => {
+            fs::rename(&partial, destination)?;
+            Ok(received)
+        }
+        Err(error) => {
+            let _ = fs::remove_file(&partial);
+            Err(error)
+        }
+    }
+}
+
+/// The `.part` file `destination` is written through.
+fn partial_path(destination: &Path) -> PathBuf {
+    let mut name = destination.as_os_str().to_owned();
+    name.push(".part");
+    PathBuf::from(name)
+}
+
+/// Copies `reader` to a new file at `partial`, checking the length against
+/// `max_bytes` and what the server announced.
+fn write_body(
+    reader: &mut dyn Read,
+    expected: Option<u64>,
+    partial: &Path,
+    max_bytes: u64,
+    progress: &mut dyn FnMut(Progress),
+) -> Result<u64, DownloadError> {
+    let mut file = File::create(partial)?;
+    let mut buffer = vec![0; CHUNK];
+    let mut received: u64 = 0;
+    let mut reported: u64 = 0;
+    loop {
+        let read = reader.read(&mut buffer)?;
+        if read == 0 {
+            break;
+        }
+        received += read as u64;
+        if received > max_bytes {
+            return Err(DownloadError::TooLarge { limit: max_bytes });
+        }
+        file.write_all(&buffer[..read])?;
+        if received - reported >= PROGRESS_STEP {
+            reported = received;
+            progress(Progress {
+                received,
+                total: expected,
+            });
+        }
+    }
+    if let Some(expected) = expected
+        && received != expected
+    {
+        return Err(DownloadError::Truncated { received, expected });
+    }
+    file.sync_all()?;
+    progress(Progress {
+        received,
+        total: expected,
+    });
+    Ok(received)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn staging_on_the_apps_volume_is_made_private() {
+        let folder = tempfile::tempdir().expect("scratch folder");
+        let app = folder.path().join("App");
+        fs::write(&app, b"x").expect("app");
+        let staging = folder.path().join("deep/staging");
+        prepare_staging(&staging, &app).expect("same volume");
+        let mode = fs::metadata(&staging).expect("exists").permissions().mode();
+        assert_eq!(mode & 0o777, 0o700);
+    }
+
+    #[test]
+    fn a_body_is_written_whole_and_reported() {
+        let folder = tempfile::tempdir().expect("scratch folder");
+        let partial = folder.path().join("a.part");
+        let body = vec![7u8; 600 * 1024];
+        let mut reports = Vec::new();
+        let received = write_body(
+            &mut body.as_slice(),
+            Some(body.len() as u64),
+            &partial,
+            MAX_ARTIFACT_BYTES,
+            &mut |p| reports.push(p),
+        )
+        .expect("written");
+        assert_eq!(received, body.len() as u64);
+        assert_eq!(fs::read(&partial).expect("file"), body);
+        assert_eq!(reports.last().map(|p| p.received), Some(received));
+        assert!(reports.len() >= 2);
+    }
+
+    #[test]
+    fn a_body_over_the_limit_or_short_of_its_length_is_refused() {
+        let folder = tempfile::tempdir().expect("scratch folder");
+        let partial = folder.path().join("a.part");
+        let body = [1u8; 1000];
+        let too_big = write_body(&mut body.as_slice(), None, &partial, 999, &mut |_| {});
+        assert!(matches!(
+            too_big,
+            Err(DownloadError::TooLarge { limit: 999 })
+        ));
+        let short = write_body(
+            &mut body.as_slice(),
+            Some(2000),
+            &partial,
+            5000,
+            &mut |_| {},
+        );
+        assert!(matches!(
+            short,
+            Err(DownloadError::Truncated {
+                received: 1000,
+                expected: 2000
+            })
+        ));
+    }
+}
