@@ -80,13 +80,61 @@ In the sidebar, above the footer, absent while the queue is empty.
 - Rows, 44, in a `uniform_list`, at most four before it scrolls. Line 1: the
   Working mark for a running job or the idle ring for a queued one, then the
   label in 13/500. Line 2, indented to the label: the Workspace in 12
-  secondary, and "Running 1:42" (ink) or "Queued #2" (secondary) in tabular
-  figures on one right edge across the rows.
+  secondary, and the running clock (`1:42`, ink: the Working mark already
+  says that the job runs) or "Queued #2" (secondary) in tabular figures on one
+  right edge across the rows. Rows are 4 px apart so the hover fill of one
+  never touches the next.
 - Actions in two fixed 22 px slots: Start now while a job waits, or Open log
   once it runs (the log is made when it starts), then Cancel. Each is an icon
   with a tooltip, and the figures keep their edge.
 - Running jobs order first, then queued ones by place. The clock moves once
   a second only while the panel is drawn and the clock runs.
+
+### The job card
+
+Resting on a row opens the job's card after the tooltip delay (500 ms). It is
+a raised card of the tooltip's surface, 360 wide, placed 8 px to the right of
+the row with its top on the row's top, or its bottom on the row's bottom near
+the window's foot (`ensemblr_ui::tooltip::place_beside`). Where it doesn't fit
+beside the row it goes under it, else over it, never over the row's own
+actions. Moving the pointer to another row moves the card at once; leaving
+the row and the card closes it after 160 ms.
+
+It stays open while the pointer is on its row, on it, or in the 8 px between:
+the card carries an invisible halo of that width that counts as the card for
+the pointer. The command is in it, so its Copy icon can be pressed. The
+card closes when its job leaves the queue or its row scrolls out of the
+list. Resting on one of the row's actions (Start now, Open log, Cancel) shows
+that action's own tip and nothing else: a card that is open closes when the
+tip would show, and none opens.
+
+Top to bottom, in one column of 12 px padding:
+
+1. **The command**, whole, in the command box with its Copy icon inside (mono,
+   cut with an ellipsis after eight lines; Copy takes all of it).
+2. **Who and when**, as quiet label and value rows (12, labels secondary, 96
+   wide): Queued by (the chat's name, or "You"); Queued (the clock time, and
+   for a running job `· waited 3:18`); Running for (`1:42`, ticking) or In
+   line (`#2`).
+3. **Where**: Workspace (with its Machine where the app has several); Runs in
+   (`apps/ensemblr in cq-card`: the folder and the Child worktree, only
+   when it isn't the Workspace's own root); Log (the path, while it runs).
+4. **Earlier runs of the command**: Typical (the median of the runs that
+   exited with 0), with a 4 px bar of how far a running job is through it,
+   which turns to the warning colour and stays full once the job runs longer,
+   the row then reading `1:05 · 0:37 over`; Last run, a dot (green passed, red
+   failed, grey cancelled or killed by a signal) and `Passed in 3:24 · 47 min
+   ago`.
+5. **Usage**, running jobs only: `386% CPU · 1.5 GB · 7 processes`. CPU is
+   left out until a second reading exists.
+
+A fact that is unknown or doesn't apply is left out, not shown as "-". The
+facts of items 3 (Runs in), 4 and 5 come from the daemon's `job_detail` a
+moment after the card opens. Until then the rows of the history and the usage
+that this job will have show their label and a quiet bar for the value, so
+the card doesn't shift when they arrive; after 2 s with no answer the bars go
+and the card shows what the row knows. Numbers are tabular. Every word is in
+the catalogue in all eleven languages.
 
 ## Taste review
 

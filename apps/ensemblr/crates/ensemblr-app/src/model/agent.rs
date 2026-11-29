@@ -5,6 +5,7 @@
 
 pub(crate) mod connectors;
 pub(crate) mod files;
+pub(crate) mod job_card;
 pub(crate) mod modes;
 
 use ensemblr_client::SessionState;

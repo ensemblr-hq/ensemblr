@@ -3,22 +3,23 @@
 //! then a virtualized row per job, its label and Workspace, `Queued #n` or
 //! `m:ss`, and Start now, Cancel and Open log. A running job's
 //! clock ticks once a second while the panel is drawn and the clock runs.
-//! Resting on a row shows the command it runs, whole, as a code tip: the
-//! row's actions keep their own tips, which win over it where the pointer
-//! is on one (`docs/gpui.md` §Tooltips).
+//! Resting on a row opens the job's card beside it (`card`): the command
+//! whole, who queued it, its timing and place, how earlier runs went, what
+//! it uses. The row's actions keep their own tips, which stand alone where
+//! the pointer is on one (`docs/gpui.md` §Tooltips).
+
+mod card;
 
 use ensemblr_ui::probe::Probe as _;
-use ensemblr_ui::tooltip::{Tip, Tipped};
 use ensemblr_ui::type_ramp::TypeRamp as _;
-use std::cell::Cell;
 use std::rc::Rc;
 use std::time::Duration;
 
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    App, Bounds, Context, Entity, FontWeight, InteractiveElement as _, IntoElement,
-    ParentElement as _, Pixels, Render, ScrollStrategy, SharedString,
-    StatefulInteractiveElement as _, Styled as _, Subscription, Task, UniformListScrollHandle, Window, canvas, div, px, uniform_list,
+    App, Context, Entity, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _,
+    Render, ScrollStrategy, SharedString, StatefulInteractiveElement as _, Styled as _,
+    Subscription, Task, UniformListScrollHandle, Window, div, px, uniform_list,
 };
 use gpui_component::{ActiveTheme as _, h_flex, v_flex};
 
@@ -26,7 +27,9 @@ use ensemblr_core::activity::Mark;
 use gpui_component::IconName;
 
 use super::icon_button;
+use crate::model::agent::job_card::{Card, Fetch, Target};
 use crate::model::agent::modes::{QueueRow, Waiting, rows};
+use crate::state::agent::job_card::JobCard;
 use crate::state::agent::modes::{self as state, Queue, Reveal};
 use crate::state::app::AppState;
 use crate::strings::agent::modes as words;
@@ -65,17 +68,21 @@ const TICK: Duration = Duration::from_secs(1);
 pub(crate) struct QueuePanel {
     app: Entity<AppState>,
     queue: Entity<Queue>,
+    card: Entity<JobCard>,
     rows: Rc<[QueueRow]>,
     scroll: UniformListScrollHandle,
     tick: Option<Task<()>>,
-    _subscriptions: [Subscription; 3],
+    _subscriptions: [Subscription; 4],
 }
 
 impl QueuePanel {
     /// The panel of `app`'s queue.
     pub(crate) fn new(app: Entity<AppState>, cx: &mut Context<'_, Self>) -> Self {
         let queue = Queue::of(&app, cx);
+        let card = JobCard::of(cx);
         let subscriptions = [
+            // The card opening, closing and filling in.
+            cx.observe(&card, |_, _, cx| cx.notify()),
             cx.observe(&queue, |panel, _, cx| panel.refresh(cx)),
             // The Workspaces' names.
             cx.observe(&app, |panel, _, cx| panel.refresh(cx)),
@@ -87,6 +94,7 @@ impl QueuePanel {
         let mut panel = Self {
             app,
             queue,
+            card,
             rows: Rc::from(Vec::new()),
             scroll: UniformListScrollHandle::new(),
             tick: None,
@@ -116,7 +124,38 @@ impl QueuePanel {
             .collect();
         if *rows != *self.rows {
             self.rows = rows.into();
+            let jobs: Vec<_> = self.rows.iter().map(|row| row.id).collect();
+            self.card
+                .update(cx, |card, cx| card.retain(|job| jobs.contains(&job), cx));
             cx.notify();
+        }
+    }
+
+    /// Closes the open card when its row has scrolled out of the list, since
+    /// a row that isn't drawn can't tell that the pointer left it. Reads the
+    /// card first and writes only to close it: a write on every frame would
+    /// draw every reader again on the next.
+    fn close_scrolled_away(&self, cx: &mut Context<'_, Self>) {
+        let Some(open) = self.card.read(cx).open() else {
+            return;
+        };
+        let top = -self.scroll.0.borrow().base_handle.offset().y;
+        #[expect(
+            clippy::cast_possible_truncation,
+            clippy::cast_sign_loss,
+            reason = "a scroll offset in px turned into the index of the first row in view"
+        )]
+        let first = (top.max(gpui::Pixels::ZERO) / px(ITEM)).floor() as usize;
+        let shown: Vec<_> = self
+            .rows
+            .iter()
+            .skip(first)
+            .take(SHOWN + 1)
+            .map(|row| row.id)
+            .collect();
+        if !shown.contains(&open.job) {
+            self.card
+                .update(cx, |card, cx| card.retain(|job| shown.contains(&job), cx));
         }
     }
 }
@@ -131,6 +170,7 @@ impl Render for QueuePanel {
             self.tick = None;
             return div().into_any_element();
         }
+        self.close_scrolled_away(cx);
         let now = i64::try_from(ensemblr_ui::clock::now_ms(cx)).unwrap_or(i64::MAX);
         let frozen = matches!(
             cx.try_global::<ensemblr_ui::clock::Clock>(),
@@ -148,6 +188,11 @@ impl Render for QueuePanel {
         });
         let count = self.rows.len();
         let (rows, app) = (Rc::clone(&self.rows), self.app.clone());
+        let hover = Hover {
+            handle: self.card.clone(),
+            open: self.card.read(cx).open(),
+            fetch: self.card.read(cx).fetch().clone(),
+        };
         let theme = cx.theme();
         v_flex()
             .id("compute-queue")
@@ -194,11 +239,14 @@ impl Render for QueuePanel {
                                 .iter()
                                 .enumerate()
                                 .map(|(offset, row)| {
-                                    div()
-                                        .w_full()
-                                        .h(px(ITEM))
-                                        .pb(px(ROW_GAP))
-                                        .child(job_row(row, first + offset, now, &app, cx))
+                                    div().w_full().h(px(ITEM)).pb(px(ROW_GAP)).child(job_row(
+                                        row,
+                                        first + offset,
+                                        now,
+                                        &app,
+                                        &hover,
+                                        cx,
+                                    ))
                                 })
                                 .collect()
                         })
@@ -213,24 +261,14 @@ impl Render for QueuePanel {
     }
 }
 
-/// Where a job row was laid out, in window coordinates, as of its last
-/// paint: what a card placed beside the row (`ensemblr_ui::tooltip::place_beside`)
-/// reads. A row is rebuilt every frame, so each frame's row has a cell of its
-/// own; `None` until the row has been laid out once.
-type RowBounds = Rc<Cell<Option<Bounds<Pixels>>>>;
-
-/// An invisible element over the whole row that writes the row's bounds into
-/// `at` while the row is laid out.
-///
-/// # Arguments
-/// * `at` - the row's cell, shared with whatever reads its bounds.
-///
-/// Returns the element, to be a child of the row, which is `relative`.
-fn track_bounds(at: &RowBounds) -> impl IntoElement + use<> {
-    let at = at.clone();
-    canvas(move |bounds, _, _| at.set(Some(bounds)), |_, (), _, _| {})
-        .absolute()
-        .size_full()
+/// What a row needs to open its card and show it.
+struct Hover {
+    /// The card's state, told where the pointer is.
+    handle: Entity<JobCard>,
+    /// The card that is open.
+    open: Option<Target>,
+    /// What the daemon said of the open card's job.
+    fetch: Fetch,
 }
 
 /// One job, the `index`th of the queue: its mark (Working, or the idle
@@ -238,17 +276,17 @@ fn track_bounds(at: &RowBounds) -> impl IntoElement + use<> {
 /// on one right edge; its actions in two fixed slots: Start now while it
 /// waits or Open log while it runs, then Cancel.
 ///
-/// Resting on the row shows its command as a code tip, which wraps to the
-/// window's width and shows whole up to the tip's line limit; a job with
-/// no command has no tip. The tip belongs to the row, not to the actions
-/// over its end: each action has a tip of its own, and where two tips are
-/// due GPUI draws the one registered last, the action's. The `index` names
+/// Resting on the row opens its card (`card`) when `hover` says this row's is
+/// the open one; the pointer's moves on the row and on its actions tell the
+/// card's state, which decides. Each action has a tip of its own, and the
+/// card gives way to it where the pointer rests on one. The `index` names
 /// the row and its Cancel slot for the snapshot scenes.
 fn job_row(
     row: &QueueRow,
     index: usize,
     now: i64,
     app: &Entity<AppState>,
+    hover: &Hover,
     cx: &App,
 ) -> impl IntoElement + use<> {
     let theme = cx.theme();
@@ -263,9 +301,14 @@ fn job_row(
     };
     let group = SharedString::from(format!("compute-job-{key}"));
     let fill = ensemblr_ui::nav_row::hover_bg(cx);
-    let actions = actions(row, index, key, fill, app);
-    let bounds = RowBounds::default();
-    let command = (!row.command.is_empty()).then(|| Tip::code(row.command.clone()));
+    let target = Target {
+        job: row.id,
+        workspace: row.workspace,
+    };
+    let actions = actions(row, index, key, fill, app, hover);
+    let opened = (hover.open == Some(target)).then(|| Card::of(row, &hover.fetch, now));
+    let handle = hover.handle.clone();
+    let tell = hover.handle.clone();
     h_flex()
         .id(("compute-job", key))
         .probe(format!("compute-job-{index}"))
@@ -277,8 +320,12 @@ fn job_row(
         .gap_2()
         .rounded_md()
         .hover(move |row| row.bg(fill))
-        .when_some(command, Tipped::tip)
-        .child(track_bounds(&bounds))
+        .on_hover(move |on, _, cx| {
+            tell.update(cx, |card, cx| card.row_hover(target, *on, cx));
+        })
+        .when_some(opened, |row, card| {
+            row.child(card::anchor(card, handle.clone()))
+        })
         .child(
             v_flex()
                 .flex_1()
@@ -338,9 +385,11 @@ fn actions(
     key: u64,
     fill: gpui::Hsla,
     app: &Entity<AppState>,
+    hover: &Hover,
 ) -> gpui::Div {
     let queued = matches!(row.waiting, Waiting::Queued(_));
     let (job, workspace, log) = (row.id, row.workspace, row.log.clone());
+    let handle = hover.handle.clone();
     let slot = || {
         div()
             .flex_none()
@@ -383,10 +432,14 @@ fn actions(
         )))
         .child(
             h_flex()
+                .id(("job-actions", key))
                 .h_full()
                 .pr_2()
                 .rounded_r_md()
                 .bg(fill)
+                .on_hover(move |on, _, cx| {
+                    handle.update(cx, |card, cx| card.action_hover(job, *on, cx));
+                })
                 .child(slot().children(start).children(open))
                 .child(
                     slot()
