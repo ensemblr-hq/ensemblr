@@ -100,6 +100,8 @@ review-label-next-change = 次の変更
 
 # The menu item that runs the previous change command.
 review-label-previous-change = 前の変更
+review-label-next-file = 次の変更ファイル
+review-label-previous-file = 前の変更ファイル
 
 # The menu item that runs the add comment command.
 review-label-add-comment = コメントを追加

@@ -427,3 +427,209 @@ fn arrows_in_changes_open_each_diff_and_pass_the_headings(cx: &mut TestAppContex
     press("down", cx);
     assert_eq!(paths(&seen), ["README.md", "src/merge.rs", "README.md"]);
 }
+
+#[gpui::test]
+fn show_all_files_gives_the_keyboard_to_the_preview_file_offscreen(cx: &mut TestAppContext) {
+    use super::super::commands;
+    use crate::command::review::ReviewCommand;
+
+    let (review, seen, cx) = short_files(cx);
+    cx.update(|window, cx| {
+        review.update(cx, |review, cx| {
+            review.set_front(
+                Some(Preview::File {
+                    workspace: workspace_id(1),
+                    file: ensemblr_client::FileRef::Workspace {
+                        path: RepoPath::parse("f28.rs").unwrap(),
+                    },
+                }),
+                cx,
+            );
+        });
+        commands::run(ReviewCommand::ShowAllFiles, &review, window, cx);
+    });
+    draw(cx);
+
+    assert_eq!(paths(&seen), [] as [String; 0]);
+    press("down", cx);
+    assert_eq!(paths(&seen), ["f29.rs"]);
+    assert!(ring_on("file-f29.rs", cx));
+}
+
+/// The live handlers and views a Workspace uses for review.
+struct ReviewWindow {
+    focus: FocusHandle,
+    review: Entity<ReviewState>,
+    chat: Entity<crate::ui::chat::view::ChatTabsView>,
+    panel: Entity<crate::ui::review::right_panel::RightPanel>,
+}
+
+impl Render for ReviewWindow {
+    /// Lays out the chat and panel with their common review commands.
+    fn render(&mut self, _: &mut Window, _: &mut Context<'_, Self>) -> impl IntoElement {
+        use ensemblr_ui::focus::TabStops as _;
+
+        let ctx = &crate::command::tests::contexts()[3].1;
+        let root = div()
+            .size_full()
+            .flex()
+            .tab_stops()
+            .track_focus(&self.focus);
+        super::super::commands::attach(root, ctx, &self.review)
+            .child(div().flex_1().min_w_0().child(self.chat.clone()))
+            .child(div().w(px(400.)).child(self.panel.clone()))
+    }
+}
+
+/// A Workspace window with the real command bindings, companion panels,
+/// and the same fixture changes and files they show in their isolated tests.
+fn review_window(cx: &mut TestAppContext) -> (Entity<ReviewWindow>, &mut VisualTestContext) {
+    use crate::ui::chat::view::ChatTabsView;
+    use crate::ui::review::right_panel::RightPanel;
+
+    cx.update(gpui_component::init);
+    cx.update(crate::command::keys::bind);
+    cx.update(ensemblr_ui::focus::bind_keys);
+    let (app, review) = offline(cx);
+    review.update(cx, |review, cx| {
+        review.receive_changes(fixtures::changes(), cx);
+        for listing in fixtures::listings() {
+            review.receive_listing(workspace_id(1), listing, 0, cx);
+        }
+    });
+    let (root, cx) = cx.add_window_view(move |window, cx| {
+        let layout = review.read(cx).layout().unwrap().clone();
+        let chat = cx.new(|cx| ChatTabsView::new(app, &layout, cx));
+        chat.update(cx, |chat, cx| chat.follow_review(review.clone(), cx));
+        let panel = cx.new(|cx| RightPanel::new(review.clone(), chat.clone(), cx));
+        let focus = cx.focus_handle();
+        window.focus(&focus, cx);
+        let root = cx.new(|_| ReviewWindow {
+            focus,
+            review,
+            chat,
+            panel,
+        });
+        gpui::base::Root::new(root, window, cx)
+    });
+    let root = cx.update(|window, cx| {
+        window.activate_window();
+        root.read(cx)
+            .view()
+            .clone()
+            .downcast::<ReviewWindow>()
+            .unwrap()
+    });
+    draw(cx);
+    (root, cx)
+}
+
+#[gpui::test]
+fn show_changes_shortcut_skips_the_heading_and_takes_the_first_file(cx: &mut TestAppContext) {
+    let (_, cx) = review_window(cx);
+    press("secondary-shift-g", cx);
+    assert!(ring_on("change-merge.rs", cx));
+    press("down", cx);
+    assert!(ring_on("change-README.md", cx));
+}
+
+#[gpui::test]
+fn right_panel_tabs_are_selectable_with_space_and_enter(cx: &mut TestAppContext) {
+    use crate::model::review::PanelTab;
+
+    let (root, cx) = review_window(cx);
+    let review = cx.update(|_, cx| root.read(cx).review.clone());
+    press("secondary-shift-e", cx);
+    assert!(ring_on("file-.github", cx));
+    press("shift-tab shift-tab shift-tab", cx);
+    assert_eq!(
+        review.read_with(cx, |review, _| review.view().tab),
+        PanelTab::AllFiles
+    );
+    enter(cx);
+    assert_eq!(
+        review.read_with(cx, |review, _| review.view().tab),
+        PanelTab::Changes
+    );
+    press("shift-tab", cx);
+    cx.simulate_keystrokes("space");
+    cx.simulate_event(KeyUpEvent {
+        keystroke: Keystroke::parse("space").unwrap(),
+    });
+    draw(cx);
+    assert_eq!(
+        review.read_with(cx, |review, _| review.view().tab),
+        PanelTab::AllFiles
+    );
+}
+
+/// The shown document's path and whether its surface has the keyboard.
+fn focused_diff(root: &Entity<ReviewWindow>, cx: &mut VisualTestContext) -> (String, bool) {
+    cx.update(|window, cx| {
+        let chat = root.read(cx).chat.read(cx);
+        let doc = chat.surface().unwrap().read(cx).doc().read(cx);
+        (doc.title(), doc.focus().is_focused(window))
+    })
+}
+
+#[gpui::test]
+fn changed_file_keys_follow_the_visible_order_and_keep_the_diff_focused(cx: &mut TestAppContext) {
+    use ensemblr_core::review::DiffSource;
+
+    use crate::model::review::changes::Grouping;
+
+    let (root, cx) = review_window(cx);
+    cx.update(|_, cx| {
+        root.read(cx).review.clone().update(cx, |review, cx| {
+            review.update_view(
+                workspace_id(1),
+                |view| {
+                    view.grouping = Grouping::Folders;
+                    view.collapsed.insert(RepoPath::parse("notes").unwrap());
+                },
+                cx,
+            );
+            review.open(
+                Preview::Diff {
+                    workspace: workspace_id(1),
+                    source: DiffSource::AllChanges,
+                    path: RepoPath::parse("assets/icon.png").unwrap(),
+                },
+                cx,
+            );
+        });
+    });
+    draw(cx);
+    cx.update(|window, cx| {
+        let chat = root.read(cx).chat.read(cx);
+        let focus = chat
+            .surface()
+            .unwrap()
+            .read(cx)
+            .doc()
+            .read(cx)
+            .focus()
+            .clone();
+        window.focus(&focus, cx);
+    });
+    draw(cx);
+
+    press("alt-f7", cx);
+    assert_eq!(
+        focused_diff(&root, cx),
+        ("src/legacy/old_diff.rs".into(), true)
+    );
+    press("alt-f7", cx);
+    assert_eq!(focused_diff(&root, cx), ("src/model/rows.rs".into(), true));
+    press("alt-shift-f7", cx);
+    assert_eq!(
+        focused_diff(&root, cx),
+        ("src/legacy/old_diff.rs".into(), true)
+    );
+    press("alt-shift-f7", cx);
+    assert_eq!(focused_diff(&root, cx), ("assets/icon.png".into(), true));
+    press("alt-shift-f7", cx);
+    assert_eq!(focused_diff(&root, cx), ("src/merge.rs".into(), true));
+    press("alt-shift-f7", cx);
+    assert_eq!(focused_diff(&root, cx), ("src/merge.rs".into(), true));
+}
