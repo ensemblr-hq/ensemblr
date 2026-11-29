@@ -40,6 +40,10 @@ dry_run=${RELEASE_DRY_RUN:-0}
 scratch=""
 keychain=""
 
+# The oldest macOS either app may need (ADR 0219). GitHub no longer has a macOS
+# 14 runner, so the release proves it from the binaries themselves.
+minimum_macos=14.0
+
 # Ensemblr 0.2.6's designated requirement: Squirrel installs the new bundle
 # only when it satisfies it, which is what makes Electron's update land.
 electron_requirement='identifier "dev.ensemblr.app" and anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] and certificate leaf[field.1.2.840.113635.100.6.1.13] and certificate leaf[subject.OU] = MSU5X4VMMP'
@@ -192,9 +196,29 @@ seal() {
     fi
 }
 
-# Checks one unpacked app: every program in it is the architecture asked for,
-# and its signature holds. With a Developer ID it also needs a ticket and
-# Gatekeeper's yes.
+# True when version $1 is no newer than $2.
+version_at_most() {
+    [ "$(printf '%s\n%s\n' "$1" "$2" | sort -V | tail -n 1)" = "$2" ]
+}
+
+# Fails when a program or the Info.plist asks for a newer macOS than the
+# minimum.
+check_minimum() {
+    local app=$1 want=$2 program minos
+    for program in "$app"/Contents/MacOS/*; do
+        minos=$(vtool -arch "$want" -show-build "$program" | awk '$1 == "minos" { print $2; exit }')
+        [ -n "$minos" ] || fail "vtool found no minimum macOS in $program"
+        version_at_most "$minos" "$minimum_macos" ||
+            fail "$program needs macOS $minos, and the minimum is $minimum_macos"
+    done
+    minos=$(plutil -extract LSMinimumSystemVersion raw -o - "$app/Contents/Info.plist")
+    version_at_most "$minos" "$minimum_macos" ||
+        fail "$app's LSMinimumSystemVersion is $minos, and the minimum is $minimum_macos"
+}
+
+# Checks one unpacked app: every program in it is the architecture asked for
+# and needs no newer macOS than the minimum, and its signature holds. With a
+# Developer ID it also needs a ticket and Gatekeeper's yes.
 verify_app() {
     local app=$1 arch=$2 want program archs
     case $arch in
@@ -205,6 +229,7 @@ verify_app() {
         archs=$(lipo -archs "$program")
         [ "$archs" = "$want" ] || fail "$program is $archs, not $want"
     done
+    check_minimum "$app" "$want"
     codesign --verify --deep --strict --verbose=2 "$app"
     if [ "$dry_run" != 1 ]; then
         xcrun stapler validate "$app"

@@ -220,16 +220,28 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  # GitHub retired its macOS 14 runners, so the minimum is proved from the
+  # binaries (`release.sh seal` reads every program's minos and the plist's
+  # LSMinimumSystemVersion) and these jobs prove that each artifact starts:
+  # arm64 on an Apple silicon runner, x64 natively on an Intel runner and
+  # again under Rosetta.
   smoke-mac:
-    name: Smoke (macOS 14, ${{ matrix.arch }})
+    name: Smoke (${{ matrix.label }})
     needs: [gate, mac]
-    runs-on: macos-14
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 20
     strategy:
       matrix:
         include:
           - arch: arm64
+            runner: macos-15
+            label: macOS 15, arm64
           - arch: x64
+            runner: macos-15-intel
+            label: macOS 15, x64 on Intel
+          - arch: x64
+            runner: macos-15
+            label: macOS 15, x64 under Rosetta
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -241,7 +253,7 @@ jobs:
           path: dist
 
       - name: Install Rosetta
-        if: matrix.arch == 'x64'
+        if: matrix.arch == 'x64' && matrix.runner == 'macos-15'
         run: sudo softwareupdate --install-rosetta --agree-to-license
 
       - name: Start both apps

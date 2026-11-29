@@ -184,8 +184,9 @@ Releases build on GitHub, from a tag (ADR 0221). `just release` checks HEAD and
 pushes `v<version>`, which runs `.github/workflows/release.yml`: it checks the
 tag against `version` in `Cargo.toml` and the commit's two signoffs, builds
 both apps for arm64 and x64 on macos-26 and both AppImages on ubuntu-24.04,
-signs and notarizes the Mac apps, smoke-tests every artifact on macos-14 and
-ubuntu-24.04, signs the zips and AppImages with minisign, writes the feed
+signs and notarizes the Mac apps, checks every Mac program's minimum macOS
+is 14, smoke-tests every artifact on macos-15 (arm64, x64 under Rosetta),
+macos-15-intel and ubuntu-24.04, signs the zips and AppImages with minisign, writes the feed
 documents (`ensemblr-feed`, ADR 0220) and `SHA256SUMS`, and leaves a DRAFT
 release, "Concierge and Ensemblr <version>", with the notes from
 `docs/releases/v<version>.md`. Nothing is public until `just release-publish`,

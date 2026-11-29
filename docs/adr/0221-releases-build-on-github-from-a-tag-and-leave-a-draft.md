@@ -13,7 +13,7 @@ Nothing a user can see changes until a person publishes. Publishing hands every 
 1. `gate` checks that the tag is `v` plus the workspace `version` in `Cargo.toml`, that the tagged commit has successful `just check (Linux)` and `just check (macOS)` statuses, and that no release exists for the tag.
 2. `mac` runs twice, for arm64 and x64, on a macos-26 runner in the `release` environment. It builds both apps with `ENSEMBLR_BUILD_CHANNEL=release` and, for x64, cross-compiles `x86_64-apple-darwin`. It signs with the Developer ID, notarizes and staples each app, makes the update zip, then makes, signs, notarizes and staples the DMG. It checks each bundle with `lipo -archs`, `codesign --verify --deep --strict` and `spctl`.
 3. `linux` builds both AppImages on ubuntu-24.04 with the scripts ADR 0024 describes, outside Nix.
-4. `smoke` starts every artifact where it has to run: both arm64 apps on macos-14, both x64 apps there under Rosetta, and both AppImages on ubuntu-24.04. Each has to stay up for 20 seconds, and its CLI has to print the version. This is what proves the macOS 14 minimum and both architectures.
+4. `smoke` starts every artifact where it has to run: both arm64 apps on a macos-15 runner, both x64 apps natively on a macos-15-intel runner and again under Rosetta on the arm64 one, and both AppImages on ubuntu-24.04. Each has to stay up for 20 seconds, and its CLI has to print the version. GitHub retired its macOS 14 runners in November 2026, so the macOS 14 minimum (ADR 0219) is proved from the binaries instead: `mac` fails unless every program in each app has a `minos` of 14.0 or lower and the app's `LSMinimumSystemVersion` is no higher than 14.0.
 5. `draft` signs every zip and AppImage with minisign, writes the six feed documents and `SHA256SUMS`, and creates the draft "Concierge and Ensemblr <version>" with the notes from `docs/releases/v<version>.md`. The run fails when that file is missing. Ensemblr's AppImage is uploaded before Concierge's, because the oldest Electron clients on Linux take the first asset that ends in `.appimage`. A last step checks that every asset in the release contract is there.
 
 Every third-party action is pinned to a commit SHA.
@@ -48,7 +48,7 @@ Every third-party action is pinned to a commit SHA.
 ## Consequences
 
 - A release costs GitHub Actions minutes: two macOS jobs that each compile both apps, one Linux job and the smoke jobs.
-- The x64 builds run on Apple silicon runners. They are cross-built and tested under Rosetta, as ADR 0219 says; a real Intel Mac still checks them before a release when one is at hand.
+- The x64 builds run on Apple silicon runners, cross-built. They are started natively on an Intel runner and under Rosetta. No runner has macOS 14, so a real macOS 14 Mac or VM is still the only test that the apps open there (ADR 0219).
 - A secret lives in two places, and the release stops at its first check when the `release` environment lacks one.
 - The release depends on GitHub's runner images. A new Xcode or Nix release can break a build that passed last month, and `ci/release-dry-run/**` branches exist to find out before a tag does.
 - `just mac-signoff` and `just signoff` stay, since the gate refuses a commit without both statuses.
