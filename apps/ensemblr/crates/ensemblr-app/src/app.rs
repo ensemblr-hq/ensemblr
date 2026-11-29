@@ -464,19 +464,13 @@ mod tests {
     }
 
     #[test]
-    fn each_channel_reads_only_its_log_filter() {
-        let cases = [
-            (Channel::Release, "ENSEMBLR_LOG"),
-            (Channel::Dev, "ENSEMBLR_NEXT_LOG"),
-        ];
-        for (channel, expected) in cases {
-            assert_eq!(
-                log_variable(Product {
-                    channel,
-                    update_policy: UpdatePolicy::Developer,
-                }),
-                expected
-            );
-        }
+    fn the_product_reads_its_log_filter() {
+        assert_eq!(
+            log_variable(Product {
+                channel: Channel::Release,
+                update_policy: UpdatePolicy::Developer,
+            }),
+            "ENSEMBLR_LOG"
+        );
     }
 }

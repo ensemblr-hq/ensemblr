@@ -398,12 +398,9 @@ pub(crate) fn take_parked() -> Vec<(PromptKind, String)> {
         .unwrap_or_default()
 }
 
-/// The keyring's service name for this channel, as the daemon's.
-const fn service(channel: Channel) -> &'static str {
-    match channel {
-        Channel::Release => "ensemblr",
-        Channel::Dev => "ensemblr-next",
-    }
+/// The keyring's service name, as the daemon's.
+fn service(channel: Channel) -> &'static str {
+    ensemblr_core::product::keyring_service(channel)
 }
 
 /// The app's keyring, where it has one.

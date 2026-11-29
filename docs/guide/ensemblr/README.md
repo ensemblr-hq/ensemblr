@@ -59,7 +59,7 @@ On NixOS, other Machines reach this one only when its firewall lets the Fleet po
 
 ### macOS
 
-On a Mac, Ensemblr is one app, `Ensemblr.app`, shipped as a signed and notarized disk image. Each release on the repository's GitHub Releases page carries `Ensemblr-<version>-<arch>.dmg` for the architecture the release was built on, with a `SHA256SUMS` file beside it. The minimum macOS version is 15.
+On a Mac, Ensemblr is one app, `Ensemblr.app`, shipped as a signed and notarized disk image. Each release on the repository's GitHub Releases page carries `Ensemblr-<version>-<arch>.dmg` for the architecture the release was built on, with a `SHA256SUMS` file beside it. The minimum macOS version is 14.
 
 1. Download the DMG and check it against `SHA256SUMS`.
 2. Open the DMG and drag Ensemblr onto Applications.

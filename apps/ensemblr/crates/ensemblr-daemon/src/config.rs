@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
-use ensemblr_core::paths::Places;
+use ensemblr_core::paths::{Isolation, Places};
 use ensemblr_core::port;
 use ensemblr_core::product::Product;
 use ensemblr_fake_harness::FakeConfig;
@@ -24,6 +24,12 @@ pub struct Config {
     pub product: Product,
     /// Where it keeps everything (ADR 0106).
     pub places: Places,
+    /// Which places it refuses to start on (ADR 0218): [`Isolation::Scratch`]
+    /// in [`Config::new`], so a test or a bench that forgets its temporary
+    /// directories fails instead of reaching the installed app's;
+    /// `main.rs` asks for [`Isolation::Installed`] only when the daemon runs
+    /// the user's own Harnesses.
+    pub isolation: Isolation,
     /// The `PATH` every child gets: this process's, to which the daemon's
     /// binary appends where installers, Nix and Homebrew put programs
     /// (`ensemblr_harness::with_install_directories`). Terminals get the
@@ -44,12 +50,12 @@ pub struct Config {
     pub ssh_agent: Arc<OnceLock<EnvChanges>>,
     /// The fake Harness, which runs the `fake/<script>` models (phase 5).
     /// `None`, the default, refuses them with `harness_unavailable`;
-    /// `main.rs` sets it only under `ENSEMBLR_NEXT_FAKE_HARNESS=1`
+    /// `main.rs` sets it only under `ENSEMBLR_FAKE_HARNESS=1`
     /// ([`crate::fake_from_env`]).
     pub fake: Option<FakeConfig>,
     /// Whether it looks for Claude Code, Codex and Pi (phase 6). `true` in
     /// [`Config::new`]; tests set it `false`, and `main.rs` under
-    /// `ENSEMBLR_NEXT_HARNESSES=0`, so they never start the user's own
+    /// `ENSEMBLR_HARNESSES=0`, so they never start the user's own
     /// agents, their hooks or their MCP servers. A daemon that runs the
     /// fake runs only the fake either way.
     pub harnesses: bool,
@@ -164,6 +170,7 @@ impl Config {
         Self {
             product: Product::development(),
             places,
+            isolation: Isolation::scratch(std::env::var_os("XDG_RUNTIME_DIR").as_ref()),
             path: std::env::var_os("PATH").unwrap_or_default(),
             git: PathBuf::from("git"),
             gh: PathBuf::from("gh"),

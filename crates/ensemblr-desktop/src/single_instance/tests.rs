@@ -153,7 +153,7 @@ async fn a_lock_held_by_something_that_doesnt_answer_refuses_the_line() {
 #[tokio::test(flavor = "multi_thread")]
 async fn only_the_user_can_reach_the_socket() {
     let parent = tempfile::tempdir().unwrap();
-    let directory = parent.path().join("ensemblr-next");
+    let directory = parent.path().join("ensemblr");
     let (_listening, _lines) = own(&directory, "").await;
 
     let mode = |path: &Path| fs::metadata(path).unwrap().permissions().mode() & 0o777;

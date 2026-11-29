@@ -135,9 +135,9 @@ fn an_auto_started_daemon_passes_no_ensemblr_0_2_variable_to_what_it_starts() {
         .env("ENSEMBLR_CONTROL_URL", "http://127.0.0.1:1")
         .env("ENSEMBLR_CONTROL_TOKEN", "x")
         .env("ENSEMBLR_ROOT_PATH", Path::new(&home).join("Ensemblr"))
-        .env("ENSEMBLR_NEXT_DIRS", directory.path().join("next"))
+        .env("ENSEMBLR_DIRS", directory.path().join("next"))
         // The daemon it starts looks for none of the user's Harnesses.
-        .env("ENSEMBLR_NEXT_HARNESSES", "0")
+        .env("ENSEMBLR_HARNESSES", "0")
         .env("PATH", path)
         .env("FAKE_GH_ENV", directory.path().join("gh.env"))
         .env("SETUP_ENV", directory.path().join("setup.env"))

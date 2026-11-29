@@ -7,8 +7,7 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
-use ensemblr_core::paths::{self, Places};
-use ensemblr_core::product::Channel;
+use ensemblr_core::paths::{self, Isolation, Places};
 use ensemblr_protocol::places;
 use tokio::net::UnixListener;
 use tokio::sync::watch;
@@ -59,10 +58,10 @@ pub(crate) fn physical(path: &Path) -> std::path::PathBuf {
 pub(crate) fn forbidden_places(
     places: &Places,
     home: &Path,
-    channel: Channel,
+    isolation: &Isolation,
 ) -> Option<std::path::PathBuf> {
-    paths::forbidden(places, home, channel)
-        .or_else(|| paths::forbidden_resolved(places, home, channel, physical))
+    paths::forbidden(places, home, isolation)
+        .or_else(|| paths::forbidden_resolved(places, home, isolation, physical))
 }
 
 /// A running daemon.
@@ -79,8 +78,8 @@ pub struct Daemon {
 }
 
 impl Daemon {
-    /// Starts the daemon on `config`: refuses a place that is Ensemblr
-    /// 0.2's or Concierge's, takes the socket's lock, opens its state, and
+    /// Starts the daemon on `config`: refuses a place that is Concierge's, or,
+    /// under [`Isolation::Scratch`], the installed app's, takes the socket's lock, opens its state, and
     /// listens on its socket. Call it inside a tokio runtime.
     ///
     /// # Errors
@@ -89,7 +88,7 @@ impl Daemon {
     /// socket.
     pub async fn start(config: Config) -> Result<Self, StartError> {
         if let Some(home) = places::home()
-            && let Some(path) = forbidden_places(&config.places, &home, config.product.channel)
+            && let Some(path) = forbidden_places(&config.places, &home, &config.isolation)
         {
             return Err(StartError::Forbidden { path });
         }

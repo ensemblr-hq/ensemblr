@@ -128,17 +128,7 @@ async fn dry_run_is_pure_deterministic_and_explicit() {
 }
 
 #[tokio::test]
-async fn cutover_is_release_only_and_refuses_malformed_or_running_legacy() {
-    let dev_fixture = LegacyRoot::build(ConfigCase::Valid).unwrap();
-    let dev = InProcess::open(config(&dev_fixture, Channel::Dev)).unwrap();
-    assert_eq!(
-        dev.request(Request::Cutover(CutoverRequest::DryRun)).await,
-        Err(Failure::Cutover(CutoverFailure::WrongChannel {
-            channel: Channel::Dev,
-        }))
-    );
-    dev.close();
-
+async fn cutover_refuses_malformed_or_running_legacy() {
     let malformed_fixture = LegacyRoot::build(ConfigCase::Malformed).unwrap();
     let malformed = InProcess::open(config(&malformed_fixture, Channel::Release)).unwrap();
     assert_eq!(

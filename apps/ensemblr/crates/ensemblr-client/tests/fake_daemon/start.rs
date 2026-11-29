@@ -12,7 +12,7 @@ use ensemblr_core::paths::Places;
 use super::{FakeDaemon, within};
 
 /// Where the stand-in writes its environment; set only for the child run
-/// of [`the_daemon_gets_ensemblr_nexts_variables_and_no_other_ensemblr_one`].
+/// of [`the_daemon_gets_the_overrides_and_no_other_ensemblr_variable`].
 const DUMP: &str = "FAKE_DAEMON_ENV_DUMP";
 
 /// A daemon program that writes its environment to `$FAKE_DAEMON_ENV_DUMP`
@@ -100,7 +100,7 @@ async fn a_daemon_program_that_isnt_there_is_reported() {
 }
 
 #[test]
-fn the_daemon_gets_ensemblr_nexts_variables_and_no_other_ensemblr_one() {
+fn the_daemon_gets_the_overrides_and_no_other_ensemblr_variable() {
     let directory = tempfile::tempdir().unwrap();
     let dump = directory.path().join("env");
     let next = directory.path().join("next");
@@ -117,8 +117,9 @@ fn the_daemon_gets_ensemblr_nexts_variables_and_no_other_ensemblr_one() {
         .env("ENSEMBLR_CONTROL_URL", "http://127.0.0.1:1")
         .env("ENSEMBLR_CONTROL_TOKEN", "x")
         .env("ENSEMBLR_ROOT_PATH", directory.path().join("Ensemblr"))
-        .env("ENSEMBLR_NEXT_DIRS", &next)
-        .env("ENSEMBLR_NEXT_LOG", "debug")
+        .env("ENSEMBLR_DIRS", &next)
+        .env("ENSEMBLR_LOG", "debug")
+        .env("ENSEMBLR_KEYRING_SERVICE", "ensemblr-local")
         .env("JOURNAL_STREAM", "8:1234")
         .status()
         .unwrap();
@@ -132,10 +133,10 @@ fn the_daemon_gets_ensemblr_nexts_variables_and_no_other_ensemblr_one() {
         .collect();
     let places = Places::under(&next);
     for (name, place) in [
-        ("ENSEMBLR_NEXT_ROOT", &places.root),
-        ("ENSEMBLR_NEXT_CONFIG_DIR", &places.config_dir),
-        ("ENSEMBLR_NEXT_DATA_DIR", &places.data_dir),
-        ("ENSEMBLR_NEXT_SOCKET", &places.socket),
+        ("ENSEMBLR_ROOT", &places.root),
+        ("ENSEMBLR_CONFIG_DIR", &places.config_dir),
+        ("ENSEMBLR_DATA_DIR", &places.data_dir),
+        ("ENSEMBLR_SOCKET", &places.socket),
     ] {
         let line = format!("{name}={}", place.display());
         assert!(env.lines().any(|seen| seen == line), "{line} in {env}");
@@ -145,12 +146,13 @@ fn the_daemon_gets_ensemblr_nexts_variables_and_no_other_ensemblr_one() {
     assert_eq!(
         names,
         [
-            "ENSEMBLR_NEXT_CONFIG_DIR",
-            "ENSEMBLR_NEXT_DATA_DIR",
-            "ENSEMBLR_NEXT_DIRS",
-            "ENSEMBLR_NEXT_LOG",
-            "ENSEMBLR_NEXT_ROOT",
-            "ENSEMBLR_NEXT_SOCKET",
+            "ENSEMBLR_CONFIG_DIR",
+            "ENSEMBLR_DATA_DIR",
+            "ENSEMBLR_DIRS",
+            "ENSEMBLR_KEYRING_SERVICE",
+            "ENSEMBLR_LOG",
+            "ENSEMBLR_ROOT",
+            "ENSEMBLR_SOCKET",
         ]
     );
 }
@@ -158,7 +160,7 @@ fn the_daemon_gets_ensemblr_nexts_variables_and_no_other_ensemblr_one() {
 /// Run by the test above, in a process of its own: starts the stand-in
 /// daemon from this process's places.
 #[tokio::test]
-#[ignore = "run by the_daemon_gets_ensemblr_nexts_variables_and_no_other_ensemblr_one"]
+#[ignore = "run by the_daemon_gets_the_overrides_and_no_other_ensemblr_variable"]
 async fn the_client_that_starts_the_daemon() {
     let Some(dump) = std::env::var_os(DUMP) else {
         return;

@@ -19,7 +19,7 @@ use std::time::{Duration, Instant};
 use ensemblr_client::{Client, NewWorkspace, SourceRequest, WorkspacesEvent, places};
 use ensemblr_core::SessionId;
 use ensemblr_core::env::is_inherited_ensemblr;
-use ensemblr_core::paths::{self, Places};
+use ensemblr_core::paths::{self, Isolation, Places};
 use ensemblr_core::product::Product;
 use tempfile::TempDir;
 
@@ -89,20 +89,20 @@ const LONG_ENTRIES: u64 = 10_000;
 /// How long seeding it may take.
 const LONG_PATIENCE: Duration = Duration::from_secs(300);
 
-/// Refuses `parent` when it is, or is under, a place Ensemblr Next never
-/// touches in `home`: `~/Ensemblr` (this checkout among it), or
-/// Ensemblr's and Concierge's config and data.
+/// Refuses `parent` when it is, or is under, a place a bench never touches
+/// in `home`: the installed app's `~/Ensemblr`, config, data and socket, or
+/// Concierge's config and data (`Isolation::Scratch`, ADR 0218).
 pub(crate) fn guard(parent: &Path, home: &Path) -> Result<(), BenchError> {
     let places = Places::under(parent);
-    let channel = Product::built().channel;
-    let forbidden = paths::forbidden(&places, home, channel).or_else(|| {
-        paths::forbidden_resolved(&places, home, channel, |path| {
+    let isolation = Isolation::scratch(std::env::var_os("XDG_RUNTIME_DIR").as_ref());
+    let forbidden = paths::forbidden(&places, home, &isolation).or_else(|| {
+        paths::forbidden_resolved(&places, home, &isolation, |path| {
             fs::canonicalize(path).unwrap_or_else(|_| path.to_owned())
         })
     });
     match forbidden {
         Some(place) => Err(BenchError::Setup(format!(
-            "the temporary root can't go in {}: {} is a place Ensemblr Next never touches",
+            "the temporary root can't go in {}: {} is a place a bench never touches",
             parent.display(),
             place.display()
         ))),
@@ -110,7 +110,7 @@ pub(crate) fn guard(parent: &Path, home: &Path) -> Result<(), BenchError> {
     }
 }
 
-/// The temporary root: the daemon's places (`ENSEMBLR_NEXT_DIRS`), with
+/// The temporary root: the daemon's places (`ENSEMBLR_DIRS`), with
 /// [`CONFIG`] as their `config.json`, `bin/gh` and the repos under `src/`.
 #[derive(Debug)]
 pub(crate) struct Root {
@@ -522,8 +522,8 @@ mod tests {
         [
             ("ENSEMBLR_CONTROL_TOKEN", "secret"),
             ("ENSEMBLR_CONTROL_URL", "http://127.0.0.1:1"),
-            ("ENSEMBLR_NEXT_DIRS", "/home/u/.local/share/ensemblr-next"),
-            ("ENSEMBLR_NEXT_FAKE_STALL_MS", "100"),
+            ("ENSEMBLR_DIRS", "/home/u/.local/share/ensemblr"),
+            ("ENSEMBLR_FAKE_STALL_MS", "100"),
             ("JOURNAL_STREAM", "8:1234"),
             ("PATH", "/usr/bin"),
             ("HOME", "/home/u"),
@@ -564,8 +564,8 @@ mod tests {
             [
                 "ENSEMBLR_CONTROL_TOKEN",
                 "ENSEMBLR_CONTROL_URL",
-                "ENSEMBLR_NEXT_DIRS",
-                "ENSEMBLR_NEXT_FAKE_STALL_MS",
+                "ENSEMBLR_DIRS",
+                "ENSEMBLR_FAKE_STALL_MS",
                 "JOURNAL_STREAM"
             ]
         );
@@ -593,16 +593,13 @@ mod tests {
         let command = daemon_command(&options, Path::new("/var/tmp/b"), &inherited());
 
         let path = |value: &str| Some(PathBuf::from(value));
-        assert_eq!(set(&command, "ENSEMBLR_NEXT_DIRS"), path("/var/tmp/b"));
+        assert_eq!(set(&command, "ENSEMBLR_DIRS"), path("/var/tmp/b"));
         assert_eq!(set(&command, "PATH"), path("/var/tmp/b/bin:/usr/bin"));
-        assert_eq!(set(&command, "ENSEMBLR_NEXT_FAKE_HARNESS"), path("1"));
-        assert_eq!(
-            set(&command, "ENSEMBLR_NEXT_FAKE_SCRIPTS"),
-            path("/x/scripts")
-        );
-        assert_eq!(set(&command, "ENSEMBLR_NEXT_FAKE_RATE"), path("2.5"));
-        assert_eq!(set(&command, "ENSEMBLR_NEXT_FAKE_STAMP_EVERY"), path("4"));
-        assert!(removes(&command, "ENSEMBLR_NEXT_FAKE_STALL_MS"));
+        assert_eq!(set(&command, "ENSEMBLR_FAKE_HARNESS"), path("1"));
+        assert_eq!(set(&command, "ENSEMBLR_FAKE_SCRIPTS"), path("/x/scripts"));
+        assert_eq!(set(&command, "ENSEMBLR_FAKE_RATE"), path("2.5"));
+        assert_eq!(set(&command, "ENSEMBLR_FAKE_STAMP_EVERY"), path("4"));
+        assert!(removes(&command, "ENSEMBLR_FAKE_STALL_MS"));
         assert!(removes(&command, "ENSEMBLR_CONTROL_TOKEN"));
         assert_eq!(set(&command, "GIT_CONFIG_GLOBAL"), path("/dev/null"));
     }
@@ -616,10 +613,7 @@ mod tests {
 
         let command = daemon_command(&options, Path::new("/var/tmp/b"), &inherited());
 
-        assert_eq!(
-            set(&command, "ENSEMBLR_NEXT_FAKE_STALL_MS"),
-            Some("5".into())
-        );
+        assert_eq!(set(&command, "ENSEMBLR_FAKE_STALL_MS"), Some("5".into()));
     }
 
     #[test]
@@ -627,7 +621,6 @@ mod tests {
         let home = Path::new("/home/u");
 
         assert!(guard(Path::new("/var/tmp"), home).is_ok());
-        assert!(guard(Path::new("/home/u/Ensemblr-next"), home).is_ok());
         for refused in [
             "/home/u/Ensemblr",
             "/home/u/Ensemblr/workspaces/concierge/schubert/target",

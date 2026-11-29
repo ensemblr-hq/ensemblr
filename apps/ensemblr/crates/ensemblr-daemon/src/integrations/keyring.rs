@@ -540,8 +540,8 @@ impl Keyring {
     }
 }
 
-const fn service(product: Product) -> &'static str {
-    product.channel.spec().service_name
+fn service(product: Product) -> &'static str {
+    ensemblr_core::product::keyring_service(product.channel)
 }
 
 impl Inner {
@@ -662,11 +662,10 @@ fn refused(error: StoreError) -> Failure {
 mod tests {
     use std::sync::{Arc, Mutex};
 
-    use ensemblr_core::product::{Channel, Product, UpdatePolicy};
     use ensemblr_protocol::{KeyringProblem, KeyringState};
     use ensemblr_secrets::{Key, Secret, Store, StoreError};
 
-    use super::{ATTEMPT_WAIT, Keyring, Opener, RETRY_AFTER, RETRY_LOCKED_AFTER, Script, service};
+    use super::{ATTEMPT_WAIT, Keyring, Opener, RETRY_AFTER, RETRY_LOCKED_AFTER, Script};
     use crate::state::lock;
 
     /// A keyring whose attempts to open answer `attempts`, in order.
@@ -789,15 +788,5 @@ mod tests {
         tokio::time::advance(RETRY_AFTER).await;
         assert_eq!(read(&keyring).await.as_deref(), Some("kept"));
         assert!(lock(&attempts).is_empty());
-    }
-
-    #[test]
-    fn each_channel_has_its_own_keyring_service() {
-        let product = |channel| Product {
-            channel,
-            update_policy: UpdatePolicy::Developer,
-        };
-        assert_eq!(service(product(Channel::Release)), "ensemblr");
-        assert_eq!(service(product(Channel::Dev)), "ensemblr-next");
     }
 }

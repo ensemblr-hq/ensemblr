@@ -186,7 +186,7 @@ impl World {
     fn pipe_command(&self) -> String {
         let dirs = self.dir().join("far");
         format!(
-            "env ENSEMBLR_NEXT_DIRS={} {} daemon pipe",
+            "env ENSEMBLR_DIRS={} {} daemon pipe",
             dirs.display(),
             env!("CARGO_BIN_EXE_ensemblr")
         )
@@ -342,10 +342,7 @@ async fn a_passphrase_reaches_ssh_through_askpass() {
     fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
     let askpass = Askpass {
         program,
-        variable: (
-            "ENSEMBLR_NEXT_ASKPASS".to_owned(),
-            "socket\ttoken".to_owned(),
-        ),
+        variable: ("ENSEMBLR_ASKPASS".to_owned(), "socket\ttoken".to_owned()),
     };
 
     // Without askpass `ssh` may not ask, so the key it can't open fails.

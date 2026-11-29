@@ -339,7 +339,7 @@ mod tests {
 
     use super::*;
 
-    const CHANNEL: Channel = Channel::Dev;
+    const CHANNEL: Channel = Channel::Release;
 
     fn secret() -> MachineSecret {
         MachineSecret::generate().expect("a key")
@@ -448,8 +448,7 @@ mod tests {
             prologue(1, Channel::Release),
             b"ensemblr-fleet\x00\x01release"
         );
-        assert_eq!(prologue(1, Channel::Dev), b"ensemblr-fleet\x00\x01dev");
-        assert_ne!(prologue(1, Channel::Dev), prologue(2, Channel::Dev));
+        assert_ne!(prologue(1, Channel::Release), prologue(2, Channel::Release));
     }
 
     #[cfg(feature = "test-support")]

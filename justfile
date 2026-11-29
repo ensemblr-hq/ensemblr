@@ -165,8 +165,8 @@ dmg:
 notarize file:
     packaging/macos/notarize.sh "{{ file }}"
 
-# ENSEMBLR_BUILD_CHANNEL selects release or dev; dev is never released. The
-# default is release. ARCH is native, arm64 or x64.
+# ENSEMBLR_BUILD_CHANNEL accepts only release (ADR 0218), the default. ARCH is
+# native, arm64 or x64.
 # Build and sign one Ensemblr app bundle.
 [macos]
 ensemblr-bundle arch="native":
@@ -388,31 +388,45 @@ daemon-logs:
 
 # --- Ensemblr's daemon and CLI (phase 4) ------------------------------------
 
-# Starts the daemon when no socket answers. ENSEMBLR_NEXT_DIRS moves every
-# place under one directory (ADR 0106).
+# Starts the daemon when no socket answers. A local build never reaches the
+# installed app: ENSEMBLR_DIRS puts the root, config, data and socket under
+# target/local, and ENSEMBLR_KEYRING_SERVICE gives it a keyring service of its
+# own (ADR 0218).
 # Talk to Ensemblr's daemon: `just ensemblr project list`.
 [positional-arguments]
 ensemblr *args:
-    cargo run --quiet -p ensemblr-cli -- "$@"
+    mkdir -p "{{ justfile_directory() }}/target/local"
+    ENSEMBLR_DIRS="{{ justfile_directory() }}/target/local" ENSEMBLR_KEYRING_SERVICE=ensemblr-local \
+        cargo run --quiet -p ensemblr-cli -- "$@"
 
-# Runs this checkout's debug build; `journalctl --user --unit
-# ensemblr-next-daemon.service` follows it. The macOS agent waits for phase 18.
+# The same places and keyring service as `just ensemblr`, so the app talks to
+# this checkout's daemon and never to the installed one.
+# Build and start Ensemblr's app.
+ensemblr-app:
+    mkdir -p "{{ justfile_directory() }}/target/local"
+    ENSEMBLR_DIRS="{{ justfile_directory() }}/target/local" ENSEMBLR_KEYRING_SERVICE=ensemblr-local \
+        cargo run -p ensemblr-app
+
+# Runs this checkout's debug build in target/local with the keyring service
+# ensemblr-local; `journalctl --user --unit ensemblr-local-daemon.service`
+# follows it. There is no local launchd agent: on macOS an unbundled build
+# starts its daemon itself (`just ensemblr`, `just ensemblr-app`).
 # Build Ensemblr's daemon and (re)start it as a systemd user unit.
 [linux]
 ensemblr-daemon-start:
     cargo build -p ensemblr-daemon -p ensemblr-cli --bins
-    mkdir -p "{{ config_directory() }}/systemd/user"
+    mkdir -p "{{ justfile_directory() }}/target/local" "{{ config_directory() }}/systemd/user"
     sed -e "s|@daemon@|{{ justfile_directory() }}/target/debug/ensemblr-daemon|" \
-        -e "s|^Description=.*|& (development build)|" \
-        apps/ensemblr/crates/ensemblr-daemon/systemd/ensemblr-next-daemon.service \
-        > "{{ config_directory() }}/systemd/user/ensemblr-next-daemon.service"
+        -e "s|@local@|{{ justfile_directory() }}/target/local|" \
+        apps/ensemblr/crates/ensemblr-daemon/systemd/ensemblr-local-daemon.service \
+        > "{{ config_directory() }}/systemd/user/ensemblr-local-daemon.service"
     systemctl --user daemon-reload
-    systemctl --user restart ensemblr-next-daemon.service
+    systemctl --user restart ensemblr-local-daemon.service
 
-# Stop Ensemblr's daemon's systemd user unit.
+# Stop Ensemblr's local daemon's systemd user unit.
 [linux]
 ensemblr-daemon-stop:
-    systemctl --user stop ensemblr-next-daemon.service
+    systemctl --user stop ensemblr-local-daemon.service
 
 # --- Ensemblr's live Harness tests (phase 6) --------------------------------
 
@@ -580,7 +594,7 @@ mac-ui-capture:
     out={{ mac_dir }}/target/mac-ui-capture
     rm -rf "$out" && mkdir -p "$out/root"
     bin={{ mac_dir }}/target/release
-    clean="env -u ENSEMBLR_CONTROL_URL -u ENSEMBLR_CONTROL_TOKEN ENSEMBLR_NEXT_DIRS=$out/root"
+    clean="env -u ENSEMBLR_CONTROL_URL -u ENSEMBLR_CONTROL_TOKEN ENSEMBLR_DIRS=$out/root ENSEMBLR_KEYRING_SERVICE=ensemblr-local"
     launchctl asuser "$(id -u)" $clean "$bin/ensemblr-daemon" >"$out/daemon.log" 2>&1 &
     sleep 2
     launchctl asuser "$(id -u)" $clean "$bin/ensemblr-app" >"$out/app.log" 2>&1 &

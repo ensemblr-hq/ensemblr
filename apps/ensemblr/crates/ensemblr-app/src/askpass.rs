@@ -41,12 +41,12 @@ pub(crate) struct Reply {
     pub(crate) answer: Option<String>,
 }
 
-/// The variable a channel's askpass reads. A Dev app never answers a
-/// Release `ssh`, and the other way round.
+/// The variable a channel's askpass reads. The daemon removes every
+/// inherited `ENSEMBLR_*` variable from its children, so an `ssh` only ever
+/// reaches the app that set this one for it.
 pub(crate) const fn variable(channel: Channel) -> &'static str {
     match channel {
         Channel::Release => "ENSEMBLR_ASKPASS",
-        Channel::Dev => "ENSEMBLR_NEXT_ASKPASS",
     }
 }
 
@@ -109,9 +109,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn each_channel_reads_its_own_variable() {
-        assert_ne!(variable(Channel::Release), variable(Channel::Dev));
-        assert!(variable(Channel::Dev).contains("NEXT"));
+    fn the_askpass_reads_one_variable() {
+        assert_eq!(variable(Channel::Release), "ENSEMBLR_ASKPASS");
     }
 
     #[test]

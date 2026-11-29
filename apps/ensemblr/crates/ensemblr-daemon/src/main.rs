@@ -1,6 +1,7 @@
 //! `ensemblr-daemon`: `--version`, or the daemon. It detaches into its own
 //! session, logs to `places.log_file()` (or journald under systemd),
-//! refuses Ensemblr 0.2's and Concierge's places, registers its signals
+//! refuses Concierge's places (and, when it runs the fake Harness or looks
+//! for no Harness, the installed app's too), registers its signals
 //! before it listens, and shuts down on SIGTERM, SIGINT or a client's
 //! `Stop`.
 //!
@@ -9,21 +10,20 @@
 //! `/dev/null`; `just ensemblr-daemon-start` runs it as a systemd user unit
 //! instead. A second daemon that loses the race for the socket exits 0.
 //!
-//! It logs to the file `ENSEMBLR_NEXT_LOG_FILE` names, an absolute path or
+//! It logs to the file `ENSEMBLR_LOG_FILE` names, an absolute path or
 //! one under `~/`. Without one it logs to the journal when systemd started
 //! it, and to `daemon.log` in its data directory otherwise.
-//! `ENSEMBLR_NEXT_LOG` picks what gets logged, in `tracing`'s target
+//! `ENSEMBLR_LOG` picks what gets logged, in `tracing`'s target
 //! syntax: `info` (the default), `debug`, or `info,ensemblr_daemon=debug`.
 //!
-//! It offers the fake Harness only under `ENSEMBLR_NEXT_FAKE_HARNESS=1`
+//! It offers the fake Harness only under `ENSEMBLR_FAKE_HARNESS=1`
 //! (`fake_from_env`), and refuses to start when the fake's other variables
-//! don't read. `ENSEMBLR_NEXT_HARNESSES=0` keeps it from looking for
+//! don't read. `ENSEMBLR_HARNESSES=0` keeps it from looking for
 //! Claude Code, Codex and Pi, for the tests that start this binary. Under
 //! the fake it keeps secrets in memory and reaches no Linear but the one
-//! `ENSEMBLR_NEXT_FAKE_LINEAR` names, the bench's fake (phase 14).
+//! `ENSEMBLR_FAKE_LINEAR` names, the bench's fake (phase 14).
 //!
-//! `ENSEMBLR_NEXT_PORT_RANGE` (`ENSEMBLR_PORT_RANGE` on Release), such as
-//! `50000-50999`, moves the ports new Workspaces get from 41000-41999; it
+//! `ENSEMBLR_PORT_RANGE`, such as `50000-50999`, moves the ports new Workspaces get from 41000-41999; it
 //! refuses to start when the value doesn't read (ADR 0196).
 
 use std::env;
@@ -35,7 +35,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::Duration;
 
-use ensemblr_core::paths::{Places, PlacesError};
+use ensemblr_core::paths::{Isolation, Places, PlacesError};
 use ensemblr_core::port::{self, InvalidRange};
 use ensemblr_core::product::Product;
 use ensemblr_daemon::{
@@ -194,10 +194,17 @@ async fn serve(places: Places, detached: bool, product: Product) -> Result<(), M
     }
     let refusal_file = places.refusal_file();
     let base = Config::new(places);
+    let harnesses = env::var_os(environment.harnesses).is_none_or(|value| value != "0");
+    let isolation = if harnesses && fake.is_none() {
+        Isolation::Installed
+    } else {
+        base.isolation.clone()
+    };
     let config = Config {
         product,
+        isolation,
         fake,
-        harnesses: env::var_os(environment.harnesses).is_none_or(|value| value != "0"),
+        harnesses,
         integrations,
         // A launchd agent's PATH has neither Homebrew nor Nix: without
         // them `gh` reads as missing on a Mac that has it.

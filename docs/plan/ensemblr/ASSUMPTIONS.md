@@ -19,6 +19,13 @@ Each entry gets these fields:
 
 Newest first.
 
+### 2026-11-29 · The path guard asks the daemon what it runs, and `Channel` keeps one variant
+- **Phase:** 25 (TSC-407), ADR 0218.
+- **Decision:** `ensemblr_core::paths::forbidden` takes an `Isolation`. `Installed` refuses only Concierge's places. `Scratch` also refuses the installed app's defaults (`~/Ensemblr`, its config and data, `$XDG_RUNTIME_DIR/ensemblr`). `Config::new` defaults to `Scratch`; `ensemblr-daemon`'s `main.rs` picks `Installed` only when it runs the user's own Harnesses (no fake Harness, `ENSEMBLR_HARNESSES` not `0`). `ensemblr-bench` guards its temporary root with `Scratch`. `Channel` stays as a one-variant enum so its callers don't change, and `ENSEMBLR_KEYRING_SERVICE` (read once by `ensemblr_core::product::keyring_service`) moves the keyring. The protocol version went to 50.
+- **Why:** with one namespace nothing tells a test from the installed app except what the daemon runs, and a test that forgets its temporary directories must still fail. Dropping `Channel` would have touched about forty files for no behaviour.
+- **How to undo:** make `Isolation` a flag the entry point sets by hand, or delete `Channel`; an afternoon either way.
+- **ADR:** 0218.
+
 ### 2026-11-26 · `Rules::iter` allows dead code off macOS
 
 - **Phase:** none; master failed `cargo clippy --workspace --all-targets -D warnings` on Linux, and the user asked for that to be fixed along with the Continue bug.

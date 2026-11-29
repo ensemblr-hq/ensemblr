@@ -462,10 +462,10 @@ mod tests {
     fn a_program_is_named_by_its_bundle_else_its_file() {
         assert_eq!(
             program_name(Path::new(
-                "/Applications/Ensemblr Next.app/Contents/MacOS/ensemblr-app"
+                "/Applications/Ensemblr.app/Contents/MacOS/ensemblr-app"
             ))
             .as_deref(),
-            Some("Ensemblr Next.app")
+            Some("Ensemblr.app")
         );
         assert_eq!(
             program_name(Path::new("/nix/store/abc-ensemblr/bin/ensemblr-app")).as_deref(),

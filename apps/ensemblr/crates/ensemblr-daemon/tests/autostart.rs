@@ -37,7 +37,7 @@ fn daemon_program(directory: &Path) -> PathBuf {
     let daemon = Path::new(env!("CARGO_BIN_EXE_ensemblr-daemon"));
     let program = directory.join("ensemblr-daemon");
     let script = format!(
-        "#!/bin/sh\nENSEMBLR_NEXT_HARNESSES=0 exec '{}' \"$@\"\n",
+        "#!/bin/sh\nENSEMBLR_HARNESSES=0 exec '{}' \"$@\"\n",
         daemon.display()
     );
     fs::write(&program, script).unwrap();

@@ -29,7 +29,7 @@ pub(super) fn expires_at(tokens: &Tokens) -> i64 {
 
 /// What the keyring calls an account's tokens.
 fn label(account: LinearAccountId, what: &str) -> String {
-    format!("Ensemblr Next: Linear {what} ({account})")
+    format!("Ensemblr: Linear {what} ({account})")
 }
 
 /// The account's access token, refreshed first if it is about to expire.

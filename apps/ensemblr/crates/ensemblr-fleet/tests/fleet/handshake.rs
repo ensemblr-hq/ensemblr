@@ -131,34 +131,6 @@ async fn a_key_that_is_both_listed_and_tombstoned_is_not_admitted() {
 }
 
 #[tokio::test]
-async fn a_release_caller_never_completes_a_handshake_with_a_dev_responder() {
-    let (caller, responder, read) = refused(
-        Channel::Release,
-        Channel::Dev,
-        MachineSecret::public,
-        |_| true,
-    )
-    .await;
-    assert!(matches!(responder, FleetError::Noise(_)), "{responder:?}");
-    assert!(matches!(caller, FleetError::Closed), "{caller:?}");
-    assert_eq!(read, 0, "the Dev side answered nothing");
-}
-
-#[tokio::test]
-async fn a_dev_caller_never_completes_a_handshake_with_a_release_responder() {
-    let (caller, responder, read) = refused(
-        Channel::Dev,
-        Channel::Release,
-        MachineSecret::public,
-        |_| true,
-    )
-    .await;
-    assert!(matches!(responder, FleetError::Noise(_)), "{responder:?}");
-    assert!(matches!(caller, FleetError::Closed), "{caller:?}");
-    assert_eq!(read, 0);
-}
-
-#[tokio::test]
 async fn a_wrong_responder_key_in_the_callers_hand_is_closed_on() {
     let (caller, responder, read) =
         refused(CHANNEL, CHANNEL, |_| secret().public(), |_| true).await;

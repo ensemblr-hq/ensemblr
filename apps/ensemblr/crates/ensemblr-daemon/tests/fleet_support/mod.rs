@@ -33,7 +33,7 @@ use tokio::net::UnixStream;
 use tokio::time::{Instant, sleep, timeout};
 
 /// The Channel every test daemon runs as.
-pub(crate) const CHANNEL: Channel = Channel::Dev;
+pub(crate) const CHANNEL: Channel = Channel::Release;
 
 /// How long a change may take to reach the other Machines.
 pub(crate) const CONVERGE: Duration = Duration::from_secs(5);

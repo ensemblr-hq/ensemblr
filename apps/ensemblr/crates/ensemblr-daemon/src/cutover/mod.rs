@@ -79,16 +79,9 @@ mod tests {
     use crate::config::Config;
 
     #[tokio::test]
-    async fn release_is_unsupported_and_development_still_names_its_channel() {
-        for (channel, expected) in [
-            (Channel::Release, CutoverFailure::UnsupportedPlatform),
-            (
-                Channel::Dev,
-                CutoverFailure::WrongChannel {
-                    channel: Channel::Dev,
-                },
-            ),
-        ] {
+    async fn the_release_channel_is_unsupported_off_linux() {
+        {
+            let (channel, expected) = (Channel::Release, CutoverFailure::UnsupportedPlatform);
             let temp = tempfile::tempdir().unwrap();
             let mut config = Config::new(Places::under(temp.path()));
             config.product = Product {

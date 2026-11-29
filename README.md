@@ -56,7 +56,7 @@ Start with the [Concierge guide](docs/guide/concierge/README.md).
 
 ## Install
 
-Both apps run on macOS 15 or later and on Linux. Each release on the [Releases page](https://github.com/ensemblr-hq/ensemblr/releases) carries signed and notarized DMGs of both apps for macOS and an AppImage of Concierge for Linux, with one `SHA256SUMS` file.
+Both apps run on macOS 14 or later and on Linux. Each release on the [Releases page](https://github.com/ensemblr-hq/ensemblr/releases) carries signed and notarized DMGs of both apps for macOS and an AppImage of Concierge for Linux, with one `SHA256SUMS` file.
 
 | App | Linux | macOS |
 | --- | --- | --- |

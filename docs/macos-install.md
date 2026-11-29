@@ -1,6 +1,6 @@
 # Installing Concierge on macOS
 
-Concierge on a Mac is one app, `Concierge.app`. It holds the menu-bar app, the daemon that runs in the background as a launchd agent, and the terminal client `concierge`. The daemon starts Claude Code for every Task, so `claude` has to be installed and logged in (`claude /login`) on your login shell's `PATH`. It needs macOS 15 or later, on Apple silicon.
+Concierge on a Mac is one app, `Concierge.app`. It holds the menu-bar app, the daemon that runs in the background as a launchd agent, and the terminal client `concierge`. The daemon starts Claude Code for every Task, so `claude` has to be installed and logged in (`claude /login`) on your login shell's `PATH`. It needs macOS 14 or later, on Apple silicon or Intel.
 
 ## Installing
 
