@@ -79,7 +79,7 @@ wait_for_checks() {
             fail "could not read the check runs of $sha"
         pending=0
         for name in "${required_checks[@]}"; do
-            state=$(jq -r --arg n "$name" '[.[] | select(.name == $n)] | last | if . == null then "missing" elif .status != "completed" then .status else .conclusion end' <<<"$runs")
+            state=$(jq -r --arg n "$name" '[.[] | select(.name == $n)] | max_by(.id) | if . == null then "missing" elif .status != "completed" then .status else .conclusion end' <<<"$runs")
             case $state in
             success) ;;
             missing | queued | in_progress | waiting | pending | requested) pending=1 ;;
