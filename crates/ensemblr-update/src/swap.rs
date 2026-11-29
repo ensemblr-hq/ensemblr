@@ -3,9 +3,8 @@
 //!
 //! Where the file system has an atomic exchange (`renamex_np(RENAME_SWAP)` on
 //! macOS, `renameat2(RENAME_EXCHANGE)` on Linux) the new copy and the old one
-//! trade places in one step, so the install path never holds nothing. Where it
-//! hasn't, two renames do the same and the gap between them is covered by the
-//! marker and the watchdog.
+//! trade places in one step. Both install and rollback require that exchange
+//! when a copy is already at the install path.
 //!
 //! Installing a staged update and rolling one back are the same move, so both
 //! go through [`replace`].
@@ -54,6 +53,17 @@ pub enum SwapError {
         /// Why the old copy didn't move back.
         restore: io::Error,
     },
+    /// The file system or kernel cannot exchange two paths atomically.
+    #[error("the file system does not support an atomic exchange")]
+    Unsupported,
+    /// A move happened, but its directory entries could not be made durable.
+    #[error("couldn't sync swap directory {path}: {source}")]
+    Durability {
+        /// Directory whose entries could not be synced.
+        path: PathBuf,
+        /// What the file system said.
+        source: io::Error,
+    },
     /// A rollback found no old copy to put back.
     #[error("there is no old copy to put back")]
     NoOldCopy,
@@ -65,6 +75,10 @@ pub(crate) trait Mover {
     fn rename(&self, from: &Path, to: &Path) -> io::Result<()>;
     /// Trades the places of `first` and `second` in one step.
     fn exchange(&self, first: &Path, second: &Path) -> io::Result<()>;
+    /// Syncs the directory entries in `folder`.
+    fn sync(&self, folder: &Path) -> io::Result<()> {
+        File::open(folder)?.sync_all()
+    }
 }
 
 /// The file system's own moves.
@@ -106,7 +120,7 @@ pub(crate) fn exchange(first: &Path, second: &Path) -> io::Result<()> {
 ///
 /// A [`SwapError`]: in every case the old copy is at `current` again, except
 /// [`SwapError::Stranded`], which says where it is.
-pub fn replace(current: &Path, incoming: &Path, displaced: &Path) -> Result<(), SwapError> {
+pub(crate) fn replace(current: &Path, incoming: &Path, displaced: &Path) -> Result<(), SwapError> {
     replace_with(&Real, current, incoming, displaced)
 }
 
@@ -117,27 +131,38 @@ pub(crate) fn replace_with(
     incoming: &Path,
     displaced: &Path,
 ) -> Result<(), SwapError> {
-    if current.symlink_metadata().is_err() {
-        mover
-            .rename(incoming, current)
-            .map_err(|source| SwapError::NotPlaced { source })?;
-        sync_parents(&[current]);
-        return Ok(());
+    match current.symlink_metadata() {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {
+            mover
+                .rename(incoming, current)
+                .map_err(|source| SwapError::NotPlaced { source })?;
+            return sync_parents(mover, &[current, incoming]);
+        }
+        Err(source) => {
+            return Err(SwapError::Aside {
+                path: current.to_owned(),
+                source,
+            });
+        }
+        Ok(_) => {}
     }
     remove_any(displaced).map_err(|source| SwapError::Aside {
         path: displaced.to_owned(),
         source,
     })?;
     match mover.exchange(current, incoming) {
-        Ok(()) => finish_exchange(mover, current, incoming, displaced),
-        Err(error) if is_unsupported(&error) => two_renames(mover, current, incoming, displaced),
-        Err(source) => Err(SwapError::Aside {
-            path: incoming.to_owned(),
-            source,
-        }),
-    }?;
-    sync_parents(&[current, displaced]);
-    Ok(())
+        Ok(()) => {}
+        Err(error) if is_unsupported(&error) => return Err(SwapError::Unsupported),
+        Err(source) => {
+            return Err(SwapError::Aside {
+                path: incoming.to_owned(),
+                source,
+            });
+        }
+    }
+    let result = finish_exchange(mover, current, incoming, displaced);
+    sync_parents(mover, &[current, displaced, incoming])?;
+    result
 }
 
 /// After an exchange the old copy is at `incoming`: moves it to
@@ -161,52 +186,62 @@ fn finish_exchange(
     }
 }
 
-/// The swap without an exchange: the old copy aside, the new one in, and the
-/// old one back when the new one won't go in.
-fn two_renames(
-    mover: &dyn Mover,
-    current: &Path,
-    incoming: &Path,
-    displaced: &Path,
-) -> Result<(), SwapError> {
-    mover
-        .rename(current, displaced)
-        .map_err(|source| SwapError::Aside {
-            path: displaced.to_owned(),
-            source,
-        })?;
-    let Err(source) = mover.rename(incoming, current) else {
-        return Ok(());
-    };
-    match mover.rename(displaced, current) {
-        Ok(()) => Err(SwapError::Restored { source }),
-        Err(restore) => Err(SwapError::Stranded {
-            old_copy: displaced.to_owned(),
-            source,
-            restore,
-        }),
-    }
-}
-
-/// Whether the file system or the kernel can't do an atomic exchange, which
-/// is when a swap falls back to two renames.
+/// Whether `error` means the file system or kernel lacks atomic exchange.
 fn is_unsupported(error: &io::Error) -> bool {
     [Errno::INVAL, Errno::NOTSUP, Errno::NOSYS]
         .iter()
         .any(|errno| error.raw_os_error() == Some(errno.raw_os_error()))
 }
 
-/// Syncs the folders that hold `paths`, so that the renames survive a power
-/// cut. A failure is logged and goes no further: the swap has happened.
-fn sync_parents(paths: &[&Path]) {
-    for path in paths {
-        let synced = path.parent().map_or(Ok(()), |folder| {
-            File::open(folder).and_then(|f| f.sync_all())
-        });
-        if let Err(error) = synced {
-            tracing::warn!(%error, path = %path.display(), "couldn't sync a folder after a swap");
+/// Syncs each directory containing an entry in `paths`, returning a
+/// durability error if any of them cannot be synced.
+fn sync_parents(mover: &dyn Mover, paths: &[&Path]) -> Result<(), SwapError> {
+    let mut result = Ok(());
+    for folder in paths.iter().filter_map(|path| path.parent()) {
+        if let Err(source) = mover.sync(folder) {
+            result = Err(SwapError::Durability {
+                path: folder.to_owned(),
+                source,
+            });
         }
     }
+    result
+}
+
+/// Syncs directories for an exchange that may have been interrupted.
+pub(crate) fn sync_exchange(
+    current: &Path,
+    incoming: &Path,
+    backup: &Path,
+) -> Result<(), SwapError> {
+    sync_parents(&Real, &[current, incoming, backup])
+}
+
+/// Persists a verified candidate's contents and its staging directory entries.
+pub(crate) fn sync_candidate(path: &Path, staging: &Path) -> io::Result<()> {
+    sync_tree(path)?;
+    for folder in path
+        .ancestors()
+        .skip(1)
+        .take_while(|path| path.starts_with(staging))
+    {
+        File::open(folder)?.sync_all()?;
+    }
+    Ok(())
+}
+
+/// Syncs regular files and then directories in `path`, without following links.
+fn sync_tree(path: &Path) -> io::Result<()> {
+    let metadata = fs::symlink_metadata(path)?;
+    if metadata.is_dir() {
+        for entry in fs::read_dir(path)? {
+            sync_tree(&entry?.path())?;
+        }
+    }
+    if metadata.is_file() || metadata.is_dir() {
+        File::open(path)?.sync_all()?;
+    }
+    Ok(())
 }
 
 /// Deletes the file or folder at `path` if there is one.
@@ -318,6 +353,17 @@ mod tests {
     }
 
     #[test]
+    fn syncing_a_candidate_walks_its_tree_without_following_links() {
+        let folder = tempfile::tempdir().expect("staging");
+        let candidate = folder.path().join("version/App.app");
+        let contents = candidate.join("Contents");
+        fs::create_dir_all(&contents).expect("bundle");
+        fs::write(contents.join("payload"), "app").expect("payload");
+        std::os::unix::fs::symlink("absent", contents.join("link")).expect("dangling link");
+        sync_candidate(&candidate, folder.path()).expect("synced");
+    }
+
+    #[test]
     fn a_bundle_folder_swaps_like_a_file() {
         let folder = tempfile::tempdir().expect("scratch folder");
         let current = folder.path().join("App.app");
@@ -334,50 +380,20 @@ mod tests {
     }
 
     #[test]
-    fn without_an_atomic_exchange_two_renames_do_the_same() {
+    fn without_an_atomic_exchange_the_live_path_is_untouched() {
         let (_folder, current, incoming, displaced) = setup();
         let mover = Faulty {
             fail_exchanges: &[1],
             ..Faulty::sound()
         };
-        replace_with(&mover, &current, &incoming, &displaced).expect("swapped");
-        assert_eq!(mover.renames.get(), 2);
-        assert_eq!(text(&current), "new");
-        assert_eq!(text(&displaced), "old");
-    }
-
-    #[test]
-    fn a_failure_between_the_two_renames_puts_the_old_copy_back() {
-        let (_folder, current, incoming, displaced) = setup();
-        let mover = Faulty {
-            fail_exchanges: &[1],
-            fail_renames: &[2],
-            ..Faulty::sound()
-        };
-        let result = replace_with(&mover, &current, &incoming, &displaced);
-        assert!(
-            matches!(result, Err(SwapError::Restored { .. })),
-            "{result:?}"
-        );
+        assert!(matches!(
+            replace_with(&mover, &current, &incoming, &displaced),
+            Err(SwapError::Unsupported)
+        ));
+        assert_eq!(mover.renames.get(), 0);
         assert_eq!(text(&current), "old");
         assert_eq!(text(&incoming), "new");
         assert!(!displaced.exists());
-    }
-
-    #[test]
-    fn when_the_old_copy_cannot_come_back_from_the_gap_the_error_says_where_it_is() {
-        let (_folder, current, incoming, displaced) = setup();
-        let mover = Faulty {
-            fail_exchanges: &[1],
-            fail_renames: &[2, 3],
-            ..Faulty::sound()
-        };
-        let result = replace_with(&mover, &current, &incoming, &displaced);
-        match result {
-            Err(SwapError::Stranded { old_copy, .. }) => assert_eq!(text(&old_copy), "old"),
-            other => panic!("expected Stranded, got {other:?}"),
-        }
-        assert!(!current.exists());
     }
 
     #[test]
@@ -414,25 +430,46 @@ mod tests {
     }
 
     #[test]
+    fn a_sync_failure_after_exchange_reports_the_unsynced_directory() {
+        struct Unsynced<'a>(&'a Path);
+
+        impl Mover for Unsynced<'_> {
+            /// Renames `from` to `to` using the file system.
+            fn rename(&self, from: &Path, to: &Path) -> io::Result<()> {
+                Real.rename(from, to)
+            }
+
+            /// Exchanges `first` and `second` using the file system.
+            fn exchange(&self, first: &Path, second: &Path) -> io::Result<()> {
+                Real.exchange(first, second)
+            }
+
+            /// Fails for the fixture directory, and syncs any other `folder`.
+            fn sync(&self, folder: &Path) -> io::Result<()> {
+                if folder == self.0 {
+                    return Err(io::Error::other("injected sync failure"));
+                }
+                Real.sync(folder)
+            }
+        }
+
+        let (folder, current, incoming, displaced) = setup();
+        let stage = folder.path().join("stage");
+        fs::create_dir(&stage).expect("staging parent");
+        let staged = stage.join("incoming");
+        fs::rename(incoming, &staged).expect("stage");
+        let result = replace_with(&Unsynced(&stage), &current, &staged, &displaced);
+        assert!(matches!(result, Err(SwapError::Durability { path, .. }) if path == stage));
+        assert_eq!(text(&current), "new");
+        assert_eq!(text(&displaced), "old");
+    }
+
+    #[test]
     fn an_exchange_error_other_than_unsupported_changes_nothing() {
         let (_folder, current, incoming, displaced) = setup();
         let mover = Faulty {
             fail_exchanges: &[1],
             exchange_error: || io::Error::other("no permission"),
-            ..Faulty::sound()
-        };
-        let result = replace_with(&mover, &current, &incoming, &displaced);
-        assert!(matches!(result, Err(SwapError::Aside { .. })), "{result:?}");
-        assert_eq!(text(&current), "old");
-        assert_eq!(text(&incoming), "new");
-    }
-
-    #[test]
-    fn a_failure_of_the_first_rename_changes_nothing() {
-        let (_folder, current, incoming, displaced) = setup();
-        let mover = Faulty {
-            fail_exchanges: &[1],
-            fail_renames: &[1],
             ..Faulty::sound()
         };
         let result = replace_with(&mover, &current, &incoming, &displaced);

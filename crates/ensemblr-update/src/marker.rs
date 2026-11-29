@@ -29,11 +29,15 @@ pub struct Marker {
     pub version: String,
     /// Where the staged copy was before the swap; the old copy may be there
     /// after it.
+    #[serde(with = "unix_path")]
     pub incoming: PathBuf,
     /// The device of the staged copy, which a rename keeps.
     pub new_dev: u64,
     /// The inode of the staged copy, which a rename keeps.
     pub new_ino: u64,
+    /// Size of the reserved candidate at verification.
+    #[serde(default)]
+    pub new_size: u64,
     /// When the swap was armed, in seconds since the epoch.
     pub armed_at: u64,
 }
@@ -46,7 +50,7 @@ impl Marker {
     ///
     /// The file system's error when `incoming` can't be read.
     pub fn new(version: &str, incoming: &Path) -> io::Result<Self> {
-        let (new_dev, new_ino) = identity(incoming)?;
+        let metadata = fs::symlink_metadata(incoming)?;
         let armed_at = now_secs();
         Ok(Self {
             id: format!(
@@ -56,11 +60,20 @@ impl Marker {
                 COUNTER.fetch_add(1, Ordering::Relaxed)
             ),
             version: version.to_owned(),
-            incoming: incoming.to_owned(),
-            new_dev,
-            new_ino,
+            incoming: std::path::absolute(incoming)?,
+            new_dev: metadata.dev(),
+            new_ino: metadata.ino(),
+            new_size: metadata.len(),
             armed_at,
         })
+    }
+
+    /// Whether the candidate still has the device, inode and size recorded
+    /// before verification.
+    pub(crate) fn candidate_unchanged(&self) -> io::Result<bool> {
+        let metadata = fs::symlink_metadata(&self.incoming)?;
+        Ok((metadata.dev(), metadata.ino(), metadata.len())
+            == (self.new_dev, self.new_ino, self.new_size))
     }
 
     /// Whether `path` is the staged copy, wherever the swap left it.
@@ -105,13 +118,12 @@ fn nanos() -> u32 {
 ///
 /// The file system's error when any step fails.
 pub fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
-    let folder = path.parent().unwrap_or_else(|| Path::new("."));
     let temporary = path.with_added_extension("tmp");
     let mut file = File::create(&temporary)?;
     file.write_all(bytes)?;
     file.sync_all()?;
     fs::rename(&temporary, path)?;
-    File::open(folder)?.sync_all()
+    sync_parent(path)
 }
 
 /// Arms the marker.
@@ -140,16 +152,57 @@ pub fn read(path: &Path) -> io::Result<Option<Marker>> {
     }
 }
 
-/// Removes the marker. One that is already gone is not an error.
+/// Syncs the directory containing `path`.
+pub(crate) fn sync_parent(path: &Path) -> io::Result<()> {
+    File::open(path.parent().unwrap_or_else(|| Path::new(".")))?.sync_all()
+}
+
+/// Removes the marker and syncs its parent before its backup can be deleted.
 ///
 /// # Errors
 ///
-/// The file system's error when removal fails for any reason but the file
-/// not being there.
+/// The file system's error when removal or directory sync fails.
 pub fn clear(path: &Path) -> io::Result<()> {
+    clear_with(path, sync_parent)
+}
+
+/// Removes `path` and calls `sync` to persist its removal.
+fn clear_with(path: &Path, sync: impl FnOnce(&Path) -> io::Result<()>) -> io::Result<()> {
     match fs::remove_file(path) {
         Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
-        _ => Ok(()),
+        _ => sync(path),
+    }
+}
+
+/// Encodes Unix paths losslessly while continuing to read UTF-8 path records.
+pub(crate) mod unix_path {
+    use std::ffi::OsString;
+    use std::os::unix::ffi::OsStringExt;
+    use std::path::{Path, PathBuf};
+
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum StoredPath {
+        Text(String),
+        Bytes(Vec<u8>),
+    }
+
+    /// Writes `path` as a string when possible and as Unix bytes otherwise.
+    pub(crate) fn serialize<S: Serializer>(path: &Path, serializer: S) -> Result<S::Ok, S::Error> {
+        match path.to_str() {
+            Some(text) => serializer.serialize_str(text),
+            None => path.as_os_str().as_encoded_bytes().serialize(serializer),
+        }
+    }
+
+    /// Reads the string or Unix byte representation of a path.
+    pub(crate) fn deserialize<'de, D: Deserializer<'de>>(reader: D) -> Result<PathBuf, D::Error> {
+        Ok(match StoredPath::deserialize(reader)? {
+            StoredPath::Text(text) => text.into(),
+            StoredPath::Bytes(bytes) => OsString::from_vec(bytes).into(),
+        })
     }
 }
 
@@ -176,6 +229,19 @@ mod tests {
         clear(&path).expect("cleared");
         assert_eq!(read(&path).expect("read"), None);
         clear(&path).expect("clearing twice is fine");
+    }
+
+    #[test]
+    fn clearing_a_marker_syncs_after_unlink_and_reports_a_sync_failure() {
+        let (folder, staged) = staged();
+        let path = folder.path().join("pending");
+        arm(&path, &Marker::new("0.3.1", &staged).expect("marker")).expect("armed");
+        let result = clear_with(&path, |removed| {
+            assert_eq!(removed, path);
+            assert!(!removed.exists());
+            Err(io::Error::other("injected sync failure"))
+        });
+        assert!(result.is_err());
     }
 
     #[test]

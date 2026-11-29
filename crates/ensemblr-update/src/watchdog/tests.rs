@@ -78,7 +78,7 @@ fn text(path: &Path) -> String {
 #[test]
 fn arguments_survive_the_trip_through_the_command_line() {
     let args = world(Duration::from_secs(42)).args;
-    let kickstart = ["launchctl", "kickstart", "-k", "gui/501/x y"].map(String::from);
+    let kickstart = ["launchctl", "kickstart", "-k", "gui/501/x y"].map(OsString::from);
     for restart in [Vec::new(), kickstart.to_vec()] {
         let args = WatchdogArgs {
             restart,
@@ -89,12 +89,35 @@ fn arguments_survive_the_trip_through_the_command_line() {
 }
 
 #[test]
+fn watchdog_paths_round_trip_without_utf8_and_must_be_absolute() {
+    use std::os::unix::ffi::OsStringExt as _;
+
+    let mut args = world(MINUTE).args;
+    let name = OsString::from_vec(b"non-utf8-\xff".to_vec());
+    args.staging.push(&name);
+    args.install_path.push(&name);
+    args.restart.push(name);
+    assert_eq!(WatchdogArgs::parse(args.to_args()).expect("parsed"), args);
+    args.staging = "relative".into();
+    assert!(matches!(
+        WatchdogArgs::parse(args.to_args()),
+        Err(WatchdogError::Args(_))
+    ));
+    assert_eq!(
+        spawn(Path::new("relative-watchdog"), &[] as &[OsString], &args)
+            .expect_err("relative program")
+            .kind(),
+        io::ErrorKind::InvalidInput
+    );
+}
+
+#[test]
 fn bad_arguments_are_typed_errors() {
     for args in [
         vec![],
-        vec!["--staging".to_owned()],
-        vec!["--bogus".to_owned(), "x".to_owned()],
-        vec!["--deadline-secs".to_owned(), "soon".to_owned()],
+        vec!["--staging".into()],
+        vec!["--bogus".into(), "x".into()],
+        vec!["--deadline-secs".into(), "soon".into()],
     ] {
         assert!(matches!(
             WatchdogArgs::parse(args),
@@ -121,13 +144,10 @@ fn a_marker_cleared_in_time_confirms_the_update_and_deletes_the_backup() {
 }
 
 #[test]
-fn a_marker_gone_before_the_watchdog_starts_counts_as_cleared() {
+fn a_marker_gone_before_the_watchdog_starts_is_an_aborted_install() {
     let world = world(MINUTE);
     marker::clear(&world.layout.marker()).expect("cleared");
-    assert_eq!(
-        watch_idle(&world.args).expect("watched"),
-        Outcome::Confirmed
-    );
+    assert_eq!(watch_idle(&world.args).expect("watched"), Outcome::Aborted);
 }
 
 #[test]
@@ -135,15 +155,12 @@ fn a_marker_still_armed_at_the_deadline_rolls_back_and_restarts() {
     let mut world = world(MINUTE);
     world.commit();
     let witness = world.folder.path().join("restarted");
-    world.args.restart = vec!["touch".to_owned(), witness.to_string_lossy().into_owned()];
+    world.args.restart = vec!["touch".into(), witness.as_os_str().to_owned()];
     let outcome = watch_idle(&world.args).expect("watched");
     assert_eq!(outcome, Outcome::RolledBack { restarted: true });
     assert_eq!(text(world.layout.install_path()), "old");
     assert_eq!(text(&world.layout.failed()), "new");
-    assert_eq!(
-        transaction::rolled_back_version(&world.layout).as_deref(),
-        Some("0.3.1")
-    );
+    assert!(transaction::was_rolled_back(&world.layout, "0.3.1").expect("history"));
     assert!(
         marker::read(&world.layout.marker())
             .expect("read")
@@ -156,7 +173,7 @@ fn a_marker_still_armed_at_the_deadline_rolls_back_and_restarts() {
 fn a_failing_restart_command_is_reported_but_the_rollback_stands() {
     let mut world = world(MINUTE);
     world.commit();
-    world.args.restart = vec!["/nonexistent/restart".to_owned()];
+    world.args.restart = vec!["/nonexistent/restart".into()];
     let outcome = watch_idle(&world.args).expect("watched");
     assert_eq!(outcome, Outcome::RolledBack { restarted: false });
     assert_eq!(text(world.layout.install_path()), "old");
@@ -166,12 +183,12 @@ fn a_failing_restart_command_is_reported_but_the_rollback_stands() {
 fn a_swap_that_was_armed_but_never_committed_is_aborted_without_a_restart() {
     let mut world = world(MINUTE);
     let witness = world.folder.path().join("restarted");
-    world.args.restart = vec!["touch".to_owned(), witness.to_string_lossy().into_owned()];
+    world.args.restart = vec!["touch".into(), witness.as_os_str().to_owned()];
     assert_eq!(watch_idle(&world.args).expect("watched"), Outcome::Aborted);
     assert_eq!(text(world.layout.install_path()), "old");
     assert_eq!(text(&world.marker.incoming), "new");
     assert!(!witness.exists());
-    assert_eq!(transaction::rolled_back_version(&world.layout), None);
+    assert!(!transaction::was_rolled_back(&world.layout, "0.3.1").expect("history"));
 }
 
 #[test]

@@ -12,9 +12,6 @@ use crate::fetch::{Client, FetchError};
 /// megabytes.
 pub const MAX_ARTIFACT_BYTES: u64 = 2 * 1024 * 1024 * 1024;
 
-/// How many bytes pass between two progress reports.
-const PROGRESS_STEP: u64 = 256 * 1024;
-
 /// The size of each read.
 const CHUNK: usize = 64 * 1024;
 
@@ -51,6 +48,9 @@ pub enum DownloadError {
     /// deleted.
     #[error("the download was cancelled")]
     Cancelled,
+    /// The connection idled longer than the per-read limit.
+    #[error("the download stalled while waiting for bytes")]
+    Stalled,
     /// Writing to the staging folder failed.
     #[error("couldn't write to the staging folder: {0}")]
     Io(#[from] std::io::Error),
@@ -89,7 +89,7 @@ pub fn prepare_staging(staging: &Path, target: &Path) -> Result<(), DownloadErro
 /// Downloads `url` to `destination`, through a `.part` file beside it that
 /// is renamed into place only once the whole body has arrived, so a file at
 /// `destination` is always complete. `progress` hears about every
-/// 256 KiB and the end, and can stop the download by returning
+/// chunk and the end, and can stop the download by returning
 /// [`ControlFlow::Break`].
 ///
 /// # Errors
@@ -103,6 +103,7 @@ pub fn download(
     max_bytes: u64,
     progress: &mut dyn FnMut(Progress) -> ControlFlow<()>,
 ) -> Result<u64, DownloadError> {
+    report(progress, 0, None)?;
     let mut stream = client.stream(url)?;
     if stream.length.is_some_and(|length| length > max_bytes) {
         return Err(DownloadError::TooLarge { limit: max_bytes });
@@ -144,9 +145,8 @@ fn write_body(
     let mut file = File::create(partial)?;
     let mut buffer = vec![0; CHUNK];
     let mut received: u64 = 0;
-    let mut reported: u64 = 0;
     loop {
-        let read = reader.read(&mut buffer)?;
+        let read = reader.read(&mut buffer).map_err(read_error)?;
         if read == 0 {
             break;
         }
@@ -155,16 +155,7 @@ fn write_body(
             return Err(DownloadError::TooLarge { limit: max_bytes });
         }
         file.write_all(buffer.get(..read).unwrap_or_default())?;
-        if received - reported >= PROGRESS_STEP {
-            reported = received;
-            let report = Progress {
-                received,
-                total: expected,
-            };
-            if progress(report).is_break() {
-                return Err(DownloadError::Cancelled);
-            }
-        }
+        report(progress, received, expected)?;
     }
     if let Some(expected) = expected
         && received != expected
@@ -172,14 +163,28 @@ fn write_body(
         return Err(DownloadError::Truncated { received, expected });
     }
     file.sync_all()?;
-    let done = Progress {
-        received,
-        total: expected,
-    };
-    if progress(done).is_break() {
+    report(progress, received, expected)?;
+    Ok(received)
+}
+
+/// Sends the received and total byte counts and honors a request to cancel.
+fn report(
+    progress: &mut dyn FnMut(Progress) -> ControlFlow<()>,
+    received: u64,
+    total: Option<u64>,
+) -> Result<(), DownloadError> {
+    if progress(Progress { received, total }).is_break() {
         return Err(DownloadError::Cancelled);
     }
-    Ok(received)
+    Ok(())
+}
+
+/// Distinguishes a socket that ran out of idle time from another read error.
+fn read_error(error: std::io::Error) -> DownloadError {
+    match ureq::Error::from(error) {
+        ureq::Error::Timeout(ureq::Timeout::PerRead) => DownloadError::Stalled,
+        other => DownloadError::Io(other.into_io()),
+    }
 }
 
 #[cfg(test)]
@@ -286,6 +291,47 @@ mod tests {
             matches!(result, Err(DownloadError::Cancelled)),
             "{result:?}"
         );
+        assert!(!destination.exists());
+        assert!(!partial_path(&destination).exists());
+        assert_eq!(stub.seen(), []);
+    }
+
+    #[test]
+    fn an_idle_body_times_out_and_discards_the_partial_file() {
+        use std::io::BufRead as _;
+        use std::net::TcpListener;
+        use std::time::Duration;
+
+        let listener = TcpListener::bind("127.0.0.1:0").expect("port");
+        let base = format!("http://{}", listener.local_addr().expect("address"));
+        let (done, wait) = std::sync::mpsc::channel();
+        let server = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().expect("connection");
+            let mut request = std::io::BufReader::new(&stream);
+            let mut line = String::new();
+            while request.read_line(&mut line).expect("request") > 0 && line != "\r\n" {
+                line.clear();
+            }
+            stream
+                .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nx")
+                .expect("headers and one byte");
+            let _ = wait.recv_timeout(Duration::from_secs(5));
+        });
+
+        let source = crate::Source::custom(&base, &base, "o/r");
+        let client = Client::with_read_idle(&source, Duration::from_millis(100));
+        let folder = tempfile::tempdir().expect("scratch folder");
+        let destination = folder.path().join("artifact");
+        let result = download(
+            &client,
+            &base,
+            &destination,
+            MAX_ARTIFACT_BYTES,
+            &mut |_| ControlFlow::Continue(()),
+        );
+        done.send(()).expect("server is still stalled");
+        server.join().expect("server done");
+        assert!(matches!(result, Err(DownloadError::Stalled)), "{result:?}");
         assert!(!destination.exists());
         assert!(!partial_path(&destination).exists());
     }

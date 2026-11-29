@@ -16,18 +16,27 @@
 //!    on macOS, the unpacked bundle meets the running app's designated
 //!    requirement and is the release's app and version. The callback can
 //!    cancel it.
-//! 4. [`Updater::begin_install`] checks it all again and arms a marker;
-//!    [`watchdog::spawn`] starts the watchdog from the running binary;
-//!    [`PendingInstall::commit`] swaps atomically where the file system can,
-//!    keeping the old copy. A caller whose watchdog won't start calls
-//!    [`PendingInstall::abort`]; one that can't wait calls
-//!    [`Installed::roll_back`].
-//! 5. [`watchdog::run`] is what the daemon's hidden subcommand calls: it
-//!    swaps the old copy back and runs the restart command if the new daemon
-//!    hasn't cleared the marker ([`Updater::confirm_started`]) within a
-//!    minute. [`Updater::recover`] settles an install whose watchdog died.
-//!    A rolled-back version is never offered again
-//!    ([`CheckOutcome::RolledBack`]).
+//! 4. For **Install now**, use [`Updater::begin_install`] to recheck and
+//!    reserve the staged copy. Start [`watchdog::spawn`] with an absolute
+//!    path to the backup AppImage (outside its FUSE mount) or the backup
+//!    bundle's daemon binary on macOS. Keep that executable outside the
+//!    transaction's swap slots until the watchdog exits. Its hidden
+//!    subcommand calls [`watchdog::run`] with native OS arguments.
+//!    [`PendingInstall::commit`] waits for the watchdog's acknowledgment,
+//!    then exchanges the copies atomically and keeps the old one. On a spawn
+//!    error, call [`PendingInstall::abort`]. On
+//!    [`UpdateError::SwapUnsupported`], show the manual download link.
+//! 5. When the app quits, [`Updater::defer_install`] records the requested
+//!    update. At the next daemon start, call [`Updater::recover`] first.
+//!    Recovery confirms a stale transaction whose candidate is running,
+//!    or restores the old copy. After a rollback, exit and start from the
+//!    restored copy. If [`Updater::deferred_install`]
+//!    returns an update, run the same watchdog-backed install sequence
+//!    before serving clients.
+//! 6. Call [`Updater::confirm_started`] once the new daemon answers. If
+//!    confirmation doesn't arrive within a minute, the watchdog rolls the
+//!    exchange back and runs the restart command. Versions that rolled back
+//!    are excluded from future updates ([`CheckOutcome::RolledBack`]).
 //!
 //! The release workflow's `ensemblr-feed` binary writes the feed documents
 //! with the same types the daemons read them with.

@@ -159,6 +159,7 @@ impl Rig {
                 entries
                     .flatten()
                     .map(|entry| entry.file_name().to_string_lossy().into_owned())
+                    .filter(|name| name != "update.lock")
                     .collect()
             })
             .unwrap_or_default();
@@ -168,12 +169,22 @@ impl Rig {
 
     /// Installs the staged update: begin, commit.
     fn installed(&self, staged: &Staged) -> Installed {
-        self.updater
+        let pending = self
+            .updater
             .begin_install(staged, Vec::new())
-            .expect("begun")
-            .commit()
-            .expect("committed")
+            .expect("begun");
+        let _watchdog = acknowledge(&pending);
+        pending.commit().expect("committed")
     }
+}
+
+/// Simulates a watchdog acknowledging `pending` in tests that do not run one.
+fn acknowledge(pending: &PendingInstall) -> fs::File {
+    let args = pending.watchdog_args();
+    let layout = Layout::new(&args.staging, &args.install_path).expect("layout");
+    let liveness = watchdog::lock_liveness(&layout).expect("watchdog lock");
+    fs::write(layout.watchdog_ack(), &args.id).expect("acknowledged");
+    liveness
 }
 
 #[test]
@@ -557,7 +568,7 @@ fn begin_install_arms_the_marker_and_swaps_nothing_until_commit() {
     let staged = rig.staged();
     let pending = rig
         .updater
-        .begin_install(&staged, vec!["true".to_owned()])
+        .begin_install(&staged, vec!["true".into()])
         .expect("begun");
     assert_eq!(text(&rig.install_path()), "old");
     let marker = marker::read(&rig.updater.layout.marker())
@@ -569,6 +580,7 @@ fn begin_install_arms_the_marker_and_swaps_nothing_until_commit() {
         rig.updater.begin_install(&staged, Vec::new()),
         Err(UpdateError::InstallPending)
     ));
+    let _watchdog = acknowledge(&pending);
     let installed = pending.commit().expect("committed");
     assert_eq!(fs::read(rig.install_path()).expect("new copy"), PAYLOAD);
     assert_eq!(text(&installed.backup()), "old");
@@ -584,9 +596,16 @@ fn the_new_daemon_confirms_and_the_watchdog_deletes_the_backup() {
         .begin_install(&staged, Vec::new())
         .expect("begun");
     let watching = pending.watchdog_args().clone();
-    let installed = pending.commit().expect("committed");
+    let pending = std::cell::Cell::new(Some(pending));
     let new_daemon = rig.updater_at("0.3.0");
     let clock = VirtualClock::new(TICK, |wait| {
+        if wait == 1 {
+            pending
+                .take()
+                .expect("armed")
+                .commit()
+                .expect("acknowledged and committed");
+        }
         if wait == 2 {
             assert!(new_daemon.confirm_started().expect("confirmed"));
         }
@@ -596,7 +615,7 @@ fn the_new_daemon_confirms_and_the_watchdog_deletes_the_backup() {
         Outcome::Confirmed
     );
     assert_eq!(fs::read(rig.install_path()).expect("new copy"), PAYLOAD);
-    assert!(!installed.backup().exists());
+    assert!(!rig.updater.layout.backup().exists());
 }
 
 #[test]
@@ -626,6 +645,7 @@ fn a_new_daemon_that_never_answers_is_rolled_back_and_that_version_is_not_offere
         .begin_install(&staged, Vec::new())
         .expect("begun");
     let watching = pending.watchdog_args().clone();
+    let _watchdog = acknowledge(&pending);
     let _installed = pending.commit().expect("committed");
     assert_eq!(
         watchdog::watch_with(&watching, &VirtualClock::idle(TICK)).expect("watched"),
@@ -651,6 +671,38 @@ fn a_new_daemon_that_never_answers_is_rolled_back_and_that_version_is_not_offere
     assert!(matches!(
         rig.updater.download(&offered, &mut keep_going),
         Err(UpdateError::RolledBack { .. })
+    ));
+}
+
+#[test]
+fn a_failed_release_stays_blocked_after_a_newer_one_also_rolls_back() {
+    let rig = Rig::new("0.2.5");
+    let older = "0.2.6";
+    let path = "/o/r/releases/download/v0.2.6";
+    let artifact = format!("{path}/Ensemblr-0.2.6-x86_64.AppImage");
+    let older_feed = format!("{path}/update-linux-x64.json");
+    let older_list = list("v0.2.6", &["update-linux-x64.json"]);
+    rig.stub
+        .route(&older_feed, Reply::ok(rig.feed_for(older).to_json()));
+    rig.stub.route(&artifact, Reply::ok(PAYLOAD));
+    rig.stub.route(
+        &format!("{artifact}.minisig"),
+        Reply::ok(OLD_VERSIONS_SIGNATURE),
+    );
+    rig.stub.route(LIST, Reply::ok(older_list.clone()));
+    rig.installed(&rig.staged())
+        .roll_back()
+        .expect("older rollback");
+    rig.stub
+        .route(LIST, Reply::ok(list("v0.3.0", &["update-linux-x64.json"])));
+    rig.installed(&rig.staged())
+        .roll_back()
+        .expect("newer rollback");
+
+    rig.stub.route(LIST, Reply::ok(older_list));
+    assert!(matches!(
+        rig.updater.check(None).expect("checked"),
+        CheckOutcome::RolledBack { version, .. } if version == semver::Version::new(0, 2, 6)
     ));
 }
 
@@ -692,7 +744,12 @@ fn an_aborted_install_clears_its_marker_and_swaps_nothing() {
         .updater
         .begin_install(&staged, Vec::new())
         .expect("begun");
+    let args = pending.watchdog_args().clone();
     pending.abort().expect("aborted");
+    assert_eq!(
+        watchdog::watch_with(&args, &VirtualClock::idle(TICK)).expect("watched"),
+        Outcome::Aborted
+    );
     assert!(
         marker::read(&rig.updater.layout.marker())
             .expect("read")
@@ -729,7 +786,7 @@ fn start_up_recovery_settles_a_stale_install_by_what_is_on_disk() {
 }
 
 #[test]
-fn start_up_recovery_leaves_the_new_daemons_own_install_for_it_to_confirm() {
+fn start_up_recovery_confirms_the_stale_install_of_the_running_candidate() {
     let rig = Rig::new("0.2.6");
     let staged = rig.staged();
     let _installed = rig.installed(&staged);
@@ -740,9 +797,158 @@ fn start_up_recovery_leaves_the_new_daemons_own_install_for_it_to_confirm() {
     let new_daemon = rig.updater_at("0.3.0");
     assert_eq!(
         new_daemon.recover_at(armed_at + 1000).expect("recovered"),
-        Recovery::InFlight
+        Recovery::Settled(Outcome::Confirmed)
     );
     assert_eq!(fs::read(rig.install_path()).expect("new copy"), PAYLOAD);
+    assert!(!rig.updater.layout.backup().exists());
+}
+
+#[test]
+fn an_unacknowledged_install_times_out_without_swapping() {
+    let rig = Rig::new("0.2.6");
+    let staged = rig.staged();
+    let pending = rig
+        .updater
+        .begin_install(&staged, Vec::new())
+        .expect("armed");
+    fs::write(rig.updater.layout.watchdog_ack(), "another-transaction").expect("stale ack");
+    let result = pending.commit_with(&VirtualClock::idle(TICK), TICK);
+    assert!(matches!(result, Err(UpdateError::WatchdogNotReady)));
+    assert_eq!(text(&rig.install_path()), "old");
+    assert!(!rig.updater.layout.marker().exists());
+}
+
+#[test]
+fn a_watchdog_that_exits_after_acknowledging_cannot_authorize_a_swap() {
+    let rig = Rig::new("0.2.6");
+    let staged = rig.staged();
+    let pending = rig
+        .updater
+        .begin_install(&staged, Vec::new())
+        .expect("armed");
+    drop(acknowledge(&pending));
+    let result = pending.commit_with(&VirtualClock::idle(TICK), TICK);
+    assert!(matches!(result, Err(UpdateError::WatchdogNotReady)));
+    assert_eq!(text(&rig.install_path()), "old");
+    assert!(!rig.updater.layout.marker().exists());
+}
+
+#[test]
+fn a_candidate_replaced_after_verification_is_not_installed() {
+    let rig = Rig::new("0.2.6");
+    let staged = rig.staged();
+    let pending = rig
+        .updater
+        .begin_install(&staged, Vec::new())
+        .expect("armed");
+    fs::rename(&staged.path, staged.path.with_extension("other")).expect("move verified file");
+    fs::write(&staged.path, PAYLOAD).expect("replacement with same size");
+    let _watchdog = acknowledge(&pending);
+    assert!(matches!(pending.commit(), Err(UpdateError::NothingStaged)));
+    assert_eq!(text(&rig.install_path()), "old");
+}
+
+#[test]
+fn cleanup_and_a_new_download_cannot_remove_an_interrupted_installs_old_copy() {
+    let rig = Rig::new("0.2.6");
+    let staged = rig.staged();
+    let _pending = rig
+        .updater
+        .begin_install(&staged, Vec::new())
+        .expect("armed");
+    swap::exchange(&rig.install_path(), &staged.path).expect("interrupted after exchange");
+    rig.updater.discard_staged().expect("cleanup");
+    let offered = rig.available();
+    assert!(matches!(
+        rig.updater.download(&offered, &mut keep_going),
+        Err(UpdateError::InstallPending)
+    ));
+    assert_eq!(text(&staged.path), "old");
+    let marker = marker::read(&rig.updater.layout.marker())
+        .expect("read")
+        .expect("armed");
+    assert_eq!(
+        rig.updater
+            .recover_at(marker.armed_at + 1000)
+            .expect("recovered"),
+        Recovery::Settled(Outcome::RolledBack { restarted: false })
+    );
+    assert_eq!(text(&rig.install_path()), "old");
+}
+
+#[test]
+fn cleanup_keeps_the_backup_of_a_committed_install() {
+    let rig = Rig::new("0.2.6");
+    let installed = rig.installed(&rig.staged());
+    rig.updater.discard_staged().expect("cleanup");
+    assert_eq!(text(&installed.backup()), "old");
+}
+
+#[test]
+fn quit_records_a_request_for_the_next_daemon_without_swapping() {
+    let rig = Rig::new("0.2.6");
+    let staged = rig.staged();
+    rig.updater.defer_install(&staged).expect("deferred");
+    assert_eq!(text(&rig.install_path()), "old");
+    assert!(!rig.updater.layout.marker().exists());
+    let next = rig.updater_at("0.2.6");
+    assert_eq!(
+        next.deferred_install().expect("read request"),
+        Some(staged.clone())
+    );
+    let _installed = rig.installed(&staged);
+    assert_eq!(next.deferred_install().expect("request settled"), None);
+}
+
+#[test]
+fn a_different_copy_at_the_install_path_cannot_confirm_the_same_version() {
+    let rig = Rig::new("0.2.6");
+    let _installed = rig.installed(&rig.staged());
+    let install = rig.install_path();
+    fs::rename(&install, install.with_extension("moved")).expect("move candidate");
+    fs::write(&install, PAYLOAD).expect("replacement");
+    let new_daemon = rig.updater_at("0.3.0");
+    assert!(!new_daemon.confirm_started().expect("identity mismatch"));
+    let marker = marker::read(&rig.updater.layout.marker())
+        .expect("read")
+        .expect("armed");
+    assert_eq!(
+        new_daemon
+            .recover_at(marker.armed_at + 1000)
+            .expect("recovered"),
+        Recovery::Settled(Outcome::RolledBack { restarted: false })
+    );
+    assert_eq!(text(&install), "old");
+}
+
+#[test]
+fn a_restored_commit_is_reported_as_aborted_by_its_watchdog() {
+    let rig = Rig::new("0.2.6");
+    let pending = rig
+        .updater
+        .begin_install(&rig.staged(), Vec::new())
+        .expect("armed");
+    let args = pending.watchdog_args().clone();
+    let backup = rig.updater.layout.backup();
+    let backup_parent = backup.parent().expect("backup parent");
+    let pending = std::cell::Cell::new(Some(pending));
+    let clock = VirtualClock::new(TICK, |_| {
+        fs::set_permissions(backup_parent, fs::Permissions::from_mode(0o500)).expect("read-only");
+        let result = pending.take().expect("armed").commit();
+        fs::set_permissions(backup_parent, fs::Permissions::from_mode(0o700)).expect("writable");
+        assert!(
+            matches!(
+                result,
+                Err(UpdateError::Swap(swap::SwapError::Restored { .. }))
+            ),
+            "{result:?}"
+        );
+    });
+    assert_eq!(
+        watchdog::watch_with(&args, &clock).expect("watched"),
+        Outcome::Aborted
+    );
+    assert_eq!(text(&rig.install_path()), "old");
 }
 
 #[test]

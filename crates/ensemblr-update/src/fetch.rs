@@ -16,6 +16,9 @@ const CONNECT: Duration = Duration::from_secs(30);
 /// How long a whole body may take: 400 MiB at about 250 KiB/s.
 const BODY: Duration = Duration::from_mins(30);
 
+/// The longest a socket read may wait for bytes.
+const READ_IDLE: Duration = Duration::from_secs(60);
+
 /// The most a release list may be.
 pub const MAX_RELEASE_LIST_BYTES: u64 = 4 * 1024 * 1024;
 
@@ -112,6 +115,11 @@ impl Client {
     /// keeps a redirect from sending a request in the clear.
     #[must_use]
     pub fn new(source: &Source) -> Self {
+        Self::with_read_idle(source, READ_IDLE)
+    }
+
+    /// Builds a client for `source` with a per-read idle limit.
+    pub(crate) fn with_read_idle(source: &Source, idle: Duration) -> Self {
         let agent = Agent::config_builder()
             .http_status_as_error(false)
             .https_only(source.requires_tls())
@@ -121,6 +129,7 @@ impl Client {
             .timeout_send_request(Some(CONNECT))
             .timeout_recv_response(Some(CONNECT))
             .timeout_recv_body(Some(BODY))
+            .timeout_per_read(Some(idle))
             .build()
             .new_agent();
         Self { agent }

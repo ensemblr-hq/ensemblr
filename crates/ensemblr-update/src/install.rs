@@ -1,12 +1,20 @@
 //! The two halves of an install: [`PendingInstall`], armed but not swapped,
 //! and [`Installed`], swapped and waiting for the new daemon.
 
+use std::ffi::OsString;
+use std::fs::TryLockError;
+use std::io;
+use std::time::Duration;
+
 use crate::error::UpdateError;
 use crate::layout::Layout;
 use crate::marker::{self, Marker};
 use crate::swap::{self, SwapError};
 use crate::transaction::{self, Outcome};
-use crate::watchdog::{self, WatchdogArgs};
+use crate::watchdog::{self, Clock, WallClock, WatchdogArgs};
+
+/// How long commit waits for the watchdog to open the marker.
+const ACK_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// An install that is armed: the marker is written, and nothing is swapped.
 ///
@@ -27,7 +35,7 @@ pub struct PendingInstall {
 pub struct Installed {
     layout: Layout,
     marker: Marker,
-    restart: Vec<String>,
+    restart: Vec<OsString>,
 }
 
 impl PendingInstall {
@@ -46,37 +54,75 @@ impl PendingInstall {
         &self.watchdog
     }
 
-    /// Swaps the staged copy in, atomically where the file system can, and
-    /// keeps the old copy in the backup. Everything happens under the staging
-    /// folder's lock. Then the caller exits and lets its supervisor start the
-    /// new daemon.
+    /// Waits up to 10 seconds for this transaction's watchdog to open the
+    /// marker, then atomically swaps in the verified staged copy. On success,
+    /// the caller exits so its supervisor can start the new daemon.
     ///
     /// # Errors
     ///
-    /// [`UpdateError::InstallSuperseded`] when the marker isn't this
-    /// install's any more, so nothing is swapped, and [`UpdateError::Swap`]
-    /// otherwise: the old copy is at the install path and the marker cleared,
-    /// except for [`SwapError::Stranded`], which keeps the marker so that the
-    /// watchdog settles it.
+    /// The watchdog failed to acknowledge, the candidate changed, the marker
+    /// was settled, or the swap failed. A possibly completed exchange keeps
+    /// its marker so the watchdog or startup can settle it.
     pub fn commit(self) -> Result<Installed, UpdateError> {
-        let _lock = self.layout.lock()?;
-        match marker::read(&self.layout.marker())? {
-            Some(current) if current.id == self.marker.id => {}
-            _ => return Err(UpdateError::InstallSuperseded),
+        self.commit_with(&WallClock::new(), ACK_TIMEOUT)
+    }
+
+    /// Waits for readiness using `clock` and `timeout`, then commits.
+    pub(crate) fn commit_with(
+        self,
+        clock: &dyn Clock,
+        timeout: Duration,
+    ) -> Result<Installed, UpdateError> {
+        loop {
+            let lock = match self.layout.try_lock() {
+                Ok(lock) => lock,
+                Err(TryLockError::WouldBlock) if clock.elapsed() < timeout => {
+                    clock.wait();
+                    continue;
+                }
+                Err(TryLockError::WouldBlock) => return Err(UpdateError::WatchdogNotReady),
+                Err(TryLockError::Error(error)) => return Err(error.into()),
+            };
+            if marker::read(&self.layout.marker())?
+                .is_none_or(|current| current.id != self.marker.id)
+            {
+                return Err(UpdateError::InstallSuperseded);
+            }
+            if watchdog::acknowledged(&self.layout, &self.marker.id)? {
+                return self.swap();
+            }
+            if clock.elapsed() >= timeout {
+                marker::clear(&self.layout.marker())?;
+                return Err(UpdateError::WatchdogNotReady);
+            }
+            drop(lock);
+            clock.wait();
         }
+    }
+
+    /// Swaps the reserved candidate into place while the caller holds the lock.
+    fn swap(self) -> Result<Installed, UpdateError> {
+        if !self.marker.candidate_unchanged().unwrap_or(false) {
+            marker::clear(&self.layout.marker())?;
+            return Err(UpdateError::NothingStaged);
+        }
+        self.layout.install_path().symlink_metadata()?;
         match swap::replace(
             self.layout.install_path(),
             &self.marker.incoming,
             &self.layout.backup(),
         ) {
             Ok(()) => {}
-            Err(error @ SwapError::Stranded { .. }) => return Err(error.into()),
+            Err(error @ (SwapError::Stranded { .. } | SwapError::Durability { .. })) => {
+                return Err(error.into());
+            }
             Err(error) => {
                 marker::clear(&self.layout.marker())?;
                 return Err(error.into());
             }
         }
-        let _ = std::fs::remove_file(self.layout.staged_file());
+        let _ = swap::remove_any(&self.layout.staged_file());
+        let _ = swap::remove_any(&self.layout.deferred_file());
         Ok(Installed {
             layout: self.layout,
             marker: self.marker,
@@ -90,7 +136,7 @@ impl PendingInstall {
     /// # Errors
     ///
     /// The file system's error when the lock or the marker can't be used.
-    pub fn abort(self) -> std::io::Result<()> {
+    pub fn abort(self) -> io::Result<()> {
         let _lock = self.layout.lock()?;
         match marker::read(&self.layout.marker())? {
             Some(current) if current.id == self.marker.id => marker::clear(&self.layout.marker()),

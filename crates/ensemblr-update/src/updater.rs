@@ -1,25 +1,20 @@
 //! The updater a daemon runs: check, download and verify, install. Each step
 //! blocks, so a daemon calls it from a thread of its own.
 //!
-//! A daemon's loop is: [`Updater::check`], [`Updater::preflight`],
-//! [`Updater::download`] when something is available and nothing blocks it,
-//! then on the person's Restart [`Updater::begin_install`],
-//! [`watchdog::spawn`](crate::watchdog::spawn) from the running binary,
-//! [`PendingInstall::commit`] and exit. The new daemon calls
-//! [`Updater::recover`] and then [`Updater::confirm_started`] once it answers.
+use std::ffi::OsString;
+use std::{fs, io};
 
 use crate::config::{CheckOutcome, Config, Staged};
 use crate::error::UpdateError;
 use crate::feed::{FeedDocument, FeedError};
 use crate::fetch::{Client, Conditional, FetchError, MAX_FEED_BYTES};
 use crate::install::PendingInstall;
-use crate::layout::Layout;
+use crate::layout::{Layout, LockGuard};
 use crate::marker::{self, Marker};
 use crate::preflight::{self, Blocked};
 use crate::transaction::{self, Outcome};
 use crate::watchdog::{DEFAULT_DEADLINE, WatchdogArgs};
 use crate::{release, swap, version};
-use std::fs;
 
 mod stage;
 #[cfg(test)]
@@ -34,9 +29,7 @@ const IN_FLIGHT_GRACE_SECS: u64 = 30;
 pub enum Recovery {
     /// No install is pending.
     Idle,
-    /// An install is pending and its watchdog still has time, or it is this
-    /// very version's, so [`Updater::confirm_started`] is the caller's next
-    /// step.
+    /// An install is pending and its watchdog still has time.
     InFlight,
     /// A pending install was stale, and was settled.
     Settled(Outcome),
@@ -108,7 +101,7 @@ impl Updater {
         if !version::is_newer(&version, &self.current) {
             return Ok(CheckOutcome::UpToDate { etag });
         }
-        if transaction::rolled_back_version(&self.layout).as_deref() == Some(feed.name.as_str()) {
+        if transaction::was_rolled_back(&self.layout, &feed.name)? {
             return Ok(CheckOutcome::RolledBack { version, etag });
         }
         Ok(CheckOutcome::Available(crate::config::Available {
@@ -126,16 +119,60 @@ impl Updater {
     ///
     /// [`UpdateError::Io`] when the staging folder can't be read.
     pub fn staged(&self) -> Result<Option<Staged>, UpdateError> {
-        let Ok(text) = fs::read_to_string(self.layout.staged_file()) else {
-            return Ok(None);
-        };
-        let staged = serde_json::from_str::<Staged>(&text)
-            .ok()
-            .filter(|staged| self.applies(staged));
+        let lock = self.layout.lock()?;
+        let staged = self.read_staged(&lock)?;
         if staged.is_none() {
-            self.discard_staged();
+            self.discard_unreserved(&lock)?;
         }
         Ok(staged)
+    }
+
+    /// Reads the staging record under `lock` and checks that it still applies.
+    fn read_staged(&self, _lock: &LockGuard) -> io::Result<Option<Staged>> {
+        match fs::read(self.layout.staged_file()) {
+            Ok(bytes) => Ok(serde_json::from_slice::<Staged>(&bytes)
+                .ok()
+                .filter(|staged| self.applies(staged))),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+            Err(error) => Err(error),
+        }
+    }
+
+    /// Records a request to install `staged` the next time the daemon starts.
+    ///
+    /// # Errors
+    ///
+    /// The staged update no longer applies or the request could not be written.
+    pub fn defer_install(&self, staged: &Staged) -> Result<(), UpdateError> {
+        let lock = self.layout.lock()?;
+        self.require_unreserved(&lock)?;
+        if self.read_staged(&lock)?.as_ref() != Some(staged) {
+            return Err(UpdateError::NothingStaged);
+        }
+        marker::write_atomic(&self.layout.deferred_file(), staged.version.as_bytes())?;
+        Ok(())
+    }
+
+    /// Returns the requested staged update at daemon startup, if still valid
+    /// and no install is already in flight. Run the usual watchdog-backed
+    /// install sequence before serving clients.
+    ///
+    /// # Errors
+    ///
+    /// The staging lock or request could not be read.
+    pub fn deferred_install(&self) -> Result<Option<Staged>, UpdateError> {
+        let lock = self.layout.lock()?;
+        if marker::read(&self.layout.marker())?.is_some() {
+            return Ok(None);
+        }
+        let requested = match fs::read(self.layout.deferred_file()) {
+            Ok(bytes) => bytes,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+            Err(error) => return Err(error.into()),
+        };
+        Ok(self
+            .read_staged(&lock)?
+            .filter(|staged| staged.version.as_bytes() == requested))
     }
 
     /// Starts an install: checks that the copy can be replaced, verifies the
@@ -143,10 +180,10 @@ impl Updater {
     /// macOS the bundle against the requirement and the release), and arms the
     /// marker. Nothing is swapped yet.
     ///
-    /// Spawn the watchdog from [`PendingInstall::watchdog_args`], and only
-    /// when that worked call [`PendingInstall::commit`]; when it didn't, call
-    /// [`PendingInstall::abort`]. `restart` is the command the watchdog runs
-    /// after a rollback, program first.
+    /// Start a watchdog from a stable backup executable with
+    /// [`PendingInstall::watchdog_args`], then call [`PendingInstall::commit`].
+    /// If spawn fails, call [`PendingInstall::abort`]. The watchdog runs
+    /// `restart` after rollback, with the program first.
     ///
     /// # Errors
     ///
@@ -157,57 +194,61 @@ impl Updater {
     pub fn begin_install(
         &self,
         staged: &Staged,
-        restart: Vec<String>,
+        restart: Vec<OsString>,
     ) -> Result<PendingInstall, UpdateError> {
         self.preflight()?;
+        let lock = self.layout.lock()?;
+        self.require_unreserved(&lock)?;
         if !self.applies(staged) {
             return Err(UpdateError::NothingStaged);
         }
-        self.verify_staged(staged)?;
-        let _lock = self.layout.lock()?;
-        if marker::read(&self.layout.marker())?.is_some() {
-            return Err(UpdateError::InstallPending);
+        if transaction::was_rolled_back(&self.layout, &staged.version)? {
+            return Err(UpdateError::RolledBack {
+                version: staged.version.clone(),
+            });
         }
+        let marker = Marker::new(&staged.version, &staged.path)?;
+        self.verify_staged(staged)?;
+        swap::sync_candidate(
+            &marker.incoming,
+            &std::path::absolute(self.layout.staging())?,
+        )?;
+        if !marker.candidate_unchanged()? {
+            return Err(UpdateError::NothingStaged);
+        }
+        marker::sync_parent(&self.layout.marker())?;
+        swap::remove_any(&self.layout.backup())?;
         for folder in [self.layout.backup(), self.layout.failed()] {
             if let Some(parent) = folder.parent() {
                 fs::create_dir_all(parent)?;
             }
         }
-        let marker = Marker::new(&staged.version, &staged.path)?;
-        marker::arm(&self.layout.marker(), &marker)?;
         let watchdog = WatchdogArgs {
-            staging: self.config.staging_dir.clone(),
-            install_path: self.config.install_path.clone(),
+            staging: std::path::absolute(&self.config.staging_dir)?,
+            install_path: std::path::absolute(&self.config.install_path)?,
             id: marker.id.clone(),
             deadline: DEFAULT_DEADLINE,
             restart,
         };
+        marker::arm(&self.layout.marker(), &marker)?;
         Ok(PendingInstall::new(self.layout.clone(), marker, watchdog))
     }
 
-    /// Tells the watchdog the new daemon is up, once it answers: clears the
-    /// marker if it is for the version this daemon runs. A marker for another
-    /// version is another install's and stays. Returns whether it cleared
-    /// one.
+    /// Confirms that this version started from the installed candidate.
     ///
     /// # Errors
     ///
-    /// The file system's error when the lock or the marker can't be used.
-    pub fn confirm_started(&self) -> std::io::Result<bool> {
+    /// The staging lock or marker could not be used or synced.
+    pub fn confirm_started(&self) -> Result<bool, UpdateError> {
         transaction::confirm(&self.layout, &self.config.current_version)
     }
 
-    /// What a daemon does at start-up, before it confirms: finds an install
-    /// whose watchdog is gone and settles it by what is on disk. A new copy at
-    /// the install path is rolled back, an empty install path is filled from
-    /// the backup, a swap that never happened only loses its marker. An install
-    /// still within its watchdog's time, or for this very version, is left
-    /// alone.
+    /// Leaves a fresh install for its watchdog. For a stale install, confirms
+    /// the running candidate or settles the interrupted transaction.
     ///
     /// # Errors
     ///
-    /// [`UpdateError::Swap`] when the old copy can't be put back or found,
-    /// [`UpdateError::Io`] when the marker or the lock can't be used.
+    /// The transaction could not be read or settled.
     pub fn recover(&self) -> Result<Recovery, UpdateError> {
         self.recover_at(marker::now_secs())
     }
@@ -221,31 +262,60 @@ impl Updater {
         };
         let age = now.saturating_sub(marker.armed_at);
         let stale = age > DEFAULT_DEADLINE.as_secs() + IN_FLIGHT_GRACE_SECS;
-        if marker.version == self.config.current_version || !stale {
+        if !stale {
             return Ok(Recovery::InFlight);
+        }
+        if marker.version == self.config.current_version
+            && transaction::confirm_locked(&self.layout, &marker, &lock)?
+        {
+            return Ok(Recovery::Settled(Outcome::Confirmed));
         }
         let outcome = transaction::settle(&self.layout, &marker, &lock)?;
         Ok(Recovery::Settled(outcome))
     }
 
-    /// Deletes whatever is staged: downloads, the unpacked bundle, the AppImage
-    /// and the record of it. The backup and the failed copy go too, unless a
-    /// swap is still waiting on its marker. The record of a rolled-back
-    /// version stays.
-    pub fn discard_staged(&self) {
-        for folder in [
+    /// Discards staged files and inactive backups. A live transaction owns
+    /// its staging paths and is left alone.
+    ///
+    /// # Errors
+    ///
+    /// The lock, marker or staged files could not be accessed.
+    pub fn discard_staged(&self) -> Result<(), UpdateError> {
+        let lock = self.layout.lock()?;
+        self.discard_unreserved(&lock)
+    }
+
+    /// Cleans the staging area under `lock` only when no transaction owns it.
+    fn discard_unreserved(&self, lock: &LockGuard) -> Result<(), UpdateError> {
+        if marker::read(&self.layout.marker())?.is_none() {
+            self.clear_staging(lock)?;
+        }
+        Ok(())
+    }
+
+    /// Checks that the holder of `lock` can modify the staging area.
+    fn require_unreserved(&self, _lock: &LockGuard) -> Result<(), UpdateError> {
+        if marker::read(&self.layout.marker())?.is_some() {
+            return Err(UpdateError::InstallPending);
+        }
+        Ok(())
+    }
+
+    /// Deletes inactive staging files under `lock` after syncing marker removal.
+    fn clear_staging(&self, _lock: &LockGuard) -> Result<(), UpdateError> {
+        marker::sync_parent(&self.layout.marker())?;
+        for path in [
             self.layout.download_dir(),
             self.layout.unpacked_dir(),
             self.layout.ready_dir(),
+            self.layout.staged_file(),
+            self.layout.deferred_file(),
+            self.layout.backup(),
+            self.layout.failed(),
         ] {
-            let _ = swap::remove_any(&folder);
+            swap::remove_any(&path)?;
         }
-        let _ = swap::remove_any(&self.layout.staged_file());
-        if !self.layout.marker().exists() {
-            for copy in [self.layout.backup(), self.layout.failed()] {
-                let _ = swap::remove_any(&copy);
-            }
-        }
+        Ok(())
     }
 
     /// Reads the release's feed document and checks it belongs to the

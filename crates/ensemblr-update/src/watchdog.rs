@@ -2,23 +2,21 @@
 //! one to clear the marker and swaps the old copy back if it doesn't
 //! (ADR 0220).
 //!
-//! The daemon starts it from its own running binary through a hidden
-//! subcommand, after [`Updater::begin_install`](crate::Updater::begin_install)
-//! and before [`PendingInstall::commit`](crate::PendingInstall::commit), so
-//! that a swap is never in flight without a watchdog. The new daemon clears
-//! the marker with [`Updater::confirm_started`](crate::Updater::confirm_started)
-//! once it answers.
+//! The daemon starts it from a stable backup executable through a hidden
+//! subcommand, after arming the transaction and before committing it. The
+//! watchdog acknowledges the matching marker before the commit can proceed.
 
-use std::ffi::OsStr;
+use std::ffi::{OsStr, OsString};
+use std::fs::{self, File, OpenOptions, TryLockError};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use crate::error::UpdateError;
 use crate::layout::Layout;
 use crate::marker;
-use crate::swap::SwapError;
 use crate::transaction;
 pub use crate::transaction::Outcome;
 
@@ -43,7 +41,7 @@ pub struct WatchdogArgs {
     /// The command that restarts the daemon from the restored copy, program
     /// first: `launchctl kickstart …` or `systemctl --user restart …`. Empty
     /// runs nothing.
-    pub restart: Vec<String>,
+    pub restart: Vec<OsString>,
 }
 
 /// What a watchdog fails with.
@@ -57,37 +55,35 @@ pub enum WatchdogError {
     Io(#[from] io::Error),
     /// The old copy couldn't be put back.
     #[error(transparent)]
-    Rollback(#[from] SwapError),
+    Rollback(#[from] UpdateError),
 }
 
 impl WatchdogArgs {
     /// The arguments to give the watchdog, to follow the hidden subcommand's
     /// name.
     #[must_use]
-    pub fn to_args(&self) -> Vec<String> {
-        let path = |path: &Path| path.to_string_lossy().into_owned();
+    pub fn to_args(&self) -> Vec<OsString> {
         let mut args = vec![
-            "--staging".to_owned(),
-            path(&self.staging),
-            "--install-path".to_owned(),
-            path(&self.install_path),
-            "--id".to_owned(),
-            self.id.clone(),
-            "--deadline-secs".to_owned(),
-            self.deadline.as_secs().to_string(),
-            "--".to_owned(),
+            "--staging".into(),
+            self.staging.as_os_str().to_owned(),
+            "--install-path".into(),
+            self.install_path.as_os_str().to_owned(),
+            "--id".into(),
+            self.id.clone().into(),
+            "--deadline-secs".into(),
+            self.deadline.as_secs().to_string().into(),
+            "--".into(),
         ];
         args.extend(self.restart.iter().cloned());
         args
     }
 
-    /// Reads what [`WatchdogArgs::to_args`] wrote.
+    /// Reads the argument values without converting native paths to UTF-8.
     ///
     /// # Errors
     ///
-    /// [`WatchdogError::Args`] for an unknown option, a missing value or a
-    /// missing option.
-    pub fn parse<I: IntoIterator<Item = String>>(args: I) -> Result<Self, WatchdogError> {
+    /// An option is unknown, missing, malformed or uses a relative path.
+    pub fn parse<I: IntoIterator<Item = OsString>>(args: I) -> Result<Self, WatchdogError> {
         let mut args = args.into_iter();
         let (mut staging, mut install_path, mut id) = (None, None, None);
         let mut deadline = DEFAULT_DEADLINE;
@@ -97,27 +93,46 @@ impl WatchdogArgs {
                 restart = args.by_ref().collect();
                 break;
             }
-            let value = args
-                .next()
-                .ok_or_else(|| WatchdogError::Args(format!("{option} needs a value")))?;
-            match option.as_str() {
-                "--staging" => staging = Some(PathBuf::from(value)),
-                "--install-path" => install_path = Some(PathBuf::from(value)),
-                "--id" => id = Some(value),
-                "--deadline-secs" => {
-                    let seconds = value.parse().map_err(|_| {
-                        WatchdogError::Args(format!("`{value}` is not a number of seconds"))
-                    })?;
+            let value = args.next().ok_or_else(|| {
+                WatchdogError::Args(format!("{} needs a value", option.to_string_lossy()))
+            })?;
+            match option.to_str() {
+                Some("--staging") => staging = Some(PathBuf::from(value)),
+                Some("--install-path") => install_path = Some(PathBuf::from(value)),
+                Some("--id") => {
+                    id = Some(
+                        value
+                            .into_string()
+                            .map_err(|_| WatchdogError::Args("--id must be UTF-8".to_owned()))?,
+                    );
+                }
+                Some("--deadline-secs") => {
+                    let seconds = value
+                        .to_str()
+                        .and_then(|value| value.parse().ok())
+                        .ok_or_else(|| {
+                            WatchdogError::Args(
+                                "--deadline-secs must be a number of seconds".to_owned(),
+                            )
+                        })?;
                     deadline = Duration::from_secs(seconds);
                 }
-                other => return Err(WatchdogError::Args(format!("unknown option {other}"))),
+                _ => {
+                    return Err(WatchdogError::Args(format!(
+                        "unknown option {}",
+                        option.to_string_lossy()
+                    )));
+                }
             }
         }
-        let missing = |name: &str| WatchdogError::Args(format!("{name} is missing"));
+        let required_path = |path: Option<PathBuf>, name: &str| {
+            path.filter(|path| path.is_absolute())
+                .ok_or_else(|| WatchdogError::Args(format!("{name} must be an absolute path")))
+        };
         Ok(Self {
-            staging: staging.ok_or_else(|| missing("--staging"))?,
-            install_path: install_path.ok_or_else(|| missing("--install-path"))?,
-            id: id.ok_or_else(|| missing("--id"))?,
+            staging: required_path(staging, "--staging")?,
+            install_path: required_path(install_path, "--install-path")?,
+            id: id.ok_or_else(|| WatchdogError::Args("--id is missing".to_owned()))?,
             deadline,
             restart,
         })
@@ -131,31 +146,19 @@ impl WatchdogArgs {
 ///
 /// [`WatchdogError::Args`] when the arguments don't parse, and whatever
 /// [`watch`] fails with.
-pub fn run<I: IntoIterator<Item = String>>(args: I) -> Result<Outcome, WatchdogError> {
+pub fn run<I: IntoIterator<Item = OsString>>(args: I) -> Result<Outcome, WatchdogError> {
     watch(&WatchdogArgs::parse(args)?)
 }
 
-/// Watches the install `args.id` names. When the marker is gone it is
-/// confirmed, and the backup is deleted. When it is still there at the
-/// deadline, the disk decides: a new copy at the install path, or an empty
-/// one, is rolled back and the restart command runs; a swap that never
-/// happened only loses its marker. Each look, and the rollback, happens under
-/// the staging folder's lock, so a late confirm can't race it.
-///
-/// A marker that is gone before the watchdog starts counts as cleared: the
-/// new daemon was quicker.
+/// Acknowledges and watches the matching transaction. A confirmed install
+/// keeps the new copy. At the deadline the watchdog settles the marker and
+/// restarts after a rollback.
 ///
 /// # Errors
 ///
-/// [`WatchdogError::Rollback`] when the old copy can't be put back, and
-/// [`WatchdogError::Io`] when the marker or the lock can't be used.
+/// The staging lock, marker, acknowledgment or rollback failed.
 pub fn watch(args: &WatchdogArgs) -> Result<Outcome, WatchdogError> {
-    watch_with(
-        args,
-        &WallClock {
-            started: Instant::now(),
-        },
-    )
+    watch_with(args, &WallClock::new())
 }
 
 /// The time the watchdog keeps: how long it has waited, and how it waits
@@ -168,8 +171,17 @@ pub(crate) trait Clock {
 }
 
 /// The real clock.
-struct WallClock {
+pub(crate) struct WallClock {
     started: Instant,
+}
+
+impl WallClock {
+    /// Creates a clock starting at the current monotonic instant.
+    pub(crate) fn new() -> Self {
+        Self {
+            started: Instant::now(),
+        }
+    }
 }
 
 impl Clock for WallClock {
@@ -188,30 +200,76 @@ impl Clock for WallClock {
 pub(crate) fn watch_with(args: &WatchdogArgs, clock: &dyn Clock) -> Result<Outcome, WatchdogError> {
     let layout = Layout::new(&args.staging, &args.install_path)
         .ok_or_else(|| WatchdogError::Args("the install path has no file name".to_owned()))?;
+    let mut observed: Option<(marker::Marker, File)> = None;
     loop {
         let lock = layout.lock()?;
-        match marker::read(&layout.marker())? {
-            None => {
-                transaction::drop_backup(&layout, &lock);
-                return Ok(Outcome::Confirmed);
-            }
-            Some(marker) if marker.id != args.id => return Ok(Outcome::Superseded),
-            Some(marker) if clock.elapsed() >= args.deadline => {
-                let outcome = transaction::settle(&layout, &marker, &lock)?;
-                drop(lock);
-                return Ok(restarted(outcome, &args.restart));
-            }
-            Some(_) => {}
+        let Some(current) = marker::read(&layout.marker())? else {
+            return Ok(
+                if observed.is_some_and(|(marker, _)| marker.is_new_copy(layout.install_path())) {
+                    Outcome::Confirmed
+                } else {
+                    Outcome::Aborted
+                },
+            );
+        };
+        if current.id != args.id {
+            return Ok(Outcome::Superseded);
+        }
+        if clock.elapsed() >= args.deadline {
+            let outcome = transaction::settle(&layout, &current, &lock)?;
+            drop(lock);
+            drop(observed);
+            return Ok(restarted(outcome, &args.restart));
+        }
+        if observed.is_none() {
+            let liveness = match lock_liveness(&layout) {
+                Ok(file) => file,
+                Err(TryLockError::WouldBlock) => {
+                    drop(lock);
+                    clock.wait();
+                    continue;
+                }
+                Err(TryLockError::Error(error)) => return Err(error.into()),
+            };
+            fs::write(layout.watchdog_ack(), current.id.as_bytes())?;
+            observed = Some((current, liveness));
         }
         drop(lock);
         clock.wait();
     }
 }
 
+/// Takes the watchdog's process-lifetime lock for `layout`.
+pub(crate) fn lock_liveness(layout: &Layout) -> Result<File, TryLockError> {
+    let file = OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(layout.watchdog_liveness())
+        .map_err(TryLockError::Error)?;
+    file.try_lock()?;
+    Ok(file)
+}
+
+/// Checks that the watchdog acknowledged `id` and still holds its lock.
+pub(crate) fn acknowledged(layout: &Layout, id: &str) -> io::Result<bool> {
+    match fs::read(layout.watchdog_ack()) {
+        Ok(bytes) if bytes == id.as_bytes() => {}
+        Ok(_) => return Ok(false),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(false),
+        Err(error) => return Err(error),
+    }
+    match lock_liveness(layout) {
+        Err(TryLockError::WouldBlock) => Ok(true),
+        Ok(_) => Ok(false),
+        Err(TryLockError::Error(error)) => Err(error),
+    }
+}
+
 /// Runs the restart command after a rollback and says whether it worked;
 /// any other outcome passes through.
 #[must_use]
-pub fn restarted(outcome: Outcome, restart: &[String]) -> Outcome {
+pub fn restarted(outcome: Outcome, restart: &[OsString]) -> Outcome {
     match outcome {
         Outcome::RolledBack { .. } => Outcome::RolledBack {
             restarted: transaction::run_restart(restart),
@@ -223,6 +281,10 @@ pub fn restarted(outcome: Outcome, restart: &[String]) -> Outcome {
 /// Starts the watchdog as a process of its own, so that it outlives the
 /// daemon that starts it: `program` is the binary to run, `leading` the
 /// arguments that reach the hidden subcommand, and `args` what follows it.
+/// Use an absolute path to a stable backup copy outside the transaction's
+/// swap slots. On Linux pass the backup AppImage file, outside the old
+/// daemon's FUSE mount. On macOS pass the backup bundle's daemon binary.
+/// Keep this copy for the lifetime of the watchdog.
 ///
 /// On Linux the process starts in a transient systemd user unit, so that
 /// restarting the daemon's own unit doesn't kill it with the rest of the
@@ -241,6 +303,12 @@ pub fn spawn<S: AsRef<OsStr>>(
     leading: &[S],
     args: &WatchdogArgs,
 ) -> io::Result<()> {
+    if !program.is_absolute() || !args.staging.is_absolute() || !args.install_path.is_absolute() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "watchdog paths must be absolute",
+        ));
+    }
     #[cfg(target_os = "linux")]
     {
         let started = systemd_run_command(program, leading, args)

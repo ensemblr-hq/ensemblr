@@ -73,11 +73,9 @@ fn a_zipped_bundle_that_meets_the_requirement_and_the_release_is_unpacked_and_sw
     let updater = updater(folder.path(), Some(FIXTURE_REQUIREMENT));
     let staged = unpacked(&updater, folder.path(), "two");
     assert!(staged.path.ends_with("unpacked/0.3.0/Ensemblr.app"));
-    let installed = updater
-        .begin_install(&staged, Vec::new())
-        .expect("begun")
-        .commit()
-        .expect("committed");
+    let pending = updater.begin_install(&staged, Vec::new()).expect("begun");
+    let _watchdog = acknowledge(&pending);
+    let installed = pending.commit().expect("committed");
     let data = |bundle: &Path| text(&bundle.join("Contents/Resources/data.txt"));
     assert_eq!(data(&updater.config.install_path), "two");
     assert_eq!(data(&installed.backup()), "one");

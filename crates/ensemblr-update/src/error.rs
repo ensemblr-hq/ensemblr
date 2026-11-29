@@ -37,7 +37,13 @@ pub enum UpdateError {
     Blocked(#[from] Blocked),
     /// The swap failed.
     #[error(transparent)]
-    Swap(#[from] SwapError),
+    Swap(SwapError),
+    /// The install volume cannot exchange the two copies atomically.
+    #[error("the install volume does not support an atomic exchange")]
+    SwapUnsupported,
+    /// The watchdog did not open the transaction before the commit deadline.
+    #[error("the watchdog did not acknowledge the install")]
+    WatchdogNotReady,
     /// The unpacked bundle isn't the running app's to install.
     #[cfg(target_os = "macos")]
     #[error(transparent)]
@@ -86,4 +92,14 @@ pub enum UpdateError {
     /// A macOS update can't be staged on Linux.
     #[error("updates for {0} can't be staged on this system")]
     Unsupported(crate::target::Target),
+}
+
+impl From<SwapError> for UpdateError {
+    /// Lifts a swap error, exposing unsupported exchanges to the caller.
+    fn from(error: SwapError) -> Self {
+        match error {
+            SwapError::Unsupported => Self::SwapUnsupported,
+            other => Self::Swap(other),
+        }
+    }
 }

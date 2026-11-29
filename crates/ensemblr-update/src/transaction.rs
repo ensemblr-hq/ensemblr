@@ -3,13 +3,16 @@
 //! folder's lock, which the caller holds and passes in as proof, so that a
 //! late confirm can't race a rollback.
 
+use std::collections::BTreeSet;
+use std::ffi::OsString;
 use std::fs;
 use std::io;
 use std::path::PathBuf;
 use std::process::Command;
 
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 
+use crate::error::UpdateError;
 use crate::layout::{Layout, LockGuard};
 use crate::marker::{self, Marker};
 use crate::swap::{self, SwapError};
@@ -34,28 +37,41 @@ pub enum Outcome {
     Superseded,
 }
 
-/// The version a rollback gave up on, which no check offers again.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-struct RolledBack {
-    version: String,
+/// Failed versions, including the single-entry record written by older builds.
+#[derive(Debug, Deserialize)]
+#[serde(untagged)]
+enum RollbackHistory {
+    Versions(BTreeSet<String>),
+    Legacy { version: String },
 }
 
-/// Clears the marker if it names `version`, which is how the new daemon says
-/// it has started. A marker for another version is another install's and is
-/// left alone.
+/// Confirms `version` only if its recorded candidate is at the install path.
 ///
 /// # Errors
 ///
-/// The file system's error when the lock or the marker can't be used.
-pub fn confirm(layout: &Layout, version: &str) -> io::Result<bool> {
-    let _lock = layout.lock()?;
+/// An error if the marker cannot be read or the confirmation made durable.
+pub(crate) fn confirm(layout: &Layout, version: &str) -> Result<bool, UpdateError> {
+    let lock = layout.lock()?;
     match marker::read(&layout.marker())? {
-        Some(marker) if marker.version == version => {
-            marker::clear(&layout.marker())?;
-            Ok(true)
-        }
+        Some(marker) if marker.version == version => confirm_locked(layout, &marker, &lock),
         _ => Ok(false),
     }
+}
+
+/// Confirms a version-matched marker under `lock` if its copy is installed
+/// and no rollback was recorded. Syncs before deleting the backup.
+pub(crate) fn confirm_locked(
+    layout: &Layout,
+    marker: &Marker,
+    lock: &LockGuard,
+) -> Result<bool, UpdateError> {
+    if !marker.is_new_copy(layout.install_path()) || was_rolled_back(layout, &marker.version)? {
+        return Ok(false);
+    }
+    swap::sync_exchange(layout.install_path(), &marker.incoming, &layout.backup())?;
+    marker::clear(&layout.marker())?;
+    drop_backup(layout, lock);
+    Ok(true)
 }
 
 /// Decides what `marker`'s install came to and sets the disk right, by where
@@ -63,27 +79,61 @@ pub fn confirm(layout: &Layout, version: &str) -> io::Result<bool> {
 ///
 /// - the new copy is at the install path: rolls back;
 /// - the install path is empty: puts the old copy there;
-/// - anything else: the swap never happened, so only the marker goes.
+/// - another copy: finishes an interrupted rollback, restores a verified
+///   backup, or clears an uncommitted marker.
 ///
 /// # Errors
 ///
 /// A [`SwapError`] when the old copy can't be put back, or none can be found.
-pub fn settle(layout: &Layout, marker: &Marker, lock: &LockGuard) -> Result<Outcome, SwapError> {
+pub(crate) fn settle(
+    layout: &Layout,
+    marker: &Marker,
+    lock: &LockGuard,
+) -> Result<Outcome, UpdateError> {
     let current = layout.install_path();
     match marker::identity(current) {
         Ok(identity) if identity == (marker.new_dev, marker.new_ino) => {
             roll_back(layout, marker, lock)
         }
-        Ok(_) => {
-            clear_marker(layout);
-            Ok(Outcome::Aborted)
-        }
+        Ok(_) => settle_other_copy(layout, marker, lock),
         Err(error) if error.kind() == io::ErrorKind::NotFound => roll_back(layout, marker, lock),
         Err(source) => Err(SwapError::Aside {
             path: current.to_owned(),
             source,
-        }),
+        }
+        .into()),
     }
+}
+
+/// Settles a marker whose candidate is no longer at the install path.
+fn settle_other_copy(
+    layout: &Layout,
+    marker: &Marker,
+    lock: &LockGuard,
+) -> Result<Outcome, UpdateError> {
+    let backup = layout.backup();
+    let failed = layout.failed();
+    let displaced = if marker.is_new_copy(&backup) {
+        Some(backup.as_path())
+    } else if marker.is_new_copy(&marker.incoming) && was_rolled_back(layout, &marker.version)? {
+        Some(marker.incoming.as_path())
+    } else {
+        None
+    };
+    if let Some(displaced) = displaced {
+        fs::rename(displaced, &failed)?;
+    }
+    if displaced.is_some() || marker.is_new_copy(&failed) {
+        swap::sync_exchange(layout.install_path(), &marker.incoming, &backup)?;
+        marker::sync_parent(&failed)?;
+        marker::clear(&layout.marker())?;
+        return Ok(Outcome::RolledBack { restarted: false });
+    }
+    if backup.exists() {
+        return roll_back(layout, marker, lock);
+    }
+    marker::clear(&layout.marker())?;
+    Ok(Outcome::Aborted)
 }
 
 /// Puts the old copy back at the install path, moves the new one to the failed
@@ -93,11 +143,7 @@ pub fn settle(layout: &Layout, marker: &Marker, lock: &LockGuard) -> Result<Outc
 ///
 /// [`SwapError::NoOldCopy`] when the old copy is nowhere, and the swap's own
 /// errors otherwise.
-pub fn roll_back(
-    layout: &Layout,
-    marker: &Marker,
-    _lock: &LockGuard,
-) -> Result<Outcome, SwapError> {
+fn roll_back(layout: &Layout, marker: &Marker, _lock: &LockGuard) -> Result<Outcome, UpdateError> {
     let old = old_copy(layout, marker).ok_or(SwapError::NoOldCopy)?;
     let failed = layout.failed();
     if let Some(folder) = failed.parent() {
@@ -106,33 +152,41 @@ pub fn roll_back(
             source,
         })?;
     }
+    record_rolled_back(layout, &marker.version)?;
     swap::replace(layout.install_path(), &old, &failed)?;
-    record_rolled_back(layout, &marker.version);
-    clear_marker(layout);
+    marker::clear(&layout.marker())?;
     Ok(Outcome::RolledBack { restarted: false })
 }
 
 /// Deletes the backup, which a confirmed install no longer needs.
-pub fn drop_backup(layout: &Layout, _lock: &LockGuard) {
+fn drop_backup(layout: &Layout, _lock: &LockGuard) {
     if let Err(error) = swap::remove_any(&layout.backup()) {
         tracing::warn!(%error, "couldn't delete the backup after a good update");
     }
 }
 
-/// The version the last rollback gave up on, if there was one.
-#[must_use]
-pub fn rolled_back_version(layout: &Layout) -> Option<String> {
-    let bytes = fs::read(layout.rolled_back_file()).ok()?;
-    serde_json::from_slice::<RolledBack>(&bytes)
-        .ok()
-        .map(|record| record.version)
+/// Reads the rollback history, returning an empty set for a first install.
+fn rollback_history(layout: &Layout) -> io::Result<BTreeSet<String>> {
+    match fs::read(layout.rolled_back_file()) {
+        Ok(bytes) => match serde_json::from_slice(&bytes).map_err(io::Error::other)? {
+            RollbackHistory::Versions(versions) => Ok(versions),
+            RollbackHistory::Legacy { version } => Ok(BTreeSet::from([version])),
+        },
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(BTreeSet::new()),
+        Err(error) => Err(error),
+    }
+}
+
+/// Whether `version` is in the rollback history.
+pub(crate) fn was_rolled_back(layout: &Layout, version: &str) -> io::Result<bool> {
+    Ok(rollback_history(layout)?.contains(version))
 }
 
 /// Runs the restart command, program first; false when there is none, it
 /// can't run or it fails. Run it without the lock: the daemon it starts
 /// confirms under it.
 #[must_use]
-pub fn run_restart(command: &[String]) -> bool {
+pub fn run_restart(command: &[OsString]) -> bool {
     let Some((program, arguments)) = command.split_first() else {
         return false;
     };
@@ -149,32 +203,19 @@ pub fn run_restart(command: &[String]) -> bool {
 /// exchange, where the new copy was staged.
 fn old_copy(layout: &Layout, marker: &Marker) -> Option<PathBuf> {
     let backup = layout.backup();
-    if backup.symlink_metadata().is_ok() {
+    if backup.symlink_metadata().is_ok() && !marker.is_new_copy(&backup) {
         return Some(backup);
     }
     let staged = &marker.incoming;
     (staged.symlink_metadata().is_ok() && !marker.is_new_copy(staged)).then(|| staged.clone())
 }
 
-/// Records that `version` was installed and rolled back.
-fn record_rolled_back(layout: &Layout, version: &str) {
-    let record = RolledBack {
-        version: version.to_owned(),
-    };
-    let written = serde_json::to_vec(&record)
-        .map_err(io::Error::other)
-        .and_then(|bytes| marker::write_atomic(&layout.rolled_back_file(), &bytes));
-    if let Err(error) = written {
-        tracing::warn!(%error, "couldn't record the rolled-back version");
-    }
-}
-
-/// Removes the marker; a failure is logged, since the swap's state is
-/// already right.
-fn clear_marker(layout: &Layout) {
-    if let Err(error) = marker::clear(&layout.marker()) {
-        tracing::warn!(%error, "couldn't clear the marker");
-    }
+/// Persists the decision to roll back `version` before moving either copy.
+fn record_rolled_back(layout: &Layout, version: &str) -> io::Result<()> {
+    let mut history = rollback_history(layout)?;
+    history.insert(version.to_owned());
+    let bytes = serde_json::to_vec(&history).map_err(io::Error::other)?;
+    marker::write_atomic(&layout.rolled_back_file(), &bytes)
 }
 
 #[cfg(test)]
@@ -203,7 +244,7 @@ mod tests {
     }
 
     /// Settles the install under the lock.
-    fn settled(layout: &Layout, marker: &Marker) -> Result<Outcome, SwapError> {
+    fn settled(layout: &Layout, marker: &Marker) -> Result<Outcome, UpdateError> {
         let lock = layout.lock().expect("locked");
         settle(layout, marker, &lock)
     }
@@ -228,9 +269,11 @@ mod tests {
 
     #[test]
     fn only_the_daemon_of_the_installed_version_confirms() {
-        let (_folder, layout, _marker) = armed();
+        let (_folder, layout, marker) = armed();
         assert!(!confirm(&layout, "0.3.0").expect("confirm"));
         assert!(marker::read(&layout.marker()).expect("read").is_some());
+        assert!(!confirm(&layout, "0.3.1").expect("before swap"));
+        commit(&layout, &marker);
         assert!(confirm(&layout, "0.3.1").expect("confirm"));
         assert_eq!(marker::read(&layout.marker()).expect("read"), None);
         assert!(!confirm(&layout, "0.3.1").expect("confirm"));
@@ -246,7 +289,7 @@ mod tests {
         assert_eq!(text(layout.install_path()), "old");
         assert_eq!(text(&marker.incoming), "new");
         assert_eq!(marker::read(&layout.marker()).expect("read"), None);
-        assert_eq!(rolled_back_version(&layout), None);
+        assert!(!was_rolled_back(&layout, "0.3.1").expect("history"));
     }
 
     #[test]
@@ -258,8 +301,48 @@ mod tests {
         assert_eq!(outcome, Outcome::RolledBack { restarted: false });
         assert_eq!(text(layout.install_path()), "old");
         assert_eq!(text(&layout.failed()), "new");
-        assert_eq!(rolled_back_version(&layout).as_deref(), Some("0.3.1"));
+        assert!(was_rolled_back(&layout, "0.3.1").expect("history"));
         assert_eq!(marker::read(&layout.marker()).expect("read"), None);
+    }
+
+    #[test]
+    fn recovery_after_the_rollback_exchange_keeps_the_old_copy_installed() {
+        let (_folder, layout, marker) = armed();
+        commit(&layout, &marker);
+        fs::create_dir_all(layout.failed().parent().expect("parent")).expect("failed folder");
+        record_rolled_back(&layout, &marker.version).expect("rollback decision");
+        swap::exchange(layout.install_path(), &layout.backup()).expect("rollback exchange");
+        assert_eq!(
+            settled(&layout, &marker).expect("settled"),
+            Outcome::RolledBack { restarted: false }
+        );
+        assert_eq!(text(layout.install_path()), "old");
+        assert!(was_rolled_back(&layout, &marker.version).expect("history"));
+    }
+
+    #[test]
+    fn a_recorded_rollback_cannot_be_confirmed() {
+        let (_folder, layout, marker) = armed();
+        commit(&layout, &marker);
+        record_rolled_back(&layout, &marker.version).expect("rollback decision");
+        assert!(!confirm(&layout, &marker.version).expect("confirmation refused"));
+        assert_eq!(text(&layout.backup()), "old");
+        assert_eq!(
+            settled(&layout, &marker).expect("settled"),
+            Outcome::RolledBack { restarted: false }
+        );
+        assert_eq!(text(layout.install_path()), "old");
+    }
+
+    #[test]
+    fn an_unwritable_history_keeps_the_transaction_armed() {
+        let (_folder, layout, marker) = armed();
+        commit(&layout, &marker);
+        fs::create_dir(layout.rolled_back_file()).expect("block history writes");
+        assert!(matches!(settled(&layout, &marker), Err(UpdateError::Io(_))));
+        assert_eq!(text(layout.install_path()), "new");
+        assert_eq!(text(&layout.backup()), "old");
+        assert_eq!(marker::read(&layout.marker()).expect("read"), Some(marker));
     }
 
     #[test]
@@ -289,7 +372,10 @@ mod tests {
         let (_folder, layout, marker) = armed();
         fs::remove_file(layout.install_path()).expect("lost");
         let result = settled(&layout, &marker);
-        assert!(matches!(result, Err(SwapError::NoOldCopy)), "{result:?}");
+        assert!(
+            matches!(result, Err(UpdateError::Swap(SwapError::NoOldCopy))),
+            "{result:?}"
+        );
         assert!(!layout.install_path().exists());
         assert_eq!(text(&marker.incoming), "new");
     }
@@ -297,7 +383,7 @@ mod tests {
     #[test]
     fn a_failed_restart_command_is_false_and_an_empty_one_runs_nothing() {
         assert!(!run_restart(&[]));
-        assert!(!run_restart(&["/nonexistent/restart".to_owned()]));
-        assert!(run_restart(&["true".to_owned()]));
+        assert!(!run_restart(&["/nonexistent/restart".into()]));
+        assert!(run_restart(&["true".into()]));
     }
 }

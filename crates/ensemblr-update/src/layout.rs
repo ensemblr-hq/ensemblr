@@ -2,7 +2,7 @@
 //! the steps that decide an install's fate.
 
 use std::ffi::OsString;
-use std::fs::{self, File, OpenOptions};
+use std::fs::{self, File, OpenOptions, TryLockError};
 use std::io;
 use std::path::{Path, PathBuf};
 
@@ -46,13 +46,6 @@ impl Layout {
         &self.install_path
     }
 
-    /// The install path's file name, which the backup and the failed copy
-    /// keep.
-    #[must_use]
-    pub fn install_name(&self) -> &std::ffi::OsStr {
-        &self.name
-    }
-
     /// Where a download lands.
     #[must_use]
     pub fn download_dir(&self) -> PathBuf {
@@ -89,13 +82,30 @@ impl Layout {
         self.staging.join("pending-install")
     }
 
+    /// Where the watchdog writes the ID of the transaction it opened.
+    #[must_use]
+    pub(crate) fn watchdog_ack(&self) -> PathBuf {
+        self.staging.join("watchdog-ack")
+    }
+
+    /// The process-lifetime lock held by the watchdog while it watches.
+    pub(crate) fn watchdog_liveness(&self) -> PathBuf {
+        self.staging.join("watchdog-live")
+    }
+
+    /// The version requested for installation at the next start.
+    #[must_use]
+    pub(crate) fn deferred_file(&self) -> PathBuf {
+        self.staging.join("install-at-startup")
+    }
+
     /// The file that records the staged update.
     #[must_use]
     pub fn staged_file(&self) -> PathBuf {
         self.staging.join("staged.json")
     }
 
-    /// The file that records the version a rollback gave up on.
+    /// The file that records versions that were rolled back.
     #[must_use]
     pub fn rolled_back_file(&self) -> PathBuf {
         self.staging.join("rolled-back.json")
@@ -109,14 +119,26 @@ impl Layout {
     ///
     /// The file system's error when the lock file can't be made or locked.
     pub fn lock(&self) -> io::Result<LockGuard> {
+        let file = self.open_lock()?;
+        file.lock()?;
+        Ok(LockGuard { _file: file })
+    }
+
+    /// Tries to hold the staging lock without waiting for a different holder.
+    pub(crate) fn try_lock(&self) -> Result<LockGuard, TryLockError> {
+        let file = self.open_lock().map_err(TryLockError::Error)?;
+        file.try_lock()?;
+        Ok(LockGuard { _file: file })
+    }
+
+    /// Opens the stable lock file for this staging folder.
+    fn open_lock(&self) -> io::Result<File> {
         fs::create_dir_all(&self.staging)?;
-        let file = OpenOptions::new()
+        OpenOptions::new()
             .create(true)
             .truncate(false)
             .write(true)
-            .open(self.staging.join("update.lock"))?;
-        file.lock()?;
-        Ok(LockGuard { _file: file })
+            .open(self.staging.join("update.lock"))
     }
 }
 

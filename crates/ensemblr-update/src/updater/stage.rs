@@ -8,11 +8,10 @@ use std::path::{Path, PathBuf};
 
 use super::Updater;
 use crate::config::{Available, Staged, Step};
-use crate::download::{self, DownloadError, MAX_ARTIFACT_BYTES};
+use crate::download::{self, DownloadError, MAX_ARTIFACT_BYTES, Progress};
 use crate::error::UpdateError;
 use crate::fetch::{FetchError, MAX_SIGNATURE_BYTES};
 use crate::marker;
-use crate::swap;
 use crate::target::{App, Platform};
 use crate::transaction;
 use crate::verify::{self, VerifyError};
@@ -40,19 +39,6 @@ impl Updater {
         available: &Available,
         on_step: &mut dyn FnMut(Step) -> ControlFlow<()>,
     ) -> Result<Staged, UpdateError> {
-        let result = self.stage(available, on_step);
-        if result.is_err() {
-            self.discard_staged();
-        }
-        result
-    }
-
-    /// Everything [`Updater::download`] does, without the cleanup on failure.
-    fn stage(
-        &self,
-        available: &Available,
-        on_step: &mut dyn FnMut(Step) -> ControlFlow<()>,
-    ) -> Result<Staged, UpdateError> {
         let feed = &available.feed;
         feed.check_asset(&self.config.source, self.config.app, self.config.target)?;
         if !version::is_newer(&version::parse(&feed.name)?, &self.current) {
@@ -61,21 +47,32 @@ impl Updater {
                 candidate: feed.name.clone(),
             });
         }
-        if transaction::rolled_back_version(&self.layout).as_deref() == Some(feed.name.as_str()) {
+        if transaction::was_rolled_back(&self.layout, &feed.name)? {
             return Err(UpdateError::RolledBack {
                 version: feed.name.clone(),
             });
         }
         download::prepare_staging(&self.config.staging_dir, &self.config.install_path)?;
-        self.discard_staged();
+        {
+            let lock = self.layout.lock()?;
+            self.require_unreserved(&lock)?;
+            self.clear_staging(&lock)?;
+        }
+        if on_step(Step::Downloading(Progress {
+            received: 0,
+            total: None,
+        }))
+        .is_break()
+        {
+            return Err(UpdateError::Cancelled);
+        }
         let artifact_name = self
             .config
             .app
             .artifact_name(&feed.name, self.config.target);
         let signature = self.signature(&artifact_name, &feed.name)?;
-        let download_dir = self.layout.download_dir();
-        fs::create_dir_all(&download_dir)?;
-        let artifact = download_dir.join(&artifact_name);
+        let download_dir = tempfile::tempdir_in(self.layout.staging())?;
+        let artifact = download_dir.path().join(&artifact_name);
         download::download(
             &self.client,
             &feed.url,
@@ -98,14 +95,32 @@ impl Updater {
         if on_step(Step::Unpacking).is_break() {
             return Err(UpdateError::Cancelled);
         }
-        let path = self.unpack(&artifact, &signature, &feed.name)?;
-        let staged = Staged {
-            version: feed.name.clone(),
-            path,
-        };
-        marker::write_atomic(&self.layout.staged_file(), &serde_json::to_vec(&staged)?)?;
-        let _ = swap::remove_any(&download_dir);
-        Ok(staged)
+        self.publish_staged(&artifact, &signature, &feed.name)
+    }
+
+    /// Publishes the verified `artifact` and its signature for `version`
+    /// while no install has reserved the staging paths.
+    fn publish_staged(
+        &self,
+        artifact: &Path,
+        signature: &str,
+        version: &str,
+    ) -> Result<Staged, UpdateError> {
+        let lock = self.layout.lock()?;
+        self.require_unreserved(&lock)?;
+        self.clear_staging(&lock)?;
+        let result = self.unpack(artifact, signature, version).and_then(|path| {
+            let staged = Staged {
+                version: version.to_owned(),
+                path,
+            };
+            marker::write_atomic(&self.layout.staged_file(), &serde_json::to_vec(&staged)?)?;
+            Ok(staged)
+        });
+        if result.is_err() {
+            self.clear_staging(&lock)?;
+        }
+        result
     }
 
     /// Fetches the signature that sits beside the artifact `artifact` of the
