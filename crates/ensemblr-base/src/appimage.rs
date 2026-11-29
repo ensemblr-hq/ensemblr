@@ -105,6 +105,7 @@ pub fn private_extract_env(base: &Path, tmpdir: Option<OsString>) -> [(&'static 
 #[cfg(test)]
 mod tests {
     use std::ffi::{OsStr, OsString};
+    use std::path::Path;
     use std::process::Command;
 
     use super::{LEAKED, is_extracted, is_leaked, private_extract_env, scrub};
