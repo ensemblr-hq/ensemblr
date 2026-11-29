@@ -58,6 +58,13 @@ mod tests {
     }
 
     #[test]
+    fn a_requirement_with_comments_is_read_whole() {
+        let printed = "designated => identifier \"dev.ensemblr.app\" and anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] /* exists */ and certificate leaf[field.1.2.840.113635.100.6.1.13] /* exists */ and certificate leaf[subject.OU] = MSU5X4VMMP\n";
+        let requirement = parse_designated_requirement(printed).expect("requirement");
+        assert!(requirement.contains("/* exists */ and certificate leaf[subject.OU] = MSU5X4VMMP"));
+    }
+
+    #[test]
     fn output_without_one_is_none() {
         assert_eq!(parse_designated_requirement(""), None);
         assert_eq!(

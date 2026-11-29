@@ -2,25 +2,37 @@
 //! (which runs on any host) and, on macOS, the Darwin one.
 
 use std::fs;
-use std::os::unix::fs::PermissionsExt;
+use std::ops::ControlFlow;
+use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use super::*;
+use crate::config::{Available, Step};
 use crate::feed::FeedError;
 use crate::fetch::FetchError;
+use crate::install::Installed;
 use crate::source::Source;
 use crate::target::{App, Arch, Platform, Target};
 use crate::test_support::{Reply, Stub};
 use crate::verify::VerifyError;
-use crate::watchdog::{self, Outcome};
+use crate::watchdog;
 
-const GOOD_KEY: &str = "RWRU43gPV+KovkPLzvFi8ZKq+dX4+Ah2mSLdASkRuBts2ZQ7arYtV5Kn";
-const OTHER_KEY: &str = "RWQalKgbDYp9fCHt7c5ZcZm4NMOLhRG6raaFvYcBIkcaPKCTtRUtD814";
+#[cfg(target_os = "macos")]
+mod darwin;
+
+const GOOD_KEY: &str = include_str!("../../tests/fixtures/minisign/good.pub");
+const OTHER_KEY: &str = include_str!("../../tests/fixtures/minisign/other.pub");
 const PAYLOAD: &[u8] = include_bytes!("../../tests/fixtures/minisign/payload.bin");
-const SIGNATURE: &str = include_str!("../../tests/fixtures/minisign/payload.bin.minisig");
+const SIGNATURE: &str = include_str!("../../tests/fixtures/minisign/ensemblr-0.3.0.minisig");
+const OLD_VERSIONS_SIGNATURE: &str =
+    include_str!("../../tests/fixtures/minisign/ensemblr-0.2.6.minisig");
+const OTHER_APPS_SIGNATURE: &str =
+    include_str!("../../tests/fixtures/minisign/concierge-0.3.0.minisig");
 const LIST: &str = "/repos/o/r/releases?per_page=30";
 const FEED: &str = "/o/r/releases/download/v0.3.0/update-linux-x64.json";
 const ARTIFACT: &str = "/o/r/releases/download/v0.3.0/Ensemblr-0.3.0-x86_64.AppImage";
+const SIGNATURE_PATH: &str = "/o/r/releases/download/v0.3.0/Ensemblr-0.3.0-x86_64.AppImage.minisig";
 
 /// Tells whether an error is the one a case expects.
 type Check = fn(&UpdateError) -> bool;
@@ -37,6 +49,16 @@ fn linux() -> Target {
     Target::new(Platform::Linux, Arch::X64).expect("shipped")
 }
 
+/// The public key on the last line of a `.pub` fixture.
+fn key_of(pub_file: &str) -> &str {
+    pub_file.lines().last().unwrap_or_default()
+}
+
+/// A callback that never cancels.
+fn keep_going(_: Step) -> ControlFlow<()> {
+    ControlFlow::Continue(())
+}
+
 /// A release list with one release, `tag`, with the assets in `assets`.
 fn list(tag: &str, assets: &[&str]) -> String {
     let assets: Vec<_> = assets
@@ -49,6 +71,26 @@ fn list(tag: &str, assets: &[&str]) -> String {
     )
 }
 
+/// Reads the file at `path`.
+fn text(path: &Path) -> String {
+    fs::read_to_string(path).expect("readable")
+}
+
+/// An updater running `current` in `folder`, reading releases from `stub` and
+/// trusting the fixtures' key.
+fn build(stub: &Stub, folder: &Path, current: &str) -> Updater {
+    let config = Config::new(
+        App::Ensemblr,
+        current,
+        linux(),
+        &folder.join("Ensemblr.AppImage"),
+        &folder.join("staging"),
+    )
+    .with_source(Source::custom(&stub.base, &stub.base, "o/r"))
+    .with_public_key(key_of(GOOD_KEY));
+    Updater::new(config).expect("updater")
+}
+
 impl Rig {
     /// A rig whose install path is a file called `Ensemblr.AppImage` saying
     /// `old`, running `current`, with the stub serving v0.3.0 whole: list,
@@ -56,34 +98,28 @@ impl Rig {
     fn new(current: &str) -> Self {
         let stub = Stub::start();
         let folder = tempfile::tempdir().expect("scratch folder");
-        let install = folder.path().join("Ensemblr.AppImage");
-        fs::write(&install, "old").expect("install path");
-        let source = Source::custom(&stub.base, &stub.base, "o/r");
-        let document =
-            FeedDocument::for_release(&source, App::Ensemblr, "0.3.0", linux(), "notes", None)
-                .expect("document");
+        fs::write(folder.path().join("Ensemblr.AppImage"), "old").expect("install path");
         stub.route(
             LIST,
             Reply::ok(list("v0.3.0", &["update-linux-x64.json"])).with_etag("\"list-1\""),
         );
-        stub.route(FEED, Reply::ok(document.to_json()));
         stub.route(ARTIFACT, Reply::ok(PAYLOAD));
-        stub.route(&format!("{ARTIFACT}.minisig"), Reply::ok(SIGNATURE));
-        let mut config = Config::new(
-            App::Ensemblr,
-            current,
-            linux(),
-            &install,
-            &folder.path().join("staging"),
-        );
-        config.source = source;
-        config.public_key = GOOD_KEY.to_owned();
-        let updater = Updater::new(config).expect("updater");
-        Self {
+        stub.route(SIGNATURE_PATH, Reply::ok(SIGNATURE));
+        let updater = build(&stub, folder.path(), current);
+        let rig = Self {
             stub,
             folder,
             updater,
-        }
+        };
+        let document = rig.feed_for("0.3.0");
+        rig.stub.route(FEED, Reply::ok(document.to_json()));
+        rig
+    }
+
+    /// An updater running `current` against this rig's server, trusting the
+    /// fixtures' key.
+    fn updater_at(&self, current: &str) -> Updater {
+        build(&self.stub, self.folder.path(), current)
     }
 
     /// The feed document `version`'s release would carry, on the stub.
@@ -101,12 +137,19 @@ impl Rig {
         }
     }
 
+    /// Downloads the available update.
+    fn staged(&self) -> Staged {
+        self.updater
+            .download(&self.available(), &mut keep_going)
+            .expect("staged")
+    }
+
     /// Where the install path is.
     fn install_path(&self) -> PathBuf {
         self.folder.path().join("Ensemblr.AppImage")
     }
 
-    /// What is staged, as a list of what the staging folder holds.
+    /// The staging folder's entries.
     fn staging_entries(&self) -> Vec<String> {
         let mut names: Vec<_> = fs::read_dir(self.folder.path().join("staging"))
             .map(|entries| {
@@ -119,11 +162,15 @@ impl Rig {
         names.sort();
         names
     }
-}
 
-/// Reads the file at `path`.
-fn text(path: &Path) -> String {
-    fs::read_to_string(path).expect("readable")
+    /// Installs the staged update: begin, commit.
+    fn installed(&self, staged: &Staged) -> Installed {
+        self.updater
+            .begin_install(staged, Vec::new())
+            .expect("begun")
+            .commit()
+            .expect("committed")
+    }
 }
 
 #[test]
@@ -204,27 +251,67 @@ fn a_server_error_is_a_fetch_error() {
 }
 
 #[test]
-fn a_signed_download_is_staged_executable_and_remembered() {
+fn a_rate_limited_answer_carries_the_reset_time() {
     let rig = Rig::new("0.2.6");
-    let mut reports = Vec::new();
+    for status in [403, 429] {
+        rig.stub.route(
+            LIST,
+            Reply::status(status)
+                .with_header("x-ratelimit-remaining", "0")
+                .with_header("x-ratelimit-reset", "1800000000"),
+        );
+        assert!(
+            matches!(
+                rig.updater.check(None),
+                Err(UpdateError::Fetch(FetchError::RateLimited {
+                    reset: Some(1_800_000_000)
+                }))
+            ),
+            "{status}"
+        );
+    }
+}
+
+#[test]
+fn a_403_that_is_not_a_rate_limit_stays_a_status_error() {
+    let rig = Rig::new("0.2.6");
+    rig.stub.route(
+        LIST,
+        Reply::status(403).with_header("x-ratelimit-remaining", "12"),
+    );
+    assert!(matches!(
+        rig.updater.check(None),
+        Err(UpdateError::Fetch(FetchError::Status { status: 403, .. }))
+    ));
+}
+
+#[test]
+fn a_signed_download_is_staged_executable_with_its_signature_beside_it() {
+    let rig = Rig::new("0.2.6");
+    let mut steps = Vec::new();
     let staged = rig
         .updater
-        .download(&rig.available(), &mut |progress| reports.push(progress))
+        .download(&rig.available(), &mut |step| {
+            steps.push(step);
+            ControlFlow::Continue(())
+        })
         .expect("staged");
     assert_eq!(staged.version, "0.3.0");
     assert_eq!(fs::read(&staged.path).expect("artifact"), PAYLOAD);
+    let mode = fs::metadata(&staged.path)
+        .expect("meta")
+        .permissions()
+        .mode();
+    assert_eq!(mode & 0o111, 0o111);
     assert_eq!(
-        fs::metadata(&staged.path)
-            .expect("meta")
-            .permissions()
-            .mode()
-            & 0o111,
-        0o111
+        text(&staged.path.with_added_extension("minisig")),
+        SIGNATURE
     );
+    assert!(matches!(steps.last(), Some(Step::Unpacking)));
     assert!(
-        reports
-            .last()
-            .is_some_and(|last| last.received == PAYLOAD.len() as u64)
+        steps
+            .iter()
+            .any(|s| matches!(s, Step::Downloading(p) if p.received == PAYLOAD.len() as u64))
     );
     assert_eq!(rig.updater.staged().expect("read"), Some(staged));
     assert!(!rig.staging_entries().contains(&"download".to_owned()));
@@ -234,7 +321,7 @@ fn a_signed_download_is_staged_executable_and_remembered() {
 fn a_bad_signature_stages_nothing() {
     let rig = Rig::new("0.2.6");
     rig.stub.route(ARTIFACT, Reply::ok("tampered bytes"));
-    let result = rig.updater.download(&rig.available(), &mut |_| {});
+    let result = rig.updater.download(&rig.available(), &mut keep_going);
     assert!(matches!(
         result,
         Err(UpdateError::Verify(VerifyError::Mismatch(_)))
@@ -246,9 +333,8 @@ fn a_bad_signature_stages_nothing() {
 #[test]
 fn a_missing_signature_stops_before_the_artifact_is_fetched() {
     let rig = Rig::new("0.2.6");
-    rig.stub
-        .route(&format!("{ARTIFACT}.minisig"), Reply::status(404));
-    let result = rig.updater.download(&rig.available(), &mut |_| {});
+    rig.stub.route(SIGNATURE_PATH, Reply::status(404));
+    let result = rig.updater.download(&rig.available(), &mut keep_going);
     assert!(matches!(
         result,
         Err(UpdateError::Verify(VerifyError::SignatureMissing { .. }))
@@ -259,12 +345,10 @@ fn a_missing_signature_stops_before_the_artifact_is_fetched() {
 #[test]
 fn a_malformed_signature_is_refused() {
     let rig = Rig::new("0.2.6");
-    rig.stub.route(
-        &format!("{ARTIFACT}.minisig"),
-        Reply::ok("<html>oops</html>"),
-    );
+    rig.stub
+        .route(SIGNATURE_PATH, Reply::ok("<html>oops</html>"));
     assert!(matches!(
-        rig.updater.download(&rig.available(), &mut |_| {}),
+        rig.updater.download(&rig.available(), &mut keep_going),
         Err(UpdateError::Verify(VerifyError::SignatureMalformed(_)))
     ));
 }
@@ -272,20 +356,51 @@ fn a_malformed_signature_is_refused() {
 #[test]
 fn a_signature_that_the_built_in_key_did_not_make_is_refused() {
     let mut rig = Rig::new("0.2.6");
-    let mut config = Config::new(
+    let config = Config::new(
         App::Ensemblr,
         "0.2.6",
         linux(),
         &rig.install_path(),
         &rig.folder.path().join("staging"),
-    );
-    config.source = Source::custom(&rig.stub.base, &rig.stub.base, "o/r");
-    config.public_key = OTHER_KEY.to_owned();
+    )
+    .with_source(Source::custom(&rig.stub.base, &rig.stub.base, "o/r"))
+    .with_public_key(key_of(OTHER_KEY));
     rig.updater = Updater::new(config).expect("updater");
     assert!(matches!(
-        rig.updater.download(&rig.available(), &mut |_| {}),
+        rig.updater.download(&rig.available(), &mut keep_going),
         Err(UpdateError::Verify(VerifyError::Mismatch(_)))
     ));
+}
+
+#[test]
+fn an_older_versions_signed_artifact_published_under_the_new_name_is_refused() {
+    let rig = Rig::new("0.2.6");
+    rig.stub
+        .route(SIGNATURE_PATH, Reply::ok(OLD_VERSIONS_SIGNATURE));
+    let result = rig.updater.download(&rig.available(), &mut keep_going);
+    assert!(
+        matches!(
+            result,
+            Err(UpdateError::Verify(VerifyError::WrongFile { .. }))
+        ),
+        "{result:?}"
+    );
+    assert_eq!(rig.staging_entries(), Vec::<String>::new());
+}
+
+#[test]
+fn the_other_apps_signed_artifact_published_as_this_apps_is_refused() {
+    let rig = Rig::new("0.2.6");
+    rig.stub
+        .route(SIGNATURE_PATH, Reply::ok(OTHER_APPS_SIGNATURE));
+    let result = rig.updater.download(&rig.available(), &mut keep_going);
+    assert!(
+        matches!(
+            result,
+            Err(UpdateError::Verify(VerifyError::WrongFile { .. }))
+        ),
+        "{result:?}"
+    );
 }
 
 #[test]
@@ -296,7 +411,7 @@ fn a_downgrade_is_refused_at_download_even_when_handed_over_by_hand() {
         feed: rig.feed_for("0.3.0"),
         etag: None,
     };
-    let result = rig.updater.download(&available, &mut |_| {});
+    let result = rig.updater.download(&available, &mut keep_going);
     assert!(
         matches!(result, Err(UpdateError::NotNewer { .. })),
         "{result:?}"
@@ -310,87 +425,330 @@ fn a_feed_pointing_at_another_host_is_refused_at_download() {
     available.feed.url =
         "https://evil.test/o/r/releases/download/v0.3.0/Ensemblr-0.3.0-x86_64.AppImage".to_owned();
     assert!(matches!(
-        rig.updater.download(&available, &mut |_| {}),
+        rig.updater.download(&available, &mut keep_going),
         Err(UpdateError::Feed(FeedError::WrongAsset { .. }))
     ));
 }
 
 #[test]
-fn install_swaps_in_the_new_copy_and_keeps_the_old_one_until_the_marker_clears() {
+fn a_callback_that_breaks_cancels_the_download_and_leaves_nothing() {
     let rig = Rig::new("0.2.6");
-    let staged = rig
+    rig.stub.route(ARTIFACT, Reply::ok(vec![0u8; 700 * 1024]));
+    let result = rig
         .updater
-        .download(&rig.available(), &mut |_| {})
-        .expect("staged");
-    let installed = rig
-        .updater
-        .install(&staged, vec!["true".to_owned()])
-        .expect("installed");
-    assert_eq!(fs::read(rig.install_path()).expect("new copy"), PAYLOAD);
-    assert_eq!(text(&installed.backup), "old");
-    assert!(marker::is_armed(&rig.updater.marker_path()));
-    assert_eq!(rig.updater.staged().expect("read"), None);
-
-    let mut watchdog = installed.watchdog.clone();
-    watchdog.deadline = std::time::Duration::from_secs(10);
-    let marker_path = rig.updater.marker_path();
-    let clear = std::thread::spawn(move || {
-        std::thread::sleep(std::time::Duration::from_millis(300));
-        marker::confirm(&marker_path).expect("cleared");
-    });
-    assert_eq!(
-        watchdog::watch(&watchdog).expect("watched"),
-        Outcome::Confirmed
-    );
-    clear.join().expect("thread");
-    assert_eq!(fs::read(rig.install_path()).expect("new copy"), PAYLOAD);
-    assert!(!installed.backup.exists());
+        .download(&rig.available(), &mut |step| match step {
+            Step::Downloading(_) => ControlFlow::Break(()),
+            _ => ControlFlow::Continue(()),
+        });
+    assert!(matches!(result, Err(UpdateError::Cancelled)), "{result:?}");
+    assert_eq!(rig.staging_entries(), Vec::<String>::new());
 }
 
 #[test]
-fn a_new_daemon_that_never_answers_is_rolled_back_to_the_old_copy() {
+fn a_callback_that_breaks_before_unpacking_cancels_and_leaves_nothing() {
     let rig = Rig::new("0.2.6");
-    let staged = rig
+    let result = rig
         .updater
-        .download(&rig.available(), &mut |_| {})
-        .expect("staged");
-    let installed = rig.updater.install(&staged, Vec::new()).expect("installed");
-    let mut watchdog = installed.watchdog;
-    watchdog.deadline = std::time::Duration::from_millis(300);
-    assert_eq!(
-        watchdog::watch(&watchdog).expect("watched"),
-        Outcome::RolledBack { restarted: false }
-    );
-    assert_eq!(text(&rig.install_path()), "old");
-    assert!(!marker::is_armed(&rig.updater.marker_path()));
+        .download(&rig.available(), &mut |step| match step {
+            Step::Unpacking => ControlFlow::Break(()),
+            _ => ControlFlow::Continue(()),
+        });
+    assert!(matches!(result, Err(UpdateError::Cancelled)), "{result:?}");
+    assert_eq!(rig.staging_entries(), Vec::<String>::new());
 }
 
 #[test]
-fn a_staged_copy_that_went_missing_is_not_installed() {
+fn a_staged_update_whose_record_points_elsewhere_is_not_installed() {
     let rig = Rig::new("0.2.6");
-    let staged = rig
-        .updater
-        .download(&rig.available(), &mut |_| {})
-        .expect("staged");
-    fs::remove_file(&staged.path).expect("staged copy lost");
+    let staged = rig.staged();
+    let outside = rig.folder.path().join("outside.AppImage");
+    fs::copy(&staged.path, &outside).expect("copy");
+    let forged = Staged {
+        version: staged.version.clone(),
+        path: outside,
+    };
     assert!(matches!(
-        rig.updater.install(&staged, Vec::new()),
+        rig.updater.begin_install(&forged, Vec::new()),
+        Err(UpdateError::NothingStaged)
+    ));
+    let escaping = Staged {
+        version: staged.version,
+        path: rig
+            .folder
+            .path()
+            .join("staging/ready/../../outside.AppImage"),
+    };
+    assert!(matches!(
+        rig.updater.begin_install(&escaping, Vec::new()),
         Err(UpdateError::NothingStaged)
     ));
     assert_eq!(text(&rig.install_path()), "old");
-    assert!(!marker::is_armed(&rig.updater.marker_path()));
 }
 
 #[test]
-fn an_unwritable_copy_is_blocked_before_anything_is_swapped() {
+fn a_staged_update_swapped_for_a_symlink_is_not_installed() {
     let rig = Rig::new("0.2.6");
-    let staged = rig
+    let staged = rig.staged();
+    let elsewhere = rig.folder.path().join("elsewhere.AppImage");
+    fs::write(&elsewhere, "not the update").expect("elsewhere");
+    fs::remove_file(&staged.path).expect("removed");
+    symlink(&elsewhere, &staged.path).expect("symlink");
+    assert!(matches!(
+        rig.updater.begin_install(&staged, Vec::new()),
+        Err(UpdateError::NothingStaged)
+    ));
+    assert_eq!(rig.updater.staged().expect("read"), None);
+}
+
+#[test]
+fn a_staged_appimage_altered_after_download_fails_the_check_at_install() {
+    let rig = Rig::new("0.2.6");
+    let staged = rig.staged();
+    fs::write(&staged.path, "tampered after the download").expect("tampered");
+    fs::set_permissions(&staged.path, fs::Permissions::from_mode(0o755)).expect("chmod");
+    let result = rig.updater.begin_install(&staged, Vec::new());
+    assert!(
+        matches!(result, Err(UpdateError::Verify(VerifyError::Mismatch(_)))),
+        "{result:?}"
+    );
+    assert_eq!(text(&rig.install_path()), "old");
+    assert_eq!(
+        marker::read(&rig.updater.layout.marker()).expect("read"),
+        None
+    );
+}
+
+#[test]
+fn a_staged_appimage_with_another_releases_signature_beside_it_fails_the_check_at_install() {
+    let rig = Rig::new("0.2.6");
+    let staged = rig.staged();
+    fs::write(
+        staged.path.with_added_extension("minisig"),
+        OLD_VERSIONS_SIGNATURE,
+    )
+    .expect("swapped");
+    let result = rig.updater.begin_install(&staged, Vec::new());
+    assert!(
+        matches!(
+            result,
+            Err(UpdateError::Verify(VerifyError::WrongFile { .. }))
+        ),
+        "{result:?}"
+    );
+}
+
+#[test]
+fn a_staged_appimage_whose_signature_was_deleted_fails_the_check_at_install() {
+    let rig = Rig::new("0.2.6");
+    let staged = rig.staged();
+    fs::remove_file(staged.path.with_added_extension("minisig")).expect("removed");
+    assert!(matches!(
+        rig.updater.begin_install(&staged, Vec::new()),
+        Err(UpdateError::Io(_))
+    ));
+}
+
+#[test]
+fn begin_install_arms_the_marker_and_swaps_nothing_until_commit() {
+    let rig = Rig::new("0.2.6");
+    let staged = rig.staged();
+    let pending = rig
         .updater
-        .download(&rig.available(), &mut |_| {})
-        .expect("staged");
+        .begin_install(&staged, vec!["true".to_owned()])
+        .expect("begun");
+    assert_eq!(text(&rig.install_path()), "old");
+    let marker = marker::read(&rig.updater.layout.marker())
+        .expect("read")
+        .expect("armed");
+    assert_eq!(marker.id, pending.watchdog_args().id);
+    assert_eq!(marker.version, "0.3.0");
+    assert!(matches!(
+        rig.updater.begin_install(&staged, Vec::new()),
+        Err(UpdateError::InstallPending)
+    ));
+    let installed = pending.commit().expect("committed");
+    assert_eq!(fs::read(rig.install_path()).expect("new copy"), PAYLOAD);
+    assert_eq!(text(&installed.backup()), "old");
+    assert_eq!(rig.updater.staged().expect("read"), None);
+}
+
+#[test]
+fn the_new_daemon_confirms_and_the_watchdog_deletes_the_backup() {
+    let rig = Rig::new("0.2.6");
+    let staged = rig.staged();
+    let pending = rig
+        .updater
+        .begin_install(&staged, Vec::new())
+        .expect("begun");
+    let mut watching = pending.watchdog_args().clone();
+    watching.deadline = Duration::from_secs(20);
+    let guard = std::thread::spawn(move || watchdog::watch(&watching));
+    let installed = pending.commit().expect("committed");
+    let new_daemon = rig.updater_at("0.3.0");
+    std::thread::sleep(Duration::from_millis(300));
+    assert!(new_daemon.confirm_started().expect("confirmed"));
+    assert_eq!(
+        guard.join().expect("thread").expect("watched"),
+        Outcome::Confirmed
+    );
+    assert_eq!(fs::read(rig.install_path()).expect("new copy"), PAYLOAD);
+    assert!(!installed.backup().exists());
+}
+
+#[test]
+fn only_the_installed_version_confirms() {
+    let rig = Rig::new("0.2.6");
+    let staged = rig.staged();
+    let _installed = rig.installed(&staged);
+    assert!(!rig.updater.confirm_started().expect("old daemon"));
+    assert!(
+        marker::read(&rig.updater.layout.marker())
+            .expect("read")
+            .is_some()
+    );
+    assert!(
+        rig.updater_at("0.3.0")
+            .confirm_started()
+            .expect("new daemon")
+    );
+}
+
+#[test]
+fn a_new_daemon_that_never_answers_is_rolled_back_and_that_version_is_not_offered_again() {
+    let rig = Rig::new("0.2.6");
+    let staged = rig.staged();
+    let pending = rig
+        .updater
+        .begin_install(&staged, Vec::new())
+        .expect("begun");
+    let mut watching = pending.watchdog_args().clone();
+    watching.deadline = Duration::from_millis(300);
+    let _installed = pending.commit().expect("committed");
+    assert_eq!(
+        watchdog::watch(&watching).expect("watched"),
+        Outcome::RolledBack { restarted: false }
+    );
+    assert_eq!(text(&rig.install_path()), "old");
+    assert!(
+        marker::read(&rig.updater.layout.marker())
+            .expect("read")
+            .is_none()
+    );
+
+    let outcome = rig.updater.check(None).expect("checked");
+    assert!(
+        matches!(&outcome, CheckOutcome::RolledBack { version, .. } if version.to_string() == "0.3.0"),
+        "{outcome:?}"
+    );
+    let offered = Available {
+        version: semver::Version::new(0, 3, 0),
+        feed: rig.feed_for("0.3.0"),
+        etag: None,
+    };
+    assert!(matches!(
+        rig.updater.download(&offered, &mut keep_going),
+        Err(UpdateError::RolledBack { .. })
+    ));
+}
+
+#[test]
+fn a_caller_that_cannot_wait_rolls_back_at_once() {
+    let rig = Rig::new("0.2.6");
+    let staged = rig.staged();
+    let installed = rig.installed(&staged);
+    assert_eq!(
+        installed.roll_back().expect("rolled back"),
+        Outcome::RolledBack { restarted: false }
+    );
+    assert_eq!(text(&rig.install_path()), "old");
+    assert_eq!(installed.roll_back().expect("again"), Outcome::Superseded);
+}
+
+#[test]
+fn a_commit_after_the_watchdog_gave_up_swaps_nothing() {
+    let rig = Rig::new("0.2.6");
+    let staged = rig.staged();
+    let pending = rig
+        .updater
+        .begin_install(&staged, Vec::new())
+        .expect("begun");
+    let mut watching = pending.watchdog_args().clone();
+    watching.deadline = Duration::ZERO;
+    assert_eq!(
+        watchdog::watch(&watching).expect("watched"),
+        Outcome::Aborted
+    );
+    assert!(matches!(
+        pending.commit(),
+        Err(UpdateError::InstallSuperseded)
+    ));
+    assert_eq!(text(&rig.install_path()), "old");
+}
+
+#[test]
+fn an_aborted_install_clears_its_marker_and_swaps_nothing() {
+    let rig = Rig::new("0.2.6");
+    let staged = rig.staged();
+    let pending = rig
+        .updater
+        .begin_install(&staged, Vec::new())
+        .expect("begun");
+    pending.abort().expect("aborted");
+    assert!(
+        marker::read(&rig.updater.layout.marker())
+            .expect("read")
+            .is_none()
+    );
+    assert_eq!(text(&rig.install_path()), "old");
+    rig.updater
+        .begin_install(&staged, Vec::new())
+        .expect("a new install may begin");
+}
+
+#[test]
+fn start_up_recovery_settles_a_stale_install_by_what_is_on_disk() {
+    let rig = Rig::new("0.2.6");
+    assert_eq!(rig.updater.recover().expect("recovered"), Recovery::Idle);
+    let staged = rig.staged();
+    let _installed = rig.installed(&staged);
+    assert_eq!(
+        rig.updater.recover().expect("recovered"),
+        Recovery::InFlight
+    );
+    let mut marker = marker::read(&rig.updater.layout.marker())
+        .expect("read")
+        .expect("armed");
+    marker.armed_at = 0;
+    marker::arm(&rig.updater.layout.marker(), &marker).expect("aged");
+    assert_eq!(
+        rig.updater.recover().expect("recovered"),
+        Recovery::Settled(Outcome::RolledBack { restarted: false })
+    );
+    assert_eq!(text(&rig.install_path()), "old");
+}
+
+#[test]
+fn start_up_recovery_leaves_the_new_daemons_own_install_for_it_to_confirm() {
+    let rig = Rig::new("0.2.6");
+    let staged = rig.staged();
+    let _installed = rig.installed(&staged);
+    let mut marker = marker::read(&rig.updater.layout.marker())
+        .expect("read")
+        .expect("armed");
+    marker.armed_at = 0;
+    marker::arm(&rig.updater.layout.marker(), &marker).expect("aged");
+    let new_daemon = rig.updater_at("0.3.0");
+    assert_eq!(new_daemon.recover().expect("recovered"), Recovery::InFlight);
+    assert_eq!(fs::read(rig.install_path()).expect("new copy"), PAYLOAD);
+}
+
+#[test]
+fn an_unwritable_copy_is_blocked_before_anything_is_armed() {
+    let rig = Rig::new("0.2.6");
+    let staged = rig.staged();
     let blocked_folder = rig.folder.path();
     fs::set_permissions(blocked_folder, fs::Permissions::from_mode(0o555)).expect("chmod");
-    let result = rig.updater.install(&staged, Vec::new());
+    let result = rig.updater.begin_install(&staged, Vec::new());
     fs::set_permissions(blocked_folder, fs::Permissions::from_mode(0o755)).expect("chmod");
     if rustix::process::geteuid().is_root() {
         return;
@@ -400,38 +758,41 @@ fn an_unwritable_copy_is_blocked_before_anything_is_swapped() {
         "{result:?}"
     );
     assert_eq!(text(&rig.install_path()), "old");
+    assert!(
+        marker::read(&rig.updater.layout.marker())
+            .expect("read")
+            .is_none()
+    );
 }
 
 #[test]
 fn a_staged_update_that_is_no_longer_newer_is_dropped() {
     let rig = Rig::new("0.2.6");
-    rig.updater
-        .download(&rig.available(), &mut |_| {})
-        .expect("staged");
-    let mut config = Config::new(
-        App::Ensemblr,
-        "0.3.0",
-        linux(),
-        &rig.install_path(),
-        &rig.folder.path().join("staging"),
-    );
-    config.source = Source::custom(&rig.stub.base, &rig.stub.base, "o/r");
-    let updated = Updater::new(config).expect("updater");
+    rig.staged();
+    let updated = rig.updater_at("0.3.0");
     assert_eq!(updated.staged().expect("read"), None);
     assert_eq!(rig.staging_entries(), Vec::<String>::new());
 }
 
 #[test]
-fn the_running_version_must_be_strict() {
-    let config = Config::new(
+fn the_running_version_must_be_strict_and_the_install_path_must_have_a_name() {
+    let strict = Config::new(
         App::Ensemblr,
         "v0.2.6",
         linux(),
         Path::new("/tmp/x"),
         Path::new("/tmp/y"),
     );
-    assert!(matches!(Updater::new(config), Err(UpdateError::Version(_))));
+    assert!(matches!(Updater::new(strict), Err(UpdateError::Version(_))));
+    let nameless = Config::new(
+        App::Ensemblr,
+        "0.2.6",
+        linux(),
+        Path::new("/"),
+        Path::new("/tmp/y"),
+    );
+    assert!(matches!(
+        Updater::new(nameless),
+        Err(UpdateError::BadInstallPath)
+    ));
 }
-
-#[cfg(target_os = "macos")]
-mod darwin;

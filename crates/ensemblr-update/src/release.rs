@@ -54,7 +54,8 @@ impl Release {
 }
 
 /// Picks the highest-semver `v*` tag that is neither a draft nor a
-/// prerelease. An entry that isn't a release, or whose tag isn't `v` and a
+/// prerelease. A tag with a semver pre-release part (`v0.4.0-rc.1`) counts as
+/// a prerelease whatever GitHub's flag says. An entry that isn't a release, or whose tag isn't `v` and a
 /// strict version (`nightly`, say), is skipped rather than failing the pick.
 ///
 /// # Errors
@@ -70,6 +71,9 @@ pub fn pick(body: &[u8]) -> Result<Release, ReleaseError> {
         .filter(|raw| !raw.draft && !raw.prerelease)
         .filter_map(|raw| {
             let version = version::parse_tag(&raw.tag_name).ok()?;
+            if !version.pre.is_empty() {
+                return None;
+            }
             Some(Release {
                 tag: raw.tag_name,
                 version,
@@ -119,6 +123,19 @@ mod tests {
             entry("v0.3.0", false, false),
         ]);
         assert_eq!(pick(&body).expect("a release").tag, "v0.3.0");
+    }
+
+    #[test]
+    fn a_tag_with_a_prerelease_part_is_skipped_even_when_github_does_not_flag_it() {
+        let body = list(&[
+            entry("v0.4.0-rc.1", false, false),
+            entry("v0.3.0", false, false),
+        ]);
+        assert_eq!(pick(&body).expect("a release").tag, "v0.3.0");
+        assert_eq!(
+            pick(&list(&[entry("v0.4.0-rc.1", false, false)])),
+            Err(ReleaseError::NoRelease)
+        );
     }
 
     #[test]

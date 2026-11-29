@@ -241,6 +241,8 @@ impl FromStr for Arch {
 mod tests {
     use super::*;
 
+    /// A target the release ships, which a test knows `platform` and `arch`
+    /// make.
     fn target(platform: Platform, arch: Arch) -> Target {
         Target::new(platform, arch).expect("shipped target")
     }

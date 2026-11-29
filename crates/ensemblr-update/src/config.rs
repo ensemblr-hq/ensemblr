@@ -5,14 +5,18 @@ use std::path::{Path, PathBuf};
 use semver::Version;
 use serde::{Deserialize, Serialize};
 
+use crate::download::Progress;
 use crate::feed::FeedDocument;
 use crate::source::Source;
 use crate::target::{App, Target};
 use crate::verify::RELEASE_PUBLIC_KEY;
-use crate::watchdog::WatchdogArgs;
 
 /// Everything the updater needs to know about the running app. It knows
 /// nothing else about it: no ids, no UI, no daemon.
+///
+/// The release source, the public key and the macOS requirement are the
+/// trust anchors. They have defaults the product uses and can't be set
+/// outside this crate, except by the `test-support` feature's builder.
 #[derive(Debug, Clone)]
 pub struct Config {
     /// Which app is updating.
@@ -27,21 +31,14 @@ pub struct Config {
     /// A folder the updater owns, on the same volume as `install_path`, for
     /// downloads, the unpacked bundle, the backup and the marker.
     pub staging_dir: PathBuf,
-    /// Where the releases are. GitHub's, except in tests.
-    pub source: Source,
-    /// The minisign public key artifacts are checked against.
-    /// [`RELEASE_PUBLIC_KEY`], except in tests.
-    pub public_key: String,
-    /// The requirement a staged bundle has to meet on macOS. `None` is the
-    /// running app's own designated requirement, which is what an app wants;
-    /// a test sets one because an ad-hoc fixture's own requirement is its
-    /// hash.
-    pub requirement: Option<String>,
+    pub(crate) source: Source,
+    pub(crate) public_key: String,
+    pub(crate) requirement: Option<String>,
 }
 
 impl Config {
     /// A configuration with GitHub as the source, the built-in public key and
-    /// the running app's own requirement.
+    /// the running app's own designated requirement.
     #[must_use]
     pub fn new(
         app: App,
@@ -61,6 +58,45 @@ impl Config {
             requirement: None,
         }
     }
+
+    /// The same configuration reading releases from `source`.
+    #[cfg(any(test, feature = "test-support"))]
+    #[must_use]
+    pub fn with_source(mut self, source: Source) -> Self {
+        self.source = source;
+        self
+    }
+
+    /// The same configuration checking signatures against `public_key`.
+    #[cfg(any(test, feature = "test-support"))]
+    #[must_use]
+    pub fn with_public_key(mut self, public_key: &str) -> Self {
+        public_key.clone_into(&mut self.public_key);
+        self
+    }
+
+    /// The same configuration requiring a staged bundle to meet `requirement`
+    /// instead of the running app's own designated requirement.
+    #[cfg(any(test, feature = "test-support"))]
+    #[must_use]
+    pub fn with_requirement(mut self, requirement: &str) -> Self {
+        self.requirement = Some(requirement.to_owned());
+        self
+    }
+}
+
+/// What [`Updater::download`](crate::Updater::download) is doing, as it tells
+/// its callback.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Step {
+    /// Fetching the artifact.
+    Downloading(Progress),
+    /// Hashing the artifact against its signature; called about once per
+    /// mebibyte.
+    Verifying,
+    /// About to unpack and check the artifact, which can't be stopped once
+    /// it starts.
+    Unpacking,
 }
 
 /// What a check found.
@@ -70,6 +106,14 @@ pub enum CheckOutcome {
     NotModified,
     /// The newest release is the running version or older.
     UpToDate {
+        /// The list's `ETag`, to send with the next check.
+        etag: Option<String>,
+    },
+    /// The newest release was installed before and rolled back because its
+    /// daemon didn't start. It is not offered again; the next release is.
+    RolledBack {
+        /// The version that was rolled back.
+        version: Version,
         /// The list's `ETag`, to send with the next check.
         etag: Option<String>,
     },
@@ -96,16 +140,7 @@ pub struct Staged {
     /// The version it holds.
     pub version: String,
     /// The new `.app` bundle on macOS, or the new AppImage on Linux, in the
-    /// staging folder.
+    /// staging folder. [`Updater::begin_install`](crate::Updater::begin_install)
+    /// refuses any path but the one the version calls for.
     pub path: PathBuf,
-}
-
-/// A swap that has happened. The new copy is at the install path and the
-/// old one in the backup, until the watchdog hears from the new daemon.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Installed {
-    /// Where the old copy is. Run the watchdog from the binary in it.
-    pub backup: PathBuf,
-    /// What to pass [`crate::watchdog::spawn`].
-    pub watchdog: WatchdogArgs,
 }

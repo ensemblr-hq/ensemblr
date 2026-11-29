@@ -27,7 +27,7 @@ fn run(notes: &str, options: &[&str]) -> std::process::Output {
 #[test]
 fn its_output_round_trips_through_the_parser() {
     let output = run(
-        "Needs macOS 14 or later.\n\n- one\n- two",
+        "Needs macOS 14 or later.\n\n- one\n- two\n",
         &[
             "--app",
             "concierge",

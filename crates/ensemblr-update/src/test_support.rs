@@ -13,6 +13,7 @@ use std::thread;
 pub(crate) struct Reply {
     status: u16,
     etag: Option<String>,
+    headers: Vec<(String, String)>,
     body: Vec<u8>,
 }
 
@@ -22,6 +23,7 @@ impl Reply {
         Self {
             status: 200,
             etag: None,
+            headers: Vec::new(),
             body: body.into(),
         }
     }
@@ -31,8 +33,15 @@ impl Reply {
         Self {
             status,
             etag: None,
+            headers: Vec::new(),
             body: Vec::new(),
         }
+    }
+
+    /// The same reply with one more header.
+    pub(crate) fn with_header(mut self, name: &str, value: &str) -> Self {
+        self.headers.push((name.to_owned(), value.to_owned()));
+        self
     }
 
     /// The same reply with an `ETag`, which the stub answers 304 to when a
@@ -138,6 +147,9 @@ fn answer(stream: &TcpStream, routes: &Mutex<HashMap<String, Reply>>, seen: &Mut
     if let Some(etag) = &reply.etag {
         let _ = write!(head, "ETag: {etag}\r\n");
     }
+    for (name, value) in &reply.headers {
+        let _ = write!(head, "{name}: {value}\r\n");
+    }
     head.push_str("\r\n");
     let mut stream = stream;
     let _ = stream.write_all(head.as_bytes());
@@ -145,12 +157,14 @@ fn answer(stream: &TcpStream, routes: &Mutex<HashMap<String, Reply>>, seen: &Mut
 }
 
 /// Builds a small bundle named `name` (`Ensemblr.app`, say) in `folder`,
-/// identifier `dev.test.fixture`, signed ad hoc, with a symlink inside, and
-/// returns its path. `resource` is what its data file holds.
+/// identifier `dev.test.fixture` and `version` as its short version string,
+/// signed ad hoc, with a symlink inside, and returns its path. `resource` is
+/// what its data file holds.
 #[cfg(target_os = "macos")]
 pub(crate) fn fixture_bundle(
     folder: &std::path::Path,
     name: &str,
+    version: &str,
     resource: &str,
 ) -> std::path::PathBuf {
     use std::fs;
@@ -172,6 +186,7 @@ pub(crate) fn fixture_bundle(
             "<?xml version=\"1.0\" encoding=\"UTF-8\"?><plist version=\"1.0\"><dict>\
              <key>CFBundleIdentifier</key><string>dev.test.fixture</string>\
              <key>CFBundleExecutable</key><string>{executable}</string>\
+             <key>CFBundleShortVersionString</key><string>{version}</string>\
              <key>CFBundlePackageType</key><string>APPL</string></dict></plist>"
         ),
     )

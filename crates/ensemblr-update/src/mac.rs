@@ -18,6 +18,9 @@ const DITTO: &str = "/usr/bin/ditto";
 /// The system's `codesign`.
 const CODESIGN: &str = "/usr/bin/codesign";
 
+/// The system's `plutil`, which reads property lists of either form.
+const PLUTIL: &str = "/usr/bin/plutil";
+
 /// What unpacking or checking a bundle fails with.
 #[derive(Debug, thiserror::Error)]
 pub enum MacError {
@@ -40,6 +43,25 @@ pub enum MacError {
     /// The requirement text isn't one.
     #[error("not a code requirement: {0}")]
     BadRequirement(String),
+    /// `Info.plist` couldn't be read or lacks a key.
+    #[error("couldn't read {key} from the bundle's Info.plist: {reason}")]
+    Plist {
+        /// The key.
+        key: &'static str,
+        /// What `plutil` said.
+        reason: String,
+    },
+    /// The bundle isn't the app and version it has to be: another app, or
+    /// another version than the release says.
+    #[error("the bundle's {key} is `{found}`, not `{expected}`")]
+    Identity {
+        /// The `Info.plist` key that differs.
+        key: &'static str,
+        /// What it has to be.
+        expected: String,
+        /// What it is.
+        found: String,
+    },
     /// The bundle is unsigned, altered, or doesn't meet the requirement.
     #[error("the bundle does not meet the requirement: {0}")]
     Rejected(String),
@@ -110,6 +132,52 @@ pub fn designated_requirement(bundle: &Path) -> Result<String, MacError> {
         .ok_or_else(|| MacError::NoRequirement(text.trim().to_owned()))
 }
 
+/// Reads `key` from `bundle`'s `Info.plist`.
+///
+/// # Errors
+///
+/// [`MacError::Plist`] when the file or the key is missing.
+pub fn info_value(bundle: &Path, key: &'static str) -> Result<String, MacError> {
+    let output = Command::new(PLUTIL)
+        .args(["-extract", key, "raw", "-o", "-"])
+        .arg(bundle.join("Contents/Info.plist"))
+        .output()?;
+    if output.status.success() {
+        Ok(String::from_utf8_lossy(&output.stdout).trim().to_owned())
+    } else {
+        Err(MacError::Plist {
+            key,
+            reason: String::from_utf8_lossy(&output.stderr).trim().to_owned(),
+        })
+    }
+}
+
+/// Checks that `bundle` is the app with `identifier` at version `version`:
+/// its `CFBundleIdentifier` and `CFBundleShortVersionString`. A signature
+/// binds a file to its name, and the designated requirement binds a bundle to
+/// its signer; this binds the bundle to the release it came from.
+///
+/// # Errors
+///
+/// [`MacError::Identity`] naming the key that differs, or
+/// [`MacError::Plist`].
+pub fn check_identity(bundle: &Path, identifier: &str, version: &str) -> Result<(), MacError> {
+    for (key, expected) in [
+        ("CFBundleIdentifier", identifier),
+        ("CFBundleShortVersionString", version),
+    ] {
+        let found = info_value(bundle, key)?;
+        if found != expected {
+            return Err(MacError::Identity {
+                key,
+                expected: expected.to_owned(),
+                found,
+            });
+        }
+    }
+    Ok(())
+}
+
 /// Checks that `bundle` is validly signed, nested code included, and meets
 /// `requirement`, through Security.framework.
 ///
@@ -143,9 +211,14 @@ mod tests {
     /// team `MSU5X4VMMP` meets.
     const DEVELOPER_ID_REQUIREMENT: &str = "identifier \"dev.ensemblr.app\" and anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] and certificate leaf[field.1.2.840.113635.100.6.1.13] and certificate leaf[subject.OU] = MSU5X4VMMP";
 
-    /// Builds `Fixture.app` in `folder`, signed ad hoc, with `resource` in it.
+    /// 0.2.6's designated requirement exactly as `codesign -d -r-` prints it
+    /// for a Developer ID build, comments included.
+    const PRINTED_DEVELOPER_ID_REQUIREMENT: &str = "identifier \"dev.ensemblr.app\" and anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] /* exists */ and certificate leaf[field.1.2.840.113635.100.6.1.13] /* exists */ and certificate leaf[subject.OU] = MSU5X4VMMP";
+
+    /// Builds `Fixture.app` 1.0.0 in `folder`, signed ad hoc, with `resource`
+    /// in it.
     fn fixture_bundle(folder: &Path, resource: &str) -> PathBuf {
-        crate::test_support::fixture_bundle(folder, "Fixture.app", resource)
+        crate::test_support::fixture_bundle(folder, "Fixture.app", "1.0.0", resource)
     }
 
     #[test]
@@ -241,6 +314,62 @@ mod tests {
         assert!(matches!(
             find_bundle(empty.path(), "Fixture.app"),
             Err(MacError::Layout { .. })
+        ));
+    }
+
+    #[test]
+    fn a_requirement_as_codesign_prints_it_with_comments_parses_and_rejects_an_ad_hoc_bundle() {
+        let folder = tempfile::tempdir().expect("scratch folder");
+        let bundle = fixture_bundle(folder.path(), "one");
+        let result = check_requirement(&bundle, PRINTED_DEVELOPER_ID_REQUIREMENT);
+        assert!(matches!(result, Err(MacError::Rejected(_))), "{result:?}");
+    }
+
+    #[test]
+    fn a_bundle_of_the_expected_app_and_version_passes_the_identity_check() {
+        let folder = tempfile::tempdir().expect("scratch folder");
+        let bundle = fixture_bundle(folder.path(), "one");
+        assert_eq!(
+            info_value(&bundle, "CFBundleIdentifier").expect("id"),
+            "dev.test.fixture"
+        );
+        check_identity(&bundle, "dev.test.fixture", "1.0.0").expect("identity");
+    }
+
+    #[test]
+    fn another_app_or_another_version_fails_the_identity_check() {
+        let folder = tempfile::tempdir().expect("scratch folder");
+        let bundle = fixture_bundle(folder.path(), "one");
+        let wrong_app = check_identity(&bundle, "dev.ensemblr.concierge", "1.0.0");
+        assert!(
+            matches!(
+                wrong_app,
+                Err(MacError::Identity {
+                    key: "CFBundleIdentifier",
+                    ..
+                })
+            ),
+            "{wrong_app:?}"
+        );
+        let wrong_version = check_identity(&bundle, "dev.test.fixture", "0.9.0");
+        assert!(
+            matches!(
+                wrong_version,
+                Err(MacError::Identity {
+                    key: "CFBundleShortVersionString",
+                    ..
+                })
+            ),
+            "{wrong_version:?}"
+        );
+    }
+
+    #[test]
+    fn a_bundle_without_an_info_plist_is_a_plist_error() {
+        let folder = tempfile::tempdir().expect("scratch folder");
+        assert!(matches!(
+            check_identity(folder.path(), "x", "1"),
+            Err(MacError::Plist { .. })
         ));
     }
 }

@@ -21,13 +21,15 @@ pub enum UpdateError {
     /// The feed document is missing, malformed or points elsewhere.
     #[error(transparent)]
     Feed(#[from] FeedError),
-    /// A request failed.
+    /// A request failed. A GitHub rate limit is
+    /// [`FetchError::RateLimited`].
     #[error(transparent)]
     Fetch(#[from] FetchError),
     /// The download failed, or the staging folder isn't usable.
     #[error(transparent)]
     Download(#[from] DownloadError),
-    /// The artifact isn't trusted: unsigned, wrongly signed or altered.
+    /// The artifact isn't trusted: unsigned, wrongly signed, signed for
+    /// another asset or altered.
     #[error(transparent)]
     Verify(#[from] VerifyError),
     /// The copy can't be replaced, and the person is told why.
@@ -40,10 +42,16 @@ pub enum UpdateError {
     #[cfg(target_os = "macos")]
     #[error(transparent)]
     Mac(#[from] crate::mac::MacError),
-    /// This platform has no updater: the release ships macOS and Linux, and
-    /// a macOS target can't be staged on Linux.
-    #[error("updates for {0} can't be staged on this system")]
-    Unsupported(crate::target::Target),
+    /// The caller's callback asked to stop. Nothing is left staged.
+    #[error("the update was cancelled")]
+    Cancelled,
+    /// This release was installed before and rolled back because its daemon
+    /// didn't start, so it isn't staged again.
+    #[error("version {version} was rolled back and is not offered again")]
+    RolledBack {
+        /// The version that was rolled back.
+        version: String,
+    },
     /// The release isn't newer than the running version: a downgrade or the
     /// same version.
     #[error("{candidate} is not newer than {current}")]
@@ -53,11 +61,29 @@ pub enum UpdateError {
         /// The version offered.
         candidate: String,
     },
-    /// The staged update is gone, moved out of the staging folder or no
-    /// longer newer than the running version.
+    /// The staged update is gone, isn't where this version's update is
+    /// staged, is a symlink or is no longer newer than the running version.
     #[error("there is no staged update to install")]
     NothingStaged,
+    /// An earlier install's marker is still in the staging folder: that swap
+    /// is in flight, or its watchdog never settled it.
+    #[error("another install is pending")]
+    InstallPending,
+    /// The marker isn't this install's any more: the watchdog gave up on it
+    /// or a later install replaced it. Nothing was swapped.
+    #[error("the install was settled by someone else before it was committed")]
+    InstallSuperseded,
+    /// The install path has no file name, so there is nothing to keep a
+    /// backup of.
+    #[error("the install path has no file name")]
+    BadInstallPath,
+    /// The record of the staged update couldn't be made.
+    #[error("couldn't record the staged update: {0}")]
+    Record(#[from] serde_json::Error),
     /// A file in the staging folder couldn't be read or written.
     #[error("staging folder: {0}")]
     Io(#[from] std::io::Error),
+    /// A macOS update can't be staged on Linux.
+    #[error("updates for {0} can't be staged on this system")]
+    Unsupported(crate::target::Target),
 }

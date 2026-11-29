@@ -1,0 +1,217 @@
+//! The watchdog against real files: confirming, rolling back, aborting.
+
+use std::fs;
+use std::path::Path;
+
+use super::*;
+use crate::marker::Marker;
+use crate::swap;
+
+/// A watchdog's world: its folder, the layout, the marker armed for
+/// installing `0.3.1` from a staged file saying `new` over an install path
+/// saying `old`, and the arguments for a watchdog with `deadline`.
+struct World {
+    folder: tempfile::TempDir,
+    layout: Layout,
+    marker: Marker,
+    args: WatchdogArgs,
+}
+
+/// A world whose watchdog waits `deadline`.
+fn world(deadline: Duration) -> World {
+    let folder = tempfile::tempdir().expect("scratch folder");
+    let install = folder.path().join("App");
+    let staging = folder.path().join("staging");
+    fs::create_dir_all(&staging).expect("staging");
+    fs::write(&install, "old").expect("install path");
+    let staged = staging.join("staged");
+    fs::write(&staged, "new").expect("staged");
+    let layout = Layout::new(&staging, &install).expect("layout");
+    let marker = Marker::new("0.3.1", &staged).expect("marker");
+    marker::arm(&layout.marker(), &marker).expect("armed");
+    let args = WatchdogArgs {
+        staging,
+        install_path: install,
+        id: marker.id.clone(),
+        deadline,
+        restart: Vec::new(),
+    };
+    World {
+        folder,
+        layout,
+        marker,
+        args,
+    }
+}
+
+impl World {
+    /// Does the swap: the new copy at the install path, the old one in the
+    /// backup.
+    fn commit(&self) {
+        fs::create_dir_all(self.layout.backup().parent().expect("parent")).expect("backup folder");
+        swap::replace(
+            self.layout.install_path(),
+            &self.marker.incoming,
+            &self.layout.backup(),
+        )
+        .expect("swapped");
+    }
+}
+
+/// Reads the file at `path`.
+fn text(path: &Path) -> String {
+    fs::read_to_string(path).expect("readable")
+}
+
+#[test]
+fn arguments_survive_the_trip_through_the_command_line() {
+    let args = world(Duration::from_secs(42)).args;
+    let kickstart = ["launchctl", "kickstart", "-k", "gui/501/x y"].map(String::from);
+    for restart in [Vec::new(), kickstart.to_vec()] {
+        let args = WatchdogArgs {
+            restart,
+            ..args.clone()
+        };
+        assert_eq!(WatchdogArgs::parse(args.to_args()).expect("parsed"), args);
+    }
+}
+
+#[test]
+fn bad_arguments_are_typed_errors() {
+    for args in [
+        vec![],
+        vec!["--staging".to_owned()],
+        vec!["--bogus".to_owned(), "x".to_owned()],
+        vec!["--deadline-secs".to_owned(), "soon".to_owned()],
+    ] {
+        assert!(matches!(
+            WatchdogArgs::parse(args),
+            Err(WatchdogError::Args(_))
+        ));
+    }
+}
+
+#[test]
+fn a_marker_cleared_in_time_confirms_the_update_and_deletes_the_backup() {
+    let world = world(Duration::from_secs(30));
+    world.commit();
+    let layout = world.layout.clone();
+    let confirming = thread::spawn(move || {
+        thread::sleep(Duration::from_millis(400));
+        transaction::confirm(&layout, "0.3.1").expect("confirmed")
+    });
+    assert_eq!(watch(&world.args).expect("watched"), Outcome::Confirmed);
+    assert!(confirming.join().expect("thread"));
+    assert_eq!(text(world.layout.install_path()), "new");
+    assert!(!world.layout.backup().exists());
+}
+
+#[test]
+fn a_marker_gone_before_the_watchdog_starts_counts_as_cleared() {
+    let world = world(Duration::from_secs(30));
+    marker::clear(&world.layout.marker()).expect("cleared");
+    assert_eq!(watch(&world.args).expect("watched"), Outcome::Confirmed);
+}
+
+#[test]
+fn a_marker_still_armed_at_the_deadline_rolls_back_and_restarts() {
+    let mut world = world(Duration::from_millis(300));
+    world.commit();
+    let witness = world.folder.path().join("restarted");
+    world.args.restart = vec!["touch".to_owned(), witness.to_string_lossy().into_owned()];
+    let outcome = watch(&world.args).expect("watched");
+    assert_eq!(outcome, Outcome::RolledBack { restarted: true });
+    assert_eq!(text(world.layout.install_path()), "old");
+    assert_eq!(text(&world.layout.failed()), "new");
+    assert_eq!(
+        transaction::rolled_back_version(&world.layout).as_deref(),
+        Some("0.3.1")
+    );
+    assert!(
+        marker::read(&world.layout.marker())
+            .expect("read")
+            .is_none()
+    );
+    assert!(witness.exists());
+}
+
+#[test]
+fn a_failing_restart_command_is_reported_but_the_rollback_stands() {
+    let mut world = world(Duration::ZERO);
+    world.commit();
+    world.args.restart = vec!["/nonexistent/restart".to_owned()];
+    let outcome = watch(&world.args).expect("watched");
+    assert_eq!(outcome, Outcome::RolledBack { restarted: false });
+    assert_eq!(text(world.layout.install_path()), "old");
+}
+
+#[test]
+fn a_swap_that_was_armed_but_never_committed_is_aborted_without_a_restart() {
+    let mut world = world(Duration::ZERO);
+    let witness = world.folder.path().join("restarted");
+    world.args.restart = vec!["touch".to_owned(), witness.to_string_lossy().into_owned()];
+    assert_eq!(watch(&world.args).expect("watched"), Outcome::Aborted);
+    assert_eq!(text(world.layout.install_path()), "old");
+    assert_eq!(text(&world.marker.incoming), "new");
+    assert!(!witness.exists());
+    assert_eq!(transaction::rolled_back_version(&world.layout), None);
+}
+
+#[test]
+fn an_empty_install_path_is_repaired_at_the_deadline() {
+    let world = world(Duration::ZERO);
+    fs::create_dir_all(world.layout.backup().parent().expect("parent")).expect("backup folder");
+    fs::rename(world.layout.install_path(), world.layout.backup()).expect("first rename");
+    let outcome = watch(&world.args).expect("watched");
+    assert_eq!(outcome, Outcome::RolledBack { restarted: false });
+    assert_eq!(text(world.layout.install_path()), "old");
+}
+
+#[test]
+fn a_marker_of_a_later_install_is_left_alone() {
+    let mut world = world(Duration::ZERO);
+    world.args.id = "another-install".to_owned();
+    assert_eq!(watch(&world.args).expect("watched"), Outcome::Superseded);
+    assert!(
+        marker::read(&world.layout.marker())
+            .expect("read")
+            .is_some()
+    );
+}
+
+#[test]
+fn a_confirm_that_comes_after_the_rollback_finds_nothing_to_confirm() {
+    let world = world(Duration::ZERO);
+    world.commit();
+    assert_eq!(
+        watch(&world.args).expect("watched"),
+        Outcome::RolledBack { restarted: false }
+    );
+    assert!(!transaction::confirm(&world.layout, "0.3.1").expect("confirm"));
+    assert_eq!(text(world.layout.install_path()), "old");
+}
+
+#[test]
+fn run_takes_the_hidden_subcommands_arguments() {
+    let world = world(Duration::ZERO);
+    assert_eq!(run(world.args.to_args()).expect("ran"), Outcome::Aborted);
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn the_systemd_unit_is_of_type_exec_and_carries_the_program_after_a_double_dash() {
+    let world = world(Duration::from_secs(60));
+    let command = systemd_run_command(Path::new("/opt/app/ensemblr"), &["__watchdog"], &world.args);
+    let args: Vec<_> = command
+        .get_args()
+        .map(|a| a.to_string_lossy().into_owned())
+        .collect();
+    assert!(args.contains(&"--property=Type=exec".to_owned()));
+    let dashes = args.iter().position(|a| a == "--").expect("separator");
+    assert_eq!(args[dashes + 1], "/opt/app/ensemblr");
+    assert_eq!(args[dashes + 2], "__watchdog");
+    assert!(
+        args.iter()
+            .any(|a| a.starts_with("--unit=ensemblr-update-watchdog-0_3_1"))
+    );
+}

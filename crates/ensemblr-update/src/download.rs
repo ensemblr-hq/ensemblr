@@ -2,6 +2,7 @@
 
 use std::fs::{self, File};
 use std::io::{Read, Write};
+use std::ops::ControlFlow;
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 
@@ -46,6 +47,10 @@ pub enum DownloadError {
         /// The bytes the server announced.
         expected: u64,
     },
+    /// The caller's progress callback asked to stop. The partial file is
+    /// deleted.
+    #[error("the download was cancelled")]
+    Cancelled,
     /// Writing to the staging folder failed.
     #[error("couldn't write to the staging folder: {0}")]
     Io(#[from] std::io::Error),
@@ -84,17 +89,19 @@ pub fn prepare_staging(staging: &Path, target: &Path) -> Result<(), DownloadErro
 /// Downloads `url` to `destination`, through a `.part` file beside it that
 /// is renamed into place only once the whole body has arrived, so a file at
 /// `destination` is always complete. `progress` hears about every
-/// 256 KiB and the end.
+/// 256 KiB and the end, and can stop the download by returning
+/// [`ControlFlow::Break`].
 ///
 /// # Errors
 ///
-/// A [`DownloadError`]; no file is left at `destination` when it fails.
+/// A [`DownloadError`], [`DownloadError::Cancelled`] included; no file is
+/// left at `destination` when it fails.
 pub fn download(
     client: &Client,
     url: &str,
     destination: &Path,
     max_bytes: u64,
-    progress: &mut dyn FnMut(Progress),
+    progress: &mut dyn FnMut(Progress) -> ControlFlow<()>,
 ) -> Result<u64, DownloadError> {
     let mut stream = client.stream(url)?;
     if stream.length.is_some_and(|length| length > max_bytes) {
@@ -132,7 +139,7 @@ fn write_body(
     expected: Option<u64>,
     partial: &Path,
     max_bytes: u64,
-    progress: &mut dyn FnMut(Progress),
+    progress: &mut dyn FnMut(Progress) -> ControlFlow<()>,
 ) -> Result<u64, DownloadError> {
     let mut file = File::create(partial)?;
     let mut buffer = vec![0; CHUNK];
@@ -150,10 +157,13 @@ fn write_body(
         file.write_all(buffer.get(..read).unwrap_or_default())?;
         if received - reported >= PROGRESS_STEP {
             reported = received;
-            progress(Progress {
+            let report = Progress {
                 received,
                 total: expected,
-            });
+            };
+            if progress(report).is_break() {
+                return Err(DownloadError::Cancelled);
+            }
         }
     }
     if let Some(expected) = expected
@@ -162,10 +172,13 @@ fn write_body(
         return Err(DownloadError::Truncated { received, expected });
     }
     file.sync_all()?;
-    progress(Progress {
+    let done = Progress {
         received,
         total: expected,
-    });
+    };
+    if progress(done).is_break() {
+        return Err(DownloadError::Cancelled);
+    }
     Ok(received)
 }
 
@@ -195,7 +208,10 @@ mod tests {
             Some(body.len() as u64),
             &partial,
             MAX_ARTIFACT_BYTES,
-            &mut |p| reports.push(p),
+            &mut |p| {
+                reports.push(p);
+                ControlFlow::Continue(())
+            },
         )
         .expect("written");
         assert_eq!(received, body.len() as u64);
@@ -209,7 +225,9 @@ mod tests {
         let folder = tempfile::tempdir().expect("scratch folder");
         let partial = folder.path().join("a.part");
         let body = [1u8; 1000];
-        let too_big = write_body(&mut body.as_slice(), None, &partial, 999, &mut |_| {});
+        let too_big = write_body(&mut body.as_slice(), None, &partial, 999, &mut |_| {
+            ControlFlow::Continue(())
+        });
         assert!(matches!(
             too_big,
             Err(DownloadError::TooLarge { limit: 999 })
@@ -219,7 +237,7 @@ mod tests {
             Some(2000),
             &partial,
             5000,
-            &mut |_| {},
+            &mut |_| ControlFlow::Continue(()),
         );
         assert!(matches!(
             short,
@@ -228,5 +246,47 @@ mod tests {
                 expected: 2000
             })
         ));
+    }
+
+    #[test]
+    fn a_callback_that_breaks_cancels_the_write() {
+        let folder = tempfile::tempdir().expect("scratch folder");
+        let partial = folder.path().join("a.part");
+        let body = vec![7u8; 600 * 1024];
+        let result = write_body(
+            &mut body.as_slice(),
+            None,
+            &partial,
+            MAX_ARTIFACT_BYTES,
+            &mut |_| ControlFlow::Break(()),
+        );
+        assert!(matches!(result, Err(DownloadError::Cancelled)));
+    }
+
+    #[test]
+    fn a_cancelled_download_leaves_neither_the_file_nor_its_partial() {
+        let stub = crate::test_support::Stub::start();
+        stub.route(
+            "/big",
+            crate::test_support::Reply::ok(vec![1u8; 600 * 1024]),
+        );
+        let client = Client::new(&crate::source::Source::custom(
+            &stub.base, &stub.base, "o/r",
+        ));
+        let folder = tempfile::tempdir().expect("scratch folder");
+        let destination = folder.path().join("artifact");
+        let result = download(
+            &client,
+            &format!("{}/big", stub.base),
+            &destination,
+            MAX_ARTIFACT_BYTES,
+            &mut |_| ControlFlow::Break(()),
+        );
+        assert!(
+            matches!(result, Err(DownloadError::Cancelled)),
+            "{result:?}"
+        );
+        assert!(!destination.exists());
+        assert!(!partial_path(&destination).exists());
     }
 }

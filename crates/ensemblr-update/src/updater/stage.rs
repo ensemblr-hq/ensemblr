@@ -1,0 +1,273 @@
+//! Downloading an update into the staging folder, trusting it, and checking
+//! again before it goes in.
+
+use std::fs;
+use std::ops::ControlFlow;
+use std::os::unix::fs::PermissionsExt;
+use std::path::{Path, PathBuf};
+
+use super::Updater;
+use crate::config::{Available, Staged, Step};
+use crate::download::{self, DownloadError, MAX_ARTIFACT_BYTES};
+use crate::error::UpdateError;
+use crate::fetch::{FetchError, MAX_SIGNATURE_BYTES};
+use crate::marker;
+use crate::swap;
+use crate::target::{App, Platform};
+use crate::transaction;
+use crate::verify::{self, VerifyError};
+use crate::version;
+
+impl Updater {
+    /// Downloads and verifies `available`: the signature first, so an unsigned
+    /// release costs one small request, then the artifact, its minisign check
+    /// and, on macOS, the unzip and the checks of the bundle. A previous staged
+    /// update is discarded first.
+    ///
+    /// `on_step` hears about the download's progress and the check's; it can
+    /// stop the work by returning [`ControlFlow::Break`], which ends in
+    /// [`UpdateError::Cancelled`] with the partial download deleted.
+    ///
+    /// # Errors
+    ///
+    /// [`UpdateError::Verify`] for a missing, malformed, wrong or misnamed
+    /// signature, [`UpdateError::Mac`] for a bundle that fails its
+    /// requirement or isn't the release's, [`UpdateError::RolledBack`] for a
+    /// version that was installed and rolled back, and the download's own
+    /// errors. Nothing is left staged when it fails.
+    pub fn download(
+        &self,
+        available: &Available,
+        on_step: &mut dyn FnMut(Step) -> ControlFlow<()>,
+    ) -> Result<Staged, UpdateError> {
+        let result = self.stage(available, on_step);
+        if result.is_err() {
+            self.discard_staged();
+        }
+        result
+    }
+
+    /// Everything [`Updater::download`] does, without the cleanup on failure.
+    fn stage(
+        &self,
+        available: &Available,
+        on_step: &mut dyn FnMut(Step) -> ControlFlow<()>,
+    ) -> Result<Staged, UpdateError> {
+        let feed = &available.feed;
+        feed.check_asset(&self.config.source, self.config.app, self.config.target)?;
+        if !version::is_newer(&version::parse(&feed.name)?, &self.current) {
+            return Err(UpdateError::NotNewer {
+                current: self.config.current_version.clone(),
+                candidate: feed.name.clone(),
+            });
+        }
+        if transaction::rolled_back_version(&self.layout).as_deref() == Some(feed.name.as_str()) {
+            return Err(UpdateError::RolledBack {
+                version: feed.name.clone(),
+            });
+        }
+        download::prepare_staging(&self.config.staging_dir, &self.config.install_path)?;
+        self.discard_staged();
+        let artifact_name = self
+            .config
+            .app
+            .artifact_name(&feed.name, self.config.target);
+        let signature = self.signature(&artifact_name, &feed.name)?;
+        let download_dir = self.layout.download_dir();
+        fs::create_dir_all(&download_dir)?;
+        let artifact = download_dir.join(&artifact_name);
+        download::download(
+            &self.client,
+            &feed.url,
+            &artifact,
+            MAX_ARTIFACT_BYTES,
+            &mut |progress| on_step(Step::Downloading(progress)),
+        )
+        .map_err(|error| match error {
+            DownloadError::Cancelled => UpdateError::Cancelled,
+            other => other.into(),
+        })?;
+        verify::verify_file(
+            &artifact,
+            &signature,
+            &self.config.public_key,
+            &artifact_name,
+            &mut || on_step(Step::Verifying),
+        )
+        .map_err(lift_verify)?;
+        if on_step(Step::Unpacking).is_break() {
+            return Err(UpdateError::Cancelled);
+        }
+        let path = self.unpack(&artifact, &signature, &feed.name)?;
+        let staged = Staged {
+            version: feed.name.clone(),
+            path,
+        };
+        marker::write_atomic(&self.layout.staged_file(), &serde_json::to_vec(&staged)?)?;
+        let _ = swap::remove_any(&download_dir);
+        Ok(staged)
+    }
+
+    /// Fetches the signature that sits beside the artifact `artifact` of the
+    /// release `version`.
+    fn signature(&self, artifact: &str, version: &str) -> Result<String, UpdateError> {
+        let url = self
+            .config
+            .source
+            .asset_url(version, &App::signature_name(artifact));
+        let bytes = self
+            .client
+            .small(&url, MAX_SIGNATURE_BYTES)
+            .map_err(|error| match error {
+                FetchError::NotFound { .. } => UpdateError::from(VerifyError::SignatureMissing {
+                    artifact: artifact.to_owned(),
+                }),
+                other => other.into(),
+            })?;
+        String::from_utf8(bytes)
+            .map_err(|error| VerifyError::SignatureMalformed(error.to_string()).into())
+    }
+
+    /// Turns a verified artifact into what [`Updater::begin_install`] swaps in:
+    /// the unpacked and checked bundle on macOS, the executable AppImage with
+    /// its signature beside it on Linux.
+    pub(super) fn unpack(
+        &self,
+        artifact: &Path,
+        signature: &str,
+        version: &str,
+    ) -> Result<PathBuf, UpdateError> {
+        match self.config.target.platform() {
+            Platform::Linux => {
+                let destination = self.staged_location(version);
+                fs::create_dir_all(self.layout.ready_dir())?;
+                fs::set_permissions(artifact, fs::Permissions::from_mode(0o755))?;
+                fs::write(signature_beside(&destination), signature)?;
+                fs::rename(artifact, &destination)?;
+                Ok(destination)
+            }
+            Platform::Darwin => self.unpack_bundle(artifact, version),
+        }
+    }
+
+    /// Unzips the macOS artifact with `ditto` and checks the bundle.
+    #[cfg(target_os = "macos")]
+    fn unpack_bundle(&self, artifact: &Path, version: &str) -> Result<PathBuf, UpdateError> {
+        let folder = self.layout.unpacked_dir().join(version);
+        fs::create_dir_all(&folder)?;
+        crate::mac::unzip(artifact, &folder)?;
+        let bundle = crate::mac::find_bundle(&folder, &self.config.app.bundle_name())?;
+        self.check_bundle(&bundle, version)?;
+        Ok(bundle)
+    }
+
+    /// A macOS update can only be staged on macOS.
+    #[cfg(not(target_os = "macos"))]
+    fn unpack_bundle(&self, _artifact: &Path, _version: &str) -> Result<PathBuf, UpdateError> {
+        Err(UpdateError::Unsupported(self.config.target))
+    }
+
+    /// Where the update for `version` is staged: the AppImage in `ready` on
+    /// Linux, the bundle in the version's folder under `unpacked` on macOS.
+    pub(super) fn staged_location(&self, version: &str) -> PathBuf {
+        match self.config.target.platform() {
+            Platform::Linux => self
+                .layout
+                .ready_dir()
+                .join(self.config.app.artifact_name(version, self.config.target)),
+            Platform::Darwin => self
+                .layout
+                .unpacked_dir()
+                .join(version)
+                .join(self.config.app.bundle_name()),
+        }
+    }
+
+    /// Whether `staged` is still the update this updater staged: it is where
+    /// its version's update goes, nothing in the way is a symlink, it is still
+    /// inside the staging folder once every link is resolved, and its version
+    /// is newer than the running one. The record is a file in a folder the
+    /// user can write, so none of it is taken on trust.
+    pub(super) fn applies(&self, staged: &Staged) -> bool {
+        let newer = version::parse(&staged.version)
+            .is_ok_and(|candidate| version::is_newer(&candidate, &self.current));
+        newer && staged.path == self.staged_location(&staged.version) && self.confined(&staged.path)
+    }
+
+    /// Whether `path` exists, is not itself a symlink, and resolves to a place
+    /// inside the staging folder.
+    fn confined(&self, path: &Path) -> bool {
+        let is_link = fs::symlink_metadata(path).map(|meta| meta.is_symlink());
+        let (Ok(false), Ok(real), Ok(root)) = (
+            is_link,
+            fs::canonicalize(path),
+            fs::canonicalize(&self.config.staging_dir),
+        ) else {
+            return false;
+        };
+        real.starts_with(root)
+    }
+
+    /// Checks the staged copy again before it goes in. On Linux the AppImage
+    /// against the signature kept beside it, under its asset name; on macOS
+    /// the bundle against the requirement and the release.
+    pub(super) fn verify_staged(&self, staged: &Staged) -> Result<(), UpdateError> {
+        match self.config.target.platform() {
+            Platform::Linux => {
+                let name = self
+                    .config
+                    .app
+                    .artifact_name(&staged.version, self.config.target);
+                let signature = fs::read_to_string(signature_beside(&staged.path))?;
+                verify::verify_file(
+                    &staged.path,
+                    &signature,
+                    &self.config.public_key,
+                    &name,
+                    &mut || ControlFlow::Continue(()),
+                )
+                .map_err(lift_verify)?;
+                let executable = fs::metadata(&staged.path)?.permissions().mode() & 0o111 != 0;
+                if executable {
+                    Ok(())
+                } else {
+                    Err(UpdateError::NothingStaged)
+                }
+            }
+            Platform::Darwin => self.check_bundle(&staged.path, &staged.version),
+        }
+    }
+
+    /// The bundle against the requirement (the configured one, or the running
+    /// app's own designated requirement), and against the release: the running
+    /// app's bundle identifier and the release's version.
+    #[cfg(target_os = "macos")]
+    fn check_bundle(&self, bundle: &Path, version: &str) -> Result<(), UpdateError> {
+        let requirement = match &self.config.requirement {
+            Some(requirement) => requirement.clone(),
+            None => crate::mac::designated_requirement(&self.config.install_path)?,
+        };
+        crate::mac::check_requirement(bundle, &requirement)?;
+        let identifier = crate::mac::info_value(&self.config.install_path, "CFBundleIdentifier")?;
+        Ok(crate::mac::check_identity(bundle, &identifier, version)?)
+    }
+
+    /// A macOS bundle can only be checked on macOS.
+    #[cfg(not(target_os = "macos"))]
+    fn check_bundle(&self, _bundle: &Path, _version: &str) -> Result<(), UpdateError> {
+        Err(UpdateError::Unsupported(self.config.target))
+    }
+}
+
+/// The signature file kept beside a staged AppImage.
+fn signature_beside(artifact: &Path) -> PathBuf {
+    artifact.with_added_extension("minisig")
+}
+
+/// A verification error as the updater's: a cancel is [`UpdateError::Cancelled`].
+fn lift_verify(error: VerifyError) -> UpdateError {
+    match error {
+        VerifyError::Cancelled => UpdateError::Cancelled,
+        other => other.into(),
+    }
+}

@@ -44,6 +44,7 @@ struct Args {
 fn document(args: &Args) -> Result<FeedDocument, String> {
     let notes = std::fs::read_to_string(&args.notes_file)
         .map_err(|error| format!("can't read {}: {error}", args.notes_file.display()))?;
+    let notes = strip_one_newline(&notes);
     let pub_date = args
         .pub_date
         .as_deref()
@@ -59,10 +60,19 @@ fn document(args: &Args) -> Result<FeedDocument, String> {
         args.app,
         &args.version,
         target,
-        &notes,
+        notes,
         pub_date,
     )
     .map_err(|error| error.to_string())
+}
+
+/// `notes` without one trailing newline, as an editor leaves a file: Ensemblr
+/// 0.2's documents carry none.
+fn strip_one_newline(notes: &str) -> &str {
+    notes
+        .strip_suffix("\r\n")
+        .or_else(|| notes.strip_suffix('\n'))
+        .unwrap_or(notes)
 }
 
 /// Prints the document, or says on stderr why it can't and exits with 1.
@@ -76,5 +86,19 @@ fn main() -> ExitCode {
             eprintln!("ensemblr-feed: {message}");
             ExitCode::FAILURE
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn one_trailing_newline_goes_and_no_more() {
+        assert_eq!(strip_one_newline("notes\n"), "notes");
+        assert_eq!(strip_one_newline("notes\r\n"), "notes");
+        assert_eq!(strip_one_newline("notes\n\n"), "notes\n");
+        assert_eq!(strip_one_newline("notes"), "notes");
+        assert_eq!(strip_one_newline(""), "");
     }
 }

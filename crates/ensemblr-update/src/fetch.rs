@@ -34,6 +34,15 @@ pub enum FetchError {
         /// The address asked for.
         url: String,
     },
+    /// GitHub says the rate limit is used up: a 403 or 429 with
+    /// `x-ratelimit-remaining: 0`. Both apps and everyone behind the same
+    /// address share the 60 requests an hour.
+    #[error("GitHub's rate limit is used up")]
+    RateLimited {
+        /// When the limit resets, in seconds since the epoch, from
+        /// `x-ratelimit-reset`, when GitHub sent it.
+        reset: Option<u64>,
+    },
     /// The server answered with a status other than success.
     #[error("{url} answered {status}")]
     Status {
@@ -145,7 +154,7 @@ impl Client {
                 let body = read_limited(&mut response, &url, MAX_RELEASE_LIST_BYTES)?;
                 Ok(Conditional::Fresh { body, etag })
             }
-            status => Err(status_error(&url, status)),
+            status => Err(status_error(&url, status, response.headers())),
         }
     }
 
@@ -163,7 +172,7 @@ impl Client {
             .map_err(|error| transport(url, &error))?;
         match response.status() {
             StatusCode::OK => read_limited(&mut response, url, limit),
-            status => Err(status_error(url, status)),
+            status => Err(status_error(url, status, response.headers())),
         }
     }
 
@@ -191,7 +200,7 @@ impl Client {
                     length,
                 })
             }
-            status => Err(status_error(url, status)),
+            status => Err(status_error(url, status, response.headers())),
         }
     }
 }
@@ -224,9 +233,19 @@ fn transport(url: &str, error: &ureq::Error) -> FetchError {
     }
 }
 
-/// A status that isn't success, as a [`FetchError`].
-fn status_error(url: &str, status: StatusCode) -> FetchError {
-    if status == StatusCode::NOT_FOUND {
+/// A status that isn't success, as a [`FetchError`]; `headers` are the
+/// response's, which say whether it is a rate limit.
+fn status_error(url: &str, status: StatusCode, headers: &header::HeaderMap) -> FetchError {
+    let text = |name: &str| headers.get(name).and_then(|value| value.to_str().ok());
+    let limited = matches!(
+        status,
+        StatusCode::FORBIDDEN | StatusCode::TOO_MANY_REQUESTS
+    ) && text("x-ratelimit-remaining") == Some("0");
+    if limited {
+        FetchError::RateLimited {
+            reset: text("x-ratelimit-reset").and_then(|value| value.parse().ok()),
+        }
+    } else if status == StatusCode::NOT_FOUND {
         FetchError::NotFound {
             url: url.to_owned(),
         }

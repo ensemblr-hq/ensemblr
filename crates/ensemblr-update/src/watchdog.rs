@@ -2,17 +2,25 @@
 //! one to clear the marker and swaps the old copy back if it doesn't
 //! (ADR 0220).
 //!
-//! The old daemon starts it from the backup's own binary, through a hidden
-//! subcommand, just before it exits. The new daemon clears the marker with
-//! [`crate::marker::confirm`] once it answers.
+//! The daemon starts it from its own running binary through a hidden
+//! subcommand, after [`Updater::begin_install`](crate::Updater::begin_install)
+//! and before [`PendingInstall::commit`](crate::PendingInstall::commit), so
+//! that a swap is never in flight without a watchdog. The new daemon clears
+//! the marker with [`Updater::confirm_started`](crate::Updater::confirm_started)
+//! once it answers.
 
 use std::ffi::OsStr;
+use std::io;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use crate::{marker, swap};
+use crate::layout::Layout;
+use crate::marker;
+use crate::swap::SwapError;
+use crate::transaction;
+pub use crate::transaction::Outcome;
 
 /// How long the new daemon has to clear the marker.
 pub const DEFAULT_DEADLINE: Duration = Duration::from_secs(60);
@@ -23,14 +31,13 @@ const POLL: Duration = Duration::from_millis(250);
 /// What the watchdog does, and where.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WatchdogArgs {
-    /// The install path the new copy is at.
-    pub current: PathBuf,
-    /// The old copy, in the staging folder.
-    pub backup: PathBuf,
-    /// Where a rolled-back copy goes, in the staging folder.
-    pub failed: PathBuf,
-    /// The marker file.
-    pub marker: PathBuf,
+    /// The staging folder.
+    pub staging: PathBuf,
+    /// The install path the new copy goes to.
+    pub install_path: PathBuf,
+    /// The id of the install this watchdog guards. A marker with another id
+    /// is a later install's, and is left alone.
+    pub id: String,
     /// How long to wait for the marker to go.
     pub deadline: Duration,
     /// The command that restarts the daemon from the restored copy, program
@@ -39,28 +46,18 @@ pub struct WatchdogArgs {
     pub restart: Vec<String>,
 }
 
-/// What a watchdog run ended in.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Outcome {
-    /// The marker went within the deadline. The backup is deleted.
-    Confirmed,
-    /// The marker was still there at the deadline, or the new copy was
-    /// missing, so the old copy was put back.
-    RolledBack {
-        /// Whether the restart command ran and succeeded.
-        restarted: bool,
-    },
-}
-
 /// What a watchdog fails with.
 #[derive(Debug, thiserror::Error)]
 pub enum WatchdogError {
     /// The arguments aren't the ones [`WatchdogArgs::to_args`] writes.
     #[error("bad watchdog arguments: {0}")]
     Args(String),
+    /// The marker or the lock couldn't be used.
+    #[error("staging folder: {0}")]
+    Io(#[from] io::Error),
     /// The old copy couldn't be put back.
     #[error(transparent)]
-    Rollback(#[from] swap::SwapError),
+    Rollback(#[from] SwapError),
 }
 
 impl WatchdogArgs {
@@ -70,14 +67,12 @@ impl WatchdogArgs {
     pub fn to_args(&self) -> Vec<String> {
         let path = |path: &Path| path.to_string_lossy().into_owned();
         let mut args = vec![
-            "--current".to_owned(),
-            path(&self.current),
-            "--backup".to_owned(),
-            path(&self.backup),
-            "--failed".to_owned(),
-            path(&self.failed),
-            "--marker".to_owned(),
-            path(&self.marker),
+            "--staging".to_owned(),
+            path(&self.staging),
+            "--install-path".to_owned(),
+            path(&self.install_path),
+            "--id".to_owned(),
+            self.id.clone(),
             "--deadline-secs".to_owned(),
             self.deadline.as_secs().to_string(),
             "--".to_owned(),
@@ -94,7 +89,7 @@ impl WatchdogArgs {
     /// missing option.
     pub fn parse<I: IntoIterator<Item = String>>(args: I) -> Result<Self, WatchdogError> {
         let mut args = args.into_iter();
-        let (mut current, mut backup, mut failed, mut marker) = (None, None, None, None);
+        let (mut staging, mut install_path, mut id) = (None, None, None);
         let mut deadline = DEFAULT_DEADLINE;
         let mut restart = Vec::new();
         while let Some(option) = args.next() {
@@ -106,10 +101,9 @@ impl WatchdogArgs {
                 .next()
                 .ok_or_else(|| WatchdogError::Args(format!("{option} needs a value")))?;
             match option.as_str() {
-                "--current" => current = Some(PathBuf::from(value)),
-                "--backup" => backup = Some(PathBuf::from(value)),
-                "--failed" => failed = Some(PathBuf::from(value)),
-                "--marker" => marker = Some(PathBuf::from(value)),
+                "--staging" => staging = Some(PathBuf::from(value)),
+                "--install-path" => install_path = Some(PathBuf::from(value)),
+                "--id" => id = Some(value),
                 "--deadline-secs" => {
                     let seconds = value.parse().map_err(|_| {
                         WatchdogError::Args(format!("`{value}` is not a number of seconds"))
@@ -119,14 +113,11 @@ impl WatchdogArgs {
                 other => return Err(WatchdogError::Args(format!("unknown option {other}"))),
             }
         }
-        let need = |value: Option<PathBuf>, name: &str| {
-            value.ok_or_else(|| WatchdogError::Args(format!("{name} is missing")))
-        };
+        let missing = |name: &str| WatchdogError::Args(format!("{name} is missing"));
         Ok(Self {
-            current: need(current, "--current")?,
-            backup: need(backup, "--backup")?,
-            failed: need(failed, "--failed")?,
-            marker: need(marker, "--marker")?,
+            staging: staging.ok_or_else(|| missing("--staging"))?,
+            install_path: install_path.ok_or_else(|| missing("--install-path"))?,
+            id: id.ok_or_else(|| missing("--id"))?,
             deadline,
             restart,
         })
@@ -144,83 +135,141 @@ pub fn run<I: IntoIterator<Item = String>>(args: I) -> Result<Outcome, WatchdogE
     watch(&WatchdogArgs::parse(args)?)
 }
 
-/// Waits for the marker to go. Once it has, deletes the backup. If it is
-/// still there at the deadline, or the new copy is missing, swaps the backup
-/// back, clears the marker and runs the restart command.
+/// Watches the install `args.id` names. When the marker is gone it is
+/// confirmed, and the backup is deleted. When it is still there at the
+/// deadline, the disk decides: a new copy at the install path, or an empty
+/// one, is rolled back and the restart command runs; a swap that never
+/// happened only loses its marker. Each look, and the rollback, happens under
+/// the staging folder's lock, so a late confirm can't race it.
 ///
 /// A marker that is gone before the watchdog starts counts as cleared: the
 /// new daemon was quicker.
 ///
 /// # Errors
 ///
-/// [`WatchdogError::Rollback`] when the old copy can't be put back.
+/// [`WatchdogError::Rollback`] when the old copy can't be put back, and
+/// [`WatchdogError::Io`] when the marker or the lock can't be used.
 pub fn watch(args: &WatchdogArgs) -> Result<Outcome, WatchdogError> {
+    let layout = Layout::new(&args.staging, &args.install_path)
+        .ok_or_else(|| WatchdogError::Args("the install path has no file name".to_owned()))?;
     let started = Instant::now();
-    let new_copy_missing = args.current.symlink_metadata().is_err();
-    while !new_copy_missing && marker::is_armed(&args.marker) {
-        if started.elapsed() >= args.deadline {
-            return roll_back(args);
+    loop {
+        let lock = layout.lock()?;
+        match marker::read(&layout.marker())? {
+            None => {
+                transaction::drop_backup(&layout, &lock);
+                return Ok(Outcome::Confirmed);
+            }
+            Some(marker) if marker.id != args.id => return Ok(Outcome::Superseded),
+            Some(marker) if started.elapsed() >= args.deadline => {
+                let outcome = transaction::settle(&layout, &marker, &lock)?;
+                drop(lock);
+                return Ok(restarted(outcome, &args.restart));
+            }
+            Some(_) => {}
         }
+        drop(lock);
         thread::sleep(POLL);
     }
-    if new_copy_missing {
-        return roll_back(args);
-    }
-    if let Err(error) = swap::remove_any(&args.backup) {
-        tracing::warn!(%error, "couldn't delete the backup after a good update");
-    }
-    Ok(Outcome::Confirmed)
 }
 
-/// Puts the backup back at the install path, clears the marker and restarts
-/// the daemon.
-fn roll_back(args: &WatchdogArgs) -> Result<Outcome, WatchdogError> {
-    swap::replace(&args.current, &args.backup, &args.failed)?;
-    if let Err(error) = marker::confirm(&args.marker) {
-        tracing::warn!(%error, "couldn't clear the marker after a rollback");
-    }
-    Ok(Outcome::RolledBack {
-        restarted: restart(&args.restart),
-    })
-}
-
-/// Runs the restart command; false when there is none, it can't run or it
-/// fails.
-fn restart(command: &[String]) -> bool {
-    let Some((program, arguments)) = command.split_first() else {
-        return false;
-    };
-    match Command::new(program).args(arguments).status() {
-        Ok(status) => status.success(),
-        Err(error) => {
-            tracing::warn!(%error, "couldn't run the restart command");
-            false
-        }
+/// Runs the restart command after a rollback and says whether it worked;
+/// any other outcome passes through.
+#[must_use]
+pub fn restarted(outcome: Outcome, restart: &[String]) -> Outcome {
+    match outcome {
+        Outcome::RolledBack { .. } => Outcome::RolledBack {
+            restarted: transaction::run_restart(restart),
+        },
+        other => other,
     }
 }
 
 /// Starts the watchdog as a process of its own, so that it outlives the
-/// daemon that starts it: `program` is the backup's binary, `leading` the
+/// daemon that starts it: `program` is the binary to run, `leading` the
 /// arguments that reach the hidden subcommand, and `args` what follows it.
 ///
-/// On Linux the process starts in a transient systemd user unit when
-/// `systemd-run` is there, so that restarting the daemon's own unit doesn't
-/// kill it with the rest of the unit's cgroup. Anywhere else, and when
-/// `systemd-run` fails, it starts in a process group of its own.
+/// On Linux the process starts in a transient systemd user unit, so that
+/// restarting the daemon's own unit doesn't kill it with the rest of the
+/// unit's cgroup; the unit's type is `exec`, so success means the program
+/// really started. When the daemon itself runs under systemd (`INVOCATION_ID`
+/// is set) a failing `systemd-run` is an error, never a fallback, because a
+/// watchdog in the daemon's own cgroup would die with it. Elsewhere, and on
+/// a Linux session outside systemd, it starts in a process group of its own.
 ///
 /// # Errors
 ///
-/// The error of starting `program` directly, when nothing else worked.
+/// The error of `systemd-run` or of starting `program`; on `Err` no watchdog
+/// is running, and the caller must not commit the swap.
 pub fn spawn<S: AsRef<OsStr>>(
     program: &Path,
     leading: &[S],
     args: &WatchdogArgs,
-) -> std::io::Result<()> {
+) -> io::Result<()> {
     #[cfg(target_os = "linux")]
-    if spawn_transient_unit(program, leading, args) {
-        return Ok(());
+    {
+        let started = systemd_run_command(program, leading, args)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped())
+            .output();
+        match started {
+            Ok(output) if output.status.success() => return Ok(()),
+            failed if under_systemd() => {
+                let reason = match failed {
+                    Ok(output) => String::from_utf8_lossy(&output.stderr).trim().to_owned(),
+                    Err(error) => error.to_string(),
+                };
+                return Err(io::Error::other(format!(
+                    "systemd-run couldn't start the watchdog: {reason}"
+                )));
+            }
+            Ok(_) | Err(_) => {}
+        }
     }
     spawn_direct(program, leading, args)
+}
+
+/// Whether this process runs as a systemd unit, which sets `INVOCATION_ID`.
+#[cfg(target_os = "linux")]
+fn under_systemd() -> bool {
+    std::env::var_os("INVOCATION_ID").is_some()
+}
+
+/// The `systemd-run` command that starts the watchdog in a transient user
+/// unit of type `exec`.
+#[cfg(target_os = "linux")]
+fn systemd_run_command<S: AsRef<OsStr>>(
+    program: &Path,
+    leading: &[S],
+    args: &WatchdogArgs,
+) -> Command {
+    let mut command = Command::new("systemd-run");
+    command
+        .args(["--user", "--collect", "--quiet", "--property=Type=exec"])
+        .arg(format!(
+            "--unit=ensemblr-update-watchdog-{}",
+            unit_suffix(&args.id)
+        ))
+        .arg("--")
+        .arg(program)
+        .args(leading)
+        .args(args.to_args());
+    command
+}
+
+/// The part of a transaction id a unit name may carry.
+#[cfg(target_os = "linux")]
+fn unit_suffix(id: &str) -> String {
+    id.chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '-' {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect()
 }
 
 /// Starts the watchdog in its own process group, with no input or output.
@@ -228,7 +277,7 @@ fn spawn_direct<S: AsRef<OsStr>>(
     program: &Path,
     leading: &[S],
     args: &WatchdogArgs,
-) -> std::io::Result<()> {
+) -> io::Result<()> {
     use std::os::unix::process::CommandExt;
     Command::new(program)
         .args(leading)
@@ -241,150 +290,5 @@ fn spawn_direct<S: AsRef<OsStr>>(
         .map(drop)
 }
 
-/// Starts the watchdog under `systemd-run --user`; whether that worked.
-#[cfg(target_os = "linux")]
-fn spawn_transient_unit<S: AsRef<OsStr>>(
-    program: &Path,
-    leading: &[S],
-    args: &WatchdogArgs,
-) -> bool {
-    Command::new("systemd-run")
-        .args(["--user", "--collect", "--quiet"])
-        .arg(format!(
-            "--unit=ensemblr-update-watchdog-{}",
-            std::process::id()
-        ))
-        .arg("--")
-        .arg(program)
-        .args(leading)
-        .args(args.to_args())
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status()
-        .is_ok_and(|status| status.success())
-}
-
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use std::fs;
-
-    /// A folder holding a new copy at `current` (saying `new`), a backup
-    /// (saying `old`) and an armed marker, with a short deadline.
-    fn setup(deadline: Duration) -> (tempfile::TempDir, WatchdogArgs) {
-        let folder = tempfile::tempdir().expect("scratch folder");
-        let args = WatchdogArgs {
-            current: folder.path().join("current"),
-            backup: folder.path().join("backup"),
-            failed: folder.path().join("failed"),
-            marker: folder.path().join("pending"),
-            deadline,
-            restart: Vec::new(),
-        };
-        fs::write(&args.current, "new").expect("current");
-        fs::write(&args.backup, "old").expect("backup");
-        marker::arm(&args.marker, "0.3.1").expect("armed");
-        (folder, args)
-    }
-
-    /// Reads the file at `path`.
-    fn text(path: &Path) -> String {
-        fs::read_to_string(path).expect("readable")
-    }
-
-    #[test]
-    fn arguments_survive_the_trip_through_the_command_line() {
-        let (_folder, args) = setup(Duration::from_secs(42));
-        let kickstart = ["launchctl", "kickstart", "-k", "gui/501/x y"].map(String::from);
-        for restart in [Vec::new(), kickstart.to_vec()] {
-            let args = WatchdogArgs {
-                restart,
-                ..args.clone()
-            };
-            assert_eq!(WatchdogArgs::parse(args.to_args()).expect("parsed"), args);
-        }
-    }
-
-    #[test]
-    fn bad_arguments_are_typed_errors() {
-        for args in [
-            vec![],
-            vec!["--current".to_owned()],
-            vec!["--bogus".to_owned(), "x".to_owned()],
-            vec!["--deadline-secs".to_owned(), "soon".to_owned()],
-        ] {
-            assert!(matches!(
-                WatchdogArgs::parse(args),
-                Err(WatchdogError::Args(_))
-            ));
-        }
-    }
-
-    #[test]
-    fn a_marker_cleared_in_time_confirms_the_update_and_deletes_the_backup() {
-        let (_folder, args) = setup(Duration::from_secs(30));
-        let marker = args.marker.clone();
-        let clearing = thread::spawn(move || {
-            thread::sleep(Duration::from_millis(400));
-            marker::confirm(&marker).expect("cleared");
-        });
-        assert_eq!(watch(&args).expect("watched"), Outcome::Confirmed);
-        clearing.join().expect("thread");
-        assert_eq!(text(&args.current), "new");
-        assert!(!args.backup.exists());
-    }
-
-    #[test]
-    fn a_marker_gone_before_the_watchdog_starts_counts_as_cleared() {
-        let (_folder, args) = setup(Duration::from_secs(30));
-        marker::confirm(&args.marker).expect("cleared");
-        assert_eq!(watch(&args).expect("watched"), Outcome::Confirmed);
-    }
-
-    #[test]
-    fn a_marker_still_armed_at_the_deadline_rolls_back_and_restarts() {
-        let (folder, mut args) = setup(Duration::from_millis(300));
-        let witness = folder.path().join("restarted");
-        args.restart = vec!["touch".to_owned(), witness.to_string_lossy().into_owned()];
-        let outcome = watch(&args).expect("watched");
-        assert_eq!(outcome, Outcome::RolledBack { restarted: true });
-        assert_eq!(text(&args.current), "old");
-        assert_eq!(text(&args.failed), "new");
-        assert!(!marker::is_armed(&args.marker));
-        assert!(witness.exists());
-    }
-
-    #[test]
-    fn a_failing_restart_command_is_reported_but_the_rollback_stands() {
-        let (_folder, mut args) = setup(Duration::ZERO);
-        args.restart = vec!["/nonexistent/restart".to_owned()];
-        let outcome = watch(&args).expect("watched");
-        assert_eq!(
-            (outcome, text(&args.current).as_str()),
-            (Outcome::RolledBack { restarted: false }, "old")
-        );
-    }
-
-    #[test]
-    fn a_missing_new_copy_rolls_back_at_once() {
-        let (_folder, args) = setup(Duration::from_secs(30));
-        fs::remove_file(&args.current).expect("lost");
-        let started = Instant::now();
-        assert_eq!(
-            watch(&args).expect("watched"),
-            Outcome::RolledBack { restarted: false }
-        );
-        assert!(started.elapsed() < Duration::from_secs(5));
-        assert_eq!(text(&args.current), "old");
-    }
-
-    #[test]
-    fn run_takes_the_hidden_subcommands_arguments() {
-        let (_folder, args) = setup(Duration::from_millis(100));
-        assert_eq!(
-            run(args.to_args()).expect("ran"),
-            Outcome::RolledBack { restarted: false }
-        );
-    }
-}
+mod tests;

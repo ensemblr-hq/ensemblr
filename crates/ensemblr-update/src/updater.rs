@@ -3,27 +3,44 @@
 //!
 //! A daemon's loop is: [`Updater::check`], [`Updater::preflight`],
 //! [`Updater::download`] when something is available and nothing blocks it,
-//! then [`Updater::install`] on the person's Restart, then
-//! [`watchdog::spawn`](crate::watchdog::spawn) from the backup's binary and
-//! exit. The new daemon calls [`Updater::confirm_started`] once it answers.
+//! then on the person's Restart [`Updater::begin_install`],
+//! [`watchdog::spawn`](crate::watchdog::spawn) from the running binary,
+//! [`PendingInstall::commit`] and exit. The new daemon calls
+//! [`Updater::recover`] and then [`Updater::confirm_started`] once it answers.
 
-use std::fs;
-use std::os::unix::fs::PermissionsExt;
-use std::path::{Path, PathBuf};
-
-use crate::config::{Available, CheckOutcome, Config, Installed, Staged};
-use crate::download::{self, MAX_ARTIFACT_BYTES, Progress};
+use crate::config::{CheckOutcome, Config, Staged};
 use crate::error::UpdateError;
 use crate::feed::{FeedDocument, FeedError};
-use crate::fetch::{Client, Conditional, FetchError, MAX_FEED_BYTES, MAX_SIGNATURE_BYTES};
+use crate::fetch::{Client, Conditional, FetchError, MAX_FEED_BYTES};
+use crate::install::PendingInstall;
+use crate::layout::Layout;
+use crate::marker::{self, Marker};
 use crate::preflight::{self, Blocked};
-use crate::target::Platform;
-use crate::verify::{self, VerifyError};
+use crate::transaction::{self, Outcome};
 use crate::watchdog::{DEFAULT_DEADLINE, WatchdogArgs};
-use crate::{marker, release, swap, version};
+use crate::{release, swap, version};
+use std::fs;
 
+mod stage;
 #[cfg(test)]
 mod tests;
+
+/// How long past the watchdog's deadline an install is still taken to be in
+/// flight, in seconds.
+const IN_FLIGHT_GRACE_SECS: u64 = 30;
+
+/// What [`Updater::recover`] found at start-up.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Recovery {
+    /// No install is pending.
+    Idle,
+    /// An install is pending and its watchdog still has time, or it is this
+    /// very version's, so [`Updater::confirm_started`] is the caller's next
+    /// step.
+    InFlight,
+    /// A pending install was stale, and was settled.
+    Settled(Outcome),
+}
 
 /// Runs one app's updates.
 #[derive(Debug)]
@@ -31,6 +48,7 @@ pub struct Updater {
     config: Config,
     current: semver::Version,
     client: Client,
+    layout: Layout,
 }
 
 impl Updater {
@@ -38,26 +56,32 @@ impl Updater {
     ///
     /// # Errors
     ///
-    /// [`UpdateError::Version`] when the running version isn't strict semver.
+    /// [`UpdateError::Version`] when the running version isn't strict semver,
+    /// and [`UpdateError::BadInstallPath`] when the install path has no file
+    /// name.
     pub fn new(config: Config) -> Result<Self, UpdateError> {
         let current = version::parse(&config.current_version)?;
         let client = Client::new(&config.source);
+        let layout = Layout::new(&config.staging_dir, &config.install_path)
+            .ok_or(UpdateError::BadInstallPath)?;
         Ok(Self {
             config,
             current,
             client,
+            layout,
         })
     }
 
-    /// Whether this copy can be replaced at all. Ask before downloading
-    /// anything: a [`Blocked`] copy gets a message and a link, never an
-    /// update.
+    /// Whether this copy can be replaced at all, staging where the config
+    /// says. Ask before downloading anything: a [`Blocked`] copy gets a
+    /// message and a link, never an update.
     ///
     /// # Errors
     ///
-    /// [`Blocked`] with the reason.
+    /// [`Blocked`] with the reason, a staging folder on another volume
+    /// included.
     pub fn preflight(&self) -> Result<(), Blocked> {
-        preflight::check(&self.config.install_path)
+        preflight::check(&self.config.install_path, &self.config.staging_dir)
     }
 
     /// Asks GitHub for the newest published release and, when it is newer
@@ -66,8 +90,9 @@ impl Updater {
     ///
     /// # Errors
     ///
-    /// [`UpdateError::Fetch`] when GitHub can't be reached, and the release or
-    /// feed error when what it says is unusable: a missing document is
+    /// [`UpdateError::Fetch`] when GitHub can't be reached, a rate limit
+    /// being [`FetchError::RateLimited`], and the release or feed error when
+    /// what it says is unusable: a missing document is
     /// [`FeedError::Missing`].
     pub fn check(&self, etag: Option<&str>) -> Result<CheckOutcome, UpdateError> {
         let (body, etag) = match self.client.releases(&self.config.source, etag)? {
@@ -83,45 +108,25 @@ impl Updater {
         if !version::is_newer(&version, &self.current) {
             return Ok(CheckOutcome::UpToDate { etag });
         }
-        Ok(CheckOutcome::Available(Available {
+        if transaction::rolled_back_version(&self.layout).as_deref() == Some(feed.name.as_str()) {
+            return Ok(CheckOutcome::RolledBack { version, etag });
+        }
+        Ok(CheckOutcome::Available(crate::config::Available {
             version,
             feed,
             etag,
         }))
     }
 
-    /// Downloads and verifies `available`: the signature first, so an unsigned
-    /// release costs one small request, then the artifact, its minisign check
-    /// and, on macOS, the unzip and the designated-requirement check. A
-    /// previous staged update is discarded first. `progress` hears about the
-    /// artifact's bytes.
-    ///
-    /// # Errors
-    ///
-    /// [`UpdateError::Verify`] for a missing, malformed or wrong signature,
-    /// [`UpdateError::Mac`] for a bundle that fails its requirement, and the
-    /// download's own errors. Nothing is left staged when it fails.
-    pub fn download(
-        &self,
-        available: &Available,
-        progress: &mut dyn FnMut(Progress),
-    ) -> Result<Staged, UpdateError> {
-        let result = self.stage(available, progress);
-        if result.is_err() {
-            self.discard_staged();
-        }
-        result
-    }
-
-    /// The update a previous run staged and that still applies: its files are
-    /// there and its version is newer than the running one. Anything else in
-    /// the staging folder is discarded.
+    /// The update a previous run staged and that still applies: it is where
+    /// this version's update is staged, not a symlink, and newer than the
+    /// running version. Anything else in the staging folder is discarded.
     ///
     /// # Errors
     ///
     /// [`UpdateError::Io`] when the staging folder can't be read.
     pub fn staged(&self) -> Result<Option<Staged>, UpdateError> {
-        let Ok(text) = fs::read_to_string(self.staged_file()) else {
+        let Ok(text) = fs::read_to_string(self.layout.staged_file()) else {
             return Ok(None);
         };
         let staged = serde_json::from_str::<Staged>(&text)
@@ -133,79 +138,108 @@ impl Updater {
         Ok(staged)
     }
 
-    /// Swaps the staged update in: checks again that the copy can be replaced
-    /// and, on macOS, that the staged bundle still meets the requirement,
-    /// arms the marker and renames. The old copy is in the backup afterwards.
-    /// Spawn the watchdog from the backup's binary with
-    /// [`Installed::watchdog`], then exit.
+    /// Starts an install: checks that the copy can be replaced, verifies the
+    /// staged update again (on Linux the AppImage against its signature, on
+    /// macOS the bundle against the requirement and the release), and arms the
+    /// marker. Nothing is swapped yet.
     ///
-    /// `restart` is the command the watchdog runs after a rollback, program
-    /// first.
+    /// Spawn the watchdog from [`PendingInstall::watchdog_args`], and only
+    /// when that worked call [`PendingInstall::commit`]; when it didn't, call
+    /// [`PendingInstall::abort`]. `restart` is the command the watchdog runs
+    /// after a rollback, program first.
     ///
     /// # Errors
     ///
-    /// [`UpdateError::Blocked`], [`UpdateError::Mac`] or
-    /// [`UpdateError::Swap`]. Unless the swap says otherwise, the old copy is
-    /// at the install path and the marker is clear.
-    pub fn install(&self, staged: &Staged, restart: Vec<String>) -> Result<Installed, UpdateError> {
+    /// [`UpdateError::Blocked`], [`UpdateError::NothingStaged`],
+    /// [`UpdateError::Verify`] or [`UpdateError::Mac`] when the staged copy
+    /// isn't trusted any more, and [`UpdateError::InstallPending`] when
+    /// another install's marker is there.
+    pub fn begin_install(
+        &self,
+        staged: &Staged,
+        restart: Vec<String>,
+    ) -> Result<PendingInstall, UpdateError> {
         self.preflight()?;
         if !self.applies(staged) {
             return Err(UpdateError::NothingStaged);
         }
-        self.check_staged(&staged.path)?;
-        let name = self.install_name()?;
-        let (backup_dir, failed_dir) = (self.layout("backup"), self.layout("failed"));
-        fs::create_dir_all(&backup_dir)?;
-        fs::create_dir_all(&failed_dir)?;
-        let (backup, failed) = (backup_dir.join(&name), failed_dir.join(&name));
-        marker::arm(&self.marker_path(), &staged.version)?;
-        if let Err(error) = swap::replace(&self.config.install_path, &staged.path, &backup) {
-            let _ = marker::confirm(&self.marker_path());
-            return Err(error.into());
+        self.verify_staged(staged)?;
+        let _lock = self.layout.lock()?;
+        if marker::read(&self.layout.marker())?.is_some() {
+            return Err(UpdateError::InstallPending);
         }
-        let _ = fs::remove_file(self.staged_file());
-        Ok(Installed {
-            watchdog: WatchdogArgs {
-                current: self.config.install_path.clone(),
-                backup: backup.clone(),
-                failed,
-                marker: self.marker_path(),
-                deadline: DEFAULT_DEADLINE,
-                restart,
-            },
-            backup,
-        })
+        for folder in [self.layout.backup(), self.layout.failed()] {
+            if let Some(parent) = folder.parent() {
+                fs::create_dir_all(parent)?;
+            }
+        }
+        let marker = Marker::new(&staged.version, &staged.path)?;
+        marker::arm(&self.layout.marker(), &marker)?;
+        let watchdog = WatchdogArgs {
+            staging: self.config.staging_dir.clone(),
+            install_path: self.config.install_path.clone(),
+            id: marker.id.clone(),
+            deadline: DEFAULT_DEADLINE,
+            restart,
+        };
+        Ok(PendingInstall::new(self.layout.clone(), marker, watchdog))
     }
 
-    /// Tells the watchdog the new daemon is up. The new daemon calls it once
-    /// it answers.
+    /// Tells the watchdog the new daemon is up, once it answers: clears the
+    /// marker if it is for the version this daemon runs. A marker for another
+    /// version is another install's and stays. Returns whether it cleared
+    /// one.
     ///
     /// # Errors
     ///
-    /// The file system's error when the marker can't be removed.
-    pub fn confirm_started(&self) -> std::io::Result<()> {
-        marker::confirm(&self.marker_path())
+    /// The file system's error when the lock or the marker can't be used.
+    pub fn confirm_started(&self) -> std::io::Result<bool> {
+        transaction::confirm(&self.layout, &self.config.current_version)
     }
 
-    /// Deletes whatever is staged: downloads, the unpacked bundle, the record
-    /// of it. The backup and the failed copy go too, unless a swap is still
-    /// waiting on its marker.
-    pub fn discard_staged(&self) {
-        for folder in ["download", "unpacked", "ready"] {
-            let _ = swap::remove_any(&self.layout(folder));
+    /// What a daemon does at start-up, before it confirms: finds an install
+    /// whose watchdog is gone and settles it by what is on disk. A new copy at
+    /// the install path is rolled back, an empty install path is filled from
+    /// the backup, a swap that never happened only loses its marker. An install
+    /// still within its watchdog's time, or for this very version, is left
+    /// alone.
+    ///
+    /// # Errors
+    ///
+    /// [`UpdateError::Swap`] when the old copy can't be put back or found,
+    /// [`UpdateError::Io`] when the marker or the lock can't be used.
+    pub fn recover(&self) -> Result<Recovery, UpdateError> {
+        let lock = self.layout.lock()?;
+        let Some(marker) = marker::read(&self.layout.marker())? else {
+            return Ok(Recovery::Idle);
+        };
+        let age = marker::now_secs().saturating_sub(marker.armed_at);
+        let stale = age > DEFAULT_DEADLINE.as_secs() + IN_FLIGHT_GRACE_SECS;
+        if marker.version == self.config.current_version || !stale {
+            return Ok(Recovery::InFlight);
         }
-        let _ = swap::remove_any(&self.staged_file());
-        if !marker::is_armed(&self.marker_path()) {
-            for folder in ["backup", "failed"] {
-                let _ = swap::remove_any(&self.layout(folder));
+        let outcome = transaction::settle(&self.layout, &marker, &lock)?;
+        Ok(Recovery::Settled(outcome))
+    }
+
+    /// Deletes whatever is staged: downloads, the unpacked bundle, the AppImage
+    /// and the record of it. The backup and the failed copy go too, unless a
+    /// swap is still waiting on its marker. The record of a rolled-back
+    /// version stays.
+    pub fn discard_staged(&self) {
+        for folder in [
+            self.layout.download_dir(),
+            self.layout.unpacked_dir(),
+            self.layout.ready_dir(),
+        ] {
+            let _ = swap::remove_any(&folder);
+        }
+        let _ = swap::remove_any(&self.layout.staged_file());
+        if !self.layout.marker().exists() {
+            for copy in [self.layout.backup(), self.layout.failed()] {
+                let _ = swap::remove_any(&copy);
             }
         }
-    }
-
-    /// The marker file the new daemon clears.
-    #[must_use]
-    pub fn marker_path(&self) -> PathBuf {
-        self.layout("pending-install")
     }
 
     /// Reads the release's feed document and checks it belongs to the
@@ -235,169 +269,5 @@ impl Updater {
         }
         feed.check_asset(&self.config.source, self.config.app, self.config.target)?;
         Ok(feed)
-    }
-
-    /// Everything [`Updater::download`] does, without the cleanup on failure.
-    fn stage(
-        &self,
-        available: &Available,
-        progress: &mut dyn FnMut(Progress),
-    ) -> Result<Staged, UpdateError> {
-        let feed = &available.feed;
-        feed.check_asset(&self.config.source, self.config.app, self.config.target)?;
-        if !version::is_newer(&version::parse(&feed.name)?, &self.current) {
-            return Err(UpdateError::NotNewer {
-                current: self.config.current_version.clone(),
-                candidate: feed.name.clone(),
-            });
-        }
-        download::prepare_staging(&self.config.staging_dir, &self.config.install_path)?;
-        self.discard_staged();
-        let artifact_name = self
-            .config
-            .app
-            .artifact_name(&feed.name, self.config.target);
-        let signature = self.signature(&artifact_name, &feed.url)?;
-        let download_dir = self.layout("download");
-        fs::create_dir_all(&download_dir)?;
-        let artifact = download_dir.join(&artifact_name);
-        download::download(
-            &self.client,
-            &feed.url,
-            &artifact,
-            MAX_ARTIFACT_BYTES,
-            progress,
-        )?;
-        verify::verify_file(&artifact, &signature, &self.config.public_key)?;
-        let path = self.unpack(&artifact, &feed.name)?;
-        let staged = Staged {
-            version: feed.name.clone(),
-            path,
-        };
-        fs::write(
-            self.staged_file(),
-            serde_json::to_vec(&staged).unwrap_or_default(),
-        )?;
-        let _ = swap::remove_any(&download_dir);
-        Ok(staged)
-    }
-
-    /// Fetches the signature that sits beside the artifact at `artifact_url`.
-    fn signature(&self, artifact: &str, artifact_url: &str) -> Result<String, UpdateError> {
-        let url = format!("{artifact_url}.minisig");
-        let bytes = self
-            .client
-            .small(&url, MAX_SIGNATURE_BYTES)
-            .map_err(|error| match error {
-                FetchError::NotFound { .. } => UpdateError::from(VerifyError::SignatureMissing {
-                    artifact: artifact.to_owned(),
-                }),
-                other => other.into(),
-            })?;
-        String::from_utf8(bytes)
-            .map_err(|error| VerifyError::SignatureMalformed(error.to_string()).into())
-    }
-
-    /// Turns a verified artifact into what [`Updater::install`] swaps in: the
-    /// unpacked and checked bundle on macOS, the executable AppImage on
-    /// Linux.
-    fn unpack(&self, artifact: &Path, version: &str) -> Result<PathBuf, UpdateError> {
-        match self.config.target.platform() {
-            Platform::Linux => {
-                let ready = self.layout("ready");
-                fs::create_dir_all(&ready)?;
-                let destination =
-                    ready.join(self.config.app.artifact_name(version, self.config.target));
-                fs::set_permissions(artifact, fs::Permissions::from_mode(0o755))?;
-                fs::rename(artifact, &destination)?;
-                Ok(destination)
-            }
-            Platform::Darwin => self.unpack_bundle(artifact, version),
-        }
-    }
-
-    /// Unzips the macOS artifact with `ditto` and checks the bundle.
-    #[cfg(target_os = "macos")]
-    fn unpack_bundle(&self, artifact: &Path, version: &str) -> Result<PathBuf, UpdateError> {
-        let folder = self.layout("unpacked").join(version);
-        fs::create_dir_all(&folder)?;
-        crate::mac::unzip(artifact, &folder)?;
-        let bundle = crate::mac::find_bundle(&folder, &self.config.app.bundle_name())?;
-        self.check_staged(&bundle)?;
-        Ok(bundle)
-    }
-
-    /// A macOS update can only be staged on macOS.
-    #[cfg(not(target_os = "macos"))]
-    fn unpack_bundle(&self, _artifact: &Path, _version: &str) -> Result<PathBuf, UpdateError> {
-        Err(UpdateError::Unsupported(self.config.target))
-    }
-
-    /// Checks the staged copy again before it goes in: a bundle meets the
-    /// requirement, an AppImage is an executable file.
-    fn check_staged(&self, path: &Path) -> Result<(), UpdateError> {
-        match self.config.target.platform() {
-            Platform::Linux => {
-                let mode = fs::metadata(path)?.permissions().mode();
-                if mode & 0o111 == 0 {
-                    return Err(UpdateError::Io(std::io::Error::new(
-                        std::io::ErrorKind::PermissionDenied,
-                        "the staged AppImage is not executable",
-                    )));
-                }
-                Ok(())
-            }
-            Platform::Darwin => self.check_bundle(path),
-        }
-    }
-
-    /// The staged bundle against the requirement: the configured one, or the
-    /// running app's own designated requirement.
-    #[cfg(target_os = "macos")]
-    fn check_bundle(&self, bundle: &Path) -> Result<(), UpdateError> {
-        let requirement = match &self.config.requirement {
-            Some(requirement) => requirement.clone(),
-            None => crate::mac::designated_requirement(&self.config.install_path)?,
-        };
-        Ok(crate::mac::check_requirement(bundle, &requirement)?)
-    }
-
-    /// A macOS bundle can only be checked on macOS.
-    #[cfg(not(target_os = "macos"))]
-    fn check_bundle(&self, _bundle: &Path) -> Result<(), UpdateError> {
-        Err(UpdateError::Unsupported(self.config.target))
-    }
-
-    /// Whether `staged` is still there, inside the staging folder, and newer
-    /// than the running version.
-    fn applies(&self, staged: &Staged) -> bool {
-        staged.path.starts_with(&self.config.staging_dir)
-            && staged.path.symlink_metadata().is_ok()
-            && version::parse(&staged.version)
-                .is_ok_and(|candidate| version::is_newer(&candidate, &self.current))
-    }
-
-    /// The install path's file name, which the backup and the failed copy keep.
-    fn install_name(&self) -> Result<std::ffi::OsString, UpdateError> {
-        self.config
-            .install_path
-            .file_name()
-            .map(std::ffi::OsString::from)
-            .ok_or_else(|| {
-                UpdateError::Io(std::io::Error::new(
-                    std::io::ErrorKind::InvalidInput,
-                    "the install path has no file name",
-                ))
-            })
-    }
-
-    /// A path in the staging folder.
-    fn layout(&self, name: &str) -> PathBuf {
-        self.config.staging_dir.join(name)
-    }
-
-    /// The file that records the staged update.
-    fn staged_file(&self) -> PathBuf {
-        self.layout("staged.json")
     }
 }
