@@ -16,7 +16,7 @@ use tokio::sync::{mpsc, watch};
 use tokio::time::timeout;
 
 use super::{
-    Job, Queue, cancel, enqueue, hold_slot, pump, report, runner, session_ended, start_now,
+    Job, Queue, cancel, detail, enqueue, hold_slot, pump, report, runner, session_ended, start_now,
     subscribe, unfinished, unfinished_of, wait, workspace_closed,
 };
 use crate::config::Config;
@@ -65,6 +65,10 @@ fn job(worktree: &Path, workspace: u128, session: Option<SessionId>, command: &s
         },
         cwd: worktree.to_owned(),
         worktree: worktree.to_owned(),
+        child: None,
+        folder: std::path::PathBuf::new(),
+        group: None,
+        history_row: None,
         env: Vec::new(),
         redactor: ensemblr_core::terminal::Redactor::none(),
         cancelling: watch::channel(false).0,
@@ -477,4 +481,150 @@ async fn a_trees_unfinished_jobs_are_counted_and_reported() {
     assert_eq!(unfinished(&shared, &tree), 1);
     assert!(report(&shared, first).unwrap().ended_at.is_some());
     shared.close();
+}
+
+#[tokio::test]
+async fn job_detail_samples_the_running_process_group_on_request() {
+    let top = tempfile::tempdir().unwrap();
+    let shared = open(top.path());
+    let job = queue(&shared, top.path(), 1, None, "sleep 2 & wait");
+
+    assert_eq!(detail(&shared, job).await.unwrap().usage, None);
+    pump(&shared);
+    let first = detail(&shared, job).await.unwrap().usage.unwrap();
+    assert!(first.processes >= 1);
+    assert!(first.rss_bytes > 0);
+    assert_eq!(first.cpu_percent, None);
+    tokio::time::sleep(Duration::from_millis(350)).await;
+    let second = detail(&shared, job).await.unwrap().usage.unwrap();
+    assert!(second.processes >= 2);
+    assert!(second.cpu_percent.is_some());
+
+    timeout(PATIENCE, wait(&shared, job))
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(detail(&shared, job).await.unwrap().usage, None);
+    shared.close();
+}
+
+#[tokio::test]
+async fn job_detail_keeps_the_last_twenty_runs_by_command_and_folder_across_restart() {
+    let fixture = Fixture::new().await;
+    let shared = &fixture.shared;
+    let workspace = fixture.workspace;
+    let worktree = &fixture.worktree;
+    let command = "sleep 0.05; test ! -f fail";
+    let enqueue_run = |shared: &Shared, command: &str| {
+        let job = live_job(&fixture, command);
+        let id = job.view.id;
+        lock(&shared.agent.queue.inner).jobs.push(job);
+        id
+    };
+    let mut durations = Vec::new();
+    for line in [format!(" {command} "), command.to_owned()] {
+        let prior = enqueue_run(shared, &line);
+        pump(shared);
+        assert_eq!(
+            timeout(PATIENCE, wait(shared, prior))
+                .await
+                .unwrap()
+                .unwrap(),
+            JobState::Exited { code: Some(0) }
+        );
+        let run = report(shared, prior).unwrap();
+        durations.push(run.ended_at.unwrap() - run.started_at.unwrap());
+    }
+    std::fs::write(worktree.join("fail"), "").unwrap();
+    let failed = enqueue_run(shared, command);
+    pump(shared);
+    assert_eq!(
+        timeout(PATIENCE, wait(shared, failed))
+            .await
+            .unwrap()
+            .unwrap(),
+        JobState::Exited { code: Some(1) }
+    );
+    assert_eq!(detail(shared, failed).await.unwrap().history.runs, 2);
+    for _ in 0..17 {
+        let prior = enqueue_run(shared, command);
+        cancel(shared, prior).unwrap();
+    }
+    let next = enqueue_run(shared, command);
+    let history = detail(shared, next).await.unwrap().history;
+    assert_eq!(history.runs, 20);
+    assert_eq!(
+        history.typical_ms,
+        Some(i64::midpoint(durations[0], durations[1]))
+    );
+    let last = history.last.unwrap();
+    assert_eq!(last.outcome, ensemblr_protocol::PastOutcome::Cancelled);
+    assert_eq!(last.duration_ms, 0);
+    cancel(shared, next).unwrap();
+    shared.close();
+
+    let restarted = open(fixture.temp.path());
+    let next = enqueue_run(&restarted, command);
+    let history = detail(&restarted, next).await.unwrap().history;
+    assert_eq!(history.runs, 20);
+    assert_eq!(history.typical_ms, Some(durations[1]));
+    let folder = worktree.join("other");
+    std::fs::create_dir_all(&folder).unwrap();
+    let other = super::submit(
+        &restarted,
+        super::Submit {
+            workspace,
+            session: None,
+            label: command.to_owned(),
+            command: command.to_owned(),
+            cwd: Some(folder),
+            worktree: None,
+            tree: None,
+        },
+    )
+    .await
+    .unwrap()
+    .id;
+    assert_eq!(detail(&restarted, other).await.unwrap().history.runs, 0);
+    restarted
+        .state
+        .store()
+        .local(|sql| crate::store::drop_workspace(sql, workspace))
+        .unwrap();
+    assert_eq!(detail(&restarted, next).await.unwrap().history.runs, 0);
+    restarted.close();
+}
+
+#[tokio::test]
+async fn job_detail_orders_runs_by_end_time_even_when_logs_finish_out_of_order() {
+    use ensemblr_protocol::PastOutcome;
+
+    let fixture = Fixture::new().await;
+    let shared = &fixture.shared;
+    let command = "true";
+    let known_later = {
+        let mut job = live_job(&fixture, command);
+        super::finish(shared, &mut job, PastOutcome::Cancelled, 200);
+        let id = job.view.id;
+        lock(&shared.agent.queue.inner).jobs.push(job);
+        id
+    };
+    {
+        let mut job = live_job(&fixture, command);
+        super::finish(shared, &mut job, PastOutcome::Exited { code: Some(1) }, 100);
+    }
+    let next = queue(
+        shared,
+        &fixture.worktree,
+        fixture.workspace.uuid().as_u128(),
+        None,
+        command,
+    );
+
+    let history = detail(shared, next).await.unwrap().history;
+    assert_eq!(history.runs, 2);
+    assert_eq!(history.last.unwrap().ended_at, 200);
+    let history = detail(shared, known_later).await.unwrap().history;
+    assert_eq!(history.runs, 1);
+    assert_eq!(history.last.unwrap().ended_at, 100);
 }
