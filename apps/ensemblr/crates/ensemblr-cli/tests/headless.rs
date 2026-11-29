@@ -37,6 +37,7 @@ fn ensemblr(home: &Path, arguments: &[&str], input: &str) -> Output {
     let mut child = command
         .env("HOME", home)
         .env("ENSEMBLR_DIRS", home.join("dirs"))
+        .env("ENSEMBLR_KEYRING_SERVICE", home.file_name().unwrap())
         .args(arguments)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())

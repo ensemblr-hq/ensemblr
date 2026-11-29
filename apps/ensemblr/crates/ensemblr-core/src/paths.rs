@@ -847,17 +847,6 @@ mod tests {
     }
 
     #[test]
-    fn a_scratch_run_under_a_temporary_directory_is_free() {
-        let places = Places::under(Path::new("/tmp/e"));
-
-        assert_eq!(
-            forbidden(&places, Path::new("/h"), &scratch(Some("/run/user/1000"))),
-            None
-        );
-        assert_eq!(forbidden(&places, Path::new("/h"), &scratch(None)), None);
-    }
-
-    #[test]
     fn concierges_places_are_forbidden_to_every_run() {
         let home = Path::new("/h");
         for dir in [

@@ -175,7 +175,8 @@ pub(crate) async fn start(shared: &Arc<Shared>, server: Server) {
 
 /// Stops what [`start`] started and ends every Fleet connection, giving them
 /// `grace` to finish what they were asked, then removes the tunnel socket.
-pub(crate) async fn stop(shared: &Shared, grace: Duration) {
+/// Returns whether any connection outlasted the grace period.
+pub(crate) async fn stop(shared: &Shared, grace: Duration) -> bool {
     let fleet = &shared.fleet;
     let tasks = std::mem::take(&mut *lock(&fleet.tasks));
     for task in &tasks {
@@ -191,13 +192,13 @@ pub(crate) async fn stop(shared: &Shared, grace: Duration) {
         .collect();
     let finishing = async {
         for live in &live {
-            // The daemon is stopping, so each connection ends by itself.
             while !live.task.is_finished() {
                 tokio::time::sleep(Duration::from_millis(10)).await;
             }
         }
     };
-    if timeout(grace, finishing).await.is_err() {
+    let timed_out = timeout(grace, finishing).await.is_err();
+    if timed_out {
         tracing::warn!("a Fleet connection didn't end in time; dropping it");
     }
     for live in live {
@@ -211,4 +212,5 @@ pub(crate) async fn stop(shared: &Shared, grace: Duration) {
             tracing::warn!(%error, socket = %socket.display(), "couldn't remove the Fleet's tunnel socket");
         }
     }
+    timed_out
 }
