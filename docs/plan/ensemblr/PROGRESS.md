@@ -71,6 +71,7 @@ Status is one of: Todo, In progress, Blocked, In Review. Done is the user's call
 | 20 | Install and Sign-in from the Setup wizard | TSC-409 | In Review | PR #192, built 2026-11-17 with Concierge's phase 22 (TSC-410); macOS check green but for 3 daemon timing tests that fail under the suite's load and pass alone; Linux check, `just bench`, the live recipes and the pass on a fresh Mac account open |
 | 22 | Harness activity, background work and the goal | TSC-412 | In review | ADR 0210; built, council loop at round 4, `just check`, `just bench` and the PR to follow |
 | 23 | Harness errors, native screens with a way out | TSC-413 | In Review | ADR 0211; built (Codex non-UI, Claude UI); council code 5 rounds, design 4; macOS gates green; merged at the user's request once CI passes |
+| 25 | The apps update themselves, and Ensemblr 0.2 updates into Ensemblr | TSC-407 | Planned | ADR 0218, 0219, 0220; decided with the user 2026-11-29; folds in TSC-333 |
 
 ## Blockers
 
