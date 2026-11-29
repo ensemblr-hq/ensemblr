@@ -245,7 +245,8 @@ fn source_menu(
                 for info in &commits {
                     let commit = DiffSource::Commit { commit: info.id };
                     rows = rows.row(
-                        Row::new(words::commit(info))
+                        Row::new(words::commit_subject(info))
+                            .badge(words::commit_id(info))
                             .checked(source == commit)
                             .on_click(set(commit)),
                     );

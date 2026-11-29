@@ -27,17 +27,21 @@ pub(crate) const UNCOMMITTED: Msg = msg("review-panel-uncommitted");
 /// The source menu's group of commits.
 pub(crate) const COMMITS: Msg = msg("review-panel-commits");
 
+/// A commit's short id, its badge in the source menu.
+pub(crate) fn commit_id(commit: &CommitInfo) -> String {
+    commit.id.to_string().chars().take(7).collect()
+}
+
 /// A commit in the source menu: its first line, cut short.
-pub(crate) fn commit(commit: &CommitInfo) -> String {
+pub(crate) fn commit_subject(commit: &CommitInfo) -> String {
     const MOST: usize = 56;
-    let short: String = commit.id.to_string().chars().take(7).collect();
     let subject: String = commit.subject.chars().take(MOST).collect();
     let cut = if commit.subject.chars().count() > MOST {
         "…"
     } else {
         ""
     };
-    format!("{short} {subject}{cut}")
+    format!("{subject}{cut}")
 }
 
 /// The uncommitted changes, on the strip's chip that leaves them.
@@ -180,10 +184,10 @@ mod tests {
     use ensemblr_client::CommitInfo;
     use ensemblr_core::review::CommitId;
 
-    use super::commit;
+    use super::{commit_id, commit_subject};
 
     #[test]
-    fn a_commit_is_its_short_id_and_first_line() {
+    fn a_commit_is_its_short_id_and_its_first_line_cut_short() {
         let info = CommitInfo {
             id: CommitId::from_bytes([0xab; 20]),
             subject: "Lay out the diff rows in core so the daemon and the app share them"
@@ -191,8 +195,9 @@ mod tests {
             author: "Philipp".to_owned(),
             at: 0,
         };
-        let text = commit(&info);
-        assert!(text.starts_with("ababab"));
-        assert!(text.ends_with('…'));
+        assert_eq!(commit_id(&info), "abababa");
+        let subject = commit_subject(&info);
+        assert!(subject.starts_with("Lay out"));
+        assert!(subject.ends_with('…'));
     }
 }
