@@ -55,7 +55,7 @@ if [[ $action == clean ]]; then
     await_ready
     status=0
     for dir in run-????????; do
-        [[ $dir =~ ^run-[[:alnum:]]{8}$ ]] || continue
+        [[ $dir =~ ^run-[a-zA-Z0-9]{8}$ ]] || continue
         if [[ -L $dir ]]; then
             echo "linux-remote: refusing symlink $PWD/$dir" >&2
             status=125
@@ -124,7 +124,7 @@ flock -o "$dir/.copy.lock" rm -f -- "$dir/.copy-receive" "$dir/.copy.lock"
 if [[ -n $sandbox ]]; then export CONCIERGE_REQUIRE_SANDBOX=1; fi
 if [[ -n $sshd ]]; then export ENSEMBLR_REQUIRE_SSHD=1; fi
 supervisor=(setsid timeout --kill-after=10s 3h)
-if systemctl --user show-environment >/dev/null 2>&1; then
+if systemctl --user show --property=Version >/dev/null 2>&1; then
     scope=ensemblr-ci-$dir.scope
     supervisor+=(systemd-run --user --quiet --scope "--unit=$scope" -p RuntimeMaxSec=3h)
 fi
