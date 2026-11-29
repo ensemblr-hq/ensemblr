@@ -23,7 +23,7 @@ use crate::terminals::Terminals;
 /// The daemon's state, shared by every connection and task.
 #[derive(Debug)]
 pub(crate) struct Shared {
-    pub(crate) updates: Arc<ensemblr_update::daemon::Updates>,
+    pub(crate) updates: Arc<Updates>,
     pub(crate) update_hints: tokio::sync::Mutex<crate::updates::Hints>,
     /// What it runs with.
     pub(crate) config: Config,
