@@ -196,15 +196,17 @@ fn rows(status: &LiveStatus, now: i64, cx: &App) -> AnyElement {
     column.into_any_element()
 }
 
-/// A label and its value on one line.
+/// A label and its value on one line; a label longer than its column
+/// moves its value over rather than wrap.
 fn fact(label: &'static str, value: String, cx: &App) -> AnyElement {
     h_flex()
         .gap_3()
         .text_small()
         .child(
             div()
-                .w(px(96.))
+                .min_w(px(96.))
                 .flex_none()
+                .whitespace_nowrap()
                 .text_color(cx.theme().muted_foreground)
                 .child(label),
         )

@@ -39,9 +39,12 @@ const NAME_WIDTH: f32 = 220.;
 const ACTION_WIDTH: f32 = 42.;
 
 /// `button` at the end of its row's action slot.
+///
+/// The slot grows past [`ACTION_WIDTH`] when a language's Add is wider,
+/// so the button never sits on the value before it.
 fn action_slot(button: Button) -> gpui::Div {
     h_flex()
-        .w(px(ACTION_WIDTH))
+        .min_w(px(ACTION_WIDTH))
         .flex_none()
         .justify_end()
         .child(button)

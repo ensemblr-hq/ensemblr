@@ -7,6 +7,7 @@ use concierge_client::PublishedCopy;
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::parts::PrimaryAction as _;
 use ensemblr_ui::parts::SmallText as _;
+use ensemblr_ui::probe::Probe as _;
 use ensemblr_ui::tooltip::{Tip, Tipped as _};
 use gpui::assets::IconName as Lucide;
 use gpui::prelude::FluentBuilder as _;
@@ -166,7 +167,8 @@ fn copy_list(
         .into_any_element()
 }
 
-/// One copy: when it was published, its address, and its buttons.
+/// One copy: when it was published, its address, and its buttons, which
+/// wrap when their words outrun the card.
 fn copy_row(
     model: &Entity<TaskModel>,
     index: usize,
@@ -205,6 +207,7 @@ fn copy_row(
         })
         .child(
             h_flex()
+                .flex_wrap()
                 .gap_1()
                 .when(web, |row| {
                     row.child(
@@ -229,6 +232,7 @@ fn copy_row(
                 .child(div().flex_1())
                 .child(
                     Button::new(("published-copy-unpublish", index))
+                        .probe(format!("published-copy-unpublish-{index}"))
                         .dense()
                         .ghost()
                         .label(tr("sharing-unpublish"))

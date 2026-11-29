@@ -9,7 +9,7 @@ sidebar-quick-start = Быстрый старт…
 # The search button's tooltip.
 sidebar-search = Поиск проектов и рабочих пространств
 # The filter field's placeholder.
-sidebar-filter-placeholder = Фильтр проектов и рабочих пространств
+sidebar-filter-placeholder = Фильтр проектов и пространств
 # The nav's rows.
 sidebar-board = Доска
 # History.

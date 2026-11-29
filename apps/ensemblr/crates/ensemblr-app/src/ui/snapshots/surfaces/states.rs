@@ -73,7 +73,7 @@ fn states() -> Vec<Surface> {
         surface("approval-not-sent", super::on("approval-pending"), |d| {
             // No daemon in a scene: the answer fails, and the card says so
             // with its buttons live again.
-            d.click("approval-Allow-perm-5");
+            d.click("approval-allow-perm-5");
         }),
         surface(
             "question-armed-decline",

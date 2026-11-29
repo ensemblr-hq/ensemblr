@@ -633,7 +633,8 @@ const STATE_WIDTH: f32 = 480.;
 /// The rows' own labels' column.
 const COUNT_LABEL: f32 = 72.;
 
-/// One row of counts behind its label; it wraps only in a narrow window.
+/// One row of counts behind its label; it wraps only in a narrow window. A
+/// label longer than its column keeps a gap before the counts.
 fn count_row(label: &'static str, cells: Vec<AnyElement>, cx: &App) -> AnyElement {
     h_flex()
         .w_full()
@@ -641,7 +642,9 @@ fn count_row(label: &'static str, cells: Vec<AnyElement>, cx: &App) -> AnyElemen
         .child(
             div()
                 .flex_none()
-                .w(px(COUNT_LABEL))
+                .min_w(px(COUNT_LABEL))
+                .pr_2()
+                .whitespace_nowrap()
                 .text_small()
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(cx.theme().muted_foreground)

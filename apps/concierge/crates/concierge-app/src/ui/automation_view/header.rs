@@ -38,6 +38,10 @@ use crate::words::{msg, tr, tr_with};
 /// How wide the name's box gets, so the buttons keep their place.
 const NAME_WIDTH: f32 = 440.;
 
+/// The least the name's box keeps when longer button labels, in another
+/// language, take the header's room: a short name stays whole.
+const NAME_LEAST: f32 = 220.;
+
 impl AutomationView {
     /// The name and the buttons over the line on what starts a Run.
     pub(super) fn header(&self, window: &Window, cx: &Context<'_, Self>) -> impl IntoElement {
@@ -74,17 +78,21 @@ impl AutomationView {
         let invalid = model.field_error(Field::Name).is_some();
         let focused = self.name.read(cx).focus_handle(cx).is_focused(window);
         let danger = cx.theme().danger;
-        div().flex_1().min_w_0().max_w(px(NAME_WIDTH)).child(
-            Input::new(&self.name)
-                .disabled(!model.is_editable())
-                .text_title()
-                .when(!focused && !invalid, |input| {
-                    input
-                        .border_color(transparent_black())
-                        .bg(transparent_black())
-                })
-                .when(invalid, |input| input.border_color(danger)),
-        )
+        div()
+            .flex_1()
+            .min_w(px(NAME_LEAST))
+            .max_w(px(NAME_WIDTH))
+            .child(
+                Input::new(&self.name)
+                    .disabled(!model.is_editable())
+                    .text_title()
+                    .when(!focused && !invalid, |input| {
+                        input
+                            .border_color(transparent_black())
+                            .bg(transparent_black())
+                    })
+                    .when(invalid, |input| input.border_color(danger)),
+            )
     }
 
     /// Whether the Trigger is armed or the Automation turned off, what

@@ -9,6 +9,7 @@ use std::path::Path;
 
 use concierge_client::{AccountThing, ConciergeSkill, HarnessSkill, HarnessSkills};
 use ensemblr_ui::parts::Dense as _;
+use ensemblr_ui::probe::Probe as _;
 use gpui::assets::IconName as Lucide;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
@@ -138,6 +139,7 @@ pub(super) fn concierge_row(
                 .children(move_button)
                 .child(
                     Button::new(SharedString::from(format!("delete-skill-{}", skill.name)))
+                        .probe(format!("delete-skill-{}", skill.name))
                         .dense()
                         .ghost()
                         .icon(Lucide::Trash)

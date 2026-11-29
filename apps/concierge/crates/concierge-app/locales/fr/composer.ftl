@@ -237,7 +237,7 @@ composer-menu-copy-image = Copier l’image
 composer-menu-add-to-skills = Ajouter aux compétences…
 
 # File menu, greyed-out line when the file is gone.
-composer-menu-missing = Ce fichier n’est plus sur le disque
+composer-menu-missing = Fichier absent du disque
 
 # Error notice when copying a picture fails. $reason is the system's reason.
 composer-menu-copy-image-failed = Impossible de copier l’image. Réessayez. ({ $reason })

@@ -53,8 +53,9 @@ const WIDE: f32 = 1000.;
 /// navigator fold into one Filters menu, so the filter keeps its width.
 const ROOMY: f32 = 1100.;
 
-/// The least the filter takes, at any width.
-const FILTER_LEAST: f32 = 160.;
+/// The least the filter takes, at any width: it gives way down to this
+/// when a language's buttons run longer than the toolbar has room for.
+const FILTER_LEAST: f32 = 120.;
 
 /// The toolbar's height.
 pub(super) const HEIGHT: f32 = 52.;
@@ -90,7 +91,6 @@ pub(super) fn toolbar(
                 .dense()
                 .w(px(if wide { FILTER_WIDTH } else { FILTER_NARROW }))
                 .min_w(px(FILTER_LEAST))
-                .flex_shrink_0()
                 .cleanable(true)
                 .prefix(Icon::new(IconName::Search).small()),
         )

@@ -243,6 +243,9 @@ impl LinearView {
 
     /// The filters and the two actions; `compact` drops Reset's words so
     /// the actions stay in reach in a narrow window.
+    ///
+    /// The filters sit in a strip that scrolls sideways, so a language whose
+    /// filter words run long never pushes the actions off the window.
     fn toolbar(&self, model: &LinearModel, compact: bool, cx: &App) -> AnyElement {
         let app = self.app.clone();
         let reload = self.app.clone();
@@ -256,16 +259,28 @@ impl LinearView {
             .border_color(cx.theme().border)
             .child(
                 div()
+                    .flex_none()
                     .text_body()
                     .font_weight(FontWeight::SEMIBOLD)
                     .child(words::ISSUES),
             )
-            .child(self.account_filter(model))
-            .child(self.team_filter(model))
-            .child(self.scope_filter(model))
-            .child(self.state_filter(model))
-            .child(self.assignee_filter(model))
-            .child(div().flex_1())
+            .child(
+                h_flex()
+                    .id("linear-filters")
+                    .flex_1()
+                    .min_w_0()
+                    .overflow_x_scroll()
+                    .child(
+                        h_flex()
+                            .flex_none()
+                            .gap_2()
+                            .child(self.account_filter(model))
+                            .child(self.team_filter(model))
+                            .child(self.scope_filter(model))
+                            .child(self.state_filter(model))
+                            .child(self.assignee_filter(model)),
+                    ),
+            )
             .child(
                 Button::new("linear-reset")
                     .ghost()

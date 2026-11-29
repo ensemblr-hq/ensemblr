@@ -65,10 +65,30 @@ fn opened(scene: Scene, mode: ThemeMode) -> (Opened, (f32, f32)) {
     }
 }
 
+/// Renders `scene` in `mode` to `path`: its window, then the click that
+/// asks the question. The Memory's trash button, Unpublish, a
+/// collaborator's Remove, a Skill's Delete and the open Account's New
+/// recovery key are found by their probes, since longer words in another
+/// language move them.
 fn render(scene: Scene, mode: ThemeMode, path: &Path) {
     let (mut opened, (x, y)) = opened(scene, mode);
     opened.redraw();
-    opened.click_for_dialog(x, y);
+    match scene {
+        Scene::DeleteMemory => {
+            opened.click_probed_for_dialog("delete-memory-canton-deductions.md");
+        }
+        Scene::Unpublish => opened.click_probed_for_dialog("published-copy-unpublish-0"),
+        Scene::RemoveCollaborator => opened.click_probed_for_dialog("collaborator-remove-1"),
+        Scene::DeleteSkill => opened.click_probed_for_dialog("delete-skill-tax-prep"),
+        Scene::NewRecoveryKey => {
+            let name = ensemblr_ui::probe::names()
+                .into_iter()
+                .find(|name| name.starts_with("new-recovery-key-"))
+                .unwrap_or_default();
+            opened.click_probed_for_dialog(&name);
+        }
+        _ => opened.click_for_dialog(x, y),
+    }
     opened.save(path);
 }
 
