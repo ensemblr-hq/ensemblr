@@ -257,6 +257,8 @@ const fn log_variable(product: Product) -> &'static str {
     product.channel.spec().environment.log
 }
 
+/// Connects the app in `cx` through `io` to its daemon in `places`, applies
+/// the `launch` settings, and opens the Main window on `activations`.
 fn start(
     io: &Io,
     places: &Places,
@@ -311,6 +313,7 @@ fn start(
         let ensemblr = cx.global_mut::<Ensemblr>();
         if ensemblr.main.is_some_and(|main| main.window_id() == closed) {
             ensemblr.main = None;
+            crate::state::agent::job_card::JobCard::clear(cx);
             quit::window_closed(cx);
         }
     })

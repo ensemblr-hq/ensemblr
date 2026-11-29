@@ -26,12 +26,7 @@ pub(crate) const CLOSE_GRACE: Duration = Duration::from_millis(160);
 /// room for it: a daemon that is old, busy or gone shows the card without.
 pub(crate) const PENDING_FOR: Duration = Duration::from_millis(2_000);
 
-/// How often the detail is asked for again while a card is open: the
-/// polling's pace, for whoever wires it (`state::agent::job_card`).
-#[expect(
-    dead_code,
-    reason = "the polling that fills the card's detail is wired once the daemon's `job_detail` op has merged"
-)]
+/// The minimum interval between detail requests for the open card.
 pub(crate) const POLL: Duration = Duration::from_millis(1_500);
 
 /// A job a card is about: what the daemon is asked about and which Machine
@@ -155,13 +150,6 @@ impl Hover {
 }
 
 /// How a job ended before: what the daemon's history says of its last run.
-#[cfg_attr(
-    not(any(test, feature = "ui-snapshots")),
-    expect(
-        dead_code,
-        reason = "the polling that fills the card's detail is wired once the daemon's `job_detail` op has merged"
-    )
-)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Outcome {
     /// It exited; `None` when a signal ended it.
@@ -219,6 +207,33 @@ pub(crate) struct Detail {
     pub(crate) usage: Option<Usage>,
 }
 
+impl From<ensemblr_client::JobDetail> for Detail {
+    /// Folds the daemon's answer into the fields the card displays.
+    fn from(detail: ensemblr_client::JobDetail) -> Self {
+        Self {
+            worktree: detail.worktree,
+            dir: detail.dir,
+            history: History {
+                runs: detail.history.runs,
+                typical_ms: detail.history.typical_ms,
+                last: detail.history.last.map(|run| PastRun {
+                    outcome: match run.outcome {
+                        ensemblr_client::PastOutcome::Exited { code } => Outcome::Exited(code),
+                        ensemblr_client::PastOutcome::Cancelled => Outcome::Cancelled,
+                    },
+                    duration_ms: run.duration_ms,
+                    ended_at: run.ended_at,
+                }),
+            },
+            usage: detail.usage.map(|usage| Usage {
+                cpu_percent: usage.cpu_percent,
+                rss_bytes: usage.rss_bytes,
+                processes: usage.processes,
+            }),
+        }
+    }
+}
+
 /// Where a card stands with its detail.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub(crate) enum Fetch {
@@ -226,13 +241,6 @@ pub(crate) enum Fetch {
     #[default]
     Pending,
     /// Here, as of the last answer.
-    #[cfg_attr(
-        not(any(test, feature = "ui-snapshots")),
-        expect(
-            dead_code,
-            reason = "the polling that fills the card's detail is wired once the daemon's `job_detail` op has merged"
-        )
-    )]
     Ready(Detail),
     /// Not coming: the card shows what the row knows, no more.
     Missing,
