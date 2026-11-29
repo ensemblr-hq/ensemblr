@@ -24,7 +24,7 @@ The user decided these on 2026-11-29, in a grilling session in Workspace `grill-
 5. macOS and Linux both ship in this phase: Ensemblr's AppImage, the AppImage updater for both apps, and the hand-off from 0.2's AppImage.
 6. The updater is our own shared crate, run by each daemon, not Sparkle or Velopack (ADR 0220).
 7. When both apps are installed, the first to see an update tells the other over the Bridge, and both install it together.
-8. Updates download in the background and install at Restart, or when the app next quits with no turn running. A turn in progress makes the app ask first. A switch in Settings turns automatic updates off.
+8. Updates download in the background and install at Restart. If the user quits instead, the update installs at the next daemon start, so the watchdog is always live (decided in the updater's council, 2026-11-30). A turn in progress makes the app ask first. A switch in Settings turns automatic updates off.
 9. No admin prompt. A copy the user can't replace gets a link to the DMG.
 10. Every artifact is checked with minisign; on macOS, Apple's designated-requirement check runs as well. The key lives in Infisical.
 11. The first launch after the hand-off opens the cutover review.
