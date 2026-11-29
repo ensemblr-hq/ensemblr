@@ -403,7 +403,7 @@ pub fn locked_value(value: impl Into<SharedString>, cx: &App) -> AnyElement {
 /// # Returns
 /// The row, its label column [`FACT_LABEL_WIDTH`] wide.
 pub fn fact(label: impl Into<SharedString>, value: impl IntoElement, cx: &App) -> AnyElement {
-    fact_in(FACT_LABEL_WIDTH, label, value, cx)
+    fact_row(FACT_LABEL_WIDTH, false, label.into(), value, cx)
 }
 
 /// [`fact`] with the label column `width` wide; the label keeps one line.
@@ -425,6 +425,28 @@ pub fn fact_in(
     value: impl IntoElement,
     cx: &App,
 ) -> AnyElement {
+    fact_row(width, true, label.into(), value, cx)
+}
+
+/// The row [`fact`] and [`fact_in`] draw.
+///
+/// # Arguments
+/// * `width` - The label column's width in pixels.
+/// * `one_line` - The label keeps one line, for a column measured to hold it;
+///   otherwise it wraps inside the column.
+/// * `label` - The fact's name.
+/// * `value` - What the fact is.
+/// * `cx` - The app, for the theme.
+///
+/// # Returns
+/// The row.
+fn fact_row(
+    width: f32,
+    one_line: bool,
+    label: SharedString,
+    value: impl IntoElement,
+    cx: &App,
+) -> AnyElement {
     h_flex()
         .flex_wrap()
         .items_start()
@@ -436,10 +458,10 @@ pub fn fact_in(
             div()
                 .w(px(width))
                 .flex_none()
-                .whitespace_nowrap()
+                .when(one_line, gpui::Styled::whitespace_nowrap)
                 .text_body()
                 .text_color(cx.theme().muted_foreground)
-                .child(label.into()),
+                .child(label),
         )
         .child(
             div()

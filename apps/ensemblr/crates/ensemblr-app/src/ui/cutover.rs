@@ -660,8 +660,9 @@ fn count_label_width(window: &Window) -> f32 {
     ) + LABEL_GAP
 }
 
-/// One row of counts behind its label, `width` wide; it wraps only in a narrow window. A
-/// label longer than its column keeps a gap before the counts.
+/// One row of counts behind its label, in a column `width` wide, so every
+/// row's counts start at one edge; it wraps only in a narrow window.
+/// `cells` are the counts and `cx` is the app. Returns the row.
 fn count_row(label: &'static str, width: f32, cells: Vec<AnyElement>, cx: &App) -> AnyElement {
     h_flex()
         .w_full()

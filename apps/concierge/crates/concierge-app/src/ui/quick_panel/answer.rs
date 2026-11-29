@@ -115,11 +115,11 @@ impl QuickPanel {
                 }),
             )
         });
-        let notice = answer.notice.clone().map(|notice| {
+        let notice = answer.notice.as_ref().map(|notice| {
             line(
                 NOTICE,
                 Entry::Notice(Notice {
-                    text: notice.into(),
+                    text: notice.text().into_owned().into(),
                     action: None,
                     ..Notice::default()
                 }),
