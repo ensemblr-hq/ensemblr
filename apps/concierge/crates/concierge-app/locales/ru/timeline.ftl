@@ -150,3 +150,5 @@ timeline-notice-folder-detached = Папка { $path } отключена.
 timeline-notice-archived = Заархивировано.
 # The history's line when the Task came back from the archive.
 timeline-notice-unarchived = Возвращено из архива.
+# The history's line when the user stopped a turn.
+timeline-notice-stopped = Остановлено.

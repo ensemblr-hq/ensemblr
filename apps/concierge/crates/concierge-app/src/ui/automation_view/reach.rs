@@ -8,6 +8,7 @@ use std::path::Path;
 
 use concierge_client::ProjectInfo;
 use concierge_core::{AccessLevel, FolderMode, Harness, ProjectId};
+use ensemblr_ui::labels;
 use ensemblr_ui::menu::{Menu, Row};
 use ensemblr_ui::nested::{self, Inner};
 use ensemblr_ui::parts::Dense as _;
@@ -28,6 +29,7 @@ use crate::model::automations::form::approval_note;
 use crate::model::defaults::APPROVAL_MODES;
 use crate::model::folder_mode::FolderModes;
 use crate::model::grants::{access_items, describe_level, grant_items};
+use crate::model::names;
 use crate::state::automation::AutomationModel;
 use crate::ui::access::{MENU_WIDTH, access_menu};
 use crate::ui::folder_mode::{READ_ONLY_GLYPH, attach_menu_button, mode_button, mode_menu};
@@ -133,7 +135,7 @@ impl AutomationView {
                         model.update(cx, |model, cx| model.edit(|d| d.set_grant(grant, on), cx));
                     });
                 dimmable_row(
-                    grant.to_string(),
+                    labels::grant(grant),
                     Some(item.note.into()),
                     switch.into_any_element(),
                     None,
@@ -281,7 +283,7 @@ impl AutomationView {
         Button::new("automation-access")
             .dense()
             .outline()
-            .label(current.to_string())
+            .label(labels::access_level(current))
             .dropdown_caret(true)
             .disabled(!editable)
             .dropdown_menu(move |menu, window, cx| {
@@ -307,7 +309,7 @@ impl AutomationView {
         let picks = APPROVAL_MODES
             .iter()
             .map(|(mode, detail)| Pick {
-                label: mode.to_string().into(),
+                label: names::approval_mode(*mode).into(),
                 detail: (*detail).into(),
                 checked: *mode == draft.approval_mode,
             })
@@ -315,7 +317,7 @@ impl AutomationView {
         let model = self.model.clone();
         picker_marked(
             "automation-approval",
-            draft.approval_mode.to_string(),
+            names::approval_mode(draft.approval_mode),
             !editable,
             is_warning(draft.approval_mode),
             picks,

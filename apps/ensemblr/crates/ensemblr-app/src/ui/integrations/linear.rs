@@ -3,6 +3,7 @@
 mod detail;
 mod pickers;
 pub(crate) mod settings;
+mod strip;
 
 use ensemblr_client::integrations::{LinearIssueDetail, LinearScope};
 use ensemblr_core::integrations::{TrackerIssue, TrackerKey};
@@ -35,6 +36,8 @@ use crate::model::linear::{AssigneeFilter, LinearModel, LinearSaved, LinkedIssue
 use crate::state::app::AppState;
 use crate::state::layout::Layout;
 use crate::strings::integrations::linear as words;
+
+use self::strip::FilterStrip;
 
 const TOOLBAR: f32 = 44.;
 const LIST_WIDTH: f32 = 318.;
@@ -72,6 +75,8 @@ pub(crate) struct LinearView {
     list_scroll: UniformListScrollHandle,
     /// The model's `reveal` this view last scrolled to.
     revealed: u64,
+    /// The toolbar's filters, which scroll sideways.
+    strip: FilterStrip,
     _app: Subscription,
 }
 
@@ -125,6 +130,7 @@ impl LinearView {
             list_scroll: UniformListScrollHandle::new(),
             // A jump made before this view opened still scrolls to its issue.
             revealed: 0,
+            strip: FilterStrip::new(cx),
             _app: subscription,
         }
     }
@@ -264,23 +270,13 @@ impl LinearView {
                     .font_weight(FontWeight::SEMIBOLD)
                     .child(words::ISSUES),
             )
-            .child(
-                h_flex()
-                    .id("linear-filters")
-                    .flex_1()
-                    .min_w_0()
-                    .overflow_x_scroll()
-                    .child(
-                        h_flex()
-                            .flex_none()
-                            .gap_2()
-                            .child(self.account_filter(model))
-                            .child(self.team_filter(model))
-                            .child(self.scope_filter(model))
-                            .child(self.state_filter(model))
-                            .child(self.assignee_filter(model)),
-                    ),
-            )
+            .child(self.strip.render([
+                self.account_filter(model).into_any_element(),
+                self.team_filter(model).into_any_element(),
+                self.scope_filter(model).into_any_element(),
+                self.state_filter(model).into_any_element(),
+                self.assignee_filter(model).into_any_element(),
+            ]))
             .child(
                 Button::new("linear-reset")
                     .ghost()
@@ -462,6 +458,7 @@ impl Render for LinearView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         let model = self.app.read(cx).linear().clone();
         self.reveal(&model);
+        self.strip.follow_focus(window, cx);
         let search = self.search_input(&model, window, cx);
         // Shown, the view takes the keyboard, so Cmd/Ctrl+F finds at once.
         if !self.shown && self.app.read(cx).view() == View::Linear {

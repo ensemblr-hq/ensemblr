@@ -143,3 +143,5 @@ timeline-notice-folder-detached = Detached the Folder { $path }.
 timeline-notice-archived = Archived.
 # The history's line when the Task came back from the archive.
 timeline-notice-unarchived = Brought back from the archive.
+# The history's line when the user stopped a turn.
+timeline-notice-stopped = Stopped.

@@ -443,10 +443,15 @@ impl TaskView {
         let before = mem::replace(&mut self.shown, shown);
         let shown = &self.shown;
         self.rows.update(cx, |rows, cx| {
-            if rebuilt || relabelled || rows.item_count() != before.len() {
+            if rebuilt || rows.item_count() != before.len() {
                 rows.reset(shown.len(), cx);
-            } else if let Some((replaced, count)) = changed(&before, shown) {
+                return;
+            }
+            if let Some((replaced, count)) = changed(&before, shown) {
                 rows.splice(replaced, count, cx);
+            }
+            if relabelled {
+                rows.remeasure(cx);
             }
         });
         self.remeasure_answer(cx);
@@ -483,8 +488,8 @@ impl TaskView {
     }
 
     /// Lays the rows out and draws them after a language change. It keeps
-    /// the previous layout key, so the changed language epoch is what
-    /// resets every row's measured height.
+    /// the previous layout key, so the changed language epoch is what makes
+    /// every row's height be measured again, in place.
     fn redraw_for_language(&mut self, cx: &mut Context<'_, Self>) {
         self.lay_out(cx);
         cx.notify();

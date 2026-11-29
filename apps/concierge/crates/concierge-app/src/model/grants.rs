@@ -115,7 +115,7 @@ pub(crate) fn grant_items(
 /// What a Grant below its floor says: the level it needs, "or higher" when
 /// there is a higher one.
 fn needs(floor: AccessLevel) -> String {
-    let level = floor.to_string();
+    let level = ensemblr_ui::labels::access_level(floor);
     if floor == AccessLevel::FullAccess {
         tr_with("access-grant-needs-top", &[("level", level.into())])
     } else {
@@ -246,14 +246,17 @@ pub(crate) fn grants_label(on: &[Grant]) -> String {
 fn names(grants: &[Grant]) -> String {
     match grants {
         [] => String::new(),
-        [one] => one.to_string(),
+        [one] => ensemblr_ui::labels::grant(*one).to_owned(),
         [rest @ .., last] => {
-            let rest: Vec<String> = rest.iter().map(ToString::to_string).collect();
+            let rest: Vec<&str> = rest
+                .iter()
+                .map(|grant| ensemblr_ui::labels::grant(*grant))
+                .collect();
             tr_with(
                 "access-list-and",
                 &[
                     ("rest", rest.join(", ").into()),
-                    ("last", last.to_string().into()),
+                    ("last", ensemblr_ui::labels::grant(*last).into()),
                 ],
             )
         }

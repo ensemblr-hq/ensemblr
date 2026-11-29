@@ -69,9 +69,8 @@ pub trait FollowsLanguage: Sized {
     /// catalogue lookup made inside it), never hold a string read earlier. The input returned
     /// is the one given, so it chains like `InputState::placeholder`.
     ///
-    /// The observer is not kept by the input: GPUI drops it at the first
-    /// language change after the input is released, so a closed picker
-    /// costs one idle closure until then.
+    /// The observer is dropped when the input is released, so a closed
+    /// picker leaves nothing behind.
     #[must_use]
     fn placeholder_following<T: Into<SharedString>>(
         self,
@@ -90,10 +89,10 @@ impl<M: InputModeKind> FollowsLanguage for InputBaseState<M> {
         text: impl Fn() -> T + 'static,
     ) -> Self {
         let state = self.placeholder(text());
-        cx.observe_global_in::<Epoch>(window, move |input, window, cx| {
+        let observer = cx.observe_global_in::<Epoch>(window, move |input, window, cx| {
             input.set_placeholder(text(), window, cx);
-        })
-        .detach();
+        });
+        cx.on_release(move |_, _| drop(observer)).detach();
         state
     }
 }

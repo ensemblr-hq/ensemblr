@@ -136,3 +136,5 @@ timeline-notice-folder-detached = 已分离文件夹 { $path }。
 timeline-notice-archived = 已归档。
 # The history's line when the Task came back from the archive.
 timeline-notice-unarchived = 已从归档中恢复。
+# The history's line when the user stopped a turn.
+timeline-notice-stopped = 已停止。

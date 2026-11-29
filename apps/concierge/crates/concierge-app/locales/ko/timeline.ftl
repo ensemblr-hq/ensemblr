@@ -136,3 +136,5 @@ timeline-notice-folder-detached = 폴더 { $path } 연결을 해제했어요.
 timeline-notice-archived = 보관했어요.
 # The history's line when the Task came back from the archive.
 timeline-notice-unarchived = 보관함에서 되돌렸어요.
+# The history's line when the user stopped a turn.
+timeline-notice-stopped = 중지했어요.

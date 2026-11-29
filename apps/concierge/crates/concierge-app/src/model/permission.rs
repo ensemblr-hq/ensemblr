@@ -6,6 +6,7 @@ use concierge_client::{PermissionPrompt, Resolution};
 use concierge_core::AskReason;
 use ensemblr_lang::Msg;
 
+use crate::model::names;
 use crate::words::{msg, tr, tr_with};
 
 /// The third answer on a permanent-delete prompt in Auto.
@@ -49,7 +50,7 @@ pub(crate) struct PromptWhy {
 impl PromptWhy {
     pub(crate) fn of(prompt: &PermissionPrompt) -> Self {
         Self {
-            sentence: prompt.why.to_string(),
+            sentence: names::ask_reason(prompt.why).to_owned(),
             trigger: prompt.trigger.as_deref().and_then(cut),
             allow_for_task: prompt.allow_for_task.clone(),
         }
@@ -81,24 +82,44 @@ const LABEL_SCOPE: usize = 16;
 /// A prompt that ended, as one line of the Task's history.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct PermissionLine {
-    /// The sentence naming the reason it asked.
-    pub(crate) sentence: String,
+    /// Why it asked.
+    why: AskReason,
     /// The part of the call it quoted.
     pub(crate) trigger: Option<String>,
-    /// How it ended: "Allowed", "Denied" and so on.
-    pub(crate) outcome: String,
-    /// How it ended, for its mark.
+    /// The program an "Allowed for the rest of this Task" covers.
+    deleter: Option<String>,
+    /// How it ended.
     pub(crate) resolution: Resolution,
 }
 
 impl PermissionLine {
+    /// The line for a prompt that asked because of `why`, quoting `trigger`
+    /// and naming `deleter` when its lasting allow covers a program, and
+    /// ended as `resolution`.
     pub(crate) fn new(
         why: AskReason,
         trigger: Option<&str>,
         deleter: Option<&str>,
         resolution: Resolution,
     ) -> Self {
-        let outcome = match (resolution, deleter) {
+        Self {
+            why,
+            trigger: trigger.and_then(cut),
+            deleter: deleter.map(str::to_owned),
+            resolution,
+        }
+    }
+
+    /// The sentence naming the reason it asked, in the language on screen
+    /// now.
+    pub(crate) fn sentence(&self) -> &'static str {
+        names::ask_reason(self.why)
+    }
+
+    /// How it ended, in the language on screen now: "Allowed", "Denied" and
+    /// so on.
+    pub(crate) fn outcome(&self) -> String {
+        match (self.resolution, self.deleter.as_deref()) {
             (Resolution::Allowed, _) => tr("access-outcome-allowed").to_owned(),
             (Resolution::AllowedForTask, Some(deleter)) => tr_with(
                 "access-outcome-allowed-for-task-named",
@@ -107,12 +128,6 @@ impl PermissionLine {
             (Resolution::AllowedForTask, None) => tr("access-outcome-allowed-for-task").to_owned(),
             (Resolution::Denied, _) => tr("access-outcome-denied").to_owned(),
             (Resolution::Withdrawn, _) => tr("access-outcome-withdrawn").to_owned(),
-        };
-        Self {
-            sentence: why.to_string(),
-            trigger: trigger.and_then(cut),
-            outcome,
-            resolution,
         }
     }
 }
@@ -261,19 +276,19 @@ mod tests {
                 resolution,
             )
         };
-        assert_eq!(line(Resolution::Allowed, None).outcome, "Allowed");
-        assert_eq!(line(Resolution::Denied, None).outcome, "Denied");
-        assert_eq!(line(Resolution::Withdrawn, None).outcome, "Withdrawn");
+        assert_eq!(line(Resolution::Allowed, None).outcome(), "Allowed");
+        assert_eq!(line(Resolution::Denied, None).outcome(), "Denied");
+        assert_eq!(line(Resolution::Withdrawn, None).outcome(), "Withdrawn");
         assert_eq!(
-            line(Resolution::AllowedForTask, Some("rm")).outcome,
+            line(Resolution::AllowedForTask, Some("rm")).outcome(),
             "Allowed \"rm\" for the rest of this Task"
         );
         assert_eq!(
-            line(Resolution::AllowedForTask, None).outcome,
+            line(Resolution::AllowedForTask, None).outcome(),
             "Allowed for the rest of this Task"
         );
         let allowed = line(Resolution::Allowed, None);
-        assert_eq!(allowed.sentence, "This permanently deletes files.");
+        assert_eq!(allowed.sentence(), "This permanently deletes files.");
         assert_eq!(allowed.trigger.as_deref(), Some("rm -rf old"));
     }
 }

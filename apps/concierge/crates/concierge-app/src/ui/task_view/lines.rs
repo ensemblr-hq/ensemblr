@@ -124,7 +124,7 @@ fn item_line(
                     || !model.timeline().user_wrote_after(item)
             });
             Entry::Notice(Notice {
-                text: text.into(),
+                text: text.text().into_owned().into(),
                 action: remedy.as_ref().map(|remedy| remedy_label(remedy).into()),
                 ..Notice::default()
             })
@@ -225,11 +225,10 @@ fn resolved(line: &PermissionLine) -> Approval {
     Approval::Resolved {
         outcome,
         word: word.into(),
-        sentence: line.sentence.clone().into(),
+        sentence: line.sentence().into(),
         trigger: line.trigger.clone().map(Into::into),
         sentence_after: None,
-        lasting: (line.resolution == Resolution::AllowedForTask)
-            .then(|| line.outcome.clone().into()),
+        lasting: (line.resolution == Resolution::AllowedForTask).then(|| line.outcome().into()),
     }
 }
 

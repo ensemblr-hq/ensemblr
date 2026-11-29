@@ -142,3 +142,5 @@ timeline-notice-folder-detached = Cartella { $path } scollegata.
 timeline-notice-archived = Archiviata.
 # The history's line when the Task came back from the archive.
 timeline-notice-unarchived = Ripristinata dall'archivio.
+# The history's line when the user stopped a turn.
+timeline-notice-stopped = Interrotto.

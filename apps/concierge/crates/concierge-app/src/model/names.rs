@@ -2,7 +2,7 @@
 //! `Display` is English, for logs and the wire; every label a view draws for
 //! one comes from here (ADR 0212).
 
-use concierge_core::{ApprovalMode, ConnectorKind};
+use concierge_core::{ApprovalMode, AskReason, ConnectorKind};
 
 use crate::words::tr;
 
@@ -36,9 +36,25 @@ pub(crate) fn connector_kind(kind: ConnectorKind) -> &'static str {
     }
 }
 
+/// The sentence a prompt opens with to say why it asks.
+///
+/// # Arguments
+/// * `why` - The reason to word.
+///
+/// # Returns
+/// The sentence, in the language on screen.
+pub(crate) fn ask_reason(why: AskReason) -> &'static str {
+    match why {
+        AskReason::ApprovalMode => tr("access-ask-reason-approval-mode"),
+        AskReason::PermanentDelete => tr("access-ask-reason-permanent-delete"),
+        AskReason::OutsideAccessLevel => tr("access-ask-reason-outside-access-level"),
+        AskReason::ConnectorAsksFirst => tr("access-ask-reason-connector-asks-first"),
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use concierge_core::{ApprovalMode, ConnectorKind};
+    use concierge_core::{ApprovalMode, AskReason, ConnectorKind};
 
     #[test]
     fn english_names_match_the_display_of_each_type() {
@@ -55,6 +71,14 @@ mod tests {
             ConnectorKind::ProgramOnThisComputer,
         ] {
             assert_eq!(super::connector_kind(kind), kind.to_string());
+        }
+        for why in [
+            AskReason::ApprovalMode,
+            AskReason::PermanentDelete,
+            AskReason::OutsideAccessLevel,
+            AskReason::ConnectorAsksFirst,
+        ] {
+            assert_eq!(super::ask_reason(why), why.to_string());
         }
     }
 }

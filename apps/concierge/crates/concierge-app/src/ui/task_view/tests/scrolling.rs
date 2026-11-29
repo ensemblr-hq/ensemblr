@@ -134,7 +134,7 @@ fn at_the_end_new_rows_keep_the_history_there_and_scrolled_up_they_dont(cx: &mut
 }
 
 #[gpui::test]
-fn a_language_change_lays_the_settled_rows_out_again(cx: &mut TestAppContext) {
+fn a_language_change_lays_the_rows_out_again_where_the_user_was(cx: &mut TestAppContext) {
     let (view, _model, cx, _kept) = working(cx);
     for _ in 0..10 {
         wheel(120., cx);
@@ -145,7 +145,7 @@ fn a_language_change_lays_the_settled_rows_out_again(cx: &mut TestAppContext) {
     draw(cx);
 
     assert!(
-        !jump_shown(&view, cx),
-        "every row was measured again, which reset the list"
+        jump_shown(&view, cx),
+        "the rows were measured again without taking the history to its end"
     );
 }

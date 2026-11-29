@@ -124,9 +124,8 @@ impl RightPanel {
         }
         let state = self.review.read(cx);
         let chip = match source {
-            DiffSource::AllChanges => None,
+            DiffSource::AllChanges | DiffSource::Commit { .. } => None,
             DiffSource::Uncommitted => Some(words::UNCOMMITTED_SHORT.get()),
-            DiffSource::Commit { .. } => Some("0000000"),
         };
         let children = state
             .shown()

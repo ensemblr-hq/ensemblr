@@ -147,3 +147,12 @@ access-mode-auto = Авто
 
 # An Approval mode's name: Never ask. Keep it short.
 access-mode-never-ask = Не спрашивать
+
+# Why a permission prompt asks: the Task's Approval mode is Ask, so every write, shell command and outbound action needs the user's answer. Shown on the prompt and its line in the history.
+access-ask-reason-approval-mode = Режим подтверждения «Спрашивать» запрашивает ваше подтверждение перед каждой записью, командой оболочки и исходящим действием.
+# Why a permission prompt asks: the action deletes files for good.
+access-ask-reason-permanent-delete = Это навсегда удалит файлы.
+# Why a permission prompt asks: the action goes outside the Task's Access level.
+access-ask-reason-outside-access-level = Это выходит за рамки уровня доступа задачи.
+# Why a permission prompt asks: the Connector the call uses is set to Ask first.
+access-ask-reason-connector-asks-first = Этот коннектор настроен на «Спрашивать».

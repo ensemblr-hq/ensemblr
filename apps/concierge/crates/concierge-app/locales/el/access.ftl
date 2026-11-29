@@ -147,3 +147,12 @@ access-mode-auto = Αυτόματα
 
 # An Approval mode's name: Never ask. Keep it short.
 access-mode-never-ask = Χωρίς ερώτηση
+
+# Why a permission prompt asks: the Task's Approval mode is Ask, so every write, shell command and outbound action needs the user's answer. Shown on the prompt and its line in the history.
+access-ask-reason-approval-mode = Η λειτουργία έγκρισης «Ερώτηση» ζητά τη συγκατάθεσή σας πριν από κάθε εγγραφή, εντολή κελύφους και εξερχόμενη ενέργεια.
+# Why a permission prompt asks: the action deletes files for good.
+access-ask-reason-permanent-delete = Αυτό διαγράφει μόνιμα αρχεία.
+# Why a permission prompt asks: the action goes outside the Task's Access level.
+access-ask-reason-outside-access-level = Αυτό ξεπερνά το επίπεδο πρόσβασης της εργασίας.
+# Why a permission prompt asks: the Connector the call uses is set to Ask first.
+access-ask-reason-connector-asks-first = Αυτός ο Connector έχει οριστεί σε «Ερώτηση πρώτα».

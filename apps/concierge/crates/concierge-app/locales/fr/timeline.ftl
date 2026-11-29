@@ -143,3 +143,5 @@ timeline-notice-folder-detached = Dossier { $path } détaché.
 timeline-notice-archived = Archivée.
 # The history's line when the Task came back from the archive.
 timeline-notice-unarchived = Sortie des archives.
+# The history's line when the user stopped a turn.
+timeline-notice-stopped = Arrêté.

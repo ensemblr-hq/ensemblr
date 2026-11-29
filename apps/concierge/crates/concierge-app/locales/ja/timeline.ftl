@@ -141,3 +141,5 @@ timeline-notice-folder-detached = フォルダ { $path } を外しました。
 timeline-notice-archived = アーカイブしました。
 # The history's line when the Task came back from the archive.
 timeline-notice-unarchived = アーカイブから戻しました。
+# The history's line when the user stopped a turn.
+timeline-notice-stopped = 停止しました。

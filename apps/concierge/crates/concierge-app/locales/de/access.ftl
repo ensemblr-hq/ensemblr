@@ -151,3 +151,12 @@ access-mode-auto = Auto
 
 # An Approval mode's name: Never ask. Keep it short.
 access-mode-never-ask = Nie fragen
+
+# Why a permission prompt asks: the Task's Approval mode is Ask, so every write, shell command and outbound action needs the user's answer. Shown on the prompt and its line in the history.
+access-ask-reason-approval-mode = Der Freigabemodus ‚Fragen‘ holt vor jedem Schreibvorgang, Shell-Befehl und jeder ausgehenden Aktion Ihre Zustimmung ein.
+# Why a permission prompt asks: the action deletes files for good.
+access-ask-reason-permanent-delete = Dabei werden Dateien endgültig gelöscht.
+# Why a permission prompt asks: the action goes outside the Task's Access level.
+access-ask-reason-outside-access-level = Das geht über die Zugriffsstufe der Aufgabe hinaus.
+# Why a permission prompt asks: the Connector the call uses is set to Ask first.
+access-ask-reason-connector-asks-first = Dieser Connector steht auf „Erst fragen“.

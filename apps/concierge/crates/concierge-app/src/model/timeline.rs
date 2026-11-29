@@ -17,6 +17,7 @@
 mod calls;
 mod ends;
 mod files;
+mod notice;
 mod pending;
 
 use std::collections::{HashMap, HashSet};
@@ -29,13 +30,11 @@ use concierge_client::{
     turn_failed_notice,
 };
 use concierge_core::{Harness, OutputChange};
-use ensemblr_ui::labels;
 
-use crate::model::grants::grants_changed_notice;
-use crate::model::harness::default_name;
-use crate::model::names;
 use crate::model::permission::PermissionLine;
-use crate::words::{tr, tr_with};
+
+use self::notice::Change;
+pub(crate) use self::notice::NoticeText;
 
 /// One row of the Task view.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -72,8 +71,8 @@ pub(crate) enum Item {
     },
     /// Something that happened to the Task itself, in a sentence.
     Notice {
-        /// The sentence.
-        text: String,
+        /// The sentence, or the fact it states.
+        text: NoticeText,
         /// Where the user can deal with it, such as Settings' Network
         /// section for MCP servers that couldn't reach their hosts.
         remedy: Option<NoticeRemedy>,
@@ -486,7 +485,7 @@ impl Timeline {
             TurnOutcome::Completed => {}
             TurnOutcome::Interrupted => {
                 self.ends.insert(turn, TurnEnd::Interrupted);
-                self.notice("Stopped.".to_owned(), at);
+                self.push_notice(NoticeText::Stopped, None, at);
             }
             TurnOutcome::Failed { message } => {
                 // The daemon records the notice just before; one
@@ -494,7 +493,7 @@ impl Timeline {
                 let text = turn_failed_notice(&message);
                 let recorded = matches!(
                     self.items.last(),
-                    Some(Item::Notice { text: said, .. }) if *said == text
+                    Some(Item::Notice { text: NoticeText::Said(said), .. }) if *said == text
                 );
                 let notice = Some(self.items.len() - usize::from(recorded));
                 if !recorded {
@@ -600,7 +599,9 @@ impl Timeline {
             EntryKind::CommandOutput { command, text } => {
                 self.push(Item::CommandOutput { command, text }, at);
             }
-            EntryKind::Notice { text, remedy } => self.push(Item::Notice { text, remedy }, at),
+            EntryKind::Notice { text, remedy } => {
+                self.push_notice(NoticeText::Said(text), remedy, at);
+            }
             EntryKind::Questions {
                 call,
                 questions,
@@ -630,8 +631,8 @@ impl Timeline {
         {
             let line = PermissionLine::new(why, trigger.as_deref(), deleter.as_deref(), resolution);
             self.push(Item::Permission(line), at);
-        } else if let Some(text) = notice_text(kind, self.harness) {
-            self.notice(text, at);
+        } else if let Some(change) = Change::of(kind, self.harness) {
+            self.push_notice(NoticeText::Changed(change), None, at);
         }
     }
 
@@ -728,7 +729,12 @@ impl Timeline {
 
     /// Says `text` in the history, as of `at`.
     fn notice(&mut self, text: String, at: u64) {
-        self.push(Item::Notice { text, remedy: None }, at);
+        self.push_notice(NoticeText::Said(text), None, at);
+    }
+
+    /// Adds a notice saying `text`, as of `at`, with the link `remedy`.
+    fn push_notice(&mut self, text: NoticeText, remedy: Option<NoticeRemedy>, at: u64) {
+        self.push(Item::Notice { text, remedy }, at);
     }
 
     fn push(&mut self, item: Item, at: u64) {
@@ -749,89 +755,6 @@ impl Timeline {
     fn last_stamp(&self) -> u64 {
         self.stamps.last().copied().unwrap_or_default()
     }
-}
-
-/// The line the history shows for a change to the Task, such as its model
-/// or Access level; `None` for an entry that isn't one, or shows nothing.
-fn notice_text(kind: EntryKind, harness: Harness) -> Option<String> {
-    let text = match kind {
-        EntryKind::ApprovalModeChanged { approval_mode } => tr_with(
-            "timeline-notice-approval-mode",
-            &[("mode", names::approval_mode(approval_mode).into())],
-        ),
-        EntryKind::ModelChanged { model } => tr_with(
-            "timeline-notice-model",
-            &[(
-                "model",
-                model.unwrap_or_else(|| default_name(harness)).into(),
-            )],
-        ),
-        EntryKind::ThinkingLevelChanged { level } => tr_with(
-            "timeline-notice-thinking-level",
-            &[(
-                "level",
-                level
-                    .map_or_else(
-                        || default_name(harness),
-                        |level| labels::thinking_level(level).to_owned(),
-                    )
-                    .into(),
-            )],
-        ),
-        EntryKind::AccessChanged { access, .. } => tr_with(
-            "timeline-notice-access-level",
-            &[("access", labels::access_level(access).into())],
-        ),
-        EntryKind::GrantsChanged {
-            switched_on,
-            switched_off,
-        } => grants_changed_notice(&switched_on, &switched_off),
-        EntryKind::FolderAttached {
-            path,
-            read_only: true,
-        } => tr_with(
-            "timeline-notice-folder-attached-read-only",
-            &[("path", path.display().to_string().into())],
-        ),
-        EntryKind::FolderAttached {
-            path,
-            read_only: false,
-        } => tr_with(
-            "timeline-notice-folder-attached",
-            &[("path", path.display().to_string().into())],
-        ),
-        EntryKind::FolderModeChanged {
-            path,
-            read_only: true,
-        } => tr_with(
-            "timeline-notice-folder-made-read-only",
-            &[("path", path.display().to_string().into())],
-        ),
-        EntryKind::FolderModeChanged {
-            path,
-            read_only: false,
-        } => tr_with(
-            "timeline-notice-folder-made-read-write",
-            &[("path", path.display().to_string().into())],
-        ),
-        EntryKind::FolderDetached { path } => tr_with(
-            "timeline-notice-folder-detached",
-            &[("path", path.display().to_string().into())],
-        ),
-        EntryKind::Archived => tr("timeline-notice-archived").to_owned(),
-        EntryKind::Unarchived => tr("timeline-notice-unarchived").to_owned(),
-        EntryKind::Created
-        | EntryKind::Renamed { .. }
-        | EntryKind::Message { .. }
-        | EntryKind::ToolCall { .. }
-        | EntryKind::ToolResult { .. }
-        | EntryKind::Output { .. }
-        | EntryKind::CommandOutput { .. }
-        | EntryKind::Notice { .. }
-        | EntryKind::PermissionAsked { .. }
-        | EntryKind::Questions { .. } => return None,
-    };
-    Some(text)
 }
 
 /// The Machine that runs a turn in a Task with `status`, when it isn't this

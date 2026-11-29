@@ -250,16 +250,14 @@ impl FilesTab {
                     .child(entry.path.file_name().to_owned()),
             )
             .when(entry.large && !open, |row| {
-                row.child(
+                row.tip(words::LARGE).child(
                     div()
-                        .id(SharedString::from(format!("file-large-{}", entry.path)))
                         .flex_1()
                         .min_w_0()
                         .truncate()
                         .text_right()
                         .text_small()
                         .text_color(muted)
-                        .tip(words::LARGE)
                         .child(words::LARGE),
                 )
             })

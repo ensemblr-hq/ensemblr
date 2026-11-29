@@ -20,6 +20,7 @@ use crate::model::connectors::{
 };
 use crate::model::diagnostics::status::Tone;
 use crate::model::grants::HELD_BACK;
+use crate::model::names;
 use crate::state::connectors::ConnectorsModel;
 use crate::ui::settings::parts::{alert, group, note, rules};
 use crate::words::{msg, tr, tr_with};
@@ -162,7 +163,7 @@ impl ConnectorList {
         let row = ConnectorRow::of(info);
         // The kind is the icon's, named in its tooltip; the line under the
         // title is for a Connector that needs the user.
-        let kind = SharedString::from(row.kind.to_string());
+        let kind = SharedString::from(names::connector_kind(row.kind));
         let id = SharedString::from(format!("{}-connector-{}", self.place.key(), info.name));
         let control = setting_picker(&self.model, report, info, id.clone(), locked);
         let status = (row.status.tone != Tone::Good).then(|| {

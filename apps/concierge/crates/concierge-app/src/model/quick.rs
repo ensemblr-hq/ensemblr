@@ -95,7 +95,7 @@ impl Answer {
                 }
                 | Item::CommandOutput { text, .. } => parts.push(text),
                 Item::Tool(_) => answer.tools += 1,
-                Item::Notice { text, .. } => answer.notice = Some(text.clone()),
+                Item::Notice { text, .. } => answer.notice = Some(text.text().into_owned()),
                 Item::Message { .. }
                 | Item::Output { .. }
                 | Item::Questions(_)

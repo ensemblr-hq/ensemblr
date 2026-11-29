@@ -149,3 +149,12 @@ access-mode-auto = 自動
 
 # An Approval mode's name: Never ask. Keep it short.
 access-mode-never-ask = 一律不詢問
+
+# Why a permission prompt asks: the Task's Approval mode is Ask, so every write, shell command and outbound action needs the user's answer. Shown on the prompt and its line in the history.
+access-ask-reason-approval-mode = 核准模式「詢問」會在每次寫入、執行 shell 指令和對外操作前先徵求你的同意。
+# Why a permission prompt asks: the action deletes files for good.
+access-ask-reason-permanent-delete = 這會永久刪除檔案。
+# Why a permission prompt asks: the action goes outside the Task's Access level.
+access-ask-reason-outside-access-level = 這超出了任務的存取層級範圍。
+# Why a permission prompt asks: the Connector the call uses is set to Ask first.
+access-ask-reason-connector-asks-first = 此連接器設為「先詢問」。

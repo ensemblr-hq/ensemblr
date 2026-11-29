@@ -140,3 +140,5 @@ timeline-notice-folder-detached = Αποσυνδέθηκε ο φάκελος { $
 timeline-notice-archived = Αρχειοθετήθηκε.
 # The history's line when the Task came back from the archive.
 timeline-notice-unarchived = Επαναφέρθηκε από το αρχείο.
+# The history's line when the user stopped a turn.
+timeline-notice-stopped = Διακόπηκε.
