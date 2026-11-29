@@ -10,8 +10,6 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "action", rename_all = "snake_case")]
 pub enum CutoverRequest {
-    /// Read the legacy installation and return a plan without writing.
-    DryRun,
     /// First-launch review. An absent confirmation asks the user to choose.
     Review {
         /// Root explicitly confirmed by the user.
@@ -28,12 +26,10 @@ pub enum CutoverRequest {
     Decline,
     /// Claim the available offer for the current local connection.
     Claim,
-    /// Confirm this connection opened the review.
-    Acknowledge,
-    /// Rescan, require the same fingerprint, then apply.
-    Apply {
-        /// The fingerprint returned by `DryRun`.
-        fingerprint: CutoverFingerprint,
+    /// Confirm the desktop opened the review for its claim.
+    Acknowledge {
+        /// The token issued with the claim, also valid on a replacement connection.
+        token: String,
     },
 }
 
@@ -48,8 +44,8 @@ pub enum CutoverResponse {
     },
     /// The caller's claim, if the daemon still has an offer.
     Offer {
-        /// Evidence associated with the claim.
-        offer: Option<CutoverOffer>,
+        /// Evidence and token associated with the claim.
+        claim: Option<CutoverClaim>,
     },
     /// The canonical dry-run plan.
     Plan {
@@ -67,6 +63,15 @@ pub enum CutoverResponse {
         /// Harness Sessions newly adopted by this request.
         adopted_sessions: u32,
     },
+}
+
+/// An automatic review claim held by a local desktop.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CutoverClaim {
+    /// The evidence and root associated with the offer.
+    pub offer: CutoverOffer,
+    /// An opaque acknowledgement token. A new claim supersedes this token.
+    pub token: String,
 }
 
 /// A claimed offer and any problem inspecting the Electron installation.
@@ -162,6 +167,9 @@ pub enum CutoverFailure {
     /// The legacy application or daemon is still running.
     #[error("the legacy Ensemblr process is running")]
     LegacyRunning,
+    /// No current offer matches the acknowledgement token.
+    #[error("the cutover review claim is no longer valid")]
+    ClaimRefused,
     /// The source changed after the user reviewed the dry run.
     #[error("the cutover plan changed after review")]
     StalePlan {

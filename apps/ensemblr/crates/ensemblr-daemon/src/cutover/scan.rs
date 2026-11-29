@@ -2,8 +2,8 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsString;
-use std::fs::{self, File};
-use std::io::{self, Read as _};
+use std::fs;
+use std::io;
 use std::os::unix::ffi::OsStringExt as _;
 use std::os::unix::process::CommandExt as _;
 use std::path::{Path, PathBuf};
@@ -17,6 +17,7 @@ use ensemblr_core::cutover::{
     CutoverPlan, CutoverProject, CutoverSession, CutoverSkip, CutoverSkipReason, CutoverVerdict,
     CutoverWorkspace, NotMigratedKind,
 };
+use ensemblr_core::root::ManagedDir;
 use ensemblr_core::{HarnessId, ProjectId};
 use ensemblr_harness::{DiscoveryBudget, DiscoveryError, DiscoveryLimits, DiscoveryOverflow};
 use ensemblr_protocol::{CutoverFailure, CutoverResource, CutoverScanProblem, Failure};
@@ -159,21 +160,20 @@ pub(super) fn plan(shared: &Shared, root: &Path) -> Result<(CutoverPlan, Transfe
         })
 }
 
-/// Resolves this daemon's selected Root and reads its legacy config under
-/// the Settings writer's lock so a retried patch cannot affect a review.
+/// Resolves the confirmed root and reads the legacy config under the caller's Settings lock.
 fn scan_basis(shared: &Shared, root: &Path) -> Result<ScanBasis, Failure> {
     let config = &shared.config;
     let source_root = container(root, None)?;
     let source_config = evidence::config_dir(config);
     let repos = optional_container(&source_root.join("repos"), Some(&source_root))?;
     let worktree_root = optional_container(&source_root.join("workspaces"), Some(&source_root))?;
+    for dir in [ManagedDir::Worktrees, ManagedDir::ArchivedContexts] {
+        optional_container(&source_root.join(dir.name()), Some(&source_root))?;
+    }
+    crate::root::validate(&source_root, &config.isolation)?;
     let places = cutover_places(config, &source_root, &source_config)?;
-    let (config_bytes, transfer) = {
-        let _writing = shared.settings.config.writing.blocking_lock();
-        let bytes = evidence::config_bytes(config)?;
-        let transfer = Transfer::plan(config, &bytes)?;
-        (bytes, transfer)
-    };
+    let config_bytes = evidence::config_bytes(config)?;
+    let transfer = Transfer::plan(config, &config_bytes)?;
     Ok(ScanBasis {
         repos,
         worktree_root,
@@ -183,71 +183,29 @@ fn scan_basis(shared: &Shared, root: &Path) -> Result<ScanBasis, Failure> {
     })
 }
 
-/// Reads bounded bytes from a regular config file at `config_file`.
-/// A missing file returns `None`. Symlinks and other types are refused.
+/// Reads bounded bytes from the regular file reached by `config_file`.
+/// Opening a pipe never blocks. A missing file returns `None`.
 pub(super) fn legacy_config(config_file: &Path) -> Result<Option<Vec<u8>>, Failure> {
-    if !validate_config_metadata(config_file)? {
-        return Ok(None);
-    }
-    read_config(config_file, open_config(config_file)?).map(Some)
-}
-
-/// Whether `config_file` exists, refusing unsafe types and oversized files.
-fn validate_config_metadata(config_file: &Path) -> Result<bool, Failure> {
-    let config_metadata = match fs::symlink_metadata(config_file) {
-        Ok(metadata) => metadata,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(false),
-        Err(error) => {
-            return Err(scan_error(
-                CutoverScanProblem::ConfigRead,
-                config_file,
-                &error,
-            ));
+    match crate::files::read_small(config_file, CONFIG_BYTES_MAX) {
+        Ok(Some(bytes)) => Ok(Some(bytes)),
+        Ok(None) => Err(unsafe_source(CutoverPathProblem::NotDirectory)),
+        Err(error)
+            if error.kind() == io::ErrorKind::NotFound
+                && config_file.symlink_metadata().is_err_and(|metadata_error| {
+                    metadata_error.kind() == io::ErrorKind::NotFound
+                }) =>
+        {
+            Ok(None)
         }
-    };
-    if !config_metadata.file_type().is_file() {
-        return Err(unsafe_source(if config_metadata.file_type().is_symlink() {
-            CutoverPathProblem::Symlink
-        } else {
-            CutoverPathProblem::NotDirectory
-        }));
+        Err(error) if error.kind() == io::ErrorKind::FileTooLarge => {
+            Err(resource_limit(CutoverResource::ConfigBytes))
+        }
+        Err(error) => Err(scan_error(
+            CutoverScanProblem::ConfigRead,
+            config_file,
+            &error,
+        )),
     }
-    if config_metadata.len() > CONFIG_BYTES_MAX {
-        return Err(resource_limit(CutoverResource::ConfigBytes));
-    }
-    Ok(true)
-}
-
-fn open_config(config_file: &Path) -> Result<File, Failure> {
-    let descriptor = rustix::fs::open(
-        config_file,
-        rustix::fs::OFlags::RDONLY
-            | rustix::fs::OFlags::CLOEXEC
-            | rustix::fs::OFlags::NONBLOCK
-            | rustix::fs::OFlags::NOFOLLOW,
-        rustix::fs::Mode::empty(),
-    )
-    .map_err(|error| scan_error(CutoverScanProblem::ConfigRead, config_file, &error))?;
-    let config_handle = File::from(descriptor);
-    if !config_handle
-        .metadata()
-        .is_ok_and(|metadata| metadata.is_file())
-    {
-        return Err(unsafe_source(CutoverPathProblem::NotDirectory));
-    }
-    Ok(config_handle)
-}
-
-fn read_config(config_file: &Path, config_handle: File) -> Result<Vec<u8>, Failure> {
-    let mut config_reader = config_handle.take(CONFIG_BYTES_MAX.saturating_add(1));
-    let mut config_bytes = Vec::new();
-    config_reader
-        .read_to_end(&mut config_bytes)
-        .map_err(|error| scan_error(CutoverScanProblem::ConfigRead, config_file, &error))?;
-    if u64::try_from(config_bytes.len()).map_or(true, |size| size > CONFIG_BYTES_MAX) {
-        return Err(resource_limit(CutoverResource::ConfigBytes));
-    }
-    Ok(config_bytes)
 }
 
 /// Describes the legacy root and config, and the daemon places that receive the result.

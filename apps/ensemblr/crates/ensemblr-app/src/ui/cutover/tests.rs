@@ -14,7 +14,7 @@ fn the_footer_and_its_actions_stay_inside_the_overlay(cx: &mut TestAppContext) {
     cx.update(|cx| theme::init_with(Look::Ensemblr, cx));
     let app = cx.new(|_| AppState::offline());
     let mut model = CutoverModel::default();
-    model.begin_scan();
+    model.begin_scan("/home/p/Ensemblr".into());
     app.update(cx, |app, cx| app.set_cutover_fixture(model, cx));
     let chrome = Chrome::Linux {
         controls: WindowControls {
@@ -52,7 +52,7 @@ fn dismiss_esc_closes_the_cutover_review(cx: &mut TestAppContext) {
     });
     let app = cx.new(|_| AppState::offline());
     let mut model = CutoverModel::default();
-    model.begin_scan();
+    model.begin_scan("/home/p/Ensemblr".into());
     app.update(cx, |app, cx| {
         app.set_cutover_fixture(model, cx);
         if app.view() != crate::model::View::Cutover {
@@ -105,7 +105,7 @@ fn opened(model: CutoverModel, cx: &mut TestAppContext) -> &mut gpui::VisualTest
 #[gpui::test]
 fn close_stays_while_there_is_something_to_run(cx: &mut TestAppContext) {
     let mut scanning = CutoverModel::default();
-    scanning.begin_scan();
+    scanning.begin_scan("/home/p/Ensemblr".into());
     let cx = opened(scanning, cx);
     assert!(cx.debug_bounds("cutover-close").is_some());
 }
@@ -134,7 +134,7 @@ fn reviewed_nothing() -> CutoverModel {
     })
     .unwrap();
     let mut model = CutoverModel::default();
-    let request = model.begin_scan();
+    let request = model.begin_scan("/home/p/Ensemblr".into());
     assert!(model.finish_scan(request, Ok(plan)));
     model
 }
@@ -164,7 +164,7 @@ fn reopening_while_an_apply_runs_keeps_that_apply(cx: &mut TestAppContext) {
 fn a_failed_apply_offers_check_again_beside_its_plan(cx: &mut TestAppContext) {
     use crate::model::cutover::CutoverProblem;
     let mut model = reviewed_nothing();
-    let (request, _) = model.begin_apply().unwrap();
+    let (request, _, _) = model.begin_apply().unwrap();
     let stale = CutoverProblem::Message("The plan changed.".to_owned());
     assert!(model.finish_apply(request, Err(stale)));
     assert!(model.plan().is_some());

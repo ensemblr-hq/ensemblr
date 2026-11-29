@@ -184,10 +184,10 @@ pub(crate) async fn serve<R, W>(
             (reader, frame) = &mut read, if requests.len() < MAX_IN_FLIGHT => {
                 match frame {
                     Ok(Some(ClientFrame { id, request: Request::Cutover(
-                        action @ (ensemblr_protocol::CutoverRequest::Claim | ensemblr_protocol::CutoverRequest::Acknowledge)
+                        action @ (ensemblr_protocol::CutoverRequest::Claim | ensemblr_protocol::CutoverRequest::Acknowledge { .. })
                     ) })) => {
                         let answer = if peer == Peer::Local {
-                            Ok(crate::cutover::claim(&shared, connection, action == ensemblr_protocol::CutoverRequest::Acknowledge))
+                            crate::cutover::claim(&shared, connection, action)
                         } else {
                             Err(Failure::Unsupported)
                         };
@@ -579,7 +579,7 @@ fn status(shared: &Shared) -> DaemonStatus {
         product: shared.config.product,
         version: env!("CARGO_PKG_VERSION").to_owned(),
         pid: std::process::id(),
-        places: shared.config.places.clone(),
+        places: crate::root::places(shared),
         environment: facts.environment,
         machine: facts.machine,
         home: facts.home,

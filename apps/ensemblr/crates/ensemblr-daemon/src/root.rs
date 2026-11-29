@@ -159,9 +159,7 @@ pub(crate) async fn set(shared: &Arc<Shared>, path: PathBuf) -> Result<Response,
 /// Judges `path`, makes its managed folders, and counts the clones in its
 /// `repos/` that aren't one of `known`.
 fn prepare(path: &Path, known: &[PathBuf], isolation: &Isolation) -> Result<u32, Failure> {
-    if let RootVerdict::Refused { problem } = disk_verdict(path, isolation) {
-        return Err(Failure::Settings(SettingsFailure::RootRefused { problem }));
-    }
+    validate(path, isolation)?;
     for dir in ManagedDir::ALL {
         let folder = path.join(dir.name());
         fs::create_dir_all(&folder).map_err(|error| {
@@ -185,6 +183,14 @@ fn prepare(path: &Path, known: &[PathBuf], isolation: &Isolation) -> Result<u32,
         })
         .count();
     Ok(u32::try_from(clones).unwrap_or(u32::MAX))
+}
+
+/// Refuses a proposed root that fails Settings' disk checks in `isolation`.
+pub(crate) fn validate(path: &Path, isolation: &Isolation) -> Result<(), Failure> {
+    if let RootVerdict::Refused { problem } = disk_verdict(path, isolation) {
+        return Err(Failure::Settings(SettingsFailure::RootRefused { problem }));
+    }
+    Ok(())
 }
 
 /// Judges a proposed absolute root against `isolation` before reading it,

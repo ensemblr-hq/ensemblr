@@ -9,8 +9,10 @@ mod settings;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use ensemblr_core::cutover::{CutoverPath, CutoverPathProblem};
-use ensemblr_protocol::CutoverOffer;
+use ensemblr_core::cutover::{CutoverFingerprint, CutoverPath, CutoverPathProblem, CutoverPlan};
+use ensemblr_core::root::RootSource;
+use ensemblr_protocol::settings::SettingsFailure;
+use ensemblr_protocol::{CutoverClaim, CutoverOffer};
 use ensemblr_protocol::{CutoverFailure, CutoverRequest, CutoverResponse, Failure, Response};
 
 use crate::outbox::ConnectionId;
@@ -18,13 +20,20 @@ use crate::shared::Shared;
 
 pub(crate) use evidence::preserve_config;
 
-/// A single connection's unacknowledged offer, or the root whose review opened.
+/// The latest automatic offer claim, including its token after disconnect.
 #[derive(Debug, Default)]
 pub(crate) enum Claim {
     #[default]
     Available,
-    Held(ConnectionId, PathBuf),
-    Opened(PathBuf),
+    Held {
+        owner: Option<ConnectionId>,
+        root: PathBuf,
+        token: String,
+    },
+    Opened {
+        root: PathBuf,
+        token: String,
+    },
 }
 
 /// The offer for the selected root before any connection claims it.
@@ -32,33 +41,53 @@ pub(crate) fn offer(shared: &Shared) -> Option<CutoverOffer> {
     evidence::offer(&shared.config, &crate::root::current(shared))
 }
 
-/// Claims a pending offer on `connection`, or acknowledges its claim.
-pub(crate) fn claim(shared: &Shared, connection: ConnectionId, acknowledge: bool) -> Response {
+/// Issues or acknowledges the automatic offer for a local `connection`.
+pub(crate) fn claim(
+    shared: &Shared,
+    connection: ConnectionId,
+    action: CutoverRequest,
+) -> Result<Response, Failure> {
     let mut state = crate::state::lock(&shared.cutover_claim);
-    if acknowledge {
-        if let Claim::Held(owner, root) = &*state
-            && *owner == connection
-        {
-            *state = Claim::Opened(root.clone());
-        }
-        return Response::Done;
+    if let CutoverRequest::Acknowledge { token } = action {
+        let root = match &*state {
+            Claim::Held {
+                root,
+                token: current,
+                ..
+            }
+            | Claim::Opened {
+                root,
+                token: current,
+            } if *current == token => root.clone(),
+            _ => return Err(Failure::Cutover(CutoverFailure::ClaimRefused)),
+        };
+        *state = Claim::Opened { root, token };
+        return Ok(Response::Done);
     }
     let offer = offer(shared).filter(|offer| match &*state {
-        Claim::Available => true,
-        Claim::Held(..) => false,
-        Claim::Opened(root) => *root != evidence::identity(&offer.suggested_root),
+        Claim::Available | Claim::Held { owner: None, .. } => true,
+        Claim::Held { owner: Some(_), .. } => false,
+        Claim::Opened { root, .. } => *root != evidence::identity(&offer.suggested_root),
     });
-    if let Some(offer) = &offer {
-        *state = Claim::Held(connection, evidence::identity(&offer.suggested_root));
-    }
-    Response::Cutover(CutoverResponse::Offer { offer })
+    let claim = offer.map(|offer| {
+        let token = uuid::Uuid::now_v7().to_string();
+        *state = Claim::Held {
+            owner: Some(connection),
+            root: evidence::identity(&offer.suggested_root),
+            token: token.clone(),
+        };
+        CutoverClaim { offer, token }
+    });
+    Ok(Response::Cutover(CutoverResponse::Offer { claim }))
 }
 
-/// Releases an unacknowledged claim when its `connection` goes away.
+/// Releases ownership on disconnect while keeping the token usable until the next claim.
 pub(crate) fn disconnected(shared: &Shared, connection: ConnectionId) {
     let mut state = crate::state::lock(&shared.cutover_claim);
-    if matches!(*state, Claim::Held(owner, _) if owner == connection) {
-        *state = Claim::Available;
+    if let Claim::Held { owner, .. } = &mut *state
+        && *owner == Some(connection)
+    {
+        *owner = None;
     }
 }
 
@@ -73,10 +102,9 @@ pub(crate) async fn handle(
         }));
     }
     let _cutover = shared.cutover.lock().await;
-    let suggested = crate::root::current(shared);
+    let _writing = shared.settings.config.writing.lock().await;
+    let selected = shared.settings.config.root();
     let (root, fingerprint) = match request {
-        CutoverRequest::DryRun => (suggested.clone(), None),
-        CutoverRequest::Apply { fingerprint } => (suggested.clone(), Some(fingerprint)),
         CutoverRequest::Review {
             confirmed_root: Some(root),
         } => (root, None),
@@ -86,15 +114,22 @@ pub(crate) async fn handle(
         } => (confirmed_root, Some(fingerprint)),
         CutoverRequest::Review {
             confirmed_root: None,
-        } => return Ok(choose(suggested)),
+        } => return Ok(choose(selected.path.clone())),
         CutoverRequest::Decline => {
             let recording = Arc::clone(shared);
             blocking(move || evidence::decline(&recording.config)).await?;
             return Ok(Response::Done);
         }
-        CutoverRequest::Claim | CutoverRequest::Acknowledge => return Err(Failure::Unsupported),
+        CutoverRequest::Claim | CutoverRequest::Acknowledge { .. } => {
+            return Err(Failure::Unsupported);
+        }
     };
     inspect_root(shared, &root)?;
+    if selected.source == RootSource::Environment
+        && evidence::identity(&selected.path) != evidence::identity(&root)
+    {
+        return Err(Failure::Settings(SettingsFailure::RootFromEnvironment));
+    }
     if root
         .symlink_metadata()
         .is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound)
@@ -118,16 +153,39 @@ pub(crate) async fn handle(
             actual: plan.fingerprint,
         }));
     }
-    let root = plan.facts.places.source_root.clone();
-    let applied = apply::plan(shared, plan).await?;
+    apply_reviewed(shared, plan, transfer, fingerprint, selected.source).await
+}
+
+/// Applies the verified plan under the Settings write lock, publishing the receipt last.
+async fn apply_reviewed(
+    shared: &Arc<Shared>,
+    plan: CutoverPlan,
+    transfer: settings::Transfer,
+    fingerprint: CutoverFingerprint,
+    source: RootSource,
+) -> Result<Response, Failure> {
+    let destination = shared.config.places.config_file();
+    let checking = destination.clone();
+    let transfer = blocking(move || {
+        transfer.verify(&checking)?;
+        Ok(transfer)
+    })
+    .await?;
+    let root = plan.facts.places.destination_root.clone();
+    let path = PathBuf::from(root.as_str());
+    if source == RootSource::Default
+        || (source == RootSource::Stored && crate::root::current(shared) != path)
+    {
+        crate::root::set(shared, path).await?;
+    }
     let copying = Arc::clone(shared);
     blocking(move || {
-        let _writing = copying.settings.config.writing.blocking_lock();
-        transfer.install(&copying.config.places.config_file())?;
+        transfer.install(&destination)?;
         crate::user_config::reload(&copying);
         Ok(())
     })
     .await?;
+    let applied = apply::plan(shared, plan).await?;
     let recording = Arc::clone(shared);
     blocking(move || evidence::record_apply(&recording.config, root, fingerprint)).await?;
     Ok(Response::Cutover(applied))

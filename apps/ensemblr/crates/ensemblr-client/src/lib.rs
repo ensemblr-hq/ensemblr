@@ -141,4 +141,4 @@ pub use subscription::{
 pub use terminals::{TerminalEvent, TerminalSubscription};
 pub use worktree::{WorktreeCut, WorktreeMerged};
 
-pub use ensemblr_protocol::{CutoverEvidenceProblem, CutoverOffer};
+pub use ensemblr_protocol::{CutoverClaim, CutoverEvidenceProblem, CutoverOffer};

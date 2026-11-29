@@ -22,22 +22,20 @@ pub(super) fn config_dir(config: &Config) -> PathBuf {
     config.harness_homes.home.join(".config/ensemblr")
 }
 
-/// Tries the documented private database and Electron Local Storage paths.
-fn markers(config: &Config) -> [(PathBuf, bool); 2] {
-    let home = &config.harness_homes.home;
+/// The documented database on both OSes and the Linux Local Storage profile.
+fn markers(config: &Config) -> impl Iterator<Item = (PathBuf, bool)> {
     let config_dir = config_dir(config);
-    if cfg!(target_os = "macos") {
-        let support = home.join("Library/Application Support");
-        [
-            (support.join("dev.ensemblr.app/ensemblr.db"), false),
-            (support.join("Ensemblr/Local Storage"), true),
-        ]
+    let database = if cfg!(target_os = "macos") {
+        config
+            .harness_homes
+            .home
+            .join("Library/Application Support/dev.ensemblr.app/ensemblr.db")
     } else {
-        [
-            (config_dir.join("ensemblr.db"), false),
-            (config_dir.join("electron/Local Storage"), true),
-        ]
-    }
+        config_dir.join("ensemblr.db")
+    };
+    let profile =
+        cfg!(target_os = "linux").then(|| (config_dir.join("electron/Local Storage"), true));
+    std::iter::once((database, false)).chain(profile)
 }
 
 /// Inspects only metadata for a marker at `path`. A valid symlink counts.
@@ -162,6 +160,8 @@ pub(super) fn config_bytes(config: &Config) -> Result<Vec<u8>, Failure> {
 /// it is about to replace. An empty snapshot records that the legacy app
 /// used defaults and had no file. Returns the path if this patch published
 /// the snapshot, so the patch can remove it if it retries or fails.
+/// A crash after this publication and before the Settings rename leaves
+/// this snapshot authoritative, even if 0.2 saves the live file again.
 pub(crate) fn preserve_config(
     config: &Config,
     before: Option<&[u8]>,
@@ -181,7 +181,8 @@ pub(crate) fn preserve_config(
         .map_err(|error| write_failed(&snapshot, &error, "preserve the legacy config"))
 }
 
-/// Records a successful apply at the confirmed canonical `root`.
+/// Records the confirmed canonical root and reviewed fingerprint for this config.
+/// Withdraws a receipt left visible by a failed directory sync.
 pub(super) fn record_apply(
     config: &Config,
     root: CutoverPath,
@@ -189,7 +190,16 @@ pub(super) fn record_apply(
 ) -> Result<(), Failure> {
     let path = config.places.data_dir.join(RECEIPT);
     let bytes = serde_json::to_vec(&Receipt { root, fingerprint }).map_err(receipt_error)?;
-    crate::files::write_atomic(&path, &bytes).map_err(receipt_error)
+    crate::files::write_atomic(&path, &bytes)
+        .inspect_err(|_| {
+            if crate::files::read_small(&path, crate::files::SMALL_FILE_MAX)
+                .is_ok_and(|current| current.as_deref() == Some(bytes.as_slice()))
+                && let Err(error) = fs::remove_file(&path)
+            {
+                tracing::error!(%error, "couldn't withdraw the unsynced cutover receipt");
+            }
+        })
+        .map_err(receipt_error)
 }
 
 /// Stores the user's permanent refusal independently of any apply receipt.

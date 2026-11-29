@@ -4,8 +4,8 @@ use ensemblr_core::cutover::{ConfigDigest, CutoverFacts, CutoverPath, CutoverPla
 use ensemblr_core::paths::Places;
 use ensemblr_core::product::{Channel, PackageManager, Product, UpdatePolicy};
 use ensemblr_protocol::{
-    CutoverFailure, CutoverRequest, CutoverResponse, DaemonStatus, Failure, PROTOCOL_VERSION,
-    Request, Response,
+    CutoverClaim, CutoverFailure, CutoverOffer, CutoverRequest, CutoverResponse, DaemonStatus,
+    Failure, Request, Response,
 };
 
 #[expect(
@@ -45,14 +45,37 @@ where
     assert_eq!(&serde_json::from_slice::<T>(&encoded).unwrap(), value);
 }
 
+/// Reviewed cutover operations, a token claim and status survive wire encoding.
 #[test]
-fn protocol_v8_round_trips_cutover_and_product_status() {
-    // The cutover came in version 8; later versions keep it.
-    const { assert!(PROTOCOL_VERSION >= 8) };
+fn round_trips_reviewed_cutover_and_product_status() {
     let plan = plan();
-    round_trip(&Request::Cutover(CutoverRequest::Apply {
+    let root = Path::new(plan.facts.places.source_root.as_str());
+    let token = "cutover-test-token".to_owned();
+    round_trip(&Request::Cutover(CutoverRequest::ApplyReview {
+        confirmed_root: root.to_owned(),
         fingerprint: plan.fingerprint,
     }));
+    round_trip(&Request::Cutover(CutoverRequest::Acknowledge {
+        token: token.clone(),
+    }));
+    round_trip(&Response::Cutover(CutoverResponse::Offer {
+        claim: Some(CutoverClaim {
+            offer: CutoverOffer {
+                suggested_root: root.to_owned(),
+                evidence_problem: None,
+            },
+            token,
+        }),
+    }));
+    round_trip(&Failure::Cutover(CutoverFailure::ClaimRefused));
+    for action in ["dry_run", "apply"] {
+        assert!(
+            serde_json::from_value::<CutoverRequest>(
+                serde_json::json!({ "action": action, "fingerprint": plan.fingerprint }),
+            )
+            .is_err()
+        );
+    }
     round_trip(&Response::Cutover(CutoverResponse::Applied {
         plan: plan.clone(),
         adopted_projects: 1,

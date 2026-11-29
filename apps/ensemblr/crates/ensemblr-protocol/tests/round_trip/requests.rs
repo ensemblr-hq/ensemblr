@@ -103,7 +103,9 @@ fn every_request_reads_back_as_it_was_written() {
     check_all(
         &[
             Request::Status,
-            Request::Cutover(CutoverRequest::DryRun),
+            Request::Cutover(CutoverRequest::Review {
+                confirmed_root: None,
+            }),
             Request::Stop,
             Request::ListProjects,
             Request::AddProject { path: path() },

@@ -205,6 +205,7 @@ fn cutover(failure: &CutoverFailure) -> &'static str {
         CutoverFailure::UnsafeSource { .. } => tr("failures-cutover-unsafe-source"),
         CutoverFailure::Scan { .. } => tr("failures-cutover-scan"),
         CutoverFailure::Apply { .. } => tr("failures-cutover-apply"),
+        CutoverFailure::ClaimRefused => any(),
     }
 }
 
