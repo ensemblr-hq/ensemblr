@@ -59,7 +59,7 @@ impl Ink {
 
     /// A running row's dot.
     fn running(cx: &App) -> gpui::Hsla {
-        crate::theme::accent(cx)
+        crate::theme::accent_mark(cx)
     }
 }
 

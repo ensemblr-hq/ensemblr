@@ -20,10 +20,6 @@
           "name" : "sky"
         },
         {
-          "image-name" : "accent.svg",
-          "name" : "accent"
-        },
-        {
           "image-name" : "ultramarine.svg",
           "name" : "ultramarine"
         }

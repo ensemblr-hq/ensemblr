@@ -144,14 +144,14 @@ grep -q 'sha256sum Concierge-\* Ensemblr-\* >SHA256SUMS' "$linux_release" ||
 grep -q -- '--generate-notes.*Ensemblr-\*' "$linux_release" ||
     fail "the release no longer publishes Ensemblr's DMG"
 
-# The app icon is Icon Composer's file (ADR 0137): every layer it names is
-# there, and the bundle points macOS 26 at Assets.car and macOS 15 at the icns.
+# The app icon is Icon Composer's file (ADR 0137, 0213): every layer it names
+# is there, and the bundle points macOS 26 at Assets.car and macOS 15 at the icns.
 icon="$root/packaging/macos/ensemblr/Ensemblr.icon"
 for layer in $(sed -n 's/.*"image-name" : "\(.*\)".*/\1/p' "$icon/icon.json"); do
     [ -s "$icon/Assets/$layer" ] || fail "the app icon names $layer, which is missing"
 done
-[ "$(grep -c '"image-name"' "$icon/icon.json")" -eq 3 ] ||
-    fail "the app icon no longer draws the mark's three lines as three layers"
+[ "$(grep -c '"image-name"' "$icon/icon.json")" -eq 2 ] ||
+    fail "the app icon no longer draws the mark's two lines as two layers"
 grep -A1 'CFBundleIconName' "$root/packaging/macos/ensemblr/Info.plist.in" | grep -q '<string>Ensemblr</string>' ||
     fail "the bundle doesn't name the compiled app icon"
 grep -q 'actool "$here/ensemblr/Ensemblr.icon"' "$root/packaging/macos/ensemblr-bundle.sh" ||

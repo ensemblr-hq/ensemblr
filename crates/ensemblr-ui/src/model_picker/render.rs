@@ -199,7 +199,7 @@ impl ModelPicker {
             Tab::Favorites => SharedString::from("model-picker-favorites"),
             Tab::Harness(at) => format!("model-picker-harness-{at}").into(),
         };
-        let accent = crate::theme::accent(cx);
+        let accent = crate::theme::accent_mark(cx);
         div()
             .id(id)
             .relative()

@@ -19,10 +19,9 @@ use crate::strings;
 /// its widest item, so a longer one ends in an ellipsis.
 const NAME_CHARS: usize = 32;
 
-/// The brand's hand-drawn glyph (ADR 0137), one alpha byte per pixel, at
-/// each side it is drawn for: a solid open e at 16, two lines at 24 and 32,
-/// three at 48. Each keeps its own clear border, and none has a partial
-/// pixel.
+/// The brand's glyph (ADR 0137, 0213), one alpha byte per pixel, at each
+/// side it is drawn for: a solid open e at 16, two lines at 24, 32 and 48.
+/// Each keeps its own clear border, and none has a partial pixel.
 const TIERS: [(u32, &[u8]); 4] = [
     (16, include_bytes!("../../assets/brand/tray-16.a8")),
     (24, include_bytes!("../../assets/brand/tray-24.a8")),
@@ -227,6 +226,20 @@ mod tests {
             assert_eq!(alpha.len(), (side * side) as usize, "{side} px");
             assert!(alpha.iter().all(|&pixel| pixel == 0 || pixel == u8::MAX));
             assert!(alpha.contains(&u8::MAX), "{side} px draws something");
+        }
+    }
+
+    #[test]
+    fn each_hand_drawn_glyph_keeps_a_sixteenth_of_its_side_clear() {
+        for (side, alpha) in TIERS {
+            let clear = side.div_ceil(16);
+            let inside = |at: u32| (clear..side - clear).contains(&at);
+            for pixel in 0..side * side {
+                let (x, y) = (pixel % side, pixel / side);
+                if !(inside(x) && inside(y)) {
+                    assert_eq!(alpha[pixel as usize], 0, "{side} px at {x}, {y}");
+                }
+            }
         }
     }
 

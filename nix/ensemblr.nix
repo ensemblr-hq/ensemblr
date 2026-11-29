@@ -147,9 +147,9 @@ rustPlatform.buildRustPackage {
       $out/share/applications/${appId}.desktop
     substituteInPlace $out/share/applications/${appId}.desktop \
       --replace-fail Exec=ensemblr-app Exec=$out/bin/ensemblr-app
-    # Raster sizes only: the brand draws the small sizes by hand (two
-    # lines up to 127 px, whole pixels at 32 and 16), which one scalable
-    # icon can't (ADR 0137).
+    # Raster sizes only: the brand draws the small sizes by hand (the
+    # two-line e fitted to whole pixels up to 64, a solid e at 16), which
+    # one scalable icon can't (ADR 0137, 0213).
     for size in 16 24 32 48 64 128 256 512; do
       install -Dm644 packaging/linux/ensemblr-icons/$size.png \
         $out/share/icons/hicolor/''${size}x''${size}/apps/${appId}.png

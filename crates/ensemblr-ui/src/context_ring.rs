@@ -34,7 +34,7 @@ pub fn is_mostly_full(share: f64) -> bool {
 #[must_use]
 pub fn color(share: f64, cx: &App) -> Hsla {
     if is_mostly_full(share) {
-        crate::theme::accent(cx)
+        crate::theme::accent_mark(cx)
     } else {
         cx.theme().muted_foreground
     }

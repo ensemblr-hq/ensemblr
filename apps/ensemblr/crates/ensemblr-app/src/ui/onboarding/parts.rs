@@ -27,7 +27,7 @@ pub(super) fn card(id: impl Into<ElementId>, picked: bool, cx: &App) -> gpui::St
         .rounded_lg()
         .border_1()
         .border_color(if picked {
-            ensemblr_ui::theme::accent(cx)
+            ensemblr_ui::theme::accent_mark(cx)
         } else {
             cx.theme().border
         })
