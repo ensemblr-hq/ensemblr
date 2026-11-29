@@ -10,6 +10,14 @@ Concierge on a Mac is one app, `Concierge.app`. It holds the menu-bar app, the d
 
 The release is signed with a Developer ID and notarized, so it opens without a Gatekeeper warning.
 
+To install with Homebrew instead:
+
+```sh
+brew install --cask ensemblr-hq/tap/concierge
+```
+
+The cask is marked `auto_updates true`: `brew upgrade` leaves Concierge alone and the app keeps itself current. `brew upgrade --cask --greedy concierge` takes the newest release through Homebrew instead. `brew uninstall --cask concierge` stops the daemon's launchd agent and removes the login item along with the app, and `--zap` also deletes `~/Library/Application Support/Concierge` and the logs.
+
 On its first start the app sets up two things, and macOS shows a notification that Concierge added items that can run in the background:
 
 - The daemon's launchd agent, `dev.ensemblr.concierge.daemon`. It starts the daemon right away and again at every login.

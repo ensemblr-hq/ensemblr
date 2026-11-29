@@ -63,6 +63,13 @@ Both apps run on macOS 15 or later and on Linux. Each release on the [Releases p
 | Ensemblr | Nix package and Home Manager module | DMG |
 | Concierge | Nix package, Home Manager module, or AppImage | DMG |
 
+On a Mac, Homebrew installs either app, and the apps update themselves afterwards:
+
+```sh
+brew install --cask ensemblr-hq/tap/ensemblr
+brew install --cask ensemblr-hq/tap/concierge
+```
+
 The install steps for each app and platform:
 
 - Ensemblr: [Install](docs/guide/ensemblr/README.md#install) in the Ensemblr guide.

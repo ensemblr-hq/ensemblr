@@ -65,6 +65,14 @@ On a Mac, Ensemblr is one app, `Ensemblr.app`, shipped as a signed and notarized
 2. Open the DMG and drag Ensemblr onto Applications.
 3. Open Ensemblr from Applications.
 
+To install with Homebrew instead:
+
+```sh
+brew install --cask ensemblr-hq/tap/ensemblr
+```
+
+The cask installs the app and the GitHub CLI, `gh`. It is marked `auto_updates true`, so `brew upgrade` leaves the app alone and the app keeps itself current. `brew upgrade --cask --greedy ensemblr` takes the newest release through Homebrew instead.
+
 The app starts the daemon on demand, from inside the bundle. Like the Linux package, the macOS build has no self-update feed: to update, download a newer DMG and replace the app.
 
 ### From Ensemblr 0.2
