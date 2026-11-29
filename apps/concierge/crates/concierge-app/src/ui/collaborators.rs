@@ -10,6 +10,7 @@ use concierge_client::{Sharing, TaskInfo};
 use ensemblr_lang::Msg;
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::parts::SmallText as _;
+use ensemblr_ui::probe::Probe as _;
 use ensemblr_ui::tooltip::Tipped as _;
 use gpui::assets::IconName as Lucide;
 use gpui::prelude::FluentBuilder as _;
@@ -306,6 +307,7 @@ fn remove_button(
     let (model, account, email) = (model.clone(), person.account, person.email.clone());
     let removing = model.read(cx).is_inviting();
     Button::new(("collaborator-remove", index))
+        .probe(format!("collaborator-remove-{index}"))
         .debug_selector(move || format!("collaborator-remove-{index}"))
         .dense()
         .ghost()

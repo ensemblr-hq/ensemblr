@@ -9,7 +9,7 @@ sidebar-quick-start = クイックスタート…
 # The search button's tooltip.
 sidebar-search = プロジェクトとワークスペースを検索
 # The filter field's placeholder.
-sidebar-filter-placeholder = プロジェクトとワークスペースを絞り込む
+sidebar-filter-placeholder = プロジェクトとワークスペース
 # The nav's rows.
 sidebar-board = ボード
 # History.

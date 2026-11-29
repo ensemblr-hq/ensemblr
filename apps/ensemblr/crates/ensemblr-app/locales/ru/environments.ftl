@@ -61,7 +61,7 @@ environments-field-user = Пользователь
 # Field label.
 environments-field-port = Порт
 # Placeholder.
-environments-field-optional = Необязательно
+environments-field-optional = Необяз.
 # Field label.
 environments-field-key = Файл ключа
 # The key file's picker.

@@ -9,7 +9,7 @@ sidebar-quick-start = Démarrage rapide…
 # The search button's tooltip.
 sidebar-search = Rechercher des projets et des espaces de travail
 # The filter field's placeholder.
-sidebar-filter-placeholder = Filtrer les projets et les espaces de travail
+sidebar-filter-placeholder = Filtrer projets et espaces
 # The nav's rows.
 sidebar-board = Tableau
 # History.

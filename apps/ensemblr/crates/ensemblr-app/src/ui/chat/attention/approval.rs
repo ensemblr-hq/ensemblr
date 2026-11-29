@@ -136,12 +136,12 @@ fn button(
     answering: bool,
     cx: &mut Context<'_, AttentionCard>,
 ) -> impl IntoElement {
-    let label = match answer {
-        ApprovalAnswer::Allow => words::ALLOW,
-        ApprovalAnswer::AllowForSession => words::ALLOW_FOR_SESSION,
-        ApprovalAnswer::Deny => words::DENY,
+    let (label, key) = match answer {
+        ApprovalAnswer::Allow => (words::ALLOW, "allow"),
+        ApprovalAnswer::AllowForSession => (words::ALLOW_FOR_SESSION, "allow-for-session"),
+        ApprovalAnswer::Deny => (words::DENY, "deny"),
     };
-    let id = SharedString::from(format!("approval-{label}-{}", request.request));
+    let id = SharedString::from(format!("approval-{key}-{}", request.request));
     let button = Button::new(id.clone()).dense().label(label).probe(id);
     let button = if answer == ApprovalAnswer::Allow {
         button

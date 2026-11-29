@@ -1,7 +1,7 @@
 ## The chat tab strip: tab labels, menus, the tooltip, and each Session's notification.
 
 # A draft tab's label, and a Session's label before it has a name; keep it short.
-chat-tabs-new-chat = Nouvelle discussion
+chat-tabs-new-chat = Nouveau chat
 # The strip's new tab button.
 chat-tabs-new-tab = Nouvel onglet de discussion
 # A tab's close button.

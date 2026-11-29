@@ -144,7 +144,8 @@ fn facts(goal: &GoalView, stale: bool, cx: &App) -> impl IntoElement {
         })
 }
 
-/// A labelled row.
+/// A labelled row; a label longer than its column keeps one line and
+/// moves its value over.
 fn fact(label: &'static str, value: impl IntoElement, cx: &App) -> impl IntoElement {
     h_flex()
         .items_start()
@@ -152,8 +153,9 @@ fn fact(label: &'static str, value: impl IntoElement, cx: &App) -> impl IntoElem
         .text_small()
         .child(
             div()
-                .w(px(76.))
+                .min_w(px(76.))
                 .flex_none()
+                .whitespace_nowrap()
                 .text_color(cx.theme().muted_foreground)
                 .child(label),
         )

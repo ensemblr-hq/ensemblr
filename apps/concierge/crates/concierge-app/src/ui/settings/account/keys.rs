@@ -8,6 +8,7 @@ use concierge_core::AccountId;
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::parts::PrimaryAction as _;
 use ensemblr_ui::parts::SmallText as _;
+use ensemblr_ui::probe::Probe as _;
 use ensemblr_ui::tooltip::Tipped as _;
 use gpui::InteractiveElement as _;
 use gpui::{
@@ -146,6 +147,7 @@ impl AccountPane {
             let making = model.busy() == Some(Action::NewRecoveryKey(id));
             let (asking, email) = (self.model.clone(), account.email.clone());
             let button = Button::new(SharedString::from(format!("new-recovery-key-{id}")))
+                .probe(format!("new-recovery-key-{id}"))
                 .dense()
                 .outline()
                 .label(if making {

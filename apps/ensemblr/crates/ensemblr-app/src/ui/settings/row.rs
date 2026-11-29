@@ -196,7 +196,8 @@ pub(crate) fn heading(
 
 /// What went wrong with a row: the failed mark and one sentence, in the
 /// failed colour, with Open config.json for a value this computer's file
-/// got wrong.
+/// got wrong. The mark stays with its sentence; only the button drops to a
+/// line of its own when the sentence runs long.
 fn problem_line(problem: SharedString, elsewhere: bool, cx: &App) -> AnyElement {
     let failed = ensemblr_ui::theme::hues(cx).failed_text;
     h_flex()
@@ -206,11 +207,23 @@ fn problem_line(problem: SharedString, elsewhere: bool, cx: &App) -> AnyElement 
         .gap_y_1()
         .items_center()
         .child(
-            Icon::new(IconName::TriangleAlert)
-                .xsmall()
-                .text_color(failed),
+            h_flex()
+                .min_w_0()
+                .gap_2()
+                .child(
+                    Icon::new(IconName::TriangleAlert)
+                        .xsmall()
+                        .flex_none()
+                        .text_color(failed),
+                )
+                .child(
+                    div()
+                        .min_w_0()
+                        .text_small()
+                        .text_color(failed)
+                        .child(problem),
+                ),
         )
-        .child(div().text_small().text_color(failed).child(problem))
         .when(!elsewhere, |line| {
             line.child(
                 // The same small bordered button the unparseable file's

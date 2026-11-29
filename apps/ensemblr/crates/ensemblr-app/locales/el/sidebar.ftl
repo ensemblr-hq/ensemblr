@@ -9,7 +9,7 @@ sidebar-quick-start = Γρήγορη εκκίνηση…
 # The search button's tooltip.
 sidebar-search = Αναζήτηση έργων και χώρων εργασίας
 # The filter field's placeholder.
-sidebar-filter-placeholder = Φιλτράρισμα έργων και χώρων εργασίας
+sidebar-filter-placeholder = Φιλτράρισμα έργων και χώρων
 # The nav's rows.
 sidebar-board = Πίνακας εργασιών
 # History.

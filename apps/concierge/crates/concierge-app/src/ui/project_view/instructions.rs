@@ -3,6 +3,7 @@
 //! can be deleted; and its Connectors, inline rather than in the sidebar
 //! menu's dialog.
 
+use ensemblr_ui::probe::Probe as _;
 use ensemblr_ui::tooltip::Tipped as _;
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use std::path::Path;
@@ -202,6 +203,7 @@ impl ProjectView {
         let selector = format!("delete-memory-{file_name}");
         div()
             .id(SharedString::from(format!("delete-memory-box-{file_name}")))
+            .probe(selector.clone())
             .debug_selector(move || selector.clone())
             .flex_none()
             .on_click(|_, _, cx| cx.stop_propagation())

@@ -187,7 +187,8 @@ impl FilesTab {
     }
 
     /// An entry's row; `selected` while its file is the preview tab in
-    /// front.
+    /// front. A large folder's hint takes the room the name leaves and cuts
+    /// itself short, whole in its tip, so the name is never what goes.
     fn entry(
         entry: &DirEntry,
         depth: u16,
@@ -249,11 +250,16 @@ impl FilesTab {
                     .child(entry.path.file_name().to_owned()),
             )
             .when(entry.large && !open, |row| {
-                row.child(div().flex_1()).child(
+                row.child(
                     div()
-                        .flex_none()
+                        .id(SharedString::from(format!("file-large-{}", entry.path)))
+                        .flex_1()
+                        .min_w_0()
+                        .truncate()
+                        .text_right()
                         .text_small()
                         .text_color(muted)
+                        .tip(words::LARGE)
                         .child(words::LARGE),
                 )
             })

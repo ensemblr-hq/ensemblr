@@ -10,6 +10,7 @@ use ensemblr_core::activity::Mark;
 use ensemblr_ui::focus::Reach as _;
 use ensemblr_ui::state::Fill;
 use ensemblr_ui::status_mark::{Shape, Tone, issue_mark, mark};
+use ensemblr_ui::tooltip::Tipped as _;
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
@@ -36,7 +37,8 @@ fn needs_you(view: &BoardView, column: &Column, cx: &Context<'_, BoardView>) -> 
     })
 }
 
-/// The selector over a paged Board's wells.
+/// The selector over a paged Board's wells; a column's name cut short in
+/// a narrow Board reads whole in its tip.
 pub(super) fn selector(
     view: &BoardView,
     page: Page,
@@ -76,6 +78,7 @@ pub(super) fn selector(
                 } else {
                     issue_mark(column_shape(kind), cx)
                 })
+                .tip(words::column(column.kind))
                 .child(div().min_w_0().truncate().child(words::column(column.kind)))
                 .child(
                     div()

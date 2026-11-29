@@ -129,7 +129,8 @@ fn live_output(run: &FixRun, key: &str, cx: &App) -> AnyElement {
         .into_any_element()
 }
 
-/// "Installing…" over the output's toggle on its own line, then Stop.
+/// "Installing…" over the output's toggle on its own line, then Stop. A long
+/// status wraps beside its mark rather than past the card.
 fn progress(run: &FixRun, key: &str, cx: &App) -> AnyElement {
     v_flex()
         .gap_2()
@@ -139,6 +140,8 @@ fn progress(run: &FixRun, key: &str, cx: &App) -> AnyElement {
                 .child(status_mark(Mark::Working, cx))
                 .child(
                     div()
+                        .flex_1()
+                        .min_w_0()
                         .text_small()
                         .text_color(cx.theme().muted_foreground)
                         .child(words::working(run.program, run.kind, &run.state)),
