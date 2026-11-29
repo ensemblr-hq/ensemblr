@@ -121,3 +121,25 @@ timeline-the-owner = Le propriétaire
 # The empty Task's invitation. $agent is the agent's name.
 timeline-say-what-you-need = Dites ce qu’il vous faut. { $agent } démarre avec votre premier message.
 
+# The history's line when the Task's Approval mode changed. $mode is its name.
+timeline-notice-approval-mode = Mode d'approbation changé pour { $mode }.
+# The history's line when the Task's model changed. $model is its name.
+timeline-notice-model = Modèle changé pour { $model }.
+# The history's line when the Task's thinking level changed. $level is its name.
+timeline-notice-thinking-level = Niveau de réflexion changé pour { $level }.
+# The history's line when the Task's Access level changed. $access is its name.
+timeline-notice-access-level = Niveau d'accès changé pour { $access }.
+# The history's line when a Folder was attached read and write. $path is the Folder's path.
+timeline-notice-folder-attached = Dossier { $path } attaché.
+# The history's line when a Folder was attached read only. $path is the Folder's path.
+timeline-notice-folder-attached-read-only = Dossier { $path } attaché, en lecture seule.
+# The history's line when a Folder was made read only. $path is the Folder's path.
+timeline-notice-folder-made-read-only = Dossier { $path } passé en lecture seule.
+# The history's line when a Folder was made read and write. $path is the Folder's path.
+timeline-notice-folder-made-read-write = Dossier { $path } passé en lecture et écriture.
+# The history's line when a Folder was detached. $path is the Folder's path.
+timeline-notice-folder-detached = Dossier { $path } détaché.
+# The history's line when the Task was archived.
+timeline-notice-archived = Archivée.
+# The history's line when the Task came back from the archive.
+timeline-notice-unarchived = Sortie des archives.

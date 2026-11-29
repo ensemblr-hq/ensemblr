@@ -237,7 +237,7 @@ pub(crate) fn describe_level(level: AccessLevel) -> &'static str {
 pub(crate) fn grants_label(on: &[Grant]) -> String {
     match on {
         [] => tr("access-grants-none").to_owned(),
-        [grant] => grant.to_string(),
+        [grant] => ensemblr_ui::labels::grant(*grant).to_owned(),
         many => tr_with("access-grants-many", &[("count", many.len().into())]),
     }
 }
@@ -278,7 +278,10 @@ pub(crate) fn grants_changed_notice(on: &[Grant], off: &[Grant]) -> String {
 /// Grants: "Full access · Auto", and the Grants after them only when any
 /// is on, so the context line stays short.
 pub(crate) fn reach_label(level: AccessLevel, approval: ApprovalMode, on: &[Grant]) -> String {
-    let (level, approval) = (level.to_string(), approval.to_string());
+    let (level, approval) = (
+        ensemblr_ui::labels::access_level(level),
+        crate::model::names::approval_mode(approval),
+    );
     if on.is_empty() {
         tr_with(
             "access-reach",
@@ -298,14 +301,20 @@ pub(crate) fn reach_label(level: AccessLevel, approval: ApprovalMode, on: &[Gran
 
 /// The row of the reach menu that opens the Access levels.
 pub(crate) fn access_row(level: AccessLevel) -> String {
-    tr_with("access-row-level", &[("level", level.to_string().into())])
+    tr_with(
+        "access-row-level",
+        &[("level", ensemblr_ui::labels::access_level(level).into())],
+    )
 }
 
 /// The row of the reach menu that opens the Approval modes.
 pub(crate) fn approval_row(approval: ApprovalMode) -> String {
     tr_with(
         "access-row-approval",
-        &[("approval", approval.to_string().into())],
+        &[(
+            "approval",
+            crate::model::names::approval_mode(approval).into(),
+        )],
     )
 }
 
@@ -316,7 +325,7 @@ pub(crate) fn grants_row(on: &[Grant]) -> String {
         [] => tr("access-row-grants-none").to_owned(),
         [grant] => tr_with(
             "access-row-grants-one",
-            &[("grant", grant.to_string().into())],
+            &[("grant", ensemblr_ui::labels::grant(*grant).into())],
         ),
         many => tr_with("access-row-grants-many", &[("count", many.len().into())]),
     }

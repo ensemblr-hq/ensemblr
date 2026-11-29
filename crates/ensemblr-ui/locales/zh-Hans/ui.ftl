@@ -365,3 +365,51 @@ ui-dialog-close = 关闭
 
 # Hint the composer frame shows while files are dragged over it.
 ui-composer-drop = 松开即可附加
+
+# Default text of a dialog's confirm button when the dialog names none. Keep it short.
+ui-dialog-ok = 确定
+
+# Text of a dialog's Cancel button. Keep it short.
+ui-dialog-cancel = 取消
+
+# A Connector's setting: the agent uses it. Keep it short.
+ui-setting-allowed = 允许
+
+# A Connector's setting: every call asks first. Keep it short.
+ui-setting-ask-first = 先询问
+
+# A Connector's setting: the agent doesn't get it. Keep it short.
+ui-setting-off = 关闭
+
+# The Sandboxed Access level's name. Keep it short.
+ui-access-sandboxed = 沙箱模式
+
+# The Folder access Access level's name. Keep it short.
+ui-access-folder-access = 文件夹访问
+
+# The Home access Access level's name. Keep it short.
+ui-access-home-access = 主目录访问
+
+# The Full access Access level's name. Keep it short.
+ui-access-full-access = 完全访问
+
+# The Browser control Grant's name. Keep it short.
+ui-grant-browser-control = 浏览器控制
+
+# The Computer use Grant's name. Keep it short.
+ui-grant-computer-use = 计算机操作
+
+# A thinking level's name: Low. Keep it short.
+ui-thinking-low = 低
+
+# A thinking level's name: Medium. Keep it short.
+ui-thinking-medium = 中
+
+# A thinking level's name: High. Keep it short.
+ui-thinking-high = 高
+
+# A thinking level's name: Extra high. Keep it short.
+ui-thinking-extra-high = 极高
+
+# A thinking level's name: Max. Keep it short.
+ui-thinking-max = 最高

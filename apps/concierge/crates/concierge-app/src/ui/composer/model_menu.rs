@@ -127,11 +127,11 @@ fn footer(task: &TaskModel, cx: &App) -> Vec<FooterMenu> {
     let access = FooterMenu {
         heading: tr("composer-footer-access").into(),
         icon: "icons/shield.svg".into(),
-        label: info.access.to_string().into(),
+        label: ensemblr_ui::labels::access_level(info.access).into(),
         options: levels
             .iter()
             .map(|item| FooterOption {
-                label: item.level.to_string().into(),
+                label: ensemblr_ui::labels::access_level(item.level).into(),
                 detail: Some(item.detail().into()),
                 checked: item.current,
                 disabled: item.held_back.then(|| item.detail().into()),
@@ -142,11 +142,11 @@ fn footer(task: &TaskModel, cx: &App) -> Vec<FooterMenu> {
     let approval = FooterMenu {
         heading: tr("composer-footer-approval").into(),
         icon: "icons/message-circle-question-mark.svg".into(),
-        label: current.to_string().into(),
+        label: crate::model::names::approval_mode(current).into(),
         options: ApprovalMode::ALL
             .into_iter()
             .map(|mode| FooterOption {
-                label: mode.to_string().into(),
+                label: crate::model::names::approval_mode(mode).into(),
                 detail: Some(approval_line(mode).into()),
                 checked: mode == current,
                 disabled: (held_back && crate::model::grants::widens_approval(current, mode))

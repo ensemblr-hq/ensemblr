@@ -279,3 +279,12 @@ connectors-links-unavailable-untrusted = { $word }。請到設定查看原因。
 
 # Why no new link can be picked while Ensemblr is closed or silent. $word says how Ensemblr is.
 connectors-links-unavailable-open-it = { $word }。開啟 Ensemblr 即可連結另一個專案。
+
+# A Connector's kind: a service reached over the internet. Keep it short.
+connectors-kind-online-service = 線上服務
+
+# A Connector's kind: an app installed on this computer. Keep it short.
+connectors-kind-app-on-this-computer = 此電腦上的應用程式
+
+# A Connector's kind: a program that runs on this computer. Keep it short.
+connectors-kind-program-on-this-computer = 此電腦上的程式

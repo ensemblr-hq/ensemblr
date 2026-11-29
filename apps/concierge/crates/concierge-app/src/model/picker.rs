@@ -178,7 +178,7 @@ fn picker_model(choice: &Choice, harnesses: &[Harness]) -> PickerModel {
         levels: offered_levels(model)
             .iter()
             .map(|level| PickerLevel {
-                label: level.to_string().into(),
+                label: ensemblr_ui::labels::thinking_level(*level).into(),
                 default: model.default_level == Some(*level),
             })
             .collect(),

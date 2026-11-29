@@ -285,3 +285,12 @@ connectors-links-unavailable-untrusted = { $word }. Die Einstellungen sagen, war
 
 # Why no new link can be picked while Ensemblr is closed or silent. $word says how Ensemblr is.
 connectors-links-unavailable-open-it = { $word }. Öffnen Sie es, um ein weiteres seiner Projekte zu verknüpfen.
+
+# A Connector's kind: a service reached over the internet. Keep it short.
+connectors-kind-online-service = Onlinedienst
+
+# A Connector's kind: an app installed on this computer. Keep it short.
+connectors-kind-app-on-this-computer = App auf diesem Rechner
+
+# A Connector's kind: a program that runs on this computer. Keep it short.
+connectors-kind-program-on-this-computer = Programm auf diesem Rechner

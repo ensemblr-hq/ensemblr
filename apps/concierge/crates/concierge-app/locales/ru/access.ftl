@@ -138,3 +138,12 @@ access-outcome-denied = Отклонено
 
 # How a permission prompt ended: withdrawn.
 access-outcome-withdrawn = Отозвано
+
+# An Approval mode's name: Ask. Keep it short.
+access-mode-ask = Спрашивать
+
+# An Approval mode's name: Auto. Keep it short.
+access-mode-auto = Авто
+
+# An Approval mode's name: Never ask. Keep it short.
+access-mode-never-ask = Не спрашивать

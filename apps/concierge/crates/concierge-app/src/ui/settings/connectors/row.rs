@@ -140,8 +140,11 @@ fn status_line(row: &ConnectorRow, info: &ConnectorInfo, expanded: bool, cx: &Ap
         Tone::Good | Tone::Muted => None,
     };
     let mut facts = match trouble {
-        Some(_) => vec![row.kind.to_string()],
-        None => vec![row.status.word.clone(), row.kind.to_string()],
+        Some(_) => vec![crate::model::names::connector_kind(row.kind).to_owned()],
+        None => vec![
+            row.status.word.clone(),
+            crate::model::names::connector_kind(row.kind).to_owned(),
+        ],
     };
     // Folded, the line counts the tools; opened, "Tools · N" heads their
     // list under the row.

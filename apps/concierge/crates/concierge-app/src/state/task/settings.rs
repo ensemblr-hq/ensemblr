@@ -226,7 +226,7 @@ impl TaskModel {
             cx,
             tr_with(
                 "app-couldnt-change-access",
-                &[("access", access.to_string().into())],
+                &[("access", ensemblr_ui::labels::access_level(access).into())],
             ),
             move |client| async move { client.set_access_level(task, access).await },
             |this, _, _| this.changing_access = None,
@@ -253,12 +253,12 @@ impl TaskModel {
             if enabled {
                 tr_with(
                     "app-couldnt-switch-grant-on",
-                    &[("grant", grant.to_string().into())],
+                    &[("grant", ensemblr_ui::labels::grant(grant).into())],
                 )
             } else {
                 tr_with(
                     "app-couldnt-switch-grant-off",
-                    &[("grant", grant.to_string().into())],
+                    &[("grant", ensemblr_ui::labels::grant(grant).into())],
                 )
             },
             move |client| async move { client.set_grant(task, grant, enabled).await },

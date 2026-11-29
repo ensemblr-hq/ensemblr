@@ -140,3 +140,12 @@ access-outcome-denied = 已拒绝
 
 # How a permission prompt ended: withdrawn.
 access-outcome-withdrawn = 已撤回
+
+# An Approval mode's name: Ask. Keep it short.
+access-mode-ask = 询问
+
+# An Approval mode's name: Auto. Keep it short.
+access-mode-auto = 自动
+
+# An Approval mode's name: Never ask. Keep it short.
+access-mode-never-ask = 从不询问

@@ -128,3 +128,25 @@ timeline-approval-auto-line = Спрашивает перед безвозвра
 
 # What an Approval mode does, in a few words, as the line under its name in the composer footer's menu.
 timeline-approval-never-ask-line = Спрашивает только про коннекторы
+# The history's line when the Task's Approval mode changed. $mode is its name.
+timeline-notice-approval-mode = Режим подтверждения изменён на { $mode }.
+# The history's line when the Task's model changed. $model is its name.
+timeline-notice-model = Модель изменена на { $model }.
+# The history's line when the Task's thinking level changed. $level is its name.
+timeline-notice-thinking-level = Уровень размышления изменён на { $level }.
+# The history's line when the Task's Access level changed. $access is its name.
+timeline-notice-access-level = Уровень доступа изменён на { $access }.
+# The history's line when a Folder was attached read and write. $path is the Folder's path.
+timeline-notice-folder-attached = Папка { $path } подключена.
+# The history's line when a Folder was attached read only. $path is the Folder's path.
+timeline-notice-folder-attached-read-only = Папка { $path } подключена, только чтение.
+# The history's line when a Folder was made read only. $path is the Folder's path.
+timeline-notice-folder-made-read-only = Папка { $path }: теперь только чтение.
+# The history's line when a Folder was made read and write. $path is the Folder's path.
+timeline-notice-folder-made-read-write = Папка { $path }: теперь чтение и запись.
+# The history's line when a Folder was detached. $path is the Folder's path.
+timeline-notice-folder-detached = Папка { $path } отключена.
+# The history's line when the Task was archived.
+timeline-notice-archived = Заархивировано.
+# The history's line when the Task came back from the archive.
+timeline-notice-unarchived = Возвращено из архива.

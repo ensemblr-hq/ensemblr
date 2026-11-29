@@ -141,3 +141,12 @@ access-outcome-denied = Denegado
 
 # How a permission prompt ended: withdrawn.
 access-outcome-withdrawn = Retirado
+
+# An Approval mode's name: Ask. Keep it short.
+access-mode-ask = Preguntar
+
+# An Approval mode's name: Auto. Keep it short.
+access-mode-auto = Automático
+
+# An Approval mode's name: Never ask. Keep it short.
+access-mode-never-ask = No preguntar nunca

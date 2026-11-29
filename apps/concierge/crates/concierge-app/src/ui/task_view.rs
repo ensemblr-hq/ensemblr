@@ -232,6 +232,48 @@ struct OpenLines {
     all: HashSet<usize>,
 }
 
+/// The subscriptions behind the Collaborators panel's invite field: a new
+/// address clears the last refusal, Enter invites, an invitation that went
+/// through empties the field, and the field and the Invite button follow
+/// each other.
+///
+/// # Arguments
+/// * `model` - The Task's model, which invites and keeps the refusal.
+/// * `invite` - The address field.
+/// * `window` - The window the view opens in.
+/// * `cx` - The view's context.
+///
+/// # Returns
+/// The subscriptions, to keep alive as long as the view.
+fn invite_subscriptions(
+    model: &Entity<TaskModel>,
+    invite: &Entity<InputState>,
+    window: &mut Window,
+    cx: &mut Context<'_, TaskView>,
+) -> Vec<Subscription> {
+    vec![
+        // A new address makes the last refusal stale, and Enter invites.
+        cx.subscribe_in(invite, window, {
+            let model = model.clone();
+            move |_, field, event: &InputEvent, _, cx| match event {
+                InputEvent::Change => model.update(cx, TaskModel::clear_sharing_error),
+                InputEvent::PressEnter { .. } => {
+                    let email = field.read(cx).value().to_string();
+                    model.update(cx, |model, cx| model.invite(&email, cx));
+                }
+                InputEvent::Focus | InputEvent::Blur => {}
+            }
+        }),
+        // An invitation that went through leaves the field empty.
+        cx.subscribe_in(model, window, |this, _, _: &Invited, window, cx| {
+            this.invite
+                .update(cx, |field, cx| field.set_value("", window, cx));
+        }),
+        // The field and the Invite button follow each other.
+        cx.observe(invite, |_, _, cx| cx.notify()),
+    ]
+}
+
 impl TaskView {
     pub(crate) fn new(
         model: Entity<TaskModel>,
@@ -259,29 +301,11 @@ impl TaskView {
         let invite = cx.new(|cx| {
             InputState::new(window, cx).placeholder_following(window, cx, || INVITE_PLACEHOLDER)
         });
-        let subscriptions = vec![
+        let mut subscriptions = invite_subscriptions(&model, &invite, window, cx);
+        subscriptions.extend([
             ensemblr_ui::language::observe_in(window, cx, |this, _, cx| {
-                this.redraw_for_language(cx)
+                this.redraw_for_language(cx);
             }),
-            // A new address makes the last refusal stale, and Enter invites.
-            cx.subscribe_in(&invite, window, {
-                let model = model.clone();
-                move |_, field, event: &InputEvent, _, cx| match event {
-                    InputEvent::Change => model.update(cx, TaskModel::clear_sharing_error),
-                    InputEvent::PressEnter { .. } => {
-                        let email = field.read(cx).value().to_string();
-                        model.update(cx, |model, cx| model.invite(&email, cx));
-                    }
-                    InputEvent::Focus | InputEvent::Blur => {}
-                }
-            }),
-            // An invitation that went through leaves the field empty.
-            cx.subscribe_in(&model, window, |this, _, _: &Invited, window, cx| {
-                this.invite
-                    .update(cx, |field, cx| field.set_value("", window, cx));
-            }),
-            // The field and the Invite button follow each other.
-            cx.observe(&invite, |_, _, cx| cx.notify()),
             cx.observe(&connectors, |_, _, cx| cx.notify()),
             // A Computer use session starting or ending greys out or brings
             // back what widens this Task.
@@ -301,7 +325,7 @@ impl TaskView {
                 cx.notify();
             }),
             follow_presence(&presence, cx),
-        ];
+        ]);
         let mut view = Self {
             rebuilds: model.read(cx).rebuilds(),
             model,

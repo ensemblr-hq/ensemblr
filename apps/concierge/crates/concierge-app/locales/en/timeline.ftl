@@ -121,3 +121,25 @@ timeline-the-owner = The owner
 # The empty Task's invitation. $agent is the agent's name.
 timeline-say-what-you-need = Say what you need. { $agent } starts with your first message.
 
+# The history's line when the Task's Approval mode changed. $mode is its name.
+timeline-notice-approval-mode = Approval mode changed to { $mode }.
+# The history's line when the Task's model changed. $model is its name.
+timeline-notice-model = Model changed to { $model }.
+# The history's line when the Task's thinking level changed. $level is its name.
+timeline-notice-thinking-level = Thinking level changed to { $level }.
+# The history's line when the Task's Access level changed. $access is its name.
+timeline-notice-access-level = Access level changed to { $access }.
+# The history's line when a Folder was attached read and write. $path is the Folder's path.
+timeline-notice-folder-attached = Attached the Folder { $path }.
+# The history's line when a Folder was attached read only. $path is the Folder's path.
+timeline-notice-folder-attached-read-only = Attached the Folder { $path }, read only.
+# The history's line when a Folder was made read only. $path is the Folder's path.
+timeline-notice-folder-made-read-only = Made the Folder { $path } read only.
+# The history's line when a Folder was made read and write. $path is the Folder's path.
+timeline-notice-folder-made-read-write = Made the Folder { $path } read and write.
+# The history's line when a Folder was detached. $path is the Folder's path.
+timeline-notice-folder-detached = Detached the Folder { $path }.
+# The history's line when the Task was archived.
+timeline-notice-archived = Archived.
+# The history's line when the Task came back from the archive.
+timeline-notice-unarchived = Brought back from the archive.

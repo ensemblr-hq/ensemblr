@@ -68,11 +68,17 @@ fn phrase<'a>(
         },
         WaitingChange::AccessLevel { level } => tr_with(
             "main-window-waiting-access-level",
-            &[("first", place.into()), ("level", level.to_string().into())],
+            &[
+                ("first", place.into()),
+                ("level", ensemblr_ui::labels::access_level(level).into()),
+            ],
         ),
         WaitingChange::Grant { grant } => tr_with(
             "main-window-waiting-grant",
-            &[("first", place.into()), ("grant", grant.to_string().into())],
+            &[
+                ("first", place.into()),
+                ("grant", ensemblr_ui::labels::grant(grant).into()),
+            ],
         ),
         WaitingChange::Connectors => {
             tr_with("main-window-waiting-connectors", &[("first", place.into())])

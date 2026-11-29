@@ -80,23 +80,29 @@ pub(crate) fn setting_picker(
     let chosen = own(report, &info.name);
     let followed_now = followed(report, info);
     let shown = match chosen {
-        Some(setting) => setting.to_string(),
+        Some(setting) => ensemblr_ui::labels::connector_setting(setting).to_owned(),
         None => tr_with(
             "connectors-default-shown",
-            &[("setting", followed_now.to_string().into())],
+            &[(
+                "setting",
+                ensemblr_ui::labels::connector_setting(followed_now).into(),
+            )],
         ),
     };
     let picks: Vec<Pick> = std::iter::once(Pick {
         label: DEFAULT.into(),
         detail: tr_with(
             "connectors-default-detail",
-            &[("setting", followed_now.to_string().into())],
+            &[(
+                "setting",
+                ensemblr_ui::labels::connector_setting(followed_now).into(),
+            )],
         )
         .into(),
         checked: chosen.is_none(),
     })
     .chain(SETTINGS.iter().map(|setting| Pick {
-        label: setting.to_string().into(),
+        label: ensemblr_ui::labels::connector_setting(*setting).into(),
         detail: setting_hint(*setting).into(),
         checked: chosen == Some(*setting),
     }))
@@ -193,13 +199,16 @@ impl ConnectorList {
                 tr("connectors-follow-default-detail"),
             ),
             (
-                ConnectorSetting::Off.to_string(),
+                ensemblr_ui::labels::connector_setting(ConnectorSetting::Off).to_owned(),
                 tr("connectors-off-others-detail"),
             ),
         ];
         let (index, other) = others_choice(report.others);
         if let Some(setting) = other {
-            options.push((setting.to_string(), setting_hint(setting)));
+            options.push((
+                ensemblr_ui::labels::connector_setting(setting).to_owned(),
+                setting_hint(setting),
+            ));
         }
         let model = self.model.downgrade();
         let id = SharedString::from(format!("{}-connectors-others", self.place.key()));

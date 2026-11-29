@@ -374,3 +374,53 @@ ui-dialog-close = Fermer
 
 # Hint the composer frame shows while files are dragged over it.
 ui-composer-drop = Déposez les fichiers ici pour les joindre
+
+# Default text of a dialog's confirm button when the dialog names none. Keep it short.
+# Same as English.
+ui-dialog-ok = OK
+
+# Text of a dialog's Cancel button. Keep it short.
+ui-dialog-cancel = Annuler
+
+# A Connector's setting: the agent uses it. Keep it short.
+ui-setting-allowed = Autorisé
+
+# A Connector's setting: every call asks first. Keep it short.
+ui-setting-ask-first = Demander d'abord
+
+# A Connector's setting: the agent doesn't get it. Keep it short.
+ui-setting-off = Désactivé
+
+# The Sandboxed Access level's name. Keep it short.
+ui-access-sandboxed = En bac à sable
+
+# The Folder access Access level's name. Keep it short.
+ui-access-folder-access = Accès au dossier
+
+# The Home access Access level's name. Keep it short.
+ui-access-home-access = Accès au dossier personnel
+
+# The Full access Access level's name. Keep it short.
+ui-access-full-access = Accès complet
+
+# The Browser control Grant's name. Keep it short.
+ui-grant-browser-control = Contrôle du navigateur
+
+# The Computer use Grant's name. Keep it short.
+ui-grant-computer-use = Utilisation de l'ordinateur
+
+# A thinking level's name: Low. Keep it short.
+ui-thinking-low = Faible
+
+# A thinking level's name: Medium. Keep it short.
+ui-thinking-medium = Moyen
+
+# A thinking level's name: High. Keep it short.
+ui-thinking-high = Élevé
+
+# A thinking level's name: Extra high. Keep it short.
+ui-thinking-extra-high = Très élevé
+
+# A thinking level's name: Max. Keep it short.
+# Same as English.
+ui-thinking-max = Max

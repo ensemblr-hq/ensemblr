@@ -114,3 +114,25 @@ timeline-agent-stopped = { $agent } 已停止：{ $reason }。傳送下一則訊
 timeline-the-owner = 擁有者
 # The empty Task's invitation. $agent is the agent's name.
 timeline-say-what-you-need = 說說你需要什麼。傳送第一則訊息後，{ $agent } 就會啟動。
+# The history's line when the Task's Approval mode changed. $mode is its name.
+timeline-notice-approval-mode = 核准模式已改為{ $mode }。
+# The history's line when the Task's model changed. $model is its name.
+timeline-notice-model = 模型已改為 { $model }。
+# The history's line when the Task's thinking level changed. $level is its name.
+timeline-notice-thinking-level = 思考程度已改為{ $level }。
+# The history's line when the Task's Access level changed. $access is its name.
+timeline-notice-access-level = 存取層級已改為{ $access }。
+# The history's line when a Folder was attached read and write. $path is the Folder's path.
+timeline-notice-folder-attached = 已附加資料夾 { $path }。
+# The history's line when a Folder was attached read only. $path is the Folder's path.
+timeline-notice-folder-attached-read-only = 已附加資料夾 { $path }，唯讀。
+# The history's line when a Folder was made read only. $path is the Folder's path.
+timeline-notice-folder-made-read-only = 已將資料夾 { $path } 設為唯讀。
+# The history's line when a Folder was made read and write. $path is the Folder's path.
+timeline-notice-folder-made-read-write = 已將資料夾 { $path } 設為可讀寫。
+# The history's line when a Folder was detached. $path is the Folder's path.
+timeline-notice-folder-detached = 已分離資料夾 { $path }。
+# The history's line when the Task was archived.
+timeline-notice-archived = 已封存。
+# The history's line when the Task came back from the archive.
+timeline-notice-unarchived = 已從封存中還原。

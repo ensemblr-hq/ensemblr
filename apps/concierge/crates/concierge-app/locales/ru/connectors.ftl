@@ -262,3 +262,12 @@ connectors-links-unavailable-mismatch = { $word }. После этого мож�
 connectors-links-unavailable-untrusted = { $word }. Причина указана в настройках.
 # Why no new link can be picked while Ensemblr is closed or silent. $word says how Ensemblr is.
 connectors-links-unavailable-open-it = { $word }. Откройте его, чтобы связать другой его проект.
+
+# A Connector's kind: a service reached over the internet. Keep it short.
+connectors-kind-online-service = Онлайн-сервис
+
+# A Connector's kind: an app installed on this computer. Keep it short.
+connectors-kind-app-on-this-computer = Приложение на этом компьютере
+
+# A Connector's kind: a program that runs on this computer. Keep it short.
+connectors-kind-program-on-this-computer = Программа на этом компьютере

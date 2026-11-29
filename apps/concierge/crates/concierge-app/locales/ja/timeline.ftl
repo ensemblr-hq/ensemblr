@@ -119,3 +119,25 @@ timeline-the-owner = オーナー
 # The empty Task's invitation. $agent is the agent's name.
 timeline-say-what-you-need = 必要なことを伝えてください。{ $agent } は最初のメッセージから始めます。
 
+# The history's line when the Task's Approval mode changed. $mode is its name.
+timeline-notice-approval-mode = 承認モードを { $mode } に変更しました。
+# The history's line when the Task's model changed. $model is its name.
+timeline-notice-model = モデルを { $model } に変更しました。
+# The history's line when the Task's thinking level changed. $level is its name.
+timeline-notice-thinking-level = 思考レベルを { $level } に変更しました。
+# The history's line when the Task's Access level changed. $access is its name.
+timeline-notice-access-level = アクセスレベルを { $access } に変更しました。
+# The history's line when a Folder was attached read and write. $path is the Folder's path.
+timeline-notice-folder-attached = フォルダ { $path } を追加しました。
+# The history's line when a Folder was attached read only. $path is the Folder's path.
+timeline-notice-folder-attached-read-only = フォルダ { $path } を読み取り専用で追加しました。
+# The history's line when a Folder was made read only. $path is the Folder's path.
+timeline-notice-folder-made-read-only = フォルダ { $path } を読み取り専用にしました。
+# The history's line when a Folder was made read and write. $path is the Folder's path.
+timeline-notice-folder-made-read-write = フォルダ { $path } を読み書き可能にしました。
+# The history's line when a Folder was detached. $path is the Folder's path.
+timeline-notice-folder-detached = フォルダ { $path } を外しました。
+# The history's line when the Task was archived.
+timeline-notice-archived = アーカイブしました。
+# The history's line when the Task came back from the archive.
+timeline-notice-unarchived = アーカイブから戻しました。

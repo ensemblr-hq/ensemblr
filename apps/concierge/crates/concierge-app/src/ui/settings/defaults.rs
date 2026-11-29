@@ -86,7 +86,7 @@ impl DefaultsPane {
         let choices = rows
             .into_iter()
             .map(|row| Choice {
-                label: row.level.to_string().into(),
+                label: ensemblr_ui::labels::access_level(row.level).into(),
                 detail: row.note.into(),
                 enabled: row.enabled,
             })
@@ -131,7 +131,7 @@ impl DefaultsPane {
         let choices = APPROVAL_MODES
             .iter()
             .map(|(mode, detail)| Choice {
-                label: mode.to_string().into(),
+                label: crate::model::names::approval_mode(*mode).into(),
                 detail: (*detail).into(),
                 enabled: true,
             })
@@ -187,7 +187,7 @@ impl DefaultsPane {
                         choose(&pane, DefaultsChange::Grant(grant, *on), window, cx);
                     });
                 dimmable_row(
-                    grant.to_string(),
+                    ensemblr_ui::labels::grant(grant).to_owned(),
                     Some(item.note.into()),
                     switch.into_any_element(),
                     None,

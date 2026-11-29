@@ -377,3 +377,53 @@ ui-dialog-close = Chiudi
 
 # Hint the composer frame shows while files are dragged over it.
 ui-composer-drop = Rilascia per allegare
+
+# Default text of a dialog's confirm button when the dialog names none. Keep it short.
+# Same as English.
+ui-dialog-ok = OK
+
+# Text of a dialog's Cancel button. Keep it short.
+ui-dialog-cancel = Annulla
+
+# A Connector's setting: the agent uses it. Keep it short.
+ui-setting-allowed = Consentito
+
+# A Connector's setting: every call asks first. Keep it short.
+ui-setting-ask-first = Chiedi prima
+
+# A Connector's setting: the agent doesn't get it. Keep it short.
+ui-setting-off = Disattivato
+
+# The Sandboxed Access level's name. Keep it short.
+ui-access-sandboxed = In sandbox
+
+# The Folder access Access level's name. Keep it short.
+ui-access-folder-access = Accesso alla cartella
+
+# The Home access Access level's name. Keep it short.
+ui-access-home-access = Accesso alla cartella personale
+
+# The Full access Access level's name. Keep it short.
+ui-access-full-access = Accesso completo
+
+# The Browser control Grant's name. Keep it short.
+ui-grant-browser-control = Controllo del browser
+
+# The Computer use Grant's name. Keep it short.
+ui-grant-computer-use = Uso del computer
+
+# A thinking level's name: Low. Keep it short.
+ui-thinking-low = Basso
+
+# A thinking level's name: Medium. Keep it short.
+ui-thinking-medium = Medio
+
+# A thinking level's name: High. Keep it short.
+ui-thinking-high = Alto
+
+# A thinking level's name: Extra high. Keep it short.
+ui-thinking-extra-high = Molto alto
+
+# A thinking level's name: Max. Keep it short.
+# Same as English.
+ui-thinking-max = Max

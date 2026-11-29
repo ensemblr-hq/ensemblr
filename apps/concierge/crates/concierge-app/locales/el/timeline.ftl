@@ -118,3 +118,25 @@ timeline-say-what-you-need = Πείτε τι χρειάζεστε. Ο { $agent }
 timeline-approval-ask-line = Ζητά έγκριση πριν ενεργήσει
 timeline-approval-auto-line = Ζητά έγκριση πριν από οριστική διαγραφή
 timeline-approval-never-ask-line = Ζητά έγκριση μόνο για Connectors
+# The history's line when the Task's Approval mode changed. $mode is its name.
+timeline-notice-approval-mode = Η λειτουργία έγκρισης άλλαξε σε { $mode }.
+# The history's line when the Task's model changed. $model is its name.
+timeline-notice-model = Το μοντέλο άλλαξε σε { $model }.
+# The history's line when the Task's thinking level changed. $level is its name.
+timeline-notice-thinking-level = Το επίπεδο σκέψης άλλαξε σε { $level }.
+# The history's line when the Task's Access level changed. $access is its name.
+timeline-notice-access-level = Το επίπεδο πρόσβασης άλλαξε σε { $access }.
+# The history's line when a Folder was attached read and write. $path is the Folder's path.
+timeline-notice-folder-attached = Προσαρτήθηκε ο φάκελος { $path }.
+# The history's line when a Folder was attached read only. $path is the Folder's path.
+timeline-notice-folder-attached-read-only = Προσαρτήθηκε ο φάκελος { $path }, μόνο ανάγνωση.
+# The history's line when a Folder was made read only. $path is the Folder's path.
+timeline-notice-folder-made-read-only = Ο φάκελος { $path } έγινε μόνο για ανάγνωση.
+# The history's line when a Folder was made read and write. $path is the Folder's path.
+timeline-notice-folder-made-read-write = Ο φάκελος { $path } έγινε για ανάγνωση και εγγραφή.
+# The history's line when a Folder was detached. $path is the Folder's path.
+timeline-notice-folder-detached = Αποσυνδέθηκε ο φάκελος { $path }.
+# The history's line when the Task was archived.
+timeline-notice-archived = Αρχειοθετήθηκε.
+# The history's line when the Task came back from the archive.
+timeline-notice-unarchived = Επαναφέρθηκε από το αρχείο.

@@ -140,3 +140,12 @@ access-outcome-denied = 거부됨
 
 # How a permission prompt ended: withdrawn.
 access-outcome-withdrawn = 철회됨
+
+# An Approval mode's name: Ask. Keep it short.
+access-mode-ask = 묻기
+
+# An Approval mode's name: Auto. Keep it short.
+access-mode-auto = 자동
+
+# An Approval mode's name: Never ask. Keep it short.
+access-mode-never-ask = 묻지 않음

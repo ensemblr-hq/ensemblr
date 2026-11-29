@@ -209,7 +209,10 @@ fn picker_parts(
 ) -> (String, Option<String>) {
     let model = model_label(models, current);
     if let Some(level) = shown_level(models, current, level) {
-        return (model, Some(level.to_string()));
+        return (
+            model,
+            Some(ensemblr_ui::labels::thinking_level(level).to_owned()),
+        );
     }
     let running = running_model(models, current)
         .filter(|running| level.is_none() && !offered_levels(running).is_empty());
@@ -221,9 +224,10 @@ fn picker_parts(
 /// Task leaves it the level: its name, or [`DEFAULT_LABEL`] when the
 /// Harness didn't say.
 fn default_level_label(model: &ModelOption) -> String {
-    model
-        .default_level
-        .map_or_else(|| DEFAULT_LABEL.get().to_owned(), |level| level.to_string())
+    model.default_level.map_or_else(
+        || DEFAULT_LABEL.get().to_owned(),
+        |level| ensemblr_ui::labels::thinking_level(level).to_owned(),
+    )
 }
 
 /// The level a Task at `level` runs at on the model `current`: `level` if

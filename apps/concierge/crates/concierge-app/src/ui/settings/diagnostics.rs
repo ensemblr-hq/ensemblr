@@ -337,7 +337,7 @@ impl DiagnosticsPane {
             ));
             rows.extend(diagnostics.grants.iter().map(|grant| {
                 fact(
-                    grant.grant.to_string(),
+                    ensemblr_ui::labels::grant(grant.grant).to_owned(),
                     status(&found::grant(&grant.availability), cx),
                     cx,
                 )

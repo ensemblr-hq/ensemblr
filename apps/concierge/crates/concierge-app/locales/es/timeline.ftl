@@ -120,3 +120,25 @@ timeline-agent-stopped = { $agent } se detuvo: { $reason }. Tu próximo mensaje 
 timeline-the-owner = El propietario
 # The empty Task's invitation. $agent is the agent's name.
 timeline-say-what-you-need = Di qué necesitas. { $agent } empieza con tu primer mensaje.
+# The history's line when the Task's Approval mode changed. $mode is its name.
+timeline-notice-approval-mode = Modo de aprobación cambiado a { $mode }.
+# The history's line when the Task's model changed. $model is its name.
+timeline-notice-model = Modelo cambiado a { $model }.
+# The history's line when the Task's thinking level changed. $level is its name.
+timeline-notice-thinking-level = Nivel de razonamiento cambiado a { $level }.
+# The history's line when the Task's Access level changed. $access is its name.
+timeline-notice-access-level = Nivel de acceso cambiado a { $access }.
+# The history's line when a Folder was attached read and write. $path is the Folder's path.
+timeline-notice-folder-attached = Carpeta { $path } adjuntada.
+# The history's line when a Folder was attached read only. $path is the Folder's path.
+timeline-notice-folder-attached-read-only = Carpeta { $path } adjuntada, solo lectura.
+# The history's line when a Folder was made read only. $path is the Folder's path.
+timeline-notice-folder-made-read-only = Carpeta { $path } cambiada a solo lectura.
+# The history's line when a Folder was made read and write. $path is the Folder's path.
+timeline-notice-folder-made-read-write = Carpeta { $path } cambiada a lectura y escritura.
+# The history's line when a Folder was detached. $path is the Folder's path.
+timeline-notice-folder-detached = Carpeta { $path } desvinculada.
+# The history's line when the Task was archived.
+timeline-notice-archived = Archivada.
+# The history's line when the Task came back from the archive.
+timeline-notice-unarchived = Recuperada del archivo.

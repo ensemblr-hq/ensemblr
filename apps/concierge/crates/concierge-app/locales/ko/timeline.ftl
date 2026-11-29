@@ -114,3 +114,25 @@ timeline-agent-stopped = { $agent } 실행이 중지됐어요 ({ $reason }). 다
 timeline-the-owner = 소유자
 # The empty Task's invitation. $agent is the agent's name.
 timeline-say-what-you-need = 필요한 일을 적어 주세요. 첫 메시지를 보내면 { $agent } 에이전트가 시작해요.
+# The history's line when the Task's Approval mode changed. $mode is its name.
+timeline-notice-approval-mode = 승인 모드를 { $mode }(으)로 변경했어요.
+# The history's line when the Task's model changed. $model is its name.
+timeline-notice-model = 모델을 { $model }(으)로 변경했어요.
+# The history's line when the Task's thinking level changed. $level is its name.
+timeline-notice-thinking-level = 사고 수준을 { $level }(으)로 변경했어요.
+# The history's line when the Task's Access level changed. $access is its name.
+timeline-notice-access-level = 접근 수준을 { $access }(으)로 변경했어요.
+# The history's line when a Folder was attached read and write. $path is the Folder's path.
+timeline-notice-folder-attached = 폴더 { $path }을(를) 연결했어요.
+# The history's line when a Folder was attached read only. $path is the Folder's path.
+timeline-notice-folder-attached-read-only = 폴더 { $path }을(를) 읽기 전용으로 연결했어요.
+# The history's line when a Folder was made read only. $path is the Folder's path.
+timeline-notice-folder-made-read-only = 폴더 { $path }을(를) 읽기 전용으로 바꿨어요.
+# The history's line when a Folder was made read and write. $path is the Folder's path.
+timeline-notice-folder-made-read-write = 폴더 { $path }을(를) 읽기 및 쓰기로 바꿨어요.
+# The history's line when a Folder was detached. $path is the Folder's path.
+timeline-notice-folder-detached = 폴더 { $path } 연결을 해제했어요.
+# The history's line when the Task was archived.
+timeline-notice-archived = 보관했어요.
+# The history's line when the Task came back from the archive.
+timeline-notice-unarchived = 보관함에서 되돌렸어요.

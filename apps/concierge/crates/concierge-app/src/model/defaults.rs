@@ -111,14 +111,14 @@ pub(crate) fn switched_off_note(grants: &[Grant], level: AccessLevel) -> Option<
             "settings-m-defaults-off-one",
             &[
                 ("name", one.as_str().into()),
-                ("level", level.to_string().into()),
+                ("level", ensemblr_ui::labels::access_level(level).into()),
             ],
         )),
         many => Some(tr_with(
             "settings-m-defaults-off-many",
             &[
                 ("names", and_list(many).into()),
-                ("level", level.to_string().into()),
+                ("level", ensemblr_ui::labels::access_level(level).into()),
             ],
         )),
     }
@@ -183,7 +183,7 @@ pub(crate) fn confirmation(
             Some(Confirmation {
                 title: tr_with(
                     "settings-m-defaults-grant-title",
-                    &[("grant", grant.to_string().into())],
+                    &[("grant", ensemblr_ui::labels::grant(grant).into())],
                 ),
                 detail: match grant {
                     Grant::BrowserControl => tr("settings-m-defaults-grant-detail-browser"),
@@ -191,7 +191,7 @@ pub(crate) fn confirmation(
                 },
                 confirm: tr_with(
                     "settings-m-defaults-grant-confirm",
-                    &[("grant", grant.to_string().into())],
+                    &[("grant", ensemblr_ui::labels::grant(grant).into())],
                 ),
             })
         }

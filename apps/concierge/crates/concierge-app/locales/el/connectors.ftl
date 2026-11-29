@@ -284,3 +284,12 @@ connectors-links-unavailable-untrusted = { $word }. Οι Ρυθμίσεις εξ
 
 # Why no new link can be picked while Ensemblr is closed or silent. $word says how Ensemblr is.
 connectors-links-unavailable-open-it = { $word }. Ανοίξτε το για να συνδέσετε άλλο από τα έργα του.
+
+# A Connector's kind: a service reached over the internet. Keep it short.
+connectors-kind-online-service = Διαδικτυακή υπηρεσία
+
+# A Connector's kind: an app installed on this computer. Keep it short.
+connectors-kind-app-on-this-computer = Εφαρμογή σε αυτόν τον υπολογιστή
+
+# A Connector's kind: a program that runs on this computer. Keep it short.
+connectors-kind-program-on-this-computer = Πρόγραμμα σε αυτόν τον υπολογιστή

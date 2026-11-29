@@ -138,3 +138,12 @@ access-outcome-denied = 拒否しました
 
 # How a permission prompt ended: withdrawn.
 access-outcome-withdrawn = 取り下げられました
+
+# An Approval mode's name: Ask. Keep it short.
+access-mode-ask = 確認する
+
+# An Approval mode's name: Auto. Keep it short.
+access-mode-auto = 自動
+
+# An Approval mode's name: Never ask. Keep it short.
+access-mode-never-ask = 確認しない

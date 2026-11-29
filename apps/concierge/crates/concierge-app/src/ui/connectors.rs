@@ -152,7 +152,12 @@ pub(crate) fn switch(
 pub(crate) fn setting_options() -> Vec<Choice> {
     SETTINGS
         .iter()
-        .map(|setting| (setting.to_string(), setting_hint(*setting)))
+        .map(|setting| {
+            (
+                ensemblr_ui::labels::connector_setting(*setting).to_owned(),
+                setting_hint(*setting),
+            )
+        })
         .collect()
 }
 

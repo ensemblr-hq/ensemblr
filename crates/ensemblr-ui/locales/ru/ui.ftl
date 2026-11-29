@@ -377,3 +377,51 @@ ui-dialog-close = Закрыть
 
 # Hint the composer frame shows while files are dragged over it.
 ui-composer-drop = Отпустите, чтобы прикрепить
+
+# Default text of a dialog's confirm button when the dialog names none. Keep it short.
+ui-dialog-ok = ОК
+
+# Text of a dialog's Cancel button. Keep it short.
+ui-dialog-cancel = Отмена
+
+# A Connector's setting: the agent uses it. Keep it short.
+ui-setting-allowed = Разрешено
+
+# A Connector's setting: every call asks first. Keep it short.
+ui-setting-ask-first = Спрашивать
+
+# A Connector's setting: the agent doesn't get it. Keep it short.
+ui-setting-off = Выключено
+
+# The Sandboxed Access level's name. Keep it short.
+ui-access-sandboxed = В песочнице
+
+# The Folder access Access level's name. Keep it short.
+ui-access-folder-access = Доступ к папкам
+
+# The Home access Access level's name. Keep it short.
+ui-access-home-access = Доступ к домашней папке
+
+# The Full access Access level's name. Keep it short.
+ui-access-full-access = Полный доступ
+
+# The Browser control Grant's name. Keep it short.
+ui-grant-browser-control = Управление браузером
+
+# The Computer use Grant's name. Keep it short.
+ui-grant-computer-use = Управление компьютером
+
+# A thinking level's name: Low. Keep it short.
+ui-thinking-low = Низкий
+
+# A thinking level's name: Medium. Keep it short.
+ui-thinking-medium = Средний
+
+# A thinking level's name: High. Keep it short.
+ui-thinking-high = Высокий
+
+# A thinking level's name: Extra high. Keep it short.
+ui-thinking-extra-high = Очень высокий
+
+# A thinking level's name: Max. Keep it short.
+ui-thinking-max = Максимальный

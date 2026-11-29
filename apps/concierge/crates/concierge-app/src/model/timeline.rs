@@ -29,10 +29,13 @@ use concierge_client::{
     turn_failed_notice,
 };
 use concierge_core::{Harness, OutputChange};
+use ensemblr_ui::labels;
 
 use crate::model::grants::grants_changed_notice;
 use crate::model::harness::default_name;
+use crate::model::names;
 use crate::model::permission::PermissionLine;
+use crate::words::{tr, tr_with};
 
 /// One row of the Task view.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -752,42 +755,71 @@ impl Timeline {
 /// or Access level; `None` for an entry that isn't one, or shows nothing.
 fn notice_text(kind: EntryKind, harness: Harness) -> Option<String> {
     let text = match kind {
-        EntryKind::ApprovalModeChanged { approval_mode } => {
-            format!("Approval mode changed to {approval_mode}.")
-        }
-        EntryKind::ModelChanged { model } => {
-            let model = model.unwrap_or_else(|| default_name(harness));
-            format!("Model changed to {model}.")
-        }
-        EntryKind::ThinkingLevelChanged { level } => {
-            let level = level.map_or_else(|| default_name(harness), |level| level.to_string());
-            format!("Thinking level changed to {level}.")
-        }
-        EntryKind::AccessChanged { access, .. } => format!("Access level changed to {access}."),
+        EntryKind::ApprovalModeChanged { approval_mode } => tr_with(
+            "timeline-notice-approval-mode",
+            &[("mode", names::approval_mode(approval_mode).into())],
+        ),
+        EntryKind::ModelChanged { model } => tr_with(
+            "timeline-notice-model",
+            &[(
+                "model",
+                model.unwrap_or_else(|| default_name(harness)).into(),
+            )],
+        ),
+        EntryKind::ThinkingLevelChanged { level } => tr_with(
+            "timeline-notice-thinking-level",
+            &[(
+                "level",
+                level
+                    .map_or_else(
+                        || default_name(harness),
+                        |level| labels::thinking_level(level).to_owned(),
+                    )
+                    .into(),
+            )],
+        ),
+        EntryKind::AccessChanged { access, .. } => tr_with(
+            "timeline-notice-access-level",
+            &[("access", labels::access_level(access).into())],
+        ),
         EntryKind::GrantsChanged {
             switched_on,
             switched_off,
         } => grants_changed_notice(&switched_on, &switched_off),
         EntryKind::FolderAttached {
             path,
-            read_only: false,
-        } => format!("Attached the Folder {}.", path.display()),
+            read_only: true,
+        } => tr_with(
+            "timeline-notice-folder-attached-read-only",
+            &[("path", path.display().to_string().into())],
+        ),
         EntryKind::FolderAttached {
             path,
-            read_only: true,
-        } => format!("Attached the Folder {}, read only.", path.display()),
-        EntryKind::FolderModeChanged { path, read_only } => format!(
-            "Made the Folder {} {}.",
-            path.display(),
-            if read_only {
-                "read only"
-            } else {
-                "read and write"
-            }
+            read_only: false,
+        } => tr_with(
+            "timeline-notice-folder-attached",
+            &[("path", path.display().to_string().into())],
         ),
-        EntryKind::FolderDetached { path } => format!("Detached the Folder {}.", path.display()),
-        EntryKind::Archived => "Archived.".to_owned(),
-        EntryKind::Unarchived => "Brought back from the archive.".to_owned(),
+        EntryKind::FolderModeChanged {
+            path,
+            read_only: true,
+        } => tr_with(
+            "timeline-notice-folder-made-read-only",
+            &[("path", path.display().to_string().into())],
+        ),
+        EntryKind::FolderModeChanged {
+            path,
+            read_only: false,
+        } => tr_with(
+            "timeline-notice-folder-made-read-write",
+            &[("path", path.display().to_string().into())],
+        ),
+        EntryKind::FolderDetached { path } => tr_with(
+            "timeline-notice-folder-detached",
+            &[("path", path.display().to_string().into())],
+        ),
+        EntryKind::Archived => tr("timeline-notice-archived").to_owned(),
+        EntryKind::Unarchived => tr("timeline-notice-unarchived").to_owned(),
         EntryKind::Created
         | EntryKind::Renamed { .. }
         | EntryKind::Message { .. }

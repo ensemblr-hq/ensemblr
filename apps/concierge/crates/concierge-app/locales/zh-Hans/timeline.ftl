@@ -114,3 +114,25 @@ timeline-agent-stopped = { $agent } 已停止：{ $reason }。发送下一条消
 timeline-the-owner = 所有者
 # The empty Task's invitation. $agent is the agent's name.
 timeline-say-what-you-need = 说说你需要什么。发送第一条消息即可启动 { $agent }。
+# The history's line when the Task's Approval mode changed. $mode is its name.
+timeline-notice-approval-mode = 审批模式已改为{ $mode }。
+# The history's line when the Task's model changed. $model is its name.
+timeline-notice-model = 模型已改为 { $model }。
+# The history's line when the Task's thinking level changed. $level is its name.
+timeline-notice-thinking-level = 思考级别已改为{ $level }。
+# The history's line when the Task's Access level changed. $access is its name.
+timeline-notice-access-level = 访问级别已改为{ $access }。
+# The history's line when a Folder was attached read and write. $path is the Folder's path.
+timeline-notice-folder-attached = 已附加文件夹 { $path }。
+# The history's line when a Folder was attached read only. $path is the Folder's path.
+timeline-notice-folder-attached-read-only = 已附加文件夹 { $path }，只读。
+# The history's line when a Folder was made read only. $path is the Folder's path.
+timeline-notice-folder-made-read-only = 已将文件夹 { $path } 设为只读。
+# The history's line when a Folder was made read and write. $path is the Folder's path.
+timeline-notice-folder-made-read-write = 已将文件夹 { $path } 设为读写。
+# The history's line when a Folder was detached. $path is the Folder's path.
+timeline-notice-folder-detached = 已分离文件夹 { $path }。
+# The history's line when the Task was archived.
+timeline-notice-archived = 已归档。
+# The history's line when the Task came back from the archive.
+timeline-notice-unarchived = 已从归档中恢复。

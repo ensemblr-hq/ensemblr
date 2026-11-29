@@ -138,3 +138,12 @@ access-outcome-denied = Απορρίφθηκε
 
 # How a permission prompt ended: withdrawn.
 access-outcome-withdrawn = Αποσύρθηκε
+
+# An Approval mode's name: Ask. Keep it short.
+access-mode-ask = Ερώτηση
+
+# An Approval mode's name: Auto. Keep it short.
+access-mode-auto = Αυτόματα
+
+# An Approval mode's name: Never ask. Keep it short.
+access-mode-never-ask = Χωρίς ερώτηση

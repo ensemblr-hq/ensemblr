@@ -194,7 +194,7 @@ fn control(
     let picks = SETTINGS
         .iter()
         .map(|setting| Pick {
-            label: setting.to_string().into(),
+            label: ensemblr_ui::labels::connector_setting(*setting).into(),
             detail: does(*setting).into(),
             checked: server.setting == *setting,
         })
@@ -202,7 +202,7 @@ fn control(
     let (composer, name) = (composer.clone(), server.name.clone());
     picker(
         SharedString::from(format!("{id}-setting")),
-        server.setting.to_string(),
+        ensemblr_ui::labels::connector_setting(server.setting).to_owned(),
         server.lock.is_some(),
         picks,
         move |picked, window, cx| {

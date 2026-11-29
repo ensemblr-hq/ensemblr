@@ -93,13 +93,18 @@ pub(crate) fn access_rows(
         let detail = item.detail();
         let extra = choice_extra(width, 0., &detail);
         rows.tall_item(
-            choice(width, level.to_string(), detail, current, disabled).on_click(
-                move |_, _, cx| {
-                    if !current {
-                        choose(level, cx);
-                    }
-                },
-            ),
+            choice(
+                width,
+                ensemblr_ui::labels::access_level(level).to_owned(),
+                detail,
+                current,
+                disabled,
+            )
+            .on_click(move |_, _, cx| {
+                if !current {
+                    choose(level, cx);
+                }
+            }),
             extra,
         )
     });
@@ -141,7 +146,7 @@ pub(crate) fn grant_rows(
         rows.tall_item(
             choice(
                 width,
-                grant.to_string(),
+                ensemblr_ui::labels::grant(grant).to_owned(),
                 item.note,
                 on,
                 !item.enabled || switching(grant),

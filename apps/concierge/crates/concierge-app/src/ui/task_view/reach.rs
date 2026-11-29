@@ -150,7 +150,7 @@ fn approval_submenu(model: &Entity<TaskModel>, cx: &App) -> Menu {
             rows.item_with_icon(
                 brief_choice(
                     SUBMENU_WIDTH,
-                    mode.to_string(),
+                    crate::model::names::approval_mode(mode).to_owned(),
                     approval_brief(mode),
                     mode == current,
                     held_back && widens_approval(current, mode),

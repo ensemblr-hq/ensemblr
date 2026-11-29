@@ -371,3 +371,52 @@ ui-dialog-close = 閉じる
 
 # Hint the composer frame shows while files are dragged over it.
 ui-composer-drop = ドロップして添付
+
+# Default text of a dialog's confirm button when the dialog names none. Keep it short.
+# Same as English.
+ui-dialog-ok = OK
+
+# Text of a dialog's Cancel button. Keep it short.
+ui-dialog-cancel = キャンセル
+
+# A Connector's setting: the agent uses it. Keep it short.
+ui-setting-allowed = 許可
+
+# A Connector's setting: every call asks first. Keep it short.
+ui-setting-ask-first = 先に確認
+
+# A Connector's setting: the agent doesn't get it. Keep it short.
+ui-setting-off = オフ
+
+# The Sandboxed Access level's name. Keep it short.
+ui-access-sandboxed = サンドボックス
+
+# The Folder access Access level's name. Keep it short.
+ui-access-folder-access = フォルダアクセス
+
+# The Home access Access level's name. Keep it short.
+ui-access-home-access = ホームアクセス
+
+# The Full access Access level's name. Keep it short.
+ui-access-full-access = フルアクセス
+
+# The Browser control Grant's name. Keep it short.
+ui-grant-browser-control = ブラウザ操作
+
+# The Computer use Grant's name. Keep it short.
+ui-grant-computer-use = コンピューター操作
+
+# A thinking level's name: Low. Keep it short.
+ui-thinking-low = 低
+
+# A thinking level's name: Medium. Keep it short.
+ui-thinking-medium = 中
+
+# A thinking level's name: High. Keep it short.
+ui-thinking-high = 高
+
+# A thinking level's name: Extra high. Keep it short.
+ui-thinking-extra-high = 超高
+
+# A thinking level's name: Max. Keep it short.
+ui-thinking-max = 最大

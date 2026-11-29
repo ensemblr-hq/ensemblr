@@ -141,3 +141,13 @@ access-outcome-denied = Abgelehnt
 
 # How a permission prompt ended: withdrawn.
 access-outcome-withdrawn = Zurückgezogen
+
+# An Approval mode's name: Ask. Keep it short.
+access-mode-ask = Fragen
+
+# An Approval mode's name: Auto. Keep it short.
+# Same as English.
+access-mode-auto = Auto
+
+# An Approval mode's name: Never ask. Keep it short.
+access-mode-never-ask = Nie fragen

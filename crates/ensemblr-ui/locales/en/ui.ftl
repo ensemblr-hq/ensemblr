@@ -371,3 +371,51 @@ ui-dialog-close = Close
 
 # Hint the composer frame shows while files are dragged over it.
 ui-composer-drop = Drop to attach
+
+# Default text of a dialog's confirm button when the dialog names none. Keep it short.
+ui-dialog-ok = OK
+
+# Text of a dialog's Cancel button. Keep it short.
+ui-dialog-cancel = Cancel
+
+# A Connector's setting: the agent uses it. Keep it short.
+ui-setting-allowed = Allowed
+
+# A Connector's setting: every call asks first. Keep it short.
+ui-setting-ask-first = Ask first
+
+# A Connector's setting: the agent doesn't get it. Keep it short.
+ui-setting-off = Off
+
+# The Sandboxed Access level's name. Keep it short.
+ui-access-sandboxed = Sandboxed
+
+# The Folder access Access level's name. Keep it short.
+ui-access-folder-access = Folder access
+
+# The Home access Access level's name. Keep it short.
+ui-access-home-access = Home access
+
+# The Full access Access level's name. Keep it short.
+ui-access-full-access = Full access
+
+# The Browser control Grant's name. Keep it short.
+ui-grant-browser-control = Browser control
+
+# The Computer use Grant's name. Keep it short.
+ui-grant-computer-use = Computer use
+
+# A thinking level's name: Low. Keep it short.
+ui-thinking-low = Low
+
+# A thinking level's name: Medium. Keep it short.
+ui-thinking-medium = Medium
+
+# A thinking level's name: High. Keep it short.
+ui-thinking-high = High
+
+# A thinking level's name: Extra high. Keep it short.
+ui-thinking-extra-high = Extra high
+
+# A thinking level's name: Max. Keep it short.
+ui-thinking-max = Max

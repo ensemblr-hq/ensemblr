@@ -42,6 +42,7 @@ pub mod highlight;
 pub mod icon_size;
 pub mod ink;
 pub mod keys;
+pub mod labels;
 pub mod language;
 pub mod markdown;
 pub mod menu;

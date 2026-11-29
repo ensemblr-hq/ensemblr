@@ -365,3 +365,51 @@ ui-dialog-close = 닫기
 
 # Hint the composer frame shows while files are dragged over it.
 ui-composer-drop = 놓아서 첨부
+
+# Default text of a dialog's confirm button when the dialog names none. Keep it short.
+ui-dialog-ok = 확인
+
+# Text of a dialog's Cancel button. Keep it short.
+ui-dialog-cancel = 취소
+
+# A Connector's setting: the agent uses it. Keep it short.
+ui-setting-allowed = 허용
+
+# A Connector's setting: every call asks first. Keep it short.
+ui-setting-ask-first = 먼저 묻기
+
+# A Connector's setting: the agent doesn't get it. Keep it short.
+ui-setting-off = 끔
+
+# The Sandboxed Access level's name. Keep it short.
+ui-access-sandboxed = 샌드박스
+
+# The Folder access Access level's name. Keep it short.
+ui-access-folder-access = 폴더 접근
+
+# The Home access Access level's name. Keep it short.
+ui-access-home-access = 홈 폴더 접근
+
+# The Full access Access level's name. Keep it short.
+ui-access-full-access = 전체 접근
+
+# The Browser control Grant's name. Keep it short.
+ui-grant-browser-control = 브라우저 제어
+
+# The Computer use Grant's name. Keep it short.
+ui-grant-computer-use = 컴퓨터 사용
+
+# A thinking level's name: Low. Keep it short.
+ui-thinking-low = 낮음
+
+# A thinking level's name: Medium. Keep it short.
+ui-thinking-medium = 보통
+
+# A thinking level's name: High. Keep it short.
+ui-thinking-high = 높음
+
+# A thinking level's name: Extra high. Keep it short.
+ui-thinking-extra-high = 매우 높음
+
+# A thinking level's name: Max. Keep it short.
+ui-thinking-max = 최대

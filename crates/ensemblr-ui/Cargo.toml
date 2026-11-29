@@ -68,6 +68,8 @@ code-grammars = [
 chrono.workspace = true
 # The chart an answer draws from a fenced `chart` block (ADR 0132).
 ensemblr-chart.workspace = true
+# The domain types whose names `labels` shows in the language on screen.
+ensemblr-base.workspace = true
 # The words the shared parts draw, in each language (ADR 0212).
 ensemblr-lang.workspace = true
 gpui.workspace = true
