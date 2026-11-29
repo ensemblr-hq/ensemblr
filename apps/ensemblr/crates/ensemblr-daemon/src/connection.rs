@@ -189,16 +189,13 @@ pub(crate) async fn serve<R, W>(
                             break;
                         }
                     }
-                    Ok(Some(ClientFrame { id, request: Request::Updates(_) })) if peer != Peer::Local => {
-                        outbox.respond(id, outcome(Err(Failure::Unsupported))).await;
-                    }
                     Ok(Some(ClientFrame { id, request })) => {
                         requests.spawn(answer(
                             Arc::clone(&shared),
                             outbox.clone(),
                             Arc::clone(&stop),
                             id,
-                            note_asker(&shared, peer, request),
+                            (peer, note_asker(&shared, peer, request)),
                         ));
                     }
                     Ok(None) => break,
@@ -444,10 +441,11 @@ async fn answer(
     outbox: Outbox,
     stop: Arc<watch::Sender<bool>>,
     id: RequestId,
-    request: Request,
+    (peer, request): (Peer, Request),
 ) {
     let stops = matches!(request, Request::Stop);
     let answered = match request {
+        Request::Updates(_) if peer != Peer::Local => Err(Failure::Unsupported),
         Request::Status => Ok(Response::Status {
             status: status(&shared),
         }),

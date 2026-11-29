@@ -15,6 +15,10 @@ use crate::{
 
 /// The answer to `request`. The connection and [`answer`] route the
 /// subscriptions and later phases' requests first.
+#[expect(
+    clippy::too_many_lines,
+    reason = "the request dispatch lists every operation"
+)]
 pub(crate) async fn handle(shared: &Arc<Shared>, request: Request) -> Result<Response, Failure> {
     match request {
         Request::Status

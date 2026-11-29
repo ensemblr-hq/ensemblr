@@ -1,4 +1,4 @@
-//! Installed paths, watchdog copies and process relaunch.
+//! Installed paths, the watchdog and process relaunch.
 
 use std::ffi::OsString;
 use std::io;
@@ -43,7 +43,10 @@ impl Relaunch {
         if let Some(layout) = &self.layout
             && let Some(marker) = marker::read(&layout.marker())?
         {
-            return marker::write_atomic(&launch_request(layout.staging(), &marker.id), b"restart");
+            return marker::write_atomic(
+                &launch_request(layout.staging(), &marker.id)?,
+                b"restart",
+            );
         }
         self.start().map(drop)
     }
@@ -149,7 +152,7 @@ impl Installation {
             if let Err(abort) = pending.abort() {
                 tracing::warn!(%abort, "couldn't disarm the update watchdog");
             }
-            return Err(error.into());
+            return Err(io::Error::other(error).into());
         }
         pending.commit()
     }
@@ -210,7 +213,7 @@ fn supervise_watchdog(
     };
     let native: Vec<_> = args.collect();
     let parsed = watchdog::WatchdogArgs::parse(native.clone())?;
-    let request = launch_request(&parsed.staging, &parsed.id);
+    let request = launch_request(&parsed.staging, &parsed.id)?;
     let relaunch = Relaunch {
         command: if managed {
             managed_command(app)
@@ -290,8 +293,18 @@ fn stop_standalone(child: &mut Child) -> io::Result<()> {
 }
 
 /// The old daemon's relaunch signal, named for the armed watchdog.
-fn launch_request(staging: &Path, id: &str) -> PathBuf {
-    staging.join(format!("restart-{id}"))
+fn launch_request(staging: &Path, id: &str) -> io::Result<PathBuf> {
+    if id.is_empty()
+        || !id
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'-' | b'+'))
+    {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "invalid update transaction id",
+        ));
+    }
+    Ok(staging.join(format!("restart-{id}")))
 }
 
 /// Returns the physical path of the AppImage file the runtime mounted.

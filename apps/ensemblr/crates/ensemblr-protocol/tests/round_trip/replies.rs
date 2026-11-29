@@ -3,6 +3,8 @@ use super::*;
 tag_fn! {
     response_tag(response: Response) {
         Response::Done => "done",
+        Response::UpdateSnapshot(_) => "update_snapshot",
+        Response::UpdateRestart(_) => "update_restart",
         Response::BackgroundOutput(_) => "background_output",
         Response::Status { .. } => "status",
         Response::Cutover(_) => "cutover",
@@ -94,6 +96,12 @@ fn every_response_reads_back_as_it_was_written() {
     check_all(
         &[
             Response::Done,
+            Response::UpdateSnapshot(ensemblr_protocol::UpdateSnapshot {
+                policy: ensemblr_protocol::UpdatePolicy::Developer,
+                automatic_updates: true,
+                state: ensemblr_protocol::UpdateState::Unsupported,
+            }),
+            Response::UpdateRestart(ensemblr_protocol::UpdateRestart::TurnsRunning { count: 2 }),
             Response::Status { status: status() },
             Response::Cutover(CutoverResponse::Plan {
                 plan: cutover_plan(),
