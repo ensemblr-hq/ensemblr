@@ -1,9 +1,10 @@
 //! Ensemblr's wordmark and its coloured e, from the 2026-11 brand (ADR
 //! 0137), in the theme's colours. The title band always shows the e
 //! (ADR 0166); welcome and onboarding heroes show the wordmark alone.
-//! The kit sets the word in a face the app doesn't ship, and the e in three
-//! blues `svg()` can't paint, so both are the kit's renders, one per
-//! display scale, each drawn at exactly its size so no pixel is resampled.
+//! The kit sets the word in a face the app doesn't ship, and the two-line e
+//! (ADR 0213) in two blues `svg()` can't paint, so both are renders, one
+//! per display scale, each drawn at exactly its size so no pixel is
+//! resampled.
 //! The dark wordmark wears the guide's CRT bloom and scanlines (ADR 0149).
 
 use std::sync::{Arc, LazyLock};
@@ -69,9 +70,10 @@ const fn room(dark: bool) -> f32 {
     if dark { BLOOM } else { 0. }
 }
 
-/// The coloured e's side in the title band: the kit's `mark.svg` (dark)
-/// and `mark-light.svg` (light), whose e fills about nine tenths of its
-/// box, so it stands a little taller than the name beside it.
+/// The coloured e's side in the title band: the symbolic two-line e in
+/// sky and ultramarine (dark) or the light mark's inner and outer blues
+/// (light), filling about nine tenths of its box, so it stands a little
+/// taller than the name beside it.
 pub(crate) const MARK: f32 = 18.;
 
 /// The e's renders, for dark then light, at 1x, 2x and 3x of [`MARK`].
