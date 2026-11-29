@@ -77,6 +77,16 @@ pub(crate) enum Peer {
     Fleet(MachineKey),
 }
 
+impl Peer {
+    /// How long this peer's first handshake may take.
+    const fn hello_wait(self) -> Duration {
+        match self {
+            Self::Local => HANDSHAKE_TIMEOUT,
+            Self::Fleet(_) => crate::fleet::HELLO_WAIT,
+        }
+    }
+}
+
 impl fmt::Display for Peer {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
@@ -140,11 +150,8 @@ pub(crate) async fn serve<R, W>(
         stop,
         mut stopping,
     } = server;
-    let hello_wait = match peer {
-        Peer::Local => HANDSHAKE_TIMEOUT,
-        Peer::Fleet(_) => crate::fleet::HELLO_WAIT,
-    };
-    match timeout(hello_wait, handshake(&mut reader, &mut writer)).await {
+    let hello = handshake(&mut reader, &mut writer, &shared, peer);
+    match timeout(peer.hello_wait(), hello).await {
         Ok(Ok(client)) => tracing::debug!(%connection, %peer, %client, "client connected"),
         Ok(Err(reason)) => {
             tracing::info!(%connection, %peer, %reason, "turned a client away");
@@ -247,9 +254,15 @@ async fn read_frame<R: AsyncRead + Unpin>(
     (reader, frame)
 }
 
-/// Reads the client's hello and answers it. Returns who the client says it
-/// is, or why it was turned away, for the log.
-async fn handshake<R, W>(reader: &mut R, writer: &mut W) -> Result<String, String>
+/// Reads and answers a hello, offering this daemon's cutover review at
+/// most once to an opt-in local peer. Returns the client's name or the
+/// reason the hello failed, for the log.
+async fn handshake<R, W>(
+    reader: &mut R,
+    writer: &mut W,
+    shared: &Shared,
+    peer: Peer,
+) -> Result<String, String>
 where
     R: AsyncRead + Unpin,
     W: AsyncWrite + Unpin,
@@ -270,13 +283,22 @@ where
             hello.client, hello.protocol
         ));
     }
+    let pending = if peer == Peer::Local && hello.offer_cutover_review {
+        Some(shared.cutover_pending.lock().await)
+    } else {
+        None
+    };
     let welcome = HelloReply::Welcome {
         protocol: PROTOCOL_VERSION,
         daemon: env!("CARGO_PKG_VERSION").to_owned(),
+        cutover_review_pending: pending.as_deref().copied().unwrap_or_default(),
     };
     write_message(writer, &welcome)
         .await
         .map_err(|error| error.to_string())?;
+    if let Some(mut pending) = pending {
+        *pending = false;
+    }
     Ok(hello.client)
 }
 
@@ -749,6 +771,7 @@ mod tests {
         let hello = Hello {
             protocol: PROTOCOL_VERSION,
             client: "test".to_owned(),
+            offer_cutover_review: false,
         };
         write_message(&mut requests, &hello).await.unwrap();
         let _welcome: HelloReply = read_message(&mut answers).await.unwrap().unwrap();

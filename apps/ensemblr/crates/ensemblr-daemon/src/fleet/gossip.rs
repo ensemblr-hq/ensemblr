@@ -162,6 +162,7 @@ async fn tell(
     let hello = Hello {
         protocol: PROTOCOL_VERSION,
         client: CLIENT.to_owned(),
+        offer_cutover_review: false,
     };
     write_message(&mut writer, &hello)
         .await

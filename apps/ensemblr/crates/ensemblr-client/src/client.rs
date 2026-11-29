@@ -30,6 +30,7 @@ struct Inner {
     /// The socket, when the route is one.
     socket: Option<PathBuf>,
     name: String,
+    offer_cutover_review: bool,
     connection: tokio::sync::Mutex<Option<Arc<Connection>>>,
 }
 
@@ -87,13 +88,23 @@ impl Client {
         socket: impl Into<PathBuf>,
         name: impl Into<String>,
     ) -> Result<Self, ClientError> {
-        let socket = socket.into();
+        Self::connect_local(socket.into(), name.into(), false).await
+    }
+
+    /// Connects to a local `socket` as `name`, with an optional cutover offer.
+    /// Returns the connected client or the same errors as [`Self::connect`].
+    pub(crate) async fn connect_local(
+        socket: PathBuf,
+        name: String,
+        offer_cutover_review: bool,
+    ) -> Result<Self, ClientError> {
         Self::open(
             Arc::new(SocketDial {
                 socket: socket.clone(),
             }),
             Some(socket),
-            name.into(),
+            name,
+            offer_cutover_review,
         )
         .await
     }
@@ -109,18 +120,22 @@ impl Client {
     /// protocol version, and [`ClientError::Handshake`] when whatever
     /// answers isn't an Ensemblr daemon.
     pub async fn dial(route: Arc<dyn Dial>, name: impl Into<String>) -> Result<Self, ClientError> {
-        Self::open(route, None, name.into()).await
+        Self::open(route, None, name.into(), false).await
     }
 
+    /// Opens the named client's route, retaining the optional local socket
+    /// and cutover opt-in for reconnects, or returns the connection failure.
     async fn open(
         route: Arc<dyn Dial>,
         socket: Option<PathBuf>,
         name: String,
+        offer_cutover_review: bool,
     ) -> Result<Self, ClientError> {
         let inner = Inner {
             route,
             socket,
             name,
+            offer_cutover_review,
             connection: tokio::sync::Mutex::default(),
         };
         let client = Self {
@@ -617,7 +632,12 @@ impl Client {
         if let Some(socket) = self.socket() {
             ensemblr_protocol::places::check_socket(socket)?;
         }
-        let opened = Connection::open(self.inner.route.as_ref(), &self.inner.name).await?;
+        let opened = Connection::open(
+            self.inner.route.as_ref(),
+            &self.inner.name,
+            self.inner.offer_cutover_review,
+        )
+        .await?;
         Ok(Arc::clone(slot.insert(Arc::new(opened))))
     }
 

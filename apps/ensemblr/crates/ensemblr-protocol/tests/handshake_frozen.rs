@@ -31,7 +31,8 @@ async fn a_hello_recorded_at_version_27_still_reads() {
         hello,
         Hello {
             protocol: 27,
-            client: "ensemblr-app 0.1.0".to_owned()
+            client: "ensemblr-app 0.1.0".to_owned(),
+            offer_cutover_review: false,
         }
     );
 }
@@ -67,7 +68,8 @@ async fn a_welcome_recorded_at_version_27_still_reads() {
         reply,
         HelloReply::Welcome {
             protocol: 27,
-            daemon: "0.1.0".to_owned()
+            daemon: "0.1.0".to_owned(),
+            cutover_review_pending: false,
         }
     );
 }

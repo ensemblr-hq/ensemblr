@@ -19,7 +19,7 @@ use serde::{Deserialize, Serialize};
 /// a fingerprint of the crate's code, recorded beside it in
 /// `handshake/fingerprint.rs`, so a change to a message can't leave it
 /// behind (ADR 0174).
-pub const PROTOCOL_VERSION: u32 = 50;
+pub const PROTOCOL_VERSION: u32 = 51;
 
 /// How long either side waits for the other's half of the handshake.
 pub const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(5);
@@ -39,6 +39,9 @@ pub struct Hello {
     pub protocol: u32,
     /// Who the client is, for the daemon's log: `ensemblr-cli 0.1.0`, say.
     pub client: String,
+    /// Whether the local desktop client can open a first-launch cutover review.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub offer_cutover_review: bool,
 }
 
 /// The daemon's answer to a [`Hello`].
@@ -51,6 +54,9 @@ pub enum HelloReply {
         protocol: u32,
         /// The daemon's own version (`0.1.0`), for the client's log.
         daemon: String,
+        /// The eligible desktop connection can open the legacy cutover review.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        cutover_review_pending: bool,
     },
     /// The daemon won't talk to this client. It closes the connection after
     /// sending this.
@@ -71,6 +77,7 @@ impl Hello {
         Self {
             protocol: PROTOCOL_VERSION,
             client: client.into(),
+            offer_cutover_review: false,
         }
     }
 }
@@ -92,6 +99,7 @@ mod tests {
         let hello = Hello {
             protocol: 7,
             client: "ensemblr-cli 0.1.0".to_owned(),
+            offer_cutover_review: false,
         };
 
         assert_eq!(
@@ -105,6 +113,7 @@ mod tests {
         let welcome = HelloReply::Welcome {
             protocol: 7,
             daemon: "0.1.0".to_owned(),
+            cutover_review_pending: false,
         };
         let rejected = HelloReply::Rejected {
             protocol: 8,

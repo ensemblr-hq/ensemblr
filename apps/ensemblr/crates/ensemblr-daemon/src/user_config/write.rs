@@ -9,7 +9,7 @@
 //! build turns on) and sorted otherwise (phase 15 departure 10).
 
 use std::io;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use ensemblr_core::config::patch::{ConfigChange, PatchRefusal, apply};
 use ensemblr_core::config::resolve::locked;
@@ -32,8 +32,19 @@ const INDENT: &str = "  ";
 const ATTEMPTS: usize = 2;
 
 /// Writes `changes` into the file at `path`: the bytes written, or `None`
-/// when they change nothing.
-pub(super) fn patch(path: &Path, changes: &[ConfigChange]) -> Result<Option<Vec<u8>>, Failure> {
+/// when they change nothing. Calls `before_write` with the previous file
+/// after confirming its revision, before replacing it. A snapshot path
+/// returned by the callback belongs to this attempt and is discarded
+/// if it retries or the original Settings file remains in place.
+///
+/// # Errors
+///
+/// A rejected patch, a changed file, or a failure to preserve or write it.
+pub(super) fn patch(
+    path: &Path,
+    changes: &[ConfigChange],
+    before_write: impl Fn(Option<&[u8]>) -> Result<Option<PathBuf>, Failure>,
+) -> Result<Option<Vec<u8>>, Failure> {
     for _ in 0..ATTEMPTS {
         let before = read(path)?;
         let raw = match &before {
@@ -50,15 +61,43 @@ pub(super) fn patch(path: &Path, changes: &[ConfigChange]) -> Result<Option<Vec<
         }
         let indent = before.as_deref().map_or(INDENT.to_owned(), indent_of);
         let bytes = serialize(&next, &indent)?;
-        // The file moved while this was worked out: start over from it.
         if read(path)? != before {
             continue;
         }
-        files::write_atomic(path, &bytes)
-            .map_err(|error| write_failed(path, &error, "write config.json"))?;
+        let snapshot = before_write(before.as_deref())?;
+        match read(path) {
+            Ok(current) if current == before => {}
+            Ok(_) => {
+                discard_snapshot(snapshot)?;
+                continue;
+            }
+            Err(failure) => {
+                discard_snapshot(snapshot)?;
+                return Err(failure);
+            }
+        }
+        if let Err(error) = files::write_atomic(path, &bytes) {
+            if snapshot.is_some() && read(path).is_ok_and(|current| current == before) {
+                discard_snapshot(snapshot)?;
+            }
+            return Err(write_failed(path, &error, "write config.json"));
+        }
         return Ok(Some(bytes));
     }
     Err(Failure::Settings(SettingsFailure::ConfigChangedOnDisk))
+}
+
+/// Removes an attempt's newly published `snapshot` before a Settings retry.
+fn discard_snapshot(snapshot: Option<PathBuf>) -> Result<(), Failure> {
+    if let Some(path) = snapshot {
+        let result = std::fs::remove_file(&path).and_then(|()| {
+            path.parent()
+                .map_or(Ok(()), |parent| std::fs::File::open(parent)?.sync_all())
+        });
+        result
+            .map_err(|error| write_failed(&path, &error, "discard the unused legacy snapshot"))?;
+    }
+    Ok(())
 }
 
 /// The file's bytes; `None` when there is none.
@@ -132,7 +171,12 @@ mod tests {
     use ensemblr_protocol::settings::SettingsFailure;
     use serde_json::{Value, json};
 
-    use super::{indent_of, patch};
+    use super::indent_of;
+
+    /// Patches `path` with `changes` when no legacy installation is involved.
+    fn patch(path: &std::path::Path, changes: &[ConfigChange]) -> Result<Option<Vec<u8>>, Failure> {
+        super::patch(path, changes, |_| Ok(None))
+    }
 
     fn set(id: SettingId, value: Value) -> Vec<ConfigChange> {
         vec![ConfigChange {
@@ -267,5 +311,26 @@ mod tests {
         assert_eq!(indent_of(b"{\n\t\"a\": 1\n}"), "\t");
         assert_eq!(indent_of(b"{\n    \"a\": 1\n}"), "    ");
         assert_eq!(indent_of(b"{\"a\":1}"), "  ");
+    }
+
+    /// If an editor races publication, the retry snapshots what it actually replaces.
+    #[test]
+    fn keeps_the_config_revision_that_is_replaced() {
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("config.json");
+        let snapshot = temp.path().join("snapshot");
+        let initial = br#"{"schemaVersion":1}"#;
+        let edited = br#"{"schemaVersion":1,"ui":{"theme":"light"}}"#;
+        fs::write(&path, initial).unwrap();
+        super::patch(&path, &set(SettingId::Theme, json!("dark")), |before| {
+            assert!(!snapshot.exists());
+            fs::write(&snapshot, before.unwrap()).unwrap();
+            if before == Some(initial) {
+                fs::write(&path, edited).unwrap();
+            }
+            Ok(Some(snapshot.clone()))
+        })
+        .unwrap();
+        assert_eq!(fs::read(&snapshot).unwrap(), edited);
     }
 }

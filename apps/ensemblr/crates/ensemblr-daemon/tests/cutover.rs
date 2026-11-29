@@ -1,4 +1,3 @@
-#![cfg(target_os = "linux")]
 #![expect(
     clippy::unwrap_used,
     reason = "a broken synthetic cutover fixture should fail at the exact assertion"
@@ -14,11 +13,14 @@ use std::os::unix::fs::symlink;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
+use ensemblr_client::{Client, connect_or_start_for_desktop};
 use ensemblr_core::HarnessId;
+use ensemblr_core::config::patch::ConfigChange;
+use ensemblr_core::config::spec::SettingId;
 use ensemblr_core::cutover::{CutoverPathProblem, CutoverSkipReason, CutoverVerdict};
 use ensemblr_core::paths::Places;
 use ensemblr_core::product::{Channel, Product, UpdatePolicy};
-use ensemblr_daemon::{Config, testing::InProcess};
+use ensemblr_daemon::{Config, Daemon, testing::InProcess};
 use ensemblr_protocol::{
     CutoverApplyProblem, CutoverFailure, CutoverRequest, CutoverResource, CutoverResponse,
     CutoverScanProblem, Failure, Request, Response,
@@ -27,10 +29,18 @@ use support::legacy_root::{ConfigCase, LegacyRoot};
 use support::manifest::Manifest;
 use tokio::time::{sleep, timeout};
 
+/// A release fixture with a temporary HOME and no real Harnesses.
 fn config(fixture: &LegacyRoot, update_policy: UpdatePolicy) -> Config {
     let places = Places {
         root: fixture.places.root.clone(),
-        config_dir: fixture.places.config_dir.clone(),
+        config_dir: if cfg!(target_os = "macos") {
+            fixture
+                .places
+                .home
+                .join("Library/Application Support/Ensemblr")
+        } else {
+            fixture.places.config_dir.clone()
+        },
         data_dir: fixture.places.data_dir.clone(),
         socket: fixture.places.runtime_dir.join("daemon.sock"),
     };
@@ -40,6 +50,7 @@ fn config(fixture: &LegacyRoot, update_policy: UpdatePolicy) -> Config {
         update_policy,
     };
     config.harnesses = false;
+    config.harness_homes.home.clone_from(&fixture.places.home);
     config.path = fixture
         .command_environment()
         .get(&OsString::from("PATH"))
@@ -64,6 +75,7 @@ async fn dry_run(daemon: &InProcess) -> ensemblr_core::cutover::CutoverPlan {
     }
 }
 
+/// The native paths discover the same legacy Git and Session facts on both systems.
 #[tokio::test]
 async fn dry_run_is_pure_deterministic_and_explicit() {
     let fixture = LegacyRoot::build(ConfigCase::Valid).unwrap();
@@ -80,6 +92,18 @@ async fn dry_run_is_pure_deterministic_and_explicit() {
     let outside_before = fixture.outside_manifest().unwrap();
 
     let first = dry_run(&daemon).await;
+    assert_eq!(
+        PathBuf::from(first.facts.places.source_config.as_str()),
+        fixture.places.config_dir.canonicalize().unwrap()
+    );
+    assert_eq!(
+        PathBuf::from(first.facts.places.destination_config.as_str()),
+        config(&fixture, UpdatePolicy::SelfUpdating)
+            .places
+            .config_dir
+            .canonicalize()
+            .unwrap()
+    );
     let second = dry_run(&daemon).await;
 
     assert_eq!(first, second);
@@ -107,6 +131,7 @@ async fn dry_run_is_pure_deterministic_and_explicit() {
         skip.reason == CutoverSkipReason::NotRepository
             && skip.item.as_deref() == Some("repos/notes")
     }));
+    #[cfg(target_os = "linux")]
     assert!(first.facts.skips.iter().any(|skip| {
         matches!(
             skip.reason,
@@ -142,8 +167,9 @@ async fn cutover_is_for_release_builds_only() {
     developer.close();
 }
 
+/// A malformed legacy config returns the typed parse failure.
 #[tokio::test]
-async fn cutover_refuses_malformed_or_running_legacy() {
+async fn cutover_refuses_malformed_config() {
     let malformed_fixture = LegacyRoot::build(ConfigCase::Malformed).unwrap();
     let malformed =
         InProcess::open(config(&malformed_fixture, UpdatePolicy::SelfUpdating)).unwrap();
@@ -156,7 +182,12 @@ async fn cutover_refuses_malformed_or_running_legacy() {
         }))
     );
     malformed.close();
+}
 
+/// Linux inspects live command lines and does not trust a stale singleton lock.
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn cutover_refuses_running_legacy() {
     let running_fixture = LegacyRoot::build(ConfigCase::Valid).unwrap();
     let legacy = running_fixture.spawn_legacy_process().unwrap();
     assert_ne!(legacy.id(), 0);
@@ -245,7 +276,11 @@ async fn scanner_bounds_hostile_git_deadlines_and_output() {
     );
     assert!(started.elapsed() < Duration::from_secs(10));
     let pid = fs::read_to_string(&hanging_pid).unwrap();
-    assert!(!PathBuf::from("/proc").join(pid.trim()).exists());
+    let pid = rustix::process::Pid::from_raw(pid.trim().parse().unwrap()).unwrap();
+    assert_eq!(
+        rustix::process::test_kill_process(pid),
+        Err(rustix::io::Errno::SRCH)
+    );
     hanging.close();
 
     let oversized_fixture = LegacyRoot::build(ConfigCase::Valid).unwrap();
@@ -553,4 +588,146 @@ exec git "$@"
 fn write_executable(path: &std::path::Path, script: &str) {
     fs::write(path, script).unwrap();
     fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
+}
+
+/// A desktop handshake claims once, and an empty successful apply suppresses future prompts.
+#[tokio::test]
+async fn review_is_offered_once_per_run_until_an_empty_plan_is_applied() {
+    let fixture = LegacyRoot::build(ConfigCase::Valid).unwrap();
+    for folder in ["repos", "workspaces"] {
+        fs::remove_dir_all(fixture.places.root.join(folder)).unwrap();
+    }
+    fs::remove_file(&fixture.config).unwrap();
+    let mut config = config(&fixture, UpdatePolicy::SelfUpdating);
+    config.places.socket = fixture.top().join("d.sock");
+    let daemon = Daemon::start(config.clone()).await.unwrap();
+    let cli = Client::connect(daemon.socket(), "cutover test CLI")
+        .await
+        .unwrap();
+    assert!(!cli.take_cutover_review_pending().await.unwrap());
+    let connect = || {
+        connect_or_start_for_desktop(
+            &config.places,
+            "cutover test UI",
+            std::path::Path::new("/unused"),
+        )
+    };
+    let (first, second) = tokio::join!(connect(), connect());
+    let first = first.unwrap();
+    let second = second.unwrap();
+    assert_ne!(
+        first.take_cutover_review_pending().await.unwrap(),
+        second.take_cutover_review_pending().await.unwrap()
+    );
+    assert!(!first.take_cutover_review_pending().await.unwrap());
+    assert!(!second.take_cutover_review_pending().await.unwrap());
+    let reconnect = connect().await.unwrap();
+    assert!(!reconnect.take_cutover_review_pending().await.unwrap());
+    daemon.shutdown().await;
+
+    let daemon = Daemon::start(config.clone()).await.unwrap();
+    assert!(
+        connect()
+            .await
+            .unwrap()
+            .take_cutover_review_pending()
+            .await
+            .unwrap()
+    );
+    let cli = Client::connect(daemon.socket(), "cutover test CLI")
+        .await
+        .unwrap();
+    let reviewed = cli.cutover_dry_run().await.unwrap();
+    assert_eq!(reviewed.facts.projects.as_slice(), &[]);
+    assert_eq!(reviewed.facts.workspaces.as_slice(), &[]);
+    cli.apply_cutover(reviewed.fingerprint).await.unwrap();
+    daemon.shutdown().await;
+
+    let daemon = Daemon::start(config.clone()).await.unwrap();
+    assert!(
+        !connect()
+            .await
+            .unwrap()
+            .take_cutover_review_pending()
+            .await
+            .unwrap()
+    );
+    daemon.shutdown().await;
+}
+
+/// Settings preserves the exact first legacy config even when both apps use its path.
+#[tokio::test]
+async fn settings_write_keeps_the_reviewed_legacy_input() {
+    let fixture = LegacyRoot::build(ConfigCase::Valid).unwrap();
+    let mut config = config(&fixture, UpdatePolicy::SelfUpdating);
+    config
+        .places
+        .config_dir
+        .clone_from(&fixture.places.config_dir);
+    config.places.socket = fixture.top().join("d.sock");
+    let daemon = Daemon::start(config.clone()).await.unwrap();
+    let client = Client::connect(daemon.socket(), "cutover test")
+        .await
+        .unwrap();
+    let original = fs::read(&fixture.config).unwrap();
+    let reviewed = client.cutover_dry_run().await.unwrap();
+    for value in ["fr", "de"] {
+        client
+            .patch_config(vec![ConfigChange {
+                id: SettingId::Language,
+                value: Some(serde_json::json!(value)),
+            }])
+            .await
+            .unwrap();
+        assert_ne!(fs::read(&fixture.config).unwrap(), original);
+        assert_eq!(client.cutover_dry_run().await.unwrap(), reviewed);
+    }
+    assert_eq!(
+        fs::read(config.places.data_dir.join("electron-config.json")).unwrap(),
+        original
+    );
+    daemon.shutdown().await;
+
+    let daemon = Daemon::start(config).await.unwrap();
+    let client = Client::connect(daemon.socket(), "cutover test")
+        .await
+        .unwrap();
+    assert_eq!(client.cutover_dry_run().await.unwrap(), reviewed);
+    daemon.shutdown().await;
+}
+
+/// A valid Rust config alone neither prompts nor becomes a legacy snapshot.
+#[tokio::test]
+async fn ordinary_settings_are_not_electron_evidence() {
+    let temp = tempfile::tempdir().unwrap();
+    let mut config = Config::new(Places::under(temp.path()));
+    config.harnesses = false;
+    config.product = Product {
+        channel: Channel::Release,
+        update_policy: UpdatePolicy::SelfUpdating,
+    };
+    config.harness_homes.home = temp.path().join("home");
+    config.places.config_dir = config.harness_homes.home.join(".config/ensemblr");
+    config.places.socket = temp.path().join("d.sock");
+    fs::create_dir_all(&config.places.config_dir).unwrap();
+    fs::write(config.places.config_file(), br#"{"schemaVersion":1}"#).unwrap();
+
+    let daemon = Daemon::start(config.clone()).await.unwrap();
+    let client = connect_or_start_for_desktop(
+        &config.places,
+        "cutover test UI",
+        std::path::Path::new("/unused"),
+    )
+    .await
+    .unwrap();
+    assert!(!client.take_cutover_review_pending().await.unwrap());
+    client
+        .patch_config(vec![ConfigChange {
+            id: SettingId::Language,
+            value: Some(serde_json::json!("fr")),
+        }])
+        .await
+        .unwrap();
+    assert!(!config.places.data_dir.join("electron-config.json").exists());
+    daemon.shutdown().await;
 }

@@ -244,6 +244,7 @@ async fn plain_protocol_bytes_on_the_fleet_port_get_nothing_back() {
     let hello = Hello {
         protocol: PROTOCOL_VERSION,
         client: "not noise".to_owned(),
+        offer_cutover_review: false,
     };
 
     write_message(&mut stream, &hello).await.unwrap();
@@ -278,6 +279,7 @@ async fn status_over(
     let hello = Hello {
         protocol: PROTOCOL_VERSION,
         client: "fleet-daemon-test".to_owned(),
+        offer_cutover_review: false,
     };
     write_message(writer, &hello).await.unwrap();
     let reply: Option<HelloReply> = read_message(reader).await.unwrap();

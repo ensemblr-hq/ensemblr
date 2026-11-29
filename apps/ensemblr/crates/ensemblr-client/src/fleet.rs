@@ -236,6 +236,7 @@ mod tests {
         let welcome = HelloReply::Welcome {
             protocol: PROTOCOL_VERSION,
             daemon: "test".to_owned(),
+            cutover_review_pending: false,
         };
         write_message(&mut stream, &welcome).await.unwrap();
         while let Some(frame) = read_message::<ClientFrame, _>(&mut stream)

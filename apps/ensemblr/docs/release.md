@@ -77,8 +77,14 @@ nix run github:ensemblr-hq/ensemblr/master#ensemblr-cli -- --version
 
 ## Cut over from Ensemblr 0.2
 
-Close Ensemblr 0.2 before either cutover command. The new CLI refuses to
-continue while the old app or its single-instance lock is active.
+Quit Ensemblr 0.2 before scanning or applying a plan. The daemon checks for
+a running copy on macOS and Linux. If you moved the root in 0.2, select
+that same directory in the new app’s Settings before reviewing the plan.
+
+On both systems, the legacy config is `~/.config/ensemblr/config.json` and
+the default root is `~/Ensemblr`. When Settings first changes a shared config
+file, the daemon preserves the original for cutover. The review reads that
+snapshot if it exists.
 
 1. Inspect the plan:
 

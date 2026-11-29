@@ -198,6 +198,7 @@ async fn a_client_on_another_protocol_version_is_rejected_with_a_code() {
     let hello = Hello {
         protocol: PROTOCOL_VERSION + 1,
         client: "from the future".to_owned(),
+        offer_cutover_review: false,
     };
     write_message(&mut stream, &hello).await.unwrap();
     let reply: HelloReply = read_message(&mut stream).await.unwrap().unwrap();

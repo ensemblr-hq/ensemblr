@@ -89,8 +89,12 @@ struct Made {
     cut: bool,
 }
 
-/// Records a pre-existing worktree without changing its Git checkout.
-#[cfg(target_os = "linux")]
+/// Records `path` as the existing worktree for a Workspace with `name` and
+/// `branch` in `project`, returning its id without changing any Git checkout.
+///
+/// # Errors
+///
+/// An invalid name, branch or path, or failure to record the Workspace.
 pub(crate) fn adopt(
     shared: &Shared,
     project: ProjectId,

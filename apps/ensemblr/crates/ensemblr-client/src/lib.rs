@@ -133,7 +133,7 @@ pub use review::{
     ActionSent, ChangesFeed, ChecksFeed, Discarded, Documents, Feed, FeedEvent, FilesFeed,
     Resolved, ReviewFeed,
 };
-pub use start::{connect_or_start, daemon_program};
+pub use start::{connect_or_start, connect_or_start_for_desktop, daemon_program};
 pub use subscription::{
     SessionEvent, SessionSubscription, WorkspaceEvent, WorkspaceSubscription, WorkspacesEvent,
     WorkspacesSubscription,

@@ -6,6 +6,16 @@ use ensemblr_protocol::{CutoverRequest, CutoverResponse, Request, Response};
 use crate::{Client, ClientError};
 
 impl Client {
+    /// Takes this connection's one-time desktop offer, if any. Closing
+    /// the review leaves it available through the manual cutover command.
+    ///
+    /// # Errors
+    ///
+    /// A [`ClientError`] when the daemon cannot be reached.
+    pub async fn take_cutover_review_pending(&self) -> Result<bool, ClientError> {
+        Ok(self.connection().await?.take_cutover_review_pending())
+    }
+
     /// Scans the legacy Release installation without writing it.
     ///
     /// # Errors

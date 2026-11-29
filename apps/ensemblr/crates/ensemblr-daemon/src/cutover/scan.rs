@@ -25,6 +25,8 @@ use crate::config::Config;
 use crate::projects;
 use crate::shared::Shared;
 
+use super::evidence;
+
 const CONFIG_BYTES_MAX: u64 = 1024 * 1024;
 const DIRECTORY_ENTRIES_MAX: u64 = 10_000;
 const HARNESS_ENTRIES_MAX: u64 = 100_000;
@@ -55,9 +57,8 @@ struct WorkspaceFound {
 
 #[derive(Debug)]
 struct ScanBasis {
-    source_root: PathBuf,
-    repos: PathBuf,
-    worktree_root: PathBuf,
+    repos: Option<PathBuf>,
+    worktree_root: Option<PathBuf>,
     config_bytes: Vec<u8>,
     places: CutoverPlaces,
 }
@@ -108,24 +109,29 @@ impl EntryBudget {
     }
 }
 
+/// Builds a canonical, read-only cutover plan from this daemon’s source and state.
 pub(super) fn plan(shared: &Shared) -> Result<CutoverPlan, Failure> {
     let ScanBasis {
-        source_root,
         repos,
         worktree_root,
         config_bytes,
         places,
-    } = scan_basis(&shared.config)?;
+    } = scan_basis(shared)?;
     let mut skips = Vec::new();
     let mut budget = EntryBudget::default();
-    let mut repositories = repositories(&shared.config, &repos, &mut budget, &mut skips)?;
-    let mut discovered_workspaces =
-        workspace_facts(&shared.config, &worktree_root, &mut budget, &mut skips)?;
+    let mut repositories = repos.as_deref().map_or_else(
+        || Ok(BTreeMap::new()),
+        |repos| repositories(&shared.config, repos, &mut budget, &mut skips),
+    )?;
+    let mut discovered_workspaces = worktree_root.as_deref().map_or_else(
+        || Ok(Vec::new()),
+        |root| workspace_facts(&shared.config, root, &mut budget, &mut skips),
+    )?;
     infer_external_projects(&shared.config, &mut repositories, &discovered_workspaces)?;
     assign_projects(&repositories, &mut discovered_workspaces, &mut skips);
     let (projects, project_ids) = projects(shared, repositories)?;
     let workspaces = workspaces(shared, discovered_workspaces, &project_ids, &mut skips)?;
-    let sessions = sessions(shared, &source_root, &workspaces)?;
+    let sessions = sessions(shared, &shared.config.harness_homes.home, &workspaces)?;
     let facts = CutoverFacts {
         places,
         config_digest: ConfigDigest::of(&config_bytes),
@@ -149,16 +155,20 @@ pub(super) fn plan(shared: &Shared) -> Result<CutoverPlan, Failure> {
     })
 }
 
-fn scan_basis(config: &Config) -> Result<ScanBasis, Failure> {
-    let source_root = container(&config.places.root, None)?;
-    let source_config = container(&config.places.config_dir, None)?;
-    let repos = container(&source_root.join("repos"), Some(&source_root))?;
-    let worktree_root = container(&source_root.join("workspaces"), Some(&source_root))?;
-    let config_file = source_config.join(ensemblr_core::config::FILE);
-    let config_bytes = legacy_config(&config_file)?;
+/// Resolves this daemon's selected Root and reads its legacy config under
+/// the Settings writer's lock so a retried patch cannot affect a review.
+fn scan_basis(shared: &Shared) -> Result<ScanBasis, Failure> {
+    let config = &shared.config;
+    let source_root = container(&crate::root::current(shared), None)?;
+    let source_config = evidence::config_dir(config);
+    let repos = optional_container(&source_root.join("repos"), Some(&source_root))?;
+    let worktree_root = optional_container(&source_root.join("workspaces"), Some(&source_root))?;
     let places = cutover_places(config, &source_root, &source_config)?;
+    let config_bytes = {
+        let _writing = shared.settings.config.writing.blocking_lock();
+        evidence::config_bytes(config)?
+    };
     Ok(ScanBasis {
-        source_root,
         repos,
         worktree_root,
         config_bytes,
@@ -166,17 +176,28 @@ fn scan_basis(config: &Config) -> Result<ScanBasis, Failure> {
     })
 }
 
-fn legacy_config(config_file: &Path) -> Result<Vec<u8>, Failure> {
-    validate_config_metadata(config_file)?;
-    let config_handle = open_config(config_file)?;
-    let config_bytes = read_config(config_file, config_handle)?;
-    validate_config(config_file, &config_bytes)?;
-    Ok(config_bytes)
+/// Reads bounded bytes from a regular config file at `config_file`.
+/// A missing file returns `None`. Symlinks and other types are refused.
+pub(super) fn legacy_config(config_file: &Path) -> Result<Option<Vec<u8>>, Failure> {
+    if !validate_config_metadata(config_file)? {
+        return Ok(None);
+    }
+    read_config(config_file, open_config(config_file)?).map(Some)
 }
 
-fn validate_config_metadata(config_file: &Path) -> Result<(), Failure> {
-    let config_metadata = fs::symlink_metadata(config_file)
-        .map_err(|error| scan_error(CutoverScanProblem::ConfigRead, config_file, &error))?;
+/// Whether `config_file` exists, refusing unsafe types and oversized files.
+fn validate_config_metadata(config_file: &Path) -> Result<bool, Failure> {
+    let config_metadata = match fs::symlink_metadata(config_file) {
+        Ok(metadata) => metadata,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(false),
+        Err(error) => {
+            return Err(scan_error(
+                CutoverScanProblem::ConfigRead,
+                config_file,
+                &error,
+            ));
+        }
+    };
     if !config_metadata.file_type().is_file() {
         return Err(unsafe_source(if config_metadata.file_type().is_symlink() {
             CutoverPathProblem::Symlink
@@ -187,7 +208,7 @@ fn validate_config_metadata(config_file: &Path) -> Result<(), Failure> {
     if config_metadata.len() > CONFIG_BYTES_MAX {
         return Err(resource_limit(CutoverResource::ConfigBytes));
     }
-    Ok(())
+    Ok(true)
 }
 
 fn open_config(config_file: &Path) -> Result<File, Failure> {
@@ -222,16 +243,7 @@ fn read_config(config_file: &Path, config_handle: File) -> Result<Vec<u8>, Failu
     Ok(config_bytes)
 }
 
-fn validate_config(config_file: &Path, config_bytes: &[u8]) -> Result<(), Failure> {
-    if !serde_json::from_slice::<serde_json::Map<String, serde_json::Value>>(config_bytes)
-        .is_ok_and(|config| config.contains_key("schemaVersion"))
-    {
-        tracing::warn!(path = %config_file.display(), "the legacy config is malformed");
-        return Err(scan_failure(CutoverScanProblem::ConfigParse));
-    }
-    Ok(())
-}
-
+/// Describes the legacy root and config, and the daemon places that receive the result.
 fn cutover_places(
     config: &Config,
     source_root: &Path,
@@ -239,9 +251,12 @@ fn cutover_places(
 ) -> Result<CutoverPlaces, Failure> {
     Ok(CutoverPlaces {
         source_root: path(source_root)?,
-        source_config: path(source_config)?,
+        source_config: path(
+            &optional_container(source_config, None)?
+                .unwrap_or_else(|| ensemblr_protocol::places::physical(source_config)),
+        )?,
         destination_root: path(source_root)?,
-        destination_config: path(source_config)?,
+        destination_config: path(&container(&config.places.config_dir, None)?)?,
         destination_data: path(&container(&config.places.data_dir, None)?)?,
     })
 }
@@ -475,16 +490,13 @@ fn workspaces(
     Ok(result)
 }
 
+/// Finds Harness Sessions under `home` for the reviewed `workspaces`,
+/// consulting this daemon's existing Session claims.
 fn sessions(
     shared: &Shared,
-    root: &Path,
+    home: &Path,
     workspaces: &[CutoverWorkspace],
 ) -> Result<Vec<CutoverSession>, Failure> {
-    let home = root.parent().ok_or_else(|| {
-        Failure::Cutover(CutoverFailure::UnsafeSource {
-            path_problem: CutoverPathProblem::Relative,
-        })
-    })?;
     let limits = DiscoveryLimits {
         entries: HARNESS_ENTRIES_MAX,
         bytes: HARNESS_BYTES_MAX,
@@ -852,6 +864,15 @@ fn trim_line(mut bytes: Vec<u8>) -> Vec<u8> {
 
 fn canonical(path: &Path) -> PathBuf {
     fs::canonicalize(path).unwrap_or_else(|_| path.to_owned())
+}
+
+/// Resolves an optional scan directory `path` within its expected parent.
+/// An absent directory is a valid empty source.
+fn optional_container(path: &Path, within: Option<&Path>) -> Result<Option<PathBuf>, Failure> {
+    if fs::symlink_metadata(path).is_err_and(|error| error.kind() == io::ErrorKind::NotFound) {
+        return Ok(None);
+    }
+    container(path, within).map(Some)
 }
 
 fn container(path: &Path, within: Option<&Path>) -> Result<PathBuf, Failure> {
