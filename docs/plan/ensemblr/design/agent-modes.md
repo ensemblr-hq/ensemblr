@@ -105,9 +105,9 @@ once; leaving the row and the card closes it after 160 ms.
 It stays open while the pointer is on its row, on it, or in the 8 px between:
 the card carries an invisible halo of that width that counts as the card for
 the pointer. Above the panel the halo stretches down to the first row, over
-the header, so the pointer crossing to the card keeps it open; the rows between
-that row and the panel's top are then its corridor, and the pointer has to rest
-on one for the 500 ms before the card moves to it. The command is in it, so its
+the header, so the pointer crossing to the card keeps it open; while it is
+bridged like that, the pointer has to rest on any other row for the 500 ms
+before the card moves to it. The command is in it, so its
 Copy icon can be pressed. The card closes when its job leaves the queue. The
 card marks itself drawn each frame it is on screen, and one that has not been
 drawn for a poll (1.5 s) closes and forgets the pointer: that covers the

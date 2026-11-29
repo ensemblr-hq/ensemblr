@@ -148,17 +148,17 @@ impl Hover {
     /// What the card does now. On the card, it stays. On a row, it opens
     /// after the pointer rested, or at once when another card is open (the
     /// pointer is going down the list), unless that card is bridged: then
-    /// the rows between it and the panel's top are its corridor, and the
-    /// pointer must rest on one as long as for a first card; on an action of the open card's row
-    /// it closes after the action's own tip would show, so the tip stands
-    /// alone; off both, it closes after a short grace.
+    /// the pointer must rest on any other row as long as for a first card;
+    /// on any row's action an open card closes after the action's own tip
+    /// would show, so the tip stands alone, and none opens; off both, it
+    /// closes after a short grace.
     pub(crate) fn step(&self) -> Step {
         if self.card {
             return Step::Keep;
         }
         match (self.row, self.open) {
             (Some(row), open) if self.action == Some(row.job) => {
-                if open == Some(row) {
+                if open.is_some() {
                     Step::CloseAfter(OPEN_DELAY)
                 } else {
                     Step::Keep
