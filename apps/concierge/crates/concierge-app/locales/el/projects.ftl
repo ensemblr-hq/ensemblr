@@ -21,7 +21,7 @@ projects-folder-warning-one = Ο φάκελος { $name } δεν βρίσκετ�
 projects-folder-warning-many = Οι φάκελοι { $names } και { $last } δεν βρίσκονται σε αυτό το μηχάνημα.
 
 # The confirmation before deleting a Project says what goes with it.
-projects-delete-note = Οι οδηγίες του έργου θα διαγραφούν. Οι εργασίες του θα παραμείνουν εκτός έργου.
+projects-delete-note = Οι οδηγίες και η μνήμη του έργου θα διαγραφούν. Οι εργασίες του θα παραμείνουν εκτός έργου.
 # The confirmation's question before deleting a Project. $name is the Project's name.
 projects-delete-question = Διαγραφή του έργου «{ $name }»;
 

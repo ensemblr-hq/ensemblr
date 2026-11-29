@@ -130,7 +130,7 @@ repo-settings-run-mode-hint = 控制同一个运行脚本能否在多个工作�
 repo-settings-run-mode-concurrent = 同时在多个工作区运行
 repo-settings-run-mode-concurrent-hint = 启动脚本时，其他工作区中的实例继续运行。
 repo-settings-run-mode-nonconcurrent = 一次只在一个工作区运行
-repo-settings-run-mode-nonconcurrent-hint = 启动脚本时，会停止该脚本在其他工作区中运行的实例。
+repo-settings-run-mode-nonconcurrent-hint = 启动脚本时，会停止该项目其他工作区中正在运行的运行脚本。
 # The "run after setup" row: label, then the line under it.
 repo-settings-auto-run = 初始化后运行
 repo-settings-auto-run-hint = 初始化完成后启动默认运行脚本。

@@ -141,7 +141,7 @@ repo-settings-run-mode-hint = Может ли скрипт запуска раб
 repo-settings-run-mode-concurrent = Нескольких рабочих пространствах сразу
 repo-settings-run-mode-concurrent-hint = Запуск скрипта не останавливает его в других местах.
 repo-settings-run-mode-nonconcurrent = Одном рабочем пространстве за раз
-repo-settings-run-mode-nonconcurrent-hint = Запуск скрипта останавливает его в том рабочем пространстве, где он работал.
+repo-settings-run-mode-nonconcurrent-hint = Запуск скрипта останавливает скрипты запуска в других рабочих пространствах проекта.
 # The "run after setup" row: label, then the line under it.
 repo-settings-auto-run = Запуск после настройки
 repo-settings-auto-run-hint = Запускает скрипт запуска по умолчанию, когда настройка завершится.

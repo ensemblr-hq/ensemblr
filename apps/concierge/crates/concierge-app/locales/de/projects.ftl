@@ -21,7 +21,7 @@ projects-folder-warning-one = { $name } ist nicht auf diesem Rechner.
 projects-folder-warning-many = { $names } und { $last } sind nicht auf diesem Rechner.
 
 # The confirmation before deleting a Project says what goes with it.
-projects-delete-note = Die Anweisungen des Projekts werden gelöscht. Seine Aufgaben bleiben ohne Projekt erhalten.
+projects-delete-note = Die Anweisungen und das Gedächtnis des Projekts werden gelöscht. Seine Aufgaben bleiben ohne Projekt erhalten.
 # The confirmation's question before deleting a Project. $name is the Project's name.
 projects-delete-question = Projekt „{ $name }“ löschen?
 

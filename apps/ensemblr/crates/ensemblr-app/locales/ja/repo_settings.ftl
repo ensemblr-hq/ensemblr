@@ -134,7 +134,7 @@ repo-settings-run-mode-hint = 実行スクリプトを複数のワークスペ�
 repo-settings-run-mode-concurrent = 複数のワークスペースで同時に
 repo-settings-run-mode-concurrent-hint = スクリプトを開始しても、他の場所で実行中のものは動き続けます。
 repo-settings-run-mode-nonconcurrent = 一度に 1 つのワークスペースで
-repo-settings-run-mode-nonconcurrent-hint = スクリプトを開始すると、実行中だった別のワークスペースのものは停止します。
+repo-settings-run-mode-nonconcurrent-hint = スクリプトを開始すると、プロジェクトの他のワークスペースで実行中の実行スクリプトは停止します。
 # The "run after setup" row: label, then the line under it.
 repo-settings-auto-run = セットアップ後に実行
 repo-settings-auto-run-hint = セットアップが終わると、既定の実行スクリプトを開始します。

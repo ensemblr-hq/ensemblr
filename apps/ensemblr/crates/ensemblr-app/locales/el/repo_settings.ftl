@@ -136,7 +136,7 @@ repo-settings-run-mode-hint = Αν ένα σενάριο εκτέλεσης μπ
 repo-settings-run-mode-concurrent = Πολλούς χώρους εργασίας ταυτόχρονα
 repo-settings-run-mode-concurrent-hint = Η εκκίνηση ενός σεναρίου το αφήνει να τρέχει αλλού.
 repo-settings-run-mode-nonconcurrent = Έναν χώρο εργασίας τη φορά
-repo-settings-run-mode-nonconcurrent-hint = Η εκκίνηση ενός σεναρίου το σταματά στον χώρο εργασίας όπου τρέχει.
+repo-settings-run-mode-nonconcurrent-hint = Η εκκίνηση ενός σεναρίου σταματά τα σενάρια εκτέλεσης στους άλλους χώρους εργασίας του έργου.
 # The "run after setup" row: label, then the line under it.
 repo-settings-auto-run = Εκτέλεση μετά την εγκατάσταση
 repo-settings-auto-run-hint = Ξεκινά το προεπιλεγμένο σενάριο εκτέλεσης μόλις τελειώσει η εγκατάσταση.

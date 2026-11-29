@@ -21,7 +21,7 @@ projects-folder-warning-one = Папки «{ $name }» нет на этой си
 projects-folder-warning-many = Папок { $names } и { $last } нет на этой системе.
 
 # The confirmation before deleting a Project says what goes with it.
-projects-delete-note = Инструкции проекта будут удалены. Его задачи останутся вне проектов.
+projects-delete-note = Инструкции и память проекта будут удалены. Его задачи останутся вне проектов.
 # The confirmation's question before deleting a Project. $name is the Project's name.
 projects-delete-question = Удалить проект «{ $name }»?
 

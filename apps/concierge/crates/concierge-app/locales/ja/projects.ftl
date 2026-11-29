@@ -21,7 +21,7 @@ projects-folder-warning-one = { $name } はこのマシンにありません。
 projects-folder-warning-many = { $names }、{ $last } はこのマシンにありません。
 
 # The confirmation before deleting a Project says what goes with it.
-projects-delete-note = プロジェクトの指示は削除されます。タスクはプロジェクト外に残ります。
+projects-delete-note = プロジェクトの指示とメモリは削除されます。タスクはプロジェクト外に残ります。
 # The confirmation's question before deleting a Project. $name is the Project's name.
 projects-delete-question = プロジェクト「{ $name }」を削除しますか？
 
