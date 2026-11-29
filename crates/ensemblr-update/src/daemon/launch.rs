@@ -40,15 +40,22 @@ impl Relaunch {
     ///
     /// Neither the service manager nor standalone launch could start the daemon.
     pub fn run(&self) -> io::Result<()> {
-        if let Some(layout) = &self.layout
-            && let Some(marker) = marker::read(&layout.marker())?
-        {
-            return marker::write_atomic(
-                &launch_request(layout.staging(), &marker.id)?,
-                b"restart",
-            );
+        if let Some(request) = self.awaiting_watchdog()? {
+            return marker::write_atomic(&request, b"restart");
         }
         self.start().map(drop)
+    }
+
+    /// Finds the watchdog waiting to launch the installed candidate. A restored copy can
+    /// still have a marker if rollback could not write its history.
+    fn awaiting_watchdog(&self) -> io::Result<Option<PathBuf>> {
+        let Some(layout) = &self.layout else {
+            return Ok(None);
+        };
+        marker::read(&layout.marker())?
+            .filter(|marker| marker.is_new_copy(layout.install_path()))
+            .map(|marker| launch_request(layout.staging(), &marker.id))
+            .transpose()
     }
 
     /// Starts the installed daemon and returns a tracked child for a standalone launch.
@@ -427,4 +434,26 @@ fn isolated(program: &OsString, args: &[OsString]) -> Command {
         .stderr(Stdio::null())
         .process_group(0);
     command
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_restored_copy_does_not_wait_for_an_old_watchdog() {
+        let dir = tempfile::tempdir().unwrap();
+        let installed = dir.path().join("installed");
+        let incoming = dir.path().join("candidate");
+        std::fs::write(&installed, "original").unwrap();
+        std::fs::write(&incoming, "candidate").unwrap();
+        let layout = Layout::new(dir.path(), &installed).unwrap();
+        let marker = marker::Marker::new("0.3.1", &incoming).unwrap();
+        marker::arm(&layout.marker(), &marker).unwrap();
+        let relaunch = Relaunch {
+            layout: Some(layout),
+            ..Relaunch::default()
+        };
+        assert_eq!(relaunch.awaiting_watchdog().unwrap(), None);
+    }
 }
