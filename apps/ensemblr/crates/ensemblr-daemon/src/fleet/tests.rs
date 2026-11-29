@@ -229,8 +229,10 @@ async fn revocation_survives_its_own_connection_closing_while_the_keyring_is_blo
     )
     .await;
     assert!(key::held(&shared).await.is_none());
+    let config = shared.config.clone();
+    drop(shared);
     b.daemon.shutdown().await;
-    let restarted = Daemon::start(shared.config.clone()).await.unwrap();
+    let restarted = Daemon::start(config).await.unwrap();
     let client = Client::connect(restarted.socket(), "revocation-restart")
         .await
         .unwrap();

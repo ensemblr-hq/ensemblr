@@ -62,7 +62,8 @@ fn lock_file(path: &Path) -> io::Result<File> {
     Ok(file)
 }
 
-/// Locks `data_dir` for the life of the store, even if another daemon uses a different socket.
+/// Locks `data_dir` before opening the store. Shutdown keeps it through store
+/// closure or process exit, including when another daemon uses a different socket.
 pub(crate) fn lock_data(data_dir: &Path) -> Result<File, StartError> {
     fs::create_dir_all(data_dir).map_err(|source| StartError::Directory {
         path: data_dir.to_owned(),

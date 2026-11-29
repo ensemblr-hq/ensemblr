@@ -105,9 +105,13 @@ fn the_daemon_gets_the_overrides_and_no_other_ensemblr_variable() {
     let dump = directory.path().join("env");
     let next = directory.path().join("next");
 
-    // The client runs in a process of its own, so this test can give it the
-    // variables an Ensemblr 0.2 terminal has.
-    let status = Command::new(std::env::current_exe().unwrap())
+    let mut command = Command::new(std::env::current_exe().unwrap());
+    for (name, _) in std::env::vars_os() {
+        if name.as_encoded_bytes().starts_with(b"ENSEMBLR_") {
+            command.env_remove(name);
+        }
+    }
+    let status = command
         .args([
             "start::the_client_that_starts_the_daemon",
             "--exact",

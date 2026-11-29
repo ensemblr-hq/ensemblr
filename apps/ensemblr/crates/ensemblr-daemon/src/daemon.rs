@@ -4,7 +4,7 @@
 use std::fs::{self, File};
 use std::io::ErrorKind;
 use std::path::Path;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use ensemblr_core::paths::{self, Isolation, Places};
@@ -98,6 +98,7 @@ impl Daemon {
             Ok(listener) => listener,
             Err(error) => {
                 shared.close();
+                finish_locks(shared, data_lock, lock, false);
                 return Err(error);
             }
         };
@@ -158,7 +159,8 @@ impl Daemon {
     async fn shutdown_within(mut self, close_grace: Duration, store_grace: Duration) -> usize {
         tracing::info!("shutting down");
         self.stopping.send_replace(true);
-        match timeout(CONNECTIONS_GRACE, &mut self.acceptor).await {
+        let accepted = timeout(CONNECTIONS_GRACE, &mut self.acceptor).await;
+        match &accepted {
             Ok(Ok(())) => {}
             Ok(Err(error)) => tracing::warn!(%error, "the connection acceptor failed"),
             Err(_) => {
@@ -169,10 +171,11 @@ impl Daemon {
                 self.acceptor.abort();
             }
         }
-        crate::fleet::stop(&self.shared, CONNECTIONS_GRACE).await;
+        let fleet_timed_out = crate::fleet::stop(&self.shared, CONNECTIONS_GRACE).await;
         let shared = Arc::clone(&self.shared);
         let closing = tokio::task::spawn_blocking(move || shared.close());
-        match timeout(close_grace, closing).await {
+        let closed = timeout(close_grace, closing).await;
+        match &closed {
             Ok(Ok(())) => {}
             Ok(Err(error)) => tracing::error!(%error, "stopping what the daemon started failed"),
             Err(_) => tracing::warn!(
@@ -180,7 +183,7 @@ impl Daemon {
                 "what the daemon started didn't stop in time; writing the timeline anyway"
             ),
         }
-        let lost = self.flush_timeline(store_grace).await;
+        let (lost, flush_timed_out) = self.flush_timeline(store_grace).await;
         let socket = &self.shared.config.places.socket;
         match fs::remove_file(socket) {
             Ok(()) => {}
@@ -189,25 +192,28 @@ impl Daemon {
                 tracing::warn!(%error, socket = %socket.display(), "couldn't remove the socket");
             }
         }
-        drop(self.shared);
-        socket::unlock(&self.data_lock);
-        socket::unlock(&self.lock);
+        finish_locks(
+            self.shared,
+            self.data_lock,
+            self.lock,
+            accepted.is_err() || fleet_timed_out || closed.is_err() || flush_timed_out,
+        );
         lost
     }
 
     /// Writes the timeline entries still waiting, whatever closing got to:
     /// it may have run out of time before the Sessions' entries, or a
-    /// Harness may have sent more since → how many weren't written.
-    async fn flush_timeline(&self, grace: Duration) -> usize {
+    /// Harness may have sent more since. Returns the number left and whether it timed out.
+    async fn flush_timeline(&self, grace: Duration) -> (usize, bool) {
         let shared = Arc::clone(&self.shared);
         let flushing =
             tokio::task::spawn_blocking(move || crate::sessions::flush_timeline(&shared));
         match timeout(grace, flushing).await {
-            Ok(Ok(())) => 0,
+            Ok(Ok(())) => (0, false),
             Ok(Err(error)) => {
                 let lost = crate::sessions::timeline_waiting(&self.shared);
                 tracing::error!(%error, entries = lost, "writing the last timeline entries failed");
-                lost
+                (lost, false)
             }
             Err(_) => {
                 let lost = crate::sessions::timeline_waiting(&self.shared);
@@ -216,9 +222,26 @@ impl Daemon {
                     entries = lost,
                     "the store took no timeline entries in time; stopping without them, so they are lost"
                 );
-                lost
+                (lost, true)
             }
         }
+    }
+}
+
+/// Drops the store before releasing its data lock and then its socket lock.
+/// If work timed out or still owns the store, the OS releases both locks at process exit.
+fn finish_locks(shared: Arc<Shared>, data_lock: File, lock: File, timed_out: bool) {
+    let shared = Arc::into_inner(shared);
+    if timed_out || shared.is_none() {
+        static EXIT_LOCKS: Mutex<Vec<(File, File)>> = Mutex::new(Vec::new());
+        EXIT_LOCKS
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push((data_lock, lock));
+    } else {
+        drop(shared);
+        socket::unlock(&data_lock);
+        socket::unlock(&lock);
     }
 }
 

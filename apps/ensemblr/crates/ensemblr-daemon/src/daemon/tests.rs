@@ -74,17 +74,14 @@ fn stored(shared: &Shared) -> u64 {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_stop_that_runs_out_of_its_close_grace_still_writes_every_waiting_entry() {
     let top = tempfile::tempdir().unwrap();
-    // The store is held past the close's grace, as slow terminals would.
     let daemon = daemon_with_entries_waiting(&top, Duration::from_millis(400)).await;
 
+    let shared = Arc::clone(&daemon.shared);
     let lost = daemon
         .shutdown_within(Duration::from_millis(50), Duration::from_secs(20))
         .await;
-    let restarted = Daemon::start(config(&top)).await.unwrap();
-
     assert_eq!(lost, 0);
-    assert_eq!(stored(&restarted.shared), ENTRIES);
-    restarted.shutdown().await;
+    assert_eq!(stored(&shared), ENTRIES);
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -104,6 +101,7 @@ async fn a_connection_that_never_ends_holds_the_stop_only_for_its_grace() {
     assert!(started.elapsed() < super::CONNECTIONS_GRACE + Duration::from_secs(2));
 }
 
+/// A timed-out flush reports the loss and keeps both startup locks.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_store_that_takes_nothing_holds_the_stop_only_for_its_grace_and_counts_the_loss() {
     let top = tempfile::tempdir().unwrap();
@@ -116,4 +114,14 @@ async fn a_store_that_takes_nothing_holds_the_stop_only_for_its_grace_and_counts
 
     assert!(started.elapsed() < Duration::from_secs(2));
     assert_eq!(lost, usize::try_from(ENTRIES).unwrap());
+    assert!(matches!(
+        Daemon::start(config(&top)).await,
+        Err(crate::shared::StartError::InUse { .. })
+    ));
+    let mut alternate = config(&top);
+    alternate.places.socket.set_file_name("other.sock");
+    assert!(matches!(
+        Daemon::start(alternate).await,
+        Err(crate::shared::StartError::DataInUse { .. })
+    ));
 }
