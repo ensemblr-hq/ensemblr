@@ -165,6 +165,9 @@ pub struct Actions {
 }
 
 impl fmt::Debug for Actions {
+    /// Writes each action as `set` or `-`, since a closure has no `Debug`.
+    ///
+    /// `f` is the formatter; returns its result.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let on = |set: bool| if set { "set" } else { "-" };
         f.debug_struct("Actions")

@@ -6,7 +6,7 @@
 
 use std::path::Path;
 
-use crate::tooltip::Tipped as _;
+use crate::tooltip::{Tip, Tipped as _};
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, Div, InteractiveElement as _, IntoElement, ObjectFit, ParentElement as _,
@@ -17,6 +17,7 @@ use gpui_component::{ActiveTheme as _, Icon, IconName, v_flex};
 use super::{Column, READING_WIDTH, frame, tool_detail};
 use crate::focus::Reach as _;
 use crate::markdown::Opened;
+use crate::probe::Probe as _;
 use crate::timeline::actions::TabShown;
 use crate::timeline::model::{Id, ImageShown, Picture, ReadImage, ToolCall};
 use crate::timeline::words;
@@ -77,6 +78,15 @@ pub(super) fn detail(
 /// The picture, on the surface step, a click away from a preview tab when
 /// the column opens tabs and the call names its file, else from the
 /// system's viewer; its name and size under it.
+///
+/// An SVG never goes to the system's app: it offers no open there. With a
+/// tab to open, hover draws a 1 px ring in the link ink inside the rounded
+/// box (an overlay, so nothing shifts; GPUI clips no corner, so the overlay
+/// rounds itself) and a press dims the picture.
+///
+/// `column` says what a click may do, `id` names the row, `call` holds the
+/// file, `picture` and `path` are the image and where it lives, `name` and
+/// `size` caption it. Returns the picture and its caption.
 fn picture_of(
     column: &Column,
     id: &Id,
@@ -87,7 +97,6 @@ fn picture_of(
 ) -> AnyElement {
     let (width, ratio) = fitted(size);
     let opened = path.to_path_buf();
-    // An SVG never goes to the system's app: it offers no open.
     let resolver = column
         .actions
         .media
@@ -97,12 +106,17 @@ fn picture_of(
     let caption = format!("{name} · {}", words::pixels(size));
     let opens_tab = column.actions.open_tab.clone().zip(call.file.clone());
     let owner = id.clone();
+    let ring_group = SharedString::from(format!("read-picture-ring-{}", id.key));
+    let link = cx.theme().link.opacity(0.6);
     let preview = div()
+        .probe("read-picture")
         .id(frame::element_id("read-picture", id))
         .debug_selector(move || format!("read-picture-{key}"))
         .flex_none()
         .w(px(width))
         .h(px(width / ratio))
+        .relative()
+        .group(ring_group.clone())
         .rounded_lg()
         .bg(cx.theme().secondary)
         .child(
@@ -114,9 +128,18 @@ fn picture_of(
     let preview = match (opens_tab, resolver) {
         (Some((open, file)), _) => preview
             .cursor_pointer()
-            .role(gpui::Role::Link)
+            .active(|style| style.opacity(0.85))
+            .child(
+                div()
+                    .absolute()
+                    .inset_0()
+                    .rounded_lg()
+                    .border_1()
+                    .border_color(gpui::transparent_black())
+                    .group_hover(ring_group, move |style| style.border_color(link)),
+            )
             .aria_label(words::open_file_in_tab(&file.to_string_lossy()))
-            .tip(words::OPEN_IN_TAB)
+            .tip(Tip::new(words::OPEN_IN_TAB.get()).detail(file.to_string_lossy().into_owned()))
             .on_click(move |_, window, cx| open(&owner, &file, TabShown::File, window, cx))
             .reachable()
             .into_any_element(),

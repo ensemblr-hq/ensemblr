@@ -1,8 +1,10 @@
 //! Tooltips, hovered as the user hovers them, at every size, over a timeline
 //! with a long shell command: the Plan toggle's long tooltip with its
 //! shortcut, which wraps; the panel toggle at the window's top right
-//! corner, which shifts left to stay inside; and the sidebar's Settings
-//! button at the bottom, whose tooltip goes above it.
+//! corner, which shifts left to stay inside; the sidebar's Settings
+//! button at the bottom, whose tooltip goes above it; a Read's path, a
+//! link under the pointer whose tip holds the full path in mono; and an
+//! image read's picture, which opens in a tab.
 
 use ensemblr_ui::snapshots::SIZES;
 use ensemblr_ui::title_bar::Chrome;
@@ -29,6 +31,11 @@ const PATH: &str = "/home/you/code/ensemblr/apps/ensemblr/crates/ensemblr-app/sr
 /// it stops.
 const REST: u64 = 600;
 
+/// The sizes where the open ledger's tool lines are on screen: at the
+/// smallest the answer below them fills the timeline, and its rows sit
+/// above the view out of the scroller's reach.
+const LEDGER_SHOWN: [(&str, f32, f32); 4] = [SIZES[1], SIZES[2], SIZES[3], SIZES[4]];
+
 /// Each scene, the pointer resting on its control until the tooltip shows.
 pub(super) fn surfaces() -> Vec<Surface> {
     let scene = |name, act: fn(&mut Driver<'_>)| Surface {
@@ -51,6 +58,23 @@ pub(super) fn surfaces() -> Vec<Surface> {
             d.hover("sidebar-settings");
             d.wait(REST);
         }),
+        Surface {
+            name: "tooltip-path-link",
+            sizes: &LEDGER_SHOWN,
+            chromes: Chromes::Both,
+            build: super::chat::timeline::ledger_open,
+            act: Some(|d| {
+                d.hover("tool-path");
+                d.wait(REST);
+            }),
+        },
+        Surface {
+            name: "tooltip-read-picture",
+            sizes: &SIZES,
+            chromes: Chromes::Both,
+            build: super::chat::rich::image_read,
+            act: Some(|d| d.rest_on("read-picture", REST)),
+        },
     ]
 }
 

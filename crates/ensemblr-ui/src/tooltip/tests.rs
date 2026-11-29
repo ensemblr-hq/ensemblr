@@ -229,3 +229,19 @@ fn a_detail_adds_a_mono_line_under_the_words() {
     assert_eq!(wrapped.width, px(MAX_WIDTH));
     assert!(wrapped.lines > 2, "{wrapped:?}");
 }
+
+/// Words and detail share one `MAX_LINES` budget: a long detail under a
+/// short title is cut so the card never draws more lines than it measured,
+/// and the title keeps its line.
+#[test]
+fn a_long_detail_shares_the_line_budget_with_the_words() {
+    let long = "a/".repeat(600);
+    let shape = shape_of(&Tip::new("Open in a tab").detail(long), 1280.);
+    assert_eq!(shape.lines, MAX_LINES);
+    assert_eq!(shape.detail_lines, MAX_LINES - 1);
+
+    let wordy = "word ".repeat(300);
+    let both = shape_of(&Tip::new(wordy).detail("a/".repeat(600)), 1280.);
+    assert_eq!(both.lines, MAX_LINES);
+    assert_eq!(both.detail_lines, 1);
+}

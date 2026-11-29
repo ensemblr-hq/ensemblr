@@ -424,6 +424,18 @@ impl<'a> Driver<'a> {
         self.settle();
     }
 
+    /// Rests the pointer on the control probed as `name` while `millis` of
+    /// the simulated clock pass, as one step: for a control whose only
+    /// answer to the pointer is its tooltip.
+    pub(super) fn rest_on(&mut self, name: &str, millis: u64) {
+        let at = self.centre(name);
+        self.changing(&format!("the pointer resting on {name:?}"), |driver| {
+            driver.move_to(at);
+            driver.cx.advance_clock(Duration::from_millis(millis));
+            driver.settle();
+        });
+    }
+
     /// Runs `step` in the window, for what the app raises from code (a
     /// toast); the window must change.
     pub(super) fn in_window(&mut self, what: &str, step: impl FnOnce(&mut Window, &mut App)) {

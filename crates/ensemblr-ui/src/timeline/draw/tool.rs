@@ -13,6 +13,7 @@ use gpui::{
 use gpui_component::{ActiveTheme as _, h_flex, v_flex};
 
 use crate::focus::Reach as _;
+use crate::probe::Probe as _;
 
 use super::{Column, frame, read_image, tool_detail};
 use crate::status_mark::{self as marks, Shape, Tone};
@@ -23,6 +24,13 @@ use crate::timeline::words;
 use crate::words::msg;
 
 /// The line of `call`, and once opened what it opens to.
+///
+/// A shell command or a path shortened for the line shows whole in a tip in
+/// the mono font, wrapping anywhere, unless the path is a link with a tip of
+/// its own.
+///
+/// `column` holds the preset and actions, `id` names the row, `call` is the
+/// tool call. Returns the line, with its detail under it when open.
 pub(super) fn call(column: &Column, id: &Id, call: &ToolCall, cx: &mut App) -> AnyElement {
     let key = id.key.clone();
     let mut line = frame::line("tool", id, cx)
@@ -34,7 +42,6 @@ pub(super) fn call(column: &Column, id: &Id, call: &ToolCall, cx: &mut App) -> A
         .child(frame::chevron(call.open, cx));
     let linked = path_link_of(column, call).is_some();
     if let Some(full) = call.target_full.clone().filter(|_| !linked) {
-        // A shell command or a path: the mono font, wrapping anywhere.
         line = line.tip(Tip::code(full));
     }
     let line = frame::toggles(line, column, id, cx).into_any_element();
@@ -118,8 +125,15 @@ fn path_link_of(column: &Column, call: &ToolCall) -> Option<(OpenTab, PathBuf)> 
 /// The target in mono: a quiet link that opens the call's file in a tab
 /// when `path_link_of` allows, else plain text.
 ///
-/// At rest it looks like plain text; under the pointer the path alone
-/// takes link ink and an underline, and the keyboard rings the path alone.
+/// At rest it looks like plain text. While the pointer is anywhere on the
+/// line the path takes a muted underline; under the pointer the path alone
+/// takes link ink and a link-coloured underline, which wins over the line's;
+/// a press dims it. The keyboard rings the path alone. Its tip says "Open
+/// the diff in a tab" for a change, else "Open in a tab", and shows the full
+/// path in mono only when the shown one was shortened.
+///
+/// `column`, `id` and `call` say where the line is; `target` is the shown
+/// path. Returns the link, or plain mono text.
 fn target_of(
     column: &Column,
     id: &Id,
@@ -135,16 +149,35 @@ fn target_of(
     let key = format!("tool-path-{}", id.key);
     let id = id.clone();
     let hovered = cx.theme().link;
+    let muted = cx.theme().muted_foreground;
+    let words = match shown {
+        TabShown::Change => words::OPEN_DIFF_IN_TAB.get(),
+        TabShown::File => words::OPEN_IN_TAB.get(),
+    };
+    let tip = Tip::new(words);
+    let tip = match &call.target_full {
+        Some(full) => tip.detail(full.clone()),
+        None => tip,
+    };
     let link = frame::mono(target, cx)
+        .probe("tool-path")
         .id(frame::element_id("tool-path", &id))
         .relative()
         .rounded_sm()
         .cursor_pointer()
-        .hover(move |style| style.text_color(hovered).underline())
+        .group_hover(frame::LINE_GROUP, move |style| {
+            style.underline().text_decoration_color(muted)
+        })
+        .hover(move |style| {
+            style
+                .text_color(hovered)
+                .underline()
+                .text_decoration_color(hovered)
+        })
+        .active(|style| style.opacity(0.7))
         .debug_selector(move || key)
-        .role(gpui::Role::Link)
         .aria_label(words::open_file_in_tab(&full))
-        .tip(Tip::new(words::OPEN_IN_TAB.get()).detail(full))
+        .tip(tip)
         .on_click(move |_, window, cx| {
             cx.stop_propagation();
             open(&id, &file, shown, window, cx);

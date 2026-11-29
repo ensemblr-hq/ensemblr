@@ -546,7 +546,11 @@ fn changes_open(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
 
 /// The same turn with its ledger open, the failing test run opened to its
 /// failures.
-fn ledger_open(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+pub(in crate::ui::snapshots) fn ledger_open(
+    chrome: Chrome,
+    window: &mut Window,
+    cx: &mut App,
+) -> AnyView {
     let make = |cx: &mut App| {
         let timeline = timeline(
             fixtures::settled(),

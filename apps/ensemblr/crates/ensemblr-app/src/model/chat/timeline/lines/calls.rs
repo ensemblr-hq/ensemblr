@@ -216,14 +216,15 @@ pub(crate) fn said(tool: &str, input: &Value, root: Option<&Path>) -> Said {
     }
 }
 
-/// Returns the raw detail and default line of `tool` from `input`, with paths relative to `root`.
+/// Returns the raw detail and default line of `tool` from `input`, with paths
+/// relative to `root`. Directory listings display their path as plain text.
 fn base(tool: &str, input: &Value, root: Option<&Path>) -> Said {
     let (kind, verb, target) = words(tool, input);
     let (target, target_full, file) = match target {
         Target::Path { path, .. } if path.is_empty() => (None, None, None),
         Target::Path { path, range } => {
             let shown = shorten(&path, root);
-            let file = Some(PathBuf::from(&path));
+            let file = (!matches!(tool, "LS" | "ls")).then(|| PathBuf::from(&path));
             let full = (shown != path || range.is_some()).then(|| path.clone().into());
             (
                 Some(format!("{shown}{range}", range = range.unwrap_or_default())),

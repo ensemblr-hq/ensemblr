@@ -39,7 +39,7 @@ pub const ROW_GROUP: &str = "timeline-row";
 
 /// The hover group of one line, so its chevron and duration show while
 /// the pointer is over it.
-const LINE_GROUP: &str = "timeline-line";
+pub(super) const LINE_GROUP: &str = "timeline-line";
 
 /// The element id of `id`'s part `kind`: `kind-key`.
 pub(super) fn element_id(kind: &str, id: &Id) -> ElementId {

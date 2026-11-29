@@ -66,6 +66,22 @@ fn a_call_reads_as_its_verb_and_its_target_under_the_worktree() {
     );
 }
 
+/// Checks that both listing tool names display their folder without a file link.
+#[test]
+fn directory_listing_displays_a_path_without_a_file_link() {
+    for tool in ["LS", "ls"] {
+        let call = said(
+            tool,
+            &json!({"path": "/work/tree/src"}),
+            Some(Path::new("/work/tree")),
+        )
+        .call;
+        assert_eq!(call.kind, ToolKind::Read);
+        assert_eq!(call.target.as_deref(), Some("src"));
+        assert_eq!(call.file, None);
+    }
+}
+
 #[test]
 fn a_known_tool_with_no_target_shows_its_own_name_in_any_language() {
     let _language = ensemblr_lang::serial();

@@ -206,7 +206,11 @@ fn blocked(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
 
 /// A turn that read the worktree's picture, its work and its call open to
 /// the picture.
-fn image_read(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+pub(in crate::ui::snapshots) fn image_read(
+    chrome: Chrome,
+    window: &mut Window,
+    cx: &mut App,
+) -> AnyView {
     let make: MakeTimeline = Box::new(move |_, cx| {
         let read = fixtures::entry(
             3,

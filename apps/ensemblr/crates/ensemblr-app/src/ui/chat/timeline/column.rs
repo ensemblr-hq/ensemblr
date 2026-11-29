@@ -8,9 +8,9 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::time::Duration;
 
-use ensemblr_client::FileRef;
+use ensemblr_client::{ChangesProblem, FileRef};
 use ensemblr_core::attachment::AttachmentKind;
-use ensemblr_core::review::DiffSource;
+use ensemblr_core::review::{ChangedFile, DiffSource};
 use ensemblr_core::timeline::{EntryKind, TimelineSeq};
 use ensemblr_core::{RepoPath, WorkspaceId};
 use ensemblr_ui::probe::Probe as _;
@@ -422,24 +422,40 @@ fn open_tab(timeline: &WeakEntity<SessionTimeline>) -> OpenTab {
     })
 }
 
-/// Reports whether `path` is in `workspace`'s root change list, or `None` when
-/// `review` has no worktree list to consult for it.
+/// Returns the root diff source for `path` under `root` in `workspace` if the
+/// list shown by `review` confirms the file changed.
 fn changed_file(
     review: &ReviewState,
     workspace: WorkspaceId,
     path: &Path,
     root: &Path,
-) -> Option<bool> {
+) -> Option<DiffSource> {
     let shown = review.shown();
     if shown.workspace != Some(workspace) || review.view().worktree.is_some() {
         return None;
     }
     let changes = shown.changes.as_ref()?;
-    if changes.source != DiffSource::default() || changes.degraded.is_some() {
+    let path = repo_path(path, root)?;
+    changed_source(&path, changes.source, changes.degraded, &changes.files)
+}
+
+/// Returns the diff `source` if `files` confirms `path` changed and
+/// `degraded` still allows the list to be used.
+fn changed_source(
+    path: &RepoPath,
+    source: DiffSource,
+    degraded: Option<ChangesProblem>,
+    files: &[ChangedFile],
+) -> Option<DiffSource> {
+    if !matches!(source, DiffSource::AllChanges | DiffSource::Uncommitted)
+        || !matches!(degraded, None | Some(ChangesProblem::NoBase))
+    {
         return None;
     }
-    let path = repo_path(path, root)?;
-    Some(changes.files.iter().any(|file| file.path == path))
+    files
+        .iter()
+        .any(|file| &file.path == path)
+        .then_some(source)
 }
 
 /// Anchors `path` on the Session's `worktree`, preserving home paths for the daemon.
@@ -452,21 +468,23 @@ fn tool_path(path: &Path, worktree: &Path) -> PathBuf {
 }
 
 /// Chooses what `shown` opens for the anchored `path` in `workspace`, with
-/// its `root`, the Session's `child` folder, and the change list's verdict `changed`.
+/// its `root`, the Session's `child` folder, and the confirmed diff source `changed`.
 fn tool_tab_preview(
     workspace: WorkspaceId,
     path: &Path,
     shown: TabShown,
     root: &Path,
     child: Option<&Path>,
-    changed: Option<bool>,
+    changed: Option<DiffSource>,
 ) -> Preview {
     let inside = !path.starts_with("~") && !child.is_some_and(|child| path.starts_with(child));
     let file = if inside && let Some(path) = repo_path(path, root) {
-        if shown == TabShown::Change && changed == Some(true) {
+        if shown == TabShown::Change
+            && let Some(source) = changed
+        {
             return Preview::Diff {
                 workspace,
-                source: DiffSource::default(),
+                source,
                 path,
             };
         }
@@ -481,8 +499,54 @@ fn tool_tab_preview(
 
 #[cfg(test)]
 mod tests {
+    use ensemblr_core::review::{ChangeStatus, CommitId};
+
     use super::*;
+    use crate::model::review::changes::testing::file;
     use crate::model::workspaces::testing::workspace_id;
+
+    /// Checks that a changed file opens a diff using the panel's source.
+    #[test]
+    fn tool_tab_preview_uses_uncommitted_or_no_base_changes() {
+        let workspace = workspace_id(1);
+        let root = Path::new("/work/root");
+        let file = file("src/a.rs", ChangeStatus::Modified, 1, 0);
+        for (source, degraded) in [
+            (DiffSource::Uncommitted, None),
+            (DiffSource::AllChanges, Some(ChangesProblem::NoBase)),
+        ] {
+            let changed = changed_source(&file.path, source, degraded, std::slice::from_ref(&file));
+            let path = root.join("src/a.rs");
+            assert_eq!(
+                tool_tab_preview(workspace, &path, TabShown::Change, root, None, changed),
+                Preview::Diff {
+                    workspace,
+                    source,
+                    path: file.path.clone()
+                }
+            );
+        }
+    }
+
+    /// Checks that historical and unreadable lists cannot confirm a worktree edit.
+    #[test]
+    fn tool_tab_preview_ignores_commit_and_unreadable_changes() {
+        let file = file("src/a.rs", ChangeStatus::Modified, 1, 0);
+        for (source, degraded) in [
+            (
+                DiffSource::Commit {
+                    commit: CommitId::from_bytes([1; 20]),
+                },
+                None,
+            ),
+            (DiffSource::AllChanges, Some(ChangesProblem::Unreadable)),
+        ] {
+            assert_eq!(
+                changed_source(&file.path, source, degraded, std::slice::from_ref(&file)),
+                None
+            );
+        }
+    }
 
     /// Checks tool-file preview choices for a Workspace and its Child worktree.
     #[test]
@@ -501,10 +565,9 @@ mod tests {
             path,
         };
         for (shown, changed, expected) in [
-            (TabShown::Change, Some(true), &diff),
-            (TabShown::Change, Some(false), &file),
+            (TabShown::Change, Some(DiffSource::AllChanges), &diff),
             (TabShown::Change, None, &file),
-            (TabShown::File, Some(true), &file),
+            (TabShown::File, Some(DiffSource::AllChanges), &file),
         ] {
             for clicked in ["src/a.rs", "./src/a.rs", "/work/root/src/a.rs"] {
                 let path = tool_path(Path::new(clicked), root);
@@ -532,7 +595,14 @@ mod tests {
         ] {
             let path = tool_path(Path::new(clicked), child.unwrap_or(root));
             assert_eq!(
-                tool_tab_preview(workspace, &path, TabShown::Change, root, child, Some(true)),
+                tool_tab_preview(
+                    workspace,
+                    &path,
+                    TabShown::Change,
+                    root,
+                    child,
+                    Some(DiffSource::AllChanges)
+                ),
                 Preview::File {
                     workspace,
                     file: FileRef::External {
