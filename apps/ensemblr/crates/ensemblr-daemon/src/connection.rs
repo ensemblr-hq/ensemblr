@@ -135,7 +135,8 @@ impl Drop for Owned {
 /// Serves one client until it hangs up or the daemon stops. `reader` and
 /// `writer` are its two halves: a Unix socket's, or a Fleet connection's
 /// once its Noise handshake has passed. Nothing is read from them before
-/// the client's `Hello`.
+/// the client's `Hello`. The read future retains partial frames across loop
+/// turns, and the hub may still hold the outbox when the writer is closed.
 pub(crate) async fn serve<R, W>(
     mut reader: R,
     mut writer: W,
@@ -177,7 +178,6 @@ pub(crate) async fn serve<R, W>(
         queued,
     )));
     let mut requests = JoinSet::new();
-    // Kept across turns of the loop: a frame half read stays half read.
     let mut read = pin!(read_frame(reader));
     loop {
         tokio::select! {

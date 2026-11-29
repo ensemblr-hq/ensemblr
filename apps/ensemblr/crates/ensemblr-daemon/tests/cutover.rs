@@ -162,6 +162,7 @@ async fn dry_run_is_pure_deterministic_and_explicit() {
     daemon.close();
 }
 
+/// A developer daemon refuses a legacy cutover review.
 #[tokio::test]
 async fn cutover_is_for_release_builds_only() {
     let fixture = LegacyRoot::build(ConfigCase::Valid).unwrap();
@@ -217,6 +218,7 @@ async fn cutover_refuses_running_legacy() {
     unrelated.close();
 }
 
+/// Refuses a symlinked workspace container or an oversized legacy config.
 #[tokio::test]
 async fn scanner_rejects_symlinked_containers_and_bounded_config() {
     let symlinked_fixture = LegacyRoot::build(ConfigCase::Valid).unwrap();
@@ -249,6 +251,7 @@ async fn scanner_rejects_symlinked_containers_and_bounded_config() {
     oversized.close();
 }
 
+/// Bounds cutover Git commands by execution time and output size.
 #[tokio::test]
 async fn scanner_bounds_hostile_git_deadlines_and_output() {
     let hanging_fixture = LegacyRoot::build(ConfigCase::Valid).unwrap();
@@ -342,6 +345,7 @@ async fn duplicate_harness_ids_are_deduplicated_or_reported_as_collisions() {
     collision.close();
 }
 
+/// Refuses a stale fingerprint before writing and repeats a completed plan safely.
 #[tokio::test]
 async fn apply_checks_the_exact_rescan_and_a_repeat_is_idempotent() {
     let fixture = LegacyRoot::build(ConfigCase::Valid).unwrap();
@@ -446,6 +450,7 @@ async fn apply_checks_the_exact_rescan_and_a_repeat_is_idempotent() {
     daemon.close();
 }
 
+/// Applies only one of two concurrent requests for the same reviewed plan.
 #[tokio::test]
 async fn simultaneous_apply_requests_are_serialized_around_the_rescan_and_writes() {
     let fixture = LegacyRoot::build(ConfigCase::Valid).unwrap();
@@ -486,6 +491,7 @@ async fn simultaneous_apply_requests_are_serialized_around_the_rescan_and_writes
     daemon.close();
 }
 
+/// Refuses a changed workspace tree before writing cutover state.
 #[tokio::test]
 async fn apply_refuses_a_path_swap_before_any_daemon_write() {
     let fixture = LegacyRoot::build(ConfigCase::Valid).unwrap();
@@ -513,6 +519,7 @@ async fn apply_refuses_a_path_swap_before_any_daemon_write() {
     daemon.close();
 }
 
+/// Installs config before record adoption and holds the Settings lock while revalidating records.
 #[tokio::test]
 async fn apply_revalidates_a_path_swap_after_the_fingerprint_rescan() {
     let fixture = LegacyRoot::build(ConfigCase::Valid).unwrap();

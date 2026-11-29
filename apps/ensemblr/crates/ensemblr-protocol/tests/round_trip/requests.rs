@@ -88,6 +88,7 @@ tag_fn! {
         Request::LogTail { .. } => "log_tail",
     }
 }
+/// Each request variant, including cutover review, round-trips on the wire.
 #[test]
 fn every_request_reads_back_as_it_was_written() {
     let new = |source| {

@@ -44,6 +44,7 @@ fn the_footer_and_its_actions_stay_inside_the_overlay(cx: &mut TestAppContext) {
     );
 }
 
+/// Escape closes a cutover review with keyboard focus.
 #[gpui::test]
 fn dismiss_esc_closes_the_cutover_review(cx: &mut TestAppContext) {
     cx.update(|cx| {
@@ -68,7 +69,6 @@ fn dismiss_esc_closes_the_cutover_review(cx: &mut TestAppContext) {
     let (_, cx) =
         cx.add_window_view(|window, cx| MainWindow::new(shown, layout, chrome, window, cx));
     cx.run_until_parked();
-    // The keyboard is on the review, as after a click on it.
     cx.update(gpui::Window::focus_next);
     cx.run_until_parked();
     assert!(
@@ -102,6 +102,7 @@ fn opened(model: CutoverModel, cx: &mut TestAppContext) -> &mut gpui::VisualTest
     cx
 }
 
+/// The close button is available while the review scans.
 #[gpui::test]
 fn close_stays_while_there_is_something_to_run(cx: &mut TestAppContext) {
     let mut scanning = CutoverModel::default();

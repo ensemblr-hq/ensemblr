@@ -144,6 +144,7 @@ async fn daemon_start_names_the_running_daemon_and_daemon_stop_stops_it() {
     assert!(!socket.exists());
 }
 
+/// The CLI previews a suggested root and applies an alternate root only after confirmation.
 #[tokio::test(flavor = "multi_thread")]
 async fn cutover_previews_the_suggested_root_and_applies_only_the_confirmed_root() {
     let directory = tempfile::tempdir().unwrap();
