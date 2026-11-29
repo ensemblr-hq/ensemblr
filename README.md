@@ -63,7 +63,7 @@ Both apps run on macOS 15 or later and on Linux. Each release on the [Releases p
 | Ensemblr | Nix package and Home Manager module | DMG |
 | Concierge | Nix package, Home Manager module, or AppImage | DMG |
 
-On a Mac, Homebrew installs either app, and the apps update themselves afterwards:
+On a Mac, Homebrew installs either app. The apps update themselves afterwards, and `brew upgrade` upgrades one only when it is older than the tap's version:
 
 ```sh
 brew install --cask ensemblr-hq/tap/ensemblr

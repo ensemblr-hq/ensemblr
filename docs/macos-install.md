@@ -16,7 +16,7 @@ To install with Homebrew instead:
 brew install --cask ensemblr-hq/tap/concierge
 ```
 
-The cask is marked `auto_updates true`: `brew upgrade` leaves Concierge alone and the app keeps itself current. `brew upgrade --cask --greedy concierge` takes the newest release through Homebrew instead. `brew uninstall --cask concierge` stops the daemon's launchd agent and removes the login item along with the app, and `--zap` also deletes `~/Library/Application Support/Concierge` and the logs.
+Concierge updates itself, so the cask is marked `auto_updates true`: a plain `brew upgrade` skips a copy that is already current but still replaces one older than the tap's version. `brew upgrade --cask --greedy concierge` upgrades regardless. `brew uninstall --cask concierge` quits the app, stops the daemon's launchd agent and removes the app, and `--zap` also deletes `~/Library/Application Support/Concierge` and the logs.
 
 On its first start the app sets up two things, and macOS shows a notification that Concierge added items that can run in the background:
 
@@ -27,7 +27,7 @@ Both show in System Settings › General › Login Items & Extensions: the app u
 
 The Open at login switch in Concierge's Settings › General turns the app's login item on and off as well. The daemon keeps starting at login either way, so Automations still run while the app is closed.
 
-To update, download the new DMG and drag the app onto the old one. The permissions you granted it, such as Screen Recording, stay granted.
+The app updates itself. To update by hand, download the new DMG and drag the app onto the old one. The permissions you granted it, such as Screen Recording, stay granted.
 
 ## Logs
 

@@ -21,7 +21,9 @@ set -euo pipefail
 
 app_repo=ensemblr-hq/ensemblr
 tap_repo=ensemblr-hq/homebrew-tap
-checks_wait_seconds=120
+checks_wait_seconds=180
+expected_checks=2
+scratch=
 
 fail() {
     echo "tap: $*" >&2
@@ -48,18 +50,38 @@ rewrite_cask() {
     mv "$file.new" "$file"
 }
 
+# Waits until the pull request's head is the commit just pushed.
+#
+# Arguments: the pull request number, the commit SHA.
+wait_for_head() {
+    local pr=$1 sha=$2 waited=0
+    while [ "$(gh pr view "$pr" --repo "$tap_repo" --json headRefOid --jq .headRefOid)" != "$sha" ]; do
+        [ "$waited" -lt "$checks_wait_seconds" ] || fail "pull request #$pr never showed commit $sha"
+        sleep 5
+        waited=$((waited + 5))
+    done
+}
+
 # Waits until the pull request's checks have registered and passed.
 #
 # Arguments: the pull request number.
 wait_for_checks() {
-    local pr=$1 waited=0
-    while ! gh pr checks "$pr" --repo "$tap_repo" 2>/dev/null | grep -q .; do
-        [ "$waited" -lt "$checks_wait_seconds" ] || fail "pull request #$pr reported no checks in ${checks_wait_seconds}s"
+    local pr=$1 waited=0 count=0
+    while [ "$count" -lt "$expected_checks" ]; do
+        [ "$waited" -lt "$checks_wait_seconds" ] || fail "pull request #$pr reported $count of $expected_checks checks in ${checks_wait_seconds}s"
         sleep 5
         waited=$((waited + 5))
+        count=$(gh pr checks "$pr" --repo "$tap_repo" --json name --jq length 2>/dev/null || echo 0)
     done
     gh pr checks "$pr" --repo "$tap_repo" --watch --fail-fast >/dev/null ||
         fail "checks failed on pull request #$pr: $(gh pr view "$pr" --repo "$tap_repo" --json url --jq .url)"
+}
+
+# Prints the version a cask file declares.
+#
+# Arguments: the cask file.
+version_of() {
+    sed -nE 's/^  version "([^"]+)".*/\1/p' "$1" | head -n 1
 }
 
 main() {
@@ -70,8 +92,9 @@ main() {
     gh auth status >/dev/null 2>&1 || fail "gh is not signed in"
 
     local tag=v$version work
-    work=$(mktemp -d)
-    trap 'rm -rf "${work:-}"' EXIT
+    scratch=$(mktemp -d)
+    work=$scratch
+    trap 'rm -rf "$scratch"' EXIT
 
     local release
     release=$(gh release view "$tag" --repo "$app_repo" --json isDraft,isPrerelease,assets 2>/dev/null) ||
@@ -79,18 +102,10 @@ main() {
     [ "$(jq -r .isDraft <<<"$release")" = false ] || fail "release $tag is still a draft: publish it first"
     [ "$(jq -r .isPrerelease <<<"$release")" = false ] || fail "release $tag is a prerelease"
 
-    local assets
-    assets=$(jq -r '.assets[].name' <<<"$release")
-    local dmg
-    for dmg in Ensemblr Concierge; do
-        for arch in arm64 x64; do
-            grep -qx "$dmg-$version-$arch.dmg" <<<"$assets" || fail "release $tag has no $dmg-$version-$arch.dmg"
-        done
-    done
-    grep -qx SHA256SUMS <<<"$assets" || fail "release $tag has no SHA256SUMS"
+    jq -e '.assets[] | select(.name == "SHA256SUMS")' <<<"$release" >/dev/null || fail "release $tag has no SHA256SUMS"
 
     gh release download "$tag" --repo "$app_repo" --pattern SHA256SUMS --dir "$work"
-    local app lower arm intel
+    local app lower arm intel arch
     for app in Ensemblr Concierge; do
         for arch in arm64 x64; do
             [[ $(sum_of "$work/SHA256SUMS" "$app-$version-$arch.dmg") =~ ^[0-9a-f]{64}$ ]] ||
@@ -102,6 +117,12 @@ main() {
     cd "$work/tap"
     local base
     base=$(git branch --show-current)
+    local current
+    current=$(version_of Casks/ensemblr.rb)
+    if [ -n "$current" ] && [ "$current" != "$version" ] &&
+        [ "$(printf '%s\n%s\n' "$current" "$version" | sort -V | head -n 1)" = "$version" ]; then
+        fail "the tap is at $current, which is newer than $version"
+    fi
 
     local rust_branch=rust-$version bump_branch=bump-$version
     local branch=$bump_branch pr
@@ -121,23 +142,23 @@ main() {
 
     for app in Ensemblr Concierge; do
         lower=$(tr '[:upper:]' '[:lower:]' <<<"$app")
-        [ -f "Casks/$lower.rb" ] || [ "$branch" = "$rust_branch" ] || fail "the tap's $base has no Casks/$lower.rb and no $rust_branch pull request is open"
-        [ -f "Casks/$lower.rb" ] || continue
+        [ -f "Casks/$lower.rb" ] || fail "the tap has no Casks/$lower.rb on $branch"
         arm=$(sum_of "$work/SHA256SUMS" "$app-$version-arm64.dmg")
         intel=$(sum_of "$work/SHA256SUMS" "$app-$version-x64.dmg")
         rewrite_cask "Casks/$lower.rb" "$version" "$arm" "$intel"
     done
 
-    if [ -z "$(git status --porcelain)" ]; then
-        if [ -z "$pr" ]; then
-            echo "tap: the casks already hold $version; nothing to do"
-            return 0
-        fi
-    else
+    if git diff --quiet "origin/$base" -- Casks; then
+        echo "tap: the casks already hold $version; nothing to do"
+        return 0
+    fi
+    if [ -n "$(git status --porcelain)" ]; then
         git add Casks
         git commit --quiet -m "chore: bump the casks to $version"
-        git push --quiet --set-upstream origin "$branch"
     fi
+    git push --quiet --set-upstream origin "$branch"
+    local sha
+    sha=$(git rev-parse HEAD)
 
     if [ -z "$pr" ]; then
         pr=$(gh pr create --repo "$tap_repo" --base "$base" --head "$branch" \
@@ -146,6 +167,7 @@ main() {
             grep -Eo '[0-9]+$')
     fi
 
+    wait_for_head "$pr" "$sha"
     wait_for_checks "$pr"
     gh pr ready "$pr" --repo "$tap_repo" >/dev/null 2>&1 || true
     gh pr merge "$pr" --repo "$tap_repo" --squash --delete-branch
