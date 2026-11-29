@@ -46,13 +46,19 @@ pub fn switched_off(text: &str) -> bool {
 ///
 /// # Errors
 ///
-/// When `program` isn't UTF-8 or holds a control character, which an
-/// entry's `Exec` can't carry.
+/// When `program` or an argument isn't UTF-8 or holds a control character,
+/// which an entry's `Exec` can't carry.
 pub fn entry(name: &str, program: &Path, args: &[&str]) -> Result<String, String> {
     let program = program
         .to_str()
         .filter(|program| !program.contains(char::is_control))
         .ok_or_else(|| format!("{} can't go in an autostart entry", program.display()))?;
+    if let Some(argument) = args
+        .iter()
+        .find(|argument| argument.contains(char::is_control))
+    {
+        return Err(format!("{argument:?} can't go in an autostart entry"));
+    }
     let exec = std::iter::once(program)
         .chain(args.iter().copied())
         .map(exec_argument)
@@ -166,6 +172,13 @@ mod tests {
                      [Desktop Action quick-panel]\nHidden=true\n";
 
         assert!(!switched_off(entry));
+    }
+
+    #[test]
+    fn an_argument_with_a_control_character_is_refused() {
+        let refused = entry("App", Path::new("/usr/bin/env"), &["/home/a/E\n.AppImage"]);
+        assert!(refused.is_err());
+        assert!(entry("App", Path::new("/usr/bin/env"), &["/home/a/E.AppImage"]).is_ok());
     }
 
     #[test]

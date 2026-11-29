@@ -27,7 +27,7 @@ use ensemblr_codex::CodexBackend;
 use ensemblr_control::frontier::is_frontier;
 use ensemblr_core::catalogue::{Catalogue, ModelEntry, harness_for_model};
 use ensemblr_core::config::UserConfig;
-use ensemblr_core::env::is_inherited_ensemblr;
+use ensemblr_core::env::is_scrubbed;
 use ensemblr_core::session::resolve;
 use ensemblr_core::{HarnessId, ThinkingLevel, WorkspaceId};
 use ensemblr_fake_harness::FakeBackend;
@@ -668,12 +668,12 @@ fn home() -> PathBuf {
     std::env::var_os("HOME").map_or_else(|| PathBuf::from("/"), PathBuf::from)
 }
 
-/// Removes every `ENSEMBLR_*` this process inherited from what a Harness
+/// Removes every `ENSEMBLR_*` and AppImage runtime variable this process inherited from what a Harness
 /// gets (ADR 0106).
 pub(super) fn without_inherited_ensemblr() -> Vec<(OsString, Option<OsString>)> {
     std::env::vars_os()
         .map(|(name, _)| name)
-        .filter(|name| is_inherited_ensemblr(name))
+        .filter(|name| is_scrubbed(name))
         .map(|name| (name, None))
         .collect()
 }

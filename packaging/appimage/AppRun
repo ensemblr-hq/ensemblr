@@ -12,9 +12,15 @@
 # environment down to claude and everything claude starts.
 set -e
 dir=${APPDIR:-$(dirname "$(readlink -f "$0")")}
+# What the runtime exports for itself must not reach claude and everything it
+# starts: zsh renames every external command after ARGV0, and the two extract
+# variables make any other AppImage unpack itself. The app keeps APPIMAGE and
+# APPDIR, which it reads; the daemon reads neither.
+unset ARGV0 OWD APPIMAGE_EXTRACT_AND_RUN NO_CLEANUP
 case "${1-}" in
 daemon)
     shift
+    unset APPIMAGE APPDIR
     exec "$dir/usr/bin/concierge-daemon" "$@"
     ;;
 cli)
