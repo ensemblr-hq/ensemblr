@@ -22,7 +22,7 @@ set -euo pipefail
 app_repo=ensemblr-hq/ensemblr
 tap_repo=ensemblr-hq/homebrew-tap
 checks_wait_seconds=180
-expected_checks=2
+checks_timeout_seconds=1800
 scratch=
 
 fail() {
@@ -62,19 +62,35 @@ wait_for_head() {
     done
 }
 
-# Waits until the pull request's checks have registered and passed.
+# Check runs tap.sh requires, named as the tap's workflow names its matrix jobs.
+required_checks=("test-bot (ensemblr)" "test-bot (concierge)")
+
+# Waits until each required check run of one commit has completed, and
+# refuses unless every one concluded with success. Reads the commit's check
+# runs, not the pull request's, so only the exact commit to merge counts.
 #
-# Arguments: the pull request number.
+# Arguments: the commit SHA.
+# Exit: fails with a message naming the check and its state on any other
+# outcome (failure, cancelled, skipped, missing after the timeout).
 wait_for_checks() {
-    local pr=$1 waited=0 count=0
-    while [ "$count" -lt "$expected_checks" ]; do
-        [ "$waited" -lt "$checks_wait_seconds" ] || fail "pull request #$pr reported $count of $expected_checks checks in ${checks_wait_seconds}s"
-        sleep 5
-        waited=$((waited + 5))
-        count=$(gh pr checks "$pr" --repo "$tap_repo" --json name --jq length 2>/dev/null || echo 0)
+    local sha=$1 waited=0 runs name state pending
+    while :; do
+        runs=$(gh api "repos/$tap_repo/commits/$sha/check-runs?per_page=100" --jq '.check_runs') ||
+            fail "could not read the check runs of $sha"
+        pending=0
+        for name in "${required_checks[@]}"; do
+            state=$(jq -r --arg n "$name" '[.[] | select(.name == $n)] | last | if . == null then "missing" elif .status != "completed" then .status else .conclusion end' <<<"$runs")
+            case $state in
+            success) ;;
+            missing | queued | in_progress | waiting | pending | requested) pending=1 ;;
+            *) fail "check '$name' on $sha ended as '$state'; not merging" ;;
+            esac
+        done
+        [ "$pending" -eq 1 ] || return 0
+        [ "$waited" -lt "$checks_timeout_seconds" ] || fail "checks on $sha did not all complete in ${checks_timeout_seconds}s; not merging"
+        sleep 10
+        waited=$((waited + 10))
     done
-    gh pr checks "$pr" --repo "$tap_repo" --watch --fail-fast >/dev/null ||
-        fail "checks failed on pull request #$pr: $(gh pr view "$pr" --repo "$tap_repo" --json url --jq .url)"
 }
 
 # Prints the version a cask file declares.
@@ -168,7 +184,7 @@ main() {
     fi
 
     wait_for_head "$pr" "$sha"
-    wait_for_checks "$pr"
+    wait_for_checks "$sha"
     wait_for_head "$pr" "$sha"
     gh pr ready "$pr" --repo "$tap_repo" >/dev/null 2>&1 || true
     gh pr merge "$pr" --repo "$tap_repo" --squash --delete-branch --match-head-commit "$sha"
