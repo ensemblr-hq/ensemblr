@@ -11,6 +11,7 @@ use std::cmp::Ordering;
 use concierge_client::PROTOCOL_VERSION;
 
 use super::status::{Notice, Remedy, Severity};
+use crate::words::{tr, tr_with};
 
 /// How the running daemon's version compares with the app's.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -79,9 +80,10 @@ pub(crate) fn skew_notice(
         Skew::Matching => None,
         Skew::DaemonNewer => Some(Notice::new(
             Severity::Info,
-            "Quit and open Concierge to update it.",
-            Some(format!(
-                "This app is {app} and its background service {daemon}."
+            tr("main-window-skew-newer-title"),
+            Some(tr_with(
+                "main-window-skew-newer-detail",
+                &[("app", app.into()), ("daemon", daemon.into())],
             )),
             None,
         )),
@@ -93,37 +95,31 @@ fn older_daemon_notice(app: &str, daemon: &str, restart: &Restart, busy: usize) 
     match restart {
         Restart::None => Notice::new(
             Severity::Warning,
-            "Concierge was updated. Restart its background service to finish.",
-            Some(format!(
-                "This app is {app} and the service still runs {daemon}. Restarting when idle \
-                 waits for working Tasks. Restarting now stops them; they continue with your \
-                 next message."
+            tr("main-window-skew-older-title"),
+            Some(tr_with(
+                "main-window-skew-older-detail",
+                &[("app", app.into()), ("daemon", daemon.into())],
             )),
             Some(Remedy::RestartWhenIdle),
         )
         .also(Remedy::RestartNow),
-        Restart::Asking => Notice::new(
-            Severity::Info,
-            "Asking the background service to restart…",
-            None,
-            None,
-        ),
+        Restart::Asking => Notice::new(Severity::Info, tr("main-window-skew-asking"), None, None),
         Restart::Waiting if busy > 0 => Notice::new(
             Severity::Info,
             &waiting_title(busy),
-            Some("It restarts as soon as they are done.".to_owned()),
+            Some(tr("main-window-skew-waiting-detail").to_owned()),
             Some(Remedy::CancelRestart),
         )
         .also(Remedy::RestartNow),
         Restart::Waiting | Restart::Restarting => Notice::new(
             Severity::Info,
-            "Restarting the background service…",
+            tr("main-window-skew-restarting"),
             None,
             None,
         ),
         Restart::Failed { message } => Notice::new(
             Severity::Warning,
-            "Concierge couldn't ask its background service to restart.",
+            tr("main-window-skew-failed"),
             Some(message.clone()),
             Some(Remedy::RestartWhenIdle),
         )
@@ -131,12 +127,9 @@ fn older_daemon_notice(app: &str, daemon: &str, restart: &Restart, busy: usize) 
     }
 }
 
+/// What the notice says while the restart waits for `busy` working Tasks.
 fn waiting_title(busy: usize) -> String {
-    if busy == 1 {
-        "Restarting once 1 Task finishes…".to_owned()
-    } else {
-        format!("Restarting once {busy} Tasks finish…")
-    }
+    tr_with("main-window-skew-waiting-title", &[("busy", busy.into())])
 }
 
 /// The notice for a daemon that speaks another protocol version, which
@@ -147,23 +140,23 @@ pub(crate) fn incompatible_notice(daemon: u32, reason: &str) -> Notice {
     match daemon.cmp(&PROTOCOL_VERSION) {
         Ordering::Greater => Notice::new(
             Severity::Error,
-            "Update Concierge to keep working.",
-            Some(format!(
-                "Then open it again. This app is older than its background service \
-                 ({PROTOCOL_VERSION} and {daemon})."
+            tr("main-window-skew-incompatible-newer-title"),
+            Some(tr_with(
+                "main-window-skew-incompatible-newer-detail",
+                &[("app", PROTOCOL_VERSION.into()), ("daemon", daemon.into())],
             )),
             Some(Remedy::Reconnect),
         ),
         Ordering::Less => Notice::new(
             Severity::Error,
-            "Restart the service to finish updating.",
-            Some("Working Tasks stop and continue with your next message.".to_owned()),
+            tr("main-window-skew-incompatible-older-title"),
+            Some(tr("main-window-skew-incompatible-older-detail").to_owned()),
             Some(Remedy::RestartService),
         )
         .also(Remedy::Reconnect),
         Ordering::Equal => Notice::new(
             Severity::Error,
-            "Restart Concierge to match versions.",
+            tr("main-window-skew-incompatible-equal-title"),
             Some(reason.to_owned()),
             Some(Remedy::Reconnect),
         ),

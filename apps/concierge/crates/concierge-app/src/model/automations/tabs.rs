@@ -4,6 +4,7 @@
 
 use super::AutomationDraft;
 use super::form::{Field, Shown, field_error};
+use crate::words::{tr, tr_with};
 
 /// A tab of the Automation screen, in the order the bar shows them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -34,12 +35,12 @@ impl AutomationTab {
     pub(crate) const ALL: [Self; 4] = [Self::Prompt, Self::Settings, Self::Connectors, Self::Runs];
 
     /// What the bar calls it.
-    pub(crate) const fn label(self) -> &'static str {
+    pub(crate) fn label(self) -> &'static str {
         match self {
-            Self::Prompt => "Prompt",
-            Self::Settings => "Settings",
-            Self::Connectors => "Connectors",
-            Self::Runs => "Runs",
+            Self::Prompt => tr("automations-tab-prompt"),
+            Self::Settings => tr("automations-tab-settings"),
+            Self::Connectors => tr("automations-tab-connectors"),
+            Self::Runs => tr("automations-tab-runs"),
         }
     }
 
@@ -109,10 +110,10 @@ pub(crate) fn mark(
 /// one, so the editor can show a row more than the count: the empty one the
 /// cursor goes to after it.
 pub(crate) fn line_count(text: &str) -> String {
-    match text.lines().count() {
-        1 => "1 line".to_owned(),
-        lines => format!("{lines} lines"),
-    }
+    tr_with(
+        "automations-line-count",
+        &[("count", text.lines().count().into())],
+    )
 }
 
 /// Where the cursor goes in `text` when the user turns from reading the

@@ -48,7 +48,7 @@ colour-blind sets, Escape layering, the component inventory.
 
 **Character.** Ensemblr is Concierge's sibling for code. It wears the same window: a softly rounded
 frame, translucent warm chrome with the desktop blurred behind the title band and sidebar, and the
-work on an inset panel that lets a little of that blur through. The same faces (Geist on Linux,
+work on an inset panel that lets a little of that blur through. The same faces (the desktop's font or Inter on Linux,
 SF Pro on macOS, JetBrains Mono), the same radii, the same raised buttons on the chrome. Where
 Concierge is a calm chat, Ensemblr is the room you sit in for eight hours while fifty agents work,
 so its insides are denser: two-line workspace rows that show each agent's last line, a board, a
@@ -254,7 +254,7 @@ status and diff tokens.
 
 ### 2.7 Type
 
-Concierge's: Geist on Linux (bundled, OFL), `.SystemUIFont` (SF Pro) on macOS (ADR 0063, 0116), and
+Concierge's: the desktop's own UI font on Linux, with bundled Inter (OFL) behind it and in the snapshots, `.SystemUIFont` (SF Pro) on macOS (ADR 0063, 0116), and
 JetBrains Mono. `Theme::font_size` is 15, as in Concierge, so gpui-component's `text_sm` (13.1 px)
 is the UI size and `text_xs` (11.25) stays above the floor. Line height 1.45 (Concierge's frame sets
 it on the surface).
@@ -275,8 +275,9 @@ Weights 400 / 500 / 600, no 700 in UI text. `tnum` on every number that is compa
 Sentence case. Where two sizes share a row, one line height and the nudge from `docs/gpui.md`
 §Type and sizes.
 
-Geist is a close stand-in for SF Pro (x-height 0.530 vs 0.526 em, cap 0.710 vs 0.705; labels run
-1.7 to 2.8% narrower), so leave 4% slack in fixed-width labels for the Mac.
+Inter, the Linux snapshots' font, stands in for SF Pro with a larger x-height and cap height (0.546 vs
+0.526 em, 0.727 vs 0.705; measured from the bundled Inter-Regular.ttf), and the desktop's own font
+may differ again, so leave 4% slack in fixed-width labels for the Mac and for Linux.
 
 Mono: ADR 0116 names the bundled JetBrains Mono Nerd Font; Concierge bundles plain JetBrains Mono.
 Bundle `JetBrainsMonoNerdFontMono-{Regular,Bold}.ttf` in `ensemblr-ui` from phase 7 for code,
@@ -411,7 +412,7 @@ W − 252 − 6 − 2 (W − 14 with the sidebar hidden); inner height = H − 3
 
 **Why 960 × 600.** Half of a 1920 screen (side-by-side tiling on KDE and GNOME), and the usable
 height of a 1366 × 768 laptop. With Concierge's 252 sidebar the centre is 700 and the timeline 652
-(about 80 characters of 14 px Geist) with a full composer. 960 × 540 is §6 Q4.
+(about 80 characters of 14 px Inter) with a full composer. 960 × 540 is §6 Q4.
 
 ### 3.4 Board
 
@@ -468,7 +469,7 @@ text 600, ⌘J; hidden at 0). Then the Projects, virtualized:
 ### 3.6 Concierge cues kept, and where Ensemblr departs
 
 Kept as they are: the frame plugin, blur and opaque fallback, the dialog dim, the inset 0.78 panel,
-warm neutrals, Geist / SF Pro / JetBrains Mono, rem 15, line height 1.45, radii, the title band's
+warm neutrals, the desktop's font or Inter / SF Pro / JetBrains Mono, rem 15, line height 1.45, radii, the title band's
 height and traffic lights, Linux window controls, raised buttons on the chrome, the sidebar width,
 28 px nav rows, the 40 px footer, keycaps, the composer and attention card shapes.
 

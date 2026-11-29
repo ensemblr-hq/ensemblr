@@ -17,6 +17,7 @@ mod diagnostics;
 mod ensemblr;
 mod general;
 pub(crate) mod hotkeys;
+mod language;
 mod network;
 pub(crate) mod parts;
 mod skills;

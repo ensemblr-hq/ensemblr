@@ -5,6 +5,7 @@ use crate::model::status::{Connection, Notice, Remedy, Severity};
 use crate::state::app::AppState;
 use crate::state::shortcuts;
 use crate::ui::parts::no_text_selection;
+use crate::words::{tr, tr_with};
 use concierge_client::TaskStatus;
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::parts::SmallText as _;
@@ -60,15 +61,17 @@ pub(crate) fn status_mark(status: &TaskStatus, cx: &App) -> Option<AnyElement> {
 
 /// A Task's mark, its colour and the word its tooltip says (or, at work
 /// on another Machine, whose name it says instead); `None` at rest.
-pub(crate) const fn look(status: &TaskStatus) -> Option<(Shape, Tone, &'static str)> {
+pub(crate) fn look(status: &TaskStatus) -> Option<(Shape, Tone, &'static str)> {
     Some(match status {
         TaskStatus::Idle => return None,
         TaskStatus::Elsewhere { .. } => (Shape::Working, Tone::Idle, "elsewhere"),
-        TaskStatus::Working => (Shape::Working, Tone::Ink, "Working"),
-        TaskStatus::AwaitingApproval | TaskStatus::AwaitingAnswer => {
-            (Shape::NeedsYou, Tone::Needs, "Needs you")
-        }
-        TaskStatus::Failed { .. } => (Shape::Failed, Tone::Failed, "Failed"),
+        TaskStatus::Working => (Shape::Working, Tone::Ink, tr("main-window-mark-working")),
+        TaskStatus::AwaitingApproval | TaskStatus::AwaitingAnswer => (
+            Shape::NeedsYou,
+            Tone::Needs,
+            tr("main-window-mark-needs-you"),
+        ),
+        TaskStatus::Failed { .. } => (Shape::Failed, Tone::Failed, tr("main-window-mark-failed")),
     })
 }
 
@@ -77,11 +80,17 @@ pub(crate) const fn look(status: &TaskStatus) -> Option<(Shape, Tone, &'static s
 fn connection_problem(connection: &Connection, cx: &App) -> Option<(Hsla, &'static str)> {
     match connection {
         Connection::Ready | Connection::Connecting => None,
-        Connection::Reconnecting => Some((cx.theme().warning, "Reconnecting…")),
-        Connection::Unreachable { .. } => Some((cx.theme().danger, "Concierge isn't running")),
-        Connection::Unanswered { .. } => Some((cx.theme().warning, "Concierge isn't responding")),
+        Connection::Reconnecting => {
+            Some((cx.theme().warning, tr("main-window-problem-reconnecting")))
+        }
+        Connection::Unreachable { .. } => {
+            Some((cx.theme().danger, tr("main-window-problem-not-running")))
+        }
+        Connection::Unanswered { .. } => {
+            Some((cx.theme().warning, tr("main-window-problem-not-responding")))
+        }
         Connection::Incompatible { .. } | Connection::Failed { .. } => {
-            Some((cx.theme().danger, "Can't reach Concierge"))
+            Some((cx.theme().danger, tr("main-window-problem-cant-reach")))
         }
     }
 }
@@ -109,9 +118,14 @@ pub(super) fn sidebar_footer(
                 .when(settings_open, |button| {
                     button.bg(Fill::Selected.on_sidebar(cx))
                 })
-                .tip(format!(
-                    "Settings ({})",
-                    shortcuts::keys(Command::OpenSettings, cx)
+                .tip(tr_with(
+                    "main-window-settings-tip",
+                    &[(
+                        "keys",
+                        shortcuts::keys(Command::OpenSettings, cx)
+                            .to_string()
+                            .into(),
+                    )],
                 ))
                 .on_click(cx.listener(|this, _, window, cx| this.open_settings(window, cx))),
         )
@@ -166,7 +180,7 @@ pub(super) fn notice_banner(
                     .dense()
                     .ghost()
                     .icon(IconName::Close)
-                    .tip("Dismiss")
+                    .tip(tr("main-window-dismiss"))
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.app.update(cx, AppState::dismiss_error);
                     })),
@@ -183,13 +197,13 @@ fn remedy_button(
     cx: &Context<'_, MainWindow>,
 ) -> impl IntoElement {
     let label = match remedy {
-        Remedy::Reconnect => "Try again",
-        Remedy::CheckClaude => "Check again",
-        Remedy::HideHotkeyNotice => "Got it",
-        Remedy::RestartWhenIdle => "Restart when idle",
-        Remedy::RestartNow => "Restart now",
-        Remedy::CancelRestart => "Cancel",
-        Remedy::RestartService => "Restart service",
+        Remedy::Reconnect => tr("main-window-remedy-try-again"),
+        Remedy::CheckClaude => tr("main-window-remedy-check-again"),
+        Remedy::HideHotkeyNotice => tr("main-window-remedy-got-it"),
+        Remedy::RestartWhenIdle => tr("main-window-remedy-restart-when-idle"),
+        Remedy::RestartNow => tr("main-window-remedy-restart-now"),
+        Remedy::CancelRestart => tr("main-window-remedy-cancel"),
+        Remedy::RestartService => tr("main-window-remedy-restart-service"),
     };
     Button::new(SharedString::from(format!("remedy-{index}-{button}")))
         .dense()

@@ -15,6 +15,7 @@ use crate::model::defaults::{
     Confirmation, DefaultsChange, apply, confirmation, switched_off, switched_off_note,
 };
 use crate::state::app::{AppState, NOT_CONNECTED};
+use crate::words::tr_with;
 
 /// The defaults and what became of the last change.
 pub(crate) struct DefaultsModel {
@@ -172,7 +173,7 @@ impl DefaultsModel {
         let app = self.app.read(cx);
         let Some(client) = app.client().cloned() else {
             self.asked = None;
-            self.refusal = Some(NOT_CONNECTED.to_owned());
+            self.refusal = Some(NOT_CONNECTED.to_string());
             cx.notify();
             return;
         };
@@ -248,8 +249,9 @@ impl DefaultsModel {
         self.asked = None;
         if let Err(error) = saved {
             self.note = None;
-            self.refusal = Some(format!(
-                "Couldn't change the defaults. Try again. ({error})"
+            self.refusal = Some(tr_with(
+                "settings-m-defaults-change-failed",
+                &[("error", error.to_string().into())],
             ));
         }
         cx.notify();

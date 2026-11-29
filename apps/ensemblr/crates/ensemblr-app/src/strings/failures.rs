@@ -12,10 +12,13 @@ use ensemblr_core::branch::Holder;
 
 use crate::strings::chat::problems::start_sentence;
 use crate::strings::sidebar::harness;
+use crate::strings::{tr, tr_with};
 
 /// What a code a group doesn't expect says: never shown while [`refused`]
 /// sorts the codes right, which a test holds.
-const ANY: &str = "Ensemblr's daemon refused that.";
+fn any() -> &'static str {
+    tr("failures-any")
+}
 
 /// What a request that failed says, in a toast.
 pub(crate) fn of(error: &ClientError) -> String {
@@ -24,23 +27,14 @@ pub(crate) fn of(error: &ClientError) -> String {
         | ClientError::Disconnected
         | ClientError::Handshake(_)
         | ClientError::Protocol(_)
-        | ClientError::Unexpected => {
-            "Ensemblr lost its daemon. It's reconnecting; try again in a moment.".to_owned()
-        }
-        ClientError::Unroutable(_) => {
-            "Ensemblr couldn't reach that computer. Its entry in the sidebar says why.".to_owned()
-        }
-        ClientError::Incompatible { .. } => "The daemon running is another version. Quit \
-                                             Ensemblr and stop the daemon so the matching one \
-                                             starts."
-            .to_owned(),
+        | ClientError::Unexpected => tr("failures-lost-daemon").to_owned(),
+        ClientError::Unroutable(_) => tr("failures-unroutable").to_owned(),
+        ClientError::Incompatible { .. } => tr("failures-incompatible").to_owned(),
         ClientError::Spawn { .. }
         | ClientError::Launchd { .. }
         | ClientError::DaemonFailed { .. }
         | ClientError::DaemonRefused { .. }
-        | ClientError::NotReady { .. } => {
-            "Ensemblr couldn't start its daemon. Its log says why.".to_owned()
-        }
+        | ClientError::NotReady { .. } => tr("failures-daemon-start").to_owned(),
         ClientError::Daemon(failure) => refused(failure),
     }
 }
@@ -51,7 +45,7 @@ pub(crate) fn command(error: &ClientError) -> Option<&'static str> {
     match error {
         ClientError::Daemon(Failure::Review(
             ensemblr_client::ReviewFailure::GhNotAuthenticated,
-        )) => Some(super::review::GH_SIGN_IN),
+        )) => Some(super::review::GH_SIGN_IN.get()),
         _ => None,
     }
 }
@@ -59,11 +53,9 @@ pub(crate) fn command(error: &ClientError) -> Option<&'static str> {
 /// What a refusal says: every code, sorted by what it is about.
 pub(crate) fn refused(failure: &Failure) -> String {
     match failure {
-        Failure::Refused => "The Harness refused the request.".to_owned(),
-        Failure::BackgroundRunGone => "This run’s output is no longer available.".to_owned(),
-        Failure::GoalClearTimedOut => {
-            "The interrupted turn didn’t finish in time to clear the goal.".to_owned()
-        }
+        Failure::Refused => tr("failures-refused").to_owned(),
+        Failure::BackgroundRunGone => tr("failures-background-run-gone").to_owned(),
+        Failure::GoalClearTimedOut => tr("failures-goal-clear-timed-out").to_owned(),
         Failure::Dictation { problem } => {
             crate::strings::dictation::trouble(crate::model::dictation::Trouble::Daemon(*problem))
                 .to_owned()
@@ -148,7 +140,7 @@ fn feature(failure: &Failure) -> String {
         Failure::Agent(failure) => super::agent::failure(failure),
         Failure::Control(failure) => super::control::failure(failure),
         Failure::Integrations(failure) => super::integrations::failure(failure),
-        _ => ANY.to_owned(),
+        _ => any().to_owned(),
     }
 }
 
@@ -163,68 +155,54 @@ fn environment(failure: &Failure) -> String {
         Failure::Move(failure) => failure.to_string(),
         // The code's own English until part D6 words each one.
         Failure::Fleet(failure) => failure.to_string(),
-        _ => ANY.to_owned(),
+        _ => any().to_owned(),
     }
 }
 
 /// Why a read of a file on another Environment was refused (phase 19).
-const fn blob(failure: BlobFailure) -> &'static str {
+fn blob(failure: BlobFailure) -> &'static str {
     match failure {
-        BlobFailure::NotFound => "That file isn't there any more.",
-        BlobFailure::OutsideReach => "Ensemblr can't open that file.",
-        BlobFailure::Changed => "That file changed while it was being read. Try again.",
-        BlobFailure::TooLarge => "That file is too large to open here.",
+        BlobFailure::NotFound => tr("failures-blob-not-found"),
+        BlobFailure::OutsideReach => tr("failures-blob-outside-reach"),
+        BlobFailure::Changed => tr("failures-blob-changed"),
+        BlobFailure::TooLarge => tr("failures-blob-too-large"),
     }
 }
 
 /// Why an upload to another Environment was refused (phase 19).
 fn upload(failure: UploadFailure) -> String {
     match failure {
-        UploadFailure::TooLarge { max } => {
-            format!(
-                "That file is larger than the {} MB an attachment can hold.",
-                max / (1024 * 1024)
-            )
-        }
-        UploadFailure::Unknown => "That upload is gone. Attach the file again.".to_owned(),
+        UploadFailure::TooLarge { max } => tr_with(
+            "failures-upload-too-large",
+            &[("max", (max / (1024 * 1024)).into())],
+        ),
+        UploadFailure::Unknown => tr("failures-upload-unknown").to_owned(),
         UploadFailure::OutOfOrder { .. } | UploadFailure::HashMismatch => {
-            "The file didn't arrive intact. Try attaching it again.".to_owned()
+            tr("failures-upload-garbled").to_owned()
         }
-        UploadFailure::Disk => "The other computer couldn't save the file.".to_owned(),
+        UploadFailure::Disk => tr("failures-upload-disk").to_owned(),
     }
 }
 
 /// Why a folder on another Environment couldn't be listed (phase 19).
-const fn folder(failure: FolderFailure) -> &'static str {
+fn folder(failure: FolderFailure) -> &'static str {
     match failure {
-        FolderFailure::NotFound => "That folder isn't there.",
-        FolderFailure::NotAFolder => "That isn't a folder.",
-        FolderFailure::Denied => "Ensemblr can't read that folder.",
+        FolderFailure::NotFound => tr("failures-folder-not-found"),
+        FolderFailure::NotAFolder => tr("failures-folder-not-a-folder"),
+        FolderFailure::Denied => tr("failures-folder-denied"),
     }
 }
 
 /// Why the one-time Release cutover was refused.
-const fn cutover(failure: &CutoverFailure) -> &'static str {
+fn cutover(failure: &CutoverFailure) -> &'static str {
     match failure {
-        CutoverFailure::WrongChannel { .. } => {
-            "Only a Release build can move an Ensemblr 0.2 installation."
-        }
-        CutoverFailure::UnsupportedPlatform => {
-            "This operating system can't move an Ensemblr 0.2 installation."
-        }
-        CutoverFailure::LegacyRunning => "Quit Ensemblr 0.2 and stop its daemon, then check again.",
-        CutoverFailure::StalePlan { .. } => {
-            "The Ensemblr 0.2 files changed after review. Check them again before running cutover."
-        }
-        CutoverFailure::UnsafeSource { .. } => {
-            "The Ensemblr 0.2 folder has an unsafe path, so nothing was moved."
-        }
-        CutoverFailure::Scan { .. } => {
-            "Ensemblr couldn't check the 0.2 installation. Its daemon log says why."
-        }
-        CutoverFailure::Apply { .. } => {
-            "Ensemblr couldn't finish cutover. The 0.2 files remain in place, and the daemon log says why."
-        }
+        CutoverFailure::WrongChannel { .. } => tr("failures-cutover-wrong-channel"),
+        CutoverFailure::UnsupportedPlatform => tr("failures-cutover-unsupported-platform"),
+        CutoverFailure::LegacyRunning => tr("failures-cutover-legacy-running"),
+        CutoverFailure::StalePlan { .. } => tr("failures-cutover-stale-plan"),
+        CutoverFailure::UnsafeSource { .. } => tr("failures-cutover-unsafe-source"),
+        CutoverFailure::Scan { .. } => tr("failures-cutover-scan"),
+        CutoverFailure::Apply { .. } => tr("failures-cutover-apply"),
     }
 }
 
@@ -233,34 +211,27 @@ const fn cutover(failure: &CutoverFailure) -> &'static str {
 fn request(failure: &Failure) -> String {
     match failure {
         Failure::InvalidRequest { .. } | Failure::Unsupported | Failure::UnknownSubscription => {
-            "Ensemblr's daemon didn't take that request. Update the app and the daemon together."
-                .to_owned()
+            tr("failures-request-invalid").to_owned()
         }
-        Failure::Internal => "Something went wrong in the daemon. Its log says what.".to_owned(),
-        Failure::UnknownProject { .. } => "That Project is no longer there.".to_owned(),
-        Failure::UnknownWorkspace { .. } => "That Workspace is no longer there.".to_owned(),
-        Failure::WorkspaceTouched { .. } => super::picker::TOUCHED.to_owned(),
-        Failure::WorkspaceBusy { .. } => {
-            "That Workspace is busy with something else. Try again when it's done.".to_owned()
-        }
-        Failure::NoLiveWorkspace => "That Workspace has no worktree.".to_owned(),
-        Failure::AlreadyArchived => "That Workspace is archived already.".to_owned(),
-        Failure::NotArchived => "That Workspace isn't archived.".to_owned(),
-        Failure::NotMerged => {
-            "That Workspace's PR hasn't merged, so there's nothing to continue from.".to_owned()
-        }
-        Failure::UncommittedWouldBeOverwritten { files } => format!(
-            "Continuing would overwrite uncommitted changes to {}. Commit or discard them, \
-             then continue again.",
-            named(files)
+        Failure::Internal => tr("failures-internal").to_owned(),
+        Failure::UnknownProject { .. } => tr("failures-unknown-project").to_owned(),
+        Failure::UnknownWorkspace { .. } => tr("failures-unknown-workspace").to_owned(),
+        Failure::WorkspaceTouched { .. } => super::picker::TOUCHED.get().to_owned(),
+        Failure::WorkspaceBusy { .. } => tr("failures-workspace-busy").to_owned(),
+        Failure::NoLiveWorkspace => tr("failures-no-live-workspace").to_owned(),
+        Failure::AlreadyArchived => tr("failures-already-archived").to_owned(),
+        Failure::NotArchived => tr("failures-not-archived").to_owned(),
+        Failure::NotMerged => tr("failures-not-merged").to_owned(),
+        Failure::UncommittedWouldBeOverwritten { files } => tr_with(
+            "failures-uncommitted-overwrite",
+            &[("files", named(files).into())],
         ),
-        Failure::CaptureFailed { .. } => {
-            "The Workspace's work couldn't be kept, so nothing was removed.".to_owned()
-        }
-        Failure::ProjectHasWorkspaces { count } => {
-            format!("The Project still has {count} live Workspaces.")
-        }
-        _ => ANY.to_owned(),
+        Failure::CaptureFailed { .. } => tr("failures-capture-failed").to_owned(),
+        Failure::ProjectHasWorkspaces { count } => tr_with(
+            "failures-project-has-workspaces",
+            &[("count", (*count).into())],
+        ),
+        _ => any().to_owned(),
     }
 }
 
@@ -277,73 +248,104 @@ fn named(files: &[ensemblr_core::RepoPath]) -> String {
         .collect();
     let rest = files.len().saturating_sub(NAMED_FILES);
     match (shown.as_slice(), rest) {
-        ([], _) => "some files".to_owned(),
+        ([], _) => tr("failures-files-none").to_owned(),
         ([one], 0) => (*one).to_owned(),
         (shown, 0) => match shown.split_last() {
-            Some((last, first)) => format!("{} and {last}", first.join(", ")),
+            Some((last, first)) => tr_with(
+                "failures-files-and",
+                &[("first", first.join(", ").into()), ("last", (*last).into())],
+            ),
             None => String::new(),
         },
-        (shown, rest) => format!("{} and {rest} more", shown.join(", ")),
+        (shown, rest) => tr_with(
+            "failures-files-more",
+            &[("shown", shown.join(", ").into()), ("rest", rest.into())],
+        ),
     }
 }
 
 /// A place on disk that doesn't suit.
 fn place(failure: &Failure) -> String {
     match failure {
-        Failure::NotARepository { path } => format!("{} isn't a git repository.", path.display()),
-        Failure::NotRepositoryRoot { root, .. } => {
-            format!("Open the checkout's root instead: {}.", root.display())
-        }
-        Failure::CloneDestinationExists { path } | Failure::DestinationExists { path } => {
-            format!("{} exists already.", path.display())
-        }
-        Failure::SettingsUnparseable { path } => format!("{} doesn't parse.", path.display()),
-        Failure::ForbiddenPlace { path } => {
-            format!("{} belongs to Ensemblr 0.2 or Concierge.", path.display())
-        }
-        _ => ANY.to_owned(),
+        Failure::NotARepository { path } => tr_with(
+            "failures-not-a-repository",
+            &[("path", path.display().to_string().into())],
+        ),
+        Failure::NotRepositoryRoot { root, .. } => tr_with(
+            "failures-not-repository-root",
+            &[("root", root.display().to_string().into())],
+        ),
+        Failure::CloneDestinationExists { path } | Failure::DestinationExists { path } => tr_with(
+            "failures-path-exists",
+            &[("path", path.display().to_string().into())],
+        ),
+        Failure::SettingsUnparseable { path } => tr_with(
+            "failures-settings-unparseable",
+            &[("path", path.display().to_string().into())],
+        ),
+        Failure::ForbiddenPlace { path } => tr_with(
+            "failures-forbidden-place",
+            &[("path", path.display().to_string().into())],
+        ),
+        _ => any().to_owned(),
     }
 }
 
 /// git, GitHub, branches and names.
 fn git(failure: &Failure) -> String {
     match failure {
-        Failure::GhUnavailable => {
-            "The GitHub CLI, gh, isn't installed or isn't signed in.".to_owned()
-        }
-        Failure::GhFailed { .. } => {
-            "The GitHub CLI failed. Run gh auth status to see why.".to_owned()
-        }
-        Failure::GitFailed { .. } => "git failed. The daemon's log has its output.".to_owned(),
-        Failure::BranchNotFound { branch } => format!("There's no branch {branch}."),
+        Failure::GhUnavailable => tr("failures-gh-unavailable").to_owned(),
+        Failure::GhFailed { .. } => tr("failures-gh-failed").to_owned(),
+        Failure::GitFailed { .. } => tr("failures-git-failed").to_owned(),
+        Failure::BranchNotFound { branch } => tr_with(
+            "failures-branch-not-found",
+            &[("branch", branch.to_string().into())],
+        ),
         Failure::BranchCheckedOut { branch, holder } => match holder {
-            Holder::Workspace { .. } => format!("{branch} is checked out in another Workspace."),
-            Holder::ProjectRoot => format!(
-                "{branch} is checked out in the Project's own folder. Switch that folder to \
-                 another branch, or start a new branch from it."
+            Holder::Workspace { .. } => tr_with(
+                "failures-branch-checked-out-workspace",
+                &[("branch", branch.to_string().into())],
             ),
-            Holder::Elsewhere { path } => format!(
-                "{branch} is checked out at {}. Switch that folder to another branch or remove \
-                 the worktree, or start a new branch from it.",
-                path.display()
+            Holder::ProjectRoot => tr_with(
+                "failures-branch-checked-out-root",
+                &[("branch", branch.to_string().into())],
+            ),
+            Holder::Elsewhere { path } => tr_with(
+                "failures-branch-checked-out-elsewhere",
+                &[
+                    ("branch", branch.to_string().into()),
+                    ("path", path.display().to_string().into()),
+                ],
             ),
         },
-        Failure::BranchExists { branch } => format!("A branch {branch} exists already."),
-        Failure::BranchPinned { branch } => {
-            format!("{branch} wasn't made by this Workspace, so it keeps its name.")
-        }
-        Failure::InvalidBranchName { branch } => format!("{branch} isn't a valid branch name."),
+        Failure::BranchExists { branch } => tr_with(
+            "failures-branch-exists",
+            &[("branch", branch.to_string().into())],
+        ),
+        Failure::BranchPinned { branch } => tr_with(
+            "failures-branch-pinned",
+            &[("branch", branch.to_string().into())],
+        ),
+        Failure::InvalidBranchName { branch } => tr_with(
+            "failures-invalid-branch-name",
+            &[("branch", branch.clone().into())],
+        ),
         Failure::InvalidName { problem } => name_problem(*problem).to_owned(),
-        Failure::BaseBranchMissing => "The Project has no base branch to start from.".to_owned(),
-        Failure::PullRequestNotFound { number } => format!("There's no pull request #{number}."),
-        Failure::PullRequestFromFork { number } => {
-            format!("Pull request #{number} comes from a fork, which a Workspace can't adopt.")
-        }
-        Failure::IssueNotFound { number } => format!("There's no issue #{number}."),
-        Failure::NotNameable => {
-            "You named that Workspace, so agents leave its name alone.".to_owned()
-        }
-        _ => ANY.to_owned(),
+        Failure::BaseBranchMissing => tr("failures-base-branch-missing").to_owned(),
+        Failure::PullRequestNotFound { number } => tr_with(
+            "failures-pull-request-not-found",
+            &[("number", number.to_string().into())],
+        ),
+        Failure::PullRequestFromFork { number } => tr_with(
+            "failures-pull-request-from-fork",
+            &[("number", number.to_string().into())],
+        ),
+        Failure::IssueNotFound { number } => tr_with(
+            "failures-issue-not-found",
+            &[("number", number.to_string().into())],
+        ),
+        Failure::NotNameable => tr("failures-not-nameable").to_owned(),
+        _ => any().to_owned(),
     }
 }
 
@@ -351,13 +353,16 @@ fn git(failure: &Failure) -> String {
 fn session(failure: &Failure) -> String {
     match failure {
         Failure::UnknownSession { .. } | Failure::SessionClosed { .. } => {
-            "That chat is closed.".to_owned()
+            tr("failures-chat-closed").to_owned()
         }
-        Failure::UnknownModel { model } => format!("No agent runs the model {model}."),
-        Failure::HarnessUnavailable { harness: which } => {
-            format!("{} isn't available.", harness(*which))
+        Failure::UnknownModel { model } => {
+            tr_with("failures-unknown-model", &[("model", model.clone().into())])
         }
-        Failure::SessionNotRunning { .. } => "That chat isn't running.".to_owned(),
+        Failure::HarnessUnavailable { harness: which } => tr_with(
+            "failures-harness-unavailable",
+            &[("harness", harness(*which).into())],
+        ),
+        Failure::SessionNotRunning { .. } => tr("failures-chat-not-running").to_owned(),
         Failure::HarnessStartFailed {
             harness: which,
             cause,
@@ -366,11 +371,18 @@ fn session(failure: &Failure) -> String {
         Failure::ModelOnOtherHarness {
             model,
             harness: which,
-        } => format!("{model} runs on {}.", harness(*which)),
-        Failure::BranchUnsupported { harness: which } => {
-            format!("{} can't branch a chat.", harness(*which))
-        }
-        Failure::BranchPointMissing { .. } => "There's no prompt there to branch at.".to_owned(),
+        } => tr_with(
+            "failures-model-on-other-harness",
+            &[
+                ("model", model.clone().into()),
+                ("harness", harness(*which).into()),
+            ],
+        ),
+        Failure::BranchUnsupported { harness: which } => tr_with(
+            "failures-branch-unsupported",
+            &[("harness", harness(*which).into())],
+        ),
+        Failure::BranchPointMissing { .. } => tr("failures-branch-point-missing").to_owned(),
         Failure::ResumeFailed {
             harness: which,
             reason,
@@ -381,16 +393,15 @@ fn session(failure: &Failure) -> String {
             setting,
             ..
         } => change_refused(*which, *setting, None),
-        Failure::HarnessTimedOut { harness: which } => {
-            format!("{} didn't answer in time. Try again.", harness(*which))
-        }
-        Failure::NoResetWaiting { .. } => {
-            "That rate limit has no known reset to wait for.".to_owned()
-        }
-        Failure::TurnRunning => "Wait for the agent to finish its turn.".to_owned(),
-        Failure::UnknownPrompt { .. } => "That question was answered already.".to_owned(),
-        Failure::InvalidReply { .. } => "Those answers don't fit the questions.".to_owned(),
-        _ => ANY.to_owned(),
+        Failure::HarnessTimedOut { harness: which } => tr_with(
+            "failures-harness-timed-out",
+            &[("harness", harness(*which).into())],
+        ),
+        Failure::NoResetWaiting { .. } => tr("failures-no-reset-waiting").to_owned(),
+        Failure::TurnRunning => tr("failures-turn-running").to_owned(),
+        Failure::UnknownPrompt { .. } => tr("failures-unknown-prompt").to_owned(),
+        Failure::InvalidReply { .. } => tr("failures-invalid-reply").to_owned(),
+        _ => any().to_owned(),
     }
 }
 
@@ -403,26 +414,37 @@ pub(crate) fn change_refused(
     setting: SessionSetting,
     value: Option<&str>,
 ) -> String {
-    let name = match setting {
+    let setting = match setting {
         SessionSetting::Model => "model",
-        SessionSetting::ThinkingLevel => "Thinking level",
-        SessionSetting::PermissionMode => "Permission mode",
+        SessionSetting::ThinkingLevel => "thinking",
+        SessionSetting::PermissionMode => "permission",
     };
     match value {
-        Some(value) => format!("{} didn't take the {name} {value}.", harness(which)),
-        None => format!("{} didn't take that {name} change.", harness(which)),
+        Some(value) => tr_with(
+            "failures-change-refused-value",
+            &[
+                ("harness", harness(which).into()),
+                ("setting", setting.into()),
+                ("value", value.into()),
+            ],
+        ),
+        None => tr_with(
+            "failures-change-refused",
+            &[
+                ("harness", harness(which).into()),
+                ("setting", setting.into()),
+            ],
+        ),
     }
 }
 
 /// Why a name was refused.
-const fn name_problem(problem: NameProblem) -> &'static str {
+fn name_problem(problem: NameProblem) -> &'static str {
     match problem {
-        NameProblem::Empty => "A name can't be empty.",
-        NameProblem::TooLong => "That name is too long: 64 characters at most.",
-        NameProblem::LeadingDot => "A name can't start with a dot.",
-        NameProblem::Disallowed => {
-            "Use letters, digits, spaces, dots, dashes and underscores in a name."
-        }
+        NameProblem::Empty => tr("failures-name-empty"),
+        NameProblem::TooLong => tr("failures-name-too-long"),
+        NameProblem::LeadingDot => tr("failures-name-leading-dot"),
+        NameProblem::Disallowed => tr("failures-name-disallowed"),
     }
 }
 
@@ -433,7 +455,7 @@ mod tests {
     use ensemblr_client::{Failure, GitCommand};
     use ensemblr_core::{BranchName, HarnessId, NameProblem, SessionId, WorkspaceId};
 
-    use super::{ANY, refused};
+    use super::{any, refused};
 
     #[test]
     fn every_group_words_the_codes_sent_to_it() {
@@ -464,7 +486,7 @@ mod tests {
             Failure::TurnRunning,
         ];
         for failure in failures {
-            assert_ne!(refused(&failure), ANY, "{failure:?}");
+            assert_ne!(refused(&failure), any(), "{failure:?}");
         }
     }
 
@@ -508,7 +530,7 @@ mod tests {
             session: SessionId::from_uuid(uuid::Uuid::from_u128(1)),
         };
         for failure in [change, silent, waiting, resumed] {
-            assert_ne!(refused(&failure), ANY, "{failure:?}");
+            assert_ne!(refused(&failure), any(), "{failure:?}");
         }
     }
 
@@ -541,6 +563,6 @@ mod tests {
             files: ["a", "b", "c", "d", "e"].map(path).to_vec(),
         };
         assert!(refused(&five).contains("to a, b, c and 2 more."));
-        assert_ne!(refused(&Failure::NotMerged), ANY);
+        assert_ne!(refused(&Failure::NotMerged), any());
     }
 }

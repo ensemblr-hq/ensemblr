@@ -11,6 +11,8 @@ use concierge_core::{ProjectId, TaskId};
 
 use crate::model::automations::{AutomationList, relative};
 use crate::model::tasks::{self, TaskList};
+use crate::words::{msg, tr, tr_with};
+use ensemblr_lang::Msg;
 
 /// The file Claude Code keeps as the index of a Project's Memory.
 const MEMORY_INDEX: &str = "MEMORY.md";
@@ -52,16 +54,16 @@ impl ProjectTab {
     ];
 
     /// What the bar calls it.
-    pub(crate) const fn label(self) -> &'static str {
+    pub(crate) fn label(self) -> &'static str {
         match self {
-            Self::Tasks => "Tasks",
-            Self::Outputs => "Outputs",
-            Self::Folders => "Folders",
-            Self::Automations => "Automations",
-            Self::Instructions => "Instructions",
-            Self::Memory => "Memory",
-            Self::Connectors => "Connectors",
-            Self::Ensemblr => "Ensemblr",
+            Self::Tasks => tr("projects-tab-tasks"),
+            Self::Outputs => tr("projects-tab-outputs"),
+            Self::Folders => tr("projects-tab-folders"),
+            Self::Automations => tr("projects-tab-automations"),
+            Self::Instructions => tr("projects-tab-instructions"),
+            Self::Memory => tr("projects-tab-memory"),
+            Self::Connectors => tr("projects-tab-connectors"),
+            Self::Ensemblr => tr("projects-tab-ensemblr"),
         }
     }
 }
@@ -103,26 +105,14 @@ pub(crate) fn project_automations(
 /// The line under the Project's name: how many Folders, Tasks and
 /// Automations it has. Archived Tasks don't count.
 pub(crate) fn summary(folders: usize, tasks: usize, automations: usize) -> String {
-    let counts = [
-        counted(folders, "Folder"),
-        counted(tasks, "Task"),
-        counted(automations, "Automation"),
-    ];
-    // "No" starts the line; after a comma it reads "no".
-    let [first, rest @ ..] = counts;
-    std::iter::once(first)
-        .chain(rest.map(|count| count.replacen("No ", "no ", 1)))
-        .collect::<Vec<_>>()
-        .join(", ")
-}
-
-/// `count` of `noun`, as words: "No Folders", "1 Folder", "3 Folders".
-fn counted(count: usize, noun: &str) -> String {
-    match count {
-        0 => format!("No {noun}s"),
-        1 => format!("1 {noun}"),
-        _ => format!("{count} {noun}s"),
-    }
+    tr_with(
+        "projects-summary",
+        &[
+            ("folders", folders.into()),
+            ("tasks", tasks.into()),
+            ("automations", automations.into()),
+        ],
+    )
 }
 
 /// One row of the Outputs tab.
@@ -152,7 +142,7 @@ pub(crate) fn output_rows(outputs: &[ProjectOutput], tasks: &TaskList, now: u64)
             OutputRow {
                 path: output.path.clone(),
                 task: task.map(|task| task.id),
-                task_title: task.map_or(tasks::UNTITLED, tasks::title).to_owned(),
+                task_title: task.map_or(tasks::UNTITLED.get(), tasks::title).to_owned(),
                 changed: output.modified.map(|modified| relative(modified, now)),
                 elsewhere: output.elsewhere.clone(),
             }
@@ -161,12 +151,10 @@ pub(crate) fn output_rows(outputs: &[ProjectOutput], tasks: &TaskList, now: u64)
 }
 
 /// What the Memory section says when nothing is remembered yet.
-pub(crate) const MEMORY_EMPTY: &str = "Nothing yet. Tasks in this Project save what they learn \
-    here as they work, and every agent reads it.";
+pub(crate) const MEMORY_EMPTY: Msg = msg("projects-memory-empty");
 
 /// What the Memory section says under its title.
-pub(crate) const MEMORY_LINE: &str = "What Tasks in this Project remember, whichever agent ran \
-    them. Claude Code, Codex and Pi all read it and add to it.";
+pub(crate) const MEMORY_LINE: Msg = msg("projects-memory-line");
 
 /// Whether the file at `path` is the index of the Memory, which the agents
 /// keep: the screen offers no Delete for it.
@@ -178,10 +166,8 @@ pub(crate) fn is_memory_index(path: &Path) -> bool {
 /// it takes with it.
 pub(crate) fn deleting_memory(name: &str) -> (String, String) {
     (
-        format!("Delete “{name}” from the Memory?"),
-        "Tasks in this Project stop remembering it, whichever agent they run on, and its line \
-         in the index goes with it. This can't be undone."
-            .to_owned(),
+        tr_with("projects-memory-delete-question", &[("name", name.into())]),
+        tr("projects-memory-delete-note").to_owned(),
     )
 }
 
@@ -194,7 +180,7 @@ pub(crate) fn memory_name(path: &Path) -> String {
         .map(|name| name.to_string_lossy().into_owned())
         .unwrap_or_default();
     if file == MEMORY_INDEX {
-        return "Index".to_owned();
+        return tr("projects-memory-index").to_owned();
     }
     let words = file
         .strip_suffix(".md")
@@ -228,31 +214,34 @@ pub(crate) fn detaching(name: &str, folder: &Path, in_project: &[&TaskInfo]) -> 
         .filter(|task| task.status.is_busy())
         .count();
     let losing = match in_project.len() {
-        0 => "No Task in the Project has it yet, and new ones won't get it.".to_owned(),
-        1 => "The Project's Task loses access to it.".to_owned(),
-        count => format!("The Project's {count} Tasks lose access to it."),
+        0 => tr("projects-detach-losing-none").to_owned(),
+        1 => tr("projects-detach-losing-one").to_owned(),
+        count => tr_with("projects-detach-losing-many", &[("count", count.into())]),
     };
     let keeping = match (in_project.len(), busy) {
         (_, 0) => None,
-        (1, _) => Some("It's working now and keeps the Folder until its next message.".to_owned()),
-        (_, 1) => {
-            Some("One of them is working now and keeps it until its next message.".to_owned())
-        }
-        (_, busy) => Some(format!(
-            "{busy} of them are working now and keep it until their next message."
+        (1, _) => Some(tr("projects-detach-busy-only").to_owned()),
+        (_, 1) => Some(tr("projects-detach-busy-one").to_owned()),
+        (_, busy) => Some(tr_with(
+            "projects-detach-busy-many",
+            &[("busy", busy.into())],
         )),
     };
     let description = [
         Some(losing),
         keeping,
-        Some("Nothing is deleted: the folder and its files stay where they are.".to_owned()),
+        Some(tr("projects-detach-nothing-deleted").to_owned()),
     ]
     .into_iter()
     .flatten()
-    .collect::<Vec<_>>()
-    .join(" ");
+    .collect::<Vec<_>>();
+    let description =
+        ensemblr_lang::join_sentences(&description.iter().map(String::as_str).collect::<Vec<_>>());
     Detaching {
-        title: format!("Detach “{shown}” from “{name}”?"),
+        title: tr_with(
+            "projects-detach-question",
+            &[("folder", shown.as_str().into()), ("project", name.into())],
+        ),
         description,
     }
 }

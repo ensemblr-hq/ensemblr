@@ -11,7 +11,7 @@ use gpui::assets::IconName as Lucide;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, ClickEvent, Context, InteractiveElement as _, IntoElement, ParentElement as _,
-    StatefulInteractiveElement as _, Styled as _, div, px,
+    SharedString, StatefulInteractiveElement as _, Styled as _, Window, div, px,
 };
 use gpui_component::Sizable as _;
 use gpui_component::button::{Button, ButtonVariants};
@@ -22,20 +22,24 @@ use crate::model::question::{QuestionForm, Step};
 use crate::state::task::TaskModel;
 use crate::ui::keyboard::Reach as _;
 use crate::ui::parts::keycap;
+use crate::words::{tr, tr_with};
 
 /// What the footer's other parts are guessed to take, so the key hints
 /// that don't fit beside them can be left out: the card's padding, the
-/// note button, the keyboard button, a button's padding, a character of a
-/// button's label, a character of a key or of a hint, and the space between
-/// two hints.
+/// note button, the keyboard button, a button's padding and the space
+/// between two hints. The text inside them is measured, in whatever
+/// language is on screen.
 const CARD_PADDING: f32 = 34.;
 const NOTE_BUTTON: f32 = 104.;
 const KEYS_BUTTON: f32 = 32.;
 const BUTTON_PADDING: f32 = 30.;
-const BUTTON_CHAR: f32 = 7.5;
-const KEY_CHAR: f32 = 7.5;
-const HINT_CHAR: f32 = 6.5;
 const HINT_GAP: f32 = 24.;
+
+/// The size of a button's label, in px.
+const BUTTON_TEXT: f32 = 13.;
+
+/// The size of a hint, in px.
+const HINT_TEXT: f32 = 12.;
 
 /// The least the hints' box keeps before it drops to a line of its own.
 const HINTS_ROOM: f32 = 96.;
@@ -49,6 +53,7 @@ pub(super) fn footer(
     agent: &str,
     look: Look,
     sending: bool,
+    window: &Window,
     cx: &mut Context<'_, QuestionCard>,
 ) -> AnyElement {
     let note = form
@@ -60,21 +65,29 @@ pub(super) fn footer(
     let reserved = CARD_PADDING
         + KEYS_BUTTON
         + if note.is_some() { NOTE_BUTTON } else { 0. }
-        + button_width("Decline")
-        + if back { button_width("Back") } else { 0. }
-        + button_width(next);
+        + button_width(tr("question-decline"), window, cx)
+        + if back {
+            button_width(tr("question-back"), window, cx)
+        } else {
+            0.
+        }
+        + button_width(next, window, cx);
     let middle = if look.armed {
         div()
             .text_small()
             .text_color(cx.theme().danger)
-            .child("Press Esc again to decline")
+            .child(tr("question-esc-again"))
             .into_any_element()
     } else if !look.keys.engaged() {
         // The keys go elsewhere, so the card's hints would mislead: Enter
         // sends the composer's message, not the answer.
         div().into_any_element()
     } else {
-        let hints = fitting(hints(form), f32::from(look.width) - reserved);
+        let hints = fitting(
+            hints(form),
+            f32::from(look.width) - reserved,
+            |key, what| hint_width(key, what, window, cx),
+        );
         h_flex()
             .gap_4()
             .children(hints.into_iter().map(|(key, what)| hint(key, what, cx)))
@@ -104,10 +117,10 @@ pub(super) fn footer(
                 .child(
                     Button::new("question-decline")
                         .outline()
-                        .label("Decline")
+                        .label(tr("question-decline"))
                         .when(look.armed, ButtonVariants::danger)
                         .disabled(sending)
-                        .tip(format!("Tell {agent} you'd rather not answer"))
+                        .tip(tr_with("question-decline-tip", &[("agent", agent.into())]))
                         .on_click(cx.listener(|card, _: &ClickEvent, _, cx| {
                             card.armed = None;
                             card.model.update(cx, TaskModel::decline_questions);
@@ -117,7 +130,7 @@ pub(super) fn footer(
                     footer.child(
                         Button::new("question-back")
                             .ghost()
-                            .label("Back")
+                            .label(tr("question-back"))
                             .disabled(sending)
                             .on_click(cx.listener(|card, _: &ClickEvent, window, cx| {
                                 window.focus(&card.focus, cx);
@@ -158,7 +171,7 @@ fn note_button(cx: &mut Context<'_, QuestionCard>) -> AnyElement {
         .cursor_pointer()
         .hover(move |style| style.bg(hover).text_color(foreground))
         .child(Icon::new(Lucide::StickyNote).small())
-        .child("Add a note")
+        .child(tr("question-add-note"))
         .on_click(cx.listener(|card, _: &ClickEvent, window, cx| {
             card.armed = None;
             card.open_note(window, cx);
@@ -213,9 +226,14 @@ fn hint(key: String, what: String, cx: &App) -> AnyElement {
 fn hints(form: &QuestionForm) -> Vec<Hint> {
     let hint = |key: &str, what: &str| (key.to_owned(), what.to_owned());
     if form.current().is_none() {
-        return vec![hint("Enter", "send")];
+        return vec![hint("Enter", tr("question-hint-send"))];
     }
-    vec![hint("Enter", enter(form))]
+    let what = match enter(form) {
+        "next" => tr("question-hint-next"),
+        "review" => tr("question-hint-review"),
+        _ => tr("question-hint-send"),
+    };
+    vec![hint("Enter", what)]
 }
 
 /// What Enter does on the open Question.
@@ -234,41 +252,41 @@ fn every_key(form: &QuestionForm, placement: Placement) -> Vec<Hint> {
     if let Some((_, question, _)) = form.current() {
         let numbers = format!("1-{}", (question.options.len() + 1).min(9));
         if question.multi_select {
-            keys.push((numbers, "Toggle a choice".to_owned()));
-            keys.push(hint("Space", "Toggle the highlighted choice"));
+            keys.push((numbers, tr("question-key-toggle").to_owned()));
+            keys.push(hint("Space", tr("question-key-toggle-highlighted")));
         } else if form.number_moves_on() {
-            keys.push((numbers, "Pick a choice and go on".to_owned()));
+            keys.push((numbers, tr("question-key-pick-and-go").to_owned()));
         } else {
-            keys.push((numbers, "Pick a choice".to_owned()));
+            keys.push((numbers, tr("question-key-pick").to_owned()));
         }
-        keys.push(hint("↑ ↓", "Move between the choices"));
-        keys.push(hint("N", "Add a note"));
+        keys.push(hint("↑ ↓", tr("question-key-move")));
+        keys.push(hint("N", tr("question-add-note")));
     }
     keys.push(match enter(form) {
-        "next" => hint("Enter", "Next question"),
-        "review" => hint("Enter", "Review the answers"),
-        _ => hint("Enter", "Send"),
+        "next" => hint("Enter", tr("question-key-next-question")),
+        "review" => hint("Enter", tr("question-key-review")),
+        _ => hint("Enter", tr("question-key-send")),
     });
     if form.has_review() {
-        keys.push(hint("← → Tab", "Move between the questions"));
+        keys.push(hint("← → Tab", tr("question-key-move-questions")));
     }
     keys.push(match placement {
-        Placement::MainWindow => hint("Esc Esc", "Decline to answer"),
-        Placement::QuickPanel => hint("Esc", "Close, and answer later"),
+        Placement::MainWindow => hint("Esc Esc", tr("question-key-decline")),
+        Placement::QuickPanel => hint("Esc", tr("question-key-close-later")),
     });
     keys
 }
 
 /// The hints that fit in `room`, dropping them from the front so the last,
-/// where Enter goes, always stays.
-fn fitting(hints: Vec<Hint>, room: f32) -> Vec<Hint> {
+/// where Enter goes, always stays. `width` is what a key and its words take.
+fn fitting(hints: Vec<Hint>, room: f32, width: impl Fn(&str, &str) -> f32) -> Vec<Hint> {
     let mut used = 0.;
     let mut kept: Vec<Hint> = hints
         .into_iter()
         .rev()
         .enumerate()
         .take_while(|(n, (key, what))| {
-            used += hint_width(key, what);
+            used += width(key, what);
             *n == 0 || used <= room
         })
         .map(|(_, hint)| hint)
@@ -277,29 +295,45 @@ fn fitting(hints: Vec<Hint>, room: f32) -> Vec<Hint> {
     kept
 }
 
-#[expect(
-    clippy::cast_precision_loss,
-    reason = "a hint is a few characters long"
-)]
-fn hint_width(key: &str, what: &str) -> f32 {
-    key.chars().count() as f32 * KEY_CHAR + what.chars().count() as f32 * HINT_CHAR + HINT_GAP
+/// How wide `text` draws at `size` px, in the font Concierge writes in, or
+/// in its mono one for a key.
+fn text_width(text: &str, size: f32, mono: bool, window: &Window, cx: &App) -> f32 {
+    let theme = cx.theme();
+    let mut style = window.text_style();
+    style.font_family = if mono {
+        theme.mono_font_family.clone()
+    } else {
+        theme.font_family.clone()
+    };
+    let run = style.to_run(text.len());
+    let line = window.text_system().shape_line(
+        SharedString::from(text.to_owned()),
+        px(size),
+        &[run],
+        None,
+    );
+    f32::from(line.width)
 }
 
-#[expect(
-    clippy::cast_precision_loss,
-    reason = "a button's label is a few characters long"
-)]
-fn button_width(label: &str) -> f32 {
-    label.chars().count() as f32 * BUTTON_CHAR + BUTTON_PADDING
+/// What a hint takes: its key, its words and the space around them.
+fn hint_width(key: &str, what: &str, window: &Window, cx: &App) -> f32 {
+    text_width(key, HINT_TEXT, true, window, cx)
+        + text_width(what, HINT_TEXT, false, window, cx)
+        + HINT_GAP
+}
+
+/// What a button with `label` takes: its words and its padding.
+fn button_width(label: &str, window: &Window, cx: &App) -> f32 {
+    text_width(label, BUTTON_TEXT, false, window, cx) + BUTTON_PADDING
 }
 
 /// What the button that goes on says: where Enter goes from here.
 fn next_label(form: &QuestionForm) -> &'static str {
     match form.step() {
-        Step::Review => "Send answers",
-        Step::Question(index) if index + 1 < form.questions().len() => "Next",
-        Step::Question(_) if form.has_review() => "Review",
-        Step::Question(_) => "Send answer",
+        Step::Review => tr("question-next-send-answers"),
+        Step::Question(index) if index + 1 < form.questions().len() => tr("question-next-next"),
+        Step::Question(_) if form.has_review() => tr("question-next-review"),
+        Step::Question(_) => tr("question-next-send-answer"),
     }
 }
 
@@ -314,10 +348,12 @@ mod tests {
     }
 
     fn keys(room: f32) -> Vec<String> {
-        fitting(hints(), room)
-            .into_iter()
-            .map(|(key, _)| key)
-            .collect()
+        fitting(hints(), room, |key, what| {
+            f32::from(u16::try_from(key.len() + what.len()).unwrap_or(u16::MAX)) * 7.
+        })
+        .into_iter()
+        .map(|(key, _)| key)
+        .collect()
     }
 
     #[test]

@@ -3,10 +3,12 @@
 mod detail;
 mod pickers;
 pub(crate) mod settings;
+mod strip;
 
 use ensemblr_client::integrations::{LinearIssueDetail, LinearScope};
 use ensemblr_core::integrations::{TrackerIssue, TrackerKey};
 use ensemblr_ui::focus::{ArrowKeys as _, Reach as _};
+use ensemblr_ui::language::FollowsLanguage as _;
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::refresh::Refresh;
 use ensemblr_ui::settings_parts::note;
@@ -34,6 +36,8 @@ use crate::model::linear::{AssigneeFilter, LinearModel, LinearSaved, LinkedIssue
 use crate::state::app::AppState;
 use crate::state::layout::Layout;
 use crate::strings::integrations::linear as words;
+
+use self::strip::FilterStrip;
 
 const TOOLBAR: f32 = 44.;
 const LIST_WIDTH: f32 = 318.;
@@ -71,6 +75,8 @@ pub(crate) struct LinearView {
     list_scroll: UniformListScrollHandle,
     /// The model's `reveal` this view last scrolled to.
     revealed: u64,
+    /// The toolbar's filters, which scroll sideways.
+    strip: FilterStrip,
     _app: Subscription,
 }
 
@@ -124,6 +130,7 @@ impl LinearView {
             list_scroll: UniformListScrollHandle::new(),
             // A jump made before this view opened still scrolls to its issue.
             revealed: 0,
+            strip: FilterStrip::new(cx),
             _app: subscription,
         }
     }
@@ -163,7 +170,7 @@ impl LinearView {
             .get_or_insert_with(|| {
                 let input = cx.new(|cx| {
                     InputState::new(window, cx)
-                        .placeholder(words::SEARCH)
+                        .placeholder_following(window, cx, || words::SEARCH)
                         .default_value(held)
                 });
                 let typed = cx.subscribe(&input, |this, input, event: &InputEvent, cx| {
@@ -242,6 +249,9 @@ impl LinearView {
 
     /// The filters and the two actions; `compact` drops Reset's words so
     /// the actions stay in reach in a narrow window.
+    ///
+    /// The filters sit in a strip that scrolls sideways, so a language whose
+    /// filter words run long never pushes the actions off the window.
     fn toolbar(&self, model: &LinearModel, compact: bool, cx: &App) -> AnyElement {
         let app = self.app.clone();
         let reload = self.app.clone();
@@ -255,16 +265,18 @@ impl LinearView {
             .border_color(cx.theme().border)
             .child(
                 div()
+                    .flex_none()
                     .text_body()
                     .font_weight(FontWeight::SEMIBOLD)
                     .child(words::ISSUES),
             )
-            .child(self.account_filter(model))
-            .child(self.team_filter(model))
-            .child(self.scope_filter(model))
-            .child(self.state_filter(model))
-            .child(self.assignee_filter(model))
-            .child(div().flex_1())
+            .child(self.strip.render([
+                self.account_filter(model).into_any_element(),
+                self.team_filter(model).into_any_element(),
+                self.scope_filter(model).into_any_element(),
+                self.state_filter(model).into_any_element(),
+                self.assignee_filter(model).into_any_element(),
+            ]))
             .child(
                 Button::new("linear-reset")
                     .ghost()
@@ -368,7 +380,7 @@ impl LinearView {
     /// answering, or that nothing matches, with the way to clear it.
     fn no_match(model: &LinearModel, cx: &mut Context<'_, Self>) -> AnyElement {
         if model.searching {
-            return quiet(words::SEARCHING, cx);
+            return quiet(words::SEARCHING.get(), cx);
         }
         v_flex()
             .size_full()
@@ -416,11 +428,11 @@ impl LinearView {
         let app = self.app.clone();
         let open = model.open.clone();
         if model.loading && issues.is_empty() {
-            return quiet(words::LOADING, cx);
+            return quiet(words::LOADING.get(), cx);
         }
         if issues.is_empty() {
             return if model.search.is_empty() {
-                quiet(words::EMPTY, cx)
+                quiet(words::EMPTY.get(), cx)
             } else {
                 Self::no_match(model, cx)
             };
@@ -446,6 +458,7 @@ impl Render for LinearView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         let model = self.app.read(cx).linear().clone();
         self.reveal(&model);
+        self.strip.follow_focus(window, cx);
         let search = self.search_input(&model, window, cx);
         // Shown, the view takes the keyboard, so Cmd/Ctrl+F finds at once.
         if !self.shown && self.app.read(cx).view() == View::Linear {
@@ -558,7 +571,7 @@ fn issue_row(issue: &TrackerIssue, selected: bool, app: &Entity<AppState>, cx: &
             issue
                 .project_name
                 .clone()
-                .unwrap_or_else(|| words::NO_PROJECT.to_owned()),
+                .unwrap_or_else(|| words::NO_PROJECT.to_string()),
         ),
         issue.organization_name.clone(),
     ]

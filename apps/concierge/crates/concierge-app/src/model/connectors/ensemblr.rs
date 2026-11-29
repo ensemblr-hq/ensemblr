@@ -13,6 +13,8 @@ use crate::model::diagnostics::status::{Status, Tone, sentence};
 use crate::model::projects::ProjectList;
 use crate::model::share::{PickerRow, project_name, rows};
 use crate::model::tasks::{TaskList, title};
+use crate::words::{msg, tr, tr_with};
+use ensemblr_lang::Msg;
 
 pub(crate) mod bridge;
 pub(crate) mod links;
@@ -21,38 +23,35 @@ pub(crate) mod links;
 pub(crate) const TITLE: &str = "Ensemblr Bridge";
 
 /// What its row says while it is Off.
-pub(crate) const OFF_UNLESS: &str = "Off unless you turn it on.";
+pub(crate) const OFF_UNLESS: Msg = msg("connectors-ensemblr-off-unless");
 
 /// What its row says while it isn't Off, with a Program's weight.
-pub(crate) const WARNING: &str = "Starts and steers Ensemblr agents on this computer, which run \
-     without a sandbox. A Task at any Access level can use it to change your repositories.";
+pub(crate) const WARNING: Msg = msg("connectors-ensemblr-warning");
 
 /// What the Bridge Task picker is labelled.
-pub(crate) const BRIDGE_LABEL: &str = "Messages from Ensemblr go to";
+pub(crate) const BRIDGE_LABEL: Msg = msg("connectors-ensemblr-bridge-label");
 
 /// The name the Bridge Task picker's trigger is probed under, for the
 /// snapshot scene that opens it.
 pub(crate) const BRIDGE_PICKER_PROBE: &str = "ensemblr-bridge-task";
 
 /// What the picker says under it while a Task takes the messages.
-pub(crate) const BRIDGE_HINT: &str =
-    "An Ensemblr agent's message waits until this Task is free, then starts its next turn.";
+pub(crate) const BRIDGE_HINT: Msg = msg("connectors-ensemblr-bridge-hint");
 
 /// What the picker says under it while no Task does.
-pub(crate) const NO_BRIDGE_HINT: &str =
-    "Concierge takes no messages, and an Ensemblr agent that writes is told nobody is listening.";
+pub(crate) const NO_BRIDGE_HINT: Msg = msg("connectors-ensemblr-no-bridge-hint");
 
 /// The choice of no Bridge Task.
-pub(crate) const NONE: &str = "None";
+pub(crate) const NONE: Msg = msg("connectors-ensemblr-none");
 
 /// The line under [`NONE`].
-pub(crate) const NONE_DETAIL: &str = "Concierge takes no messages from Ensemblr's agents";
+pub(crate) const NONE_DETAIL: Msg = msg("connectors-ensemblr-none-detail");
 
 /// What the picker shows for a Bridge Task this Machine doesn't list.
-const UNKNOWN_TASK: &str = "A Task not listed here";
+const UNKNOWN_TASK: Msg = msg("connectors-ensemblr-unknown-task");
 
 /// What a refused pick starts with.
-pub(crate) const BRIDGE_REFUSED: &str = "Couldn't change where Ensemblr's messages go";
+pub(crate) const BRIDGE_REFUSED: Msg = msg("connectors-ensemblr-bridge-refused");
 
 /// Whether `name` is the Ensemblr Connector's, which only a layer that
 /// names it decides.
@@ -98,27 +97,38 @@ pub(crate) fn without_hidden(report: ConnectorsReport) -> ConnectorsReport {
 /// and why, when Ensemblr can't be used.
 pub(crate) fn state_status(state: &EnsemblrState) -> Status {
     let (tone, word, reason) = match state {
-        EnsemblrState::Running => (Tone::Good, "Ensemblr is running".to_owned(), None),
-        // Settings hides the row then; this is only its fallback.
-        EnsemblrState::NotRunning | EnsemblrState::NotInstalled => {
-            (Tone::Muted, "Ensemblr isn't running".to_owned(), None)
-        }
+        EnsemblrState::Running => (
+            Tone::Good,
+            tr("connectors-ensemblr-running").to_owned(),
+            None,
+        ),
+        EnsemblrState::NotRunning | EnsemblrState::NotInstalled => (
+            Tone::Muted,
+            tr("connectors-ensemblr-not-running").to_owned(),
+            None,
+        ),
         EnsemblrState::VersionMismatch {
             ensemblr,
             concierge,
         } => (
             Tone::Warning,
-            format!("Ensemblr {ensemblr} and Concierge {concierge} must match. Update both."),
+            tr_with(
+                "connectors-ensemblr-version-mismatch",
+                &[
+                    ("ensemblr", ensemblr.as_str().into()),
+                    ("concierge", concierge.as_str().into()),
+                ],
+            ),
             None,
         ),
         EnsemblrState::NotAnswering { reason } => (
             Tone::Warning,
-            "Ensemblr didn't answer".to_owned(),
+            tr("connectors-ensemblr-not-answering").to_owned(),
             Some(reason),
         ),
         EnsemblrState::Untrusted { reason } => (
             Tone::Danger,
-            "Ensemblr is blocked to keep it safe".to_owned(),
+            tr("connectors-ensemblr-untrusted").to_owned(),
             Some(reason),
         ),
     };
@@ -137,9 +147,9 @@ pub(crate) fn state_status(state: &EnsemblrState) -> Status {
 /// daemon reports it Connected only while Ensemblr runs.
 pub(crate) fn info_status(info: &ConnectorInfo) -> Status {
     let (tone, word) = if info.status == ConnectorStatus::Connected {
-        (Tone::Good, "Running")
+        (Tone::Good, tr("connectors-ensemblr-info-running"))
     } else {
-        (Tone::Muted, "Isn't running")
+        (Tone::Muted, tr("connectors-ensemblr-info-not-running"))
     };
     Status {
         tone,
@@ -175,8 +185,8 @@ pub(crate) fn bridge_choices(
         .collect::<Vec<_>>();
     let none = BridgeChoice {
         task: None,
-        label: NONE.to_owned(),
-        detail: NONE_DETAIL.to_owned(),
+        label: NONE.get().to_owned(),
+        detail: NONE_DETAIL.get().to_owned(),
     };
     let listed = ids.into_iter().filter_map(|id| {
         let task = tasks.get(id)?;
@@ -194,8 +204,8 @@ pub(crate) fn bridge_choices(
 /// What the picker's button shows for `current`.
 pub(crate) fn bridge_shown(tasks: &TaskList, current: Option<TaskId>) -> String {
     current.map_or_else(
-        || NONE.to_owned(),
-        |id| tasks.get(id).map_or(UNKNOWN_TASK, title).to_owned(),
+        || NONE.get().to_owned(),
+        |id| tasks.get(id).map_or(UNKNOWN_TASK.get(), title).to_owned(),
     )
 }
 

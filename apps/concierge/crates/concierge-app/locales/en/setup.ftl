@@ -1,0 +1,106 @@
+## Setup: the cards for Claude Code and Codex, installing and signing in, and Computer use's prompt and overlay.
+
+# Status on a harness card: found, but Concierge has to restart to check it.
+setup-status-found = Found
+
+# Status on a harness card.
+setup-status-not-installed = Not installed
+
+# Status on a harness card.
+setup-status-not-signed-in = Not signed in
+
+# Status on a harness card.
+setup-status-signed-in = Signed in
+
+# Status on a harness card when the check couldn't tell.
+setup-status-unknown = Unknown
+
+# Detail under the Found status.
+setup-detail-checks-after-restart = Checks once Concierge has restarted
+
+# Detail on a harness card. $version is a version number such as 2.1.296.
+setup-detail-version = Version { $version }
+
+# Shown while an install runs. $harness is Claude Code or Codex.
+setup-fix-installing = Installing { $harness }…
+
+# Shown while signing in happens in the browser.
+setup-fix-finish-signing-in = Finish signing in in your browser.
+
+# Headline when an install failed.
+setup-fix-install-failed = The install didn't finish.
+
+# Primary install button.
+setup-fix-install = Install
+
+# Second install button. It says only how it differs from the first.
+setup-fix-use-homebrew = Use Homebrew
+
+# Where no install button is offered. $harness is Claude Code or Codex.
+setup-fix-guide = There are several ways to install { $harness }. Follow the guide, and Concierge carries on once it's installed.
+
+# Button that opens the setup guide in the browser.
+setup-fix-open-guide = Open the setup guide
+
+# Primary sign-in button.
+setup-fix-sign-in = Sign in
+
+# Second sign-in button for Claude Code.
+setup-fix-use-console = Use a Console account
+
+# Tooltip on that button.
+setup-fix-use-console-tip = Uses an Anthropic Console account, not a subscription
+
+# Headline when signing in failed.
+setup-fix-sign-in-failed = Sign-in didn't finish. Try again.
+
+# Button that stops a running install.
+setup-fix-stop = Stop
+
+# Button that cancels a running sign-in.
+setup-fix-cancel = Cancel
+
+# Button that closes the output of a run.
+setup-fix-hide-details = Hide details
+
+# Button that opens the output of a run.
+setup-fix-show-details = Show details
+
+# Under a sign-in that runs in the browser. The command shows below it.
+setup-fix-browser-didnt-open = Browser didn't open? Run this in a terminal instead:
+
+# Over the command of a failed run.
+setup-fix-or-run-in-terminal = Or run it in a terminal:
+
+# Shown in an output box with no lines.
+setup-fix-nothing-printed = Nothing printed yet.
+
+# The keys that stop Computer use on Linux, before the desktop names its own. Shown inside a sentence.
+setup-kill-switch-default-linux = Ctrl+Alt+Shift+Esc unless you changed it
+
+# The keys that stop Computer use on macOS. Shown inside a sentence.
+setup-kill-switch-default-macos = Control-Option-Shift-Escape
+
+# Title of the Computer use consent prompt. $agent is Claude or Codex.
+setup-computer-use-question = Let { $agent } use your computer?
+
+# Body of the consent prompt. $title is the Task's title, $agent is Claude or Codex.
+setup-computer-use-body = “{ $title }” wants Computer use. Until this turn ends, { $agent } sees your screen and moves the pointer, clicks and types in your apps.
+
+# The overlay's line while Computer use runs. $agent is Claude or Codex, $title the Task's title.
+setup-computer-use-overlay-line = { $agent } is using your computer for “{ $title }”
+
+# Under the consent prompt. $kill_switch names the keys that stop it.
+setup-computer-use-bar-note = A bar stays at the top of the screen the whole time. Its Stop button ends it, and so does { $kill_switch }.
+
+# Button on the consent prompt.
+setup-computer-use-deny = Don't allow
+
+# Button on the consent prompt.
+setup-computer-use-allow = Allow for this turn
+
+# Hint on the overlay. $kill_switch names the keys that stop it.
+setup-computer-use-overlay-hint = Stop ends it, and so does { $kill_switch }.
+
+# Button on the overlay that stops Computer use. Keep it short.
+setup-computer-use-stop = Stop

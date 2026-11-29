@@ -7,6 +7,8 @@
 //!   the same binary at once, each with its [`SHARD`], and merge them.
 //! - [`ONLY`] renders only the shots (and Concierge's renderers) it names:
 //!   the line a run with failures prints.
+//! - [`LANGUAGE`] renders every shot in one language, into a folder of its
+//!   own (ADR 0212).
 //!
 //! A panic in a shot is caught, logged with the shot's name and recorded;
 //! [`finish`] lists the failures and panics, so the process exits non-zero.
@@ -37,6 +39,10 @@ pub const JOBS: &str = "UI_SNAPSHOTS_JOBS";
 /// Comma-separated names: only these shots, and Concierge's renderers by
 /// these names, render.
 pub const ONLY: &str = "UI_SNAPSHOTS_ONLY";
+
+/// A language's code (`de`, `zh-Hans`): every shot renders in it, into a
+/// folder of its own. English when unset or unknown.
+pub const LANGUAGE: &str = "UI_SNAPSHOTS_LANGUAGE";
 
 /// The directory a shard writes what it did to, for [`fan_out`] to merge.
 const RESULTS: &str = "UI_SNAPSHOTS_RESULTS";
@@ -360,6 +366,19 @@ pub fn fan_out() -> bool {
     report(&failed);
     assert!(died.is_empty(), "{} shards died", died.len());
     true
+}
+
+/// Puts [`LANGUAGE`]'s language on screen for the whole run.
+///
+/// Returns it when it isn't English, so the app writes the run into a
+/// folder of that language's own and leaves the English shots be.
+#[must_use]
+pub fn language() -> Option<ensemblr_lang::Language> {
+    let language = env::var(LANGUAGE)
+        .ok()
+        .and_then(|code| ensemblr_lang::Language::from_code(&code))?;
+    ensemblr_lang::set(language);
+    (language != ensemblr_lang::Language::English).then_some(language)
 }
 
 #[cfg(test)]

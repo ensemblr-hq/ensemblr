@@ -43,6 +43,7 @@ use crate::state::shortcuts::{self, send_key};
 use crate::state::task::{Sent, TaskModel};
 use crate::ui::attachments::{ChipAction, attachment_chip};
 use crate::ui::paste::PasteCatcher;
+use crate::words::tr;
 
 use self::bridge::BridgeButton;
 
@@ -113,6 +114,10 @@ impl Composer {
             cx.observe(&state, |_, _, cx| cx.notify()),
             cx.observe_in(&task, window, |this, task, window, cx| {
                 this.follow_harness(task.read(cx).harness(), window, cx);
+                cx.notify();
+            }),
+            ensemblr_ui::language::observe_in(window, cx, |this, window, cx| {
+                this.refresh_placeholder(window, cx);
                 cx.notify();
             }),
             // Every change to the text or the cursor, for the popup.
@@ -562,7 +567,7 @@ impl Composer {
                         Button::new("attach-files")
                             .ghost()
                             .icon(gpui::assets::IconName::Paperclip)
-                            .tip("Attach files")
+                            .tip(tr("composer-attach-files"))
                             .on_click(move |_, _, cx| {
                                 state.update(cx, ComposerState::choose_attachments);
                             }),
@@ -602,8 +607,8 @@ impl Composer {
                         Button::new("send")
                             .primary()
                             .icon(IconName::Square)
-                            .accessibility_label("Stop")
-                            .tip("Stop")
+                            .accessibility_label(tr("composer-stop"))
+                            .tip(tr("composer-stop"))
                             .on_click(move |_, _, cx| {
                                 stopping.update(cx, TaskModel::interrupt);
                             })
@@ -611,10 +616,13 @@ impl Composer {
                         Button::new("send")
                             .primary_action(can_send || sending, cx)
                             .icon(IconName::ArrowUp)
-                            .accessibility_label("Send")
+                            .accessibility_label(tr("composer-send"))
                             .tip({
                                 let style = shortcuts::key_style(cx);
-                                format!("{}. {}", key.hint_in(style), key.detail_in(style))
+                                {
+                                    let hint = format!("{}.", key.hint_in(style));
+                                    ensemblr_lang::join_sentences(&[&hint, key.detail_in(style)])
+                                }
                             })
                             .loading(sending)
                             .on_click(move |_, _, cx| {

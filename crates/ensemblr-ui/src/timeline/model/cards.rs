@@ -16,10 +16,14 @@ pub enum Approval {
         outcome: ApprovalOutcome,
         /// The outcome in a word, in ink: "Allowed".
         word: SharedString,
-        /// Why it asked, or the tool and its target.
+        /// Why it asked, or the tool and its target: what comes before the
+        /// trigger.
         sentence: SharedString,
         /// What made it ask, in mono.
         trigger: Option<SharedString>,
+        /// The words that follow the trigger, in a language that puts some
+        /// of the sentence after its target.
+        sentence_after: Option<SharedString>,
         /// What a lasting allow covers, under it.
         lasting: Option<SharedString>,
     },

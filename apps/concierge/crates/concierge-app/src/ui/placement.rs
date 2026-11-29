@@ -29,6 +29,7 @@ use crate::state::app::AppState;
 use crate::state::placement::{Finished, MoveModel, SignOutModel};
 use crate::ui::settings::choices::{Pick, picker};
 use crate::ui::settings::parts::alert;
+use crate::words::{tr, tr_with};
 
 /// Asks before signing this Machine out of `entry`'s Account.
 pub(crate) fn open_sign_out(
@@ -99,7 +100,7 @@ fn picks(accounts: &Accounts, targets: &[AccountChoice], current: AccountChoice)
 
 /// Cancel and the dialog's own button, on the right.
 fn footer(confirm: Button, busy: bool) -> AnyElement {
-    dialog::footer("Cancel", confirm, busy)
+    dialog::footer(tr("composer-placement-cancel"), confirm, busy)
 }
 
 /// The sign-out dialog's body.
@@ -148,7 +149,7 @@ impl SignOutDialog {
                     Checkbox::new("sign-out-move-first")
                         .checked(model.move_first())
                         .disabled(busy)
-                        .label("Move them first to")
+                        .label(tr("composer-placement-move-first"))
                         .on_click(move |checked: &bool, _, cx| {
                             let checked = *checked;
                             toggle.update(cx, |model, cx| model.set_move_first(checked, cx));
@@ -173,10 +174,13 @@ impl SignOutDialog {
     fn confirm_button(&self, cx: &Context<'_, Self>) -> Button {
         let model = self.model.read(cx);
         let label = match model.progress() {
-            Some((moved, of)) => format!("Moving {} of {of}…", (moved + 1).min(of)),
-            None if model.is_running() => "Signing out…".to_owned(),
-            None if model.is_known_last() => "Sign out and delete Account".to_owned(),
-            None => "Sign out".to_owned(),
+            Some((moved, of)) => tr_with(
+                "composer-placement-signing-progress",
+                &[("done", (moved + 1).min(of).into()), ("total", of.into())],
+            ),
+            None if model.is_running() => tr("composer-placement-signing-out").to_owned(),
+            None if model.is_known_last() => tr("composer-placement-sign-out-delete").to_owned(),
+            None => tr("composer-placement-sign-out").to_owned(),
         };
         let confirm = self.model.clone();
         Button::new("sign-out-confirm")
@@ -199,7 +203,7 @@ impl Render for SignOutDialog {
         let model = self.model.read(cx);
         let leaving = model
             .leaving_line()
-            .unwrap_or_else(|| "Counting what leaves this Machine…".to_owned());
+            .unwrap_or_else(|| tr("composer-placement-counting").to_owned());
         let last = model
             .last_line()
             .map(|line| alert(IconName::TriangleAlert, cx.theme().danger, line, cx));
@@ -265,7 +269,11 @@ impl Render for MoveDialog {
             .items_center()
             .gap_x_2()
             .gap_y_1()
-            .child(div().text_color(cx.theme().foreground).child("Move to"))
+            .child(
+                div()
+                    .text_color(cx.theme().foreground)
+                    .child(tr("composer-placement-move-to")),
+            )
             .child(picker(
                 "move-target",
                 accounts.name(target),
@@ -293,9 +301,9 @@ impl Render for MoveDialog {
             .dense()
             .when(!refused, gpui_component::button::ButtonVariants::primary)
             .label(match (busy, refused) {
-                (true, _) => "Moving…",
-                (false, true) => "Try again",
-                (false, false) => "Move",
+                (true, _) => tr("composer-placement-moving"),
+                (false, true) => tr("composer-placement-move-retry"),
+                (false, false) => tr("composer-placement-move"),
             })
             .loading(busy)
             .disabled(busy)

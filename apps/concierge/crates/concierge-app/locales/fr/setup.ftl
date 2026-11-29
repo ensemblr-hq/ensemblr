@@ -1,0 +1,107 @@
+## Setup: the cards for Claude Code and Codex, installing and signing in, and Computer use's prompt and overlay.
+
+# Status on a harness card: found, but Concierge has to restart to check it.
+setup-status-found = Trouvé
+
+# Status on a harness card.
+setup-status-not-installed = Non installé
+
+# Status on a harness card.
+setup-status-not-signed-in = Non connecté
+
+# Status on a harness card.
+setup-status-signed-in = Connecté
+
+# Status on a harness card when the check couldn't tell.
+setup-status-unknown = Inconnu
+
+# Detail under the Found status.
+setup-detail-checks-after-restart = Vérifié après le redémarrage de Concierge
+
+# Detail on a harness card. $version is a version number such as 2.1.296.
+# Same as English.
+setup-detail-version = Version { $version }
+
+# Shown while an install runs. $harness is Claude Code or Codex.
+setup-fix-installing = Installation de { $harness }…
+
+# Shown while signing in happens in the browser.
+setup-fix-finish-signing-in = Terminez la connexion dans votre navigateur.
+
+# Headline when an install failed.
+setup-fix-install-failed = L’installation ne s’est pas terminée.
+
+# Primary install button.
+setup-fix-install = Installer
+
+# Second install button. It says only how it differs from the first.
+setup-fix-use-homebrew = Utiliser Homebrew
+
+# Where no install button is offered. $harness is Claude Code or Codex.
+setup-fix-guide = Il existe plusieurs façons d’installer { $harness }. Suivez le guide, et Concierge reprend dès l’installation faite.
+
+# Button that opens the setup guide in the browser.
+setup-fix-open-guide = Ouvrir le guide de configuration
+
+# Primary sign-in button.
+setup-fix-sign-in = Se connecter
+
+# Second sign-in button for Claude Code.
+setup-fix-use-console = Utiliser un compte Console
+
+# Tooltip on that button.
+setup-fix-use-console-tip = Utilise un compte Anthropic Console, pas un abonnement
+
+# Headline when signing in failed.
+setup-fix-sign-in-failed = La connexion ne s’est pas terminée. Réessayez.
+
+# Button that stops a running install.
+setup-fix-stop = Arrêter
+
+# Button that cancels a running sign-in.
+setup-fix-cancel = Annuler
+
+# Button that closes the output of a run.
+setup-fix-hide-details = Masquer les détails
+
+# Button that opens the output of a run.
+setup-fix-show-details = Afficher les détails
+
+# Under a sign-in that runs in the browser. The command shows below it.
+setup-fix-browser-didnt-open = Le navigateur ne s’est pas ouvert ? Lancez plutôt ceci dans un terminal :
+
+# Over the command of a failed run.
+setup-fix-or-run-in-terminal = Ou lancez-la dans un terminal :
+
+# Shown in an output box with no lines.
+setup-fix-nothing-printed = Rien d’affiché pour l’instant.
+
+# The keys that stop Computer use on Linux, before the desktop names its own. Shown inside a sentence.
+setup-kill-switch-default-linux = Ctrl+Alt+Maj+Échap, sauf si vous l’avez changé
+
+# The keys that stop Computer use on macOS. Shown inside a sentence.
+setup-kill-switch-default-macos = Control-Option-Maj-Échap
+
+# Title of the Computer use consent prompt. $agent is Claude or Codex.
+setup-computer-use-question = Laisser { $agent } utiliser votre ordinateur ?
+
+# Body of the consent prompt. $title is the Task's title, $agent is Claude or Codex.
+setup-computer-use-body = « { $title } » demande l’utilisation de l’ordinateur. Jusqu’à la fin de ce tour, { $agent } voit votre écran, déplace le pointeur, clique et saisit du texte dans vos apps.
+
+# The overlay's line while Computer use runs. $agent is Claude or Codex, $title the Task's title.
+setup-computer-use-overlay-line = { $agent } utilise votre ordinateur pour « { $title } »
+
+# Under the consent prompt. $kill_switch names the keys that stop it.
+setup-computer-use-bar-note = Une barre reste visible en haut de l’écran. Pour reprendre la main, cliquez sur « Arrêter » ou utilisez { $kill_switch }.
+
+# Button on the consent prompt.
+setup-computer-use-deny = Ne pas autoriser
+
+# Button on the consent prompt.
+setup-computer-use-allow = Autoriser pour ce tour
+
+# Hint on the overlay. $kill_switch names the keys that stop it.
+setup-computer-use-overlay-hint = Arrêter y met fin, tout comme { $kill_switch }.
+
+# Button on the overlay that stops Computer use. Keep it short.
+setup-computer-use-stop = Arrêter

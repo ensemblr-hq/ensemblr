@@ -32,7 +32,6 @@ const NOTIFICATIONS_PATH: &str = "/org/freedesktop/Notifications";
 /// The action a click on a notification invokes, and what a server that
 /// shows it labels it.
 const DEFAULT_ACTION: &str = "default";
-const DEFAULT_LABEL: &str = "Open";
 
 /// How long the notification server gets to answer.
 const ANSWER_TIMEOUT: Duration = Duration::from_secs(2);
@@ -172,7 +171,7 @@ impl Bus {
     /// opens.
     async fn raise(&mut self, notice: &Notice, sound: bool) -> Result<(), String> {
         let actions = if notice.opens.is_some() {
-            vec![DEFAULT_ACTION, DEFAULT_LABEL]
+            vec![DEFAULT_ACTION, crate::strings::tr("tray-notification-open")]
         } else {
             Vec::new()
         };

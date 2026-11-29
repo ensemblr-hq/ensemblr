@@ -326,7 +326,7 @@ fn named_labels() -> Vec<String> {
         TaskPlace::Scratch.label(),
         TaskPlace::ProjectDirectory.label(),
     ]);
-    labels.push(crate::ui::folders::OPEN_SCRATCH.to_owned());
+    labels.push(crate::ui::folders::OPEN_SCRATCH.get().to_owned());
     // The value after the colon is a glossary name and keeps its case.
     labels.extend(
         [

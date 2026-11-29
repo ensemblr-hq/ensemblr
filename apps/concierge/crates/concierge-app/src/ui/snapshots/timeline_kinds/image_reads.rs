@@ -125,8 +125,8 @@ pub(super) fn portrait() -> Vec<Line> {
 /// Reads that can't show: a file that is gone, and one too large, its
 /// Details opened.
 pub(super) fn placeholders() -> Vec<Line> {
-    let unshown = |reason: &str| ImageShown::Unshown {
-        reason: reason.to_owned().into(),
+    let unshown = |reason: ensemblr_lang::Msg| ImageShown::Unshown {
+        reason: reason.into(),
     };
     let mut large = read("large", SCAN, false, Some(unshown(TOO_LARGE)));
     if let Entry::Tool(call) = &mut large.entry

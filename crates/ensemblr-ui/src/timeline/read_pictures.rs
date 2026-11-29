@@ -12,11 +12,13 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
+use ensemblr_lang::Msg;
 use gpui::{AppContext as _, Context, DevicePixels, RenderImage, SharedString, SvgRenderer, Task};
 use image::{Frame, ImageReader, Limits};
 
 use super::model::{ImageShown, Picture};
 use crate::markdown::{Media, Resolver};
+use crate::words::msg;
 
 /// The largest file read, in bytes.
 pub const LARGEST: u64 = 32 * 1024 * 1024;
@@ -31,13 +33,13 @@ const DRAWN: (u32, u32) = (1_440, 640);
 const RETRY: Duration = Duration::from_millis(500);
 
 /// What a placeholder says for a file that is gone.
-pub const NO_FILE: &str = "There's no such file.";
+pub const NO_FILE: Msg = msg("ui-timeline-picture-no-file");
 /// What a placeholder says for a picture past the caps.
-pub const TOO_LARGE: &str = "It's too large to preview.";
+pub const TOO_LARGE: Msg = msg("ui-timeline-picture-too-large");
 /// What a placeholder says for a file that doesn't decode.
-pub const UNREADABLE: &str = "Couldn't read it as a picture.";
+pub const UNREADABLE: Msg = msg("ui-timeline-picture-unreadable");
 /// What a placeholder says when the resolver answered with a link.
-const NOT_A_PICTURE: &str = "It isn't a picture.";
+const NOT_A_PICTURE: Msg = msg("ui-timeline-picture-not-a-picture");
 
 /// The pictures of one chat's image reads, by call.
 pub struct ReadPictures {
@@ -126,7 +128,9 @@ impl ReadPictures {
                 Media::File { path, .. } => {
                     cx.background_spawn(async move { read(&path, &svg) }).await
                 }
-                Media::Blocked { reason, .. } => ImageShown::Unshown { reason },
+                Media::Blocked { reason, .. } => ImageShown::Unshown {
+                    reason: reason.into(),
+                },
                 Media::Pending | Media::Link | Media::LinkCard { .. } => ImageShown::Unshown {
                     reason: NOT_A_PICTURE.into(),
                 },
@@ -167,7 +171,7 @@ pub fn read(path: &Path, svg: &SvgRenderer) -> ImageShown {
 }
 
 /// The picture at `path` and its own size, or why it can't show.
-fn decode(path: &Path, svg: &SvgRenderer) -> Result<(Picture, (u32, u32)), &'static str> {
+fn decode(path: &Path, svg: &SvgRenderer) -> Result<(Picture, (u32, u32)), Msg> {
     let metadata = std::fs::metadata(path).map_err(|_| NO_FILE)?;
     if !metadata.is_file() {
         return Err(NO_FILE);
@@ -194,7 +198,7 @@ fn decode(path: &Path, svg: &SvgRenderer) -> Result<(Picture, (u32, u32)), &'sta
         limits.max_image_height = Some(LONGEST_SIDE);
         limits.max_alloc = Some(DECODING);
         reader.limits(limits);
-        Ok::<_, &'static str>(reader)
+        Ok::<_, Msg>(reader)
     };
     let (width, height) = reader()?
         .into_dimensions()
@@ -223,7 +227,7 @@ fn decode(path: &Path, svg: &SvgRenderer) -> Result<(Picture, (u32, u32)), &'sta
 /// [`DRAWN`]. Its own size comes from the parse, never from a raster:
 /// GPUI caps a raster at 8,192 pixels a side, and a raster made only to be
 /// measured would cost its whole size for a small preview.
-fn drawn_svg(bytes: &[u8], svg: &SvgRenderer) -> Result<(Picture, (u32, u32)), &'static str> {
+fn drawn_svg(bytes: &[u8], svg: &SvgRenderer) -> Result<(Picture, (u32, u32)), Msg> {
     let tree = usvg::Tree::from_data(bytes, &usvg::Options::default()).map_err(|_| UNREADABLE)?;
     let own = (whole(tree.size().width()), whole(tree.size().height()));
     let sharp = (own.0.saturating_mul(2), own.1.saturating_mul(2));
@@ -264,7 +268,7 @@ fn fitted_within(own: (u32, u32), within: (u32, u32)) -> (i32, i32) {
 }
 
 /// Why `error` stopped a picture: past a cap, or not readable.
-fn too_large_or_unreadable(error: &image::ImageError) -> &'static str {
+fn too_large_or_unreadable(error: &image::ImageError) -> Msg {
     match *error {
         image::ImageError::Limits(_) => TOO_LARGE,
         _ => UNREADABLE,

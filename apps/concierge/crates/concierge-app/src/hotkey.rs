@@ -9,6 +9,8 @@
 
 use crate::command::{Received, UiCommand};
 use crate::model::status::Trigger;
+use crate::words::msg;
+use ensemblr_lang::Msg;
 
 #[cfg(target_os = "linux")]
 mod linux;
@@ -36,7 +38,7 @@ pub(crate) struct Shortcut {
     /// remembers the keys the user chose under it.
     pub(crate) id: &'static str,
     /// What the desktop's shortcut settings call it.
-    pub(crate) description: &'static str,
+    pub(crate) description: Msg,
     /// The keys suggested, in the XDG shortcuts notation. On Linux the
     /// desktop may pick others, and the user can change them; macOS binds
     /// these, with Control and Option for `CTRL` and `ALT`.
@@ -52,7 +54,7 @@ pub(crate) struct Shortcut {
 pub(crate) const SHORTCUTS: &[Shortcut] = &[
     Shortcut {
         id: "quick-panel",
-        description: "Open or close the Concierge Quick panel",
+        description: msg("app-open-or-close-the-concierge-quick-panel"),
         preferred_trigger: "CTRL+ALT+space",
         command: UiCommand::ToggleQuickPanel,
         fallback: "concierge-app --quick-panel",
@@ -64,9 +66,9 @@ pub(crate) const SHORTCUTS: &[Shortcut] = &[
         // macOS has no selection apart from the clipboard, so there the
         // picker reads what was copied.
         description: if cfg!(target_os = "macos") {
-            "Send copied text to Concierge"
+            msg("app-send-copied-text-to-concierge")
         } else {
-            "Send selection to Concierge"
+            msg("app-send-selection-to-concierge")
         },
         preferred_trigger: "CTRL+ALT+S",
         command: UiCommand::ShareSelection,

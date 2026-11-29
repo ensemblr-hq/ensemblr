@@ -11,164 +11,152 @@ use ensemblr_core::setup::SettingsPane;
 
 use crate::command::settings::{SettingsCommand, ThemeChoice};
 
+use ensemblr_lang::Msg;
+
+use crate::strings::{msg, tr, tr_with};
+
 /// What each phase 15 command is called in the menus and the palette.
-pub(crate) const fn label(command: SettingsCommand) -> &'static str {
+pub(crate) fn label(command: SettingsCommand) -> &'static str {
     match command {
-        SettingsCommand::OpenSettings => "Settings…",
-        SettingsCommand::CloseSettings => "Close Settings",
+        SettingsCommand::OpenSettings => tr("settings-command-open-settings"),
+        SettingsCommand::CloseSettings => tr("settings-command-close-settings"),
         SettingsCommand::OpenSettingsPane(pane) => pane_name(pane),
-        SettingsCommand::OpenRepoSettings => "Repository Settings…",
-        SettingsCommand::ShowPalette => "Command Palette…",
-        SettingsCommand::RunSetupWizard => "Setup Wizard…",
-        SettingsCommand::RecheckSetup => "Check Setup Again",
-        SettingsCommand::CopyDiagnosticsBundle => "Copy Diagnostics Bundle",
-        SettingsCommand::OpenConfigFile => "Open config.json",
+        SettingsCommand::OpenRepoSettings => tr("settings-command-open-repo-settings"),
+        SettingsCommand::ShowPalette => tr("settings-command-show-palette"),
+        SettingsCommand::RunSetupWizard => tr("settings-command-run-setup-wizard"),
+        SettingsCommand::RecheckSetup => tr("settings-command-recheck-setup"),
+        SettingsCommand::CopyDiagnosticsBundle => tr("settings-command-copy-diagnostics"),
+        SettingsCommand::OpenConfigFile => tr("settings-command-open-config-file"),
         SettingsCommand::SetTheme(theme) => theme_name(theme),
-        SettingsCommand::OpenInPrimary => "Open in Editor",
-        SettingsCommand::OpenInMenu => "Open in…",
-        SettingsCommand::OpenInTarget(_) => "Open In",
-        SettingsCommand::CopyWorkspacePath => "Copy Path",
-        SettingsCommand::OpenGithubProject => "Open GitHub Project…",
-        SettingsCommand::QuickStartProject => "Quick Start…",
+        SettingsCommand::OpenInPrimary => tr("settings-command-open-in-primary"),
+        SettingsCommand::OpenInMenu => tr("settings-command-open-in-menu"),
+        SettingsCommand::OpenInTarget(_) => tr("settings-command-open-in-target"),
+        SettingsCommand::CopyWorkspacePath => tr("settings-command-copy-path"),
+        SettingsCommand::OpenGithubProject => tr("settings-command-open-github-project"),
+        SettingsCommand::QuickStartProject => tr("settings-command-quick-start"),
     }
 }
 
 /// View's submenu of Settings panes (phase 15, Builder B).
-pub(crate) const SETTINGS_SUBMENU: &str = "Settings";
+pub(crate) const SETTINGS_SUBMENU: Msg = msg("settings-submenu-settings");
 
 /// View's submenu of themes (phase 15, Builder B).
-pub(crate) const APPEARANCE_SUBMENU: &str = "Appearance";
+pub(crate) const APPEARANCE_SUBMENU: Msg = msg("settings-submenu-appearance");
 
 /// A Settings pane's name, in the nav and after "Settings:" in the
 /// palette.
-pub(crate) const fn pane_name(pane: SettingsPane) -> &'static str {
+pub(crate) fn pane_name(pane: SettingsPane) -> &'static str {
     match pane {
-        SettingsPane::About => "About",
-        SettingsPane::General => "General",
-        SettingsPane::Models => "Models",
-        SettingsPane::Harnesses => "Harnesses",
-        // "Variables", so the panes of environment variables don't read as
-        // the Environments pane of Machines (phase 19).
-        SettingsPane::Environment | SettingsPane::RepoEnvironment => "Variables",
-        SettingsPane::Git | SettingsPane::RepoGit => "Git",
-        SettingsPane::Appearance => "Appearance",
-        SettingsPane::Integrations => "Integrations",
-        SettingsPane::Environments => crate::strings::environments::PANE,
-        SettingsPane::Diagnostics => "Diagnostics",
-        SettingsPane::Shortcuts => "Shortcuts",
-        SettingsPane::Experimental => "Experimental",
-        SettingsPane::RepoSecrets => "Secrets",
-        SettingsPane::RepoScripts => "Scripts",
-        SettingsPane::RepoSettingsFile => "Settings file",
-        SettingsPane::RepoActions => "Actions",
-        SettingsPane::RepoSecurity => "Security",
+        SettingsPane::About => tr("settings-pane-about"),
+        SettingsPane::General => tr("settings-pane-general"),
+        SettingsPane::Models => tr("settings-pane-models"),
+        SettingsPane::Harnesses => tr("settings-pane-harnesses"),
+        SettingsPane::Environment | SettingsPane::RepoEnvironment => tr("settings-pane-variables"),
+        SettingsPane::Git | SettingsPane::RepoGit => tr("settings-pane-git"),
+        SettingsPane::Appearance => tr("settings-pane-appearance"),
+        SettingsPane::Integrations => tr("settings-pane-integrations"),
+        SettingsPane::Environments => tr("settings-pane-environments"),
+        SettingsPane::Diagnostics => tr("settings-pane-diagnostics"),
+        SettingsPane::Shortcuts => tr("settings-pane-shortcuts"),
+        SettingsPane::Experimental => tr("settings-pane-experimental"),
+        SettingsPane::RepoSecrets => tr("settings-pane-secrets"),
+        SettingsPane::RepoScripts => tr("settings-pane-scripts"),
+        SettingsPane::RepoSettingsFile => tr("settings-pane-settings-file"),
+        SettingsPane::RepoActions => tr("settings-pane-actions"),
+        SettingsPane::RepoSecurity => tr("settings-pane-security"),
     }
 }
 
 /// A theme's name.
-pub(crate) const fn theme_name(theme: ThemeChoice) -> &'static str {
+pub(crate) fn theme_name(theme: ThemeChoice) -> &'static str {
     match theme {
-        ThemeChoice::System => "Match System",
-        ThemeChoice::Light => "Light",
-        ThemeChoice::Dark => "Dark",
+        ThemeChoice::System => tr("settings-theme-system"),
+        ThemeChoice::Light => tr("settings-theme-light"),
+        ThemeChoice::Dark => tr("settings-theme-dark"),
     }
 }
 
 /// What a phase 15 refusal says, in a toast or under the row it is about.
 pub(crate) fn failure(failure: &SettingsFailure) -> String {
     match failure {
-        SettingsFailure::SettingLocked { .. } => {
-            "This setting is managed for you, so it can't be changed here.".to_owned()
-        }
-        SettingsFailure::InvalidSetting { .. } => {
-            "That value doesn't work for this setting, so it kept its old one.".to_owned()
-        }
+        SettingsFailure::SettingLocked { .. } => tr("settings-failure-locked").to_owned(),
+        SettingsFailure::InvalidSetting { .. } => tr("settings-failure-invalid").to_owned(),
         SettingsFailure::SettingNotWritable { .. } => {
-            "Agents can't change this setting. You can, in Settings.".to_owned()
+            tr("settings-failure-not-writable").to_owned()
         }
-        SettingsFailure::ConfigChangedOnDisk => {
-            "config.json kept changing while Ensemblr saved it, so nothing was saved. Try again."
-                .to_owned()
-        }
+        SettingsFailure::ConfigChangedOnDisk => tr("settings-failure-config-changed").to_owned(),
         SettingsFailure::WriteFailed { path, kind } => write_failed(path, *kind),
         SettingsFailure::RootRefused { problem } => root_problem(*problem),
         SettingsFailure::RootFromEnvironment => {
             let variable = Product::built().channel.spec().environment.root;
-            format!("{variable} sets the root folder, so it can't be changed here.")
+            tr_with(
+                "settings-failure-root-from-environment",
+                &[("variable", variable.into())],
+            )
         }
         SettingsFailure::UnknownOpenTarget { .. } => {
-            "That app isn't there anymore. Refresh the list and pick another.".to_owned()
+            tr("settings-failure-unknown-open-target").to_owned()
         }
         SettingsFailure::LaunchFailed { status } => status.map_or_else(
-            || "The app didn't start.".to_owned(),
-            |status| format!("The app didn't start: it exited with status {status}."),
+            || tr("settings-failure-launch-failed").to_owned(),
+            |status| {
+                tr_with(
+                    "settings-failure-launch-exited",
+                    &[("status", status.into())],
+                )
+            },
         ),
-        SettingsFailure::PreviewStale => {
-            "The settings changed after the preview. Preview the merge again.".to_owned()
-        }
-        SettingsFailure::MergeConflicted { count } => format!(
-            "The merge has {count} {}, so neither file changed. Resolve {} by hand.",
-            if *count == 1 { "conflict" } else { "conflicts" },
-            if *count == 1 { "it" } else { "them" },
+        SettingsFailure::PreviewStale => tr("settings-failure-preview-stale").to_owned(),
+        SettingsFailure::MergeConflicted { count } => tr_with(
+            "settings-failure-merge-conflicted",
+            &[("count", (*count).into())],
         ),
         SettingsFailure::RootSettingsStagedOrConflicted => {
-            "The Project's settings.toml has staged or conflicted changes, so it wasn't restored."
-                .to_owned()
+            tr("settings-failure-root-settings-staged").to_owned()
         }
-        SettingsFailure::PublishFailed { .. } => {
-            "GitHub didn't create the repository, so nothing was created.".to_owned()
-        }
+        SettingsFailure::PublishFailed { .. } => tr("settings-failure-publish-failed").to_owned(),
     }
 }
 
 /// Why a file wasn't written.
 fn write_failed(path: &Path, kind: IoKind) -> String {
-    let path = path.display();
+    let path = path.display().to_string();
+    let args = [("path", path.into())];
     match kind {
-        IoKind::PermissionDenied => format!("Ensemblr isn't allowed to write {path}."),
-        IoKind::NoSpace => format!("The disk is full, so {path} wasn't written."),
-        IoKind::ReadOnly => format!("{path} is on a read-only disk."),
-        IoKind::Other => format!("Ensemblr couldn't write {path}. Its log says why."),
+        IoKind::PermissionDenied => tr_with("settings-write-permission-denied", &args),
+        IoKind::NoSpace => tr_with("settings-write-no-space", &args),
+        IoKind::ReadOnly => tr_with("settings-write-read-only", &args),
+        IoKind::Other => tr_with("settings-write-other", &args),
     }
 }
 
 /// Why a folder can't be the root.
 pub(crate) fn root_problem(problem: RootProblem) -> String {
     match problem {
-        RootProblem::Relative => "Choose the folder by its full path.".to_owned(),
-        RootProblem::NotADirectory => "That's a file, not a folder.".to_owned(),
-        RootProblem::NotWritable => "Ensemblr can't write to that folder.".to_owned(),
-        RootProblem::UnmanagedContent { entries } => format!(
-            "That folder already holds {entries} other {}. Choose an empty folder, or one \
-             Ensemblr used before.",
-            if entries == 1 { "item" } else { "items" }
+        RootProblem::Relative => tr("settings-root-relative").to_owned(),
+        RootProblem::NotADirectory => tr("settings-root-not-a-directory").to_owned(),
+        RootProblem::NotWritable => tr("settings-root-not-writable").to_owned(),
+        RootProblem::UnmanagedContent { entries } => tr_with(
+            "settings-root-unmanaged-content",
+            &[("entries", entries.into())],
         ),
-        RootProblem::Forbidden => {
-            "That folder belongs to Ensemblr 0.2 or Concierge. Choose another one.".to_owned()
-        }
+        RootProblem::Forbidden => tr("settings-root-forbidden").to_owned(),
     }
 }
 
 /// What a phase 15 notice says.
 pub(crate) fn notice(notice: &SettingsNotice) -> String {
     match notice {
-        SettingsNotice::PublishSkipped { reason } => {
-            let why = match reason {
-                PublishProblem::GhMissing => "gh isn't installed",
-                PublishProblem::GhSignedOut => "gh isn't signed in",
-                PublishProblem::OwnerRefused => "that owner doesn't take new repositories",
-                PublishProblem::Failed => "GitHub refused to create it",
-            };
-            format!("The Project stays on this computer for now: {why}.")
+        SettingsNotice::PublishSkipped { reason } => match reason {
+            PublishProblem::GhMissing => tr("settings-notice-publish-gh-missing"),
+            PublishProblem::GhSignedOut => tr("settings-notice-publish-gh-signed-out"),
+            PublishProblem::OwnerRefused => tr("settings-notice-publish-owner-refused"),
+            PublishProblem::Failed => tr("settings-notice-publish-failed"),
         }
-        SettingsNotice::UnregisteredClonesFound { count: 1 } => {
-            "One repository in the new root's repos folder isn't a Project yet. Use Open \
-             Project… to add it."
-                .to_owned()
-        }
-        SettingsNotice::UnregisteredClonesFound { count } => format!(
-            "{count} repositories in the new root's repos folder aren't Projects yet. Use Open \
-             Project… to add them."
+        .to_owned(),
+        SettingsNotice::UnregisteredClonesFound { count } => tr_with(
+            "settings-notice-unregistered-clones",
+            &[("count", (*count).into())],
         ),
     }
 }

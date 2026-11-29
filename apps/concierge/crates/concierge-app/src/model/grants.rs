@@ -6,6 +6,9 @@
 
 use concierge_client::{GrantAvailability, GrantStatus};
 use concierge_core::{AccessLevel, ApprovalMode, Grant, Harness};
+use ensemblr_lang::Msg;
+
+use crate::words::{msg, tr, tr_with};
 
 /// Every Access level, least reach first.
 pub(crate) const LEVELS: [AccessLevel; 4] = [
@@ -17,23 +20,20 @@ pub(crate) const LEVELS: [AccessLevel; 4] = [
 
 /// What changing a Task's Access level does, for the picker's footer.
 pub(crate) fn access_change_note(harness: Harness) -> String {
-    format!(
-        "Changing it stops {} in this Task; your next message starts it again at the new level.",
-        harness.agent()
-    )
+    tr_with("access-change-note", &[("agent", harness.agent().into())])
 }
 
 /// What switching a Task's Grant does, for the picker's footer.
 pub(crate) fn grant_change_note(harness: Harness) -> String {
-    format!(
-        "Switching one stops {} in this Task; your next message starts it again with it.",
-        harness.agent()
+    tr_with(
+        "access-grant-change-note",
+        &[("agent", harness.agent().into())],
     )
 }
 
 /// Why something that widens a Task's reach can't be chosen while a Task
 /// uses the computer: its pointer could choose it.
-pub(crate) const HELD_BACK: &str = "Not while a Task is using your computer.";
+pub(crate) const HELD_BACK: Msg = msg("access-held-back");
 
 /// Whether moving from `from` to `to` lets a Task do more without asking.
 pub(crate) const fn widens_approval(from: ApprovalMode, to: ApprovalMode) -> bool {
@@ -115,10 +115,11 @@ pub(crate) fn grant_items(
 /// What a Grant below its floor says: the level it needs, "or higher" when
 /// there is a higher one.
 fn needs(floor: AccessLevel) -> String {
+    let level = ensemblr_ui::labels::access_level(floor);
     if floor == AccessLevel::FullAccess {
-        format!("Needs {floor}.")
+        tr_with("access-grant-needs-top", &[("level", level.into())])
     } else {
-        format!("Needs {floor} or higher.")
+        tr_with("access-grant-needs-higher", &[("level", level.into())])
     }
 }
 
@@ -133,7 +134,7 @@ pub(crate) fn hold_back_grants(items: Vec<GrantItem>) -> Vec<GrantItem> {
             } else {
                 GrantItem {
                     enabled: false,
-                    note: HELD_BACK.to_owned(),
+                    note: HELD_BACK.into(),
                     ..item
                 }
             }
@@ -144,11 +145,10 @@ pub(crate) fn hold_back_grants(items: Vec<GrantItem>) -> Vec<GrantItem> {
 /// What `grant` lets the agent of `harness` do.
 pub(crate) fn describe_grant(grant: Grant, harness: Harness) -> String {
     let agent = harness.agent();
+    let args = [("agent", agent.into())];
     match grant {
-        Grant::BrowserControl => format!("{agent} uses your real, logged-in browser."),
-        Grant::ComputerUse => format!(
-            "{agent} sees the screen and drives the mouse and keyboard, after you allow it each turn."
-        ),
+        Grant::BrowserControl => tr_with("access-grant-browser", &args),
+        Grant::ComputerUse => tr_with("access-grant-computer", &args),
     }
 }
 
@@ -171,13 +171,19 @@ impl AccessItem {
     /// The note, with the Grants it would switch off.
     pub(crate) fn detail(&self) -> String {
         if self.held_back {
-            return format!("{} {HELD_BACK}", self.note);
+            return tr_with(
+                "access-level-held-back",
+                &[("note", self.note.into()), ("reason", HELD_BACK.into())],
+            );
         }
         if self.switches_off.is_empty() {
             return self.note.to_owned();
         }
-        let grants: Vec<String> = self.switches_off.iter().map(ToString::to_string).collect();
-        format!("{} Switches off {}.", self.note, grants.join(" and "))
+        let grants = names(&self.switches_off);
+        tr_with(
+            "access-switches-off",
+            &[("note", self.note.into()), ("grants", grants.into())],
+        )
     }
 }
 
@@ -218,36 +224,56 @@ pub(crate) fn hold_back_levels(items: Vec<AccessItem>) -> Vec<AccessItem> {
 }
 
 /// What `level` allows, from the glossary.
-pub(crate) const fn describe_level(level: AccessLevel) -> &'static str {
+pub(crate) fn describe_level(level: AccessLevel) -> &'static str {
     match level {
-        AccessLevel::Sandboxed => "No shell, files only in the Task's Scratch.",
-        AccessLevel::FolderAccess => "A contained shell and the attached Folders.",
-        AccessLevel::HomeAccess => "Your home directory except secrets, and open network.",
-        AccessLevel::FullAccess => "Acts as you, with no containment.",
+        AccessLevel::Sandboxed => tr("access-level-sandboxed"),
+        AccessLevel::FolderAccess => tr("access-level-folder"),
+        AccessLevel::HomeAccess => tr("access-level-home"),
+        AccessLevel::FullAccess => tr("access-level-full"),
     }
 }
 
 /// A Grants button's label.
 pub(crate) fn grants_label(on: &[Grant]) -> String {
     match on {
-        [] => "No Grants".to_owned(),
-        [grant] => grant.to_string(),
-        many => format!("{} Grants", many.len()),
+        [] => tr("access-grants-none").to_owned(),
+        [grant] => ensemblr_ui::labels::grant(*grant).to_owned(),
+        many => tr_with("access-grants-many", &[("count", many.len().into())]),
+    }
+}
+
+/// The names of `grants` as one list: "Browser control and Computer use".
+fn names(grants: &[Grant]) -> String {
+    match grants {
+        [] => String::new(),
+        [one] => ensemblr_ui::labels::grant(*one).to_owned(),
+        [rest @ .., last] => {
+            let rest: Vec<&str> = rest
+                .iter()
+                .map(|grant| ensemblr_ui::labels::grant(*grant))
+                .collect();
+            tr_with(
+                "access-list-and",
+                &[
+                    ("rest", rest.join(", ").into()),
+                    ("last", ensemblr_ui::labels::grant(*last).into()),
+                ],
+            )
+        }
     }
 }
 
 /// What the history says when Grants were switched on or off, the Access
 /// level staying as it was: "Computer use switched on."
 pub(crate) fn grants_changed_notice(on: &[Grant], off: &[Grant]) -> String {
-    let names = |grants: &[Grant]| -> String {
-        let names: Vec<String> = grants.iter().map(ToString::to_string).collect();
-        names.join(" and ")
-    };
     match (on, off) {
-        ([], []) => "Grants changed.".to_owned(),
-        (on, []) => format!("{} switched on.", names(on)),
-        ([], off) => format!("{} switched off.", names(off)),
-        (on, off) => format!("{} switched on and {} switched off.", names(on), names(off)),
+        ([], []) => tr("access-grants-changed").to_owned(),
+        (on, []) => tr_with("access-grants-on", &[("names", names(on).into())]),
+        ([], off) => tr_with("access-grants-off", &[("names", names(off).into())]),
+        (on, off) => tr_with(
+            "access-grants-on-off",
+            &[("on", names(on).into()), ("off", names(off).into())],
+        ),
     }
 }
 
@@ -255,30 +281,56 @@ pub(crate) fn grants_changed_notice(on: &[Grant], off: &[Grant]) -> String {
 /// Grants: "Full access · Auto", and the Grants after them only when any
 /// is on, so the context line stays short.
 pub(crate) fn reach_label(level: AccessLevel, approval: ApprovalMode, on: &[Grant]) -> String {
+    let (level, approval) = (
+        ensemblr_ui::labels::access_level(level),
+        crate::model::names::approval_mode(approval),
+    );
     if on.is_empty() {
-        format!("{level} · {approval}")
+        tr_with(
+            "access-reach",
+            &[("level", level.into()), ("approval", approval.into())],
+        )
     } else {
-        format!("{level} · {approval} · {}", grants_label(on))
+        tr_with(
+            "access-reach-grants",
+            &[
+                ("level", level.into()),
+                ("approval", approval.into()),
+                ("grants", grants_label(on).into()),
+            ],
+        )
     }
 }
 
 /// The row of the reach menu that opens the Access levels.
 pub(crate) fn access_row(level: AccessLevel) -> String {
-    format!("Access Level: {level}")
+    tr_with(
+        "access-row-level",
+        &[("level", ensemblr_ui::labels::access_level(level).into())],
+    )
 }
 
 /// The row of the reach menu that opens the Approval modes.
 pub(crate) fn approval_row(approval: ApprovalMode) -> String {
-    format!("Approval Mode: {approval}")
+    tr_with(
+        "access-row-approval",
+        &[(
+            "approval",
+            crate::model::names::approval_mode(approval).into(),
+        )],
+    )
 }
 
 /// The row of the reach menu that opens the Grants: the one that is on
 /// by name, or how many are, so the row stays short enough for its menu.
 pub(crate) fn grants_row(on: &[Grant]) -> String {
     match on {
-        [] => "Grants: None".to_owned(),
-        [grant] => format!("Grants: {grant}"),
-        many => format!("Grants: {} on", many.len()),
+        [] => tr("access-row-grants-none").to_owned(),
+        [grant] => tr_with(
+            "access-row-grants-one",
+            &[("grant", ensemblr_ui::labels::grant(*grant).into())],
+        ),
+        many => tr_with("access-row-grants-many", &[("count", many.len().into())]),
     }
 }
 
@@ -500,7 +552,7 @@ mod tests {
             .map(|item| item.level)
             .collect();
         assert_eq!(held, [AccessLevel::HomeAccess, AccessLevel::FullAccess]);
-        assert!(levels[3].detail().ends_with(super::HELD_BACK));
+        assert!(levels[3].detail().ends_with(super::HELD_BACK.get()));
 
         assert!(super::widens_approval(
             ApprovalMode::Ask,

@@ -49,9 +49,10 @@ pub(crate) fn account_picker(
     }
     let current = info.account;
     let tooltip = format!(
-        "{}\n{}\n{CHIP_TOOLTIP}",
+        "{}\n{}\n{}",
         accounts.name(current),
-        accounts.detail(current)
+        accounts.detail(current),
+        CHIP_TOOLTIP
     );
     let state = state.clone();
     let choose: Choose = Rc::new(move |account, cx| {

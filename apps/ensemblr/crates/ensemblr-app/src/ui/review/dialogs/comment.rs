@@ -10,6 +10,7 @@ use ensemblr_core::review::anchor::Placement;
 use ensemblr_core::review::comment::CommentAuthor;
 use ensemblr_ui::dialog::{self as dialog_kit, Kind, Size};
 use ensemblr_ui::grow::GrowCap;
+use ensemblr_ui::language::FollowsLanguage as _;
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::probe::Probe as _;
 use ensemblr_ui::type_ramp::TypeRamp as _;
@@ -37,7 +38,7 @@ pub(crate) fn reply(
     let cap = Rc::new(Cell::new(GrowCap::for_window(window, REPLY_LINE)));
     let input = cx.new(|cx| {
         TextareaState::new(window, cx)
-            .placeholder(surface::REPLY_PLACEHOLDER)
+            .placeholder_following(window, cx, || surface::REPLY_PLACEHOLDER)
             .submit_on_enter(false)
             .auto_grow(REPLY_ROWS, cap.get().rows().max(REPLY_ROWS))
     });
@@ -46,7 +47,7 @@ pub(crate) fn reply(
     let sending = Rc::new(Cell::new(false));
     let title: SharedString = author_of(&review, comment, cx)
         .map_or_else(
-            || surface::REPLY.to_owned(),
+            || String::from(surface::REPLY),
             |author| surface::reply_to(&author),
         )
         .into();

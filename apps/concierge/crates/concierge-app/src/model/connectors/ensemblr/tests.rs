@@ -236,7 +236,7 @@ fn the_picker_offers_none_then_the_unarchived_tasks_most_recent_first() {
         vec![
             BridgeChoice {
                 task: None,
-                label: NONE.to_owned(),
+                label: NONE.get().to_owned(),
                 detail: "Concierge takes no messages from Ensemblr's agents".to_owned(),
             },
             BridgeChoice {

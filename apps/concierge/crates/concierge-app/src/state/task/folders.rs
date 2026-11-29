@@ -10,6 +10,7 @@ use super::TaskModel;
 use crate::model::folders::{Unmapped, unmapped};
 use crate::state::app::{AppState, NOT_CONNECTED};
 use crate::state::folder_chooser::choose_folder;
+use crate::words::tr;
 
 impl TaskModel {
     /// The Folders the Task reaches that have no path on this Machine: its
@@ -51,7 +52,7 @@ impl TaskModel {
             return;
         }
         if self.app.read(cx).client().is_none() {
-            self.error = Some(NOT_CONNECTED.to_owned());
+            self.error = Some(NOT_CONNECTED.to_string());
             cx.notify();
             return;
         }
@@ -94,9 +95,9 @@ impl TaskModel {
         cx: &mut Context<'_, Self>,
     ) {
         let failure = if path.is_some() {
-            "Couldn't map the Folder"
+            tr("app-couldnt-map-the-folder")
         } else {
-            "Couldn't forget where the Folder is"
+            tr("app-couldnt-forget-where-the-folder-is")
         };
         self.request_failing_with(
             cx,

@@ -132,7 +132,7 @@ fn a_request_while_another_runs_says_so_instead_of_vanishing(cx: &mut TestAppCon
     model.read_with(cx, |m, _| {
         assert_eq!(
             m.publishing_error(),
-            Some(crate::model::publishing::STILL_RUNNING)
+            Some(crate::model::publishing::STILL_RUNNING.get())
         );
     });
     settle(&model, cx);

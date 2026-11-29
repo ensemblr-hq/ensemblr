@@ -13,37 +13,35 @@ use concierge_client::{
     StorageItem, StorageItemKind, StorageReport, StorageTotals, TaskStorage, TrashOutcome,
 };
 use concierge_core::{OutputChange, ProjectId};
+use ensemblr_lang::Msg;
 
 use crate::model::automations::relative;
 use crate::model::previews::size;
+use crate::words::{msg, tr, tr_with};
 
 /// The line at the top of the pane.
-pub(crate) const INTRO: &str = "Your Tasks, and everything Concierge and its Tasks keep on this \
-     computer, deleted Tasks included. Files you remove here go to the trash.";
+pub(crate) const INTRO: Msg = msg("settings-m-storage-intro");
 
 /// What "Clean up deleted Tasks" takes, and what it leaves.
-pub(crate) const CLEANUP_LINE: &str = "Their Scratch, Claude Code, Codex and Pi session files. Files they \
-     made in your Folders or home directory stay: remove those one by one under Tasks.";
+pub(crate) const CLEANUP_LINE: Msg = msg("settings-m-storage-cleanup-line");
 
 /// What the list of Tasks is.
-pub(crate) const TASKS_LINE: &str = "Every live Task, and each deleted Task that still has files \
-     on disk, with what it keeps. Check several to delete them together.";
+pub(crate) const TASKS_LINE: Msg = msg("settings-m-storage-tasks-line");
 
 /// What an orphan is.
-pub(crate) const ORPHANS_LINE: &str =
-    "Scratch folders and Claude Code files that belong to no Task Concierge knows.";
+pub(crate) const ORPHANS_LINE: Msg = msg("settings-m-storage-orphans-line");
 
 /// What removing the speech model costs.
-pub(crate) const SPEECH_MODEL_NOTE: &str = "Dictation downloads it again the next time it's used.";
+pub(crate) const SPEECH_MODEL_NOTE: Msg = msg("settings-m-storage-speech-model-note");
 
 /// Why a live Task's Scratch or Claude Code files can't be removed.
-pub(crate) const IN_USE: &str = "The Task still uses it. Delete the Task to remove it.";
+pub(crate) const IN_USE: Msg = msg("settings-m-storage-in-use");
 
 /// Why an Output that is there can't be removed.
-pub(crate) const OUTSIDE: &str = "It is outside the folders Concierge may clean up.";
+pub(crate) const OUTSIDE: Msg = msg("settings-m-storage-outside");
 
 /// What shows for a Task that has no title yet.
-pub(crate) const UNTITLED: &str = "Untitled";
+pub(crate) const UNTITLED: Msg = msg("settings-m-storage-untitled");
 
 /// Which Tasks the list shows, by whether they were deleted.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -58,11 +56,12 @@ impl Shown {
     /// Every choice, in the order the control shows them.
     pub(crate) const ALL: [Self; 3] = [Self::All, Self::Live, Self::Deleted];
 
-    pub(crate) const fn label(self) -> &'static str {
+    /// What the control calls this choice.
+    pub(crate) fn label(self) -> &'static str {
         match self {
-            Self::All => "All",
-            Self::Live => "Live",
-            Self::Deleted => "Deleted",
+            Self::All => tr("settings-m-storage-shown-all"),
+            Self::Live => tr("settings-m-storage-shown-live"),
+            Self::Deleted => tr("settings-m-storage-shown-deleted"),
         }
     }
 
@@ -110,10 +109,11 @@ impl Sort {
     /// Every choice, in the order the control shows them.
     pub(crate) const ALL: [Self; 2] = [Self::Size, Self::Date];
 
-    pub(crate) const fn label(self) -> &'static str {
+    /// What the control calls this order.
+    pub(crate) fn label(self) -> &'static str {
         match self {
-            Self::Size => "Size",
-            Self::Date => "Date",
+            Self::Size => tr("settings-m-storage-sort-size"),
+            Self::Date => tr("settings-m-storage-sort-date"),
         }
     }
 }
@@ -180,7 +180,7 @@ pub(crate) fn project_choices(tasks: &[TaskStorage]) -> Vec<ProjectChoice> {
                 name: task
                     .project_name
                     .clone()
-                    .unwrap_or_else(|| "Unnamed Project".to_owned()),
+                    .unwrap_or_else(|| tr("settings-m-storage-unnamed-project").to_owned()),
             });
         }
     }
@@ -188,7 +188,7 @@ pub(crate) fn project_choices(tasks: &[TaskStorage]) -> Vec<ProjectChoice> {
     if tasks.iter().any(|task| task.project.is_none()) {
         choices.push(ProjectChoice {
             filter: ProjectFilter::NoProject,
-            name: "No Project".to_owned(),
+            name: tr("settings-m-storage-no-project").to_owned(),
         });
     }
     choices
@@ -199,7 +199,10 @@ pub(crate) fn project_label(filter: ProjectFilter, choices: &[ProjectChoice]) ->
     choices
         .iter()
         .find(|choice| choice.filter == filter)
-        .map_or_else(|| "All Projects".to_owned(), |choice| choice.name.clone())
+        .map_or_else(
+            || tr("settings-m-storage-all-projects").to_owned(),
+            |choice| choice.name.clone(),
+        )
 }
 
 /// `task`'s title, or [`UNTITLED`].
@@ -207,19 +210,20 @@ pub(crate) fn title(task: &TaskStorage) -> &str {
     task.title
         .as_deref()
         .filter(|title| !title.trim().is_empty())
-        .unwrap_or(UNTITLED)
+        .unwrap_or_else(|| UNTITLED.get())
 }
 
 /// The question before a deleted Task goes from the Sync server for good
 /// (ADR 0079): its title, and what follows.
 pub(crate) fn remove_from_server_question(task: &TaskStorage, server: &str) -> (String, String) {
     (
-        format!("Remove \"{}\" from the server?", title_or_untitled(task)),
-        format!(
-            "Its history, files and Published copies are deleted from {server} for good, and every \
-             Machine that has it, yours and those of anyone it was shared with, drops its own \
-             copy the next time it syncs. A Machine that \
-             hasn't synced since keeps its copy until it does. This can't be undone."
+        tr_with(
+            "settings-m-storage-remove-title",
+            &[("title", title_or_untitled(task).into())],
+        ),
+        tr_with(
+            "settings-m-storage-remove-note",
+            &[("server", server.into())],
         ),
     )
 }
@@ -235,15 +239,25 @@ fn title_or_untitled(task: &TaskStorage) -> &str {
     task.title
         .as_deref()
         .filter(|title| !title.trim().is_empty())
-        .unwrap_or("Untitled Task")
+        .unwrap_or_else(|| tr("settings-m-storage-untitled-task"))
 }
 
 /// What the line under a Task's title says: its Project, and when it was
 /// deleted or last active, next to `now`.
 pub(crate) fn task_facts(task: &TaskStorage, now: u64) -> Vec<String> {
     let when = task.deleted.map_or_else(
-        || format!("Active {}", relative(task.last_activity, now)),
-        |deleted| format!("Deleted {}", relative(deleted, now)),
+        || {
+            tr_with(
+                "settings-m-storage-active",
+                &[("when", relative(task.last_activity, now).into())],
+            )
+        },
+        |deleted| {
+            tr_with(
+                "settings-m-storage-deleted",
+                &[("when", relative(deleted, now).into())],
+            )
+        },
     );
     task.project_name
         .clone()
@@ -260,38 +274,38 @@ pub(crate) struct Share {
 }
 
 /// Each kind of file in `totals`, in the order the pane shows them.
-pub(crate) const fn shares(totals: &StorageTotals) -> [Share; 8] {
+pub(crate) fn shares(totals: &StorageTotals) -> [Share; 8] {
     [
         Share {
-            label: "Scratch",
+            label: tr("settings-m-storage-share-scratch"),
             bytes: totals.scratch,
         },
         Share {
-            label: "Attachments",
+            label: tr("settings-m-storage-share-attachments"),
             bytes: totals.attachments,
         },
         Share {
-            label: "Outputs outside Scratch",
+            label: tr("settings-m-storage-share-outputs-elsewhere"),
             bytes: totals.outputs_elsewhere,
         },
         Share {
-            label: "Claude Code sessions",
+            label: tr("settings-m-storage-share-claude-sessions"),
             bytes: totals.claude_sessions,
         },
         Share {
-            label: "Codex sessions",
+            label: tr("settings-m-storage-share-codex-sessions"),
             bytes: totals.codex_sessions,
         },
         Share {
-            label: "Pi sessions",
+            label: tr("settings-m-storage-share-pi-sessions"),
             bytes: totals.pi_sessions,
         },
         Share {
-            label: "Speech models",
+            label: tr("settings-m-storage-share-speech-models"),
             bytes: totals.speech_models,
         },
         Share {
-            label: "Database",
+            label: tr("settings-m-storage-share-database"),
             bytes: totals.database,
         },
     ]
@@ -311,22 +325,22 @@ pub(crate) fn fraction(bytes: u64, whole: u64) -> f32 {
 }
 
 /// What `item` is, in a word or two.
-pub(crate) const fn kind_label(item: &StorageItem) -> &'static str {
+pub(crate) fn kind_label(item: &StorageItem) -> &'static str {
     match item.kind {
-        StorageItemKind::Scratch { .. } => "Scratch",
+        StorageItemKind::Scratch { .. } => tr("settings-m-storage-kind-scratch"),
         StorageItemKind::Output {
             change: OutputChange::Created,
             ..
-        } => "Created",
+        } => tr("settings-m-storage-kind-created"),
         StorageItemKind::Output {
             change: OutputChange::Changed,
             ..
-        } => "Changed",
-        StorageItemKind::WorkFolder => "Work folder",
+        } => tr("settings-m-storage-kind-changed"),
+        StorageItemKind::WorkFolder => tr("settings-m-storage-kind-work-folder"),
         StorageItemKind::ClaudeCode => "Claude Code",
         StorageItemKind::Codex => "Codex",
         StorageItemKind::Pi => "Pi",
-        StorageItemKind::SpeechModel => "Speech model",
+        StorageItemKind::SpeechModel => tr("settings-m-storage-kind-speech-model"),
     }
 }
 
@@ -335,16 +349,17 @@ pub(crate) const fn kind_label(item: &StorageItem) -> &'static str {
 /// is; or that it's gone.
 pub(crate) fn item_facts(item: &StorageItem) -> String {
     if !item.exists {
-        return "Missing".to_owned();
+        return tr("settings-m-storage-missing").to_owned();
     }
     let extra = match item.kind {
-        StorageItemKind::Scratch { attachments } if attachments > 0 => {
-            Some(format!("{} in attachments", size(attachments)))
-        }
+        StorageItemKind::Scratch { attachments } if attachments > 0 => Some(tr_with(
+            "settings-m-storage-in-attachments",
+            &[("size", size(attachments).into())],
+        )),
         StorageItemKind::Output {
             in_scratch: true, ..
         }
-        | StorageItemKind::WorkFolder => Some("In its Scratch".to_owned()),
+        | StorageItemKind::WorkFolder => Some(tr("settings-m-storage-in-scratch").to_owned()),
         _ => None,
     };
     std::iter::once(size(item.size))
@@ -359,12 +374,12 @@ pub(crate) enum TrashButton {
     /// It moves the item to the trash, after asking.
     Offered,
     /// It is shown disabled, with why.
-    Unavailable(&'static str),
+    Unavailable(Msg),
 }
 
 /// `item`'s Move to trash button, or `None` for an item that is gone,
 /// which gets none.
-pub(crate) const fn trash_button(item: &StorageItem) -> Option<TrashButton> {
+pub(crate) fn trash_button(item: &StorageItem) -> Option<TrashButton> {
     if !item.exists {
         return None;
     }
@@ -406,26 +421,30 @@ impl Batch {
 
     /// "3 items, 2.1 MB".
     pub(crate) fn summary(&self) -> String {
-        format!("{}, {}", items(self.paths.len()), size(self.size))
+        tr_with(
+            "settings-m-storage-batch-summary",
+            &[
+                ("count", self.paths.len().into()),
+                ("size", size(self.size).into()),
+            ],
+        )
     }
 }
 
 /// "1 item", "3 items".
 pub(crate) fn items(count: usize) -> String {
-    if count == 1 {
-        "1 item".to_owned()
-    } else {
-        format!("{count} items")
-    }
+    tr_with("settings-m-storage-items", &[("count", count.into())])
 }
 
 /// What moving files to the trash says it did, or `None` when nothing went.
 pub(crate) fn trashed_message(outcome: &TrashOutcome) -> Option<String> {
     (!outcome.trashed.is_empty()).then(|| {
-        format!(
-            "Moved {} ({}) to the trash.",
-            items(outcome.trashed.len()),
-            size(outcome.freed)
+        tr_with(
+            "settings-m-storage-trashed",
+            &[
+                ("count", outcome.trashed.len().into()),
+                ("size", size(outcome.freed).into()),
+            ],
         )
     })
 }

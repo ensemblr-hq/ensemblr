@@ -1,29 +1,48 @@
 //! Linear's view, account and failure words.
 
+use crate::strings::{msg, tr, tr_with};
 use ensemblr_client::integrations::{
     AccountFailure, IntegrationsFailure, IntegrationsNotice, LinearProblem,
 };
+use ensemblr_lang::Msg;
 
 /// What `failure` says.
 pub(super) fn failure(failure: &IntegrationsFailure) -> String {
     use IntegrationsFailure as F;
     match failure {
-        F::LinearClientIdMissing => "This build has no Linear app configured.".to_owned(),
-        F::LinearNotConnected => "Connect Linear to see its issues.".to_owned(),
-        F::LinearReconnectRequired { .. } => "Sign in to this Linear account again.".to_owned(),
-        F::LinearAmbiguousAccount { .. } => {
-            "More than one organization has that issue. Choose an organization.".to_owned()
+        F::LinearClientIdMissing => {
+            tr("integrations-linear-failure-linear-client-id-missing").to_owned()
         }
-        F::LinearNotFound { issue } => format!("Linear has no issue {issue}."),
-        F::LinearRateLimited { .. } => "Linear is limiting requests. Try again shortly.".to_owned(),
-        F::LinearPermissionDenied => "Linear did not allow that change.".to_owned(),
-        F::LinearUnreachable => "Linear could not be reached.".to_owned(),
-        F::LinearSignInTimedOut => "Linear sign-in timed out.".to_owned(),
-        F::LinearSignInDenied => "Linear sign-in was denied.".to_owned(),
-        F::LinearSignInCanceled => "Linear sign-in was canceled.".to_owned(),
-        F::LinearSignInPortsBusy => "No local callback port is free for Linear sign-in.".to_owned(),
+        F::LinearNotConnected => tr("integrations-linear-failure-linear-not-connected").to_owned(),
+        F::LinearReconnectRequired { .. } => {
+            tr("integrations-linear-failure-linear-reconnect-required").to_owned()
+        }
+        F::LinearAmbiguousAccount { .. } => {
+            tr("integrations-linear-failure-linear-ambiguous-account").to_owned()
+        }
+        F::LinearNotFound { issue } => tr_with(
+            "integrations-linear-failure-linear-not-found",
+            &[("issue", issue.into())],
+        ),
+        F::LinearRateLimited { .. } => {
+            tr("integrations-linear-failure-linear-rate-limited").to_owned()
+        }
+        F::LinearPermissionDenied => {
+            tr("integrations-linear-failure-linear-permission-denied").to_owned()
+        }
+        F::LinearUnreachable => tr("integrations-linear-failure-linear-unreachable").to_owned(),
+        F::LinearSignInTimedOut => {
+            tr("integrations-linear-failure-linear-sign-in-timed-out").to_owned()
+        }
+        F::LinearSignInDenied => tr("integrations-linear-failure-linear-sign-in-denied").to_owned(),
+        F::LinearSignInCanceled => {
+            tr("integrations-linear-failure-linear-sign-in-canceled").to_owned()
+        }
+        F::LinearSignInPortsBusy => {
+            tr("integrations-linear-failure-linear-sign-in-ports-busy").to_owned()
+        }
         F::LinearAssetHostRefused => {
-            "That image did not come from Linear's upload host.".to_owned()
+            tr("integrations-linear-failure-linear-asset-host-refused").to_owned()
         }
         _ => failure.to_string(),
     }
@@ -31,12 +50,12 @@ pub(super) fn failure(failure: &IntegrationsFailure) -> String {
 
 /// Why an organization's issues didn't load, as the clause after its
 /// name.
-const fn why(problem: LinearProblem) -> &'static str {
+fn why(problem: LinearProblem) -> &'static str {
     match problem {
-        LinearProblem::ReconnectRequired => "sign in again in Settings",
-        LinearProblem::RateLimited { .. } => "Linear is limiting requests",
-        LinearProblem::PermissionDenied => "Linear refused access",
-        LinearProblem::Unreachable => "Linear couldn't be reached",
+        LinearProblem::ReconnectRequired => tr("integrations-linear-why-reconnect-required"),
+        LinearProblem::RateLimited { .. } => tr("integrations-linear-why-rate-limited"),
+        LinearProblem::PermissionDenied => tr("integrations-linear-why-permission-denied"),
+        LinearProblem::Unreachable => tr("integrations-linear-why-unreachable"),
     }
 }
 
@@ -45,164 +64,193 @@ const fn why(problem: LinearProblem) -> &'static str {
 pub(crate) fn narrowed(failures: &[AccountFailure]) -> String {
     let who = failures
         .iter()
-        .map(|failure| format!("{} ({})", failure.organization_name, why(failure.problem)))
+        .map(|failure| {
+            tr_with(
+                "integrations-linear-narrowed-account",
+                &[
+                    ("organization", failure.organization_name.as_str().into()),
+                    ("why", why(failure.problem).into()),
+                ],
+            )
+        })
         .collect::<Vec<_>>()
         .join(", ");
-    format!("Couldn't load new issues from {who}. Showing the issues loaded before.")
+    tr_with("integrations-linear-narrowed", &[("who", who.into())])
 }
 
 /// Loads the list again after some organizations failed.
-pub(crate) const RETRY: &str = "Retry";
+pub(crate) const RETRY: Msg = msg("integrations-linear-retry");
 
 /// What `notice` says.
 pub(crate) fn notice(notice: &IntegrationsNotice) -> String {
     use IntegrationsNotice as N;
     match notice {
-        N::LinearNarrowed { .. } => {
-            "Couldn't load new issues from every organization. Showing the issues loaded before."
-                .to_owned()
-        }
-        N::LinearRevokeFailed => {
-            "The account was removed here, but Linear did not confirm revocation.".to_owned()
-        }
+        N::LinearNarrowed { .. } => tr("integrations-linear-notice-linear-narrowed").to_owned(),
+        N::LinearRevokeFailed => tr("integrations-linear-notice-linear-revoke-failed").to_owned(),
         N::LinearCloseOutSkipped { .. } => {
-            "The linked issue was not moved because its organization is not connected here."
-                .to_owned()
+            tr("integrations-linear-notice-linear-close-out-skipped").to_owned()
         }
         _ => notice.to_string(),
     }
 }
 
-pub(crate) const ISSUES: &str = "Issues";
-pub(crate) const RESET_FILTERS: &str = "Reset filters";
+pub(crate) const ISSUES: Msg = msg("integrations-linear-issues");
+pub(crate) const RESET_FILTERS: Msg = msg("integrations-linear-reset-filters");
 /// Refresh's tooltip: what it reloads.
-pub(crate) const REFRESH: &str = "Reload issues from Linear";
+pub(crate) const REFRESH: Msg = msg("integrations-linear-refresh");
 /// The search box's placeholder: what it searches.
-pub(crate) const SEARCH: &str = "Search title or number";
+pub(crate) const SEARCH: Msg = msg("integrations-linear-search");
 /// While Linear's search answers and the loaded issues hold no match.
-pub(crate) const SEARCHING: &str = "Searching Linear…";
+pub(crate) const SEARCHING: Msg = msg("integrations-linear-searching");
 /// The empty search's way out.
-pub(crate) const CLEAR_SEARCH: &str = "Clear search";
+pub(crate) const CLEAR_SEARCH: Msg = msg("integrations-linear-clear-search");
 
 /// The list's words when `query` matches no issue.
 pub(crate) fn no_match(query: &str) -> String {
-    format!("No issues match “{query}”.")
+    tr_with("integrations-linear-no-match", &[("query", query.into())])
 }
-pub(crate) const CONNECT: &str = "Connect Linear";
-pub(crate) const DISCONNECT: &str = "Disconnect";
+pub(crate) const CONNECT: Msg = msg("integrations-linear-connect");
+pub(crate) const DISCONNECT: Msg = msg("integrations-linear-disconnect");
 /// The question before a Linear organization is disconnected.
-pub(crate) const DISCONNECT_TITLE: &str = "Disconnect this Linear organization?";
+pub(crate) const DISCONNECT_TITLE: Msg = msg("integrations-linear-disconnect-title");
 /// What disconnecting removes.
-pub(crate) const DISCONNECT_BODY: &str =
-    "Its token and cached issues are removed from this machine.";
-pub(crate) const CONFIRM_DISCONNECT: &str = "Confirm disconnect";
-pub(crate) const RECONNECT: &str = "Reconnect";
+pub(crate) const DISCONNECT_BODY: Msg = msg("integrations-linear-disconnect-body");
+pub(crate) const CONFIRM_DISCONNECT: Msg = msg("integrations-linear-confirm-disconnect");
+pub(crate) const RECONNECT: Msg = msg("integrations-linear-reconnect");
 /// The open issue's Edit, beside its title.
-pub(crate) const EDIT_ISSUE: &str = "Edit issue";
+pub(crate) const EDIT_ISSUE: Msg = msg("integrations-linear-edit-issue");
 /// The open issue's way to its page on Linear, beside Edit.
-pub(crate) const OPEN_IN_LINEAR: &str = "Open in Linear";
-pub(crate) const LOADING: &str = "Loading Linear issues…";
-pub(crate) const EMPTY: &str = "No Linear issues match these filters.";
+pub(crate) const OPEN_IN_LINEAR: Msg = msg("integrations-linear-open-in-linear");
+pub(crate) const LOADING: Msg = msg("integrations-linear-loading");
+pub(crate) const EMPTY: Msg = msg("integrations-linear-empty");
 /// Above the open issue when it replaces the list in a narrow window.
-pub(crate) const BACK: &str = "Back to issues";
-pub(crate) const PICK: &str = "Choose an issue to read its details.";
-pub(crate) const COMMENTS: &str = "Comments";
-pub(crate) const DESCRIPTION: &str = "Description";
-pub(crate) const PRIORITY: &str = "Priority";
-pub(crate) const ACCOUNTS: &str = "Linear";
-pub(crate) const ACCOUNTS_LINE: &str = "Organizations connected on this machine.";
-pub(crate) const NOT_CONNECTED: &str = "No Linear account is connected.";
+pub(crate) const BACK: Msg = msg("integrations-linear-back");
+pub(crate) const PICK: Msg = msg("integrations-linear-pick");
+pub(crate) const COMMENTS: Msg = msg("integrations-linear-comments");
+pub(crate) const DESCRIPTION: Msg = msg("integrations-linear-description");
+pub(crate) const PRIORITY: Msg = msg("integrations-linear-priority");
+pub(crate) const ACCOUNTS: Msg = msg("integrations-linear-accounts");
+pub(crate) const ACCOUNTS_LINE: Msg = msg("integrations-linear-accounts-line");
+pub(crate) const NOT_CONNECTED: Msg = msg("integrations-linear-not-connected");
 
-pub(crate) const ALL_ORGANIZATIONS: &str = "All organizations";
-pub(crate) const ORGANIZATION: &str = "Organization";
-pub(crate) const ALL_TEAMS: &str = "All teams";
-pub(crate) const TEAM: &str = "Team";
-pub(crate) const ANY_ASSIGNEE: &str = "Any assignee";
-pub(crate) const ASSIGNED_TO_ME: &str = "Assigned to me";
-pub(crate) const UNASSIGNED: &str = "Unassigned";
-pub(crate) const STATE: &str = "State";
+pub(crate) const ALL_ORGANIZATIONS: Msg = msg("integrations-linear-all-organizations");
+pub(crate) const ORGANIZATION: Msg = msg("integrations-linear-organization");
+pub(crate) const ALL_TEAMS: Msg = msg("integrations-linear-all-teams");
+pub(crate) const TEAM: Msg = msg("integrations-linear-team");
+pub(crate) const ANY_ASSIGNEE: Msg = msg("integrations-linear-any-assignee");
+pub(crate) const ASSIGNED_TO_ME: Msg = msg("integrations-linear-assigned-to-me");
+pub(crate) const UNASSIGNED: Msg = msg("integrations-linear-unassigned");
+pub(crate) const STATE: Msg = msg("integrations-linear-state");
 /// The state filter with none chosen.
-pub(crate) const ALL_STATES: &str = "All states";
+pub(crate) const ALL_STATES: Msg = msg("integrations-linear-all-states");
 
 /// A workflow type's name, where Linear's own state name isn't known.
-pub(crate) const fn state(state: ensemblr_core::integrations::IssueState) -> &'static str {
+pub(crate) fn state(state: ensemblr_core::integrations::IssueState) -> &'static str {
     use ensemblr_core::integrations::IssueState as S;
     match state {
-        S::Triage => "Triage",
-        S::Backlog => "Backlog",
-        S::Unstarted => "Unstarted",
-        S::Started => "Started",
-        S::Completed => "Completed",
-        S::Canceled => "Canceled",
-        S::Open => "Open",
+        S::Triage => tr("integrations-linear-state-triage"),
+        S::Backlog => tr("integrations-linear-state-backlog"),
+        S::Unstarted => tr("integrations-linear-state-unstarted"),
+        S::Started => tr("integrations-linear-state-started"),
+        S::Completed => tr("integrations-linear-state-completed"),
+        S::Canceled => tr("integrations-linear-state-canceled"),
+        S::Open => tr("integrations-linear-state-open"),
     }
 }
-pub(crate) const ASSIGNEE: &str = "Assignee";
-pub(crate) const NO_STATES: &str = "No states known";
-pub(crate) const TITLE: &str = "Title";
+
+/// A workflow type's name in English, which a layout file saved before the
+/// language was a setting holds for a state Linear gave no name.
+pub(crate) fn state_in_english(
+    state: ensemblr_core::integrations::IssueState,
+) -> Option<&'static str> {
+    use ensemblr_core::integrations::IssueState as S;
+    let id = match state {
+        S::Triage => "integrations-linear-state-triage",
+        S::Backlog => "integrations-linear-state-backlog",
+        S::Unstarted => "integrations-linear-state-unstarted",
+        S::Started => "integrations-linear-state-started",
+        S::Completed => "integrations-linear-state-completed",
+        S::Canceled => "integrations-linear-state-canceled",
+        S::Open => "integrations-linear-state-open",
+    };
+    crate::strings::catalogue().text_in(ensemblr_lang::Language::English, id)
+}
+pub(crate) const ASSIGNEE: Msg = msg("integrations-linear-assignee");
+pub(crate) const NO_STATES: Msg = msg("integrations-linear-no-states");
+pub(crate) const TITLE: Msg = msg("integrations-linear-title");
 /// Writes the title and the description, then leaves editing.
-pub(crate) const SAVE: &str = "Save";
+pub(crate) const SAVE: Msg = msg("integrations-linear-save");
 /// Leaves editing, dropping what wasn't saved.
-pub(crate) const CANCEL: &str = "Cancel";
+pub(crate) const CANCEL: Msg = msg("integrations-linear-cancel");
 
 /// The issue window's label.
-pub(crate) const fn scope(scope: ensemblr_client::integrations::LinearScope) -> &'static str {
+pub(crate) fn scope(scope: ensemblr_client::integrations::LinearScope) -> &'static str {
     use ensemblr_client::integrations::LinearScope as S;
     match scope {
-        S::Window => "Recent",
-        S::Started => "Started",
-        S::Unstarted => "Unstarted",
+        S::Window => tr("integrations-linear-scope-window"),
+        S::Started => tr("integrations-linear-scope-started"),
+        S::Unstarted => tr("integrations-linear-scope-unstarted"),
     }
 }
 
 /// Linear's name for priority `level`, 0 to 4.
-pub(crate) const fn priority(level: u8) -> &'static str {
+pub(crate) fn priority(level: u8) -> &'static str {
     match level {
-        1 => "Urgent",
-        2 => "High",
-        3 => "Medium",
-        4 => "Low",
-        _ => "No priority",
+        1 => tr("integrations-linear-priority-urgent"),
+        2 => tr("integrations-linear-priority-high"),
+        3 => tr("integrations-linear-priority-medium"),
+        4 => tr("integrations-linear-priority-low"),
+        _ => tr("integrations-linear-priority-no-priority"),
     }
 }
 
 /// An issue with no description.
-pub(crate) const NO_DESCRIPTION: &str = "No description.";
-pub(crate) const NO_COMMENTS: &str = "No comments yet.";
+pub(crate) const NO_DESCRIPTION: Msg = msg("integrations-linear-no-description");
+pub(crate) const NO_COMMENTS: Msg = msg("integrations-linear-no-comments");
 
 /// An issue in no Linear project.
-pub(crate) const NO_PROJECT: &str = "No Linear project";
+pub(crate) const NO_PROJECT: Msg = msg("integrations-linear-no-project");
 
 /// Why Connect Linear is off with no OAuth app.
-pub(crate) const NO_CLIENT_ID: &str = "This build has no Linear app to sign in with. Add your Linear OAuth app's client ID as app.linear.clientId in config.json.";
+pub(crate) const NO_CLIENT_ID: Msg = msg("integrations-linear-no-client-id");
 
 /// The Connect button while the sign-in starts.
-pub(crate) const STARTING: &str = "Starting…";
+pub(crate) const STARTING: Msg = msg("integrations-linear-starting");
 
 /// Why Connect Linear is off with no secret store.
-pub(crate) const STORE_FIRST: &str = "Choose a secret store above first.";
+pub(crate) const STORE_FIRST: Msg = msg("integrations-linear-store-first");
 
 /// An organization whose token lapsed.
-pub(crate) const RECONNECT_REQUIRED: &str = "Reconnect required";
+pub(crate) const RECONNECT_REQUIRED: Msg = msg("integrations-linear-reconnect-required");
 /// An account that signs in fine.
-pub(crate) const CONNECTED: &str = "Connected";
+pub(crate) const CONNECTED: Msg = msg("integrations-linear-connected");
 
 /// The sign-in row's name.
-pub(crate) const SIGN_IN: &str = "Linear sign-in";
+pub(crate) const SIGN_IN: Msg = msg("integrations-linear-sign-in");
 
 /// Stops a sign-in under way.
-pub(crate) const CANCEL_SIGN_IN: &str = "Cancel sign-in";
+pub(crate) const CANCEL_SIGN_IN: Msg = msg("integrations-linear-cancel-sign-in");
 
 /// An organization's line: who is signed in, and its state.
 pub(crate) fn signed_in_as(viewer: &str, state: &str) -> String {
-    format!("Signed in as {viewer} · {state}")
+    tr_with(
+        "integrations-linear-signed-in-as",
+        &[("viewer", viewer.into()), ("state", state.into())],
+    )
 }
 
 /// An account row's line: who signed in, its state, and why Reconnect is
 /// off when it is.
 pub(crate) fn account_line(viewer: &str, state: &str, blocked: Option<&str>) -> String {
     match blocked {
-        Some(why) => format!("{}. {why}", signed_in_as(viewer, state)),
+        Some(why) => tr_with(
+            "integrations-linear-account-line-blocked",
+            &[
+                ("viewer", viewer.into()),
+                ("state", state.into()),
+                ("why", why.into()),
+            ],
+        ),
         None => signed_in_as(viewer, state),
     }
 }
@@ -216,11 +264,15 @@ mod tests {
     #[test]
     fn a_reconnect_that_cant_run_says_why_on_its_row() {
         assert_eq!(
-            account_line("Alex Chen", RECONNECT_REQUIRED, Some(STORE_FIRST)),
+            account_line(
+                "Alex Chen",
+                RECONNECT_REQUIRED.get(),
+                Some(STORE_FIRST.get())
+            ),
             "Signed in as Alex Chen · Reconnect required. Choose a secret store above first."
         );
         assert_eq!(
-            account_line("Alex Chen", RECONNECT_REQUIRED, None),
+            account_line("Alex Chen", RECONNECT_REQUIRED.get(), None),
             "Signed in as Alex Chen · Reconnect required"
         );
     }

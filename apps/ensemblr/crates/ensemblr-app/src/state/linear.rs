@@ -17,7 +17,7 @@ use tokio::sync::mpsc::UnboundedSender;
 use super::app::AppState;
 use crate::model::View;
 use crate::model::linear::{
-    AssigneeFilter, LinearModel, LinearSaved, LinkedIssue, OpenIssue, Saving,
+    AssigneeFilter, LinearModel, LinearSaved, LinkedIssue, OpenIssue, Saving, StateKey,
 };
 use crate::strings::failures;
 use crate::strings::integrations;
@@ -93,8 +93,8 @@ impl AppState {
         cx.notify();
     }
 
-    /// Picks this surface's state filter: one state's name, or every state.
-    pub(crate) fn set_linear_state(&mut self, state: Option<String>, cx: &mut Context<'_, Self>) {
+    /// Picks this surface's state filter: one state, or every state.
+    pub(crate) fn set_linear_state(&mut self, state: Option<StateKey>, cx: &mut Context<'_, Self>) {
         self.linear.state = state;
         cx.notify();
     }
@@ -190,7 +190,7 @@ impl AppState {
                 url: url.clone(),
             }),
             Tracker::Other => Some(LinkedIssue::Web {
-                label: "Issue".to_owned(),
+                label: integrations::trackers::LINKED_ISSUE_LABEL.to_string(),
                 title: title.clone(),
                 url: url.clone(),
             }),

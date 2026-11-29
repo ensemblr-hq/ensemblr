@@ -72,7 +72,7 @@ pub(super) fn switcher(
         let pick = Rc::clone(pick);
         crate::ui::environments::picker::picker(
             "settings-environment",
-            words::SWITCH_TIP,
+            words::SWITCH_TIP.get(),
             choices.clone(),
             &shown,
             Anchor::TopRight,

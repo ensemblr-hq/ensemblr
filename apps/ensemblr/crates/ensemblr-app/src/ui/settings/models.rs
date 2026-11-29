@@ -17,6 +17,7 @@ use std::ops::Range;
 use ensemblr_core::catalogue::{Catalogue, ModelEntry};
 use ensemblr_core::config::spec::SettingId;
 use ensemblr_core::{HarnessId, ThinkingLevel};
+use ensemblr_ui::language::FollowsLanguage as _;
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::probe::Probe as _;
 use ensemblr_ui::settings_parts::choices::{Pick, picker};
@@ -207,7 +208,7 @@ impl ModelsPane {
         let start = String::new();
         let filter = cx.new(|cx| {
             InputState::new(window, cx)
-                .placeholder(words::FILTER)
+                .placeholder_following(window, cx, || words::FILTER)
                 .default_value(start)
         });
         let changes = cx.subscribe(&filter, |_, _, event: &InputEvent, cx| {
@@ -331,7 +332,7 @@ impl ModelsPane {
         let current = row.text().map(str::to_owned);
         let shown = current
             .as_deref()
-            .map_or(words::MODEL_DEFAULT, words::level_of);
+            .map_or(words::MODEL_DEFAULT.get(), words::level_of);
         let mut picks = vec![Pick {
             label: words::MODEL_DEFAULT.into(),
             detail: words::MODEL_DEFAULT_LINE.into(),
@@ -646,14 +647,14 @@ impl Render for ModelsPane {
             GroupId::NewSessions,
             SettingId::DefaultModel,
             SettingId::DefaultThinkingLevel,
-            words::HARNESS_DEFAULT,
+            words::HARNESS_DEFAULT.get(),
             cx,
         );
         let review = self.pair(
             GroupId::Review,
             SettingId::ReviewModel,
             SettingId::ReviewThinkingLevel,
-            words::SAME_AS_NEW,
+            words::SAME_AS_NEW.get(),
             cx,
         );
         // Probed, so a snapshot scrolls until the group shows.

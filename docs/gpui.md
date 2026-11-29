@@ -1314,6 +1314,21 @@ Previews are made on the background executor. The timeline scenes in
 `apps/concierge/crates/concierge-app/src/ui/snapshots/timeline.rs` draw once to ask for
 them, wait, and save a later frame.
 
+## The UI font on Linux
+
+- `.SystemUIFont` is not the desktop's font on Linux: gpui-pre-linux 0.3.12
+  hands the text system the fixed name "IBM Plex Sans" for it. The UI sets
+  the desktop's own family instead, which `theme::use_desktop_ui_font` reads
+  from Plasma's `kdeglobals`, GNOME's `font-name` or fontconfig's
+  `sans-serif`, and only when `text_system().all_font_names()` has it.
+- gpui-component's `Root` sets only `font_family`, so glyph fallback comes from
+  the window surface's text style: the Frame plugin sets
+  `font_fallbacks` to the bundled Inter (Latin, Cyrillic, Greek) whenever the
+  UI font isn't Inter. gpui-fast's cosmic-text system honours that chain;
+  gpui-pre's own Linux text system may not.
+- Snapshots and tests call `theme::init_with` only, so they always render in
+  Inter, never in the machine's font.
+
 ## macOS
 
 The app runs on macOS with the same views (ADR 0063). What GPUI does there

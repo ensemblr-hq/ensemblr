@@ -6,6 +6,7 @@ use gpui_component::Sizable as _;
 use gpui_component::tag::Tag;
 
 use crate::model::automations::DISABLED;
+use crate::words::msg;
 
 /// What the header's tag says about a saved Automation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -26,8 +27,10 @@ impl Standing {
 
     pub(super) fn tag(self) -> Tag {
         match self {
-            Self::Armed => Tag::success().outline().child("Listening"),
-            Self::NotArmed => Tag::secondary().child("Not listening"),
+            Self::Armed => Tag::success()
+                .outline()
+                .child(msg("automations-standing-listening")),
+            Self::NotArmed => Tag::secondary().child(msg("automations-standing-not-listening")),
             Self::Disabled => Tag::secondary().child(DISABLED),
         }
         .xsmall()

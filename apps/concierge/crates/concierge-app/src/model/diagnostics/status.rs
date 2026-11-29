@@ -13,6 +13,8 @@ use concierge_core::Harness;
 use super::{LayerShell, connection_text};
 use crate::hotkey::OFF_SWITCH;
 use crate::model::status::{Connection, Hotkey};
+use crate::words::{msg, tr, tr_with};
+use ensemblr_lang::Msg;
 
 /// The colour of a status's dot.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -28,7 +30,7 @@ pub(crate) enum Tone {
 }
 
 /// The lead-in to the command that signs a Harness in by hand.
-const SIGN_IN_OR_RUN: &str = "Sign in below, or run this in a terminal:";
+const SIGN_IN_OR_RUN: Msg = msg("diagnostics-sign-in-or-run");
 
 /// One status.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -68,11 +70,15 @@ impl Status {
 /// Whether the daemon answers.
 pub(crate) fn daemon(connection: &Connection) -> Status {
     match connection {
-        Connection::Ready => Status::new(Tone::Good, "Running", None),
+        Connection::Ready => Status::new(Tone::Good, tr("diagnostics-word-running"), None),
         Connection::Connecting | Connection::Reconnecting => {
-            Status::new(Tone::Muted, "Connecting", None)
+            Status::new(Tone::Muted, tr("diagnostics-word-connecting"), None)
         }
-        other => Status::new(Tone::Warning, "Not reachable", Some(connection_text(other))),
+        other => Status::new(
+            Tone::Warning,
+            tr("diagnostics-word-not-reachable"),
+            Some(connection_text(other)),
+        ),
     }
 }
 
@@ -83,7 +89,7 @@ pub(crate) fn outdated(check: &ClaudeCheck) -> Option<Status> {
         too_old(
             check.version.as_deref(),
             &check.oldest_supported,
-            "Update it with \"claude update\", or the way you installed it",
+            TooOld::Claude,
         )
     })
 }
@@ -95,24 +101,37 @@ pub(crate) fn harness_outdated(check: &HarnessCheck) -> Option<Status> {
         too_old(
             check.version.as_deref(),
             &check.oldest_supported,
-            "Update it the way you installed it",
+            TooOld::Harness,
         )
     })
 }
 
-fn too_old(version: Option<&str>, oldest_supported: &str, update: &str) -> Status {
+/// Which Harness a version too old belongs to, which decides how to update it.
+#[derive(Clone, Copy)]
+enum TooOld {
+    /// `claude`, which updates itself with a command.
+    Claude,
+    /// `codex` or `pi`.
+    Harness,
+}
+
+/// The status of a version older than `oldest_supported`, with how to update it.
+fn too_old(version: Option<&str>, oldest_supported: &str, which: TooOld) -> Status {
+    let id_args = &[("oldest", oldest_supported.into())];
+    let reason = match which {
+        TooOld::Claude => tr_with("diagnostics-too-old-claude", id_args),
+        TooOld::Harness => tr_with("diagnostics-too-old-harness", id_args),
+    };
     Status::new(
         Tone::Warning,
-        version.unwrap_or("Unknown"),
-        Some(format!(
-            "Older than {oldest_supported}, the oldest version Concierge supports. {update}"
-        )),
+        version.unwrap_or(tr("diagnostics-word-unknown")),
+        Some(reason),
     )
 }
 
 /// The version `codex` or `pi` reports, as a fact.
 pub(crate) fn harness_version(check: &HarnessCheck) -> String {
-    harness::version_text(check).unwrap_or_else(|| "Unknown".to_owned())
+    harness::version_text(check).unwrap_or_else(|| tr("diagnostics-word-unknown").to_owned())
 }
 
 /// A Codex or Pi this Machine doesn't have. One Harness is enough, so it is a
@@ -120,10 +139,10 @@ pub(crate) fn harness_version(check: &HarnessCheck) -> String {
 pub(crate) fn not_installed(harness: Harness) -> Status {
     Status::new(
         Tone::Muted,
-        "Not installed",
-        Some(format!(
-            "Concierge picks up {} once it's on your PATH",
-            harness.program()
+        tr("diagnostics-word-not-installed"),
+        Some(tr_with(
+            "diagnostics-not-installed-reason",
+            &[("program", harness.program().into())],
         )),
     )
 }
@@ -134,33 +153,37 @@ pub(crate) fn harness_signed_in(check: &HarnessCheck) -> Status {
     match &check.status {
         HarnessStatus::Ready => Status::new(
             Tone::Good,
-            "Yes",
-            (check.harness == Harness::Pi)
-                .then(|| "It offers models from your providers".to_owned()),
+            tr("diagnostics-word-yes"),
+            (check.harness == Harness::Pi).then(|| tr("diagnostics-pi-signed-in").to_owned()),
         ),
         HarnessStatus::LoggedOut => Status::new(
             Tone::Warning,
-            "No",
+            tr("diagnostics-word-no"),
             Some(match harness::sign_in_terminal(check.harness) {
-                Some(_) => SIGN_IN_OR_RUN.to_owned(),
+                Some(_) => SIGN_IN_OR_RUN.get().to_owned(),
                 None => harness::sign_in_step(check.harness).to_owned(),
             }),
         )
         .with_command_of(harness::sign_in_terminal(check.harness)),
         HarnessStatus::Missing => Status::new(
             Tone::Warning,
-            "Unknown",
-            Some(format!("{} isn't installed", check.harness.program())),
+            tr("diagnostics-word-unknown"),
+            Some(tr_with(
+                "diagnostics-program-missing",
+                &[("program", check.harness.program().into())],
+            )),
         ),
-        HarnessStatus::Unknown { message } => {
-            Status::new(Tone::Muted, "Unknown", Some(message.clone()))
-        }
+        HarnessStatus::Unknown { message } => Status::new(
+            Tone::Muted,
+            tr("diagnostics-word-unknown"),
+            Some(message.clone()),
+        ),
     }
 }
 
 /// The version `claude` reports, as a fact: "Unknown" when it said none.
 pub(crate) fn version(check: &ClaudeCheck) -> String {
-    version_text(check).unwrap_or_else(|| "Unknown".to_owned())
+    version_text(check).unwrap_or_else(|| tr("diagnostics-word-unknown").to_owned())
 }
 
 /// Whether `claude` is signed in, and how. The account's email isn't
@@ -169,24 +192,30 @@ pub(crate) fn signed_in(check: &ClaudeCheck) -> Status {
     match &check.status {
         ClaudeStatus::Ready => Status::new(
             Tone::Good,
-            "Yes",
-            check
-                .account
-                .as_ref()
-                .map(|account| format!("With {}", how_signed_in(account))),
+            tr("diagnostics-word-yes"),
+            check.account.as_ref().map(|account| {
+                tr_with(
+                    "diagnostics-signed-in-with",
+                    &[("how", how_signed_in(account).into())],
+                )
+            }),
         ),
-        ClaudeStatus::LoggedOut => {
-            Status::new(Tone::Warning, "No", Some(SIGN_IN_OR_RUN.to_owned()))
-                .with_command("claude auth login")
-        }
+        ClaudeStatus::LoggedOut => Status::new(
+            Tone::Warning,
+            tr("diagnostics-word-no"),
+            Some(SIGN_IN_OR_RUN.get().to_owned()),
+        )
+        .with_command("claude auth login"),
         ClaudeStatus::Missing => Status::new(
             Tone::Warning,
-            "Unknown",
-            Some("claude isn't installed".to_owned()),
+            tr("diagnostics-word-unknown"),
+            Some(tr("diagnostics-claude-missing").to_owned()),
         ),
-        ClaudeStatus::Unknown { message } => {
-            Status::new(Tone::Muted, "Unknown", Some(message.clone()))
-        }
+        ClaudeStatus::Unknown { message } => Status::new(
+            Tone::Muted,
+            tr("diagnostics-word-unknown"),
+            Some(message.clone()),
+        ),
     }
 }
 
@@ -195,15 +224,17 @@ pub(crate) fn sign_in(progress: &SignInProgress) -> Status {
     match progress {
         SignInProgress::Waiting { method, .. } => Status::new(
             Tone::Muted,
-            "Waiting",
-            Some(format!(
-                "Signing in to {} in the browser",
-                sign_in_target(*method)
+            tr("diagnostics-word-waiting"),
+            Some(tr_with(
+                "diagnostics-sign-in-waiting",
+                &[("target", sign_in_target(*method).into())],
             )),
         ),
-        SignInProgress::Failed { message, .. } => {
-            Status::new(Tone::Warning, "Failed", Some(message.clone()))
-        }
+        SignInProgress::Failed { message, .. } => Status::new(
+            Tone::Warning,
+            tr("diagnostics-word-failed"),
+            Some(message.clone()),
+        ),
     }
 }
 
@@ -213,31 +244,37 @@ pub(crate) fn support(support: &Support) -> Status {
         // What provides it, such as `bwrap 0.11.0`, stays as written.
         Support::Available { detail } => Status {
             reason: detail.clone(),
-            ..Status::new(Tone::Good, "Available", None)
+            ..Status::new(Tone::Good, tr("diagnostics-word-available"), None)
         },
-        Support::Unavailable { reason } => {
-            Status::new(Tone::Warning, "Unavailable", Some(reason.clone()))
-        }
+        Support::Unavailable { reason } => Status::new(
+            Tone::Warning,
+            tr("diagnostics-word-unavailable"),
+            Some(reason.clone()),
+        ),
     }
 }
 
 /// Whether a Grant works on this machine.
 pub(crate) fn grant(availability: &GrantAvailability) -> Status {
     match availability {
-        GrantAvailability::Available => Status::new(Tone::Good, "Available", None),
-        GrantAvailability::Unavailable { reason } => {
-            Status::new(Tone::Warning, "Unavailable", Some(reason.clone()))
+        GrantAvailability::Available => {
+            Status::new(Tone::Good, tr("diagnostics-word-available"), None)
         }
+        GrantAvailability::Unavailable { reason } => Status::new(
+            Tone::Warning,
+            tr("diagnostics-word-unavailable"),
+            Some(reason.clone()),
+        ),
     }
 }
 
 /// The `GlobalShortcuts` portal, as binding the global shortcuts found it.
 pub(crate) fn portal(hotkey: &Hotkey) -> Status {
     match hotkey {
-        Hotkey::Starting => Status::new(Tone::Muted, "Checking", None),
+        Hotkey::Starting => Status::new(Tone::Muted, tr("diagnostics-word-checking"), None),
         Hotkey::Bound {
             configurable: true, ..
-        } => Status::new(Tone::Good, "Available", None),
+        } => Status::new(Tone::Good, tr("diagnostics-word-available"), None),
         // On macOS the app registers the keys itself; nothing else changes
         // them.
         Hotkey::Bound {
@@ -245,45 +282,52 @@ pub(crate) fn portal(hotkey: &Hotkey) -> Status {
             ..
         } => Status::new(
             Tone::Good,
-            "Available",
-            (!cfg!(target_os = "macos"))
-                .then(|| "Its keys change in the desktop's settings".to_owned()),
+            tr("diagnostics-word-available"),
+            (!cfg!(target_os = "macos")).then(|| tr("diagnostics-portal-keys").to_owned()),
         ),
-        Hotkey::Unavailable { reason } => {
-            Status::new(Tone::Warning, "Unavailable", Some(reason.clone()))
-        }
+        Hotkey::Unavailable { reason } => Status::new(
+            Tone::Warning,
+            tr("diagnostics-word-unavailable"),
+            Some(reason.clone()),
+        ),
         Hotkey::Off => Status::new(
             Tone::Muted,
-            "Off",
-            Some(format!("Turned off by {OFF_SWITCH}")),
+            tr("diagnostics-word-off"),
+            Some(tr_with(
+                "diagnostics-hotkey-off",
+                &[("switch", OFF_SWITCH.into())],
+            )),
         ),
     }
 }
 
 /// Whether the compositor floats the Quick panel over the desktop.
 pub(crate) fn layer_shell(found: &LayerShell) -> Status {
-    const NORMAL_WINDOW: &str = "the Quick panel is a normal window";
     match found {
-        LayerShell::Checking => Status::new(Tone::Muted, "Checking", None),
-        LayerShell::Available => Status::new(Tone::Good, "Available", None),
+        LayerShell::Checking => Status::new(Tone::Muted, tr("diagnostics-word-checking"), None),
+        LayerShell::Available => Status::new(Tone::Good, tr("diagnostics-word-available"), None),
         LayerShell::Missing => Status::new(
             Tone::Warning,
-            "Unavailable",
-            Some(format!("This compositor has none, so {NORMAL_WINDOW}")),
+            tr("diagnostics-word-unavailable"),
+            Some(tr("diagnostics-layer-missing").to_owned()),
         ),
         LayerShell::NotWayland => Status::new(
             Tone::Muted,
-            "Unavailable",
-            Some(format!("X11 has none, so {NORMAL_WINDOW}")),
+            tr("diagnostics-word-unavailable"),
+            Some(tr("diagnostics-layer-x11").to_owned()),
         ),
-        LayerShell::Unknown(why) => Status::new(Tone::Muted, "Unknown", Some(why.clone())),
+        LayerShell::Unknown(why) => Status::new(
+            Tone::Muted,
+            tr("diagnostics-word-unknown"),
+            Some(why.clone()),
+        ),
     }
 }
 
 /// The display server GPUI runs on, as it names it: a fact, not a finding.
 pub(crate) fn display(name: &str) -> Status {
     if name.is_empty() {
-        return Status::new(Tone::Muted, "Unknown", None);
+        return Status::new(Tone::Muted, tr("diagnostics-word-unknown"), None);
     }
     Status::new(Tone::Muted, &capitalised(name), None)
 }

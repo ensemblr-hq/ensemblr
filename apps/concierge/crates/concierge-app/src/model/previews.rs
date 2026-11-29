@@ -7,6 +7,7 @@ use std::path::Path;
 use concierge_core::OutputChange;
 
 use crate::model::files::FileKind;
+use crate::words::tr;
 
 /// How many lines of a text file its card shows.
 pub(crate) const SNIPPET_LINES: usize = 6;
@@ -188,15 +189,15 @@ pub(crate) enum Found {
 /// size once it's known, as in "Created · PNG · 240 KB".
 pub(crate) fn file_line(path: &Path, change: Option<OutputChange>, found: Found) -> String {
     let change = change.map(|change| match change {
-        OutputChange::Created => "Created",
-        OutputChange::Changed => "Changed",
+        OutputChange::Created => tr("timeline-file-created"),
+        OutputChange::Changed => tr("timeline-file-changed"),
     });
     let kind = path
         .extension()
         .map(|extension| extension.to_string_lossy().to_uppercase());
     let found = match found {
         Found::Pending => None,
-        Found::Missing => Some("Missing".to_owned()),
+        Found::Missing => Some(tr("timeline-file-missing").to_owned()),
         Found::Size(bytes) => Some(size(bytes)),
     };
     change

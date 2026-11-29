@@ -2,122 +2,131 @@
 //! tooltips, the review bar, the Plan card, and the compute queue's
 //! panel.
 
+use crate::strings::{msg, tr, tr_with};
 use ensemblr_core::plan::PlanDecision;
+use ensemblr_lang::Msg;
 
 /// The Plan Mode toggle.
-pub(crate) const PLAN: &str = "Plan Mode";
+pub(crate) const PLAN: Msg = msg("agent-modes-plan");
 /// The AFK toggle.
-pub(crate) const AFK: &str = "AFK";
+pub(crate) const AFK: Msg = msg("agent-modes-afk");
 /// What Plan Mode does, in the toggle's tooltip (Ensemblr 0.2 ADR 0060:
 /// name the behaviour).
-pub(crate) const PLAN_DOES: &str = "Reads and plans. Nothing is written until you approve.";
+pub(crate) const PLAN_DOES: Msg = msg("agent-modes-plan-does");
 /// What AFK does.
-pub(crate) const AFK_DOES: &str = "Works without asking you. Opens a pull request, never merges.";
+pub(crate) const AFK_DOES: Msg = msg("agent-modes-afk-does");
 
 /// A mode toggle's tooltip: its name and state, then what it does.
 pub(crate) fn toggle_tip(name: &str, on: bool, does: &str) -> String {
-    let state = if on { "on" } else { "off" };
-    format!("{name}: {state}. {does}")
+    let args = [("name", name.into()), ("does", does.into())];
+    if on {
+        tr_with("agent-modes-toggle-tip-on", &args)
+    } else {
+        tr_with("agent-modes-toggle-tip-off", &args)
+    }
 }
 
 /// The review bar while a plan waits.
 pub(crate) fn plan_ready(title: &str) -> String {
     if title.trim().is_empty() {
-        "Plan ready for review".to_owned()
+        tr("agent-modes-plan-ready-untitled").to_owned()
     } else {
-        format!("Plan ready for review \u{b7} {title}")
+        tr_with("agent-modes-plan-ready-titled", &[("title", title.into())])
     }
 }
 /// Why the draft can't be sent while a plan waits, and what happens to it.
-pub(crate) const LOCKED: &str =
-    "Sending waits for your decision. What you write goes with Approve.";
+pub(crate) const LOCKED: Msg = msg("agent-modes-locked");
 /// The review bar while the user refines the plan.
-pub(crate) const REFINING: &str = "Refining the plan; send your changes";
+pub(crate) const REFINING: Msg = msg("agent-modes-refining");
 /// Opens the plan.
-pub(crate) const OPEN_PLAN: &str = "Open plan";
+pub(crate) const OPEN_PLAN: Msg = msg("agent-modes-open-plan");
 /// Open plan's tooltip.
-pub(crate) const OPEN_PLAN_DOES: &str = "Show the whole plan";
+pub(crate) const OPEN_PLAN_DOES: Msg = msg("agent-modes-open-plan-does");
 /// Approves the plan.
-pub(crate) const APPROVE: &str = "Approve";
+pub(crate) const APPROVE: Msg = msg("agent-modes-approve");
 /// Approve's tooltip.
-pub(crate) const APPROVE_DOES: &str = "Plan Mode goes off and the agent implements the plan";
+pub(crate) const APPROVE_DOES: Msg = msg("agent-modes-approve-does");
 /// Asks for changes.
-pub(crate) const REFINE: &str = "Refine";
+pub(crate) const REFINE: Msg = msg("agent-modes-refine");
 /// Refine's tooltip.
-pub(crate) const REFINE_DOES: &str = "Write what to change; the agent revises the whole plan";
+pub(crate) const REFINE_DOES: Msg = msg("agent-modes-refine-does");
 /// Hands the plan to a new chat.
-pub(crate) const HAND_OFF: &str = "Hand off";
+pub(crate) const HAND_OFF: Msg = msg("agent-modes-hand-off");
 /// Hand off's tooltip.
-pub(crate) const HAND_OFF_DOES: &str = "A new chat in this Workspace implements the plan";
+pub(crate) const HAND_OFF_DOES: Msg = msg("agent-modes-hand-off-does");
 /// Hand off on this chat's model.
-pub(crate) const SAME_MODEL: &str = "Same Model";
+pub(crate) const SAME_MODEL: Msg = msg("agent-modes-same-model");
 
 /// The Plan card's revision.
 pub(crate) fn revision(revision: u32) -> String {
-    format!("Revision {revision}")
+    tr_with("agent-modes-revision", &[("revision", revision.into())])
 }
 /// Under a cut plan.
-pub(crate) const SHOW_MORE: &str = "Show more";
+pub(crate) const SHOW_MORE: Msg = msg("agent-modes-show-more");
 /// Under an opened plan.
-pub(crate) const SHOW_LESS: &str = "Show less";
+pub(crate) const SHOW_LESS: Msg = msg("agent-modes-show-less");
 
 /// The timeline's line for a decision on the plan.
-pub(crate) const fn decided(decision: PlanDecision) -> &'static str {
+pub(crate) fn decided(decision: PlanDecision) -> &'static str {
     match decision {
-        PlanDecision::Approved => "You approved the plan",
-        PlanDecision::Refining => "You asked for changes to the plan",
-        PlanDecision::HandedOff { .. } => "You handed the plan to a new chat",
-        PlanDecision::Dismissed => "Plan Mode went off; the plan was set aside",
+        PlanDecision::Approved => tr("agent-modes-decided-approved"),
+        PlanDecision::Refining => tr("agent-modes-decided-refining"),
+        PlanDecision::HandedOff { .. } => tr("agent-modes-decided-handed-off"),
+        PlanDecision::Dismissed => tr("agent-modes-decided-dismissed"),
     }
 }
 
 /// The compute queue's panel.
-pub(crate) const QUEUE: &str = "Compute queue";
+pub(crate) const QUEUE: Msg = msg("agent-modes-queue");
 /// The panel's count badge, as the screen reader says it.
 pub(crate) fn jobs(count: usize) -> String {
-    match count {
-        1 => "1 job".to_owned(),
-        count => format!("{count} jobs"),
-    }
+    tr_with("agent-modes-jobs", &[("count", count.into())])
 }
 /// A job that waits for a slot.
 pub(crate) fn queued(position: u32) -> String {
-    format!("Queued #{position}")
+    tr_with("agent-modes-queued", &[("position", position.into())])
 }
 /// A job that runs, for `seconds`.
 pub(crate) fn running(seconds: i64) -> String {
     let seconds = seconds.max(0);
     let (hours, minutes, seconds) = (seconds / 3600, seconds / 60 % 60, seconds % 60);
-    if hours > 0 {
-        format!("Running {hours}:{minutes:02}:{seconds:02}")
+    let time = if hours > 0 {
+        format!("{hours}:{minutes:02}:{seconds:02}")
     } else {
-        format!("Running {minutes}:{seconds:02}")
-    }
+        format!("{minutes}:{seconds:02}")
+    };
+    tr_with("agent-modes-running", &[("time", time.into())])
 }
 /// Runs a queued job now, past the slots.
-pub(crate) const START_NOW: &str = "Start now";
+pub(crate) const START_NOW: Msg = msg("agent-modes-start-now");
 /// Cancels a job.
-pub(crate) const CANCEL: &str = "Cancel";
+pub(crate) const CANCEL: Msg = msg("agent-modes-cancel");
 /// Opens a job's log.
-pub(crate) const OPEN_LOG: &str = "Open log";
+pub(crate) const OPEN_LOG: Msg = msg("agent-modes-open-log");
 /// A job's Workspace, `place`, on the Machine `machine` whose queue it is
 /// in, while the app has several Environments.
 pub(crate) fn on_machine(place: &str, machine: &str) -> String {
     if place.is_empty() {
         machine.to_owned()
     } else {
-        format!("{place} · {machine}")
+        tr_with(
+            "agent-modes-on-machine",
+            &[("place", place.into()), ("machine", machine.into())],
+        )
     }
 }
 /// Show Compute Queue with nothing in it.
-pub(crate) const QUEUE_EMPTY: &str = "Nothing is in the Compute queue.";
+pub(crate) const QUEUE_EMPTY: Msg = msg("agent-modes-queue-empty");
 /// Where a file the app can't open yet is: `path` in the Workspace
 /// `place`.
 pub(crate) fn file_at(path: &str, place: &str) -> String {
     if place.is_empty() {
-        format!("It's {path} in its Workspace.")
+        tr_with("agent-modes-file-at-in-workspace", &[("path", path.into())])
     } else {
-        format!("It's {path} in {place}.")
+        tr_with(
+            "agent-modes-file-at-in-place",
+            &[("path", path.into()), ("place", place.into())],
+        )
     }
 }
 
@@ -145,9 +154,12 @@ mod toggle_tests {
     #[test]
     fn a_mode_toggles_tooltip_names_it_and_its_state() {
         assert_eq!(
-            super::toggle_tip(super::PLAN, true, super::PLAN_DOES),
+            super::toggle_tip(super::PLAN.get(), true, super::PLAN_DOES.get()),
             "Plan Mode: on. Reads and plans. Nothing is written until you approve."
         );
-        assert!(super::toggle_tip(super::AFK, false, super::AFK_DOES).starts_with("AFK: off."));
+        assert!(
+            super::toggle_tip(super::AFK.get(), false, super::AFK_DOES.get())
+                .starts_with("AFK: off.")
+        );
     }
 }

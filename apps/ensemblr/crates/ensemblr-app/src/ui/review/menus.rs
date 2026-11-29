@@ -32,9 +32,9 @@ type Pick = Rc<dyn Fn(ReviewCommand, &mut Window, &mut App)>;
 /// reads Keep Open.
 pub(crate) fn item_label(command: ReviewCommand, on: bool) -> &'static str {
     match (command, on) {
-        (ReviewCommand::ToggleViewed, true) => crate::strings::review::MARK_NOT_VIEWED,
-        (ReviewCommand::ResolveComment, true) => crate::strings::review::surface::REOPEN,
-        (ReviewCommand::KeepPreviewTabOpen, _) => crate::strings::review::KEEP_OPEN,
+        (ReviewCommand::ToggleViewed, true) => crate::strings::review::MARK_NOT_VIEWED.get(),
+        (ReviewCommand::ResolveComment, true) => crate::strings::review::surface::REOPEN.get(),
+        (ReviewCommand::KeepPreviewTabOpen, _) => crate::strings::review::KEEP_OPEN.get(),
         _ => label(CommandId::Review(command)),
     }
 }

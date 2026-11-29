@@ -83,7 +83,7 @@ pub(super) fn state(
         .map(|state| (state.id.clone(), state.name.clone()))
         .collect();
     let label = if choices.is_empty() {
-        words::NO_STATES.to_owned()
+        words::NO_STATES.to_string()
     } else {
         detail.state_name.clone()
     };
@@ -111,7 +111,7 @@ pub(super) fn assignee(
 ) -> impl IntoElement {
     let users = metadata.map_or(&[][..], |metadata| metadata.users.as_slice());
     let choices: Vec<Choice<Assignee>> =
-        std::iter::once((Assignee::Nobody, words::UNASSIGNED.to_owned()))
+        std::iter::once((Assignee::Nobody, words::UNASSIGNED.to_string()))
             .chain(users.iter().map(|user| {
                 (
                     Assignee::User {
@@ -126,7 +126,7 @@ pub(super) fn assignee(
         id: person.id.clone(),
     });
     let label = person.map_or_else(
-        || words::UNASSIGNED.to_owned(),
+        || words::UNASSIGNED.to_string(),
         |person| person.name.clone(),
     );
     let app = app.clone();

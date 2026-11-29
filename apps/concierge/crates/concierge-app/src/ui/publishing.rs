@@ -7,6 +7,7 @@ use concierge_client::PublishedCopy;
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::parts::PrimaryAction as _;
 use ensemblr_ui::parts::SmallText as _;
+use ensemblr_ui::probe::Probe as _;
 use ensemblr_ui::tooltip::{Tip, Tipped as _};
 use gpui::assets::IconName as Lucide;
 use gpui::prelude::FluentBuilder as _;
@@ -27,6 +28,7 @@ use crate::model::selection::SettingsSection;
 use crate::state::task::TaskModel;
 use crate::ui::main_window::confirm::{Question, confirm};
 use crate::ui::parts::now_ms;
+use crate::words::{tr, tr_with};
 
 /// How wide the panel is.
 const PANEL_WIDTH: f32 = 360.;
@@ -57,7 +59,10 @@ pub(crate) fn publish_button(
         // it, the header's one other named icon after Outputs.
         .trigger(
             glyph
-                .label(count.map_or_else(|| "Publish".to_owned(), |count| format!("Published {count}")))
+                .label(count.map_or_else(
+                    || tr("sharing-publish").to_owned(),
+                    |count| tr_with("sharing-published-count", &[("count", count.into())]),
+                ))
                 .tip(TOOLTIP),
         )
         .content(move |_, _, cx| panel(&model, cx));
@@ -84,7 +89,7 @@ fn panel(model: &Entity<TaskModel>, cx: &App) -> gpui::Div {
                 .text_body()
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(theme.foreground)
-                .child("Published copies"),
+                .child(tr("sharing-published-copies")),
         )
         .child(
             div()
@@ -107,7 +112,7 @@ fn panel(model: &Entity<TaskModel>, cx: &App) -> gpui::Div {
             Button::new("publish-sign-in-open")
                 .dense()
                 .outline()
-                .label("Open Account settings")
+                .label(tr("sharing-open-account-settings"))
                 .on_click(move |_, _, cx| {
                     app.update(cx, |app, cx| {
                         app.show_settings_section(SettingsSection::Account, cx);
@@ -162,7 +167,8 @@ fn copy_list(
         .into_any_element()
 }
 
-/// One copy: when it was published, its address, and its buttons.
+/// One copy: when it was published, its address, and its buttons, which
+/// wrap when their words outrun the card.
 fn copy_row(
     model: &Entity<TaskModel>,
     index: usize,
@@ -201,6 +207,7 @@ fn copy_row(
         })
         .child(
             h_flex()
+                .flex_wrap()
                 .gap_1()
                 .when(web, |row| {
                     row.child(
@@ -208,7 +215,7 @@ fn copy_row(
                             .dense()
                             .ghost()
                             .icon(Lucide::Copy)
-                            .label("Copy address")
+                            .label(tr("sharing-copy-address"))
                             .on_click(move |_, _, cx| {
                                 cx.write_to_clipboard(ClipboardItem::new_string(copy_url.clone()));
                             }),
@@ -218,16 +225,17 @@ fn copy_row(
                             .dense()
                             .ghost()
                             .icon(Lucide::ExternalLink)
-                            .label("Open")
+                            .label(tr("sharing-open"))
                             .on_click(move |_, _, cx| cx.open_url(&open_url)),
                     )
                 })
                 .child(div().flex_1())
                 .child(
                     Button::new(("published-copy-unpublish", index))
+                        .probe(format!("published-copy-unpublish-{index}"))
                         .dense()
                         .ghost()
-                        .label("Unpublish")
+                        .label(tr("sharing-unpublish"))
                         .disabled(busy)
                         .on_click(move |_, window, cx| {
                             let (model, id) = (model.clone(), id.clone());
@@ -235,7 +243,7 @@ fn copy_row(
                                 Question {
                                     title: UNPUBLISH_TITLE.into(),
                                     description: UNPUBLISH_NOTE.into(),
-                                    ok: "Unpublish".into(),
+                                    ok: tr("sharing-unpublish").into(),
                                     variant: ButtonVariant::Danger,
                                 },
                                 move |cx| {

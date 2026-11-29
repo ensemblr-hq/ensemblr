@@ -240,6 +240,19 @@ impl Opened {
         self.press(x, y, MouseButton::Left);
     }
 
+    /// A left click on the middle of the control probed as `name`, which
+    /// moves with its language's words where a fixed point would miss it.
+    pub(super) fn click_probed(&mut self, name: &str) {
+        let (x, y) = centre_of(name);
+        self.click(x, y);
+    }
+
+    /// [`Self::click_for_dialog`] on the control probed as `name`.
+    pub(super) fn click_probed_for_dialog(&mut self, name: &str) {
+        let (x, y) = centre_of(name);
+        self.click_for_dialog(x, y);
+    }
+
     /// A right click at `(x, y)`.
     pub(super) fn right_click(&mut self, x: f32, y: f32) {
         self.press(x, y, MouseButton::Right);
@@ -273,4 +286,45 @@ fn missed(frame: &RgbaImage) -> PathBuf {
     let path = super::directory().join(format!("{}-missed.png", super::scene()));
     frame.save(&path).unwrap();
     path
+}
+
+/// The name of the topmost element on screen whose probe starts with
+/// `prefix`, for controls probed by an id the scene doesn't know.
+///
+/// # Panics
+///
+/// When nothing on screen is probed so, naming the scene.
+pub(super) fn topmost_probed(prefix: &str) -> gpui::SharedString {
+    ensemblr_ui::probe::names()
+        .into_iter()
+        .filter(|name| name.starts_with(prefix))
+        .filter_map(|name| {
+            ensemblr_ui::probe::bounds(&name).map(|bounds| (f32::from(bounds.origin.y), name))
+        })
+        .min_by(|(a, _), (b, _)| a.total_cmp(b))
+        .map_or_else(
+            || {
+                panic!(
+                    "{}: nothing on screen is probed as {prefix:?}…",
+                    super::scene()
+                )
+            },
+            |(_, name)| name,
+        )
+}
+
+/// The middle of the element probed as `name`, in the window's pixels.
+///
+/// # Panics
+///
+/// When nothing on screen is probed so, naming the scene.
+fn centre_of(name: &str) -> (f32, f32) {
+    let bounds = ensemblr_ui::probe::bounds(name).unwrap_or_else(|| {
+        panic!(
+            "{}: nothing on screen is probed as {name:?}",
+            super::scene()
+        )
+    });
+    let centre = bounds.center();
+    (f32::from(centre.x), f32::from(centre.y))
 }

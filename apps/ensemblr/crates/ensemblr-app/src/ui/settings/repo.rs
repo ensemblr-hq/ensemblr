@@ -75,7 +75,7 @@ fn view(pane: Pane, state: Entity<RepoSettings>, window: &mut Window, cx: &mut A
 /// Project picked, still reading, or the read refused.
 fn loaded<'a>(state: &'a RepoSettings, cx: &App) -> Result<&'a RepoSettingsView, AnyElement> {
     if state.project().is_none() {
-        return Err(empty(words::NO_PROJECT, cx));
+        return Err(empty(words::NO_PROJECT.get(), cx));
     }
     // A view of another Workspace, kept from before the pick, is not this one's.
     let view = state.view().filter(|view| {
@@ -86,7 +86,7 @@ fn loaded<'a>(state: &'a RepoSettings, cx: &App) -> Result<&'a RepoSettingsView,
     match (view, state.failure()) {
         (Some(view), _) => Ok(view),
         (None, Some(failure)) => Err(refused(failure, cx)),
-        (None, None) => Err(empty(words::LOADING, cx)),
+        (None, None) => Err(empty(words::LOADING.get(), cx)),
     }
 }
 
@@ -139,7 +139,7 @@ fn refused(text: &str, cx: &App) -> AnyElement {
 fn source(view: &RepoSettingsView, branch: Option<&str>, cx: &App) -> AnyElement {
     // With no file, its own line says where the values come from instead.
     let line = match view.file {
-        RepoFile::Missing => note_with_code(words::NO_FILE, cx),
+        RepoFile::Missing => note_with_code(words::NO_FILE.get(), cx),
         _ => note_with_code(&words::reading(branch), cx),
     };
     let file = match view.file {

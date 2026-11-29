@@ -11,6 +11,7 @@ use std::time::Duration;
 
 use ensemblr_client::{FileMatch, FileMatches, IndexState, SEARCH_MAX, SlashCommandInfo};
 use ensemblr_core::HarnessId;
+use ensemblr_lang::Msg;
 use gpui::{Context, SharedString};
 
 use super::{ComposerEvent, ComposerState};
@@ -46,7 +47,7 @@ pub(crate) enum PopupItem {
     /// A Tracker issue or a pull request.
     Reference(Reference),
     /// A sentence in place of rows, which nothing picks.
-    Note(&'static str),
+    Note(Msg),
 }
 
 impl Popup {

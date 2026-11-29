@@ -25,16 +25,15 @@ pub(super) fn body(onboarding: &Onboarding, cx: &App) -> AnyElement {
                 .iter()
                 .any(|account| account.state == LinearAccountState::Connected)
         });
-    let failure = linear
-        .failure
-        .clone()
-        .or_else(|| (!linear.has_secret_store()).then(|| words::LINEAR_STORE_FIRST.to_owned()));
+    let failure = linear.failure.clone().or_else(|| {
+        (!linear.has_secret_store()).then(|| words::LINEAR_STORE_FIRST.get().to_owned())
+    });
     let enabled = linear.has_client_id()
         && linear.has_secret_store()
         && !linear.sign_in_starting
         && linear.sign_in.is_none();
     let control = if connected {
-        pill(words::CONNECTED, Tone::Good, cx)
+        pill(words::CONNECTED.get(), Tone::Good, cx)
     } else {
         Button::new("onboarding-connect-linear")
             .primary_action(enabled, cx)
@@ -54,8 +53,13 @@ pub(super) fn body(onboarding: &Onboarding, cx: &App) -> AnyElement {
         failure.map_or_else(
             || {
                 let state = check(report, CheckId::Linear)
-                    .map_or(words::NOT_CONNECTED, |check| words::state(&check.state));
-                SharedString::from(format!("{state}. {}", words::LINEAR_LATER))
+                    .map_or(words::NOT_CONNECTED.get(), |check| {
+                        words::state(&check.state)
+                    });
+                SharedString::from(ensemblr_lang::join_sentences(&[
+                    &format!("{state}."),
+                    words::LINEAR_LATER.get(),
+                ]))
             },
             SharedString::from,
         )

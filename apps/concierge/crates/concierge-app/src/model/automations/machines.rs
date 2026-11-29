@@ -6,16 +6,11 @@ use concierge_client::{AccountMachine, RunMachinesSpec, list_names};
 use concierge_core::MachineId;
 
 use super::AutomationDraft;
+use crate::words::{tr, tr_with};
 
 /// How much of its id names a Machine that isn't signed in to the Account
 /// any more, as the daemon names one it never heard named.
 const SHORT_ID: usize = 8;
-
-/// The line under this Machine's name.
-const THIS_MACHINE: &str = "This Machine.";
-
-/// The line under a Machine that was picked but isn't signed in any more.
-const SIGNED_OUT: &str = "No longer signed in to the Account.";
 
 /// One Machine the form can switch on or off.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -79,13 +74,12 @@ impl AutomationDraft {
 /// off, the Machines are picked below it.
 pub(crate) fn every_note(every: bool, account: &[AccountMachine]) -> String {
     if !every {
-        return "Or only on the Machines switched on below. Each fires the Trigger on its own."
-            .to_owned();
+        return tr("automations-every-note-off").to_owned();
     }
     let names: Vec<String> = account.iter().map(|machine| machine.name.clone()).collect();
-    format!(
-        "Runs on {}, and on any Machine that signs in later. Each fires the Trigger on its own.",
-        list_names(&names)
+    tr_with(
+        "automations-every-note-on",
+        &[("machines", list_names(&names).into())],
     )
 }
 
@@ -106,7 +100,7 @@ pub(crate) fn machine_rows(draft: &AutomationDraft, account: &[AccountMachine]) 
     let signed_in = account.iter().map(|machine| MachineRow {
         id: machine.id,
         name: machine.name.clone(),
-        note: machine.this.then_some(THIS_MACHINE),
+        note: machine.this.then(|| tr("automations-machine-this")),
         on: every || picked.contains(&machine.id),
     });
     let gone = picked
@@ -115,7 +109,7 @@ pub(crate) fn machine_rows(draft: &AutomationDraft, account: &[AccountMachine]) 
         .map(|id| MachineRow {
             id: *id,
             name: id.to_string().chars().take(SHORT_ID).collect(),
-            note: Some(SIGNED_OUT),
+            note: Some(tr("automations-machine-signed-out")),
             on: true,
         });
     signed_in.chain(gone).collect()

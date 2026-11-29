@@ -20,6 +20,7 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use concierge_client::{ConnectorScope, PermissionPrompt, TaskStatus};
+use ensemblr_ui::language::FollowsLanguage as _;
 use ensemblr_ui::parts::SmallText as _;
 use ensemblr_ui::timeline::ReadPictures;
 use gpui::prelude::FluentBuilder as _;
@@ -51,6 +52,7 @@ use crate::ui::main_window::SIDEBAR_WIDTH;
 use crate::ui::outputs::{Outputs, outputs_fit};
 use crate::ui::parts::{brand, no_text_selection};
 use crate::ui::question::{Placement, QuestionCard};
+use crate::words::{tr, tr_with};
 
 mod column;
 mod context_line;
@@ -116,6 +118,8 @@ struct LaidOut {
     live: bool,
     /// Whether the history ends with the row that says Claude is at work.
     working: bool,
+    /// The language's epoch, which moves every row's words and height.
+    language: u64,
 }
 
 /// The Outputs panel in a window too narrow for it.
@@ -228,6 +232,48 @@ struct OpenLines {
     all: HashSet<usize>,
 }
 
+/// The subscriptions behind the Collaborators panel's invite field: a new
+/// address clears the last refusal, Enter invites, an invitation that went
+/// through empties the field, and the field and the Invite button follow
+/// each other.
+///
+/// # Arguments
+/// * `model` - The Task's model, which invites and keeps the refusal.
+/// * `invite` - The address field.
+/// * `window` - The window the view opens in.
+/// * `cx` - The view's context.
+///
+/// # Returns
+/// The subscriptions, to keep alive as long as the view.
+fn invite_subscriptions(
+    model: &Entity<TaskModel>,
+    invite: &Entity<InputState>,
+    window: &mut Window,
+    cx: &mut Context<'_, TaskView>,
+) -> Vec<Subscription> {
+    vec![
+        // A new address makes the last refusal stale, and Enter invites.
+        cx.subscribe_in(invite, window, {
+            let model = model.clone();
+            move |_, field, event: &InputEvent, _, cx| match event {
+                InputEvent::Change => model.update(cx, TaskModel::clear_sharing_error),
+                InputEvent::PressEnter { .. } => {
+                    let email = field.read(cx).value().to_string();
+                    model.update(cx, |model, cx| model.invite(&email, cx));
+                }
+                InputEvent::Focus | InputEvent::Blur => {}
+            }
+        }),
+        // An invitation that went through leaves the field empty.
+        cx.subscribe_in(model, window, |this, _, _: &Invited, window, cx| {
+            this.invite
+                .update(cx, |field, cx| field.set_value("", window, cx));
+        }),
+        // The field and the Invite button follow each other.
+        cx.observe(invite, |_, _, cx| cx.notify()),
+    ]
+}
+
 impl TaskView {
     pub(crate) fn new(
         model: Entity<TaskModel>,
@@ -252,27 +298,14 @@ impl TaskView {
         let connector_list = cx.new(|cx| ConnectorList::new(connectors.clone(), Place::Task, cx));
         let connector_others =
             cx.new(|cx| ConnectorList::others(connectors.clone(), Place::Task, cx));
-        let invite = cx.new(|cx| InputState::new(window, cx).placeholder(INVITE_PLACEHOLDER));
-        let subscriptions = vec![
-            // A new address makes the last refusal stale, and Enter invites.
-            cx.subscribe_in(&invite, window, {
-                let model = model.clone();
-                move |_, field, event: &InputEvent, _, cx| match event {
-                    InputEvent::Change => model.update(cx, TaskModel::clear_sharing_error),
-                    InputEvent::PressEnter { .. } => {
-                        let email = field.read(cx).value().to_string();
-                        model.update(cx, |model, cx| model.invite(&email, cx));
-                    }
-                    InputEvent::Focus | InputEvent::Blur => {}
-                }
+        let invite = cx.new(|cx| {
+            InputState::new(window, cx).placeholder_following(window, cx, || INVITE_PLACEHOLDER)
+        });
+        let mut subscriptions = invite_subscriptions(&model, &invite, window, cx);
+        subscriptions.extend([
+            ensemblr_ui::language::observe_in(window, cx, |this, _, cx| {
+                this.redraw_for_language(cx);
             }),
-            // An invitation that went through leaves the field empty.
-            cx.subscribe_in(&model, window, |this, _, _: &Invited, window, cx| {
-                this.invite
-                    .update(cx, |field, cx| field.set_value("", window, cx));
-            }),
-            // The field and the Invite button follow each other.
-            cx.observe(&invite, |_, _, cx| cx.notify()),
             cx.observe(&connectors, |_, _, cx| cx.notify()),
             // A Computer use session starting or ending greys out or brings
             // back what widens this Task.
@@ -292,7 +325,7 @@ impl TaskView {
                 cx.notify();
             }),
             follow_presence(&presence, cx),
-        ];
+        ]);
         let mut view = Self {
             rebuilds: model.read(cx).rebuilds(),
             model,
@@ -355,6 +388,7 @@ impl TaskView {
             shared: model.sharing().is_shared(),
             live: model.is_on_a_turn(),
             working: model.is_working(),
+            language: ensemblr_ui::language::epoch(cx),
         };
         let before = self.laid_out.replace(laid_out);
         if before == Some(laid_out) {
@@ -363,7 +397,9 @@ impl TaskView {
         }
         // The sender labels come and go with the sharing, which changes
         // every message's height without changing its row.
-        let relabelled = before.is_some_and(|before| before.shared != laid_out.shared);
+        let relabelled = before.is_some_and(|before| {
+            before.shared != laid_out.shared || before.language != laid_out.language
+        });
         let rebuilt = model.rebuilds() != self.rebuilds;
         self.rebuilds = model.rebuilds();
         // A history read again can lose notices only live updates bring, so
@@ -407,10 +443,15 @@ impl TaskView {
         let before = mem::replace(&mut self.shown, shown);
         let shown = &self.shown;
         self.rows.update(cx, |rows, cx| {
-            if rebuilt || relabelled || rows.item_count() != before.len() {
+            if rebuilt || rows.item_count() != before.len() {
                 rows.reset(shown.len(), cx);
-            } else if let Some((replaced, count)) = changed(&before, shown) {
+                return;
+            }
+            if let Some((replaced, count)) = changed(&before, shown) {
                 rows.splice(replaced, count, cx);
+            }
+            if relabelled {
+                rows.remeasure(cx);
             }
         });
         self.remeasure_answer(cx);
@@ -443,6 +484,14 @@ impl TaskView {
     /// image read shows changes its row's height.
     fn redraw_history(&mut self, cx: &mut Context<'_, Self>) {
         self.lay_out_again(cx);
+        cx.notify();
+    }
+
+    /// Lays the rows out and draws them after a language change. It keeps
+    /// the previous layout key, so the changed language epoch is what makes
+    /// every row's height be measured again, in place.
+    fn redraw_for_language(&mut self, cx: &mut Context<'_, Self>) {
+        self.lay_out(cx);
         cx.notify();
     }
 
@@ -601,10 +650,12 @@ impl TaskView {
         let model = self.model.read(cx);
         // Why the agent stopped, then whatever request of the user's failed.
         let stopped = match model.info().map(|info| &info.status) {
-            Some(TaskStatus::Failed { message }) => Some(format!(
-                "{} stopped: {}. Your next message starts it again.",
-                model.harness().agent(),
-                message.trim_end_matches('.')
+            Some(TaskStatus::Failed { message }) => Some(tr_with(
+                "timeline-agent-stopped",
+                &[
+                    ("agent", model.harness().agent().into()),
+                    ("reason", message.trim_end_matches('.').into()),
+                ],
             )),
             _ => None,
         };
@@ -683,7 +734,7 @@ impl TaskView {
         let model = self.model.read(cx);
         let sharing = model.sharing();
         let (id, text, color) = if sharing.removed {
-            let owner = sharing.owner.as_deref().unwrap_or("The owner");
+            let owner = sharing.owner.as_deref().unwrap_or(tr("timeline-the-owner"));
             ("task-removed", removed_line(owner), cx.theme().danger)
         } else if model.harness_missing() {
             (
@@ -749,7 +800,11 @@ impl Render for TaskView {
                     .h_full()
                     .child(self.header(info.as_ref(), toggle, dialog_up, cx))
                     .child(div().flex_1().min_h_0().child(if !attached {
-                        centered(ensemblr_ui::status_mark::spinner(16., cx.theme().muted_foreground).into_any_element()).into_any_element()
+                        centered(
+                            ensemblr_ui::status_mark::spinner(16., cx.theme().muted_foreground)
+                                .into_any_element(),
+                        )
+                        .into_any_element()
                     } else if empty {
                         centered(
                             v_flex()
@@ -763,8 +818,9 @@ impl Render for TaskView {
                                         .text_body()
                                         .text_center()
                                         .text_color(cx.theme().muted_foreground)
-                                        .child(format!(
-                                            "Say what you need. {agent} starts with your first message."
+                                        .child(tr_with(
+                                            "timeline-say-what-you-need",
+                                            &[("agent", agent.into())],
                                         )),
                                 )
                                 .into_any_element(),

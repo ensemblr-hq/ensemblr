@@ -223,7 +223,7 @@ fn heading(
             .when(crate::model::review::checks::unresolved(view) > 0, |row| {
                 row.child(subtle(
                     "comments-all",
-                    words::ADD_ALL,
+                    words::ADD_ALL.get(),
                     ReviewCommand::AddAllCommentsToChat,
                 ))
             })
@@ -232,7 +232,7 @@ fn heading(
             .child(div().flex_1())
             .child(subtle(
                 "conflicts-resolve",
-                words::RESOLVE,
+                words::RESOLVE.get(),
                 ReviewCommand::ResolveConflicts,
             ))
             .into_any_element(),

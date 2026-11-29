@@ -6,19 +6,20 @@
 use concierge_client::{EnsemblrProjectInfo, EnsemblrState};
 use concierge_core::ConnectorSetting;
 
+use crate::words::{msg, tr_with};
+use ensemblr_lang::Msg;
+
 use super::links::{LinkRow, NO_LINKS};
 use super::state_status;
 
 /// What the menu says under its title.
-pub(crate) const ABOUT: &str = "Claude in this Task can start and steer Ensemblr's agents in \
-     the Ensemblr Projects you link here, and in no others.";
+pub(crate) const ABOUT: Msg = msg("connectors-bridge-about");
 
 /// What the menu's setting is labelled.
-pub(crate) const SETTING_LABEL: &str = "For this Task";
+pub(crate) const SETTING_LABEL: Msg = msg("connectors-bridge-setting-label");
 
 /// What the menu says while the Task links Projects and the Bridge is Off.
-pub(crate) const OFF_WITH_LINKS: &str =
-    "The Ensemblr Bridge is Off for this Task, so Claude can't reach these yet.";
+pub(crate) const OFF_WITH_LINKS: Msg = msg("connectors-bridge-off-with-links");
 
 /// The most Projects a tooltip names before it counts the rest.
 const NAMED: usize = 3;
@@ -60,34 +61,39 @@ pub(crate) fn look(
         let first = shortened(&first.name);
         let counted = match linked.len() {
             1 => first,
-            count => format!("{first} +{}", count - 1),
+            count => tr_with(
+                "connectors-bridge-label-more",
+                &[("first", first.into()), ("count", (count - 1).into())],
+            ),
         };
-        // In words too, so Off doesn't rest on the e's colour alone.
         if off {
-            format!("{counted} · Off")
+            tr_with("connectors-bridge-label-off", &[("label", counted.into())])
         } else {
             counted
         }
     });
     let running = *state == EnsemblrState::Running;
     let tip = match (names, on) {
-        (None, _) => format!("Ensemblr Bridge. {NO_LINKS}"),
-        (Some(names), None) => {
-            format!("The Ensemblr Bridge is Off for this Task. Turn it on to reach {names}.")
-        }
+        (None, _) => tr_with(
+            "connectors-bridge-tip-no-links",
+            &[("no_links", NO_LINKS.get().into())],
+        ),
+        (Some(names), None) => tr_with("connectors-bridge-tip-off", &[("names", names.into())]),
         (Some(names), Some(_)) if !running => {
             let word = state_status(state).word;
-            format!(
-                "{}. This Task reaches {names} once it runs.",
-                word.trim_end_matches('.')
+            tr_with(
+                "connectors-bridge-tip-not-running",
+                &[
+                    ("word", word.trim_end_matches('.').into()),
+                    ("names", names.into()),
+                ],
             )
         }
-        (Some(names), Some(ConnectorSetting::AskFirst)) => {
-            format!("Claude in this Task can work in {names} through Ensemblr, asking you first.")
-        }
-        (Some(names), Some(_)) => {
-            format!("Claude in this Task can work in {names} through Ensemblr.")
-        }
+        (Some(names), Some(ConnectorSetting::AskFirst)) => tr_with(
+            "connectors-bridge-tip-ask-first",
+            &[("names", names.into())],
+        ),
+        (Some(names), Some(_)) => tr_with("connectors-bridge-tip-on", &[("names", names.into())]),
     };
     Look {
         lit: on.is_some() && running && !linked.is_empty(),
@@ -111,12 +117,19 @@ fn named(linked: &[EnsemblrProjectInfo]) -> Option<String> {
     match names.as_slice() {
         [] => None,
         [one] => Some((*one).to_owned()),
-        [first @ .., last] if names.len() <= NAMED => {
-            Some(format!("{} and {last}", first.join(", ")))
-        }
+        [first @ .., last] if names.len() <= NAMED => Some(tr_with(
+            "connectors-bridge-names-few",
+            &[("first", first.join(", ").into()), ("last", (*last).into())],
+        )),
         _ => {
             let shown = names.get(..NAMED - 1).unwrap_or_default().join(", ");
-            Some(format!("{shown} and {} more", names.len() - (NAMED - 1)))
+            Some(tr_with(
+                "connectors-bridge-names-more",
+                &[
+                    ("shown", shown.into()),
+                    ("count", (names.len() - (NAMED - 1)).into()),
+                ],
+            ))
         }
     }
 }
@@ -129,8 +142,8 @@ pub(crate) fn reach_line(
     effective: Option<ConnectorSetting>,
 ) -> Option<&'static str> {
     match (linked, effective) {
-        (0, Some(setting)) if setting != ConnectorSetting::Off => Some(NO_LINKS),
-        (1.., Some(ConnectorSetting::Off)) => Some(OFF_WITH_LINKS),
+        (0, Some(setting)) if setting != ConnectorSetting::Off => Some(NO_LINKS.get()),
+        (1.., Some(ConnectorSetting::Off)) => Some(OFF_WITH_LINKS.get()),
         _ => None,
     }
 }

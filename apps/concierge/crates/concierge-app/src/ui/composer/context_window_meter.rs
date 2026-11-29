@@ -21,6 +21,7 @@ use gpui_component::{ActiveTheme as _, h_flex, v_flex};
 use crate::model::context_window::{
     fraction, is_mostly_full, nearly_full, percent, share, summary, tokens,
 };
+use crate::words::{tr, tr_with};
 
 /// How wide the panel is.
 const PANEL_WIDTH: f32 = 248.;
@@ -64,7 +65,7 @@ pub(crate) fn panel(usage: ContextWindowUsage, harness: Harness, cx: &App) -> Di
                         .text_body()
                         .font_weight(FontWeight::MEDIUM)
                         .text_color(cx.theme().foreground)
-                        .child("Context window"),
+                        .child(tr("composer-context-title")),
                 )
                 .child(
                     div()
@@ -79,12 +80,10 @@ pub(crate) fn panel(usage: ContextWindowUsage, harness: Harness, cx: &App) -> Di
                 .value(fraction(usage) * 100.)
                 .color(meter_color(usage, cx)),
         )
-        .child(
-            div()
-                .text_small()
-                .text_color(muted)
-                .child(format!("{}% used", percent(usage))),
-        )
+        .child(div().text_small().text_color(muted).child(tr_with(
+            "composer-context-used",
+            &[("percent", percent(usage).into())],
+        )))
         .when(is_mostly_full(usage), |panel| {
             panel.child(
                 div()

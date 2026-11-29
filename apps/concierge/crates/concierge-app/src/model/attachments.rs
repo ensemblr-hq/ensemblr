@@ -6,12 +6,15 @@
 
 use std::path::PathBuf;
 
+use ensemblr_lang::Msg;
+
+use crate::words::{msg, tr_with};
+
 /// The most Attachments one message takes; the daemon refuses more.
 pub(crate) const MAX_ATTACHMENTS: usize = 20;
 
 /// What the user hears when they drop a directory on the composer.
-pub(crate) const NO_FOLDERS: &str = "A Folder can't go with a message. Attach it to the Task \
-     with the Folder button at the top instead.";
+pub(crate) const NO_FOLDERS: Msg = msg("composer-attachments-no-folders");
 
 /// The files waiting to go with the next message.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -39,10 +42,11 @@ impl Attachments {
         self.problem = None;
         for (is_dir, path) in paths {
             if is_dir {
-                self.problem = Some(NO_FOLDERS.to_owned());
+                self.problem = Some(NO_FOLDERS.get().to_owned());
             } else if self.files.len() >= MAX_ATTACHMENTS {
-                self.problem = Some(format!(
-                    "A message takes at most {MAX_ATTACHMENTS} Attachments."
+                self.problem = Some(tr_with(
+                    "composer-attachments-too-many",
+                    &[("max", MAX_ATTACHMENTS.into())],
                 ));
                 break;
             } else if !self.files.contains(&path) {
@@ -135,7 +139,7 @@ mod tests {
         ]);
 
         assert_eq!(attachments.files(), [PathBuf::from("/home/me/report.pdf")]);
-        assert_eq!(attachments.problem(), Some(NO_FOLDERS));
+        assert_eq!(attachments.problem(), Some(NO_FOLDERS.get()));
     }
 
     #[test]

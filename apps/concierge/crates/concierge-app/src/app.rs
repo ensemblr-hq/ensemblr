@@ -220,6 +220,8 @@ fn start(io: &Io, startup: Startup, commands: Option<UnboundedReceiver<Received>
     #[cfg(target_os = "macos")]
     crate::login_item::start();
     theme::init(cx);
+    crate::language::start(cx);
+    theme::use_desktop_ui_font(cx);
     Theme::sync_system_appearance(None, cx);
     ensemblr_ui::clock::tick(cx);
     // The menu bar's own keys go first, so a shortcut the user put on one of

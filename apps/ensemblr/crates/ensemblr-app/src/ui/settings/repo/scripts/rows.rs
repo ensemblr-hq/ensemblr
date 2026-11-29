@@ -206,7 +206,7 @@ pub(super) fn default_script(
     let writer = cx.entity();
     let control = picker(
         "scripts-default",
-        current.unwrap_or_else(|| words::NO_DEFAULT_SCRIPT.to_owned()),
+        current.unwrap_or_else(|| words::NO_DEFAULT_SCRIPT.get().to_owned()),
         off,
         picks,
         move |index, _, cx| {

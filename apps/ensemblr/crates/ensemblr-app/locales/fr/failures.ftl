@@ -1,0 +1,131 @@
+## What each daemon failure code says to the user, in a toast or beside the
+## control that failed. One message per code.
+
+# What a code a group doesn't expect says; it never shows while the codes are sorted right.
+failures-any = Le daemon d'Ensemblr a refusé cette opération.
+
+# Toast: the connection to Ensemblr's own daemon dropped.
+failures-lost-daemon = Ensemblr a perdu son daemon. Il se reconnecte ; réessayez dans un instant.
+# Toast: a request to another computer could not be routed. "Its entry in the sidebar" is that computer's row.
+failures-unroutable = Ensemblr n'a pas pu joindre cet ordinateur. Son entrée dans la barre latérale en donne la raison.
+# Toast: the running daemon's version differs from the app's.
+failures-incompatible = Le daemon en cours d'exécution est d'une autre version. Quittez Ensemblr et arrêtez le daemon pour que le bon démarre.
+# Toast: the daemon could not be started.
+failures-daemon-start = Ensemblr n'a pas pu démarrer son daemon. Son journal en donne la raison.
+
+# Toast: the Harness refused a request.
+failures-refused = Le harnais a refusé la requête.
+# Toast: a background run's output was cleaned up.
+failures-background-run-gone = La sortie de cette exécution n'est plus disponible.
+# Toast: clearing a Goal needs the turn to stop first, and it did not in time.
+failures-goal-clear-timed-out = Le tour interrompu ne s'est pas terminé à temps pour effacer l'objectif.
+
+# Toast: why a read of a file on another computer was refused.
+failures-blob-not-found = Ce fichier n'existe plus.
+failures-blob-outside-reach = Ensemblr ne peut pas ouvrir ce fichier.
+failures-blob-changed = Ce fichier a changé pendant sa lecture. Réessayez.
+failures-blob-too-large = Ce fichier est trop volumineux pour être ouvert ici.
+
+# Toast: why an upload to another computer was refused. $max is the limit in megabytes.
+failures-upload-too-large = Ce fichier dépasse les { $max } Mo qu'une pièce jointe peut contenir.
+failures-upload-unknown = Cet envoi n'existe plus. Joignez à nouveau le fichier.
+failures-upload-garbled = Le fichier n'est pas arrivé intact. Essayez de le joindre à nouveau.
+failures-upload-disk = L'autre ordinateur n'a pas pu enregistrer le fichier.
+
+# Toast: why a folder on another computer couldn't be listed.
+failures-folder-not-found = Ce dossier n'existe pas.
+failures-folder-not-a-folder = Ce n'est pas un dossier.
+failures-folder-denied = Ensemblr ne peut pas lire ce dossier.
+
+# Why the one-time move from Ensemblr 0.2 was refused.
+failures-cutover-wrong-channel = Seule une version Release peut migrer une installation d'Ensemblr 0.2.
+failures-cutover-unsupported-platform = Ce système d'exploitation ne peut pas migrer une installation d'Ensemblr 0.2.
+failures-cutover-legacy-running = Quittez Ensemblr 0.2 et arrêtez son daemon, puis vérifiez à nouveau.
+failures-cutover-stale-plan = Les fichiers d'Ensemblr 0.2 ont changé après la revue. Vérifiez-les à nouveau avant de lancer la bascule.
+failures-cutover-unsafe-source = Le dossier d'Ensemblr 0.2 contient un chemin non sûr, rien n'a donc été migré.
+failures-cutover-scan = Ensemblr n'a pas pu vérifier l'installation 0.2. Le journal de son daemon en donne la raison.
+failures-cutover-apply = Ensemblr n'a pas pu terminer la bascule. Les fichiers 0.2 restent en place, et le journal du daemon en donne la raison.
+
+# Toast: a request the daemon couldn't take.
+failures-request-invalid = Le daemon d'Ensemblr n'a pas accepté cette requête. Mettez à jour l'app et le daemon ensemble.
+failures-internal = Un problème est survenu dans le daemon. Son journal dit lequel.
+failures-unknown-project = Ce projet n'existe plus.
+failures-unknown-workspace = Cet espace de travail n'existe plus.
+failures-workspace-busy = Cet espace de travail est occupé par autre chose. Réessayez une fois terminé.
+failures-no-live-workspace = Cet espace de travail n'a pas de worktree.
+failures-already-archived = Cet espace de travail est déjà archivé.
+failures-not-archived = Cet espace de travail n'est pas archivé.
+failures-not-merged = La PR de cet espace de travail n'a pas été fusionnée, il n'y a donc rien à poursuivre.
+# Toast: $files names up to three files, then how many more.
+failures-uncommitted-overwrite = Poursuivre écraserait des modifications non commitées dans { $files }. Commitez-les ou abandonnez-les, puis poursuivez à nouveau.
+failures-capture-failed = Le travail de l'espace de travail n'a pas pu être conservé, rien n'a donc été supprimé.
+failures-project-has-workspaces = { $count ->
+    [one] Le projet a encore { $count } espace de travail actif.
+   *[other] Le projet a encore { $count } espaces de travail actifs.
+}
+
+# Part of a sentence naming changed files, when none are known.
+failures-files-none = certains fichiers
+# Two or three files: $first is the comma-joined leading files, $last the final one.
+failures-files-and = { $first } et { $last }
+# More files than are named: $shown is the comma-joined files, $rest how many more.
+failures-files-more = { $shown } et { $rest } de plus
+
+# Toast: a place on disk that doesn't suit. $path is a path.
+failures-not-a-repository = { $path } n'est pas un dépôt git.
+failures-not-repository-root = Ouvrez plutôt la racine du checkout : { $root }.
+failures-path-exists = { $path } existe déjà.
+failures-settings-unparseable = { $path } n'est pas analysable.
+failures-forbidden-place = { $path } appartient à Ensemblr 0.2 ou à Concierge.
+
+# Toast: git, GitHub, branches and names.
+failures-gh-unavailable = La CLI GitHub, gh, n'est pas installée ou n'est pas connectée.
+failures-gh-failed = La CLI GitHub a échoué. Exécutez gh auth status pour voir pourquoi.
+failures-git-failed = git a échoué. Le journal du daemon contient sa sortie.
+failures-branch-not-found = La branche { $branch } n'existe pas.
+failures-branch-checked-out-workspace = { $branch } est extraite dans un autre espace de travail.
+failures-branch-checked-out-root = { $branch } est extraite dans le dossier du projet lui-même. Basculez ce dossier sur une autre branche, ou créez-en une nouvelle à partir de celle-ci.
+failures-branch-checked-out-elsewhere = { $branch } est extraite dans { $path }. Basculez ce dossier sur une autre branche ou supprimez le worktree, ou créez-en une nouvelle à partir de celle-ci.
+failures-branch-exists = Une branche { $branch } existe déjà.
+failures-branch-pinned = { $branch } n'a pas été créée par cet espace de travail, elle garde donc son nom.
+failures-invalid-branch-name = { $branch } n'est pas un nom de branche valide.
+failures-base-branch-missing = Le projet n'a pas de branche de base de départ.
+failures-pull-request-not-found = La pull request n° { $number } n'existe pas.
+failures-pull-request-from-fork = La pull request n° { $number } vient d'un fork, qu'un espace de travail ne peut pas adopter.
+failures-issue-not-found = Le ticket n° { $number } n'existe pas.
+failures-not-nameable = Vous avez nommé cet espace de travail, les agents laissent donc son nom tranquille.
+
+# Toast: why a name was refused.
+failures-name-empty = Un nom ne peut pas être vide.
+failures-name-too-long = Ce nom est trop long : 64 caractères au maximum.
+failures-name-leading-dot = Un nom ne peut pas commencer par un point.
+failures-name-disallowed = Utilisez des lettres, des chiffres, des espaces, des points, des tirets et des tirets bas dans un nom.
+
+# Toast: agents and their chats.
+failures-chat-closed = Cette discussion est fermée.
+# $model is a model name.
+failures-unknown-model = Aucun agent n'exécute le modèle { $model }.
+# $harness is a Harness's name.
+failures-harness-unavailable = { $harness } n'est pas disponible.
+failures-chat-not-running = Cette discussion n'est pas en cours d'exécution.
+failures-model-on-other-harness = { $model } s'exécute sur { $harness }.
+failures-branch-unsupported = { $harness } ne peut pas créer de branche d'une discussion.
+failures-branch-point-missing = Il n'y a aucun prompt à cet endroit pour créer une branche.
+failures-harness-timed-out = { $harness } n'a pas répondu à temps. Réessayez.
+failures-no-reset-waiting = L'heure de réinitialisation de cette limite de débit est inconnue.
+failures-turn-running = Attendez que l'agent termine son tour.
+failures-unknown-prompt = Il a déjà été répondu à cette question.
+failures-invalid-reply = Ces réponses ne correspondent pas aux questions.
+
+# The composer's strip when a Harness refused a change to a Session setting, with the value asked for.
+failures-change-refused-value = { $harness } n'a pas pris en compte le { $setting ->
+    [model] modèle
+    [thinking] niveau de réflexion
+   *[permission] mode d'autorisation
+} { $value }.
+# The same, when the value isn't known.
+failures-change-refused = { $harness } n'a pas pris en compte ce changement de { $setting ->
+    [model] modèle
+    [thinking] niveau de réflexion
+   *[permission] mode d'autorisation
+}.

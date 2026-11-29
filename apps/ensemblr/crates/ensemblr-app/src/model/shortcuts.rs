@@ -98,7 +98,7 @@ pub(crate) fn reference(mac: bool) -> Vec<Shortcut> {
         .iter()
         .map(|(scope, label, chord)| Shortcut {
             scope: *scope,
-            label: (*label).to_owned(),
+            label: label.to_string(),
             caps: words::caps(chord, mac),
         });
     table.chain(built_in).collect()

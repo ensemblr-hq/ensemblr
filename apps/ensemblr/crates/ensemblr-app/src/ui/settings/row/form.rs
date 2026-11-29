@@ -394,21 +394,15 @@ impl Form {
         };
         let picks = values
             .iter()
-            .filter(|value| offered(id, value) || **value == current)
             .map(|value| Pick {
                 label: words::option(id, value).into(),
                 detail: words::option_line(id, value).into(),
                 checked: **value == current,
             })
             .collect();
-        let offered: Vec<&'static str> = values
-            .iter()
-            .copied()
-            .filter(|value| offered(id, value) || *value == current)
-            .collect();
         let config = self.config.clone();
         picker(id.key(), shown, off, picks, move |index, _, cx| {
-            if let Some(value) = offered.get(index) {
+            if let Some(value) = values.get(index) {
                 let value = Some(json!(value));
                 config.update(cx, |config, cx| config.set(id, value, cx));
             }
@@ -438,7 +432,7 @@ impl Form {
         let unit = (id == SettingId::TerminalScrollbackMb).then_some(" MB");
         h_flex()
             .gap_1()
-            .child(step(-1, IconName::Minus, "less", words::LESS))
+            .child(step(-1, IconName::Minus, "less", words::LESS.get()))
             .child(
                 div()
                     .min_w(px(36.))
@@ -449,7 +443,7 @@ impl Form {
                     .when(off, |value| value.text_color(cx.theme().muted_foreground))
                     .child(format!("{now}{}", unit.unwrap_or_default())),
             )
-            .child(step(1, IconName::Plus, "more", words::MORE))
+            .child(step(1, IconName::Plus, "more", words::MORE.get()))
             .into_any_element()
     }
 
@@ -505,11 +499,7 @@ impl Form {
     /// `row`'s choices drawn by `draw`: radios, or segments.
     fn choices(&self, row: &RowModel, draw: Draw, window: &Window, cx: &App) -> AnyElement {
         let id = row.id;
-        let values: Vec<&'static str> = choices_of(id)
-            .iter()
-            .copied()
-            .filter(|value| offered(id, value) || Some(*value) == row.text())
-            .collect();
+        let values = choices_of(id);
         let chosen = values.iter().position(|value| Some(*value) == row.text());
         let choices = values
             .iter()
@@ -564,12 +554,6 @@ pub(crate) fn choices_of(id: SettingId) -> &'static [&'static str] {
         Some(Kind::Choice(values)) => values,
         _ => &[],
     }
-}
-
-/// Whether `value` is offered for `id`: the languages but System and
-/// English stay selected if stored, never offered (phase 15 Q14).
-fn offered(id: SettingId, value: &str) -> bool {
-    !(id == SettingId::Language && matches!(value, "ru" | "el"))
 }
 
 /// A list setting's values as chips, or None.

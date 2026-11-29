@@ -281,7 +281,7 @@ fn main_in_front(cx: &mut App) -> bool {
 #[cfg(any(target_os = "macos", test))]
 fn private_text(notice: &Notice) -> (&str, &str) {
     if notice.opens.is_some() {
-        (strings::tray::APP_NAME, "An agent has an update.")
+        (strings::tray::APP_NAME, strings::tr("tray-agent-update"))
     } else {
         (&notice.summary, &notice.body)
     }

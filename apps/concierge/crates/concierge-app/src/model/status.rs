@@ -6,6 +6,8 @@ use concierge_client::{ClaudeCheck, ClaudeStatus, ClientError, HarnessCheck, Har
 use super::service::{ServiceStart, start_notice};
 use super::setup::setup;
 use super::skew::incompatible_notice;
+use crate::words::{msg, tr, tr_with};
+use ensemblr_lang::Msg;
 
 /// The UI's connection to the daemon.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -52,7 +54,10 @@ impl Connection {
             },
             // The notice's title already says the daemon isn't running.
             ClientError::Unreachable { socket, .. } => Self::Unreachable {
-                message: format!("Nothing answers at {}", socket.display()),
+                message: tr_with(
+                    "main-window-status-nothing-answers",
+                    &[("socket", socket.display().to_string().into())],
+                ),
             },
             error if error.is_transient() => Self::Unanswered {
                 message: error.to_string(),
@@ -248,7 +253,7 @@ pub(crate) fn notices(
     if let Tray::Unavailable { reason } = tray {
         notices.push(Notice::new(
             Severity::Warning,
-            TRAY_MISSING,
+            TRAY_MISSING.get(),
             Some(format!("{} ({reason})", tray_consequence(can_return))),
             None,
         ));
@@ -258,30 +263,26 @@ pub(crate) fn notices(
 
 /// The headline when the tray icon, or on macOS the menu-bar icon, is
 /// missing.
-const TRAY_MISSING: &str = if cfg!(target_os = "macos") {
-    "Concierge couldn't add its menu-bar icon."
+const TRAY_MISSING: Msg = if cfg!(target_os = "macos") {
+    msg("main-window-status-menu-bar-missing")
 } else {
-    "Concierge couldn't add its tray icon."
+    msg("main-window-status-tray-missing")
 };
 
 /// What a missing tray icon means for closing the Main window, and what
 /// brings the icon back where the desktop can.
-const fn tray_consequence(can_return: bool) -> &'static str {
+fn tray_consequence(can_return: bool) -> &'static str {
     if cfg!(target_os = "macos") {
         return if can_return {
-            "Closing this window leaves Concierge running. Click its Dock icon to open this \
-             window, and quit it from the Dock icon's menu."
+            tr("main-window-status-tray-mac-returns")
         } else {
-            "Closing this window quits Concierge."
+            tr("main-window-status-tray-mac-quits")
         };
     }
     if can_return {
-        "Closing this window leaves Concierge running. Start Concierge again to open \
-         this window, and quit it with Ctrl+Q. On GNOME, install and turn on the \
-         AppIndicator extension to get a tray icon."
+        tr("main-window-status-tray-linux-returns")
     } else {
-        "Closing this window quits Concierge. On GNOME, install and turn on the \
-         AppIndicator extension, then start Concierge again."
+        tr("main-window-status-tray-linux-quits")
     }
 }
 
@@ -292,13 +293,13 @@ pub(crate) fn hotkey_notice(hotkey: &Hotkey) -> Option<Notice> {
         return None;
     };
     let instead = if cfg!(target_os = "macos") {
-        "The Quick panel still opens from the menu-bar icon."
+        tr("main-window-status-hotkey-mac")
     } else {
-        "Bind \"concierge-app --quick-panel\" to a key in your desktop's keyboard settings."
+        tr("main-window-status-hotkey-linux")
     };
     Some(Notice::new(
         Severity::Info,
-        "Concierge couldn't set up its keyboard shortcut.",
+        tr("main-window-status-hotkey-failed"),
         Some(format!("{instead} ({reason})")),
         Some(Remedy::HideHotkeyNotice),
     ))
@@ -307,24 +308,33 @@ pub(crate) fn hotkey_notice(hotkey: &Hotkey) -> Option<Notice> {
 fn connection_notice(connection: &Connection) -> Option<Notice> {
     Some(match connection {
         Connection::Ready => return None,
-        Connection::Connecting => Notice::new(Severity::Info, "Connecting…", None, None),
-        Connection::Reconnecting => Notice::new(Severity::Warning, "Reconnecting…", None, None),
+        Connection::Connecting => Notice::new(
+            Severity::Info,
+            tr("main-window-status-connecting"),
+            None,
+            None,
+        ),
+        Connection::Reconnecting => Notice::new(
+            Severity::Warning,
+            tr("main-window-status-reconnecting"),
+            None,
+            None,
+        ),
         Connection::Unreachable { message } => Notice::new(
             Severity::Error,
-            "Concierge isn't running in the background.",
-            Some(format!(
-                "Choose Try again, or wait: Concierge keeps trying. ({})",
-                message.trim_end_matches('.')
+            tr("main-window-status-not-running"),
+            Some(tr_with(
+                "main-window-status-not-running-detail",
+                &[("reason", message.trim_end_matches('.').into())],
             )),
             Some(Remedy::Reconnect),
         ),
         Connection::Unanswered { message } => Notice::new(
             Severity::Error,
-            "Concierge isn't responding.",
-            Some(format!(
-                "Restart the service to fix it. Working Tasks stop and continue with your next \
-                 message. ({})",
-                message.trim_end_matches('.')
+            tr("main-window-status-not-responding"),
+            Some(tr_with(
+                "main-window-status-not-responding-detail",
+                &[("reason", message.trim_end_matches('.').into())],
             )),
             Some(Remedy::Reconnect),
         )
@@ -332,7 +342,7 @@ fn connection_notice(connection: &Connection) -> Option<Notice> {
         Connection::Incompatible { daemon, reason } => incompatible_notice(*daemon, reason),
         Connection::Failed { message } => Notice::new(
             Severity::Error,
-            "Can't reach Concierge in the background.",
+            tr("main-window-status-cant-reach"),
             Some(capitalised(message)),
             Some(Remedy::Reconnect),
         ),
@@ -347,7 +357,7 @@ fn claude_notices(check: &ClaudeCheck) -> Vec<Notice> {
     if let ClaudeStatus::Unknown { message } = &check.status {
         notices.push(Notice::new(
             Severity::Warning,
-            "Concierge couldn't tell whether Claude Code is signed in.",
+            tr("main-window-status-claude-unknown"),
             Some(capitalised(message)),
             Some(Remedy::CheckClaude),
         ));
@@ -355,16 +365,26 @@ fn claude_notices(check: &ClaudeCheck) -> Vec<Notice> {
     if check.outdated {
         let oldest = &check.oldest_supported;
         let title = check.version.as_ref().map_or_else(
-            || format!("This Claude Code is older than {oldest}, the oldest version Concierge supports."),
-            |version| format!("Claude Code {version} is older than {oldest}, the oldest version Concierge supports."),
+            || {
+                tr_with(
+                    "main-window-status-claude-old",
+                    &[("oldest", oldest.as_str().into())],
+                )
+            },
+            |version| {
+                tr_with(
+                    "main-window-status-claude-old-version",
+                    &[
+                        ("version", version.as_str().into()),
+                        ("oldest", oldest.as_str().into()),
+                    ],
+                )
+            },
         );
         notices.push(Notice::new(
             Severity::Warning,
             &title,
-            Some(
-                "Update it with \"claude update\", or the way you installed it, then check again."
-                    .to_owned(),
-            ),
+            Some(tr("main-window-status-claude-update").to_owned()),
             Some(Remedy::CheckClaude),
         ));
     }
@@ -387,9 +407,9 @@ fn harness_notices(claude: Option<&ClaudeCheck>, harnesses: &[HarnessCheck]) -> 
         .filter_map(|check| match &check.status {
             HarnessStatus::Unknown { message } => Some(Notice::new(
                 Severity::Warning,
-                &format!(
-                    "Concierge couldn't tell whether {} is ready.",
-                    check.harness
+                &tr_with(
+                    "main-window-status-harness-unknown",
+                    &[("harness", check.harness.to_string().into())],
                 ),
                 Some(capitalised(message)),
                 Some(Remedy::CheckClaude),
@@ -404,7 +424,7 @@ fn harness_notices(claude: Option<&ClaudeCheck>, harnesses: &[HarnessCheck]) -> 
 pub(crate) fn claude_failure_notice(message: &str) -> Notice {
     Notice::new(
         Severity::Warning,
-        "Couldn't check Claude Code.",
+        tr("main-window-status-claude-check-failed"),
         Some(capitalised(message)),
         Some(Remedy::CheckClaude),
     )

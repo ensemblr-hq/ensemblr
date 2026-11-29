@@ -33,12 +33,13 @@ use crate::model::storage::{
     Batch, CLEANUP_LINE, INTRO, ORPHANS_LINE, SPEECH_MODEL_NOTE, items as count,
 };
 use crate::state::storage::StorageModel;
+use crate::words::{msg, tr_with};
 
 /// What the pane says while it has no report to show.
 const WAITING: Waiting = Waiting {
     retry: "storage-retry",
-    failed: "Couldn't measure what Concierge keeps on disk",
-    loading: "Measuring what Concierge keeps on disk…",
+    failed: msg("settings-storage-waiting-failed"),
+    loading: msg("settings-storage-waiting-loading"),
 };
 
 /// The pane.
@@ -72,9 +73,9 @@ impl StoragePane {
                 Refresh::new("storage-refresh", measuring)
                     .map(|button| {
                         button.dense().ghost().label(if measuring {
-                            "Measuring…"
+                            msg("settings-storage-measuring")
                         } else {
-                            "Refresh"
+                            msg("settings-storage-refresh")
                         })
                     })
                     .on_click(
@@ -93,7 +94,7 @@ impl StoragePane {
         let dismiss = Button::new("storage-dismiss")
             .dense()
             .ghost()
-            .label("Dismiss")
+            .label(msg("settings-storage-dismiss"))
             .on_click(cx.listener(|this, _, _, cx| {
                 this.model.update(cx, StorageModel::dismiss_notice);
             }));
@@ -107,6 +108,7 @@ impl StoragePane {
         )
     }
 
+    /// The alerts for the last refusal, the move and the files that stayed.
     fn alerts(&self, cx: &Context<'_, Self>) -> Vec<AnyElement> {
         let model = self.model.read(cx);
         let theme = cx.theme();
@@ -139,9 +141,9 @@ impl StoragePane {
             });
             let body = v_flex()
                 .gap_1()
-                .child(format!(
-                    "{} stayed where it was:",
-                    count(notice.refused.len())
+                .child(tr_with(
+                    "settings-storage-stayed",
+                    &[("what", count(notice.refused.len()).clone().into())],
                 ))
                 .children(lines);
             alerts.push(alert_of(IconName::TriangleAlert, theme.warning, body, cx));
@@ -154,7 +156,7 @@ impl StoragePane {
         let items: Vec<StorageItem> = report.deleted_task_cleanup().into_iter().cloned().collect();
         let batch = Batch::of(&items.iter().collect::<Vec<_>>());
         let summary: SharedString = if batch.is_empty() {
-            "Nothing to clean up.".into()
+            msg("settings-storage-nothing-to-clean").into()
         } else {
             batch.summary().into()
         };
@@ -162,21 +164,21 @@ impl StoragePane {
         let button = Button::new("storage-cleanup")
             .dense()
             .outline()
-            .label("Clean up…")
+            .label(msg("settings-storage-clean-up"))
             .disabled(locked || batch.is_empty())
             .on_click(move |_, window, cx| {
                 ask(cleanup_question(items.clone()), model.clone(), window, cx);
             });
         let rows = vec![row(
-            "Deleted Tasks' files",
+            msg("settings-storage-deleted-files"),
             Some(summary),
             button.into_any_element(),
             None,
             cx,
         )];
         section(
-            "Clean up deleted Tasks",
-            Some(CLEANUP_LINE),
+            msg("settings-storage-cleanup-title").get(),
+            Some(CLEANUP_LINE.get()),
             group(rows, cx),
             cx,
         )
@@ -198,11 +200,11 @@ impl StoragePane {
         let remove_all = Button::new("storage-orphans")
             .dense()
             .outline()
-            .label("Remove all…")
+            .label(msg("settings-storage-remove-all"))
             .disabled(locked || removable.is_empty())
             .on_click(move |_, window, cx| {
                 let question = TrashQuestion {
-                    title: "Remove all orphans?".into(),
+                    title: msg("settings-storage-remove-orphans-title").into(),
                     detail: Some(ORPHANS_LINE.into()),
                     items: removable.clone(),
                 };
@@ -220,7 +222,15 @@ impl StoragePane {
             .gap_2()
             .child(group(rows, cx))
             .child(h_flex().child(remove_all));
-        Some(section("Orphans", Some(ORPHANS_LINE), body, cx).into_any_element())
+        Some(
+            section(
+                msg("settings-storage-orphans-title").get(),
+                Some(ORPHANS_LINE.get()),
+                body,
+                cx,
+            )
+            .into_any_element(),
+        )
     }
 
     /// The speech model, when dictation downloaded one.
@@ -237,11 +247,17 @@ impl StoragePane {
             cx,
         )];
         Some(
-            section("Speech model", Some(SPEECH_MODEL_NOTE), group(rows, cx), cx)
-                .into_any_element(),
+            section(
+                msg("settings-storage-speech-title").get(),
+                Some(SPEECH_MODEL_NOTE.get()),
+                group(rows, cx),
+                cx,
+            )
+            .into_any_element(),
         )
     }
 
+    /// The settings of a row of `key` in the lists of items.
     fn item_row(&self, key: String, locked: bool) -> ItemRow<'_> {
         ItemRow {
             key,
@@ -270,7 +286,10 @@ impl Render for StoragePane {
             alert(
                 IconName::CircleAlert,
                 cx.theme().danger,
-                format!("{}: {failed}", WAITING.failed),
+                tr_with(
+                    "settings-parts-failed-with-reason",
+                    &[("what", WAITING.failed.into()), ("reason", failed.into())],
+                ),
                 cx,
             )
         });
@@ -290,7 +309,7 @@ impl Render for StoragePane {
 /// What "Clean up deleted Tasks" asks about `items`.
 fn cleanup_question(items: Vec<StorageItem>) -> TrashQuestion {
     TrashQuestion {
-        title: "Clean up deleted Tasks?".into(),
+        title: msg("settings-storage-cleanup-question").into(),
         detail: Some(CLEANUP_LINE.into()),
         items,
     }

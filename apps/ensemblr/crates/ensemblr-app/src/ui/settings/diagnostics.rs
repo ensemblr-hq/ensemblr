@@ -117,23 +117,23 @@ impl DiagnosticsPane {
         };
         let line = report.as_ref().map(|report| {
             if report.ready {
-                words::READY
+                words::READY.get()
             } else {
-                words::NOT_READY
+                words::NOT_READY.get()
             }
         });
         match report {
             // One Check all again by the heading; each row that isn't Ready
             // keeps its own.
             Some(report) => section_with_action(
-                words::SETUP,
+                words::SETUP.get(),
                 line,
                 crate::ui::setup::check_all(&report.checks),
                 group(rows, cx),
                 cx,
             )
             .into_any_element(),
-            None => section(words::SETUP, line, group(rows, cx), cx).into_any_element(),
+            None => section(words::SETUP.get(), line, group(rows, cx), cx).into_any_element(),
         }
     }
 
@@ -156,7 +156,7 @@ impl DiagnosticsPane {
             SharedString::from(
                 self.daemon
                     .clone()
-                    .unwrap_or_else(|| words::UNKNOWN.to_owned()),
+                    .unwrap_or_else(|| words::UNKNOWN.to_string()),
             ),
             cx,
         ));
@@ -204,7 +204,7 @@ impl DiagnosticsPane {
             .child(compact)
             .children(self.compact_note(cx));
         section(
-            words::DAEMON,
+            words::DAEMON.get(),
             None,
             group(
                 vec![facts.into_any_element(), actions.into_any_element()],
@@ -295,8 +295,10 @@ impl DiagnosticsPane {
             .disabled(!self.form.config().read(cx).connected())
             .on_click(|_, window, cx| window.dispatch_action(RunSetupWizard.boxed_clone(), cx))
             .into_any_element();
-        let line =
-            finished.map_or_else(|| words::NOT_FINISHED.to_owned(), |at| words::finished(&at));
+        let line = finished.map_or_else(
+            || words::NOT_FINISHED.to_string(),
+            |at| words::finished(&at),
+        );
         let row = setting_row(
             line,
             rows::description(SettingId::OnboardingCompletedAt).map(SharedString::from),

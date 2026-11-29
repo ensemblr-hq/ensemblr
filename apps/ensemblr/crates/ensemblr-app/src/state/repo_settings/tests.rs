@@ -111,7 +111,7 @@ fn an_edit_from_a_stale_read_writes_nothing_and_reads_again(cx: &mut TestAppCont
     settings.read_with(cx, |settings, _| {
         assert_eq!(
             settings.failure(),
-            Some(crate::strings::repo_settings::SCRIPTS_CHANGED),
+            Some(crate::strings::repo_settings::SCRIPTS_CHANGED.get()),
             "the user's edit isn't dropped without a word"
         );
     });
@@ -146,7 +146,7 @@ fn a_pane_with_no_client_to_ask_says_its_computer_is_not_connected(cx: &mut Test
         assert!(!settings.pending());
         assert_eq!(
             settings.failure(),
-            Some(crate::strings::repo_settings::NOT_CONNECTED),
+            Some(crate::strings::repo_settings::NOT_CONNECTED.get()),
             "a request that never left isn't dropped without a word"
         );
     });

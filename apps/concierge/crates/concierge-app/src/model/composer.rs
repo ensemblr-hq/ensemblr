@@ -9,13 +9,16 @@
 
 use concierge_client::{CommandOption, ModelOption, Place};
 use concierge_core::{Harness, ThinkingLevel};
+use ensemblr_lang::Msg;
+
+use crate::words::{msg, tr, tr_with};
 
 /// The value Claude Code lists for its own pick of model.
 const DEFAULT_MODEL: &str = "default";
 
 /// What the model picker says for a model or thinking level left to the
 /// Harness when it can't name it.
-pub(crate) const DEFAULT_LABEL: &str = "Default";
+pub(crate) const DEFAULT_LABEL: Msg = msg("composer-model-default");
 
 /// What opened the popup.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -163,7 +166,7 @@ pub(crate) fn model_label(models: &[ModelOption], current: Option<&str>) -> Stri
     }
     current
         .filter(|value| *value != DEFAULT_MODEL)
-        .unwrap_or(DEFAULT_LABEL)
+        .unwrap_or(DEFAULT_LABEL.get())
         .to_owned()
 }
 
@@ -206,7 +209,10 @@ fn picker_parts(
 ) -> (String, Option<String>) {
     let model = model_label(models, current);
     if let Some(level) = shown_level(models, current, level) {
-        return (model, Some(level.to_string()));
+        return (
+            model,
+            Some(ensemblr_ui::labels::thinking_level(level).to_owned()),
+        );
     }
     let running = running_model(models, current)
         .filter(|running| level.is_none() && !offered_levels(running).is_empty());
@@ -218,9 +224,10 @@ fn picker_parts(
 /// Task leaves it the level: its name, or [`DEFAULT_LABEL`] when the
 /// Harness didn't say.
 fn default_level_label(model: &ModelOption) -> String {
-    model
-        .default_level
-        .map_or_else(|| DEFAULT_LABEL.to_owned(), |level| level.to_string())
+    model.default_level.map_or_else(
+        || DEFAULT_LABEL.get().to_owned(),
+        |level| ensemblr_ui::labels::thinking_level(level).to_owned(),
+    )
 }
 
 /// The level a Task at `level` runs at on the model `current`: `level` if
@@ -277,10 +284,7 @@ pub(crate) fn model_choice(model: &ModelOption) -> Option<String> {
 /// What the empty field says, on one line: who to ask, and what "/" and
 /// "@" do. Send's tooltip names the send key (ADR 0094).
 pub(crate) fn placeholder(harness: Harness) -> String {
-    format!(
-        "Ask {} anything. Type / for commands or @ for files.",
-        harness.agent()
-    )
+    tr_with("composer-placeholder", &[("agent", harness.agent().into())])
 }
 
 /// Whether Send goes out: something to send, and nothing on its way.
@@ -301,13 +305,13 @@ pub(crate) fn position_of(text: &str, offset: usize) -> (u32, u32) {
 }
 
 /// What the "@" popup calls where a file was found.
-pub(crate) const fn place_label(place: Place) -> &'static str {
+pub(crate) fn place_label(place: Place) -> &'static str {
     match place {
-        Place::Folder => "Folder",
-        Place::Project => "Project",
-        Place::Scratch => "Scratch",
-        Place::Output => "Output",
-        Place::Home => "Home",
+        Place::Folder => tr("composer-place-folder"),
+        Place::Project => tr("composer-place-project"),
+        Place::Scratch => tr("composer-place-scratch"),
+        Place::Output => tr("composer-place-output"),
+        Place::Home => tr("composer-place-home"),
     }
 }
 

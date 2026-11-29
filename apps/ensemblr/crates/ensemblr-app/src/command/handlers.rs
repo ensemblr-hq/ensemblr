@@ -554,7 +554,7 @@ fn open_project(app: &Entity<AppState>, cx: &mut App) {
         let picked = crate::state::folders::pick(
             &app,
             own,
-            crate::state::folders::Pick::folder(words::OPEN_PROJECT_PROMPT),
+            crate::state::folders::Pick::folder(words::OPEN_PROJECT_PROMPT.get()),
             window,
             cx,
         );

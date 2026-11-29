@@ -248,7 +248,7 @@ impl AppState {
             conn.client = None;
             conn.pump = None;
             conn.failure = Some(Failure {
-                headline: words::REMOVED_FROM_FLEET.to_owned(),
+                headline: words::REMOVED_FROM_FLEET.get().to_owned(),
                 detail: String::new(),
                 older: None,
             });
@@ -281,7 +281,7 @@ impl AppState {
         let name_of = |conn: &EnvironmentConn| {
             conn.name
                 .clone()
-                .unwrap_or_else(|| crate::strings::environments::THIS_MACHINE.to_owned())
+                .unwrap_or_else(|| crate::strings::environments::THIS_MACHINE.get().to_owned())
         };
         let names = (
             name_of(&self.environments.own),
@@ -310,7 +310,7 @@ impl AppState {
                         let machine = if ours { &names.0 } else { &names.1 };
                         app.fleet.notice = Some(words::add_failed(machine, ours, &error));
                     }
-                    None => app.fleet.notice = Some(words::ADD_FAILED.to_owned()),
+                    None => app.fleet.notice = Some(words::ADD_FAILED.get().to_owned()),
                 }
                 cx.notify();
             });
@@ -347,7 +347,7 @@ impl AppState {
             let _gone = this.update(cx, |app, cx| {
                 app.fleet.busy = None;
                 if !matches!(answer, Some(Ok(_))) {
-                    app.fleet.notice = Some(words::REMOVE_FAILED.to_owned());
+                    app.fleet.notice = Some(words::REMOVE_FAILED.get().to_owned());
                 }
                 app.refresh_fleet(cx);
                 cx.notify();
@@ -396,7 +396,7 @@ impl AppState {
                 match answer {
                     Some(Ok(view)) => app.take_fleet_view(view, cx),
                     Some(Err(error)) => app.fleet.notice = Some(error.to_string()),
-                    None => app.fleet.notice = Some(words::SAVE_FAILED.to_owned()),
+                    None => app.fleet.notice = Some(words::SAVE_FAILED.get().to_owned()),
                 }
                 cx.notify();
             });

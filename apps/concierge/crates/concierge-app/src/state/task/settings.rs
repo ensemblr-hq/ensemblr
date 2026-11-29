@@ -3,6 +3,7 @@
 //! reaches. Each change goes to the daemon, which reports the Task again
 //! with it; what it refuses shows under the history.
 
+use ensemblr_lang::Msg;
 use std::fmt;
 use std::path::PathBuf;
 
@@ -16,21 +17,22 @@ use super::TaskModel;
 use crate::model::approval::{NeverAskQuestion, ask_before};
 use crate::model::folder_mode::switch_failure;
 use crate::model::grants::widens_approval;
-use crate::state::app::NOT_CONNECTED;
+use crate::state::app::{NOT_CONNECTED, failed};
 use crate::state::folder_chooser::choose_folder;
+use crate::words::{msg, tr, tr_with};
 
-const MODEL_FAILED: &str = "Couldn't change the model";
-const LEVEL_FAILED: &str = "Couldn't change the thinking level";
-const HARNESS_FAILED: &str = "Couldn't change the agent for this Task";
-const ACCOUNT_FAILED: &str = "Couldn't change where this Task syncs";
+const MODEL_FAILED: Msg = msg("app-couldnt-change-the-model");
+const LEVEL_FAILED: Msg = msg("app-couldnt-change-the-thinking-level");
+const HARNESS_FAILED: Msg = msg("app-couldnt-change-the-agent-for-this-task");
+const ACCOUNT_FAILED: Msg = msg("app-couldnt-change-where-this-task-syncs");
 
 /// A step of a change that failed, and why: the error reads "`step`: why",
 /// so the message names the call that failed rather than the first one.
-struct Failed(&'static str, ClientError);
+struct Failed(Msg, ClientError);
 
 impl fmt::Display for Failed {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{}. Try again. ({})", self.0, self.1)
+        write!(f, "{}", failed(&self.0, &self.1))
     }
 }
 
@@ -222,7 +224,10 @@ impl TaskModel {
         let task = self.id;
         self.request_failing_with(
             cx,
-            format!("Couldn't change the Access level to {access}"),
+            tr_with(
+                "app-couldnt-change-access",
+                &[("access", ensemblr_ui::labels::access_level(access).into())],
+            ),
             move |client| async move { client.set_access_level(task, access).await },
             |this, _, _| this.changing_access = None,
         );
@@ -243,10 +248,19 @@ impl TaskModel {
             return;
         }
         let task = self.id;
-        let verb = if enabled { "on" } else { "off" };
         self.request_failing_with(
             cx,
-            format!("Couldn't switch {grant} {verb}"),
+            if enabled {
+                tr_with(
+                    "app-couldnt-switch-grant-on",
+                    &[("grant", ensemblr_ui::labels::grant(grant).into())],
+                )
+            } else {
+                tr_with(
+                    "app-couldnt-switch-grant-off",
+                    &[("grant", ensemblr_ui::labels::grant(grant).into())],
+                )
+            },
             move |client| async move { client.set_grant(task, grant, enabled).await },
             move |this, _, _| {
                 this.switching.remove(&grant);
@@ -262,7 +276,7 @@ impl TaskModel {
             return;
         }
         if self.app.read(cx).client().is_none() {
-            self.error = Some(NOT_CONNECTED.to_owned());
+            self.error = Some(NOT_CONNECTED.to_string());
             cx.notify();
             return;
         }
@@ -283,7 +297,7 @@ impl TaskModel {
                     let task = this.id;
                     this.request_failing_with(
                             cx,
-                            "Couldn't attach the Folder",
+                            tr("app-couldnt-attach-the-folder"),
                             move |client| async move {
                                 client.attach_folder_as(task, folder, mode).await
                             },
@@ -311,7 +325,7 @@ impl TaskModel {
         let detached = folder.clone();
         self.request_failing_with(
             cx,
-            "Couldn't detach the Folder",
+            tr("app-couldnt-detach-the-folder"),
             move |client| async move { client.detach_folder(task, folder).await },
             move |this, _, _| {
                 this.detaching.remove(&detached);

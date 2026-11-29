@@ -8,6 +8,7 @@ use std::path::Path;
 use concierge_client::{StorageItem, StorageItemKind};
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::parts::file_name;
+use ensemblr_ui::probe::Probe as _;
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::assets::IconName as Lucide;
 use gpui::prelude::FluentBuilder as _;
@@ -24,6 +25,7 @@ use super::confirm::{TrashQuestion, confirm_trash};
 use crate::model::network::shown_path;
 use crate::model::storage::{TrashButton, item_facts, kind_label, trash_button};
 use crate::state::storage::StorageModel;
+use crate::words::{msg, tr_with};
 
 /// How far an item's row is indented under its Task, past the chevron.
 pub(super) const NESTED_INDENT: f32 = ensemblr_ui::space::PAGE;
@@ -119,7 +121,7 @@ fn actions(item: &StorageItem, row: &ItemRow<'_>) -> impl IntoElement {
                     .dense()
                     .ghost()
                     .icon(IconName::ExternalLink)
-                    .tip("Open")
+                    .tip(msg("settings-storage-open"))
                     .on_click(move |_, _, cx| cx.open_with_system(&opened)),
             )
             .child(
@@ -127,7 +129,7 @@ fn actions(item: &StorageItem, row: &ItemRow<'_>) -> impl IntoElement {
                     .dense()
                     .ghost()
                     .icon(IconName::FolderOpen)
-                    .tip("Show in file manager")
+                    .tip(msg("settings-storage-show"))
                     .on_click(move |_, _, cx| cx.reveal_path(&revealed)),
             )
             .children(trash_action(item, row, id("trash")))
@@ -138,12 +140,13 @@ fn actions(item: &StorageItem, row: &ItemRow<'_>) -> impl IntoElement {
 /// can't go; none for what is gone.
 fn trash_action(item: &StorageItem, row: &ItemRow<'_>, id: SharedString) -> Option<Button> {
     let (tooltip, offered) = match trash_button(item)? {
-        TrashButton::Offered => ("Move to trash", true),
+        TrashButton::Offered => (msg("settings-storage-move-to-trash"), true),
         TrashButton::Unavailable(why) => (why, false),
     };
     let model = row.model.clone();
     let asked = item.clone();
-    let button = Button::new(id)
+    let button = Button::new(id.clone())
+        .probe(id)
         .dense()
         .ghost()
         .icon(Lucide::Trash)
@@ -155,7 +158,7 @@ fn trash_action(item: &StorageItem, row: &ItemRow<'_>, id: SharedString) -> Opti
                 |name| name.to_string_lossy().into_owned(),
             );
             let question = TrashQuestion {
-                title: format!("Move “{name}” to the trash?").into(),
+                title: tr_with("settings-storage-move-question", &[("name", name.into())]).into(),
                 detail: None,
                 items: vec![asked.clone()],
             };

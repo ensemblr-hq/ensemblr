@@ -23,6 +23,7 @@ use crate::model::grants::HELD_BACK;
 use crate::model::projects::screen::project_automations;
 use crate::ui::parts::{muted, now_ms, trigger_icon};
 use crate::ui::settings::parts::section;
+use crate::words::{tr, tr_with};
 
 /// How tall an Automation's row is: two lines.
 const ROW_HEIGHT: f32 = 48.;
@@ -34,7 +35,7 @@ impl ProjectView {
         let now = now_ms(cx);
         let shown = project_automations(app.automations(), project);
         let list = if shown.is_empty() {
-            muted("No Automations run in this Project yet.", cx).into_any_element()
+            muted(tr("projects-automations-empty"), cx).into_any_element()
         } else {
             v_flex()
                 .gap_1()
@@ -50,8 +51,8 @@ impl ProjectView {
             .child(list)
             .child(h_flex().child(self.new_automation_button(cx)));
         section(
-            "Automations",
-            Some("Automations that run in this Project. Each Run is a Task in it."),
+            tr("projects-automations-heading"),
+            Some(tr("projects-automations-line")),
             body,
             cx,
         )
@@ -77,8 +78,13 @@ impl ProjectView {
         // The Project's page has the room to say what is wrong in full.
         let said = line.problem.unwrap_or(line.text);
         let last = info.last_run.map_or_else(
-            || "No Runs yet".to_owned(),
-            |last| format!("Last Run {}", relative(last, now)),
+            || tr("projects-automation-no-runs").to_owned(),
+            |last| {
+                tr_with(
+                    "projects-automation-last-run",
+                    &[("when", relative(last, now).into())],
+                )
+            },
         );
         let open = self.app.clone();
         let row = h_flex()
@@ -143,9 +149,9 @@ impl ProjectView {
             )))
             .flex_none()
             .tip(match (enabled, held_back) {
-                (true, _) => "Pause the Trigger. Run now still works.",
-                (false, true) => HELD_BACK,
-                (false, false) => "Let the Trigger start Runs again",
+                (true, _) => tr("projects-automation-pause-tip"),
+                (false, true) => HELD_BACK.get(),
+                (false, false) => tr("projects-automation-resume-tip"),
             })
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .on_click(|_, _, cx| cx.stop_propagation())
@@ -172,8 +178,8 @@ impl ProjectView {
             .dense()
             .outline()
             .icon(IconName::Plus)
-            .label("New Automation")
-            .tip("Starts an Automation that runs in this Project")
+            .label(tr("main-window-new-automation"))
+            .tip(tr("projects-new-automation-tip"))
             .disabled(!self.app.read(cx).connected())
             .on_click(move |_, _, cx| {
                 start.update(cx, |app, cx| app.start_new_automation_in(Some(project), cx));

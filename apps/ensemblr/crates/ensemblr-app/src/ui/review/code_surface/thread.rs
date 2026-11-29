@@ -200,14 +200,14 @@ fn open(shown: &Shown, now: i64, review: &Entity<ReviewState>, cx: &App) -> AnyE
             .gap_1()
             .child(action(
                 &shown.id,
-                words::ON_GITHUB,
+                words::ON_GITHUB.get(),
                 ReviewCommand::OpenOnGithub,
                 &shown.thread,
                 review,
             ))
             .child(action(
                 &shown.id,
-                words::TO_CHAT,
+                words::TO_CHAT.get(),
                 ReviewCommand::AddCommentToChat,
                 &shown.thread,
                 review,
@@ -217,21 +217,21 @@ fn open(shown: &Shown, now: i64, review: &Entity<ReviewState>, cx: &App) -> AnyE
             .gap_1()
             .child(action(
                 &shown.id,
-                words::REPLY,
+                words::REPLY.get(),
                 ReviewCommand::ReplyToComment,
                 &shown.thread,
                 review,
             ))
             .child(action(
                 &shown.id,
-                words::RESOLVE,
+                words::RESOLVE.get(),
                 ReviewCommand::ResolveComment,
                 &shown.thread,
                 review,
             ))
             .child(action(
                 &shown.id,
-                words::TO_CHAT,
+                words::TO_CHAT.get(),
                 ReviewCommand::AddCommentToChat,
                 &shown.thread,
                 review,
@@ -240,7 +240,7 @@ fn open(shown: &Shown, now: i64, review: &Entity<ReviewState>, cx: &App) -> AnyE
                 row.child(crate::ui::destructive::ghost(
                     action(
                         &shown.id,
-                        words::DELETE,
+                        words::DELETE.get(),
                         ReviewCommand::DeleteComment,
                         &shown.thread,
                         review,
@@ -285,7 +285,7 @@ fn collapsed(shown: &Shown, by: &str, review: &Entity<ReviewState>, cx: &App) ->
                 .when(local, |row| {
                     row.child(action(
                         &shown.id,
-                        words::REOPEN,
+                        words::REOPEN.get(),
                         ReviewCommand::ResolveComment,
                         &shown.thread,
                         review,

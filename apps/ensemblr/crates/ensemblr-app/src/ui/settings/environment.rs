@@ -11,6 +11,7 @@ use ensemblr_ui::type_ramp::TypeRamp as _;
 use std::collections::BTreeMap;
 
 use ensemblr_core::config::spec::SettingId;
+use ensemblr_ui::language::FollowsLanguage as _;
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::settings_parts::{group, note, section};
 use gpui::{
@@ -38,9 +39,12 @@ const NAME_WIDTH: f32 = 220.;
 const ACTION_WIDTH: f32 = 42.;
 
 /// `button` at the end of its row's action slot.
+///
+/// The slot grows past [`ACTION_WIDTH`] when a language's Add is wider,
+/// so the button never sits on the value before it.
 fn action_slot(button: Button) -> gpui::Div {
     h_flex()
-        .w(px(ACTION_WIDTH))
+        .min_w(px(ACTION_WIDTH))
         .flex_none()
         .justify_end()
         .child(button)
@@ -108,14 +112,14 @@ fn save(config: &Entity<ConfigModel>, variables: Map<String, Value>, cx: &mut Ap
 /// Why Add refuses `name` beside the `existing` variables, if it does.
 fn refusal(name: &str, existing: &Map<String, Value>) -> Option<&'static str> {
     if !is_name(name) {
-        Some(words::BAD_NAME)
+        Some(words::BAD_NAME.get())
     } else if is_secret(name) {
-        Some(words::SECRET_WAITS)
+        Some(words::SECRET_WAITS.get())
     } else if RESERVED.contains(&name) {
-        Some(words::RESERVED_NAME)
+        Some(words::RESERVED_NAME.get())
     } else if existing.contains_key(name) {
         // Add never replaces: the variable's own row changes its value.
-        Some(words::ALREADY_SET)
+        Some(words::ALREADY_SET.get())
     } else {
         None
     }
@@ -131,8 +135,12 @@ fn is_name(name: &str) -> bool {
 
 impl EnvironmentPane {
     fn new(config: Entity<ConfigModel>, window: &mut Window, cx: &mut Context<'_, Self>) -> Self {
-        let name = cx.new(|cx| InputState::new(window, cx).placeholder(words::NAME));
-        let value = cx.new(|cx| InputState::new(window, cx).placeholder(words::VALUE));
+        let name = cx.new(|cx| {
+            InputState::new(window, cx).placeholder_following(window, cx, || words::NAME)
+        });
+        let value = cx.new(|cx| {
+            InputState::new(window, cx).placeholder_following(window, cx, || words::VALUE)
+        });
         // Enter in either field adds, as Add does.
         let on_enter = |this: &mut Self,
                         _: &Entity<InputState>,
@@ -334,7 +342,7 @@ impl EnvironmentPane {
         }
         section(
             rows::group(GroupId::YourVariables),
-            Some(words::LINE),
+            Some(words::LINE.get()),
             group(lines, cx),
             cx,
         )
@@ -389,17 +397,17 @@ impl EnvironmentPane {
         let list = self.documented.then(|| {
             let settable = DOCUMENTED.iter().map(|(name, secret)| {
                 let status = if *secret {
-                    words::SECRET.to_owned()
+                    words::SECRET.to_string()
                 } else {
                     set.get(*name)
                         .and_then(Value::as_str)
-                        .map_or_else(|| words::NOT_SET.to_owned(), str::to_owned)
+                        .map_or_else(|| words::NOT_SET.to_string(), str::to_owned)
                 };
                 line(name, status, cx)
             });
             let reserved = RESERVED
                 .iter()
-                .map(|name| line(name, words::BY_ENSEMBLR.to_owned(), cx));
+                .map(|name| line(name, words::BY_ENSEMBLR.to_string(), cx));
             group(settable.chain(reserved).collect(), cx)
         });
         v_flex()
@@ -430,11 +438,11 @@ mod tests {
     fn add_refuses_a_name_already_set_instead_of_replacing_it() {
         let mut existing = Map::new();
         existing.insert("DEBUG".to_owned(), json!("1"));
-        assert_eq!(refusal("DEBUG", &existing), Some(words::ALREADY_SET));
+        assert_eq!(refusal("DEBUG", &existing), Some(words::ALREADY_SET.get()));
         assert_eq!(refusal("RUST_LOG", &existing), None);
         assert_eq!(
             refusal("1X", &Map::<String, Value>::new()),
-            Some(words::BAD_NAME)
+            Some(words::BAD_NAME.get())
         );
     }
 

@@ -9,6 +9,7 @@ use gpui::{AppContext as _, Context};
 
 use crate::model::open_at_login::OpenAtLogin;
 use crate::open_at_login::LoginItems;
+use crate::words::tr_with;
 
 /// Whether the app opens at login, as the system last said.
 pub(crate) struct OpenAtLoginModel {
@@ -108,11 +109,15 @@ impl OpenAtLoginModel {
             Err(error) => {
                 tracing::warn!(%error, "couldn't read or change whether Concierge opens at login");
                 self.problem = Some(if changed {
-                    format!(
-                        "Couldn't change whether Concierge opens at login. Try again. ({error})"
+                    tr_with(
+                        "settings-m-open-at-login-change-failed",
+                        &[("error", error.clone().into())],
                     )
                 } else {
-                    format!("Couldn't read what starts at login. ({error})")
+                    tr_with(
+                        "settings-m-open-at-login-read-failed",
+                        &[("error", error.clone().into())],
+                    )
                 });
                 if changed {
                     // The switch moved before the system refused; read where

@@ -18,6 +18,7 @@ use crate::timeline::actions::FilePlace;
 use crate::timeline::model::{CallState, ChatTab, Id, RichResult, ToolCall, ToolKind};
 use crate::timeline::preset::{RichResults, ToolLine};
 use crate::timeline::words;
+use crate::words::msg;
 
 /// The line of `call`, and once opened what it opens to.
 pub(super) fn call(column: &Column, id: &Id, call: &ToolCall, cx: &mut App) -> AnyElement {
@@ -66,9 +67,10 @@ fn words_of(column: &Column, id: &Id, call: &ToolCall, cx: &App) -> Div {
     }
     match column.preset.tool_line {
         ToolLine::Plain => {
-            let sentence: SharedString = match &call.target {
-                Some(target) => format!("{} {target}", call.verb).into(),
-                None => call.verb.clone(),
+            let sentence: SharedString = match (&call.target, &call.verb_after) {
+                (Some(target), Some(after)) => format!("{}{target}{after}", call.verb).into(),
+                (Some(target), None) => format!("{} {target}", call.verb).into(),
+                (None, _) => call.verb.clone(),
             };
             div()
                 .flex_1()
@@ -81,11 +83,22 @@ fn words_of(column: &Column, id: &Id, call: &ToolCall, cx: &App) -> Div {
             .flex_1()
             .min_w_0()
             .gap_2()
-            .child(frame::strong(call.verb.clone(), cx))
+            .children(
+                Some(call.verb.trim().to_owned())
+                    .filter(|verb| !verb.is_empty())
+                    .map(|verb| frame::strong(verb, cx)),
+            )
             .children(
                 call.target
                     .clone()
                     .map(|target| frame::mono(target, cx).flex_1()),
+            )
+            .children(
+                call.verb_after
+                    .as_ref()
+                    .map(|after| after.trim())
+                    .filter(|after| !after.is_empty())
+                    .map(|after| frame::strong(after.to_owned(), cx)),
             ),
     }
 }
@@ -202,10 +215,10 @@ fn end(column: &Column, call: &ToolCall, cx: &App) -> Div {
         // Stopped and refused say so in words, so the mark isn't read alone.
         CallState::Stopped => row
             .children(frame::state_mark(&call.state, cx))
-            .child(frame::label("Stopped", cx)),
+            .child(frame::label(msg("ui-timeline-draw-stopped"), cx)),
         CallState::Refused => row
             .children(frame::state_mark(&call.state, cx))
-            .child(frame::label("Refused", cx)),
+            .child(frame::label(msg("ui-timeline-draw-refused"), cx)),
         state => row
             .children(frame::state_mark(state, cx))
             .children(duration),

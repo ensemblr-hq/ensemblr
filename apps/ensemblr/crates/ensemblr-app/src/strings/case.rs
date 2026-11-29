@@ -37,81 +37,87 @@ fn breaks(label: &str) -> Vec<String> {
         .collect()
 }
 
+/// A label of either kind of word, as text.
+fn text(label: impl Into<String>) -> String {
+    label.into()
+}
+
 /// Every label a popup menu shows that comes from Ensemblr's own words:
 /// the command table's, then the menu-only constants. A user's names
 /// (Projects, scripts, branches, models) keep their own case and aren't
 /// here.
-fn menu_labels() -> Vec<&'static str> {
+fn menu_labels() -> Vec<String> {
     use super::create_from as project_menu;
     use super::integrations::trackers;
     use super::review::surface;
     use crate::model::trackers::Sort;
-    let commands = crate::command::all().map(|command| super::commands::label(command.id));
+    let commands = crate::command::all().map(|command| text(super::commands::label(command.id)));
     let workspace = crate::command::all()
-        .filter_map(|command| super::commands::in_workspace_submenu(command.id));
+        .filter_map(|command| super::commands::in_workspace_submenu(command.id))
+        .map(text);
     commands
         .chain(workspace)
         .chain([
-            project_menu::NEW_WORKSPACE,
-            project_menu::CREATE_FROM,
-            project_menu::WORKSPACE_ARCHIVE,
-            project_menu::REPOSITORY_SETTINGS,
-            project_menu::DELETE_REPOSITORY,
-            super::chat::timeline::BRANCH,
-            super::chat::timeline::COPY,
-            super::chat::timeline::SELECT_ALL,
-            super::chat::tabs::RENAME,
-            super::child_worktrees::ROW_MERGE,
-            super::child_worktrees::ROW_DISCARD,
-            super::child_worktrees::ROW_TERMINAL,
-            super::child_worktrees::ROW_REVEAL,
-            super::agent::files::RESTORE_ITEM,
-            super::agent::modes::SAME_MODEL,
-            super::open_in::COPY_PATH,
-            super::open_in::REFRESH,
-            super::commands::pin(true),
-            super::commands::pin(false),
-            super::commands::MOVE_TO,
-            super::commands::STATUS_SUBMENU,
-            super::commands::COPY_SUBMENU,
-            super::commands::REPOSITORY_SUBMENU,
-            super::commands::UNDO,
-            super::commands::REDO,
-            super::commands::CUT,
-            super::commands::COPY,
-            super::commands::PASTE,
-            super::commands::SELECT_ALL,
-            super::sidebar::OPEN_PROJECT_ITEM,
-            super::sidebar::OPEN_GITHUB_PROJECT,
-            super::sidebar::QUICK_START,
-            super::terminals::CONFIGURE,
-            super::review::MARK_NOT_VIEWED,
-            surface::REOPEN,
-            surface::COMMENT_HERE,
-            surface::COPY_LINE,
-            surface::COPY_HUNK,
-            trackers::OPEN_IN_LINEAR,
-            trackers::OPEN_IN_GITHUB,
-            trackers::CREATE_WORKSPACE,
-            trackers::DISMISS,
-            trackers::ANYONE,
-            trackers::ME,
-            trackers::UNASSIGNED,
-            trackers::sort(Sort::Priority),
-            super::review::MENU_PULL_REQUEST,
-            super::review::KEEP_OPEN,
-            super::review::checks::SHORT_UPDATE_PR,
-            super::review::checks::menu_row(crate::model::review::checks::Extra::Run(
-                crate::command::review::ReviewCommand::CreateDraftPr,
+            text(project_menu::NEW_WORKSPACE),
+            text(project_menu::CREATE_FROM),
+            text(project_menu::WORKSPACE_ARCHIVE),
+            text(project_menu::REPOSITORY_SETTINGS),
+            text(project_menu::DELETE_REPOSITORY),
+            text(super::chat::timeline::BRANCH),
+            text(super::chat::timeline::COPY),
+            text(super::chat::timeline::SELECT_ALL),
+            text(super::chat::tabs::RENAME),
+            text(super::child_worktrees::ROW_MERGE),
+            text(super::child_worktrees::ROW_DISCARD),
+            text(super::child_worktrees::ROW_TERMINAL),
+            text(super::child_worktrees::ROW_REVEAL),
+            text(super::agent::files::RESTORE_ITEM),
+            text(super::agent::modes::SAME_MODEL),
+            text(super::open_in::COPY_PATH),
+            text(super::open_in::REFRESH),
+            text(super::commands::pin(true)),
+            text(super::commands::pin(false)),
+            text(super::commands::STATUS_SUBMENU),
+            text(super::commands::COPY_SUBMENU),
+            text(super::commands::REPOSITORY_SUBMENU),
+            text(super::commands::UNDO),
+            text(super::commands::REDO),
+            text(super::commands::CUT),
+            text(super::commands::COPY),
+            text(super::commands::PASTE),
+            text(super::commands::SELECT_ALL),
+            text(super::sidebar::OPEN_PROJECT_ITEM),
+            text(super::sidebar::OPEN_GITHUB_PROJECT),
+            text(super::sidebar::QUICK_START),
+            text(super::terminals::CONFIGURE),
+            text(super::review::MARK_NOT_VIEWED),
+            text(surface::REOPEN),
+            text(surface::COMMENT_HERE),
+            text(surface::COPY_LINE),
+            text(surface::COPY_HUNK),
+            text(trackers::OPEN_IN_LINEAR),
+            text(trackers::OPEN_IN_GITHUB),
+            text(trackers::CREATE_WORKSPACE),
+            text(trackers::DISMISS),
+            text(trackers::ANYONE),
+            text(trackers::ME),
+            text(trackers::UNASSIGNED),
+            text(trackers::sort(Sort::Priority)),
+            text(super::review::MENU_PULL_REQUEST),
+            text(super::review::KEEP_OPEN),
+            text(super::review::checks::SHORT_UPDATE_PR),
+            text(super::review::checks::menu_row(
+                crate::model::review::checks::Extra::Run(
+                    crate::command::review::ReviewCommand::CreateDraftPr,
+                ),
             )),
-            super::review::checks::OPEN_ON_GITHUB,
             // An Environment's ⋯ menu in Settings.
-            super::environments::SHOW_LOG,
-            super::environments::HIDE_LOG,
-            super::environments::EDIT,
-            super::environments::REMOVE,
+            text(super::environments::SHOW_LOG),
+            text(super::environments::HIDE_LOG),
+            text(super::environments::EDIT),
+            text(super::environments::REMOVE),
             // An app's submenu under Open in…, built per target.
-            "Open In",
+            text("Open In"),
         ])
         .collect()
 }
@@ -126,7 +132,7 @@ fn every_command_and_menu_item_is_title_case() {
             .collect::<Vec<_>>()
             .join(" ")
     };
-    let broken: Vec<&str> = menu_labels()
+    let broken: Vec<String> = menu_labels()
         .into_iter()
         .filter(|label| {
             !ensemblr_ui::menu::is_title_case(&named(label)) || !breaks(label).is_empty()
@@ -192,6 +198,74 @@ fn sources(dir: &Path, into: &mut Vec<PathBuf>) {
     }
 }
 
+/// A variable `{ $name }` in a catalogue message, written the way the
+/// source's `format!` wrote it: `{}`.
+fn without_variables(text: &str) -> String {
+    let mut out = String::new();
+    let mut rest = text;
+    while let Some(start) = rest.find("{ $") {
+        out.push_str(&rest[..start]);
+        if let Some(end) = rest[start..].find(" }") {
+            out.push_str("{}");
+            rest = &rest[start + end + 2..];
+        } else {
+            rest = &rest[start..];
+            break;
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
+/// The words a catalogue line carries, if it carries any: a message's
+/// value, or one line of a multi-line value or of a plural's variant.
+fn catalogue_words_of(line: &str) -> Option<String> {
+    if line.starts_with('#') || line.trim().is_empty() {
+        return None;
+    }
+    let value = if line.starts_with(' ') {
+        line.trim()
+    } else {
+        line.split_once(" =")?.1.trim()
+    };
+    let value = match value.strip_prefix("*[").or_else(|| value.strip_prefix('[')) {
+        Some(variant) => variant.split_once(']')?.1.trim(),
+        None => value,
+    };
+    let value = value
+        .strip_suffix("->")
+        .and_then(|head| head.rsplit_once('{'))
+        .map_or(value, |(head, _)| head.trim());
+    (!value.is_empty() && value != "}").then(|| without_variables(value))
+}
+
+/// The words of every English catalogue file, as [`literals`] gives the
+/// source's: `(file:line, text)`.
+fn catalogue_words() -> Vec<(String, String)> {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("locales/en");
+    let mut files: Vec<PathBuf> = std::fs::read_dir(dir)
+        .unwrap()
+        .filter_map(|entry| entry.ok().map(|entry| entry.path()))
+        .filter(|path| path.extension().is_some_and(|ext| ext == "ftl"))
+        .collect();
+    files.sort();
+    files
+        .into_iter()
+        .flat_map(|file| {
+            let name = file.file_name().unwrap().to_string_lossy().into_owned();
+            let source = std::fs::read_to_string(&file).unwrap();
+            source
+                .lines()
+                .enumerate()
+                .filter_map(|(at, line)| {
+                    catalogue_words_of(line)
+                        .map(|text| (format!("locales/en/{name}:{}", at + 1), text))
+                })
+                .collect::<Vec<_>>()
+        })
+        .collect()
+}
+
 /// The string literals of the user-facing code under `src/<dirs>`, before
 /// each file's tests: `(path:line, text)`.
 fn literals(dirs: &[&str]) -> Vec<(String, String)> {
@@ -200,6 +274,11 @@ fn literals(dirs: &[&str]) -> Vec<(String, String)> {
     for dir in dirs {
         sources(&src.join(dir), &mut files);
     }
+    let catalogue = if dirs.contains(&"strings") {
+        catalogue_words()
+    } else {
+        Vec::new()
+    };
     files
         .into_iter()
         .flat_map(|file| {
@@ -215,6 +294,7 @@ fn literals(dirs: &[&str]) -> Vec<(String, String)> {
                 .map(move |(line, text)| (format!("{name}:{line}"), text))
                 .collect::<Vec<_>>()
         })
+        .chain(catalogue)
         .collect()
 }
 
@@ -266,7 +346,7 @@ fn only_menu_items_and_progress_end_in_an_ellipsis() {
             // Progress: "Loading…", "Asking GitHub…", "Moving to {machine}…".
             let first = text.split_whitespace().next().unwrap_or_default();
             !first.trim_end_matches('…').ends_with("ing")
-                && !menus.contains(&text.as_str())
+                && !menus.iter().any(|menu| menu == text)
                 && !ELLIPSIS_PLACEHOLDERS.contains(&text.as_str())
         })
         .map(|(at, text)| format!("{at}: {text}"))
@@ -318,7 +398,9 @@ fn every_other_short_label_is_sentence_case() {
             (2..=6).contains(&words)
                 && !text.ends_with(['.', '?', '!', ':'])
                 && !text.contains('\n')
-                && !menus.contains(&text.as_str())
+                && !text.contains(": ")
+                && !text.contains(" \u{b7} ")
+                && !menus.iter().any(|menu| menu == text)
         })
         .filter(|(_, text)| {
             let text = NAMED

@@ -67,7 +67,7 @@ fn while_a_session_runs_an_automation_is_not_saved_run_turned_on_renamed_or_move
             |app, cx| app.save_automation(None, receipts().spec, None, None, cx),
             cx
         )),
-        Some(HELD_BACK.to_owned())
+        Some(HELD_BACK.to_string())
     );
     assert_eq!(
         why(resolved(
@@ -75,7 +75,7 @@ fn while_a_session_runs_an_automation_is_not_saved_run_turned_on_renamed_or_move
             |app, cx| app.save_automation(Some(automation_id()), receipts().spec, None, None, cx),
             cx
         )),
-        Some(HELD_BACK.to_owned())
+        Some(HELD_BACK.to_string())
     );
     assert_eq!(
         why(resolved(
@@ -83,7 +83,7 @@ fn while_a_session_runs_an_automation_is_not_saved_run_turned_on_renamed_or_move
             |app, cx| app.run_automation_now(automation_id(), cx),
             cx
         )),
-        Some(HELD_BACK.to_owned())
+        Some(HELD_BACK.to_string())
     );
     assert_eq!(
         why(resolved(
@@ -91,7 +91,7 @@ fn while_a_session_runs_an_automation_is_not_saved_run_turned_on_renamed_or_move
             |app, cx| app.set_automation_enabled(off.id, true, cx),
             cx
         )),
-        Some(HELD_BACK.to_owned())
+        Some(HELD_BACK.to_string())
     );
 
     // The sidebar's rename and move show why, and change nothing.
@@ -99,7 +99,7 @@ fn while_a_session_runs_an_automation_is_not_saved_run_turned_on_renamed_or_move
         app.rename_automation(automation_id(), "Receipts 2026".to_owned(), cx);
     });
     app.read_with(cx, |app, _| {
-        assert_eq!(app.error(), Some(HELD_BACK));
+        assert_eq!(app.error(), Some(HELD_BACK.get()));
         assert_eq!(
             app.automations().get(automation_id()).unwrap().spec.name,
             "Receipts"
@@ -118,7 +118,7 @@ fn while_a_session_runs_an_automation_is_not_saved_run_turned_on_renamed_or_move
         );
     });
     app.read_with(cx, |app, _| {
-        assert_eq!(app.error(), Some(HELD_BACK));
+        assert_eq!(app.error(), Some(HELD_BACK.get()));
         assert_eq!(
             app.automations().get(automation_id()).unwrap().spec.project,
             None

@@ -15,6 +15,7 @@ use crate::model::projects::screen::ProjectTab;
 use crate::model::projects::{DropPlace, drop_place};
 use crate::model::selection::Selection;
 use crate::state::folder_chooser::choose_folder;
+use crate::words::tr;
 
 /// A row dropped on another row of its list, and that list in order.
 pub(super) struct Dropped<Id> {
@@ -79,7 +80,7 @@ impl AppState {
     ) {
         let account = account.filter(|_| self.accounts.offers_choice());
         self.request(
-            "Couldn't create the Project",
+            tr("app-couldnt-create-the-project"),
             move |client| async move {
                 client
                     .create_project_in(name.as_str(), Vec::new(), Vec::new(), account)
@@ -101,7 +102,7 @@ impl AppState {
     ) {
         self.renaming_projects.insert(project);
         self.request(
-            "Couldn't rename the Project",
+            tr("app-couldnt-rename-the-project"),
             move |client| async move { client.rename_project(project, name.as_str()).await },
             |this, renamed, cx| {
                 this.projects.changed(renamed);
@@ -125,7 +126,7 @@ impl AppState {
     /// stand alone, as the Task list reports them moving.
     pub(crate) fn delete_project(&mut self, project: ProjectId, cx: &mut Context<'_, Self>) {
         self.request(
-            "Couldn't delete the Project",
+            tr("app-couldnt-delete-the-project"),
             move |client| async move { client.delete_project(project).await },
             move |this, (), cx| {
                 // A deleted Project has nothing left to fold, or to show.
@@ -158,7 +159,7 @@ impl AppState {
                 dragged: project,
                 target,
             },
-            "Couldn't move the Project",
+            tr("app-couldnt-move-the-project"),
             move |client, before| async move { client.place_project(project, before).await },
             Self::load_projects,
             cx,
@@ -229,7 +230,7 @@ impl AppState {
             return;
         }
         self.request(
-            "Couldn't attach the Folder",
+            tr("app-couldnt-attach-the-folder"),
             move |client| async move {
                 client
                     .attach_project_folder_as(project, folder, mode)
@@ -273,7 +274,7 @@ impl AppState {
         cx: &mut Context<'_, Self>,
     ) {
         self.request(
-            "Couldn't detach the Folder",
+            tr("app-couldnt-detach-the-folder"),
             move |client| async move { client.detach_project_folder(project, path).await },
             |this, _detached, cx| this.load_projects(cx),
             |_| {},
@@ -327,9 +328,9 @@ impl AppState {
         cx: &mut Context<'_, Self>,
     ) {
         let failure = if path.is_some() {
-            "Couldn't map the Folder"
+            tr("app-couldnt-map-the-folder")
         } else {
-            "Couldn't forget where the Folder is"
+            tr("app-couldnt-forget-where-the-folder-is")
         };
         let target = FolderTarget::Project { id: project };
         self.request(
@@ -356,7 +357,7 @@ impl AppState {
     /// creates the file the first time.
     pub(crate) fn open_instructions(&mut self, project: ProjectId, cx: &mut Context<'_, Self>) {
         self.request(
-            "Couldn't open the Instructions",
+            tr("app-couldnt-open-the-instructions"),
             move |client| async move { client.open_instructions(project).await },
             |_, path, cx| cx.open_with_system(&path),
             |_| {},

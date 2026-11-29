@@ -68,6 +68,10 @@ code-grammars = [
 chrono.workspace = true
 # The chart an answer draws from a fenced `chart` block (ADR 0132).
 ensemblr-chart.workspace = true
+# The domain types whose names `labels` shows in the language on screen.
+ensemblr-base.workspace = true
+# The words the shared parts draw, in each language (ADR 0212).
+ensemblr-lang.workspace = true
 gpui.workspace = true
 gpui-component.workspace = true
 # The pictures image reads show, read with caps on their size.
@@ -130,6 +134,9 @@ wayland-protocols.workspace = true
 objc2.workspace = true
 objc2-app-kit = { workspace = true, features = [
   "NSAccessibility",
+  "NSApplication",
+  "NSMenu",
+  "NSMenuItem",
   "NSResponder",
   "NSView",
   "NSWindow",

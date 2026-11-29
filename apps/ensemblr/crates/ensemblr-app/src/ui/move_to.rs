@@ -132,7 +132,7 @@ impl MoveView {
             )
         };
         let (Some(from), Some(to), Some(ssh)) = (from, to, ssh) else {
-            self.stage = Stage::Failed(words::CHECK_FAILED.to_owned());
+            self.stage = Stage::Failed(words::CHECK_FAILED.to_string());
             cx.notify();
             return;
         };
@@ -151,7 +151,7 @@ impl MoveView {
                 this.stage = match answer {
                     Some(Ok((check, harnesses))) => this.said(&check, &harnesses),
                     Some(Err(error)) => Stage::Failed(crate::strings::failures::of(&error)),
-                    None => Stage::Failed(words::CHECK_FAILED.to_owned()),
+                    None => Stage::Failed(words::CHECK_FAILED.to_string()),
                 };
                 cx.notify();
             });
@@ -161,7 +161,11 @@ impl MoveView {
     }
 
     fn said(&self, check: &MoveCheck, harnesses: &[HarnessInfo]) -> Stage {
-        let machine = self.target().map_or("the target", |t| t.name.as_str());
+        let machine = self
+            .target()
+            .map_or(crate::strings::moving::THE_TARGET.get(), |t| {
+                t.name.as_str()
+            });
         Stage::Checked(verdict(check, harnesses, machine, &self.sessions))
     }
 
@@ -212,7 +216,7 @@ impl Render for MoveView {
         let machine = self.target().map(|target| target.name.clone());
         let label = match (&machine, self.can_move()) {
             (Some(machine), true) => words::confirm(machine),
-            _ => words::CONFIRM_PLAIN.to_owned(),
+            _ => words::CONFIRM_PLAIN.to_string(),
         };
         v_flex()
             .debug_selector(|| "move-to-dialog".to_owned())

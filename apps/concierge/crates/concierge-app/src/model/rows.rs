@@ -30,6 +30,7 @@ use crate::model::timeline::{
     is_subagent_tool,
 };
 use crate::model::tool_words::under_way;
+use crate::words::{tr, tr_with};
 
 mod prompts;
 pub(crate) use prompts::rail_prompts;
@@ -164,9 +165,12 @@ pub(crate) fn tally(files: &[OutputFile]) -> String {
         .count();
     let changed = files.len() - created;
     match (created, changed) {
-        (0, changed) => format!("{} changed", count(changed, "file")),
-        (created, 0) => format!("{} created", count(created, "file")),
-        (created, changed) => format!("{} created, {changed} changed", count(created, "file")),
+        (0, changed) => tr_with("main-window-tally-changed", &[("count", changed.into())]),
+        (created, 0) => tr_with("main-window-tally-created", &[("count", created.into())]),
+        (created, changed) => tr_with(
+            "main-window-tally-created-changed",
+            &[("created", created.into()), ("changed", changed.into())],
+        ),
     }
 }
 
@@ -350,13 +354,16 @@ impl Activity {
     /// What the Task does, in a word or two.
     pub(crate) fn label(&self) -> String {
         match self {
-            Self::Sending => "Sending".to_owned(),
-            Self::Waiting => "Waiting for your answer".to_owned(),
-            Self::Writing => "Writing".to_owned(),
+            Self::Sending => tr("main-window-activity-sending").to_owned(),
+            Self::Waiting => tr("main-window-activity-waiting").to_owned(),
+            Self::Writing => tr("main-window-activity-writing").to_owned(),
             Self::Running { tool, count: 1 } => under_way(tool),
-            Self::Running { count, .. } => format!("Running {count} tools"),
+            Self::Running { count, .. } => tr_with(
+                "main-window-activity-running-tools",
+                &[("count", (*count).into())],
+            ),
             Self::Subagents { count } => subagents::running_label(*count),
-            Self::Thinking => "Thinking".to_owned(),
+            Self::Thinking => tr("main-window-activity-thinking").to_owned(),
         }
     }
 }
@@ -414,15 +421,6 @@ fn live_turn(timeline: &Timeline) -> Option<usize> {
         .get(timeline.answered())
         .or_else(|| asked.last())
         .copied()
-}
-
-/// `n` and `noun`, plural unless there is one.
-pub(crate) fn count(n: usize, noun: &str) -> String {
-    if n == 1 {
-        format!("1 {noun}")
-    } else {
-        format!("{n} {noun}s")
-    }
 }
 
 /// Where each turn begins: at every message from the user, and at the first
@@ -629,15 +627,18 @@ fn failure(timeline: &Timeline, turn: usize, failed_last: Option<usize>) -> Opti
     };
     let result = tool.result.as_ref()?;
     let name = if tool.tool.is_empty() {
-        "The last tool call"
+        tr("main-window-failed-last-tool")
     } else {
         tool.tool.as_str()
     };
     let why = one_line(&result.output);
     Some(if why.is_empty() {
-        format!("{name} failed")
+        tr_with("main-window-tool-failed", &[("name", name.into())])
     } else {
-        one_line(&format!("{name} failed: {why}"))
+        one_line(&tr_with(
+            "main-window-tool-failed-why",
+            &[("name", name.into()), ("why", why.as_str().into())],
+        ))
     })
 }
 

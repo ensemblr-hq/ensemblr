@@ -13,10 +13,12 @@ use super::strip::warning_strip;
 use crate::model::folders::{Unmapped, warning};
 use crate::model::harness::wont_reach_folder;
 use crate::state::task::TaskModel;
+use crate::words::{msg, tr, tr_with};
+use ensemblr_lang::Msg;
 
 /// What the strip says when the daemon refused a message for Folders it
 /// can't name here, such as when this Machine's list of them is out of date.
-const REFUSED: &str = "A Folder isn't on this Machine.";
+const REFUSED: Msg = msg("composer-unmapped-refused");
 
 /// The strip, or `None` when every Folder the Task reaches has a path here
 /// and the daemon hasn't said otherwise.
@@ -32,7 +34,7 @@ pub(super) fn strip(
         return None;
     }
     let said = if unmapped.is_empty() {
-        refusal.map_or_else(|| REFUSED.to_owned(), str::to_owned)
+        refusal.map_or_else(|| REFUSED.get().to_owned(), str::to_owned)
     } else {
         warning(&unmapped)
     };
@@ -47,9 +49,9 @@ pub(super) fn strip(
         .dense()
         .outline()
         .label(if several {
-            "Send without them"
+            tr("composer-unmapped-send-without-many")
         } else {
-            "Send without it"
+            tr("composer-unmapped-send-without-one")
         })
         .tip(wont_reach_folder(task.read(cx).harness()))
         .disabled(blocked)
@@ -83,16 +85,25 @@ fn map_button(
     let task = task.clone();
     let (target, path) = (folder.target, folder.folder.clone());
     let label = if several {
-        format!("Map {}…", folder.name())
+        tr_with(
+            "composer-unmapped-map-named",
+            &[("name", folder.name().into())],
+        )
     } else {
-        "Map…".to_owned()
+        tr("composer-unmapped-map").to_owned()
     };
     Button::new(("map-folder", index))
         .dense()
         .outline()
         .label(label)
         .tip(match &folder.attached_on {
-            Some(machine) => format!("Attached on {machine} as {}", path.display()),
+            Some(machine) => tr_with(
+                "composer-unmapped-attached-on",
+                &[
+                    ("machine", machine.as_str().into()),
+                    ("path", path.display().to_string().into()),
+                ],
+            ),
             None => path.display().to_string(),
         })
         .on_click(move |_, _, cx| {

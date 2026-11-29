@@ -250,7 +250,7 @@ pub(in crate::ui::snapshots) fn echo_sending(
 
 /// A prompt that couldn't be sent: why, with Retry and Edit prompt.
 fn echo_failed(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
-    let why = "Ensemblr lost its daemon. It's reconnecting; try again in a moment.";
+    let why = crate::strings::tr("failures-lost-daemon");
     echoed(Some(why), chrome, window, cx)
 }
 

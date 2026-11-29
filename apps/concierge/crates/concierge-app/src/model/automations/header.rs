@@ -5,6 +5,7 @@ use chrono::{DateTime, TimeZone, Utc};
 
 use super::form::{TURNED_OFF, schedule_line};
 use super::{AutomationDraft, TriggerKind, file_name};
+use crate::words::{tr, tr_with};
 
 /// What "Run now" says it does. From a Machine that isn't one of the
 /// Automation's Run machines it asks `elsewhere`, the Machines that are, to
@@ -12,9 +13,12 @@ use super::{AutomationDraft, TriggerKind, file_name};
 /// 0092).
 pub(crate) fn run_now_tooltip(dirty: bool, elsewhere: Option<&str>) -> String {
     match (elsewhere, dirty) {
-        (Some(machines), _) => format!("Start a Run on {machines}"),
-        (None, true) => "Start a Run of the saved version".to_owned(),
-        (None, false) => "Start a Run without waiting for the Trigger".to_owned(),
+        (Some(machines), _) => tr_with(
+            "automations-run-now-elsewhere",
+            &[("machines", machines.into())],
+        ),
+        (None, true) => tr("automations-run-now-saved").to_owned(),
+        (None, false) => tr("automations-run-now-plain").to_owned(),
     }
 }
 
@@ -32,28 +36,41 @@ pub(crate) fn trigger_line<Tz: TimeZone>(
         return match schedule_line(&draft.schedule, enabled, now, zone) {
             // The next Run alone: the schedule in words is under the
             // Settings tab's field, and the header is one short line.
-            Some(line) if enabled && line.next.starts_with("Next Run") => {
-                line.next.trim_end_matches('.').to_owned()
+            Some(line) if enabled && line.upcoming => line.next.trim_end_matches('.').to_owned(),
+            Some(line) => tr_with(
+                "automations-header-schedule",
+                &[("words", line.words.into()), ("next", line.next.into())],
+            ),
+            None if draft.schedule.trim().is_empty() => {
+                tr("automations-header-no-schedule").to_owned()
             }
-            Some(line) => format!("{}. {}", line.words, line.next),
-            None if draft.schedule.trim().is_empty() => "No schedule yet.".to_owned(),
-            None => "Concierge can't read this schedule.".to_owned(),
+            None => tr("automations-header-bad-schedule").to_owned(),
         };
     }
-    let when = match (draft.trigger, &draft.watched) {
-        (TriggerKind::WatchedFolder, None) => return "No Folder to watch yet.".to_owned(),
-        (TriggerKind::WatchedFolder, Some(folder)) => {
-            format!("when something in {} changes", file_name(folder))
-        }
-        (TriggerKind::LocalWebhook, _) => "when its webhook is called".to_owned(),
-        (TriggerKind::LoginOrWake, _) => "when you log in or wake the computer".to_owned(),
-        (TriggerKind::TerminalCommand, _) => format!("when you run “{command}” in a terminal"),
-        (TriggerKind::Schedule, _) => String::new(),
-    };
-    if enabled {
-        format!("Next Run: {when}")
-    } else {
-        format!("{}. {TURNED_OFF}", draft.trigger.label())
+    if draft.trigger == TriggerKind::WatchedFolder && draft.watched.is_none() {
+        return tr("automations-header-no-folder").to_owned();
+    }
+    if !enabled {
+        return tr_with(
+            "automations-header-off",
+            &[
+                ("kind", draft.trigger.label().into()),
+                ("off", TURNED_OFF.into()),
+            ],
+        );
+    }
+    match (draft.trigger, &draft.watched) {
+        (TriggerKind::WatchedFolder, Some(folder)) => tr_with(
+            "automations-header-next-folder",
+            &[("name", file_name(folder).into())],
+        ),
+        (TriggerKind::LocalWebhook, _) => tr("automations-header-next-webhook").to_owned(),
+        (TriggerKind::LoginOrWake, _) => tr("automations-header-next-login").to_owned(),
+        (TriggerKind::TerminalCommand, _) => tr_with(
+            "automations-header-next-terminal",
+            &[("command", command.into())],
+        ),
+        (TriggerKind::Schedule | TriggerKind::WatchedFolder, _) => String::new(),
     }
 }
 

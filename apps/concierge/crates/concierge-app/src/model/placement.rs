@@ -11,16 +11,19 @@ use std::collections::BTreeSet;
 
 use concierge_client::{AccountEntry, ReachWarning};
 use concierge_core::{AccountChoice, AccountId};
+use ensemblr_lang::Msg;
+
+use crate::words::{msg, tr, tr_with};
 
 /// What the line under This Machine only says in a picker.
-pub(crate) const THIS_MACHINE_DETAIL: &str = "Stays on this Machine. No Sync server gets it.";
+pub(crate) const THIS_MACHINE_DETAIL: Msg = msg("composer-placement-this-machine-detail");
 
 /// What a group, a picker or a mark calls a thing whose Account this
 /// Machine has left, until the daemon stops listing it.
-const UNKNOWN_ACCOUNT: &str = "Another Account";
+const UNKNOWN_ACCOUNT: Msg = msg("composer-placement-unknown-account");
 
 /// The composer chip's tooltip.
-pub(crate) const CHIP_TOOLTIP: &str = "Where this Task syncs. Set before sending.";
+pub(crate) const CHIP_TOOLTIP: Msg = msg("composer-placement-chip-tooltip");
 
 /// One Account, as the app names it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -138,10 +141,10 @@ impl Accounts {
     /// when another Account has the same address.
     pub(crate) fn name(&self, choice: AccountChoice) -> String {
         let AccountChoice::Account(account) = choice else {
-            return "This Machine only".to_owned();
+            return tr("composer-placement-this-machine-only").to_owned();
         };
         let Some(known) = self.get(account) else {
-            return UNKNOWN_ACCOUNT.to_owned();
+            return UNKNOWN_ACCOUNT.get().to_owned();
         };
         if let Some(alias) = &known.alias {
             return alias.clone();
@@ -164,12 +167,21 @@ impl Accounts {
     /// only means.
     pub(crate) fn detail(&self, choice: AccountChoice) -> String {
         match choice {
-            AccountChoice::ThisMachineOnly => THIS_MACHINE_DETAIL.to_owned(),
+            AccountChoice::ThisMachineOnly => THIS_MACHINE_DETAIL.get().to_owned(),
             AccountChoice::Account(account) => self.get(account).map_or_else(
-                || "This Machine isn't signed in to it any more.".to_owned(),
+                || tr("composer-placement-account-gone").to_owned(),
                 |known| match known.alias {
-                    Some(_) => format!("{} on {}", known.email, host(&known.server)),
-                    None => format!("Syncs through {}", host(&known.server)),
+                    Some(_) => tr_with(
+                        "composer-placement-detail-alias",
+                        &[
+                            ("email", known.email.as_str().into()),
+                            ("host", host(&known.server).into()),
+                        ],
+                    ),
+                    None => tr_with(
+                        "composer-placement-detail-syncs",
+                        &[("host", host(&known.server).into())],
+                    ),
                 },
             ),
         }
@@ -232,13 +244,25 @@ impl Leaving {
     }
 }
 
-/// `count` of `noun`, as "1 Project" or "3 Projects".
-fn counted(count: usize, noun: &str) -> String {
-    if count == 1 {
-        format!("1 {noun}")
-    } else {
-        format!("{count} {noun}s")
+/// `count` of a kind of thing, as "1 Project" or "3 Projects". `kind` is one
+/// of "project", "task", "automation" and "skill".
+fn counted(count: usize, kind: Kind) -> String {
+    let args = [("count", count.into())];
+    match kind {
+        Kind::Project => tr_with("composer-placement-count-project", &args),
+        Kind::Task => tr_with("composer-placement-count-task", &args),
+        Kind::Automation => tr_with("composer-placement-count-automation", &args),
+        Kind::Skill => tr_with("composer-placement-count-skill", &args),
     }
+}
+
+/// What `counted` counts.
+#[derive(Clone, Copy)]
+enum Kind {
+    Project,
+    Task,
+    Automation,
+    Skill,
 }
 
 /// `parts` as "a, b and c".
@@ -246,7 +270,13 @@ fn listed(parts: &[String]) -> String {
     match parts {
         [] => String::new(),
         [one] => one.clone(),
-        [rest @ .., last] => format!("{} and {last}", rest.join(", ")),
+        [rest @ .., last] => tr_with(
+            "composer-placement-list-end",
+            &[
+                ("rest", rest.join(", ").into()),
+                ("last", last.as_str().into()),
+            ],
+        ),
     }
 }
 
@@ -255,53 +285,48 @@ fn listed(parts: &[String]) -> String {
 /// [`LAST_MACHINE`] says.
 pub(crate) fn leaving_line(leaving: &Leaving, last: bool) -> String {
     if leaving.is_empty() {
-        return "Nothing of this Account is on this Machine.".to_owned();
+        return tr("composer-placement-leaving-none").to_owned();
     }
     let parts: Vec<String> = [
-        (leaving.projects, "Project"),
-        (leaving.tasks, "Task"),
-        (leaving.automations, "Automation"),
-        (leaving.skills, "Skill"),
+        (leaving.projects, Kind::Project),
+        (leaving.tasks, Kind::Task),
+        (leaving.automations, Kind::Automation),
+        (leaving.skills, Kind::Skill),
     ]
     .into_iter()
     .filter(|(count, _)| *count > 0)
-    .map(|(count, noun)| counted(count, noun))
+    .map(|(count, kind)| counted(count, kind))
     .collect();
-    let projects_note = if leaving.projects > 0 {
-        " A Project's Tasks, Memory and Automations go with it."
-    } else {
-        ""
-    };
-    let kept = if last {
-        ""
-    } else {
-        " The Sync server keeps them, and signing in again with the Recovery key brings them \
-         back."
-    };
-    format!(
-        "{} leave this Machine.{kept}{projects_note}",
-        listed(&parts)
-    )
+    let args = [("list", listed(&parts).into())];
+    match (last, leaving.projects > 0) {
+        (false, false) => tr_with("composer-placement-leaving-kept", &args),
+        (false, true) => tr_with("composer-placement-leaving-kept-projects", &args),
+        (true, false) => tr_with("composer-placement-leaving-last", &args),
+        (true, true) => tr_with("composer-placement-leaving-last-projects", &args),
+    }
 }
 
 /// The warning when this Machine is the Account's last.
-pub(crate) const LAST_MACHINE: &str = "This is the Account's last Machine. Signing it out \
-     deletes the Account and everything in it from the Sync server. This can't be undone.";
+pub(crate) const LAST_MACHINE: Msg = msg("composer-placement-last-machine");
 
 /// The warning when the server's list of Machines hasn't been read, so this
 /// one may be the Account's last.
-pub(crate) const LAST_MACHINE_MAYBE: &str = "This Machine may be the Account's last: the Sync \
-     server hasn't said which Machines it has. If it is, signing it out deletes the Account and \
-     everything in it from the Sync server. This can't be undone.";
+pub(crate) const LAST_MACHINE_MAYBE: Msg = msg("composer-placement-last-machine-maybe");
 
 /// What the sign-out dialog's title asks.
 pub(crate) fn sign_out_question(account: &str) -> String {
-    format!("Sign out of {account}?")
+    tr_with(
+        "composer-placement-sign-out-question",
+        &[("account", account.into())],
+    )
 }
 
 /// The sign-out dialog's title once the sign-out failed.
 pub(crate) fn sign_out_failed(account: &str) -> String {
-    format!("Couldn't sign out of {account}")
+    tr_with(
+        "composer-placement-sign-out-failed",
+        &[("account", account.into())],
+    )
 }
 
 /// What kind of thing moves, for the move dialog's words.
@@ -317,25 +342,29 @@ pub(crate) enum MovedKind {
 /// first copy. `from` is the host the thing syncs through now, `None` for
 /// This Machine only, which has no server to remove it from.
 pub(crate) fn move_line(kind: MovedKind, from: Option<&str>) -> String {
-    let with = match kind {
-        MovedKind::Project => "Its Tasks, Instructions, Memory and Automations move with it. ",
-        MovedKind::Automation => "Its Runs move with it. ",
-        MovedKind::Task | MovedKind::Skill => "",
-    };
-    match from {
-        Some(host) => format!("{with}It is removed from {host} for good."),
-        None => with.trim_end().to_owned(),
+    let args = [("host", from.unwrap_or_default().into())];
+    match (kind, from) {
+        (MovedKind::Project, None) => tr_with("composer-placement-move-project", &args),
+        (MovedKind::Project, Some(_)) => tr_with("composer-placement-move-project-removed", &args),
+        (MovedKind::Automation, None) => tr_with("composer-placement-move-automation", &args),
+        (MovedKind::Automation, Some(_)) => {
+            tr_with("composer-placement-move-automation-removed", &args)
+        }
+        (MovedKind::Task | MovedKind::Skill, None) => String::new(),
+        (MovedKind::Task | MovedKind::Skill, Some(_)) => {
+            tr_with("composer-placement-move-removed", &args)
+        }
     }
 }
 
 /// The move dialog's title.
 pub(crate) fn move_question(name: &str) -> String {
-    format!("Move “{name}”")
+    tr_with("composer-placement-move-question", &[("name", name.into())])
 }
 
 /// The move dialog's title once the move failed.
 pub(crate) fn move_failed(name: &str) -> String {
-    format!("Couldn't move “{name}”")
+    tr_with("composer-placement-move-failed", &[("name", name.into())])
 }
 
 /// The strip above the Composer for a message that takes files from other
@@ -344,20 +373,20 @@ pub(crate) fn move_failed(name: &str) -> String {
 pub(crate) fn reach_line(warnings: &[Option<ReachWarning>], accounts: &Accounts) -> Option<String> {
     let warned: Vec<&ReachWarning> = warnings.iter().flatten().collect();
     let first = warned.first()?;
-    let files = if warned.len() == 1 {
-        "a file".to_owned()
-    } else {
-        format!("{} files", warned.len())
-    };
     let froms: BTreeSet<AccountChoice> = warned.iter().map(|warning| warning.from).collect();
-    let from = match froms.iter().collect::<Vec<_>>().as_slice() {
-        [AccountChoice::ThisMachineOnly] => "kept on This Machine only".to_owned(),
-        [one] => format!("from {}", accounts.name(**one)),
-        _ => "from other Accounts".to_owned(),
+    let (from, name) = match froms.iter().collect::<Vec<_>>().as_slice() {
+        [AccountChoice::ThisMachineOnly] => ("machine", String::new()),
+        [one] => ("account", accounts.name(**one)),
+        _ => ("others", String::new()),
     };
-    Some(format!(
-        "This message takes {files} {from} to {}.",
-        host(&first.server)
+    Some(tr_with(
+        "composer-placement-reach",
+        &[
+            ("count", warned.len().into()),
+            ("from", from.into()),
+            ("name", name.into()),
+            ("host", host(&first.server).into()),
+        ],
     ))
 }
 

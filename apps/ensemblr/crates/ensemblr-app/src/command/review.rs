@@ -547,7 +547,7 @@ pub(crate) const COMMANDS: &[Command] = &[
 ];
 
 /// The File submenu `command` sits in, if any.
-pub(crate) const fn submenu(command: ReviewCommand) -> Option<&'static str> {
+pub(crate) const fn submenu(command: ReviewCommand) -> Option<ensemblr_lang::Msg> {
     match command {
         ReviewCommand::PushBranch
         | ReviewCommand::CommitAndPush

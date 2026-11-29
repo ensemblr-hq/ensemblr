@@ -8,6 +8,7 @@
 
 use ensemblr_core::activity::{Mark, NeedsYou};
 use ensemblr_core::terminal::{Secret, TerminalId};
+use ensemblr_ui::language::FollowsLanguage as _;
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
@@ -68,7 +69,7 @@ pub(super) fn follow(
     let input = cx.new(|cx| {
         InputState::new(window, cx)
             .masked(true)
-            .placeholder(words::PASSWORD)
+            .placeholder_following(window, cx, || words::PASSWORD)
     });
     let enter = cx.subscribe_in(&input, window, |this, _, event: &InputEvent, window, cx| {
         if matches!(event, InputEvent::PressEnter { .. }) {

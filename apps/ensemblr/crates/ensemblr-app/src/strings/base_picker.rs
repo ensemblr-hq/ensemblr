@@ -1,34 +1,37 @@
 //! The Base branch's words: the title band's chip that names it and the
 //! picker it opens.
 
+use ensemblr_lang::Msg;
+
+use crate::strings::{msg, tr, tr_with};
+
 /// The chip beside the branch: the Workspace merges into `base`.
 pub(crate) fn into(base: Option<&str>) -> String {
     match base {
-        Some(base) => format!("into {base}"),
-        None => "No base branch".to_owned(),
+        Some(base) => tr_with("base-picker-into", &[("base", base.into())]),
+        None => tr("base-picker-none").to_owned(),
     }
 }
 
 /// The chip's tooltip: what the Base branch decides, and that picking one
 /// leaves the worktree alone.
-pub(crate) const TIP: &str = "Base branch: what the diff compares against and a new pull request opens into. \
-     Changing it leaves the worktree as it is.";
+pub(crate) const TIP: Msg = msg("base-picker-tip");
 
 /// What the search field searches.
-pub(crate) const SEARCH: &str = "Search branches to merge into";
+pub(crate) const SEARCH: Msg = msg("base-picker-search");
 
 /// The list while the daemon is asked.
-pub(crate) const LOADING: &str = "Loading…";
+pub(crate) const LOADING: Msg = msg("base-picker-loading");
 
 /// A branch only the remote has.
-pub(crate) const REMOTE: &str = "Remote";
+pub(crate) const REMOTE: Msg = msg("base-picker-remote");
 
 /// The list with nothing in it, with `typed` or not.
-pub(crate) const fn nothing(typed: bool) -> &'static str {
+pub(crate) fn nothing(typed: bool) -> &'static str {
     if typed {
-        "No branches match your search."
+        tr("base-picker-nothing-typed")
     } else {
-        "No other branches."
+        tr("base-picker-nothing")
     }
 }
 

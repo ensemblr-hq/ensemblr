@@ -1,0 +1,81 @@
+## Builder A's words (phase 11): the Plan and AFK toggles and their tooltips, the review bar, the Plan card, and the compute queue's panel.
+
+# The Plan Mode toggle.
+agent-modes-plan = プランモード
+# The AFK toggle.
+agent-modes-afk = 離席モード
+# What Plan Mode does, in the toggle's tooltip (Ensemblr 0.2 ADR 0060: name the behaviour).
+agent-modes-plan-does = 読み取りと計画だけを行います。承認するまで何も書き込みません。
+# What AFK does.
+agent-modes-afk-does = 確認なしで作業します。プルリクエストは開きますが、マージはしません。
+# The review bar while a plan waits.
+agent-modes-plan-ready-titled = プランのレビュー待ち · { $title }
+# Why the draft can't be sent while a plan waits, and what happens to it.
+agent-modes-locked = 送信はあなたの判断待ちです。入力した内容は「承認」と一緒に送信されます。
+# The review bar while the user refines the plan.
+agent-modes-refining = プランを修正中です。変更内容を送信してください
+# Opens the plan.
+agent-modes-open-plan = プランを開く
+# Open plan's tooltip.
+agent-modes-open-plan-does = プラン全体を表示
+# Approves the plan.
+agent-modes-approve = 承認
+# Approve's tooltip.
+agent-modes-approve-does = プランモードがオフになり、エージェントがプランを実装します
+# Asks for changes.
+agent-modes-refine = 修正
+# Refine's tooltip.
+agent-modes-refine-does = 変更点を書くと、エージェントがプラン全体を改訂します
+# Hands the plan to a new chat.
+agent-modes-hand-off = 引き継ぐ
+# Hand off's tooltip.
+agent-modes-hand-off-does = このワークスペースの新しいチャットがプランを実装します
+# Hand off on this chat's model.
+agent-modes-same-model = 同じモデル
+# The Plan card's revision.
+agent-modes-revision = 改訂 { $revision }
+# Under a cut plan.
+agent-modes-show-more = もっと見る
+# Under an opened plan.
+agent-modes-show-less = 閉じる
+# The timeline's line for a decision on the plan. Case: approved.
+agent-modes-decided-approved = プランを承認しました
+# The timeline's line for a decision on the plan. Case: refining.
+agent-modes-decided-refining = プランの変更を依頼しました
+# The timeline's line for a decision on the plan. Case: handed-off.
+agent-modes-decided-handed-off = プランを新しいチャットに引き継ぎました
+# The timeline's line for a decision on the plan. Case: dismissed.
+agent-modes-decided-dismissed = プランモードがオフになり、プランは保留になりました
+# The compute queue's panel.
+agent-modes-queue = 計算キュー
+# The panel's count badge, as the screen reader says it.
+agent-modes-jobs = { $count ->
+   *[other] ジョブ { $count }件
+    }
+# A job that waits for a slot.
+agent-modes-queued = 待機中 #{ $position }
+# Runs a queued job now, past the slots.
+agent-modes-start-now = 今すぐ開始
+# Cancels a job.
+agent-modes-cancel = キャンセル
+# Opens a job's log.
+agent-modes-open-log = ログを開く
+# A job's Workspace, `place`, on the Machine `machine` whose queue it is in, while the app has several Environments.
+agent-modes-on-machine = { $place } · { $machine }
+# Show Compute Queue with nothing in it.
+agent-modes-queue-empty = 計算キューは空です。
+# Where a file the app can't open yet is: `path` in the Workspace `place`.
+agent-modes-file-at-in-workspace = ワークスペース内の { $path } です。
+# Where a file the app can't open yet is: `path` in the Workspace `place`.
+agent-modes-file-at-in-place = { $place } 内の { $path } です。
+
+# A mode toggle's tooltip while the mode is on: its name, then what it does.
+agent-modes-toggle-tip-on = { $name }：オン。{ $does }
+# A mode toggle's tooltip while the mode is off: its name, then what it does.
+agent-modes-toggle-tip-off = { $name }：オフ。{ $does }
+
+# The review bar while a plan waits and has no title.
+agent-modes-plan-ready-untitled = プランのレビュー待ち
+
+# A job that runs, with the time it has run as hours:minutes:seconds or minutes:seconds.
+agent-modes-running = 実行中 { $time }

@@ -2,6 +2,7 @@
 //! 0101): each Task's checkbox, and the row over the list that picks them
 //! all, says what is picked and asks before deleting it.
 
+use crate::words::msg;
 use concierge_client::TaskStorage;
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::tooltip::Tipped as _;
@@ -49,7 +50,7 @@ pub(super) fn selection_row(
     let delete = Button::new("storage-delete-selected")
         .dense()
         .outline()
-        .label("Delete…")
+        .label(msg("settings-storage-delete"))
         .disabled(locked || empty)
         .on_click(move |_, window, cx| {
             confirm_delete_tasks(picked.clone(), model.clone(), window, cx);

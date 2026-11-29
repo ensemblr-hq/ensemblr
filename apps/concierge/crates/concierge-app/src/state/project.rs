@@ -17,6 +17,7 @@ use gpui::{AppContext as _, Context, Entity, Subscription, Task};
 
 use crate::state::app::{AppState, NOT_CONNECTED};
 use crate::state::connectors::{ConnectorsModel, Target};
+use crate::words::tr_with;
 
 /// Something the screen reads from the daemon.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -211,7 +212,7 @@ impl ProjectModel {
         let (project, file) = (self.project, name.to_owned());
         let Some(client) = self.app.read(cx).client().cloned() else {
             self.deleting_memory.remove(name);
-            self.memory_refusal = Some(NOT_CONNECTED.to_owned());
+            self.memory_refusal = Some(NOT_CONNECTED.to_string());
             cx.notify();
             return;
         };
@@ -231,8 +232,13 @@ impl ProjectModel {
                     Ok(memory) => this.memory = Read::Loaded(memory),
                     Err(error) => {
                         tracing::warn!(%error, "couldn't delete a Memory file");
-                        this.memory_refusal =
-                            Some(format!("Couldn't delete {name}. Try again. ({error})"));
+                        this.memory_refusal = Some(tr_with(
+                            "app-couldnt-delete-memory-file",
+                            &[
+                                ("name", name.as_str().into()),
+                                ("error", error.to_string().into()),
+                            ],
+                        ));
                     }
                 }
                 cx.notify();

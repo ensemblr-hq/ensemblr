@@ -205,12 +205,12 @@ fn view_menu(
             let rows = Menu::new();
             let rows = if source {
                 rows.row(item(
-                    words::MENU_WRAP,
+                    words::MENU_WRAP.get(),
                     prefs.wrap,
                     ReviewCommand::ToggleWrap,
                 ))
                 .row(item(
-                    words::MENU_HIDDEN,
+                    words::MENU_HIDDEN.get(),
                     prefs.hidden,
                     ReviewCommand::ToggleHiddenChars,
                 ))
@@ -219,7 +219,7 @@ fn view_menu(
             };
             let rows = if diff {
                 rows.row(item(
-                    words::MENU_WHOLE,
+                    words::MENU_WHOLE.get(),
                     prefs.whole,
                     ReviewCommand::ToggleFileMode,
                 ))
@@ -256,8 +256,8 @@ fn toolbar(doc: &CodeDoc, review: &Entity<ReviewState>, cx: &App) -> AnyElement 
         .when(diff, |bar| {
             bar.child(segments(
                 [
-                    choice("surface-unified", words::UNIFIED, !split_on, ReviewCommand::ToggleSplit, review, cx),
-                    choice("surface-split", words::SPLIT, split_on, ReviewCommand::ToggleSplit, review, cx)
+                    choice("surface-unified", words::UNIFIED.get(), !split_on, ReviewCommand::ToggleSplit, review, cx),
+                    choice("surface-split", words::SPLIT.get(), split_on, ReviewCommand::ToggleSplit, review, cx)
                         .disabled(!doc.can_split())
                         .when(!doc.can_split(), |button| button.tip(words::SPLIT_NARROW)),
                 ],
@@ -268,8 +268,8 @@ fn toolbar(doc: &CodeDoc, review: &Entity<ReviewState>, cx: &App) -> AnyElement 
         .when(markdown, |bar| {
             bar.child(segments(
                 [
-                    choice("surface-preview", words::PREVIEW, !prefs.source, ReviewCommand::ToggleMarkdownSource, review, cx),
-                    choice("surface-source", words::SOURCE, prefs.source, ReviewCommand::ToggleMarkdownSource, review, cx),
+                    choice("surface-preview", words::PREVIEW.get(), !prefs.source, ReviewCommand::ToggleMarkdownSource, review, cx),
+                    choice("surface-source", words::SOURCE.get(), prefs.source, ReviewCommand::ToggleMarkdownSource, review, cx),
                 ],
                 cx,
             ))
@@ -282,18 +282,18 @@ fn toolbar(doc: &CodeDoc, review: &Entity<ReviewState>, cx: &App) -> AnyElement 
             bar.child(view_menu(prefs, diff, source, review))
         })
         .when(!compact && source, |bar| {
-            bar.child(toggle("surface-wrap", Icon::default().path("icons/wrap-text.svg"), words::WRAP, prefs.wrap, ReviewCommand::ToggleWrap, review, cx))
-                .child(toggle("surface-hidden", IconName::Eye, words::HIDDEN, prefs.hidden, ReviewCommand::ToggleHiddenChars, review, cx))
+            bar.child(toggle("surface-wrap", Icon::default().path("icons/wrap-text.svg"), words::WRAP.get(), prefs.wrap, ReviewCommand::ToggleWrap, review, cx))
+                .child(toggle("surface-hidden", IconName::Eye, words::HIDDEN.get(), prefs.hidden, ReviewCommand::ToggleHiddenChars, review, cx))
         })
         .when(!compact && diff, |bar| {
-            bar.child(toggle("surface-whole", Icon::default().path("icons/unfold-vertical.svg"), words::WHOLE, prefs.whole, ReviewCommand::ToggleFileMode, review, cx))
+            bar.child(toggle("surface-whole", Icon::default().path("icons/unfold-vertical.svg"), words::WHOLE.get(), prefs.whole, ReviewCommand::ToggleFileMode, review, cx))
         })
         .children(viewed.map(|viewed| {
             let review = review.clone();
             div().pl_2().child(
                 Checkbox::new("surface-viewed")
                     .checked(viewed)
-                    .label(words::VIEWED)
+                    .label(words::VIEWED.get())
                     .on_click(move |_, window, cx| {
                         commands::run(ReviewCommand::ToggleViewed, &review, window, cx);
                     }),

@@ -14,6 +14,7 @@ use crate::model::network::{
     Entry, HostList, check, editable, request, unreached, with_host, without_host,
 };
 use crate::state::app::{AppState, NOT_CONNECTED};
+use crate::words::tr_with;
 
 /// The network settings and what became of the last change.
 pub(crate) struct NetworkModel {
@@ -192,7 +193,7 @@ impl NetworkModel {
         let app = self.app.read(cx);
         let (Some(client), Some(stored)) = (app.client().cloned(), self.stored.as_ref()) else {
             self.asked = None;
-            self.refusal = Some(NOT_CONNECTED.to_owned());
+            self.refusal = Some(NOT_CONNECTED.to_string());
             cx.notify();
             return;
         };
@@ -235,7 +236,10 @@ impl NetworkModel {
         }
         self.asked = None;
         if let Err(error) = saved {
-            self.refusal = Some(format!("Couldn't change the hosts. Try again. ({error})"));
+            self.refusal = Some(tr_with(
+                "settings-m-network-change-failed",
+                &[("error", error.to_string().into())],
+            ));
         }
         cx.notify();
     }

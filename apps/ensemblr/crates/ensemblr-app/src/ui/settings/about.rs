@@ -1,7 +1,9 @@
 //! About uses Concierge's Settings layout with Ensemblr's identity and facts.
 
 use ensemblr_ui::parts::Dense as _;
-use ensemblr_ui::settings_parts::{code, fact, group, note, section, sections};
+use ensemblr_ui::settings_parts::{
+    code, fact, fact_in, fact_label_width, group, note, section, sections,
+};
 use ensemblr_ui::tooltip::{Tip, Tipped as _};
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::{
@@ -16,7 +18,7 @@ use std::time::Duration;
 
 use super::pane::PaneContext;
 use super::row::form::config_of;
-use crate::strings::{settings_rows as words, tray};
+use crate::strings::{appearance as words_a, settings_rows as words, tray};
 
 /// How this program was installed.
 fn install() -> words::Install {
@@ -71,7 +73,7 @@ pub(super) fn pane(_: &PaneContext, _: &mut Window, cx: &mut App) -> AnyView {
                     Ok(version) => version,
                     Err(error) => {
                         tracing::warn!(%error, "couldn't read About's background service version");
-                        "Unavailable".to_owned()
+                        words_a::UNAVAILABLE.to_string()
                     }
                 };
                 let _gone = this.update(cx, |pane: &mut AboutPane, cx| {
@@ -93,7 +95,9 @@ struct AboutPane {
 }
 
 /// Build inputs set by the package, with the ordinary build as fallback.
-fn build() -> String {
+/// `english` picks the kind's word for the report About copies, which stays
+/// English whatever language is on screen.
+fn build_in(english: bool) -> String {
     match option_env!("ENSEMBLR_GIT_COMMIT").filter(|commit| !commit.trim().is_empty()) {
         Some(commit) => {
             let short: String = commit.trim().chars().take(12).collect();
@@ -102,25 +106,38 @@ fn build() -> String {
                 None => short,
             }
         }
+        None if english => words::build_english(cfg!(debug_assertions)).to_owned(),
         None => words::build(cfg!(debug_assertions)).to_owned(),
     }
 }
 
+/// The build, in the language on screen.
+fn build() -> String {
+    build_in(false)
+}
+
+/// The text About copies for a bug report: always English, whatever language
+/// is on screen. `daemon` is the background service's version, if known.
+fn version_report(daemon: Option<&str>) -> String {
+    let mut text = format!(
+        "{} {}\nBuild: {}\nInstalled: {}\nApp id: {}",
+        tray::APP_NAME,
+        env!("CARGO_PKG_VERSION"),
+        build_in(true),
+        words::installed_english(install()),
+        crate::app::window::APP_ID,
+    );
+    if let Some(daemon) = daemon {
+        text.push_str("\nBackground service: ");
+        text.push_str(daemon);
+    }
+    text
+}
+
 impl AboutPane {
+    /// The report the Copy button puts on the clipboard.
     fn version_info(&self) -> String {
-        let mut text = format!(
-            "{} {}\nBuild: {}\nInstalled: {}\nApp id: {}",
-            tray::APP_NAME,
-            env!("CARGO_PKG_VERSION"),
-            build(),
-            words::installed(install()),
-            crate::app::window::APP_ID,
-        );
-        if let Some(daemon) = &self.daemon {
-            text.push_str("\nBackground service: ");
-            text.push_str(daemon);
-        }
-        text
+        version_report(self.daemon.as_deref())
     }
 
     fn copy_version(&mut self, cx: &mut Context<'_, Self>) {
@@ -136,7 +153,23 @@ impl AboutPane {
         cx.notify();
     }
 
-    fn facts(&self, cx: &App) -> impl IntoElement {
+    /// The details table: every label in one column as wide as the widest label
+    /// in the language on screen, so the values line up.
+    ///
+    /// `window` measures the labels, `cx` is the app. Returns the table's group.
+    fn facts(&self, window: &Window, cx: &App) -> impl IntoElement {
+        let labels: Vec<SharedString> = [
+            words_a::BUILD,
+            words_a::INSTALLED,
+            words_a::CREATOR,
+            words_a::APP_ID,
+            words_a::BACKGROUND_SERVICE,
+            words_a::LICENSE,
+        ]
+        .into_iter()
+        .map(SharedString::from)
+        .collect();
+        let width = fact_label_width(&labels, window);
         let links = LINKS.iter().enumerate().map(|(index, &(shown, link))| {
             Button::new(("about-link", index))
                 .link()
@@ -145,10 +178,11 @@ impl AboutPane {
                 .on_click(move |_, _, cx| cx.open_url(link))
         });
         let mut rows = vec![
-            fact("Build", SharedString::from(build()), cx),
-            fact("Installed", words::installed(install()), cx),
-            fact(
-                "Creator",
+            fact_in(width, words_a::BUILD, SharedString::from(build()), cx),
+            fact_in(width, words_a::INSTALLED, words::installed(install()), cx),
+            fact_in(
+                width,
+                words_a::CREATOR,
                 v_flex()
                     .gap_1()
                     .child(CREATOR)
@@ -157,27 +191,33 @@ impl AboutPane {
                     .child(h_flex().flex_wrap().gap_x_3().gap_y_1().children(links)),
                 cx,
             ),
-            fact("App id", code(crate::app::window::APP_ID, cx), cx),
+            fact_in(
+                width,
+                words_a::APP_ID,
+                code(crate::app::window::APP_ID, cx),
+                cx,
+            ),
         ];
         rows.extend(self.daemon.as_ref().map(|version| {
-            fact(
-                "Background service",
+            fact_in(
+                width,
+                words_a::BACKGROUND_SERVICE,
                 SharedString::from(version.clone()),
                 cx,
             )
         }));
-        rows.push(fact("License", "Apache-2.0", cx));
+        rows.push(fact_in(width, words_a::LICENSE, "Apache-2.0", cx));
         group(rows, cx)
     }
 }
 
 impl Render for AboutPane {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         let mut credits: Vec<AnyElement> = BUILT_ON
             .iter()
             .map(|(name, license)| fact(*name, *license, cx))
             .collect();
-        credits.push(fact("Rust crates", CRATE_LICENSES, cx));
+        credits.push(fact(words_a::RUST_CRATES, CRATE_LICENSES, cx));
         sections()
             .text_color(cx.theme().foreground)
             .child(
@@ -189,12 +229,12 @@ impl Render for AboutPane {
                         v_flex()
                             .gap_1()
                             .child(div().text_title().child(tray::APP_NAME))
-                            .child(note(format!("Version {}", env!("CARGO_PKG_VERSION")), cx)),
+                            .child(note(words_a::version(env!("CARGO_PKG_VERSION")), cx)),
                     ),
             )
-            .child(self.facts(cx))
+            .child(self.facts(window, cx))
             .child(section(
-                "Open source software",
+                words_a::OPEN_SOURCE.get(),
                 None,
                 group(credits, cx),
                 cx,
@@ -212,10 +252,26 @@ impl Render for AboutPane {
                             } else {
                                 IconName::Copy
                             })
-                            .label("Copy version info")
+                            .label(words_a::COPY_VERSION_INFO)
                             .on_click(cx.listener(|this, _, _, cx| this.copy_version(cx))),
                     )
-                    .children(self.copied.then(|| note("Copied", cx))),
+                    .children(self.copied.then(|| note(words_a::COPIED, cx))),
             )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use ensemblr_lang::Language;
+
+    use super::version_report;
+
+    #[test]
+    fn the_copied_version_report_stays_english_in_another_language() {
+        let _language = ensemblr_lang::serial();
+        let english = version_report(Some("1.0"));
+        ensemblr_lang::set(Language::German);
+        assert_eq!(version_report(Some("1.0")), english);
+        assert!(english.contains("\nBuild: ") && english.contains("\nInstalled: "));
     }
 }

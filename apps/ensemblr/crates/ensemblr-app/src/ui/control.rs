@@ -262,7 +262,7 @@ fn button(
     let (label, name) = if approve {
         (words::approve(&confirmation.kind), "approve")
     } else {
-        (words::DECLINE.to_owned(), "decline")
+        (words::DECLINE.get().to_owned(), "decline")
     };
     let id = confirmation.id;
     // The regular size: the card's answers are its point.

@@ -222,7 +222,7 @@ fn activity_lines(entry: &TimelineEntry, facts: &Facts<'_>, sent: Option<&str>) 
                 Entry::Printed(super::command_output::printed(
                     (command.as_deref(), sent),
                     markdown,
-                    words::COMMAND_OUTPUT,
+                    words::COMMAND_OUTPUT.get(),
                     facts.open(seq, false),
                 )),
             );
@@ -605,13 +605,14 @@ fn approval(
         None if waits(facts, request) => {
             return Entry::Tool(waiting(call, row.entry.at, facts));
         }
-        Some(Ended::Withdrawn) | None => (ApprovalOutcome::Withdrawn, words::WITHDRAWN),
+        Some(Ended::Withdrawn) | None => (ApprovalOutcome::Withdrawn, words::WITHDRAWN.get()),
     };
     Entry::Approval(Approval::Resolved {
         outcome,
         word: word.into(),
         sentence: call.verb,
         trigger: call.target,
+        sentence_after: call.verb_after,
         lasting: None,
     })
 }

@@ -14,6 +14,7 @@
 pub(crate) mod drag;
 
 use std::collections::HashSet;
+use unicode_width::UnicodeWidthStr;
 
 use ensemblr_client::{SessionState, SessionSummary};
 use ensemblr_core::activity::{Mark, NeedsYou};
@@ -437,13 +438,13 @@ pub(crate) fn failed_session<'a>(
 }
 
 /// How wide a tab labelled `label` is, where nothing can measure it: its
-/// label estimated at [`CHAR_WIDTH`] a character (`tab_width_for`).
+/// label estimated at [`CHAR_WIDTH`] a column it takes, a wide letter two (`tab_width_for`).
 #[expect(
     clippy::cast_precision_loss,
     reason = "a label's length is far below 2^23"
 )]
 pub(crate) fn tab_width(label: &str) -> f32 {
-    tab_width_for(label.chars().count() as f32 * CHAR_WIDTH)
+    tab_width_for(UnicodeWidthStr::width(label) as f32 * CHAR_WIDTH)
 }
 
 /// How wide a tab whose label is `label` px wide is: the label plus its

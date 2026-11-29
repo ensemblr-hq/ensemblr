@@ -8,15 +8,14 @@ use gpui_component::{ActiveTheme as _, Disableable as _, IconName, v_flex};
 use super::super::parts::{alert, dimmable_row, group, section};
 use crate::model::status::Connection;
 use crate::state::media::MediaSettingsModel;
+use crate::words::msg;
+use ensemblr_lang::Msg;
 
 /// What the switch's row says under its label.
-const LOAD_FROM_WEB_LINE: &str = "Show the pictures an answer links to. Concierge fetches each \
-     one once, over a secure connection and without cookies, and keeps it with its Task. While \
-     this is off, each picture waits for you to choose Load image.";
+const LOAD_FROM_WEB_LINE: Msg = msg("settings-network-pictures-load-line");
 
 /// What the section says under its heading.
-const PICTURES_LINE: &str = "Pictures in answers come from your Folders, a Task's files and \
-     the web.";
+const PICTURES_LINE: Msg = msg("settings-network-pictures-line");
 
 /// The section, or nothing until the daemon has said what the setting is.
 pub(super) fn pictures(model: &Entity<MediaSettingsModel>, cx: &App) -> Option<AnyElement> {
@@ -37,7 +36,7 @@ pub(super) fn pictures(model: &Entity<MediaSettingsModel>, cx: &App) -> Option<A
         )
         .child(group(
             vec![dimmable_row(
-                "Load images from the web",
+                msg("settings-network-pictures-load"),
                 Some(LOAD_FROM_WEB_LINE.into()),
                 switch.into_any_element(),
                 None,
@@ -46,5 +45,13 @@ pub(super) fn pictures(model: &Entity<MediaSettingsModel>, cx: &App) -> Option<A
             )],
             cx,
         ));
-    Some(section("Pictures", Some(PICTURES_LINE), body, cx).into_any_element())
+    Some(
+        section(
+            msg("settings-network-pictures-title").get(),
+            Some(PICTURES_LINE.get()),
+            body,
+            cx,
+        )
+        .into_any_element(),
+    )
 }

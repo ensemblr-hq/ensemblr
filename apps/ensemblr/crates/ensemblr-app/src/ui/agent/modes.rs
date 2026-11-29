@@ -72,9 +72,13 @@ pub(crate) fn toggles(composer: &Entity<ComposerState>, cx: &App) -> Option<AnyE
     let toggle = |command: AgentCommand, on: bool| {
         let plan = command == AgentCommand::TogglePlanMode;
         let (name, does, id) = if plan {
-            (words::PLAN, words::PLAN_DOES, "composer-plan-mode")
+            (
+                words::PLAN.get(),
+                words::PLAN_DOES.get(),
+                "composer-plan-mode",
+            )
         } else {
-            (words::AFK, words::AFK_DOES, "composer-afk")
+            (words::AFK.get(), words::AFK_DOES.get(), "composer-afk")
         };
         let text = words::toggle_tip(name, on, does);
         let tooltip = chord(command).map_or_else(
@@ -171,7 +175,7 @@ pub(crate) fn run(
     if id == AgentCommand::ShowComputeQueue {
         let queue = Queue::of(app, cx);
         if queue.read(cx).jobs().is_empty() {
-            say(handle, words::QUEUE_EMPTY, cx);
+            say(handle, words::QUEUE_EMPTY.get(), cx);
         } else {
             queue.update(cx, |_, cx| cx.emit(Reveal));
         }

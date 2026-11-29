@@ -27,10 +27,11 @@ use crate::model::automations::{AutomationDraft, TriggerKind, terminal_command};
 use crate::state::automation::{AutomationModel, Pending};
 use crate::ui::parts::{RING_ROOM, trigger_icon, utc_now};
 use crate::ui::settings::parts::section;
+use crate::words::{msg, tr};
+use ensemblr_lang::Msg;
 
 /// How the cron field reads.
-const CRON_HINT: &str = "Minute, hour, day of the month, month and weekday. \
-                         `0 9 * * 1-5` is every weekday at 09:00.";
+const CRON_HINT: Msg = msg("automations-trigger-cron-hint");
 
 /// What the secret is drawn as. It is copied, not read off the screen.
 const SECRET_MASK: &str = "••••••••••••••••";
@@ -79,15 +80,12 @@ impl AutomationView {
             TriggerKind::Schedule => self.schedule_settings(draft, saved.as_ref(), editable, cx),
             TriggerKind::WatchedFolder => self.watched_settings(draft, editable, cx),
             TriggerKind::LocalWebhook => self.webhook_settings(saved.as_ref(), cx),
-            TriggerKind::LoginOrWake => note(
-                "A Run starts when you log in, and when this computer wakes from sleep.",
-                cx,
-            ),
+            TriggerKind::LoginOrWake => note(tr("automations-trigger-login-note"), cx),
             TriggerKind::TerminalCommand => self.terminal_settings(draft, cx),
         };
         section(
-            "Trigger",
-            Some("When this Automation runs on its own. Run now always works."),
+            tr("automations-trigger-title"),
+            Some(tr("automations-trigger-line")),
             v_flex()
                 .gap_4()
                 // Nothing here is boxed, so it all starts where the
@@ -169,7 +167,7 @@ impl AutomationView {
         };
         let danger = theme.danger;
         let mono = theme.mono_font_family.clone();
-        let cron = v_flex().gap_1().child(note(CRON_HINT, cx)).child(
+        let cron = v_flex().gap_1().child(note(CRON_HINT.get(), cx)).child(
             Input::new(&self.schedule)
                 .font_family(mono)
                 .disabled(!editable)
@@ -184,14 +182,14 @@ impl AutomationView {
                 } else {
                     IconName::ChevronRight
                 })
-                .label("Advanced: cron")
+                .label(tr("automations-schedule-advanced"))
                 .on_click(cx.listener(|this, _, _, cx| {
                     this.cron_open = !this.cron_open;
                     cx.notify();
                 }))
         });
         field(
-            "Schedule",
+            tr("automations-field-schedule-label"),
             None,
             v_flex()
                 .items_start()
@@ -219,8 +217,8 @@ impl AutomationView {
             .map(|error| error.to_string());
         let chosen = draft.watched.is_some();
         field(
-            "Watched Folder",
-            Some("A Run starts when something in this Folder changes."),
+            tr("automations-watched-label"),
+            Some(tr("automations-watched-hint")),
             h_flex()
                 .gap_2()
                 .child(
@@ -231,7 +229,7 @@ impl AutomationView {
                         .text_body()
                         .when(!chosen, |text| text.text_color(cx.theme().muted_foreground))
                         .child(draft.watched.as_ref().map_or_else(
-                            || "No Folder chosen".to_owned(),
+                            || tr("automations-watched-none").to_owned(),
                             |p| p.display().to_string(),
                         )),
                 )
@@ -241,9 +239,9 @@ impl AutomationView {
                         .outline()
                         .icon(IconName::FolderOpen)
                         .label(if chosen {
-                            "Change Folder"
+                            tr("automations-watched-change")
                         } else {
-                            "Choose Folder"
+                            tr("automations-watched-choose")
                         })
                         .disabled(!editable)
                         .on_click(move |_, _, cx| {
@@ -262,10 +260,7 @@ impl AutomationView {
         cx: &Context<'_, Self>,
     ) -> AnyElement {
         let Some(webhook) = saved.and_then(|info| info.webhook.clone()) else {
-            return note(
-                "Save the Automation to get the webhook's URL and secret.",
-                cx,
-            );
+            return note(tr("automations-webhook-unsaved"), cx);
         };
         let rotating = self.model.read(cx).pending() == Some(Pending::Rotating);
         let busy = self.model.read(cx).pending().is_some();
@@ -273,22 +268,26 @@ impl AutomationView {
         v_flex()
             .gap_3()
             .child(field(
-                "URL",
-                Some("Call it from this computer with POST."),
+                tr("automations-webhook-url"),
+                Some(tr("automations-webhook-url-hint")),
                 value_row(
                     webhook.url.clone(),
-                    copy_button("copy-webhook-url", "URL", webhook.url),
+                    copy_button("copy-webhook-url", msg("automations-copy-url"), webhook.url),
                     cx,
                 ),
                 None,
                 cx,
             ))
             .child(field(
-                "Secret",
-                Some("Send it as `Authorization: Bearer <secret>`. A call without it is refused."),
+                tr("automations-webhook-secret"),
+                Some(tr("automations-webhook-secret-hint")),
                 value_row(
                     SECRET_MASK.to_owned(),
-                    copy_button("copy-webhook-secret", "secret", webhook.secret),
+                    copy_button(
+                        "copy-webhook-secret",
+                        msg("automations-copy-secret"),
+                        webhook.secret,
+                    ),
                     cx,
                 ),
                 None,
@@ -301,8 +300,8 @@ impl AutomationView {
                             button
                                 .dense()
                                 .outline()
-                                .label("Make a new secret")
-                                .tip("The old secret stops working")
+                                .label(tr("automations-webhook-rotate"))
+                                .tip(msg("automations-webhook-rotate-tip"))
                                 .disabled(busy && !rotating)
                         })
                         .on_click(move |_, _, cx| model.update(cx, AutomationModel::rotate_secret)),
@@ -318,11 +317,11 @@ impl AutomationView {
             self.app.read(cx).automations(),
         );
         field(
-            "Command",
-            Some("Run it in a terminal once the Automation is saved."),
+            tr("automations-command-label"),
+            Some(tr("automations-command-hint")),
             value_row(
                 command.clone(),
-                copy_button("copy-command", "command", command),
+                copy_button("copy-command", msg("automations-copy-command"), command),
                 cx,
             ),
             None,

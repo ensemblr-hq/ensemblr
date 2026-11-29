@@ -9,6 +9,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use ensemblr_ui::dialog::{self, Kind, Size};
+use ensemblr_ui::language::FollowsLanguage as _;
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::settings_parts::{code, note};
 use ensemblr_ui::type_ramp::TypeRamp as _;
@@ -141,8 +142,8 @@ fn ask(app: &Entity<AppState>, waiting: Rc<RefCell<Waiting>>, window: &mut Windo
     let title = match &kind {
         PromptKind::Password => words::password_title(&label),
         PromptKind::Passphrase { file } => words::passphrase_title(file),
-        PromptKind::HostKey => words::HOST_KEY_TITLE.to_owned(),
-        PromptKind::Other => words::OTHER_TITLE.to_owned(),
+        PromptKind::HostKey => words::HOST_KEY_TITLE.get().to_owned(),
+        PromptKind::Other => words::OTHER_TITLE.get().to_owned(),
     };
     dialog::open(Kind::Form, Size::Small, window, cx, move |dialog, _, _| {
         let enter = view.downgrade();
@@ -188,7 +189,11 @@ impl PromptView {
             PromptKind::Passphrase { .. } => words::PASSPHRASE_PLACEHOLDER,
             PromptKind::HostKey | PromptKind::Other => words::OTHER_PLACEHOLDER,
         };
-        let input = cx.new(|cx| InputState::new(window, cx).placeholder(hint).masked(secret));
+        let input = cx.new(|cx| {
+            InputState::new(window, cx)
+                .placeholder_following(window, cx, move || hint)
+                .masked(secret)
+        });
         Self {
             app,
             waiting,
@@ -287,7 +292,7 @@ impl Render for PromptView {
                     column
                         .child(
                             Checkbox::new("askpass-remember")
-                                .label(words::REMEMBER)
+                                .label(words::REMEMBER.get())
                                 .checked(self.remember)
                                 .on_click(cx.listener(|this, checked: &bool, _, cx| {
                                     this.remember = *checked;

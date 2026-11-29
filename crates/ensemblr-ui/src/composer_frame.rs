@@ -10,11 +10,14 @@ use gpui::{App, Div, FontWeight, InteractiveElement as _, ParentElement as _, St
 use gpui_component::button::{Button, ButtonCustomVariant, ButtonVariants as _};
 use gpui_component::{ActiveTheme as _, v_flex};
 
+use crate::words::msg;
+use ensemblr_lang::Msg;
+
 use crate::state::Fill;
 use crate::type_ramp::TypeRamp as _;
 
 /// What the frame says while files are dragged over it.
-pub const DROP: &str = "Drop to attach";
+pub const DROP: Msg = msg("ui-composer-drop");
 
 /// The room between two controls of one toolbar group, in px.
 pub const CONTROL_GAP: f32 = crate::space::TIGHT;

@@ -20,6 +20,7 @@ use crate::model::tasks;
 use crate::ui::main_window::status_mark;
 use crate::ui::parts::{muted, now_ms};
 use crate::ui::settings::parts::group;
+use crate::words::{tr, tr_with};
 
 /// How tall a Task's row is.
 const ROW_HEIGHT: f32 = 40.;
@@ -37,7 +38,7 @@ impl ProjectView {
         let now = now_ms(cx);
         let count = shown.len();
         let list = if shown.is_empty() {
-            muted("No Tasks in this Project yet. New Task starts one.", cx).into_any_element()
+            muted(tr("projects-tasks-empty"), cx).into_any_element()
         } else {
             // In the bordered group Settings and the Automation editor use,
             // so the list keeps one left edge with the heading above it.
@@ -57,10 +58,7 @@ impl ProjectView {
             .justify_between()
             .px(px(ensemblr_ui::space::CARD))
             .child(muted(
-                match count {
-                    1 => "1 Task".to_owned(),
-                    count => format!("{count} Tasks, most recently active first"),
-                },
+                tr_with("projects-tasks-summary", &[("count", count.into())]),
                 cx,
             ))
             .children((archived > 0).then(|| self.archived_switch(show_archived, archived)));
@@ -77,7 +75,10 @@ impl ProjectView {
         let model = self.model.clone();
         h_flex().child(
             Switch::new("project-show-archived")
-                .label(format!("Show archived ({count})"))
+                .label(tr_with(
+                    "projects-show-archived",
+                    &[("count", count.into())],
+                ))
                 .checked(shown)
                 .on_click(move |show, _, cx| {
                     let show = *show;
@@ -123,7 +124,7 @@ impl ProjectView {
                     .xsmall()
                     .text_small()
                     .rounded_full()
-                    .child("Archived")
+                    .child(tr("projects-archived"))
             }))
             .child(
                 div()

@@ -14,8 +14,9 @@ use crate::model::connectors::ensemblr::links::{
 };
 use crate::model::grants::HELD_BACK;
 use crate::model::status::Connection;
-use crate::state::app::{AppState, NOT_CONNECTED};
+use crate::state::app::{AppState, NOT_CONNECTED, failed};
 use crate::state::connectors::{ConnectorsModel, Target};
+use crate::words::tr_with;
 
 /// Whose links the model shows and changes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -175,7 +176,13 @@ impl EnsemblrLinksModel {
                     }
                     Err(error) => {
                         tracing::warn!(%error, "couldn't read Ensemblr's Projects");
-                        this.listing = Listing::Failed(format!("{COULDNT_READ}. ({error})"));
+                        this.listing = Listing::Failed(tr_with(
+                            "app-links-read-failed",
+                            &[
+                                ("what", COULDNT_READ.into()),
+                                ("error", error.to_string().into()),
+                            ],
+                        ));
                     }
                 }
                 cx.notify();
@@ -245,7 +252,7 @@ impl EnsemblrLinksModel {
         cx: &mut Context<'_, Self>,
     ) {
         if self.app.read(cx).new_work_held_back() {
-            self.refusal = Some(HELD_BACK.to_owned());
+            self.refusal = Some(HELD_BACK.to_string());
             cx.notify();
             return;
         }
@@ -266,7 +273,7 @@ impl EnsemblrLinksModel {
         }
         let Some(client) = self.app.read(cx).client().cloned() else {
             self.pending = None;
-            self.refusal = Some(NOT_CONNECTED.to_owned());
+            self.refusal = Some(NOT_CONNECTED.to_string());
             return;
         };
         self.sent = Some(projects.clone());
@@ -289,7 +296,7 @@ impl EnsemblrLinksModel {
                 if let Some(Err(error)) = &sent {
                     tracing::warn!(%error, "couldn't change the linked Ensemblr Projects");
                     if this.pending.as_ref() == Some(&sent_list) {
-                        this.refusal = Some(format!("{REFUSED}. Try again. ({error})"));
+                        this.refusal = Some(failed(&REFUSED, &error));
                     }
                 }
                 if !matches!(sent, Some(Ok(()))) {

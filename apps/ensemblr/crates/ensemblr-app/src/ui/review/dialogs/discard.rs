@@ -220,7 +220,7 @@ impl Render for DiscardDialog {
                             .dense()
                             .with_variant(ButtonVariant::Danger)
                             .label(if self.busy {
-                                words::DISCARDING.to_owned()
+                                String::from(words::DISCARDING)
                             } else {
                                 words::discard(preview.tracked, preview.untracked)
                             })

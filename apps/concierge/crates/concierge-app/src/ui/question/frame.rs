@@ -19,6 +19,7 @@ use super::QuestionCard;
 use crate::model::question::{Answers as _, Draft, QuestionForm, Step};
 use crate::ui::keyboard::Reach as _;
 use crate::ui::parts::{brand, no_answer};
+use crate::words::{tr, tr_with};
 
 /// How wide the review's column of headers is, so the questions line up.
 const REVIEW_HEADER_WIDTH: f32 = 88.;
@@ -50,7 +51,10 @@ pub(super) fn header(
                     .text_body()
                     .font_weight(FontWeight::MEDIUM)
                     .text_color(muted)
-                    .child(format!("{agent} has a question")),
+                    .child(tr_with(
+                        "question-has-a-question",
+                        &[("agent", agent.into())],
+                    )),
             )
             .into_any_element();
     }
@@ -80,15 +84,21 @@ pub(super) fn header(
 fn progress(form: &QuestionForm) -> String {
     let count = form.questions().len();
     match form.step() {
-        Step::Question(index) => format!("{} of {count}", index + 1),
+        Step::Question(index) => tr_with(
+            "question-progress",
+            &[("index", (index + 1).into()), ("count", count.into())],
+        ),
         Step::Review => {
             let answered = (0..count)
                 .filter(|&index| form.draft(index).is_some_and(Draft::is_answered))
                 .count();
             if answered == count {
-                "All answered".to_owned()
+                tr("question-progress-all-answered").to_owned()
             } else {
-                format!("{answered} of {count} answered")
+                tr_with(
+                    "question-progress-answered",
+                    &[("answered", answered.into()), ("count", count.into())],
+                )
             }
         }
     }
@@ -110,7 +120,7 @@ fn steps(form: &QuestionForm, cx: &mut Context<'_, QuestionCard>) -> impl IntoEl
     let review = form.questions().len();
     steps.push(step(
         review,
-        "Review".to_owned(),
+        tr("question-next-review").to_owned(),
         Step::Review,
         form.step() == Step::Review,
         false,
@@ -161,7 +171,7 @@ fn step(
                 .rounded_full()
                 .when(active, |mark| mark.bg(brand(cx))),
         )
-        .tip("← → or Tab move between the questions")
+        .tip(tr("question-steps-tip"))
         .on_click(cx.listener(move |card, _: &ClickEvent, window, cx| {
             window.focus(&card.focus, cx);
             card.armed = None;
@@ -266,7 +276,7 @@ pub(super) fn failure(cx: &App) -> AnyElement {
             div()
                 .flex_1()
                 .min_w_0()
-                .child("Couldn't send your answers. Try again."),
+                .child(tr("question-send-failed")),
         )
         .into_any_element()
 }

@@ -9,6 +9,7 @@ use std::collections::BTreeSet;
 
 use ensemblr_client::{FleetMember, FleetView, ListenSetting};
 use ensemblr_core::fleet::{HostnameProblem, MachineKey, check_hostname};
+use ensemblr_ui::language::FollowsLanguage as _;
 use ensemblr_ui::parts::{Dense as _, heading};
 use ensemblr_ui::pill::{self, Tone};
 use ensemblr_ui::probe::Probe as _;
@@ -72,13 +73,7 @@ fn port_text(port: Option<u16>) -> String {
 
 /// A hostname the user may not add, in words.
 fn hostname_problem(problem: HostnameProblem) -> &'static str {
-    match problem {
-        HostnameProblem::Empty => "Type a hostname first.",
-        HostnameProblem::TooLong => "That hostname is too long.",
-        HostnameProblem::Label => "A part between dots is empty or too long.",
-        HostnameProblem::Character => "Hostnames use letters, digits, dots and hyphens.",
-        HostnameProblem::NotAHostname => "That is an address. Hostnames are names.",
-    }
+    crate::strings::appearance::hostname_problem(problem)
 }
 
 impl FleetSection {
@@ -95,11 +90,13 @@ impl FleetSection {
             .as_ref()
             .and_then(|view| view.setting.port);
         let port_now = port_text(port_shown);
-        let hostname =
-            cx.new(|cx| InputState::new(window, cx).placeholder(words::HOSTNAME_PLACEHOLDER));
+        let hostname = cx.new(|cx| {
+            InputState::new(window, cx)
+                .placeholder_following(window, cx, || words::HOSTNAME_PLACEHOLDER)
+        });
         let port = cx.new(|cx| {
             InputState::new(window, cx)
-                .placeholder(words::PORT_PLACEHOLDER)
+                .placeholder_following(window, cx, || words::PORT_PLACEHOLDER)
                 .default_value(port_now)
         });
         let subscriptions = vec![
@@ -211,7 +208,7 @@ impl FleetSection {
             text => match text.parse::<u16>() {
                 Ok(port) if port > 0 => Some(port),
                 _ => {
-                    self.problem = Some("A port is a number from 1 to 65535.".to_owned());
+                    self.problem = Some(words::PORT_PROBLEM.get().to_owned());
                     cx.notify();
                     return;
                 }
@@ -524,11 +521,8 @@ impl FleetSection {
                     .min_w_0()
                     .child(div().text_section().child(words::THIS_TITLE))
                     .children(me.map(|me| {
-                        code(
-                            format!("{} {}", words::FINGERPRINT, me.key.fingerprint()),
-                            cx,
-                        )
-                        .text_color(cx.theme().muted_foreground)
+                        code(words::fingerprint(&me.key.fingerprint()), cx)
+                            .text_color(cx.theme().muted_foreground)
                     })),
             )
             .child(status);
@@ -591,8 +585,8 @@ impl Render for FleetSection {
             .probe("settings-fleet")
             .anchor_scroll(Some(self.anchor.clone()))
             .child(section(
-                words::SECTION_TITLE,
-                Some(words::SECTION_NOTE),
+                words::SECTION_TITLE.get(),
+                Some(words::SECTION_NOTE.get()),
                 body,
                 cx,
             ))

@@ -24,7 +24,7 @@ impl AccountModel {
         }
         let app = self.app.read(cx);
         let Some(client) = app.client().cloned() else {
-            return self.refuse(Action::SetDefaultAccount, NOT_CONNECTED.to_owned(), cx);
+            return self.refuse(Action::SetDefaultAccount, NOT_CONNECTED.to_string(), cx);
         };
         let saved = app.io().run(async move {
             let current = client.new_task_defaults().await?.defaults;

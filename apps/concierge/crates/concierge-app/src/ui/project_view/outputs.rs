@@ -20,6 +20,7 @@ use crate::ui::file_menu::{FileTarget, MenuHost, file_element};
 use crate::ui::outputs::file_location;
 use crate::ui::parts::{file_icon, file_name, muted, now_ms};
 use crate::ui::settings::parts::section;
+use crate::words::tr;
 
 /// How wide the column with each Output's Task gets.
 const TASK_WIDTH: f32 = 200.;
@@ -28,12 +29,15 @@ impl ProjectView {
     pub(super) fn outputs_section(&self, cx: &Context<'_, Self>) -> AnyElement {
         let body = match self.model.read(cx).outputs() {
             Read::Loading => loading(cx),
-            Read::Failed(_) => failed("retry-project-outputs", "the Outputs", &self.model, cx),
-            Read::Loaded(outputs) if outputs.is_empty() => muted(
-                "No Outputs yet. The files this Project's Tasks make or change show up here.",
+            Read::Failed(_) => failed(
+                "retry-project-outputs",
+                tr("projects-read-failed-outputs"),
+                &self.model,
                 cx,
-            )
-            .into_any_element(),
+            ),
+            Read::Loaded(outputs) if outputs.is_empty() => {
+                muted(tr("projects-outputs-empty"), cx).into_any_element()
+            }
             Read::Loaded(outputs) => {
                 let rows = output_rows(outputs, self.app.read(cx).tasks(), now_ms(cx));
                 v_flex()
@@ -43,11 +47,8 @@ impl ProjectView {
             }
         };
         section(
-            "Outputs",
-            Some(
-                "The files this Project's Tasks made or changed, the most recently changed \
-                 first. Right-click one for more.",
-            ),
+            tr("projects-outputs-heading"),
+            Some(tr("projects-outputs-line")),
             body,
             cx,
         )

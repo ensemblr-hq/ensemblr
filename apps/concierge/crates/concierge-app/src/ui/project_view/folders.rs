@@ -27,6 +27,7 @@ use crate::ui::folder_mode::{attach_menu_button, mode_menu};
 use crate::ui::main_window::confirm::{Question, confirm};
 use crate::ui::parts::muted;
 use crate::ui::settings::parts::{group, row, section};
+use crate::words::tr;
 
 impl ProjectView {
     pub(super) fn folders_section(&self, cx: &Context<'_, Self>) -> AnyElement {
@@ -41,11 +42,7 @@ impl ProjectView {
             })
             .unwrap_or_default();
         let list = if folders.is_empty() {
-            muted(
-                "No Folders yet. Attach one to give every Task in this Project the files in it.",
-                cx,
-            )
-            .into_any_element()
+            muted(tr("projects-folders-empty"), cx).into_any_element()
         } else {
             group(
                 folders
@@ -65,8 +62,8 @@ impl ProjectView {
             .child(list)
             .child(h_flex().child(self.attach_button(cx)));
         section(
-            "Folders",
-            Some("Every Task in this Project gets these Folders, on top of any of its own."),
+            tr("projects-folders-heading"),
+            Some(tr("projects-folders-line")),
             body,
             cx,
         )
@@ -104,8 +101,8 @@ impl ProjectView {
                 Button::new(("map-project-folder", index))
                     .dense()
                     .outline()
-                    .label("Map…")
-                    .tip("Choose where this Folder is on this Machine")
+                    .label(tr("projects-folder-map"))
+                    .tip(tr("projects-folder-map-tip"))
                     .disabled(!connected)
                     .on_click(move |_, _, cx| {
                         let folder = folder.clone();
@@ -119,8 +116,8 @@ impl ProjectView {
                 Button::new(("forget-project-folder", index))
                     .dense()
                     .ghost()
-                    .label("Forget mapping")
-                    .tip("Forget this path on this Machine")
+                    .label(tr("projects-folder-forget"))
+                    .tip(tr("projects-folder-forget-tip"))
                     .disabled(!connected)
                     .on_click(move |_, _, cx| {
                         let folder = folder.clone();
@@ -135,8 +132,8 @@ impl ProjectView {
         let detach = Button::new(("detach-project-folder", index))
             .dense()
             .ghost()
-            .label("Detach")
-            .tip("Takes this Folder away from the Project's Tasks")
+            .label(tr("projects-folder-detach"))
+            .tip(tr("projects-folder-detach-project-tip"))
             .disabled(!connected)
             .on_click(move |_, window, cx| {
                 let detached = detached.clone();
@@ -206,7 +203,7 @@ impl ProjectView {
             Question {
                 title: words.title.into(),
                 description: words.description.into(),
-                ok: "Detach".into(),
+                ok: tr("projects-folder-detach").into(),
                 variant: ButtonVariant::Primary,
             },
             move |cx| {
@@ -230,12 +227,12 @@ impl ProjectView {
             .dense()
             .outline()
             .icon(IconName::Plus)
-            .label("Attach Folder")
+            .label(tr("main-window-project-attach-folder"))
             .dropdown_caret(true)
             .tip(if held_back {
-                HELD_BACK
+                HELD_BACK.get()
             } else {
-                "Gives a Folder to every Task in this Project"
+                tr("projects-folder-attach-project-tip")
             });
         attach_menu_button(
             button,

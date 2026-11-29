@@ -1,0 +1,81 @@
+## Create from…'s words, and the Project header menu's that open it and its neighbours.
+
+# A tab's name. Case: pull-requests.
+create_from-tab-pull-requests = 拉取请求
+# A tab's name. Case: branches.
+create_from-tab-branches = 分支
+# A tab's name. Case: issues.
+create_from-tab-issues = 事项
+# What the search field says it searches, on `tab`. Case: pull-requests.
+create_from-search-pull-requests = 按标题、编号或作者搜索
+# What the search field says it searches, on `tab`. Case: branches.
+create_from-search-branches = 按名称搜索
+# What the search field says it searches, on `tab`. Case: issues.
+create_from-search-issues = 按事项编号、标题或描述搜索
+# The list while the daemon is asked.
+create_from-loading = 正在加载…
+# The list with nothing in it, on `tab`, with `typed` or not. Case: pull-requests.
+create_from-nothing-pull-requests = 没有匹配的拉取请求。
+# The list with nothing in it, on `tab`, with `typed` or not. Case: pull-requests.
+create_from-nothing-pull-requests-2 = 没有打开的拉取请求。
+# The list with nothing in it, on `tab`, with `typed` or not. Case: branches.
+create_from-nothing-branches = 没有匹配的分支。
+# The list with nothing in it, on `tab`, with `typed` or not. Case: branches.
+create_from-nothing-branches-2 = 没有分支。
+# The list with nothing in it, on `tab`, with `typed` or not. Case: issues.
+create_from-nothing-issues = 没有匹配的事项。
+# The list with nothing in it, on `tab`, with `typed` or not. Case: issues.
+create_from-nothing-issues-2 = 没有可用于创建工作区的事项。
+# The Pull requests tab of a Project with no GitHub remote.
+create_from-not-on-github = 此项目没有 GitHub 远程仓库，因此当前无法显示拉取请求。
+# The Issues tab of a Project with no GitHub remote, with no Linear issue either: Linear's are the only ones it can take.
+create_from-no-issues-off-github = 此项目没有 GitHub 远程仓库，此处只会显示 Linear 事项。
+# The button that cuts a new branch.
+create_from-create = 创建
+# The button that takes a branch over, its pull request with it.
+create_from-continue = 继续
+# See [`CONTINUE`].
+create_from-continue-tip = 直接在此分支上工作。其拉取请求会保留在工作区中。
+# The button that opens the Workspace that has the branch.
+create_from-open = 打开
+# The button that cuts a new branch from the row's tip.
+create_from-new-branch = 新建分支
+# See [`NEW_BRANCH`].
+create_from-new-branch-tip = 从此分支的最新提交创建新分支。新分支将合并回此分支。
+# Why a fork's pull request has no button.
+create_from-from-a-fork = 来自派生仓库
+# The chosen row's button while its Workspace is made.
+create_from-creating = 正在创建…
+# The chosen row's button after its Workspace couldn't be made.
+create_from-try-again = 重试
+# Why nothing was made: the Project makes one Workspace at a time.
+create_from-one-at-a-time = 此项目正在创建另一个工作区。请稍后重试。
+# A draft pull request's tag: its author and that it is a draft. $author is the author's login.
+create_from-author-draft = { $author } · 草稿
+# A branch only the remote has.
+create_from-remote = 远程
+# The Project header menu's items, in Title Case as every menu is.
+create_from-new-workspace = 新建工作区
+# See [`NEW_WORKSPACE`].
+create_from-create-from = 从其他来源创建工作区…
+# See [`NEW_WORKSPACE`].
+create_from-workspace-archive = 工作区归档
+# See [`NEW_WORKSPACE`].
+create_from-repository-settings = 仓库设置
+# See [`NEW_WORKSPACE`].
+create_from-delete-repository = 删除仓库…
+# The delete dialog's title.
+create_from-delete-title = 删除 { $project }？
+# What deleting a Project with no live Workspace does.
+create_from-delete-body = { $archived ->
+    [0] Ensemblr 会移除仓库记录。文件夹 { $path } 及其所有内容会保留在磁盘上。
+    *[other] Ensemblr 会移除仓库记录及其 { $archived } 个已归档的工作区。文件夹 { $path } 及其所有内容会保留在磁盘上。
+    }
+# The delete dialog's title while live Workspaces block it: it says what holds instead of asking what it can't do.
+create_from-delete-blocked-title = 暂时无法删除 { $project }
+# Why a Project with live Workspaces can't be deleted yet.
+create_from-delete-blocked = 请先归档其余 { $live } 个工作区。仓库中没有未归档的工作区时才可删除。
+# The delete dialog's red button.
+create_from-delete = 删除仓库
+# The delete dialog's button when nothing can be done yet.
+create_from-close = 关闭

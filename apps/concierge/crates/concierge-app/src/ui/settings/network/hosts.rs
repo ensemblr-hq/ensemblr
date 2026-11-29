@@ -18,6 +18,8 @@ use gpui_component::{
 
 use super::super::parts::{code, note, note_with_code, with_code};
 use crate::model::network::{Entry, HostList, shown_path};
+use crate::words::msg;
+use ensemblr_lang::Msg;
 
 /// How wide the label column of a server's paths is.
 const PATH_LABEL_WIDTH: f32 = 56.;
@@ -48,7 +50,7 @@ pub(super) fn host_row(host: &str, control: Option<AnyElement>, cx: &App) -> Any
 }
 
 /// A muted line in a group that has no rows yet.
-pub(super) fn empty_row(text: &'static str, cx: &App) -> AnyElement {
+pub(super) fn empty_row(text: Msg, cx: &App) -> AnyElement {
     div().px_4().py_3().child(note(text, cx)).into_any_element()
 }
 
@@ -63,7 +65,7 @@ pub(super) fn remove_button(
         .dense()
         .ghost()
         .icon(IconName::Close)
-        .tip("Remove")
+        .tip(msg("settings-network-remove"))
         .disabled(disabled)
         .on_click(move |_, window, cx| on_click(window, cx))
         .into_any_element()
@@ -76,7 +78,7 @@ pub(super) struct Adder<'a> {
     pub(super) entry: Entry,
     pub(super) locked: bool,
     /// Whether to say why a host on this computer can stay blocked.
-    pub(super) localhost_note: Option<&'static str>,
+    pub(super) localhost_note: Option<Msg>,
 }
 
 /// The field that adds a host, its Add button, and under them what is
@@ -137,13 +139,13 @@ pub(super) fn adder(
                     Button::new(SharedString::from(format!("add-{}", key(adder.list))))
                         .dense()
                         .outline()
-                        .label("Add")
+                        .label(msg("settings-network-add"))
                         .disabled(adder.locked || !ready)
                         .on_click(move |_, window, cx| on_add(window, cx)),
                 ),
         )
         .children(below)
-        .children(adder.localhost_note.map(|text| note_with_code(text, cx)))
+        .children(adder.localhost_note.map(|text| note_with_code(&text, cx)))
         .into_any_element()
 }
 
@@ -178,7 +180,7 @@ pub(super) fn server_header(
     home: Option<&std::path::Path>,
     cx: &App,
 ) -> AnyElement {
-    let paths = |label: &'static str, paths: &[PathBuf]| {
+    let paths = |label: Msg, paths: &[PathBuf]| {
         (!paths.is_empty()).then(|| {
             h_flex()
                 .items_start()
@@ -204,7 +206,7 @@ pub(super) fn server_header(
                 .font_weight(gpui::FontWeight::MEDIUM)
                 .child(name.to_owned()),
         )
-        .children(paths("Reads", read))
-        .children(paths("Writes", write))
+        .children(paths(msg("settings-network-reads"), read))
+        .children(paths(msg("settings-network-writes"), write))
         .into_any_element()
 }

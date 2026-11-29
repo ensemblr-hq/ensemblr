@@ -25,6 +25,7 @@ use crate::model::projects::{DELETION_NOTE, deletion_question};
 use crate::ui::automation_view::{FIELD_INSET, FORM_WIDTH, INSET};
 use crate::ui::main_window::confirm::confirm_delete;
 use crate::ui::task_view::HEADER_HEIGHT;
+use crate::words::tr;
 
 /// How wide the name's box gets, so the buttons keep their place. The
 /// Automation screen's is as wide.
@@ -108,11 +109,11 @@ impl ProjectView {
             .dense()
             .primary_action(!blocked, cx)
             .icon(IconName::Plus)
-            .label("New Task")
+            .label(tr("projects-new-task"))
             .tip(if held_back {
-                HELD_BACK
+                HELD_BACK.get()
             } else {
-                "Starts a Task in this Project, with its Folders and Instructions"
+                tr("projects-new-task-tip")
             })
             .loading(app.is_creating())
             .on_click(move |_, _, cx| {
@@ -133,13 +134,13 @@ impl ProjectView {
             .dense()
             .ghost()
             .icon(IconName::Ellipsis)
-            .tip("Project actions")
+            .tip(tr("projects-actions"))
             .dropdown_menu(move |menu, window, cx| {
                 let rename = view.clone();
                 let (app, name) = (app.clone(), name.clone());
                 Menu::new()
                     .row(
-                        Row::new("Rename")
+                        Row::new(tr("main-window-rename"))
                             .icon(Lucide::Pencil)
                             .on_click(move |_, window, cx| {
                                 let view = rename.clone();
@@ -153,24 +154,29 @@ impl ProjectView {
                                 });
                             }),
                     )
-                    .row(Row::new("Delete…").icon(Lucide::Trash).danger().on_click(
-                        move |_, window, cx| {
-                            let (app, name) = (app.clone(), name.clone());
-                            // After the menu has closed, so the question takes
-                            // the focus.
-                            window.defer(cx, move |window, cx| {
-                                confirm_delete(
-                                    deletion_question(&name).into(),
-                                    DELETION_NOTE.into(),
-                                    move |cx| {
-                                        app.update(cx, |app, cx| app.delete_project(project, cx));
-                                    },
-                                    window,
-                                    cx,
-                                );
-                            });
-                        },
-                    ))
+                    .row(
+                        Row::new(tr("main-window-delete"))
+                            .icon(Lucide::Trash)
+                            .danger()
+                            .on_click(move |_, window, cx| {
+                                let (app, name) = (app.clone(), name.clone());
+                                // After the menu has closed, so the question takes
+                                // the focus.
+                                window.defer(cx, move |window, cx| {
+                                    confirm_delete(
+                                        deletion_question(&name).into(),
+                                        DELETION_NOTE.into(),
+                                        move |cx| {
+                                            app.update(cx, |app, cx| {
+                                                app.delete_project(project, cx);
+                                            });
+                                        },
+                                        window,
+                                        cx,
+                                    );
+                                });
+                            }),
+                    )
                     .build(menu, window, cx)
             })
     }

@@ -106,7 +106,7 @@ pub(crate) struct CreateFrom {
     /// The row whose Workspace couldn't be made, and why: said on the row,
     /// whose button tries again.
     failed: Option<(SharedString, String)>,
-    _subscriptions: [Subscription; 2],
+    _subscriptions: [Subscription; 3],
 }
 
 /// Opens Create from… on `project`'s pull requests, and answers its view.
@@ -205,6 +205,12 @@ impl CreateFrom {
                 this.refilter(true, cx);
             }
         });
+        let language = ensemblr_ui::language::observe_in(window, cx, |this, window, cx| {
+            let tab = this.tab;
+            this.search.update(cx, |search, cx| {
+                search.set_placeholder(words::search(tab), window, cx);
+            });
+        });
         // The issues and which Workspace has which branch follow the app.
         let followed = cx.observe(&app, |this, _, cx| {
             if revisions(&this.app, cx) == this.made_at {
@@ -228,7 +234,7 @@ impl CreateFrom {
             scroll: UniformListScrollHandle::new(),
             creating: None,
             failed: None,
-            _subscriptions: [typed, followed],
+            _subscriptions: [typed, followed, language],
         };
         dialog.load(cx);
         dialog
@@ -258,7 +264,7 @@ impl CreateFrom {
         if github {
             self.load_pulls(&io, client, cx);
         } else {
-            self.pulls = Loaded::Failed(words::NOT_ON_GITHUB.to_owned());
+            self.pulls = Loaded::Failed(words::NOT_ON_GITHUB.to_string());
         }
         cx.spawn(async move |this, cx| {
             let answer = branches.await.unwrap_or(Err(ClientError::Disconnected));
@@ -329,7 +335,7 @@ impl CreateFrom {
                             lead: Some(format!("#{}", pull.number).into()),
                             title: pull.title.clone().into(),
                             tag: Some(if pull.draft {
-                                format!("{} · {}", pull.author, words::DRAFT).into()
+                                words::author_draft(&pull.author).into()
                             } else {
                                 pull.author.clone().into()
                             }),
@@ -523,7 +529,7 @@ impl CreateFrom {
                 this.creating = None;
                 match &made {
                     Ok(Some(_)) => {}
-                    Ok(None) => this.failed = Some((line.key, words::ONE_AT_A_TIME.to_owned())),
+                    Ok(None) => this.failed = Some((line.key, words::ONE_AT_A_TIME.to_string())),
                     Err(error) => this.failed = Some((line.key, failures::of(error))),
                 }
                 cx.notify();
@@ -690,13 +696,13 @@ impl CreateFrom {
                 // A refresh under way may still add rows, so it isn't "nothing".
                 let backlog = &app.trackers.backlog;
                 (app.client().is_some() && (!backlog.loaded || backlog.refreshing))
-                    .then(|| words::LOADING.to_owned())
+                    .then(|| words::LOADING.to_string())
             }
         };
         let typed = !self.text.is_empty();
         // Like Pull requests, Issues says why a Project off GitHub lists none.
         if self.tab == Tab::Issues && !typed && !on_github(&self.app, self.project, cx) {
-            return waiting.unwrap_or_else(|| words::NO_ISSUES_OFF_GITHUB.to_owned());
+            return waiting.unwrap_or_else(|| words::NO_ISSUES_OFF_GITHUB.to_string());
         }
         waiting.unwrap_or_else(|| words::nothing(self.tab, typed).to_owned())
     }
@@ -760,7 +766,7 @@ const fn ready<T>(loaded: &Loaded<T>) -> Option<&T> {
 /// or why it failed.
 fn waiting<T>(loaded: &Loaded<T>) -> Option<String> {
     match loaded {
-        Loaded::Loading => Some(words::LOADING.to_owned()),
+        Loaded::Loading => Some(words::LOADING.to_string()),
         Loaded::Ready(_) => None,
         Loaded::Failed(why) => Some(why.clone()),
     }
@@ -908,7 +914,7 @@ fn buttons(
         let this = this.clone();
         let one_button = matches!(act, Act::Source(Pick::New { .. }) | Act::Issue(_));
         let label = if failed && enter && one_button {
-            words::TRY_AGAIN
+            words::TRY_AGAIN.get()
         } else {
             label
         };
@@ -926,7 +932,13 @@ fn buttons(
         }
     };
     let new_branch = || {
-        button("create-from-duplicate", words::NEW_BRANCH, false, true).tip(words::NEW_BRANCH_TIP)
+        button(
+            "create-from-duplicate",
+            words::NEW_BRANCH.get(),
+            false,
+            true,
+        )
+        .tip(words::NEW_BRANCH_TIP)
     };
     let row = h_flex().flex_none().gap_2();
     match act {
@@ -934,16 +946,22 @@ fn buttons(
             .text_small()
             .text_color(cx.theme().muted_foreground)
             .child(words::FROM_A_FORK),
-        Act::Source(Pick::Held { .. }) => {
-            row.child(new_branch())
-                .child(button("create-from-open", words::OPEN, true, false))
-        }
+        Act::Source(Pick::Held { .. }) => row.child(new_branch()).child(button(
+            "create-from-open",
+            words::OPEN.get(),
+            true,
+            false,
+        )),
         Act::Source(Pick::Free { .. }) => row.child(new_branch()).child(
-            button("create-from-continue", words::CONTINUE, true, false).tip(words::CONTINUE_TIP),
+            button("create-from-continue", words::CONTINUE.get(), true, false)
+                .tip(words::CONTINUE_TIP),
         ),
-        Act::Source(Pick::New { .. }) | Act::Issue(_) => {
-            row.child(button("create-from-create", words::CREATE, true, false))
-        }
+        Act::Source(Pick::New { .. }) | Act::Issue(_) => row.child(button(
+            "create-from-create",
+            words::CREATE.get(),
+            true,
+            false,
+        )),
     }
     .into_any_element()
 }

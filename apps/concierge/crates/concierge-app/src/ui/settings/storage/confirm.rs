@@ -24,6 +24,7 @@ use crate::model::previews::size;
 use crate::model::storage::bulk::BulkDeletion;
 use crate::model::storage::{Batch, kind_label};
 use crate::state::storage::StorageModel;
+use crate::words::{msg, tr_with};
 
 /// How tall the list of paths gets before it scrolls.
 const LIST_HEIGHT: f32 = 240.;
@@ -55,7 +56,7 @@ pub(crate) fn confirm_trash(
             .confirm()
             .title(question.title.clone())
             .description(body(&question, &batch, home.as_deref(), cx))
-            .ok_text("Move to trash")
+            .ok_text(msg("settings-storage-confirm-trash"))
             .ok_variant(ButtonVariant::Danger)
             .on_ok(move |_, _, cx| {
                 let paths = paths.clone();
@@ -139,7 +140,7 @@ pub(crate) fn confirm_delete_tasks(
             .confirm()
             .title(title.clone())
             .description(tasks_body(description.clone(), &bulk, cx))
-            .ok_text("Delete")
+            .ok_text(msg("settings-storage-confirm-delete"))
             .ok_variant(ButtonVariant::Danger)
             .on_ok(move |_, _, cx| {
                 let chosen = BulkDeletion::clone(&chosen);
@@ -174,7 +175,7 @@ fn tasks_body(description: String, bulk: &BulkDeletion, cx: &App) -> impl IntoEl
                         .flex_none()
                         .text_small()
                         .text_color(theme.muted_foreground)
-                        .child("Deleted already"),
+                        .child(msg("settings-storage-deleted-already")),
                 )
             })
             .child(
@@ -217,5 +218,8 @@ fn total(summary: &str, cx: &App) -> impl IntoElement {
     div()
         .text_body()
         .text_color(cx.theme().foreground)
-        .child(format!("Total: {summary}"))
+        .child(tr_with(
+            "settings-storage-total",
+            &[("summary", summary.into())],
+        ))
 }

@@ -10,9 +10,11 @@ use gpui_component::button::Button;
 use gpui_component::{ActiveTheme as _, v_flex};
 
 use super::TaskView;
+use crate::words::{msg, tr};
+use ensemblr_lang::Msg;
 
 /// What the screen says.
-pub(super) const DELETED: &str = "This Task was deleted";
+pub(super) const DELETED: Msg = msg("timeline-task-deleted");
 
 impl TaskView {
     /// The screen for a deleted Task. "Back" closes the Task, which shows
@@ -35,7 +37,7 @@ impl TaskView {
                 Button::new("deleted-task-back")
                     .dense()
                     .outline()
-                    .label("Back")
+                    .label(tr("timeline-deleted-back"))
                     .on_click(move |_, _, cx| {
                         app.update(cx, |app, cx| app.select(None, cx));
                     }),

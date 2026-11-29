@@ -12,6 +12,7 @@ use gpui::{Context, Task};
 
 use super::AppState;
 use crate::model::projects::{DropPlace, drop_place, sidebar};
+use crate::words::tr;
 
 /// How long the question before deleting a Task waits for the daemon to
 /// measure its files before it asks without them.
@@ -22,7 +23,7 @@ impl AppState {
     /// refuses a blank one.
     pub(crate) fn rename_task(&mut self, task: TaskId, title: String, cx: &mut Context<'_, Self>) {
         self.request(
-            "Couldn't rename the Task",
+            tr("app-couldnt-rename-the-task"),
             move |client| async move { client.rename_task(task, title).await },
             |_, (), _| {},
             |_| {},
@@ -39,7 +40,7 @@ impl AppState {
         cx: &mut Context<'_, Self>,
     ) {
         self.request(
-            "Couldn't pin the Task",
+            tr("app-couldnt-pin-the-task"),
             move |client| async move { client.pin_task(task, before).await },
             |_, (), _| {},
             |_| {},
@@ -50,7 +51,7 @@ impl AppState {
     /// Unpins `task`.
     pub(crate) fn unpin_task(&mut self, task: TaskId, cx: &mut Context<'_, Self>) {
         self.request(
-            "Couldn't unpin the Task",
+            tr("app-couldnt-unpin-the-task"),
             move |client| async move { client.unpin_task(task).await },
             |_, (), _| {},
             |_| {},
@@ -69,7 +70,7 @@ impl AppState {
         cx: &mut Context<'_, Self>,
     ) {
         self.request(
-            "Couldn't move the Task",
+            tr("app-couldnt-move-the-task"),
             move |client| async move { client.place_task(task, next_to, below).await },
             |_, (), _| {},
             |_| {},
@@ -88,7 +89,7 @@ impl AppState {
         cx: &mut Context<'_, Self>,
     ) {
         self.request(
-            "Couldn't delete the Task",
+            tr("app-couldnt-delete-the-task"),
             move |client| async move { client.delete_task_trashing(task, trash).await },
             |_, (), _| {},
             |_| {},
@@ -132,7 +133,7 @@ impl AppState {
         cx: &mut Context<'_, Self>,
     ) {
         self.request(
-            "Couldn't move the Task",
+            tr("app-couldnt-move-the-task"),
             move |client| async move { client.move_task(task, project).await },
             |_, (), _| {},
             |_| {},

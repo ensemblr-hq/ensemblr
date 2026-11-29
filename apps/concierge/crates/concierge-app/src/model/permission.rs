@@ -4,9 +4,13 @@
 
 use concierge_client::{PermissionPrompt, Resolution};
 use concierge_core::AskReason;
+use ensemblr_lang::Msg;
+
+use crate::model::names;
+use crate::words::{msg, tr, tr_with};
 
 /// The third answer on a permanent-delete prompt in Auto.
-pub(crate) const ALLOW_FOR_TASK: &str = "Allow for the rest of this Task";
+pub(crate) const ALLOW_FOR_TASK: Msg = msg("access-allow-for-task");
 
 /// The most characters of a quoted trigger that show; the rest is cut.
 const TRIGGER_CHARS: usize = 120;
@@ -15,17 +19,20 @@ const TRIGGER_CHARS: usize = 120;
 /// command" for Bash. A tool without everyday words goes by `shown`, the
 /// name the history gives it.
 pub(crate) fn asked(agent: &str, tool: &str, shown: &str) -> String {
-    let action = match tool {
-        "Bash" => "run a command",
-        "Read" => "read a file",
-        "Write" => "write a file",
-        "Edit" | "MultiEdit" | "NotebookEdit" => "change a file",
-        "Glob" | "Grep" => "search your files",
-        "WebFetch" => "open a web page",
-        "WebSearch" => "search the web",
-        _ => return format!("{agent} wants to use {shown}"),
-    };
-    format!("{agent} wants to {action}")
+    let args = [("agent", agent.into())];
+    match tool {
+        "Bash" => tr_with("access-asked-bash", &args),
+        "Read" => tr_with("access-asked-read", &args),
+        "Write" => tr_with("access-asked-write", &args),
+        "Edit" | "MultiEdit" | "NotebookEdit" => tr_with("access-asked-edit", &args),
+        "Glob" | "Grep" => tr_with("access-asked-search-files", &args),
+        "WebFetch" => tr_with("access-asked-web-fetch", &args),
+        "WebSearch" => tr_with("access-asked-web-search", &args),
+        _ => tr_with(
+            "access-asked-other",
+            &[("agent", agent.into()), ("shown", shown.into())],
+        ),
+    }
 }
 
 /// What a prompt opens with, before the tool's details.
@@ -43,7 +50,7 @@ pub(crate) struct PromptWhy {
 impl PromptWhy {
     pub(crate) fn of(prompt: &PermissionPrompt) -> Self {
         Self {
-            sentence: prompt.why.to_string(),
+            sentence: names::ask_reason(prompt.why).to_owned(),
             trigger: prompt.trigger.as_deref().and_then(cut),
             allow_for_task: prompt.allow_for_task.clone(),
         }
@@ -53,7 +60,7 @@ impl PromptWhy {
     pub(crate) fn allow_for_task_note(&self) -> Option<String> {
         self.allow_for_task
             .as_ref()
-            .map(|deleter| format!("Allows every later \"{deleter}\" in this Task without asking."))
+            .map(|deleter| tr_with("access-allow-every-note", &[("deleter", deleter.into())]))
     }
 
     /// The lasting allow's label: what it covers when that is short enough
@@ -62,9 +69,9 @@ impl PromptWhy {
     pub(crate) fn allow_for_task_label(&self) -> String {
         match &self.allow_for_task {
             Some(what) if what.chars().count() <= LABEL_SCOPE => {
-                format!("Allow every \"{what}\" in this Task")
+                tr_with("access-allow-every", &[("what", what.into())])
             }
-            _ => ALLOW_FOR_TASK.to_owned(),
+            _ => ALLOW_FOR_TASK.into(),
         }
     }
 }
@@ -75,37 +82,52 @@ const LABEL_SCOPE: usize = 16;
 /// A prompt that ended, as one line of the Task's history.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct PermissionLine {
-    /// The sentence naming the reason it asked.
-    pub(crate) sentence: String,
+    /// Why it asked.
+    why: AskReason,
     /// The part of the call it quoted.
     pub(crate) trigger: Option<String>,
-    /// How it ended: "Allowed", "Denied" and so on.
-    pub(crate) outcome: String,
-    /// How it ended, for its mark.
+    /// The program an "Allowed for the rest of this Task" covers.
+    deleter: Option<String>,
+    /// How it ended.
     pub(crate) resolution: Resolution,
 }
 
 impl PermissionLine {
+    /// The line for a prompt that asked because of `why`, quoting `trigger`
+    /// and naming `deleter` when its lasting allow covers a program, and
+    /// ended as `resolution`.
     pub(crate) fn new(
         why: AskReason,
         trigger: Option<&str>,
         deleter: Option<&str>,
         resolution: Resolution,
     ) -> Self {
-        let outcome = match (resolution, deleter) {
-            (Resolution::Allowed, _) => "Allowed".to_owned(),
-            (Resolution::AllowedForTask, Some(deleter)) => {
-                format!("Allowed \"{deleter}\" for the rest of this Task")
-            }
-            (Resolution::AllowedForTask, None) => "Allowed for the rest of this Task".to_owned(),
-            (Resolution::Denied, _) => "Denied".to_owned(),
-            (Resolution::Withdrawn, _) => "Withdrawn".to_owned(),
-        };
         Self {
-            sentence: why.to_string(),
+            why,
             trigger: trigger.and_then(cut),
-            outcome,
+            deleter: deleter.map(str::to_owned),
             resolution,
+        }
+    }
+
+    /// The sentence naming the reason it asked, in the language on screen
+    /// now.
+    pub(crate) fn sentence(&self) -> &'static str {
+        names::ask_reason(self.why)
+    }
+
+    /// How it ended, in the language on screen now: "Allowed", "Denied" and
+    /// so on.
+    pub(crate) fn outcome(&self) -> String {
+        match (self.resolution, self.deleter.as_deref()) {
+            (Resolution::Allowed, _) => tr("access-outcome-allowed").to_owned(),
+            (Resolution::AllowedForTask, Some(deleter)) => tr_with(
+                "access-outcome-allowed-for-task-named",
+                &[("deleter", deleter.into())],
+            ),
+            (Resolution::AllowedForTask, None) => tr("access-outcome-allowed-for-task").to_owned(),
+            (Resolution::Denied, _) => tr("access-outcome-denied").to_owned(),
+            (Resolution::Withdrawn, _) => tr("access-outcome-withdrawn").to_owned(),
         }
     }
 }
@@ -254,19 +276,19 @@ mod tests {
                 resolution,
             )
         };
-        assert_eq!(line(Resolution::Allowed, None).outcome, "Allowed");
-        assert_eq!(line(Resolution::Denied, None).outcome, "Denied");
-        assert_eq!(line(Resolution::Withdrawn, None).outcome, "Withdrawn");
+        assert_eq!(line(Resolution::Allowed, None).outcome(), "Allowed");
+        assert_eq!(line(Resolution::Denied, None).outcome(), "Denied");
+        assert_eq!(line(Resolution::Withdrawn, None).outcome(), "Withdrawn");
         assert_eq!(
-            line(Resolution::AllowedForTask, Some("rm")).outcome,
+            line(Resolution::AllowedForTask, Some("rm")).outcome(),
             "Allowed \"rm\" for the rest of this Task"
         );
         assert_eq!(
-            line(Resolution::AllowedForTask, None).outcome,
+            line(Resolution::AllowedForTask, None).outcome(),
             "Allowed for the rest of this Task"
         );
         let allowed = line(Resolution::Allowed, None);
-        assert_eq!(allowed.sentence, "This permanently deletes files.");
+        assert_eq!(allowed.sentence(), "This permanently deletes files.");
         assert_eq!(allowed.trigger.as_deref(), Some("rm -rf old"));
     }
 }

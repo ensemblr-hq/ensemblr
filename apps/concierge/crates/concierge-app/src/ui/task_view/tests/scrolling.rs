@@ -132,3 +132,20 @@ fn at_the_end_new_rows_keep_the_history_there_and_scrolled_up_they_dont(cx: &mut
     assert!(jump_shown(&view, cx), "left where the user was");
     assert_eq!(last_row(cx), None, "the new row stays out of view");
 }
+
+#[gpui::test]
+fn a_language_change_lays_the_rows_out_again_where_the_user_was(cx: &mut TestAppContext) {
+    let (view, _model, cx, _kept) = working(cx);
+    for _ in 0..10 {
+        wheel(120., cx);
+    }
+    assert!(jump_shown(&view, cx), "the wheel left the end");
+
+    cx.update(|_, cx| ensemblr_ui::language::changed(cx));
+    draw(cx);
+
+    assert!(
+        jump_shown(&view, cx),
+        "the rows were measured again without taking the history to its end"
+    );
+}

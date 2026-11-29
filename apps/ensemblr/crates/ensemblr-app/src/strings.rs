@@ -1,7 +1,12 @@
-//! Every word the UI shows (ADR 0115: English first, one module, the
-//! daemon sends codes): one function per thing named, one match arm per
-//! code, so a new code doesn't compile until it has its words. The tray,
-//! the menus, the palette and the notifications use the same functions.
+//! Every word the UI shows (ADR 0115: one module, the daemon sends codes):
+//! one function per thing named, one match arm per code, so a new code
+//! doesn't compile until it has its words. The tray, the menus, the palette
+//! and the notifications use the same functions.
+//!
+//! The words themselves are in the catalogue, `locales/<language>/`, one
+//! Fluent file per module here, in every language the UI ships (ADR 0212).
+//! A module names each message by a literal id, `<file>-<name>`, through
+//! [`msg`], [`tr`] or [`tr_with`].
 
 pub(crate) mod activity_marks;
 pub(crate) mod agent;
@@ -45,3 +50,85 @@ pub(crate) mod worktree_marks;
 
 #[cfg(test)]
 mod case;
+
+ensemblr_lang::catalogue!(
+    languages: ["en", "de", "es", "fr", "it", "ru", "el", "ja", "ko", "zh-Hans", "zh-Hant"],
+    files: [
+        "activity_marks",
+        "agent",
+        "agent-connectors",
+        "agent-files",
+        "agent-modes",
+        "appearance",
+        "base_picker",
+        "board",
+        "chat",
+        "chat-activity",
+        "chat-composer",
+        "chat-pictures",
+        "chat-problems",
+        "chat-status",
+        "chat-sub_agent",
+        "chat-tabs",
+        "chat-timeline",
+        "child_worktrees",
+        "commands",
+        "config_diag",
+        "control",
+        "control_calls",
+        "copy",
+        "create_from",
+        "cutover",
+        "dictation",
+        "environments",
+        "failures",
+        "fixes",
+        "fleet",
+        "folders",
+        "integrations",
+        "integrations-linear",
+        "integrations-secrets",
+        "integrations-trackers",
+        "moving",
+        "notices",
+        "onboarding",
+        "open_in",
+        "palette",
+        "picker",
+        "repo_settings",
+        "review",
+        "review-agents",
+        "review-checks",
+        "review-dialogs",
+        "review-panel",
+        "review-said",
+        "review-surface",
+        "settings",
+        "settings_rows",
+        "settings_rows-labels",
+        "settings_rows-options",
+        "settings_rows-roles",
+        "settings_rows-text_generation",
+        "setup",
+        "shell",
+        "shortcuts",
+        "sidebar",
+        "terminals",
+        "tray",
+        "work_state",
+        "worktree_marks",
+    ],
+);
+
+#[cfg(test)]
+mod catalogue_tests {
+    #[test]
+    fn every_language_has_every_message_the_code_names() {
+        let problems = ensemblr_lang::check::catalogue(
+            env!("CARGO_MANIFEST_DIR"),
+            super::CATALOGUE_LANGUAGES,
+            super::CATALOGUE_FILES,
+        );
+        assert!(problems.is_empty(), "{}", problems.join("\n"));
+    }
+}

@@ -212,7 +212,7 @@ fn chip(
         _ => ensemblr_ui::state::tint(ink).hover,
     };
     let tip: SharedString = match state {
-        Some(state) => format!("{state} \u{b7} {}", words::OPEN_ON_GITHUB).into(),
+        Some(state) => words::state_open_on_github(state).into(),
         None => words::OPEN_ON_GITHUB.into(),
     };
     let url = pr.pr.url.clone();
@@ -305,7 +305,11 @@ fn actions(to: &Target<'_>, slot: Option<Primary>, cx: &App) -> Vec<AnyElement> 
     let next = match slot {
         None => return Vec::new(),
         Some(Primary::AgentsWorking) => {
-            return vec![waiting("pr-agents-working", words::AGENTS_WORKING, cx)];
+            return vec![waiting(
+                "pr-agents-working",
+                words::AGENTS_WORKING.get(),
+                cx,
+            )];
         }
         Some(Primary::Busy(busy)) => {
             return vec![waiting(

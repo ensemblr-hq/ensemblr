@@ -337,10 +337,10 @@ pub(crate) fn without(scripts: &Scripts, index: usize) -> Option<Scripts> {
 /// Why `name` and `command` can't be added to `scripts`, if they can't.
 pub(crate) fn add_refusal(scripts: &Scripts, name: &str, command: &str) -> Option<&'static str> {
     match (text_value(name), text_value(command)) {
-        (None, _) => Some(crate::strings::repo_settings::NEEDS_NAME),
-        (_, None) => Some(crate::strings::repo_settings::NEEDS_COMMAND),
+        (None, _) => Some(crate::strings::repo_settings::NEEDS_NAME.get()),
+        (_, None) => Some(crate::strings::repo_settings::NEEDS_COMMAND.get()),
         (Some(name), _) if scripts.run.iter().any(|script| script.name == name) => {
-            Some(crate::strings::repo_settings::NAME_TAKEN)
+            Some(crate::strings::repo_settings::NAME_TAKEN.get())
         }
         _ => None,
     }
@@ -552,15 +552,15 @@ mod tests {
         // Each refusal says why, under the Add row.
         assert_eq!(
             super::add_refusal(&scripts, "dev", "x"),
-            Some(crate::strings::repo_settings::NAME_TAKEN)
+            Some(crate::strings::repo_settings::NAME_TAKEN.get())
         );
         assert_eq!(
             super::add_refusal(&scripts, "test", " "),
-            Some(crate::strings::repo_settings::NEEDS_COMMAND)
+            Some(crate::strings::repo_settings::NEEDS_COMMAND.get())
         );
         assert_eq!(
             super::add_refusal(&scripts, "", "x"),
-            Some(crate::strings::repo_settings::NEEDS_NAME)
+            Some(crate::strings::repo_settings::NEEDS_NAME.get())
         );
         assert_eq!(super::add_refusal(&scripts, "test", "bun test"), None);
         let added = with_new(&scripts, " test ", "bun test").unwrap();

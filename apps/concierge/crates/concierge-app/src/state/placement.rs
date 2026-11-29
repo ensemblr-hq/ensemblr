@@ -6,6 +6,7 @@
 
 use concierge_client::{AccountEntry, AccountThing};
 use concierge_core::{AccountChoice, AccountId};
+use ensemblr_lang::Msg;
 use gpui::{Context, Entity, EventEmitter, Subscription, Task};
 
 use crate::model::account::Action;
@@ -15,6 +16,7 @@ use crate::model::placement::groups::{TopLevel, count, top_level};
 use crate::model::placement::{LAST_MACHINE, LAST_MACHINE_MAYBE, Leaving, leaving_line};
 use crate::state::account::AccountModel;
 use crate::state::app::AppState;
+use crate::words::msg;
 
 /// The dialog is done: the view closes it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -32,11 +34,10 @@ fn thing_of(thing: &TopLevel) -> AccountThing {
 
 /// What the dialog says when it can't count the Skills: it signs nothing out
 /// then, since the Skills would go unmentioned.
-const UNREADABLE: &str = "Couldn't read this Account's Skills, so what leaves this Machine \
-    can't be counted. Close this and try again.";
+const UNREADABLE: Msg = msg("account-placement-unreadable");
 
 /// What the dialog says when the Accounts pane was busy at the last step.
-const BUSY: &str = "Another request about the Accounts is running. Try again in a moment.";
+const BUSY: Msg = msg("app-another-request-about-the-accounts-is-running");
 
 /// Whether this Machine is the Account's last.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -171,11 +172,11 @@ impl SignOutModel {
     }
 
     /// The warning that signing out may delete the Account, when it may.
-    pub(crate) const fn last_line(&self) -> Option<&'static str> {
+    pub(crate) fn last_line(&self) -> Option<&'static str> {
         match self.last {
             Last::No => None,
-            Last::Yes => Some(LAST_MACHINE),
-            Last::Maybe => Some(LAST_MACHINE_MAYBE),
+            Last::Yes => Some(LAST_MACHINE.get()),
+            Last::Maybe => Some(LAST_MACHINE_MAYBE.get()),
         }
     }
 
@@ -187,7 +188,7 @@ impl SignOutModel {
     /// What the dialog says leaves, once counted.
     pub(crate) fn leaving_line(&self) -> Option<String> {
         if self.unreadable {
-            return Some(UNREADABLE.to_owned());
+            return Some(UNREADABLE.get().to_owned());
         }
         self.leaving()
             .map(|leaving| leaving_line(&leaving, self.last != Last::No))
@@ -319,7 +320,7 @@ impl SignOutModel {
                 } else {
                     // What moved stays moved; signing out can be asked again.
                     this.running = None;
-                    this.refusal = Some(BUSY.to_owned());
+                    this.refusal = Some(BUSY.to_string());
                     cx.notify();
                 }
             });

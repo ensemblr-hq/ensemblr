@@ -44,6 +44,7 @@ pub(crate) fn tools(tab: &Entity<ChangesTab>, cx: &App) -> Option<AnyElement> {
     };
     Some(
         h_flex()
+            .min_w_0()
             .gap_1()
             .children(worktree_picker(&review, workspace, cx))
             .child(grouping_toggle(&review, workspace, grouping))
@@ -54,7 +55,8 @@ pub(crate) fn tools(tab: &Entity<ChangesTab>, cx: &App) -> Option<AnyElement> {
 
 /// The worktree picker: Root, the default, and each live Child worktree.
 /// It shows only while the Workspace has a child, and names the one picked
-/// (a child's changes are read-only).
+/// (a child's changes are read-only); that name is cut when the strip runs
+/// short.
 fn worktree_picker(
     review: &Entity<ReviewState>,
     workspace: ensemblr_core::WorkspaceId,
@@ -69,39 +71,43 @@ fn worktree_picker(
     let named = picked.and_then(|id| children.iter().find(|child| child.id == id));
     let label: Option<SharedString> = named.map(|child| child.name.clone().into());
     let review = review.clone();
-    Some(
-        Button::new("changes-worktree")
-            .probe("changes-worktree")
-            .when(label.is_some(), Button::outline)
-            .when(label.is_none(), Button::ghost)
-            .dense()
-            .max_w(px(CHIP_MOST))
-            .icon(Icon::default().path("icons/git-fork.svg"))
-            .children(label.map(|name| div().min_w_0().truncate().child(name)))
-            .tip(worktree_words::PICKER_TIP)
-            .dropdown_menu_with_anchor(Anchor::TopRight, move |popup, window, cx| {
-                let pick = |worktree: Option<WorktreeId>| {
-                    let review = review.clone();
-                    move |_: &gpui::ClickEvent, _: &mut Window, cx: &mut App| {
-                        review.update(cx, |review, cx| {
-                            review.pick_worktree(workspace, worktree, cx);
-                        });
-                    }
-                };
-                let mut menu = Menu::new().row(
-                    Row::new(worktree_words::PICKER_ROOT)
-                        .checked(picked.is_none())
-                        .on_click(pick(None)),
-                );
-                for child in &children {
-                    menu = menu.row(
-                        Row::new(child.name.clone())
-                            .checked(picked == Some(child.id))
-                            .on_click(pick(Some(child.id))),
-                    );
+    let button = Button::new("changes-worktree")
+        .probe("changes-worktree")
+        .when(label.is_some(), Button::outline)
+        .when(label.is_none(), Button::ghost)
+        .dense()
+        .max_w_full()
+        .icon(Icon::default().path("icons/git-fork.svg"))
+        .when_some(label, Button::label)
+        .tip(worktree_words::PICKER_TIP)
+        .dropdown_menu_with_anchor(Anchor::TopRight, move |popup, window, cx| {
+            let pick = |worktree: Option<WorktreeId>| {
+                let review = review.clone();
+                move |_: &gpui::ClickEvent, _: &mut Window, cx: &mut App| {
+                    review.update(cx, |review, cx| {
+                        review.pick_worktree(workspace, worktree, cx);
+                    });
                 }
-                menu.build(popup, window, cx)
-            })
+            };
+            let mut menu = Menu::new().row(
+                Row::new(worktree_words::PICKER_ROOT)
+                    .checked(picked.is_none())
+                    .on_click(pick(None)),
+            );
+            for child in &children {
+                menu = menu.row(
+                    Row::new(child.name.clone())
+                        .checked(picked == Some(child.id))
+                        .on_click(pick(Some(child.id))),
+                );
+            }
+            menu.build(popup, window, cx)
+        });
+    Some(
+        div()
+            .min_w_0()
+            .max_w(px(CHIP_MOST))
+            .child(button)
             .into_any_element(),
     )
 }
@@ -152,7 +158,8 @@ fn grouping_toggle(
 }
 
 /// The source picked other than All changes: its short name, a click
-/// going back to All changes.
+/// going back to All changes. It is the one tool that gives way when the
+/// strip runs short, its name cut rather than the tabs before it.
 fn chip(
     review: &Entity<ReviewState>,
     workspace: ensemblr_core::WorkspaceId,
@@ -178,21 +185,28 @@ fn chip(
         ),
     };
     let mono_font = cx.theme().mono_font_family.clone();
-    Button::new("changes-source")
+    let button = Button::new("changes-source")
         .probe(probe)
         .outline()
         .dense()
-        .max_w(px(CHIP_MOST))
+        .max_w_full()
         .icon(Icon::new(IconName::Close).size_3())
-        .child(
-            div()
-                .min_w_0()
-                .truncate()
-                .when(mono, |label| label.font_family(mono_font))
-                .child(label),
-        )
+        .when(mono, |chip| {
+            chip.child(
+                div()
+                    .min_w_0()
+                    .truncate()
+                    .font_family(mono_font)
+                    .child(label.clone()),
+            )
+        })
+        .when(!mono, |chip| chip.label(label.clone()))
         .tip(words::SHOW_ALL)
-        .on_click(set_source(review, workspace, DiffSource::AllChanges))
+        .on_click(set_source(review, workspace, DiffSource::AllChanges));
+    div()
+        .min_w_0()
+        .max_w(px(CHIP_MOST))
+        .child(button)
         .into_any_element()
 }
 

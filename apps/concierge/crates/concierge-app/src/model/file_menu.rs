@@ -4,11 +4,14 @@
 
 use std::path::{Path, PathBuf};
 
+use ensemblr_lang::Msg;
+
 use crate::model::skills::is_skill_file;
+use crate::words::{msg, tr};
 
 /// What a file's menu says when the file is gone (THE-267 keeps the
 /// record of a file Storage deleted).
-pub(crate) const MISSING: &str = "This file is no longer on disk";
+pub(crate) const MISSING: Msg = msg("composer-menu-missing");
 
 /// The tools whose input names the one file Claude read, wrote or edited,
 /// and the field it is in.
@@ -40,14 +43,14 @@ pub(crate) enum FileItem {
 
 impl FileItem {
     /// What the item says.
-    pub(crate) const fn label(self) -> &'static str {
+    pub(crate) fn label(self) -> &'static str {
         match self {
-            Self::Open => "Open",
-            Self::ShowInFolder => "Show in Folder",
-            Self::OpenWith => "Open With…",
-            Self::CopyPath => "Copy Path",
-            Self::CopyImage => "Copy Image",
-            Self::AddToSkills => "Add to Skills…",
+            Self::Open => tr("composer-menu-open"),
+            Self::ShowInFolder => tr("composer-menu-show-in-folder"),
+            Self::OpenWith => tr("composer-menu-open-with"),
+            Self::CopyPath => tr("composer-menu-copy-path"),
+            Self::CopyImage => tr("composer-menu-copy-image"),
+            Self::AddToSkills => tr("composer-menu-add-to-skills"),
         }
     }
 }
@@ -101,8 +104,8 @@ impl TaskPlace {
     /// What the header's menu calls it.
     pub(crate) fn label(&self) -> String {
         match self {
-            Self::Scratch => "Scratch".to_owned(),
-            Self::ProjectDirectory => "Project Directory".to_owned(),
+            Self::Scratch => tr("main-window-place-scratch").to_owned(),
+            Self::ProjectDirectory => tr("main-window-place-project-directory").to_owned(),
             Self::Folder(path) => path.file_name().map_or_else(
                 || path.display().to_string(),
                 |name| name.to_string_lossy().into_owned(),

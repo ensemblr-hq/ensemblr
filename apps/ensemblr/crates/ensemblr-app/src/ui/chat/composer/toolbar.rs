@@ -26,7 +26,7 @@ use crate::model::chat::composer::{fullness, shell};
 use crate::state::chat::composer::ComposerState;
 use crate::strings::chat::composer as words;
 
-/// The gauge's popover's width.
+/// The gauge's popover's least width; it grows with a longer translation.
 const GAUGE_WIDTH: f32 = 260.;
 
 impl ComposerView {
@@ -171,19 +171,19 @@ impl ComposerView {
             // The keys live here and not in the toolbar's own line.
             .tip(
                 Tip::new(if locked {
-                    crate::strings::agent::modes::LOCKED.to_owned()
+                    crate::strings::agent::modes::LOCKED.to_string()
                 } else if storing {
-                    words::STILL_STORING.to_owned()
+                    words::STILL_STORING.to_string()
                 } else {
                     // A `!` draft starts a terminal before anything is sent.
                     let does = if self.shell_mode(cx) {
-                        words::RUN_IN_DOCK
+                        words::RUN_IN_DOCK.get()
                     } else {
                         words::send_does(disposition)
                     };
-                    format!(
-                        "{does} · {}",
-                        words::send_hint(self.facts.send_with, crate::ui::shortcuts::mac(cx))
+                    words::send_tip(
+                        does,
+                        &words::send_hint(self.facts.send_with, crate::ui::shortcuts::mac(cx)),
                     )
                 }),
             )
@@ -256,16 +256,18 @@ fn gauge_panel(gauge: &Gauge, cx: &App) -> Div {
         )
         .child(
             div()
+                .flex_none()
+                .whitespace_nowrap()
                 .text_small()
                 .font_family(cx.theme().mono_font_family.clone())
                 .text_color(muted)
                 .child(gauge.usage.map_or_else(
-                    || words::NOT_MEASURED.to_owned(),
+                    || words::NOT_MEASURED.to_string(),
                     |usage| words::tokens(usage.used, usage.window),
                 )),
         );
     v_flex()
-        .w(px(GAUGE_WIDTH))
+        .min_w(px(GAUGE_WIDTH))
         .gap_2()
         .child(header)
         .when_some(share, |panel, share| {

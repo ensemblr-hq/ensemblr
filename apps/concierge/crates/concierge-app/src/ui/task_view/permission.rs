@@ -15,6 +15,7 @@ use crate::model::grants::HELD_BACK;
 use crate::model::permission::{self, PromptWhy};
 use crate::model::timeline::ToolCall;
 use crate::model::tool_words::words;
+use crate::words::{tr, tr_with};
 
 /// What the card of `prompt` shows: `answering` while its answer is on its
 /// way, `held_back` while Computer use holds the Task's prompts back, and
@@ -66,9 +67,9 @@ pub(super) fn permission_card(
         trigger: why.trigger.clone().map(Into::into),
         reason: prompt.reason.clone().map(Into::into),
         held: held_back.then(|| {
-            format!(
-                "{} Answer it once the session ends.",
-                HELD_BACK.trim_end_matches('.')
+            tr_with(
+                "timeline-permission-held",
+                &[("held", HELD_BACK.trim_end_matches('.').into())],
             )
             .into()
         }),
@@ -93,7 +94,7 @@ fn choices(why: &PromptWhy, answering: bool, held_back: bool) -> Vec<Choice> {
     [
         Some(Choice {
             id: DENY.into(),
-            label: "Deny".into(),
+            label: tr("timeline-permission-deny").into(),
             tooltip: None,
             style: ChoiceStyle::Outline,
             disabled: answering || held_back,
@@ -104,9 +105,9 @@ fn choices(why: &PromptWhy, answering: bool, held_back: bool) -> Vec<Choice> {
             id: ALLOW.into(),
             // Beside a lasting permission, this one is for this call.
             label: if why.allow_for_task.is_some() {
-                "Allow once"
+                tr("timeline-permission-allow-once")
             } else {
-                "Allow"
+                tr("timeline-permission-allow")
             }
             .into(),
             tooltip: None,

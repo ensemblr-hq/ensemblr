@@ -7,6 +7,8 @@ use std::path::Path;
 
 use concierge_client::report::Section;
 
+use crate::words::{tr, tr_with};
+
 /// This app's version.
 pub(crate) const VERSION: &str = env!("CARGO_PKG_VERSION");
 
@@ -107,7 +109,7 @@ impl Build {
                 commit,
                 date: Some(date),
             } => format!("{commit} {date}"),
-            Self::Development => "Development build".to_owned(),
+            Self::Development => tr("settings-m-about-development-build").to_owned(),
         }
     }
 }
@@ -140,11 +142,12 @@ impl Install {
         }
     }
 
-    pub(crate) const fn text(self) -> &'static str {
+    /// The install in words for the About rows and the copied version info.
+    pub(crate) fn text(self) -> &'static str {
         match self {
             Self::AppImage => "AppImage",
             Self::Nix => "Nix",
-            Self::Source => "Built from source",
+            Self::Source => tr("settings-m-about-install-source"),
         }
     }
 }
@@ -165,29 +168,39 @@ impl VersionInfo {
     pub(crate) fn text(&self) -> String {
         let build = match &self.build {
             Build::Development => self.build.text(),
-            Build::Release { .. } => format!("Build: {}", self.build.text()),
+            Build::Release { .. } => tr_with(
+                "settings-m-about-build-line",
+                &[("build", self.build.text().into())],
+            ),
         };
         let mut lines = vec![
             format!("Concierge {VERSION}"),
             build,
-            format!("Installed: {}", self.install.text()),
-            format!("App id: {}", self.app_id),
+            tr_with(
+                "settings-m-about-installed-line",
+                &[("install", self.install.text().into())],
+            ),
+            tr_with(
+                "settings-m-about-app-id-line",
+                &[("id", self.app_id.into())],
+            ),
         ];
-        lines.extend(
-            self.daemon
-                .as_ref()
-                .map(|daemon| format!("Background service: {daemon}")),
-        );
+        lines.extend(self.daemon.as_ref().map(|daemon| {
+            tr_with(
+                "settings-m-about-service-line",
+                &[("version", daemon.as_str().into())],
+            )
+        }));
         lines.join("\n")
     }
 
     /// The same facts as rows of the report's App section.
     pub(crate) fn section(&self, title: &str) -> Section {
         Section::new(title)
-            .row("Version", VERSION)
-            .row("Build", self.build.text())
-            .row("Installed", self.install.text())
-            .row("App id", self.app_id)
+            .row(tr("settings-m-about-row-version"), VERSION)
+            .row(tr("settings-m-about-row-build"), self.build.text())
+            .row(tr("settings-m-about-row-installed"), self.install.text())
+            .row(tr("settings-m-about-row-app-id"), self.app_id)
     }
 }
 

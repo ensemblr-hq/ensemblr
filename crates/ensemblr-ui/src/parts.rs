@@ -4,6 +4,8 @@
 
 use std::path::Path;
 
+use crate::words::msg;
+
 use gpui::{
     App, FontWeight, ImageFormat, InteractiveElement, IntoElement, MouseButton, ParentElement as _,
     SharedString, Styled, div, px,
@@ -180,7 +182,7 @@ pub fn no_answer(cx: &App) -> gpui::AnyElement {
             div()
                 .italic()
                 .text_color(cx.theme().foreground)
-                .child("No answer"),
+                .child(msg("ui-parts-no-answer")),
         )
         .into_any_element()
 }

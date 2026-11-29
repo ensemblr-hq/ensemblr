@@ -22,6 +22,7 @@ use gpui_component::{ActiveTheme as _, h_flex, v_flex};
 use crate::model::network::shown_path;
 use crate::model::previews::size;
 use crate::model::storage::deletion::{Deletion, Picked, description};
+use crate::words::tr;
 
 /// How tall the list of files gets before it scrolls.
 const LIST_HEIGHT: f32 = 220.;
@@ -40,7 +41,7 @@ pub(crate) fn confirm_delete(
         Question {
             title,
             description,
-            ok: "Delete".into(),
+            ok: tr("main-window-confirm-delete").into(),
             variant: ButtonVariant::Danger,
         },
         delete,
@@ -78,7 +79,7 @@ pub(crate) fn confirm_delete_task(
             .confirm()
             .title(title.clone())
             .description(v_flex().gap_3().child(text.clone()).child(picks.clone()))
-            .ok_text("Delete")
+            .ok_text(tr("main-window-confirm-delete"))
             .ok_variant(ButtonVariant::Danger)
             .on_ok(move |_, _, cx| {
                 let checked = picks.read(cx).picked.paths();

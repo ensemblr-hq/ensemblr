@@ -251,7 +251,7 @@ pub(crate) fn label(
     level: Option<ThinkingLevel>,
 ) -> String {
     let Some(entry) = entry else {
-        return model.unwrap_or(words::DEFAULT_MODEL).to_owned();
+        return model.unwrap_or(words::DEFAULT_MODEL.get()).to_owned();
     };
     let running = level
         .filter(|level| entry.levels.contains(level))

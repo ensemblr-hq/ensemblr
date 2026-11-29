@@ -13,6 +13,7 @@ use ensemblr_ui::icon_size::MARK;
 use ensemblr_ui::parts::DENSE_CONTROL;
 use ensemblr_ui::space::{INLINE, TIGHT};
 use ensemblr_ui::tab_strip::TAB_PAD;
+use unicode_width::UnicodeWidthStr;
 
 use super::PanelTab;
 use crate::ui::status_mark::TAB_ICON;
@@ -36,7 +37,16 @@ const CHANGES_TOOLS: f32 = 2. * DENSE_CONTROL + TIGHT + INLINE;
 
 /// The same while a source other than All changes shows as a chip, whose
 /// width is its label's: estimated at the longest it is likely to run.
-const CHANGES_TOOLS_WITH_CHIP: f32 = DENSE_CONTROL + TIGHT + 120. + INLINE;
+const CHANGES_TOOLS_WITH_CHIP: f32 = DENSE_CONTROL + TIGHT + CHIP_GUESS + INLINE;
+
+/// The chip's width [`CHANGES_TOOLS_WITH_CHIP`] counts on.
+const CHIP_GUESS: f32 = 120.;
+
+/// A chip's width besides its label: its padding, its × and the gap.
+const CHIP_CHROME: f32 = 32.;
+
+/// The widest a chip or the worktree picker grows before its label is cut.
+const CHIP_MOST: f32 = 160.;
 
 /// The room the Checks tab's tool keeps: Refresh and the strip's padding.
 const CHECKS_TOOLS: f32 = DENSE_CONTROL + INLINE;
@@ -89,8 +99,14 @@ impl Trailing {
     reason = "a label's length is far below 2^23"
 )]
 pub(crate) fn full_width(label: &str, trailing: Trailing) -> f32 {
-    let label = label.chars().count() as f32 * CHAR_WIDTH;
+    let label = UnicodeWidthStr::width(label) as f32 * CHAR_WIDTH;
     2. * TAB_PAD + TAB_ICON + INLINE + label + trailing.after(INLINE)
+}
+
+/// The least a labelled tab shrinks to: its icon and what trails it, its
+/// label cut to nothing, so a count never runs into the next tab.
+pub(crate) fn least_width(trailing: Trailing) -> f32 {
+    2. * TAB_PAD + TAB_ICON + INLINE + trailing.after(INLINE)
 }
 
 /// How wide a tab is that gave its label up: what the tests hold the narrowest
@@ -112,6 +128,34 @@ pub(crate) const fn tools_room(shown: PanelTab, chip: bool) -> f32 {
     }
 }
 
+/// The room the Changes tab's tools take beyond [`tools_room`]'s guess:
+/// what a chip `chip` reading longer than the guess adds, and the worktree
+/// picker while the Workspace has a Child worktree (`has_children`), with the
+/// name of the child `picked` when one is. Neither depends on English
+/// being the language on screen.
+pub(crate) fn changes_extra(chip: Option<&str>, has_children: bool, picked: Option<&str>) -> f32 {
+    let chip = chip.map_or(0., |label| {
+        (text_width(label) + CHIP_CHROME).min(CHIP_MOST) - CHIP_GUESS
+    });
+    let worktrees = if has_children {
+        let label = picked.map_or(0., |name| text_width(name) + TIGHT);
+        (DENSE_CONTROL + label).min(CHIP_MOST) + TIGHT
+    } else {
+        0.
+    };
+    chip.max(0.) + worktrees
+}
+
+/// `text`'s width in a tab's or a dense button's 13 px label, as
+/// [`full_width`] counts it.
+#[expect(
+    clippy::cast_precision_loss,
+    reason = "a label's length is far below 2^23"
+)]
+fn text_width(text: &str) -> f32 {
+    UnicodeWidthStr::width(text) as f32 * CHAR_WIDTH
+}
+
 /// Whether every one of `tabs` (each its label and what trails it) keeps
 /// its label in a strip `width` wide whose end keeps `tools` px.
 pub(crate) fn labels_fit(width: f32, tools: f32, tabs: &[(&str, Trailing)]) -> bool {
@@ -124,7 +168,9 @@ pub(crate) fn labels_fit(width: f32, tools: f32, tabs: &[(&str, Trailing)]) -> b
 
 #[cfg(test)]
 mod tests {
-    use super::{PanelTab, Trailing, compact_width, full_width, labels_fit, tools_room};
+    use super::{
+        PanelTab, Trailing, changes_extra, compact_width, full_width, labels_fit, tools_room,
+    };
     use crate::model::layout::RIGHT_MIN;
     use crate::strings::review::panel::tab as name;
 
@@ -215,5 +261,14 @@ mod tests {
         assert!(compact_width(Trailing::Nothing) < full_width("Checks", Trailing::Nothing));
         assert!(compact_width(Trailing::Count(100)) > compact_width(Trailing::Count(9)));
         assert!(compact_width(Trailing::Mark) > compact_width(Trailing::Nothing));
+    }
+
+    #[test]
+    fn a_chip_longer_than_the_guess_and_a_worktree_picker_take_room_of_their_own() {
+        assert!(changes_extra(Some("Uncommitted"), false, None).abs() < f32::EPSILON);
+        assert!(changes_extra(Some("Nicht committet"), false, None) > 0.);
+        assert!(changes_extra(None, true, None) > 0.);
+        assert!(changes_extra(None, true, Some("docs-pass")) > changes_extra(None, true, None));
+        assert!(changes_extra(Some(&"x".repeat(80)), false, None) <= 40.);
     }
 }

@@ -3,46 +3,50 @@
 //! question before one is unpublished.
 
 use concierge_client::PublishedCopy;
+use ensemblr_lang::Msg;
 
 use crate::model::automations::relative;
+use crate::words::{msg, tr, tr_with};
 
 /// What the Publish panel says about who can read a copy.
-pub(crate) const NOTE: &str = "Anyone the Sync server allows can read a Published copy at its address. Turns you send later don't appear in it.";
+pub(crate) const NOTE: Msg = msg("sharing-publish-note");
 
 /// Why the Publish button is off while this Machine has no Account.
-pub(crate) const SIGN_IN_FIRST: &str = "Sign in to a Sync server in Settings to publish.";
+pub(crate) const SIGN_IN_FIRST: Msg = msg("sharing-publish-sign-in-first");
 
 /// What the Publish button's tooltip says while it can be used.
-pub(crate) const TOOLTIP: &str = "Publish";
+pub(crate) const TOOLTIP: Msg = msg("sharing-publish-tooltip");
 
 /// What the panel says where the copies would be, with none yet.
-pub(crate) const NO_COPIES: &str = "This Task has no Published copies.";
+pub(crate) const NO_COPIES: Msg = msg("sharing-publish-no-copies");
 
 /// The title of the question before a copy is unpublished.
-pub(crate) const UNPUBLISH_TITLE: &str = "Unpublish this copy?";
+pub(crate) const UNPUBLISH_TITLE: Msg = msg("sharing-unpublish-title");
 
 /// What that question says follows.
-pub(crate) const UNPUBLISH_NOTE: &str =
-    "Its address stops working, and its files are deleted from the server.";
+pub(crate) const UNPUBLISH_NOTE: Msg = msg("sharing-unpublish-note");
 
 /// The label of the button that publishes: "Publish again" once the Task
 /// has a copy, since that makes a new one at a new address.
-pub(crate) const fn publish_label(copies: &[PublishedCopy]) -> &'static str {
+pub(crate) fn publish_label(copies: &[PublishedCopy]) -> &'static str {
     if copies.is_empty() {
-        "Publish"
+        tr("sharing-publish")
     } else {
-        "Publish again"
+        tr("sharing-publish-again")
     }
 }
 
 /// When `copy` was published, as a person says it next to `now` (both in
 /// milliseconds since the Unix epoch).
 pub(crate) fn published_line(copy: &PublishedCopy, now: u64) -> String {
-    format!("Published {}", relative(copy.published, now))
+    tr_with(
+        "sharing-published-line",
+        &[("when", relative(copy.published, now).into())],
+    )
 }
 
 /// What the panel says when a request arrives while another still runs.
-pub(crate) const STILL_RUNNING: &str = "Wait for the request in progress to finish.";
+pub(crate) const STILL_RUNNING: Msg = msg("sharing-publish-still-running");
 
 /// Whether `url` is an `http` or `https` address, the only kind the panel
 /// copies or opens.

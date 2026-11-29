@@ -31,11 +31,19 @@ use super::checks::ChecksTab;
 use super::files::FilesTab;
 use super::parts;
 use crate::model::review::PanelTab;
-use crate::model::review::strip::{COMPACT_GAP, COMPACT_PAD, Trailing, labels_fit, tools_room};
+use crate::model::review::strip::{
+    self, COMPACT_GAP, COMPACT_PAD, Trailing, labels_fit, tools_room,
+};
 use crate::state::review::ReviewState;
 use crate::strings::review::panel as words;
 use crate::ui::chat::view::ChatTabsView;
+use crate::ui::review::agents::dialogs::live_children;
 use crate::ui::status_mark::TAB_ICON;
+
+/// How readily a labelled tab gives way, next to the tools' 1: so much more
+/// that the shown tab cuts its label first, and only then a chip or the
+/// worktree picker cuts theirs. A tool button never shrinks.
+const TAB_SHRINK: f32 = 1000.;
 
 /// The right panel: its four tabs and the one that shows.
 pub(crate) struct RightPanel {
@@ -107,6 +115,31 @@ impl RightPanel {
         }
     }
 
+    /// The room Changes' tools take beyond the guess while Changes shows:
+    /// a source chip's label longer than it, and the worktree picker while
+    /// the Workspace has a Child worktree.
+    fn changes_extra(&self, shown: PanelTab, source: DiffSource, cx: &App) -> f32 {
+        if shown != PanelTab::Changes {
+            return 0.;
+        }
+        let state = self.review.read(cx);
+        let chip = match source {
+            DiffSource::AllChanges | DiffSource::Commit { .. } => None,
+            DiffSource::Uncommitted => Some(words::UNCOMMITTED_SHORT.get()),
+        };
+        let children = state
+            .shown()
+            .workspace
+            .map(|workspace| live_children(state.app().read(cx), workspace))
+            .unwrap_or_default();
+        let picked = state
+            .view()
+            .worktree
+            .and_then(|id| children.iter().find(|child| child.id == id))
+            .map(|child| child.name.as_str());
+        strip::changes_extra(chip, !children.is_empty(), picked)
+    }
+
     /// What follows `tab`'s label, and its width: a count, the pull
     /// request's mark, or nothing.
     fn trailing(&self, tab: PanelTab, cx: &App) -> (Trailing, Option<AnyElement>) {
@@ -133,13 +166,14 @@ impl RightPanel {
     }
 
     /// One tab of the strip: its icon, its label unless it gave it up, and
-    /// `trailing`. A tab that gave its label up is named in its tooltip.
+    /// what trails it, `width` wide. A tab that gave its label up is named
+    /// in its tooltip; a labelled one never shrinks past its icon and that.
     fn tab(
         &self,
         tab: PanelTab,
         shown: PanelTab,
         labelled: bool,
-        trailing: Option<AnyElement>,
+        (width, trailing): (Trailing, Option<AnyElement>),
         cx: &App,
     ) -> impl IntoElement {
         let active = tab == shown;
@@ -162,13 +196,16 @@ impl RightPanel {
                     .flex_none(),
             )
             .when(compact, |tab| {
-                tab.px(px(COMPACT_PAD)).gap(px(COMPACT_GAP)).tip(name)
+                tab.flex_none()
+                    .px(px(COMPACT_PAD))
+                    .gap(px(COMPACT_GAP))
+                    .tip(name)
             })
             // A narrow panel cuts the labels short, so the tools at the
             // strip's end keep their room instead of drawing over the tabs.
             .when(!compact, |tab| {
-                tab.flex_shrink(1.)
-                    .min_w_0()
+                tab.flex_shrink(TAB_SHRINK)
+                    .min_w(px(strip::least_width(width)))
                     .child(tab_strip::label(name, active, cx))
             })
             .children(trailing)
@@ -246,11 +283,12 @@ impl Render for RightPanel {
             .iter()
             .map(|(tab, width, _)| (words::tab(*tab), *width))
             .collect();
-        let labelled = labels_fit(self.width, tools_room(shown, chip), &widths);
+        let room = tools_room(shown, chip) + self.changes_extra(shown, source, cx);
+        let labelled = labels_fit(self.width, room, &widths);
         let tabs: Vec<_> = facts
             .into_iter()
-            .map(|(tab, _, element)| {
-                self.tab(tab, shown, labelled, element, cx)
+            .map(|(tab, width, element)| {
+                self.tab(tab, shown, labelled, (width, element), cx)
                     .into_any_element()
             })
             .collect();
@@ -291,10 +329,10 @@ impl Render for RightPanel {
                     )
                     .children(tabs)
                     .children(tools.map(|tools| {
-                        // As wide as the tools at least: the tabs give way.
                         h_flex()
                             .flex_grow(1.)
-                            .flex_shrink_0()
+                            .min_w_0()
+                            .flex_shrink(1.)
                             .justify_end()
                             .pr_2()
                             .child(tools)

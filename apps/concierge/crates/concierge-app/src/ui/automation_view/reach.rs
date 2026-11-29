@@ -8,6 +8,7 @@ use std::path::Path;
 
 use concierge_client::ProjectInfo;
 use concierge_core::{AccessLevel, FolderMode, Harness, ProjectId};
+use ensemblr_ui::labels;
 use ensemblr_ui::menu::{Menu, Row};
 use ensemblr_ui::nested::{self, Inner};
 use ensemblr_ui::parts::Dense as _;
@@ -28,6 +29,7 @@ use crate::model::automations::form::approval_note;
 use crate::model::defaults::APPROVAL_MODES;
 use crate::model::folder_mode::FolderModes;
 use crate::model::grants::{access_items, describe_level, grant_items};
+use crate::model::names;
 use crate::state::automation::AutomationModel;
 use crate::ui::access::{MENU_WIDTH, access_menu};
 use crate::ui::folder_mode::{READ_ONLY_GLYPH, attach_menu_button, mode_button, mode_menu};
@@ -35,6 +37,7 @@ use crate::ui::never_ask::confirm_never_ask;
 use crate::ui::parts::file_name;
 use crate::ui::settings::choices::{Pick, picker_marked};
 use crate::ui::settings::parts::{dimmable_row, group, row, section};
+use crate::words::{msg, tr, tr_with};
 
 /// A Folder chip's height.
 const CHIP_HEIGHT: f32 = 28.;
@@ -49,23 +52,23 @@ impl AutomationView {
     ) -> impl IntoElement {
         let rows = vec![
             row(
-                "Project",
-                Some("Its Instructions, Memory and Folders come with every Run.".into()),
+                tr("automations-where-project"),
+                Some(tr("automations-where-project-line").into()),
                 self.project_picker(draft, editable, cx).into_any_element(),
                 None,
                 cx,
             ),
             row(
-                "Folders",
-                Some("Each Run gets these, on top of its Project's.".into()),
+                tr("automations-where-folders"),
+                Some(tr("automations-where-folders-line").into()),
                 self.add_folder(editable).into_any_element(),
                 self.folders(draft, editable, cx),
                 cx,
             ),
         ];
         section(
-            "Project and Folders",
-            Some("What each Run works on."),
+            tr("automations-where-title"),
+            Some(tr("automations-where-line")),
             group(rows, cx),
             cx,
         )
@@ -80,7 +83,7 @@ impl AutomationView {
     ) -> impl IntoElement {
         let rows = vec![
             row(
-                "Access level",
+                tr("automations-access-level"),
                 Some(describe_level(draft.access).into()),
                 self.access_picker(draft.access, editable)
                     .into_any_element(),
@@ -88,7 +91,7 @@ impl AutomationView {
                 cx,
             ),
             row(
-                "Approval mode",
+                tr("automations-approval-mode"),
                 Some(approval_note(draft.approval_mode).into()),
                 self.approval_picker(draft, editable).into_any_element(),
                 None,
@@ -96,8 +99,8 @@ impl AutomationView {
             ),
         ];
         section(
-            "Access",
-            Some("How far each Run can reach, and whether it asks first."),
+            tr("automations-access-title"),
+            Some(tr("automations-access-line")),
             group(rows, cx),
             cx,
         )
@@ -132,7 +135,7 @@ impl AutomationView {
                         model.update(cx, |model, cx| model.edit(|d| d.set_grant(grant, on), cx));
                     });
                 dimmable_row(
-                    grant.to_string(),
+                    labels::grant(grant),
                     Some(item.note.into()),
                     switch.into_any_element(),
                     None,
@@ -142,8 +145,8 @@ impl AutomationView {
             })
             .collect();
         section(
-            "Grants",
-            Some("What each Run can reach past its Access level."),
+            tr("automations-grants-title"),
+            Some(tr("automations-grants-line")),
             group(rows, cx),
             cx,
         )
@@ -165,7 +168,7 @@ impl AutomationView {
         let current = draft.project;
         let label = current
             .and_then(|id| projects.iter().find(|(known, _)| *known == id))
-            .map_or("No Project", |(_, name)| name.as_str())
+            .map_or(tr("automations-no-project"), |(_, name)| name.as_str())
             .to_owned();
         let model = self.model.clone();
         Button::new("automation-project")
@@ -178,12 +181,13 @@ impl AutomationView {
             .disabled(!editable)
             .dropdown_menu(move |menu, window, cx| {
                 let none = model.clone();
-                let rows =
-                    Menu::new().row(Row::new("No Project").checked(current.is_none()).on_click(
-                        move |_, _, cx| {
+                let rows = Menu::new().row(
+                    Row::new(tr("automations-no-project"))
+                        .checked(current.is_none())
+                        .on_click(move |_, _, cx| {
                             none.update(cx, |model, cx| model.edit(|d| d.set_project(None), cx));
-                        },
-                    ));
+                        }),
+                );
                 projects
                     .iter()
                     .fold(rows, |rows, (id, name)| {
@@ -209,7 +213,7 @@ impl AutomationView {
             .dense()
             .outline()
             .icon(IconName::Plus)
-            .label("Add Folder")
+            .label(tr("automations-add-folder"))
             .dropdown_caret(true);
         attach_menu_button(button, !editable, Anchor::TopLeft, move |mode, _, cx| {
             model.update(cx, |model, cx| model.add_folder(mode, cx));
@@ -235,7 +239,12 @@ impl AutomationView {
         }
         let note = project
             .as_ref()
-            .map(|project| format!("From the Project {}", project.name))
+            .map(|project| {
+                tr_with(
+                    "automations-folder-from-project",
+                    &[("name", project.name.as_str().into())],
+                )
+            })
             .unwrap_or_default();
         Some(
             h_flex()
@@ -274,7 +283,7 @@ impl AutomationView {
         Button::new("automation-access")
             .dense()
             .outline()
-            .label(current.to_string())
+            .label(labels::access_level(current))
             .dropdown_caret(true)
             .disabled(!editable)
             .dropdown_menu(move |menu, window, cx| {
@@ -300,7 +309,7 @@ impl AutomationView {
         let picks = APPROVAL_MODES
             .iter()
             .map(|(mode, detail)| Pick {
-                label: mode.to_string().into(),
+                label: names::approval_mode(*mode).into(),
                 detail: (*detail).into(),
                 checked: *mode == draft.approval_mode,
             })
@@ -308,7 +317,7 @@ impl AutomationView {
         let model = self.model.clone();
         picker_marked(
             "automation-approval",
-            draft.approval_mode.to_string(),
+            names::approval_mode(draft.approval_mode),
             !editable,
             is_warning(draft.approval_mode),
             picks,
@@ -384,7 +393,7 @@ impl Chip<'_> {
                     IconName::Close,
                     nested::size(CHIP_HEIGHT),
                 )
-                .tip("Take this Folder out")
+                .tip(msg("automations-remove-folder-tip"))
                 .on_click(move |_, _, cx| {
                     let folder = folder.clone();
                     model.update(cx, |model, cx| {

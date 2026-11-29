@@ -5,152 +5,189 @@ use ensemblr_client::{RefreshProblem, ReviewView};
 use ensemblr_core::review::comment::CommentAuthor;
 use ensemblr_core::review::pr::{CheckState, PrPill};
 
+use ensemblr_lang::Msg;
+
 use crate::model::review::checks::{BandWords, Section, Tally};
+use crate::strings::{msg, tr, tr_with};
 
 /// A pull request's pill (DL §2.3).
-pub(crate) const fn pill(pill: PrPill) -> &'static str {
+pub(crate) fn pill(pill: PrPill) -> &'static str {
     match pill {
-        PrPill::Draft => "Draft",
-        PrPill::Open => "Open",
-        PrPill::Checking => "Checks running",
-        PrPill::Failing => "Checks failing",
-        PrPill::Conflicting => "Conflicts",
-        PrPill::Ready => "Ready to merge",
-        PrPill::Merged => "Merged",
-        PrPill::Closed => "Closed",
+        PrPill::Draft => tr("review-checks-pill-draft"),
+        PrPill::Open => tr("review-checks-pill-open"),
+        PrPill::Checking => tr("review-checks-pill-checking"),
+        PrPill::Failing => tr("review-checks-pill-failing"),
+        PrPill::Conflicting => tr("review-checks-pill-conflicting"),
+        PrPill::Ready => tr("review-checks-pill-ready"),
+        PrPill::Merged => tr("review-checks-pill-merged"),
+        PrPill::Closed => tr("review-checks-pill-closed"),
     }
 }
 
 /// The PR band's state words: the work the pull request doesn't have
 /// yet, as Ensemblr 0.2's header said it, or the pill's.
-pub(crate) const fn band_words(words: BandWords) -> &'static str {
+pub(crate) fn band_words(words: BandWords) -> &'static str {
     match words {
-        BandWords::Uncommitted => "Uncommitted changes",
-        BandWords::Unpushed => "Changes not pushed",
-        BandWords::Conflicts => "Conflicts",
+        BandWords::Uncommitted => tr("review-checks-band-uncommitted"),
+        BandWords::Unpushed => tr("review-checks-band-unpushed"),
+        BandWords::Conflicts => tr("review-checks-band-conflicts"),
         BandWords::Pill(said) => pill(said),
     }
 }
 
 /// A section's heading.
-pub(crate) const fn section(section: Section) -> &'static str {
+pub(crate) fn section(section: Section) -> &'static str {
     match section {
-        Section::Checks => "Checks",
-        Section::Comments => "Comments",
-        Section::Todos => "Your todos",
-        Section::Branch => "Git status",
-        Section::Conflicts => "Conflicts",
+        Section::Checks => tr("review-checks-section-checks"),
+        Section::Comments => tr("review-checks-section-comments"),
+        Section::Todos => tr("review-checks-section-todos"),
+        Section::Branch => tr("review-checks-section-branch"),
+        Section::Conflicts => tr("review-checks-section-conflicts"),
     }
 }
 
 /// What an empty section says.
-pub(crate) const fn empty(section: Section) -> &'static str {
+pub(crate) fn empty(section: Section) -> &'static str {
     match section {
-        Section::Checks => "GitHub reports no checks on this pull request.",
-        Section::Comments => "No comments yet. Click a line's number in a diff to leave one.",
-        Section::Todos => "Nothing to do.",
+        Section::Checks => tr("review-checks-empty-checks"),
+        Section::Comments => tr("review-checks-empty-comments"),
+        Section::Todos => tr("review-checks-empty-todos"),
         Section::Branch => "",
-        Section::Conflicts => "Nothing conflicts.",
+        Section::Conflicts => tr("review-checks-empty-conflicts"),
     }
 }
 
 /// How the checks stand, in one line: `2 failing · 1 running · 9 passed`.
 pub(crate) fn tally(tally: Tally) -> String {
-    let parts = [
-        (tally.failing, "failing"),
-        (tally.running, "running"),
-        (tally.passed, "passed"),
-        (tally.skipped, "skipped"),
-    ];
-    parts
-        .iter()
-        .filter(|(count, _)| *count > 0)
-        .map(|(count, what)| format!("{count} {what}"))
-        .collect::<Vec<_>>()
-        .join(" \u{b7} ")
+    let mut parts = Vec::new();
+    if tally.failing > 0 {
+        parts.push(tr_with(
+            "review-checks-tally-failing",
+            &[("count", tally.failing.into())],
+        ));
+    }
+    if tally.running > 0 {
+        parts.push(tr_with(
+            "review-checks-tally-running",
+            &[("count", tally.running.into())],
+        ));
+    }
+    if tally.passed > 0 {
+        parts.push(tr_with(
+            "review-checks-tally-passed",
+            &[("count", tally.passed.into())],
+        ));
+    }
+    if tally.skipped > 0 {
+        parts.push(tr_with(
+            "review-checks-tally-skipped",
+            &[("count", tally.skipped.into())],
+        ));
+    }
+    parts.join(" \u{b7} ")
 }
 
 /// A check's state, for its tooltip and accessible name.
-pub(crate) const fn check(state: CheckState) -> &'static str {
+pub(crate) fn check(state: CheckState) -> &'static str {
     match state {
-        CheckState::Pass => "Passed",
-        CheckState::Fail => "Failed",
-        CheckState::Pending => "Running",
-        CheckState::Skipped => "Skipped",
-        CheckState::Cancelled => "Cancelled",
+        CheckState::Pass => tr("review-checks-state-pass"),
+        CheckState::Fail => tr("review-checks-state-fail"),
+        CheckState::Pending => tr("review-checks-state-pending"),
+        CheckState::Skipped => tr("review-checks-state-skipped"),
+        CheckState::Cancelled => tr("review-checks-state-cancelled"),
     }
 }
 
 /// A check row's accessible name: its name and state.
 pub(crate) fn check_label(name: &str, state: CheckState) -> String {
-    format!("{name}: {}", check(state))
+    tr_with(
+        "review-checks-check-label",
+        &[("name", name.into()), ("state", check(state).into())],
+    )
 }
 
 /// The pull request's line under its title: `#482 · head → base`.
 pub(crate) fn branches(number: u64, head: &str, base: &str) -> String {
-    format!("#{number} \u{b7} {head} \u{2192} {base}")
+    tr_with(
+        "review-checks-branches",
+        &[
+            ("number", number.into()),
+            ("head", head.into()),
+            ("base", base.into()),
+        ],
+    )
 }
 
 /// The repository isn't on GitHub: the Checks tab's first line.
-pub(crate) const NOT_GITHUB: &str = "Not on GitHub: no PR to follow";
+pub(crate) const NOT_GITHUB: Msg = msg("review-checks-not-github");
 /// The tab is on its way.
-pub(crate) const LOADING: &str = "Asking GitHub…";
+pub(crate) const LOADING: Msg = msg("review-checks-loading");
 
 /// The title field.
-pub(crate) const TITLE_PLACEHOLDER: &str = "Title";
+pub(crate) const TITLE_PLACEHOLDER: Msg = msg("review-checks-title-placeholder");
 /// The description field.
-pub(crate) const BODY_PLACEHOLDER: &str = "Description";
+pub(crate) const BODY_PLACEHOLDER: Msg = msg("review-checks-body-placeholder");
 
 /// Why GitHub couldn't be asked, and since when the last good answer is
 /// all there is: the tab never shows stale green.
 pub(crate) fn refresh_failed(problem: RefreshProblem, since: &str) -> String {
-    let why = match problem {
-        RefreshProblem::GhUnavailable => "GitHub's CLI, gh, isn't installed or won't start",
-        RefreshProblem::GhNotAuthenticated => "gh isn't signed in; run the command below",
-        RefreshProblem::GhRateLimited { .. } => "GitHub is limiting requests",
-        RefreshProblem::GhFailed => "gh failed, and Ensemblr's log says why",
-    };
-    format!("Can't ask GitHub: {why}. First failed {since}; what shows may be out of date.")
+    let since = &[("since", since.into())];
+    match problem {
+        RefreshProblem::GhUnavailable => tr_with("review-checks-refresh-failed-unavailable", since),
+        RefreshProblem::GhNotAuthenticated => {
+            tr_with("review-checks-refresh-failed-not-authenticated", since)
+        }
+        RefreshProblem::GhRateLimited { .. } => {
+            tr_with("review-checks-refresh-failed-rate-limited", since)
+        }
+        RefreshProblem::GhFailed => tr_with("review-checks-refresh-failed-failed", since),
+    }
 }
 
 /// The buttons.
-pub(crate) const CREATE_PR: &str = "Create PR";
+pub(crate) const CREATE_PR: Msg = msg("review-checks-create-pr");
 /// The open pull request, with the editor's words.
-pub(crate) const UPDATE_PR: &str = "Update pull request";
+pub(crate) const UPDATE_PR: Msg = msg("review-checks-update-pr");
 /// Out of draft.
-pub(crate) const MARK_READY: &str = "Mark ready";
+pub(crate) const MARK_READY: Msg = msg("review-checks-mark-ready");
 /// The merge dialog.
-pub(crate) const MERGE: &str = "Merge";
+pub(crate) const MERGE: Msg = msg("review-checks-merge");
 /// The failing checks, to the agent: the band says they fail beside it.
-pub(crate) const FIX: &str = "Fix";
+pub(crate) const FIX: Msg = msg("review-checks-fix");
 /// The conflicts, to the agent.
-pub(crate) const RESOLVE: &str = "Resolve conflicts";
+pub(crate) const RESOLVE: Msg = msg("review-checks-resolve");
 /// Ask GitHub now.
-pub(crate) const REFRESH: &str = "Refresh";
-pub(crate) const EDIT_PR: &str = "Edit title and description";
+pub(crate) const REFRESH: Msg = msg("review-checks-refresh");
+pub(crate) const EDIT_PR: Msg = msg("review-checks-edit-pr");
 /// The pull request on GitHub, as a tooltip and as a menu row.
-pub(crate) const OPEN_ON_GITHUB: &str = "Open on GitHub";
+pub(crate) const OPEN_ON_GITHUB: Msg = msg("review-checks-open-on-github");
+
+/// The pull request's tooltip: its `state` in words, then the way to GitHub.
+pub(crate) fn state_open_on_github(state: &str) -> String {
+    tr_with(
+        "review-checks-state-open-on-github",
+        &[("state", state.into())],
+    )
+}
 /// The status band's menu of the actions its button doesn't show.
-pub(crate) const MORE_ACTIONS: &str = "More";
+pub(crate) const MORE_ACTIONS: Msg = msg("review-checks-more-actions");
 /// The band's button and its menu's row for Update pull request.
-pub(crate) const SHORT_UPDATE_PR: &str = "Update PR";
+pub(crate) const SHORT_UPDATE_PR: Msg = msg("review-checks-short-update-pr");
 /// The spinner in the action's place while the Workspace's agents work.
-pub(crate) const AGENTS_WORKING: &str = "Agents working: merging waits for them";
+pub(crate) const AGENTS_WORKING: Msg = msg("review-checks-agents-working");
 /// A merged PR's first action (ADR 0156).
-pub(crate) const CONTINUE: &str = "Continue";
+pub(crate) const CONTINUE: Msg = msg("review-checks-continue");
 /// Continue, in its tooltip.
-pub(crate) const CONTINUE_TIP: &str = "Keep working here, on a new branch from the updated base";
+pub(crate) const CONTINUE_TIP: Msg = msg("review-checks-continue-tip");
 
 /// The PR band's preview chip, in its tooltip: the provider by name where
 /// its URL says which.
-pub(crate) const fn open_preview(
-    provider: crate::model::review::deployment::Provider,
-) -> &'static str {
+pub(crate) fn open_preview(provider: crate::model::review::deployment::Provider) -> &'static str {
     use crate::model::review::deployment::Provider;
     match provider {
-        Provider::Vercel => "Open Vercel preview",
-        Provider::Netlify => "Open Netlify preview",
-        Provider::Other => OPEN_PREVIEW,
+        Provider::Vercel => tr("review-checks-open-vercel-preview"),
+        Provider::Netlify => tr("review-checks-open-netlify-preview"),
+        Provider::Other => OPEN_PREVIEW.get(),
     }
 }
 
@@ -160,39 +197,38 @@ pub(crate) fn menu_row(extra: crate::model::review::checks::Extra) -> &'static s
     use crate::command::review::ReviewCommand;
     use crate::model::review::checks::Extra;
     match extra {
-        Extra::Update => SHORT_UPDATE_PR,
-        Extra::Create => "Create PR",
-        Extra::Run(ReviewCommand::CreateDraftPr) => "Create Draft PR…",
-        Extra::Run(ReviewCommand::CreatePrManually) => "Create PR on GitHub",
+        Extra::Update => SHORT_UPDATE_PR.get(),
+        Extra::Create => tr("review-checks-menu-create-pr"),
+        Extra::Run(ReviewCommand::CreateDraftPr) => tr("review-checks-menu-create-draft-pr"),
+        Extra::Run(ReviewCommand::CreatePrManually) => tr("review-checks-menu-create-pr-on-github"),
         Extra::Run(command) => crate::strings::commands::label(CommandId::Review(command)),
     }
 }
 /// The comments, to the chat.
-pub(crate) const ADD_ALL: &str = "Add all to chat";
+pub(crate) const ADD_ALL: Msg = msg("review-checks-add-all");
 /// Push.
-pub(crate) const PUSH: &str = "Push";
+pub(crate) const PUSH: Msg = msg("review-checks-push");
 /// Commit and push.
-pub(crate) const COMMIT_PUSH: &str = "Commit and push";
+pub(crate) const COMMIT_PUSH: Msg = msg("review-checks-commit-push");
 /// The deployment preview.
-pub(crate) const PREVIEW: &str = "Preview";
+pub(crate) const PREVIEW: Msg = msg("review-checks-preview");
 /// The preview's link.
-pub(crate) const OPEN_PREVIEW: &str = "Open preview";
+pub(crate) const OPEN_PREVIEW: Msg = msg("review-checks-open-preview");
 
 /// The new todo's field.
-pub(crate) const TODO_PLACEHOLDER: &str = "Add a todo";
+pub(crate) const TODO_PLACEHOLDER: Msg = msg("review-checks-todo-placeholder");
 /// A todo's toggle, while it isn't done.
-pub(crate) const TODO_DONE: &str = "Mark done";
+pub(crate) const TODO_DONE: Msg = msg("review-checks-todo-done");
 /// A todo's toggle, once it is done.
-pub(crate) const TODO_UNDONE: &str = "Mark not done";
+pub(crate) const TODO_UNDONE: Msg = msg("review-checks-todo-undone");
 /// A todo's remove button.
-pub(crate) const REMOVE_TODO: &str = "Remove";
+pub(crate) const REMOVE_TODO: Msg = msg("review-checks-remove-todo");
 
 /// The branch's facts.
 pub(crate) fn uncommitted(files: u32) -> String {
     match files {
-        0 => "Nothing uncommitted".to_owned(),
-        1 => "1 file uncommitted".to_owned(),
-        files => format!("{files} files uncommitted"),
+        0 => tr("review-checks-uncommitted-none").to_owned(),
+        files => tr_with("review-checks-uncommitted", &[("count", files.into())]),
     }
 }
 
@@ -216,87 +252,88 @@ pub(crate) struct MergeFacts<'a> {
 /// blocks it or what it merges, then what it leaves open. Local work the
 /// merge won't carry is Git status's.
 pub(crate) fn merge_summary(facts: &MergeFacts<'_>) -> (String, Option<String>) {
-    let plural = |n: usize, one: &str, many: &str| {
-        if n == 1 {
-            format!("1 {one}")
-        } else {
-            format!("{n} {many}")
-        }
-    };
     let failing = facts.checks.failing as usize;
     let running = facts.checks.running as usize;
     let verdict = if facts.conflicts > 0 {
-        format!(
-            "Blocked by {}",
-            plural(facts.conflicts, "conflicting file", "conflicting files")
+        tr_with(
+            "review-checks-merge-blocked-conflicts",
+            &[("count", facts.conflicts.into())],
         )
     } else if failing > 0 {
-        format!(
-            "Blocked by {}",
-            plural(failing, "failing check", "failing checks")
+        tr_with(
+            "review-checks-merge-blocked-failing",
+            &[("count", failing.into())],
         )
     } else if running > 0 {
-        format!(
-            "Waiting for {}",
-            plural(running, "running check", "running checks")
-        )
+        tr_with("review-checks-merge-waiting", &[("count", running.into())])
     } else {
-        format!(
-            "Merges {} into {}",
-            plural(facts.ahead as usize, "commit", "commits"),
-            facts.base
+        tr_with(
+            "review-checks-merge-merges",
+            &[("count", facts.ahead.into()), ("base", facts.base.into())],
         )
     };
     let left = [
-        (facts.open_todos > 0).then(|| plural(facts.open_todos, "open todo", "open todos")),
+        (facts.open_todos > 0).then(|| {
+            tr_with(
+                "review-checks-merge-open-todos",
+                &[("count", facts.open_todos.into())],
+            )
+        }),
         (facts.unresolved > 0).then(|| {
-            plural(
-                facts.unresolved,
-                "unresolved comment",
-                "unresolved comments",
+            tr_with(
+                "review-checks-merge-unresolved-comments",
+                &[("count", facts.unresolved.into())],
             )
         }),
     ];
     let left: Vec<String> = left.into_iter().flatten().collect();
-    let details = (!left.is_empty()).then(|| {
-        let line = left.join(" \u{b7} ");
-        let mut chars = line.chars();
-        chars.next().map_or_else(String::new, |first| {
-            first.to_uppercase().chain(chars).collect()
-        })
-    });
+    let details = (!left.is_empty()).then(|| left.join(" \u{b7} "));
     (verdict, details)
 }
 
 /// Commits the upstream doesn't have.
 pub(crate) fn unpushed(commits: u32, upstream: Option<&str>) -> String {
     match (upstream, commits) {
-        (None, _) => "Not pushed yet".to_owned(),
-        (Some(upstream), 0) => format!("Up to date with {upstream}"),
-        (Some(upstream), 1) => format!("1 commit not pushed to {upstream}"),
-        (Some(upstream), commits) => format!("{commits} commits not pushed to {upstream}"),
+        (None, _) => tr("review-checks-unpushed-never").to_owned(),
+        (Some(upstream), 0) => tr_with(
+            "review-checks-unpushed-up-to-date",
+            &[("upstream", upstream.into())],
+        ),
+        (Some(upstream), commits) => tr_with(
+            "review-checks-unpushed",
+            &[("count", commits.into()), ("upstream", upstream.into())],
+        ),
     }
 }
 
 /// The branch against its base.
 pub(crate) fn against(base: &str, ahead: u32, behind: u32) -> String {
-    format!("{ahead} ahead, {behind} behind {base}")
+    tr_with(
+        "review-checks-against",
+        &[
+            ("ahead", ahead.into()),
+            ("behind", behind.into()),
+            ("base", base.into()),
+        ],
+    )
 }
 
 /// A conflict's kind, after its file.
-pub(crate) const fn conflict(in_progress: bool) -> &'static str {
+pub(crate) fn conflict(in_progress: bool) -> &'static str {
     if in_progress {
-        "Unmerged"
+        tr("review-checks-conflict-unmerged")
     } else {
-        "Conflicts with the base"
+        tr("review-checks-conflict-with-base")
     }
 }
 
 /// Who wrote a comment: You, the agent's Session, or @login.
 pub(crate) fn author(author: &CommentAuthor, session: Option<&str>) -> String {
     match author {
-        CommentAuthor::User => "You".to_owned(),
-        CommentAuthor::Agent { .. } => session.unwrap_or("Agent").to_owned(),
+        CommentAuthor::User => tr("review-checks-author-you").to_owned(),
+        CommentAuthor::Agent { .. } => session
+            .unwrap_or_else(|| tr("review-checks-author-agent"))
+            .to_owned(),
         CommentAuthor::Github { login, .. } => format!("@{login}"),
     }
 }
@@ -307,9 +344,9 @@ pub(crate) fn place(path: &str, line: Option<u32>) -> String {
 }
 
 /// An outdated comment's pill.
-pub(crate) const OUTDATED: &str = "Outdated";
+pub(crate) const OUTDATED: Msg = msg("review-checks-outdated");
 /// A resolved thread's pill.
-pub(crate) const RESOLVED: &str = "Resolved";
+pub(crate) const RESOLVED: Msg = msg("review-checks-resolved");
 
 /// How many threads are unresolved, for the Comments heading.
 pub(crate) fn unresolved(review: &ReviewView) -> String {
@@ -317,7 +354,7 @@ pub(crate) fn unresolved(review: &ReviewView) -> String {
     if count == 0 {
         String::new()
     } else {
-        format!("{count} unresolved")
+        tr_with("review-checks-unresolved", &[("count", count.into())])
     }
 }
 
@@ -325,10 +362,8 @@ pub(crate) fn unresolved(review: &ReviewView) -> String {
 pub(crate) fn fold(fold: crate::model::review::checks::Fold) -> String {
     use crate::model::review::checks::Fold;
     match fold {
-        Fold::Passed(1) => "1 passed or skipped".to_owned(),
-        Fold::Passed(count) => format!("{count} passed or skipped"),
-        Fold::Resolved(1) => "1 resolved thread".to_owned(),
-        Fold::Resolved(count) => format!("{count} resolved threads"),
+        Fold::Passed(count) => tr_with("review-checks-fold-passed", &[("count", count.into())]),
+        Fold::Resolved(count) => tr_with("review-checks-fold-resolved", &[("count", count.into())]),
     }
 }
 

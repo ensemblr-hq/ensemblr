@@ -1,21 +1,23 @@
 //! The words of the marks a Session's live work leaves on its chat tab and
-//! its Agents row (phase 22).
+//! its Agents row (phase 22), from the catalogue's `activity_marks.ftl`.
 
 use crate::model::activity_marks::Marks;
+use crate::strings::{tr, tr_with};
 
 /// The tip of a mark: what runs and what is set, one line each.
 pub(crate) fn tip(marks: Marks) -> String {
     let mut lines = Vec::new();
-    match marks.tasks {
-        0 => {}
-        1 => lines.push("1 background task running".to_owned()),
-        count => lines.push(format!("{count} background tasks running")),
+    if marks.tasks > 0 {
+        lines.push(tr_with(
+            "activity-marks-tasks",
+            &[("count", marks.tasks.into())],
+        ));
     }
     if marks.goal {
-        lines.push("Goal active".to_owned());
+        lines.push(tr("activity-marks-goal").to_owned());
     }
     if marks.stale {
-        lines.push("Status unknown: contact with the Harness was lost".to_owned());
+        lines.push(tr("activity-marks-stale").to_owned());
     }
     lines.join("\n")
 }
@@ -23,7 +25,7 @@ pub(crate) fn tip(marks: Marks) -> String {
 /// The tip of the mark inside "N more": the counts are the hidden chats'
 /// together, so it says so.
 pub(crate) fn hidden_tip(marks: Marks) -> String {
-    format!("In the chats not shown:\n{}", tip(marks))
+    tr_with("activity-marks-hidden", &[("tip", tip(marks).into())])
 }
 
 #[cfg(test)]

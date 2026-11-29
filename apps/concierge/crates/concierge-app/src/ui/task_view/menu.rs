@@ -17,6 +17,7 @@ use gpui_component::menu::{ContextMenuExt as _, PopupMenu};
 
 use crate::ui::file_menu::{file_items, take_pressed};
 use crate::ui::task_view::TaskView;
+use crate::words::tr;
 
 /// What Select All does in a menu: select the message it was opened on.
 pub(crate) type SelectAll = Rc<dyn Fn(&mut Window, &mut App)>;
@@ -87,7 +88,7 @@ pub(crate) fn transcript_items(
 /// it.
 pub(super) fn copy_item(selected: &str) -> Row {
     let text = selected.trim().to_owned();
-    Row::new("Copy")
+    Row::new(tr("timeline-menu-copy"))
         .icon(IconName::Copy)
         .shortcut(Box::new(Copy))
         .disabled(text.is_empty())
@@ -95,7 +96,7 @@ pub(super) fn copy_item(selected: &str) -> Row {
 }
 
 fn select_all_item(select_all: SelectAll) -> Row {
-    Row::new("Select All")
+    Row::new(tr("timeline-menu-select-all"))
         .shortcut(Box::new(SelectAllText))
         .on_click(move |_, window, cx| select_all(window, cx))
 }

@@ -73,6 +73,8 @@ fn while_another_task_uses_the_computer_no_folder_becomes_writable(cx: &mut Test
     });
     cx.run_until_parked();
 
-    model.read_with(cx, |model, _| assert_eq!(model.error(), Some(HELD_BACK)));
+    model.read_with(cx, |model, _| {
+        assert_eq!(model.error(), Some(HELD_BACK.get()));
+    });
     assert_eq!(fake.requests("set_folder_mode").len(), 0);
 }

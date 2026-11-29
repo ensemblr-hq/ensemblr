@@ -9,6 +9,7 @@ use std::collections::BTreeSet;
 
 use ensemblr_client::settings::{RepoFile, RepoKey, RepoSettingsView};
 use ensemblr_core::settings::Scripts;
+use ensemblr_ui::language::FollowsLanguage as _;
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::settings_parts::{group, note, section};
 use gpui::{
@@ -89,10 +90,18 @@ impl ScriptsPane {
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) -> Self {
-        let setup = cx.new(|cx| InputState::new(window, cx).placeholder(words::NO_COMMAND));
-        let archive = cx.new(|cx| InputState::new(window, cx).placeholder(words::NO_COMMAND));
-        let new_name = cx.new(|cx| InputState::new(window, cx).placeholder(words::NEW_NAME));
-        let new_command = cx.new(|cx| InputState::new(window, cx).placeholder(words::NEW_COMMAND));
+        let setup = cx.new(|cx| {
+            InputState::new(window, cx).placeholder_following(window, cx, || words::NO_COMMAND)
+        });
+        let archive = cx.new(|cx| {
+            InputState::new(window, cx).placeholder_following(window, cx, || words::NO_COMMAND)
+        });
+        let new_name = cx.new(|cx| {
+            InputState::new(window, cx).placeholder_following(window, cx, || words::NEW_NAME)
+        });
+        let new_command = cx.new(|cx| {
+            InputState::new(window, cx).placeholder_following(window, cx, || words::NEW_COMMAND)
+        });
         let app = state.read(cx).app().clone();
         let subscriptions = vec![
             follow(&state, cx),
@@ -176,7 +185,7 @@ impl ScriptsPane {
                 .map(|(index, script)| {
                     let field = cx.new(|cx| {
                         InputState::new(window, cx)
-                            .placeholder(words::NO_COMMAND)
+                            .placeholder_following(window, cx, || words::NO_COMMAND)
                             .default_value(script.command.clone())
                     });
                     self.subscriptions.push(commit_on_leave(
@@ -299,7 +308,7 @@ impl ScriptsPane {
             rows::run_mode(view, off, cx),
             rows::auto_run(view, off, cx),
         ];
-        section(words::LIFECYCLE, None, group(rows, cx), cx).into_any_element()
+        section(words::LIFECYCLE.get(), None, group(rows, cx), cx).into_any_element()
     }
 
     /// The setup or archive script's row, with where its command comes
@@ -335,8 +344,8 @@ impl ScriptsPane {
         };
         state.problem = problem(view, path);
         key_row(
-            label,
-            description,
+            label.get(),
+            description.get(),
             // The selects' width, so the column has one left edge.
             layered_control(
                 &shown,
@@ -380,8 +389,8 @@ impl ScriptsPane {
         }
         rows.push(self.new_script(off, cx));
         section(
-            words::RUN_SCRIPTS,
-            Some(words::RUN_SCRIPTS_LINE),
+            words::RUN_SCRIPTS.get(),
+            Some(words::RUN_SCRIPTS_LINE.get()),
             group(rows, cx),
             cx,
         )
@@ -437,7 +446,8 @@ fn problem(view: &RepoSettingsView, path: &str) -> Option<SharedString> {
     let texts: Vec<String> = diagnostics_under(view, path)
         .map(|diagnostic| config_diag::toml_text(&diagnostic.code))
         .collect();
-    (!texts.is_empty()).then(|| texts.join(" ").into())
+    let parts: Vec<&str> = texts.iter().map(String::as_str).collect();
+    (!parts.is_empty()).then(|| ensemblr_lang::join_sentences(&parts).into())
 }
 
 /// Sets `field` to `value` unless the user is typing in it.
@@ -521,8 +531,8 @@ impl ScriptsPane {
             action = action.child(refused(failed, cx));
         }
         empty_with_action(
-            words::NO_WORKSPACE_TITLE,
-            words::NO_WORKSPACE,
+            words::NO_WORKSPACE_TITLE.get(),
+            words::NO_WORKSPACE.get(),
             action.into_any_element(),
             cx,
         )

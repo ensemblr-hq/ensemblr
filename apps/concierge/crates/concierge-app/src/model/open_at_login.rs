@@ -2,15 +2,19 @@
 //! the system's own list of what starts at login says, and who changes it
 //! (ADR 0081).
 
+use ensemblr_lang::Msg;
+
+use crate::words::{msg, tr, tr_with};
+
 /// Where on macOS the user turns the app, or the daemon, back on once they
 /// turned it off.
-pub(crate) const LOGIN_ITEMS: &str = "System Settings › General › Login Items & Extensions";
+pub(crate) const LOGIN_ITEMS: Msg = msg("settings-m-open-at-login-login-items");
 
 /// The home-manager option that decides it for the Nix package.
 pub(crate) const HOME_MANAGER_OPTION: &str = "programs.concierge.ui.autostart";
 
 /// What the row says where a Nix configuration decides (ADR 0143).
-pub(crate) const MANAGED_BY_NIX: &str = "Managed by your Nix configuration.";
+pub(crate) const MANAGED_BY_NIX: Msg = msg("settings-m-open-at-login-managed-by-nix");
 
 /// Whether the app opens at login, and who decides.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -80,30 +84,22 @@ impl OpenAtLogin {
     pub(crate) fn elsewhere(self) -> Option<String> {
         match self.decided_by {
             DecidedBy::Concierge => None,
-            DecidedBy::SystemSettings => Some(format!(
-                "Concierge is turned off in {LOGIN_ITEMS}. Turn it back on there."
+            DecidedBy::SystemSettings => Some(tr_with(
+                "settings-m-open-at-login-system-settings",
+                &[("where", LOGIN_ITEMS.into())],
             )),
-            DecidedBy::Nix if cfg!(target_os = "linux") => {
-                Some(format!("Change it with `{HOME_MANAGER_OPTION}`."))
+            DecidedBy::Nix if cfg!(target_os = "linux") => Some(tr_with(
+                "settings-m-open-at-login-nix-linux",
+                &[("option", HOME_MANAGER_OPTION.into())],
+            )),
+            DecidedBy::Nix => Some(tr("settings-m-open-at-login-nix-mac").to_owned()),
+            DecidedBy::OtherInstallation => {
+                Some(tr("settings-m-open-at-login-other-installation").to_owned())
             }
-            DecidedBy::Nix => {
-                Some("Change it where your Nix configuration starts Concierge.".to_owned())
+            DecidedBy::Nothing if cfg!(target_os = "linux") => {
+                Some(tr("settings-m-open-at-login-nothing-linux").to_owned())
             }
-            DecidedBy::OtherInstallation => Some(
-                "Concierge is also installed another way here, such as with home-manager, \
-                 and the AppImage leaves that installation alone. Change it where that \
-                 installation is set up."
-                    .to_owned(),
-            ),
-            DecidedBy::Nothing if cfg!(target_os = "linux") => Some(
-                "Only the AppImage or Concierge from Nix opens at login. This build is neither."
-                    .to_owned(),
-            ),
-            DecidedBy::Nothing => Some(
-                "Only Concierge.app in Applications opens at login. This build runs outside \
-                 the app bundle."
-                    .to_owned(),
-            ),
+            DecidedBy::Nothing => Some(tr("settings-m-open-at-login-nothing-mac").to_owned()),
         }
     }
 }

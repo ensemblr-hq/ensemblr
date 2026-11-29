@@ -45,8 +45,9 @@ settings! {
     SendShortcut = "app.general.sendShortcut",
     /// What a message sent while a turn runs does.
     FollowUpBehavior = "app.general.followUpBehavior",
-    /// The language agents are asked to answer in; the UI is English
-    /// (phase 15 Q14).
+    /// The language the app's UI is in: the system's, or one of the three
+    /// it ships in (ADR 0212). Agents answer in the conversation's language,
+    /// whatever this says.
     Language = "app.general.language",
     /// Notifications when an agent needs the user.
     DesktopNotifications = "app.general.desktopNotifications",
@@ -310,7 +311,9 @@ pub const SPECS: &[Spec] = &[
     ),
     spec(
         S::Language,
-        Choice(&["system", "en", "ru", "el"]),
+        Choice(&[
+            "system", "en", "de", "es", "fr", "it", "ru", "el", "ja", "ko", "zh-Hans", "zh-Hant",
+        ]),
         SYSTEM,
         ReadWrite,
     ),
@@ -512,7 +515,7 @@ pub const HIDDEN: &[(SettingId, HiddenWhy)] = &[
 /// consumer takes it off, and the app's `inert_settings_are_listed` test
 /// holds the list honest. It assumes phases 8, 9, 10 and 11 merged with
 /// phase 15.
-pub const INERT: &[SettingId] = &[S::Language, S::AutomaticUpdates];
+pub const INERT: &[SettingId] = &[S::AutomaticUpdates];
 
 #[cfg(test)]
 mod tests {

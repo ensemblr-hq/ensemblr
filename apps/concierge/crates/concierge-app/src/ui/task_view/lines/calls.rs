@@ -17,6 +17,7 @@ use crate::model::timeline::{Item, ToolResult};
 use crate::model::tool_words::words;
 use crate::ui::parts::now_ms;
 use crate::ui::task_view::{TaskView, elsewhere_label};
+use crate::words::tr;
 
 /// The tool call at `item`, the history's row `index`: `open` when the user
 /// opened it, `cut_off` when its turn or its Subagent ended first.
@@ -54,6 +55,7 @@ pub(super) fn tool(
         Entry::Tool(ToolCall {
             kind: said.kind,
             verb: said.verb.into(),
+            verb_after: said.target.is_some().then(|| said.verb_after.into()),
             target: said.target.map(Into::into),
             target_full: said.full.map(Into::into),
             state,
@@ -180,9 +182,9 @@ pub(super) fn subagent_end(
     };
     let end = match result {
         None if state == SubagentState::Stopped => {
-            SubAgentResult::Nothing("Stopped before it reported anything.".into())
+            SubAgentResult::Nothing(tr("timeline-subagent-stopped").into())
         }
-        None => SubAgentResult::Nothing("No result yet.".into()),
+        None => SubAgentResult::Nothing(tr("timeline-subagent-no-result").into()),
         Some(result) => SubAgentResult::Reported {
             state: ended(&result),
             markdown: result.output.into(),

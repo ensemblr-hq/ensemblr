@@ -41,6 +41,8 @@ use gpui_component::{ActiveTheme as _, Disableable as _, IconName, WindowExt as 
 
 use crate::parts::Dense as _;
 use crate::tooltip::Tipped as _;
+use crate::words::msg;
+use ensemblr_lang::Msg;
 
 mod place;
 
@@ -155,7 +157,14 @@ fn title(text: SharedString, kind: Kind) -> AnyElement {
 }
 
 /// The close button's tooltip.
-const CLOSE: &str = "Close";
+const CLOSE: Msg = msg("ui-dialog-close");
+
+/// The confirm button of an alert whose builder names no text of its own.
+const OK: Msg = msg("ui-dialog-ok");
+
+/// The Cancel button of an alert; gpui-component ships its own words for
+/// only some of the languages.
+const CANCEL: Msg = msg("ui-dialog-cancel");
 
 /// Opens a dialog of `kind`, `size` wide. `build` fills it and names its
 /// title, each time it draws, so a title can follow its state: a failed
@@ -229,6 +238,8 @@ pub fn open_alert(
     window.open_alert_dialog(cx, move |alert, window, cx| {
         let wide = width(size, window);
         let alert = alert
+            .ok_text(OK.get())
+            .cancel_text(CANCEL.get())
             .width(wide)
             // An alert takes no top of its own; its box moves from the
             // tenth down gpui-component puts it at.

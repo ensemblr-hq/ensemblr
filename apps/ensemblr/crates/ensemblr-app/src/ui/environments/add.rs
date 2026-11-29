@@ -6,6 +6,7 @@
 use std::path::PathBuf;
 
 use ensemblr_ui::dialog::{self, Kind, Size};
+use ensemblr_ui::language::FollowsLanguage as _;
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::settings_parts::{alert, code, note};
 use ensemblr_ui::tooltip::Tipped as _;
@@ -97,11 +98,14 @@ impl AddView {
             .as_ref()
             .map(|(_, saved)| AddForm::of(saved))
             .unwrap_or_default();
-        let field = |window: &mut Window, cx: &mut Context<'_, Self>, text: &str, hint: &str| {
-            let (text, hint) = (text.to_owned(), hint.to_owned());
+        let field = |window: &mut Window,
+                     cx: &mut Context<'_, Self>,
+                     text: &str,
+                     hint: ensemblr_lang::Msg| {
+            let text = text.to_owned();
             cx.new(|cx| {
                 InputState::new(window, cx)
-                    .placeholder(hint)
+                    .placeholder_following(window, cx, move || hint)
                     .default_value(text)
             })
         };
@@ -277,14 +281,14 @@ impl AddView {
                 .dense()
                 .ghost()
                 .icon(IconName::Close)
-                .tip("Use the default key")
+                .tip(words::KEY_CLEAR_TIP)
                 .on_click(cx.listener(|this, _, _, cx| {
                     this.key = None;
                     cx.notify();
                 }))
         });
         Self::labelled(
-            words::FIELD_KEY,
+            words::FIELD_KEY.get(),
             h_flex()
                 .gap_2()
                 .items_center()
@@ -327,7 +331,7 @@ impl AddView {
             .when(open, |column| {
                 column
                     .child(Self::labelled(
-                        words::FIELD_COMMAND,
+                        words::FIELD_COMMAND.get(),
                         Input::new(&self.command),
                         cx,
                     ))
@@ -442,7 +446,7 @@ impl Render for AddView {
                     .child(words::ADD_BODY),
             )
             .child(Self::labelled(
-                words::FIELD_HOST,
+                words::FIELD_HOST.get(),
                 Input::new(&self.host),
                 cx,
             ))
@@ -451,12 +455,12 @@ impl Render for AddView {
                     .gap_3()
                     .items_start()
                     .child(div().flex_1().min_w_0().child(Self::labelled(
-                        words::FIELD_USER,
+                        words::FIELD_USER.get(),
                         Input::new(&self.user),
                         cx,
                     )))
                     .child(div().w(px(PORT_WIDTH)).flex_none().child(Self::labelled(
-                        words::FIELD_PORT,
+                        words::FIELD_PORT.get(),
                         Input::new(&self.port),
                         cx,
                     ))),

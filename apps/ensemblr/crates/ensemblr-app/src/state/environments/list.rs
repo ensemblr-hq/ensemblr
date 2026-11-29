@@ -61,25 +61,25 @@ pub(crate) struct Row {
 /// What `conn` is called.
 pub(crate) fn name_of(conn: &EnvironmentConn) -> String {
     match (&conn.reach, &conn.name) {
-        (Reach::Own, _) => words::THIS_MACHINE.to_owned(),
+        (Reach::Own, _) => words::THIS_MACHINE.get().to_owned(),
         (_, Some(name)) => name.clone(),
         (Reach::Ssh(target, _), None) => target.host.clone(),
         (Reach::Fleet { member, .. }, None) => member.name.clone(),
-        (Reach::Removed, None) => words::UNKNOWN.to_owned(),
+        (Reach::Removed, None) => words::UNKNOWN.get().to_owned(),
     }
 }
 
 /// How the app reaches `conn`: `ssh://user@host`, the Fleet, "This Mac".
 fn route_of(conn: &EnvironmentConn) -> String {
     match &conn.reach {
-        Reach::Own => words::ROUTE_OWN.to_owned(),
+        Reach::Own => words::ROUTE_OWN.get().to_owned(),
         Reach::Ssh(target, _) => target.describe(),
-        Reach::Fleet { ssh: None, .. } => crate::strings::fleet::ROUTE_FLEET.to_owned(),
+        Reach::Fleet { ssh: None, .. } => crate::strings::fleet::ROUTE_FLEET.get().to_owned(),
         Reach::Fleet {
             ssh: Some((target, _)),
             ..
         } => crate::strings::fleet::route_fleet_or_ssh(&target.describe()),
-        Reach::Removed => crate::strings::fleet::REMOVED_FROM_FLEET.to_owned(),
+        Reach::Removed => crate::strings::fleet::REMOVED_FROM_FLEET.get().to_owned(),
     }
 }
 
@@ -88,7 +88,7 @@ fn row(slot: Slot, conn: &EnvironmentConn, all: &Environments) -> Row {
     let state = match (&conn.duplicate_of, conn.connection) {
         (Some(of), _) => RowState::Duplicate(
             all.get(*of)
-                .map_or_else(|| words::UNKNOWN.to_owned(), name_of),
+                .map_or_else(|| words::UNKNOWN.get().to_owned(), name_of),
         ),
         (None, Connection::Ready) => RowState::Ready,
         (None, Connection::Connecting) => RowState::Connecting,
@@ -263,7 +263,7 @@ mod tests {
         let rows = rows(&all);
         assert_eq!(
             rows[1].state,
-            RowState::Duplicate(words::THIS_MACHINE.to_owned())
+            RowState::Duplicate(words::THIS_MACHINE.get().to_owned())
         );
         assert_eq!(choices(&all).len(), 2);
     }

@@ -6,55 +6,59 @@ use ensemblr_core::HarnessId;
 use ensemblr_core::connector::{ConnectorKind, ConnectorLock, ConnectorSource, ConnectorStatus};
 
 use crate::strings::sidebar::harness;
+use crate::strings::{msg, tr, tr_with};
+use ensemblr_lang::Msg;
 
 /// The panel's heading.
-pub(crate) const HEADING: &str = "Connectors for this Session";
+pub(crate) const HEADING: Msg = msg("agent-connectors-heading");
 
 /// What the settings do, under the heading.
-pub(crate) const ABOUT: &str = "Off: the agent can't use it. Ask first: you approve each call. \
-     A change applies to this Session from its next tool call.";
+pub(crate) const ABOUT: Msg = msg("agent-connectors-about");
 
 /// The list when the Harness loads none.
 pub(crate) fn none(agent: HarnessId) -> String {
-    format!("{} loads no Connectors in this Session.", harness(agent))
+    tr_with(
+        "agent-connectors-none",
+        &[("harness", harness(agent).into())],
+    )
 }
 
 /// The list before the daemon said which Connectors the Session gets.
-pub(crate) const LISTING: &str = "This Session's Connectors show once it starts.";
+pub(crate) const LISTING: Msg = msg("agent-connectors-listing");
 
 /// Under a list read from the repository, before the Harness reported.
-pub(crate) const REST_LATER: &str =
-    "Connectors from your own settings show once the Session starts.";
+pub(crate) const REST_LATER: Msg = msg("agent-connectors-rest-later");
 
 /// The trigger's tooltip: how many the Session gets, once listed.
 pub(crate) fn count_tip(count: Option<usize>) -> String {
     match count {
-        None => "Connectors for this Session".to_owned(),
-        Some(1) => "1 Connector in this Session".to_owned(),
-        Some(count) => format!("{count} Connectors in this Session"),
+        None => tr("agent-connectors-count-tip-none").to_owned(),
+        Some(count) => tr_with("agent-connectors-count-tip", &[("count", count.into())]),
     }
 }
 
 /// A group's name, by where its Connectors come from.
-pub(crate) const fn source(source: ConnectorSource) -> &'static str {
+pub(crate) fn source(source: ConnectorSource) -> &'static str {
     match source {
-        ConnectorSource::Project => "This repository's .mcp.json",
-        ConnectorSource::Local => "Your settings for this repository",
-        ConnectorSource::User => "Your Claude Code settings",
-        ConnectorSource::Plugin => "Plugins",
-        ConnectorSource::ClaudeAi => "claude.ai",
-        ConnectorSource::Managed => "Your organization",
-        ConnectorSource::Codex => "Your Codex settings",
-        ConnectorSource::Other => "Other",
+        ConnectorSource::Project => tr("agent-connectors-source-project"),
+        ConnectorSource::Local => tr("agent-connectors-source-local"),
+        ConnectorSource::User => tr("agent-connectors-source-user"),
+        ConnectorSource::Plugin => tr("agent-connectors-source-plugin"),
+        ConnectorSource::ClaudeAi => tr("agent-connectors-source-claude-ai"),
+        ConnectorSource::Managed => tr("agent-connectors-source-managed"),
+        ConnectorSource::Codex => tr("agent-connectors-source-codex"),
+        ConnectorSource::Other => tr("agent-connectors-source-other"),
     }
 }
 
 /// A kind, in the icon's tooltip.
-pub(crate) const fn kind(kind: ConnectorKind) -> &'static str {
+pub(crate) fn kind(kind: ConnectorKind) -> &'static str {
     match kind {
-        ConnectorKind::ProgramOnThisComputer => "Program on this computer",
-        ConnectorKind::AppOnThisComputer => "App on this computer",
-        ConnectorKind::OnlineService => "Online service",
+        ConnectorKind::ProgramOnThisComputer => {
+            tr("agent-connectors-kind-program-on-this-computer")
+        }
+        ConnectorKind::AppOnThisComputer => tr("agent-connectors-kind-app-on-this-computer"),
+        ConnectorKind::OnlineService => tr("agent-connectors-kind-online-service"),
     }
 }
 
@@ -64,39 +68,41 @@ pub(crate) fn status(status: ConnectorStatus, error: Option<&str>) -> Option<Str
         ConnectorStatus::Connected => return None,
         ConnectorStatus::Failed => {
             return Some(error.map_or_else(
-                || "Didn't start".to_owned(),
-                |error| format!("Didn't start: {error}"),
+                || tr("agent-connectors-status-failed").to_owned(),
+                |error| {
+                    tr_with(
+                        "agent-connectors-status-failed-with-error",
+                        &[("error", error.into())],
+                    )
+                },
             ));
         }
-        ConnectorStatus::NeedsAuth => "Needs sign-in",
-        ConnectorStatus::Pending => "Starting",
-        ConnectorStatus::Disabled => "Turned off in the Harness's settings",
-        ConnectorStatus::Unknown => "Status shows once the Session starts",
+        ConnectorStatus::NeedsAuth => tr("agent-connectors-status-needs-auth"),
+        ConnectorStatus::Pending => tr("agent-connectors-status-pending"),
+        ConnectorStatus::Disabled => tr("agent-connectors-status-disabled"),
+        ConnectorStatus::Unknown => tr("agent-connectors-status-unknown"),
     };
     Some(word.to_owned())
 }
 
 /// How many tools, after the title.
 pub(crate) fn tools(count: u32) -> String {
-    match count {
-        1 => "1 tool".to_owned(),
-        _ => format!("{count} tools"),
-    }
+    tr_with("agent-connectors-tools", &[("count", count.into())])
 }
 
 /// Why a setting can't change, for `agent`'s Connectors.
 pub(crate) fn locked(lock: ConnectorLock, agent: HarnessId) -> String {
     match lock {
-        ConnectorLock::HarnessSkipsGate => format!(
-            "{} runs some tools without asking Ensemblr, so this can't be set here.",
-            harness(agent)
+        ConnectorLock::HarnessSkipsGate => tr_with(
+            "agent-connectors-locked-harness-skips-gate",
+            &[("harness", harness(agent).into())],
         ),
     }
 }
 
 /// What each setting does, in its picker.
-pub(crate) const ALLOWED_DOES: &str = "Its tools run as the Workspace's Permission mode allows";
+pub(crate) const ALLOWED_DOES: Msg = msg("agent-connectors-allowed-does");
 /// Ask first.
-pub(crate) const ASK_FIRST_DOES: &str = "You approve each call, in every Permission mode";
+pub(crate) const ASK_FIRST_DOES: Msg = msg("agent-connectors-ask-first-does");
 /// Off.
-pub(crate) const OFF_DOES: &str = "Its tools are refused; it still starts";
+pub(crate) const OFF_DOES: Msg = msg("agent-connectors-off-does");

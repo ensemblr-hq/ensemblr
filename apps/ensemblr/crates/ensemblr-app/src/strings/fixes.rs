@@ -3,50 +3,53 @@
 
 use ensemblr_core::HarnessId;
 use ensemblr_core::setup::{FixKind, Program, RunState, Way};
+use ensemblr_lang::Msg;
 
 use crate::strings::sidebar::harness as harness_name;
+use crate::strings::{msg, tr, tr_with};
 
 /// The main button of an Install.
-pub(crate) const INSTALL: &str = "Install";
+pub(crate) const INSTALL: Msg = msg("fixes-install");
 /// The main button of a Sign-in.
-pub(crate) const SIGN_IN: &str = "Sign in";
+pub(crate) const SIGN_IN: Msg = msg("fixes-sign-in");
 /// The main button of a Sign-in the user already has.
-pub(crate) const SIGN_IN_AGAIN: &str = "Sign in again";
+pub(crate) const SIGN_IN_AGAIN: Msg = msg("fixes-sign-in-again");
 /// The button of Claude Code's second way to sign in.
-pub(crate) const USE_CONSOLE: &str = "Use a Console account";
+pub(crate) const USE_CONSOLE: Msg = msg("fixes-use-console");
 /// Ends a run.
-pub(crate) const STOP: &str = "Stop";
+pub(crate) const STOP: Msg = msg("fixes-stop");
 /// Starts a failed run again.
-pub(crate) const TRY_AGAIN: &str = "Try again";
+pub(crate) const TRY_AGAIN: Msg = msg("fixes-try-again");
 /// Clears a failed run.
-pub(crate) const DISMISS: &str = "Dismiss";
+pub(crate) const DISMISS: Msg = msg("fixes-dismiss");
 /// Opens the page the code goes to.
-pub(crate) const OPEN_PAGE: &str = "Open page";
+pub(crate) const OPEN_PAGE: Msg = msg("fixes-open-page");
 /// Under a failure's last lines.
-pub(crate) const RUN_YOURSELF: &str = "Or run it in a terminal:";
+pub(crate) const RUN_YOURSELF: Msg = msg("fixes-run-yourself");
 /// Over a code to type on a page.
-pub(crate) const CODE_HEAD: &str = "Enter this code on the page:";
+pub(crate) const CODE_HEAD: Msg = msg("fixes-code-head");
 /// The empty output of a run that printed nothing yet.
-pub(crate) const NO_OUTPUT: &str = "Nothing printed yet.";
-/// The account a Harness is signed in as, ahead of its name.
-pub(crate) const SIGNED_IN_AS: &str = "Signed in as";
+pub(crate) const NO_OUTPUT: Msg = msg("fixes-no-output");
+/// The account a Harness is signed in as, with its name `account`.
+pub(crate) fn signed_in_as(account: &str) -> String {
+    tr_with("fixes-signed-in-as", &[("account", account.into())])
+}
 
 /// The button of a way that isn't the first: only how it differs, never
 /// the main button's verb.
 pub(crate) fn second_choice(kind: FixKind, way: Way, from: &str) -> String {
     match (kind, way) {
-        (FixKind::SignIn, Way::Console) => USE_CONSOLE.to_owned(),
-        // The daemon names the package manager or the place.
-        _ => format!("Use {from}"),
+        (FixKind::SignIn, Way::Console) => USE_CONSOLE.get().to_owned(),
+        _ => tr_with("fixes-use-from", &[("from", from.into())]),
     }
 }
 
 /// The main button.
-pub(crate) const fn first_choice(kind: FixKind, again: bool) -> &'static str {
+pub(crate) fn first_choice(kind: FixKind, again: bool) -> &'static str {
     match (kind, again) {
-        (FixKind::Install, _) => INSTALL,
-        (FixKind::SignIn, true) => SIGN_IN_AGAIN,
-        (FixKind::SignIn, false) => SIGN_IN,
+        (FixKind::Install, _) => INSTALL.get(),
+        (FixKind::SignIn, true) => SIGN_IN_AGAIN.get(),
+        (FixKind::SignIn, false) => SIGN_IN.get(),
     }
 }
 
@@ -55,23 +58,22 @@ pub(crate) fn working(program: Program, kind: FixKind, state: &RunState) -> Stri
     match (kind, state) {
         (_, RunState::Failed { message, .. }) => message.clone(),
         (FixKind::Install, _) if program == Program::Git => {
-            "Waiting for the macOS installer. Finish it in the window that opened.".to_owned()
+            tr("fixes-working-git-installer").to_owned()
         }
-        (FixKind::Install, _) => "Installing…".to_owned(),
-        (FixKind::SignIn, RunState::Running) => "Starting the sign-in…".to_owned(),
-        (FixKind::SignIn, RunState::WaitingForBrowser) => {
-            format!("Finish signing in{} in your browser.", of(program))
-        }
-        (FixKind::SignIn, RunState::Code { .. }) => CODE_HEAD.to_owned(),
-    }
-}
-
-/// " to Claude Code", for a line that says whose sign-in it is.
-fn of(program: Program) -> String {
-    match program {
-        Program::Harness(harness) => format!(" to {}", harness_name(harness)),
-        Program::Gh => " to GitHub".to_owned(),
-        Program::Git => String::new(),
+        (FixKind::Install, _) => tr("fixes-working-installing").to_owned(),
+        (FixKind::SignIn, RunState::Running) => tr("fixes-working-starting-sign-in").to_owned(),
+        (FixKind::SignIn, RunState::WaitingForBrowser) => match program {
+            Program::Harness(harness) => tr_with(
+                "fixes-working-finish-signing-in-to",
+                &[("name", harness_name(harness).into())],
+            ),
+            Program::Gh => tr_with(
+                "fixes-working-finish-signing-in-to",
+                &[("name", "GitHub".into())],
+            ),
+            Program::Git => tr("fixes-working-finish-signing-in").to_owned(),
+        },
+        (FixKind::SignIn, RunState::Code { .. }) => CODE_HEAD.get().to_owned(),
     }
 }
 
@@ -80,34 +82,33 @@ fn of(program: Program) -> String {
 /// way's button. The exact command shows only where the user is to run it.
 pub(crate) fn says(program: Program, kind: FixKind, way: Way) -> String {
     match (kind, program, way) {
-        (FixKind::Install, Program::Git, _) => {
-            "Opens Apple's installer for the Command Line Tools".to_owned()
+        (FixKind::Install, Program::Git, _) => tr("fixes-says-install-git").to_owned(),
+        (FixKind::Install, Program::Gh, Way::Homebrew) => {
+            tr("fixes-says-install-gh-homebrew").to_owned()
         }
-        (FixKind::Install, Program::Gh, Way::Homebrew) => "Runs Homebrew's gh formula".to_owned(),
-        (FixKind::Install, Program::Gh, _) => {
-            "Downloads gh from GitHub's releases and checks its signature".to_owned()
-        }
-        (FixKind::Install, Program::Harness(harness), Way::Homebrew) => {
-            format!("Runs Homebrew's {} cask", cask(harness))
-        }
+        (FixKind::Install, Program::Gh, _) => tr("fixes-says-install-gh").to_owned(),
+        (FixKind::Install, Program::Harness(harness), Way::Homebrew) => tr_with(
+            "fixes-says-install-harness-homebrew",
+            &[("cask", cask(harness).into())],
+        ),
         (FixKind::Install, Program::Harness(HarnessId::Codex), _) => {
-            "Runs OpenAI's installer from chatgpt.com".to_owned()
+            tr("fixes-says-install-codex").to_owned()
         }
         (FixKind::Install, Program::Harness(HarnessId::ClaudeCode), _) => {
-            "Runs Anthropic's installer from claude.ai".to_owned()
+            tr("fixes-says-install-claude-code").to_owned()
         }
-        (FixKind::Install, Program::Harness(harness), _) => {
-            format!("Runs {}'s installer", harness_name(harness))
-        }
-        (FixKind::SignIn, Program::Gh, _) => {
-            "Opens the GitHub CLI's sign-in in your browser".to_owned()
-        }
+        (FixKind::Install, Program::Harness(harness), _) => tr_with(
+            "fixes-says-install-harness",
+            &[("harness", harness_name(harness).into())],
+        ),
+        (FixKind::SignIn, Program::Gh, _) => tr("fixes-says-sign-in-gh").to_owned(),
         (FixKind::SignIn, Program::Harness(HarnessId::ClaudeCode), Way::Console) => {
-            "Uses an Anthropic Console account, not a subscription".to_owned()
+            tr("fixes-says-sign-in-console").to_owned()
         }
-        (FixKind::SignIn, Program::Harness(harness), _) => {
-            format!("Opens {}'s sign-in in your browser", harness_name(harness))
-        }
+        (FixKind::SignIn, Program::Harness(harness), _) => tr_with(
+            "fixes-says-sign-in-harness",
+            &[("harness", harness_name(harness).into())],
+        ),
         (FixKind::SignIn, Program::Git, _) => String::new(),
     }
 }

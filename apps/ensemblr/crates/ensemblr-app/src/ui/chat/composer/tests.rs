@@ -343,7 +343,7 @@ fn a_bang_alone_is_not_sent_and_says_to_type_a_command(cx: &mut TestAppContext) 
     });
     assert_eq!(
         said.as_deref(),
-        Some(crate::strings::chat::composer::SHELL_EMPTY)
+        Some(crate::strings::chat::composer::SHELL_EMPTY.get())
     );
 }
 

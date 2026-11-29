@@ -4,6 +4,7 @@
 use concierge_core::AccountId;
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::parts::SmallText as _;
+use ensemblr_ui::probe::Probe as _;
 use gpui::{
     AnyElement, Context, IntoElement, ParentElement as _, SharedString, Styled as _, div, px,
 };
@@ -15,6 +16,7 @@ use super::super::parts::{group, note, row};
 use super::{AccountPane, ROW_HEIGHT, confirm};
 use crate::model::account::{Action, DEFAULT_ACCOUNT_LINE, MachineRow, NO_MACHINES, machine_rows};
 use crate::ui::parts::now_ms;
+use crate::words::tr;
 
 impl AccountPane {
     /// The rows of `account`'s Machines, or a line saying there are none
@@ -58,7 +60,7 @@ impl AccountPane {
             })
             .collect();
         let shown = if model.busy() == Some(Action::SetDefaultAccount) {
-            "Saving…".to_owned()
+            tr("account-saving").to_owned()
         } else {
             accounts.name(current)
         };
@@ -80,7 +82,7 @@ impl AccountPane {
         let failure = self.failure(cx, |action| action == Action::SetDefaultAccount);
         group(
             vec![row(
-                "Default Account",
+                tr("account-default-account"),
                 Some(DEFAULT_ACCOUNT_LINE.into()),
                 control,
                 failure,
@@ -113,18 +115,19 @@ impl AccountPane {
                 .text_small()
                 .text_color(theme.secondary_foreground)
                 .flex_none()
-                .child("This Machine")
+                .child(tr("account-this-machine"))
         });
         let signing_out = self.model.read(cx).busy() == Some(Action::SignOutMachine(machine.id));
         let sign_out = (!machine.this).then(|| {
             let (model, id, name) = (self.model.clone(), machine.id, machine.name.clone());
             Button::new(SharedString::from(format!("sign-out-machine-{id}")))
+                .probe(format!("sign-out-machine-{id}"))
                 .dense()
                 .outline()
                 .label(if signing_out {
-                    "Signing out…"
+                    tr("account-signing-out")
                 } else {
-                    "Sign out"
+                    tr("account-sign-out-machine")
                 })
                 .disabled(busy)
                 .on_click(move |_, window, cx| {

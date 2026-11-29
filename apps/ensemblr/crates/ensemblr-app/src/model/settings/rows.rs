@@ -293,7 +293,7 @@ mod tests {
             .collect();
         // The list is the honest one: each of these has no consumer yet.
         assert_eq!(inert, INERT);
-        assert_eq!(inert, [SettingId::Language, SettingId::AutomaticUpdates]);
+        assert_eq!(inert, [SettingId::AutomaticUpdates]);
     }
 
     #[test]

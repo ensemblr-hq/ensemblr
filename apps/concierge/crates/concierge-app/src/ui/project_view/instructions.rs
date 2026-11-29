@@ -3,6 +3,7 @@
 //! can be deleted; and its Connectors, inline rather than in the sidebar
 //! menu's dialog.
 
+use ensemblr_ui::probe::Probe as _;
 use ensemblr_ui::tooltip::Tipped as _;
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use std::path::Path;
@@ -28,6 +29,7 @@ use crate::ui::file_menu::{FileTarget, MenuHost, file_element};
 use crate::ui::markdown;
 use crate::ui::parts::{file_icon, muted};
 use crate::ui::settings::parts::{alert, group, note, section};
+use crate::words::tr;
 
 /// Whether `copy` is a Conflict copy of the Instructions, which sit
 /// beside `CLAUDE.md`, rather than of a file in the Memory.
@@ -42,16 +44,13 @@ impl ProjectView {
             Read::Loading => loading(cx),
             Read::Failed(_) => failed(
                 "retry-project-instructions",
-                "the Instructions",
+                tr("projects-read-failed-instructions"),
                 &self.model,
                 cx,
             ),
-            Read::Loaded(preview) if preview.text.trim().is_empty() => muted(
-                "No Instructions yet. Write down how the agent should work in this Project: who \
-                 it's for, what to keep in mind, what to avoid.",
-                cx,
-            )
-            .into_any_element(),
+            Read::Loaded(preview) if preview.text.trim().is_empty() => {
+                muted(tr("projects-instructions-empty"), cx).into_any_element()
+            }
             Read::Loaded(preview) => preview_box(preview, cx),
         };
         let body = v_flex()
@@ -60,11 +59,8 @@ impl ProjectView {
             .child(preview)
             .child(h_flex().child(self.edit_button(cx)));
         section(
-            "Instructions",
-            Some(
-                "Every agent follows these in every Task of this Project: Claude Code, Codex and \
-                 Pi. They're the Project's CLAUDE.md.",
-            ),
+            tr("projects-instructions-heading"),
+            Some(tr("projects-instructions-line")),
             body,
             cx,
         )
@@ -81,7 +77,7 @@ impl ProjectView {
             .dense()
             .outline()
             .icon(Lucide::Pencil)
-            .label("Edit in editor")
+            .label(tr("projects-edit-in-editor"))
             .disabled(!self.app.read(cx).connected())
             .on_click(move |_, _, cx| {
                 open.update(cx, |app, cx| app.open_instructions(project, cx));
@@ -91,9 +87,14 @@ impl ProjectView {
     pub(super) fn memory_section(&self, cx: &Context<'_, Self>) -> AnyElement {
         let body = match self.model.read(cx).memory() {
             Read::Loading => loading(cx),
-            Read::Failed(_) => failed("retry-project-memory", "the Memory", &self.model, cx),
+            Read::Failed(_) => failed(
+                "retry-project-memory",
+                tr("projects-read-failed-memory"),
+                &self.model,
+                cx,
+            ),
             Read::Loaded(memory) if memory.files.is_empty() => {
-                muted(MEMORY_EMPTY, cx).into_any_element()
+                muted(MEMORY_EMPTY.get(), cx).into_any_element()
             }
             Read::Loaded(memory) => group(
                 memory
@@ -118,7 +119,13 @@ impl ProjectView {
             .children(self.conflicts_row("memory-conflicts", false, cx))
             .children(refusal)
             .child(body);
-        section("Memory", Some(MEMORY_LINE), body, cx).into_any_element()
+        section(
+            tr("projects-memory-heading"),
+            Some(MEMORY_LINE.get()),
+            body,
+            cx,
+        )
+        .into_any_element()
     }
 
     /// The badge that lists the Conflict copies of the Instructions, or of
@@ -196,6 +203,7 @@ impl ProjectView {
         let selector = format!("delete-memory-{file_name}");
         div()
             .id(SharedString::from(format!("delete-memory-box-{file_name}")))
+            .probe(selector.clone())
             .debug_selector(move || selector.clone())
             .flex_none()
             .on_click(|_, _, cx| cx.stop_propagation())
@@ -204,7 +212,7 @@ impl ProjectView {
                     .dense()
                     .ghost()
                     .icon(Lucide::Trash)
-                    .tip("Delete…")
+                    .tip(tr("main-window-delete"))
                     .disabled(deleting)
                     .on_click(move |_, window, cx| {
                         confirm_delete(name.clone(), model.clone(), window, cx);
@@ -215,8 +223,8 @@ impl ProjectView {
 
     pub(super) fn connectors_section(&self, cx: &Context<'_, Self>) -> AnyElement {
         section(
-            "Connectors",
-            Some(PROJECT_LINE),
+            tr("projects-connectors-heading"),
+            Some(PROJECT_LINE.get()),
             self.connectors.clone(),
             cx,
         )
@@ -248,7 +256,7 @@ fn preview_box(preview: &InstructionsPreview, cx: &Context<'_, ProjectView>) -> 
         .children(
             preview
                 .truncated
-                .then(|| note("Showing the start. Edit in editor shows all of it.", cx)),
+                .then(|| note(tr("projects-instructions-truncated"), cx)),
         )
         .into_any_element()
 }

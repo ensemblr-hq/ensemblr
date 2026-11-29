@@ -1,0 +1,84 @@
+## The question card an agent asks: its footer, keys and previews.
+
+## The question card's footer: its buttons, the one key hint beside them and the keyboard legend.
+
+# The card's button that declines to answer; keep it short, the footer is tight.
+question-decline = Отклонить
+# The card's button that goes back a question; keep it short.
+question-back = Назад
+# The footer's line while the user confirmed a decline with Esc once.
+question-esc-again = Нажмите Esc ещё раз, чтобы отклонить
+# The tooltip of the Decline button. $agent is the agent's name.
+question-decline-tip = Сообщить агенту { $agent }, что вы не хотите отвечать
+# The button that opens the note box under a question; also the legend's line for the N key.
+question-add-note = Добавить заметку
+# The footer's hint beside the Enter key; keep it to one short word.
+question-hint-send = отправить
+# The footer's hint beside the Enter key; keep it to one short word.
+question-hint-next = далее
+# The footer's hint beside the Enter key; keep it to one short word.
+question-hint-review = проверить
+
+## The keyboard legend's tooltip: one line per key.
+
+# What the number keys do on a multiple-choice question.
+question-key-toggle = Отметить вариант
+# What the Space key does on a multiple-choice question.
+question-key-toggle-highlighted = Отметить выделенный вариант
+# What the number keys do when they also move to the next question.
+question-key-pick-and-go = Выбрать вариант и продолжить
+# What the number keys do.
+question-key-pick = Выбрать вариант
+# What the arrow keys do.
+question-key-move = Переходить между вариантами
+# What Enter does when another question follows.
+question-key-next-question = Следующий вопрос
+# What Enter does when the review follows.
+question-key-review = Проверить ответы
+# What Enter does on the last step.
+question-key-send = Отправить
+# What the left and right arrows and Tab do on the review.
+question-key-move-questions = Переходить между вопросами
+# What pressing Esc twice does in the main window.
+question-key-decline = Отказаться отвечать
+# What Esc does in the Quick panel.
+question-key-close-later = Закрыть и ответить позже
+
+## The button that goes on.
+
+# The card's main button on the review; keep it short.
+question-next-send-answers = Отправить ответы
+# The card's main button when another question follows; keep it short.
+question-next-next = Далее
+# The card's main button when the review follows; keep it short.
+question-next-review = Проверить
+# The card's main button on the last question; keep it short.
+question-next-send-answer = Отправить ответ
+
+## The question card's frame.
+
+# The card's title in the Quick panel. $agent is the agent's name.
+question-has-a-question = Вопрос от агента { $agent }
+# Where the user is among the questions. $index is the current one, $count how many there are.
+question-progress = { $index } из { $count }
+# Where the user is on the review, when every question has an answer.
+question-progress-all-answered = Ответы на все вопросы
+# Where the user is on the review, when some questions have no answer. $answered is how many have one.
+question-progress-answered = Отвечено: { $answered } из { $count }
+# The tooltip of the step bar.
+question-steps-tip = ← → или Tab: переход между вопросами
+# The card's error when the answers couldn't be sent.
+question-send-failed = Не удалось отправить ответы. Попробуйте ещё раз.
+# The heading of a choice's preview when no choice is highlighted.
+question-preview = Предпросмотр
+# The heading of a choice's preview. $label is the choice's label.
+question-preview-of = Предпросмотр · { $label }
+# What the preview pane says when the choice has no preview.
+question-preview-none = Для этого варианта нет предпросмотра.
+# A note under a multiple-choice question.
+question-pick-many = Можно выбрать несколько
+# The tag on the recommended choice; keep it short.
+question-recommended = Рекомендуется
+# The placeholder of the free-text choice's field.
+question-other-placeholder = Другое…
+

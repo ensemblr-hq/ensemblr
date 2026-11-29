@@ -32,6 +32,7 @@ use ensemblr_core::product::Product;
 use ensemblr_desktop::login::{LoginItems, OpenAtLogin};
 use ensemblr_desktop::single_instance::{self, Claim};
 use ensemblr_desktop::tray::TrayState;
+use ensemblr_lang::Language;
 use ensemblr_ui::theme::{self, Look};
 use gpui::base::Root;
 use gpui::{AnyWindowHandle, App, AppContext as _, Entity, Global, QuitMode, WindowHandle};
@@ -143,8 +144,8 @@ struct Ensemblr {
     /// The menus the tray may be showing, which a pick's id names.
     tray: Shown,
     /// What the tray was last built from: the store's revision, the
-    /// connection and whether the window is open.
-    tray_key: Option<(u64, Connection, bool)>,
+    /// connection, whether the window is open and the UI's language.
+    tray_key: Option<(u64, Connection, bool, Language)>,
     notifier: Option<Notifier>,
     /// What needed the user when the summaries last changed; `None` until
     /// they first arrive, so a start doesn't announce what already waited.
@@ -269,6 +270,8 @@ fn start(
     let hidden = launch.hidden;
     cx.set_app_identity(window::APP_ID, strings::tray::APP_NAME);
     theme::init_with(Look::Ensemblr, cx);
+    ensemblr_lang::set(ensemblr_lang::system());
+    theme::use_desktop_ui_font(cx);
     ensemblr_ui::clock::tick(cx);
     command::keys::bind(cx);
     command::menus::set_menu_bar(false, cx);
@@ -377,6 +380,12 @@ fn show_main(cx: &mut App) -> Option<WindowHandle<Root>> {
     cx.global_mut::<Ensemblr>().main = Some(main);
     tray::refresh(cx);
     Some(main)
+}
+
+/// What follows a change of the UI's language outside the windows, which
+/// draw again on their own: the tray's words (ADR 0212).
+pub(crate) fn language_changed(cx: &mut App) {
+    tray::refresh(cx);
 }
 
 /// What follows a change in the app's state: the tray, and the

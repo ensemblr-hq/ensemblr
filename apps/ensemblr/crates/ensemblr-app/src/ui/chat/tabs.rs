@@ -21,6 +21,7 @@ use ensemblr_client::SessionSummary;
 use ensemblr_core::SessionId;
 use ensemblr_core::activity::Mark;
 use ensemblr_core::modes::SessionModes;
+use ensemblr_ui::language::FollowsLanguage as _;
 use ensemblr_ui::nested::Inner;
 use ensemblr_ui::tab_strip;
 use gpui::prelude::FluentBuilder as _;
@@ -252,7 +253,7 @@ impl TabStrip {
                 let branching = matches!(key, TabKey::Draft(draft)
                     if app.chat().is_branching(tabs.workspace(), *draft));
                 let label = if branching {
-                    words::BRANCHING.to_owned()
+                    words::BRANCHING.to_string()
                 } else {
                     words::label(summary).to_owned()
                 };
@@ -378,7 +379,7 @@ impl TabStrip {
             .unwrap_or_default();
         let input = cx.new(|cx| {
             InputState::new(window, cx)
-                .placeholder(words::RENAME_PLACEHOLDER)
+                .placeholder_following(window, cx, || words::RENAME_PLACEHOLDER)
                 .default_value(name)
         });
         let events =

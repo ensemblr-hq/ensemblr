@@ -192,7 +192,7 @@ impl<T> Kept<T> {
 pub fn reason(error: &ImageCacheError) -> &str {
     match error {
         ImageCacheError::Asset(reason) => reason,
-        _ => UNREADABLE,
+        _ => UNREADABLE.get(),
     }
 }
 

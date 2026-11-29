@@ -10,9 +10,11 @@ use concierge_client::Author;
 use concierge_core::Harness;
 
 use crate::model::timeline::{Item, Timeline, ToolCall, is_subagent_tool};
+use crate::words::{msg, tr_with};
+use ensemblr_lang::Msg;
 
 /// What a card says when Claude gave its Subagent no description.
-const UNDESCRIBED: &str = "Subagent";
+const UNDESCRIBED: Msg = msg("timeline-subagent-undescribed");
 
 /// Where a Subagent is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -50,7 +52,7 @@ impl Brief {
                 .map(str::to_owned)
         };
         Self {
-            description: field("description").unwrap_or_else(|| UNDESCRIBED.to_owned()),
+            description: field("description").unwrap_or_else(|| UNDESCRIBED.get().to_owned()),
             kind: field("subagent_type"),
         }
     }
@@ -136,11 +138,7 @@ pub(crate) fn took(
 
 /// How many Subagents are running, in words: "1 Subagent running".
 pub(crate) fn running_label(running: usize) -> String {
-    if running == 1 {
-        "1 Subagent running".to_owned()
-    } else {
-        format!("{running} Subagents running")
-    }
+    tr_with("timeline-subagents-running", &[("count", running.into())])
 }
 
 /// How many of a Task's `running` Subagents the view shows: all of them,

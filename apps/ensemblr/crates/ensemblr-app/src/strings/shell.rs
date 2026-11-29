@@ -9,55 +9,69 @@ use gpui::SharedString;
 
 use crate::model::View;
 use crate::model::daemon_down::DaemonDown;
+use crate::strings::{msg, tr, tr_with};
+use ensemblr_lang::Msg;
 
 /// The product's name, beside its mark when nothing else is named.
-pub(crate) const PRODUCT: &str = "Ensemblr";
+pub(crate) const PRODUCT: Msg = msg("shell-product");
 
 /// What the breadcrumb calls a view that isn't one Workspace.
-pub(crate) const fn view(view: View) -> &'static str {
+pub(crate) fn view(view: View) -> &'static str {
     match view {
-        View::Workspace => "Workspace",
-        View::Board => "Board",
-        View::History => "History",
-        View::Linear => "Linear",
-        View::Cutover => "Cutover",
-        View::Settings(_) => "Settings",
-        View::Onboarding => "Setup",
+        View::Workspace => tr("shell-view-workspace"),
+        View::Board => tr("shell-view-board"),
+        View::History => tr("shell-view-history"),
+        View::Linear => tr("shell-view-linear"),
+        View::Cutover => tr("shell-view-cutover"),
+        View::Settings(_) => tr("shell-view-settings"),
+        View::Onboarding => tr("shell-view-onboarding"),
     }
 }
 
 /// A disabled command's tooltip: what it is, and why it can't run now.
 pub(crate) fn disabled(label: &str, reason: &str) -> SharedString {
-    format!("{label}: {reason}").into()
+    tr_with(
+        "shell-disabled",
+        &[("label", label.into()), ("reason", reason.into())],
+    )
+    .into()
 }
 
 /// The Linux title band's menu button.
-pub(crate) const MAIN_MENU: &str = "Menu";
+pub(crate) const MAIN_MENU: Msg = msg("shell-main-menu");
 
 /// The right panel's tabs, in the strip's order, and the dock's.
-pub(crate) const RIGHT_PANEL_TABS: [&str; 4] = ["Agents", "All files", "Changes", "Checks"];
-pub(crate) const DOCK_TABS: [&str; 3] = ["Setup", "Run", "Terminal"];
+pub(crate) const RIGHT_PANEL_TABS: [Msg; 4] = [
+    msg("shell-right-panel-tab-agents"),
+    msg("shell-right-panel-tab-all-files"),
+    msg("shell-right-panel-tab-changes"),
+    msg("shell-right-panel-tab-checks"),
+];
+pub(crate) const DOCK_TABS: [Msg; 3] = [
+    msg("shell-dock-tab-setup"),
+    msg("shell-dock-tab-run"),
+    msg("shell-dock-tab-terminal"),
+];
 
 /// The welcome screen's line under the wordmark, with no Project yet.
-pub(crate) const WELCOME_FIRST: &str = "Run coding agents side by side, each in its own worktree.";
+pub(crate) const WELCOME_FIRST: Msg = msg("shell-welcome-first");
 /// The line with Projects but no Workspace shown.
-pub(crate) const WELCOME_AGAIN: &str = "Pick a Workspace in the sidebar, or add another Project.";
+pub(crate) const WELCOME_AGAIN: Msg = msg("shell-welcome-again");
 
 /// The failure's action: connect again now.
-pub(crate) const RETRY: &str = "Retry";
+pub(crate) const RETRY: Msg = msg("shell-retry");
 
 /// The centre when the daemon can't be reached; the app keeps trying.
-pub(crate) const UNREACHABLE: &str = "Can't reach the Ensemblr daemon.";
-pub(crate) const UNREACHABLE_NEXT: &str =
-    "Ensemblr keeps trying, and waits longer between tries while nothing changes.";
+pub(crate) const UNREACHABLE: Msg = msg("shell-unreachable");
+pub(crate) const UNREACHABLE_NEXT: Msg = msg("shell-unreachable-next");
 
 /// The button that copies the path a refusal shows, and what it says once
 /// it has.
-pub(crate) const COPY_PATH: &str = "Copy path";
-pub(crate) const PATH_COPIED: &str = "Copied.";
+pub(crate) const COPY_PATH: Msg = msg("shell-copy-path");
+pub(crate) const PATH_COPIED: Msg = msg("shell-path-copied");
 
 /// Said once a command is copied.
-pub(crate) const COPIED: &str = "Copied";
+pub(crate) const COPIED: Msg = msg("shell-copied");
 
 /// What the no-daemon screen says: what went wrong, what to do, and the
 /// path it is about.
@@ -70,15 +84,13 @@ pub(crate) struct DownWords {
 }
 
 /// The local history couldn't be opened: what the screen says.
-pub(crate) const HISTORY_UNREADABLE: &str = "Ensemblr can't open its local history.";
-pub(crate) const HISTORY_UNREADABLE_NEXT: &str = "Its database file is damaged or can't be \
-     read. Recovery help shows the file: move it aside, then retry, and Ensemblr starts a new, \
-     empty history. Your repositories and their worktrees stay as they are.";
+pub(crate) const HISTORY_UNREADABLE: Msg = msg("shell-history-unreadable");
+pub(crate) const HISTORY_UNREADABLE_NEXT: Msg = msg("shell-history-unreadable-next");
 /// Shows the database file in the file manager.
-pub(crate) const RECOVERY_HELP: &str = "Recovery help";
+pub(crate) const RECOVERY_HELP: Msg = msg("shell-recovery-help");
 /// The disclosure over the log's last lines.
-pub(crate) const DETAILS: &str = "Details";
-pub(crate) const HIDE_DETAILS: &str = "Hide details";
+pub(crate) const DETAILS: Msg = msg("shell-details");
+pub(crate) const HIDE_DETAILS: Msg = msg("shell-hide-details");
 
 /// The database file a stop reason names: "couldn't open the store at
 /// /x/store.sqlite3: …".
@@ -90,9 +102,9 @@ pub(crate) fn store_path(why: &str) -> Option<PathBuf> {
 
 /// The buttons beside Retry when the daemon left a log: open it, and copy
 /// what the screen says with the log's end, to paste in a report.
-pub(crate) const OPEN_LOG: &str = "Open log";
-pub(crate) const COPY_DIAGNOSTICS: &str = "Copy diagnostics";
-pub(crate) const DIAGNOSTICS_COPIED: &str = "Copied.";
+pub(crate) const OPEN_LOG: Msg = msg("shell-open-log");
+pub(crate) const COPY_DIAGNOSTICS: Msg = msg("shell-copy-diagnostics");
+pub(crate) const DIAGNOSTICS_COPIED: Msg = msg("shell-diagnostics-copied");
 
 /// What the daemon said as it stopped, from its log's last error line:
 /// "couldn't open the store at …: database disk image is malformed".
@@ -111,7 +123,12 @@ pub(crate) fn diagnostics(
     log: Option<&std::path::Path>,
     tail: &[String],
 ) -> String {
-    let log = log.map(|log| format!("Log: {}\n", log.display()));
+    let log = log.map(|log| {
+        tr_with(
+            "shell-diagnostics",
+            &[("display", log.display().to_string().into())],
+        )
+    });
     let tail = tail.join("\n");
     format!(
         "{}\n{}\n{}{tail}\n",
@@ -131,27 +148,27 @@ pub(crate) fn down(down: &DaemonDown, tail: &[String]) -> DownWords {
         store: None,
     };
     let history = |store: Option<PathBuf>| DownWords {
-        what: HISTORY_UNREADABLE.to_owned(),
-        next: HISTORY_UNREADABLE_NEXT.to_owned(),
+        what: HISTORY_UNREADABLE.to_string(),
+        next: HISTORY_UNREADABLE_NEXT.to_string(),
         path: None,
         store,
     };
-    let log_says = "Its log says why. Fix that, then retry.".to_owned();
+    let log_says = tr("shell-down-log-says").to_owned();
     match down {
-        DaemonDown::NotAnswering => words(UNREACHABLE, UNREACHABLE_NEXT.to_owned(), None),
+        DaemonDown::NotAnswering => words(UNREACHABLE.get(), UNREACHABLE_NEXT.to_string(), None),
         DaemonDown::Stopped { log: Some(_) }
             if stop_reason(tail).is_some_and(|why| why.contains("open the store")) =>
         {
             history(stop_reason(tail).as_deref().and_then(store_path))
         }
         DaemonDown::Stopped { log } => words(
-            "The Ensemblr daemon stopped as it started.",
+            tr("shell-down-stopped"),
             if log.is_some() {
                 stop_reason(tail).map_or(log_says, |why| {
-                    format!("It said: {why}. Fix that, then retry.")
+                    tr_with("shell-down-reason", &[("why", why.into())])
                 })
             } else {
-                "Ensemblr couldn't run it. Check that it is installed, then retry.".to_owned()
+                tr("shell-down-not-run").to_owned()
             },
             log.as_ref(),
         ),
@@ -161,49 +178,42 @@ pub(crate) fn down(down: &DaemonDown, tail: &[String]) -> DownWords {
             log,
         } => match refusal {
             StartRefusal::ForbiddenPlace => words(
-                "The daemon won't use this folder. It belongs to another Ensemblr channel, \
-                 to Ensemblr 0.2 or to Concierge.",
-                format!(
-                    "Quit Ensemblr, set {} to a folder of its own or unset it, then open \
-                     Ensemblr again.",
-                    Product::built().channel.spec().environment.dirs
+                tr("shell-down-forbidden-place"),
+                tr_with(
+                    "shell-down-forbidden-place-next",
+                    &[(
+                        "dirs",
+                        Product::built().channel.spec().environment.dirs.into(),
+                    )],
                 ),
                 place.as_ref().or(Some(log)),
             ),
             StartRefusal::SocketOccupied => words(
-                "Something that isn't the daemon's socket is where its socket goes.",
-                "Move or delete it, then retry.".to_owned(),
+                tr("shell-down-socket-occupied"),
+                tr("shell-down-socket-occupied-next").to_owned(),
                 place.as_ref(),
             ),
-            StartRefusal::Listen => words(
-                "The daemon couldn't listen on its socket.",
-                log_says,
-                Some(log),
-            ),
+            StartRefusal::Listen => words(tr("shell-down-listen"), log_says, Some(log)),
             StartRefusal::Directory => words(
-                "The daemon couldn't prepare one of its folders.",
-                "Its log names the folder and the error. Fix that, then retry.".to_owned(),
+                tr("shell-down-directory"),
+                tr("shell-down-directory-next").to_owned(),
                 Some(log),
             ),
             StartRefusal::Store => history(place.clone()),
-            StartRefusal::Watch => words(
-                "The daemon couldn't start watching files.",
-                log_says,
-                Some(log),
-            ),
+            StartRefusal::Watch => words(tr("shell-down-watch"), log_says, Some(log)),
             StartRefusal::Environment => words(
-                "The daemon couldn't read one of its environment variables.",
-                "Its log names the variable. Fix or unset it, quit Ensemblr and open it \
-                 again."
-                    .to_owned(),
+                tr("shell-down-environment"),
+                tr("shell-down-environment-next").to_owned(),
                 Some(log),
             ),
             StartRefusal::Places => words(
-                "The daemon couldn't work out where to keep its files.",
-                format!(
-                    "Check that HOME is set and that {} holds an absolute path, quit \
-                     Ensemblr and open it again.",
-                    Product::built().channel.spec().environment.dirs
+                tr("shell-down-places"),
+                tr_with(
+                    "shell-down-places-next",
+                    &[(
+                        "dirs",
+                        Product::built().channel.spec().environment.dirs.into(),
+                    )],
                 ),
                 None,
             ),
@@ -212,74 +222,83 @@ pub(crate) fn down(down: &DaemonDown, tail: &[String]) -> DownWords {
 }
 
 /// The centre when the daemon speaks another protocol version.
-pub(crate) const INCOMPATIBLE: &str = "The running daemon is from another version of Ensemblr.";
-pub(crate) const INCOMPATIBLE_NEXT: &str = "Stop it by running this in a terminal, then retry. Ensemblr starts the daemon that matches it.";
+pub(crate) const INCOMPATIBLE: Msg = msg("shell-incompatible");
+pub(crate) const INCOMPATIBLE_NEXT: Msg = msg("shell-incompatible-next");
 
 /// The command that stops it. The app can't ask it to stop: it refuses
 /// this version's handshake.
-pub(crate) const STOP_OLD_DAEMON: &str = "pkill -x ensemblr-daemon";
+pub(crate) const STOP_OLD_DAEMON: Msg = msg("shell-stop-old-daemon");
 
 /// An archived Workspace's changes when it changed nothing.
-pub(crate) const NO_CHANGES: &str = "No changes";
+pub(crate) const NO_CHANGES: Msg = msg("shell-no-changes");
 
 /// A Workspace's changes against its Base branch: `+412 −38 · 9 files`,
 /// leaving out a side that is zero.
 pub(crate) fn changes(files: u32, added: u64, removed: u64) -> String {
     if files == 0 {
-        return "No changes yet".to_owned();
+        return tr("shell-changes-none").to_owned();
     }
-    let lines = match (added, removed) {
-        (0, 0) => String::new(),
-        (added, 0) => format!("+{added} · "),
-        (0, removed) => format!("−{removed} · "),
-        (added, removed) => format!("+{added} −{removed} · "),
-    };
-    let noun = if files == 1 { "file" } else { "files" };
-    format!("{lines}{files} {noun}")
+    match (added, removed) {
+        (0, 0) => tr_with("shell-changes-files", &[("files", files.into())]),
+        (added, 0) => tr_with(
+            "shell-changes-added",
+            &[("added", added.into()), ("files", files.into())],
+        ),
+        (0, removed) => tr_with(
+            "shell-changes-removed",
+            &[("removed", removed.into()), ("files", files.into())],
+        ),
+        (added, removed) => tr_with(
+            "shell-changes-added-removed",
+            &[
+                ("added", added.into()),
+                ("removed", removed.into()),
+                ("files", files.into()),
+            ],
+        ),
+    }
 }
 
 /// History's title line: how many Workspaces are archived.
 pub(crate) fn archived(count: usize) -> String {
-    match count {
-        1 => "1 archived Workspace".to_owned(),
-        count => format!("{count} archived Workspaces"),
-    }
+    tr_with("shell-archived", &[("count", count.into())])
 }
 
 /// History's title line narrowed to one Project.
 pub(crate) fn archived_in(count: usize, project: &str) -> String {
-    format!("{} in {project}", archived(count))
+    tr_with(
+        "shell-archived-in",
+        &[("count", count.into()), ("project", project.into())],
+    )
 }
 
 /// The button that widens History back to every Project.
-pub(crate) const EVERY_PROJECT: &str = "Show every Project";
+pub(crate) const EVERY_PROJECT: Msg = msg("shell-every-project");
 
 /// History with nothing archived.
-pub(crate) const NOTHING_ARCHIVED: &str = "Nothing archived yet";
-pub(crate) const NOTHING_ARCHIVED_LINE: &str =
-    "An archived Workspace keeps its branch and its work, and comes back from here.";
+pub(crate) const NOTHING_ARCHIVED: Msg = msg("shell-nothing-archived");
+pub(crate) const NOTHING_ARCHIVED_LINE: Msg = msg("shell-nothing-archived-line");
 
 /// The box over History's rows, with none ticked.
-pub(crate) const SELECT_ALL: &str = "Select all";
+pub(crate) const SELECT_ALL: Msg = msg("shell-select-all");
 
 /// The same box once some are ticked.
 pub(crate) fn selected(count: usize) -> String {
-    format!("{count} selected")
+    tr_with("shell-selected", &[("count", count.into())])
 }
 
 /// The button that deletes the ticked Workspaces, after asking.
 pub(crate) fn delete_selected(count: usize) -> String {
-    format!("Delete {count}")
+    tr_with("shell-delete-selected", &[("count", count.into())])
 }
 
 /// Its dialog's title, for more than one; one alone asks as its row's
 /// Delete does.
 pub(crate) fn delete_many_title(count: usize) -> String {
-    format!("Delete {count} Workspaces?")
+    tr_with("shell-delete-many-title", &[("count", count.into())])
 }
 /// Its body.
-pub(crate) const DELETE_MANY_BODY: &str =
-    "Their archived work, their worktrees and the branches they made go for good.";
+pub(crate) const DELETE_MANY_BODY: Msg = msg("shell-delete-many-body");
 
 #[cfg(test)]
 mod tests {

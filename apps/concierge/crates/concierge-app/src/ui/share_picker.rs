@@ -5,6 +5,8 @@
 //! the Task's Composer and Esc closes the picker. Nothing is sent.
 
 use concierge_core::Share;
+use ensemblr_lang::Msg;
+use ensemblr_ui::language::FollowsLanguage as _;
 use ensemblr_ui::parts::SmallText as _;
 use ensemblr_ui::state::Fill;
 use gpui::prelude::FluentBuilder as _;
@@ -28,6 +30,7 @@ use crate::ui::attachments::{ChipAction, attachment_chip};
 use crate::ui::overlay::{self, Fallback, Keyboard, Overlay};
 use crate::ui::parts::{brand_mark, now_ms};
 use crate::ui::window_frame;
+use crate::words::{msg, tr, tr_with};
 
 /// The picker's size.
 pub(crate) const WIDTH: f32 = 560.;
@@ -60,8 +63,7 @@ const LEADING_WIDTH: f32 = 18.;
 pub(crate) const NAMESPACE: &str = "concierge-share-picker";
 
 /// What the keys at the foot of the picker do.
-const HINT: &str = "↑↓ choose · Tab changes a new Task's Project · Enter puts it in the Composer · \
-                    Esc cancels";
+const HINT: Msg = msg("sharing-picker-hint");
 
 /// The Share picker's root view.
 pub(crate) struct SharePicker {
@@ -97,7 +99,10 @@ impl SharePicker {
         cx: &mut Context<'_, Self>,
     ) -> Self {
         let state = cx.new(|cx| SharePickerState::new(app, share, for_selection, cx));
-        let search = cx.new(|cx| InputState::new(window, cx).placeholder("Find a Task"));
+        let search = cx.new(|cx| {
+            InputState::new(window, cx)
+                .placeholder_following(window, cx, || tr("sharing-picker-find-a-task"))
+        });
         let subscriptions = vec![
             cx.observe(&state, |_, _, cx| cx.notify()),
             cx.subscribe(&state, |_, _, picked: &Picked, cx| cx.emit(*picked)),
@@ -254,7 +259,7 @@ impl SharePicker {
                 preview.child(
                     div()
                         .text_color(cx.theme().muted_foreground)
-                        .child("Reading the selected text…"),
+                        .child(tr("sharing-picker-reading")),
                 )
             })
             .when(!files.is_empty(), |preview| {
@@ -272,7 +277,10 @@ impl SharePicker {
                                 div()
                                     .text_small()
                                     .text_color(cx.theme().muted_foreground)
-                                    .child(format!("and {more_files} more")),
+                                    .child(tr_with(
+                                        "sharing-picker-more-files",
+                                        &[("count", more_files.into())],
+                                    )),
                             )
                         }),
                 )
@@ -295,7 +303,10 @@ impl SharePicker {
                     div()
                         .text_small()
                         .text_color(cx.theme().muted_foreground)
-                        .child(format!("and {more_links} more links")),
+                        .child(tr_with(
+                            "sharing-picker-more-links",
+                            &[("count", more_links.into())],
+                        )),
                 )
             })
             .children(text.map(|text| {
@@ -369,8 +380,13 @@ impl SharePicker {
             .project()
             .and_then(|id| state.app().read(cx).projects().get(id))
             .map_or_else(
-                || "No Project".to_owned(),
-                |project| format!("In {}", project.name),
+                || tr("sharing-picker-no-project").to_owned(),
+                |project| {
+                    tr_with(
+                        "sharing-picker-in-project",
+                        &[("project", project.name.as_str().into())],
+                    )
+                },
             );
         h_flex()
             .flex_1()
@@ -382,7 +398,7 @@ impl SharePicker {
                 div()
                     .flex_1()
                     .font_weight(FontWeight::MEDIUM)
-                    .child("New Task"),
+                    .child(tr("sharing-picker-new-task")),
             )
             .child(
                 h_flex()
@@ -486,7 +502,7 @@ impl Render for SharePicker {
                         div()
                             .flex_1()
                             .font_weight(FontWeight::SEMIBOLD)
-                            .child("Send to Concierge"),
+                            .child(tr("sharing-picker-title")),
                     )
                     .child(
                         div()
@@ -518,7 +534,7 @@ impl Render for SharePicker {
                     .text_small()
                     .text_color(cx.theme().muted_foreground)
                     .child(HINT)
-                    .child("Nothing is sent until you press Send."),
+                    .child(tr("sharing-picker-nothing-sent")),
             )
     }
 }

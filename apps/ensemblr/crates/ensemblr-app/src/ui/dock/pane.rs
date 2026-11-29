@@ -74,16 +74,16 @@ pub(super) fn pane(
     };
     let column = match shown {
         Shown::Setup if facts.scripts.setup.is_none() => {
-            column.child(empty(&ctx, body, words::NO_SETUP_SCRIPT, cx))
+            column.child(empty(&ctx, body, words::NO_SETUP_SCRIPT.get(), cx))
         }
         Shown::Setup => column
             .child(setup_header(&ctx, facts, info, cx))
             .child(match info {
                 Some(_) => output(body),
-                None => sentence(body, words::SETUP_NOT_RUN_BODY, cx),
+                None => sentence(body, words::SETUP_NOT_RUN_BODY.get(), cx),
             }),
         Shown::Run => match dock::run_actions(facts) {
-            RunActions::SetUp => column.child(empty(&ctx, body, words::NO_RUN_SCRIPTS, cx)),
+            RunActions::SetUp => column.child(empty(&ctx, body, words::NO_RUN_SCRIPTS.get(), cx)),
             actions => {
                 column
                     .child(run_header(&ctx, facts, info, cx))
@@ -231,15 +231,21 @@ fn command(text: &str, cx: &App) -> Div {
 
 /// The setup header: its state and command, Run setup script or Stop.
 fn setup_header(ctx: &Pane<'_>, facts: &DockFacts, info: Option<&TerminalInfo>, cx: &App) -> Div {
-    let said = info.map_or_else(|| words::SETUP_NOT_RUN.to_owned(), words::state);
+    let said = info.map_or_else(|| String::from(words::SETUP_NOT_RUN), words::state);
     let action = match (dock::setup_action(facts), info) {
         (SetupAction::Stop, Some(info)) => ctx
-            .stops("setup-stop", words::STOP, IconName::Square, info, false)
+            .stops(
+                "setup-stop",
+                words::STOP.get(),
+                IconName::Square,
+                info,
+                false,
+            )
             .into_any_element(),
         _ => ctx
             .starts(
                 "setup-run",
-                words::RUN_SETUP,
+                words::RUN_SETUP.get(),
                 IconName::Play,
                 StartTerminal::Setup,
             )
@@ -348,7 +354,7 @@ fn ended(ctx: &Pane<'_>, info: &TerminalInfo, cx: &App) -> Div {
     let (layout, workspace) = (ctx.layout.clone(), ctx.workspace);
     let restart = control(
         "shell-restart",
-        words::RESTART,
+        words::RESTART.get(),
         IconName::RotateCw,
         move |_, window, cx| {
             let handle = window.window_handle();
@@ -368,7 +374,13 @@ fn ended(ctx: &Pane<'_>, info: &TerminalInfo, cx: &App) -> Div {
         .child(state(Some(info), words::state(info), cx))
         .child(div().flex_1())
         .child(restart)
-        .child(ctx.stops("shell-close", words::CLOSE, IconName::Close, info, true))
+        .child(ctx.stops(
+            "shell-close",
+            words::CLOSE.get(),
+            IconName::Close,
+            info,
+            true,
+        ))
 }
 
 /// A colour for text that failed (the design language, §2.3).

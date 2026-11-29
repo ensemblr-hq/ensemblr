@@ -147,17 +147,17 @@ impl SignInView {
 
     fn what_name(what: &What) -> String {
         match what {
-            What::Gh => words::GITHUB.to_owned(),
-            What::Linear => words::LINEAR.to_owned(),
+            What::Gh => words::GITHUB.to_string(),
+            What::Linear => words::LINEAR.to_string(),
             What::Infisical { label, .. } => words::infisical(label),
         }
     }
 
     fn note_of(what: &What) -> &'static str {
         match what {
-            What::Gh => words::GITHUB_NOTE,
-            What::Linear => words::LINEAR_NOTE,
-            What::Infisical { .. } => words::INFISICAL_NOTE,
+            What::Gh => words::GITHUB_NOTE.get(),
+            What::Linear => words::LINEAR_NOTE.get(),
+            What::Infisical { .. } => words::INFISICAL_NOTE.get(),
         }
     }
 
@@ -223,7 +223,7 @@ impl SignInView {
                         });
                     }
                     Some(Err(error)) => this.route.error = Some(error.to_string()),
-                    None => this.route.error = Some(words::NO_SIGN_INS.to_owned()),
+                    None => this.route.error = Some(words::NO_SIGN_INS.to_string()),
                 }
                 cx.notify();
             });
@@ -297,14 +297,14 @@ impl Render for SignInView {
             .child(
                 v_flex()
                     .gap_2()
-                    .child(heading(words::WHAT))
+                    .child(heading(words::WHAT.get()))
                     .child(what_rows),
             )
             .children(chosen_note.map(|text| note(text, cx)))
             .child(
                 v_flex()
                     .gap_2()
-                    .child(heading(words::COPY_TO))
+                    .child(heading(words::COPY_TO.get()))
                     .child(targets::list(
                         "copy-sign-in-to",
                         &self.route,

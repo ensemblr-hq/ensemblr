@@ -17,6 +17,7 @@
 mod calls;
 mod ends;
 mod files;
+mod notice;
 mod pending;
 
 use std::collections::{HashMap, HashSet};
@@ -30,9 +31,10 @@ use concierge_client::{
 };
 use concierge_core::{Harness, OutputChange};
 
-use crate::model::grants::grants_changed_notice;
-use crate::model::harness::default_name;
 use crate::model::permission::PermissionLine;
+
+use self::notice::Change;
+pub(crate) use self::notice::NoticeText;
 
 /// One row of the Task view.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -69,8 +71,8 @@ pub(crate) enum Item {
     },
     /// Something that happened to the Task itself, in a sentence.
     Notice {
-        /// The sentence.
-        text: String,
+        /// The sentence, or the fact it states.
+        text: NoticeText,
         /// Where the user can deal with it, such as Settings' Network
         /// section for MCP servers that couldn't reach their hosts.
         remedy: Option<NoticeRemedy>,
@@ -483,7 +485,7 @@ impl Timeline {
             TurnOutcome::Completed => {}
             TurnOutcome::Interrupted => {
                 self.ends.insert(turn, TurnEnd::Interrupted);
-                self.notice("Stopped.".to_owned(), at);
+                self.push_notice(NoticeText::Stopped, None, at);
             }
             TurnOutcome::Failed { message } => {
                 // The daemon records the notice just before; one
@@ -491,7 +493,7 @@ impl Timeline {
                 let text = turn_failed_notice(&message);
                 let recorded = matches!(
                     self.items.last(),
-                    Some(Item::Notice { text: said, .. }) if *said == text
+                    Some(Item::Notice { text: NoticeText::Said(said), .. }) if *said == text
                 );
                 let notice = Some(self.items.len() - usize::from(recorded));
                 if !recorded {
@@ -597,7 +599,9 @@ impl Timeline {
             EntryKind::CommandOutput { command, text } => {
                 self.push(Item::CommandOutput { command, text }, at);
             }
-            EntryKind::Notice { text, remedy } => self.push(Item::Notice { text, remedy }, at),
+            EntryKind::Notice { text, remedy } => {
+                self.push_notice(NoticeText::Said(text), remedy, at);
+            }
             EntryKind::Questions {
                 call,
                 questions,
@@ -627,8 +631,8 @@ impl Timeline {
         {
             let line = PermissionLine::new(why, trigger.as_deref(), deleter.as_deref(), resolution);
             self.push(Item::Permission(line), at);
-        } else if let Some(text) = notice_text(kind, self.harness) {
-            self.notice(text, at);
+        } else if let Some(change) = Change::of(kind, self.harness) {
+            self.push_notice(NoticeText::Changed(change), None, at);
         }
     }
 
@@ -725,7 +729,12 @@ impl Timeline {
 
     /// Says `text` in the history, as of `at`.
     fn notice(&mut self, text: String, at: u64) {
-        self.push(Item::Notice { text, remedy: None }, at);
+        self.push_notice(NoticeText::Said(text), None, at);
+    }
+
+    /// Adds a notice saying `text`, as of `at`, with the link `remedy`.
+    fn push_notice(&mut self, text: NoticeText, remedy: Option<NoticeRemedy>, at: u64) {
+        self.push(Item::Notice { text, remedy }, at);
     }
 
     fn push(&mut self, item: Item, at: u64) {
@@ -746,60 +755,6 @@ impl Timeline {
     fn last_stamp(&self) -> u64 {
         self.stamps.last().copied().unwrap_or_default()
     }
-}
-
-/// The line the history shows for a change to the Task, such as its model
-/// or Access level; `None` for an entry that isn't one, or shows nothing.
-fn notice_text(kind: EntryKind, harness: Harness) -> Option<String> {
-    let text = match kind {
-        EntryKind::ApprovalModeChanged { approval_mode } => {
-            format!("Approval mode changed to {approval_mode}.")
-        }
-        EntryKind::ModelChanged { model } => {
-            let model = model.unwrap_or_else(|| default_name(harness));
-            format!("Model changed to {model}.")
-        }
-        EntryKind::ThinkingLevelChanged { level } => {
-            let level = level.map_or_else(|| default_name(harness), |level| level.to_string());
-            format!("Thinking level changed to {level}.")
-        }
-        EntryKind::AccessChanged { access, .. } => format!("Access level changed to {access}."),
-        EntryKind::GrantsChanged {
-            switched_on,
-            switched_off,
-        } => grants_changed_notice(&switched_on, &switched_off),
-        EntryKind::FolderAttached {
-            path,
-            read_only: false,
-        } => format!("Attached the Folder {}.", path.display()),
-        EntryKind::FolderAttached {
-            path,
-            read_only: true,
-        } => format!("Attached the Folder {}, read only.", path.display()),
-        EntryKind::FolderModeChanged { path, read_only } => format!(
-            "Made the Folder {} {}.",
-            path.display(),
-            if read_only {
-                "read only"
-            } else {
-                "read and write"
-            }
-        ),
-        EntryKind::FolderDetached { path } => format!("Detached the Folder {}.", path.display()),
-        EntryKind::Archived => "Archived.".to_owned(),
-        EntryKind::Unarchived => "Brought back from the archive.".to_owned(),
-        EntryKind::Created
-        | EntryKind::Renamed { .. }
-        | EntryKind::Message { .. }
-        | EntryKind::ToolCall { .. }
-        | EntryKind::ToolResult { .. }
-        | EntryKind::Output { .. }
-        | EntryKind::CommandOutput { .. }
-        | EntryKind::Notice { .. }
-        | EntryKind::PermissionAsked { .. }
-        | EntryKind::Questions { .. } => return None,
-    };
-    Some(text)
 }
 
 /// The Machine that runs a turn in a Task with `status`, when it isn't this

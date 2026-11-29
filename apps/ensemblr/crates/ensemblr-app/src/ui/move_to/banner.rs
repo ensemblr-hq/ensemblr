@@ -21,7 +21,7 @@ use crate::strings::moving as words;
 
 /// The piece after an archived Workspace's branch in History when a Move
 /// left it: "Move waiting" with Retry (its tip says for whom), else "Moved
-/// to Studio".
+/// to Studio", whole in its tip when the row cuts it short.
 pub(crate) fn history_line(
     app: &Entity<AppState>,
     workspace: WorkspaceId,
@@ -78,8 +78,12 @@ pub(crate) fn history_line(
             .child(Icon::new(IconName::ArrowRight).small().flex_none())
             .child(
                 div()
+                    .id(ElementId::from(SharedString::from(format!(
+                        "moved-to-{workspace}"
+                    ))))
                     .min_w_0()
                     .truncate()
+                    .tip(words::moved_to(&moved.machine))
                     .child(words::moved_to(&moved.machine)),
             ),
     )

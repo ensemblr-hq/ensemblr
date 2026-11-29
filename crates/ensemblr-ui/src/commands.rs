@@ -32,6 +32,8 @@ use gpui_component::{ActiveTheme as _, h_flex, v_flex};
 use crate::parts::{DENSE_CONTROL, sunken};
 use crate::tooltip::{Tip, Tipped as _};
 use crate::type_ramp::TypeRamp as _;
+use crate::words::msg;
+use ensemblr_lang::Msg;
 /// The tallest an [`output_box`] grows before it scrolls.
 pub const OUTPUT_HEIGHT: f32 = 180.;
 /// A command to run in a terminal: a command box, on a line of its own.
@@ -64,10 +66,10 @@ enum Chip {
 fn chip(id: ElementId, value: SharedString, kind: Chip, cx: &App) -> gpui::AnyElement {
     let text = mono(&value, cx);
     let (text, tip) = match kind {
-        Chip::Command => (text.py_1().text_small(), "Copy command"),
+        Chip::Command => (text.py_1().text_small(), msg("ui-commands-copy-command")),
         Chip::Code => (
             text.text_heading().font_weight(FontWeight::SEMIBOLD),
-            "Copy code",
+            msg("ui-commands-copy-code"),
         ),
     };
     boxed(id, value, text, tip, cx)
@@ -87,12 +89,12 @@ fn boxed(
     id: ElementId,
     value: SharedString,
     text: gpui::Div,
-    tip: &'static str,
+    tip: Msg,
     cx: &App,
 ) -> gpui::AnyElement {
     let copy = Clipboard::new(id.clone())
         .value(value)
-        .accessibility_label(tip);
+        .accessibility_label(tip.get());
     let chip = h_flex()
         .flex_none()
         .max_w_full()

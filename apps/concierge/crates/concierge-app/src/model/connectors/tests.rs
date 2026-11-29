@@ -94,7 +94,7 @@ fn a_codex_app_that_needs_signing_in_says_to_sign_in_to_codex() {
     let status = ConnectorRow::of(&signed_out).status;
 
     assert_eq!(status.word, "Needs sign-in");
-    assert_eq!(status.reason.as_deref(), Some(CODEX_SIGN_IN));
+    assert_eq!(status.reason.as_deref(), Some(CODEX_SIGN_IN.get()));
 }
 
 #[test]
@@ -137,7 +137,7 @@ fn a_row_says_how_the_connector_did_the_last_time_claude_loaded_it() {
     assert_eq!(row.status.tone, Tone::Warning);
     assert_eq!(
         row.status.reason.as_deref(),
-        Some(COULDNT_CONNECT),
+        Some(COULDNT_CONNECT.get()),
         "the row leads with what happens next; the raw error is its tooltip"
     );
     // It never connected, so it offered no tools to count.
@@ -416,7 +416,7 @@ fn the_ensemblr_connector_is_named_ensemblr_bridge_and_warns_unless_off() {
     assert_eq!(ConnectorRow::of(&ensemblr).title, "Ensemblr Bridge");
     assert_eq!(
         warning(&ensemblr, ConnectorSetting::AskFirst),
-        Some(ENSEMBLR_WARNING)
+        Some(ENSEMBLR_WARNING.get())
     );
     assert_eq!(warning(&ensemblr, ConnectorSetting::Off), None);
     let program = info(
@@ -426,7 +426,7 @@ fn the_ensemblr_connector_is_named_ensemblr_bridge_and_warns_unless_off() {
     );
     assert_eq!(
         warning(&program, ConnectorSetting::Allowed),
-        Some(PROGRAM_WARNING)
+        Some(PROGRAM_WARNING.get())
     );
 }
 

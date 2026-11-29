@@ -3,219 +3,239 @@
 use ensemblr_core::review::merge::{
     BaseSyncPlan, Blocker, IssueCloseOut, LocalBaseSync, MergeMethod, MergeOutcome,
 };
+use ensemblr_lang::Msg;
+
+use crate::strings::{msg, tr, tr_with};
 
 /// The merge dialog's title.
 pub(crate) fn merge_title(number: u64) -> String {
-    format!("Merge pull request #{number}")
+    tr_with("review-dialogs-merge-title", &[("number", number.into())])
 }
 
 /// A merge method.
-pub(crate) const fn method(method: MergeMethod) -> &'static str {
+pub(crate) fn method(method: MergeMethod) -> &'static str {
     match method {
-        MergeMethod::Squash => "Squash",
-        MergeMethod::Merge => "Merge commit",
-        MergeMethod::Rebase => "Rebase",
+        MergeMethod::Squash => tr("review-dialogs-method-squash"),
+        MergeMethod::Merge => tr("review-dialogs-method-merge"),
+        MergeMethod::Rebase => tr("review-dialogs-method-rebase"),
     }
 }
 
 /// The summary's labels.
-pub(crate) const CHECKS: &str = "Checks";
+pub(crate) const CHECKS: Msg = msg("review-dialogs-checks");
 /// Unresolved comments.
-pub(crate) const COMMENTS: &str = "Comments";
+pub(crate) const COMMENTS: Msg = msg("review-dialogs-comments");
 /// Open todos.
-pub(crate) const TODOS: &str = "Todos";
+pub(crate) const TODOS: Msg = msg("review-dialogs-todos");
 /// What follows.
-pub(crate) const AFTER: &str = "After merging";
+pub(crate) const AFTER: Msg = msg("review-dialogs-after");
 /// The branches.
-pub(crate) const BRANCH: &str = "Branch";
+pub(crate) const BRANCH: Msg = msg("review-dialogs-branch");
 /// Deleting a comment.
-pub(crate) const DELETE_COMMENT_TITLE: &str = "Delete this comment?";
+pub(crate) const DELETE_COMMENT_TITLE: Msg = msg("review-dialogs-delete-comment-title");
 /// What goes with it.
-pub(crate) const DELETE_COMMENT_BODY: &str = "Its replies go with it. This can't be undone.";
+pub(crate) const DELETE_COMMENT_BODY: Msg = msg("review-dialogs-delete-comment-body");
 /// How.
-pub(crate) const METHOD: &str = "Method";
+pub(crate) const METHOD: Msg = msg("review-dialogs-method");
 
 /// How many unresolved comments.
 pub(crate) fn comments(count: u32) -> String {
     match count {
-        0 => "None unresolved".to_owned(),
-        1 => "1 unresolved".to_owned(),
-        count => format!("{count} unresolved"),
+        0 => tr("review-dialogs-comments-none").to_owned(),
+        count => tr_with("review-dialogs-comments-count", &[("count", count.into())]),
     }
 }
 
 /// How many open todos.
 pub(crate) fn todos(count: u32) -> String {
     match count {
-        0 => "All done".to_owned(),
-        1 => "1 open".to_owned(),
-        count => format!("{count} open"),
+        0 => tr("review-dialogs-todos-none").to_owned(),
+        count => tr_with("review-dialogs-todos-count", &[("count", count.into())]),
     }
 }
 
 /// What stands in the way.
 pub(crate) fn blocker(blocker: &Blocker) -> String {
     match blocker {
-        Blocker::Draft => "It's a draft. Mark it ready first.".to_owned(),
-        Blocker::ChecksFailing { names } => format!("Failing: {}.", names.join(", ")),
-        Blocker::ChecksPending { count: 1 } => "1 check is still running.".to_owned(),
-        Blocker::ChecksPending { count } => format!("{count} checks are still running."),
-        Blocker::Conflicts => "It conflicts with its base; GitHub won't merge it.".to_owned(),
-        Blocker::NotOpen => "It isn't open.".to_owned(),
+        Blocker::Draft => tr("review-dialogs-blocker-draft").to_owned(),
+        Blocker::ChecksFailing { names } => tr_with(
+            "review-dialogs-blocker-checks-failing",
+            &[("names", names.join(", ").into())],
+        ),
+        Blocker::ChecksPending { count } => tr_with(
+            "review-dialogs-blocker-checks-pending",
+            &[("count", (*count).into())],
+        ),
+        Blocker::Conflicts => tr("review-dialogs-blocker-conflicts").to_owned(),
+        Blocker::NotOpen => tr("review-dialogs-blocker-not-open").to_owned(),
     }
 }
 
 /// The card's step.
-pub(crate) const CARD_DONE: &str = "The card moves to Done.";
+pub(crate) const CARD_DONE: Msg = msg("review-dialogs-card-done");
 
 /// The issue's step.
 pub(crate) fn closes(url: &str) -> String {
-    format!("Closes {url}.")
+    tr_with("review-dialogs-closes", &[("url", url.into())])
 }
 
 /// The base's step.
 pub(crate) fn base_sync(plan: BaseSyncPlan, base: &str) -> String {
     match plan {
-        BaseSyncPlan::FastForward => format!("Local {base} will be fast-forwarded."),
-        BaseSyncPlan::UpToDate => format!("Local {base} is up to date already."),
-        BaseSyncPlan::Diverged => format!("Local {base} has commits of its own; it's left alone."),
-        BaseSyncPlan::CheckedOutElsewhere => {
-            format!("Local {base} is checked out in another worktree; it's left alone.")
+        BaseSyncPlan::FastForward => {
+            tr_with("review-dialogs-base-fast-forward", &[("base", base.into())])
         }
-        BaseSyncPlan::Disabled => format!("Local {base} is left as it is (Settings)."),
-        BaseSyncPlan::NoUpstream => format!("Local {base} has no upstream to follow."),
-        BaseSyncPlan::Unknown => format!("Whether local {base} can follow shows after the merge."),
+        BaseSyncPlan::UpToDate => {
+            tr_with("review-dialogs-base-up-to-date", &[("base", base.into())])
+        }
+        BaseSyncPlan::Diverged => tr_with("review-dialogs-base-diverged", &[("base", base.into())]),
+        BaseSyncPlan::CheckedOutElsewhere => tr_with(
+            "review-dialogs-base-checked-out-elsewhere",
+            &[("base", base.into())],
+        ),
+        BaseSyncPlan::Disabled => tr_with("review-dialogs-base-disabled", &[("base", base.into())]),
+        BaseSyncPlan::NoUpstream => {
+            tr_with("review-dialogs-base-no-upstream", &[("base", base.into())])
+        }
+        BaseSyncPlan::Unknown => tr_with("review-dialogs-base-unknown", &[("base", base.into())]),
     }
 }
 
 /// The Workspace's step.
-pub(crate) const fn archive(archive: bool) -> &'static str {
+pub(crate) fn archive(archive: bool) -> &'static str {
     if archive {
-        "The Workspace is archived."
+        tr("review-dialogs-archive-yes")
     } else {
-        "The Workspace stays open."
+        tr("review-dialogs-archive-no")
     }
 }
 
 /// The override, with its warning.
-pub(crate) const OVERRIDE: &str = "Merge anyway; GitHub may still refuse";
+pub(crate) const OVERRIDE: Msg = msg("review-dialogs-override");
 /// The buttons.
-pub(crate) const CANCEL: &str = "Cancel";
+pub(crate) const CANCEL: Msg = msg("review-dialogs-cancel");
 /// Merge.
-pub(crate) const MERGE: &str = "Merge";
+pub(crate) const MERGE: Msg = msg("review-dialogs-merge");
 /// While it merges.
-pub(crate) const MERGING: &str = "Merging…";
+pub(crate) const MERGING: Msg = msg("review-dialogs-merging");
 
 /// The discard confirm while the discard runs.
-pub(crate) const DISCARDING: &str = "Discarding…";
+pub(crate) const DISCARDING: Msg = msg("review-dialogs-discarding");
 /// The summary is on its way.
-pub(crate) const PREPARING: &str = "Asking GitHub what a merge would do…";
+pub(crate) const PREPARING: Msg = msg("review-dialogs-preparing");
 
 /// What a merge did, in its toast.
 pub(crate) fn merged(outcome: &MergeOutcome) -> String {
     match outcome {
-        MergeOutcome::Queued { number } => {
-            format!(
-                "Pull request #{number} joined the merge queue. The rest follows once it merges."
-            )
-        }
+        MergeOutcome::Queued { number } => tr_with(
+            "review-dialogs-merged-queued",
+            &[("number", (*number).into())],
+        ),
         MergeOutcome::Merged {
             number,
             issue,
             base,
             archived,
         } => {
-            let mut said = vec![format!("Merged #{number}.")];
+            let mut said = vec![tr_with(
+                "review-dialogs-merged",
+                &[("number", (*number).into())],
+            )];
             said.extend(issue_said(*issue).map(str::to_owned));
             said.extend(base_said(base));
             if *archived {
-                said.push("The Workspace is archived.".to_owned());
+                said.push(tr("review-dialogs-archive-yes").to_owned());
             }
-            said.join(" ")
+            let parts: Vec<&str> = said.iter().map(String::as_str).collect();
+            ensemblr_lang::join_sentences(&parts)
         }
     }
 }
 
 /// What became of the linked issue, when there was one.
-const fn issue_said(issue: IssueCloseOut) -> Option<&'static str> {
+fn issue_said(issue: IssueCloseOut) -> Option<&'static str> {
     match issue {
         IssueCloseOut::NoLinkedIssue => None,
-        IssueCloseOut::Closed => Some("Its issue is closed."),
-        IssueCloseOut::AlreadyDone => Some("Its issue was done already."),
-        IssueCloseOut::Deferred => Some("Its Linear issue closes once Linear is connected."),
-        IssueCloseOut::Failed => Some("Its issue couldn't be closed; Ensemblr's log says why."),
+        IssueCloseOut::Closed => Some(tr("review-dialogs-issue-closed")),
+        IssueCloseOut::AlreadyDone => Some(tr("review-dialogs-issue-already-done")),
+        IssueCloseOut::Deferred => Some(tr("review-dialogs-issue-deferred")),
+        IssueCloseOut::Failed => Some(tr("review-dialogs-issue-failed")),
     }
 }
 
 /// What became of the local base.
 fn base_said(base: &LocalBaseSync) -> Option<String> {
     let said = match base {
-        LocalBaseSync::FastForwarded => "The local base is fast-forwarded.",
+        LocalBaseSync::FastForwarded => tr("review-dialogs-local-base-fast-forwarded"),
         LocalBaseSync::UpToDate | LocalBaseSync::Disabled => return None,
-        LocalBaseSync::Diverged => "The local base has commits of its own, so it was left alone.",
-        LocalBaseSync::Blocked { .. } => {
-            "The local base couldn't fast-forward: its checkout has changes."
-        }
-        LocalBaseSync::CheckedOutElsewhere => {
-            "The local base is checked out elsewhere, so it was left alone."
-        }
-        LocalBaseSync::Unavailable => {
-            "The local base couldn't be updated; Ensemblr's log says why."
-        }
-        LocalBaseSync::NoUpstream => "The local base has no upstream to follow.",
+        LocalBaseSync::Diverged => tr("review-dialogs-local-base-diverged"),
+        LocalBaseSync::Blocked { .. } => tr("review-dialogs-local-base-blocked"),
+        LocalBaseSync::CheckedOutElsewhere => tr("review-dialogs-local-base-elsewhere"),
+        LocalBaseSync::Unavailable => tr("review-dialogs-local-base-unavailable"),
+        LocalBaseSync::NoUpstream => tr("review-dialogs-local-base-no-upstream"),
     };
     Some(said.to_owned())
 }
 
 /// The discard dialog's title once it couldn't ask: the daemon is gone.
-pub(crate) const DISCARD_FAILED: &str = "Couldn't discard changes";
+pub(crate) const DISCARD_FAILED: Msg = msg("review-dialogs-discard-failed");
 
 /// The merge dialog's title once its summary couldn't be made.
-pub(crate) const MERGE_FAILED: &str = "Couldn't prepare the merge";
+pub(crate) const MERGE_FAILED: Msg = msg("review-dialogs-merge-failed");
 /// The same, leading the reason under Merge… in Checks.
-pub(crate) const MERGE_FAILED_LINE: &str = "Couldn't prepare the merge.";
+pub(crate) const MERGE_FAILED_LINE: Msg = msg("review-dialogs-merge-failed-line");
 
 /// The discard dialog's title, for one file or every uncommitted change.
 pub(crate) fn discard_title(file: Option<&str>) -> String {
     file.map_or_else(
-        || "Discard all uncommitted changes?".to_owned(),
-        |file| format!("Discard changes to {file}?"),
+        || tr("review-dialogs-discard-title-all").to_owned(),
+        |file| {
+            tr_with(
+                "review-dialogs-discard-title-file",
+                &[("file", file.into())],
+            )
+        },
     )
 }
 
 /// What a discard would do.
 pub(crate) fn discard_body(tracked: u32, untracked: u32) -> String {
-    let files = super::said::files;
-    let what = match (tracked, untracked) {
-        (0, 0) => return "There's nothing to discard.".to_owned(),
-        (tracked, 0) => format!("Reverts {} to the last commit.", files(tracked)),
-        (0, untracked) => format!("Deletes {}, which git doesn't track.", files(untracked)),
-        (tracked, untracked) => format!(
-            "Reverts {} to the last commit and deletes {}, which git doesn't track.",
-            files(tracked),
-            files(untracked)
+    match (tracked, untracked) {
+        (0, 0) => tr("review-dialogs-discard-body-nothing").to_owned(),
+        (tracked, 0) => tr_with(
+            "review-dialogs-discard-body-tracked",
+            &[("count", tracked.into())],
         ),
-    };
-    format!("{what} This can't be undone.")
+        (0, untracked) => tr_with(
+            "review-dialogs-discard-body-untracked",
+            &[("count", untracked.into())],
+        ),
+        (tracked, untracked) => tr_with(
+            "review-dialogs-discard-body-both",
+            &[("tracked", tracked.into()), ("untracked", untracked.into())],
+        ),
+    }
 }
 
 /// The agents that work in the Workspace meanwhile.
 pub(crate) fn running(sessions: u32) -> Option<String> {
     match sessions {
         0 => None,
-        1 => Some("An agent is working in this Workspace and may write again.".to_owned()),
-        sessions => Some(format!(
-            "{sessions} agents are working in this Workspace and may write again."
+        sessions => Some(tr_with(
+            "review-dialogs-running",
+            &[("count", sessions.into())],
         )),
     }
 }
 
 /// The files changed between the preview and the confirm.
-pub(crate) const STALE: &str =
-    "The files changed since this opened. Here is what a discard does now.";
+pub(crate) const STALE: Msg = msg("review-dialogs-stale");
 /// The confirm button.
 pub(crate) fn discard(tracked: u32, untracked: u32) -> String {
-    format!("Discard {}", super::said::files(tracked + untracked))
+    tr_with(
+        "review-dialogs-discard-button",
+        &[("count", (tracked + untracked).into())],
+    )
 }
 
 #[cfg(test)]

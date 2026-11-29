@@ -3,6 +3,7 @@
 use std::path::PathBuf;
 use std::time::Duration;
 
+use ensemblr_lang::Msg;
 use gpui::SharedString;
 
 use super::{DiffLine, Picture};
@@ -16,6 +17,12 @@ pub struct ToolCall {
     /// "Running a command"). Under [`super::super::ToolLine::Plain`] they
     /// make one sentence with the target.
     pub verb: SharedString,
+    /// The words that follow the target, when the language puts some after
+    /// it. `Some` means the line is one message cut around its target
+    /// (`ensemblr_lang::split_at_target`): `verb` then holds its own
+    /// spacing and the line is `verb`, the target, `verb_after`. `None`
+    /// means `verb` and the target, a space apart.
+    pub verb_after: Option<SharedString>,
     /// What it acted on, when the line names it.
     pub target: Option<SharedString>,
     /// The tooltip over the target: a path in full.
@@ -55,6 +62,7 @@ impl ToolCall {
         Self {
             kind,
             verb: verb.into(),
+            verb_after: None,
             target: None,
             target_full: None,
             state: CallState::Running,
@@ -250,6 +258,42 @@ pub enum ImageShown {
     /// It can't show: a placeholder names it and says why.
     Unshown {
         /// Why, in plain words.
-        reason: SharedString,
+        reason: Why,
     },
+}
+
+/// Why a picture isn't shown: the app's own words, which follow the
+/// language on screen, or the reason a daemon sent, which is text of one
+/// instant.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Why {
+    /// A message of the app's catalogue, read each time it is drawn.
+    Said(Msg),
+    /// Words that arrived as text.
+    Told(SharedString),
+}
+
+impl Why {
+    /// The words to draw, in the language on screen.
+    #[must_use]
+    pub fn text(&self) -> SharedString {
+        match self {
+            Self::Said(msg) => msg.get().into(),
+            Self::Told(text) => text.clone(),
+        }
+    }
+}
+
+impl From<Msg> for Why {
+    /// A message of the catalogue.
+    fn from(msg: Msg) -> Self {
+        Self::Said(msg)
+    }
+}
+
+impl From<SharedString> for Why {
+    /// Words that arrived as text.
+    fn from(text: SharedString) -> Self {
+        Self::Told(text)
+    }
 }

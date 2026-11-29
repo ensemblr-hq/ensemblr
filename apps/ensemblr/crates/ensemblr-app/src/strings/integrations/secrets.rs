@@ -1,26 +1,30 @@
 //! The keyring's, Machine Identities' and Secret rows' words.
 
+use crate::strings::{msg, tr, tr_with};
 use ensemblr_client::integrations::{
     InfisicalNarrowed, InfisicalProblem, IntegrationsFailure, IntegrationsNotice,
 };
+use ensemblr_lang::Msg;
 
 /// The Secrets pane's line while the computer that holds its Project isn't
 /// connected, so nothing it asks can be read or saved.
-pub(crate) const NOT_CONNECTED: &str =
-    "The computer that holds this Project isn't connected, so its secrets can't be read or saved.";
+pub(crate) const NOT_CONNECTED: Msg = msg("integrations-secrets-not-connected");
 
 /// Why one Machine Identity's projects are missing from a merged picker.
 pub(crate) fn narrowed(narrowed: &InfisicalNarrowed) -> String {
-    let reason = match narrowed.problem {
-        InfisicalProblem::AuthFailed => "its client credentials were refused",
-        InfisicalProblem::Unreachable => "its instance could not be reached",
-        InfisicalProblem::KeyringUnavailable => "the keyring could not give its client secret",
-        InfisicalProblem::SecretMissing => "its client secret is missing from the keyring",
-    };
-    format!(
-        "Couldn't list Infisical projects for {}: {reason}.",
-        narrowed.label
-    )
+    let args = [("label", narrowed.label.as_str().into())];
+    match narrowed.problem {
+        InfisicalProblem::AuthFailed => tr_with("integrations-secrets-narrowed-auth-failed", &args),
+        InfisicalProblem::Unreachable => {
+            tr_with("integrations-secrets-narrowed-unreachable", &args)
+        }
+        InfisicalProblem::KeyringUnavailable => {
+            tr_with("integrations-secrets-narrowed-keyring-unavailable", &args)
+        }
+        InfisicalProblem::SecretMissing => {
+            tr_with("integrations-secrets-narrowed-secret-missing", &args)
+        }
+    }
 }
 
 /// What `failure` says.
@@ -28,27 +32,25 @@ pub(super) fn failure(failure: &IntegrationsFailure) -> String {
     use IntegrationsFailure as F;
     match failure {
         F::KeyringUnavailable { .. } => {
-            "No keyring is available. Choose the encrypted file store before saving a secret."
-                .to_owned()
+            tr("integrations-secrets-failure-keyring-unavailable").to_owned()
         }
         F::InfisicalInsecureUrl => {
-            "Use HTTPS for Infisical, except for an instance on this computer.".to_owned()
+            tr("integrations-secrets-failure-infisical-insecure-url").to_owned()
         }
-        F::InfisicalAuthFailed => "Infisical refused that client ID and client secret.".to_owned(),
-        F::InfisicalUnreachable => "Infisical could not be reached.".to_owned(),
+        F::InfisicalAuthFailed => {
+            tr("integrations-secrets-failure-infisical-auth-failed").to_owned()
+        }
+        F::InfisicalUnreachable => {
+            tr("integrations-secrets-failure-infisical-unreachable").to_owned()
+        }
         F::UnknownInfisicalAccount { .. } => {
-            "That Machine Identity is no longer on this computer.".to_owned()
+            tr("integrations-secrets-failure-unknown-infisical-account").to_owned()
         }
-        F::InfisicalNoAccount => {
-            "No Machine Identity reaches the linked Infisical instance.".to_owned()
-        }
+        F::InfisicalNoAccount => tr("integrations-secrets-failure-infisical-no-account").to_owned(),
         F::InfisicalAmbiguousAccount { .. } => {
-            "Choose which Machine Identity should resolve this Secrets link.".to_owned()
+            tr("integrations-secrets-failure-infisical-ambiguous-account").to_owned()
         }
-        F::InvalidEnvName { .. } => {
-            "Use an environment variable name such as API_KEY. ENSEMBLR_ names are reserved."
-                .to_owned()
-        }
+        F::InvalidEnvName { .. } => tr("integrations-secrets-failure-invalid-env-name").to_owned(),
         _ => failure.to_string(),
     }
 }
@@ -58,138 +60,146 @@ pub(super) fn notice(notice: &IntegrationsNotice) -> String {
     use IntegrationsNotice as N;
     match notice {
         N::InfisicalFallbackUsed { .. } => {
-            "Infisical did not answer, so this launch used the last values it returned.".to_owned()
+            tr("integrations-secrets-notice-infisical-fallback-used").to_owned()
         }
         N::InfisicalUnavailable => {
-            "Infisical did not answer. The process started without its variables.".to_owned()
+            tr("integrations-secrets-notice-infisical-unavailable").to_owned()
         }
         N::InfisicalNoAccountForLink => {
-            "This Secrets link has no matching Machine Identity on this computer.".to_owned()
+            tr("integrations-secrets-notice-infisical-no-account-for-link").to_owned()
         }
         N::WeakSecretStoreInUse => {
-            "Secrets are in an encrypted file whose key is beside it. This is weaker than the system keyring."
-                .to_owned()
+            tr("integrations-secrets-notice-weak-secret-store-in-use").to_owned()
         }
         _ => notice.to_string(),
     }
 }
 
 /// A Secrets notice's fix, where a Workspace shows it.
-pub(crate) const OPEN_SECRETS: &str = "Open Secrets settings";
+pub(crate) const OPEN_SECRETS: Msg = msg("integrations-secrets-open-secrets");
 /// The tooltip of a Workspace's Secrets notice's ×.
-pub(crate) const HIDE_NOTICE: &str = "Hide in this Workspace until Ensemblr restarts";
+pub(crate) const HIDE_NOTICE: Msg = msg("integrations-secrets-hide-notice");
 /// The Project's link that no Machine Identity here can read.
-pub(crate) const NO_IDENTITY: &str =
-    "No Machine Identity on this computer can read this link, so launches get none of its secrets.";
-pub(crate) const KEYRING: &str = "Secret storage";
-pub(crate) const KEYRING_LINE: &str = "Credentials and Secret rows stay on this computer.";
+pub(crate) const NO_IDENTITY: Msg = msg("integrations-secrets-no-identity");
+pub(crate) const KEYRING: Msg = msg("integrations-secrets-keyring");
+pub(crate) const KEYRING_LINE: Msg = msg("integrations-secrets-keyring-line");
 /// The store's row in its card: where they are kept now.
-pub(crate) const STORED_IN: &str = "Stored in";
-pub(crate) const SYSTEM_KEYRING: &str = "System keyring";
-pub(crate) const WEAK_FILE: &str = "Encrypted file (weaker)";
-pub(crate) const MEMORY: &str = "Memory only";
-pub(crate) const UNAVAILABLE: &str = "Unavailable";
-pub(crate) const ACCEPT_WEAK: &str = "Use encrypted file";
-pub(crate) const CONFIRM_WEAK: &str = "Use encrypted file";
-pub(crate) const WEAK_QUESTION: &str = "Keep secrets in an encrypted file?";
-pub(crate) const WEAK_WARNING: &str = "The file is encrypted, but its key is stored beside it. Anyone who can read both files can recover the secrets.";
-pub(crate) const IDENTITIES: &str = "Infisical machine identities";
-pub(crate) const IDENTITIES_LINE: &str = "Each identity is local to this computer and can read only the Infisical projects it was granted.";
-pub(crate) const ADD_IDENTITY: &str = "Add machine identity";
-pub(crate) const RECHECK: &str = "Check again";
-pub(crate) const REMOVE: &str = "Remove";
-pub(crate) const REMOVE_LINE: &str =
-    "Projects linked through it stop getting their secrets until you add it again.";
+pub(crate) const STORED_IN: Msg = msg("integrations-secrets-stored-in");
+pub(crate) const SYSTEM_KEYRING: Msg = msg("integrations-secrets-system-keyring");
+pub(crate) const WEAK_FILE: Msg = msg("integrations-secrets-weak-file");
+pub(crate) const MEMORY: Msg = msg("integrations-secrets-memory");
+pub(crate) const UNAVAILABLE: Msg = msg("integrations-secrets-unavailable");
+pub(crate) const ACCEPT_WEAK: Msg = msg("integrations-secrets-accept-weak");
+pub(crate) const CONFIRM_WEAK: Msg = msg("integrations-secrets-confirm-weak");
+pub(crate) const WEAK_QUESTION: Msg = msg("integrations-secrets-weak-question");
+pub(crate) const WEAK_WARNING: Msg = msg("integrations-secrets-weak-warning");
+pub(crate) const IDENTITIES: Msg = msg("integrations-secrets-identities");
+pub(crate) const IDENTITIES_LINE: Msg = msg("integrations-secrets-identities-line");
+pub(crate) const ADD_IDENTITY: Msg = msg("integrations-secrets-add-identity");
+pub(crate) const RECHECK: Msg = msg("integrations-secrets-recheck");
+pub(crate) const REMOVE: Msg = msg("integrations-secrets-remove");
+pub(crate) const REMOVE_LINE: Msg = msg("integrations-secrets-remove-line");
 
 /// The question before removing a Machine Identity.
 pub(crate) fn remove_question(label: &str) -> String {
-    format!("Remove {label}?")
+    tr_with(
+        "integrations-secrets-remove-question",
+        &[("label", label.into())],
+    )
 }
-pub(crate) const CONNECTED: &str = "Connected";
-pub(crate) const AUTH_FAILED: &str = "Client credentials refused";
-pub(crate) const UNREACHABLE: &str = "Instance unreachable";
-pub(crate) const KEYRING_UNAVAILABLE: &str =
-    "Keyring unavailable, so its client secret couldn't be read";
-pub(crate) const SECRET_MISSING: &str = "Client secret missing: add the Machine Identity again";
-pub(crate) const LABEL: &str = "Name";
-pub(crate) const SITE: &str = "Instance";
+pub(crate) const CONNECTED: Msg = msg("integrations-secrets-connected");
+pub(crate) const AUTH_FAILED: Msg = msg("integrations-secrets-auth-failed");
+pub(crate) const UNREACHABLE: Msg = msg("integrations-secrets-unreachable");
+pub(crate) const KEYRING_UNAVAILABLE: Msg = msg("integrations-secrets-keyring-unavailable");
+pub(crate) const SECRET_MISSING: Msg = msg("integrations-secrets-secret-missing");
+pub(crate) const LABEL: Msg = msg("integrations-secrets-label");
+pub(crate) const SITE: Msg = msg("integrations-secrets-site");
+
+/// The hint under the instance field: the two cloud addresses.
+pub(crate) fn site_hint() -> String {
+    tr_with(
+        "integrations-secrets-site-hint",
+        &[("us", US_CLOUD.into()), ("eu", EU_CLOUD.into())],
+    )
+}
 pub(crate) const US_CLOUD: &str = "https://app.infisical.com";
 pub(crate) const EU_CLOUD: &str = "https://eu.infisical.com";
-pub(crate) const CLIENT_ID: &str = "Client ID";
-pub(crate) const CLIENT_SECRET: &str = "Client secret";
+pub(crate) const CLIENT_ID: Msg = msg("integrations-secrets-client-id");
+pub(crate) const CLIENT_SECRET: Msg = msg("integrations-secrets-client-secret");
 /// The fields' placeholders: an example where a label would only repeat.
-pub(crate) const LABEL_PLACEHOLDER: &str = "Such as production";
-pub(crate) const CLIENT_ID_PLACEHOLDER: &str = "From the identity's Universal Auth";
-pub(crate) const ADD: &str = "Add";
-pub(crate) const CANCEL: &str = "Cancel";
-pub(crate) const REPO_LINK: &str = "Secrets link";
-pub(crate) const REPO_LINK_LINE: &str = "A link names an Infisical project, environment and path. Values are resolved only when a terminal or script starts.";
-pub(crate) const SECRET_ROWS: &str = "Secret rows";
-pub(crate) const SECRET_ROWS_LINE: &str =
-    "Values are write-only. Ensemblr shows names and replacement fields, never stored values.";
+pub(crate) const LABEL_PLACEHOLDER: Msg = msg("integrations-secrets-label-placeholder");
+pub(crate) const CLIENT_ID_PLACEHOLDER: Msg = msg("integrations-secrets-client-id-placeholder");
+pub(crate) const ADD: Msg = msg("integrations-secrets-add");
+pub(crate) const CANCEL: Msg = msg("integrations-secrets-cancel");
+pub(crate) const REPO_LINK: Msg = msg("integrations-secrets-repo-link");
+pub(crate) const REPO_LINK_LINE: Msg = msg("integrations-secrets-repo-link-line");
+pub(crate) const SECRET_ROWS: Msg = msg("integrations-secrets-secret-rows");
+pub(crate) const SECRET_ROWS_LINE: Msg = msg("integrations-secrets-secret-rows-line");
 pub(crate) const NAME: &str = "VARIABLE_NAME";
-pub(crate) const VALUE: &str = "New value";
-pub(crate) const DELETE: &str = "Delete";
-pub(crate) const DELETE_LINE: &str = "Its value goes from this computer and can't be brought back.";
+pub(crate) const VALUE: Msg = msg("integrations-secrets-value");
+pub(crate) const DELETE: Msg = msg("integrations-secrets-delete");
+pub(crate) const DELETE_LINE: Msg = msg("integrations-secrets-delete-line");
 
 /// The question before deleting a secret.
 pub(crate) fn delete_question(name: &str) -> String {
-    format!("Delete {name}?")
+    tr_with(
+        "integrations-secrets-delete-question",
+        &[("name", name.into())],
+    )
 }
-pub(crate) const NO_LINK: &str = "No Infisical link is set for this repository.";
-pub(crate) const LOADING: &str = "Reading secrets…";
-pub(crate) const APP_SCOPE: &str = "App";
-pub(crate) const REPOSITORY_SCOPE: &str = "Repository";
-pub(crate) const WORKSPACE_SCOPE: &str = "Workspace";
-pub(crate) const LINK_PROJECT: &str = "Project";
-pub(crate) const LINK_ENVIRONMENT: &str = "Environment";
-pub(crate) const LINK_PATH: &str = "Path";
-pub(crate) const SAVE_LINK: &str = "Save link";
-pub(crate) const SAVE_DETECTED_LINE: &str =
-    "Save writes this selection to .ensemblr/settings.toml.";
-pub(crate) const DETECTED: &str = "Detected from .infisical.json";
-pub(crate) const COMMITTED: &str = "Saved in .ensemblr/settings.toml";
-pub(crate) const DISMISS: &str = "Dismiss";
-pub(crate) const CHOOSE_IDENTITY: &str = "Choose identity";
-pub(crate) const WORKSPACE: &str = "Write through Workspace";
+pub(crate) const NO_LINK: Msg = msg("integrations-secrets-no-link");
+pub(crate) const LOADING: Msg = msg("integrations-secrets-loading");
+pub(crate) const APP_SCOPE: Msg = msg("integrations-secrets-app-scope");
+pub(crate) const REPOSITORY_SCOPE: Msg = msg("integrations-secrets-repository-scope");
+pub(crate) const WORKSPACE_SCOPE: Msg = msg("integrations-secrets-workspace-scope");
+pub(crate) const LINK_PROJECT: Msg = msg("integrations-secrets-link-project");
+pub(crate) const LINK_ENVIRONMENT: Msg = msg("integrations-secrets-link-environment");
+pub(crate) const LINK_PATH: Msg = msg("integrations-secrets-link-path");
+pub(crate) const LINK_PATH_LINE: Msg = msg("integrations-secrets-link-path-line");
+pub(crate) const SAVE_LINK: Msg = msg("integrations-secrets-save-link");
+pub(crate) const SAVE_DETECTED_LINE: Msg = msg("integrations-secrets-save-detected-line");
+pub(crate) const DETECTED: Msg = msg("integrations-secrets-detected");
+pub(crate) const COMMITTED: Msg = msg("integrations-secrets-committed");
+pub(crate) const DISMISS: Msg = msg("integrations-secrets-dismiss");
+pub(crate) const CHOOSE_IDENTITY: Msg = msg("integrations-secrets-choose-identity");
+pub(crate) const WORKSPACE: Msg = msg("integrations-secrets-workspace");
 
-pub(crate) const SITE_NEEDS_HTTPS: &str = "The address starts with https://.";
-pub(crate) const NEEDS_CLIENT_ID: &str = "Enter the identity's client ID.";
-pub(crate) const NEEDS_SECRET: &str = "Enter the identity's client secret.";
+pub(crate) const SITE_NEEDS_HTTPS: Msg = msg("integrations-secrets-site-needs-https");
+pub(crate) const NEEDS_CLIENT_ID: Msg = msg("integrations-secrets-needs-client-id");
+pub(crate) const NEEDS_SECRET: Msg = msg("integrations-secrets-needs-secret");
 
 /// More than one Machine Identity matches the instance.
-pub(crate) const AMBIGUOUS_IDENTITY: &str = "More than one identity matches this instance.";
+pub(crate) const AMBIGUOUS_IDENTITY: Msg = msg("integrations-secrets-ambiguous-identity");
 
 /// The heading over the names a Secret resolves to.
-pub(crate) const RESOLVED_NAMES: &str = "Resolved names";
+pub(crate) const RESOLVED_NAMES: Msg = msg("integrations-secrets-resolved-names");
 
 /// A stored Secret's line.
-pub(crate) const STORED_HERE: &str = "Stored on this computer. The value stays hidden.";
+pub(crate) const STORED_HERE: Msg = msg("integrations-secrets-stored-here");
 
 /// Under the new Secret's name.
-pub(crate) const NAME_REPLACES: &str = "Using an existing name replaces its value.";
+pub(crate) const NAME_REPLACES: Msg = msg("integrations-secrets-name-replaces");
 
 /// Secrets with no Project chosen.
-pub(crate) const CHOOSE_PROJECT: &str = "Choose a Project to edit its secrets.";
+pub(crate) const CHOOSE_PROJECT: Msg = msg("integrations-secrets-choose-project");
 
 /// A link whose Machine Identity is gone.
-pub(crate) const UNKNOWN_IDENTITY: &str = "Unknown identity";
+pub(crate) const UNKNOWN_IDENTITY: Msg = msg("integrations-secrets-unknown-identity");
 
 /// What a computer-wide Secret reaches.
-pub(crate) const SCOPE_EVERYWHERE: &str = "Every Project and Workspace on this computer.";
+pub(crate) const SCOPE_EVERYWHERE: Msg = msg("integrations-secrets-scope-everywhere");
 
 /// What a Project's Secret reaches.
-pub(crate) const SCOPE_PROJECT: &str = "Every Workspace in this Project.";
+pub(crate) const SCOPE_PROJECT: Msg = msg("integrations-secrets-scope-project");
 
 /// What a Workspace's Secret reaches.
-pub(crate) const SCOPE_WORKSPACE: &str = "Only the selected Workspace.";
+pub(crate) const SCOPE_WORKSPACE: Msg = msg("integrations-secrets-scope-workspace");
 
 /// The empty list of machine identities.
-pub(crate) const NO_IDENTITIES: &str = "No machine identities yet";
+pub(crate) const NO_IDENTITIES: Msg = msg("integrations-secrets-no-identities");
 
 /// The add dialog's line: what a machine identity is for.
-pub(crate) const ADD_IDENTITY_LINE: &str = "A machine identity lets Ensemblr read your \
-     Projects' secrets from Infisical on this computer, when a terminal or script starts.";
+pub(crate) const ADD_IDENTITY_LINE: Msg = msg("integrations-secrets-add-identity-line");
 
 /// Under the client secret field.
-pub(crate) const SECRET_ONCE: &str = "It is sent once and never shown again.";
+pub(crate) const SECRET_ONCE: Msg = msg("integrations-secrets-secret-once");

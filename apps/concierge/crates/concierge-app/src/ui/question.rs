@@ -14,6 +14,7 @@
 use std::time::Duration;
 
 use concierge_core::Harness;
+use ensemblr_ui::language::FollowsLanguage as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     App, AppContext as _, Bounds, Context, Entity, FocusHandle, Focusable as _,
@@ -29,6 +30,7 @@ use crate::model::question::{QuestionForm, Step};
 use crate::state::task::TaskModel;
 use crate::ui::keyboard::{FocusNext, FocusPrevious};
 use crate::ui::parts::{NEEDS_YOU_EDGE, attention_card, brand};
+use crate::words::tr;
 
 mod choices;
 mod footer;
@@ -149,13 +151,21 @@ impl QuestionCard {
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) -> Self {
-        let other = cx.new(|cx| InputState::new(window, cx).placeholder("Something else…"));
+        let other = cx.new(|cx| {
+            InputState::new(window, cx)
+                .placeholder_following(window, cx, || tr("question-other-placeholder"))
+        });
         let harness = model.read(cx).harness();
         let note = note_placeholder(harness);
         let notes = cx.new(|cx| InputState::new(window, cx).placeholder(note));
         let subscriptions = vec![
             cx.observe_in(&model, window, |this, _, window, cx| {
                 this.follow(window, cx);
+            }),
+            ensemblr_ui::language::observe_in(window, cx, |this, window, cx| {
+                let note = note_placeholder(this.harness);
+                this.notes
+                    .update(cx, |notes, cx| notes.set_placeholder(note, window, cx));
             }),
             cx.subscribe(&other, |this, other, event: &InputEvent, cx| {
                 if matches!(event, InputEvent::Change) {
@@ -426,7 +436,7 @@ impl Render for QuestionCard {
             .child(
                 div()
                     .flex_none()
-                    .child(footer::footer(&form, agent, look, sending, cx)),
+                    .child(footer::footer(&form, agent, look, sending, window, cx)),
             )
             .into_any_element()
     }

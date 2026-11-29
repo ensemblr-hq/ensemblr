@@ -2,69 +2,141 @@
 //! Builder B). The menu bar, the in-app menus, the tray and the palette
 //! show these. The labels are a table rather than one arm per command, as
 //! forty-odd arms make a function rust-doctor calls too complex; the
-//! command tests hold that none is missing.
+//! command tests hold that none is missing. The words are in the
+//! catalogue's `commands.ftl`.
 
 use ensemblr_core::BoardColumn;
+use ensemblr_lang::Msg;
 
 use crate::command::{CommandId, DisabledReason};
+use crate::strings::{msg, tr};
 
 /// What each command is called, but the columns' and the tray's data
 /// items. A test holds that every command has its words here.
-const LABELS: [(CommandId, &str); 47] = [
-    (CommandId::NewWorkspace, "New Workspace"),
-    (CommandId::CreateWorkspaceFrom, "Create Workspace from…"),
-    (CommandId::OpenProject, "Open Project…"),
-    (CommandId::ShowBoard, "Board"),
-    (CommandId::ShowHistory, "History"),
-    (CommandId::JumpToNeedsYou, "Jump to Needs You"),
-    (CommandId::NextWorkspace, "Next Workspace"),
-    (CommandId::PreviousWorkspace, "Previous Workspace"),
-    (CommandId::MoveWorkspaceDown, "Move Workspace Down"),
-    (CommandId::MoveWorkspaceUp, "Move Workspace Up"),
-    (CommandId::ToggleSidebar, "Toggle Sidebar"),
-    (CommandId::ToggleRightPanel, "Toggle Right Panel"),
-    (CommandId::ToggleDock, "Toggle Dock"),
-    (CommandId::SearchWorkspaces, "Search Workspaces"),
-    (CommandId::PinWorkspace, "Pin"),
-    (CommandId::RenameWorkspace, "Rename…"),
-    (CommandId::ChangeBaseBranch, "Change Base Branch…"),
-    (CommandId::ArchiveWorkspace, "Archive…"),
-    (CommandId::RestoreWorkspace, "Restore"),
-    (CommandId::DeleteWorkspace, "Delete…"),
-    (CommandId::CopyBranchName, "Copy Branch Name"),
-    (CommandId::OpenWorkspace, "Open"),
-    (CommandId::SelectLeft, "Select Left"),
-    (CommandId::SelectRight, "Select Right"),
-    (CommandId::SelectUp, "Select Up"),
-    (CommandId::SelectDown, "Select Down"),
-    (CommandId::MoveCardLeft, "Move Card Left"),
-    (CommandId::MoveCardRight, "Move Card Right"),
-    (CommandId::MoveCardUp, "Move Card Up"),
-    (CommandId::MoveCardDown, "Move Card Down"),
-    (CommandId::CardMenu, "Card Menu"),
-    (CommandId::NextRegion, "Next Region"),
-    (CommandId::PreviousRegion, "Previous Region"),
-    (CommandId::Dismiss, "Close"),
-    (CommandId::ShowMainWindow, "Open Ensemblr"),
-    (CommandId::OpenAtLogin, "Open at Login"),
-    (CommandId::About, "About Ensemblr"),
-    (CommandId::HideApp, "Hide Ensemblr"),
-    (CommandId::HideOthers, "Hide Others"),
-    (CommandId::ShowAll, "Show All"),
-    (CommandId::Quit, "Quit Ensemblr"),
-    (CommandId::StopAllAndQuit, "Stop All Agents and Quit…"),
-    (CommandId::CloseWindow, "Close Window"),
-    (CommandId::Minimize, "Minimize"),
-    (CommandId::Zoom, "Zoom"),
-    (CommandId::ShowShortcuts, "Keyboard Shortcuts"),
-    (CommandId::Retry, "Retry Connecting"),
+const LABELS: [(CommandId, Msg); 47] = [
+    (CommandId::NewWorkspace, msg("commands-label-new-workspace")),
+    (
+        CommandId::CreateWorkspaceFrom,
+        msg("commands-label-create-workspace-from"),
+    ),
+    (CommandId::OpenProject, msg("commands-label-open-project")),
+    (CommandId::ShowBoard, msg("commands-label-show-board")),
+    (CommandId::ShowHistory, msg("commands-label-show-history")),
+    (
+        CommandId::JumpToNeedsYou,
+        msg("commands-label-jump-to-needs-you"),
+    ),
+    (
+        CommandId::NextWorkspace,
+        msg("commands-label-next-workspace"),
+    ),
+    (
+        CommandId::PreviousWorkspace,
+        msg("commands-label-previous-workspace"),
+    ),
+    (
+        CommandId::MoveWorkspaceDown,
+        msg("commands-label-move-workspace-down"),
+    ),
+    (
+        CommandId::MoveWorkspaceUp,
+        msg("commands-label-move-workspace-up"),
+    ),
+    (
+        CommandId::ToggleSidebar,
+        msg("commands-label-toggle-sidebar"),
+    ),
+    (
+        CommandId::ToggleRightPanel,
+        msg("commands-label-toggle-right-panel"),
+    ),
+    (CommandId::ToggleDock, msg("commands-label-toggle-dock")),
+    (
+        CommandId::SearchWorkspaces,
+        msg("commands-label-search-workspaces"),
+    ),
+    (CommandId::PinWorkspace, msg("commands-label-pin-workspace")),
+    (
+        CommandId::RenameWorkspace,
+        msg("commands-label-rename-workspace"),
+    ),
+    (
+        CommandId::ChangeBaseBranch,
+        msg("commands-label-change-base-branch"),
+    ),
+    (
+        CommandId::ArchiveWorkspace,
+        msg("commands-label-archive-workspace"),
+    ),
+    (
+        CommandId::RestoreWorkspace,
+        msg("commands-label-restore-workspace"),
+    ),
+    (
+        CommandId::DeleteWorkspace,
+        msg("commands-label-delete-workspace"),
+    ),
+    (
+        CommandId::CopyBranchName,
+        msg("commands-label-copy-branch-name"),
+    ),
+    (
+        CommandId::OpenWorkspace,
+        msg("commands-label-open-workspace"),
+    ),
+    (CommandId::SelectLeft, msg("commands-label-select-left")),
+    (CommandId::SelectRight, msg("commands-label-select-right")),
+    (CommandId::SelectUp, msg("commands-label-select-up")),
+    (CommandId::SelectDown, msg("commands-label-select-down")),
+    (
+        CommandId::MoveCardLeft,
+        msg("commands-label-move-card-left"),
+    ),
+    (
+        CommandId::MoveCardRight,
+        msg("commands-label-move-card-right"),
+    ),
+    (CommandId::MoveCardUp, msg("commands-label-move-card-up")),
+    (
+        CommandId::MoveCardDown,
+        msg("commands-label-move-card-down"),
+    ),
+    (CommandId::CardMenu, msg("commands-label-card-menu")),
+    (CommandId::NextRegion, msg("commands-label-next-region")),
+    (
+        CommandId::PreviousRegion,
+        msg("commands-label-previous-region"),
+    ),
+    (CommandId::Dismiss, msg("commands-label-dismiss")),
+    (
+        CommandId::ShowMainWindow,
+        msg("commands-label-show-main-window"),
+    ),
+    (CommandId::OpenAtLogin, msg("commands-label-open-at-login")),
+    (CommandId::About, msg("commands-label-about")),
+    (CommandId::HideApp, msg("commands-label-hide-app")),
+    (CommandId::HideOthers, msg("commands-label-hide-others")),
+    (CommandId::ShowAll, msg("commands-label-show-all")),
+    (CommandId::Quit, msg("commands-label-quit")),
+    (
+        CommandId::StopAllAndQuit,
+        msg("commands-label-stop-all-and-quit"),
+    ),
+    (CommandId::CloseWindow, msg("commands-label-close-window")),
+    (CommandId::Minimize, msg("commands-label-minimize")),
+    (CommandId::Zoom, msg("commands-label-zoom")),
+    (
+        CommandId::ShowShortcuts,
+        msg("commands-label-show-shortcuts"),
+    ),
+    (CommandId::Retry, msg("commands-label-retry")),
 ];
 
 /// What `id` is called in every menu.
 pub(crate) fn label(id: CommandId) -> &'static str {
     match id {
         CommandId::MoveToColumn(column) => column_label(column),
-        CommandId::OpenWorkspaceById(_) => "Open Workspace",
+        CommandId::OpenWorkspaceById(_) => tr("commands-label-open-workspace-by-id"),
         CommandId::Terminal(command) => super::terminals::label(command),
         CommandId::Review(command) => super::review::label(command),
         CommandId::Settings(command) => super::settings::label(command),
@@ -75,12 +147,14 @@ pub(crate) fn label(id: CommandId) -> &'static str {
         CommandId::Environment(id) => crate::command::environments::label(id),
         CommandId::Fixes(id) => crate::command::fixes::label(id),
         CommandId::Activity(id) => activity_label(id),
-        CommandId::Failure(crate::command::failures::FailureCommand::Restart) => "Restart Agent",
+        CommandId::Failure(crate::command::failures::FailureCommand::Restart) => {
+            tr("commands-label-restart-agent")
+        }
         CommandId::Worktree(id) => crate::command::worktrees::label(id),
         id => LABELS
             .iter()
             .find(|(listed, _)| *listed == id)
-            .map_or("", |(_, label)| label),
+            .map_or("", |(_, label)| label.get()),
     }
 }
 
@@ -92,81 +166,87 @@ pub(crate) fn button_label(id: CommandId) -> &'static str {
 
 /// `PinWorkspace` in a menu for one Workspace, which says which way it
 /// goes.
-pub(crate) const fn pin(pinned: bool) -> &'static str {
-    if pinned { "Unpin" } else { "Pin" }
+pub(crate) fn pin(pinned: bool) -> &'static str {
+    if pinned {
+        tr("commands-unpin")
+    } else {
+        tr("commands-label-pin-workspace")
+    }
 }
-
-/// The palette's prefix of the five `MoveToColumn` items: "Move to In
-/// review".
-pub(crate) const MOVE_TO: &str = "Move to";
 
 /// The submenu the five `MoveToColumn` items sit in. A Workspace's column is
 /// its status; "Move to…" beside it moves it to another Environment.
-pub(crate) const STATUS_SUBMENU: &str = "Change Status";
+pub(crate) const STATUS_SUBMENU: Msg = msg("commands-status-submenu");
 
 /// A Workspace menu's submenu of what it copies.
-pub(crate) const COPY_SUBMENU: &str = "Copy";
+pub(crate) const COPY_SUBMENU: Msg = msg("commands-copy-submenu");
 
 /// A Workspace menu's submenu of its Project's repository.
-pub(crate) const REPOSITORY_SUBMENU: &str = "Repository";
+pub(crate) const REPOSITORY_SUBMENU: Msg = msg("commands-repository-submenu");
 
 /// What `id` is called inside a Workspace menu's submenu, which already
 /// says the rest: Copy ▸ Branch Name, Repository ▸ Settings….
-pub(crate) const fn in_workspace_submenu(id: CommandId) -> Option<&'static str> {
+pub(crate) const fn in_workspace_submenu(id: CommandId) -> Option<Msg> {
     use crate::command::integrations::IntegrationsCommand;
     use crate::command::settings::SettingsCommand;
     match id {
-        CommandId::CopyBranchName => Some("Branch Name"),
-        CommandId::Settings(SettingsCommand::CopyWorkspacePath) => Some("Path"),
-        CommandId::Settings(SettingsCommand::OpenRepoSettings) => Some("Settings…"),
-        CommandId::Integrations(IntegrationsCommand::ShowRepoSecrets) => Some("Secrets…"),
+        CommandId::CopyBranchName => Some(msg("commands-in-submenu-branch-name")),
+        CommandId::Settings(SettingsCommand::CopyWorkspacePath) => {
+            Some(msg("commands-in-submenu-path"))
+        }
+        CommandId::Settings(SettingsCommand::OpenRepoSettings) => {
+            Some(msg("commands-in-submenu-settings"))
+        }
+        CommandId::Integrations(IntegrationsCommand::ShowRepoSecrets) => {
+            Some(msg("commands-in-submenu-secrets"))
+        }
         _ => None,
     }
 }
 
 /// The menu bar's menus, and the Linux title-band menu's submenus.
-pub(crate) const MENU_FILE: &str = "File";
+pub(crate) const MENU_FILE: Msg = msg("commands-menu-file");
 /// Edit.
-pub(crate) const MENU_EDIT: &str = "Edit";
+pub(crate) const MENU_EDIT: Msg = msg("commands-menu-edit");
 /// View.
-pub(crate) const MENU_VIEW: &str = "View";
+pub(crate) const MENU_VIEW: Msg = msg("commands-menu-view");
 /// Window.
-pub(crate) const MENU_WINDOW: &str = "Window";
+pub(crate) const MENU_WINDOW: Msg = msg("commands-menu-window");
 /// Help.
-pub(crate) const MENU_HELP: &str = "Help";
+pub(crate) const MENU_HELP: Msg = msg("commands-menu-help");
 /// The app menu: the app's name.
 pub(crate) const MENU_APP: &str = super::tray::APP_NAME;
 /// macOS's Services submenu.
-pub(crate) const MENU_SERVICES: &str = "Services";
+pub(crate) const MENU_SERVICES: Msg = msg("commands-menu-services");
 
 /// Edit's items, which macOS's text fields answer themselves.
-pub(crate) const UNDO: &str = "Undo";
+pub(crate) const UNDO: Msg = msg("commands-undo");
 /// Redo.
-pub(crate) const REDO: &str = "Redo";
+pub(crate) const REDO: Msg = msg("commands-redo");
 /// Cut.
-pub(crate) const CUT: &str = "Cut";
+pub(crate) const CUT: Msg = msg("commands-cut");
 /// Copy.
-pub(crate) const COPY: &str = "Copy";
+pub(crate) const COPY: Msg = msg("commands-copy");
 /// Paste.
-pub(crate) const PASTE: &str = "Paste";
+pub(crate) const PASTE: Msg = msg("commands-paste");
 /// Select All.
-pub(crate) const SELECT_ALL: &str = "Select All";
+pub(crate) const SELECT_ALL: Msg = msg("commands-select-all");
 
 /// A Board column, as a menu item.
-const fn column_label(column: BoardColumn) -> &'static str {
+fn column_label(column: BoardColumn) -> &'static str {
     match column {
-        BoardColumn::Backlog => "Backlog",
-        BoardColumn::InProgress => "In Progress",
-        BoardColumn::InReview => "In Review",
-        BoardColumn::Done => "Done",
-        BoardColumn::Canceled => "Canceled",
+        BoardColumn::Backlog => tr("commands-column-backlog"),
+        BoardColumn::InProgress => tr("commands-column-in-progress"),
+        BoardColumn::InReview => tr("commands-column-in-review"),
+        BoardColumn::Done => tr("commands-column-done"),
+        BoardColumn::Canceled => tr("commands-column-canceled"),
     }
 }
 
 /// Why a command is disabled, for its tooltip and the palette.
-pub(crate) const fn reason(reason: DisabledReason) -> &'static str {
+pub(crate) fn reason(reason: DisabledReason) -> &'static str {
     match reason {
-        DisabledReason::SubAgent => super::chat::sub_agent::NO_COMPOSER,
+        DisabledReason::SubAgent => super::chat::sub_agent::NO_COMPOSER.get(),
         DisabledReason::Terminal(reason) => super::terminals::reason(reason),
         DisabledReason::Review(reason) => super::review::reason(reason),
         DisabledReason::Integrations(why) => super::integrations::reason(why),
@@ -177,39 +257,37 @@ pub(crate) const fn reason(reason: DisabledReason) -> &'static str {
 
 /// The words of a reason whose words live here; [`reason`] sends the rest to
 /// their own modules, so each match stays within rust-doctor's complexity.
-const fn plain_reason(plain: DisabledReason) -> &'static str {
+fn plain_reason(plain: DisabledReason) -> &'static str {
     match plain {
-        DisabledReason::Disconnected => "Ensemblr isn't connected to its daemon.",
-        DisabledReason::NothingSelected => "Select a Workspace first.",
-        DisabledReason::NoWindow => "Open the Ensemblr window first.",
-        DisabledReason::NotOnBoard => "Works on the Board.",
-        DisabledReason::NoSidebar => "This view has no sidebar.",
-        DisabledReason::WrongChannel => "Only a Release build can move Ensemblr 0.2.",
-        DisabledReason::AllConnected => "Every Environment is connected.",
-        DisabledReason::NoSetupRun => "No Install or Sign-in is running.",
-        DisabledReason::NoChildWorktree => "This Workspace has no child worktrees.",
-        DisabledReason::NoOtherEnvironment => "No other Environment is connected.",
-        DisabledReason::NotUntouched => "Only a Workspace with no message and no changes can move.",
+        DisabledReason::Disconnected => tr("commands-reason-disconnected"),
+        DisabledReason::NothingSelected => tr("commands-reason-nothing-selected"),
+        DisabledReason::NoWindow => tr("commands-reason-no-window"),
+        DisabledReason::NotOnBoard => tr("commands-reason-not-on-board"),
+        DisabledReason::NoSidebar => tr("commands-reason-no-sidebar"),
+        DisabledReason::WrongChannel => tr("commands-reason-wrong-channel"),
+        DisabledReason::AllConnected => tr("commands-reason-all-connected"),
+        DisabledReason::NoSetupRun => tr("commands-reason-no-setup-run"),
+        DisabledReason::NoChildWorktree => tr("commands-reason-no-child-worktree"),
+        DisabledReason::NoOtherEnvironment => tr("commands-reason-no-other-environment"),
+        DisabledReason::NotUntouched => tr("commands-reason-not-untouched"),
         other => tab_reason(other),
     }
 }
 
 /// The words of the reasons about Settings, the daemon and a Chat tab.
-const fn tab_reason(plain: DisabledReason) -> &'static str {
+fn tab_reason(plain: DisabledReason) -> &'static str {
     match plain {
-        DisabledReason::NotInSettings => "Open Settings first.",
-        DisabledReason::NotInIntegrations => "Open Settings, Integrations first.",
-        DisabledReason::NothingWaits => "No agent is waiting for you.",
-        DisabledReason::Connected => "Ensemblr is connected to its daemon.",
-        DisabledReason::ActivityUnavailable => {
-            "This activity action is unavailable in the focused Session."
-        }
-        DisabledReason::NoHarnessRunning => "The agent isn't running in this Session.",
-        DisabledReason::NoChatTabs => "Works in a Workspace's Chat tabs.",
-        DisabledReason::NoTurn => "No turn is running in this tab.",
-        DisabledReason::NoClosedTab => "No tab was closed in this Workspace.",
-        DisabledReason::NoPlan => "No plan is waiting for review in this tab.",
-        DisabledReason::TurnsRunning => "Wait for this Workspace's agents to finish.",
+        DisabledReason::NotInSettings => tr("commands-reason-not-in-settings"),
+        DisabledReason::NotInIntegrations => tr("commands-reason-not-in-integrations"),
+        DisabledReason::NothingWaits => tr("commands-reason-nothing-waits"),
+        DisabledReason::Connected => tr("commands-reason-connected"),
+        DisabledReason::ActivityUnavailable => tr("commands-reason-activity-unavailable"),
+        DisabledReason::NoHarnessRunning => tr("commands-reason-no-harness-running"),
+        DisabledReason::NoChatTabs => tr("commands-reason-no-chat-tabs"),
+        DisabledReason::NoTurn => tr("commands-reason-no-turn"),
+        DisabledReason::NoClosedTab => tr("commands-reason-no-closed-tab"),
+        DisabledReason::NoPlan => tr("commands-reason-no-plan"),
+        DisabledReason::TurnsRunning => tr("commands-reason-turns-running"),
         // `reason` never sends these here; asking it again keeps every
         // reason right whoever calls.
         other => reason(other),
@@ -237,13 +315,13 @@ pub(crate) fn chord(chord: &str) -> String {
 }
 
 /// The menu and palette label for `command`.
-const fn activity_label(command: crate::command::activity::ActivityCommand) -> &'static str {
+fn activity_label(command: crate::command::activity::ActivityCommand) -> &'static str {
     use crate::command::activity::ActivityCommand;
     match command {
-        ActivityCommand::Background => "Show Background Work",
-        ActivityCommand::Set => "Set Goal…",
-        ActivityCommand::Clear => "Clear Goal",
-        ActivityCommand::Pause => "Pause Goal",
-        ActivityCommand::Resume => "Resume Goal",
+        ActivityCommand::Background => tr("commands-activity-background"),
+        ActivityCommand::Set => tr("commands-activity-set"),
+        ActivityCommand::Clear => tr("commands-activity-clear"),
+        ActivityCommand::Pause => tr("commands-activity-pause"),
+        ActivityCommand::Resume => tr("commands-activity-resume"),
     }
 }

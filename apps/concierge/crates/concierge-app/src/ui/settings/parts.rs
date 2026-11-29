@@ -27,6 +27,8 @@ use crate::state::app::NOT_CONNECTED;
 use crate::state::loading::Loading;
 use crate::ui::harness_mark::harness_mark;
 use crate::ui::parts::muted;
+use crate::words::{msg, tr_with};
+use ensemblr_lang::Msg;
 
 /// How wide a status dot is.
 const DOT_SIZE: f32 = 7.;
@@ -105,9 +107,9 @@ pub(crate) struct Waiting {
     /// The id of the button that loads again.
     pub(crate) retry: &'static str,
     /// What failed, before the reason.
-    pub(crate) failed: &'static str,
+    pub(crate) failed: Msg,
     /// What is happening while it loads.
-    pub(crate) loading: &'static str,
+    pub(crate) loading: Msg,
 }
 
 /// What a pane shows while `model` has nothing to show yet: that Concierge
@@ -119,20 +121,23 @@ pub(crate) fn waiting<M: Loading>(model: &Entity<M>, words: &Waiting, cx: &App) 
         return muted(NOT_CONNECTED, cx).into_any_element();
     }
     let Some(failed) = read.load_failed() else {
-        return muted(words.loading, cx).into_any_element();
+        return muted(words.loading.get(), cx).into_any_element();
     };
     let model = model.clone();
     let retry = Button::new(words.retry)
         .dense()
         .outline()
-        .label("Try again")
+        .label(msg("settings-parts-try-again"))
         .on_click(move |_, _, cx| model.update(cx, M::load));
     v_flex()
         .gap_3()
         .child(alert(
             IconName::CircleAlert,
             cx.theme().danger,
-            format!("{}: {failed}", words.failed),
+            tr_with(
+                "settings-parts-failed-with-reason",
+                &[("what", words.failed.into()), ("reason", failed.into())],
+            ),
             cx,
         ))
         // As wide as its label, at the start of the line, as Settings'

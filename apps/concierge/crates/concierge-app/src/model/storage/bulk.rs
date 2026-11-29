@@ -8,14 +8,15 @@ use std::path::PathBuf;
 
 use concierge_client::{StorageItem, TaskStorage};
 use concierge_core::TaskId;
+use ensemblr_lang::Msg;
 
 use super::deletion::Deletion;
 use super::title;
 use crate::model::previews::size;
+use crate::words::{msg, tr, tr_with};
 
 /// Why a deleted Task can't be picked.
-pub(crate) const NOTHING_TO_CLEAN: &str =
-    "Only files in your Folders or home directory are left: remove them one by one.";
+pub(crate) const NOTHING_TO_CLEAN: Msg = msg("settings-m-storage-nothing-to-clean");
 
 /// Whether `task` can be picked: a live Task always, a deleted one while
 /// its Scratch or session files are still there.
@@ -115,46 +116,48 @@ impl BulkDeletion {
 
     /// "3 Tasks, 2.1 MB".
     pub(crate) fn summary(&self) -> String {
-        format!("{}, {}", tasks(self.tasks.len()), size(self.size()))
+        tr_with(
+            "settings-m-storage-bulk-summary",
+            &[
+                ("count", self.tasks.len().into()),
+                ("size", size(self.size()).into()),
+            ],
+        )
     }
 
     /// The question before it runs: its title, then what goes and what
     /// stays.
     pub(crate) fn question(&self) -> (String, String) {
         let title = match self.tasks.as_slice() {
-            [one] => format!("Delete “{}”?", one.title),
-            many => format!("Delete {}?", tasks(many.len())),
+            [one] => tr_with(
+                "settings-m-storage-bulk-delete-one",
+                &[("title", one.title.as_str().into())],
+            ),
+            many => tr_with(
+                "settings-m-storage-bulk-delete-many",
+                &[("count", many.len().into())],
+            ),
         };
         (title, self.description())
     }
 
+    /// What goes and what stays, for the question's text.
     fn description(&self) -> String {
         let one = self.tasks.len() == 1;
-        let files = |whose: &str| {
-            format!(
-                "{whose} Scratch and session files ({}) move to the trash.",
-                size(self.size())
-            )
-        };
+        let size = size(self.size());
         let already = self.tasks.iter().filter(|goes| goes.deleted).count();
-        let goes = match (self.live.len(), already, one) {
-            (0, _, true) => format!("It was deleted already. {}", files("Its")),
-            (0, _, false) => format!("They were deleted already. {}", files("Their")),
-            (_, 0, true) => format!("Its conversation goes, and {}", files("its")),
-            (_, 0, false) => format!("Their conversations go, and {}", files("their")),
-            (_, 1, _) => format!(
-                "Their conversations go, and {} 1 of them was deleted already and has only \
-                 its files left.",
-                files("their")
+        let size = ("size", size.into());
+        match (self.live.len(), already, one) {
+            (0, _, true) => tr_with("settings-m-storage-bulk-description-already-one", &[size]),
+            (0, _, false) => tr_with("settings-m-storage-bulk-description-already-many", &[size]),
+            (_, 0, true) => tr_with("settings-m-storage-bulk-description-live-one", &[size]),
+            (_, 0, false) => tr_with("settings-m-storage-bulk-description-live-many", &[size]),
+            (_, 1, _) => tr_with("settings-m-storage-bulk-description-mixed-one", &[size]),
+            (_, already, _) => tr_with(
+                "settings-m-storage-bulk-description-mixed-many",
+                &[size, ("already", already.into())],
             ),
-            (_, already, _) => format!(
-                "Their conversations go, and {} {already} of them were deleted already and \
-                 have only their files left.",
-                files("their")
-            ),
-        };
-        let made = if one { "it" } else { "they" };
-        format!("{goes} Files {made} made in your Folders or home directory stay.")
+        }
     }
 }
 
@@ -162,36 +165,45 @@ impl BulkDeletion {
 /// else how many of the `selectable` Tasks are, and what they take.
 pub(crate) fn selection_line(picked: &BulkDeletion, selectable: usize) -> String {
     if picked.is_empty() {
-        return "Select all".to_owned();
+        return tr("settings-m-storage-select-all").to_owned();
     }
-    format!(
-        "{} of {selectable} selected · {}",
-        picked.tasks.len(),
-        size(picked.size())
+    tr_with(
+        "settings-m-storage-selection-line",
+        &[
+            ("picked", picked.tasks.len().into()),
+            ("selectable", selectable.into()),
+            ("size", size(picked.size()).into()),
+        ],
     )
 }
 
 /// "Deleted 3 Tasks.", or `None` when none was.
 pub(crate) fn deleted_line(count: usize) -> Option<String> {
-    (count > 0).then(|| format!("Deleted {}.", tasks(count)))
+    (count > 0).then(|| {
+        tr_with(
+            "settings-m-storage-bulk-deleted",
+            &[("count", count.into())],
+        )
+    })
 }
 
 /// Why `failed` of the `asked` live Tasks weren't deleted, with the first
 /// `error`.
 pub(crate) fn failed_line(failed: usize, asked: usize, error: &str) -> String {
     if asked == 1 {
-        format!("Couldn't delete the Task. ({error})")
+        tr_with(
+            "settings-m-storage-bulk-failed-one",
+            &[("error", error.into())],
+        )
     } else {
-        format!("Couldn't delete {failed} of {asked} Tasks. ({error})")
-    }
-}
-
-/// "1 Task", "3 Tasks".
-fn tasks(count: usize) -> String {
-    if count == 1 {
-        "1 Task".to_owned()
-    } else {
-        format!("{count} Tasks")
+        tr_with(
+            "settings-m-storage-bulk-failed-many",
+            &[
+                ("failed", failed.into()),
+                ("asked", asked.into()),
+                ("error", error.into()),
+            ],
+        )
     }
 }
 

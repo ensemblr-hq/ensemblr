@@ -16,6 +16,8 @@ use concierge_core::{
 
 use crate::model::folder_mode::marked;
 use crate::model::tasks::TaskList;
+use crate::words::{msg, tr, tr_with};
+use ensemblr_lang::Msg;
 
 pub(crate) mod form;
 pub(crate) mod header;
@@ -30,21 +32,21 @@ use form::Field;
 const NEW_APPROVAL_MODE: ApprovalMode = ApprovalMode::Ask;
 
 /// What the sidebar and the editor say for an Automation that is turned off.
-pub(crate) const DISABLED: &str = "Disabled";
+pub(crate) const DISABLED: Msg = msg("automations-disabled");
 
 /// What the Run history says for a Run with no title yet.
-const UNTITLED_RUN: &str = "Untitled";
+const UNTITLED_RUN: Msg = msg("automations-untitled-run");
 
 /// What the Run history says for a Run whose Task was deleted.
-pub(crate) const TASK_DELETED: &str = "Task deleted";
+pub(crate) const TASK_DELETED: Msg = msg("automations-task-deleted");
 
 /// What the question before deleting an Automation says goes with it.
-pub(crate) const DELETION_NOTE: &str = "Its Trigger goes with it. Its Runs stay, as Tasks.";
+pub(crate) const DELETION_NOTE: Msg = msg("automations-deletion-note");
 
 /// The question before deleting the Automation called `name`, from the
 /// sidebar or its screen.
 pub(crate) fn deletion_question(name: &str) -> String {
-    format!("Delete the Automation “{name}”?")
+    tr_with("automations-deletion-question", &[("name", name.into())])
 }
 
 const MINUTE_MS: u64 = 60_000;
@@ -83,13 +85,13 @@ impl TriggerKind {
     }
 
     /// What the editor and the Run history call it.
-    pub(crate) const fn label(self) -> &'static str {
+    pub(crate) fn label(self) -> &'static str {
         match self {
-            Self::Schedule => "Schedule",
-            Self::WatchedFolder => "Watched Folder",
-            Self::LocalWebhook => "Local webhook",
-            Self::LoginOrWake => "Login or wake",
-            Self::TerminalCommand => "Terminal command",
+            Self::Schedule => tr("automations-trigger-schedule"),
+            Self::WatchedFolder => tr("automations-trigger-watched-folder"),
+            Self::LocalWebhook => tr("automations-trigger-local-webhook"),
+            Self::LoginOrWake => tr("automations-trigger-login-or-wake"),
+            Self::TerminalCommand => tr("automations-trigger-terminal-command"),
         }
     }
 }
@@ -101,9 +103,9 @@ impl fmt::Display for TriggerKind {
 }
 
 /// What the Run history calls the reason a Run started.
-pub(crate) const fn cause_label(cause: RunCause) -> &'static str {
+pub(crate) fn cause_label(cause: RunCause) -> &'static str {
     match cause {
-        RunCause::RunNow => "Run now",
+        RunCause::RunNow => tr("automations-cause-run-now"),
         RunCause::Schedule => TriggerKind::Schedule.label(),
         RunCause::WatchedFolder => TriggerKind::WatchedFolder.label(),
         RunCause::LocalWebhook => TriggerKind::LocalWebhook.label(),
@@ -146,17 +148,18 @@ impl DraftError {
 impl fmt::Display for DraftError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::BlankName => f.write_str("Give the Automation a name."),
-            Self::BlankPrompt => f.write_str("Write what the agent should do on each Run."),
-            Self::BlankSchedule => {
-                f.write_str("Enter a schedule, such as 0 9 * * MON for Mondays at 09:00.")
-            }
-            Self::BadSchedule(why) => write!(f, "Concierge can't read this schedule: {why}."),
-            Self::NoWatchedFolder => f.write_str("Choose the Folder to watch."),
+            Self::BlankName => f.write_str(tr("automations-error-blank-name")),
+            Self::BlankPrompt => f.write_str(tr("automations-error-blank-prompt")),
+            Self::BlankSchedule => f.write_str(tr("automations-error-blank-schedule")),
+            Self::BadSchedule(why) => f.write_str(&tr_with(
+                "automations-error-bad-schedule",
+                &[("why", why.to_string().into())],
+            )),
+            Self::NoWatchedFolder => f.write_str(tr("automations-error-no-watched-folder")),
             Self::RelativeWatchedFolder => {
-                f.write_str("The watched Folder needs a full path, starting with /.")
+                f.write_str(tr("automations-error-relative-watched-folder"))
             }
-            Self::NoMachines => f.write_str("Pick at least one Machine to run it on."),
+            Self::NoMachines => f.write_str(tr("automations-error-no-machines")),
         }
     }
 }
@@ -488,7 +491,7 @@ pub(crate) struct Summary {
 }
 
 /// What an Automation's row says while its Trigger can't fire.
-pub(crate) const WONT_START: &str = "Won't start on its own";
+pub(crate) const WONT_START: Msg = msg("automations-wont-start");
 
 /// What the sidebar says under an Automation's name: the name of its
 /// Project, `project`, when it has one, then "Disabled" for one turned
@@ -496,7 +499,10 @@ pub(crate) const WONT_START: &str = "Won't start on its own";
 pub(crate) fn summary(info: &AutomationInfo, project: Option<&str>, now: u64) -> Summary {
     let (state, problem) = state(info, now);
     let text = match project {
-        Some(project) => format!("{project} · {state}"),
+        Some(project) => tr_with(
+            "automations-summary-with-project",
+            &[("project", project.into()), ("state", state.into())],
+        ),
         None => state,
     };
     Summary { text, problem }
@@ -505,14 +511,19 @@ pub(crate) fn summary(info: &AutomationInfo, project: Option<&str>, now: u64) ->
 /// How an Automation stands, for its row, and what is wrong, if anything.
 fn state(info: &AutomationInfo, now: u64) -> (String, Option<String>) {
     if !info.enabled {
-        return (DISABLED.to_owned(), None);
+        return (DISABLED.to_string(), None);
     }
     if let Some(problem) = info.problem.as_deref().filter(|text| !text.is_empty()) {
-        return (WONT_START.to_owned(), Some(problem.to_owned()));
+        return (WONT_START.to_string(), Some(problem.to_owned()));
     }
     let text = match (&info.spec.trigger, info.next_run) {
-        (TriggerSpec::Schedule { .. }, Some(next)) => format!("Next Run {}", relative(next, now)),
-        (TriggerSpec::WatchedFolder { path }, _) => format!("Watching {}", file_name(path)),
+        (TriggerSpec::Schedule { .. }, Some(next)) => tr_with(
+            "automations-next-run",
+            &[("when", relative(next, now).into())],
+        ),
+        (TriggerSpec::WatchedFolder { path }, _) => {
+            tr_with("automations-watching", &[("name", file_name(path).into())])
+        }
         (trigger, _) => TriggerKind::of(trigger).label().to_owned(),
     };
     (text, None)
@@ -540,24 +551,34 @@ pub(crate) fn relative(at: u64, now: u64) -> String {
     };
     if distance < MINUTE_MS {
         return if later {
-            "in under a minute".to_owned()
+            tr("automations-in-under-a-minute").to_owned()
         } else {
-            "just now".to_owned()
+            tr("automations-just-now").to_owned()
         };
     }
     // Rounded to the nearest unit, so 45 h reads "2 d" rather than "1 d",
     // and 59.5 min moves up to "1 h" instead of "60 min".
-    let span = if distance < HOUR_MS - MINUTE_MS / 2 {
-        format!("{} min", nearest(distance, MINUTE_MS))
+    if distance < HOUR_MS - MINUTE_MS / 2 {
+        let count = nearest(distance, MINUTE_MS);
+        if later {
+            tr_with("automations-in-minutes", &[("count", count.into())])
+        } else {
+            tr_with("automations-minutes-ago", &[("count", count.into())])
+        }
     } else if distance < DAY_MS - HOUR_MS / 2 {
-        format!("{} h", nearest(distance, HOUR_MS))
+        let count = nearest(distance, HOUR_MS);
+        if later {
+            tr_with("automations-in-hours", &[("count", count.into())])
+        } else {
+            tr_with("automations-hours-ago", &[("count", count.into())])
+        }
     } else {
-        format!("{} d", nearest(distance, DAY_MS))
-    };
-    if later {
-        format!("in {span}")
-    } else {
-        format!("{span} ago")
+        let count = nearest(distance, DAY_MS);
+        if later {
+            tr_with("automations-in-days", &[("count", count.into())])
+        } else {
+            tr_with("automations-days-ago", &[("count", count.into())])
+        }
     }
 }
 
@@ -592,13 +613,13 @@ pub(crate) fn run_rows(runs: &[RunInfo], tasks: &TaskList, now: u64) -> Vec<RunR
     runs.iter()
         .map(|run| {
             let (task, title) = if run.task_deleted {
-                (None, TASK_DELETED.to_owned())
+                (None, TASK_DELETED.to_string())
             } else {
                 let title = tasks
                     .get(run.task)
                     .and_then(|task| task.title.as_deref())
                     .or(run.title.as_deref())
-                    .unwrap_or(UNTITLED_RUN)
+                    .unwrap_or(UNTITLED_RUN.get())
                     .to_owned();
                 (Some(run.task), title)
             };
@@ -617,8 +638,9 @@ pub(crate) fn run_rows(runs: &[RunInfo], tasks: &TaskList, now: u64) -> Vec<RunR
 /// What deleting a Task adds to the question when the Task is a Run of the
 /// Automation called `automation`.
 pub(crate) fn run_deletion_note(automation: &str) -> String {
-    format!(
-        "This Task is a Run of {automation}. Run history keeps the Run, without its conversation."
+    tr_with(
+        "automations-run-deletion-note",
+        &[("automation", automation.into())],
     )
 }
 

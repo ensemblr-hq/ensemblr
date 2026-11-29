@@ -24,6 +24,7 @@
 
 use ensemblr_core::WorkspaceId;
 use ensemblr_core::terminal::script_label;
+use ensemblr_lang::{Language, Msg};
 use ensemblr_ui::menu::{Menu as Rows, Row};
 use gpui::{App, Context, Global, Menu, MenuItem, OsAction, SharedString, SystemMenuType, Window};
 use gpui_component::input::{Copy, Cut, Paste, Redo, SelectAll, Undo};
@@ -53,17 +54,37 @@ pub(crate) enum Entry {
     RunScripts,
     /// A submenu of commands: `Move to ▸`, and File's `Pull Request ▸` and
     /// `Changes ▸` (phase 10).
-    Submenu(&'static str, Vec<CommandId>),
+    Submenu(Msg, Vec<CommandId>),
+}
+
+/// The name of a menu of the menu bar, read in the language on screen when
+/// the bar is built.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Title {
+    /// The app menu: the app's own name, which no language translates.
+    App,
+    /// Any other menu: its catalogue message.
+    Words(Msg),
+}
+
+impl From<Title> for SharedString {
+    /// The title's text now.
+    fn from(title: Title) -> Self {
+        match title {
+            Title::App => words::MENU_APP.into(),
+            Title::Words(words) => words.into(),
+        }
+    }
 }
 
 /// The menus of the menu bar, by name, with their place.
-pub(crate) const BAR: [(&str, Option<MenuPlace>); 6] = [
-    (words::MENU_APP, Some(MenuPlace::App)),
-    (words::MENU_FILE, Some(MenuPlace::File)),
-    (words::MENU_EDIT, None),
-    (words::MENU_VIEW, Some(MenuPlace::View)),
-    (words::MENU_WINDOW, Some(MenuPlace::Window)),
-    (words::MENU_HELP, Some(MenuPlace::Help)),
+pub(crate) const BAR: [(Title, Option<MenuPlace>); 6] = [
+    (Title::App, Some(MenuPlace::App)),
+    (Title::Words(words::MENU_FILE), Some(MenuPlace::File)),
+    (Title::Words(words::MENU_EDIT), None),
+    (Title::Words(words::MENU_VIEW), Some(MenuPlace::View)),
+    (Title::Words(words::MENU_WINDOW), Some(MenuPlace::Window)),
+    (Title::Words(words::MENU_HELP), Some(MenuPlace::Help)),
 ];
 
 /// Whether `id` belongs in Linux's menus: the app menu's Hide items are
@@ -81,7 +102,7 @@ pub(crate) const fn on_this_platform(id: CommandId) -> bool {
 }
 
 /// The submenu `id` sits in, if any.
-const fn submenu(place: MenuPlace, id: CommandId) -> Option<&'static str> {
+const fn submenu(place: MenuPlace, id: CommandId) -> Option<Msg> {
     if matches!(place, MenuPlace::Workspace) {
         match id {
             CommandId::CopyBranchName | CommandId::Settings(SettingsCommand::CopyWorkspacePath) => {
@@ -192,6 +213,8 @@ struct BarState {
     checks: Checks,
     /// The run scripts of the Workspace on screen, by name.
     scripts: Vec<String>,
+    /// The language its words were set in (ADR 0212).
+    language: Language,
 }
 
 impl Global for BarState {}
@@ -206,6 +229,14 @@ pub(crate) fn bar(open_at_login: bool) -> Vec<Menu> {
         },
         ..BarState::default()
     })
+}
+
+/// Sets the menu bar `state` makes, and on macOS hands AppKit its Window
+/// menu, which GPUI registers only under the literal title `Window`.
+fn set_bar(state: &BarState, cx: &mut App) {
+    cx.set_menus(bar_with(state));
+    #[cfg(target_os = "macos")]
+    ensemblr_ui::appkit::set_windows_menu(words::MENU_WINDOW.get());
 }
 
 /// The menu bar `state` makes.
@@ -291,9 +322,10 @@ pub(crate) fn set_menu_bar(open_at_login: bool, cx: &mut App) {
             open_at_login,
             ..before.checks
         },
+        language: ensemblr_lang::current(),
         ..before
     };
-    cx.set_menus(bar_with(&state));
+    set_bar(&state, cx);
     cx.set_global(state);
 }
 
@@ -310,6 +342,12 @@ pub(crate) fn set_run_scripts(scripts: Vec<String>, cx: &mut App) {
     reset_bar(cx, |state| state.scripts = scripts);
 }
 
+/// Sets the menu bar again in `language` when the UI's language changed
+/// (ADR 0212): every item's words are read as the bar is set.
+pub(crate) fn set_language(language: Language, cx: &mut App) {
+    reset_bar(cx, |state| state.language = language);
+}
+
 /// Sets the menu bar again with `change` made to what it was last set
 /// with, if that changes anything.
 fn reset_bar(cx: &mut App, change: impl FnOnce(&mut BarState)) {
@@ -320,7 +358,7 @@ fn reset_bar(cx: &mut App, change: impl FnOnce(&mut BarState)) {
     let mut state = before.clone();
     change(&mut state);
     if state != *before {
-        cx.set_menus(bar_with(&state));
+        set_bar(&state, cx);
         cx.set_global(state);
     }
 }
@@ -479,13 +517,15 @@ fn workspace_icon(id: CommandId, pinned: bool) -> Option<Icon> {
 }
 
 /// The icon a Workspace menu's submenu `name` shows.
-fn submenu_icon(name: &str) -> Option<Icon> {
-    let path = |path: &'static str| Some(Icon::default().path(path));
-    match name {
-        words::COPY_SUBMENU => Some(IconName::Copy.into()),
-        words::STATUS_SUBMENU => path("icons/square-kanban.svg"),
-        words::REPOSITORY_SUBMENU => Some(IconName::Settings2.into()),
-        _ => None,
+fn submenu_icon(name: Msg) -> Option<Icon> {
+    if name == words::COPY_SUBMENU {
+        Some(IconName::Copy.into())
+    } else if name == words::STATUS_SUBMENU {
+        Some(Icon::default().path("icons/square-kanban.svg"))
+    } else if name == words::REPOSITORY_SUBMENU {
+        Some(IconName::Settings2.into())
+    } else {
+        None
     }
 }
 
@@ -511,8 +551,7 @@ pub(crate) fn workspace_items(
             id => inside
                 .then(|| words::in_workspace_submenu(id))
                 .flatten()
-                .unwrap_or_else(|| label(id))
-                .into(),
+                .map_or_else(|| label(id).into(), Into::into),
         };
         Row::new(text)
             .icon_opt(workspace_icon(id, pinned))
@@ -541,14 +580,28 @@ pub(crate) fn workspace_items(
 
 #[cfg(test)]
 mod tests {
+    use ensemblr_lang::Msg;
     use gpui::MenuItem;
 
-    use super::{BAR, Entry, bar, entries, runs_on_workspace_row};
+    use super::{BAR, BarState, Entry, bar, entries, runs_on_workspace_row, set_menu_bar};
     use crate::command::integrations::IntegrationsCommand;
     use crate::command::review::ReviewPlace;
     use crate::command::{CommandId, Keys, MenuPlace, find};
     use crate::strings::commands as words;
     use crate::strings::tray::APP_NAME;
+
+    #[gpui::test]
+    fn the_bar_records_the_language_it_was_set_in(cx: &mut gpui::TestAppContext) {
+        let _language = ensemblr_lang::serial();
+        ensemblr_lang::set(ensemblr_lang::Language::German);
+        cx.update(|cx| {
+            set_menu_bar(false, cx);
+            assert_eq!(
+                cx.global::<BarState>().language,
+                ensemblr_lang::Language::German
+            );
+        });
+    }
 
     #[test]
     fn the_menu_bar_has_the_menus_every_mac_app_has() {
@@ -661,7 +714,7 @@ mod tests {
         let submenus: Vec<(&str, usize)> = file
             .iter()
             .filter_map(|entry| match entry {
-                Entry::Submenu(name, ids) => Some((*name, ids.len())),
+                Entry::Submenu(name, ids) => Some((name.get(), ids.len())),
                 _ => None,
             })
             .collect();
@@ -677,9 +730,10 @@ mod tests {
 
     #[test]
     fn view_runs_each_script_with_no_key() {
-        let state = super::BarState {
+        let state = BarState {
             checks: super::Checks::default(),
             scripts: vec!["dev-server".to_owned(), "storybook".to_owned()],
+            ..BarState::default()
         };
         let view = &super::bar_with(&state)[3];
         let run = view.items.iter().find_map(|item| match item {
@@ -730,7 +784,7 @@ mod tests {
         let submenus: Vec<(&str, usize)> = view
             .iter()
             .filter_map(|entry| match entry {
-                Entry::Submenu(name, ids) => Some((*name, ids.len())),
+                Entry::Submenu(name, ids) => Some((name.get(), ids.len())),
                 _ => None,
             })
             .collect();
@@ -739,9 +793,9 @@ mod tests {
             open_at_login: false,
             theme: Some(ThemeChoice::Dark),
         };
-        let state = super::BarState {
+        let state = BarState {
             checks: dark,
-            ..super::BarState::default()
+            ..BarState::default()
         };
         let checked: Vec<String> = super::bar_with(&state)[3]
             .items
@@ -864,7 +918,7 @@ mod tests {
         use crate::command::settings::SettingsCommand;
 
         let workspace = entries(MenuPlace::Workspace);
-        let submenu = |wanted: &str| {
+        let submenu = |wanted: Msg| {
             workspace.iter().find_map(|entry| match entry {
                 Entry::Submenu(name, ids) if *name == wanted => Some(ids.clone()),
                 _ => None,
@@ -889,7 +943,7 @@ mod tests {
         let mut names: Vec<&str> = workspace
             .iter()
             .filter_map(|entry| match entry {
-                Entry::Submenu(name, _) => Some(*name),
+                Entry::Submenu(name, _) => Some(name.get()),
                 _ => None,
             })
             .collect();

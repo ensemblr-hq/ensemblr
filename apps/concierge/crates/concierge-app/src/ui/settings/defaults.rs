@@ -26,22 +26,21 @@ use crate::model::grants::{HELD_BACK, LEVELS, grant_items};
 use crate::model::harness::{chosen_among, pick_detail};
 use crate::model::status::Connection;
 use crate::state::defaults::DefaultsModel;
+use crate::words::{msg, tr};
+use ensemblr_lang::Msg;
 
 /// What the pane says while it has no defaults to show.
 const WAITING: Waiting = Waiting {
     retry: "reload-defaults",
-    failed: "Couldn't read the defaults",
-    loading: "Reading the defaults…",
+    failed: msg("settings-defaults-waiting-failed"),
+    loading: msg("settings-defaults-waiting-loading"),
 };
 
 /// What the Harness row says under its label.
-const HARNESS_LINE: &str =
-    "The agent a new Task starts on. A Task can switch until its first message.";
+const HARNESS_LINE: Msg = msg("settings-defaults-harness-line");
 
 /// What the model section says under its heading.
-const MODEL_LINE: &str = "What a new Claude Code Task runs on, and how long it thinks before it \
-     answers. Codex and Pi Tasks start on their own defaults. A model that doesn't offer the \
-     chosen thinking level uses its closest one.";
+const MODEL_LINE: Msg = msg("settings-defaults-model-line");
 
 /// The pane.
 pub(crate) struct DefaultsPane {
@@ -74,6 +73,7 @@ impl DefaultsPane {
         }
     }
 
+    /// The Access level radios for new Tasks.
     fn access_section(
         &self,
         defaults: &NewTaskDefaults,
@@ -86,7 +86,7 @@ impl DefaultsPane {
         let choices = rows
             .into_iter()
             .map(|row| Choice {
-                label: row.level.to_string().into(),
+                label: ensemblr_ui::labels::access_level(row.level).into(),
                 detail: row.note.into(),
                 enabled: row.enabled,
             })
@@ -110,13 +110,14 @@ impl DefaultsPane {
             cx,
         );
         section(
-            "Access level",
-            Some("How far a new Task can reach."),
+            msg("settings-defaults-access-title").get(),
+            Some(msg("settings-defaults-access-line").get()),
             body,
             cx,
         )
     }
 
+    /// The Approval mode radios for new Tasks.
     fn approval_section(
         &self,
         defaults: &NewTaskDefaults,
@@ -130,7 +131,7 @@ impl DefaultsPane {
         let choices = APPROVAL_MODES
             .iter()
             .map(|(mode, detail)| Choice {
-                label: mode.to_string().into(),
+                label: crate::model::names::approval_mode(*mode).into(),
                 detail: (*detail).into(),
                 enabled: true,
             })
@@ -154,16 +155,14 @@ impl DefaultsPane {
             cx,
         );
         section(
-            "Approval mode",
-            Some(
-                "Whether a new Task asks before it acts. In Ask and Auto, anything outside the \
-                 Access level asks; in Never ask it's refused.",
-            ),
+            msg("settings-defaults-approval-title").get(),
+            Some(msg("settings-defaults-approval-line").get()),
             body,
             cx,
         )
     }
 
+    /// The Grants switches for new Tasks.
     fn grants_section(
         &self,
         defaults: &NewTaskDefaults,
@@ -188,7 +187,7 @@ impl DefaultsPane {
                         choose(&pane, DefaultsChange::Grant(grant, *on), window, cx);
                     });
                 dimmable_row(
-                    grant.to_string(),
+                    ensemblr_ui::labels::grant(grant).to_owned(),
                     Some(item.note.into()),
                     switch.into_any_element(),
                     None,
@@ -198,8 +197,8 @@ impl DefaultsPane {
             })
             .collect();
         section(
-            "Grants",
-            Some("What a new Task can reach past its Access level."),
+            msg("settings-defaults-grants-title").get(),
+            Some(msg("settings-defaults-grants-line").get()),
             group(rows, cx),
             cx,
         )
@@ -214,11 +213,13 @@ impl DefaultsPane {
     ) -> impl IntoElement {
         let choices = model_choices(defaults, self.model.read(cx).models());
         let chosen = choices.rows.get(choices.chosen);
-        let shown = chosen.map_or(CLAUDE_CODE_DEFAULT.to_owned(), |row| row.label.clone());
+        let shown = chosen.map_or(CLAUDE_CODE_DEFAULT.get().to_owned(), |row| {
+            row.label.clone()
+        });
         let line = chosen
             .map(|row| row.detail.clone())
             .filter(|detail| !detail.is_empty())
-            .unwrap_or_else(|| "The model a new Task starts on.".to_owned());
+            .unwrap_or_else(|| tr("settings-defaults-model-fallback").to_owned());
         let values: Vec<Option<String>> =
             choices.rows.iter().map(|row| row.value.clone()).collect();
         let picks = choices
@@ -248,7 +249,7 @@ impl DefaultsPane {
             .into_iter()
             .chain([
                 row(
-                    "Model",
+                    msg("settings-defaults-model"),
                     Some(line.into()),
                     model_picker.into_any_element(),
                     choices
@@ -267,7 +268,12 @@ impl DefaultsPane {
                     .map(|warning| alert(IconName::TriangleAlert, cx.theme().warning, warning, cx)),
             )
             .child(group(rows, cx));
-        section("Model and thinking level", Some(MODEL_LINE), body, cx)
+        section(
+            msg("settings-defaults-model-title").get(),
+            Some(MODEL_LINE.get()),
+            body,
+            cx,
+        )
     }
 
     /// The Harness a new Task runs on, a row with a picker of the installed
@@ -304,7 +310,7 @@ impl DefaultsPane {
             },
         );
         Some(row(
-            "Harness",
+            msg("settings-defaults-harness"),
             Some(HARNESS_LINE.into()),
             harness_picker.into_any_element(),
             None,
@@ -312,6 +318,7 @@ impl DefaultsPane {
         ))
     }
 
+    /// The thinking level row, a picker of the levels.
     fn thinking_row(
         defaults: &NewTaskDefaults,
         locked: bool,
@@ -341,7 +348,7 @@ impl DefaultsPane {
             },
         );
         row(
-            "Thinking level",
+            msg("settings-defaults-thinking"),
             current
                 .or(THINKING_ROWS.first())
                 .map(|level| SharedString::from(level.detail)),
@@ -351,6 +358,7 @@ impl DefaultsPane {
         )
     }
 
+    /// The switch for following the last Access level or mode picked.
     fn follow_group(
         defaults: &NewTaskDefaults,
         locked: bool,
@@ -365,7 +373,7 @@ impl DefaultsPane {
             });
         group(
             vec![row(
-                "Follow my last choice",
+                msg("settings-defaults-follow"),
                 Some(FOLLOW_NOTE.into()),
                 switch.into_any_element(),
                 None,

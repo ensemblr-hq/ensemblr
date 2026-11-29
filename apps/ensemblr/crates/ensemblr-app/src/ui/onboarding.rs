@@ -135,7 +135,7 @@ impl OnboardingView {
 /// A step's title: Ready says "Almost ready" while no agent can start.
 fn title(step: Step, onboarding: &Onboarding) -> &'static str {
     if step == Step::Ready && !gate(Step::Harness, onboarding.report()) {
-        words::ALMOST_READY
+        words::ALMOST_READY.get()
     } else {
         words::title(step)
     }

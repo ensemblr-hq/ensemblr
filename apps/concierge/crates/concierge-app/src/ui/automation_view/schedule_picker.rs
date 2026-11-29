@@ -15,6 +15,7 @@ use super::AutomationView;
 use crate::model::automations::AutomationDraft;
 use crate::model::automations::simple_schedule::{DAYS, MINUTES, SimpleSchedule};
 use crate::state::automation::AutomationModel;
+use crate::words::msg;
 
 impl AutomationView {
     /// The days and the time, when the draft's schedule is days at a time
@@ -46,7 +47,7 @@ impl AutomationView {
                         div()
                             .text_body()
                             .text_color(cx.theme().muted_foreground)
-                            .child("at"),
+                            .child(msg("automations-schedule-at")),
                     )
                     .child(time(&self.model, schedule, editable)),
             )
@@ -85,7 +86,7 @@ fn days(
         .children(DAYS.iter().enumerate().map(|(index, day)| {
             let on = schedule.days.get(index).copied().unwrap_or(false);
             Button::new(("schedule-day", index))
-                .label(*day)
+                .label(day.get())
                 .selected(on)
                 .when(on, |button| button.bg(tint).text_color(ink))
         }))
@@ -113,7 +114,7 @@ fn time(
                 .label(format!("{:02}", schedule.hour))
                 .dropdown_caret(true)
                 .disabled(!editable)
-                .tip("Hour")
+                .tip(msg("automations-schedule-hour"))
                 .dropdown_menu(move |menu, window, cx| {
                     Menu::new()
                         .rows((0..24).map(|hour| {
@@ -135,7 +136,7 @@ fn time(
                 .label(format!("{:02}", schedule.minute))
                 .dropdown_caret(true)
                 .disabled(!editable)
-                .tip("Minute")
+                .tip(msg("automations-schedule-minute"))
                 .dropdown_menu(move |menu, window, cx| {
                     let mut offered = MINUTES.to_vec();
                     if !offered.contains(&schedule.minute) {
@@ -171,13 +172,13 @@ fn cron_only(
             div()
                 .text_small()
                 .text_color(cx.theme().muted_foreground)
-                .child("Edit this schedule in cron below. It needs more than days and a time."),
+                .child(msg("automations-schedule-cron-only")),
         )
         .child(
             Button::new("schedule-simple")
                 .outline()
                 .dense()
-                .label("Pick days and a time instead")
+                .label(msg("automations-schedule-simple").get())
                 .disabled(!editable)
                 .on_click(move |_, _, cx| write(&model, SimpleSchedule::WEEKDAYS_AT_NINE, cx)),
         )

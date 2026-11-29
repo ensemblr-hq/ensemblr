@@ -17,14 +17,15 @@ use crate::model::skills::editor_title;
 use crate::state::skills::{Editing, Phase, SkillsModel};
 use crate::ui::settings::choices::{Pick, picker};
 use crate::ui::settings::parts::{alert, note};
+use crate::words::msg;
+use ensemblr_lang::Msg;
 
 /// How tall the editor's box is. The pane scrolls, so the box needs a
 /// height of its own.
 const EDITOR_HEIGHT: f32 = 340.;
 
 /// What the editor says under its title.
-const LINE: &str = "The whole SKILL.md. The name: in the front matter names the Skill, and \
-    description: says when an agent should use it.";
+const LINE: Msg = msg("settings-skills-editor-line");
 
 /// Where a new Skill goes, once the Machine has an Account to choose: a
 /// Skill that exists moves from its row instead.
@@ -56,7 +57,7 @@ fn account_row(
             .gap_x_2()
             .gap_y_1()
             .text_body()
-            .child("Account")
+            .child(msg("settings-skills-account"))
             .child(picker(
                 "skill-account",
                 accounts.name(current),
@@ -143,7 +144,7 @@ pub(super) fn editor_card(
                     Button::new("save-skill")
                         .dense()
                         .primary_action(!(reading || saving), cx)
-                        .label("Save")
+                        .label(msg("settings-skills-save"))
                         .loading(saving)
                         .on_click(move |_, _, cx| {
                             let text = save_state.read(cx).value().to_string();
@@ -154,7 +155,7 @@ pub(super) fn editor_card(
                     Button::new("cancel-skill")
                         .dense()
                         .outline()
-                        .label("Cancel")
+                        .label(msg("settings-skills-cancel"))
                         .disabled(saving)
                         .on_click(move |_, _, cx| {
                             cancel_model.update(cx, SkillsModel::cancel_edit);

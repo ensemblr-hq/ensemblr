@@ -7,8 +7,10 @@
 //! can't be shared, so its button is off and says why.
 
 use concierge_client::{Sharing, TaskInfo};
+use ensemblr_lang::Msg;
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::parts::SmallText as _;
+use ensemblr_ui::probe::Probe as _;
 use ensemblr_ui::tooltip::Tipped as _;
 use gpui::assets::IconName as Lucide;
 use gpui::prelude::FluentBuilder as _;
@@ -25,6 +27,7 @@ use crate::model::keys::{COMPARE_LINE, PersonRow, people as person_rows};
 use crate::model::sharing::{IN_A_PROJECT, removed_line, started_by_line};
 use crate::state::task::TaskModel;
 use crate::ui::main_window::confirm::{Question, confirm};
+use crate::words::{msg, tr, tr_with};
 
 /// How wide the panel is.
 const PANEL_WIDTH: f32 = 320.;
@@ -33,14 +36,13 @@ const PANEL_WIDTH: f32 = 320.;
 pub(crate) const INVITE_PLACEHOLDER: &str = "name@example.com";
 
 /// What the panel says to the Account that started the Task.
-const OWNER_NOTE: &str = "Invite people on your Sync server. Each of their messages runs on their own Machine, with their own install of Claude Code, Codex or Pi and its sign-in.";
+const OWNER_NOTE: Msg = msg("sharing-owner-note");
 
 /// What the panel says where the Collaborators would be, with none yet.
-const NO_COLLABORATORS: &str = "Nobody else is in this Task yet.";
+const NO_COLLABORATORS: Msg = msg("sharing-no-collaborators");
 
 /// What the question before removing a Collaborator says follows.
-const REMOVE_NOTE: &str =
-    "The Task stops reaching their Machines. What they already received stays there.";
+const REMOVE_NOTE: Msg = msg("sharing-remove-note");
 
 /// The header's icon and its panel for the Task `info`, with how many
 /// Collaborators there are once there are any. `open` is whether the panel
@@ -65,7 +67,10 @@ pub(crate) fn collaborators_button(
     }
     let (count, tooltip) = match &sharing.owner {
         Some(owner) => (0, started_by_line(owner)),
-        None => (sharing.collaborators.len(), "Collaborators".to_owned()),
+        None => (
+            sharing.collaborators.len(),
+            tr("sharing-collaborators").to_owned(),
+        ),
     };
     let (model, invite) = (model.clone(), invite.clone());
     let popover = ensemblr_ui::chrome::overlay(Popover::new("task-collaborators"), cx)
@@ -93,7 +98,7 @@ fn panel(
     cx: &App,
 ) -> Div {
     let muted = cx.theme().muted_foreground;
-    let heading = |text: &'static str| {
+    let heading = |text: Msg| {
         div()
             .text_body()
             .font_weight(FontWeight::SEMIBOLD)
@@ -111,7 +116,7 @@ fn panel(
         .debug_selector(|| "collaborators-panel".to_owned())
         .w(px(PANEL_WIDTH))
         .gap_3()
-        .child(heading("Collaborators"))
+        .child(heading(msg("sharing-collaborators")))
         .when_some(
             sharing.owner.as_deref().filter(|_| !starter_listed),
             |panel, owner| {
@@ -131,7 +136,10 @@ fn panel(
                     .text_small()
                     .text_color(cx.theme().danger)
                     .child(removed_line(
-                        sharing.owner.as_deref().unwrap_or("The owner"),
+                        sharing
+                            .owner
+                            .as_deref()
+                            .unwrap_or_else(|| tr("sharing-the-owner")),
                     )),
             )
         })
@@ -165,7 +173,7 @@ fn invite_form(model: &Entity<TaskModel>, invite: &Entity<InputState>, cx: &App)
                     Button::new("collaborators-invite-button")
                         .dense()
                         .outline()
-                        .label("Invite")
+                        .label(tr("sharing-invite"))
                         .loading(inviting)
                         .disabled(inviting || empty)
                         .on_click(move |_, _, cx| {
@@ -244,7 +252,7 @@ fn person(
                             .flex_none()
                             .text_small()
                             .text_color(theme.muted_foreground)
-                            .child("Started the Task"),
+                            .child(tr("sharing-started-the-task")),
                     )
                 })
                 .child(div().flex_1())
@@ -299,18 +307,20 @@ fn remove_button(
     let (model, account, email) = (model.clone(), person.account, person.email.clone());
     let removing = model.read(cx).is_inviting();
     Button::new(("collaborator-remove", index))
+        .probe(format!("collaborator-remove-{index}"))
         .debug_selector(move || format!("collaborator-remove-{index}"))
         .dense()
         .ghost()
-        .label("Remove")
+        .label(tr("sharing-remove"))
         .disabled(removing)
         .on_click(move |_, window, cx| {
             let model = model.clone();
             confirm(
                 Question {
-                    title: format!("Remove {email}?").into(),
+                    title: tr_with("sharing-remove-title", &[("email", email.as_str().into())])
+                        .into(),
                     description: REMOVE_NOTE.into(),
-                    ok: "Remove".into(),
+                    ok: tr("sharing-remove").into(),
                     variant: ButtonVariant::Danger,
                 },
                 move |cx| {

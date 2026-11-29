@@ -9,6 +9,8 @@ use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::time::Duration;
 
+use crate::words::msg;
+use ensemblr_lang::Msg;
 use gpui::{App, SharedString};
 
 /// What a reference in an answer shows as.
@@ -128,7 +130,7 @@ pub trait Resolver: Send + Sync + 'static {
 pub struct NoMedia;
 
 /// What [`NoMedia`]'s placeholders say.
-pub const NOT_SHOWN: &str = "Pictures don't show here yet.";
+pub const NOT_SHOWN: Msg = msg("ui-markdown-media-not-shown");
 
 impl Resolver for NoMedia {
     fn scope(&self) -> SharedString {

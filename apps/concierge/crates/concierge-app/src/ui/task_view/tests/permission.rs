@@ -103,7 +103,7 @@ fn the_third_answer_stays_inside_a_narrow_card_and_answers_on_a_click(cx: &mut T
     cx.simulate_click(button.center(), Modifiers::none());
     draw(cx);
     model.read_with(cx, |model, _| {
-        assert_eq!(model.error(), Some(NOT_CONNECTED));
+        assert_eq!(model.error(), Some(NOT_CONNECTED.get()));
     });
 }
 

@@ -3,10 +3,13 @@
 
 use std::time::Duration;
 
+use ensemblr_lang::Msg;
+
 use super::model::WorkLine;
+use crate::words::{msg, tr, tr_with};
 
 /// A call that waits for the user's answer, beside its diamond.
-pub const WAITING_FOR_YOU: &str = "Waiting for you";
+pub const WAITING_FOR_YOU: Msg = msg("ui-timeline-waiting-for-you");
 
 /// How long something took: "<0.1s", "0.4s", "12s", "2m 11s", "1h 2m",
 /// as Ensemblr's ledger reads.
@@ -15,11 +18,32 @@ pub fn duration(took: Duration) -> String {
     let ms = took.as_millis();
     let secs = ms / 1_000;
     match secs {
-        0 if ms < 100 => "<0.1s".to_owned(),
-        0..=9 => format!("{secs}.{}s", ms % 1_000 / 100),
-        10..=59 => format!("{secs}s"),
-        60..=3_599 => format!("{}m {}s", secs / 60, secs % 60),
-        _ => format!("{}h {}m", secs / 3_600, secs % 3_600 / 60),
+        0 if ms < 100 => tr("ui-timeline-duration-under-a-tenth").to_owned(),
+        0..=9 => {
+            let args = [
+                ("secs", secs.to_string().into()),
+                ("tenth", (ms % 1_000 / 100).to_string().into()),
+            ];
+            tr_with("ui-timeline-duration-tenths", &args)
+        }
+        10..=59 => {
+            let args = [("secs", secs.to_string().into())];
+            tr_with("ui-timeline-duration-seconds", &args)
+        }
+        60..=3_599 => {
+            let args = [
+                ("minutes", (secs / 60).to_string().into()),
+                ("secs", (secs % 60).to_string().into()),
+            ];
+            tr_with("ui-timeline-duration-minutes", &args)
+        }
+        _ => {
+            let args = [
+                ("hours", (secs / 3_600).to_string().into()),
+                ("minutes", (secs % 3_600 / 60).to_string().into()),
+            ];
+            tr_with("ui-timeline-duration-hours", &args)
+        }
     }
 }
 
@@ -29,55 +53,67 @@ pub fn duration(took: Duration) -> String {
 pub fn elapsed(took: Duration) -> String {
     let secs = took.as_secs();
     match (secs / 3_600, secs / 60 % 60, secs % 60) {
-        (0, 0, secs) => format!("{secs}s"),
-        (0, minutes, secs) => format!("{minutes}m {secs:02}s"),
-        (hours, minutes, _) => format!("{hours}h {minutes:02}m"),
+        (0, 0, secs) => {
+            let args = [("secs", secs.to_string().into())];
+            tr_with("ui-timeline-elapsed-seconds", &args)
+        }
+        (0, minutes, secs) => {
+            let args = [
+                ("minutes", minutes.to_string().into()),
+                ("secs", format!("{secs:02}").into()),
+            ];
+            tr_with("ui-timeline-elapsed-minutes", &args)
+        }
+        (hours, minutes, _) => {
+            let args = [
+                ("hours", hours.to_string().into()),
+                ("minutes", format!("{minutes:02}").into()),
+            ];
+            tr_with("ui-timeline-elapsed-hours", &args)
+        }
     }
 }
 
-/// `n` and `noun`, plural unless there is one.
+/// `n` tool calls, plural unless there is one.
 #[must_use]
-pub fn count(n: usize, noun: &str) -> String {
-    if n == 1 {
-        format!("1 {noun}")
-    } else {
-        format!("{n} {noun}s")
-    }
+pub fn tool_calls(n: usize) -> String {
+    tr_with("ui-timeline-tool-calls", &[("count", n.into())])
+}
+
+/// `n` steps, plural unless there is one.
+#[must_use]
+pub fn steps(n: usize) -> String {
+    tr_with("ui-timeline-steps", &[("count", n.into())])
 }
 
 /// A diff summary's head: "3 files changed".
 #[must_use]
 pub fn files_changed(n: usize) -> String {
-    if n == 1 {
-        "1 file changed".to_owned()
-    } else {
-        format!("{n} files changed")
-    }
+    tr_with("ui-timeline-files-changed", &[("count", n.into())])
 }
 
 /// The control under a folded file grid: "Show all 106 files".
 #[must_use]
 pub fn show_all_files(n: usize) -> String {
-    if n == 2 {
-        "Show both files".to_owned()
-    } else {
-        format!("Show all {n} files")
-    }
+    tr_with("ui-timeline-show-all-files", &[("count", n.into())])
 }
 
 /// The control under a file grid shown whole, which folds it again.
-pub const SHOW_FEWER: &str = "Show fewer";
+pub const SHOW_FEWER: Msg = msg("ui-timeline-show-fewer");
 
 /// The tooltip of a file grid's controls once it shows whole.
-pub const FOLD_FILES: &str = "Fold to the first row";
+pub const FOLD_FILES: Msg = msg("ui-timeline-fold-files");
 
 /// A settled turn's work line: "Worked for 9s · 4 tool calls", or only the
 /// calls when the turn took under a second or its times aren't known.
 #[must_use]
 pub fn worked(work: &WorkLine) -> String {
-    let calls = count(work.calls, "tool call");
+    let calls = tool_calls(work.calls);
     match work.worked.filter(|took| took.as_secs() >= 1) {
-        Some(took) => format!("Worked for {} · {calls}", elapsed(took)),
+        Some(took) => {
+            let args = [("time", elapsed(took).into()), ("calls", calls.into())];
+            tr_with("ui-timeline-worked", &args)
+        }
         None => calls,
     }
 }
@@ -85,33 +121,41 @@ pub fn worked(work: &WorkLine) -> String {
 /// What failed on the way, after the headline: "1 failed".
 #[must_use]
 pub fn failed_calls(work: &WorkLine) -> Option<String> {
-    (work.failed_calls > 0).then(|| format!("{} failed", work.failed_calls))
+    (work.failed_calls > 0)
+        .then(|| tr_with("ui-timeline-failed", &[("count", work.failed_calls.into())]))
 }
 
 /// What an image read's placeholder says while its picture is found.
-pub const LOADING: &str = "Loading…";
+pub const LOADING: Msg = msg("ui-timeline-loading");
 
 /// A picture's size in pixels: "1920 × 1080".
 #[must_use]
 pub fn pixels((width, height): (u32, u32)) -> String {
-    format!("{width} × {height}")
+    let args = [("width", width.into()), ("height", height.into())];
+    tr_with("ui-timeline-pixels", &args)
 }
 
 /// A thinking block's line once it is done.
 #[must_use]
 pub fn thought_for(took: Option<Duration>) -> String {
     took.map_or_else(
-        || "Thought".to_owned(),
-        |took| format!("Thought for {}", duration(took)),
+        || tr("ui-timeline-thought").to_owned(),
+        |took| {
+            let args = [("time", duration(took).into())];
+            tr_with("ui-timeline-thought-for", &args)
+        },
     )
 }
 
 /// A sub-agent card's facts: "14 steps · 2m 11s".
 #[must_use]
-pub fn sub_agent_facts(steps: usize, took: Option<Duration>) -> String {
-    let steps = count(steps, "step");
+pub fn sub_agent_facts(count: usize, took: Option<Duration>) -> String {
+    let steps = steps(count);
     match took {
-        Some(took) => format!("{steps} · {}", elapsed(took)),
+        Some(took) => {
+            let args = [("steps", steps.into()), ("time", elapsed(took).into())];
+            tr_with("ui-timeline-sub-agent-facts", &args)
+        }
         None => steps,
     }
 }
@@ -119,16 +163,18 @@ pub fn sub_agent_facts(steps: usize, took: Option<Duration>) -> String {
 /// The task list's line: "Tasks · 3 of 7 done".
 #[must_use]
 pub fn tasks(done: usize, all: usize) -> String {
-    format!("Tasks · {done} of {all} done")
+    let args = [("done", done.into()), ("all", all.into())];
+    tr_with("ui-timeline-tasks", &args)
 }
 
 /// A test run's line: "612 passed · 2 failed".
 #[must_use]
 pub fn tests(passed: usize, failed: usize) -> String {
     if failed == 0 {
-        format!("{passed} passed")
+        tr_with("ui-timeline-tests-passed", &[("passed", passed.into())])
     } else {
-        format!("{passed} passed · {failed} failed")
+        let args = [("passed", passed.into()), ("failed", failed.into())];
+        tr_with("ui-timeline-tests-passed-failed", &args)
     }
 }
 
@@ -148,55 +194,53 @@ pub fn countdown(left: Duration) -> String {
 /// A rate limit's line while it counts down: "Resets in 1:42:10".
 #[must_use]
 pub fn resets_in(left: &str) -> String {
-    format!("Resets in {left}")
+    tr_with("ui-timeline-resets-in", &[("left", left.into())])
 }
 
 /// What an answer cut short by a stop ends with.
-pub const STOPPED: &str = "Stopped before it finished.";
+pub const STOPPED: Msg = msg("ui-timeline-stopped");
 
 /// What a prompt on its way says under it.
-pub const SENDING: &str = "Sending…";
+pub const SENDING: Msg = msg("ui-timeline-sending");
 
 /// The label over a call's raw input in Concierge's preset.
-pub const DETAILS: &str = "Details";
+pub const DETAILS: Msg = msg("ui-timeline-details");
 
 /// The labels over an opened call's parts.
-pub const INPUT: &str = "Input";
+pub const INPUT: Msg = msg("ui-timeline-input");
 /// See [`INPUT`].
-pub const OUTPUT: &str = "Output";
+pub const OUTPUT: Msg = msg("ui-timeline-output");
 
 /// What a call cut to its start says under it.
-pub const SHOWN_FIRST: &str = "Showing the first 2 KB.";
+pub const SHOWN_FIRST: Msg = msg("ui-timeline-shown-first");
 
 /// A long prompt's way to the rest.
-pub const SHOW_MORE: &str = "Show more";
+pub const SHOW_MORE: Msg = msg("ui-timeline-show-more");
 /// See [`SHOW_MORE`].
-pub const SHOW_LESS: &str = "Show less";
+pub const SHOW_LESS: Msg = msg("ui-timeline-show-less");
 
 /// The final answer's actions.
-pub const COPY: &str = "Copy";
+pub const COPY: Msg = msg("ui-timeline-copy");
 /// See [`COPY`].
-pub const COPIED: &str = "Copied";
+pub const COPIED: Msg = msg("ui-timeline-copied");
 /// See [`COPY`].
-pub const COPY_PLAIN: &str = "Copy as Plain Text";
+pub const COPY_PLAIN: Msg = msg("ui-timeline-copy-plain");
 /// See [`COPY`].
-pub const MORE_COPY: &str = "More ways to copy";
+pub const MORE_COPY: Msg = msg("ui-timeline-more-copy");
 
 /// A checkpoint's action.
-pub const RESTORE: &str = "Restore";
+pub const RESTORE: Msg = msg("ui-timeline-restore");
 
 /// A branchable prompt's action.
-pub const BRANCH: &str = "Branch from here";
+pub const BRANCH: Msg = msg("ui-timeline-branch");
 /// [`BRANCH`]'s tooltip: what the press makes, in the glossary's term.
-pub const BRANCH_TIP: &str =
-    "Branch from here: a new Session branch that keeps the chat up to this prompt";
+pub const BRANCH_TIP: Msg = msg("ui-timeline-branch-tip");
 /// [`BRANCH`]'s accessible description.
-pub const BRANCH_DESCRIPTION: &str =
-    "Opens a Session branch in a new tab, keeping the chat up to this prompt";
+pub const BRANCH_DESCRIPTION: Msg = msg("ui-timeline-branch-description");
 /// A Session branch that didn't open, before why.
-pub const BRANCH_FAILED: &str = "Couldn't branch from here";
+pub const BRANCH_FAILED: Msg = msg("ui-timeline-branch-failed");
 /// Asks again for a branch that didn't open.
-pub const TRY_AGAIN: &str = "Try again";
+pub const TRY_AGAIN: Msg = msg("ui-timeline-try-again");
 
 /// `markdown` as plain text, for Copy as plain text: the marks that format
 /// it gone, its words, lines and list items kept.
@@ -312,8 +356,8 @@ fn inline_plain(text: &str) -> String {
 
 /// The tooltip and accessible name for focusing the chat tab called `title`.
 pub(crate) fn focus_tab(title: &str) -> String {
-    format!("Go to {title}")
+    tr_with("ui-timeline-focus-tab", &[("title", title.into())])
 }
 
 /// What a Question left unanswered says in an answered-questions panel.
-pub(crate) const NO_ANSWER: &str = "No answer";
+pub(crate) const NO_ANSWER: Msg = msg("ui-timeline-no-answer");

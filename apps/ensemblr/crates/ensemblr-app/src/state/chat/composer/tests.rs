@@ -223,7 +223,7 @@ fn nothing_is_sent_while_an_attachment_is_stored(cx: &mut TestAppContext) {
     composer.read_with(cx, |state, _| {
         assert_eq!(
             state.problem().map(ToString::to_string),
-            Some(words::STILL_STORING.to_owned())
+            Some(words::STILL_STORING.to_string())
         );
         assert!(!state.is_sending());
     });
@@ -255,7 +255,7 @@ fn a_plan_is_not_approved_while_an_attachment_is_stored(cx: &mut TestAppContext)
     composer.read_with(cx, |state, _| {
         assert_eq!(
             state.problem().map(ToString::to_string),
-            Some(words::STILL_STORING.to_owned())
+            Some(words::STILL_STORING.to_string())
         );
     });
 }
@@ -412,7 +412,7 @@ fn a_queued_message_is_not_taken_back_while_an_attachment_is_stored(cx: &mut Tes
     composer.read_with(cx, |state, _| {
         assert_eq!(
             state.problem().map(ToString::to_string),
-            Some(words::STILL_STORING.to_owned())
+            Some(words::STILL_STORING.to_string())
         );
     });
 }
@@ -446,7 +446,7 @@ fn a_failed_prompt_is_not_taken_back_while_an_attachment_is_stored(cx: &mut Test
     composer.read_with(cx, |state, cx| {
         assert_eq!(
             state.problem().map(ToString::to_string),
-            Some(words::STILL_STORING.to_owned())
+            Some(words::STILL_STORING.to_string())
         );
         let echoes = state.app().read(cx).chat().echoes_of(state.tab());
         assert_eq!(echoes.len(), 1, "the failed prompt stays, to edit later");

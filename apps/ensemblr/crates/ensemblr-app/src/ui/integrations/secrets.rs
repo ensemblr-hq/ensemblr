@@ -1,6 +1,7 @@
 //! The keyring, Infisical Machine Identities and their commands.
 
 use ensemblr_client::integrations::{InfisicalProblem, KeyringState};
+use ensemblr_ui::language::FollowsLanguage as _;
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::probe::Probe as _;
 use ensemblr_ui::refresh::Refresh;
@@ -224,8 +225,8 @@ impl AccountsPanel {
             cx,
         );
         section(
-            words::KEYRING,
-            Some(words::KEYRING_LINE),
+            words::KEYRING.get(),
+            Some(words::KEYRING_LINE.get()),
             group(vec![row], cx),
             cx,
         )
@@ -300,8 +301,8 @@ impl AccountsPanel {
             .child(add)
             .into_any_element();
         section(
-            words::IDENTITIES,
-            Some(words::IDENTITIES_LINE),
+            words::IDENTITIES.get(),
+            Some(words::IDENTITIES_LINE.get()),
             v_flex()
                 .gap_2()
                 .children(failure)
@@ -387,11 +388,11 @@ fn identity_refusal(
     secret: &str,
 ) -> Option<(IdentityField, &'static str)> {
     if !site.starts_with("https://") {
-        Some((IdentityField::Site, words::SITE_NEEDS_HTTPS))
+        Some((IdentityField::Site, words::SITE_NEEDS_HTTPS.get()))
     } else if client_id.is_empty() {
-        Some((IdentityField::ClientId, words::NEEDS_CLIENT_ID))
+        Some((IdentityField::ClientId, words::NEEDS_CLIENT_ID.get()))
     } else if secret.trim().is_empty() {
-        Some((IdentityField::Secret, words::NEEDS_SECRET))
+        Some((IdentityField::Secret, words::NEEDS_SECRET.get()))
     } else {
         None
     }
@@ -403,8 +404,12 @@ impl AddIdentity {
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) -> Self {
-        let field = |placeholder: &'static str, window: &mut Window, cx: &mut Context<'_, Self>| {
-            cx.new(|cx| InputState::new(window, cx).placeholder(placeholder))
+        let field = |placeholder: ensemblr_lang::Msg,
+                     window: &mut Window,
+                     cx: &mut Context<'_, Self>| {
+            cx.new(|cx| {
+                InputState::new(window, cx).placeholder_following(window, cx, move || placeholder)
+            })
         };
         Self {
             accounts,
@@ -492,7 +497,7 @@ impl Render for AddIdentity {
                 ),
                 row(
                     words::SITE,
-                    Some(format!("US: {} · EU: {}", words::US_CLOUD, words::EU_CLOUD).into()),
+                    Some(words::site_hint().into()),
                     input(&self.site, IdentityField::Site),
                     why(IdentityField::Site),
                     cx,
@@ -580,16 +585,16 @@ mod tests {
         use super::{IdentityField, identity_refusal, words};
         assert_eq!(
             identity_refusal("http://x", "id", "s"),
-            Some((IdentityField::Site, words::SITE_NEEDS_HTTPS))
+            Some((IdentityField::Site, words::SITE_NEEDS_HTTPS.get()))
         );
         // The refusal names the field it is about, to be said under it.
         assert_eq!(
             identity_refusal("https://x", "", "s"),
-            Some((IdentityField::ClientId, words::NEEDS_CLIENT_ID))
+            Some((IdentityField::ClientId, words::NEEDS_CLIENT_ID.get()))
         );
         assert_eq!(
             identity_refusal("https://x", "id", " "),
-            Some((IdentityField::Secret, words::NEEDS_SECRET))
+            Some((IdentityField::Secret, words::NEEDS_SECRET.get()))
         );
         assert_eq!(identity_refusal("https://x", "id", "s"), None);
     }

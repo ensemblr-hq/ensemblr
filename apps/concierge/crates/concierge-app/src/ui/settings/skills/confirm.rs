@@ -8,6 +8,7 @@ use gpui_component::button::ButtonVariant;
 
 use crate::model::skills::deleting;
 use crate::state::skills::SkillsModel;
+use crate::words::msg;
 
 /// Asks before deleting the Skill `name`, and has `model` delete exactly
 /// that one when the user says yes.
@@ -24,7 +25,7 @@ pub(super) fn confirm_delete(
             .confirm()
             .title(title.clone())
             .description(description)
-            .ok_text("Delete")
+            .ok_text(msg("settings-skills-delete-confirm"))
             .ok_variant(ButtonVariant::Danger)
             .on_ok(move |_, _, cx| {
                 model.update(cx, |model, cx| model.delete(&name, cx));

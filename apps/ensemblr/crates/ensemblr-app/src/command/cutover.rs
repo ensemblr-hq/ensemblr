@@ -74,8 +74,8 @@ pub(crate) fn action(_: CutoverCommand) -> Box<dyn Action> {
 }
 
 /// Its menu and palette label.
-pub(crate) const fn label(_: CutoverCommand) -> &'static str {
-    "Move from Ensemblr 0.2…"
+pub(crate) fn label(_: CutoverCommand) -> &'static str {
+    crate::strings::tr("commands-label-cutover")
 }
 
 #[cfg(test)]

@@ -3,6 +3,7 @@
 //! It asks the daemon what each reference shows as, through the client, and
 //! puts what the daemon refused in plain words. The UI never fetches.
 
+use ensemblr_lang::Msg;
 use std::sync::Arc;
 
 use concierge_client::{BlockReason, Client, MediaProblem};
@@ -12,9 +13,10 @@ use gpui::{App, Entity, SharedString};
 
 use crate::runtime::Io;
 use crate::state::app::AppState;
+use crate::words::{msg, tr};
 
 /// What a placeholder says when the daemon couldn't be asked.
-const UNASKED: &str = "Couldn't ask for it. It shows once Concierge is back.";
+const UNASKED: Msg = msg("app-couldnt-ask-for-it-it-shows-once");
 
 /// Resolves the pictures in the answers of one Task through the daemon.
 pub(crate) struct TaskPictures {
@@ -116,19 +118,17 @@ pub(crate) fn shown(media: concierge_client::Media, reference: &str) -> Media {
 }
 
 /// Why the daemon didn't show a picture, in plain words.
-pub(crate) const fn why(reason: BlockReason) -> &'static str {
+pub(crate) fn why(reason: BlockReason) -> &'static str {
     match reason {
-        BlockReason::OutsideFolders => "It's outside this Task's Folders.",
-        BlockReason::WebOff => "Pictures from the web are off in Settings.",
-        BlockReason::NotHttps => "Its address isn't secure, so it wasn't loaded.",
-        BlockReason::OutsideReach => "This Task's Access level doesn't reach the web.",
-        BlockReason::Failed(MediaProblem::Missing) => "There's no such file.",
-        BlockReason::Failed(MediaProblem::TooLarge) => "It's larger than 10 MB.",
-        BlockReason::Failed(MediaProblem::NotAnImage) => "It isn't a picture.",
-        BlockReason::Failed(MediaProblem::LocalAddress) => {
-            "It's on this computer's network, which answers can't reach."
-        }
-        BlockReason::Failed(MediaProblem::Unreachable) => "Couldn't reach it.",
+        BlockReason::OutsideFolders => tr("app-picture-its-outside-this-tasks-folders"),
+        BlockReason::WebOff => tr("app-picture-pictures-from-the-web-are-off-in"),
+        BlockReason::NotHttps => tr("app-picture-its-address-isnt-secure-so-it-wasnt"),
+        BlockReason::OutsideReach => tr("app-picture-this-tasks-access-level-doesnt-reach-the"),
+        BlockReason::Failed(MediaProblem::Missing) => tr("app-picture-theres-no-such-file"),
+        BlockReason::Failed(MediaProblem::TooLarge) => tr("app-picture-its-larger-than-10-mb"),
+        BlockReason::Failed(MediaProblem::NotAnImage) => tr("app-picture-it-isnt-a-picture"),
+        BlockReason::Failed(MediaProblem::LocalAddress) => tr("app-picture-local-address"),
+        BlockReason::Failed(MediaProblem::Unreachable) => tr("app-picture-couldnt-reach-it"),
     }
 }
 

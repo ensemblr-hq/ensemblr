@@ -78,9 +78,12 @@ struct EnvironmentsPane {
 /// asks about incoming connections the first time.
 fn add_tip() -> String {
     if cfg!(target_os = "macos") {
-        format!("{} {}", fleet_words::ADD_TIP, fleet_words::ADD_MAC_NOTE)
+        ensemblr_lang::join_sentences(&[
+            fleet_words::ADD_TIP.get(),
+            fleet_words::ADD_MAC_NOTE.get(),
+        ])
     } else {
-        fleet_words::ADD_TIP.to_owned()
+        fleet_words::ADD_TIP.get().to_owned()
     }
 }
 
@@ -458,7 +461,7 @@ impl Render for EnvironmentsPane {
         let cards: Vec<AnyElement> = rows.iter().map(|row| self.card(row, cx)).collect();
         sections()
             .child(section_with_action(
-                words::LIST_TITLE,
+                words::LIST_TITLE.get(),
                 None,
                 add.into_any_element(),
                 v_flex().gap_3().children(cards).when(alone, |column| {

@@ -20,7 +20,7 @@ use crate::space;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, Div, FontWeight, Hsla, InteractiveElement as _, IntoElement,
-    ParentElement as _, SharedString, Styled as _, StyledText, TextRun, div, px,
+    ParentElement as _, SharedString, Styled as _, StyledText, TextRun, Window, div, px,
 };
 use gpui_component::button::Button;
 use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex, v_flex};
@@ -394,7 +394,59 @@ pub fn locked_value(value: impl Into<SharedString>, cx: &App) -> AnyElement {
 /// A fact: its label in a column on the left and its value beside it,
 /// wrapping, for Diagnostics and About. In a pane too narrow for both side
 /// by side, the value goes under the label.
+///
+/// # Arguments
+/// * `label` - The fact's name.
+/// * `value` - What the fact is.
+/// * `cx` - The app, for the theme.
+///
+/// # Returns
+/// The row, its label column [`FACT_LABEL_WIDTH`] wide.
 pub fn fact(label: impl Into<SharedString>, value: impl IntoElement, cx: &App) -> AnyElement {
+    fact_row(FACT_LABEL_WIDTH, false, label.into(), value, cx)
+}
+
+/// [`fact`] with the label column `width` wide; the label keeps one line.
+/// A page whose labels may be longer than [`FACT_LABEL_WIDTH`] in some
+/// language takes `width` from [`fact_label_width`], so every row's value
+/// starts at one edge.
+///
+/// # Arguments
+/// * `width` - The label column's width in pixels.
+/// * `label` - The fact's name.
+/// * `value` - What the fact is.
+/// * `cx` - The app, for the theme.
+///
+/// # Returns
+/// The row.
+pub fn fact_in(
+    width: f32,
+    label: impl Into<SharedString>,
+    value: impl IntoElement,
+    cx: &App,
+) -> AnyElement {
+    fact_row(width, true, label.into(), value, cx)
+}
+
+/// The row [`fact`] and [`fact_in`] draw.
+///
+/// # Arguments
+/// * `width` - The label column's width in pixels.
+/// * `one_line` - The label keeps one line, for a column measured to hold it;
+///   otherwise it wraps inside the column.
+/// * `label` - The fact's name.
+/// * `value` - What the fact is.
+/// * `cx` - The app, for the theme.
+///
+/// # Returns
+/// The row.
+fn fact_row(
+    width: f32,
+    one_line: bool,
+    label: SharedString,
+    value: impl IntoElement,
+    cx: &App,
+) -> AnyElement {
     h_flex()
         .flex_wrap()
         .items_start()
@@ -404,11 +456,12 @@ pub fn fact(label: impl Into<SharedString>, value: impl IntoElement, cx: &App) -
         .py_2()
         .child(
             div()
-                .w(px(FACT_LABEL_WIDTH))
+                .w(px(width))
                 .flex_none()
+                .when(one_line, gpui::Styled::whitespace_nowrap)
                 .text_body()
                 .text_color(cx.theme().muted_foreground)
-                .child(label.into()),
+                .child(label),
         )
         .child(
             div()
@@ -419,6 +472,63 @@ pub fn fact(label: impl Into<SharedString>, value: impl IntoElement, cx: &App) -
                 .child(value),
         )
         .into_any_element()
+}
+
+/// How wide a fact's label column must be to hold the widest of `labels` on
+/// one line, never under [`FACT_LABEL_WIDTH`], so a page whose labels all
+/// fit keeps the usual column.
+///
+/// # Arguments
+/// * `labels` - Every label the page's facts show.
+/// * `window` - The window, for its text system and font.
+///
+/// # Returns
+/// The column's width in pixels.
+pub fn fact_label_width(labels: &[SharedString], window: &Window) -> f32 {
+    label_column(
+        labels,
+        FACT_LABEL_WIDTH,
+        crate::type_ramp::BODY.size,
+        FontWeight::NORMAL,
+        window,
+    )
+}
+
+/// How wide a column of labels must be to hold the widest on one line, and
+/// never under `floor`, so rows that stack share one value edge in any
+/// language.
+///
+/// # Arguments
+/// * `labels` - Every label in the column.
+/// * `floor` - The least width, in pixels.
+/// * `size` - The labels' font size, in pixels.
+/// * `weight` - The labels' font weight.
+/// * `window` - The window, for its text system and font.
+///
+/// # Returns
+/// The column's width in pixels.
+pub fn label_column(
+    labels: &[SharedString],
+    floor: f32,
+    size: f32,
+    weight: FontWeight,
+    window: &Window,
+) -> f32 {
+    let mut style = window.text_style();
+    style.font_weight = weight;
+    let widest = labels
+        .iter()
+        .map(|label| {
+            let runs = [style.to_run(label.len())];
+            f32::from(
+                window
+                    .text_system()
+                    .layout_line(label, px(size), &runs, None)
+                    .width,
+            )
+        })
+        .fold(0., f32::max);
+    floor.max(widest.ceil() + 1.)
 }
 
 /// Text in the code font, for paths and commands. Ligatures are off: the

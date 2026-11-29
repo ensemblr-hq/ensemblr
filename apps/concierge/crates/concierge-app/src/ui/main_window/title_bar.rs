@@ -35,6 +35,7 @@ use crate::state::app::AppState;
 use crate::ui::keyboard::{Reach as _, Reachable};
 use crate::ui::parts::{SIDEBAR_GLYPH, brand_mark, no_text_selection};
 use crate::ui::task_view::task_status_mark;
+use crate::words::tr;
 
 /// A control's glyph, on `ensemblr_ui::icon_size`'s steps.
 #[derive(Clone, Copy)]
@@ -113,9 +114,9 @@ impl MainWindow {
     fn sidebar_toggle(&self, cx: &App) -> impl IntoElement {
         let app = self.app.clone();
         let tooltip = if app.read(cx).sidebar_shown() {
-            "Hide sidebar"
+            tr("main-window-title-hide-sidebar")
         } else {
-            "Show sidebar"
+            tr("main-window-title-show-sidebar")
         };
         control(
             "toggle-sidebar",
@@ -149,7 +150,7 @@ impl MainWindow {
                 .trim()
                 .to_owned();
             if draft.is_empty() {
-                "New Automation".to_owned()
+                tr("main-window-new-automation").to_owned()
             } else {
                 draft
             }
@@ -215,14 +216,14 @@ impl MainWindow {
                         |window, _| window.minimize_window(),
                         cx,
                     )
-                    .tip("Minimize"),
+                    .tip(tr("main-window-title-minimize")),
                 )
             })
             .when(offered.maximize, |controls| {
                 let (icon, label) = if window.is_maximized() {
-                    (IconName::WindowRestore, "Restore")
+                    (IconName::WindowRestore, tr("main-window-title-restore"))
                 } else {
-                    (IconName::WindowMaximize, "Maximize")
+                    (IconName::WindowMaximize, tr("main-window-title-maximize"))
                 };
                 controls.child(
                     control(
@@ -249,7 +250,7 @@ impl MainWindow {
                     },
                     cx,
                 )
-                .tip("Close"),
+                .tip(tr("main-window-title-close")),
             )
     }
 }

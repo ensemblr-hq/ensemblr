@@ -8,15 +8,17 @@ use concierge_client::{
     SignInProgress,
 };
 use concierge_core::Harness;
+use ensemblr_lang::Msg;
 use gpui::Context;
 
 use super::AppState;
 use crate::model::fix::Fix;
 use crate::model::harness::ready_among;
 use crate::model::setup::{POLL, POLL_WHILE_RUNNING, Setup, setup};
+use crate::words::{msg, tr};
 
 /// Why a new Task is refused while the Setup screen shows.
-pub(crate) const SETTING_UP: &str = "Concierge isn't set up yet. Finish on the setup screen first.";
+pub(crate) const SETTING_UP: Msg = msg("app-concierge-isnt-set-up-yet-finish-on");
 
 impl AppState {
     /// Asks the daemon again whether each Harness is installed and signed
@@ -175,7 +177,7 @@ impl AppState {
         self.fix_harness(
             harness,
             FixAction::Install { way },
-            "Couldn't start installing",
+            tr("app-couldnt-start-installing"),
             cx,
         );
     }
@@ -185,7 +187,7 @@ impl AppState {
         self.fix_harness(
             harness,
             FixAction::StopInstall,
-            "Couldn't stop installing",
+            tr("app-couldnt-stop-installing"),
             cx,
         );
     }
@@ -200,7 +202,7 @@ impl AppState {
         self.fix_harness(
             harness,
             FixAction::SignIn { method },
-            "Couldn't start signing in",
+            tr("app-couldnt-start-signing-in"),
             cx,
         );
     }
@@ -210,7 +212,7 @@ impl AppState {
         self.fix_harness(
             harness,
             FixAction::StopSignIn,
-            "Couldn't cancel signing in",
+            tr("app-couldnt-cancel-signing-in"),
             cx,
         );
     }
@@ -259,7 +261,7 @@ impl AppState {
     pub(crate) fn refuse_while_setting_up(&mut self, cx: &mut Context<'_, Self>) -> bool {
         let setting_up = self.setup().is_some();
         if setting_up {
-            self.report(SETTING_UP.to_owned(), cx);
+            self.report(SETTING_UP.to_string(), cx);
         }
         setting_up
     }

@@ -397,7 +397,7 @@ fn a_removal_while_another_runs_says_so(cx: &mut TestAppContext) {
     model.read_with(cx, |model, _| {
         assert_eq!(
             model.refusal(),
-            Some(crate::model::publishing::STILL_RUNNING)
+            Some(crate::model::publishing::STILL_RUNNING.get())
         );
     });
     trashed_all(&model, cx);
@@ -556,7 +556,7 @@ fn a_bulk_deletion_while_another_runs_says_so(cx: &mut TestAppContext) {
     model.read_with(cx, |model, _| {
         assert_eq!(
             model.refusal(),
-            Some(crate::model::publishing::STILL_RUNNING)
+            Some(crate::model::publishing::STILL_RUNNING.get())
         );
     });
     trashed_all(&model, cx);

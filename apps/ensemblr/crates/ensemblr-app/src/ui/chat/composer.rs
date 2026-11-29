@@ -34,6 +34,7 @@ use ensemblr_client::{ContextUsage, QueuedMessage};
 use ensemblr_core::HarnessId;
 use ensemblr_core::followup::{Disposition, SendHow, on_message};
 use ensemblr_ui::grow::GrowCap;
+use ensemblr_ui::language::FollowsLanguage as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     App, AppContext as _, Bounds, Context, Entity, EventEmitter, ExternalPaths, FocusHandle,
@@ -183,7 +184,7 @@ impl ComposerView {
         let grow = GrowCap::for_window(window, LINE);
         let input = cx.new(|cx| {
             TextareaState::new(window, cx)
-                .placeholder(words::PLACEHOLDER)
+                .placeholder_following(window, cx, || words::PLACEHOLDER)
                 .submit_on_enter(false)
                 .auto_grow(1, grow.rows())
         });

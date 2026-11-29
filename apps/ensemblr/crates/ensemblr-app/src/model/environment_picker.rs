@@ -63,10 +63,10 @@ pub(crate) fn untouched(
 /// Machine's name, and for the own one "This Mac" or "This computer".
 pub(crate) fn environment_name(envs: &Environments, env: EnvironmentId) -> String {
     if env == envs.own_key() {
-        return crate::strings::environments::THIS_MACHINE.to_owned();
+        return crate::strings::environments::THIS_MACHINE.get().to_owned();
     }
     envs.get(env).map_or_else(
-        || crate::strings::environments::UNKNOWN.to_owned(),
+        || crate::strings::environments::UNKNOWN.get().to_owned(),
         crate::state::environments::list::name_of,
     )
 }
@@ -130,9 +130,11 @@ fn row(envs: &Environments, slot: Slot, conn: &EnvironmentConn) -> Down {
         name: if slot == Slot::Own {
             environment_name(envs, envs.own_key())
         } else {
-            conn.name
-                .clone()
-                .unwrap_or_else(|| "Another Machine".to_owned())
+            conn.name.clone().unwrap_or_else(|| {
+                crate::strings::environments::ANOTHER_MACHINE
+                    .get()
+                    .to_owned()
+            })
         },
         state,
         details: conn.down_log.clone(),

@@ -10,6 +10,7 @@ use concierge_client::{StorageItem, StorageItemKind, TaskStorage};
 use concierge_core::OutputChange;
 
 use crate::model::previews::size;
+use crate::words::{tr, tr_with};
 
 /// What goes when the Task goes, as its storage says.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -66,45 +67,63 @@ impl Deletion {
 /// was read, else in general; then `note` when the Task is a Run.
 pub(crate) fn description(deletion: Option<&Deletion>, note: Option<&str>) -> String {
     let goes = deletion.map_or_else(
-        || {
-            "Its conversation goes, and its Scratch and session files move to the trash. \
-             Files it changed in your Folders stay."
-                .to_owned()
-        },
+        || tr("settings-m-storage-deletion-general").to_owned(),
         |deletion| {
             let moved: Vec<String> = [
-                deletion
-                    .scratch
-                    .map(|bytes| format!("its Scratch ({})", size(bytes))),
-                deletion
-                    .session
-                    .map(|bytes| format!("its Claude Code session ({})", size(bytes))),
-                deletion
-                    .codex
-                    .map(|bytes| format!("its Codex session ({})", size(bytes))),
-                deletion
-                    .pi
-                    .map(|bytes| format!("its Pi session ({})", size(bytes))),
+                deletion.scratch.map(|bytes| {
+                    tr_with(
+                        "settings-m-storage-deletion-scratch",
+                        &[("size", size(bytes).into())],
+                    )
+                }),
+                deletion.session.map(|bytes| {
+                    tr_with(
+                        "settings-m-storage-deletion-claude",
+                        &[("size", size(bytes).into())],
+                    )
+                }),
+                deletion.codex.map(|bytes| {
+                    tr_with(
+                        "settings-m-storage-deletion-codex",
+                        &[("size", size(bytes).into())],
+                    )
+                }),
+                deletion.pi.map(|bytes| {
+                    tr_with(
+                        "settings-m-storage-deletion-pi",
+                        &[("size", size(bytes).into())],
+                    )
+                }),
             ]
             .into_iter()
             .flatten()
             .collect();
             let moved = match moved.as_slice() {
-                [] => "Its conversation goes.".to_owned(),
-                [one] => format!("Its conversation goes, and {one} moves to the trash."),
-                [first, second, ..] => {
-                    format!("Its conversation goes, and {first} and {second} move to the trash.")
-                }
+                [] => tr("settings-m-storage-deletion-nothing").to_owned(),
+                [one] => tr_with(
+                    "settings-m-storage-deletion-one",
+                    &[("what", one.as_str().into())],
+                ),
+                [first, second, ..] => tr_with(
+                    "settings-m-storage-deletion-two",
+                    &[
+                        ("first", first.as_str().into()),
+                        ("second", second.as_str().into()),
+                    ],
+                ),
             };
             if deletion.elsewhere.is_empty() {
                 moved
             } else {
-                format!("{moved} It also made the files below. They stay unless you check them.")
+                tr_with(
+                    "settings-m-storage-deletion-with-outputs",
+                    &[("moved", moved.into())],
+                )
             }
         },
     );
     match note {
-        Some(note) => format!("{goes} {note}"),
+        Some(note) => ensemblr_lang::join_sentences(&[&goes, note]),
         None => goes,
     }
 }

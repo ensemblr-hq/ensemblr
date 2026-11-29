@@ -4,6 +4,8 @@
 //! buttons and menus; a diff line's menu and a
 //! hovered Changes row.
 
+use ensemblr_core::review::comment::CommentAuthor;
+
 use super::super::surface::{Driver, Surface};
 use super::{dialog, on, surface};
 
@@ -36,8 +38,9 @@ pub(super) fn scenes() -> Vec<Surface> {
             |d| {
                 // A thread opens in place to its whole body and its actions.
                 d.scroll_down("checks-list", 360.);
-                d.scroll_into_view("thread-You", "checks-list");
-                d.click("thread-You");
+                let thread = your_thread();
+                d.scroll_into_view(&thread, "checks-list");
+                d.click(&thread);
             },
         ),
         surface("surface-review-diff-menu", on("review-diff-unified"), |d| {
@@ -100,6 +103,14 @@ pub(super) fn scenes() -> Vec<Surface> {
 /// scrolled first so the comments show on the smallest window.
 fn open_thread_menu(d: &mut Driver<'_>) {
     d.scroll_down("checks-list", 360.);
-    d.scroll_into_view("thread-You", "checks-list");
-    d.right_click("thread-You");
+    let thread = your_thread();
+    d.scroll_into_view(&thread, "checks-list");
+    d.right_click(&thread);
+}
+
+/// The probe of the user's own comment thread in the Checks tab:
+/// `thread-` and their name in the language on screen, as the row probes it.
+fn your_thread() -> String {
+    let you = crate::strings::review::checks::author(&CommentAuthor::User, None);
+    format!("thread-{you}")
 }

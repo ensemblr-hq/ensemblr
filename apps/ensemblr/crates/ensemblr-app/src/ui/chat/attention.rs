@@ -17,6 +17,7 @@ mod tests;
 use ensemblr_client::{QuestionAnswer, SessionDetail};
 use ensemblr_core::HarnessId;
 use ensemblr_core::permission::ApprovalAnswer;
+use ensemblr_ui::language::FollowsLanguage as _;
 use gpui::{
     App, AppContext as _, Context, Entity, FocusHandle, Focusable, IntoElement, Render,
     Subscription, Task, Window,
@@ -261,9 +262,14 @@ impl AttentionCard {
     fn fields(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         if self.other.is_none() {
             let agent = self.agent(cx);
-            let other = cx.new(|cx| InputState::new(window, cx).placeholder(words::SOMETHING_ELSE));
-            let notes =
-                cx.new(|cx| InputState::new(window, cx).placeholder(words::note_for(agent)));
+            let other = cx.new(|cx| {
+                InputState::new(window, cx)
+                    .placeholder_following(window, cx, || words::SOMETHING_ELSE)
+            });
+            let notes = cx.new(|cx| {
+                InputState::new(window, cx)
+                    .placeholder_following(window, cx, move || words::note_for(agent))
+            });
             self.subscriptions.extend([
                 cx.subscribe(&other, |card, other, event: &InputEvent, cx| {
                     if matches!(event, InputEvent::Change) {

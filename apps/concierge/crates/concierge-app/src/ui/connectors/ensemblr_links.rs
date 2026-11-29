@@ -6,6 +6,7 @@
 //! isn't running, the field says why no new one can be linked. The
 //! composer's Ensemblr Bridge menu and a Project's Ensemblr tab show it.
 
+use ensemblr_ui::language::FollowsLanguage as _;
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::parts::SmallText as _;
 use ensemblr_ui::state::Fill;
@@ -28,6 +29,7 @@ use crate::model::connectors::ensemblr::links::{
 };
 use crate::state::ensemblr_links::{EnsemblrLinksModel, Listing, Owner};
 use crate::ui::settings::parts::{alert, note};
+use crate::words::tr_with;
 
 /// The most the offered Projects grow to before they scroll.
 const OFFERED_MOST: f32 = 240.;
@@ -50,7 +52,8 @@ impl LinkField {
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) -> Self {
-        let search = cx.new(|cx| InputState::new(window, cx).placeholder(SEARCH));
+        let search =
+            cx.new(|cx| InputState::new(window, cx).placeholder_following(window, cx, || SEARCH));
         let subscriptions = vec![
             cx.observe(&links, |_, _, cx| cx.notify()),
             cx.subscribe(&search, |this, _, event: &InputEvent, cx| match event {
@@ -267,7 +270,10 @@ fn chip(
                 .dense()
                 .icon(IconName::Close)
                 .disabled(locked)
-                .accessibility_label(format!("{UNLINK} {}", row.project.name))
+                .accessibility_label(tr_with(
+                    "connectors-links-unlink-named",
+                    &[("name", row.project.name.as_str().into())],
+                ))
                 .tip(UNLINK)
                 .on_click(move |_, _, cx| {
                     let _gone = removed.update(cx, |links, cx| links.toggle(&project, false, cx));

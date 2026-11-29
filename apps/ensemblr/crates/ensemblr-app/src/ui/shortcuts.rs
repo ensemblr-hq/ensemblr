@@ -6,6 +6,7 @@
 //! A snapshot sets [`ensemblr_ui::keys::KeyStyle`] from the chrome it
 //! draws, so each chrome shows its own platform's keycaps.
 
+use ensemblr_ui::language::FollowsLanguage as _;
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::{
     AnyElement, App, AppContext as _, Context, Entity, FontWeight, InteractiveElement as _,
@@ -136,7 +137,9 @@ pub(crate) struct ShortcutsDialog {
 
 impl ShortcutsDialog {
     fn new(window: &mut Window, cx: &mut Context<'_, Self>) -> Self {
-        let filter = cx.new(|cx| InputState::new(window, cx).placeholder(words::FILTER));
+        let filter = cx.new(|cx| {
+            InputState::new(window, cx).placeholder_following(window, cx, || words::FILTER)
+        });
         let changed = cx.subscribe(&filter, |this, filter, event: &InputEvent, cx| {
             if matches!(event, InputEvent::Change) {
                 this.text = filter.read(cx).value().to_string();

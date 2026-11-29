@@ -385,7 +385,7 @@ fn a_row_says_the_problem_before_anything_else() {
     assert_eq!(
         summary(&receipts, None, now),
         Summary {
-            text: WONT_START.to_owned(),
+            text: WONT_START.to_string(),
             problem: Some("The schedule has no next run.".to_owned())
         }
     );

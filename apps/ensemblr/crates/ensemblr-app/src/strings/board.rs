@@ -1,42 +1,45 @@
 //! The Board's words: column names, empty wells, the card's line 3 (phase
-//! 7, Builder B).
+//! 7, Builder B), from the catalogue's `board.ftl`.
 
 use ensemblr_core::BoardColumn;
+use ensemblr_lang::Msg;
+
+use crate::strings::{msg, tr};
 
 /// A column's name.
-pub(crate) const fn column(column: BoardColumn) -> &'static str {
+pub(crate) fn column(column: BoardColumn) -> &'static str {
     match column {
-        BoardColumn::Backlog => "Backlog",
-        BoardColumn::InProgress => "In progress",
-        BoardColumn::InReview => "In review",
-        BoardColumn::Done => "Done",
-        BoardColumn::Canceled => "Canceled",
+        BoardColumn::Backlog => tr("board-column-backlog"),
+        BoardColumn::InProgress => tr("board-column-in-progress"),
+        BoardColumn::InReview => tr("board-column-in-review"),
+        BoardColumn::Done => tr("board-column-done"),
+        BoardColumn::Canceled => tr("board-column-canceled"),
     }
 }
 
 /// What an empty column says in its dashed box.
-pub(crate) const fn empty(column: BoardColumn) -> &'static str {
+pub(crate) fn empty(column: BoardColumn) -> &'static str {
     match column {
-        BoardColumn::Backlog => "Nothing waiting to start.",
-        BoardColumn::InProgress => "Nothing in progress.",
-        BoardColumn::InReview => "Nothing in review.",
-        BoardColumn::Done => "Nothing done yet.",
-        BoardColumn::Canceled => "Nothing canceled.",
+        BoardColumn::Backlog => tr("board-empty-backlog"),
+        BoardColumn::InProgress => tr("board-empty-in-progress"),
+        BoardColumn::InReview => tr("board-empty-in-review"),
+        BoardColumn::Done => tr("board-empty-done"),
+        BoardColumn::Canceled => tr("board-empty-canceled"),
     }
 }
 
 /// The column navigator, shown where the columns don't all fit.
-pub(crate) const COLUMNS: &str = "Columns";
+pub(crate) const COLUMNS: Msg = msg("board-columns");
 /// The one menu a narrow Board folds its issue view, team and columns into.
-pub(crate) const FILTERS: &str = "Filters";
+pub(crate) const FILTERS: Msg = msg("board-filters");
 /// The column navigator's tooltip.
-pub(crate) const COLUMNS_TIP: &str = "Go to a column";
+pub(crate) const COLUMNS_TIP: Msg = msg("board-columns-tip");
 
 /// The toolbar's filter placeholder.
-pub(crate) const FILTER_PLACEHOLDER: &str = "Filter cards";
+pub(crate) const FILTER_PLACEHOLDER: Msg = msg("board-filter-placeholder");
 /// The project facet with none chosen.
-pub(crate) const ALL_PROJECTS: &str = "All Projects";
+pub(crate) const ALL_PROJECTS: Msg = msg("board-all-projects");
 /// The toolbar's one primary button.
-pub(crate) const NEW_WORKSPACE: &str = "New Workspace";
+pub(crate) const NEW_WORKSPACE: Msg = msg("board-new-workspace");
 /// A filter that matches no card.
-pub(crate) const NO_MATCHES: &str = "No cards match.";
+pub(crate) const NO_MATCHES: Msg = msg("board-no-matches");

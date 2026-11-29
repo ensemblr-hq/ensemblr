@@ -7,23 +7,24 @@
 //! D-Bus calls to tokio too, so the UI goes through GPUI's chooser rather
 //! than calling the portal itself.
 
+use ensemblr_lang::Msg;
 use std::future::Future;
 use std::path::PathBuf;
 
+use crate::words::msg;
 use gpui::{App, PathPromptOptions};
 
 /// What the chooser's confirm button says.
-const CONFIRM: &str = "Attach";
+const CONFIRM: Msg = msg("app-attach");
 
 /// What the UI says when the chooser can't open. GPUI's own error is for the
 /// log: it names portal internals the user can't act on.
 #[cfg(target_os = "linux")]
-const UNAVAILABLE: &str = "Concierge couldn't open a file chooser. Install an XDG desktop portal \
-     that has one, such as xdg-desktop-portal-gtk or xdg-desktop-portal-kde.";
+const UNAVAILABLE: Msg = msg("app-no-file-chooser-linux");
 
 /// What the UI says when the open panel can't open.
 #[cfg(target_os = "macos")]
-const UNAVAILABLE: &str = "Concierge couldn't open a file chooser.";
+const UNAVAILABLE: Msg = msg("app-no-file-chooser-macos");
 
 /// Opens the file chooser for one Folder. Resolves to the Folder, to
 /// `Ok(None)` when the user cancelled, or to what to tell the user when the
@@ -63,7 +64,7 @@ fn choose(
                     error = format!("{error:#}"),
                     "couldn't open the file chooser"
                 );
-                Err(UNAVAILABLE.to_owned())
+                Err(UNAVAILABLE.to_string())
             }
             // GPUI dropped the request, as when the app is quitting.
             Err(_dropped) => Ok(None),

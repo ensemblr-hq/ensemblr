@@ -10,6 +10,9 @@ use std::collections::{HashMap, HashSet};
 
 use concierge_client::{ComputerUseState, ConsentRequest, Update};
 use concierge_core::{Harness, TaskId};
+use ensemblr_lang::Msg;
+
+use crate::words::{msg, tr_with};
 
 /// What the overlay and the prompt say stops a session before the daemon
 /// has named the shortcut the desktop bound: on Linux the default it asks
@@ -17,9 +20,9 @@ use concierge_core::{Harness, TaskId};
 /// on macOS the keys its event tap watches for, which don't change
 /// (ADR 0069).
 #[cfg(not(target_os = "macos"))]
-pub(crate) const KILL_SWITCH_DEFAULT: &str = "Ctrl+Alt+Shift+Esc unless you changed it";
+pub(crate) const KILL_SWITCH_DEFAULT: Msg = msg("setup-kill-switch-default-linux");
 #[cfg(target_os = "macos")]
-pub(crate) const KILL_SWITCH_DEFAULT: &str = "Control-Option-Shift-Escape";
+pub(crate) const KILL_SWITCH_DEFAULT: Msg = msg("setup-kill-switch-default-macos");
 
 /// Something the host asks of the daemon.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -38,21 +41,26 @@ pub(crate) enum HostRequest {
 
 /// The consent prompt's question.
 pub(crate) fn consent_question(harness: Harness) -> String {
-    format!("Let {} use your computer?", harness.agent())
+    tr_with(
+        "setup-computer-use-question",
+        &[("agent", harness.agent().into())],
+    )
 }
 
 /// What the consent prompt says about `title`, the Task asking.
 pub(crate) fn consent_body(title: &str, harness: Harness) -> String {
-    format!(
-        "“{title}” wants Computer use. Until this turn ends, {} sees your screen \
-         and moves the pointer, clicks and types in your apps.",
-        harness.agent()
+    tr_with(
+        "setup-computer-use-body",
+        &[("title", title.into()), ("agent", harness.agent().into())],
     )
 }
 
 /// What the overlay says about `title`, the Task using the computer.
 pub(crate) fn overlay_line(title: &str, harness: Harness) -> String {
-    format!("{} is using your computer for “{title}”", harness.agent())
+    tr_with(
+        "setup-computer-use-overlay-line",
+        &[("agent", harness.agent().into()), ("title", title.into())],
+    )
 }
 
 /// The consent questions and overlays, as the daemon last described them.
@@ -219,7 +227,9 @@ impl ComputerUse {
 
     /// The keys that stop a session, for the overlay and the prompt.
     pub(crate) fn kill_switch(&self) -> &str {
-        self.kill_switch.as_deref().unwrap_or(KILL_SWITCH_DEFAULT)
+        self.kill_switch
+            .as_deref()
+            .unwrap_or_else(|| KILL_SWITCH_DEFAULT.get())
     }
 
     pub(crate) fn is_answering(&self, request: &str) -> bool {

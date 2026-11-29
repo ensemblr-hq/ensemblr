@@ -232,7 +232,7 @@ fn failure_of(line: &Line) -> Option<gpui::SharedString> {
     Some(
         reason
             .clone()
-            .unwrap_or_else(|| format!("{verb} failed").into()),
+            .unwrap_or_else(|| crate::strings::chat::timeline::verb_failed(verb).into()),
     )
 }
 

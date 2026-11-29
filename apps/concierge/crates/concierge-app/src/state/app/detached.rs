@@ -9,9 +9,10 @@ use concierge_client::{ClientError, NewTask, TaskInfo};
 use concierge_core::{AccountChoice, Harness, TaskId};
 use gpui::{App, Context};
 
-use super::{ALREADY_STARTING, AppState, NOT_CONNECTED, ask_unwatched, setup};
+use super::{ALREADY_STARTING, AppState, NOT_CONNECTED, ask_unwatched, failed, setup};
 use crate::model::draft::DraftFor;
 use crate::model::grants::HELD_BACK;
+use crate::words::tr;
 
 impl AppState {
     /// Creates a Chat without opening it, for the Quick panel, and hands what
@@ -33,10 +34,10 @@ impl AppState {
         cx: &mut Context<'_, Self>,
     ) {
         let started = match self.client.clone() {
-            _ if self.new_work_held_back() => Err(HELD_BACK.to_owned()),
-            _ if self.setup().is_some() => Err(setup::SETTING_UP.to_owned()),
-            None => Err(NOT_CONNECTED.to_owned()),
-            Some(_) if self.creating_detached => Err(ALREADY_STARTING.to_owned()),
+            _ if self.new_work_held_back() => Err(HELD_BACK.to_string()),
+            _ if self.setup().is_some() => Err(setup::SETTING_UP.to_string()),
+            None => Err(NOT_CONNECTED.to_string()),
+            Some(_) if self.creating_detached => Err(ALREADY_STARTING.to_string()),
             Some(client) => {
                 self.creating_detached = true;
                 let harness = harness.or_else(|| self.new_task_harness.chosen());
@@ -74,8 +75,8 @@ impl AppState {
             let created = match started {
                 Ok(created) => match created.await {
                     Some(Ok(task)) => Ok(task),
-                    Some(Err(error)) => Err(format!("Couldn't start a Chat. Try again. ({error})")),
-                    None => Err(NOT_CONNECTED.to_owned()),
+                    Some(Err(error)) => Err(failed(tr("app-couldnt-start-a-chat"), &error)),
+                    None => Err(NOT_CONNECTED.to_string()),
                 },
                 Err(message) => Err(message),
             };

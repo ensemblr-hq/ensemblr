@@ -3,47 +3,42 @@
 //! as it is typed, the hosts a Task's proxy refused that nothing reaches
 //! yet, and the lines the pane says.
 
-use std::fmt;
 use std::path::Path;
 
 use concierge_client::{NetworkSettings, ServerException, ServerHosts};
 use concierge_core::{HostAdvice, HostPattern};
+use ensemblr_lang::Msg;
+
+use crate::words::{msg, tr_with};
 
 /// The line at the top of the pane: what the list is for and when a change
 /// takes hold.
-pub(crate) const APPLIES_TO: &str = "Applies to every Task and Run below Home access, the next \
-     time its agent starts. One already running keeps the hosts it started with.";
+pub(crate) const APPLIES_TO: Msg = msg("settings-m-network-applies-to");
 
 /// What no list can do.
-pub(crate) const PORTS_NOTE: &str = "Below Home access, Tasks reach ports 80 and 443 only. For \
-     another port, such as Paperless on `:28981`, use Home access.";
+pub(crate) const PORTS_NOTE: Msg = msg("settings-m-network-ports-note");
 
 /// Why a host on this computer can stay blocked after it was added.
-pub(crate) const LOCALHOST_NOTE: &str = "A name that points only at this computer stays blocked \
-     unless `localhost` or its address is listed too.";
+pub(crate) const LOCALHOST_NOTE: Msg = msg("settings-m-network-localhost-note");
 
 /// Who gets the user's own hosts.
-pub(crate) const YOUR_HOSTS_LINE: &str =
-    "Folder access reaches these. Sandboxed doesn't: it keeps to the hosts its Harness needs.";
+pub(crate) const YOUR_HOSTS_LINE: Msg = msg("settings-m-network-your-hosts-line");
 
 /// Who gets a Connector's hosts.
-pub(crate) const SERVERS_LINE: &str =
-    "Each Connector reaches its hosts at every level below Home access, Sandboxed included.";
+pub(crate) const SERVERS_LINE: Msg = msg("settings-m-network-servers-line");
 
 /// What the built-in hosts are.
-pub(crate) const BUILT_IN_LINE: &str = "Every Task gets these already.";
+pub(crate) const BUILT_IN_LINE: Msg = msg("settings-m-network-built-in-line");
 
 /// What the hosts a Task's proxy refused are doing in Settings.
-pub(crate) const REFUSED_LINE: &str =
-    "Add a host to let Folder access reach it. Tasks tried these and were refused.";
+pub(crate) const REFUSED_LINE: Msg = msg("settings-m-network-refused-line");
 
 /// What an invalid settings file stops, and how to mend it: the alert's
 /// words, with what is wrong with the file under them.
-pub(crate) const PROBLEM_NOTE: &str = "Tasks below Full access can't start until the network \
-     settings file is fixed. Open it, fix the problem below, then try again.";
+pub(crate) const PROBLEM_NOTE: Msg = msg("settings-m-network-problem-note");
 
 /// What the field shows while it is empty.
-pub(crate) const PLACEHOLDER: &str = "example.com";
+pub(crate) const PLACEHOLDER: Msg = msg("settings-m-network-placeholder");
 
 /// One list of hosts the section edits.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -76,15 +71,6 @@ impl HostList {
 enum Reacher {
     EveryLevel,
     FolderAccess,
-}
-
-impl fmt::Display for Reacher {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(match self {
-            Self::EveryLevel => "Every level",
-            Self::FolderAccess => "Folder access",
-        })
-    }
 }
 
 /// What the text typed for `list` comes to.
@@ -152,10 +138,16 @@ fn already_reached(
     let host = pattern.to_string();
     for (listed, parsed) in patterns(list.hosts(settings)) {
         if parsed == *pattern {
-            return Some(format!("`{host}` is already in this list."));
+            return Some(tr_with(
+                "settings-m-network-already-in-list",
+                &[("host", host.as_str().into())],
+            ));
         }
         if parsed.covers(pattern) {
-            return Some(format!("`{listed}` in this list already covers `{host}`."));
+            return Some(tr_with(
+                "settings-m-network-list-covers",
+                &[("listed", listed.into()), ("host", host.as_str().into())],
+            ));
         }
     }
     for (built_in, reacher) in built_in(settings, list) {
@@ -163,15 +155,33 @@ fn already_reached(
             continue;
         };
         if parsed == *pattern {
-            return Some(format!("{reacher} reaches `{host}` already."));
+            return Some(reached_by(reacher, &host, None));
         }
         if parsed.covers(pattern) {
-            return Some(format!(
-                "{reacher} reaches `{host}` already, through `{built_in}`."
-            ));
+            return Some(reached_by(reacher, &host, Some(built_in)));
         }
     }
     None
+}
+
+/// What it says that `reacher` reaches `host` already, through the built-in
+/// host `through` when that is a wider pattern.
+fn reached_by(reacher: Reacher, host: &str, through: Option<&str>) -> String {
+    let host = ("host", host.into());
+    match (reacher, through) {
+        (Reacher::EveryLevel, None) => tr_with("settings-m-network-reached-every-level", &[host]),
+        (Reacher::EveryLevel, Some(through)) => tr_with(
+            "settings-m-network-reached-every-level-through",
+            &[host, ("through", through.into())],
+        ),
+        (Reacher::FolderAccess, None) => {
+            tr_with("settings-m-network-reached-folder-access", &[host])
+        }
+        (Reacher::FolderAccess, Some(through)) => tr_with(
+            "settings-m-network-reached-folder-access-through",
+            &[host, ("through", through.into())],
+        ),
+    }
 }
 
 /// Whether the level `list` applies at reaches `host` already.

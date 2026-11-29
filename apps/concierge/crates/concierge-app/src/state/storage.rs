@@ -19,6 +19,7 @@ use crate::model::storage::{
     Listing, ProjectChoice, ProjectFilter, Shown, Sort, listed, project_choices, trashed_message,
 };
 use crate::state::app::{AppState, NOT_CONNECTED};
+use crate::words::tr_with;
 
 /// What the last move to the trash did, for the pane to say.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -125,7 +126,7 @@ impl StorageModel {
         }
         let app = self.app.read(cx);
         let Some(client) = app.client().cloned() else {
-            self.refusal = Some(NOT_CONNECTED.to_owned());
+            self.refusal = Some(NOT_CONNECTED.to_string());
             cx.notify();
             return false;
         };
@@ -152,13 +153,13 @@ impl StorageModel {
     /// locks while it runs. Whether the request went out.
     pub(crate) fn remove_from_server(&mut self, task: TaskId, cx: &mut Context<'_, Self>) -> bool {
         if self.trashing.is_some() {
-            self.refusal = Some(crate::model::publishing::STILL_RUNNING.to_owned());
+            self.refusal = Some(crate::model::publishing::STILL_RUNNING.to_string());
             cx.notify();
             return false;
         }
         let app = self.app.read(cx);
         let Some(client) = app.client().cloned() else {
-            self.refusal = Some(NOT_CONNECTED.to_owned());
+            self.refusal = Some(NOT_CONNECTED.to_string());
             cx.notify();
             return false;
         };
@@ -186,8 +187,9 @@ impl StorageModel {
                     }
                     Some(Err(error)) => {
                         tracing::warn!(%error, "couldn't remove a Task from the Sync server");
-                        this.refusal = Some(format!(
-                            "Couldn't remove it from the server. Try again. ({error})"
+                        this.refusal = Some(tr_with(
+                            "settings-m-storage-remove-failed",
+                            &[("error", error.to_string().into())],
                         ));
                     }
                     None => {}
@@ -212,8 +214,9 @@ impl StorageModel {
             }
             Err(error) => {
                 tracing::warn!(%error, "couldn't move files to the trash");
-                self.refusal = Some(format!(
-                    "Couldn't move them to the trash. Try again. ({error})"
+                self.refusal = Some(tr_with(
+                    "settings-m-storage-trash-failed",
+                    &[("error", error.to_string().into())],
                 ));
             }
         }

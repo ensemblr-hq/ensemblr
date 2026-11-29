@@ -10,6 +10,7 @@ use gpui_component::tag::Tag;
 use gpui_component::{ActiveTheme as _, Sizable as _, h_flex};
 
 use super::SHOWN_TOOL_TEXT;
+use crate::words::{tr, tr_with};
 
 /// What the title bar says about the Task after its name. Idle says
 /// nothing and Working is a small orange spinner, a still dot when the
@@ -28,11 +29,24 @@ pub(crate) fn status_mark(status: &TaskStatus, cx: &App) -> Option<AnyElement> {
     Some(match status {
         TaskStatus::Idle => return None,
         TaskStatus::Working => working_mark(cx),
-        TaskStatus::AwaitingApproval => said(Shape::NeedsYou, Tone::Needs, "Needs you", attention),
-        TaskStatus::AwaitingAnswer => {
-            said(Shape::NeedsYou, Tone::Needs, "Needs your answer", attention)
-        }
-        TaskStatus::Failed { .. } => said(Shape::Failed, Tone::Failed, "Failed", cx.theme().danger),
+        TaskStatus::AwaitingApproval => said(
+            Shape::NeedsYou,
+            Tone::Needs,
+            tr("main-window-mark-needs-you"),
+            attention,
+        ),
+        TaskStatus::AwaitingAnswer => said(
+            Shape::NeedsYou,
+            Tone::Needs,
+            tr("main-window-mark-needs-your-answer"),
+            attention,
+        ),
+        TaskStatus::Failed { .. } => said(
+            Shape::Failed,
+            Tone::Failed,
+            tr("main-window-mark-failed"),
+            cx.theme().danger,
+        ),
         TaskStatus::Elsewhere { machine, by } => elsewhere_mark(machine, by.as_deref(), cx),
     })
 }
@@ -62,8 +76,14 @@ pub(super) fn elsewhere_mark(machine: &str, by: Option<&str>, cx: &App) -> AnyEl
 /// it works on, when that is another Account's.
 pub(crate) fn elsewhere_label(machine: &str, by: Option<&str>) -> String {
     match by {
-        Some(by) => format!("Working on {by}'s message on {machine}"),
-        None => format!("At work on {machine}"),
+        Some(by) => tr_with(
+            "main-window-elsewhere-working-on",
+            &[("by", by.into()), ("machine", machine.into())],
+        ),
+        None => tr_with(
+            "main-window-elsewhere-at-work",
+            &[("machine", machine.into())],
+        ),
     }
 }
 
@@ -84,6 +104,9 @@ pub(super) fn shortened(text: &str) -> String {
     let shown: String = chars.by_ref().take(SHOWN_TOOL_TEXT).collect();
     match chars.count() {
         0 => shown,
-        left => format!("{shown}\n… {left} more characters"),
+        left => format!(
+            "{shown}\n{}",
+            tr_with("main-window-more-characters", &[("count", left.into())])
+        ),
     }
 }

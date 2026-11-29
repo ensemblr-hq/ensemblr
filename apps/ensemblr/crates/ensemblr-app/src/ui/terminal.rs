@@ -269,7 +269,7 @@ pub(crate) fn attach_to_chat(
                 .and_then(|chat| chat.read(cx).current()?.read(cx).composer().cloned());
             if let Some(composer) = composer {
                 composer.update(cx, |composer, cx| {
-                    let name = words::SELECTION.to_owned();
+                    let name = words::SELECTION.get().to_owned();
                     composer.attach_text(text, AttachmentKind::TerminalSelection, name, cx);
                 });
             }

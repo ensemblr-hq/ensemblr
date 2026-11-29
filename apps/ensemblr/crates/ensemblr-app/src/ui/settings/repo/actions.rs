@@ -10,6 +10,7 @@ use std::collections::BTreeMap;
 use ensemblr_client::settings::{RepoKey, RepoSettingsView};
 use ensemblr_core::layers::prompts::PromptKey;
 use ensemblr_core::layers::{PersonalSetting, Provenance};
+use ensemblr_ui::language::FollowsLanguage as _;
 use ensemblr_ui::settings_parts::{group, note, section};
 use gpui::{
     AnyElement, AppContext as _, Context, Entity, Focusable as _, IntoElement, ParentElement as _,
@@ -49,7 +50,7 @@ impl ActionsPane {
         for key in PromptKey::ALL {
             let field = cx.new(|cx| {
                 TextareaState::new(window, cx)
-                    .placeholder(words::YOURS_PLACEHOLDER)
+                    .placeholder_following(window, cx, || words::YOURS_PLACEHOLDER)
                     .auto_grow(ROWS.0, ROWS.1)
             });
             subscriptions.push(cx.subscribe_in(
@@ -142,8 +143,8 @@ impl ActionsPane {
         let state = row_state(&shown, pending);
         let chip = state.badge.map(|badge| {
             let words = match badge {
-                Badge::Personal => words::YOURS_LABEL,
-                Badge::SettingsToml => words::FROM_SETTINGS_TOML,
+                Badge::Personal => words::YOURS_LABEL.get(),
+                Badge::SettingsToml => words::FROM_SETTINGS_TOML.get(),
                 other => crate::strings::settings_rows::badge(other),
             };
             status_pill(PillTone::Neutral, words, cx)
@@ -169,7 +170,7 @@ fn shared(shown: &KeyRow, cx: &gpui::App) -> AnyElement {
         return note(words::NO_SHARED, cx).into_any_element();
     };
     let heading = if layer.provenance == Provenance::Committed {
-        words::SHARED.to_owned()
+        words::SHARED.get().to_owned()
     } else {
         words::shared_from(layer.provenance)
     };
@@ -205,8 +206,8 @@ impl Render for ActionsPane {
             .collect();
         sections.push(
             section(
-                words::PROMPTS,
-                Some(words::ACTIONS_LINE),
+                words::PROMPTS.get(),
+                Some(words::ACTIONS_LINE.get()),
                 group(rows, cx),
                 cx,
             )

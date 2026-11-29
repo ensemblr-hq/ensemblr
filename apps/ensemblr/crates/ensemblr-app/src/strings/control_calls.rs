@@ -1,24 +1,30 @@
-//! Timeline words for the Ensemblr Control layer.
+//! Timeline words for the Ensemblr Control layer, from the catalogue's
+//! `control_calls.ftl`.
 
+use ensemblr_lang::Msg;
 use ensemblr_ui::timeline::{CallState, ControlIcon};
+
+use crate::strings::{msg, tr_with};
 
 /// The icon and three tenses of the action.
 #[derive(Clone, Copy)]
 pub(crate) struct Action {
     pub(crate) icon: ControlIcon,
-    pub(crate) pending: &'static str,
-    pub(crate) done: &'static str,
-    pub(crate) attempt: &'static str,
+    pub(crate) pending: Msg,
+    pub(crate) done: Msg,
+    pub(crate) attempt: Msg,
 }
 
 impl Action {
     /// Returns the action's words in the tense of its current state.
     pub(crate) fn verb(&self, state: &CallState) -> String {
         match state {
-            CallState::Done => self.done.to_owned(),
-            CallState::Failed { .. } => format!("Couldn't {}", self.attempt),
-            CallState::Running | CallState::AwaitingApproval => self.pending.to_owned(),
-            CallState::Stopped | CallState::Refused => interrupted(self.attempt, state),
+            CallState::Done => self.done.to_string(),
+            CallState::Failed { .. } => {
+                tr_with("control-calls-failed", &[("attempt", self.attempt.into())])
+            }
+            CallState::Running | CallState::AwaitingApproval => self.pending.to_string(),
+            CallState::Stopped | CallState::Refused => interrupted(&self.attempt, state),
         }
     }
 }
@@ -26,9 +32,9 @@ impl Action {
 /// Formats an interrupted or refused action using its attempt wording.
 pub(crate) fn interrupted(attempt: &str, state: &CallState) -> String {
     if *state == CallState::Stopped {
-        format!("Stopped trying to {attempt}")
+        tr_with("control-calls-stopped", &[("attempt", attempt.into())])
     } else {
-        format!("Didn't {attempt}")
+        tr_with("control-calls-refused", &[("attempt", attempt.into())])
     }
 }
 
@@ -36,7 +42,7 @@ use ControlIcon as Icon;
 
 /// Declares each presenter's operation, exact tool name and wording in one row.
 macro_rules! presenters {
-    ($(($op:ident, $tool:literal, $icon:expr, $pending:literal, $done:literal, $attempt:literal $(,)?)),+ $(,)?) => {
+    ($(($op:ident, $tool:literal, $icon:expr, $pending:expr, $done:expr, $attempt:expr $(,)?)),+ $(,)?) => {
         /// A Control tool with a timeline presenter.
         #[derive(Clone, Copy, PartialEq, Eq)]
         pub(crate) enum Op { $($op),+ }
@@ -71,477 +77,496 @@ presenters! {
         SpawnChatTab,
         "ensemblr_spawn_chat_tab",
         Icon::Tab,
-        "Opening Chat tab",
-        "Opened Chat tab",
-        "open Chat tab",
+        msg("control-calls-spawn-chat-tab-pending"),
+        msg("control-calls-spawn-chat-tab-done"),
+        msg("control-calls-spawn-chat-tab-attempt"),
     ),
     (
         StartConversation,
         "ensemblr_start_conversation",
         Icon::Agent,
-        "Starting sub-agent",
-        "Started sub-agent",
-        "start sub-agent",
+        msg("control-calls-start-conversation-pending"),
+        msg("control-calls-start-conversation-done"),
+        msg("control-calls-start-conversation-attempt"),
     ),
     (
         SendFollowUp,
         "ensemblr_send_follow_up",
         Icon::FollowUp,
-        "Sending follow-up",
-        "Followed up",
-        "send follow-up",
+        msg("control-calls-send-follow-up-pending"),
+        msg("control-calls-send-follow-up-done"),
+        msg("control-calls-send-follow-up-attempt"),
     ),
     (
         WaitForAgents,
         "ensemblr_wait_for_agents",
         Icon::Wait,
-        "Waiting for sub-agents",
-        "Waited for sub-agents",
-        "wait for sub-agents",
+        msg("control-calls-wait-for-agents-pending"),
+        msg("control-calls-wait-for-agents-done"),
+        msg("control-calls-wait-for-agents-attempt"),
     ),
     (
         NotifyOrchestrator,
         "ensemblr_notify_orchestrator",
         Icon::FollowUp,
-        "Notifying Orchestrator",
-        "Notified Orchestrator",
-        "notify Orchestrator",
+        msg("control-calls-notify-orchestrator-pending"),
+        msg("control-calls-notify-orchestrator-done"),
+        msg("control-calls-notify-orchestrator-attempt"),
     ),
     (
         MessageConcierge,
         "ensemblr_message_concierge",
         Icon::Concierge,
-        "Messaging Concierge",
-        "Messaged Concierge",
-        "message Concierge",
+        msg("control-calls-message-concierge-pending"),
+        msg("control-calls-message-concierge-done"),
+        msg("control-calls-message-concierge-attempt"),
     ),
     (
         ListModels,
         "ensemblr_list_models",
         Icon::Model,
-        "Listing models",
-        "Listed models",
-        "list models",
+        msg("control-calls-list-models-pending"),
+        msg("control-calls-list-models-done"),
+        msg("control-calls-list-models-attempt"),
     ),
     (
         CloseTab,
         "ensemblr_close_tab",
         Icon::Tab,
-        "Closing tab",
-        "Closed tab",
-        "close tab",
+        msg("control-calls-close-tab-pending"),
+        msg("control-calls-close-tab-done"),
+        msg("control-calls-close-tab-attempt"),
     ),
     (
         StartTerminal,
         "ensemblr_start_terminal",
         Icon::Terminal,
-        "Starting terminal",
-        "Started terminal",
-        "start terminal",
+        msg("control-calls-start-terminal-pending"),
+        msg("control-calls-start-terminal-done"),
+        msg("control-calls-start-terminal-attempt"),
     ),
     (
         ListRunScripts,
         "ensemblr_list_run_scripts",
         Icon::Terminal,
-        "Listing Run scripts",
-        "Listed Run scripts",
-        "list Run scripts",
+        msg("control-calls-list-run-scripts-pending"),
+        msg("control-calls-list-run-scripts-done"),
+        msg("control-calls-list-run-scripts-attempt"),
     ),
     (
         StopTerminal,
         "ensemblr_stop_terminal",
         Icon::Terminal,
-        "Stopping terminal",
-        "Stopped terminal",
-        "stop terminal",
+        msg("control-calls-stop-terminal-pending"),
+        msg("control-calls-stop-terminal-done"),
+        msg("control-calls-stop-terminal-attempt"),
     ),
     (
         WriteTerminal,
         "ensemblr_write_terminal",
         Icon::Terminal,
-        "Writing to terminal",
-        "Wrote to terminal",
-        "write to terminal",
+        msg("control-calls-write-terminal-pending"),
+        msg("control-calls-write-terminal-done"),
+        msg("control-calls-write-terminal-attempt"),
     ),
     (
         ReadTerminalOutput,
         "ensemblr_read_terminal_output",
         Icon::Terminal,
-        "Reading terminal output",
-        "Read terminal output",
-        "read terminal output",
+        msg("control-calls-read-terminal-output-pending"),
+        msg("control-calls-read-terminal-output-done"),
+        msg("control-calls-read-terminal-output-attempt"),
     ),
     (
         RunQueued,
         "ensemblr_run_queued",
         Icon::Queue,
-        "Submitting job",
-        "Submitted job",
-        "submit job",
+        msg("control-calls-run-queued-pending"),
+        msg("control-calls-run-queued-done"),
+        msg("control-calls-run-queued-attempt"),
     ),
     (
         WaitForJob,
         "ensemblr_wait_for_job",
         Icon::Queue,
-        "Waiting for job",
-        "Waited for job",
-        "wait for job",
+        msg("control-calls-wait-for-job-pending"),
+        msg("control-calls-wait-for-job-done"),
+        msg("control-calls-wait-for-job-attempt"),
     ),
     (
         CancelJob,
         "ensemblr_cancel_job",
         Icon::Queue,
-        "Cancelling job",
-        "Cancelled job",
-        "cancel job",
+        msg("control-calls-cancel-job-pending"),
+        msg("control-calls-cancel-job-done"),
+        msg("control-calls-cancel-job-attempt"),
     ),
     (
         OpenTab,
         "ensemblr_open_tab",
         Icon::Tab,
-        "Opening preview",
-        "Opened preview",
-        "open preview",
+        msg("control-calls-open-tab-pending"),
+        msg("control-calls-open-tab-done"),
+        msg("control-calls-open-tab-attempt"),
     ),
     (
         FocusTab,
         "ensemblr_focus_tab",
         Icon::Tab,
-        "Focusing Chat tab",
-        "Focused Chat tab",
-        "focus Chat tab",
+        msg("control-calls-focus-tab-pending"),
+        msg("control-calls-focus-tab-done"),
+        msg("control-calls-focus-tab-attempt"),
     ),
     (
         FocusDockTab,
         "ensemblr_focus_dock_tab",
         Icon::Terminal,
-        "Focusing Dock tab",
-        "Focused Dock tab",
-        "focus Dock tab",
+        msg("control-calls-focus-dock-tab-pending"),
+        msg("control-calls-focus-dock-tab-done"),
+        msg("control-calls-focus-dock-tab-attempt"),
     ),
     (
         FocusPanel,
         "ensemblr_focus_panel",
         Icon::Tab,
-        "Focusing panel",
-        "Focused panel",
-        "focus panel",
+        msg("control-calls-focus-panel-pending"),
+        msg("control-calls-focus-panel-done"),
+        msg("control-calls-focus-panel-attempt"),
     ),
     (
         FocusWorkspace,
         "ensemblr_focus_workspace",
         Icon::Workspace,
-        "Focusing Workspace",
-        "Focused Workspace",
-        "focus Workspace",
+        msg("control-calls-focus-workspace-pending"),
+        msg("control-calls-focus-workspace-done"),
+        msg("control-calls-focus-workspace-attempt"),
     ),
     (
         CreateWorkspace,
         "ensemblr_create_workspace",
         Icon::Workspace,
-        "Creating Workspace",
-        "Created Workspace",
-        "create Workspace",
+        msg("control-calls-create-workspace-pending"),
+        msg("control-calls-create-workspace-done"),
+        msg("control-calls-create-workspace-attempt"),
     ),
     (
         SetWorkspaceStatus,
         "ensemblr_set_workspace_status",
         Icon::Workspace,
-        "Moving Workspace on Board",
-        "Moved Workspace on Board",
-        "move Workspace on Board",
+        msg("control-calls-set-workspace-status-pending"),
+        msg("control-calls-set-workspace-status-done"),
+        msg("control-calls-set-workspace-status-attempt"),
     ),
     (
         MergePullRequest,
         "ensemblr_merge_pull_request",
         Icon::PullRequest,
-        "Merging pull request",
-        "Merged pull request",
-        "merge pull request",
+        msg("control-calls-merge-pull-request-pending"),
+        msg("control-calls-merge-pull-request-done"),
+        msg("control-calls-merge-pull-request-attempt"),
     ),
     (
         GetWorkspaceStatus,
         "ensemblr_get_workspace_status",
         Icon::Workspace,
-        "Reading Workspace status",
-        "Read Workspace status",
-        "read Workspace status",
+        msg("control-calls-get-workspace-status-pending"),
+        msg("control-calls-get-workspace-status-done"),
+        msg("control-calls-get-workspace-status-attempt"),
     ),
     (
         ListProjects,
         "ensemblr_list_projects",
         Icon::Workspace,
-        "Listing Projects",
-        "Listed Projects",
-        "list Projects",
+        msg("control-calls-list-projects-pending"),
+        msg("control-calls-list-projects-done"),
+        msg("control-calls-list-projects-attempt"),
     ),
     (
         ListWorkspaces,
         "ensemblr_list_workspaces",
         Icon::Workspace,
-        "Listing Workspaces",
-        "Listed Workspaces",
-        "list Workspaces",
+        msg("control-calls-list-workspaces-pending"),
+        msg("control-calls-list-workspaces-done"),
+        msg("control-calls-list-workspaces-attempt"),
     ),
     (
         ListWorktrees,
         "ensemblr_list_worktrees",
         Icon::Worktree,
-        "Listing Child worktrees",
-        "Listed Child worktrees",
-        "list Child worktrees",
+        msg("control-calls-list-worktrees-pending"),
+        msg("control-calls-list-worktrees-done"),
+        msg("control-calls-list-worktrees-attempt"),
     ),
     (
         MergeWorktree,
         "ensemblr_merge_worktree",
         Icon::Worktree,
-        "Merging worktree",
-        "Merged worktree",
-        "merge worktree",
+        msg("control-calls-merge-worktree-pending"),
+        msg("control-calls-merge-worktree-done"),
+        msg("control-calls-merge-worktree-attempt"),
     ),
     (
         DiscardWorktree,
         "ensemblr_discard_worktree",
         Icon::Worktree,
-        "Discarding worktree",
-        "Discarded worktree",
-        "discard worktree",
+        msg("control-calls-discard-worktree-pending"),
+        msg("control-calls-discard-worktree-done"),
+        msg("control-calls-discard-worktree-attempt"),
     ),
     (
         ListTabs,
         "ensemblr_list_tabs",
         Icon::Tab,
-        "Listing Chat tabs",
-        "Listed Chat tabs",
-        "list Chat tabs",
+        msg("control-calls-list-tabs-pending"),
+        msg("control-calls-list-tabs-done"),
+        msg("control-calls-list-tabs-attempt"),
     ),
     (
         ListTerminals,
         "ensemblr_list_terminals",
         Icon::Terminal,
-        "Listing terminals",
-        "Listed terminals",
-        "list terminals",
+        msg("control-calls-list-terminals-pending"),
+        msg("control-calls-list-terminals-done"),
+        msg("control-calls-list-terminals-attempt"),
     ),
     (
         SetName,
         "ensemblr_set_name",
         Icon::Naming,
-        "Renaming tab",
-        "Renamed tab",
-        "rename tab",
+        msg("control-calls-set-name-pending"),
+        msg("control-calls-set-name-done"),
+        msg("control-calls-set-name-attempt"),
     ),
     (
         SetBranchName,
         "ensemblr_set_branch_name",
         Icon::Naming,
-        "Renaming branch",
-        "Renamed branch",
-        "rename branch",
+        msg("control-calls-set-branch-name-pending"),
+        msg("control-calls-set-branch-name-done"),
+        msg("control-calls-set-branch-name-attempt"),
     ),
     (
         SetSummary,
         "ensemblr_set_summary",
         Icon::Naming,
-        "Saving Session summary",
-        "Saved Session summary",
-        "save Session summary",
+        msg("control-calls-set-summary-pending"),
+        msg("control-calls-set-summary-done"),
+        msg("control-calls-set-summary-attempt"),
     ),
     (
         GetConversationStatus,
         "ensemblr_get_conversation_status",
         Icon::Agent,
-        "Checking Session status",
-        "Checked Session status",
-        "check Session status",
+        msg("control-calls-get-conversation-status-pending"),
+        msg("control-calls-get-conversation-status-done"),
+        msg("control-calls-get-conversation-status-attempt"),
     ),
     (
         GetLastMessage,
         "ensemblr_get_last_message",
         Icon::Report,
-        "Reading report",
-        "Read report",
-        "read report",
+        msg("control-calls-get-last-message-pending"),
+        msg("control-calls-get-last-message-done"),
+        msg("control-calls-get-last-message-attempt"),
     ),
     (
         ReadConversation,
         "ensemblr_read_conversation",
         Icon::Report,
-        "Reading Session history",
-        "Read Session history",
-        "read Session history",
+        msg("control-calls-read-conversation-pending"),
+        msg("control-calls-read-conversation-done"),
+        msg("control-calls-read-conversation-attempt"),
     ),
     (
         GetWorkspaceDiff,
         "ensemblr_get_workspace_diff",
         Icon::Diff,
-        "Reading Workspace diff",
-        "Read Workspace diff",
-        "read Workspace diff",
+        msg("control-calls-get-workspace-diff-pending"),
+        msg("control-calls-get-workspace-diff-done"),
+        msg("control-calls-get-workspace-diff-attempt"),
     ),
     (
         GetDiffComments,
         "ensemblr_get_diff_comments",
         Icon::Review,
-        "Reading Review comments",
-        "Read Review comments",
-        "read Review comments",
+        msg("control-calls-get-diff-comments-pending"),
+        msg("control-calls-get-diff-comments-done"),
+        msg("control-calls-get-diff-comments-attempt"),
     ),
     (
         AddDiffComments,
         "ensemblr_add_diff_comments",
         Icon::Review,
-        "Adding Review comments",
-        "Added Review comments",
-        "add Review comments",
+        msg("control-calls-add-diff-comments-pending"),
+        msg("control-calls-add-diff-comments-done"),
+        msg("control-calls-add-diff-comments-attempt"),
     ),
     (
         ResolveDiffComments,
         "ensemblr_resolve_diff_comments",
         Icon::Review,
-        "Resolving Review comments",
-        "Resolved Review comments",
-        "resolve Review comments",
+        msg("control-calls-resolve-diff-comments-pending"),
+        msg("control-calls-resolve-diff-comments-done"),
+        msg("control-calls-resolve-diff-comments-attempt"),
     ),
     (
         StartReview,
         "ensemblr_start_review",
         Icon::Review,
-        "Starting review",
-        "Started review",
-        "start review",
+        msg("control-calls-start-review-pending"),
+        msg("control-calls-start-review-done"),
+        msg("control-calls-start-review-attempt"),
     ),
     (
         LinearListIssues,
         "ensemblr_linear_list_issues",
         Icon::Linear,
-        "Listing Linear issues",
-        "Listed Linear issues",
-        "list Linear issues",
+        msg("control-calls-linear-list-issues-pending"),
+        msg("control-calls-linear-list-issues-done"),
+        msg("control-calls-linear-list-issues-attempt"),
     ),
     (
         LinearGetIssue,
         "ensemblr_linear_get_issue",
         Icon::Linear,
-        "Reading Linear issue",
-        "Read Linear issue",
-        "read Linear issue",
+        msg("control-calls-linear-get-issue-pending"),
+        msg("control-calls-linear-get-issue-done"),
+        msg("control-calls-linear-get-issue-attempt"),
     ),
     (
         LinearGetMetadata,
         "ensemblr_linear_get_metadata",
         Icon::Linear,
-        "Reading Linear settings",
-        "Read Linear settings",
-        "read Linear settings",
+        msg("control-calls-linear-get-metadata-pending"),
+        msg("control-calls-linear-get-metadata-done"),
+        msg("control-calls-linear-get-metadata-attempt"),
     ),
     (
         LinearCreateComment,
         "ensemblr_linear_create_comment",
         Icon::Linear,
-        "Commenting on Linear issue",
-        "Commented on Linear issue",
-        "comment on Linear issue",
+        msg("control-calls-linear-create-comment-pending"),
+        msg("control-calls-linear-create-comment-done"),
+        msg("control-calls-linear-create-comment-attempt"),
     ),
     (
         LinearCreateIssue,
         "ensemblr_linear_create_issue",
         Icon::Linear,
-        "Creating Linear issue",
-        "Created Linear issue",
-        "create Linear issue",
+        msg("control-calls-linear-create-issue-pending"),
+        msg("control-calls-linear-create-issue-done"),
+        msg("control-calls-linear-create-issue-attempt"),
     ),
     (
         LinearUpdateIssue,
         "ensemblr_linear_update_issue",
         Icon::Linear,
-        "Updating Linear issue",
-        "Updated Linear issue",
-        "update Linear issue",
+        msg("control-calls-linear-update-issue-pending"),
+        msg("control-calls-linear-update-issue-done"),
+        msg("control-calls-linear-update-issue-attempt"),
     ),
     (
         RecallMemory,
         "ensemblr_recall_memory",
         Icon::Memory,
-        "Searching memory",
-        "Searched memory",
-        "search memory",
+        msg("control-calls-recall-memory-pending"),
+        msg("control-calls-recall-memory-done"),
+        msg("control-calls-recall-memory-attempt"),
     ),
     (
         GetAppSettings,
         "ensemblr_get_app_settings",
         Icon::Settings,
-        "Reading app settings",
-        "Read app settings",
-        "read app settings",
+        msg("control-calls-get-app-settings-pending"),
+        msg("control-calls-get-app-settings-done"),
+        msg("control-calls-get-app-settings-attempt"),
     ),
     (
         UpdateAppSettings,
         "ensemblr_update_app_settings",
         Icon::Settings,
-        "Updating app settings",
-        "Updated app settings",
-        "update app settings",
+        msg("control-calls-update-app-settings-pending"),
+        msg("control-calls-update-app-settings-done"),
+        msg("control-calls-update-app-settings-attempt"),
     ),
     (
         AskUserQuestion,
         "ensemblr_ask_user_question",
         Icon::Question,
-        "Asking you",
-        "Asked you",
-        "ask you",
+        msg("control-calls-ask-user-question-pending"),
+        msg("control-calls-ask-user-question-done"),
+        msg("control-calls-ask-user-question-attempt"),
     ),
     (
         ExitPlanMode,
         "ensemblr_exit_plan_mode",
         Icon::Plan,
-        "Submitting plan",
-        "Submitted plan",
-        "submit plan",
+        msg("control-calls-exit-plan-mode-pending"),
+        msg("control-calls-exit-plan-mode-done"),
+        msg("control-calls-exit-plan-mode-attempt"),
     ),
 }
 
 /// The launch of a peer Orchestrator.
 pub(crate) const PEER: Action = Action {
     icon: ControlIcon::Agent,
-    pending: "Starting peer Orchestrator",
-    done: "Started peer Orchestrator",
-    attempt: "start peer Orchestrator",
+    pending: msg("control-calls-peer-pending"),
+    done: msg("control-calls-peer-done"),
+    attempt: msg("control-calls-peer-attempt"),
 };
 
-pub(crate) const CUT_ATTEMPT: &str = "cut";
-pub(crate) const MERGE_ATTEMPT: &str = "merge";
-pub(crate) const DISCARD_ATTEMPT: &str = "discard";
+/// The word of a Child worktree's cut as the end of "Couldn't …".
+pub(crate) const CUT_ATTEMPT: Msg = msg("control-calls-cut-attempt");
+/// The word of a Child worktree's merge as the end of "Couldn't …".
+pub(crate) const MERGE_ATTEMPT: Msg = msg("control-calls-merge-attempt");
+/// The word of a Child worktree's discard as the end of "Couldn't …".
+pub(crate) const DISCARD_ATTEMPT: Msg = msg("control-calls-discard-attempt");
 
-/// The launch of a Session in a Child worktree which failed before it could be cut.
-pub(crate) const CUT_FAILED: &str = "Couldn't cut worktree";
+/// The launch of a Session in the Child worktree `name` which failed before it could be cut.
+pub(crate) fn cut_failed(name: &str) -> String {
+    tr_with("control-calls-cut-failed", &[("name", name.into())])
+}
 
-/// A discard that could not finish.
-pub(crate) const DISCARD_FAILED: &str = "Couldn't discard worktree";
+/// A discard of the worktree `name` that could not finish.
+pub(crate) fn discard_failed(name: &str) -> String {
+    tr_with("control-calls-discard-failed", &[("name", name.into())])
+}
 
 /// The title or branch was kept because the call could not change it.
-pub(crate) const TITLE_KEPT: &str = "Kept tab title";
-pub(crate) const BRANCH_KEPT: &str = "Kept branch name";
-pub(crate) const FOCUS_UNAVAILABLE: &str = "Couldn't show target";
-pub(crate) const FOLLOW_UP_DEFERRED: &str = "Follow-up waiting";
-pub(crate) const TERMINAL_RESTARTED: &str = "Restarted terminal";
-pub(crate) const TERMINAL_CLOSING: &str = "Closing terminal";
-pub(crate) const TERMINAL_CLOSED: &str = "Closed terminal";
-pub(crate) const REVIEW_REUSED: &str = "Reused review Session";
-pub(crate) const QUESTIONS_UNANSWERED: &str = "Questions unanswered";
-pub(crate) const JOB_ALREADY_FINISHED: &str = "Already finished";
-pub(crate) const CANCELLATION_STATUS_UNKNOWN: &str = "Cancellation status unknown";
-pub(crate) const CANCELLATION_REQUESTED: &str = "Requested job cancellation";
-pub(crate) const MERGE_QUEUED: &str = "Queued pull request merge";
-pub(crate) const JOB_FAILED: &str = "Job failed";
-pub(crate) const JOB_FINISHED: &str = "Job finished";
-pub(crate) const JOB_QUEUED: &str = "Queued job";
-pub(crate) const JOB_RUNNING: &str = "Started job";
-
-/// Formats a count using the appropriate singular or plural label.
-pub(crate) fn count(total: usize, one: &str, many: &str) -> String {
-    format!("{total} {}", if total == 1 { one } else { many })
-}
+pub(crate) const TITLE_KEPT: Msg = msg("control-calls-title-kept");
+/// The branch name was kept because the call could not change it.
+pub(crate) const BRANCH_KEPT: Msg = msg("control-calls-branch-kept");
+/// A focus call whose target could not be shown.
+pub(crate) const FOCUS_UNAVAILABLE: Msg = msg("control-calls-focus-unavailable");
+/// A follow-up that waits for the chat to be ready.
+pub(crate) const FOLLOW_UP_DEFERRED: Msg = msg("control-calls-follow-up-deferred");
+/// A terminal start that restarted the terminal.
+pub(crate) const TERMINAL_RESTARTED: Msg = msg("control-calls-terminal-restarted");
+/// A terminal stop in progress.
+pub(crate) const TERMINAL_CLOSING: Msg = msg("control-calls-terminal-closing");
+/// A terminal stop that finished.
+pub(crate) const TERMINAL_CLOSED: Msg = msg("control-calls-terminal-closed");
+/// A review start that reused a review Session.
+pub(crate) const REVIEW_REUSED: Msg = msg("control-calls-review-reused");
+/// A question call whose questions got no answer.
+pub(crate) const QUESTIONS_UNANSWERED: Msg = msg("control-calls-questions-unanswered");
+/// A job cancel for a job that already ended.
+pub(crate) const JOB_ALREADY_FINISHED: Msg = msg("control-calls-job-already-finished");
+/// A job cancel whose outcome isn't known.
+pub(crate) const CANCELLATION_STATUS_UNKNOWN: Msg =
+    msg("control-calls-cancellation-status-unknown");
+/// A job cancel that was requested.
+pub(crate) const CANCELLATION_REQUESTED: Msg = msg("control-calls-cancellation-requested");
+/// A pull request merge that was queued.
+pub(crate) const MERGE_QUEUED: Msg = msg("control-calls-merge-queued");
+/// A job that failed.
+pub(crate) const JOB_FAILED: Msg = msg("control-calls-job-failed");
+/// A job that finished.
+pub(crate) const JOB_FINISHED: Msg = msg("control-calls-job-finished");
+/// A job that was queued.
+pub(crate) const JOB_QUEUED: Msg = msg("control-calls-job-queued");
+/// A job that started.
+pub(crate) const JOB_RUNNING: Msg = msg("control-calls-job-running");
 
 /// Formats a completed wait with the counts `settled` and `pending` as provided.
 pub(crate) fn settled(settled: Option<usize>, pending: Option<usize>) -> Option<String> {
@@ -549,25 +574,33 @@ pub(crate) fn settled(settled: Option<usize>, pending: Option<usize>) -> Option<
         settled.filter(|count| *count > 0),
         pending.filter(|count| *count > 0),
     ) {
-        (Some(settled), Some(pending)) => {
-            Some(format!("{settled} settled · {pending} still working"))
-        }
-        (Some(settled), None) => Some(format!("{settled} settled")),
-        (None, Some(pending)) => Some(format!("{pending} still working")),
+        (Some(settled), Some(pending)) => Some(tr_with(
+            "control-calls-settled-and-working",
+            &[("settled", settled.into()), ("pending", pending.into())],
+        )),
+        (Some(settled), None) => Some(tr_with(
+            "control-calls-settled",
+            &[("count", settled.into())],
+        )),
+        (None, Some(pending)) => Some(tr_with(
+            "control-calls-still-working",
+            &[("count", pending.into())],
+        )),
         (None, None) => None,
     }
 }
 
 /// Formats a wait for `total` known targets, in the tense of `state`.
 pub(crate) fn waiting(total: usize, state: &CallState) -> String {
-    let agents = count(total, "sub-agent", "sub-agents");
+    let count = &[("count", total.into())];
     match state {
-        CallState::Done => format!("Waited for {agents}"),
-        CallState::Failed { .. } => format!("Couldn't wait for {agents}"),
-        CallState::Refused | CallState::Stopped => {
-            interrupted(&format!("wait for {agents}"), state)
+        CallState::Done => tr_with("control-calls-wait-done", count),
+        CallState::Failed { .. } => tr_with("control-calls-wait-failed", count),
+        CallState::Refused => tr_with("control-calls-wait-refused", count),
+        CallState::Stopped => tr_with("control-calls-wait-stopped", count),
+        CallState::Running | CallState::AwaitingApproval => {
+            tr_with("control-calls-wait-running", count)
         }
-        CallState::Running | CallState::AwaitingApproval => format!("Waiting for {agents}"),
     }
 }
 
@@ -578,35 +611,138 @@ pub(crate) fn pull_request(number: u64) -> String {
 
 /// Describes a failed job with its process exit code.
 pub(crate) fn exit_code(code: i64) -> String {
-    format!("Exit code {code}")
+    tr_with("control-calls-exit-code", &[("code", code.into())])
 }
 
-pub(crate) const MODELS: (&str, &str) = ("model", "models");
-pub(crate) const SCRIPTS: (&str, &str) = ("script", "scripts");
-pub(crate) const TERMINALS: (&str, &str) = ("terminal", "terminals");
-pub(crate) const PROJECTS: (&str, &str) = ("Project", "Projects");
-pub(crate) const WORKSPACES: (&str, &str) = ("Workspace", "Workspaces");
-pub(crate) const WORKTREES: (&str, &str) = ("Child worktree", "Child worktrees");
-pub(crate) const TABS: (&str, &str) = ("tab", "tabs");
-pub(crate) const FILES: (&str, &str) = ("file", "files");
-pub(crate) const COMMENTS: (&str, &str) = ("comment", "comments");
-pub(crate) const QUESTIONS: (&str, &str) = ("question", "questions");
-pub(crate) const ISSUES: (&str, &str) = ("issue", "issues");
-pub(crate) const TEAMS: (&str, &str) = ("team", "teams");
-pub(crate) const ENTRIES: (&str, &str) = ("entry", "entries");
-pub(crate) const JOBS: (&str, &str) = ("job", "jobs");
+/// A number of things, in words: "1 model", "3 models".
+pub(crate) type Noun = fn(usize) -> String;
 
-pub(crate) const SETUP_SCRIPT: &str = "Setup script";
-pub(crate) const RUN_SCRIPT: &str = "Run script";
-pub(crate) const SHELL: &str = "Shell";
+/// Models.
+pub(crate) const MODELS: Noun = models;
+
+/// The count and its noun.
+fn models(count: usize) -> String {
+    tr_with("control-calls-count-models", &[("count", count.into())])
+}
+
+/// Run scripts, as an agent's list names them.
+pub(crate) const SCRIPTS: Noun = scripts;
+
+/// The count and its noun.
+fn scripts(count: usize) -> String {
+    tr_with("control-calls-count-scripts", &[("count", count.into())])
+}
+
+/// Terminals.
+pub(crate) const TERMINALS: Noun = terminals;
+
+/// The count and its noun.
+fn terminals(count: usize) -> String {
+    tr_with("control-calls-count-terminals", &[("count", count.into())])
+}
+
+/// Projects.
+pub(crate) const PROJECTS: Noun = projects;
+
+/// The count and its noun.
+fn projects(count: usize) -> String {
+    tr_with("control-calls-count-projects", &[("count", count.into())])
+}
+
+/// Workspaces.
+pub(crate) const WORKSPACES: Noun = workspaces;
+
+/// The count and its noun.
+fn workspaces(count: usize) -> String {
+    tr_with("control-calls-count-workspaces", &[("count", count.into())])
+}
+
+/// Child worktrees.
+pub(crate) const WORKTREES: Noun = worktrees;
+
+/// The count and its noun.
+fn worktrees(count: usize) -> String {
+    tr_with("control-calls-count-worktrees", &[("count", count.into())])
+}
+
+/// Tabs.
+pub(crate) const TABS: Noun = tabs;
+
+/// The count and its noun.
+fn tabs(count: usize) -> String {
+    tr_with("control-calls-count-tabs", &[("count", count.into())])
+}
+
+/// Files.
+pub(crate) const FILES: Noun = files;
+
+/// The count and its noun.
+fn files(count: usize) -> String {
+    tr_with("control-calls-count-files", &[("count", count.into())])
+}
+
+/// Comments.
+pub(crate) const COMMENTS: Noun = comments;
+
+/// The count and its noun.
+fn comments(count: usize) -> String {
+    tr_with("control-calls-count-comments", &[("count", count.into())])
+}
+
+/// Questions.
+pub(crate) const QUESTIONS: Noun = questions;
+
+/// The count and its noun.
+fn questions(count: usize) -> String {
+    tr_with("control-calls-count-questions", &[("count", count.into())])
+}
+
+/// Issues.
+pub(crate) const ISSUES: Noun = issues;
+
+/// The count and its noun.
+fn issues(count: usize) -> String {
+    tr_with("control-calls-count-issues", &[("count", count.into())])
+}
+
+/// Teams.
+pub(crate) const TEAMS: Noun = teams;
+
+/// The count and its noun.
+fn teams(count: usize) -> String {
+    tr_with("control-calls-count-teams", &[("count", count.into())])
+}
+
+/// Entries.
+pub(crate) const ENTRIES: Noun = entries;
+
+/// The count and its noun.
+fn entries(count: usize) -> String {
+    tr_with("control-calls-count-entries", &[("count", count.into())])
+}
+
+/// Jobs.
+pub(crate) const JOBS: Noun = jobs;
+
+/// The count and its noun.
+fn jobs(count: usize) -> String {
+    tr_with("control-calls-count-jobs", &[("count", count.into())])
+}
+
+/// The Setup script, as a terminal's kind.
+pub(crate) const SETUP_SCRIPT: Msg = msg("control-calls-setup-script");
+/// A Run script, as a terminal's kind.
+pub(crate) const RUN_SCRIPT: Msg = msg("control-calls-run-script");
+/// A shell, as a terminal's kind.
+pub(crate) const SHELL: Msg = msg("control-calls-shell");
 
 /// The visible labels of the settings groups accepted by the Control layer.
-pub(crate) const SETTINGS_GROUPS: &[(&str, &str)] = &[
-    ("general", "General"),
-    ("models", "Models"),
-    ("providers", "Providers"),
-    ("git", "Git"),
-    ("appearance", "Appearance"),
-    ("concierge", "Concierge"),
-    ("experimental", "Experimental"),
+pub(crate) const SETTINGS_GROUPS: &[(&str, Msg)] = &[
+    ("general", msg("control-calls-group-general")),
+    ("models", msg("control-calls-group-models")),
+    ("providers", msg("control-calls-group-providers")),
+    ("git", msg("control-calls-group-git")),
+    ("appearance", msg("control-calls-group-appearance")),
+    ("concierge", msg("control-calls-group-concierge")),
+    ("experimental", msg("control-calls-group-experimental")),
 ];

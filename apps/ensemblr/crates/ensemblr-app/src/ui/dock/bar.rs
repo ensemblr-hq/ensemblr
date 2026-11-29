@@ -46,6 +46,17 @@ const TAB_PAD: f32 = nested::PILL_PAD;
 /// The widest a tab's label runs before it is cut short.
 const LABEL_MAX: f32 = 220.;
 
+/// The narrowest a tab's label shrinks to when the bar is short of room: a
+/// readable start before its ellipsis. Below the tabs' sum of these the strip
+/// scrolls instead. Narrower than any label's natural width, so a bar with
+/// room is unchanged.
+const LABEL_MIN: f32 = 20.;
+
+/// The narrowest a whole tab shrinks to: its padding, its 14 px icon, the 8 px
+/// gap and `LABEL_MIN`. The tab and its pill give way to this floor, not to
+/// their content, which a label's measured width would otherwise hold open.
+const TAB_MIN: f32 = 2. * TAB_PAD + 14. + 8. + LABEL_MIN;
+
 /// `label`'s tooltip, with the chord `id` is bound to muted at its right.
 fn with_chord(label: &str, id: CommandId) -> Tip {
     let tip = Tip::new(label.to_owned());
@@ -172,7 +183,11 @@ fn identity(icon: TabIcon) -> Icon {
     Icon::default().path(path)
 }
 
-/// One tab.
+/// One tab of `view`'s strip: `tab`, at index `at`, for `workspace`, drawn
+/// as the current one when `current`, underlined when the dock is `open`. Its
+/// tooltip names it whole, since a strip that shares its width may cut the
+/// label: the tab's name, its Child worktree's included, with the title a
+/// Shell's program set on a line below it. Returns the tab's element.
 fn tab_pill(
     view: &DockView,
     workspace: Option<WorkspaceId>,
@@ -203,7 +218,7 @@ fn tab_pill(
         .h_full()
         .flex()
         .items_center()
-        .flex_none()
+        .min_w(px(TAB_MIN))
         .group(group.clone())
         .cursor_pointer()
         .on_click(cx.listener(move |this, _, _, cx| {
@@ -212,8 +227,10 @@ fn tab_pill(
             }
         }))
         .reachable()
-        // The title a Shell's program set says more than its name.
-        .when_some(tab.tip.clone(), Tipped::tip)
+        .tip(match &tab.tip {
+            Some(title) => format!("{label}\n{title}"),
+            None => label.clone(),
+        })
         .child(
             h_flex()
                 .id(SharedString::from(format!("dock-pill-{at}")))
@@ -223,6 +240,7 @@ fn tab_pill(
                 })
                 .relative()
                 .h(px(TAB))
+                .min_w_0()
                 .px(px(TAB_PAD))
                 .gap_2()
                 .rounded(radius)
@@ -232,6 +250,7 @@ fn tab_pill(
                 .child(
                     div()
                         .max_w(px(LABEL_MAX))
+                        .min_w_0()
                         .truncate()
                         .text_body()
                         .text_color(ink)

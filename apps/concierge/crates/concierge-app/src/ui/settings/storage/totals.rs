@@ -12,6 +12,7 @@ use gpui_component::{ActiveTheme as _, h_flex, v_flex};
 use super::super::parts::{group, section};
 use crate::model::previews::size;
 use crate::model::storage::{Share, fraction, shares};
+use crate::words::msg;
 use ensemblr_ui::type_ramp::{SMALL, Step, TITLE};
 
 use crate::ui::parts::brand;
@@ -68,7 +69,13 @@ pub(super) fn totals(totals: &StorageTotals, cx: &App) -> AnyElement {
             .child(legend(&shares, &colors, cx))
             .into_any_element(),
     ];
-    section("On disk", None, group(rows, cx), cx).into_any_element()
+    section(
+        msg("settings-storage-on-disk").get(),
+        None,
+        group(rows, cx),
+        cx,
+    )
+    .into_any_element()
 }
 
 /// The total, with "in total" after it on the same baseline.
@@ -86,7 +93,7 @@ fn sum(whole: u64, cx: &App) -> impl IntoElement {
                 .top(note_drop(cx))
                 .text_step(NOTE)
                 .text_color(cx.theme().muted_foreground)
-                .child("in total"),
+                .child(msg("settings-storage-in-total")),
         )
 }
 

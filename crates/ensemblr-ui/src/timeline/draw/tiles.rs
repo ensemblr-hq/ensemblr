@@ -24,6 +24,7 @@ use crate::state::Fill;
 use crate::timeline::actions::{FileAction, FilePlace};
 use crate::timeline::model::{Attachment, FileLines, FileTile, Id, Picture, TileKind};
 use crate::type_ramp::TypeRamp as _;
+use crate::words::msg;
 
 /// The space between tiles and cards.
 pub(super) const GAP: f32 = 8.;
@@ -320,9 +321,15 @@ fn lines_toggle(
     open: bool,
 ) -> AnyElement {
     let (icon, tooltip) = if open {
-        (IconName::ChevronDown, "Hide first lines")
+        (
+            IconName::ChevronDown,
+            msg("ui-timeline-draw-hide-first-lines"),
+        )
     } else {
-        (IconName::ChevronRight, "Show first lines")
+        (
+            IconName::ChevronRight,
+            msg("ui-timeline-draw-show-first-lines"),
+        )
     };
     let button = Button::new((card.clone(), "lines-button"))
         .ghost()
@@ -344,9 +351,15 @@ fn source_toggle(
     source: bool,
 ) -> AnyElement {
     let (label, tooltip) = if source {
-        ("Formatted", "Show it formatted")
+        (
+            msg("ui-timeline-draw-formatted"),
+            msg("ui-timeline-draw-show-formatted"),
+        )
     } else {
-        ("Source", "Show its source")
+        (
+            msg("ui-timeline-draw-source"),
+            msg("ui-timeline-draw-show-source"),
+        )
     };
     let button = Button::new((card.clone(), "source-button"))
         .ghost()
@@ -437,7 +450,7 @@ fn document_lines(
                 div()
                     .text_small()
                     .text_color(muted)
-                    .child("Showing the start. Open the file to read all of it."),
+                    .child(msg("ui-timeline-draw-showing-start")),
             )
         })
         .into_any_element()

@@ -361,7 +361,7 @@ fn tray_toggle(more: usize, cx: &Context<'_, ComposerView>) -> AnyElement {
     let label = if more > 0 {
         words::more_attachments(more)
     } else {
-        words::FEWER_ATTACHMENTS.to_owned()
+        words::FEWER_ATTACHMENTS.to_string()
     };
     div()
         .id("composer-tray-more")
@@ -447,7 +447,10 @@ fn sentence_with_reason(sentence: SharedString, detail: Option<&str>) -> SharedS
         .and_then(|detail| detail.lines().map(str::trim).find(|line| !line.is_empty()))
         .filter(|reason| !sentence.contains(reason));
     match reason {
-        Some(reason) => format!("{}: {reason}", sentence.trim_end_matches('.')).into(),
+        Some(reason) => {
+            crate::strings::chat::composer::with_reason(sentence.trim_end_matches('.'), reason)
+                .into()
+        }
         None => sentence,
     }
 }

@@ -257,11 +257,11 @@ fn hover_tools(review: &Entity<ReviewState>, note: &Note) -> impl IntoElement {
 /// its command, which menus and the palette show in Title Case.
 fn button_label(command: ReviewCommand, resolved: bool) -> &'static str {
     match command {
-        ReviewCommand::ReplyToComment => surface::REPLY,
-        ReviewCommand::AddCommentToChat => surface::TO_CHAT,
-        ReviewCommand::ResolveComment if resolved => surface::REOPEN,
-        ReviewCommand::ResolveComment => surface::RESOLVE,
-        ReviewCommand::OpenOnGithub => surface::ON_GITHUB,
+        ReviewCommand::ReplyToComment => surface::REPLY.get(),
+        ReviewCommand::AddCommentToChat => surface::TO_CHAT.get(),
+        ReviewCommand::ResolveComment if resolved => surface::REOPEN.get(),
+        ReviewCommand::ResolveComment => surface::RESOLVE.get(),
+        ReviewCommand::OpenOnGithub => surface::ON_GITHUB.get(),
         _ => menus::item_label(command, resolved),
     }
 }

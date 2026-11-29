@@ -4,6 +4,7 @@
 use ensemblr_core::ProjectId;
 use ensemblr_core::integrations::{TrackerIssue, TrackerKey};
 use ensemblr_ui::focus::{ArrowKeys as _, Reach as _};
+use ensemblr_ui::language::FollowsLanguage as _;
 use ensemblr_ui::menu::{Menu, Row};
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::parts::PrimaryAction as _;
@@ -48,7 +49,9 @@ impl IssuePicker {
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) -> Self {
-        let search = cx.new(|cx| InputState::new(window, cx).placeholder(words::PICKER_SEARCH));
+        let search = cx.new(|cx| {
+            InputState::new(window, cx).placeholder_following(window, cx, || words::PICKER_SEARCH)
+        });
         let changed = cx.subscribe(&search, |this, search, event: &InputEvent, cx| {
             if matches!(event, InputEvent::Change) {
                 search.read(cx).value().trim().clone_into(&mut this.text);
@@ -287,7 +290,7 @@ impl Render for IssuePicker {
         } else {
             words::PICKER_NO_MATCH
         };
-        let list = self.issue_list(rows, empty, cx);
+        let list = self.issue_list(rows, empty.get(), cx);
         let can_create = self.project.is_some()
             && self.selected.as_ref().is_some_and(|key| {
                 self.app
@@ -389,7 +392,7 @@ fn issue_row(issue: &TrackerIssue, selected: bool, cx: &App) -> gpui::Stateful<g
                             issue
                                 .assignee
                                 .as_ref()
-                                .map_or_else(|| words::UNASSIGNED.to_owned(), |p| p.name.clone())
+                                .map_or_else(|| words::UNASSIGNED.to_string(), |p| p.name.clone())
                         })),
                 ),
         )

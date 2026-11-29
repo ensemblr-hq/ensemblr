@@ -2,8 +2,19 @@
 //! day, which cron writes as `minute hour * * weekdays`. Any other cron line
 //! stays in the cron field under Advanced.
 
+use crate::words::msg;
+use ensemblr_lang::Msg;
+
 /// The days in the picker's order, Monday first, as it shows them.
-pub(crate) const DAYS: [&str; 7] = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+pub(crate) const DAYS: [Msg; 7] = [
+    msg("automations-day-mon"),
+    msg("automations-day-tue"),
+    msg("automations-day-wed"),
+    msg("automations-day-thu"),
+    msg("automations-day-fri"),
+    msg("automations-day-sat"),
+    msg("automations-day-sun"),
+];
 
 /// The minutes the picker offers; a schedule at another minute keeps it.
 pub(crate) const MINUTES: [u8; 4] = [0, 15, 30, 45];

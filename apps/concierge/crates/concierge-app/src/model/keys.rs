@@ -6,68 +6,67 @@
 use concierge_client::{CollaboratorKey, Sharing};
 use concierge_core::AccountId;
 
+use ensemblr_lang::Msg;
+
+use crate::words::{msg, tr_with};
+
 /// What a Recovery key field shows while it is empty.
-pub(crate) const KEY_PLACEHOLDER: &str = "XXXX-XXXX-XXXX-…";
+pub(crate) const KEY_PLACEHOLDER: Msg = msg("settings-m-keys-placeholder");
 
 /// What the Recovery key row says while signing in to an Account that
 /// exists already.
-pub(crate) const SIGN_IN_KEY_LINE: &str = "Everything in the Account is encrypted with it. \
-     Without it, this Machine signs in but syncs nothing.";
+pub(crate) const SIGN_IN_KEY_LINE: Msg = msg("settings-m-keys-sign-in-key-line");
 
 /// What the row that unlocks an Account says. The daemon's own words for
 /// why it is needed show above it, as the Account's problem.
-pub(crate) const UNLOCK_LINE: &str = "32 letters and digits, as you wrote it down.";
+pub(crate) const UNLOCK_LINE: Msg = msg("settings-m-keys-unlock-line");
 
 /// What the fingerprint row says.
-pub(crate) const FINGERPRINT_LINE: &str =
-    "What Collaborators see for you. If theirs differs, share nothing until it matches.";
+pub(crate) const FINGERPRINT_LINE: Msg = msg("settings-m-keys-fingerprint-line");
 
 /// What the Recovery key row of an Account that can make a new one says.
-pub(crate) const RECOVERY_ROW_LINE: &str = "Opens this Account on a new Machine.";
+pub(crate) const RECOVERY_ROW_LINE: Msg = msg("settings-m-keys-recovery-row-line");
 
 /// The question before a new Recovery key replaces the old one.
-pub(crate) const NEW_KEY_TITLE: &str = "Make a new Recovery key?";
+pub(crate) const NEW_KEY_TITLE: Msg = msg("settings-m-keys-new-key-title");
 
 /// What follows a new Recovery key.
-pub(crate) const NEW_KEY_NOTE: &str = "The Recovery key you have now stops working. A new \
-     Machine can then read the Account only with the new key. Machines signed in already keep \
-     syncing.";
+pub(crate) const NEW_KEY_NOTE: Msg = msg("settings-m-keys-new-key-note");
 
 /// The title of the screen that shows a Recovery key made with the Account.
-pub(crate) const SAVE_TITLE: &str = "Save your Recovery key";
+pub(crate) const SAVE_TITLE: Msg = msg("settings-m-keys-save-title");
 
 /// The title of the screen that shows a Recovery key that replaced another.
-pub(crate) const SAVE_NEW_TITLE: &str = "Save your new Recovery key";
+pub(crate) const SAVE_NEW_TITLE: Msg = msg("settings-m-keys-save-new-title");
 
 /// What the screen says the key is for.
-pub(crate) const SAVE_LINE: &str = "A new Machine needs this key to read anything in the \
-     Account. Keep it in a password manager or write it down. This is the only time it's shown.";
+pub(crate) const SAVE_LINE: Msg = msg("settings-m-keys-save-line");
 
 /// What the screen says about a key that replaced another.
-pub(crate) const OLD_KEY_GONE: &str = "The old Recovery key no longer works.";
+pub(crate) const OLD_KEY_GONE: Msg = msg("settings-m-keys-old-key-gone");
 
 /// What the screen warns about losing the key.
-pub(crate) const LOSS_WARNING: &str = "If you lose this key and every Machine signed in to the \
-     Account, the data is gone for good. Nobody can recover it, the server's operator included.";
+pub(crate) const LOSS_WARNING: Msg = msg("settings-m-keys-loss-warning");
 
 /// The box that has to be ticked before the screen closes.
-pub(crate) const KEPT_LABEL: &str = "I've stored it somewhere safe";
+pub(crate) const KEPT_LABEL: Msg = msg("settings-m-keys-kept-label");
 
 /// What the Collaborator list says above the fingerprints.
-pub(crate) const COMPARE_LINE: &str = "Compare each fingerprint with that person outside \
-     Concierge. If they don't match, a key may have been swapped: share nothing until they do.";
+pub(crate) const COMPARE_LINE: Msg = msg("settings-m-keys-compare-line");
 
 /// What a Collaborator's changed key says.
-const CHANGED_SINCE_INVITED: &str = "Their key changed since they were invited. Check this fingerprint with them before you \
-     share more.";
+const CHANGED_SINCE_INVITED: Msg = msg("settings-m-keys-changed-since-invited");
 
 /// What the starter's changed key says to a Collaborator.
-const CHANGED_SINCE_JOINED: &str = "Their key changed since you joined. Check this fingerprint \
-     with them before you share more.";
+const CHANGED_SINCE_JOINED: Msg = msg("settings-m-keys-changed-since-joined");
 
-/// The line under the Recovery key screen's title.
+/// The line under the Recovery key screen's title, for the Account's
+/// `email` on the server `host`.
 pub(crate) fn for_line(email: &str, host: &str) -> String {
-    format!("For `{email}` on `{host}`.")
+    tr_with(
+        "settings-m-keys-for-line",
+        &[("email", email.into()), ("host", host.into())],
+    )
 }
 
 /// `key` as groups of four to write down: its letters and digits only, in
@@ -101,7 +100,7 @@ pub(crate) struct PersonRow {
     /// Its fingerprint's groups, empty while unknown.
     pub(crate) fingerprint: Vec<String>,
     /// Why its key is worth checking, when it changed.
-    pub(crate) warning: Option<&'static str>,
+    pub(crate) warning: Option<Msg>,
 }
 
 /// The people in a shared Task: whoever started it, then the Collaborators

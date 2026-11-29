@@ -138,7 +138,7 @@ impl AppState {
         // A cancelled switch whose work hasn't ended yet still holds it.
         if self.switch_tasks.contains_key(&workspace) {
             let machine = environment_name(&self.environments, to);
-            self.fail(workspace, &machine, words::CANCEL_FINISHING, cx);
+            self.fail(workspace, &machine, words::CANCEL_FINISHING.get(), cx);
             return;
         }
         let Some(summary) = self.store().workspace(workspace).cloned() else {
@@ -291,7 +291,10 @@ impl AppState {
     ) {
         let mut switching = self.switching.remove(&workspace).unwrap_or_default();
         switching.cloning = false;
-        switching.error = Some(format!("{} {reason}", words::failed(machine)));
+        switching.error = Some(ensemblr_lang::join_sentences(&[
+            &words::failed(machine),
+            reason,
+        ]));
         self.switching.insert(workspace, switching);
         cx.notify();
     }
@@ -321,8 +324,8 @@ fn rebuilt(summary: &WorkspaceSummary) -> NewWorkspace {
 /// What an [`AcrossError`] says to the user.
 fn why(error: &AcrossError) -> String {
     match error {
-        AcrossError::Touched => words::TOUCHED.to_owned(),
-        AcrossError::NoRemote => words::NO_REMOTE.to_owned(),
+        AcrossError::Touched => words::TOUCHED.get().to_owned(),
+        AcrossError::NoRemote => words::NO_REMOTE.get().to_owned(),
         AcrossError::Client(error) => failures::of(error),
     }
 }
@@ -462,7 +465,7 @@ mod tests {
             app.switch_environment(mine, env(2), None, cx);
             let refused = app.switching.get(&mine).and_then(|s| s.error.as_deref());
             assert!(
-                refused.is_some_and(|error| error.ends_with(words::CANCEL_FINISHING)),
+                refused.is_some_and(|error| error.ends_with(words::CANCEL_FINISHING.get())),
                 "no second switch starts while the first one's work runs, and the composer says why"
             );
             // The work had begun making it again: the Workspace still moves.

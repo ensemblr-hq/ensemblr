@@ -2,6 +2,7 @@
 //! where the Harness takes one, an optional token budget.
 
 use ensemblr_client::{GoalCapability, GoalChange};
+use ensemblr_ui::language::FollowsLanguage as _;
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::tooltip::{Tip, Tipped as _};
 use ensemblr_ui::type_ramp::TypeRamp as _;
@@ -56,10 +57,10 @@ fn change_of(objective: &str, budget: Option<&str>) -> Result<GoalChange, Invali
 }
 
 /// What a form field says is wrong.
-const fn message(invalid: Invalid) -> &'static str {
+fn message(invalid: Invalid) -> &'static str {
     match invalid {
-        Invalid::Objective => words::OBJECTIVE_REQUIRED,
-        Invalid::Budget => words::BUDGET_INVALID,
+        Invalid::Objective => words::OBJECTIVE_REQUIRED.get(),
+        Invalid::Budget => words::BUDGET_INVALID.get(),
     }
 }
 
@@ -95,7 +96,7 @@ impl GoalEditor {
         };
         let objective = cx.new(|cx| {
             TextareaState::new(window, cx)
-                .placeholder(words::EDITOR_OBJECTIVE_PLACEHOLDER)
+                .placeholder_following(window, cx, || words::EDITOR_OBJECTIVE_PLACEHOLDER)
                 .auto_grow(OBJECTIVE_ROWS.0, OBJECTIVE_ROWS.1)
                 .submit_on_enter(true)
                 .default_value(
@@ -106,7 +107,7 @@ impl GoalEditor {
         let budget = native.then(|| {
             cx.new(|cx| {
                 InputState::new(window, cx)
-                    .placeholder(words::BUDGET_PLACEHOLDER)
+                    .placeholder_following(window, cx, || words::BUDGET_PLACEHOLDER)
                     .default_value(
                         goal.as_ref()
                             .and_then(|g| g.token_budget)
@@ -190,13 +191,13 @@ impl GoalEditor {
         let held = self.timeline.read(cx);
         let activity = held.activity();
         if held.activity_ui().goal_pending || self.submitted.is_some() {
-            Some(words::GOAL_PENDING)
+            Some(words::GOAL_PENDING.get())
         } else if activity.stale {
-            Some(words::STALE_OFF)
+            Some(words::STALE_OFF.get())
         } else if activity.capabilities.goal == GoalCapability::None {
-            Some(words::NO_GOAL_SUPPORT)
+            Some(words::NO_GOAL_SUPPORT.get())
         } else if self.objective.read(cx).value().trim().is_empty() {
-            Some(words::OBJECTIVE_REQUIRED)
+            Some(words::OBJECTIVE_REQUIRED.get())
         } else {
             None
         }
@@ -301,6 +302,10 @@ fn framed(field: impl IntoElement, focused: bool, cx: &gpui::App) -> impl IntoEl
 }
 
 impl Render for GoalEditor {
+    #[expect(
+        clippy::too_many_lines,
+        reason = "one editor: its fields and buttons belong together"
+    )]
     fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         let objective_focused = self.objective.focus_handle(cx).is_focused(window);
         let budget_focused = self
@@ -355,7 +360,7 @@ impl Render for GoalEditor {
             .child(
                 v_flex()
                     .gap_1()
-                    .child(label(words::OBJECTIVE))
+                    .child(label(words::OBJECTIVE.get()))
                     .child(framed(
                         Textarea::new(&self.objective).bordered(false),
                         objective_focused,
@@ -363,11 +368,16 @@ impl Render for GoalEditor {
                     )),
             )
             .when_some(self.budget.as_ref(), |form, budget| {
-                form.child(v_flex().gap_1().child(label(words::BUDGET)).child(framed(
-                    Input::new(budget).dense().bordered(false).suffix(unit),
-                    budget_focused,
-                    cx,
-                )))
+                form.child(
+                    v_flex()
+                        .gap_1()
+                        .child(label(words::BUDGET.get()))
+                        .child(framed(
+                            Input::new(budget).dense().bordered(false).suffix(unit),
+                            budget_focused,
+                            cx,
+                        )),
+                )
             })
             .when_some(problem, |form, problem| {
                 form.child(
@@ -397,7 +407,7 @@ impl Render for GoalEditor {
                             cx,
                         )
                         .loading(pending)
-                        .tip(Tip::new(off.unwrap_or(words::SAVE_TIP)))
+                        .tip(Tip::new(off.unwrap_or(words::SAVE_TIP.get())))
                         .on_click(move |_, _, cx| save.update(cx, Self::save)),
                     ),
             )

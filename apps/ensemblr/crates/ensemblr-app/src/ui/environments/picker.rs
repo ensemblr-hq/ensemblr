@@ -42,7 +42,7 @@ pub(crate) fn picker(
                     let detail = if entry.ready {
                         ""
                     } else {
-                        words::SWITCH_OFFLINE
+                        words::SWITCH_OFFLINE.get()
                     };
                     let (pick, picked) = (Rc::clone(&pick), entry.clone());
                     let item = choice(

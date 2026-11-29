@@ -3,9 +3,10 @@
 
 use gpui::Context;
 
-use super::AppState;
+use super::{AppState, failed};
 use crate::model::skew::{Restart, skew_notice};
 use crate::model::status::Notice;
+use crate::words::tr;
 
 /// This app's version, which the daemon's is compared with.
 const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -160,9 +161,7 @@ impl AppState {
                     Ok(()) => this.connect(cx),
                     Err(message) => {
                         tracing::warn!(%message, "couldn't restart the daemon's service");
-                        this.error = Some(format!(
-                            "Couldn't restart the service. Try again. ({message})"
-                        ));
+                        this.error = Some(failed(tr("app-couldnt-restart-the-service"), &message));
                     }
                 }
                 cx.notify();

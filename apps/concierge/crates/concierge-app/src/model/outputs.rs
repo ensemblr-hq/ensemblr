@@ -7,6 +7,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 
 use crate::model::timeline::{Item, Timeline};
+use crate::words::tr_with;
 
 /// The files the Outputs panel lists, each once, in the order the Task first
 /// created or changed them.
@@ -128,7 +129,7 @@ pub(crate) fn touches(timeline: &Timeline) -> usize {
 
 /// The heading of the Work files section, with how many there are.
 pub(crate) fn work_files_heading(count: usize) -> String {
-    format!("Work files ({count})")
+    tr_with("timeline-work-files-heading", &[("count", count.into())])
 }
 
 /// The files that were gone and are back, or were there and are gone: those

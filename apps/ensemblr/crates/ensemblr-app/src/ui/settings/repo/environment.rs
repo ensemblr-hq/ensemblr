@@ -5,6 +5,7 @@
 //! here, and the names Infisical resolves arrive with it.
 
 use ensemblr_core::layers::PersonalSetting;
+use ensemblr_ui::language::FollowsLanguage as _;
 use ensemblr_ui::settings_parts::{alert, code, group, note, section};
 use gpui::{
     AnyElement, AppContext as _, Context, Entity, Focusable as _, IntoElement, ParentElement as _,
@@ -41,7 +42,7 @@ impl EnvironmentPane {
     ) -> Self {
         let field = cx.new(|cx| {
             TextareaState::new(window, cx)
-                .placeholder(words::VARIABLES_PLACEHOLDER)
+                .placeholder_following(window, cx, || words::VARIABLES_PLACEHOLDER)
                 .auto_grow(ROWS.0, ROWS.1)
         });
         let subscriptions = vec![
@@ -141,7 +142,7 @@ impl Render for EnvironmentPane {
         };
         let found = variables(view);
         let in_effect = if found.is_empty() {
-            super::empty(words::NO_VARIABLES, cx)
+            super::empty(words::NO_VARIABLES.get(), cx)
         } else {
             group(found.iter().map(|found| variable(found, cx)).collect(), cx).into_any_element()
         };
@@ -166,10 +167,18 @@ impl Render for EnvironmentPane {
         let mut sections = vec![source(view, workspace.as_deref(), cx)];
         sections.extend(last_failure(state, cx));
         sections.push(
-            section(words::IN_EFFECT, Some(words::IN_EFFECT_LINE), in_effect, cx)
+            section(
+                words::IN_EFFECT.get(),
+                Some(words::IN_EFFECT_LINE.get()),
+                in_effect,
+                cx,
+            )
+            .into_any_element(),
+        );
+        sections.push(
+            section(words::YOURS.get(), Some(words::YOURS_LINE.get()), yours, cx)
                 .into_any_element(),
         );
-        sections.push(section(words::YOURS, Some(words::YOURS_LINE), yours, cx).into_any_element());
         column(sections)
     }
 }

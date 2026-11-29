@@ -70,7 +70,7 @@ fn surface(face: &Face, cx: &App) -> gpui::Div {
         .issue
         .assignee
         .as_ref()
-        .map_or(words::UNASSIGNED, |person| person.name.as_str());
+        .map_or(words::UNASSIGNED.get(), |person| person.name.as_str());
     let quiet = || div().text_small().text_color(muted);
     // Priority and assignee each keep a slot of their own: the assignee
     // takes what's left and is the one cut, never dropped for the other.

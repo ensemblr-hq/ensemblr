@@ -24,6 +24,7 @@ use super::{Part, QuickPanel};
 use crate::model::quick::Phase;
 use crate::state::pictures;
 use crate::ui::{file_menu, markdown};
+use crate::words::{tr, tr_with};
 
 /// The keys of the panel's lines.
 const QUESTION: &str = "quick-question";
@@ -72,16 +73,18 @@ impl QuickPanel {
         let thinking = state.phase() == Phase::Asking && state.error(cx).is_none();
         // The chat is made on the daemon's default Harness, so it names its
         // agent once it exists; before that, the Harness the panel will ask.
-        let agent = state.harness(cx).map_or("The agent", Harness::agent);
+        let agent = state
+            .harness(cx)
+            .map_or(tr("composer-quick-agent-generic"), Harness::agent);
         let line = |key: &'static str, entry| Line::new(Id::new(key, 0), entry);
         let working = thinking || answer.streaming;
         let work = match (working, answer.tools) {
             (true, 0) if answer.text.is_empty() => Some(Entry::Working(Working {
-                label: format!("{agent} is thinking…").into(),
+                label: tr_with("composer-quick-thinking", &[("agent", agent.into())]).into(),
                 ..Working::default()
             })),
             (true, tools) if tools > 0 => Some(Entry::Working(Working {
-                label: ensemblr_ui::timeline::words::count(tools, "tool call").into(),
+                label: ensemblr_ui::timeline::words::tool_calls(tools).into(),
                 ..Working::default()
             })),
             (false, tools) if tools > 0 => Some(Entry::Work(WorkLine {
@@ -112,11 +115,11 @@ impl QuickPanel {
                 }),
             )
         });
-        let notice = answer.notice.clone().map(|notice| {
+        let notice = answer.notice.as_ref().map(|notice| {
             line(
                 NOTICE,
                 Entry::Notice(Notice {
-                    text: notice.into(),
+                    text: notice.text().into_owned().into(),
                     action: None,
                     ..Notice::default()
                 }),
@@ -219,11 +222,15 @@ fn permission(agent: &str) -> ApprovalCard {
     ApprovalCard {
         request: PERMISSION.into(),
         kind: ToolKind::Other,
-        title: format!("{agent} needs permission to go on").into(),
+        title: tr_with(
+            "composer-quick-permission-title",
+            &[("agent", agent.into())],
+        )
+        .into(),
         subtitle: None,
         position: None,
         why: Some(Why {
-            sentence: "Answer it in the Main window.".into(),
+            sentence: tr("composer-quick-permission-why").into(),
             tone: WhyTone::Plain,
         }),
         trigger: None,
@@ -233,7 +240,7 @@ fn permission(agent: &str) -> ApprovalCard {
         details_open: false,
         choices: vec![Choice {
             id: REVIEW.into(),
-            label: "Review permission".into(),
+            label: tr("composer-quick-permission-review").into(),
             tooltip: None,
             style: ChoiceStyle::Primary,
             disabled: false,

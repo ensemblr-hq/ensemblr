@@ -11,12 +11,15 @@
 //! shows the Workspace's All files (phase 10's file view takes the path
 //! once it has a door the palette can reach). Each pick goes to Recent.
 
+mod icons;
+
 use ensemblr_ui::state::Fill;
 use ensemblr_ui::tooltip::Tipped as _;
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use std::ops::Range;
 
 use ensemblr_core::{Lifecycle, ProjectId, SessionId, WorkspaceId};
+use ensemblr_ui::language::FollowsLanguage as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, AppContext as _, Context, Entity, FontWeight, HighlightStyle,
@@ -30,6 +33,7 @@ use gpui_component::input::{
 use gpui_component::notification::Notification;
 use gpui_component::{ActiveTheme as _, Icon, IconName, WindowExt as _, h_flex, v_flex};
 
+use self::icons::command_icon;
 use crate::command::review::ShowAllFiles;
 use crate::command::{self, Ctx, DisabledReason};
 use crate::model::chat::TabKey;
@@ -90,7 +94,9 @@ impl PaletteView {
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) -> Self {
-        let input = cx.new(|cx| InputState::new(window, cx).placeholder(words::PLACEHOLDER));
+        let input = cx.new(|cx| {
+            InputState::new(window, cx).placeholder_following(window, cx, || words::PLACEHOLDER)
+        });
         let ctx = Ctx::of(app.read(cx), layout.read(cx).saved(), true, cx);
         let recent = layout.read(cx).saved().palette_recent.clone();
         palette.update(cx, |palette, cx| palette.begin(recent, &ctx, cx));
@@ -392,9 +398,9 @@ fn hints(cx: &App) -> impl IntoElement {
         .gap_4()
         .text_small()
         .text_color(cx.theme().muted_foreground)
-        .child(pair(vec![cap("up"), cap("down")], words::HINT_MOVE))
-        .child(pair(vec![cap("enter")], words::HINT_OPEN))
-        .child(pair(vec![cap("escape")], words::HINT_CLOSE))
+        .child(pair(vec![cap("up"), cap("down")], words::HINT_MOVE.get()))
+        .child(pair(vec![cap("enter")], words::HINT_OPEN.get()))
+        .child(pair(vec![cap("escape")], words::HINT_CLOSE.get()))
 }
 
 /// One line of the list.
@@ -561,7 +567,7 @@ fn icon(row: &Row, cx: &App) -> AnyElement {
     };
     match (&row.item, &row.mark) {
         (_, Some(mark)) => workspace_glyph(*mark, cx),
-        (Item::Command(_), None) => Icon::new(command_icon(&row.label))
+        (Item::Command(id), None) => Icon::new(command_icon(*id))
             .size(px(14.))
             .text_color(muted)
             .into_any_element(),
@@ -573,66 +579,6 @@ fn icon(row: &Row, cx: &App) -> AnyElement {
                 .into_any_element()
         }
     }
-}
-
-/// Lucide's whole set, as the sidebar takes its pin from.
-use gpui::assets::IconName as Lucide;
-
-/// The words a command's label opens or names, and the icon each takes,
-/// tried in order: the verb first, then what it acts on.
-const COMMAND_ICONS: [(&str, Lucide); 34] = [
-    ("New", Lucide::Plus),
-    ("Create", Lucide::Plus),
-    ("Add", Lucide::Plus),
-    ("Copy", Lucide::Copy),
-    ("Rename", Lucide::Pencil),
-    ("Edit", Lucide::Pencil),
-    ("Pin", Lucide::Pin),
-    ("Unpin", Lucide::PinOff),
-    ("Archive", Lucide::Inbox),
-    ("Restore", Lucide::Undo2),
-    ("Undo", Lucide::Undo2),
-    ("Delete", Lucide::Close),
-    ("Close", Lucide::Close),
-    ("Search", Lucide::Search),
-    ("Find", Lucide::Search),
-    ("Go", Lucide::Search),
-    ("Run", Lucide::Play),
-    ("Stop", Lucide::Square),
-    ("Retry", Lucide::RefreshCw),
-    ("Refresh", Lucide::RefreshCw),
-    ("Jump", Lucide::Bell),
-    ("Next", Lucide::ArrowDown),
-    ("Previous", Lucide::ArrowUp),
-    ("Move", Lucide::ArrowRight),
-    ("Hide", Lucide::EyeOff),
-    ("Show", Lucide::Eye),
-    ("Toggle", Lucide::PanelLeft),
-    ("Open", Lucide::ExternalLink),
-    ("Settings", Lucide::Settings),
-    ("Theme", Lucide::Palette),
-    ("Keyboard", Lucide::Keyboard),
-    ("Shortcuts", Lucide::Keyboard),
-    ("Terminal", Lucide::SquareTerminal),
-    ("Branch", Lucide::GitBranch),
-];
-
-/// A command's own icon, from its label's words: its verb's, else the
-/// first word of it that has one, else a window's.
-fn command_icon(label: &str) -> Lucide {
-    let words = || {
-        label
-            .split(|c: char| !c.is_alphanumeric())
-            .filter(|word| !word.is_empty())
-    };
-    words()
-        .find_map(|word| {
-            COMMAND_ICONS
-                .iter()
-                .find(|(name, _)| *name == word)
-                .map(|(_, icon)| *icon)
-        })
-        .unwrap_or(Lucide::AppWindow)
 }
 
 /// `text` with its characters at `hits` set at 600.
@@ -712,15 +658,6 @@ mod tests {
     use crate::state::app::AppState;
     use crate::state::layout::Layout;
     use crate::state::palette::Palette;
-
-    #[test]
-    fn a_command_row_shows_its_verbs_icon_not_a_chevron() {
-        use super::{Lucide, command_icon};
-        assert_eq!(command_icon("New Workspace"), Lucide::Plus);
-        assert_eq!(command_icon("Copy Branch Name"), Lucide::Copy);
-        assert_eq!(command_icon("Toggle Sidebar"), Lucide::PanelLeft);
-        assert_eq!(command_icon("About Ensemblr"), Lucide::AppWindow);
-    }
 
     #[gpui::test]
     fn the_palette_opens_with_its_field_taking_the_keys(cx: &mut TestAppContext) {

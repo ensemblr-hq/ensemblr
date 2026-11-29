@@ -82,7 +82,7 @@ pub(crate) fn draw(
     .flatten()
     .collect::<Vec<_>>()
     .join(" · ");
-    let tip = SharedString::from(format!("Task {id}"));
+    let tip = SharedString::from(crate::strings::chat::timeline::task_tip(id));
     let task = id.to_owned();
     let timeline = timeline.clone();
     let hover = hover_fill(cx);

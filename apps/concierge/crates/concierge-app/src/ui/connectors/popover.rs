@@ -16,6 +16,7 @@ use crate::model::harness::connectors_tooltip;
 use crate::model::selection::SettingsSection;
 use crate::state::connectors::ConnectorsModel;
 use crate::ui::parts::quiet;
+use crate::words::tr;
 
 /// The button and its panel, once the daemon has said which Connectors
 /// the Task gets: its rows in `list`, and Other Connectors in `others`,
@@ -53,8 +54,8 @@ pub(crate) fn connectors_popover(
             let defaults = Button::new("task-connectors-defaults")
                 .dense()
                 .ghost()
-                .label("Defaults…")
-                .tip("Open Settings' Connectors section")
+                .label(tr("connectors-defaults-button"))
+                .tip(tr("connectors-defaults-tip"))
                 .on_click(move |_, _, cx| {
                     app.update(cx, |app, cx| {
                         app.show_settings_section(SettingsSection::Connectors, cx);
@@ -62,7 +63,7 @@ pub(crate) fn connectors_popover(
                 })
                 .into_any_element();
             ensemblr_ui::connectors::panel(
-                "Connectors for this Task",
+                tr("connectors-task-title"),
                 Some(defaults),
                 task_note(harness),
                 ensemblr_ui::connectors::List {

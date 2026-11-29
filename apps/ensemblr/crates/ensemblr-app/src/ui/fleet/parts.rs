@@ -26,12 +26,12 @@ pub(crate) fn status_dot(reach: MemberReach, cx: &App) -> gpui::Div {
 }
 
 /// How a member stands, in words.
-pub(crate) const fn reach_words(reach: MemberReach) -> &'static str {
+pub(crate) fn reach_words(reach: MemberReach) -> &'static str {
     match reach {
-        MemberReach::ThisMachine => words::MEMBER_YOU,
-        MemberReach::Reachable => words::MEMBER_REACHABLE,
-        MemberReach::Unreachable => words::MEMBER_UNREACHABLE,
-        MemberReach::Checking => words::MEMBER_CHECKING,
+        MemberReach::ThisMachine => words::MEMBER_YOU.get(),
+        MemberReach::Reachable => words::MEMBER_REACHABLE.get(),
+        MemberReach::Unreachable => words::MEMBER_UNREACHABLE.get(),
+        MemberReach::Checking => words::MEMBER_CHECKING.get(),
     }
 }
 
@@ -49,10 +49,7 @@ pub(crate) struct MemberParts {
 /// themselves only once their disclosure is open.
 pub(crate) fn member_row(row: &MemberRow, parts: MemberParts, cx: &App) -> gpui::Div {
     let muted = cx.theme().muted_foreground;
-    let who = row
-        .added_by
-        .as_ref()
-        .map(|name| format!("{} {name}", words::ADDED_BY));
+    let who = row.added_by.as_ref().map(|name| words::added_by(name));
     v_flex()
         .gap_1()
         .px_4()

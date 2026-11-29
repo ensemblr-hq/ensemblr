@@ -8,10 +8,11 @@ use gpui::{AnyElement, Context, IntoElement as _, ParentElement as _, Styled as 
 use super::AutomationView;
 use crate::ui::settings::choices::{Pick, picker};
 use crate::ui::settings::parts::{group, row, section};
+use crate::words::{msg, tr};
+use ensemblr_lang::Msg;
 
 /// What the Account row says.
-const ACCOUNT_LINE: &str = "Where it syncs, with its Runs. Once saved, Move to Account in its \
-     menu changes it.";
+const ACCOUNT_LINE: Msg = msg("automations-account-line");
 
 impl AutomationView {
     /// The Account row, or `None` when there is nothing to choose here.
@@ -50,7 +51,13 @@ impl AutomationView {
                 },
             ))
             .into_any_element();
-        let rows = vec![row("Account", Some(ACCOUNT_LINE.into()), control, None, cx)];
-        Some(section("Account", None, group(rows, cx), cx).into_any_element())
+        let rows = vec![row(
+            tr("automations-account-title"),
+            Some(ACCOUNT_LINE.into()),
+            control,
+            None,
+            cx,
+        )];
+        Some(section(tr("automations-account-title"), None, group(rows, cx), cx).into_any_element())
     }
 }

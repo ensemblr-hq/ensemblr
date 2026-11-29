@@ -8,6 +8,7 @@ use tokio::sync::mpsc::UnboundedSender;
 use super::AppState;
 use crate::hotkey::HotkeyRequest;
 use crate::model::status::Hotkey;
+use crate::words::tr;
 
 impl AppState {
     /// Records whether the global hotkey is bound.
@@ -30,7 +31,7 @@ impl AppState {
             .is_some_and(|requests| requests.send(HotkeyRequest::Configure).is_ok());
         if !sent {
             tracing::warn!("the global hotkey isn't running; can't open its settings");
-            self.hotkey_settings_failed("the global shortcuts aren't running".to_owned(), cx);
+            self.hotkey_settings_failed(tr("app-global-shortcuts-not-running").to_owned(), cx);
         }
     }
 

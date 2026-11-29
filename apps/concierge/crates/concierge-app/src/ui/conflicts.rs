@@ -3,6 +3,7 @@
 //! the user's default app, as an Output does. The daemon lists each copy by
 //! its absolute path, so it opens as it is.
 
+use ensemblr_lang::Msg;
 use ensemblr_ui::menu::Menu;
 use ensemblr_ui::settings_parts::choices::choice_extra;
 use ensemblr_ui::tooltip::{Tip, Tipped as _};
@@ -22,10 +23,10 @@ use gpui_component::{ActiveTheme as _, Icon, IconName};
 use crate::desktop::Action;
 use crate::state::app::AppState;
 use crate::ui::keyboard::Reach as _;
+use crate::words::msg;
 
 /// What the badge says a Conflict copy is.
-pub(crate) const MESSAGE: &str =
-    "Instructions or Memory changed on two Machines. The other version is kept beside it.";
+pub(crate) const MESSAGE: Msg = msg("sharing-conflicts-message");
 
 /// The badge of `project`, or `None` while it has no Conflict copies. A press
 /// or a click on it is the badge's, not that of the row it sits in.
@@ -87,7 +88,7 @@ fn copies_menu(
         .enumerate()
         .fold(
             Menu::new()
-                .tall_item(note, choice_extra(MENU_WIDTH, 0., MESSAGE))
+                .tall_item(note, choice_extra(MENU_WIDTH, 0., &MESSAGE))
                 .separator(),
             |rows, (index, copy)| {
                 let (app, path) = (app.clone(), copy.clone());

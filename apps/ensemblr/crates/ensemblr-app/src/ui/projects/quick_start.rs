@@ -13,6 +13,7 @@ use std::path::PathBuf;
 use ensemblr_client::ClientError;
 use ensemblr_client::settings::{GhOwners, OwnerKind};
 use ensemblr_core::EnvironmentId;
+use ensemblr_ui::language::FollowsLanguage as _;
 use ensemblr_ui::menu::Menu;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
@@ -74,7 +75,10 @@ impl QuickStartDialog {
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) -> Self {
-        let name = cx.new(|cx| InputState::new(window, cx).placeholder(words::NAME_PLACEHOLDER));
+        let name = cx.new(|cx| {
+            InputState::new(window, cx)
+                .placeholder_following(window, cx, || words::NAME_PLACEHOLDER)
+        });
         let changed = cx.subscribe(&name, |_, _, event: &InputEvent, cx| {
             if matches!(event, InputEvent::Change) {
                 cx.notify();
@@ -193,7 +197,7 @@ impl QuickStartDialog {
                 .fold(Menu::new(), |rows, owner| {
                     let login = owner.login.clone();
                     let label = match owner.kind {
-                        OwnerKind::User => format!("{} ({})", owner.login, words::YOU),
+                        OwnerKind::User => words::owner_you(&owner.login),
                         OwnerKind::Organization => owner.login.clone(),
                     };
                     // A blocked owner's reason, beside its name in the muted ink.
@@ -241,7 +245,7 @@ impl QuickStartDialog {
         let picked = crate::state::folders::pick(
             &self.app,
             self.env,
-            crate::state::folders::Pick::folder_on(words::PARENT),
+            crate::state::folders::Pick::folder_on(words::PARENT.get()),
             window,
             cx,
         );
@@ -464,9 +468,11 @@ impl Render for QuickStartDialog {
         });
         let owner = match self.choice() {
             _ if !online => None,
-            _ if self.loading() => Some(field(words::OWNER, owners_loading(cx)).into_any_element()),
+            _ if self.loading() => {
+                Some(field(words::OWNER.get(), owners_loading(cx)).into_any_element())
+            }
             OwnerChoice::Picker { selected, .. } => {
-                Some(field(words::OWNER, self.owner_select(selected, cx)).into_any_element())
+                Some(field(words::OWNER.get(), self.owner_select(selected, cx)).into_any_element())
             }
             OwnerChoice::Hidden { owner: None } => Some(
                 div()
@@ -493,14 +499,14 @@ impl Render for QuickStartDialog {
                     .child(words::QUICK_START_NOTE),
             )
             .child(field(
-                words::NAME,
+                words::NAME.get(),
                 Input::new(&self.name)
                     .h(px(CONTROL))
                     .disabled(self.creating),
             ))
             .children(owner)
             .child(field(
-                words::PARENT,
+                words::PARENT.get(),
                 location_row(
                     self.parent.as_deref(),
                     self.creating,
@@ -533,8 +539,8 @@ impl QuickStartDialog {
         footer(
             confirm(
                 "create",
-                words::CREATE,
-                this.creating.then_some(words::CREATING),
+                words::CREATE.get(),
+                this.creating.then_some(words::CREATING.get()),
             )
             .disabled((!named || !ready) && !this.creating)
             .on_click(move |_, window, cx| {

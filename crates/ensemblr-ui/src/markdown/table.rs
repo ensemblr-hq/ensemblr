@@ -40,6 +40,7 @@ use crate::model::table::{
     Align, Cell, ColumnNeeds, ColumnWidths, Table, WORD_FLOOR_MAX, column_widths, edge_fade,
 };
 use crate::parts::Dense as _;
+use crate::words::msg;
 
 /// The name of the node a table is parsed into.
 const NAME: &str = "concierge-table";
@@ -452,7 +453,11 @@ fn copy_table(
                 } else {
                     IconName::Copy
                 })
-                .tip(if copied { "Copied" } else { "Copy table" })
+                .tip(if copied {
+                    msg("ui-markdown-table-copied")
+                } else {
+                    msg("ui-markdown-table-copy")
+                })
                 .on_click(move |_, _, cx| {
                     cx.write_to_clipboard(ClipboardItem::new_string(markdown.clone()));
                     state.update(cx, |state, cx| {

@@ -271,7 +271,7 @@ fn attachments_are_kept_once_and_folders_are_turned_away(cx: &mut TestAppContext
     cx.run_until_parked();
     composer.read_with(cx, |composer, cx| {
         assert_eq!(composer.attachments(), [report.clone(), notes.clone()]);
-        assert_eq!(composer.problem(), Some(NO_FOLDERS));
+        assert_eq!(composer.problem(), Some(NO_FOLDERS.get()));
         // Attachments alone are enough to send.
         assert!(composer.can_send(cx));
     });
@@ -306,7 +306,7 @@ fn while_another_task_uses_the_computer_the_composer_sends_nothing_and_keeps_its
     cx.run_until_parked();
 
     task.read_with(cx, |task, _| {
-        assert_eq!(task.error(), Some(HELD_BACK));
+        assert_eq!(task.error(), Some(HELD_BACK.get()));
         assert!(!task.is_sending());
     });
     assert_eq!(fake.requests("send_message").len(), 0);
@@ -980,6 +980,9 @@ fn without_a_daemon_the_file_popup_says_why(cx: &mut TestAppContext) {
             panic!("the file popup is open");
         };
         assert!(files.is_empty() && !searching);
-        assert_eq!(failed.as_deref(), Some(crate::state::app::NOT_CONNECTED));
+        assert_eq!(
+            failed.as_deref(),
+            Some(crate::state::app::NOT_CONNECTED.get())
+        );
     });
 }

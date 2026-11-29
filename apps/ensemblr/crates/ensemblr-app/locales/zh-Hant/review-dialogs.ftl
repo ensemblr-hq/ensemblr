@@ -1,0 +1,187 @@
+## The merge and discard dialogs, and what a merge did.
+
+# The summary's labels.
+review-dialogs-checks = 檢查
+
+# Unresolved comments.
+review-dialogs-comments = 留言
+
+# Open todos.
+review-dialogs-todos = 待辦事項
+
+# What follows.
+review-dialogs-after = 合併後
+
+# The branches.
+review-dialogs-branch = 分支
+
+# Deleting a comment.
+review-dialogs-delete-comment-title = 要刪除此留言嗎？
+
+# What goes with it.
+review-dialogs-delete-comment-body = 回覆也會一併刪除。此動作無法復原。
+
+# How.
+review-dialogs-method = 方式
+
+# The card's step.
+review-dialogs-card-done = 卡片會移至「已完成」。
+
+# The override, with its warning.
+review-dialogs-override = 仍要合併，GitHub 可能會拒絕
+
+# The buttons.
+review-dialogs-cancel = 取消
+
+# Merge.
+review-dialogs-merge = 合併
+
+# While it merges.
+review-dialogs-merging = 正在合併…
+
+# The discard confirm while the discard runs.
+review-dialogs-discarding = 正在捨棄…
+
+# The summary is on its way.
+review-dialogs-preparing = 正在向 GitHub 確認合併結果…
+
+# The discard dialog's title once it couldn't ask: the daemon is gone.
+review-dialogs-discard-failed = 無法捨棄變更
+
+# The merge dialog's title once its summary couldn't be made.
+review-dialogs-merge-failed = 無法準備合併
+
+# The same, leading the reason under Merge… in Checks.
+review-dialogs-merge-failed-line = 無法準備合併。
+
+# The files changed between the preview and the confirm.
+review-dialogs-stale = 開啟後檔案有變動。以下是現在捨棄變更的結果。
+
+# The merge dialog's title. $number is the pull request's number.
+review-dialogs-merge-title = 合併拉取請求 #{ $number }
+
+# A merge method in the dialog: squash the commits into one.
+review-dialogs-method-squash = 壓縮提交
+
+# A merge method in the dialog: a merge commit.
+review-dialogs-method-merge = 建立合併提交
+
+# A merge method in the dialog: rebase.
+review-dialogs-method-rebase = 重定基底
+
+# The merge summary's Comments row when no comment is unresolved.
+review-dialogs-comments-none = 沒有未解決的留言
+
+# The merge summary's Comments row. $count is the number of unresolved comments.
+review-dialogs-comments-count = { $count } 項未解決
+
+# The merge summary's Todos row when every todo is done.
+review-dialogs-todos-none = 全部完成
+
+# The merge summary's Todos row. $count is the number of open todos.
+review-dialogs-todos-count = { $count } 項未完成
+
+# Why a pull request can't merge: it is a draft.
+review-dialogs-blocker-draft = 這是草稿。請先標記為可供審查。
+
+# Why a pull request can't merge: checks fail. $names is a comma-separated list of check names.
+review-dialogs-blocker-checks-failing = 失敗：{ $names }。
+
+# Why a pull request can't merge: checks are still running. $count is how many.
+review-dialogs-blocker-checks-pending = 仍有 { $count } 項檢查在執行。
+
+# Why a pull request can't merge: it conflicts with its base.
+review-dialogs-blocker-conflicts = 與基底分支衝突，GitHub 不會合併。
+
+# Why a pull request can't merge: it isn't open.
+review-dialogs-blocker-not-open = 拉取請求未開啟。
+
+# A line in the merge summary: the issue the pull request closes. $url is the issue's address.
+review-dialogs-closes = 會關閉 { $url }。
+
+# The merge summary on the local base branch: it will be fast-forwarded. $base is the branch name.
+review-dialogs-base-fast-forward = 本機 { $base } 將快轉。
+
+# The merge summary on the local base branch: already up to date. $base is the branch name.
+review-dialogs-base-up-to-date = 本機 { $base } 已是最新版本。
+
+# The merge summary on the local base branch: it has its own commits. $base is the branch name.
+review-dialogs-base-diverged = 本機 { $base } 有獨立提交，會維持原狀。
+
+# The merge summary on the local base branch: checked out in another worktree. $base is the branch name.
+review-dialogs-base-checked-out-elsewhere = 本機 { $base } 已在其他工作樹取出，會維持原狀。
+
+# The merge summary on the local base branch: the setting is off. $base is the branch name.
+review-dialogs-base-disabled = 依設定維持本機 { $base } 原狀。
+
+# The merge summary on the local base branch: it has no upstream. $base is the branch name.
+review-dialogs-base-no-upstream = 本機 { $base } 沒有上游分支可追蹤。
+
+# The merge summary on the local base branch: not known until the merge. $base is the branch name.
+review-dialogs-base-unknown = 合併後將顯示本機 { $base } 能否跟進上游。
+
+# The merge dialog's line, and a toast sentence: the Workspace is archived.
+review-dialogs-archive-yes = 工作區會封存。
+
+# The merge dialog's line: the Workspace stays open.
+review-dialogs-archive-no = 工作區會保持開啟。
+
+# A toast: the pull request joined the merge queue. $number is its number.
+review-dialogs-merged-queued = 拉取請求 #{ $number } 已加入合併佇列。其餘動作會在合併後進行。
+
+# The first sentence of the toast after a merge. $number is the pull request's number. Later sentences are appended after a space.
+review-dialogs-merged = 已合併 #{ $number }。
+
+# A sentence in the post-merge toast: the linked issue was closed.
+review-dialogs-issue-closed = 相關議題已關閉。
+
+# A sentence in the post-merge toast: the linked issue was already done.
+review-dialogs-issue-already-done = 相關議題已完成。
+
+# A sentence in the post-merge toast: the Linear issue closes after Linear is connected.
+review-dialogs-issue-deferred = 連線至 Linear 後會關閉相關議題。
+
+# A sentence in the post-merge toast: the issue couldn't be closed.
+review-dialogs-issue-failed = 無法關閉相關議題。請查看 Ensemblr 的記錄。
+
+# A sentence in the post-merge toast: the local base was fast-forwarded.
+review-dialogs-local-base-fast-forwarded = 本機基底分支已快轉。
+
+# A sentence in the post-merge toast: the local base has its own commits.
+review-dialogs-local-base-diverged = 本機基底分支有獨立提交，因此維持原狀。
+
+# A sentence in the post-merge toast: the base's checkout has changes.
+review-dialogs-local-base-blocked = 本機基底分支的工作目錄有變更，無法快轉。
+
+# A sentence in the post-merge toast: the base is checked out elsewhere.
+review-dialogs-local-base-elsewhere = 本機基底分支已在其他位置取出，因此維持原狀。
+
+# A sentence in the post-merge toast: the base couldn't be updated.
+review-dialogs-local-base-unavailable = 無法更新本機基底分支。請查看 Ensemblr 的記錄。
+
+# A sentence in the post-merge toast: the base has no upstream.
+review-dialogs-local-base-no-upstream = 本機基底分支沒有上游可追蹤。
+
+# The discard dialog's title for every uncommitted change.
+review-dialogs-discard-title-all = 要捨棄所有未提交的變更嗎？
+
+# The discard dialog's title for one file. $file is its path.
+review-dialogs-discard-title-file = 要捨棄 { $file } 的變更嗎？
+
+# The discard dialog's body when there is nothing to discard.
+review-dialogs-discard-body-nothing = 沒有可捨棄的變更。
+
+# The discard dialog's body: tracked files go back to the last commit. $count is how many.
+review-dialogs-discard-body-tracked = 將 { $count } 個檔案還原到上次提交的版本。此動作無法復原。
+
+# The discard dialog's body: untracked files are deleted. $count is how many.
+review-dialogs-discard-body-untracked = 刪除 { $count } 個未受 git 追蹤的檔案。此動作無法復原。
+
+# The discard dialog's body: tracked files revert, untracked ones are deleted. $tracked and $untracked are the counts.
+review-dialogs-discard-body-both = 將 { $tracked } 個檔案還原到上次提交的版本，並刪除 { $untracked } 個未受 git 追蹤的檔案。此動作無法復原。
+
+# The agents that work in the Workspace while a discard is asked. $count is how many.
+review-dialogs-running = 有 { $count } 個代理程式正在此工作區作業，可能會再次寫入。
+
+# The discard dialog's confirm button. $count is the number of files.
+review-dialogs-discard-button = 捨棄 { $count } 個檔案

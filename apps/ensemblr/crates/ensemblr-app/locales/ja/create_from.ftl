@@ -1,0 +1,84 @@
+## Create from…'s words, and the Project header menu's that open it and its neighbours.
+
+# A tab's name. Case: pull-requests.
+create_from-tab-pull-requests = プルリクエスト
+# A tab's name. Case: branches.
+create_from-tab-branches = ブランチ
+# A tab's name. Case: issues.
+create_from-tab-issues = 課題
+# What the search field says it searches, on `tab`. Case: pull-requests.
+create_from-search-pull-requests = タイトル、番号、作成者で検索
+# What the search field says it searches, on `tab`. Case: branches.
+create_from-search-branches = 名前で検索
+# What the search field says it searches, on `tab`. Case: issues.
+create_from-search-issues = 課題番号、タイトル、説明で検索
+# The list while the daemon is asked.
+create_from-loading = 読み込み中…
+# The list with nothing in it, on `tab`, with `typed` or not. Case: pull-requests.
+create_from-nothing-pull-requests = 検索に一致するプルリクエストはありません。
+# The list with nothing in it, on `tab`, with `typed` or not. Case: pull-requests.
+create_from-nothing-pull-requests-2 = オープン中のプルリクエストはありません。
+# The list with nothing in it, on `tab`, with `typed` or not. Case: branches.
+create_from-nothing-branches = 検索に一致するブランチはありません。
+# The list with nothing in it, on `tab`, with `typed` or not. Case: branches.
+create_from-nothing-branches-2 = ブランチはありません。
+# The list with nothing in it, on `tab`, with `typed` or not. Case: issues.
+create_from-nothing-issues = 検索に一致する課題はありません。
+# The list with nothing in it, on `tab`, with `typed` or not. Case: issues.
+create_from-nothing-issues-2 = 作業を始められる課題はありません。
+# The Pull requests tab of a Project with no GitHub remote.
+create_from-not-on-github = このプロジェクトには GitHub リモートがないため、ここにプルリクエストはありません。
+# The Issues tab of a Project with no GitHub remote, with no Linear issue either: Linear's are the only ones it can take.
+create_from-no-issues-off-github = このプロジェクトには GitHub リモートがないため、ここには Linear の課題だけが表示されます。
+# The button that cuts a new branch.
+create_from-create = 作成
+# The button that takes a branch over, its pull request with it.
+create_from-continue = 続行
+# See [`CONTINUE`].
+create_from-continue-tip = このブランチ自体で作業します。そのプルリクエストはワークスペースに紐づいたままです。
+# The button that opens the Workspace that has the branch.
+create_from-open = 開く
+# The button that cuts a new branch from the row's tip.
+create_from-new-branch = 新規ブランチ
+# See [`NEW_BRANCH`].
+create_from-new-branch-tip = このブランチの最新コミットから新しいブランチを始めます。元のブランチへマージバックされます。
+# Why a fork's pull request has no button.
+create_from-from-a-fork = フォークから
+# The chosen row's button while its Workspace is made.
+create_from-creating = 作成中…
+# The chosen row's button after its Workspace couldn't be made.
+create_from-try-again = 再試行
+# Why nothing was made: the Project makes one Workspace at a time.
+create_from-one-at-a-time = このプロジェクトでは別のワークスペースを作成中です。しばらくしてからもう一度お試しください。
+# A draft pull request's tag: its author and that it is a draft. $author is the author's login.
+create_from-author-draft = { $author }（ドラフト）
+
+# A branch only the remote has.
+create_from-remote = リモート
+# The Project header menu's items, in Title Case as every menu is.
+create_from-new-workspace = 新規ワークスペース
+# See [`NEW_WORKSPACE`].
+create_from-create-from = …からワークスペースを作成
+# See [`NEW_WORKSPACE`].
+create_from-workspace-archive = ワークスペースのアーカイブ
+# See [`NEW_WORKSPACE`].
+create_from-repository-settings = リポジトリ設定
+# See [`NEW_WORKSPACE`].
+create_from-delete-repository = リポジトリを削除…
+# The delete dialog's title.
+create_from-delete-title = { $project } を削除しますか？
+# What deleting a Project with no live Workspace does.
+create_from-delete-body = { $archived ->
+        [0] Ensemblr はこのリポジトリを登録から外します。フォルダ { $path } とその中身はディスクに残ります。
+       *[other] Ensemblr はこのリポジトリと、アーカイブ済みの { $archived }個のワークスペースを登録から外します。フォルダ { $path } とその中身はディスクに残ります。
+    }
+# The delete dialog's title while live Workspaces block it: it says what holds instead of asking what it can't do.
+create_from-delete-blocked-title = { $project } はまだ削除できません
+# Why a Project with live Workspaces can't be deleted yet.
+create_from-delete-blocked = { $live ->
+       *[other] 先に { $live }個のワークスペースをアーカイブしてください。Ensemblr は、ワークスペースが残っていないリポジトリだけを削除します。
+    }
+# The delete dialog's red button.
+create_from-delete = リポジトリを削除
+# The delete dialog's button when nothing can be done yet.
+create_from-close = 閉じる

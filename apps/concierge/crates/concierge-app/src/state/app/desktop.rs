@@ -3,14 +3,16 @@
 //! clicked in, and what went wrong shows in the Main window's notice.
 
 use concierge_core::TaskId;
+use ensemblr_lang::Msg;
 use gpui::{Context, Window};
 
-use super::AppState;
+use super::{AppState, failed};
 use crate::desktop::{self, Action, Parent};
 use crate::model::file_menu::TaskPlace;
+use crate::words::{msg, tr, tr_with};
 
 /// What the notice says when a place the daemon keeps is gone.
-const NOT_IN_A_PROJECT: &str = "This Task isn't in a Project any more.";
+const NOT_IN_A_PROJECT: Msg = msg("app-this-task-isnt-in-a-project-any");
 
 impl AppState {
     /// Does `action` in the system's apps, its dialogs belonging to
@@ -41,7 +43,7 @@ impl AppState {
             TaskPlace::ProjectDirectory => true,
         };
         self.request(
-            "Couldn't open the file manager",
+            tr("app-couldnt-open-the-file-manager"),
             move |client| async move { client.task_directories(task).await },
             move |this, directories, cx| {
                 let directory = if project {
@@ -53,7 +55,7 @@ impl AppState {
                     // No parent: the window's raw handles may name a
                     // surface that closed while the daemon answered.
                     Some(directory) => this.perform(Action::OpenDirectory(directory), None, cx),
-                    None => this.report(NOT_IN_A_PROJECT.to_owned(), cx),
+                    None => this.report(NOT_IN_A_PROJECT.to_string(), cx),
                 }
             },
             |_| {},
@@ -105,17 +107,17 @@ fn failure_line(failure: &str, error: &desktop::DesktopError) -> String {
                 || path.display().to_string(),
                 |name| name.to_string_lossy().into_owned(),
             );
-            format!("{name} is no longer on disk. It may have moved or been deleted.")
+            tr_with("app-file-gone", &[("name", name.into())])
         }
-        _ => format!("{failure}. Try again. ({error})"),
+        _ => failed(failure, error),
     }
 }
 
 /// What the notice says before why `action` failed.
-const fn failure(action: &Action) -> &'static str {
+fn failure(action: &Action) -> &'static str {
     match action {
-        Action::Open(_) | Action::OpenWith(_) => "Couldn't open the file",
-        Action::ShowInFolder(_) => "Couldn't show the file in its folder",
-        Action::OpenDirectory(_) => "Couldn't open the file manager",
+        Action::Open(_) | Action::OpenWith(_) => tr("app-couldnt-open-the-file"),
+        Action::ShowInFolder(_) => tr("app-couldnt-show-the-file-in-its-folder"),
+        Action::OpenDirectory(_) => tr("app-couldnt-open-the-file-manager"),
     }
 }

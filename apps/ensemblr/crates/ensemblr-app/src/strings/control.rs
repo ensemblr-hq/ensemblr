@@ -1,20 +1,22 @@
 //! Phase 12's words (ADR 0115): what each `control` failure code says (the
 //! lead's), and the confirmation card's (Builder B): what an agent asks to
 //! do, why Ensemblr asks, and the two answers. Builder C's questionnaire
-//! reuses phase 8's.
+//! reuses phase 8's. The words are in the catalogue's `control.ftl`.
 
 use ensemblr_client::{ConfirmationKind, ControlFailure};
 use ensemblr_core::HarnessId;
 use ensemblr_core::config::spec::SettingId;
+use ensemblr_lang::Msg;
 
 use crate::strings::sidebar::harness;
+use crate::strings::{msg, tr, tr_with};
 
 /// What `failure` says.
 pub(crate) fn failure(failure: &ControlFailure) -> String {
     match failure {
-        ControlFailure::Unavailable => "Agents can't reach Ensemblr right now.".to_owned(),
+        ControlFailure::Unavailable => tr("control-failure-unavailable").to_owned(),
         ControlFailure::UnknownConfirmation { .. } => {
-            "That request was already answered or withdrawn.".to_owned()
+            tr("control-failure-unknown-confirmation").to_owned()
         }
     }
 }
@@ -32,11 +34,11 @@ pub(crate) enum Asker {
 }
 
 /// The asker as a sentence's subject.
-const fn subject(asker: Asker) -> &'static str {
+fn subject(asker: Asker) -> String {
     match asker {
-        Asker::Tab(agent) => harness(agent),
-        Asker::UnknownTab => "An agent",
-        Asker::Terminal => "An agent in a terminal",
+        Asker::Tab(agent) => harness(agent).to_string(),
+        Asker::UnknownTab => tr("control-asker-unknown-tab").to_owned(),
+        Asker::Terminal => tr("control-asker-terminal").to_owned(),
     }
 }
 
@@ -44,31 +46,28 @@ const fn subject(asker: Asker) -> &'static str {
 pub(crate) fn title(asker: Asker, kind: &ConfirmationKind) -> String {
     let who = subject(asker);
     match kind {
-        ConfirmationKind::ControlWrite { op } => format!("{who} wants to {}", action(op)),
-        ConfirmationKind::Peer { .. } => format!("{who} wants to start a peer conversation"),
-        ConfirmationKind::Frontier { model } => format!("{who} wants to use {model}"),
+        ConfirmationKind::ControlWrite { op } => tr_with(
+            "control-title-write",
+            &[("who", who.into()), ("action", action(op).into())],
+        ),
+        ConfirmationKind::Peer { .. } => tr_with("control-title-peer", &[("who", who.into())]),
+        ConfirmationKind::Frontier { model } => tr_with(
+            "control-title-frontier",
+            &[("who", who.into()), ("model", model.as_str().into())],
+        ),
         ConfirmationKind::AppSettings { .. } => {
-            format!("{who} wants to change Ensemblr's settings")
+            tr_with("control-title-settings", &[("who", who.into())])
         }
     }
 }
 
 /// Why Ensemblr asks, under the title.
-pub(crate) const fn why(kind: &ConfirmationKind) -> &'static str {
+pub(crate) fn why(kind: &ConfirmationKind) -> &'static str {
     match kind {
-        ConfirmationKind::ControlWrite { .. } => {
-            "This Workspace asks before an agent changes anything in it."
-        }
-        ConfirmationKind::Peer { .. } => {
-            "A peer is a second agent working in this same checkout, so Ensemblr always asks."
-        }
-        ConfirmationKind::Frontier { .. } => {
-            "It's a frontier model, which costs more. If you approve, agents in this Workspace \
-             can use it until Ensemblr restarts."
-        }
-        ConfirmationKind::AppSettings { .. } => {
-            "Ensemblr always asks before an agent changes its settings."
-        }
+        ConfirmationKind::ControlWrite { .. } => tr("control-why-write"),
+        ConfirmationKind::Peer { .. } => tr("control-why-peer"),
+        ConfirmationKind::Frontier { .. } => tr("control-why-frontier"),
+        ConfirmationKind::AppSettings { .. } => tr("control-why-settings"),
     }
 }
 
@@ -93,7 +92,7 @@ pub(crate) fn detail(kind: &ConfirmationKind) -> Option<String> {
 
 /// The line that says which tab asked, when it isn't the one in front.
 pub(crate) fn from_tab(tab: &str) -> String {
-    format!("From the tab “{tab}”")
+    tr_with("control-from-tab", &[("tab", tab.into())])
 }
 
 /// Each setting a settings change sets, as Settings names it, and the value
@@ -119,8 +118,13 @@ pub(crate) fn setting_changes(kind: &ConfirmationKind) -> Vec<(String, String)> 
 /// Off, `None` its default.
 fn setting_value(id: Option<SettingId>, value: Option<&serde_json::Value>) -> String {
     match value {
-        None => "Default".to_owned(),
-        Some(serde_json::Value::Bool(on)) => if *on { "On" } else { "Off" }.to_owned(),
+        None => tr("control-value-default").to_owned(),
+        Some(serde_json::Value::Bool(on)) => if *on {
+            tr("control-value-on")
+        } else {
+            tr("control-value-off")
+        }
+        .to_owned(),
         Some(serde_json::Value::String(text)) => {
             let named = id.map_or("", |id| crate::strings::settings_rows::option(id, text));
             if named.is_empty() {
@@ -139,8 +143,13 @@ pub(crate) fn target(kind: &ConfirmationKind, branch: &str, base: Option<&str>) 
     match kind {
         ConfirmationKind::ControlWrite { op } if op == "mergePullRequest" => {
             Some(base.map_or_else(
-                || format!("{branch} into its base"),
-                |base| format!("{branch} → {base}"),
+                || tr_with("control-target-into-base", &[("branch", branch.into())]),
+                |base| {
+                    tr_with(
+                        "control-target-merge",
+                        &[("branch", branch.into()), ("base", base.into())],
+                    )
+                },
             ))
         }
         _ => None,
@@ -150,64 +159,86 @@ pub(crate) fn target(kind: &ConfirmationKind, branch: &str, base: Option<&str>) 
 /// The primary answer: what approving does, where the card can say.
 pub(crate) fn approve(kind: &ConfirmationKind) -> String {
     match kind {
-        ConfirmationKind::ControlWrite { op } if op == "mergePullRequest" => "Merge".to_owned(),
+        ConfirmationKind::ControlWrite { op } if op == "mergePullRequest" => {
+            tr("control-approve-merge").to_owned()
+        }
         ConfirmationKind::AppSettings { changes, .. } if changes.len() == 1 => {
-            "Change setting".to_owned()
+            tr("control-approve-change-setting").to_owned()
         }
-        ConfirmationKind::AppSettings { changes, .. } if changes.len() > 1 => {
-            format!("Change {} settings", changes.len())
-        }
-        _ => APPROVE.to_owned(),
+        ConfirmationKind::AppSettings { changes, .. } if changes.len() > 1 => tr_with(
+            "control-approve-change-settings",
+            &[("count", changes.len().into())],
+        ),
+        _ => APPROVE.to_string(),
     }
 }
 
 /// The card's answers: a permission card's pair, Deny and Allow, as the
 /// tool approval card says them; Decline is only for an agent's question.
-pub(crate) const APPROVE: &str = "Allow";
-pub(crate) const DECLINE: &str = "Deny";
+pub(crate) const APPROVE: Msg = msg("control-allow");
+/// The permission card's Deny.
+pub(crate) const DECLINE: Msg = msg("control-deny");
 
 /// The answer didn't reach the daemon.
-pub(crate) const NOT_SENT: &str = "Couldn't send your answer. Try again.";
+pub(crate) const NOT_SENT: Msg = msg("control-not-sent");
 
 /// What each control write (camelCase, as the daemon names its op) does,
 /// as the rest of "wants to …".
-const ACTIONS: &[(&str, &str)] = &[
-    ("spawnChatTab", "open a Chat tab"),
-    ("startConversation", "start a conversation"),
-    ("sendFollowUp", "send a follow-up to another chat"),
-    ("messageConcierge", "message the Concierge"),
-    ("closeTab", "close a Chat tab"),
-    ("startTerminal", "start a terminal"),
-    ("stopTerminal", "stop a terminal"),
-    ("writeTerminal", "type into a terminal"),
-    ("runQueued", "run a command in the Compute queue"),
-    ("cancelJob", "cancel a Compute queue job"),
-    ("openTab", "open a tab"),
-    ("focusTab", "bring a Chat tab forward"),
-    ("focusDockTab", "bring a terminal forward"),
-    ("focusPanel", "bring a panel forward"),
-    ("focusWorkspace", "switch to another Workspace"),
-    ("createWorkspace", "create a Workspace"),
-    ("setWorkspaceStatus", "move this Workspace on the Board"),
-    ("mergePullRequest", "merge the pull request"),
-    ("setName", "rename its chat"),
-    ("setBranchName", "rename the branch"),
-    ("setSummary", "set its chat's summary"),
-    ("addDiffComments", "add Review comments"),
-    ("resolveDiffComments", "resolve Review comments"),
-    ("startReview", "start a review"),
-    ("linearCreateComment", "comment on a Linear issue"),
-    ("linearCreateIssue", "file a Linear issue"),
-    ("linearUpdateIssue", "update a Linear issue"),
+const ACTIONS: &[(&str, Msg)] = &[
+    ("spawnChatTab", msg("control-action-spawn-chat-tab")),
+    (
+        "startConversation",
+        msg("control-action-start-conversation"),
+    ),
+    ("sendFollowUp", msg("control-action-send-follow-up")),
+    ("messageConcierge", msg("control-action-message-concierge")),
+    ("closeTab", msg("control-action-close-tab")),
+    ("startTerminal", msg("control-action-start-terminal")),
+    ("stopTerminal", msg("control-action-stop-terminal")),
+    ("writeTerminal", msg("control-action-write-terminal")),
+    ("runQueued", msg("control-action-run-queued")),
+    ("cancelJob", msg("control-action-cancel-job")),
+    ("openTab", msg("control-action-open-tab")),
+    ("focusTab", msg("control-action-focus-tab")),
+    ("focusDockTab", msg("control-action-focus-dock-tab")),
+    ("focusPanel", msg("control-action-focus-panel")),
+    ("focusWorkspace", msg("control-action-focus-workspace")),
+    ("createWorkspace", msg("control-action-create-workspace")),
+    (
+        "setWorkspaceStatus",
+        msg("control-action-set-workspace-status"),
+    ),
+    ("mergePullRequest", msg("control-action-merge-pull-request")),
+    ("setName", msg("control-action-set-name")),
+    ("setBranchName", msg("control-action-set-branch-name")),
+    ("setSummary", msg("control-action-set-summary")),
+    ("addDiffComments", msg("control-action-add-diff-comments")),
+    (
+        "resolveDiffComments",
+        msg("control-action-resolve-diff-comments"),
+    ),
+    ("startReview", msg("control-action-start-review")),
+    (
+        "linearCreateComment",
+        msg("control-action-linear-create-comment"),
+    ),
+    (
+        "linearCreateIssue",
+        msg("control-action-linear-create-issue"),
+    ),
+    (
+        "linearUpdateIssue",
+        msg("control-action-linear-update-issue"),
+    ),
 ];
 
 /// What a control write `op` does, as the rest of "wants to …"; an op
 /// this table doesn't know yet says so in general.
-fn action(op: &str) -> &'static str {
+fn action(op: &str) -> Msg {
     ACTIONS
         .iter()
         .find(|(name, _)| *name == op)
-        .map_or("change something in this Workspace", |(_, words)| words)
+        .map_or(msg("control-action-unknown"), |(_, words)| *words)
 }
 
 /// Whether [`ACTIONS`] has words of its own for `op`.
@@ -218,13 +249,13 @@ fn known(op: &str) -> bool {
 /// A settings section, as Settings names it.
 fn section_name(section: &str) -> &str {
     match section {
-        "general" => "General",
-        "models" => "Models",
-        "providers" => "Providers",
-        "git" => "Git",
-        "appearance" => "Appearance",
-        "concierge" => "Concierge",
-        "experimental" => "Experimental",
+        "general" => tr("control-section-general"),
+        "models" => tr("control-section-models"),
+        "providers" => tr("control-section-providers"),
+        "git" => tr("control-section-git"),
+        "appearance" => tr("control-section-appearance"),
+        "concierge" => tr("control-section-concierge"),
+        "experimental" => tr("control-section-experimental"),
         other => other,
     }
 }

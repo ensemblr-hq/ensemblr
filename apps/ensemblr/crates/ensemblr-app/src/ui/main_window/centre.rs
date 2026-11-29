@@ -48,9 +48,9 @@ impl MainWindow {
                 let path = words.path.map(|path| Shown {
                     // The log's own path needs no Copy path: Open log and
                     // Copy diagnostics carry it.
-                    copy: (Some(&path) != log.as_ref()).then_some(shell::COPY_PATH),
+                    copy: (Some(&path) != log.as_ref()).then_some(shell::COPY_PATH.get()),
                     text: path.display().to_string().into(),
-                    copied: shell::PATH_COPIED,
+                    copied: shell::PATH_COPIED.get(),
                     command: false,
                 });
                 let details = Details {
@@ -70,7 +70,7 @@ impl MainWindow {
             // This app is the older side: nothing to restart, only to update.
             Connection::Incompatible if app.own_older() == Some(ensemblr_client::Older::App) => {
                 crate::ui::environments::mismatch::panel(
-                    crate::strings::environments::THIS_MACHINE,
+                    crate::strings::environments::THIS_MACHINE.get(),
                     Some(ensemblr_client::Older::App),
                     {
                         let app = self.app.clone();
@@ -167,7 +167,8 @@ const fn start_command(start: Start) -> CommandId {
     }
 }
 
-/// One way to add a Project, as a card that runs its command.
+/// One way to add a Project, as a card that runs its command; a title
+/// longer than the card wraps under itself.
 fn start_card(start: Start, ctx: &Ctx, cx: &App) -> AnyElement {
     let command = start_command(start);
     let why = match command::availability(command, ctx) {
@@ -213,10 +214,13 @@ fn start_card(start: Start, ctx: &Ctx, cx: &App) -> AnyElement {
                 .child(
                     Icon::new(icon)
                         .size(px(16.))
+                        .flex_none()
                         .text_color(cx.theme().muted_foreground),
                 )
                 .child(
                     div()
+                        .flex_1()
+                        .min_w_0()
                         .text_body()
                         .font_weight(FontWeight::SEMIBOLD)
                         .child(onboarding::start(start)),
@@ -238,7 +242,7 @@ fn start_card(start: Start, ctx: &Ctx, cx: &App) -> AnyElement {
 
 /// The daemon can't serve the window: what failed, in the block it failed
 /// in, what happens next, and Retry (the design language, §4.1: never a
-/// banner across the window).
+/// banner across the window). Its buttons wrap when they outrun the pane.
 fn failure(
     (what, next): (SharedString, SharedString),
     recovery: Option<Shown>,
@@ -322,6 +326,7 @@ fn failure(
                     .children(tail)
                     .child(
                         h_flex()
+                            .flex_wrap()
                             .pt_1()
                             .gap_2()
                             .children(copy)

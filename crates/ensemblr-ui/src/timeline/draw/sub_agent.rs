@@ -16,6 +16,7 @@ use crate::timeline::actions::TextPart;
 use crate::timeline::model::{CallState, Id, SubAgent, SubAgentResult};
 use crate::timeline::words;
 use crate::type_ramp::TypeRamp as _;
+use crate::words::msg;
 
 /// The least width what it was asked keeps before the rest gives way.
 const ASKED_MIN_WIDTH: f32 = 64.;
@@ -92,11 +93,11 @@ pub(super) fn result(
             .into_any_element(),
         SubAgentResult::Reported { markdown, state } => {
             let label = match state {
-                CallState::Refused => frame::label("Refused", cx),
+                CallState::Refused => frame::label(msg("ui-timeline-draw-refused"), cx),
                 CallState::Failed { .. } => {
-                    frame::label("Failed", cx).text_color(cx.theme().danger)
+                    frame::label(msg("ui-timeline-draw-failed"), cx).text_color(cx.theme().danger)
                 }
-                _ => frame::label("Result", cx),
+                _ => frame::label(msg("ui-timeline-draw-result"), cx),
             };
             let body = text::text(column, id, TextPart::Report, markdown, cx);
             v_flex()

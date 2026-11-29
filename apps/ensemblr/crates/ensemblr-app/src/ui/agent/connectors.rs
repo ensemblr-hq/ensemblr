@@ -89,7 +89,7 @@ fn content(
         .iter()
         .find_map(|server| server.lock)
         .map_or_else(
-            || words::ABOUT.to_owned(),
+            || words::ABOUT.get().to_owned(),
             |lock| words::locked(lock, facts.harness),
         );
     panel::panel(
@@ -194,7 +194,7 @@ fn control(
     let picks = SETTINGS
         .iter()
         .map(|setting| Pick {
-            label: setting.to_string().into(),
+            label: ensemblr_ui::labels::connector_setting(*setting).into(),
             detail: does(*setting).into(),
             checked: server.setting == *setting,
         })
@@ -202,7 +202,7 @@ fn control(
     let (composer, name) = (composer.clone(), server.name.clone());
     picker(
         SharedString::from(format!("{id}-setting")),
-        server.setting.to_string(),
+        ensemblr_ui::labels::connector_setting(server.setting).to_owned(),
         server.lock.is_some(),
         picks,
         move |picked, window, cx| {
@@ -221,11 +221,11 @@ fn control(
 }
 
 /// What `setting` does, under it in the picker.
-const fn does(setting: ConnectorSetting) -> &'static str {
+fn does(setting: ConnectorSetting) -> &'static str {
     match setting {
-        ConnectorSetting::Allowed => words::ALLOWED_DOES,
-        ConnectorSetting::AskFirst => words::ASK_FIRST_DOES,
-        ConnectorSetting::Off => words::OFF_DOES,
+        ConnectorSetting::Allowed => words::ALLOWED_DOES.get(),
+        ConnectorSetting::AskFirst => words::ASK_FIRST_DOES.get(),
+        ConnectorSetting::Off => words::OFF_DOES.get(),
     }
 }
 

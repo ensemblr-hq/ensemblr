@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use ensemblr_core::timeline::{EntryKind, TimelineEntry};
+use ensemblr_lang::{Arg, TARGET_MARKER, split_at_target};
 use ensemblr_ui::timeline::read_pictures::file_name;
 use ensemblr_ui::timeline::{
     CallInput, CallState, DiffLine, ImageShown, OUTPUT_HEAD, ReadImage, RichResult, ToolCall,
@@ -21,6 +22,7 @@ use super::{edits, test_runs};
 pub(super) mod control;
 mod worktree;
 use crate::model::chat::timeline::window::{SUBAGENT_TOOLS, TODO_WRITE};
+use crate::strings::{tr, tr_with};
 
 /// The most lines of an input [`input_text`] keeps.
 const INPUT_LINES: usize = 12;
@@ -218,6 +220,7 @@ pub(crate) fn said(tool: &str, input: &Value, root: Option<&Path>) -> Said {
 fn base(tool: &str, input: &Value, root: Option<&Path>) -> Said {
     let (kind, verb, target) = words(tool, input);
     let (target, target_full, file) = match target {
+        Target::Path { path, .. } if path.is_empty() => (None, None, None),
         Target::Path { path, range } => {
             let shown = shorten(&path, root);
             let file = Some(PathBuf::from(&path));
@@ -237,12 +240,44 @@ fn base(tool: &str, input: &Value, root: Option<&Path>) -> Said {
         (ToolKind::Web, None) => CallInput::Url(target.clone().unwrap_or_default().into()),
         _ => CallInput::Json(pretty(input).into()),
     };
+    let (verb, verb_after) = if target.is_none() && verb.contains(TARGET_MARKER) {
+        (tool.to_owned(), None)
+    } else {
+        cut_line(&verb, target.is_some())
+    };
     let mut call = ToolCall::new(kind, verb);
+    call.verb_after = verb_after.map(Into::into);
     call.target = target.map(Into::into);
     call.target_full = target_full;
     call.input = shown_input;
     call.file = file;
     Said { call, diff }
+}
+
+/// A line's message cut around its target's place: the words before it and,
+/// for a language that puts some there, the words after.
+///
+/// The words before keep their own spacing unless a single space separates
+/// them from the target and nothing follows, which is how the line has
+/// always been drawn ("Read", then the target). Without a target the marker
+/// goes and what is left is the whole line; a message with no marker (a
+/// tool's own name) is the verb as it stands. A known tool's line with no
+/// target never gets here: [`said`] shows the tool's own name instead.
+fn cut_line(line: &str, has_target: bool) -> (String, Option<String>) {
+    match (has_target, split_at_target(line)) {
+        (true, Some((before, after))) if after.is_empty() && before.ends_with(' ') => {
+            (before.trim_end().to_owned(), None)
+        }
+        (true, Some((before, after))) => (before.to_owned(), Some(after.to_owned())),
+        (true, None) => (line.to_owned(), None),
+        (false, _) => (line.replace(TARGET_MARKER, "").trim().to_owned(), None),
+    }
+}
+
+/// The `target` argument of a line's message: the marker that holds the
+/// target's place, which [`split_at_target`] cuts the text at.
+fn target_place() -> [(&'static str, Arg); 1] {
+    [("target", TARGET_MARKER.into())]
 }
 
 /// What a call acted on.
@@ -270,15 +305,16 @@ pub(crate) fn edited_file(tool: &str, input: &Value) -> Option<PathBuf> {
 fn words(tool: &str, input: &Value) -> (ToolKind, String, Target) {
     let (kind, verb, target) = known(tool, input);
     if let Some(kind) = kind {
-        return (kind, verb.to_owned(), target);
+        return (kind, verb, target);
     }
     let (kind, verb, target) = other(tool, input);
     (kind, verb, Target::Text(target))
 }
 
 /// A known tool's kind, verb and target; no kind for a tool the ledger
-/// has no words for.
-fn known(tool: &str, input: &Value) -> (Option<ToolKind>, &'static str, Target) {
+/// has no words for. The verb is its whole line with the target's place
+/// marked, ready for [`cut_line`].
+fn known(tool: &str, input: &Value) -> (Option<ToolKind>, String, Target) {
     let field = |names: &[&str]| first_text(input, names);
     let path = || Target::Path {
         path: field(&["file_path", "path", "notebook_path"]),
@@ -287,17 +323,25 @@ fn known(tool: &str, input: &Value) -> (Option<ToolKind>, &'static str, Target) 
     match tool {
         "Read" | "read" | "NotebookRead" => (
             Some(ToolKind::Read),
-            "Read",
+            tr_with("chat-timeline-tool-read", &target_place()),
             Target::Path {
                 path: field(&["file_path", "path", "notebook_path"]),
                 range: lines_read(input),
             },
         ),
-        "Write" | "write" => (Some(ToolKind::Write), "Write", path()),
-        "Edit" | "MultiEdit" | "edit" | "NotebookEdit" => (Some(ToolKind::Edit), "Edit", path()),
+        "Write" | "write" => (
+            Some(ToolKind::Write),
+            tr_with("chat-timeline-tool-write", &target_place()),
+            path(),
+        ),
+        "Edit" | "MultiEdit" | "edit" | "NotebookEdit" => (
+            Some(ToolKind::Edit),
+            tr_with("chat-timeline-tool-edit", &target_place()),
+            path(),
+        ),
         "apply_patch" => (
             Some(ToolKind::Edit),
-            "Patch",
+            tr_with("chat-timeline-tool-patch", &target_place()),
             Target::Path {
                 path: patched_file(input),
                 range: None,
@@ -305,33 +349,45 @@ fn known(tool: &str, input: &Value) -> (Option<ToolKind>, &'static str, Target) 
         ),
         tool if is_shell(tool) => (
             Some(ToolKind::Shell),
-            "Bash",
+            tr_with("chat-timeline-tool-bash", &target_place()),
             Target::Text(field(&["command", "cmd"])),
         ),
         "Grep" | "grep" => (
             Some(ToolKind::Search),
-            "Grep",
+            tr_with("chat-timeline-tool-grep", &target_place()),
             Target::Text(grep_target(&field(&["pattern"]), &field(&["path"]))),
         ),
         "Glob" | "glob" | "find" => (
             Some(ToolKind::Search),
-            "Glob",
+            tr_with("chat-timeline-tool-glob", &target_place()),
             Target::Text(field(&["pattern"])),
         ),
-        "LS" | "ls" => (Some(ToolKind::Read), "List", path()),
-        "WebFetch" => (Some(ToolKind::Web), "Fetch", Target::Text(field(&["url"]))),
+        "LS" | "ls" => (
+            Some(ToolKind::Read),
+            tr_with("chat-timeline-tool-list", &target_place()),
+            path(),
+        ),
+        "WebFetch" => (
+            Some(ToolKind::Web),
+            tr_with("chat-timeline-tool-fetch", &target_place()),
+            Target::Text(field(&["url"])),
+        ),
         "WebSearch" => (
             Some(ToolKind::Web),
-            "Search",
+            tr_with("chat-timeline-tool-search", &target_place()),
             Target::Text(field(&["query"])),
         ),
         "Task" | "Agent" => (
             Some(ToolKind::SubAgent),
-            "Subagent",
+            tr_with("chat-timeline-tool-subagent", &target_place()),
             Target::Text(field(&["description"])),
         ),
-        "TodoWrite" => (Some(ToolKind::Tasks), "Tasks", Target::Text(String::new())),
-        _ => (None, "", Target::Text(String::new())),
+        "TodoWrite" => (
+            Some(ToolKind::Tasks),
+            tr("chat-timeline-tool-tasks").to_owned(),
+            Target::Text(String::new()),
+        ),
+        _ => (None, String::new(), Target::Text(String::new())),
     }
 }
 
@@ -402,7 +458,7 @@ fn grep_target(pattern: &str, path: &str) -> String {
     if path.is_empty() {
         pattern.to_owned()
     } else {
-        format!("{pattern} in {path}")
+        crate::strings::chat::timeline::grep_in(pattern, path)
     }
 }
 
@@ -453,7 +509,7 @@ pub(crate) fn input_text(tool: &str, input: &Value) -> String {
         return text;
     }
     let kept = lines.get(..INPUT_LINES).unwrap_or_default().join("\n");
-    format!("{kept}\n… {} more lines", lines.len() - INPUT_LINES)
+    crate::strings::chat::timeline::input_more_lines(&kept, lines.len() - INPUT_LINES)
 }
 
 /// The fields a line shows, read from input JSON still being written:

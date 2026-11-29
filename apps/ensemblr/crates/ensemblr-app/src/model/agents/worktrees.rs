@@ -38,14 +38,14 @@ pub(crate) enum WorktreeMark {
 
 impl WorktreeMark {
     /// The tooltip's first line.
-    const fn said(self) -> &'static str {
+    fn said(self) -> &'static str {
         match self {
-            Self::Idle => words::MARK_IDLE,
-            Self::Working => words::MARK_WORKING,
-            Self::Ready => words::MARK_READY,
-            Self::Conflicts => words::MARK_CONFLICTS,
-            Self::Merged => words::MARK_MERGED,
-            Self::Discarded => words::MARK_DISCARDED,
+            Self::Idle => words::MARK_IDLE.get(),
+            Self::Working => words::MARK_WORKING.get(),
+            Self::Ready => words::MARK_READY.get(),
+            Self::Conflicts => words::MARK_CONFLICTS.get(),
+            Self::Merged => words::MARK_MERGED.get(),
+            Self::Discarded => words::MARK_DISCARDED.get(),
         }
     }
 }
@@ -65,12 +65,12 @@ pub(crate) enum Act {
 
 impl Act {
     /// The menu item's label.
-    pub(crate) const fn label(self) -> &'static str {
+    pub(crate) fn label(self) -> &'static str {
         match self {
-            Self::Merge => words::ROW_MERGE,
-            Self::Discard => words::ROW_DISCARD,
-            Self::Terminal => words::ROW_TERMINAL,
-            Self::Reveal => words::ROW_REVEAL,
+            Self::Merge => words::ROW_MERGE.get(),
+            Self::Discard => words::ROW_DISCARD.get(),
+            Self::Terminal => words::ROW_TERMINAL.get(),
+            Self::Reveal => words::ROW_REVEAL.get(),
         }
     }
 }
@@ -156,8 +156,8 @@ impl Child {
 /// the palette's pickers.
 pub(crate) fn unavailable(act: Act, folder: Option<&(PathBuf, bool)>) -> Option<&'static str> {
     match (act, folder) {
-        (Act::Terminal | Act::Reveal, None) => Some(words::NO_FOLDER),
-        (Act::Reveal, Some((_, false))) => Some(words::FOLDER_ELSEWHERE),
+        (Act::Terminal | Act::Reveal, None) => Some(words::NO_FOLDER.get()),
+        (Act::Reveal, Some((_, false))) => Some(words::FOLDER_ELSEWHERE.get()),
         _ => None,
     }
 }

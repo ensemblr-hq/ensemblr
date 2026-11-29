@@ -29,6 +29,11 @@ mod tests;
 
 use std::rc::Rc;
 
+use ensemblr_lang::Msg;
+
+use crate::words::{msg, tr_with};
+
+use crate::language::FollowsLanguage as _;
 use gpui::{
     App, AppContext as _, Context, DismissEvent, Entity, EventEmitter, FocusHandle, Focusable,
     Subscription, UniformListScrollHandle, Window, actions,
@@ -188,7 +193,8 @@ impl ModelPicker {
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) -> Self {
-        let query = cx.new(|cx| InputState::new(window, cx).placeholder(SEARCH));
+        let query =
+            cx.new(|cx| InputState::new(window, cx).placeholder_following(window, cx, || SEARCH));
         let subscriptions =
             vec![
                 cx.subscribe_in(&query, window, |this, _, event: &InputEvent, _, cx| {
@@ -591,36 +597,39 @@ pub fn shortcut_label(n: usize, cx: &App) -> String {
 }
 
 /// The search's placeholder.
-pub const SEARCH: &str = "Search models";
+pub const SEARCH: Msg = msg("ui-model-picker-search");
 /// The Favorites tab.
-pub const FAVORITES: &str = "Favorites";
+pub const FAVORITES: Msg = msg("ui-model-picker-favorites");
 /// The levels column's heading.
-pub const THINKING: &str = "Thinking";
+pub const THINKING: Msg = msg("ui-model-picker-thinking");
 /// The default level's tag.
-pub const DEFAULT: &str = "Default";
+pub const DEFAULT: Msg = msg("ui-model-picker-default");
 /// Favorites, empty.
-pub const NO_FAVORITES: &str = "No favorites yet";
+pub const NO_FAVORITES: Msg = msg("ui-model-picker-no-favorites");
 /// The line under it.
-pub const NO_FAVORITES_LINE: &str = "Star a model to keep it here.";
+pub const NO_FAVORITES_LINE: Msg = msg("ui-model-picker-no-favorites-line");
 /// A model without levels.
-pub const NO_LEVELS: &str = "This model has no thinking levels.";
+pub const NO_LEVELS: Msg = msg("ui-model-picker-no-levels");
 /// Fast, off.
-pub const STANDARD: &str = "Standard";
+pub const STANDARD: Msg = msg("ui-model-picker-standard");
 /// Fast, on.
-pub const FAST: &str = "Fast";
+pub const FAST: Msg = msg("ui-model-picker-fast");
 /// The star's tooltip.
-pub const STAR: &str = "Add to favorites";
+pub const STAR: Msg = msg("ui-model-picker-star");
 /// The lit star's tooltip.
-pub const UNSTAR: &str = "Remove from favorites";
+pub const UNSTAR: Msg = msg("ui-model-picker-unstar");
 
 /// What a Harness's tab says while it has offered no models here.
 #[must_use]
 pub fn no_models(harness: &str) -> String {
-    format!("{harness}'s models show up once it has started")
+    tr_with("ui-model-picker-no-models", &[("harness", harness.into())])
 }
 
 /// What the list says when the search matches nothing.
 #[must_use]
 pub fn no_match(query: &str) -> String {
-    format!("No models match “{}”", query.trim())
+    tr_with(
+        "ui-model-picker-no-match",
+        &[("query", query.trim().into())],
+    )
 }

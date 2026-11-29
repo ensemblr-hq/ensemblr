@@ -168,7 +168,7 @@ fn a_refused_message_says_why_and_goes_back_into_the_composer_on_edit(cx: &mut T
     assert!(cx.debug_bounds(selector).is_some());
     model.read_with(cx, |model, _| {
         let pending = model.timeline().pending_message(id).unwrap();
-        assert_eq!(pending.failed.as_deref(), Some(NOT_CONNECTED));
+        assert_eq!(pending.failed.as_deref(), Some(NOT_CONNECTED.get()));
     });
 
     let composer = view.read_with(cx, |view, _| view.composer().clone());

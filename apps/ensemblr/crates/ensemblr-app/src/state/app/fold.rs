@@ -192,7 +192,7 @@ impl AppState {
                 conn.failure = Some(Failure::of(
                     conn.name
                         .as_deref()
-                        .unwrap_or(crate::strings::environments::THIS_MACHINE),
+                        .unwrap_or(crate::strings::environments::THIS_MACHINE.get()),
                     &error,
                 ));
                 // Only versions that differ need an update, the daemon's or

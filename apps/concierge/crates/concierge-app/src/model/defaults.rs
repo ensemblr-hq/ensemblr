@@ -9,19 +9,19 @@
 
 use concierge_client::NewTaskDefaults;
 use concierge_core::{AccessLevel, ApprovalMode, Grant, Harness, ThinkingLevel};
+use ensemblr_lang::Msg;
 
 use crate::model::approval::{NEVER_ASK_DETAIL, USE_NEVER_ASK, ask_before};
 use crate::model::grants::{LEVELS, describe_level, widens_approval};
+use crate::words::{msg, tr, tr_with};
 
 pub(crate) mod models;
 
 /// What the pane says first, with the command in backticks.
-pub(crate) const APPLIES_TO: &str = "Applies to new Tasks from the Main window, the Quick panel and \
-     `concierge chat`. Automations keep their own settings.";
+pub(crate) const APPLIES_TO: Msg = msg("settings-m-defaults-applies-to");
 
 /// What the "Follow my last choice" switch does.
-pub(crate) const FOLLOW_NOTE: &str =
-    "When you switch a Task's Access level or Approval mode, new Tasks start with it too.";
+pub(crate) const FOLLOW_NOTE: Msg = msg("settings-m-defaults-follow-note");
 
 /// One change the user makes to the defaults.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -107,12 +107,35 @@ pub(crate) fn switched_off_note(grants: &[Grant], level: AccessLevel) -> Option<
     let names: Vec<String> = grants.iter().map(ToString::to_string).collect();
     match names.as_slice() {
         [] => None,
-        [one] => Some(format!("{one} is now off: {level} doesn't permit it.")),
-        many => Some(format!(
-            "{} are now off: {level} doesn't permit them.",
-            many.join(" and ")
+        [one] => Some(tr_with(
+            "settings-m-defaults-off-one",
+            &[
+                ("name", one.as_str().into()),
+                ("level", ensemblr_ui::labels::access_level(level).into()),
+            ],
+        )),
+        many => Some(tr_with(
+            "settings-m-defaults-off-many",
+            &[
+                ("names", and_list(many).into()),
+                ("level", ensemblr_ui::labels::access_level(level).into()),
+            ],
         )),
     }
+}
+
+/// `names` as one phrase: each joined to the next with "and".
+fn and_list(names: &[String]) -> String {
+    names
+        .iter()
+        .cloned()
+        .reduce(|joined, next| {
+            tr_with(
+                "settings-m-defaults-and",
+                &[("first", joined.into()), ("second", next.into())],
+            )
+        })
+        .unwrap_or_default()
 }
 
 /// The question a widening change asks before it is saved.
@@ -137,39 +160,39 @@ pub(crate) fn confirmation(
             if from.access != AccessLevel::FullAccess =>
         {
             Some(Confirmation {
-                title: "Start every new Task at Full access?".to_owned(),
-                detail: "New Tasks act as you, with no containment.",
-                confirm: "Use Full access".to_owned(),
+                title: tr("settings-m-defaults-full-title").to_owned(),
+                detail: tr("settings-m-defaults-full-detail"),
+                confirm: tr("settings-m-defaults-full-confirm").to_owned(),
             })
         }
         &DefaultsChange::Approval(to) if ask_before(from.approval_mode, to).is_some() => {
             Some(Confirmation {
-                title: "Start every new Task in Never ask?".to_owned(),
-                detail: NEVER_ASK_DETAIL,
-                confirm: USE_NEVER_ASK.to_owned(),
+                title: tr("settings-m-defaults-never-ask-title").to_owned(),
+                detail: NEVER_ASK_DETAIL.into(),
+                confirm: USE_NEVER_ASK.to_string(),
             })
         }
         &DefaultsChange::Approval(to) if widens_approval(from.approval_mode, to) => {
             Some(Confirmation {
-                title: "Start every new Task in Auto?".to_owned(),
-                detail: "New Tasks will go ahead with anything inside their Access level \
-                         without asking.",
-                confirm: "Use Auto".to_owned(),
+                title: tr("settings-m-defaults-auto-title").to_owned(),
+                detail: tr("settings-m-defaults-auto-detail"),
+                confirm: tr("settings-m-defaults-auto-confirm").to_owned(),
             })
         }
         &DefaultsChange::Grant(grant, true) if !from.grants.contains(&grant) => {
             Some(Confirmation {
-                title: format!("Start every new Task with {grant}?"),
+                title: tr_with(
+                    "settings-m-defaults-grant-title",
+                    &[("grant", ensemblr_ui::labels::grant(grant).into())],
+                ),
                 detail: match grant {
-                    Grant::BrowserControl => {
-                        "New Tasks will be able to use your real, logged-in browser."
-                    }
-                    Grant::ComputerUse => {
-                        "New Tasks will be able to see your screen and drive the mouse and \
-                         keyboard, after you allow it each turn."
-                    }
+                    Grant::BrowserControl => tr("settings-m-defaults-grant-detail-browser"),
+                    Grant::ComputerUse => tr("settings-m-defaults-grant-detail-computer"),
                 },
-                confirm: format!("Switch on {grant}"),
+                confirm: tr_with(
+                    "settings-m-defaults-grant-confirm",
+                    &[("grant", ensemblr_ui::labels::grant(grant).into())],
+                ),
             })
         }
         DefaultsChange::Access(_)
@@ -212,10 +235,12 @@ pub(crate) fn level_rows(defaults: &NewTaskDefaults, no_sandbox: Option<&str>) -
                     if names.is_empty() {
                         describe_level(level).to_owned()
                     } else {
-                        format!(
-                            "{} Switches off {}.",
-                            describe_level(level),
-                            names.join(" and ")
+                        tr_with(
+                            "settings-m-defaults-level-switches-off",
+                            &[
+                                ("note", describe_level(level).into()),
+                                ("names", and_list(&names).into()),
+                            ],
                         )
                     }
                 },
@@ -232,18 +257,12 @@ pub(crate) fn level_rows(defaults: &NewTaskDefaults, no_sandbox: Option<&str>) -
 }
 
 /// What each Approval mode does, in the order the pane offers them.
-pub(crate) const APPROVAL_MODES: [(ApprovalMode, &str); 3] = [
-    (
-        ApprovalMode::Ask,
-        "Asks before each write, shell command and outbound action.",
-    ),
-    (
-        ApprovalMode::Auto,
-        "Goes ahead, but asks before deleting for good outside the Task's own Scratch.",
-    ),
+pub(crate) const APPROVAL_MODES: [(ApprovalMode, Msg); 3] = [
+    (ApprovalMode::Ask, msg("settings-m-defaults-mode-ask")),
+    (ApprovalMode::Auto, msg("settings-m-defaults-mode-auto")),
     (
         ApprovalMode::NeverAsk,
-        "Doesn't stop to ask, except for Connectors set to Ask first.",
+        msg("settings-m-defaults-mode-never-ask"),
     ),
 ];
 

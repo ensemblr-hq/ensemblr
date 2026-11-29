@@ -6,54 +6,55 @@
 use concierge_client::{EnsemblrProjectInfo, EnsemblrState};
 
 use super::state_status;
+use crate::words::{msg, tr_with};
+use ensemblr_lang::Msg;
 
 /// The Project screen's section.
-pub(crate) const SECTION_TITLE: &str = "Ensemblr Projects";
+pub(crate) const SECTION_TITLE: Msg = msg("connectors-links-section-title");
 
 /// What the Project screen's section says under its title.
-pub(crate) const PROJECT_LINE: &str = "Every Task in this Project can reach these Ensemblr \
-     Projects through the Ensemblr Bridge, besides any the Task links itself.";
+pub(crate) const PROJECT_LINE: Msg = msg("connectors-links-project-line");
 
 /// What a link this Machine's Ensemblr doesn't have says under its name.
-pub(crate) const NOT_HERE: &str = "Not on this computer";
+pub(crate) const NOT_HERE: Msg = msg("connectors-links-not-here");
 
 /// The tip on a Task's row its Project links.
-pub(crate) const FROM_PROJECT: &str = "Linked by this Task's Project. Change it there.";
+pub(crate) const FROM_PROJECT: Msg = msg("connectors-links-from-project");
 
 /// What a Task's row its Project links says after its name.
-pub(crate) const FROM_PROJECT_NOTE: &str = "From the Project";
+pub(crate) const FROM_PROJECT_NOTE: Msg = msg("connectors-links-from-project-note");
 
 /// What the Ensemblr Connector's row says on a Task that links none.
-pub(crate) const NO_LINKS: &str = "Link an Ensemblr Project to use it.";
+pub(crate) const NO_LINKS: Msg = msg("connectors-links-no-links");
 
 /// What the picker says while Ensemblr has no Projects and nothing is
 /// linked.
-pub(crate) const NO_PROJECTS: &str = "Ensemblr has no Projects yet.";
+pub(crate) const NO_PROJECTS: Msg = msg("connectors-links-no-projects");
 
 /// What the picker says while Ensemblr's Projects are on their way.
-pub(crate) const LOADING: &str = "Reading Ensemblr's Projects…";
+pub(crate) const LOADING: Msg = msg("connectors-links-loading");
 
 /// What the picker says when Ensemblr's Projects couldn't be read.
-pub(crate) const COULDNT_READ: &str = "Couldn't read Ensemblr's Projects";
+pub(crate) const COULDNT_READ: Msg = msg("connectors-links-couldnt-read");
 
 /// The button that reads Ensemblr's Projects again.
-pub(crate) const TRY_AGAIN: &str = "Try again";
+pub(crate) const TRY_AGAIN: Msg = msg("connectors-links-try-again");
 
 /// What a refused change starts with.
-pub(crate) const REFUSED: &str = "Couldn't change the linked Ensemblr Projects";
+pub(crate) const REFUSED: Msg = msg("connectors-links-refused");
 
 /// The field's search, where an Ensemblr Project is found to link.
-pub(crate) const SEARCH: &str = "Link an Ensemblr Project…";
+pub(crate) const SEARCH: Msg = msg("connectors-links-search");
 
 /// What the field says when no unlinked Ensemblr Project matches.
-pub(crate) const NO_MATCH: &str = "No other Ensemblr Project matches.";
+pub(crate) const NO_MATCH: Msg = msg("connectors-links-no-match");
 
 /// The most unlinked Ensemblr Projects the field offers before a search
 /// narrows them, so a long list doesn't fill the screen.
 pub(crate) const SUGGESTED: usize = 5;
 
 /// The tip on a linked Project's remove button.
-pub(crate) const UNLINK: &str = "Unlink";
+pub(crate) const UNLINK: Msg = msg("connectors-links-unlink");
 
 /// The unlinked rows whose name holds `search`, ignoring case, and how
 /// many more match than the field offers: with no search, it offers
@@ -77,10 +78,7 @@ pub(crate) fn suggestions(rows: &[LinkRow], search: &str) -> (Vec<LinkRow>, usiz
 /// What the field says under the Projects it offers when it leaves
 /// `hidden` out.
 pub(crate) fn more_line(hidden: usize) -> String {
-    match hidden {
-        1 => "1 more. Type to find it.".to_owned(),
-        hidden => format!("{hidden} more. Type to find them."),
-    }
+    tr_with("connectors-links-more", &[("count", hidden.into())])
 }
 
 /// One row of the picker.
@@ -166,17 +164,18 @@ pub(crate) fn toggled(
 /// Why no new link can be picked while Ensemblr is in `state`, in the
 /// words Settings uses for it, or `None` while it runs.
 pub(crate) fn unavailable_line(state: &EnsemblrState) -> Option<String> {
-    let then = match state {
-        EnsemblrState::Running => return None,
-        EnsemblrState::VersionMismatch { .. } => "Then you can link another of its Projects.",
-        EnsemblrState::Untrusted { .. } => "Settings says why.",
-        EnsemblrState::NotRunning
-        | EnsemblrState::NotInstalled
-        | EnsemblrState::NotAnswering { .. } => "Open it to link another of its Projects.",
-    };
-    let word = state_status(state).word;
-    let word = word.trim_end_matches('.');
-    Some(format!("{word}. {then}"))
+    if *state == EnsemblrState::Running {
+        return None;
+    }
+    let status = state_status(state);
+    let args = [("word", status.word.trim_end_matches('.').into())];
+    Some(match state {
+        EnsemblrState::VersionMismatch { .. } => {
+            tr_with("connectors-links-unavailable-mismatch", &args)
+        }
+        EnsemblrState::Untrusted { .. } => tr_with("connectors-links-unavailable-untrusted", &args),
+        _ => tr_with("connectors-links-unavailable-open-it", &args),
+    })
 }
 
 #[cfg(test)]

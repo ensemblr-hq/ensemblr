@@ -20,6 +20,7 @@ use crate::model::rows::Row;
 use crate::model::timeline::{AnsweredQuestions, Item};
 use crate::model::tool_words::answered_questions;
 use crate::ui::task_view::TaskView;
+use crate::words::{tr, tr_with};
 
 /// The key of the line the Question card sits in.
 pub(super) const ASKING: &str = "asking";
@@ -123,14 +124,17 @@ fn item_line(
                     || !model.timeline().user_wrote_after(item)
             });
             Entry::Notice(Notice {
-                text: text.into(),
+                text: text.text().into_owned().into(),
                 action: remedy.as_ref().map(|remedy| remedy_label(remedy).into()),
                 ..Notice::default()
             })
         }
         Some(Item::CommandOutput { command, text }) => Entry::Printed(Printed {
             label: command
-                .map_or_else(|| "Command output".to_owned(), |name| format!("/{name}"))
+                .map_or_else(
+                    || tr("timeline-command-output").to_owned(),
+                    |name| format!("/{name}"),
+                )
                 .into(),
             markdown: text.into(),
         }),
@@ -145,11 +149,11 @@ fn item_line(
 }
 
 /// What a notice's link says.
-pub(super) const fn remedy_label(remedy: &NoticeRemedy) -> &'static str {
+pub(super) fn remedy_label(remedy: &NoticeRemedy) -> &'static str {
     match remedy {
-        NoticeRemedy::NetworkSettings { .. } => "Open network settings",
-        NoticeRemedy::Connectors { .. } => "Open Connectors",
-        NoticeRemedy::Continue => CONTINUE,
+        NoticeRemedy::NetworkSettings { .. } => tr("timeline-open-network-settings"),
+        NoticeRemedy::Connectors { .. } => tr("timeline-open-connectors"),
+        NoticeRemedy::Continue => tr("timeline-continue"),
     }
 }
 
@@ -160,9 +164,11 @@ pub(super) const CONTINUE: &str = "Continue";
 /// Questions `agent` asked, as the history keeps them.
 fn answered(asked: &AnsweredQuestions, agent: &str) -> Answered {
     let count = asked.questions.len();
-    let noun = if count == 1 { "question" } else { "questions" };
     let title = if asked.declined {
-        format!("You declined to answer {agent}'s {noun}")
+        tr_with(
+            "timeline-declined-questions",
+            &[("agent", agent.into()), ("count", count.into())],
+        )
     } else {
         let answered = asked
             .questions
@@ -207,17 +213,22 @@ fn shown_answer(answer: &str) -> String {
 /// rest of this Task" covers goes under it.
 fn resolved(line: &PermissionLine) -> Approval {
     let (outcome, word) = match line.resolution {
-        Resolution::Allowed | Resolution::AllowedForTask => (ApprovalOutcome::Allowed, "Allowed"),
-        Resolution::Denied => (ApprovalOutcome::Denied, "Denied"),
-        Resolution::Withdrawn => (ApprovalOutcome::Withdrawn, "Withdrawn"),
+        Resolution::Allowed | Resolution::AllowedForTask => {
+            (ApprovalOutcome::Allowed, tr("timeline-approval-allowed"))
+        }
+        Resolution::Denied => (ApprovalOutcome::Denied, tr("timeline-approval-denied")),
+        Resolution::Withdrawn => (
+            ApprovalOutcome::Withdrawn,
+            tr("timeline-approval-withdrawn"),
+        ),
     };
     Approval::Resolved {
         outcome,
         word: word.into(),
-        sentence: line.sentence.clone().into(),
+        sentence: line.sentence().into(),
         trigger: line.trigger.clone().map(Into::into),
-        lasting: (line.resolution == Resolution::AllowedForTask)
-            .then(|| line.outcome.clone().into()),
+        sentence_after: None,
+        lasting: (line.resolution == Resolution::AllowedForTask).then(|| line.outcome().into()),
     }
 }
 

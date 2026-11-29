@@ -4,6 +4,7 @@
 //! foot writes what changed.
 
 use ensemblr_client::integrations::{IssuePatch, LinearIssueDetail};
+use ensemblr_ui::language::FollowsLanguage as _;
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::parts::PrimaryAction as _;
 use ensemblr_ui::type_ramp::TypeRamp as _;
@@ -38,7 +39,7 @@ impl LinearView {
         cx: &mut Context<'_, Self>,
     ) -> AnyElement {
         let Some(detail) = &model.detail else {
-            return quiet(words::PICK, cx);
+            return quiet(words::PICK.get(), cx);
         };
         // Closed, the fields go: the next Edit starts from the issue, not
         // from a cancelled draft.
@@ -127,7 +128,7 @@ impl LinearView {
             .child(
                 column()
                     .gap_2()
-                    .child(section_title(words::DESCRIPTION))
+                    .child(section_title(words::DESCRIPTION.get()))
                     .child(description)
                     .when_some(fields.clone(), |body, (title, description)| {
                         body.child(self.editor_foot(title, description, cx))
@@ -146,7 +147,7 @@ impl LinearView {
         cx: &mut Context<'_, Self>,
     ) -> AnyElement {
         let Some(description) = description_of(detail) else {
-            return empty(words::NO_DESCRIPTION, cx);
+            return empty(words::NO_DESCRIPTION.get(), cx);
         };
         let markdown = match &self.body {
             Some((text, state)) if text == description => state.clone(),
@@ -193,17 +194,17 @@ impl LinearView {
             .gap_x_6()
             .gap_y_3()
             .child(labelled(
-                words::STATE,
+                words::STATE.get(),
                 pickers::state(&self.app, detail, metadata),
                 cx,
             ))
             .child(labelled(
-                words::ASSIGNEE,
+                words::ASSIGNEE.get(),
                 pickers::assignee(&self.app, detail, metadata),
                 cx,
             ))
             .child(labelled(
-                words::PRIORITY,
+                words::PRIORITY.get(),
                 pickers::priority(&self.app, detail.issue.priority),
                 cx,
             ))
@@ -289,7 +290,7 @@ impl LinearView {
         self.fields.get_or_insert_with(|| {
             let title = cx.new(|cx| {
                 InputState::new(window, cx)
-                    .placeholder(words::TITLE)
+                    .placeholder_following(window, cx, || words::TITLE)
                     .default_value(detail.issue.title.clone())
             });
             let description = cx.new(|cx| TextareaState::new(window, cx).submit_on_enter(false));
@@ -389,9 +390,9 @@ fn comments(detail: &LinearIssueDetail, cx: &App) -> AnyElement {
         .w_full()
         .max_w(px(READING))
         .gap_2()
-        .child(section_title(words::COMMENTS))
+        .child(section_title(words::COMMENTS.get()))
         .when(detail.comments.is_empty(), |section| {
-            section.child(empty(words::NO_COMMENTS, cx))
+            section.child(empty(words::NO_COMMENTS.get(), cx))
         })
         .children(detail.comments.iter().map(|comment| {
             v_flex()
@@ -404,7 +405,7 @@ fn comments(detail: &LinearIssueDetail, cx: &App) -> AnyElement {
                         comment
                             .author
                             .clone()
-                            .unwrap_or_else(|| words::ACCOUNTS.to_owned()),
+                            .unwrap_or_else(|| words::ACCOUNTS.to_string()),
                     ),
                 )
                 .child(div().text_reading().child(comment.body.clone()))

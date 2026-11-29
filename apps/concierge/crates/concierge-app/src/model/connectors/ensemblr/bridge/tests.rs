@@ -117,11 +117,11 @@ fn a_long_name_is_cut_and_marked() {
 fn the_reach_line_says_what_still_stands_in_the_way() {
     assert_eq!(
         reach_line(0, Some(ConnectorSetting::Allowed)),
-        Some(NO_LINKS)
+        Some(NO_LINKS.get())
     );
     assert_eq!(
         reach_line(2, Some(ConnectorSetting::Off)),
-        Some(OFF_WITH_LINKS)
+        Some(OFF_WITH_LINKS.get())
     );
     assert_eq!(reach_line(2, Some(ConnectorSetting::AskFirst)), None);
     assert_eq!(reach_line(0, Some(ConnectorSetting::Off)), None);

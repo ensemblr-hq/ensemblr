@@ -117,8 +117,8 @@ pub(crate) fn archive(
 ) {
     let asks = Confirm {
         title: words::archive_title,
-        body: words::ARCHIVE_BODY,
-        ok: words::ARCHIVE,
+        body: words::ARCHIVE_BODY.get(),
+        ok: words::ARCHIVE.get(),
         // The work is kept and History restores it, so nothing here is red.
         variant: ButtonVariant::Primary,
         probe: "archive-dialog",
@@ -135,8 +135,8 @@ pub(crate) fn delete(
 ) {
     let asks = Confirm {
         title: words::delete_title,
-        body: words::DELETE_BODY,
-        ok: words::DELETE,
+        body: words::DELETE_BODY.get(),
+        ok: words::DELETE.get(),
         variant: ButtonVariant::Danger,
         probe: "delete-dialog",
     };

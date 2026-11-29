@@ -460,6 +460,56 @@ fn an_answered_request_is_one_line_and_a_denied_call_is_refused() {
 }
 
 #[test]
+fn a_resolved_approval_keeps_the_words_on_both_sides_of_its_target() {
+    let _language = ensemblr_lang::serial();
+    ensemblr_lang::set(ensemblr_lang::Language::German);
+    let input = json!({"pattern": "needle", "path": "src/"});
+    let said = super::calls::said("Grep", &input, None).call;
+    let rows = [
+        prompt(1, 1, false),
+        row(
+            entry(
+                2,
+                1,
+                EntryKind::ApprovalRequested {
+                    request: "r1".to_owned(),
+                    tool: "Grep".to_owned(),
+                    input,
+                    reason: AskReason::default(),
+                },
+            ),
+            vec![entry(
+                3,
+                1,
+                EntryKind::ApprovalAnswered {
+                    request: "r1".to_owned(),
+                    answer: ApprovalAnswer::Allow,
+                },
+            )],
+        ),
+    ];
+    let built = lines_of(&rows, Some(1), &idle_detail(), &[]);
+    let resolved = built
+        .lines
+        .iter()
+        .find_map(|line| match &line.entry {
+            Entry::Approval(Approval::Resolved {
+                sentence,
+                trigger,
+                sentence_after,
+                ..
+            }) => Some((sentence.clone(), trigger.clone(), sentence_after.clone())),
+            _ => None,
+        })
+        .expect("the approval is one line");
+    assert_eq!(
+        resolved,
+        (said.verb, said.target, said.verb_after),
+        "the line is the call's words around its target"
+    );
+}
+
+#[test]
 fn a_failure_offers_only_its_recoveries_and_a_stop_is_a_notice() {
     let failed = |seq, failure| {
         row(

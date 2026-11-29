@@ -4,8 +4,11 @@
 use concierge_client::TaskInfo;
 use concierge_core::TaskId;
 
+use crate::words::msg;
+use ensemblr_lang::Msg;
+
 /// What the sidebar calls a Task that has no title yet.
-pub(crate) const UNTITLED: &str = "New Task";
+pub(crate) const UNTITLED: Msg = msg("main-window-untitled-task");
 
 /// Every Task the daemon reported, the most recently active first.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -69,7 +72,7 @@ impl TaskList {
 
 /// The title the UI shows for `task`.
 pub(crate) fn title(task: &TaskInfo) -> &str {
-    task.title.as_deref().unwrap_or(UNTITLED)
+    task.title.as_deref().unwrap_or(UNTITLED.get())
 }
 
 #[cfg(test)]

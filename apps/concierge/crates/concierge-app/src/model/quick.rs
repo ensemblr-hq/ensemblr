@@ -4,7 +4,7 @@
 
 use concierge_client::Author;
 
-use crate::model::timeline::{Item, Timeline};
+use crate::model::timeline::{Item, NoticeText, Timeline};
 
 /// Where the Quick panel is with its question.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -53,8 +53,9 @@ pub(crate) struct Answer {
     pub(crate) streaming: bool,
     /// How many tools Claude used for it.
     pub(crate) tools: usize,
-    /// The last thing that happened to the turn, such as a failure.
-    pub(crate) notice: Option<String>,
+    /// The last thing that happened to the turn, such as a failure, worded
+    /// when the panel draws it, in the language on screen then.
+    pub(crate) notice: Option<NoticeText>,
     /// Claude waits for the user to allow something. The panel can't ask;
     /// the Main window can.
     pub(crate) needs_permission: bool,
@@ -147,7 +148,7 @@ mod tests {
     use concierge_core::{AccessLevel, ApprovalMode, MachineId, TaskId};
 
     use super::{Answer, Phase};
-    use crate::model::timeline::Timeline;
+    use crate::model::timeline::{NoticeText, Timeline};
 
     const MACHINE: &str = "0190f0e2-6c1e-7b1a-9f00-0000000000aa";
 
@@ -337,7 +338,11 @@ mod tests {
             },
         });
         assert_eq!(
-            Answer::to_question(&shown, 1).notice.as_deref(),
+            Answer::to_question(&shown, 1)
+                .notice
+                .as_ref()
+                .map(NoticeText::text)
+                .as_deref(),
             Some("The turn failed: claude exited")
         );
     }

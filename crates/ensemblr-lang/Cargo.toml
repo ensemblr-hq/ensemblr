@@ -1,0 +1,29 @@
+[package]
+name = "ensemblr-lang"
+description = "The languages both apps' UIs speak: the one on screen, the catalogues of their words, the system's language"
+license = "Apache-2.0"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[dependencies]
+# The catalogues' messages, with each language's plural rules.
+fluent-bundle.workspace = true
+# Their parser, for the catalogues' test.
+fluent-syntax.workspace = true
+# A message draws as a GPUI element and becomes a `SharedString`.
+gpui.workspace = true
+# GPUI's components keep a few words of their own (an input's Copy and
+# Paste), in the languages they ship.
+gpui-component.workspace = true
+# The system's preferred language, for the `system` choice.
+sys-locale.workspace = true
+# What a catalogue that doesn't parse says.
+tracing.workspace = true
+# A catalogue's language, as Fluent names it.
+unic-langid.workspace = true
+
+[lints]
+workspace = true

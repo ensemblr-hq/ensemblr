@@ -67,7 +67,7 @@ pub(super) fn detail(
     };
     let output = output_view(view, capabilities, ui.output_shown, &read);
     let stop = if ended {
-        StopControl::Off(words::TASK_ENDED)
+        StopControl::Off(words::TASK_ENDED.get())
     } else {
         stop_control(view, capabilities, request, held.activity().stale)
     };
@@ -253,7 +253,7 @@ fn output_area(
                 .into_any_element()
         }
         OutputView::Loading => steady(div())
-            .child(line(words::LOADING_OUTPUT.to_owned(), muted))
+            .child(line(words::LOADING_OUTPUT.get().to_owned(), muted))
             .into_any_element(),
         OutputView::Failed(sentence) => steady(div())
             .child(line(sentence, cx.theme().danger))
@@ -362,7 +362,9 @@ fn sunken(cx: &App, height: f32) -> gpui::Div {
 /// reason beside it.
 fn visible_reason(stop: StopControl) -> Option<&'static str> {
     match stop {
-        StopControl::Off(reason) if reason == words::STALE_OFF => Some(words::STALE_STOP_NOTE),
+        StopControl::Off(reason) if reason == words::STALE_OFF => {
+            Some(words::STALE_STOP_NOTE.get())
+        }
         StopControl::Off(reason) => Some(reason),
         _ => None,
     }
@@ -387,7 +389,7 @@ fn footer(
     let reason = visible_reason(stop).map(str::to_owned).or(cut_note);
     let (label, tip, off) = match stop {
         StopControl::Available => (words::STOP, words::stop_tip(&task_title(&view.task)), false),
-        StopControl::Stopping => (words::STOPPING, words::STOP_PENDING.to_owned(), true),
+        StopControl::Stopping => (words::STOPPING, words::STOP_PENDING.to_string(), true),
         StopControl::Off(reason) => (words::STOP, reason.to_owned(), true),
     };
     h_flex()
@@ -414,9 +416,9 @@ fn footer(
                     .label(if cut { words::COPY_TAIL } else { words::COPY })
                     .disabled(copy.is_none())
                     .tip(Tip::new(match (&copy, &kept) {
-                        (None, _) => words::COPY_OFF.to_owned(),
+                        (None, _) => words::COPY_OFF.to_string(),
                         (Some(_), Some(kept)) => words::copy_tail_tip(kept),
-                        (Some(_), None) => words::COPY_TIP.to_owned(),
+                        (Some(_), None) => words::COPY_TIP.to_string(),
                     }))
                     .on_click(move |_, _, cx| {
                         if let Some(text) = &copy {
@@ -449,12 +451,12 @@ mod tests {
     #[test]
     fn stop_says_its_reason_in_words_except_lost_contact() {
         assert_eq!(
-            visible_reason(StopControl::Off(words::NO_STOP_SUBAGENT)),
-            Some(words::NO_STOP_SUBAGENT)
+            visible_reason(StopControl::Off(words::NO_STOP_SUBAGENT.get())),
+            Some(words::NO_STOP_SUBAGENT.get())
         );
         assert_eq!(
-            visible_reason(StopControl::Off(words::STALE_OFF)),
-            Some(words::STALE_STOP_NOTE)
+            visible_reason(StopControl::Off(words::STALE_OFF.get())),
+            Some(words::STALE_STOP_NOTE.get())
         );
         assert_eq!(visible_reason(StopControl::Available), None);
         assert_eq!(visible_reason(StopControl::Stopping), None);

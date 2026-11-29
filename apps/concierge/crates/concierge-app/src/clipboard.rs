@@ -98,7 +98,7 @@ pub(crate) fn keep_picture(image: Image, cx: &App) -> Task<Result<PathBuf, Strin
         .map(|clipboard| (clipboard.held)(cx))
         .unwrap_or_default();
     cx.background_spawn(async move {
-        let directory = directory.ok_or_else(|| platform::NOWHERE_FOR_PICTURES.to_owned())?;
+        let directory = directory.ok_or_else(|| platform::NOWHERE_FOR_PICTURES.to_string())?;
         let kept = pictures::keep(&directory, &image, Local::now()).map_err(|error| {
             tracing::warn!(%error, directory = %directory.display(), "couldn't keep a pasted picture");
             format!("Couldn't keep the pasted picture. Paste it again. ({error})")

@@ -25,19 +25,22 @@ use gpui_component::{
 };
 
 use crate::parts::Dense as _;
+use ensemblr_lang::Msg;
+
 use crate::parts::SmallText as _;
 use crate::tooltip::Tipped as _;
+use crate::words::{msg, tr, tr_with};
 
 pub use hold::{Hold, Stage};
 
 /// What the composer asks before the first download.
-pub const DOWNLOAD_QUESTION: &str = "Download the 78 MB speech model? It stays on this machine.";
+pub const DOWNLOAD_QUESTION: Msg = msg("ui-dictation-download-question");
 
 /// What the composer says while a recording is transcribed.
-pub const TRANSCRIBING: &str = "Transcribing…";
+pub const TRANSCRIBING: Msg = msg("ui-dictation-transcribing");
 
 /// What the composer says while the microphone starts.
-pub const STARTING: &str = "Starting the microphone…";
+pub const STARTING: Msg = msg("ui-dictation-starting");
 
 /// A mebibyte, the unit the download's progress is shown in.
 const MIB: u64 = 1024 * 1024;
@@ -136,13 +139,13 @@ pub fn microphone(voice: &Voice, owner: Owner, toggle: Action, cx: &App) -> AnyE
     // takes over a download whose composer closed.
     let busy = owner.owns && matches!(voice, Voice::Downloading { .. } | Voice::Transcribing);
     let tooltip = if !owner.answers {
-        "Dictation is in use in another composer"
+        tr("ui-dictation-tip-in-use")
     } else if level.is_some() {
-        "Finish dictating (Enter)"
+        tr("ui-dictation-tip-finish")
     } else if matches!(voice, Voice::Starting) {
-        "Stop the microphone (Esc)"
+        tr("ui-dictation-tip-stop")
     } else {
-        "Dictate"
+        tr("ui-dictation-tip-dictate")
     };
     let button = Button::new("dictate")
         .icon(IconName::Mic)
@@ -245,13 +248,13 @@ pub fn status(voice: &Voice, actions: &Actions, cx: &App) -> Option<AnyElement> 
                     .gap_2()
                     .child(action(
                         "dictation-not-now",
-                        "Not now",
+                        tr("ui-dictation-not-now"),
                         false,
                         &actions.not_now,
                     ))
                     .child(action(
                         "dictation-download",
-                        "Download",
+                        tr("ui-dictation-download"),
                         true,
                         &actions.download,
                     )),
@@ -285,13 +288,18 @@ pub fn elapsed_label(elapsed: Duration) -> String {
 #[must_use]
 pub fn progress_label(downloaded: u64, total: u64) -> String {
     let rounded = |bytes: u64| (bytes + MIB / 2) / MIB;
-    format!("{} of {} MB", rounded(downloaded), rounded(total))
+    let args = [
+        ("downloaded", rounded(downloaded).into()),
+        ("total", rounded(total).into()),
+    ];
+    tr_with("ui-dictation-progress", &args)
 }
 
 /// A size, as "78 MB".
 #[must_use]
 pub fn size_label(bytes: u64) -> String {
-    format!("{} MB", (bytes + MIB / 2) / MIB)
+    let args = [("megabytes", ((bytes + MIB / 2) / MIB).into())];
+    tr_with("ui-dictation-size", &args)
 }
 
 /// The download's progress from 0 to 1.
@@ -326,7 +334,7 @@ pub fn spaced_insert(text: &str, cursor: usize, words: &str) -> String {
 }
 
 /// A line with a spinner: the microphone starting, or the words coming.
-fn busy_line(line: Div, text: &'static str, cx: &App) -> AnyElement {
+fn busy_line(line: Div, text: Msg, cx: &App) -> AnyElement {
     line.text_color(cx.theme().muted_foreground)
         .child(crate::status_mark::spinner(
             12.,
@@ -344,15 +352,18 @@ fn downloading(
     ours: bool,
     actions: &Actions,
 ) -> AnyElement {
-    let what = if ours {
-        "Downloading the speech model"
-    } else {
-        "Another download of the speech model is running"
-    };
-    let label = if total == 0 {
-        format!("{what}…")
-    } else {
-        format!("{what}… {}", progress_label(downloaded, total))
+    let progress = progress_label(downloaded, total);
+    let label = match (ours, total == 0) {
+        (true, true) => tr("ui-dictation-downloading").to_owned(),
+        (true, false) => {
+            let args = [("progress", progress.into())];
+            tr_with("ui-dictation-downloading-progress", &args)
+        }
+        (false, true) => tr("ui-dictation-downloading-elsewhere").to_owned(),
+        (false, false) => {
+            let args = [("progress", progress.into())];
+            tr_with("ui-dictation-downloading-elsewhere-progress", &args)
+        }
     };
     v_flex()
         .gap_1()
@@ -360,7 +371,7 @@ fn downloading(
             line.child(words(label))
                 .child(h_flex().flex_none().child(action(
                     "dictation-cancel-download",
-                    "Cancel",
+                    tr("ui-dictation-cancel"),
                     false,
                     &actions.cancel_download,
                 ))),
@@ -407,7 +418,7 @@ fn listening(line: Div, level: f32, elapsed: Duration, cx: &App) -> AnyElement {
             .justify_center()
             .child(div().size(px(dot)).rounded_full().bg(cx.theme().danger)),
     )
-    .child("Listening")
+    .child(tr("ui-dictation-listening"))
     .child(
         div()
             .font_family(cx.theme().mono_font_family.clone())
@@ -415,7 +426,7 @@ fn listening(line: Div, level: f32, elapsed: Duration, cx: &App) -> AnyElement {
             .child(elapsed_label(elapsed)),
     )
     .child(
-        words("Enter finishes · Esc cancels")
+        words(tr("ui-dictation-listening-keys"))
             .text_small()
             .text_color(cx.theme().muted_foreground),
     )
@@ -459,7 +470,7 @@ fn failure(
                         .ghost()
                         .dense()
                         .icon(IconName::Close)
-                        .tip("Close")
+                        .tip(tr("ui-dictation-close"))
                         .on_click(move |_, window, cx| dismiss(window, cx)),
                 ),
         )

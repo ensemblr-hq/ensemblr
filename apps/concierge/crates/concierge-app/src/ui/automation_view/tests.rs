@@ -195,7 +195,7 @@ fn edits_survive_switching_tabs_and_the_save_keys_save_them(cx: &mut TestAppCont
     cx.simulate_keystrokes("secondary-s");
     cx.run_until_parked();
     model.read_with(cx, |model, _| {
-        assert_eq!(model.error(), Some(crate::state::app::NOT_CONNECTED));
+        assert_eq!(model.error(), Some(crate::state::app::NOT_CONNECTED.get()));
         assert_eq!(model.draft().prompt, "Sort them by month and year");
     });
 }

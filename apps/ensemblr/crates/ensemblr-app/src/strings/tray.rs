@@ -1,10 +1,13 @@
 //! The tray's words: its tooltip, the close-window notice, the quit
 //! notice and dialog, the notification that a Workspace needs the user,
-//! (phase 7, Builder C). The tray's items are the commands'
+//! (phase 7, Builder C), from the catalogue's `tray.ftl`. The tray's items are the commands'
 //! own labels (`strings::commands::label`).
 
 use ensemblr_core::activity::NeedsYou;
 use ensemblr_core::product::Product;
+use ensemblr_lang::Msg;
+
+use crate::strings::{msg, tr, tr_with};
 
 /// The app's name: the tray's title, and what notifications are from.
 pub(crate) const APP_NAME: &str = app_name(Product::built());
@@ -19,67 +22,54 @@ const fn app_name(product: Product) -> &'static str {
 pub(crate) fn waiting(waiting: u32) -> Option<String> {
     match waiting {
         0 => None,
-        1 => Some("A Workspace needs you".to_owned()),
-        waiting => Some(format!("{waiting} Workspaces need you")),
-    }
-}
-
-/// `count` agents keep working, as a sentence.
-fn agents_keep_working(count: u32) -> String {
-    match count {
-        1 => "1 agent keeps working.".to_owned(),
-        count => format!("{count} agents keep working."),
+        waiting => Some(tr_with("tray-waiting", &[("count", waiting.into())])),
     }
 }
 
 /// The notice the first closed window posts: its summary and body.
 pub(crate) fn still_running(sessions: u32) -> (String, String) {
     let body = match sessions {
-        0 => "It stays in the tray; open it from there.".to_owned(),
-        sessions => format!(
-            "{} Open it again from the tray.",
-            agents_keep_working(sessions)
-        ),
+        0 => tr("tray-still-running-none").to_owned(),
+        sessions => tr_with("tray-still-running-agents", &[("count", sessions.into())]),
     };
-    (format!("{APP_NAME} is still running"), body)
+    (
+        tr_with("tray-still-running", &[("app", APP_NAME.into())]),
+        body,
+    )
 }
 
 /// The notice Quit posts while `sessions` Sessions run.
 pub(crate) fn quit_with_agents(sessions: u32) -> (String, String) {
     (
-        format!("{APP_NAME} quit"),
-        format!(
-            "{} The daemon keeps them running.",
-            agents_keep_working(sessions)
-        ),
+        tr_with("tray-quit", &[("app", APP_NAME.into())]),
+        tr_with("tray-quit-agents", &[("count", sessions.into())]),
     )
 }
 
 /// What a notification says under a Workspace's name when an agent waits
 /// for the user.
-pub(crate) const fn needs_you(why: NeedsYou) -> &'static str {
+pub(crate) fn needs_you(why: NeedsYou) -> &'static str {
     match why {
-        NeedsYou::Approval => "An agent needs your approval",
-        NeedsYou::Question => "An agent has a question for you",
-        NeedsYou::Password => "A script is waiting for a password",
-        NeedsYou::Plan => "An agent's plan is ready for your review",
+        NeedsYou::Approval => tr("tray-needs-you-approval"),
+        NeedsYou::Question => tr("tray-needs-you-question"),
+        NeedsYou::Password => tr("tray-needs-you-password"),
+        NeedsYou::Plan => tr("tray-needs-you-plan"),
     }
 }
 
 /// The question before Stop all agents and quit, naming what it stops.
 pub(crate) fn stop_all_title(sessions: u32) -> String {
     match sessions {
-        0 => "Stop the daemon and quit?".to_owned(),
-        1 => "Stop 1 Session and quit?".to_owned(),
-        sessions => format!("Stop {sessions} Sessions and quit?"),
+        0 => tr("tray-stop-all-title-none").to_owned(),
+        sessions => tr_with("tray-stop-all-title", &[("count", sessions.into())]),
     }
 }
 
 /// What the question says under its title.
-pub(crate) const STOP_ALL_BODY: &str = "Every agent on this Machine stops mid-turn, and so does its daemon. Agents on other Machines keep running.";
+pub(crate) const STOP_ALL_BODY: Msg = msg("tray-stop-all-body");
 
 /// The button that stops them.
-pub(crate) const STOP_ALL_OK: &str = "Stop and quit";
+pub(crate) const STOP_ALL_OK: Msg = msg("tray-stop-all-ok");
 
 #[cfg(test)]
 mod tests {

@@ -15,6 +15,8 @@ use gpui_component::{Disableable as _, Icon};
 
 use crate::model::folder_mode::{ModeChoice, attach_choices};
 use crate::ui::access::{choice, choice_extra};
+use crate::words::msg;
+use ensemblr_lang::Msg;
 use ensemblr_ui::menu::Menu;
 
 /// How wide the menu is: room for the longest line under a choice.
@@ -25,7 +27,7 @@ const MENU_WIDTH: f32 = 300.;
 pub(crate) const READ_ONLY_GLYPH: Lucide = Lucide::Lock;
 
 /// The tooltip of the button that opens an attached Folder's menu.
-pub(crate) const MODE_TOOLTIP: &str = "Read and write or read only";
+pub(crate) const MODE_TOOLTIP: Msg = msg("projects-mode-tooltip");
 
 /// `menu` holding `choices`, each with the line saying what it lets Claude
 /// do. `pick` runs with the mode picked, unless it is the checked one.

@@ -437,7 +437,9 @@ fn while_computer_use_holds_changes_back_the_list_takes_none(cx: &mut TestAppCon
 
     assert_eq!(fake.requests("set_connectors").len(), 0);
     assert_eq!(effective(&model, SLACK, cx), ConnectorSetting::Allowed);
-    model.read_with(cx, |model, _| assert_eq!(model.refusal(), Some(HELD_BACK)));
+    model.read_with(cx, |model, _| {
+        assert_eq!(model.refusal(), Some(HELD_BACK.get()));
+    });
 }
 
 mod ensemblr;

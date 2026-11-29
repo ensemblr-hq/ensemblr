@@ -2,8 +2,9 @@
 //! from, tooltips longer than a glance, and the voice the rest avoids.
 //!
 //! `concierge-app` is a binary, so this reads `src/model` and `src/ui` as
-//! text and checks the string literals with a space in them, which are the
-//! ones a person reads. Tests, snapshot fixtures and Settings > Diagnostics
+//! text and checks the string literals with a space in them, and reads the
+//! English catalogue (`locales/en/*.ftl`), where the words a person reads
+//! now live (ADR 0212). Tests, snapshot fixtures and Settings > Diagnostics
 //! are left out; the allow-list names every other exception and why.
 
 use std::fs;
@@ -65,6 +66,16 @@ const ALLOWED: &[(&str, &str, &str)] = &[
         "model/service.rs",
         "Restarts the daemon's",
         "RESTARTS_THROUGH, shown only in Diagnostics",
+    ),
+    (
+        "locales/en/composer.ftl",
+        "Restarts the daemon's",
+        "the restart tooltips, shown only in Diagnostics",
+    ),
+    (
+        "locales/en/connectors.ftl",
+        "`/mcp` in Claude Code",
+        "Claude Code's own instruction",
     ),
     (
         "model/service.rs",
@@ -162,7 +173,7 @@ fn the_scanner_reads_literals_as_rust_does() {
 /// its file relative to `src/`.
 fn literals() -> Vec<(String, Literal)> {
     let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
-    ["model", "ui"]
+    let code = ["model", "ui"]
         .iter()
         .flat_map(|dir| rust_files(&src.join(dir)))
         .filter_map(|path| {
@@ -179,6 +190,142 @@ fn literals() -> Vec<(String, Literal)> {
             scan(&source)
                 .into_iter()
                 .map(move |literal| (file.clone(), literal))
+        });
+    code.chain(catalogue_literals()).collect()
+}
+
+/// Every English catalogue line a person reads, as a [`Literal`] under the
+/// file `locales/en/<name>`; a tooltip's lines carry `.tip(` as `before`.
+/// Settings > Diagnostics' file is left out like its source.
+fn catalogue_literals() -> Vec<(String, Literal)> {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let tips = tooltip_ids(&root.join("src"));
+    let mut files: Vec<PathBuf> = fs::read_dir(root.join("locales/en"))
+        .map(|entries| entries.flatten().map(|entry| entry.path()).collect())
+        .unwrap_or_default();
+    files.sort();
+    let mut found = Vec::new();
+    for path in files {
+        let Some(name) = path
+            .file_name()
+            .map(|name| name.to_string_lossy().into_owned())
+        else {
+            continue;
+        };
+        if name == "diagnostics.ftl" || path.extension().is_none_or(|ext| ext != "ftl") {
+            continue;
+        }
+        let source = fs::read_to_string(&path).unwrap_or_default();
+        let mut tip = false;
+        for (index, line) in source.lines().enumerate() {
+            if !line.starts_with(' ') && !line.starts_with('#') && line.contains(" =") {
+                let id = line.split(" =").next().unwrap_or_default().trim();
+                tip = tips.iter().any(|known| known == id);
+            }
+            let Some(text) = catalogue_text(line) else {
+                continue;
+            };
+            let before = if tip { ".tip(" } else { "" };
+            found.push((
+                format!("locales/en/{name}"),
+                Literal {
+                    line: index + 1,
+                    text,
+                    before: before.to_owned(),
+                },
+            ));
+        }
+    }
+    found
+}
+
+/// The words one catalogue line carries, with its variables as `{}`: a
+/// message's value, or a line of a multi-line value or a plural's variant.
+/// `None` for a comment, a blank line, a selector or a one-word line.
+fn catalogue_text(line: &str) -> Option<String> {
+    if line.starts_with('#') || line.trim().is_empty() {
+        return None;
+    }
+    let value = if line.starts_with(' ') {
+        line.trim()
+    } else {
+        line.split_once(" =")?.1.trim()
+    };
+    let value = match value.strip_prefix("*[").or_else(|| value.strip_prefix('[')) {
+        Some(variant) => variant.split_once(']')?.1.trim(),
+        None => value,
+    };
+    let value = value
+        .strip_suffix("->")
+        .and_then(|head| head.rsplit_once('{'))
+        .map_or(value, |(head, _)| head.trim());
+    (value.contains(' ') && value != "}").then(|| value.to_owned())
+}
+
+/// The ids of the messages some `.tip(`, `.tooltip(` or `Tip::new(` under
+/// `dir` shows when named as `tr("id")` right there, or through a `const`
+/// of `msg("id")` whose name ends in `_TOOLTIP`.
+fn tooltip_ids(dir: &Path) -> Vec<String> {
+    let sources: Vec<String> = all_rust_files(dir)
+        .iter()
+        .map(|path| fs::read_to_string(path).unwrap_or_default())
+        .collect();
+    let mut consts: Vec<(String, String)> = Vec::new();
+    for source in &sources {
+        for line in source.lines() {
+            let Some((head, tail)) = line.split_once(": Msg = msg(\"") else {
+                continue;
+            };
+            let name = head.rsplit(' ').next().unwrap_or_default();
+            let id = tail.split('"').next().unwrap_or_default();
+            consts.push((name.to_owned(), id.to_owned()));
+        }
+    }
+    let mut ids = Vec::new();
+    for source in &sources {
+        for opener in [".tip(", ".tooltip(", "Tip::new("] {
+            for (at, _) in source.match_indices(opener) {
+                let rest = source[at + opener.len()..].trim_start();
+                if let Some(after) = rest
+                    .strip_prefix("tr(\"")
+                    .or_else(|| rest.strip_prefix("msg(\""))
+                {
+                    ids.push(after.split('"').next().unwrap_or_default().to_owned());
+                    continue;
+                }
+                let name: String = rest
+                    .chars()
+                    .take_while(|c| c.is_alphanumeric() || *c == '_' || *c == ':')
+                    .collect();
+                let name = name.rsplit(':').next().unwrap_or_default();
+                ids.extend(
+                    consts
+                        .iter()
+                        .filter(|(known, _)| known == name && name.ends_with("_TOOLTIP"))
+                        .map(|(_, id)| id.clone()),
+                );
+            }
+        }
+    }
+    ids
+}
+
+/// Every `.rs` file under `dir`, tests included, for [`tooltip_ids`].
+fn all_rust_files(dir: &Path) -> Vec<PathBuf> {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return Vec::new();
+    };
+    entries
+        .flatten()
+        .map(|entry| entry.path())
+        .flat_map(|path| {
+            if path.is_dir() {
+                all_rust_files(&path)
+            } else if path.extension().is_some_and(|extension| extension == "rs") {
+                vec![path]
+            } else {
+                Vec::new()
+            }
         })
         .collect()
 }

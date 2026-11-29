@@ -135,7 +135,7 @@ fn closed_menu(
                 .name
                 .as_deref()
                 .filter(|name| !name.trim().is_empty())
-                .unwrap_or(words::NEW_CHAT)
+                .unwrap_or(words::NEW_CHAT.get())
                 .to_owned()
                 .into();
             let when = tab

@@ -294,7 +294,7 @@ fn chat_name(info: &CheckpointInfo, summary: Option<&SessionSummary>) -> Option<
     Some(
         summary
             .and_then(|summary| summary.name.clone())
-            .unwrap_or_else(|| words::NO_CHAT.to_owned()),
+            .unwrap_or_else(|| words::NO_CHAT.get().to_owned()),
     )
 }
 
@@ -330,7 +330,7 @@ fn picker_row(
                 .text_body()
                 .font_weight(FontWeight::MEDIUM)
                 .child(if info.session.is_none() {
-                    SharedString::new_static(words::BACKUP)
+                    SharedString::new_static(words::BACKUP.get())
                 } else {
                     info.prompt.clone().into()
                 }),
@@ -380,7 +380,7 @@ impl Render for Restore {
             .when(self.can_branch, |column| {
                 column.child(
                     Checkbox::new("restore-branch")
-                        .label(words::BRANCH)
+                        .label(words::BRANCH.get())
                         .checked(self.branch)
                         .on_click(cx.listener(|this, checked: &bool, _, cx| {
                             this.set_branch(*checked, cx);

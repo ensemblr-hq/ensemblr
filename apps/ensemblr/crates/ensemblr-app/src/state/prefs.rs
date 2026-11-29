@@ -12,6 +12,7 @@ use crate::runtime::Io;
 use crate::state::app::AppState;
 use crate::state::appearance::Appearance;
 use crate::state::config::ConfigModel;
+use crate::state::language::LanguageModel;
 use crate::state::onboarding::Onboarding;
 use crate::state::open_in::OpenIn;
 use crate::state::palette::Palette;
@@ -27,6 +28,9 @@ pub(crate) struct Prefs {
     pub(crate) setup: Entity<Setup>,
     /// How the app looks (C).
     pub(crate) appearance: Entity<Appearance>,
+    /// The language the UI is in (ADR 0212).
+    #[expect(dead_code, reason = "held so it keeps following the config")]
+    pub(crate) language: Entity<LanguageModel>,
     /// The first-run wizard (C).
     pub(crate) onboarding: Entity<Onboarding>,
     /// The command palette (B).
@@ -62,6 +66,7 @@ impl Prefs {
         let config = cx.new(|cx| ConfigModel::new(app.clone(), io.cloned(), cx));
         let setup = cx.new(|cx| Setup::new(app.clone(), io.cloned(), cx));
         let appearance = cx.new(|cx| Appearance::new(config.clone(), cx));
+        let language = cx.new(|cx| LanguageModel::new(config.clone(), cx));
         let onboarding =
             cx.new(|cx| Onboarding::new(app.clone(), config.clone(), setup.clone(), cx));
         let palette = cx.new(|cx| Palette::new(app.clone(), io.cloned(), cx));
@@ -70,6 +75,7 @@ impl Prefs {
             config,
             setup,
             appearance,
+            language,
             onboarding,
             palette,
             open_in,

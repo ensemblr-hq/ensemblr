@@ -8,6 +8,8 @@ use concierge_core::{ApprovalMode, Schedule};
 
 use super::{AutomationDraft, DraftError, relative};
 use crate::model::defaults::APPROVAL_MODES;
+use crate::words::{msg, tr, tr_with};
+use ensemblr_lang::Msg;
 
 /// A field of the form that can be wrong.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -20,14 +22,15 @@ pub(crate) enum Field {
 }
 
 impl Field {
-    /// What the form calls it.
-    pub(crate) const fn label(self) -> &'static str {
+    /// What the form calls it, with its article, as a sentence names it:
+    /// "the Name".
+    pub(crate) fn label(self) -> &'static str {
         match self {
-            Self::Name => "Name",
-            Self::Prompt => "Prompt",
-            Self::Schedule => "Schedule",
-            Self::WatchedFolder => "Watched Folder",
-            Self::Machines => "Machines",
+            Self::Name => tr("automations-field-name"),
+            Self::Prompt => tr("automations-field-prompt"),
+            Self::Schedule => tr("automations-field-schedule"),
+            Self::WatchedFolder => tr("automations-field-watched-folder"),
+            Self::Machines => tr("automations-field-machines"),
         }
     }
 }
@@ -85,14 +88,20 @@ pub(crate) fn field_error(
 pub(crate) fn refusal(problems: &[DraftError]) -> Option<String> {
     let fields: Vec<String> = problems
         .iter()
-        .map(|problem| format!("the {}", problem.field().label()))
+        .map(|problem| problem.field().label().to_owned())
         .collect();
     let named = match fields.as_slice() {
         [] => return None,
         [one] => one.clone(),
-        [rest @ .., last] => format!("{} and {last}", rest.join(", ")),
+        [rest @ .., last] => tr_with(
+            "automations-join-and",
+            &[
+                ("rest", rest.join(tr("automations-join-comma")).into()),
+                ("last", last.as_str().into()),
+            ],
+        ),
     };
-    Some(format!("Can't save yet. Check {named}."))
+    Some(tr_with("automations-refusal", &[("fields", named.into())]))
 }
 
 /// What the Approval mode row says about `mode`, as Settings does.
@@ -110,13 +119,15 @@ pub(crate) struct ScheduleLine {
     pub(crate) words: String,
     /// When it next starts a Run: "Next Run tomorrow at 09:00, in 14 h."
     pub(crate) next: String,
+    /// Whether `next` names a coming Run, rather than saying there is none.
+    pub(crate) upcoming: bool,
 }
 
 /// What a disabled Automation's schedule says instead of its next Run.
-pub(super) const TURNED_OFF: &str = "Turned off, so no Run starts until you turn it on.";
+pub(super) const TURNED_OFF: Msg = msg("automations-turned-off");
 
 /// What a schedule that never matches again says.
-const NEVER_AGAIN: &str = "It doesn't match any time from now on.";
+const NEVER_AGAIN: Msg = msg("automations-never-again");
 
 /// The line for `cron` at `now` on the wall clock of `zone`, read as the
 /// daemon reads it, or `None` while it can't be read. `enabled` is
@@ -128,26 +139,32 @@ pub(crate) fn schedule_line<Tz: TimeZone>(
     zone: &Tz,
 ) -> Option<ScheduleLine> {
     let schedule = Schedule::new(cron).parse().ok()?;
-    let next = if enabled {
-        schedule
-            .next_after(now, zone)
-            .map_or_else(|| NEVER_AGAIN.to_owned(), |next| next_run(next, now, zone))
+    let upcoming = if enabled {
+        schedule.next_after(now, zone)
     } else {
-        TURNED_OFF.to_owned()
+        None
+    };
+    let next = match (enabled, upcoming) {
+        (true, Some(next)) => next_run(next, now, zone),
+        (true, None) => NEVER_AGAIN.to_string(),
+        (false, _) => TURNED_OFF.to_string(),
     };
     Some(ScheduleLine {
         words: schedule.describe(),
         next,
+        upcoming: upcoming.is_some(),
     })
 }
 
 /// "Next Run tomorrow at 09:00, in 14 h."
 fn next_run<Tz: TimeZone>(next: DateTime<Utc>, now: DateTime<Utc>, zone: &Tz) -> String {
     let millis = |at: DateTime<Utc>| u64::try_from(at.timestamp_millis()).unwrap_or_default();
-    format!(
-        "Next Run {}, {}.",
-        when(next, now, zone),
-        relative(millis(next), millis(now))
+    tr_with(
+        "automations-next-run-in",
+        &[
+            ("when", when(next, now, zone).into()),
+            ("span", relative(millis(next), millis(now)).into()),
+        ],
     )
 }
 
@@ -160,16 +177,30 @@ fn when<Tz: TimeZone>(at: DateTime<Utc>, now: DateTime<Utc>, zone: &Tz) -> Strin
     let time = at.format("%H:%M");
     let day = at.date();
     if day == today {
-        format!("today at {time}")
+        tr_with(
+            "automations-when-today",
+            &[("time", time.to_string().into())],
+        )
     } else if Some(day) == today.checked_add_signed(Duration::days(1)) {
-        format!("tomorrow at {time}")
+        tr_with(
+            "automations-when-tomorrow",
+            &[("time", time.to_string().into())],
+        )
     } else if day > today && day - today < Duration::days(7) {
-        format!("{} at {time}", at.format("%A"))
+        day_at(at.format("%A").to_string(), &time)
     } else if day.year() == today.year() {
-        format!("{} at {time}", at.format("%A %-d %B"))
+        day_at(at.format("%A %-d %B").to_string(), &time)
     } else {
-        format!("{} at {time}", at.format("%-d %B %Y"))
+        day_at(at.format("%-d %B %Y").to_string(), &time)
     }
+}
+
+/// `day` and `time` as one phrase: "Monday at 09:00".
+fn day_at(day: String, time: &impl std::fmt::Display) -> String {
+    tr_with(
+        "automations-when-day",
+        &[("day", day.into()), ("time", time.to_string().into())],
+    )
 }
 
 #[cfg(test)]

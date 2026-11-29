@@ -114,7 +114,7 @@ fn a_refused_bridge_task_goes_back_and_says_why(cx: &mut TestAppContext) {
 
     assert_eq!(bridge_task(&model, cx), None);
     model.read_with(cx, |model, _| {
-        assert!(model.refusal().unwrap().starts_with(BRIDGE_REFUSED));
+        assert!(model.refusal().unwrap().starts_with(BRIDGE_REFUSED.get()));
     });
 }
 

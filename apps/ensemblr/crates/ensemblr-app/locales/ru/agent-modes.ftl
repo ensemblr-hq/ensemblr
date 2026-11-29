@@ -1,0 +1,85 @@
+## Builder A's words (phase 11): the Plan and AFK toggles and their tooltips, the review bar, the Plan card, and the compute queue's panel.
+
+# The Plan Mode toggle.
+agent-modes-plan = Режим плана
+# The AFK toggle.
+# Same as English.
+agent-modes-afk = AFK
+# What Plan Mode does, in the toggle's tooltip (Ensemblr 0.2 ADR 0060: name the behaviour).
+agent-modes-plan-does = Читает и планирует. Ничего не записывается, пока вы не одобрите.
+# What AFK does.
+agent-modes-afk-does = Работает, не спрашивая вас. Открывает pull request, но не делает merge.
+# The review bar while a plan waits.
+agent-modes-plan-ready-titled = План готов к проверке · { $title }
+# Why the draft can't be sent while a plan waits, and what happens to it.
+agent-modes-locked = Отправка ждёт вашего решения. Написанное уйдёт вместе с одобрением.
+# The review bar while the user refines the plan.
+agent-modes-refining = План дорабатывается; отправьте свои правки
+# Opens the plan.
+agent-modes-open-plan = Открыть план
+# Open plan's tooltip.
+agent-modes-open-plan-does = Показать весь план
+# Approves the plan.
+agent-modes-approve = Одобрить
+# Approve's tooltip.
+agent-modes-approve-does = Режим плана выключится, и агент выполнит план
+# Asks for changes.
+agent-modes-refine = Доработать
+# Refine's tooltip.
+agent-modes-refine-does = Напишите, что изменить; агент перепишет весь план
+# Hands the plan to a new chat.
+agent-modes-hand-off = Передать
+# Hand off's tooltip.
+agent-modes-hand-off-does = Новый чат в этом рабочем пространстве выполнит план
+# Hand off on this chat's model.
+agent-modes-same-model = Та же модель
+# The Plan card's revision.
+agent-modes-revision = Версия { $revision }
+# Under a cut plan.
+agent-modes-show-more = Развернуть
+# Under an opened plan.
+agent-modes-show-less = Свернуть
+# The timeline's line for a decision on the plan. Case: approved.
+agent-modes-decided-approved = Вы одобрили план
+# The timeline's line for a decision on the plan. Case: refining.
+agent-modes-decided-refining = Вы попросили изменить план
+# The timeline's line for a decision on the plan. Case: handed-off.
+agent-modes-decided-handed-off = Вы передали план новому чату
+# The timeline's line for a decision on the plan. Case: dismissed.
+agent-modes-decided-dismissed = Режим плана выключен; план отложен
+# The compute queue's panel.
+agent-modes-queue = Очередь вычислений
+# The panel's count badge, as the screen reader says it.
+agent-modes-jobs = { $count ->
+        [one] { $count } задание
+        [few] { $count } задания
+        [many] { $count } заданий
+       *[other] { $count } задания
+    }
+# A job that waits for a slot.
+agent-modes-queued = В очереди №{ $position }
+# Runs a queued job now, past the slots.
+agent-modes-start-now = Запустить сейчас
+# Cancels a job.
+agent-modes-cancel = Отмена
+# Opens a job's log.
+agent-modes-open-log = Открыть лог
+# A job's Workspace, `place`, on the Machine `machine` whose queue it is in, while the app has several Environments.
+agent-modes-on-machine = { $place } · { $machine }
+# Show Compute Queue with nothing in it.
+agent-modes-queue-empty = Очередь вычислений пуста.
+# Where a file the app can't open yet is: `path` in the Workspace `place`.
+agent-modes-file-at-in-workspace = Это { $path } в его рабочем пространстве.
+# Where a file the app can't open yet is: `path` in the Workspace `place`.
+agent-modes-file-at-in-place = Это { $path } в «{ $place }».
+
+# A mode toggle's tooltip while the mode is on: its name, then what it does.
+agent-modes-toggle-tip-on = { $name }: включён. { $does }
+# A mode toggle's tooltip while the mode is off: its name, then what it does.
+agent-modes-toggle-tip-off = { $name }: выключен. { $does }
+
+# The review bar while a plan waits and has no title.
+agent-modes-plan-ready-untitled = План готов к проверке
+
+# A job that runs, with the time it has run as hours:minutes:seconds or minutes:seconds.
+agent-modes-running = Выполняется { $time }

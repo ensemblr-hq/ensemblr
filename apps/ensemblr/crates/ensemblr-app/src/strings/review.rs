@@ -19,19 +19,21 @@ pub(crate) mod surface;
 
 use ensemblr_client::{MergeRefusal, PushRejection, ReviewFailure};
 use ensemblr_core::PathProblem;
+use ensemblr_lang::Msg;
 
 use crate::command::review::{ReviewCommand, ReviewReason};
+use crate::strings::{msg, tr, tr_with};
 
 /// Why a review command is disabled.
-pub(crate) const fn reason(reason: ReviewReason) -> &'static str {
+pub(crate) fn reason(reason: ReviewReason) -> &'static str {
     match reason {
-        ReviewReason::NoPullRequest => "This branch has no pull request yet.",
-        ReviewReason::PullRequestOpen => "The branch has an open pull request already.",
-        ReviewReason::NotDraft => "The pull request isn't a draft.",
-        ReviewReason::Draft => "The pull request is a draft. Mark it ready first.",
-        ReviewReason::NotOpen => "The pull request is merged or closed.",
-        ReviewReason::NoFailingChecks => "No check is failing.",
-        ReviewReason::NoChanges => "This Workspace has no changes.",
+        ReviewReason::NoPullRequest => tr("review-reason-no-pull-request"),
+        ReviewReason::PullRequestOpen => tr("review-reason-pull-request-open"),
+        ReviewReason::NotDraft => tr("review-reason-not-draft"),
+        ReviewReason::Draft => tr("review-reason-draft"),
+        ReviewReason::NotOpen => tr("review-reason-not-open"),
+        ReviewReason::NoFailingChecks => tr("review-reason-no-failing-checks"),
+        ReviewReason::NoChanges => tr("review-reason-no-changes"),
     }
 }
 
@@ -41,11 +43,17 @@ pub(crate) fn size(bytes: u64) -> String {
     #[expect(clippy::cast_precision_loss, reason = "a size shown to one decimal")]
     let value = bytes as f64;
     if value < KB {
-        format!("{bytes} B")
+        tr_with("review-size-bytes", &[("value", bytes.into())])
     } else if value < KB * KB {
-        format!("{:.1} KB", value / KB)
+        tr_with(
+            "review-size-kilobytes",
+            &[("value", ensemblr_lang::decimal(value / KB, 1).into())],
+        )
     } else {
-        format!("{:.1} MB", value / KB / KB)
+        tr_with(
+            "review-size-megabytes",
+            &[("value", ensemblr_lang::decimal(value / KB / KB, 1).into())],
+        )
     }
 }
 
@@ -54,76 +62,142 @@ pub(crate) fn size(bytes: u64) -> String {
 pub(crate) fn ago(then: i64, now: i64) -> String {
     let minutes = (now - then).max(0) / 60_000;
     match minutes {
-        0 => "just now".to_owned(),
-        1..60 => format!("{minutes} min ago"),
-        60..1440 => format!("{} h ago", minutes / 60),
-        1440..2880 => "yesterday".to_owned(),
-        _ => format!("{} days ago", minutes / 1440),
+        0 => tr("review-ago-just-now").to_owned(),
+        1..60 => tr_with("review-ago-minutes", &[("count", minutes.into())]),
+        60..1440 => tr_with("review-ago-hours", &[("count", (minutes / 60).into())]),
+        1440..2880 => tr("review-ago-yesterday").to_owned(),
+        _ => tr_with("review-ago-days", &[("count", (minutes / 1440).into())]),
     }
 }
 
 /// File's submenu of pull request actions.
-pub(crate) const MENU_PULL_REQUEST: &str = "Pull Request";
+pub(crate) const MENU_PULL_REQUEST: Msg = msg("review-menu-pull-request");
 
 /// File's submenu of Changes actions.
-pub(crate) const MENU_CHANGES: &str = "Changes";
+pub(crate) const MENU_CHANGES: Msg = msg("review-menu-changes");
 
 /// What each command is called. A test holds that every command has its
 /// words here.
-const LABELS: [(ReviewCommand, &str); 41] = [
-    (ReviewCommand::SearchFiles, "Go to File…"),
-    (ReviewCommand::KeepPreviewTabOpen, "Keep Preview Tab Open"),
-    (ReviewCommand::PushBranch, "Push Branch"),
-    (ReviewCommand::CommitAndPush, "Commit and Push"),
+const LABELS: [(ReviewCommand, Msg); 41] = [
+    (ReviewCommand::SearchFiles, msg("review-label-search-files")),
+    (
+        ReviewCommand::KeepPreviewTabOpen,
+        msg("review-label-keep-preview-tab-open"),
+    ),
+    (ReviewCommand::PushBranch, msg("review-label-push-branch")),
+    (
+        ReviewCommand::CommitAndPush,
+        msg("review-label-commit-and-push"),
+    ),
     (
         ReviewCommand::CreateOrUpdatePr,
-        "Create or Update Pull Request…",
+        msg("review-label-create-or-update-pr"),
     ),
-    (ReviewCommand::CreateDraftPr, "Create Draft Pull Request…"),
+    (
+        ReviewCommand::CreateDraftPr,
+        msg("review-label-create-draft-pr"),
+    ),
     (
         ReviewCommand::CreatePrManually,
-        "Create Pull Request on GitHub",
+        msg("review-label-create-pr-manually"),
     ),
-    (ReviewCommand::MarkPrReady, "Mark Ready for Review"),
-    (ReviewCommand::MergePr, "Merge…"),
-    (ReviewCommand::ResolveConflicts, "Resolve Conflicts"),
-    (ReviewCommand::FixErrors, "Fix Failing Checks"),
-    (ReviewCommand::ReviewChanges, "Review Changes"),
-    (ReviewCommand::RefreshChecks, "Refresh Checks"),
+    (
+        ReviewCommand::MarkPrReady,
+        msg("review-label-mark-pr-ready"),
+    ),
+    (ReviewCommand::MergePr, msg("review-label-merge-pr")),
+    (
+        ReviewCommand::ResolveConflicts,
+        msg("review-label-resolve-conflicts"),
+    ),
+    (ReviewCommand::FixErrors, msg("review-label-fix-errors")),
+    (
+        ReviewCommand::ReviewChanges,
+        msg("review-label-review-changes"),
+    ),
+    (
+        ReviewCommand::RefreshChecks,
+        msg("review-label-refresh-checks"),
+    ),
     (
         ReviewCommand::DiscardAllUncommitted,
-        "Discard All Uncommitted Changes…",
+        msg("review-label-discard-all-uncommitted"),
     ),
     (
         ReviewCommand::AddAllCommentsToChat,
-        "Add All Comments to Chat",
+        msg("review-label-add-all-comments-to-chat"),
     ),
-    (ReviewCommand::ShowAgents, "Agents"),
-    (ReviewCommand::ShowAllFiles, "All Files"),
-    (ReviewCommand::ShowChanges, "Changes"),
-    (ReviewCommand::ShowChecks, "Checks"),
-    (ReviewCommand::ShowUncommitted, "Uncommitted Changes"),
-    (ReviewCommand::ToggleSplit, "Split Diff"),
-    (ReviewCommand::ToggleWrap, "Wrap Lines"),
-    (ReviewCommand::ToggleHiddenChars, "Show Hidden Characters"),
-    (ReviewCommand::ToggleFileMode, "Show Whole File"),
-    (ReviewCommand::ToggleMarkdownSource, "Show Markdown Source"),
-    (ReviewCommand::ToggleViewed, "Mark Viewed"),
-    (ReviewCommand::NextChange, "Next Change"),
-    (ReviewCommand::PreviousChange, "Previous Change"),
-    (ReviewCommand::AddComment, "Add Comment"),
-    (ReviewCommand::SubmitComment, "Post Comment"),
-    (ReviewCommand::OpenDiff, "Open Diff"),
-    (ReviewCommand::OpenFile, "Open File"),
-    (ReviewCommand::AttachToChat, "Attach to Chat"),
-    (ReviewCommand::AttachDiffToChat, "Attach Diff to Chat"),
-    (ReviewCommand::DiscardFile, "Discard Changes…"),
-    (ReviewCommand::CopyPath, "Copy Path"),
-    (ReviewCommand::AddCommentToChat, "Add to Chat"),
-    (ReviewCommand::ResolveComment, "Resolve"),
-    (ReviewCommand::ReplyToComment, "Reply"),
-    (ReviewCommand::DeleteComment, "Delete Comment"),
-    (ReviewCommand::OpenOnGithub, "Open on GitHub"),
+    (ReviewCommand::ShowAgents, msg("review-label-show-agents")),
+    (
+        ReviewCommand::ShowAllFiles,
+        msg("review-label-show-all-files"),
+    ),
+    (ReviewCommand::ShowChanges, msg("review-label-show-changes")),
+    (ReviewCommand::ShowChecks, msg("review-label-show-checks")),
+    (
+        ReviewCommand::ShowUncommitted,
+        msg("review-label-show-uncommitted"),
+    ),
+    (ReviewCommand::ToggleSplit, msg("review-label-toggle-split")),
+    (ReviewCommand::ToggleWrap, msg("review-label-toggle-wrap")),
+    (
+        ReviewCommand::ToggleHiddenChars,
+        msg("review-label-toggle-hidden-chars"),
+    ),
+    (
+        ReviewCommand::ToggleFileMode,
+        msg("review-label-toggle-file-mode"),
+    ),
+    (
+        ReviewCommand::ToggleMarkdownSource,
+        msg("review-label-toggle-markdown-source"),
+    ),
+    (
+        ReviewCommand::ToggleViewed,
+        msg("review-label-toggle-viewed"),
+    ),
+    (ReviewCommand::NextChange, msg("review-label-next-change")),
+    (
+        ReviewCommand::PreviousChange,
+        msg("review-label-previous-change"),
+    ),
+    (ReviewCommand::AddComment, msg("review-label-add-comment")),
+    (
+        ReviewCommand::SubmitComment,
+        msg("review-label-submit-comment"),
+    ),
+    (ReviewCommand::OpenDiff, msg("review-label-open-diff")),
+    (ReviewCommand::OpenFile, msg("review-label-open-file")),
+    (
+        ReviewCommand::AttachToChat,
+        msg("review-label-attach-to-chat"),
+    ),
+    (
+        ReviewCommand::AttachDiffToChat,
+        msg("review-label-attach-diff-to-chat"),
+    ),
+    (ReviewCommand::DiscardFile, msg("review-label-discard-file")),
+    (ReviewCommand::CopyPath, msg("review-label-copy-path")),
+    (
+        ReviewCommand::AddCommentToChat,
+        msg("review-label-add-comment-to-chat"),
+    ),
+    (
+        ReviewCommand::ResolveComment,
+        msg("review-label-resolve-comment"),
+    ),
+    (
+        ReviewCommand::ReplyToComment,
+        msg("review-label-reply-to-comment"),
+    ),
+    (
+        ReviewCommand::DeleteComment,
+        msg("review-label-delete-comment"),
+    ),
+    (
+        ReviewCommand::OpenOnGithub,
+        msg("review-label-open-on-github"),
+    ),
 ];
 
 /// What `command` is called in every menu.
@@ -131,35 +205,48 @@ pub(crate) fn label(command: ReviewCommand) -> &'static str {
     LABELS
         .iter()
         .find(|(listed, _)| *listed == command)
-        .map_or("", |(_, label)| label)
+        .map_or("", |(_, label)| label.get())
 }
 
 /// Mark Viewed's item on a file already viewed.
-pub(crate) const MARK_NOT_VIEWED: &str = "Mark Not Viewed";
+pub(crate) const MARK_NOT_VIEWED: Msg = msg("review-mark-not-viewed");
 
 /// Keep Preview Tab Open's item in a row's menu, which opens that row.
-pub(crate) const KEEP_OPEN: &str = "Keep Open";
+pub(crate) const KEEP_OPEN: Msg = msg("review-keep-open");
 
 /// What a review failure says, in a toast.
 pub(crate) fn failure(failure: &ReviewFailure) -> String {
     match failure {
-        ReviewFailure::InvalidPath { problem } => {
-            format!("That path won't do: {}.", path(*problem))
+        ReviewFailure::InvalidPath { problem } => tr_with(
+            "review-failure-invalid-path",
+            &[("why", path(*problem).into())],
+        ),
+        ReviewFailure::NotAFile { path } => tr_with(
+            "review-failure-not-a-file",
+            &[("path", path.as_str().into())],
+        ),
+        ReviewFailure::NotADirectory { path } => tr_with(
+            "review-failure-not-a-directory",
+            &[("path", path.as_str().into())],
+        ),
+        ReviewFailure::FileUnreadable { path } => tr_with(
+            "review-failure-file-unreadable",
+            &[("path", path.as_str().into())],
+        ),
+        ReviewFailure::TextGone { .. } => tr("review-failure-text-gone").to_owned(),
+        ReviewFailure::UnknownCommit { .. } => tr("review-failure-unknown-commit").to_owned(),
+        ReviewFailure::UnknownComment { .. } => tr("review-failure-unknown-comment").to_owned(),
+        ReviewFailure::UnknownTodo { .. } => tr("review-failure-unknown-todo").to_owned(),
+        ReviewFailure::EmptyBody => tr("review-failure-empty-body").to_owned(),
+        ReviewFailure::BodyTooLong { max } => {
+            tr_with("review-failure-body-too-long", &[("max", (*max).into())])
         }
-        ReviewFailure::NotAFile { path } => format!("{path} isn't a file."),
-        ReviewFailure::NotADirectory { path } => format!("{path} isn't a folder."),
-        ReviewFailure::FileUnreadable { path } => format!("Ensemblr couldn't read {path}."),
-        ReviewFailure::TextGone { .. } => "That file changed. Open it again.".to_owned(),
-        ReviewFailure::UnknownCommit { .. } => "That commit isn't on this branch.".to_owned(),
-        ReviewFailure::UnknownComment { .. } => "That comment is gone.".to_owned(),
-        ReviewFailure::UnknownTodo { .. } => "That todo is gone.".to_owned(),
-        ReviewFailure::EmptyBody => "Write something first.".to_owned(),
-        ReviewFailure::BodyTooLong { max } => format!("Keep it under {max} characters."),
-        ReviewFailure::TooManyComments { max } => format!("Add at most {max} comments at once."),
-        ReviewFailure::LineOutOfRange { .. } => "That line isn't in the file any more.".to_owned(),
-        ReviewFailure::DiscardStale => {
-            "The files changed since you looked. Check what will be discarded again.".to_owned()
-        }
+        ReviewFailure::TooManyComments { max } => tr_with(
+            "review-failure-too-many-comments",
+            &[("max", (*max).into())],
+        ),
+        ReviewFailure::LineOutOfRange { .. } => tr("review-failure-line-out-of-range").to_owned(),
+        ReviewFailure::DiscardStale => tr("review-failure-discard-stale").to_owned(),
         ReviewFailure::NotGithub
         | ReviewFailure::GhNotAuthenticated
         | ReviewFailure::GhRateLimited { .. }
@@ -180,41 +267,31 @@ pub(crate) fn failure(failure: &ReviewFailure) -> String {
 
 /// The command that signs GitHub's CLI in, shown in the command chip
 /// wherever gh isn't signed in.
-pub(crate) const GH_SIGN_IN: &str = "gh auth login";
+pub(crate) const GH_SIGN_IN: Msg = msg("review-gh-sign-in");
 
 /// [`failure`]'s words for GitHub's, git's and the pull request's codes,
 /// split off so neither match grows past rust-doctor's complexity limit.
 fn remote(failure: &ReviewFailure) -> String {
     match failure {
-        ReviewFailure::NotGithub => "This repository isn't on GitHub.".to_owned(),
-        ReviewFailure::GhNotAuthenticated => {
-            "GitHub's CLI isn't signed in. Run this in a terminal, then try again.".to_owned()
+        ReviewFailure::NotGithub => tr("review-failure-not-github").to_owned(),
+        ReviewFailure::GhNotAuthenticated => tr("review-failure-gh-not-authenticated").to_owned(),
+        ReviewFailure::GhRateLimited { .. } => tr("review-failure-gh-rate-limited").to_owned(),
+        ReviewFailure::NoPullRequest => tr("review-failure-no-pull-request").to_owned(),
+        ReviewFailure::PullRequestIsDraft => tr("review-failure-pull-request-is-draft").to_owned(),
+        ReviewFailure::PullRequestNotOpen { .. } => {
+            tr("review-failure-pull-request-not-open").to_owned()
         }
-        ReviewFailure::GhRateLimited { .. } => {
-            "GitHub is limiting requests. Ensemblr will try again shortly.".to_owned()
-        }
-        ReviewFailure::NoPullRequest => "This branch has no pull request yet.".to_owned(),
-        ReviewFailure::PullRequestIsDraft => {
-            "The pull request is a draft. Mark it ready first.".to_owned()
-        }
-        ReviewFailure::PullRequestNotOpen { .. } => "The pull request isn't open.".to_owned(),
-        ReviewFailure::HeadMoved { .. } => {
-            "New commits arrived since the summary, so nothing was merged. Look again.".to_owned()
-        }
+        ReviewFailure::HeadMoved { .. } => tr("review-failure-head-moved").to_owned(),
         ReviewFailure::ChecksBlockMerge { .. } => {
-            "Checks are failing or still running. Merge anyway only if you mean to.".to_owned()
+            tr("review-failure-checks-block-merge").to_owned()
         }
-        ReviewFailure::MergeConflicts => {
-            "The pull request conflicts with its base. Resolve the conflicts first.".to_owned()
-        }
+        ReviewFailure::MergeConflicts => tr("review-failure-merge-conflicts").to_owned(),
         ReviewFailure::MergeRefused { reason } => merge_refused(*reason).to_owned(),
-        ReviewFailure::NoUpstream => {
-            "The branch has no upstream. Turn on setting it when pushing, or set one.".to_owned()
-        }
+        ReviewFailure::NoUpstream => tr("review-failure-no-upstream").to_owned(),
         ReviewFailure::PushRejected { reason } => push_rejected(*reason).to_owned(),
-        ReviewFailure::NothingToPush => "There's nothing new to push.".to_owned(),
-        ReviewFailure::Git { .. } => "Git failed. Ensemblr's log says why.".to_owned(),
-        ReviewFailure::Gh { .. } => "GitHub's CLI failed. Ensemblr's log says why.".to_owned(),
+        ReviewFailure::NothingToPush => tr("review-failure-nothing-to-push").to_owned(),
+        ReviewFailure::Git { .. } => tr("review-failure-git").to_owned(),
+        ReviewFailure::Gh { .. } => tr("review-failure-gh").to_owned(),
         ReviewFailure::InvalidPath { .. }
         | ReviewFailure::NotAFile { .. }
         | ReviewFailure::NotADirectory { .. }
@@ -232,37 +309,35 @@ fn remote(failure: &ReviewFailure) -> String {
 }
 
 /// Why a path was refused.
-const fn path(problem: PathProblem) -> &'static str {
+fn path(problem: PathProblem) -> &'static str {
     match problem {
-        PathProblem::Empty => "it's empty",
-        PathProblem::Absolute => "it starts at the root",
-        PathProblem::Relative => "it has . or .. in it",
-        PathProblem::GitDir => "it reaches into .git",
-        PathProblem::Dash => "a part of it starts with -",
-        PathProblem::Character => "it has a backslash or a NUL in it",
-        PathProblem::TooLong => "it's too long",
+        PathProblem::Empty => tr("review-path-empty"),
+        PathProblem::Absolute => tr("review-path-absolute"),
+        PathProblem::Relative => tr("review-path-relative"),
+        PathProblem::GitDir => tr("review-path-git-dir"),
+        PathProblem::Dash => tr("review-path-dash"),
+        PathProblem::Character => tr("review-path-character"),
+        PathProblem::TooLong => tr("review-path-too-long"),
     }
 }
 
 /// Why GitHub refused a merge.
-const fn merge_refused(reason: MergeRefusal) -> &'static str {
+fn merge_refused(reason: MergeRefusal) -> &'static str {
     match reason {
-        MergeRefusal::Policy => "GitHub's branch rules refused the merge.",
-        MergeRefusal::Permissions => "Your GitHub account can't merge this pull request.",
-        MergeRefusal::Queue => "The merge queue refused the pull request.",
-        MergeRefusal::Other => "GitHub refused the merge. Ensemblr's log says why.",
+        MergeRefusal::Policy => tr("review-merge-refused-policy"),
+        MergeRefusal::Permissions => tr("review-merge-refused-permissions"),
+        MergeRefusal::Queue => tr("review-merge-refused-queue"),
+        MergeRefusal::Other => tr("review-merge-refused-other"),
     }
 }
 
 /// Why the remote refused a push.
-const fn push_rejected(reason: PushRejection) -> &'static str {
+fn push_rejected(reason: PushRejection) -> &'static str {
     match reason {
-        PushRejection::NonFastForward => {
-            "The remote has commits this branch hasn't. Pull or rebase first."
-        }
-        PushRejection::Hook => "A hook on the remote refused the push.",
-        PushRejection::Auth => "The remote didn't accept your credentials.",
-        PushRejection::Protected => "The branch is protected on the remote.",
-        PushRejection::Other => "The remote refused the push. Ensemblr's log says why.",
+        PushRejection::NonFastForward => tr("review-push-rejected-non-fast-forward"),
+        PushRejection::Hook => tr("review-push-rejected-hook"),
+        PushRejection::Auth => tr("review-push-rejected-auth"),
+        PushRejection::Protected => tr("review-push-rejected-protected"),
+        PushRejection::Other => tr("review-push-rejected-other"),
     }
 }

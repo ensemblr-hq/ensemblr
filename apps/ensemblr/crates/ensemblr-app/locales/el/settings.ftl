@@ -1,0 +1,112 @@
+## Phase 15's command labels, Settings pane names, theme names, and what a
+## settings refusal or notice says.
+
+# Menu and palette label: opens the Settings window.
+settings-command-open-settings = Ρυθμίσεις…
+# Menu and palette label: closes the Settings window.
+settings-command-close-settings = Κλείσιμο ρυθμίσεων
+# Menu and palette label: opens Repository Settings.
+settings-command-open-repo-settings = Ρυθμίσεις αποθετηρίου…
+# Menu and palette label: opens the command palette.
+settings-command-show-palette = Παλέτα εντολών…
+# Menu and palette label: runs the setup wizard.
+settings-command-run-setup-wizard = Οδηγός εγκατάστασης…
+# Menu and palette label: checks the setup again.
+settings-command-recheck-setup = Νέος έλεγχος εγκατάστασης
+# Menu and palette label: copies the diagnostics bundle to the clipboard.
+settings-command-copy-diagnostics = Αντιγραφή πακέτου διαγνωστικών
+# Menu and palette label: opens the file config.json; keep config.json as it is.
+settings-command-open-config-file = Άνοιγμα του config.json
+# Menu and palette label: opens the Workspace in the user's primary editor.
+settings-command-open-in-primary = Άνοιγμα στον επεξεργαστή
+# Menu and palette label: opens the Open in menu.
+settings-command-open-in-menu = Άνοιγμα σε…
+# Palette label for opening in a specific app.
+settings-command-open-in-target = Άνοιγμα σε
+# Menu and palette label: copies the Workspace's path.
+settings-command-copy-path = Αντιγραφή διαδρομής
+# Menu and palette label: opens a GitHub Project.
+settings-command-open-github-project = Άνοιγμα έργου GitHub…
+# Menu and palette label: starts a Quick Start Project.
+settings-command-quick-start = Γρήγορη εκκίνηση…
+
+# View's submenu of Settings panes.
+settings-submenu-settings = Ρυθμίσεις
+# View's submenu of themes.
+settings-submenu-appearance = Εμφάνιση
+
+# A Settings pane's name, in the nav and after "Settings:" in the palette.
+settings-pane-about = Πληροφορίες
+settings-pane-general = Γενικά
+settings-pane-models = Μοντέλα
+# Same as English.
+settings-pane-harnesses = Harness
+# The panes of environment variables. Not "Environments", so they don't read as the Environments pane of Machines.
+settings-pane-variables = Μεταβλητές
+# Same as English.
+settings-pane-git = Git
+settings-pane-appearance = Εμφάνιση
+settings-pane-integrations = Ενσωματώσεις
+# The pane of Machines (Environments).
+settings-pane-environments = Περιβάλλοντα
+settings-pane-diagnostics = Διαγνωστικά
+settings-pane-shortcuts = Συντομεύσεις
+settings-pane-experimental = Πειραματικά
+settings-pane-secrets = Μυστικά
+settings-pane-scripts = Σενάρια
+settings-pane-settings-file = Αρχείο ρυθμίσεων
+settings-pane-actions = Ενέργειες
+settings-pane-security = Ασφάλεια
+
+# A theme's name. "Match System" follows the operating system's light or dark setting.
+settings-theme-system = Σύμφωνα με το σύστημα
+settings-theme-light = Φωτεινό
+settings-theme-dark = Σκοτεινό
+
+# A refusal, shown in a toast or under the row it is about.
+settings-failure-locked = Αυτή η ρύθμιση διαχειρίζεται για εσάς, οπότε δεν μπορεί να αλλάξει εδώ.
+settings-failure-invalid = Αυτή η τιμή δεν ισχύει για τη ρύθμιση, γι' αυτό κράτησε την παλιά.
+settings-failure-not-writable = Οι πράκτορες δεν μπορούν να αλλάξουν αυτή τη ρύθμιση. Εσείς μπορείτε, από τις Ρυθμίσεις.
+settings-failure-config-changed = Το config.json άλλαζε συνεχώς ενώ το Ensemblr το αποθήκευε, οπότε δεν αποθηκεύτηκε τίποτα. Δοκιμάστε ξανά.
+# $variable is the name of an environment variable.
+settings-failure-root-from-environment = Το { $variable } ορίζει τον ριζικό φάκελο, οπότε δεν μπορεί να αλλάξει εδώ.
+settings-failure-unknown-open-target = Αυτή η εφαρμογή δεν υπάρχει πια. Ανανεώστε τη λίστα και διαλέξτε άλλη.
+settings-failure-launch-failed = Η εφαρμογή δεν ξεκίνησε.
+# $status is the exit status number.
+settings-failure-launch-exited = Η εφαρμογή δεν ξεκίνησε: τερμάτισε με κατάσταση { $status }.
+settings-failure-preview-stale = Οι ρυθμίσεις άλλαξαν μετά την προεπισκόπηση. Κάντε ξανά προεπισκόπηση του merge.
+# $count is the number of conflicts.
+settings-failure-merge-conflicted = { $count ->
+    [one] Το merge έχει { $count } σύγκρουση, οπότε κανένα αρχείο δεν άλλαξε. Επιλύστε την με το χέρι.
+   *[other] Το merge έχει { $count } συγκρούσεις, οπότε κανένα αρχείο δεν άλλαξε. Επιλύστε τις με το χέρι.
+}
+settings-failure-root-settings-staged = Το settings.toml του έργου έχει staged αλλαγές ή συγκρούσεις, γι' αυτό δεν επαναφέρθηκε.
+settings-failure-publish-failed = Το GitHub δεν δημιούργησε το αποθετήριο, οπότε δεν δημιουργήθηκε τίποτα.
+
+# Why a file wasn't written. $path is the file's path.
+settings-write-permission-denied = Το Ensemblr δεν επιτρέπεται να γράψει το { $path }.
+settings-write-no-space = Ο δίσκος είναι γεμάτος, οπότε το { $path } δεν γράφτηκε.
+settings-write-read-only = Το { $path } βρίσκεται σε δίσκο μόνο για ανάγνωση.
+settings-write-other = Το Ensemblr δεν μπόρεσε να γράψει το { $path }. Το αρχείο καταγραφής λέει γιατί.
+
+# Why a folder can't be the root.
+settings-root-relative = Επιλέξτε τον φάκελο με την πλήρη διαδρομή του.
+settings-root-not-a-directory = Αυτό είναι αρχείο, όχι φάκελος.
+settings-root-not-writable = Το Ensemblr δεν μπορεί να γράψει σε αυτόν τον φάκελο.
+# $entries is the number of other items in the folder.
+settings-root-unmanaged-content = { $entries ->
+    [one] Αυτός ο φάκελος περιέχει ήδη { $entries } άλλο στοιχείο. Επιλέξτε κενό φάκελο ή έναν που χρησιμοποίησε ήδη το Ensemblr.
+   *[other] Αυτός ο φάκελος περιέχει ήδη { $entries } άλλα στοιχεία. Επιλέξτε κενό φάκελο ή έναν που χρησιμοποίησε ήδη το Ensemblr.
+}
+settings-root-forbidden = Αυτός ο φάκελος ανήκει στο Ensemblr 0.2 ή στο Concierge. Επιλέξτε άλλον.
+
+# A notice: why a new Project wasn't published to GitHub.
+settings-notice-publish-gh-missing = Το έργο μένει προς το παρόν σε αυτόν τον υπολογιστή: το gh δεν είναι εγκατεστημένο.
+settings-notice-publish-gh-signed-out = Το έργο μένει προς το παρόν σε αυτόν τον υπολογιστή: το gh δεν είναι συνδεδεμένο.
+settings-notice-publish-owner-refused = Το έργο μένει προς το παρόν σε αυτόν τον υπολογιστή: αυτός ο κάτοχος δεν δέχεται νέα αποθετήρια.
+settings-notice-publish-failed = Το έργο μένει προς το παρόν σε αυτόν τον υπολογιστή: το GitHub αρνήθηκε να το δημιουργήσει.
+# A notice after the root moved. $count is the number of repositories in the new root's repos folder that aren't Projects yet.
+settings-notice-unregistered-clones = { $count ->
+    [one] Ένα αποθετήριο στον φάκελο repos της νέας ρίζας δεν είναι ακόμη έργο. Χρησιμοποιήστε το «Άνοιγμα έργου…» για να το προσθέσετε.
+   *[other] { $count } αποθετήρια στον φάκελο repos της νέας ρίζας δεν είναι ακόμη έργα. Χρησιμοποιήστε το «Άνοιγμα έργου…» για να τα προσθέσετε.
+}

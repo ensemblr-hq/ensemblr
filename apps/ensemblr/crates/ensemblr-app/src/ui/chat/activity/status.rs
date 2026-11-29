@@ -164,12 +164,12 @@ fn rows(status: &LiveStatus, now: i64, cx: &App) -> AnyElement {
             next_at, detail, ..
         } => {
             if let Some(at) = next_at {
-                column = column.child(fact(words::NEXT_ATTEMPT, words::clock(at - now), cx));
+                column = column.child(fact(words::NEXT_ATTEMPT.get(), words::clock(at - now), cx));
             }
             if let Some(detail) = detail {
                 let lines: Vec<String> = detail.text.lines().map(str::to_owned).collect();
                 column = column
-                    .child(fact(words::LAST_ERROR, String::new(), cx))
+                    .child(fact(words::LAST_ERROR.get(), String::new(), cx))
                     .child(ensemblr_ui::commands::output_box(
                         "activity-status-detail",
                         lines,
@@ -185,22 +185,28 @@ fn rows(status: &LiveStatus, now: i64, cx: &App) -> AnyElement {
             }
         }
         LiveStatus::Unresponsive { since } => {
-            column = column.child(fact(words::SILENT_FOR, words::minutes(now - since), cx));
+            column = column.child(fact(
+                words::SILENT_FOR.get(),
+                words::minutes(now - since),
+                cx,
+            ));
         }
         LiveStatus::Compacting => {}
     }
     column.into_any_element()
 }
 
-/// A label and its value on one line.
+/// A label and its value on one line; a label longer than its column
+/// moves its value over rather than wrap.
 fn fact(label: &'static str, value: String, cx: &App) -> AnyElement {
     h_flex()
         .gap_3()
         .text_small()
         .child(
             div()
-                .w(px(96.))
+                .min_w(px(96.))
                 .flex_none()
+                .whitespace_nowrap()
                 .text_color(cx.theme().muted_foreground)
                 .child(label),
         )
@@ -243,7 +249,7 @@ fn actions(
                             SessionTimeline::restart_harness(&restarter, window, cx);
                         }),
                 )
-                .child(line(words::RESTART_LINE.to_owned())),
+                .child(line(words::RESTART_LINE.get().to_owned())),
         )
         .child(
             v_flex()

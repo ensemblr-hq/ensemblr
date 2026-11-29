@@ -9,10 +9,11 @@ use ensemblr_client::integrations::{
     AccountFailure, IntegrationsInfo, KeyringState, LinearFilter, LinearIssueDetail,
     LinearMetadata, LinearScope,
 };
-use ensemblr_core::integrations::{LinearAccountId, LinearTeamId, Person, SignInId, TrackerIssue};
+use ensemblr_core::integrations::{
+    IssueState, LinearAccountId, LinearTeamId, Person, SignInId, TrackerIssue,
+};
 use serde::{Deserialize, Serialize};
 
-use crate::model::issue_mark::state_label;
 use crate::strings::integrations::linear as words;
 
 /// A selected Workspace's linked issue.
@@ -42,14 +43,70 @@ pub(crate) enum AssigneeFilter {
     Unassigned,
 }
 
+/// A state the filter picks: Linear's own name for it, or, for a row that
+/// carries no name (a GitHub issue, one cached before names were kept), its
+/// workflow type, which is drawn in the language on screen.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub(crate) enum StateKey {
+    /// Linear's name for the state, as its workflow has it.
+    Named(String),
+    /// The workflow type.
+    Kind {
+        /// Where the issue stands.
+        kind: IssueState,
+    },
+}
+
+impl StateKey {
+    /// The key of `issue`'s state.
+    pub(crate) fn of(issue: &TrackerIssue) -> Self {
+        if issue.state_name.is_empty() {
+            Self::Kind { kind: issue.state }
+        } else {
+            Self::Named(issue.state_name.clone())
+        }
+    }
+
+    /// Whether `issue` is in the state this key names.
+    pub(crate) fn matches(&self, issue: &TrackerIssue) -> bool {
+        *self == Self::of(issue)
+    }
+
+    /// The key a saved label stands for once the rows are known: a label no
+    /// row's own state carries but an unnamed row's English type name does
+    /// was saved for that type.
+    fn migrated(self, issues: &[TrackerIssue]) -> Self {
+        let Self::Named(name) = &self else {
+            return self;
+        };
+        let named = issues.iter().any(|issue| issue.state_name == *name);
+        let legacy = issues.iter().find(|issue| {
+            issue.state_name.is_empty() && words::state_in_english(issue.state) == Some(name)
+        });
+        match legacy {
+            Some(issue) if !named => Self::Kind { kind: issue.state },
+            _ => self,
+        }
+    }
+
+    /// What the state is called on screen now.
+    pub(crate) fn label(&self) -> &str {
+        match self {
+            Self::Named(name) => name,
+            Self::Kind { kind } => words::state(*kind),
+        }
+    }
+}
+
 /// The Linear view state kept in the app's layout file.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub(crate) struct LinearSaved {
     pub(crate) filter: LinearFilter,
     pub(crate) assignee: AssigneeFilter,
-    /// The state filter: one state's name, or every state.
-    pub(crate) state: Option<String>,
+    /// The state filter: one state, or every state.
+    pub(crate) state: Option<StateKey>,
 }
 
 /// A team this surface can filter by, and the organization it is in.
@@ -91,11 +148,11 @@ impl AssigneeFilter {
     pub(crate) const ALL: [Self; 3] = [Self::All, Self::Me, Self::Unassigned];
 
     /// Its toolbar label.
-    pub(crate) const fn label(self) -> &'static str {
+    pub(crate) fn label(self) -> &'static str {
         match self {
-            Self::All => words::ANY_ASSIGNEE,
-            Self::Me => words::ASSIGNED_TO_ME,
-            Self::Unassigned => words::UNASSIGNED,
+            Self::All => words::ANY_ASSIGNEE.get(),
+            Self::Me => words::ASSIGNED_TO_ME.get(),
+            Self::Unassigned => words::UNASSIGNED.get(),
         }
     }
 }
@@ -131,7 +188,7 @@ pub(crate) struct LinearModel {
     /// This surface's own Assignee choice.
     pub(crate) assignee: AssigneeFilter,
     /// This surface's own state filter: one state's name, or every state.
-    pub(crate) state: Option<String>,
+    pub(crate) state: Option<StateKey>,
     /// The issue asked for, highlighted in the list.
     pub(crate) open: Option<OpenIssue>,
     /// One more each time the list scrolls to the open issue: a jump from
@@ -252,6 +309,7 @@ impl LinearModel {
             let (account, id, key) = team;
             self.known_teams.insert(id, KnownTeam { account, key });
         }
+        self.state = self.state.take().map(|state| state.migrated(&issues));
         self.issues = issues;
         self.narrowed = narrowed;
         self.loading = false;
@@ -314,39 +372,44 @@ impl LinearModel {
     /// The state filter's choices: every state, then each state the rows
     /// are in by its name, in workflow order, and the chosen one though
     /// no row is in it now.
-    pub(crate) fn state_options(&self) -> Vec<(Option<String>, String)> {
-        let mut ranked = self
+    pub(crate) fn state_options(&self) -> Vec<(Option<StateKey>, String)> {
+        let mut ranked: Vec<(StateKey, u8)> = Vec::new();
+        for (key, rank) in self
             .issues
             .iter()
-            .map(|issue| (state_label(issue).to_owned(), state_rank(issue.state)))
+            .map(|issue| (StateKey::of(issue), state_rank(issue.state)))
             .chain(self.state.clone().map(|chosen| (chosen, u8::MAX)))
-            .fold(BTreeMap::new(), |mut names, (name, rank)| {
-                let held: &mut u8 = names.entry(name).or_insert(rank);
-                *held = (*held).min(rank);
-                names
-            })
-            .into_iter()
-            .collect::<Vec<_>>();
-        ranked.sort_by(|(left, a), (right, b)| a.cmp(b).then_with(|| left.cmp(right)));
-        std::iter::once((None, words::ALL_STATES.to_owned()))
+        {
+            match ranked.iter_mut().find(|(held, _)| *held == key) {
+                Some(held) => held.1 = held.1.min(rank),
+                None => ranked.push((key, rank)),
+            }
+        }
+        ranked.sort_by(|(left, a), (right, b)| {
+            a.cmp(b).then_with(|| left.label().cmp(right.label()))
+        });
+        std::iter::once((None, words::ALL_STATES.to_string()))
             .chain(
                 ranked
                     .into_iter()
-                    .map(|(name, _)| (Some(name.clone()), name)),
+                    .map(|(key, _)| (key.label().to_owned(), key))
+                    .map(|(name, key)| (Some(key), name)),
             )
             .collect()
     }
 
     /// The state filter's compact label.
     pub(crate) fn state_label(&self) -> &str {
-        self.state.as_deref().unwrap_or(words::ALL_STATES)
+        self.state
+            .as_ref()
+            .map_or(words::ALL_STATES.get(), StateKey::label)
     }
 
     /// The organization filter's choices: every organization, then each
     /// connected account.
     pub(crate) fn account_options(&self) -> Vec<(Option<LinearAccountId>, String)> {
         let accounts = self.info.iter().flat_map(|info| info.linear.iter());
-        std::iter::once((None, words::ALL_ORGANIZATIONS.to_owned()))
+        std::iter::once((None, words::ALL_ORGANIZATIONS.to_string()))
             .chain(accounts.map(|account| (Some(account.id), account.organization_name.clone())))
             .collect()
     }
@@ -368,12 +431,12 @@ impl LinearModel {
     /// The organization filter's compact label.
     pub(crate) fn account_label(&self) -> &str {
         let Some(selected) = self.filter.account else {
-            return words::ALL_ORGANIZATIONS;
+            return words::ALL_ORGANIZATIONS.get();
         };
         self.info
             .as_ref()
             .and_then(|info| info.linear.iter().find(|account| account.id == selected))
-            .map_or(words::ORGANIZATION, |account| {
+            .map_or(words::ORGANIZATION.get(), |account| {
                 account.organization_name.as_str()
             })
     }
@@ -396,7 +459,7 @@ impl LinearModel {
             })
             .map(|(id, team)| (id.clone(), team.key.clone()))
             .collect::<BTreeMap<_, _>>();
-        std::iter::once((None, words::ALL_TEAMS.to_owned()))
+        std::iter::once((None, words::ALL_TEAMS.to_string()))
             .chain(teams.into_iter().map(|(id, key)| (Some(id), key)))
             .collect()
     }
@@ -410,15 +473,15 @@ impl LinearModel {
     /// The team filter's compact label.
     pub(crate) fn team_label(&self) -> &str {
         let Some(selected) = self.filter.team.as_ref() else {
-            return words::ALL_TEAMS;
+            return words::ALL_TEAMS.get();
         };
         self.known_teams
             .get(selected)
-            .map_or(words::TEAM, |team| team.key.as_str())
+            .map_or(words::TEAM.get(), |team| team.key.as_str())
     }
 
     /// The issue window's compact label.
-    pub(crate) const fn scope_label(&self) -> &'static str {
+    pub(crate) fn scope_label(&self) -> &'static str {
         words::scope(self.filter.scope)
     }
 
@@ -483,11 +546,7 @@ impl LinearModel {
     fn filtered_rows(&self) -> Vec<&TrackerIssue> {
         self.searched_rows()
             .into_iter()
-            .filter(|issue| {
-                self.state
-                    .as_deref()
-                    .is_none_or(|state| state_label(issue) == state)
-            })
+            .filter(|issue| self.state.as_ref().is_none_or(|state| state.matches(issue)))
             .filter(|issue| match self.assignee {
                 AssigneeFilter::All => true,
                 AssigneeFilter::Me => issue.assignee.as_ref().is_some_and(|person| {
@@ -537,7 +596,7 @@ fn order(left: &TrackerIssue, right: &TrackerIssue) -> Ordering {
         .then_with(|| right.updated_at.cmp(&left.updated_at))
 }
 
-const fn state_rank(state: ensemblr_core::integrations::IssueState) -> u8 {
+const fn state_rank(state: IssueState) -> u8 {
     use ensemblr_core::integrations::IssueState;
     match state {
         IssueState::Started => 0,
@@ -561,415 +620,4 @@ pub(crate) struct Saving {
 }
 
 #[cfg(test)]
-mod tests {
-    use ensemblr_core::integrations::{
-        IssueState, LinearIssueId, LinearOrganizationId, LinearTeamId, TeamRef, TrackerIssue,
-        TrackerKey,
-    };
-
-    use super::LinearModel;
-
-    fn issue(identifier: &str, updated_at: &str) -> TrackerIssue {
-        TrackerIssue {
-            key: TrackerKey::Linear {
-                organization: LinearOrganizationId::new("org"),
-                issue: LinearIssueId::new(identifier),
-            },
-            identifier: identifier.to_owned(),
-            title: format!("Title {identifier}"),
-            url: format!("https://linear.app/acme/issue/{identifier}"),
-            team: None,
-            project_name: Some("Desktop".to_owned()),
-            priority: 2,
-            state: IssueState::Started,
-            state_name: String::new(),
-            assignee: None,
-            organization_name: Some("Acme".to_owned()),
-            account: Some("00000000-0000-0000-0000-000000000001".parse().unwrap()),
-            takers: Vec::new(),
-            updated_at: updated_at.to_owned(),
-        }
-    }
-
-    #[test]
-    fn rows_are_newest_first_and_reset_restores_the_window() {
-        let mut model = LinearModel::default();
-        model.filter.account = Some("00000000-0000-0000-0000-000000000002".parse().unwrap());
-        model.set_list(
-            vec![
-                issue("ENG-1", "2026-01-01T00:00:00Z"),
-                issue("ENG-2", "2026-02-01T00:00:00Z"),
-            ],
-            Vec::new(),
-        );
-        assert_eq!(model.issues[0].identifier, "ENG-2");
-        model.reset_filter();
-        assert!(model.filter.account.is_none());
-        assert!(model.filter.team.is_none());
-    }
-
-    #[test]
-    fn the_surface_keeps_its_assignee_filter() {
-        use super::AssigneeFilter;
-
-        let mut model = LinearModel::default();
-        let mut unassigned = issue("ENG-3", "2026-03-01T00:00:00Z");
-        unassigned.assignee = None;
-        let mut assigned = issue("ENG-4", "2026-04-01T00:00:00Z");
-        assigned.assignee = Some(ensemblr_core::integrations::Person {
-            id: "p".to_owned(),
-            name: "Someone".to_owned(),
-        });
-        model.set_list(vec![assigned, unassigned], Vec::new());
-        model.assignee = AssigneeFilter::Unassigned;
-        assert_eq!(model.shown()[0].identifier, "ENG-3");
-    }
-
-    #[test]
-    fn team_and_scope_filters_cycle_back_to_the_bounded_window() {
-        let mut model = LinearModel::default();
-        let mut first = issue("ENG-1", "2026-03-01T00:00:00Z");
-        first.team = Some(TeamRef {
-            id: LinearTeamId::new("team-eng"),
-            key: "ENG".to_owned(),
-        });
-        let mut second = issue("OPS-1", "2026-04-01T00:00:00Z");
-        second.team = Some(TeamRef {
-            id: LinearTeamId::new("team-ops"),
-            key: "OPS".to_owned(),
-        });
-        model.set_list(vec![first, second], Vec::new());
-
-        let teams = model.team_options();
-        assert!(!model.filtered());
-        let keys: Vec<_> = teams.iter().map(|(_, key)| key.as_str()).collect();
-        assert_eq!(keys, ["All teams", "ENG", "OPS"]);
-        model.set_team(teams[2].0.clone());
-        assert_eq!(model.team_label(), "OPS");
-        model.set_team(None);
-        assert_eq!(model.team_label(), "All teams");
-    }
-
-    fn team_issue(identifier: &str, key: &str) -> TrackerIssue {
-        let mut row = issue(identifier, "2026-03-01T00:00:00Z");
-        row.team = Some(TeamRef {
-            id: LinearTeamId::new(format!("team-{}", key.to_lowercase())),
-            key: key.to_owned(),
-        });
-        row
-    }
-
-    fn team_keys(model: &LinearModel) -> Vec<String> {
-        model
-            .team_options()
-            .into_iter()
-            .map(|(_, key)| key)
-            .collect()
-    }
-
-    #[test]
-    fn picking_a_team_leaves_every_other_team_in_the_menu() {
-        let mut model = LinearModel::default();
-        model.set_list(
-            vec![team_issue("ENG-1", "ENG"), team_issue("OPS-1", "OPS")],
-            Vec::new(),
-        );
-        let ops = model.team_options()[2].0.clone();
-        model.set_team(ops);
-        // The daemon answers a team's pick with that team's rows alone.
-        model.set_list(vec![team_issue("OPS-1", "OPS")], Vec::new());
-
-        assert_eq!(team_keys(&model), ["All teams", "ENG", "OPS"]);
-        assert_eq!(model.team_label(), "OPS");
-    }
-
-    #[test]
-    fn a_team_the_rows_never_showed_is_known_from_the_organizations_metadata() {
-        use ensemblr_client::integrations::{LinearMetadata, LinearTeam};
-
-        let account = "00000000-0000-0000-0000-000000000001".parse().unwrap();
-        let mut model = LinearModel::default();
-        model.set_list(vec![team_issue("OPS-1", "OPS")], Vec::new());
-        model.set_metadata(
-            account,
-            LinearMetadata {
-                account,
-                viewer: ensemblr_core::integrations::Person {
-                    id: "me".to_owned(),
-                    name: "Ada".to_owned(),
-                },
-                teams: ["ENG", "OPS", "QA"]
-                    .map(|key| LinearTeam {
-                        id: LinearTeamId::new(format!("team-{}", key.to_lowercase())),
-                        key: key.to_owned(),
-                        name: key.to_owned(),
-                        states: Vec::new(),
-                    })
-                    .to_vec(),
-                users: Vec::new(),
-                projects: Vec::new(),
-                labels: Vec::new(),
-            },
-        );
-        assert_eq!(team_keys(&model), ["All teams", "ENG", "OPS", "QA"]);
-    }
-
-    fn shown_ids(model: &LinearModel) -> Vec<String> {
-        model
-            .shown()
-            .iter()
-            .map(|issue| issue.identifier.clone())
-            .collect()
-    }
-
-    fn titled(identifier: &str, title: &str) -> TrackerIssue {
-        let mut row = issue(identifier, "2026-03-01T00:00:00Z");
-        title.clone_into(&mut row.title);
-        row
-    }
-
-    fn searchable() -> LinearModel {
-        let mut model = LinearModel::default();
-        model.set_list(
-            vec![
-                titled("TSC-123", "Fix the login redirect"),
-                titled("TSC-45", "Sync cache for Linear"),
-                titled("ENG-1230", "Login page copy"),
-            ],
-            Vec::new(),
-        );
-        model
-    }
-
-    #[test]
-    fn search_matches_titles_ignoring_case_and_word_order() {
-        let mut model = searchable();
-        model.set_search("  LOGIN ");
-        assert_eq!(shown_ids(&model), ["TSC-123", "ENG-1230"]);
-        model.set_search("redirect login");
-        assert_eq!(shown_ids(&model), ["TSC-123"]);
-        model.set_search("");
-        assert_eq!(shown_ids(&model).len(), 3);
-    }
-
-    #[test]
-    fn search_matches_an_identifier_or_its_number() {
-        let mut model = searchable();
-        model.set_search("tsc-123");
-        assert_eq!(shown_ids(&model), ["TSC-123"]);
-        model.set_search("45");
-        assert_eq!(shown_ids(&model), ["TSC-45"]);
-        model.set_search("#123");
-        assert_eq!(shown_ids(&model), ["TSC-123", "ENG-1230"]);
-        model.set_search("nothing like this");
-        assert_eq!(shown_ids(&model), Vec::<String>::new());
-    }
-
-    #[test]
-    fn search_hits_from_linear_join_the_list_only_for_the_query_they_answer() {
-        let mut model = searchable();
-        model.set_search("billing");
-        model.set_found(
-            "billing",
-            vec![
-                titled("OPS-9", "Invoice export"),
-                titled("TSC-45", "Sync cache for Linear"),
-            ],
-        );
-        // An issue outside the loaded window shows once; a loaded one isn't doubled.
-        assert_eq!(shown_ids(&model), ["TSC-45", "OPS-9"]);
-
-        model.set_search("billing run");
-        assert!(
-            shown_ids(&model).is_empty(),
-            "an older answer is not this query's"
-        );
-        model.set_search("");
-        assert_eq!(shown_ids(&model).len(), 3, "and clearing drops the hits");
-    }
-
-    #[test]
-    fn me_is_who_each_linear_account_is_signed_in_as() {
-        use ensemblr_client::integrations::{
-            IntegrationsInfo, KeyringState, LinearAccountInfo, LinearAccountState,
-        };
-        let account = |viewer_id: &str| LinearAccountInfo {
-            id: "00000000-0000-0000-0000-000000000001".parse().unwrap(),
-            organization: LinearOrganizationId::new("org"),
-            organization_name: "Acme".to_owned(),
-            url_key: "acme".to_owned(),
-            viewer_id: viewer_id.to_owned(),
-            viewer_name: "Ada".to_owned(),
-            state: LinearAccountState::Connected,
-        };
-        let mut model = LinearModel::default();
-        assert_eq!(model.me(), Vec::new());
-        model.info = Some(IntegrationsInfo {
-            keyring: KeyringState::Memory,
-            linear_client_id: true,
-            // An account from an older daemon has no id and matches no one.
-            linear: vec![account("user-ada"), account("")],
-            infisical: Vec::new(),
-        });
-        let me = model.me();
-        assert_eq!(me.len(), 1);
-        assert_eq!(me[0].id, "user-ada");
-    }
-
-    #[test]
-    fn assigned_to_me_matches_the_viewer_id_not_the_display_name() {
-        use ensemblr_client::integrations::{
-            IntegrationsInfo, KeyringState, LinearAccountInfo, LinearAccountState,
-        };
-        use ensemblr_core::integrations::Person;
-
-        use super::AssigneeFilter;
-        let mut model = LinearModel {
-            info: Some(IntegrationsInfo {
-                keyring: KeyringState::Memory,
-                linear_client_id: true,
-                linear: vec![LinearAccountInfo {
-                    id: "00000000-0000-0000-0000-000000000001".parse().unwrap(),
-                    organization: LinearOrganizationId::new("org"),
-                    organization_name: "Acme".to_owned(),
-                    url_key: "acme".to_owned(),
-                    viewer_id: "user-ada".to_owned(),
-                    viewer_name: "Ada".to_owned(),
-                    state: LinearAccountState::Connected,
-                }],
-                infisical: Vec::new(),
-            }),
-            ..LinearModel::default()
-        };
-        let assigned = |identifier: &str, id: &str| {
-            let mut row = issue(identifier, "2026-03-01T00:00:00Z");
-            row.assignee = Some(Person {
-                id: id.to_owned(),
-                name: "Ada".to_owned(),
-            });
-            row
-        };
-        model.set_list(
-            vec![
-                assigned("ENG-1", "user-other"),
-                assigned("ENG-2", "user-ada"),
-            ],
-            Vec::new(),
-        );
-        model.assignee = AssigneeFilter::Me;
-        assert_eq!(shown_ids(&model), ["ENG-2"]);
-    }
-
-    #[test]
-    fn a_filter_change_drops_the_search_hits() {
-        let mut model = searchable();
-        model.set_search("billing");
-        model.set_found("billing", vec![titled("OPS-9", "Invoice export")]);
-        assert!(model.found.is_some());
-        model.set_account(None);
-        assert!(model.found.is_none());
-        model.set_found("billing", vec![titled("OPS-9", "Invoice export")]);
-        model.set_team(None);
-        assert!(model.found.is_none());
-        model.set_found("billing", vec![titled("OPS-9", "Invoice export")]);
-        model.reset_filter();
-        assert!(model.found.is_none(), "and so does Reset");
-    }
-
-    fn named(identifier: &str, state: IssueState, name: &str) -> TrackerIssue {
-        let mut row = issue(identifier, "2026-03-01T00:00:00Z");
-        row.state = state;
-        name.clone_into(&mut row.state_name);
-        row
-    }
-
-    #[test]
-    fn the_state_filter_offers_each_state_by_name_in_workflow_order() {
-        let mut model = LinearModel::default();
-        model.set_list(
-            vec![
-                named("ENG-1", IssueState::Started, "In Review"),
-                named("ENG-2", IssueState::Backlog, "Backlog"),
-                named("ENG-3", IssueState::Started, "In Progress"),
-                named("ENG-4", IssueState::Started, "In Progress"),
-                // A row cached before names were kept goes by its type.
-                named("ENG-5", IssueState::Completed, ""),
-            ],
-            Vec::new(),
-        );
-        let names: Vec<_> = model
-            .state_options()
-            .into_iter()
-            .map(|(_, name)| name)
-            .collect();
-        assert_eq!(
-            names,
-            [
-                "All states",
-                "In Progress",
-                "In Review",
-                "Backlog",
-                "Completed"
-            ]
-        );
-
-        model.state = Some("In Progress".to_owned());
-        let shown: Vec<_> = model
-            .shown()
-            .iter()
-            .map(|issue| issue.identifier.clone())
-            .collect();
-        assert_eq!(shown.len(), 2);
-        assert!(shown.iter().all(|id| id == "ENG-3" || id == "ENG-4"));
-        assert!(model.filtered());
-        model.reset_filter();
-        assert!(model.state.is_none() && !model.filtered());
-    }
-
-    #[test]
-    fn the_open_issue_stays_listed_though_the_filters_leave_it_out() {
-        use super::OpenIssue;
-
-        let mut model = LinearModel::default();
-        let done = named("ENG-9", IssueState::Completed, "Done");
-        model.set_list(
-            vec![named("ENG-1", IssueState::Started, "In Progress")],
-            Vec::new(),
-        );
-        model.state = Some("In Progress".to_owned());
-        model.open = Some(OpenIssue {
-            account: done.account,
-            identifier: "ENG-9".to_owned(),
-        });
-        assert_eq!(model.open_index(), None, "not before its detail arrives");
-
-        model.detail = Some(ensemblr_client::integrations::LinearIssueDetail {
-            issue: done,
-            state_id: "done".to_owned(),
-            state_name: "Done".to_owned(),
-            description: None,
-            comments: Vec::new(),
-            cycle: None,
-            branch_name: None,
-        });
-        // Done sorts after the started row.
-        assert_eq!(model.open_index(), Some(1));
-        assert_eq!(model.shown()[1].identifier, "ENG-9");
-    }
-
-    #[test]
-    fn linear_is_connected_once_an_account_is_on_this_computer() {
-        use ensemblr_client::integrations::{IntegrationsInfo, KeyringState};
-        let mut model = LinearModel::default();
-        assert!(!model.connected());
-        model.info = Some(IntegrationsInfo {
-            keyring: KeyringState::Unavailable {
-                problem: ensemblr_client::integrations::KeyringProblem::NoKeyring,
-            },
-            linear_client_id: true,
-            linear: Vec::new(),
-            infisical: Vec::new(),
-        });
-        assert!(!model.connected(), "the feed, but no account");
-    }
-}
+mod tests;

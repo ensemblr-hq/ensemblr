@@ -5,243 +5,251 @@
 
 use ensemblr_core::ThinkingLevel;
 use ensemblr_core::followup::Disposition;
+use ensemblr_lang::Msg;
 
 use crate::model::chat::SendKey;
 use crate::model::chat::composer::PullState;
 use crate::model::chat::sub_agent::Kind;
+use crate::strings::{msg, tr, tr_with};
 
 /// The empty field, in a draft tab and a Session's alike.
-pub(crate) const PLACEHOLDER: &str =
-    "Message the agent. @ to attach a file or a chat, / for commands, ! for a shell";
+pub(crate) const PLACEHOLDER: Msg = msg("chat-composer-placeholder");
 /// The line in the box while the draft is a `!` shell command.
-pub(crate) const SHELL_CUE: &str = "Runs in a new terminal in the Dock. The agent watches it.";
+pub(crate) const SHELL_CUE: Msg = msg("chat-composer-shell-cue");
 /// Send's tooltip while the draft is a `!` shell command.
-pub(crate) const RUN_IN_DOCK: &str = "Run in the Dock";
+pub(crate) const RUN_IN_DOCK: Msg = msg("chat-composer-run-in-dock");
 /// Send with a `!` and no command after it.
-pub(crate) const SHELL_EMPTY: &str = "Type a command after the !, then send.";
+pub(crate) const SHELL_EMPTY: Msg = msg("chat-composer-shell-empty");
 /// The composer's accessible name.
-pub(crate) const FIELD: &str = "Message";
+pub(crate) const FIELD: Msg = msg("chat-composer-field");
 /// The Send button.
-pub(crate) const SEND: &str = "Send";
+pub(crate) const SEND: Msg = msg("chat-composer-send");
 /// The Stop button.
-pub(crate) const STOP: &str = "Stop";
+pub(crate) const STOP: Msg = msg("chat-composer-stop");
 /// Stop's tooltip.
-pub(crate) const STOP_TOOLTIP: &str = "Stop the turn";
+pub(crate) const STOP_TOOLTIP: Msg = msg("chat-composer-stop-tooltip");
 /// The attach button's tooltip.
-pub(crate) const ATTACH: &str = "Attach files";
+pub(crate) const ATTACH: Msg = msg("chat-composer-attach");
 /// A tray item's remove button.
-pub(crate) const REMOVE: &str = "Remove";
+pub(crate) const REMOVE: Msg = msg("chat-composer-remove");
 /// An attachment chip's tooltip: what a click on it opens.
 pub(crate) fn open_attachment(name: &str) -> String {
-    format!("Open {name}")
+    tr_with("chat-composer-open-attachment", &[("name", name.into())])
 }
 /// A folder chip's tooltip: a click shows it in the file manager.
 pub(crate) fn reveal_attachment(name: &str) -> String {
-    format!("Show {name} in the file manager")
+    tr_with("chat-composer-reveal-attachment", &[("name", name.into())])
 }
 /// A Linear issue's chip's tooltip: a click opens it in the Linear view.
 pub(crate) fn open_in_linear(name: &str) -> String {
-    format!("Open {name} in Linear")
+    tr_with("chat-composer-open-in-linear", &[("name", name.into())])
 }
 /// A GitHub issue's or pull request's chip's tooltip.
 pub(crate) fn open_in_browser(name: &str) -> String {
-    format!("Open {name} in the browser")
+    tr_with("chat-composer-open-in-browser", &[("name", name.into())])
 }
 /// A Session's chip's tooltip: a click brings its tab to the front.
 pub(crate) fn show_chat(name: &str) -> String {
-    format!("Go to {name}")
+    tr_with("chat-composer-show-chat", &[("name", name.into())])
 }
 /// A terminal's chip's tooltip: a click shows it in the Dock.
 pub(crate) fn show_terminal(name: &str) -> String {
-    format!("Show {name} in the Dock")
+    tr_with("chat-composer-show-terminal", &[("name", name.into())])
 }
 /// An attachment chip's tooltip while the daemon stores it.
-pub(crate) const STILL_ATTACHING: &str = "Opens once it's attached";
+pub(crate) const STILL_ATTACHING: Msg = msg("chat-composer-still-attaching");
 
 /// The tray's count of the cards past its two rows.
 pub(crate) fn more_attachments(count: usize) -> String {
-    format!("+{count} more")
+    tr_with("chat-composer-more-attachments", &[("count", count.into())])
 }
 
 /// The opened tray's way back to two rows.
-pub(crate) const FEWER_ATTACHMENTS: &str = "Show fewer";
+pub(crate) const FEWER_ATTACHMENTS: Msg = msg("chat-composer-fewer-attachments");
 /// The tooltip on the problem strip's close button.
-pub(crate) const DISMISS: &str = "Dismiss";
+pub(crate) const DISMISS: Msg = msg("chat-composer-dismiss");
 /// A token's mark while the daemon stores it.
-pub(crate) const STORING: &str = "Attaching…";
+pub(crate) const STORING: Msg = msg("chat-composer-storing");
 /// The tray's name for a long paste.
 pub(crate) const PASTED_TEXT: &str = "Pasted text.txt";
 
 /// The `#` popup with neither Linear nor GitHub to ask.
-pub(crate) const NO_TRACKER: &str = "No issue tracker connected";
+pub(crate) const NO_TRACKER: Msg = msg("chat-composer-no-tracker");
 /// The `#` popup when no issue or pull request matches.
-pub(crate) const NO_ISSUES: &str = "No issues or pull requests match";
+pub(crate) const NO_ISSUES: Msg = msg("chat-composer-no-issues");
 /// The `#` popup while the daemon looks for issues and pull requests.
-pub(crate) const LISTING_ISSUES: &str = "Looking for issues and pull requests…";
+pub(crate) const LISTING_ISSUES: Msg = msg("chat-composer-listing-issues");
 /// A `#` row's tag for a GitHub issue, and whether it is closed.
-pub(crate) const fn github_tag(closed: bool) -> &'static str {
+pub(crate) fn github_tag(closed: bool) -> &'static str {
     if closed {
-        "Closed GitHub issue"
+        tr("chat-composer-github-closed-tag")
     } else {
-        "GitHub"
+        tr("chat-composer-github-tag")
     }
 }
 /// A `#` row's tag for a Linear issue: its `organization` (`Linear` when
 /// it has no name) and its state as its team names it (`In Progress`).
 pub(crate) fn linear_tag(organization: Option<&str>, state: &str) -> String {
-    let organization = organization.unwrap_or("Linear");
+    let organization = organization.unwrap_or(tr("chat-composer-linear"));
     if state.is_empty() {
         organization.to_owned()
     } else {
-        format!("{organization} · {state}")
+        tr_with(
+            "chat-composer-linear-tag",
+            &[
+                ("organization", organization.into()),
+                ("state", state.into()),
+            ],
+        )
     }
 }
 /// A `#` row's tag for a pull request, which says its state in words as
 /// its mark does in shape.
-pub(crate) const fn pull_request(state: PullState) -> &'static str {
+pub(crate) fn pull_request(state: PullState) -> &'static str {
     match state {
-        PullState::Open => "Pull request",
-        PullState::Draft => "Draft pull request",
-        PullState::Merged => "Merged pull request",
-        PullState::Closed => "Closed pull request",
+        PullState::Open => tr("chat-composer-pull-request"),
+        PullState::Draft => tr("chat-composer-pull-request-draft"),
+        PullState::Merged => tr("chat-composer-pull-request-merged"),
+        PullState::Closed => tr("chat-composer-pull-request-closed"),
     }
 }
 /// An `@` row's tag for another Session: what it is in its delegation
 /// tree, as its tab's icon shows, and whether its tab is closed.
-pub(crate) const fn chat_tag(kind: Kind, closed: bool) -> &'static str {
+pub(crate) fn chat_tag(kind: Kind, closed: bool) -> &'static str {
     match (kind, closed) {
-        (Kind::Chat, false) => "Chat",
-        (Kind::Chat, true) => "Closed chat",
-        (Kind::Manager, false) => "Manager",
-        (Kind::Manager, true) => "Closed Manager",
-        (Kind::Leaf, false) => "Leaf",
-        (Kind::Leaf, true) => "Closed Leaf",
+        (Kind::Chat, false) => tr("chat-composer-tag-chat"),
+        (Kind::Chat, true) => tr("chat-composer-tag-chat-closed"),
+        (Kind::Manager, false) => tr("chat-composer-tag-manager"),
+        (Kind::Manager, true) => tr("chat-composer-tag-manager-closed"),
+        (Kind::Leaf, false) => tr("chat-composer-tag-leaf"),
+        (Kind::Leaf, true) => tr("chat-composer-tag-leaf-closed"),
     }
 }
 /// The `/` popup when what was typed matches none.
-pub(crate) const NO_COMMANDS: &str = "No slash commands match";
+pub(crate) const NO_COMMANDS: Msg = msg("chat-composer-no-commands");
 /// The `/` popup when the agent listed none to match.
-pub(crate) const NONE_LISTED: &str = "This agent hasn't listed any slash commands";
+pub(crate) const NONE_LISTED: Msg = msg("chat-composer-none-listed");
 /// The `/` popup while the daemon looks up the agent's commands.
-pub(crate) const LISTING_COMMANDS: &str = "Looking for slash commands…";
+pub(crate) const LISTING_COMMANDS: Msg = msg("chat-composer-listing-commands");
 /// The `@` popup with nothing to list.
-pub(crate) const NO_FILES: &str = "No files match";
+pub(crate) const NO_FILES: Msg = msg("chat-composer-no-files");
 /// The `@` popup when the search failed.
-pub(crate) const SEARCH_FAILED: &str = "Couldn't search the files";
+pub(crate) const SEARCH_FAILED: Msg = msg("chat-composer-search-failed");
 /// The `@` popup while the index is still being built and nothing
 /// matched yet.
-pub(crate) const INDEXING_NONE: &str = "Indexing the files: none match yet";
+pub(crate) const INDEXING_NONE: Msg = msg("chat-composer-indexing-none");
 /// The `@` popup while the index is still being built.
-pub(crate) const INDEXING: &str = "Still indexing: more files may match";
+pub(crate) const INDEXING: Msg = msg("chat-composer-indexing");
 /// The `@` popup past the index's cap.
-pub(crate) const CAPPED: &str = "Only part of this worktree is indexed";
+pub(crate) const CAPPED: Msg = msg("chat-composer-capped");
 
 /// Why something couldn't go to the daemon.
-pub(crate) const NOT_CONNECTED: &str = "Not connected to the daemon, so nothing was sent.";
+pub(crate) const NOT_CONNECTED: Msg = msg("chat-composer-not-connected");
 /// Send while an attachment is still on its way.
-pub(crate) const STILL_STORING: &str = "Wait for the attachments to finish, then send.";
+pub(crate) const STILL_STORING: Msg = msg("chat-composer-still-storing");
 /// A file on this computer that couldn't be read to send to another one.
-pub(crate) const UNREADABLE: &str = "Couldn't read that file to send it.";
+pub(crate) const UNREADABLE: Msg = msg("chat-composer-unreadable");
 /// A folder dropped on a chat whose Workspace is on another computer.
-pub(crate) const FOLDER_REMOTE: &str = "A folder on this computer can't go to a Workspace on another one. Attach files, or pick a folder on that computer.";
+pub(crate) const FOLDER_REMOTE: Msg = msg("chat-composer-folder-remote");
 /// A pasted picture that couldn't be kept.
-pub(crate) const PICTURE_UNKEPT: &str = "Couldn't keep the pasted picture.";
+pub(crate) const PICTURE_UNKEPT: Msg = msg("chat-composer-picture-unkept");
 /// A message refused because the Workspace blocks follow-ups.
-pub(crate) const BLOCKED: &str =
-    "A turn is running and follow-ups wait for it to end. Send again then, or use Send now.";
+pub(crate) const BLOCKED: Msg = msg("chat-composer-blocked");
 /// Retry or Edit prompt on a turn whose prompt the window no longer holds.
-pub(crate) const PROMPT_GONE: &str =
-    "That turn's prompt isn't loaded. Scroll up to it and try again.";
+pub(crate) const PROMPT_GONE: Msg = msg("chat-composer-prompt-gone");
 /// The Continue recovery button label.
-pub(crate) const CONTINUE: &str = "Continue";
+pub(crate) const CONTINUE: Msg = msg("chat-composer-continue");
 
 /// The queue's strip, over its messages.
 pub(crate) fn queued(count: usize) -> String {
-    match count {
-        1 => "1 queued message".to_owned(),
-        count => format!("{count} queued messages"),
-    }
+    tr_with("chat-composer-queued", &[("count", count.into())])
 }
 /// The strip's word on a queue a stop or a failure held.
-pub(crate) const PARKED: &str = "Held: the turn stopped. Resume sends them in order.";
+pub(crate) const PARKED: Msg = msg("chat-composer-parked");
 /// Resume.
-pub(crate) const RESUME: &str = "Resume";
+pub(crate) const RESUME: Msg = msg("chat-composer-resume");
 /// A queued message's buttons.
-pub(crate) const EDIT_QUEUED: &str = "Edit";
+pub(crate) const EDIT_QUEUED: Msg = msg("chat-composer-edit-queued");
 /// Send a queued message at once, out of its turn.
-pub(crate) const SEND_QUEUED_NOW: &str = "Send now";
+pub(crate) const SEND_QUEUED_NOW: Msg = msg("chat-composer-send-queued-now");
 /// A queued message's grip.
-pub(crate) const DRAG_QUEUED: &str = "Drag to reorder";
+pub(crate) const DRAG_QUEUED: Msg = msg("chat-composer-drag-queued");
 
 /// The model picker's button when the tab runs on the Harness's default.
-pub(crate) const DEFAULT_MODEL: &str = "Default model";
+pub(crate) const DEFAULT_MODEL: Msg = msg("chat-composer-default-model");
 /// The model picker's accessible name.
-pub(crate) const PICK_MODEL: &str = "Choose model";
+pub(crate) const PICK_MODEL: Msg = msg("chat-composer-pick-model");
 /// The catalogue not there yet.
-pub(crate) const NO_MODELS: &str = "Models load once the daemon answers";
+pub(crate) const NO_MODELS: Msg = msg("chat-composer-no-models");
 
 /// Why another Harness's model is disabled once a Session has sent.
 pub(crate) fn other_harness(model: &str) -> String {
-    format!("Start a new chat to use {model}")
+    tr_with("chat-composer-other-harness", &[("model", model.into())])
 }
 
 /// A thinking level's name.
-pub(crate) const fn level(level: ThinkingLevel) -> &'static str {
+pub(crate) fn level(level: ThinkingLevel) -> &'static str {
     match level {
-        ThinkingLevel::Low => "Low",
-        ThinkingLevel::Medium => "Medium",
-        ThinkingLevel::High => "High",
-        ThinkingLevel::Xhigh => "Extra high",
-        ThinkingLevel::Max => "Max",
+        ThinkingLevel::Low => tr("chat-composer-level-low"),
+        ThinkingLevel::Medium => tr("chat-composer-level-medium"),
+        ThinkingLevel::High => tr("chat-composer-level-high"),
+        ThinkingLevel::Xhigh => tr("chat-composer-level-xhigh"),
+        ThinkingLevel::Max => tr("chat-composer-level-max"),
     }
 }
 
 /// The send key's hint: which Enter sends, with ⌘ or Ctrl as `mac` says.
 pub(crate) fn send_hint(key: SendKey, mac: bool) -> String {
     match key {
-        SendKey::Enter => "↵ send · ⇧↵ new line".to_owned(),
-        SendKey::ModEnter => format!(
-            "{} send · ↵ new line",
-            ensemblr_ui::keys::secondary("↵", mac)
+        SendKey::Enter => tr("chat-composer-send-hint-enter").to_owned(),
+        SendKey::ModEnter => tr_with(
+            "chat-composer-send-hint-mod-enter",
+            &[("key", ensemblr_ui::keys::secondary("↵", mac).into())],
         ),
     }
 }
 
 /// What Send does now, for its tooltip: what a plain click will do.
-pub(crate) const fn send_does(disposition: Disposition) -> &'static str {
+pub(crate) fn send_does(disposition: Disposition) -> &'static str {
     match disposition {
-        Disposition::Start => "Send",
-        Disposition::Steer => "Send into the running turn. Queue with ⌥↵",
-        Disposition::Queue => "Queue for after this turn. Send now with ⌘⇧↵",
-        Disposition::Refuse => "Follow-ups wait for the turn to end. Send now with ⌘⇧↵",
+        Disposition::Start => tr("chat-composer-send-does-start"),
+        Disposition::Steer => tr("chat-composer-send-does-steer"),
+        Disposition::Queue => tr("chat-composer-send-does-queue"),
+        Disposition::Refuse => tr("chat-composer-send-does-refuse"),
     }
 }
 
 /// The gauge's popover title.
-pub(crate) const CONTEXT: &str = "Context window";
+pub(crate) const CONTEXT: Msg = msg("chat-composer-context");
 /// The gauge of a window that was never measured.
-pub(crate) const NOT_MEASURED: &str = "Not measured yet";
+pub(crate) const NOT_MEASURED: Msg = msg("chat-composer-not-measured");
 
 /// Tokens used of the window's, as the gauge's popover says them.
 pub(crate) fn tokens(used: u64, window: u64) -> String {
-    format!("{} of {}", thousands(used), thousands(window))
+    tr_with(
+        "chat-composer-tokens",
+        &[
+            ("used", thousands(used).into()),
+            ("window", thousands(window).into()),
+        ],
+    )
 }
 
 /// The share used, as the gauge's button shows it.
 pub(crate) fn percent(percent: u8) -> String {
-    format!("{percent}%")
+    tr_with("chat-composer-percent", &[("percent", percent.into())])
 }
 
 /// The share used.
 pub(crate) fn percent_used(percent: u8) -> String {
-    format!("{percent}% used")
+    tr_with("chat-composer-percent-used", &[("percent", percent.into())])
 }
 
 /// The gauge's tooltip and accessible name.
 pub(crate) fn gauge(percent: Option<u8>) -> String {
     percent.map_or_else(
-        || format!("{CONTEXT}: {NOT_MEASURED}"),
-        |percent| format!("{CONTEXT}: {percent}% used"),
+        || tr("chat-composer-gauge-unmeasured").to_owned(),
+        |percent| tr_with("chat-composer-gauge", &[("percent", percent.into())]),
     )
 }
 
@@ -260,11 +268,30 @@ pub(crate) fn thousands(n: u64) -> String {
 
 /// Before an empty chat's suggested summaries of the Workspace's earlier
 /// chats.
-pub(crate) const EARLIER_CHATS: &str = "Earlier chats";
+pub(crate) const EARLIER_CHATS: Msg = msg("chat-composer-earlier-chats");
 /// A suggested summary's tooltip: its whole title, which the chip may cut,
 /// what a click does, and how old it is.
 pub(crate) fn attach_summary(title: &str, ago: &str) -> String {
-    format!("Attach the summary of “{title}”, saved {ago}")
+    tr_with(
+        "chat-composer-attach-summary",
+        &[("title", title.into()), ("ago", ago.into())],
+    )
+}
+
+/// Send's tooltip: what a click does, and the key hint after it.
+pub(crate) fn send_tip(does: &str, hint: &str) -> String {
+    tr_with(
+        "chat-composer-send-tip",
+        &[("does", does.into()), ("hint", hint.into())],
+    )
+}
+
+/// A problem strip's `sentence` with the Harness's `reason` after it.
+pub(crate) fn with_reason(sentence: &str, reason: &str) -> String {
+    tr_with(
+        "chat-composer-with-reason",
+        &[("sentence", sentence.into()), ("reason", reason.into())],
+    )
 }
 
 #[cfg(test)]

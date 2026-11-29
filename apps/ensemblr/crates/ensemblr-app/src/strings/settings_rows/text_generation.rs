@@ -1,28 +1,34 @@
 //! Settings' Text generation section (ADR 0147).
 
 use ensemblr_core::text_generation::INSTRUCTIONS_MAX;
+use ensemblr_lang::Msg;
+
+use crate::strings::{msg, tr, tr_with};
 
 /// The control's tooltip.
-pub(crate) const PICK_MODEL: &str = "Pick the model that names Chat tabs";
+pub(crate) const PICK_MODEL: Msg = msg("settings-rows-text-generation-pick-model");
 /// The control's label while no model is set and none is small enough.
-pub(crate) const FIRST_LINE: &str = "First line";
+pub(crate) const FIRST_LINE: Msg = msg("settings-rows-text-generation-first-line");
 /// The button that clears the setting.
-pub(crate) const USE_DEFAULT: &str = "Use default";
+pub(crate) const USE_DEFAULT: Msg = msg("settings-rows-text-generation-use-default");
 /// Its tooltip.
-pub(crate) const USE_DEFAULT_TIP: &str = "Go back to the small model Ensemblr picks";
+pub(crate) const USE_DEFAULT_TIP: Msg = msg("settings-rows-text-generation-use-default-tip");
 /// The disclosure over the instructions.
-pub(crate) const ADVANCED: &str = "Advanced";
+pub(crate) const ADVANCED: Msg = msg("settings-rows-text-generation-advanced");
 /// The instructions field's placeholder.
-pub(crate) const PLACEHOLDER: &str = "Keep titles to a few words. Lead with the main subject.";
+pub(crate) const PLACEHOLDER: Msg = msg("settings-rows-text-generation-placeholder");
 /// The picker's words when no Harness offers a model.
-pub(crate) const NO_MODELS: &str = "No Harness offers a model yet.";
+pub(crate) const NO_MODELS: Msg = msg("settings-rows-text-generation-no-models");
 
 /// What the row says of the default: `name`, the model the daemon picks
 /// while none is set, or that tabs keep their first line.
 pub(crate) fn default_line(name: Option<&str>) -> String {
     match name {
-        Some(name) => format!("Default: {name}."),
-        None => "No small model runs here, so tabs keep their first line.".to_owned(),
+        Some(name) => tr_with(
+            "settings-rows-text-generation-default",
+            &[("name", name.into())],
+        ),
+        None => tr("settings-rows-text-generation-default-none").to_owned(),
     }
 }
 
@@ -30,8 +36,9 @@ pub(crate) fn default_line(name: Option<&str>) -> String {
 /// of which only the first [`INSTRUCTIONS_MAX`] are used.
 pub(crate) fn over_limit(count: usize) -> Option<String> {
     (count > INSTRUCTIONS_MAX).then(|| {
-        format!(
-            "{count} / {INSTRUCTIONS_MAX} characters. Only the first {INSTRUCTIONS_MAX} are used."
+        tr_with(
+            "settings-rows-text-generation-over-limit",
+            &[("count", count.into()), ("max", INSTRUCTIONS_MAX.into())],
         )
     })
 }

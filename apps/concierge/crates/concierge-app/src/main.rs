@@ -55,6 +55,7 @@ mod desktop;
 mod hotkey;
 #[cfg(target_os = "linux")]
 mod install;
+mod language;
 mod latency;
 mod launch;
 #[cfg(target_os = "linux")]
@@ -76,6 +77,7 @@ mod state;
 mod test_bus;
 mod tray;
 mod ui;
+mod words;
 
 fn main() -> std::process::ExitCode {
     #[cfg(feature = "ui-snapshots")]

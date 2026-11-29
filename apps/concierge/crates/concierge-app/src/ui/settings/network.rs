@@ -12,6 +12,7 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 
 use concierge_client::NetworkSettings;
+use ensemblr_ui::language::FollowsLanguage as _;
 use ensemblr_ui::parts::Dense as _;
 use gpui::{
     AnyElement, AppContext as _, Context, Entity, IntoElement, ParentElement as _, Render,
@@ -34,6 +35,8 @@ use crate::state::app::{AppState, NOT_CONNECTED};
 use crate::state::media::MediaSettingsModel;
 use crate::state::network::NetworkModel;
 use crate::ui::parts::muted;
+use crate::words::{msg, tr_with};
+use ensemblr_lang::Msg;
 
 /// The pane.
 pub(crate) struct NetworkPane {
@@ -107,7 +110,7 @@ impl NetworkPane {
             let draft = self.model.read(cx).draft(&list).to_owned();
             let field = cx.new(|cx| {
                 InputState::new(window, cx)
-                    .placeholder(PLACEHOLDER)
+                    .placeholder_following(window, cx, || PLACEHOLDER)
                     .default_value(draft)
             });
             let followed = list.clone();
@@ -146,7 +149,7 @@ impl NetworkPane {
                 let button = Button::new(gpui::SharedString::from(format!("add-refused-{host}")))
                     .dense()
                     .outline()
-                    .label("Add")
+                    .label(msg("settings-network-add"))
                     .disabled(locked)
                     .on_click(move |_, _, cx| {
                         let _gone = model.update(cx, |model, cx| {
@@ -165,13 +168,21 @@ impl NetworkPane {
                 Button::new("dismiss-refused")
                     .dense()
                     .ghost()
-                    .label("Dismiss")
+                    .label(msg("settings-network-dismiss"))
                     .on_click(move |_, _, cx| {
                         let _gone = app.update(cx, AppState::dismiss_refused_hosts);
                     }),
             ),
         );
-        Some(section("Refused by a Task", Some(REFUSED_LINE), body, cx).into_any_element())
+        Some(
+            section(
+                msg("settings-network-refused-title").get(),
+                Some(REFUSED_LINE.get()),
+                body,
+                cx,
+            )
+            .into_any_element(),
+        )
     }
 
     /// The rows of `list`'s hosts and, when the file can be changed, its
@@ -181,7 +192,7 @@ impl NetworkPane {
         settings: &NetworkSettings,
         list: &HostList,
         locked: bool,
-        localhost_note: Option<&'static str>,
+        localhost_note: Option<Msg>,
         cx: &Context<'_, Self>,
     ) -> Vec<AnyElement> {
         let can_edit = editable(settings);
@@ -200,7 +211,14 @@ impl NetworkPane {
             })
             .collect();
         if rows.is_empty() {
-            rows.push(empty_row(if can_edit { "None yet." } else { "None." }, cx));
+            rows.push(empty_row(
+                if can_edit {
+                    msg("settings-network-none-yet")
+                } else {
+                    msg("settings-network-none")
+                },
+                cx,
+            ));
         }
         if can_edit && let Some(input) = self.fields.get(list) {
             let model = self.model.downgrade();
@@ -222,6 +240,7 @@ impl NetworkPane {
         rows
     }
 
+    /// The section of the hosts the user allows.
     fn your_hosts(
         &self,
         settings: &NetworkSettings,
@@ -229,9 +248,16 @@ impl NetworkPane {
         cx: &Context<'_, Self>,
     ) -> AnyElement {
         let rows = self.list_rows(settings, &HostList::Allow, locked, Some(LOCALHOST_NOTE), cx);
-        section("Your hosts", Some(YOUR_HOSTS_LINE), group(rows, cx), cx).into_any_element()
+        section(
+            msg("settings-network-your-hosts-title").get(),
+            Some(YOUR_HOSTS_LINE.get()),
+            group(rows, cx),
+            cx,
+        )
+        .into_any_element()
     }
 
+    /// One group of hosts for each Connector that has its own.
     fn servers(
         &self,
         settings: &NetworkSettings,
@@ -258,20 +284,39 @@ impl NetworkPane {
         let body = v_flex()
             .gap_3()
             .children(groups)
-            .children(editable(settings).then(|| note_with_code(LOCALHOST_NOTE, cx).px_4()));
-        Some(section("Connectors", Some(SERVERS_LINE), body, cx).into_any_element())
+            .children(editable(settings).then(|| note_with_code(&LOCALHOST_NOTE, cx).px_4()));
+        Some(
+            section(
+                msg("settings-network-connectors-title").get(),
+                Some(SERVERS_LINE.get()),
+                body,
+                cx,
+            )
+            .into_any_element(),
+        )
     }
 
+    /// The hosts that are always allowed.
     fn built_in(settings: &NetworkSettings, cx: &Context<'_, Self>) -> AnyElement {
         let rows = vec![
-            fact("Every level", chips(&settings.claude_hosts, cx), cx),
             fact(
-                "Folder access adds",
+                msg("settings-network-every-level"),
+                chips(&settings.claude_hosts, cx),
+                cx,
+            ),
+            fact(
+                msg("settings-network-folder-access-adds"),
                 chips(&settings.folder_access_hosts, cx),
                 cx,
             ),
         ];
-        section("Built in", Some(BUILT_IN_LINE), group(rows, cx), cx).into_any_element()
+        section(
+            msg("settings-network-built-in-title").get(),
+            Some(BUILT_IN_LINE.get()),
+            group(rows, cx),
+            cx,
+        )
+        .into_any_element()
     }
 
     /// Why the file can't be changed and where it comes from.
@@ -280,10 +325,18 @@ impl NetworkPane {
         let home = self.home.as_deref();
         let mut facts = Vec::new();
         if let Some(file) = &settings.file {
-            facts.push(fact("File", code(shown_path(file, home), cx), cx));
+            facts.push(fact(
+                msg("settings-network-file"),
+                code(shown_path(file, home), cx),
+                cx,
+            ));
         }
         if let Some(link) = &settings.link {
-            facts.push(fact("Links to", code(shown_path(link, home), cx), cx));
+            facts.push(fact(
+                msg("settings-network-links-to"),
+                code(shown_path(link, home), cx),
+                cx,
+            ));
         }
         Some(
             v_flex()
@@ -319,7 +372,7 @@ impl NetworkPane {
                             Button::new("open-sandbox-settings")
                                 .dense()
                                 .outline()
-                                .label("Open settings file")
+                                .label(msg("settings-network-open-settings-file"))
                                 .on_click(move |_, _, cx| cx.open_with_system(&file))
                         }))
                         .child(Self::reload_button(cx)),
@@ -333,16 +386,23 @@ impl NetworkPane {
         let file = settings.file.as_ref().filter(|_| editable(settings))?;
         let shown = shown_path(file, self.home.as_deref());
         Some(
-            note_with_code(&format!("Concierge keeps this list in `{shown}`."), cx)
-                .into_any_element(),
+            note_with_code(
+                &tr_with(
+                    "settings-network-kept-in",
+                    &[("path", shown.clone().into())],
+                ),
+                cx,
+            )
+            .into_any_element(),
         )
     }
 
+    /// The button that reads the network settings again.
     fn reload_button(cx: &Context<'_, Self>) -> Button {
         Button::new("reload-network")
             .dense()
             .outline()
-            .label("Try again")
+            .label(msg("settings-network-try-again"))
             .on_click(cx.listener(|this, _, _, cx| this.model.update(cx, NetworkModel::load)))
     }
 
@@ -358,12 +418,15 @@ impl NetworkPane {
                 .child(alert(
                     IconName::CircleAlert,
                     cx.theme().danger,
-                    format!("Couldn't read the network settings. Try again. ({failed})"),
+                    tr_with(
+                        "settings-network-load-failed",
+                        &[("failure", failed.into())],
+                    ),
                     cx,
                 ))
                 .child(div().child(Self::reload_button(cx)))
                 .into_any_element(),
-            None => muted("Reading the network settings…", cx).into_any_element(),
+            None => muted(msg("settings-network-loading"), cx).into_any_element(),
         }
     }
 }
@@ -407,7 +470,7 @@ impl Render for NetworkPane {
                 v_flex()
                     .px_4()
                     .gap_1()
-                    .child(note_with_code(PORTS_NOTE, cx))
+                    .child(note_with_code(&PORTS_NOTE, cx))
                     .children(self.kept_in(&settings, cx)),
             )
     }

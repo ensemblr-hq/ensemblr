@@ -25,7 +25,8 @@ use crate::model::picker::{Choice, Facts, mark, picker_data};
 use crate::state::composer::ComposerState;
 use crate::state::task::TaskModel;
 use crate::ui::never_ask::confirm_never_ask;
-use crate::ui::task_view::reach::approval_brief;
+use crate::ui::task_view::reach::approval_line;
+use crate::words::{tr, tr_with};
 
 impl Composer {
     /// The model and thinking level the Task runs on, after its Harness's
@@ -45,12 +46,12 @@ impl Composer {
         // Never greyed out: before the Harness starts, the picker says
         // when the models come, so "Default" doesn't read as broken.
         .tip(if empty {
-            format!(
-                "The models show up once {} has started",
-                task.harness().agent()
+            tr_with(
+                "composer-model-tip-empty",
+                &[("agent", task.harness().agent().into())],
             )
         } else {
-            "The model and thinking level this Task runs on, from its next message".to_owned()
+            tr("composer-model-tip").to_owned()
         });
         let open = self.picker.clone();
         ensemblr_ui::chrome::overlay(Popover::new("model-picker"), cx)
@@ -124,13 +125,13 @@ fn footer(task: &TaskModel, cx: &App) -> Vec<FooterMenu> {
         levels = hold_back_levels(levels);
     }
     let access = FooterMenu {
-        heading: "Access level".into(),
+        heading: tr("composer-footer-access").into(),
         icon: "icons/shield.svg".into(),
-        label: info.access.to_string().into(),
+        label: ensemblr_ui::labels::access_level(info.access).into(),
         options: levels
             .iter()
             .map(|item| FooterOption {
-                label: item.level.to_string().into(),
+                label: ensemblr_ui::labels::access_level(item.level).into(),
                 detail: Some(item.detail().into()),
                 checked: item.current,
                 disabled: item.held_back.then(|| item.detail().into()),
@@ -139,14 +140,14 @@ fn footer(task: &TaskModel, cx: &App) -> Vec<FooterMenu> {
     };
     let current = info.approval_mode;
     let approval = FooterMenu {
-        heading: "Approval mode".into(),
+        heading: tr("composer-footer-approval").into(),
         icon: "icons/message-circle-question-mark.svg".into(),
-        label: current.to_string().into(),
+        label: crate::model::names::approval_mode(current).into(),
         options: ApprovalMode::ALL
             .into_iter()
             .map(|mode| FooterOption {
-                label: mode.to_string().into(),
-                detail: Some(capitalised(approval_brief(mode)).into()),
+                label: crate::model::names::approval_mode(mode).into(),
+                detail: Some(approval_line(mode).into()),
                 checked: mode == current,
                 disabled: (held_back && crate::model::grants::widens_approval(current, mode))
                     .then(|| crate::model::grants::HELD_BACK.into()),
@@ -154,14 +155,6 @@ fn footer(task: &TaskModel, cx: &App) -> Vec<FooterMenu> {
             .collect(),
     };
     vec![access, approval]
-}
-
-/// `text` with its first letter capitalised, as a line under a choice.
-fn capitalised(text: &str) -> String {
-    let mut chars = text.chars();
-    chars.next().map_or_else(String::new, |first| {
-        first.to_uppercase().chain(chars).collect()
-    })
 }
 
 /// What each pick does: a model of the Task's Harness through the Task, one

@@ -567,7 +567,7 @@ mod tests {
             assert!(!state.busy);
             assert_eq!(
                 state.failure.as_deref(),
-                Some(crate::strings::integrations::secrets::NOT_CONNECTED)
+                Some(crate::strings::integrations::secrets::NOT_CONNECTED.get())
             );
         });
     }

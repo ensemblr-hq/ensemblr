@@ -7,7 +7,7 @@ use concierge_core::{
     AccessLevel, ApprovalMode, AskReason, Grant, MachineId, OutputChange, TaskId,
 };
 
-use super::{AnsweredQuestions, Item, Timeline, ToolCall, ToolResult, TurnEnd};
+use super::{AnsweredQuestions, Item, NoticeText, Timeline, ToolCall, ToolResult, TurnEnd};
 
 const MACHINE: &str = "0190f0e2-6c1e-7b1a-9f00-0000000000aa";
 const TASK: &str = "0190f0e2-6c1e-7b1a-9f00-000000000001";
@@ -276,7 +276,7 @@ fn an_interrupted_turn_drops_its_partial_answer_and_says_so() {
     assert_eq!(
         timeline.items(),
         [Item::Notice {
-            text: "Stopped.".to_owned(),
+            text: NoticeText::Stopped,
             remedy: None
         }]
     );
@@ -315,7 +315,7 @@ fn a_failed_turn_is_remembered_on_the_turn_it_ended_with_its_notice() {
     );
     assert!(matches!(
         timeline.items().get(3),
-        Some(Item::Notice { text, .. }) if text == "The turn failed: claude exited"
+        Some(Item::Notice { text, .. }) if text.text() == "The turn failed: claude exited"
     ));
 }
 
@@ -421,7 +421,7 @@ fn a_notice_keeps_where_the_user_can_deal_with_it() {
     assert_eq!(
         timeline.items(),
         [Item::Notice {
-            text: "The MCP server \"linear\" didn't start.".to_owned(),
+            text: NoticeText::Said("The MCP server \"linear\" didn't start.".to_owned()),
             remedy: Some(remedy),
         }]
     );
@@ -479,11 +479,11 @@ fn a_grant_switched_on_says_so_and_a_new_level_says_the_level() {
         &state(None, vec![]),
     );
 
-    let notices: Vec<&str> = timeline
+    let notices: Vec<String> = timeline
         .items()
         .iter()
         .filter_map(|item| match item {
-            Item::Notice { text, .. } => Some(text.as_str()),
+            Item::Notice { text, .. } => Some(text.text().into_owned()),
             _ => None,
         })
         .collect();
@@ -525,11 +525,11 @@ fn a_folder_attached_or_switched_read_only_says_so() {
         &state(None, vec![]),
     );
 
-    let notices: Vec<&str> = timeline
+    let notices: Vec<String> = timeline
         .items()
         .iter()
         .filter_map(|item| match item {
-            Item::Notice { text, .. } => Some(text.as_str()),
+            Item::Notice { text, .. } => Some(text.text().into_owned()),
             _ => None,
         })
         .collect();
@@ -797,15 +797,13 @@ fn a_prompt_that_ended_is_one_line_with_its_reason_trigger_and_outcome() {
         &state(None, vec![]),
     );
 
-    let lines: Vec<(&str, Option<&str>, &str)> = timeline
+    let lines: Vec<(&str, Option<&str>, String)> = timeline
         .items()
         .iter()
         .filter_map(|item| match item {
-            Item::Permission(line) => Some((
-                line.sentence.as_str(),
-                line.trigger.as_deref(),
-                line.outcome.as_str(),
-            )),
+            Item::Permission(line) => {
+                Some((line.sentence(), line.trigger.as_deref(), line.outcome()))
+            }
             _ => None,
         })
         .collect();
@@ -813,14 +811,14 @@ fn a_prompt_that_ended_is_one_line_with_its_reason_trigger_and_outcome() {
     assert_eq!(
         lines,
         [
-            (sentence, Some("rm -r old"), "Allowed"),
+            (sentence, Some("rm -r old"), "Allowed".to_owned()),
             (
                 sentence,
                 Some("rm -r old"),
-                "Allowed \"rm\" for the rest of this Task"
+                "Allowed \"rm\" for the rest of this Task".to_owned()
             ),
-            (sentence, Some("rm -r old"), "Denied"),
-            (sentence, Some("rm -r old"), "Withdrawn"),
+            (sentence, Some("rm -r old"), "Denied".to_owned()),
+            (sentence, Some("rm -r old"), "Withdrawn".to_owned()),
         ]
     );
 }
@@ -841,12 +839,12 @@ fn a_prompt_that_ended_is_not_a_notice() {
 }
 
 /// The text of the notices in `timeline`.
-fn notices(timeline: &Timeline) -> Vec<&str> {
+fn notices(timeline: &Timeline) -> Vec<String> {
     timeline
         .items()
         .iter()
         .filter_map(|item| match item {
-            Item::Notice { text, .. } => Some(text.as_str()),
+            Item::Notice { text, .. } => Some(text.text().into_owned()),
             _ => None,
         })
         .collect()
