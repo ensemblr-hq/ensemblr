@@ -50,6 +50,7 @@ fn plan() -> CutoverPlan {
     CutoverPlan::from_facts(CutoverFacts {
         places: places(),
         config_digest: ConfigDigest::of(b"cutover snapshot"),
+        config: Default::default(),
         projects: vec![
             CutoverProject {
                 name: "concierge".to_owned(),
@@ -110,6 +111,7 @@ fn empty_plan() -> CutoverPlan {
     CutoverPlan::from_facts(CutoverFacts {
         places: places(),
         config_digest: ConfigDigest::of(b"empty cutover snapshot"),
+        config: Default::default(),
         projects: Vec::new(),
         workspaces: Vec::new(),
         sessions: Vec::new(),

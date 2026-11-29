@@ -125,6 +125,7 @@ fn reviewed_nothing() -> CutoverModel {
             destination_data: path("/home/p/.local/share/ensemblr"),
         },
         config_digest: ConfigDigest::of(b"nothing to move"),
+        config: Default::default(),
         projects: Vec::new(),
         workspaces: Vec::new(),
         sessions: Vec::new(),

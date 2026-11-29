@@ -44,12 +44,21 @@ pub(crate) async fn run(client: &Client, command: CutoverCommand) -> Result<(), 
         } => out(&format!(
             "Adopted {adopted_projects} Projects, {adopted_workspaces} Workspaces and {adopted_sessions} Sessions.\n"
         )),
-        CutoverResponse::Plan { .. } => Err(CliError::UnexpectedCutoverAnswer),
+        _ => Err(CliError::UnexpectedCutoverAnswer),
     }
 }
 
 fn report(plan: &CutoverPlan) -> String {
     let mut report = format!("Cutover plan {}\n", plan.fingerprint);
+    for (action, keys) in [
+        ("import", &plan.facts.config.imported),
+        ("keep", &plan.facts.config.kept),
+        ("skip", &plan.facts.config.skipped),
+    ] {
+        for key in keys {
+            let _ = writeln!(report, "Config {action}: {key}");
+        }
+    }
     let _ = writeln!(
         report,
         "Places: source_root={}; source_config={}; destination_root={}; destination_config={}; destination_data={}",
@@ -207,6 +216,7 @@ mod tests {
                 destination_data: path("/destination-data"),
             },
             config_digest: ConfigDigest::of(b"{}"),
+            config: Default::default(),
             projects: vec![CutoverProject {
                 name: "alpha".to_owned(),
                 source: path("/source/repos/alpha"),

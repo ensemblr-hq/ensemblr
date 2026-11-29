@@ -14,8 +14,7 @@ use std::path::Path;
 #[cfg(target_os = "linux")]
 pub(super) fn legacy(config_dir: &Path) -> bool {
     let electron = config_dir.join("electron");
-    singleton_pid(&electron.join("SingletonLock"))
-        .is_some_and(|pid| process_is_legacy(pid, &electron))
+    singleton_pid(&electron.join("SingletonLock")).is_some_and(singleton_running)
         || proc_has_legacy(&electron)
 }
 
@@ -49,6 +48,7 @@ pub(super) fn legacy(_config_dir: &Path) -> bool {
 #[cfg(target_os = "macos")]
 fn legacy_executable(name: Option<&objc2_foundation::NSString>) -> bool {
     name != Some(objc2_foundation::ns_string!("ensemblr-app"))
+        && name != Some(objc2_foundation::ns_string!("ensemblr-daemon"))
 }
 
 #[cfg(all(test, target_os = "macos"))]
@@ -59,8 +59,38 @@ mod macos_tests {
     #[test]
     fn the_rust_executable_at_the_electron_bundle_is_not_legacy() {
         assert!(!super::legacy_executable(Some(ns_string!("ensemblr-app"))));
+        assert!(!super::legacy_executable(Some(ns_string!(
+            "ensemblr-daemon"
+        ))));
         assert!(super::legacy_executable(Some(ns_string!("Ensemblr"))));
         assert!(super::legacy_executable(None));
+    }
+}
+
+/// Whether a live singleton owner is Electron or cannot safely be identified.
+#[cfg(target_os = "linux")]
+fn singleton_running(pid: u32) -> bool {
+    if pid == std::process::id() {
+        return false;
+    }
+    let process = Path::new("/proc").join(pid.to_string());
+    match process.symlink_metadata() {
+        Err(error) => error.kind() != std::io::ErrorKind::NotFound,
+        Ok(metadata) if metadata.uid() != rustix::process::getuid().as_raw() => false,
+        Ok(_) => match fs::read_link(process.join("exe")) {
+            Ok(exe)
+                if exe.file_name().is_some_and(|name| {
+                    matches!(
+                        name.to_str(),
+                        Some("ensemblr-app" | "ensemblr-daemon" | "ensemblr")
+                    )
+                }) =>
+            {
+                false
+            }
+            Ok(_) => true,
+            Err(error) => error.kind() != std::io::ErrorKind::NotFound || process.exists(),
+        },
     }
 }
 

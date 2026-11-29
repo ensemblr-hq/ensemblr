@@ -58,8 +58,8 @@ pub(crate) struct Shared {
     /// Serializes each cutover scan and the writes made from its exact
     /// fingerprint, so two clients cannot apply one reviewed plan twice.
     pub(crate) cutover: tokio::sync::Mutex<()>,
-    /// Whether an eligible desktop connection can still claim the review.
-    pub(crate) cutover_pending: tokio::sync::Mutex<bool>,
+    /// The one desktop connection that has claimed the cutover review.
+    pub(crate) cutover_claim: std::sync::Mutex<crate::cutover::Claim>,
 }
 
 impl Shared {
@@ -78,7 +78,6 @@ impl Shared {
         let settings = Services::new(&config);
         let integrations = crate::integrations::Integrations::new(&config);
         let dictation = Arc::new(crate::dictation::Dictations::new(&config.places.data_dir));
-        let cutover_pending = crate::cutover::pending(&config).into();
         let shared = Arc::new(Self {
             config,
             state,
@@ -96,7 +95,7 @@ impl Shared {
             dictation,
             fleet,
             cutover: tokio::sync::Mutex::new(()),
-            cutover_pending,
+            cutover_claim: std::sync::Mutex::default(),
         });
         ops::started(&shared);
         Ok(shared)

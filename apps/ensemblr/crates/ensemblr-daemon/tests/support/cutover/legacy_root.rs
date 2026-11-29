@@ -167,9 +167,8 @@ impl LegacyRoot {
     pub(crate) fn spawn_legacy_process(&self) -> io::Result<LegacyProcess> {
         let mut command = Command::new("tail");
         command.env_clear().envs(&self.command_environment);
-        let marker = format!("--user-data-dir={}", self.electron_dir.display());
         let child = command
-            .args(["-f", "/dev/null", "--", "Ensemblr", &marker])
+            .args(["-f", "/dev/null"])
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null())

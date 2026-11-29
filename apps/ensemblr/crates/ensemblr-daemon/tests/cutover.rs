@@ -191,7 +191,6 @@ async fn cutover_refuses_running_legacy() {
     let running_fixture = LegacyRoot::build(ConfigCase::Valid).unwrap();
     let legacy = running_fixture.spawn_legacy_process().unwrap();
     assert_ne!(legacy.id(), 0);
-    fs::remove_file(&running_fixture.singleton_lock).unwrap();
     let running = InProcess::open(config(&running_fixture, UpdatePolicy::SelfUpdating)).unwrap();
     assert_eq!(
         running
@@ -400,6 +399,17 @@ async fn apply_checks_the_exact_rescan_and_a_repeat_is_idempotent() {
             .unwrap()
             .to_owned(),
     ];
+    let mut allowed = allowed;
+    if cfg!(target_os = "macos") {
+        allowed.push(
+            config(&fixture, UpdatePolicy::SelfUpdating)
+                .places
+                .config_file()
+                .strip_prefix(fixture.top())
+                .unwrap()
+                .to_owned(),
+        );
+    }
     assert_eq!(
         before_apply.changes_outside(&fixture.manifest().unwrap(), &allowed),
         Vec::<PathBuf>::new()
@@ -637,10 +647,16 @@ async fn review_is_offered_once_per_run_until_an_empty_plan_is_applied() {
     let cli = Client::connect(daemon.socket(), "cutover test CLI")
         .await
         .unwrap();
-    let reviewed = cli.cutover_dry_run().await.unwrap();
-    assert_eq!(reviewed.facts.projects.as_slice(), &[]);
-    assert_eq!(reviewed.facts.workspaces.as_slice(), &[]);
-    cli.apply_cutover(reviewed.fingerprint).await.unwrap();
+    let root = config.places.root.clone();
+    let CutoverResponse::Plan { plan } = cli.review_cutover(Some(root.clone())).await.unwrap()
+    else {
+        panic!("expected a plan for the confirmed root");
+    };
+    assert_eq!(plan.facts.projects.as_slice(), &[]);
+    assert_eq!(plan.facts.workspaces.as_slice(), &[]);
+    cli.apply_cutover_review(root, plan.fingerprint)
+        .await
+        .unwrap();
     daemon.shutdown().await;
 
     let daemon = Daemon::start(config.clone()).await.unwrap();
@@ -652,6 +668,16 @@ async fn review_is_offered_once_per_run_until_an_empty_plan_is_applied() {
             .await
             .unwrap()
     );
+    daemon.shutdown().await;
+
+    let mut alternate = config.clone();
+    alternate.places.root = fixture.top().join("alternate");
+    fs::create_dir(&alternate.places.root).unwrap();
+    let daemon = Daemon::start(alternate).await.unwrap();
+    let client = Client::connect(daemon.socket(), "alternate-root UI")
+        .await
+        .unwrap();
+    assert!(client.claim_cutover_review().await.unwrap().is_some());
     daemon.shutdown().await;
 }
 
@@ -696,7 +722,7 @@ async fn settings_write_keeps_the_reviewed_legacy_input() {
     daemon.shutdown().await;
 }
 
-/// A valid Rust config alone neither prompts nor becomes a legacy snapshot.
+/// A valid config alone does not prompt, but Settings preserves it for manual review.
 #[tokio::test]
 async fn ordinary_settings_are_not_electron_evidence() {
     let temp = tempfile::tempdir().unwrap();
@@ -728,6 +754,231 @@ async fn ordinary_settings_are_not_electron_evidence() {
         }])
         .await
         .unwrap();
-    assert!(!config.places.data_dir.join("electron-config.json").exists());
+    assert_eq!(
+        fs::read(config.places.data_dir.join("electron-config.json")).unwrap(),
+        br#"{"schemaVersion":1}"#
+    );
     daemon.shutdown().await;
+}
+
+/// Imports validated missing keys into the separate Rust config and retains existing values.
+#[tokio::test]
+async fn reviewed_settings_transfer_preserves_existing_values() {
+    let fixture = LegacyRoot::build(ConfigCase::Valid).unwrap();
+    fs::write(&fixture.config, br#"{"schemaVersion":1,"app":{"general":{"language":"fr"},"appearance":{"theme":"dark","terminalFontSize":999}}}"#).unwrap();
+    let mut config = config(&fixture, UpdatePolicy::SelfUpdating);
+    config.places.config_dir = fixture.top().join("rust-config");
+    fs::create_dir(&config.places.config_dir).unwrap();
+    let destination = config.places.config_file();
+    fs::write(
+        &destination,
+        br#"{"schemaVersion":1,"app":{"general":{"language":"de"}}}"#,
+    )
+    .unwrap();
+    let daemon = InProcess::open(config).unwrap();
+    let plan = dry_run(&daemon).await;
+    assert_eq!(plan.facts.config.imported, ["/app/appearance/theme"]);
+    assert!(
+        plan.facts
+            .config
+            .kept
+            .contains(&"/app/general/language".to_owned())
+    );
+    assert_eq!(
+        plan.facts.config.skipped,
+        ["/app/appearance/terminalFontSize"]
+    );
+    daemon
+        .request(Request::Cutover(CutoverRequest::Apply {
+            fingerprint: plan.fingerprint,
+        }))
+        .await
+        .unwrap();
+    let settings: serde_json::Value =
+        serde_json::from_slice(&fs::read(destination).unwrap()).unwrap();
+    assert_eq!(settings["app"]["general"]["language"], "de");
+    assert_eq!(settings["app"]["appearance"]["theme"], "dark");
+    assert!(
+        settings["app"]["appearance"]
+            .get("terminalFontSize")
+            .is_none()
+    );
+    daemon.close();
+}
+
+/// A missing or stale suggested root cannot stand in for explicit confirmation.
+#[tokio::test]
+async fn automatic_review_requires_confirmation_of_the_actual_root() {
+    let fixture = LegacyRoot::build(ConfigCase::Valid).unwrap();
+    let mut config = config(&fixture, UpdatePolicy::SelfUpdating);
+    let actual = fixture.places.root.clone();
+    let suggested = fixture.top().join("old-root");
+    config.places.root.clone_from(&suggested);
+    let daemon = InProcess::open(config).unwrap();
+    let review = |confirmed_root| Request::Cutover(CutoverRequest::Review { confirmed_root });
+    let choose = Response::Cutover(CutoverResponse::ChooseRoot {
+        suggested_root: suggested.clone(),
+    });
+    assert_eq!(daemon.request(review(None)).await.unwrap(), choose);
+    assert_eq!(
+        daemon
+            .request(review(Some(suggested.clone())))
+            .await
+            .unwrap(),
+        choose
+    );
+    fs::create_dir(&suggested).unwrap();
+    assert_eq!(daemon.request(review(None)).await.unwrap(), choose);
+    let Response::Cutover(CutoverResponse::Plan { plan }) =
+        daemon.request(review(Some(actual.clone()))).await.unwrap()
+    else {
+        panic!("expected a plan for the explicitly confirmed root");
+    };
+    assert_eq!(
+        plan.facts
+            .workspaces
+            .iter()
+            .filter(|workspace| workspace.verdict == CutoverVerdict::Adopt)
+            .count(),
+        5
+    );
+    assert!(matches!(
+        daemon
+            .request(Request::Cutover(CutoverRequest::Apply {
+                fingerprint: plan.fingerprint
+            }))
+            .await,
+        Err(Failure::Cutover(CutoverFailure::StalePlan { .. }))
+    ));
+    daemon.close();
+}
+
+/// A linked shared config is snapshotted from the bytes Settings read.
+#[tokio::test]
+async fn settings_snapshot_does_not_change_a_symlink_target() {
+    let fixture = LegacyRoot::build(ConfigCase::Valid).unwrap();
+    let mut config = config(&fixture, UpdatePolicy::SelfUpdating);
+    config
+        .places
+        .config_dir
+        .clone_from(&fixture.places.config_dir);
+    config.places.socket = fixture.top().join("d.sock");
+    let target = fixture.top().join("original.json");
+    fs::rename(&fixture.config, &target).unwrap();
+    symlink(&target, &fixture.config).unwrap();
+    let original = fs::read(&target).unwrap();
+    let daemon = Daemon::start(config.clone()).await.unwrap();
+    let client = Client::connect(daemon.socket(), "cutover").await.unwrap();
+    client
+        .patch_config(vec![ConfigChange {
+            id: SettingId::Language,
+            value: Some(serde_json::json!("fr")),
+        }])
+        .await
+        .unwrap();
+    assert_eq!(fs::read(&target).unwrap(), original);
+    assert_eq!(
+        fs::read(config.places.data_dir.join("electron-config.json")).unwrap(),
+        original
+    );
+    assert_eq!(
+        client.cutover_dry_run().await.unwrap().facts.config_digest,
+        ensemblr_core::cutover::ConfigDigest::of(&original)
+    );
+    daemon.shutdown().await;
+}
+
+/// An unacknowledged claim is released on connection loss, and decline persists.
+#[tokio::test]
+async fn lost_claim_can_be_reclaimed_and_decline_survives_restart() {
+    let fixture = LegacyRoot::build(ConfigCase::Valid).unwrap();
+    let mut config = config(&fixture, UpdatePolicy::SelfUpdating);
+    config.places.socket = fixture.top().join("d.sock");
+    let daemon = Daemon::start(config.clone()).await.unwrap();
+    let first = Client::connect(daemon.socket(), "first desktop")
+        .await
+        .unwrap();
+    assert!(first.claim_cutover_review().await.unwrap().is_some());
+    let second = Client::connect(daemon.socket(), "second desktop")
+        .await
+        .unwrap();
+    assert!(second.claim_cutover_review().await.unwrap().is_none());
+    drop(first);
+    timeout(Duration::from_secs(3), async {
+        while second.claim_cutover_review().await.unwrap().is_none() {
+            sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+    second.acknowledge_cutover_review().await.unwrap();
+    second.decline_cutover_review().await.unwrap();
+    daemon.shutdown().await;
+    let daemon = Daemon::start(config).await.unwrap();
+    let client = Client::connect(daemon.socket(), "desktop").await.unwrap();
+    assert!(client.claim_cutover_review().await.unwrap().is_none());
+    assert!(client.cutover_dry_run().await.is_ok());
+    daemon.shutdown().await;
+}
+
+/// A linked database, independent profile, and failed metadata each remain discoverable.
+#[tokio::test]
+async fn cutover_offer_distinguishes_evidence_from_metadata_errors() {
+    let fixture = LegacyRoot::build(ConfigCase::Valid).unwrap();
+    let mut config = config(&fixture, UpdatePolicy::SelfUpdating);
+    config.places.socket = fixture.top().join("d.sock");
+    let db = &fixture.legacy_database_path;
+    let saved = fixture.top().join("saved.db");
+    fs::rename(db, &saved).unwrap();
+    let daemon = Daemon::start(config).await.unwrap();
+    symlink(&saved, db).unwrap();
+    assert!(
+        claim_fixture_offer(&daemon)
+            .await
+            .evidence_problem
+            .is_none()
+    );
+    fs::remove_file(db).unwrap();
+    symlink(db, db).unwrap();
+    assert_eq!(
+        claim_fixture_offer(&daemon)
+            .await
+            .evidence_problem
+            .unwrap()
+            .path,
+        *db
+    );
+    fs::remove_file(db).unwrap();
+
+    let profile = if cfg!(target_os = "macos") {
+        fixture
+            .places
+            .home
+            .join("Library/Application Support/Ensemblr/Local Storage")
+    } else {
+        fixture.electron_dir.join("Local Storage")
+    };
+    fs::create_dir_all(profile).unwrap();
+    assert!(
+        claim_fixture_offer(&daemon)
+            .await
+            .evidence_problem
+            .is_none()
+    );
+    daemon.shutdown().await;
+}
+
+/// Claims and releases a fixture daemon's offer using a dedicated connection.
+async fn claim_fixture_offer(daemon: &Daemon) -> ensemblr_client::CutoverOffer {
+    let client = Client::connect(daemon.socket(), "cutover").await.unwrap();
+    timeout(Duration::from_secs(3), async {
+        loop {
+            if let Some(offer) = client.claim_cutover_review().await.unwrap() {
+                return offer;
+            }
+            sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap()
 }

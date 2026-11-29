@@ -14,7 +14,7 @@ use sha2::{Digest as _, Sha256};
 use crate::HarnessId;
 
 /// Separates this fingerprint from every other SHA-256 use.
-const FINGERPRINT_DOMAIN: &[u8] = b"ensemblr-cutover-plan-v1\0";
+const FINGERPRINT_DOMAIN: &[u8] = b"ensemblr-cutover-plan-v2\0";
 
 /// A UTF-8 absolute path with no lexical parent traversal.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize)]
@@ -312,6 +312,19 @@ pub struct CutoverNotMigrated {
     pub count: Option<u64>,
 }
 
+/// The disposition of legacy config keys, identified by JSON Pointer.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CutoverConfig {
+    /// Keys copied into the destination.
+    pub imported: Vec<String>,
+    /// Keys already set in the destination.
+    pub kept: Vec<String>,
+    /// Keys the current config schema cannot import.
+    pub skipped: Vec<String>,
+    /// Destination bytes at review time, when the files differ.
+    pub destination_digest: Option<ConfigDigest>,
+}
+
 /// Everything observed during one scan, before apply performs any writes.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CutoverFacts {
@@ -319,6 +332,8 @@ pub struct CutoverFacts {
     pub places: CutoverPlaces,
     /// Digest of the source config bytes.
     pub config_digest: ConfigDigest,
+    /// The reviewed changes to config.json.
+    pub config: CutoverConfig,
     /// Discovered Projects.
     pub projects: Vec<CutoverProject>,
     /// Discovered Workspaces.
@@ -380,6 +395,9 @@ impl CutoverPlan {
     /// [`CutoverPlanError::Encoding`] if the serializable facts cannot be
     /// encoded.
     pub fn from_facts(mut facts: CutoverFacts) -> Result<Self, CutoverPlanError> {
+        facts.config.imported.sort_unstable();
+        facts.config.kept.sort_unstable();
+        facts.config.skipped.sort_unstable();
         facts.projects.sort_unstable();
         facts.workspaces.sort_unstable();
         facts.sessions.sort_unstable();
@@ -421,6 +439,7 @@ mod tests {
                 destination_data: path("/var/lib/ensemblr"),
             },
             config_digest: ConfigDigest::of(b"{}"),
+            config: Default::default(),
             projects: vec![
                 CutoverProject {
                     name: "zeta".to_owned(),

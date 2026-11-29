@@ -1,5 +1,7 @@
 //! Phase 17's cutover requests, answers and stable failure codes.
 
+use std::path::PathBuf;
+
 use ensemblr_core::cutover::{CutoverFingerprint, CutoverPathProblem, CutoverPlan};
 use ensemblr_core::product::Channel;
 use serde::{Deserialize, Serialize};
@@ -10,6 +12,24 @@ use serde::{Deserialize, Serialize};
 pub enum CutoverRequest {
     /// Read the legacy installation and return a plan without writing.
     DryRun,
+    /// First-launch review. An absent confirmation asks the user to choose.
+    Review {
+        /// Root explicitly confirmed by the user.
+        confirmed_root: Option<PathBuf>,
+    },
+    /// Apply a reviewed plan for the explicitly confirmed root.
+    ApplyReview {
+        /// Root explicitly confirmed by the user.
+        confirmed_root: PathBuf,
+        /// Fingerprint from the review of that root.
+        fingerprint: CutoverFingerprint,
+    },
+    /// Permanently decline automatic review offers.
+    Decline,
+    /// Claim the available offer for the current local connection.
+    Claim,
+    /// Confirm this connection opened the review.
+    Acknowledge,
     /// Rescan, require the same fingerprint, then apply.
     Apply {
         /// The fingerprint returned by `DryRun`.
@@ -21,6 +41,16 @@ pub enum CutoverRequest {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "result", rename_all = "snake_case")]
 pub enum CutoverResponse {
+    /// The user must choose or explicitly confirm the proposed root.
+    ChooseRoot {
+        /// The daemon's suggested root.
+        suggested_root: PathBuf,
+    },
+    /// The caller's claim, if the daemon still has an offer.
+    Offer {
+        /// Evidence associated with the claim.
+        offer: Option<CutoverOffer>,
+    },
     /// The canonical dry-run plan.
     Plan {
         /// What Apply would do.
@@ -37,6 +67,24 @@ pub enum CutoverResponse {
         /// Harness Sessions newly adopted by this request.
         adopted_sessions: u32,
     },
+}
+
+/// A claimed offer and any problem inspecting the Electron installation.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CutoverOffer {
+    /// The selected root for which the offer was made.
+    pub suggested_root: PathBuf,
+    /// Inspection failed at this path, when evidence could not be determined.
+    pub evidence_problem: Option<CutoverEvidenceProblem>,
+}
+
+/// A metadata failure is distinct from a missing installation.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CutoverEvidenceProblem {
+    /// The path whose metadata could not be inspected.
+    pub path: PathBuf,
+    /// The stable I/O failure kind.
+    pub kind: crate::settings::IoKind,
 }
 
 /// A stable problem found while scanning the legacy installation.

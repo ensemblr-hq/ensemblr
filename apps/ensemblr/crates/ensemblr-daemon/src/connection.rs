@@ -110,6 +110,7 @@ impl Gone {
         if !self.done {
             self.done = true;
             live::disconnected(&self.shared, self.connection);
+            crate::cutover::disconnected(&self.shared, self.connection);
         }
     }
 }
@@ -150,17 +151,8 @@ pub(crate) async fn serve<R, W>(
         stop,
         mut stopping,
     } = server;
-    let hello = handshake(&mut reader, &mut writer, &shared, peer);
-    match timeout(peer.hello_wait(), hello).await {
-        Ok(Ok(client)) => tracing::debug!(%connection, %peer, %client, "client connected"),
-        Ok(Err(reason)) => {
-            tracing::info!(%connection, %peer, %reason, "turned a client away");
-            return;
-        }
-        Err(_) => {
-            tracing::info!(%connection, %peer, "a client didn't finish the handshake in time");
-            return;
-        }
+    if !greet(&mut reader, &mut writer, &shared, connection, peer).await {
+        return;
     }
     let mut gone = Gone {
         shared: Arc::clone(&shared),
@@ -191,6 +183,16 @@ pub(crate) async fn serve<R, W>(
         tokio::select! {
             (reader, frame) = &mut read, if requests.len() < MAX_IN_FLIGHT => {
                 match frame {
+                    Ok(Some(ClientFrame { id, request: Request::Cutover(
+                        action @ (ensemblr_protocol::CutoverRequest::Claim | ensemblr_protocol::CutoverRequest::Acknowledge)
+                    ) })) => {
+                        let answer = if peer == Peer::Local {
+                            Ok(crate::cutover::claim(&shared, connection, action == ensemblr_protocol::CutoverRequest::Acknowledge))
+                        } else {
+                            Err(Failure::Unsupported)
+                        };
+                        outbox.respond(id, outcome(answer)).await;
+                    }
                     Ok(Some(ClientFrame { id, request })) if is_subscription(&request) => {
                         if lane.send((id, request)).await.is_err() {
                             break;
@@ -254,8 +256,32 @@ async fn read_frame<R: AsyncRead + Unpin>(
     (reader, frame)
 }
 
-/// Reads and answers a hello, offering this daemon's cutover review at
-/// most once to an opt-in local peer. Returns the client's name or the
+/// Runs the first handshake for `connection` and logs whether `peer` connected.
+async fn greet<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
+    reader: &mut R,
+    writer: &mut W,
+    shared: &Shared,
+    connection: ConnectionId,
+    peer: Peer,
+) -> bool {
+    match timeout(peer.hello_wait(), handshake(reader, writer, shared, peer)).await {
+        Ok(Ok(client)) => {
+            tracing::debug!(%connection, %peer, %client, "client connected");
+            true
+        }
+        Ok(Err(reason)) => {
+            tracing::info!(%connection, %peer, %reason, "turned a client away");
+            false
+        }
+        Err(_) => {
+            tracing::info!(%connection, %peer, "a client didn't finish the handshake in time");
+            false
+        }
+    }
+}
+
+/// Reads and answers a hello, including this daemon's cutover review
+/// hint to an opt-in local peer. Returns the client's name or the
 /// reason the hello failed, for the log.
 async fn handshake<R, W>(
     reader: &mut R,
@@ -283,22 +309,16 @@ where
             hello.client, hello.protocol
         ));
     }
-    let pending = if peer == Peer::Local && hello.offer_cutover_review {
-        Some(shared.cutover_pending.lock().await)
-    } else {
-        None
-    };
     let welcome = HelloReply::Welcome {
         protocol: PROTOCOL_VERSION,
         daemon: env!("CARGO_PKG_VERSION").to_owned(),
-        cutover_review_pending: pending.as_deref().copied().unwrap_or_default(),
+        cutover_review_pending: peer == Peer::Local
+            && hello.offer_cutover_review
+            && crate::cutover::offer(shared).is_some(),
     };
     write_message(writer, &welcome)
         .await
         .map_err(|error| error.to_string())?;
-    if let Some(mut pending) = pending {
-        *pending = false;
-    }
     Ok(hello.client)
 }
 

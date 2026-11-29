@@ -82,9 +82,11 @@ a running copy on macOS and Linux. If you moved the root in 0.2, select
 that same directory in the new app’s Settings before reviewing the plan.
 
 On both systems, the legacy config is `~/.config/ensemblr/config.json` and
-the default root is `~/Ensemblr`. When Settings first changes a shared config
-file, the daemon preserves the original for cutover. The review reads that
-snapshot if it exists.
+the usual root is `~/Ensemblr`. Confirm the actual root in the first-launch
+review. You can open cutover manually if only the config or worktrees
+remain. Settings preserves the previous bytes before changing a shared
+config. When the config paths differ, apply imports supported missing
+keys and keeps existing settings.
 
 1. Inspect the plan:
 

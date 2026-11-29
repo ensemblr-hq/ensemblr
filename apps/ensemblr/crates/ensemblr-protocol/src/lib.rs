@@ -84,8 +84,8 @@ pub use control::{
     ControlUpdate, FocusPanel, FocusTarget, OpenView, PendingConfirmation, SettingChange,
 };
 pub use cutover::{
-    CutoverApplyProblem, CutoverFailure, CutoverRequest, CutoverResource, CutoverResponse,
-    CutoverScanProblem,
+    CutoverApplyProblem, CutoverEvidenceProblem, CutoverFailure, CutoverOffer, CutoverRequest,
+    CutoverResource, CutoverResponse, CutoverScanProblem,
 };
 pub use dictation::{
     AUDIO_RATE, DictationProblem, DictationRequest, DictationStatus, SpeechModel, decode_audio,

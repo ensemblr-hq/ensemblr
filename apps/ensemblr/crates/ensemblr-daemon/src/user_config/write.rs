@@ -65,22 +65,18 @@ pub(super) fn patch(
             continue;
         }
         let snapshot = before_write(before.as_deref())?;
-        match read(path) {
-            Ok(current) if current == before => {}
-            Ok(_) => {
+        match files::write_atomic_if(path, &bytes, || Ok(read_bytes(path)? == before)) {
+            Ok(true) => {}
+            Ok(false) => {
                 discard_snapshot(snapshot)?;
                 continue;
             }
-            Err(failure) => {
-                discard_snapshot(snapshot)?;
-                return Err(failure);
+            Err(error) => {
+                if snapshot.is_some() && read(path).is_ok_and(|current| current == before) {
+                    discard_snapshot(snapshot)?;
+                }
+                return Err(write_failed(path, &error, "write config.json"));
             }
-        }
-        if let Err(error) = files::write_atomic(path, &bytes) {
-            if snapshot.is_some() && read(path).is_ok_and(|current| current == before) {
-                discard_snapshot(snapshot)?;
-            }
-            return Err(write_failed(path, &error, "write config.json"));
         }
         return Ok(Some(bytes));
     }
@@ -102,10 +98,15 @@ fn discard_snapshot(snapshot: Option<PathBuf>) -> Result<(), Failure> {
 
 /// The file's bytes; `None` when there is none.
 fn read(path: &Path) -> Result<Option<Vec<u8>>, Failure> {
+    read_bytes(path).map_err(|error| write_failed(path, &error, "write config.json"))
+}
+
+/// Reads the optional file at `path`, preserving I/O failures.
+fn read_bytes(path: &Path) -> io::Result<Option<Vec<u8>>> {
     match std::fs::read(path) {
         Ok(bytes) => Ok(Some(bytes)),
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
-        Err(error) => Err(write_failed(path, &error, "write config.json")),
+        Err(error) => Err(error),
     }
 }
 

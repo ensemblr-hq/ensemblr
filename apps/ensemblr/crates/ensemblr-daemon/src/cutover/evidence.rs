@@ -4,8 +4,10 @@ use std::fs::{self, File};
 use std::io::{self, Write as _};
 use std::path::{Path, PathBuf};
 
-use ensemblr_core::cutover::CutoverFingerprint;
+use ensemblr_core::cutover::{CutoverFingerprint, CutoverPath};
+use ensemblr_protocol::CutoverEvidenceProblem;
 use ensemblr_protocol::places::physical;
+use ensemblr_protocol::settings::IoKind;
 use ensemblr_protocol::{CutoverApplyProblem, CutoverFailure, CutoverScanProblem, Failure};
 use serde_json::Value;
 
@@ -20,18 +22,45 @@ pub(super) fn config_dir(config: &Config) -> PathBuf {
     config.harness_homes.home.join(".config/ensemblr")
 }
 
-/// Whether the 0.2.6 architecture map's private store exists for this HOME.
-/// Its file metadata is sufficient evidence. The database is never opened.
-fn has_installation(config: &Config) -> bool {
-    let directory = if cfg!(target_os = "macos") {
-        config
-            .harness_homes
-            .home
-            .join("Library/Application Support/dev.ensemblr.app")
+/// Tries the documented private database and Electron Local Storage paths.
+fn markers(config: &Config) -> [(PathBuf, bool); 2] {
+    let home = &config.harness_homes.home;
+    let config_dir = config_dir(config);
+    if cfg!(target_os = "macos") {
+        let support = home.join("Library/Application Support");
+        [
+            (support.join("dev.ensemblr.app/ensemblr.db"), false),
+            (support.join("Ensemblr/Local Storage"), true),
+        ]
     } else {
-        config_dir(config)
-    };
-    regular_file(&directory.join("ensemblr.db"))
+        [
+            (config_dir.join("ensemblr.db"), false),
+            (config_dir.join("electron/Local Storage"), true),
+        ]
+    }
+}
+
+/// Inspects only metadata for a marker at `path`. A valid symlink counts.
+fn marker(path: &Path, directory: bool) -> Result<bool, CutoverEvidenceProblem> {
+    match fs::metadata(path) {
+        Ok(metadata) => Ok(if directory {
+            metadata.is_dir()
+        } else {
+            metadata.is_file()
+        }),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(false),
+        Err(error) => {
+            tracing::warn!(%error, path = %path.display(), "couldn't inspect cutover evidence");
+            Err(CutoverEvidenceProblem {
+                path: path.to_owned(),
+                kind: if error.kind() == io::ErrorKind::PermissionDenied {
+                    IoKind::PermissionDenied
+                } else {
+                    IoKind::Other
+                },
+            })
+        }
+    }
 }
 
 /// Whether `path` is itself a regular file.
@@ -40,12 +69,60 @@ fn regular_file(path: &Path) -> bool {
         .is_ok_and(|metadata| metadata.is_file())
 }
 
-/// Whether this daemon starts with evidence of a legacy installation and
-/// no successful-apply receipt.
-pub(crate) fn pending(config: &Config) -> bool {
-    config.product.is_release_build()
-        && !regular_file(&config.places.data_dir.join(RECEIPT))
-        && (has_installation(config) || regular_file(&config.places.data_dir.join(LEGACY_CONFIG)))
+/// Whether the source and destination refer to the same config file.
+pub(super) fn shared_config(config: &Config) -> bool {
+    physical(&config_dir(config).join(ensemblr_core::config::FILE))
+        == physical(&config.places.config_file())
+}
+
+/// Finds legacy evidence and retains the first metadata failure for review.
+fn installation(config: &Config) -> (bool, Option<CutoverEvidenceProblem>) {
+    let mut found = false;
+    let mut problem = None;
+    for (path, directory) in markers(config) {
+        match marker(&path, directory) {
+            Ok(present) => found |= present,
+            Err(error) if problem.is_none() => problem = Some(error),
+            Err(_) => {}
+        }
+    }
+    (found, problem)
+}
+
+/// Offers review for `root` when legacy evidence is present or unreadable.
+pub(super) fn offer(config: &Config, root: &Path) -> Option<ensemblr_protocol::CutoverOffer> {
+    if !config.product.is_release_build()
+        || regular_file(&config.places.data_dir.join("cutover-declined"))
+        || applied_root(config).is_some_and(|applied| Path::new(applied.as_str()) == physical(root))
+    {
+        return None;
+    }
+    let (found, evidence_problem) = installation(config);
+    (found || evidence_problem.is_some()).then(|| ensemblr_protocol::CutoverOffer {
+        suggested_root: root.to_owned(),
+        evidence_problem,
+    })
+}
+
+/// Reads the canonical root recorded by the last successful apply.
+fn applied_root(config: &Config) -> Option<CutoverPath> {
+    let path = config.places.data_dir.join(RECEIPT);
+    let bytes = crate::files::read_small(&path, crate::files::SMALL_FILE_MAX)
+        .inspect_err(|error| {
+            if error.kind() != io::ErrorKind::NotFound {
+                tracing::warn!(%error, path = %path.display(), "couldn't read cutover receipt");
+            }
+        })
+        .ok()??;
+    serde_json::from_slice(&bytes)
+        .map(|receipt: Receipt| receipt.root)
+        .ok()
+}
+
+#[derive(serde::Serialize, serde::Deserialize)]
+struct Receipt {
+    root: CutoverPath,
+    fingerprint: CutoverFingerprint,
 }
 
 /// Accepts objects allowed by 0.2's schema version rule, where omission
@@ -69,10 +146,7 @@ pub(super) fn config_bytes(config: &Config) -> Result<Vec<u8>, Failure> {
     let source = config_dir(config).join(ensemblr_core::config::FILE);
     match scan::legacy_config(&source)? {
         Some(bytes) if valid_config(&bytes) => Ok(bytes),
-        None if has_installation(config) => Ok(Vec::new()),
-        None => Err(Failure::Cutover(CutoverFailure::Scan {
-            detail: CutoverScanProblem::ConfigRead,
-        })),
+        None => Ok(Vec::new()),
         Some(_) => Err(Failure::Cutover(CutoverFailure::Scan {
             detail: CutoverScanProblem::ConfigParse,
         })),
@@ -87,47 +161,48 @@ pub(crate) fn preserve_config(
     config: &Config,
     before: Option<&[u8]>,
 ) -> Result<Option<PathBuf>, Failure> {
-    if !config.product.is_release_build() || !has_installation(config) {
-        return Ok(None);
-    }
-    let source = config_dir(config).join(ensemblr_core::config::FILE);
-    if physical(&source) != physical(&config.places.config_file()) {
+    if !config.product.is_release_build()
+        || !shared_config(config)
+        || (before.is_none() && !installation(config).0)
+    {
         return Ok(None);
     }
     let snapshot = config.places.data_dir.join(LEGACY_CONFIG);
     if regular_file(&snapshot) {
         return Ok(None);
     }
-    if before.is_some_and(|bytes| !valid_config(bytes)) {
-        return Err(Failure::SettingsUnparseable { path: source });
-    }
-    if let Some(bytes) = before
-        && scan::legacy_config(&source)?.as_deref() != Some(bytes)
-    {
-        return Err(Failure::Settings(
-            ensemblr_protocol::settings::SettingsFailure::ConfigChangedOnDisk,
-        ));
-    }
     publish_once(&snapshot, before.unwrap_or_default())
         .map(|created| created.then_some(snapshot.clone()))
         .map_err(|error| write_failed(&snapshot, &error, "preserve the legacy config"))
 }
 
-/// Records the first successful apply of a reviewed `fingerprint` under
-/// this daemon's data directory, including plans with zero adoptions.
+/// Records a successful apply at the confirmed canonical `root`.
 pub(super) fn record_apply(
     config: &Config,
+    root: CutoverPath,
     fingerprint: CutoverFingerprint,
 ) -> Result<(), Failure> {
     let path = config.places.data_dir.join(RECEIPT);
-    publish_once(&path, fingerprint.as_bytes())
-        .map(|_| ())
-        .map_err(|error| {
-            tracing::error!(%error, path = %path.display(), "couldn't record successful cutover");
-            Failure::Cutover(CutoverFailure::Apply {
-                detail: CutoverApplyProblem::Receipt,
-            })
-        })
+    let bytes = serde_json::to_vec(&Receipt { root, fingerprint }).map_err(receipt_error)?;
+    crate::files::write_atomic(&path, &bytes).map_err(receipt_error)
+}
+
+/// Stores the user's permanent refusal independently of any apply receipt.
+pub(super) fn decline(config: &Config) -> Result<(), Failure> {
+    publish_once(
+        &config.places.data_dir.join("cutover-declined"),
+        b"declined",
+    )
+    .map(|_| ())
+    .map_err(receipt_error)
+}
+
+/// Logs `error` and returns the typed persistence failure.
+fn receipt_error(error: impl std::fmt::Display) -> Failure {
+    tracing::error!(%error, "couldn't record cutover decision");
+    Failure::Cutover(CutoverFailure::Apply {
+        detail: CutoverApplyProblem::Receipt,
+    })
 }
 
 /// Durably publishes `bytes` at an app-owned `path`. Returns whether this

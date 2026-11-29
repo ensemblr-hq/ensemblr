@@ -25,7 +25,7 @@ use crate::config::Config;
 use crate::projects;
 use crate::shared::Shared;
 
-use super::evidence;
+use super::{evidence, settings::Transfer};
 
 const CONFIG_BYTES_MAX: u64 = 1024 * 1024;
 const DIRECTORY_ENTRIES_MAX: u64 = 10_000;
@@ -55,11 +55,11 @@ struct WorkspaceFound {
     head: String,
 }
 
-#[derive(Debug)]
 struct ScanBasis {
     repos: Option<PathBuf>,
     worktree_root: Option<PathBuf>,
     config_bytes: Vec<u8>,
+    transfer: Transfer,
     places: CutoverPlaces,
 }
 
@@ -110,13 +110,14 @@ impl EntryBudget {
 }
 
 /// Builds a canonical, read-only cutover plan from this daemon’s source and state.
-pub(super) fn plan(shared: &Shared) -> Result<CutoverPlan, Failure> {
+pub(super) fn plan(shared: &Shared, root: &Path) -> Result<(CutoverPlan, Transfer), Failure> {
     let ScanBasis {
         repos,
         worktree_root,
         config_bytes,
+        transfer,
         places,
-    } = scan_basis(shared)?;
+    } = scan_basis(shared, root)?;
     let mut skips = Vec::new();
     let mut budget = EntryBudget::default();
     let mut repositories = repos.as_deref().map_or_else(
@@ -135,6 +136,7 @@ pub(super) fn plan(shared: &Shared) -> Result<CutoverPlan, Failure> {
     let facts = CutoverFacts {
         places,
         config_digest: ConfigDigest::of(&config_bytes),
+        config: transfer.keys.clone(),
         projects,
         workspaces,
         sessions,
@@ -149,29 +151,34 @@ pub(super) fn plan(shared: &Shared) -> Result<CutoverPlan, Failure> {
         .map(|kind| CutoverNotMigrated { kind, count: None })
         .collect(),
     };
-    CutoverPlan::from_facts(facts).map_err(|error| {
-        tracing::error!(%error, "couldn't fingerprint the cutover scan");
-        Failure::Internal
-    })
+    CutoverPlan::from_facts(facts)
+        .map(|plan| (plan, transfer))
+        .map_err(|error| {
+            tracing::error!(%error, "couldn't fingerprint the cutover scan");
+            Failure::Internal
+        })
 }
 
 /// Resolves this daemon's selected Root and reads its legacy config under
 /// the Settings writer's lock so a retried patch cannot affect a review.
-fn scan_basis(shared: &Shared) -> Result<ScanBasis, Failure> {
+fn scan_basis(shared: &Shared, root: &Path) -> Result<ScanBasis, Failure> {
     let config = &shared.config;
-    let source_root = container(&crate::root::current(shared), None)?;
+    let source_root = container(root, None)?;
     let source_config = evidence::config_dir(config);
     let repos = optional_container(&source_root.join("repos"), Some(&source_root))?;
     let worktree_root = optional_container(&source_root.join("workspaces"), Some(&source_root))?;
     let places = cutover_places(config, &source_root, &source_config)?;
-    let config_bytes = {
+    let (config_bytes, transfer) = {
         let _writing = shared.settings.config.writing.blocking_lock();
-        evidence::config_bytes(config)?
+        let bytes = evidence::config_bytes(config)?;
+        let transfer = Transfer::plan(config, &bytes)?;
+        (bytes, transfer)
     };
     Ok(ScanBasis {
         repos,
         worktree_root,
         config_bytes,
+        transfer,
         places,
     })
 }

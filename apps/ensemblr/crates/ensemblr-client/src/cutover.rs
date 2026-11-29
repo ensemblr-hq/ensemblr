@@ -1,19 +1,102 @@
 //! The phase 17 cutover calls.
 
+use std::path::PathBuf;
+
 use ensemblr_core::cutover::{CutoverFingerprint, CutoverPlan};
+use ensemblr_protocol::CutoverOffer;
 use ensemblr_protocol::{CutoverRequest, CutoverResponse, Request, Response};
 
 use crate::{Client, ClientError};
 
 impl Client {
-    /// Takes this connection's one-time desktop offer, if any. Closing
-    /// the review leaves it available through the manual cutover command.
+    /// Claims the automatic review for this local connection, if available.
     ///
     /// # Errors
     ///
-    /// A [`ClientError`] when the daemon cannot be reached.
+    /// The request failed or returned an unexpected answer.
+    pub async fn claim_cutover_review(&self) -> Result<Option<CutoverOffer>, ClientError> {
+        match self
+            .request(Request::Cutover(CutoverRequest::Claim))
+            .await?
+        {
+            Response::Cutover(CutoverResponse::Offer { offer }) => Ok(offer),
+            _ => Err(ClientError::Unexpected),
+        }
+    }
+
+    /// Takes an automatic offer, reporting only whether a claim was made.
+    ///
+    /// # Errors
+    ///
+    /// The daemon could not answer the claim.
     pub async fn take_cutover_review_pending(&self) -> Result<bool, ClientError> {
-        Ok(self.connection().await?.take_cutover_review_pending())
+        let connection = self.connection().await?;
+        if !connection.take_cutover_review_pending() {
+            return Ok(false);
+        }
+        self.claim_cutover_review()
+            .await
+            .map(|offer| offer.is_some())
+    }
+
+    /// Acknowledges that this connection opened its claimed review.
+    ///
+    /// # Errors
+    ///
+    /// The daemon could not answer.
+    pub async fn acknowledge_cutover_review(&self) -> Result<(), ClientError> {
+        self.done(Request::Cutover(CutoverRequest::Acknowledge))
+            .await
+    }
+
+    /// Permanently declines automatic offers while leaving manual cutover available.
+    ///
+    /// # Errors
+    ///
+    /// The daemon is unavailable or could not record the decision.
+    pub async fn decline_cutover_review(&self) -> Result<(), ClientError> {
+        self.done(Request::Cutover(CutoverRequest::Decline)).await
+    }
+
+    /// Asks which root to confirm, or reviews the explicitly confirmed root.
+    ///
+    /// # Errors
+    ///
+    /// The request failed or returned an unexpected answer.
+    pub async fn review_cutover(
+        &self,
+        confirmed_root: Option<PathBuf>,
+    ) -> Result<CutoverResponse, ClientError> {
+        self.review_request(CutoverRequest::Review { confirmed_root })
+            .await
+    }
+
+    /// Applies the reviewed fingerprint for the explicitly confirmed root.
+    ///
+    /// # Errors
+    ///
+    /// The request failed, including a stale review.
+    pub async fn apply_cutover_review(
+        &self,
+        confirmed_root: PathBuf,
+        fingerprint: CutoverFingerprint,
+    ) -> Result<CutoverResponse, ClientError> {
+        self.review_request(CutoverRequest::ApplyReview {
+            confirmed_root,
+            fingerprint,
+        })
+        .await
+    }
+
+    /// Requests an answer from the cutover operation named by `request`.
+    async fn review_request(
+        &self,
+        request: CutoverRequest,
+    ) -> Result<CutoverResponse, ClientError> {
+        match self.request(Request::Cutover(request)).await? {
+            Response::Cutover(response) => Ok(response),
+            _ => Err(ClientError::Unexpected),
+        }
     }
 
     /// Scans the legacy Release installation without writing it.

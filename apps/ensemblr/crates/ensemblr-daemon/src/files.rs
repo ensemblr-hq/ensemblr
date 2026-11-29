@@ -67,6 +67,16 @@ pub(crate) fn read_small_text(path: &Path, max: u64) -> Option<String> {
 /// one, never half of either: a temporary file beside it, synced, given the
 /// old file's mode, renamed over it.
 pub(crate) fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    write_atomic_if(path, bytes, || Ok(true)).map(|_| ())
+}
+
+/// Stages and syncs `bytes` for `path`, then runs `check` immediately before
+/// renaming. Returns whether the rename took place, or an I/O error.
+pub(crate) fn write_atomic_if(
+    path: &Path,
+    bytes: &[u8],
+    check: impl FnOnce() -> io::Result<bool>,
+) -> io::Result<bool> {
     let directory = path
         .parent()
         .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "no parent directory"))?;
@@ -80,14 +90,20 @@ pub(crate) fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
             file.set_permissions(old.permissions())?;
         }
         file.sync_all()?;
-        fs::rename(&temporary, path)
+        if !check()? {
+            return Ok(false);
+        }
+        fs::rename(&temporary, path)?;
+        Ok(true)
     })();
-    if written.is_err() {
+    if !matches!(written, Ok(true)) {
         let _gone = fs::remove_file(&temporary);
     }
-    written?;
-    // The rename itself reaches the disk with the directory.
-    File::open(directory)?.sync_all()
+    if written? {
+        File::open(directory)?.sync_all()?;
+        return Ok(true);
+    }
+    Ok(false)
 }
 
 /// A new, empty temporary file beside `name` in `directory`, under a name
