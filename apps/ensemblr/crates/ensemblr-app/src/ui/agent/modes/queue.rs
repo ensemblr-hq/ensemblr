@@ -76,15 +76,14 @@ pub(crate) struct QueuePanel {
 }
 
 impl QueuePanel {
-    /// The panel of `app`'s queue.
+    /// Builds the panel for `app` in `cx`, following the job cards and
+    /// refreshing rows as the queue or Workspace names change.
     pub(crate) fn new(app: Entity<AppState>, cx: &mut Context<'_, Self>) -> Self {
         let queue = Queue::of(&app, cx);
-        let card = JobCard::of(cx);
+        let card = JobCard::follow(&app, cx);
         let subscriptions = [
-            // The card opening, closing and filling in.
             cx.observe(&card, |_, _, cx| cx.notify()),
             cx.observe(&queue, |panel, _, cx| panel.refresh(cx)),
-            // The Workspaces' names.
             cx.observe(&app, |panel, _, cx| panel.refresh(cx)),
             cx.subscribe(&queue, |panel, _, _: &Reveal, cx| {
                 panel.scroll.scroll_to_item(0, ScrollStrategy::Top);

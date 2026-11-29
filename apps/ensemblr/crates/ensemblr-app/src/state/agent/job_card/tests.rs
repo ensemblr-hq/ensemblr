@@ -239,3 +239,88 @@ fn a_refusal_keeps_the_last_answer_and_ends_the_wait(cx: &mut TestAppContext) {
         Fetch::Ready(detail(7))
     );
 }
+
+#[gpui::test]
+fn job_card_polls_until_closed_and_shows_a_refusal_as_missing(cx: &mut TestAppContext) {
+    use ensemblr_core::paths::Places;
+    use gpui::AppContext as _;
+    use serde_json::json;
+
+    use crate::model::agent::job_card::POLL;
+    use crate::model::workspaces::testing::{project, workspace};
+    use crate::runtime::{self, Io};
+    use crate::state::app::AppState;
+    use crate::state::fake_daemon::{FakeDaemon, done, subscribed, wait_until};
+
+    FakeDaemon::allow(cx);
+    let expected_job = json!(target(1).job);
+    let fake = FakeDaemon::start(move |request| match request["type"].as_str() {
+        Some("subscribe_workspaces") => subscribed(
+            &json!([project(1, "ensemblr")]),
+            &json!([workspace(1, 1, "One")]),
+        ),
+        Some("agent") if request["agent"] == "job_detail" => {
+            let job = &request["job"];
+            if job == &expected_job {
+                json!({"ok": {
+                    "type": "agent", "agent": "job_detail", "job": job,
+                    "worktree": "worker", "dir": null,
+                    "history": {"runs": 0, "typical_ms": null, "last": null},
+                    "usage": null,
+                }})
+            } else {
+                json!({"err": {"code": "agent", "problem": "unknown_job", "job": job}})
+            }
+        }
+        _ => done(),
+    });
+    let runtime = runtime::start().unwrap();
+    let io = Io::new(runtime.handle().clone());
+    let dir = std::env::temp_dir().join("ensemblr-app-test-job-card");
+    let places = Places {
+        root: dir.join("root"),
+        config_dir: dir.join("config"),
+        data_dir: dir.join("data"),
+        socket: fake.socket().to_path_buf(),
+    };
+    let app = cx.new(|cx| AppState::connect(&io, places, cx));
+    wait_until(cx, |cx| {
+        app.read_with(cx, |app, _| app.store().live().count() == 1)
+    });
+    let card = cx.update(|cx| JobCard::follow(&app, cx));
+    let requests = || {
+        fake.requests("agent")
+            .into_iter()
+            .filter(|request| request["agent"] == "job_detail")
+            .count()
+    };
+
+    card.update(cx, |card, cx| card.row_hover(target(1), true, cx));
+    pass(cx, OPEN_DELAY + NUDGE);
+    wait_until(cx, |cx| {
+        card.read_with(cx, |card, _| {
+            matches!(card.fetch(), Fetch::Ready(detail) if detail.worktree.as_deref() == Some("worker"))
+        })
+    });
+    assert_eq!(requests(), 1);
+
+    pass(cx, POLL + NUDGE);
+    wait_until(cx, |_| requests() == 2);
+    card.update(cx, |card, cx| card.row_hover(target(1), false, cx));
+    pass(cx, CLOSE_GRACE + NUDGE);
+    assert_eq!(open(&card, cx), None);
+    pass(cx, POLL * 2);
+    assert_eq!(requests(), 2);
+
+    card.update(cx, |card, cx| card.row_hover(target(2), true, cx));
+    pass(cx, OPEN_DELAY + NUDGE);
+    wait_until(cx, |cx| {
+        card.read_with(cx, |card, _| *card.fetch() == Fetch::Missing)
+    });
+    assert_eq!(requests(), 3);
+
+    cx.update(JobCard::clear);
+    assert_eq!(open(&card, cx), None);
+    pass(cx, POLL * 2);
+    assert_eq!(requests(), 3);
+}

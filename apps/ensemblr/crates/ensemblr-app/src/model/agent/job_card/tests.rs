@@ -275,3 +275,59 @@ fn a_card_carries_who_queued_the_job_and_when() {
     assert_eq!(card.queued_at, 1_000);
     assert_eq!(card.target, target(1));
 }
+
+#[test]
+fn job_detail_preserves_all_display_fields() {
+    let wire = ensemblr_client::JobDetail {
+        job: target(1).job,
+        worktree: Some("worker".to_owned()),
+        dir: Some("apps/ensemblr".to_owned()),
+        history: ensemblr_client::JobHistory {
+            runs: 5,
+            typical_ms: Some(120),
+            last: Some(ensemblr_client::PastRun {
+                outcome: ensemblr_client::PastOutcome::Cancelled,
+                duration_ms: 100,
+                ended_at: 500,
+            }),
+        },
+        usage: Some(ensemblr_client::JobUsage {
+            cpu_percent: None,
+            rss_bytes: 4096,
+            processes: 3,
+        }),
+    };
+    assert_eq!(
+        Detail::from(wire),
+        Detail {
+            worktree: Some("worker".to_owned()),
+            dir: Some("apps/ensemblr".to_owned()),
+            history: History {
+                runs: 5,
+                typical_ms: Some(120),
+                last: Some(PastRun {
+                    outcome: Outcome::Cancelled,
+                    duration_ms: 100,
+                    ended_at: 500,
+                }),
+            },
+            usage: Some(Usage {
+                cpu_percent: None,
+                rss_bytes: 4096,
+                processes: 3,
+            }),
+        },
+    );
+}
+
+#[test]
+fn job_detail_can_have_no_history_or_usage() {
+    let wire = ensemblr_client::JobDetail {
+        job: target(1).job,
+        worktree: None,
+        dir: None,
+        history: ensemblr_client::JobHistory::default(),
+        usage: None,
+    };
+    assert_eq!(Detail::from(wire), Detail::default());
+}

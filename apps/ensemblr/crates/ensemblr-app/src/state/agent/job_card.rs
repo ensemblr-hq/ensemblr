@@ -1,21 +1,9 @@
 //! The compute queue's job card: which card is open, what the daemon said of
 //! its job, and the timers that open and close it as the pointer moves.
 //!
-//! # The seam for the polling
-//!
-//! The card shows what the daemon's `job_detail` answers (typical duration,
-//! last run, working directory, CPU and memory). This module never calls the
-//! daemon: it tells whoever does when to start and stop, and takes the
-//! answers.
-//!
-//! 1. Subscribe to the app's one [`JobCard`] (`JobCard::of(cx)`) for its
-//!    [`CardEvent`]s.
-//! 2. On [`CardEvent::Opened`], start asking `job_detail(target.job)` every
-//!    [`POLL`](crate::model::agent::job_card::POLL), through the client of `target.workspace`
-//!    (`state::agent::modes::cancel_job` reaches it with `At::Workspace`).
-//!    Fold each answer into a [`Detail`] and hand it to
-//!    [`JobCard::set_detail`]; hand a refusal to [`JobCard::detail_failed`].
-//! 3. On [`CardEvent::Closed`], stop. An answer that comes after is dropped.
+//! The queue panel calls [`JobCard::follow`] with its app. One subscription
+//! starts and stops detail polling on [`CardEvent`] and routes every request
+//! through the client for the open card's Workspace.
 //!
 //! Until the first answer the card holds room for what it expects
 //! ([`Fetch::Pending`]); once [`PENDING_FOR`] passes with none it gives that
@@ -23,9 +11,12 @@
 //! with what the row knows.
 
 use ensemblr_core::queue::JobId;
-use gpui::{App, AppContext as _, Context, Entity, EventEmitter, Global, Task};
+use gpui::{
+    App, AppContext as _, Context, Entity, EventEmitter, Global, Subscription, Task, WeakEntity,
+};
 
-use crate::model::agent::job_card::{Detail, Fetch, Hover, PENDING_FOR, Step, Target};
+use crate::model::agent::job_card::{Detail, Fetch, Hover, PENDING_FOR, POLL, Step, Target};
+use crate::state::app::AppState;
 
 /// What the card tells whoever polls the daemon for its detail.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -55,6 +46,8 @@ pub(crate) struct JobCard {
     fetch: Fetch,
     timer: Option<Task<()>>,
     waiting: Option<Task<()>>,
+    polling: Option<Task<()>>,
+    subscription: Option<Subscription>,
 }
 
 impl EventEmitter<CardEvent> for JobCard {}
@@ -75,6 +68,78 @@ impl JobCard {
         card
     }
 
+    /// Returns the shared card in `cx` and attaches its one detail subscription to `app`.
+    pub(crate) fn follow(app: &Entity<AppState>, cx: &mut App) -> Entity<Self> {
+        let card = Self::of(cx);
+        if card.read(cx).subscription.is_none() && app.read(cx).io().is_some() {
+            let app = app.downgrade();
+            let subscription = cx.subscribe(&card, move |card, event: &CardEvent, cx| {
+                card.update(cx, |card, cx| {
+                    card.polling = match *event {
+                        CardEvent::Opened(target) => Some(Self::poll(app.clone(), target, cx)),
+                        CardEvent::Closed(_) => None,
+                    };
+                });
+            });
+            card.update(cx, |card, _| card.subscription = Some(subscription));
+        }
+        card
+    }
+
+    /// Clears any hover and closes the shared card in `cx` when its window closes.
+    pub(crate) fn clear(cx: &mut App) {
+        if let Some(Shared(card)) = cx.try_global::<Shared>() {
+            card.clone()
+                .update(cx, |card, cx| card.retain(|_| false, cx));
+        }
+    }
+
+    /// Fetches detail for `target` via its Workspace's client in `app` and
+    /// updates the card in `cx`. Each cycle waits for its answer and the poll
+    /// interval. Dropping the task also drops any pending read.
+    fn poll(app: WeakEntity<AppState>, target: Target, cx: &mut Context<'_, Self>) -> Task<()> {
+        cx.spawn(async move |this, cx| {
+            loop {
+                let next_poll = cx.background_executor().timer(POLL);
+                let connection = cx.update(|cx| {
+                    let app = app.upgrade()?;
+                    let app = app.read(cx);
+                    Some((
+                        app.io()?.clone(),
+                        app.client_of_workspace(target.workspace)?.clone(),
+                    ))
+                });
+                let answer = if let Some((io, client)) = connection {
+                    let mut reply = io.forward(move |sender| async move {
+                        let _closed = sender.send(client.job_detail(target.job).await);
+                    });
+                    reply
+                        .recv()
+                        .await
+                        .and_then(Result::ok)
+                        .filter(|detail| detail.job == target.job)
+                } else {
+                    None
+                };
+                let applied = this.update(cx, |card, cx| {
+                    if card.open() != Some(target) {
+                        return false;
+                    }
+                    if let Some(detail) = answer {
+                        card.set_detail(target.job, detail.into(), cx);
+                    } else {
+                        card.detail_failed(target.job, cx);
+                    }
+                    true
+                });
+                if !matches!(applied, Ok(true)) {
+                    break;
+                }
+                next_poll.await;
+            }
+        })
+    }
+
     /// The card that is open.
     pub(crate) const fn open(&self) -> Option<Target> {
         self.hover.open()
@@ -88,13 +153,6 @@ impl JobCard {
     /// The seam's setter: the daemon's answer for `job`, as the card keeps
     /// it from now on, replacing the one before. Dropped when `job`'s card
     /// isn't the open one, so a late answer never lands on another job.
-    #[cfg_attr(
-        not(any(test, feature = "ui-snapshots")),
-        expect(
-            dead_code,
-            reason = "the polling that fills the card's detail is wired once the daemon's `job_detail` op has merged"
-        )
-    )]
     pub(crate) fn set_detail(&mut self, job: JobId, detail: Detail, cx: &mut Context<'_, Self>) {
         if self.open().is_none_or(|target| target.job != job) {
             return;
@@ -227,6 +285,8 @@ impl Default for JobCard {
             fetch: Fetch::Pending,
             timer: None,
             waiting: None,
+            polling: None,
+            subscription: None,
         }
     }
 }
