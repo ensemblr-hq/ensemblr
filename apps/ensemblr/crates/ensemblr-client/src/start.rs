@@ -250,12 +250,35 @@ fn is_absent(error: &io::Error) -> bool {
     )
 }
 
+/// The command that starts `daemon`. Inside an AppImage's mount the daemon
+/// would lose its files when the app or a one-shot `cli` exits and the image
+/// unmounts, so it starts through the AppImage file (`daemon` argument),
+/// which mounts or unpacks a copy of its own. Unpacked copies are kept
+/// (`NO_CLEANUP`), or the first process to exit would delete them under the
+/// others.
+fn daemon_command(daemon: &Path) -> Command {
+    let appimage = ensemblr_core::appimage::launcher(
+        daemon,
+        std::env::var_os("APPIMAGE"),
+        std::env::var_os("APPDIR"),
+    );
+    let Some(appimage) = appimage else {
+        return Command::new(daemon);
+    };
+    let mut command = Command::new(appimage);
+    command.arg("daemon");
+    if std::env::var_os(ensemblr_core::appimage::EXTRACT_AND_RUN).is_some() {
+        command.env(ensemblr_core::appimage::NO_CLEANUP, "1");
+    }
+    command
+}
+
 /// Starts `daemon`, detached from this process's standard streams. The
 /// child isn't waited for; tokio reaps it if it exits first.
 fn spawn(places: &Places, daemon: &Path) -> Result<Child, ClientError> {
     let product = Product::built();
     let variables = product.channel.spec().environment;
-    let mut command = Command::new(daemon);
+    let mut command = daemon_command(daemon);
     for (name, _) in std::env::vars_os() {
         if is_inherited_ensemblr(&name) && !is_ours(&name, product.channel) {
             command.env_remove(name);

@@ -123,10 +123,10 @@ matter:
 | `just package` | Linux: `nix build .#concierge`, the release build Nix users get, into `./result`. |
 | `just appimage` | Linux, Ubuntu 24.04 only, outside the dev shell: builds `target/appimage/Concierge-<version>-x86_64.AppImage`. `just appimage-docker` runs it. |
 | `just appimage-docker` | Linux: runs the AppImage build in an `ubuntu:24.04` container. `just release` builds the AppImage this way. |
-| `just ensemblr-appimage` | Linux, Ubuntu 24.04 only, outside the dev shell: builds `target/appimage/Ensemblr-<version>-x86_64.AppImage` (daemon, CLI and app, `ENSEMBLR_BUILD_CHANNEL=release`, app id `dev.ensemblr.app`). `just ensemblr-appimage-docker` runs it in a container. |
-| `just appimage-smoke`, `just ensemblr-appimage-smoke` | Linux, needs Docker and a built AppImage: starts it in a clean `ubuntu:24.04` container under Xvfb; the app must stay up 20 s, the CLI print its version and the daemon start. |
-| `just linux-check` | macOS: copies this checkout to `ENSEMBLR_LINUX_HOST` (default `bigtasty`), into `~/ensemblr-ci/<worktree>/`, and runs `just check` there. Removes `target/` afterwards always, and the folder unless `KEEP=1`. |
-| `just linux-signoff` | macOS: `just signoff` for Linux. Checks a detached worktree of a clean, pushed HEAD on that host, with the sandbox tests required, and posts `just check (Linux)` to GitHub. |
+| `just ensemblr-appimage` | Linux, Ubuntu 24.04 only, outside the dev shell: builds `target/appimage/Ensemblr-<version>-x86_64.AppImage` (daemon, CLI and app, `ENSEMBLR_BUILD_CHANNEL=release`). `just ensemblr-appimage-docker` runs it in a container on x86-64 Linux. |
+| `just appimage-smoke`, `just ensemblr-appimage-smoke` | Linux x86-64, needs Docker and a built AppImage: starts a renamed copy in a clean `ubuntu:24.04` container under Xvfb, mounted (FUSE) and unpacked. The app must stay up 20 s and the CLI print its version. Ensemblr's app must start its own daemon, which survives the app being killed; Concierge's daemon must start by hand. |
+| `just linux-check` | macOS: copies this checkout to `ENSEMBLR_LINUX_HOST` (default `bigtasty`), into `~/ensemblr-ci/<worktree>-<hash>/`, and runs `just check` there, one heavy run at a time (`flock`). Ctrl-C or a dropped connection stops the remote build. Removes `target/` afterwards always, and the folder unless `KEEP=1`. |
+| `just linux-signoff` | macOS: `just signoff` for Linux. Checks a detached worktree of a clean, pushed HEAD on that host, with the sandbox tests required, and posts `just check (Linux)` to GitHub. An unreachable host posts nothing. |
 | `just linux-clean` | macOS: removes this worktree's folders under `~/ensemblr-ci/` on that host. |
 | `just bundle` | macOS: builds `target/macos/Concierge.app` from release binaries and signs it, ad hoc unless `APPLE_SIGNING_IDENTITY` names a Developer ID certificate (ADR 0067). |
 | `just dmg` | macOS: packs that app into `target/macos/Concierge-<version>-<arch>.dmg`. |
@@ -148,7 +148,7 @@ matter:
 | `just mac-check` | From Linux: rsyncs the checkout to a Mac, into a folder of this worktree's own, and runs `just check` there. |
 | `just mac-signoff` | From Linux: `just mac-check` on a detached worktree of a clean, pushed HEAD, in a Mac folder of that commit's own, posted to GitHub as `just check (macOS)`. |
 | `just mac-ui-capture` | From Linux: builds Ensemblr on the Mac, opens it on an empty root and captures the menu bar and the screen into `docs/plan/ensemblr/design/mac/`. Needs a logged-in GUI session on the Mac that allows screen capture over SSH. |
-| `just release` | From Linux: builds Concierge's AppImage here and both apps' signed, notarized DMGs on the Mac (Ensemblr's from its Release channel), and publishes them as one `v<version>` GitHub Release, "Concierge and Ensemblr <version>", with one `SHA256SUMS`, using `gh` (ADR 0068, 0181). Ensemblr's AppImage is built by `just ensemblr-appimage-docker`. Builds from a detached worktree of the commit. Needs the Apple secrets, which only the `release` and `release-check` run scripts get (ADR 0171). |
+| `just release` | From Linux: builds Concierge's AppImage here and both apps' signed, notarized DMGs on the Mac (Ensemblr's from its Release channel), and publishes them as one `v<version>` GitHub Release, "Concierge and Ensemblr <version>", with one `SHA256SUMS`, using `gh` (ADR 0068, 0181). Ensemblr has no AppImage yet. Builds from a detached worktree of the commit. Needs the Apple secrets, which only the `release` and `release-check` run scripts get (ADR 0171). |
 | `just release-check` | From Linux: checks that HEAD could be released, the Mac's signing and notarization for both apps included, and builds nothing. |
 | `just daemon-start` | Builds the daemon and `concierge-sandbox-init` and (re)starts this checkout's debug build as a systemd user unit on Linux, or a launchd agent on macOS. `daemon-stop` and `daemon-logs` go with it; on macOS `daemon-stop` also removes the agent, so it doesn't start at the next login. |
 | `just concierge …` | Runs the `concierge` CLI against the running daemon, e.g. `just concierge chat "hello"`. |
@@ -281,7 +281,7 @@ apps/concierge/crates/     Concierge's crates, Apache-2.0:
 scripts/                   the crate boundary check and its test fixtures (ADR 0102)
 nix/                       dev shell, rust-doctor, the Concierge package and its home-manager module
 packaging/linux/           desktop entries, icon and file manager menus the Linux packages install
-packaging/appimage/        both apps' AppRun, desktop entry, build and smoke scripts (ADR 0024)
+packaging/appimage/        both apps' AppRun, build and smoke scripts; the desktop entries they pack are in packaging/linux/ (ADR 0024)
 packaging/macos/           the Mac app's Info.plist and its bundle, sign, DMG and notarize scripts (ADR 0067)
 integrations/              KDE's Share menu plugin and the browser extension (ADR 0039)
 docs/adr/                  architecture decision records, one sequence for both apps

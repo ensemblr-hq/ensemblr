@@ -140,13 +140,13 @@ Follow the daemon with `journalctl --user -u concierge-daemon -f`.
 
 ## Ensemblr's AppImage
 
-Ensemblr has its own AppImage, `Ensemblr-<version>-x86_64.AppImage`, built the same way as Concierge's and for the same distributions. It holds the app, the daemon and the `ensemblr` client. The app id is `dev.ensemblr.app`. The distribution provides FUSE, Vulkan, the X11 and Wayland libraries and PipeWire, as listed for Concierge above, and you install whichever agent CLIs you use.
+Ensemblr has its own AppImage, `Ensemblr-<version>-x86_64.AppImage`, built the same way as Concierge's and for the same distributions. It holds the app, the daemon and the `ensemblr` client. GitHub Releases don't carry it yet.
 
-Download it and `SHA256SUMS` from GitHub Releases, check it, make it executable and start it. There is no install step: the app starts the daemon from beside its own executable when none answers, so nothing is written to `~/.config/systemd`. `Ensemblr-<version>-x86_64.AppImage daemon` runs the daemon by hand, and `Ensemblr-<version>-x86_64.AppImage cli --version` is `ensemblr --version`.
+Download it, check it, make it executable and start it. There is no install step, and nothing is written to `~/.config/systemd`. The app starts the daemon when none answers, through the AppImage file itself (`Ensemblr-<version>-x86_64.AppImage daemon`), so the daemon has a mount of its own and keeps running after the app quits. The Open at login switch in Settings writes an autostart entry that starts the AppImage file with `--hidden`, not a path inside its mount. `Ensemblr-<version>-x86_64.AppImage cli --version` is `ensemblr --version`.
 
-It is built with `ENSEMBLR_BUILD_CHANNEL=release`, so it is the copy that updates itself.
+What the distribution has to provide is the same as for Concierge above: FUSE, Vulkan, the X11 and Wayland libraries and PipeWire. You install whichever agent CLIs you use. Without FUSE, run it with `APPIMAGE_EXTRACT_AND_RUN=1` in the environment, and add `NO_CLEANUP=1` when you start it by hand: the app, the daemon and the CLI then share one unpacked copy in `/tmp`, and without it the first to exit deletes it under the others. The daemon and the autostart entry the app starts set `NO_CLEANUP=1` themselves.
 
-`just ensemblr-appimage-docker` builds it on any machine with Docker, and `just ensemblr-appimage-smoke` starts it in a clean `ubuntu:24.04` container under a virtual display: the app has to stay up for 20 seconds, the CLI print its version and the daemon start.
+The image is built with `ENSEMBLR_BUILD_CHANNEL=release`, the build the updater treats as self-updating once it ships. `just ensemblr-appimage-docker` builds it in a container on any x86-64 Linux machine with Docker, and `just ensemblr-appimage-smoke` starts a renamed copy in a clean `ubuntu:24.04` container under a virtual display, mounted and unpacked: the app has to stay up for 20 seconds, start its own daemon, and leave it running and answering when the app is killed.
 
 ## Ensemblr on a server with no display
 

@@ -36,6 +36,10 @@ appimagetool_sha256=ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb38
 runtime_url=https://github.com/AppImage/type2-runtime/releases/download/20251108/runtime-x86_64
 runtime_sha256=2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d
 
+# Both apps are release builds, so the updater treats them as self-updating
+# copies (ADR 0219).
+export ENSEMBLR_BUILD_CHANNEL=release
+
 # Per app: the Cargo packages whose binaries ship, the binaries, the desktop
 # entry's id and the file name's prefix. Concierge's daemon finds
 # concierge-sandbox-init and concierge-computer-use-mcp next to itself;
@@ -52,13 +56,18 @@ concierge)
     ;;
 ensemblr)
     name=Ensemblr
-    app_id=dev.ensemblr.app
     packages=(ensemblr-daemon ensemblr-cli ensemblr-app)
     binaries=(ensemblr-daemon ensemblr ensemblr-app)
-    desktop_file="$here/$app_id.desktop"
+    # The entry the Nix package installs, whatever its id is called; the
+    # icon's name is the entry's `Icon=`.
+    desktop_file=$(grep -l '^Exec=ensemblr-app$' "$root"/packaging/linux/*.desktop)
+    if [ ! -f "$desktop_file" ]; then
+        echo "appimage: no desktop entry in packaging/linux starts ensemblr-app" >&2
+        exit 1
+    fi
+    app_id=$(sed -n 's/^Icon=//p' "$desktop_file")
     icon_file="$root/packaging/linux/ensemblr-icons/512.png"
     apprun="$here/AppRun.ensemblr"
-    export ENSEMBLR_BUILD_CHANNEL=release
     ;;
 *)
     echo "appimage: unknown app '$app'; use concierge or ensemblr" >&2

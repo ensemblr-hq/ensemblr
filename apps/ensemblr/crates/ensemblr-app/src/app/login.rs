@@ -32,11 +32,10 @@ pub(super) fn items() -> Option<Arc<dyn LoginItems>> {
     #[cfg(target_os = "linux")]
     {
         use ensemblr_desktop::login::xdg::{self, XdgAutostart};
-        let program = std::env::current_exe()
-            .inspect_err(|error| tracing::warn!(%error, "no path to start at login"))
-            .ok()?;
+        let (program, arguments) = login_command()?;
+        let arguments = arguments.iter().map(String::as_str).collect::<Vec<_>>();
         let entry = xdg::directory()?.join(format!("{}.desktop", super::window::APP_ID));
-        let contents = xdg::entry(strings::tray::APP_NAME, &program, &["--hidden"])
+        let contents = xdg::entry(strings::tray::APP_NAME, &program, &arguments)
             .inspect_err(|error| tracing::warn!(%error, "no autostart entry"))
             .ok()?;
         Some(Arc::new(NixOr::new(
@@ -51,6 +50,46 @@ pub(super) fn items() -> Option<Arc<dyn LoginItems>> {
             ensemblr_desktop::login::main_app::MainAppItem::new(window::APP_ID),
         )))
     }
+}
+
+/// The program and arguments that start the app hidden at login: this
+/// executable, or inside an AppImage's mount the AppImage file, which the
+/// mount's path would not outlive. The AppImage starts unpacked with its
+/// copy kept (`NO_CLEANUP`), as Concierge's login entry does.
+///
+/// # Returns
+///
+/// `None`, after a warning, when the path to start can't be known or can't
+/// go in an `Exec` line.
+#[cfg(target_os = "linux")]
+fn login_command() -> Option<(std::path::PathBuf, Vec<String>)> {
+    use ensemblr_core::appimage::{EXTRACT_AND_RUN, NO_CLEANUP, launcher};
+    let exe = std::env::current_exe()
+        .inspect_err(|error| tracing::warn!(%error, "no path to start at login"))
+        .ok()?;
+    let Some(image) = launcher(
+        &exe,
+        std::env::var_os("APPIMAGE"),
+        std::env::var_os("APPDIR"),
+    ) else {
+        return Some((exe, vec!["--hidden".to_owned()]));
+    };
+    let image = image
+        .to_str()
+        .or_else(|| {
+            tracing::warn!(path = %image.display(), "the AppImage's path isn't UTF-8");
+            None
+        })?
+        .to_owned();
+    Some((
+        std::path::PathBuf::from("env"),
+        vec![
+            format!("{EXTRACT_AND_RUN}=1"),
+            format!("{NO_CLEANUP}=1"),
+            image,
+            "--hidden".to_owned(),
+        ],
+    ))
 }
 
 /// Where this channel's Nix module would start it: `<service>-ui.service`,
