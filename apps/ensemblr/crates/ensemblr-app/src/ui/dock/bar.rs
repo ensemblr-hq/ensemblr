@@ -186,8 +186,8 @@ fn identity(icon: TabIcon) -> Icon {
 /// One tab of `view`'s strip: `tab`, at index `at`, for `workspace`, drawn
 /// as the current one when `current`, underlined when the dock is `open`. Its
 /// tooltip names it whole, since a strip that shares its width may cut the
-/// label: the title a Shell's program set, which says more, or else the
-/// tab's name. Returns the tab's element.
+/// label: the tab's name, its Child worktree's included, with the title a
+/// Shell's program set on a line below it. Returns the tab's element.
 fn tab_pill(
     view: &DockView,
     workspace: Option<WorkspaceId>,
@@ -227,7 +227,10 @@ fn tab_pill(
             }
         }))
         .reachable()
-        .tip(tab.tip.clone().unwrap_or_else(|| label.clone()))
+        .tip(match &tab.tip {
+            Some(title) => format!("{label}\n{title}"),
+            None => label.clone(),
+        })
         .child(
             h_flex()
                 .id(SharedString::from(format!("dock-pill-{at}")))

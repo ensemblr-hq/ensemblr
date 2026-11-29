@@ -164,7 +164,7 @@ impl ModelPicker {
         });
         Some(
             v_flex()
-                .id("model-picker-footer-list")
+                .id(("model-picker-footer-list", menu))
                 .absolute()
                 .right(px(space::INLINE))
                 .top(px(space::TIGHT))
