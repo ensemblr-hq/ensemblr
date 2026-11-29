@@ -65,7 +65,7 @@ pub fn verify_file(artifact: &Path, signature: &str, public_key: &str) -> Result
         if read == 0 {
             break;
         }
-        verifier.update(&buffer[..read]);
+        verifier.update(buffer.get(..read).unwrap_or_default());
     }
     verifier
         .finalize()

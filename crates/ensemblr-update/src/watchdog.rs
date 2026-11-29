@@ -295,16 +295,15 @@ mod tests {
 
     #[test]
     fn arguments_survive_the_trip_through_the_command_line() {
-        let (_folder, mut args) = setup(Duration::from_secs(42));
-        args.restart = vec![
-            "launchctl".into(),
-            "kickstart".into(),
-            "-k".into(),
-            "gui/501/x y".into(),
-        ];
-        assert_eq!(WatchdogArgs::parse(args.to_args()).expect("parsed"), args);
-        args.restart.clear();
-        assert_eq!(WatchdogArgs::parse(args.to_args()).expect("parsed"), args);
+        let (_folder, args) = setup(Duration::from_secs(42));
+        let kickstart = ["launchctl", "kickstart", "-k", "gui/501/x y"].map(String::from);
+        for restart in [Vec::new(), kickstart.to_vec()] {
+            let args = WatchdogArgs {
+                restart,
+                ..args.clone()
+            };
+            assert_eq!(WatchdogArgs::parse(args.to_args()).expect("parsed"), args);
+        }
     }
 
     #[test]
@@ -348,10 +347,8 @@ mod tests {
         let (folder, mut args) = setup(Duration::from_millis(300));
         let witness = folder.path().join("restarted");
         args.restart = vec!["touch".to_owned(), witness.to_string_lossy().into_owned()];
-        assert_eq!(
-            watch(&args).expect("watched"),
-            Outcome::RolledBack { restarted: true }
-        );
+        let outcome = watch(&args).expect("watched");
+        assert_eq!(outcome, Outcome::RolledBack { restarted: true });
         assert_eq!(text(&args.current), "old");
         assert_eq!(text(&args.failed), "new");
         assert!(!marker::is_armed(&args.marker));
@@ -360,13 +357,13 @@ mod tests {
 
     #[test]
     fn a_failing_restart_command_is_reported_but_the_rollback_stands() {
-        let (_folder, mut args) = setup(Duration::from_millis(100));
+        let (_folder, mut args) = setup(Duration::ZERO);
         args.restart = vec!["/nonexistent/restart".to_owned()];
+        let outcome = watch(&args).expect("watched");
         assert_eq!(
-            watch(&args).expect("watched"),
-            Outcome::RolledBack { restarted: false }
+            (outcome, text(&args.current).as_str()),
+            (Outcome::RolledBack { restarted: false }, "old")
         );
-        assert_eq!(text(&args.current), "old");
     }
 
     #[test]

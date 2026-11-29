@@ -22,6 +22,9 @@ const LIST: &str = "/repos/o/r/releases?per_page=30";
 const FEED: &str = "/o/r/releases/download/v0.3.0/update-linux-x64.json";
 const ARTIFACT: &str = "/o/r/releases/download/v0.3.0/Ensemblr-0.3.0-x86_64.AppImage";
 
+/// Tells whether an error is the one a case expects.
+type Check = fn(&UpdateError) -> bool;
+
 /// A running server, a folder, and an updater at `current` pointed at them.
 struct Rig {
     stub: Stub,
@@ -81,6 +84,13 @@ impl Rig {
             folder,
             updater,
         }
+    }
+
+    /// The feed document `version`'s release would carry, on the stub.
+    fn feed_for(&self, version: &str) -> FeedDocument {
+        let source = Source::custom(&self.stub.base, &self.stub.base, "o/r");
+        FeedDocument::for_release(&source, App::Ensemblr, version, linux(), "n", None)
+            .expect("document")
     }
 
     /// The update `check` finds.
@@ -163,36 +173,24 @@ fn a_release_without_its_feed_document_is_a_typed_error() {
 }
 
 #[test]
-fn a_listed_but_unservable_feed_document_is_missing_too() {
+fn a_feed_document_that_cannot_be_used_is_a_typed_error() {
     let rig = Rig::new("0.2.6");
-    rig.stub.route(FEED, Reply::status(404));
-    assert!(matches!(
-        rig.updater.check(None),
-        Err(UpdateError::Feed(FeedError::Missing { .. }))
-    ));
-}
-
-#[test]
-fn a_malformed_feed_document_is_a_typed_error() {
-    let rig = Rig::new("0.2.6");
-    rig.stub.route(FEED, Reply::ok("<html>not json</html>"));
-    assert!(matches!(
-        rig.updater.check(None),
-        Err(UpdateError::Feed(FeedError::Malformed(_)))
-    ));
-}
-
-#[test]
-fn a_feed_document_that_names_another_version_is_refused() {
-    let rig = Rig::new("0.2.6");
-    let source = Source::custom(&rig.stub.base, &rig.stub.base, "o/r");
-    let other = FeedDocument::for_release(&source, App::Ensemblr, "0.9.0", linux(), "n", None)
-        .expect("document");
-    rig.stub.route(FEED, Reply::ok(other.to_json()));
-    assert!(matches!(
-        rig.updater.check(None),
-        Err(UpdateError::Feed(FeedError::NameMismatch { .. }))
-    ));
+    let cases: [(Reply, Check); 3] = [
+        (Reply::status(404), |error| {
+            matches!(error, UpdateError::Feed(FeedError::Missing { .. }))
+        }),
+        (Reply::ok("<html>not json</html>"), |error| {
+            matches!(error, UpdateError::Feed(FeedError::Malformed(_)))
+        }),
+        (Reply::ok(rig.feed_for("0.9.0").to_json()), |error| {
+            matches!(error, UpdateError::Feed(FeedError::NameMismatch { .. }))
+        }),
+    ];
+    for (reply, expected) in cases {
+        rig.stub.route(FEED, reply);
+        let error = rig.updater.check(None).expect_err("refused");
+        assert!(expected(&error), "{error:?}");
+    }
 }
 
 #[test]
@@ -293,18 +291,16 @@ fn a_signature_that_the_built_in_key_did_not_make_is_refused() {
 #[test]
 fn a_downgrade_is_refused_at_download_even_when_handed_over_by_hand() {
     let rig = Rig::new("0.4.0");
-    let source = Source::custom(&rig.stub.base, &rig.stub.base, "o/r");
-    let feed = FeedDocument::for_release(&source, App::Ensemblr, "0.3.0", linux(), "n", None)
-        .expect("document");
     let available = Available {
         version: semver::Version::new(0, 3, 0),
-        feed,
+        feed: rig.feed_for("0.3.0"),
         etag: None,
     };
-    assert!(matches!(
-        rig.updater.download(&available, &mut |_| {}),
-        Err(UpdateError::NotNewer { .. })
-    ));
+    let result = rig.updater.download(&available, &mut |_| {});
+    assert!(
+        matches!(result, Err(UpdateError::NotNewer { .. })),
+        "{result:?}"
+    );
 }
 
 #[test]

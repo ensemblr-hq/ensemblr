@@ -273,24 +273,30 @@ mod tests {
     #[test]
     fn artifacts_are_named_as_the_release_contract_says() {
         let mac = target(Platform::Darwin, Arch::Arm64);
+        let intel = target(Platform::Darwin, Arch::X64);
         let linux = target(Platform::Linux, Arch::X64);
-        assert_eq!(
-            App::Ensemblr.artifact_name("0.3.0", mac),
-            "Ensemblr-0.3.0-darwin-arm64.zip"
-        );
-        assert_eq!(
-            App::Concierge.artifact_name("0.3.0", linux),
-            "Concierge-0.3.0-x86_64.AppImage"
-        );
-        assert_eq!(
-            App::signature_name("Ensemblr-0.3.0-darwin-arm64.zip"),
-            "Ensemblr-0.3.0-darwin-arm64.zip.minisig"
-        );
-        assert_eq!(
-            App::Concierge.dmg_name("0.3.0", target(Platform::Darwin, Arch::X64)),
-            "Concierge-0.3.0-x64.dmg"
-        );
-        assert_eq!(App::Concierge.bundle_name(), "Concierge.app");
+        let cases = [
+            (
+                App::Ensemblr.artifact_name("0.3.0", mac),
+                "Ensemblr-0.3.0-darwin-arm64.zip",
+            ),
+            (
+                App::Concierge.artifact_name("0.3.0", linux),
+                "Concierge-0.3.0-x86_64.AppImage",
+            ),
+            (
+                App::signature_name("Ensemblr-0.3.0-darwin-arm64.zip"),
+                "Ensemblr-0.3.0-darwin-arm64.zip.minisig",
+            ),
+            (
+                App::Concierge.dmg_name("0.3.0", intel),
+                "Concierge-0.3.0-x64.dmg",
+            ),
+            (App::Concierge.bundle_name(), "Concierge.app"),
+        ];
+        for (found, expected) in cases {
+            assert_eq!(found, expected);
+        }
     }
 
     #[test]

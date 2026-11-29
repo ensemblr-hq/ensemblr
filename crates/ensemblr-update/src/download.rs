@@ -122,9 +122,7 @@ pub fn download(
 
 /// The `.part` file `destination` is written through.
 fn partial_path(destination: &Path) -> PathBuf {
-    let mut name = destination.as_os_str().to_owned();
-    name.push(".part");
-    PathBuf::from(name)
+    destination.with_added_extension("part")
 }
 
 /// Copies `reader` to a new file at `partial`, checking the length against
@@ -149,7 +147,7 @@ fn write_body(
         if received > max_bytes {
             return Err(DownloadError::TooLarge { limit: max_bytes });
         }
-        file.write_all(&buffer[..read])?;
+        file.write_all(buffer.get(..read).unwrap_or_default())?;
         if received - reported >= PROGRESS_STEP {
             reported = received;
             progress(Progress {
