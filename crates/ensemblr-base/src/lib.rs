@@ -18,6 +18,7 @@ mod terminal_text;
 #[cfg(feature = "serde")]
 mod text_serde;
 mod thinking;
+pub mod update;
 
 pub use access::{Access, AccessLevel, Grant, GrantNeedsHigherAccess, Grants};
 pub use account::{EmailAddress, InvalidEmailAddress};

@@ -9,6 +9,8 @@ publish.workspace = true
 license = "Apache-2.0"
 
 [dependencies]
+tempfile.workspace = true
+ensemblr-update = { workspace = true, features = ["daemon"] }
 # The payload of an event on the wire (ADR 0098).
 base64.workspace = true
 chrono.workspace = true
@@ -97,7 +99,6 @@ ensemblr-server = { workspace = true, features = ["testing"] }
 ensemblr-media = { workspace = true, features = ["test-support"] }
 # Reads a copy of a daemon's history database to see what it holds.
 rusqlite.workspace = true
-tempfile.workspace = true
 
 [lints]
 workspace = true

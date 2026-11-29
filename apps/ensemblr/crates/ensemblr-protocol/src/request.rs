@@ -34,6 +34,8 @@ use crate::upload::UploadRequest;
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Request {
+    /// Inspect or control local application updates.
+    Updates(ensemblr_base::update::UpdateRequest),
     /// The daemon's version, process and places → `Status`.
     Status,
     /// Scan or apply the one-time Release cutover (phase 17).

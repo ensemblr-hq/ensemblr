@@ -216,6 +216,14 @@ pub(crate) fn watch_with(args: &WatchdogArgs, clock: &dyn Clock) -> Result<Outco
             return Ok(Outcome::Superseded);
         }
         if clock.elapsed() >= args.deadline {
+            #[cfg(feature = "daemon")]
+            if let Ok(Some(gate)) = crate::daemon::PairGate::load(layout.staging())
+                && gate.applies_to(&current.version)
+                && gate.close_confirmation().unwrap_or(false)
+                && transaction::confirm_locked(&layout, &current, &lock)?
+            {
+                return Ok(Outcome::Confirmed);
+            }
             let outcome = transaction::settle(&layout, &current, &lock)?;
             drop(lock);
             drop(observed);

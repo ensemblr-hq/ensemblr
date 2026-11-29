@@ -1423,6 +1423,7 @@ dependencies = [
  "ensemblr-sandbox",
  "ensemblr-server",
  "ensemblr-sync",
+ "ensemblr-update",
  "futures-util",
  "getrandom 0.4.3",
  "httparse",
@@ -1464,6 +1465,7 @@ name = "concierge-protocol"
 version = "0.3.0"
 dependencies = [
  "concierge-core",
+ "ensemblr-base",
  "ensemblr-socket",
  "serde",
  "serde_json",
@@ -2432,6 +2434,7 @@ name = "ensemblr-bridge"
 version = "0.3.0"
 dependencies = [
  "schemars",
+ "semver",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
@@ -2594,6 +2597,7 @@ dependencies = [
  "ensemblr-sandbox",
  "ensemblr-secrets",
  "ensemblr-terminal",
+ "ensemblr-update",
  "gix",
  "ignore",
  "keepawake",
@@ -2808,6 +2812,7 @@ name = "ensemblr-protocol"
 version = "0.3.0"
 dependencies = [
  "base64 0.22.1",
+ "ensemblr-base",
  "ensemblr-core",
  "ensemblr-socket",
  "serde",
@@ -3006,6 +3011,8 @@ dependencies = [
  "chrono",
  "clap",
  "core-foundation 0.10.1",
+ "ensemblr-base",
+ "ensemblr-bridge",
  "minisign-verify",
  "rustix",
  "security-framework",
@@ -3014,6 +3021,7 @@ dependencies = [
  "serde_json",
  "tempfile",
  "thiserror 2.0.21",
+ "tokio",
  "tracing",
  "ureq",
  "url",

@@ -1,4 +1,4 @@
-//! The six ops only the Bridge token may call (ADR 0124, ADR 0126), served only
+//! The operations only the Bridge token may call (ADRs 0124, 0126 and 0220), served only
 //! over `POST /invoke` as `{"op": <name>, "args": {…}}` with
 //! `Authorization: Bearer <Bridge token>`, and answered in the control
 //! layer's envelope: `{"ok": true, "result": …}` or `{"ok": false, "code":
@@ -18,6 +18,7 @@
 //! - [`APPROVE_SETTINGS`]: one exact app-settings input may run once for
 //!   the named Concierge Task token.
 //! - [`RENEW`]: a live Concierge Task token's short lease starts again.
+//! - [`EXCHANGE_UPDATES`]: the daemons exchange readiness and paired restart intent.
 //!
 //! The arguments are strict (an unknown key is `invalid-args`); the
 //! results are read tolerantly, so Ensemblr can add to them.
@@ -42,6 +43,8 @@ pub const TAKE: &str = "takeConciergeMessages";
 pub const APPROVE_SETTINGS: &str = "approveConciergeSettings";
 /// `renewConciergeToken`.
 pub const RENEW: &str = "renewConciergeToken";
+/// Exchange the two daemons’ update readiness and restart intent.
+pub const EXCHANGE_UPDATES: &str = "exchangeUpdates";
 /// `listConciergeProjects`: `listProjects` is the agents' own op.
 pub const LIST_PROJECTS: &str = "listConciergeProjects";
 

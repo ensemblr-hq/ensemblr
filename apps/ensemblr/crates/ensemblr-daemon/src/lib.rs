@@ -99,6 +99,7 @@ mod summaries;
 mod terminals;
 #[doc(hidden)]
 pub mod testing;
+mod updates;
 mod uploads;
 mod user_config;
 mod watch;

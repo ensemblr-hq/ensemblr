@@ -20,7 +20,7 @@ const RETRY_MAX: Duration = Duration::from_secs(2);
 /// Calls `open` until it succeeds, waiting [`RETRY_START`] after the first
 /// transient failure and twice as long after each next one, up to
 /// [`RETRY_MAX`]. Cancel safe: nothing is kept between tries.
-async fn reopen<T, F>(mut open: impl FnMut() -> F) -> Result<T, ClientError>
+pub(crate) async fn reopen<T, F>(mut open: impl FnMut() -> F) -> Result<T, ClientError>
 where
     F: Future<Output = Result<T, ClientError>>,
 {

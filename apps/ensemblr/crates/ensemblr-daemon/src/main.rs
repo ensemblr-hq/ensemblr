@@ -74,6 +74,8 @@ const EXIT_GRACE: Duration = Duration::from_secs(1);
 enum MainError {
     #[error("couldn't start the async runtime")]
     Runtime(#[source] io::Error),
+    #[error("couldn't restart the updated application")]
+    UpdateRelaunch(#[source] io::Error),
     #[error("couldn't listen for signals")]
     Signals(#[source] io::Error),
     #[error(transparent)]
@@ -93,6 +95,9 @@ enum MainError {
 /// Validates the daemon's places and starts it in its own process group
 /// so it survives the client's terminal closing, or prints its version.
 fn main() -> ExitCode {
+    if let Some(status) = ensemblr_update::daemon::watchdog_entry() {
+        return status;
+    }
     let product = Product::built();
     if env::args_os()
         .nth(1)
@@ -122,7 +127,8 @@ fn main() -> ExitCode {
     ) {
         return places_failed(&error);
     }
-    let detached = rustix::process::setsid().is_ok();
+    let detached =
+        env::var_os("ENSEMBLR_UPDATE_SUPERVISED").is_some() || rustix::process::setsid().is_ok();
     init_logging(log.as_deref(), &default_log, product);
     match run(config, detached) {
         Ok(()) => ExitCode::SUCCESS,
@@ -158,13 +164,13 @@ fn base_config(places: Places, product: Product) -> Config {
 /// The refusal that stopped the daemon, when a client can be told one.
 fn refusal(error: &MainError) -> Option<StartRefusal> {
     match error {
-        MainError::Runtime(_) | MainError::Signals(_) => None,
+        MainError::Runtime(_) | MainError::Signals(_) | MainError::UpdateRelaunch(_) => None,
         MainError::Fake(_) | MainError::Keyring(_) | MainError::PortRange { .. } => {
             Some(StartRefusal::Environment)
         }
         MainError::Start(start) => match start {
             StartError::Forbidden { .. } => Some(StartRefusal::ForbiddenPlace),
-            StartError::InUse { .. } => None,
+            StartError::InUse { .. } | StartError::UpdateRestart(_) => None,
             StartError::Occupied { .. } => Some(StartRefusal::SocketOccupied),
             StartError::Listen { .. } => Some(StartRefusal::Listen),
             StartError::Directory { .. } => Some(StartRefusal::Directory),
@@ -243,18 +249,24 @@ async fn serve(base: Config, detached: bool) -> Result<(), MainError> {
             tracing::info!(socket = %socket.display(), "another daemon is running; leaving it be");
             return Ok(());
         }
+        Err(StartError::UpdateRestart(relaunch)) => {
+            return relaunch.run().map_err(MainError::UpdateRelaunch);
+        }
         Err(error) => return Err(error.into()),
     };
     if let Err(error) = clear_refusal(&refusal_file) {
         tracing::warn!(%error, file = %refusal_file.display(), "couldn't clear an old refusal");
     }
-    tokio::select! {
-        _ = terminate.recv() => tracing::info!("SIGTERM"),
-        _ = interrupt.recv() => tracing::info!("SIGINT"),
-        () = daemon.stopped() => {}
-    }
+    let relaunch = tokio::select! {
+        _ = terminate.recv() => None,
+        _ = interrupt.recv() => None,
+        () = daemon.stopped() => None,
+        relaunch = daemon.update_restart_due() => Some(relaunch),
+    };
     daemon.shutdown().await;
-    Ok(())
+    relaunch.map_or(Ok(()), |relaunch| {
+        relaunch.run().map_err(MainError::UpdateRelaunch)
+    })
 }
 
 /// The integrations for `product`, with in-memory secrets under the fake

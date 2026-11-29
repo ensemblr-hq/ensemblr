@@ -2,7 +2,7 @@
 //! the table's row, the [`Audience`] and, at dispatch, the [`Moment`] into
 //! one [`Verdict`], and `listed` cuts `tools/list` from the same answer, so
 //! the list and the refusal can't disagree. The order is the plan's: the
-//! Bridge token's six ops (ADR 0124 and ADR 0126), the retired
+//! Bridge token's operations (ADR 0124 and ADR 0126), the retired
 //! op, the Concierge-only and withheld sets, role and depth, the chat tab,
 //! delegation, the flags, a review's review, the Concierge's peer refusal;
 //! then Plan Mode

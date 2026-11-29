@@ -34,6 +34,10 @@ use crate::upload::UploadStarted;
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Response {
+    /// Current state of local application updates.
+    UpdateSnapshot(ensemblr_base::update::UpdateSnapshot),
+    /// Disposition of an update installation request.
+    UpdateRestart(ensemblr_base::update::UpdateRestart),
     /// It's done.
     Done,
     /// The output tail read for one background task.

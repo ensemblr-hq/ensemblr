@@ -12,6 +12,7 @@ publish.workspace = true
 # patches don't touch the same lines. Phase 5: A the fake (none here), B the
 # sessions layer, C the bench (its dev-dependency below).
 [dependencies]
+ensemblr-update = { workspace = true, features = ["daemon"] }
 # Every part.
 ensemblr-core.workspace = true
 # The fake Harness, which `Config::fake` turns on (phase 5).

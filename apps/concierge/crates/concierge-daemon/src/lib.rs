@@ -116,6 +116,7 @@ mod storage;
 mod store;
 mod sync;
 mod task;
+mod updates;
 
 pub use automation::{Clock, PowerEvent, SystemClock};
 pub use config::{

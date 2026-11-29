@@ -163,15 +163,18 @@ impl Installed {
     /// [`UpdateError::Swap`] when the old copy can't be put back, and
     /// [`UpdateError::Io`] when the lock or the marker can't be used.
     pub fn roll_back(&self) -> Result<Outcome, UpdateError> {
-        let outcome = {
-            let lock = self.layout.lock()?;
-            match marker::read(&self.layout.marker())? {
-                Some(current) if current.id == self.marker.id => {
-                    transaction::settle(&self.layout, &current, &lock)?
-                }
-                _ => Outcome::Superseded,
-            }
-        };
+        let outcome = self.undo_swap()?;
         Ok(watchdog::restarted(outcome, &self.restart))
+    }
+
+    /// Restores the running daemon's old installation without relaunching it.
+    pub(crate) fn undo_swap(&self) -> Result<Outcome, UpdateError> {
+        let lock = self.layout.lock()?;
+        match marker::read(&self.layout.marker())? {
+            Some(current) if current.id == self.marker.id => {
+                transaction::settle(&self.layout, &current, &lock)
+            }
+            _ => Ok(Outcome::Superseded),
+        }
     }
 }

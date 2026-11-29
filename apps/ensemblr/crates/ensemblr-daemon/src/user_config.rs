@@ -114,6 +114,15 @@ impl Service {
     }
 }
 
+/// Returns the effective value of the update preference in a loaded file.
+fn update_preference(loaded: &Loaded) -> bool {
+    resolve(loaded)
+        .into_iter()
+        .find(|setting| setting.id == SettingId::AutomaticUpdates)
+        .and_then(|setting| setting.value.as_bool())
+        .unwrap_or(true)
+}
+
 /// Every setting as the last good copy resolves it.
 pub(crate) fn resolved(shared: &Shared) -> Vec<Resolved> {
     resolve(&lock(&shared.settings.config.now).good)
@@ -340,6 +349,7 @@ fn take_held(shared: &Arc<Shared>, mut now: MutexGuard<'_, Now>, bytes: Option<&
             };
         }
     }
+    shared.updates.set_enabled(update_preference(&now.good));
     shared.state.set_user_config(now.good.config.clone());
     crate::terminals::config_changed(shared);
     publish(shared, &mut now)

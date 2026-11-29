@@ -503,6 +503,13 @@ impl Actor {
         prompt_id: Option<PromptId>,
         continued_by: Option<ContinueBy>,
     ) -> Result<(), Failure> {
+        let shared = Arc::clone(&self.out.shared);
+        let id = self.out.id;
+        if !shared.updates.before_turn(|| {
+            let _facts = super::modes::starting_turn(&shared, id);
+        }) {
+            return Err(Failure::Unsupported);
+        }
         self.out.disarm_reset();
         self.out.turn += 1;
         self.out.turn_open = true;

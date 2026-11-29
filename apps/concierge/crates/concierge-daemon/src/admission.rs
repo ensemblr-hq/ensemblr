@@ -21,6 +21,7 @@ pub(crate) struct Admissions {
 struct State {
     /// Set once the daemon stops taking new work, for good.
     closed: bool,
+    update_reserved: bool,
     /// How much work is coming in now.
     in_flight: usize,
 }
@@ -42,9 +43,9 @@ impl Drop for Admitted {
 
 impl Admissions {
     /// Lets work in, or `None` once the daemon stops taking it.
-    pub(crate) fn admit(&self) -> Option<Admitted> {
+    pub(crate) fn admit(&self, allowed: impl FnOnce() -> bool) -> Option<Admitted> {
         let mut state = lock(&self.state);
-        if state.closed {
+        if state.closed || state.update_reserved || !allowed() {
             return None;
         }
         state.in_flight += 1;
@@ -70,11 +71,45 @@ impl Admissions {
         if state.closed {
             return true;
         }
-        if state.in_flight > 0 || busy() > 0 {
+        if state.update_reserved || state.in_flight > 0 || busy() > 0 {
             return false;
         }
         state.closed = true;
         true
+    }
+
+    /// Reserves admission while an install is checked and swapped. Returns the
+    /// number of busy or admitted turns when confirmation is required.
+    pub(crate) fn reserve_update(
+        &self,
+        force: bool,
+        busy: impl FnOnce() -> usize,
+    ) -> Result<UpdateReservation, usize> {
+        let mut state = lock(&self.state);
+        let count = state.in_flight.max(busy());
+        if !force && count > 0 {
+            return Err(count);
+        }
+        state.update_reserved = true;
+        Ok(UpdateReservation(Arc::clone(&self.state)))
+    }
+}
+
+/// Holds the door closed until the install fails, defers, or commits.
+pub(crate) struct UpdateReservation(Arc<Mutex<State>>);
+
+impl UpdateReservation {
+    /// Keeps admission closed permanently when `installed` commits a swap.
+    pub(crate) fn finish(self, installed: bool) {
+        if installed {
+            lock(&self.0).closed = true;
+        }
+    }
+}
+
+impl Drop for UpdateReservation {
+    fn drop(&mut self) {
+        lock(&self.0).update_reserved = false;
     }
 }
 
@@ -89,13 +124,13 @@ mod tests {
     #[test]
     fn work_coming_in_keeps_the_door_open_until_it_is_in() {
         let admissions = Admissions::default();
-        let sending = admissions.admit().unwrap();
+        let sending = admissions.admit(|| true).unwrap();
 
         assert!(!admissions.close_if_idle(|| 0));
         drop(sending);
 
         assert!(admissions.close_if_idle(|| 0));
-        assert!(admissions.admit().is_none());
+        assert!(admissions.admit(|| true).is_none());
     }
 
     #[test]
@@ -103,19 +138,19 @@ mod tests {
         let admissions = Admissions::default();
 
         assert!(!admissions.close_if_idle(|| 1));
-        assert!(admissions.admit().is_some());
+        assert!(admissions.admit(|| true).is_some());
         assert!(!admissions.is_closed());
     }
 
     #[test]
     fn closing_outright_refuses_new_work_even_with_work_under_way() {
         let admissions = Admissions::default();
-        let _under_way = admissions.admit().unwrap();
+        let _under_way = admissions.admit(|| true).unwrap();
 
         admissions.close();
 
         assert!(admissions.is_closed());
-        assert!(admissions.admit().is_none());
+        assert!(admissions.admit(|| true).is_none());
         assert!(admissions.close_if_idle(|| 5));
     }
 }

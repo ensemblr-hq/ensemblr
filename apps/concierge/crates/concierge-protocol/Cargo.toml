@@ -9,6 +9,7 @@ publish.workspace = true
 license = "Apache-2.0"
 
 [dependencies]
+ensemblr-base = { workspace = true, features = ["serde"] }
 concierge-core.workspace = true
 ensemblr-socket.workspace = true
 serde.workspace = true

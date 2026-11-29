@@ -348,13 +348,14 @@ fn the_concierge_may_not_start_a_peer_in_any_mode() {
 }
 
 #[test]
-fn the_bridge_holds_its_six_ops_and_nothing_else() {
+fn the_bridge_holds_only_its_own_operations() {
     let bridge_ops = [
         Op::MintConciergeToken,
         Op::ReleaseConciergeToken,
         Op::TakeConciergeMessages,
         Op::ApproveConciergeSettings,
         Op::RenewConciergeToken,
+        Op::ExchangeUpdates,
         Op::ListConciergeProjects,
     ];
     let bridge = by("bridge");

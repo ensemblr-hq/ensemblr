@@ -798,3 +798,28 @@ async fn a_concierge_review_reports_to_its_starter_and_refuses_another_task() {
     assert!(error && refused["code"] == "denied-scope", "{refused}");
     world.shutdown().await;
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn machine_update_hints_use_the_bridge_token_without_a_bridge_task() {
+    use ensemblr_bridge::updates::{ExchangeUpdates, UpdateExchange, UpdateStatus};
+
+    let world = World::new(control_fake(), None).await;
+    let file = control_file(&world);
+    let task_token = mint(&file, "task-1").await.unwrap();
+    let args = json!(ExchangeUpdates {
+        status: UpdateStatus {
+            enabled: true,
+            ready: Some("999.0.0".into()),
+            turns_running: 0
+        },
+        request: None,
+        report: None,
+    });
+
+    let refused = invoke(&file, &task_token, ops::EXCHANGE_UPDATES, &args).await;
+    assert_eq!(refused.json()["code"], "denied-scope");
+    let answer = invoke(&file, &file.token, ops::EXCHANGE_UPDATES, &args).await;
+    let reply: UpdateExchange = ops::answer(&answer.body).unwrap();
+    assert_eq!(reply.status.ready, None);
+    assert_eq!(reply.plan, None);
+}

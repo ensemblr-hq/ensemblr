@@ -61,6 +61,7 @@ pub struct Daemon {
     /// Tells the acceptor and every connection to end.
     stopping: watch::Sender<bool>,
     acceptor: JoinHandle<()>,
+    updates: Option<JoinHandle<()>>,
 }
 
 impl Daemon {
@@ -111,6 +112,11 @@ impl Daemon {
             stopping: stopping_receiver,
         };
         let acceptor = tokio::spawn(accept(listener, server.clone()));
+        let started = Arc::clone(&shared.updates);
+        if let Err(error) = tokio::task::spawn_blocking(move || started.confirm_started()).await {
+            tracing::warn!(%error, "the update startup confirmation failed");
+        }
+        let updates = shared.updates.spawn(stopping.subscribe());
         crate::fleet::start(&shared, server).await;
         tracing::info!(socket = %socket.display(), "listening");
         Ok(Self {
@@ -119,6 +125,7 @@ impl Daemon {
             stop,
             stopping,
             acceptor,
+            updates,
         })
     }
 
@@ -141,6 +148,11 @@ impl Daemon {
         let _held = asked.wait_for(|asked| *asked).await;
     }
 
+    /// Waits for an installed update to be ready to relaunch.
+    pub async fn update_restart_due(&self) -> ensemblr_update::daemon::Relaunch {
+        self.shared.updates.restart_due().await
+    }
+
     /// Stops listening, ends every connection, stops what it started
     /// within [`CLOSE_GRACE`], writes the timeline entries still waiting
     /// within [`STORE_GRACE`], and removes the socket.
@@ -152,7 +164,13 @@ impl Daemon {
     /// entries the store didn't take.
     async fn shutdown_within(mut self, close_grace: Duration, store_grace: Duration) -> usize {
         tracing::info!("shutting down");
+        self.shared.updates.stop();
         self.stopping.send_replace(true);
+        if let Some(updates) = self.updates.take()
+            && let Err(error) = updates.await
+        {
+            tracing::warn!(%error, "the update worker failed");
+        }
         match timeout(CONNECTIONS_GRACE, &mut self.acceptor).await {
             Ok(Ok(())) => {}
             Ok(Err(error)) => tracing::warn!(%error, "the connection acceptor failed"),

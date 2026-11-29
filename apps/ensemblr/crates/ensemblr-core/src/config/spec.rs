@@ -322,7 +322,7 @@ pub const SPECS: &[Spec] = &[
     spec(S::AutoConvertLongText, Bool, ON, ReadWrite),
     spec(S::AlwaysShowContextUsage, Bool, ON, ReadWrite),
     spec(S::CaffeinateWhileRunning, Bool, OFF, ReadWrite),
-    spec(S::AutomaticUpdates, Bool, ON, ReadWrite),
+    spec(S::AutomaticUpdates, Bool, ON, Read),
     spec(
         S::ToolCallCollapse,
         Choice(&["collapsed", "expanded"]),
@@ -515,7 +515,7 @@ pub const HIDDEN: &[(SettingId, HiddenWhy)] = &[
 /// consumer takes it off, and the app's `inert_settings_are_listed` test
 /// holds the list honest. It assumes phases 8, 9, 10 and 11 merged with
 /// phase 15.
-pub const INERT: &[SettingId] = &[S::AutomaticUpdates];
+pub const INERT: &[SettingId] = &[];
 
 #[cfg(test)]
 mod tests {

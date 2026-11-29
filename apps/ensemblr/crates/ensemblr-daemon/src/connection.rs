@@ -189,6 +189,9 @@ pub(crate) async fn serve<R, W>(
                             break;
                         }
                     }
+                    Ok(Some(ClientFrame { id, request: Request::Updates(_) })) if peer != Peer::Local => {
+                        outbox.respond(id, outcome(Err(Failure::Unsupported))).await;
+                    }
                     Ok(Some(ClientFrame { id, request })) => {
                         requests.spawn(answer(
                             Arc::clone(&shared),

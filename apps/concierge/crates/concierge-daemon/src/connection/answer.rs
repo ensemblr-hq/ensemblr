@@ -16,6 +16,7 @@ use std::sync::Arc;
 /// order with the requests around it.
 pub(super) async fn answer(registry: Arc<Registry>, request: Request) -> Result<Response, Failure> {
     Ok(match request {
+        Request::Updates(request) => return crate::updates::answer(&registry, request).await,
         Request::ListTasks { archived } => Response::Tasks {
             tasks: registry.list(archived).await?,
         },

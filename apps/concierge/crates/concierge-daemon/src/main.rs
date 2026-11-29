@@ -94,10 +94,15 @@ enum MainError {
     Start(#[from] StartError),
     #[error("couldn't listen for signals")]
     Signals(#[source] io::Error),
+    #[error("couldn't restart the updated application")]
+    UpdateRelaunch(#[source] io::Error),
 }
 
 #[tokio::main]
 async fn main() -> ExitCode {
+    if let Some(status) = ensemblr_update::daemon::watchdog_entry() {
+        return status;
+    }
     if env::args_os()
         .nth(1)
         .is_some_and(|argument| argument == "--version")
@@ -184,24 +189,35 @@ async fn run(log: LogSink) -> Result<ExitCode, MainError> {
     // that a signal would then leave running.
     let mut terminate = signal(SignalKind::terminate()).map_err(MainError::Signals)?;
     let mut interrupt = signal(SignalKind::interrupt()).map_err(MainError::Signals)?;
-    let daemon = Daemon::start(config)?;
+    let daemon = match Daemon::start(config) {
+        Ok(daemon) => daemon,
+        Err(StartError::UpdateRestart(relaunch)) => {
+            relaunch.run().map_err(MainError::UpdateRelaunch)?;
+            return Ok(ExitCode::SUCCESS);
+        }
+        Err(error) => return Err(error.into()),
+    };
     // Clients can connect while `claude` answers; the answer only goes to
     // the log.
     if let Some(cli) = cli {
         tokio::spawn(async move { check_claude(&cli).await });
     }
     others.check();
-    let status = tokio::select! {
-        _ = terminate.recv() => ExitCode::SUCCESS,
-        _ = interrupt.recv() => ExitCode::SUCCESS,
+    let (status, relaunch) = tokio::select! {
+        _ = terminate.recv() => (ExitCode::SUCCESS, None),
+        _ = interrupt.recv() => (ExitCode::SUCCESS, None),
+        relaunch = daemon.update_restart_due() => (ExitCode::SUCCESS, Some(relaunch)),
         // A client asked for a restart and the Tasks allow it. The distinct
         // status makes the service manager start the upgraded binary.
         () = daemon.restart_due() => {
             tracing::info!("restarting at a client's request");
-            ExitCode::from(RESTART_EXIT_STATUS)
+            (ExitCode::from(RESTART_EXIT_STATUS), None)
         }
     };
     daemon.shutdown().await;
+    if let Some(relaunch) = relaunch {
+        relaunch.run().map_err(MainError::UpdateRelaunch)?;
+    }
     Ok(status)
 }
 

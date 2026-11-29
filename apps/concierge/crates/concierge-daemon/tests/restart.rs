@@ -231,3 +231,25 @@ async fn the_daemon_process_exits_with_the_restart_status() {
 
     assert_eq!(status.code(), Some(i32::from(RESTART_EXIT_STATUS)));
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_update_feed_observes_and_persists_the_machine_preference() {
+    let mut harness = Harness::start(HANDSHAKE);
+    let client = harness.client().await;
+    let mut feed = client.subscribe_updates().await.unwrap();
+    assert!(feed.snapshot().automatic_updates);
+    client.set_automatic_updates(false).await.unwrap();
+    let off = timeout(PATIENCE, feed.next()).await.unwrap().unwrap();
+    assert!(!off.automatic_updates);
+    harness.stop().await;
+    harness.restart();
+    let client = harness.client().await;
+    assert!(
+        !client
+            .subscribe_updates()
+            .await
+            .unwrap()
+            .snapshot()
+            .automatic_updates
+    );
+}

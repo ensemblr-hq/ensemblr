@@ -21,6 +21,8 @@ use crate::terminals::Terminals;
 /// The daemon's state, shared by every connection and task.
 #[derive(Debug)]
 pub(crate) struct Shared {
+    pub(crate) updates: Arc<ensemblr_update::daemon::Updates>,
+    pub(crate) update_pair: tokio::sync::Mutex<crate::updates::Pairing>,
     /// What it runs with.
     pub(crate) config: Config,
     /// Projects and Workspaces, the store and the locks.
@@ -78,6 +80,12 @@ impl Shared {
         let integrations = crate::integrations::Integrations::new(&config);
         let dictation = Arc::new(crate::dictation::Dictations::new(&config.places.data_dir));
         let shared = Arc::new(Self {
+            update_pair: tokio::sync::Mutex::default(),
+            updates: ensemblr_update::daemon::Updates::new(
+                ensemblr_update::App::Ensemblr,
+                env!("CARGO_PKG_VERSION"),
+                true,
+            ),
             config,
             state,
             live,
@@ -96,6 +104,11 @@ impl Shared {
             #[cfg(target_os = "linux")]
             cutover: tokio::sync::Mutex::new(()),
         });
+        crate::user_config::reload(&shared);
+        if let Some(relaunch) = shared.updates.prepare_start() {
+            shared.live.stop();
+            return Err(StartError::UpdateRestart(relaunch));
+        }
         ops::started(&shared);
         Ok(shared)
     }
@@ -110,6 +123,9 @@ impl Shared {
 /// Why the daemon couldn't start.
 #[derive(Debug, thiserror::Error)]
 pub enum StartError {
+    /// An update requires relaunch before serving clients.
+    #[error("the daemon is restarting after an application update")]
+    UpdateRestart(ensemblr_update::daemon::Relaunch),
     /// An installed app owns one of the daemon's places (ADR 0218).
     #[error("protected place: {}", path.display())]
     Forbidden {

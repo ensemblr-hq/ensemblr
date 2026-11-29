@@ -249,6 +249,16 @@ impl Updater {
         transaction::confirm(&self.layout, &self.config.current_version)
     }
 
+    /// Whether this running version owns an installed candidate waiting for confirmation.
+    #[cfg(feature = "daemon")]
+    pub(crate) fn awaits_confirmation(&self) -> Result<bool, UpdateError> {
+        let _lock = self.layout.lock()?;
+        Ok(marker::read(&self.layout.marker())?.is_some_and(|marker| {
+            marker.version == self.config.current_version
+                && marker.is_new_copy(self.layout.install_path())
+        }))
+    }
+
     /// Leaves a fresh install for its watchdog. For a stale install, confirms
     /// the running candidate or settles the interrupted transaction.
     ///
@@ -256,12 +266,24 @@ impl Updater {
     ///
     /// The transaction could not be read or settled.
     pub fn recover(&self) -> Result<Recovery, UpdateError> {
-        self.recover_at(marker::now_secs())
+        self.recover_policy(marker::now_secs(), true)
+    }
+
+    /// Settles a stale swap without confirming an uncommitted paired candidate.
+    #[cfg(feature = "daemon")]
+    pub(crate) fn recover_unconfirmed(&self) -> Result<Recovery, UpdateError> {
+        self.recover_policy(marker::now_secs(), false)
     }
 
     /// [`Updater::recover`] with the time, in seconds since the epoch, as a
     /// parameter.
+    #[cfg(test)]
     pub(crate) fn recover_at(&self, now: u64) -> Result<Recovery, UpdateError> {
+        self.recover_policy(now, true)
+    }
+
+    /// Settles a stale install at `now`, confirming the candidate only if authorized.
+    fn recover_policy(&self, now: u64, confirm: bool) -> Result<Recovery, UpdateError> {
         let lock = self.layout.lock()?;
         let Some(marker) = marker::read(&self.layout.marker())? else {
             return Ok(Recovery::Idle);
@@ -271,7 +293,13 @@ impl Updater {
         if !stale {
             return Ok(Recovery::InFlight);
         }
-        if marker.version == self.config.current_version
+        #[cfg(feature = "daemon")]
+        let confirm = confirm
+            || crate::daemon::PairGate::load(self.layout.staging())?
+                .filter(|gate| gate.applies_to(&marker.version))
+                .is_some_and(|gate| gate.close_confirmation().unwrap_or(false));
+        if confirm
+            && marker.version == self.config.current_version
             && transaction::confirm_locked(&self.layout, &marker, &lock)?
         {
             return Ok(Recovery::Settled(Outcome::Confirmed));

@@ -44,6 +44,8 @@
 //! The crate is for macOS and Linux: it uses Unix permissions and renames.
 
 pub mod config;
+#[cfg(feature = "daemon")]
+pub mod daemon;
 pub mod download;
 pub mod error;
 pub mod feed;

@@ -54,6 +54,7 @@ mod history;
 
 /// What every Task's actor shares.
 pub(crate) struct Shared {
+    pub(crate) updates: crate::updates::LocalUpdates,
     pub(crate) store: StoreHandle,
     /// Runs `claude`, or `None` when it couldn't be found.
     pub(crate) backend: Option<CliBackend>,
@@ -168,6 +169,7 @@ impl Shared {
         let pi_offered = Offered::cached(store.clone(), options::PI_CACHE_KEY);
         let accounts = Accounts::load(layout.accounts(), store.clone());
         Self {
+            updates: crate::updates::LocalUpdates::load(layout.data()),
             store,
             backend,
             codex: None,
@@ -217,12 +219,16 @@ impl Shared {
     /// Lets a turn or a Run in, until its Task shows as working; refused
     /// once the daemon stops or restarts.
     pub(crate) fn admit(&self) -> Result<Admitted, Failure> {
-        self.admissions.admit().ok_or_else(|| {
-            Failure::new(
-                FailureKind::Internal,
-                "Concierge is restarting. Send it again in a moment.",
-            )
-        })
+        self.admissions
+            .admit(|| {
+                self.updates.worker.snapshot().state != concierge_protocol::UpdateState::Installing
+            })
+            .ok_or_else(|| {
+                Failure::new(
+                    FailureKind::Internal,
+                    "Concierge is restarting. Send it again in a moment.",
+                )
+            })
     }
 
     /// Tells the Task list's subscribers that `task` changed.

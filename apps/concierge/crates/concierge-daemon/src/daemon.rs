@@ -35,6 +35,9 @@ const STORE_GRACE: Duration = Duration::from_secs(10);
 /// Why the daemon couldn't start.
 #[derive(Debug, thiserror::Error)]
 pub enum StartError {
+    /// An update requires relaunch before serving clients.
+    #[error("the daemon is restarting after an application update")]
+    UpdateRestart(ensemblr_update::daemon::Relaunch),
     /// The data directory can't be used.
     #[error("couldn't use the data directory {}", path.display())]
     Data {
@@ -77,6 +80,7 @@ pub struct Daemon {
     /// Follows Ensemblr and takes its agents' messages, when the daemon
     /// has a control file to read (ADR 0124).
     ensemblr: Option<JoinHandle<()>>,
+    updates: Option<JoinHandle<()>>,
     webhook: Option<SocketAddr>,
     store: thread::JoinHandle<()>,
     /// The locks on both sockets, held until shutdown has removed them.
@@ -109,6 +113,20 @@ impl Daemon {
         // this data, and opening the store recovers its open Runs and turns.
         let listener = socket::listen(&config.socket)?;
         let socket_lock = listener.held_lock(&config.socket)?;
+        let local_updates = crate::updates::LocalUpdates::load(
+            config
+                .sandbox_settings
+                .as_deref()
+                .and_then(Path::parent)
+                .unwrap_or_else(|| layout.data()),
+        );
+        if let Some(relaunch) = local_updates.worker.prepare_start() {
+            drop(listener);
+            if let Err(error) = fs::remove_file(&config.socket) {
+                tracing::warn!(%error, "couldn't remove the daemon socket before update restart");
+            }
+            return Err(StartError::UpdateRestart(relaunch));
+        }
         let (store, store_thread) = open_store(&layout)?;
         let socket_directory = socket_directory(&config.socket);
         // Both only after `listen`: until the socket is ours, another daemon
@@ -143,7 +161,7 @@ impl Daemon {
             let pi_home = pi.home_directory(layout.home());
             PiBackend::new(pi, layout.pi_extension(), pi_home).with_ledger(Arc::clone(&ledger) as _)
         });
-        let shared = Shared::new(
+        let mut shared = Shared::new(
             store,
             config
                 .cli
@@ -168,6 +186,7 @@ impl Daemon {
         .with_chat_idle(config.chat_idle)
         .with_ensemblr(ensemblr, config.ensemblr_renewal)
         .with_process(Process::begun(config.socket.clone(), config.log));
+        shared.updates = local_updates;
         let registry = Arc::new(Registry::new(shared).with_warm_spare(config.warm_spare));
         connectors::probe_after_start(&registry.shared);
         crate::model_probe::probe_after_start(&registry.shared, config.model_probe);
@@ -194,7 +213,9 @@ impl Daemon {
             Arc::clone(&registry),
             stopping.clone(),
         ));
+        let updates = registry.shared.updates.worker.spawn(stopping.clone());
         let acceptor = tokio::spawn(accept(listener, Arc::clone(&registry), stopping));
+        registry.shared.updates.worker.confirm_started();
         tracing::info!(socket = %config.socket.display(), "listening");
         Ok(Self {
             socket: config.socket,
@@ -206,6 +227,7 @@ impl Daemon {
             triggers,
             sync,
             ensemblr,
+            updates,
             webhook: webhook_address,
             store: store_thread,
             locks: [socket_lock, computer_use_lock],
@@ -237,13 +259,24 @@ impl Daemon {
             .await;
     }
 
+    /// Waits for an installed update to be ready to relaunch.
+    pub async fn update_restart_due(&self) -> ensemblr_update::daemon::Relaunch {
+        self.registry.shared.updates.worker.restart_due().await
+    }
+
     /// Stops serving clients and firing Triggers, stops every Task's
     /// `claude`, finishes writing history and removes the socket.
     pub async fn shutdown(self) {
         tracing::info!("shutting down");
+        self.registry.shared.updates.worker.stop();
         self.registry.begin_stop();
         // Nobody receiving means the acceptor and the engine already ended.
         let _ended = self.shutdown.send(true);
+        if let Some(updates) = self.updates
+            && let Err(error) = updates.await
+        {
+            tracing::warn!(%error, "the update worker failed");
+        }
         if let Err(error) = self.acceptor.await {
             tracing::warn!(%error, "the connection acceptor failed");
         }
