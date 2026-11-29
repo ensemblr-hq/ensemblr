@@ -1,26 +1,34 @@
-//! Ensemblr's update controls and coordinator for paired installs.
+//! Ensemblr's update controls and version hints over the Bridge.
 
-use std::path::Path;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
-use ensemblr_bridge::updates::{
-    ExchangeUpdates, UpdateDecision, UpdateExchange, UpdateIntent, UpdatePlan, UpdateReceipt,
-    UpdateStatus, receipt_path,
-};
+use ensemblr_bridge::updates::ExchangeUpdates;
 use ensemblr_core::config::{patch::ConfigChange, spec::SettingId};
-use ensemblr_protocol::{Failure, Response, UpdateRequest, UpdateRestart, UpdateState};
-use ensemblr_update::daemon::PairGate;
+use ensemblr_protocol::{Failure, Response, UpdateRequest, UpdateRestart};
+use tokio::sync::{Mutex, oneshot};
+use tokio::time::Instant;
 
 use crate::shared::Shared;
 
-const PEER_FRESHNESS: Duration = Duration::from_secs(10);
-const PAIR_WINDOW: Duration = Duration::from_secs(40);
+const PEER_FRESHNESS: Duration = Duration::from_secs(5);
+const HINT_TIMEOUT: Duration = Duration::from_secs(3);
 
 #[derive(Debug, Default)]
-pub(crate) struct Pairing {
-    peer: Option<(UpdateStatus, Instant)>,
-    pending: Option<(UpdatePlan, Instant)>,
+pub(crate) struct Hints {
+    last_poll: Option<Instant>,
+    outgoing: Option<(String, oneshot::Sender<()>)>,
+}
+
+impl Hints {
+    /// Records the peer's poll and acknowledges the version collected in its reply.
+    fn poll(&mut self) -> Option<String> {
+        self.last_poll = Some(Instant::now());
+        self.outgoing.take().map(|(version, ack)| {
+            let _sent = ack.send(());
+            version
+        })
+    }
 }
 
 /// Answers a machine-local update request.
@@ -43,219 +51,128 @@ pub(crate) async fn answer(
             .await?;
             Response::Done
         }
-        UpdateRequest::Restart { version, force } => Response::UpdateRestart(
-            restart(
-                shared,
-                UpdateIntent {
-                    version,
-                    force,
-                    defer: false,
-                },
-            )
-            .await,
-        ),
-        UpdateRequest::Defer { version } => Response::UpdateRestart(
-            restart(
-                shared,
-                UpdateIntent {
-                    version,
-                    force: false,
-                    defer: true,
-                },
-            )
-            .await,
-        ),
+        UpdateRequest::Restart { version, force } => {
+            Response::UpdateRestart(install(shared, version, force, false, true).await)
+        }
+        UpdateRequest::Defer { version } => {
+            Response::UpdateRestart(install(shared, version, false, true, false).await)
+        }
     })
 }
 
-/// Starts a coordinated install when Concierge is installed, otherwise installs locally.
-async fn restart(shared: &Arc<Shared>, intent: UpdateIntent) -> UpdateRestart {
-    let snapshot = shared.updates.snapshot();
-    if !snapshot.automatic_updates || snapshot.state == UpdateState::Unsupported {
-        return UpdateRestart::Unavailable;
-    }
-    let mut pair = shared.update_pair.lock().await;
-    if pair.peer.is_none() && !concierge_installed() {
-        return install(shared, intent, None).await;
-    }
-    match pair.propose(shared, intent) {
-        UpdateDecision::Accepted => UpdateRestart::Accepted,
-        UpdateDecision::TurnsRunning { count } => UpdateRestart::TurnsRunning { count },
-        UpdateDecision::Waiting => UpdateRestart::PeerWaiting,
-        UpdateDecision::Stale => UpdateRestart::Stale,
-    }
-}
-
-/// Installs or defers the reviewed version, checking for active work under the install gate.
+/// Installs or defers a verified local update, optionally sharing the user's choice.
 async fn install(
     shared: &Arc<Shared>,
-    intent: UpdateIntent,
-    gate: Option<PairGate>,
+    version: String,
+    force: bool,
+    defer: bool,
+    tell_peer: bool,
 ) -> UpdateRestart {
     let state = Arc::clone(shared);
+    let hints = Arc::clone(shared);
+    let hint_version = version.clone();
     shared
         .updates
-        .install(intent.version, intent.defer, gate, move || {
-            let count = state.agent.modes.running_turns();
-            if !intent.force && count > 0 {
-                return Err(UpdateRestart::TurnsRunning { count });
-            }
-            Ok(|_| {})
-        })
+        .install(
+            version,
+            defer,
+            move || {
+                let count = state.agent.modes.running_turns();
+                if !force && count > 0 {
+                    return Err(UpdateRestart::TurnsRunning { count });
+                }
+                Ok(|_| {})
+            },
+            async move {
+                if tell_peer {
+                    publish(&hints.update_hints, hint_version).await;
+                }
+            },
+        )
         .await
 }
 
-/// Exchanges readiness over the Bridge and settles a matching Concierge report once.
-pub(crate) async fn exchange(shared: &Arc<Shared>, exchange: ExchangeUpdates) -> UpdateExchange {
-    let mut pair = shared.update_pair.lock().await;
-    if let Some(version) = &exchange.status.ready
-        && pair
-            .peer
-            .as_ref()
-            .and_then(|(status, _)| status.ready.as_ref())
-            != Some(version)
-        && status(shared).ready.as_ref() != Some(version)
-    {
-        shared.updates.check_soon();
-    }
-    let enabled = exchange.status.enabled;
-    pair.peer = Some((exchange.status, Instant::now()));
-    pair.expire();
-    if let Some(report) = exchange.report
-        && pair
-            .pending
-            .as_ref()
-            .is_some_and(|(plan, _)| plan.id == report.id)
-        && let Some((plan, began)) = pair.pending.take()
-        && report.applied
-        && enabled
-    {
-        commit_pair(shared, plan, began).await;
-    }
-    let request = exchange.request.or_else(|| {
-        shared.updates.deferred_pair().map(|version| UpdateIntent {
-            version,
-            force: false,
-            defer: false,
-        })
-    });
-    let decision = request.map(|intent| pair.propose(shared, intent));
-    UpdateExchange {
-        status: status(shared),
-        plan: pair.pending.as_ref().map(|(plan, _)| plan.clone()),
-        decision,
-    }
-}
-
-impl Pairing {
-    /// Records an agreed version and operation id durably before asking Concierge to apply it.
-    fn propose(&mut self, shared: &Shared, intent: UpdateIntent) -> UpdateDecision {
-        self.expire();
-        let local = status(shared);
-        if local.ready.as_ref() != Some(&intent.version) {
-            return UpdateDecision::Stale;
-        }
-        let Some((peer, seen)) = &self.peer else {
-            return UpdateDecision::Waiting;
-        };
-        if seen.elapsed() > PEER_FRESHNESS || peer.ready.as_ref() != Some(&intent.version) {
-            return UpdateDecision::Waiting;
-        }
-        let count = local.turns_running.saturating_add(peer.turns_running);
-        if count > 0 && !intent.force {
-            return UpdateDecision::TurnsRunning { count };
-        }
-        if let Some((pending, _)) = &self.pending {
-            return if pending.intent == intent {
-                UpdateDecision::Accepted
-            } else {
-                UpdateDecision::Waiting
-            };
-        }
-        let id = uuid::Uuid::now_v7().simple().to_string();
-        let receipt = UpdateReceipt::pending(id.clone());
-        if !write_receipt(shared, &receipt) {
-            return UpdateDecision::Waiting;
-        }
-        self.pending = Some((UpdatePlan { id, intent }, Instant::now()));
-        UpdateDecision::Accepted
-    }
-
-    /// Releases a plan whose peer never acknowledged it. Its watchdog handles any partial swap.
-    fn expire(&mut self) {
-        if self
-            .pending
-            .as_ref()
-            .is_some_and(|(_, began)| began.elapsed() >= PAIR_WINDOW)
+/// Offers a restart hint to a recent poller and bounds the time spent waiting for collection.
+async fn publish(state: &Mutex<Hints>, version: String) {
+    let received = {
+        let mut hints = state.lock().await;
+        if hints
+            .last_poll
+            .is_none_or(|last| last.elapsed() > PEER_FRESHNESS)
         {
-            self.pending = None;
+            return;
         }
-    }
-}
-
-/// Applies Ensemblr's copy, then publishes the durable barrier for both daemons to relaunch.
-async fn commit_pair(shared: &Arc<Shared>, plan: UpdatePlan, began: Instant) {
-    let Some(path) = receipt_path(&shared.config.places.data_dir, &plan.id) else {
-        return;
+        let (ack, received) = oneshot::channel();
+        hints.outgoing = Some((version, ack));
+        received
     };
-    let gate = PairGate::new(path, &plan);
-    let result = install(shared, plan.intent, Some(gate.clone())).await;
-    if result != UpdateRestart::Accepted || began.elapsed() >= PAIR_WINDOW {
-        tracing::warn!(?result, "the paired Ensemblr update could not finish");
-        return;
+    let _collected = tokio::time::timeout(HINT_TIMEOUT, received).await;
+    state.lock().await.outgoing = None;
+}
+
+/// Collects any outgoing hint and schedules independently eligible incoming work.
+pub(crate) async fn exchange(shared: &Arc<Shared>, hints: ExchangeUpdates) -> ExchangeUpdates {
+    let restarting = shared.update_hints.lock().await.poll();
+    if let Some(available) = hints.available {
+        shared.updates.receive_available_hint(available);
     }
-    match gate.commit() {
-        Ok(true) => shared.updates.finish_pair(&gate),
-        Ok(false) => tracing::warn!("the paired update expired before both installs committed"),
-        Err(error) => tracing::warn!(%error, "couldn't commit the paired update receipt"),
+    if let Some(version) = hints
+        .restarting
+        .and_then(|version| shared.updates.receive_restart_hint(version))
+    {
+        let shared = Arc::clone(shared);
+        tokio::spawn(async move {
+            if let UpdateRestart::TurnsRunning { .. } =
+                install(&shared, version.clone(), false, false, false).await
+            {
+                let _deferred = install(&shared, version, false, true, false).await;
+            }
+        });
+    }
+    ExchangeUpdates {
+        available: shared.updates.available_hint(),
+        restarting,
     }
 }
 
-/// Persists the coordinator's interlock in its durable data directory.
-fn write_receipt(shared: &Shared, receipt: &UpdateReceipt) -> bool {
-    let Some(path) = receipt_path(&shared.config.places.data_dir, &receipt.id) else {
-        return false;
-    };
-    let result = serde_json::to_vec(receipt)
-        .map_err(std::io::Error::other)
-        .and_then(|bytes| ensemblr_update::marker::write_atomic(&path, &bytes));
-    if let Err(error) = result {
-        tracing::warn!(%error, "couldn't persist the paired update receipt");
-        return false;
-    }
-    true
-}
+#[cfg(test)]
+mod tests {
+    use super::*;
 
-/// Reports only versions actually staged and currently eligible for an update.
-fn status(shared: &Shared) -> UpdateStatus {
-    let snapshot = shared.updates.snapshot();
-    UpdateStatus {
-        enabled: snapshot.automatic_updates,
-        ready: match snapshot.state {
-            UpdateState::Ready { version } if snapshot.automatic_updates => Some(version),
-            _ => None,
-        },
-        turns_running: shared.agent.modes.running_turns(),
-    }
-}
+    #[tokio::test(start_paused = true)]
+    async fn no_peer_or_a_stale_poll_cannot_hold_up_a_restart() {
+        let hints = Mutex::new(Hints::default());
+        let start = Instant::now();
+        publish(&hints, "0.3.1".into()).await;
+        assert_eq!(start.elapsed(), Duration::ZERO);
 
-/// Looks for an installed Concierge before allowing Ensemblr to update alone.
-fn concierge_installed() -> bool {
-    let Some(home) = ensemblr_protocol::places::home() else {
-        return false;
-    };
-    if cfg!(target_os = "macos") {
-        return Path::new("/Applications/Concierge.app").is_dir()
-            || home.join("Applications/Concierge.app").is_dir()
-            || home
-                .join("Library/Application Support/Concierge/concierge.db")
-                .is_file();
+        assert_eq!(hints.lock().await.poll(), None);
+        tokio::time::advance(PEER_FRESHNESS + Duration::from_millis(1)).await;
+        let start = Instant::now();
+        publish(&hints, "0.3.1".into()).await;
+        assert_eq!(start.elapsed(), Duration::ZERO);
     }
-    let config = std::env::var_os("XDG_CONFIG_HOME")
-        .map(std::path::PathBuf::from)
-        .filter(|path| path.is_absolute())
-        .unwrap_or_else(|| home.join(".config"));
-    config
-        .join("systemd/user/concierge-daemon.service")
-        .is_file()
+
+    #[tokio::test(start_paused = true)]
+    async fn a_recent_peer_has_at_most_three_seconds_to_collect_a_hint() {
+        let hints = Mutex::new(Hints::default());
+        assert_eq!(hints.lock().await.poll(), None);
+        let start = Instant::now();
+        publish(&hints, "0.3.1".into()).await;
+        assert_eq!(start.elapsed(), HINT_TIMEOUT);
+        assert_eq!(hints.lock().await.poll(), None);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn collecting_a_hint_releases_the_restart_without_waiting_for_peer_work() {
+        let hints = Mutex::new(Hints::default());
+        assert_eq!(hints.lock().await.poll(), None);
+        let start = Instant::now();
+        let (_, polled) = tokio::join!(publish(&hints, "0.3.1".into()), async {
+            hints.lock().await.poll()
+        });
+        assert_eq!(polled.as_deref(), Some("0.3.1"));
+        assert_eq!(start.elapsed(), Duration::ZERO);
+        assert_eq!(hints.lock().await.poll(), None);
+    }
 }

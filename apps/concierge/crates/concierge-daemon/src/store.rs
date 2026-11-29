@@ -5,7 +5,9 @@
 //! Reads go through a [`Reader`] on the blocking pool, so a long search
 //! never holds up an append.
 
-use std::path::{Path, PathBuf};
+#[cfg(test)]
+use std::path::Path;
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
 
@@ -84,15 +86,26 @@ pub(crate) enum StoreFailure {
 }
 
 impl StoreHandle {
-    /// Opens the database at `path` and starts the thread that writes to
-    /// it. The thread ends when the last handle is dropped.
+    /// Opens the database at `path` and starts its writer for a fixture.
+    #[cfg(test)]
+    pub(crate) fn open(path: &Path) -> Result<(Self, thread::JoinHandle<()>), StoreError> {
+        Self::from_store(Store::open(path)?)
+    }
+
+    /// Starts the writer for an open `store` and returns its handle and
+    /// thread. The thread ends when the last handle is dropped.
     ///
     /// Before it starts, the Runs a crashed or stopped daemon left without
     /// an outcome are marked interrupted, and the turns a crashed one left
     /// unfinished are recorded as cut off: no Task runs yet, so none of
     /// them can still be going.
-    pub(crate) fn open(path: &Path) -> Result<(Self, thread::JoinHandle<()>), StoreError> {
-        let mut store = Store::open(path)?;
+    ///
+    /// # Errors
+    ///
+    /// Returns the store recovery, reader or thread setup error.
+    pub(crate) fn from_store(
+        mut store: Store,
+    ) -> Result<(Self, thread::JoinHandle<()>), StoreError> {
         automation::recover_runs(&mut store)?;
         cut_off::recover_turns(&mut store)?;
         let machine = store.machine();

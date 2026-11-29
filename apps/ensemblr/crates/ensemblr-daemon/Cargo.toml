@@ -130,6 +130,7 @@ png.workspace = true
 tiff.workspace = true
 
 [dev-dependencies]
+ensemblr-update = { workspace = true, features = ["test-support"] }
 tempfile.workspace = true
 # The media tests' server is on loopback (ADR 0132).
 ensemblr-media = { workspace = true, features = ["test-support"] }

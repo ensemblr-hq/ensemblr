@@ -517,9 +517,17 @@ const MIGRATIONS: &[&str] = &[
 
 /// Sets the connection up and brings the schema to the latest version, as
 /// `ensemblr-log` does every log: WAL, every commit synced, and the
-/// migrations past `user_version` in one transaction.
-pub(crate) fn prepare(connection: &mut Connection) -> Result<(), StoreError> {
-    Ok(ensemblr_log::migrate(connection, MIGRATIONS)?)
+/// migrations past `user_version` in one transaction. Calls
+/// `before_migration` only when a migration is pending.
+pub(crate) fn prepare(
+    connection: &mut Connection,
+    before_migration: impl FnOnce() -> Result<(), Box<dyn std::error::Error + Send + Sync>>,
+) -> Result<(), StoreError> {
+    Ok(ensemblr_log::migrate_before_writing(
+        connection,
+        MIGRATIONS,
+        before_migration,
+    )?)
 }
 
 #[cfg(test)]
@@ -538,7 +546,7 @@ mod tests {
     fn a_new_database_gets_the_latest_schema() {
         let mut connection = Connection::open_in_memory().unwrap();
 
-        prepare(&mut connection).unwrap();
+        prepare(&mut connection, || Ok(())).unwrap();
 
         let version: i64 = connection
             .query_row("PRAGMA user_version", [], |row| row.get(0))
@@ -550,8 +558,8 @@ mod tests {
     fn preparing_twice_changes_nothing() {
         let mut connection = Connection::open_in_memory().unwrap();
 
-        prepare(&mut connection).unwrap();
-        prepare(&mut connection).unwrap();
+        prepare(&mut connection, || Ok(())).unwrap();
+        prepare(&mut connection, || Ok(())).unwrap();
     }
 
     #[test]
@@ -561,7 +569,7 @@ mod tests {
             .pragma_update(None, "user_version", latest_version() + 1)
             .unwrap();
 
-        let error = prepare(&mut connection).unwrap_err();
+        let error = prepare(&mut connection, || Ok(())).unwrap_err();
 
         assert!(matches!(error, StoreError::NewerSchema { .. }));
     }

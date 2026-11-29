@@ -15,7 +15,7 @@ use ensemblr_base::MachineId;
 use ensemblr_event::{Clock, EventId, Hlc, Recorded, Subject, SubjectKind};
 use ensemblr_log::{
     Continuity, Inserted, LOG_V1, Log, LogError, Subjects, holds, last_sequence, latest,
-    machine_id, migrate,
+    machine_id, migrate, migrate_before_writing,
 };
 use rusqlite::Connection;
 use tempfile::TempDir;
@@ -24,6 +24,38 @@ use uuid::Uuid;
 const NOTE: SubjectKind = SubjectKind::new("test/note");
 const BOOK: SubjectKind = SubjectKind::new("test/book");
 const OWNER: SubjectKind = SubjectKind::new("test/owner");
+
+/// A candidate must settle its rollback before applying a newer on-disk schema.
+#[test]
+fn a_newer_candidate_confirms_before_migrating_an_existing_store() {
+    let mut connection = Connection::open_in_memory().unwrap();
+    migrate(&mut connection, &[LOG_V1]).unwrap();
+    let candidate = &[
+        LOG_V1,
+        "CREATE TABLE candidate_only (value INTEGER) STRICT;",
+    ];
+
+    let refused = migrate_before_writing(&mut connection, candidate, || {
+        Err(std::io::Error::other("confirmation failed").into())
+    });
+    assert!(matches!(refused, Err(LogError::BeforeMigration(_))));
+    migrate(&mut connection, &[LOG_V1]).unwrap();
+
+    let confirmed = std::cell::Cell::new(false);
+    migrate_before_writing(&mut connection, candidate, || {
+        confirmed.set(true);
+        Ok(())
+    })
+    .unwrap();
+    assert!(confirmed.get());
+    connection
+        .execute("INSERT INTO candidate_only VALUES (42)", [])
+        .unwrap();
+    migrate_before_writing(&mut connection, candidate, || {
+        panic!("a current schema should not ask for early confirmation");
+    })
+    .unwrap();
+}
 
 /// An app whose events table keeps one kind of subject in `owner`.
 const SINGLE: &str = r"

@@ -146,13 +146,14 @@ impl Updater {
     ///
     /// # Errors
     ///
-    /// The staged update no longer applies or the request could not be written.
+    /// The staged update no longer verifies or the request could not be written.
     pub fn defer_install(&self, staged: &Staged) -> Result<(), UpdateError> {
         let lock = self.layout.lock()?;
         self.require_unreserved(&lock)?;
         if self.read_staged(&lock)?.as_ref() != Some(staged) {
             return Err(UpdateError::NothingStaged);
         }
+        self.verify_staged(staged)?;
         marker::write_atomic(&self.layout.deferred_file(), staged.version.as_bytes())?;
         Ok(())
     }
@@ -256,16 +257,6 @@ impl Updater {
         transaction::confirm(&self.layout, &self.config.current_version)
     }
 
-    /// Whether this running version owns an installed candidate waiting for confirmation.
-    #[cfg(feature = "daemon")]
-    pub(crate) fn awaits_confirmation(&self) -> Result<bool, UpdateError> {
-        let _lock = self.layout.lock()?;
-        Ok(marker::read(&self.layout.marker())?.is_some_and(|marker| {
-            marker.version == self.config.current_version
-                && marker.is_new_copy(self.layout.install_path())
-        }))
-    }
-
     /// Leaves a fresh install for its watchdog. For a stale install, confirms
     /// the running candidate or settles the interrupted transaction.
     /// Call again before each update check while a marker remains, so
@@ -275,40 +266,89 @@ impl Updater {
     ///
     /// The transaction could not be read or settled.
     pub fn recover(&self) -> Result<Recovery, UpdateError> {
-        self.recover_policy(marker::now_secs(), true)
+        self.recover_at(marker::now_secs())
     }
 
-    /// Settles a stale swap without confirming an uncommitted paired candidate.
+    /// Checks whether this daemon is stale and the installed candidate must take over.
     #[cfg(feature = "daemon")]
-    pub(crate) fn recover_unconfirmed(&self) -> Result<Recovery, UpdateError> {
-        self.recover_policy(marker::now_secs(), false)
+    pub(crate) fn other_candidate_installed(&self) -> Result<bool, UpdateError> {
+        Ok(self
+            .installed_candidate()?
+            .is_some_and(|version| version != self.config.current_version))
+    }
+
+    /// Returns the pending version only while its candidate actually occupies the install path.
+    #[cfg(feature = "daemon")]
+    pub(crate) fn installed_candidate(&self) -> Result<Option<String>, UpdateError> {
+        let _lock = self.layout.lock()?;
+        Ok(marker::read(&self.layout.marker())?
+            .filter(|marker| marker.is_new_copy(self.layout.install_path()))
+            .map(|marker| marker.version))
+    }
+
+    /// Finds the installed candidate or refuses a process left running after its own rollback.
+    #[cfg(feature = "daemon")]
+    pub(crate) fn startup_candidate(&self) -> Result<Option<String>, UpdateError> {
+        let _lock = self.layout.lock()?;
+        let marker = marker::read(&self.layout.marker())?;
+        if let Some(marker) = &marker
+            && marker.is_new_copy(self.layout.install_path())
+        {
+            return Ok(Some(marker.version.clone()));
+        }
+        let version = &self.config.current_version;
+        if marker.is_some_and(|marker| &marker.version == version)
+            || transaction::was_rolled_back(&self.layout, version)?
+        {
+            return Err(UpdateError::RolledBack {
+                version: version.clone(),
+            });
+        }
+        Ok(None)
+    }
+
+    /// Leaves a candidate's marker intact until the daemon has actually started.
+    #[cfg(feature = "daemon")]
+    pub(crate) fn recover_for_daemon(&self) -> Result<Recovery, UpdateError> {
+        self.recover_inner(marker::now_secs(), false)
+    }
+
+    /// Revalidates a retryable staged version using the ordinary install checks.
+    #[cfg(feature = "daemon")]
+    pub(crate) fn verified_staged(&self, version: &str) -> Result<bool, UpdateError> {
+        let lock = self.layout.lock()?;
+        self.require_unreserved(&lock)?;
+        let Some(staged) = self
+            .read_staged(&lock)?
+            .filter(|staged| staged.version == version)
+        else {
+            return Ok(false);
+        };
+        self.verify_staged(&staged)?;
+        Ok(true)
     }
 
     /// [`Updater::recover`] with the time, in seconds since the epoch, as a
     /// parameter.
-    #[cfg(test)]
     pub(crate) fn recover_at(&self, now: u64) -> Result<Recovery, UpdateError> {
-        self.recover_policy(now, true)
+        self.recover_inner(now, true)
     }
 
-    /// Settles a stale install at `now`, confirming the candidate only if authorized.
-    fn recover_policy(&self, now: u64, confirm: bool) -> Result<Recovery, UpdateError> {
+    /// Settles stale markers while optionally reserving confirmation for a listening daemon.
+    fn recover_inner(&self, now: u64, confirm: bool) -> Result<Recovery, UpdateError> {
         let lock = self.layout.lock()?;
         let Some(marker) = marker::read(&self.layout.marker())? else {
             return Ok(Recovery::Idle);
         };
         let age = now.saturating_sub(marker.armed_at);
         let stale = age > DEFAULT_DEADLINE.as_secs() + IN_FLIGHT_GRACE_SECS;
-        if !stale || crate::watchdog::acknowledged(&self.layout, &marker.id)? {
+        if !stale
+            || crate::watchdog::acknowledged(&self.layout, &marker.id)?
+            || (!confirm && marker.is_new_copy(self.layout.install_path()))
+        {
             return Ok(Recovery::InFlight);
         }
-        #[cfg(feature = "daemon")]
-        let confirm = confirm
-            || crate::daemon::PairGate::load(self.layout.staging())?
-                .filter(|gate| gate.applies_to(&marker.version))
-                .is_some_and(|gate| gate.close_confirmation().unwrap_or(false));
-        if confirm
-            && marker.version == self.config.current_version
+        if marker.version == self.config.current_version
             && transaction::confirm_locked(&self.layout, &marker, &lock)?
         {
             return Ok(Recovery::Settled(Outcome::Confirmed));

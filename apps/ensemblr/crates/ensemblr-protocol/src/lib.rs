@@ -178,6 +178,7 @@ mod update_wire_tests {
         let snapshot = UpdateSnapshot {
             policy: UpdatePolicy::SelfUpdating,
             automatic_updates: true,
+            last_install_error: None,
             state: UpdateState::Ready {
                 version: "0.3.1".into(),
             },

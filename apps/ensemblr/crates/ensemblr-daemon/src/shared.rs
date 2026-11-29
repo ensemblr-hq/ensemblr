@@ -7,6 +7,8 @@ use std::io;
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use ensemblr_update::daemon::Updates;
+
 use crate::config::Config;
 use crate::files::index::Indexes;
 use crate::live::Live;
@@ -22,7 +24,7 @@ use crate::terminals::Terminals;
 #[derive(Debug)]
 pub(crate) struct Shared {
     pub(crate) updates: Arc<ensemblr_update::daemon::Updates>,
-    pub(crate) update_pair: tokio::sync::Mutex<crate::updates::Pairing>,
+    pub(crate) update_hints: tokio::sync::Mutex<crate::updates::Hints>,
     /// What it runs with.
     pub(crate) config: Config,
     /// Projects and Workspaces, the store and the locks.
@@ -64,10 +66,52 @@ pub(crate) struct Shared {
 }
 
 impl Shared {
-    /// Opens the store and starts the watcher, then lets the lifecycle tell
-    /// the hub what it holds. Call it inside a tokio runtime.
+    /// Opens the shared state for a fixture and starts its lifecycle services.
+    #[cfg(test)]
     pub(crate) fn open(config: Config) -> Result<Arc<Self>, StartError> {
-        let state = State::open(&config)?;
+        let updates = Updates::new(
+            ensemblr_update::App::Ensemblr,
+            env!("CARGO_PKG_VERSION"),
+            false,
+        );
+        let shared = Self::open_state(config, updates)?;
+        ops::started(&shared);
+        Ok(shared)
+    }
+
+    /// Reads the update switch, recovers or installs a deferred update, then
+    /// opens the shared state for `config`. The caller holds the instance lock.
+    ///
+    /// # Errors
+    ///
+    /// Returns a relaunch request or a startup error from recovery or open.
+    pub(crate) fn open_for_start(
+        config: Config,
+        stopping: &tokio::sync::watch::Receiver<bool>,
+    ) -> Result<Arc<Self>, StartError> {
+        let updates = Updates::new_for_socket(
+            ensemblr_update::App::Ensemblr,
+            env!("CARGO_PKG_VERSION"),
+            false,
+            &config.places.socket,
+        );
+        updates.set_enabled(crate::user_config::startup_updates_enabled(
+            &config.places.config_file(),
+        ));
+        if let Some(relaunch) = updates.prepare_start(|| !*stopping.borrow())? {
+            return Err(StartError::UpdateRestart(relaunch));
+        }
+        Self::open_state(config, updates)
+    }
+
+    /// Opens the state for `config`, guarding migrations with `updates`.
+    /// Returns the shared state with its watcher ready for lifecycle startup.
+    ///
+    /// # Errors
+    ///
+    /// Returns any store, Fleet or watcher initialization error.
+    fn open_state(config: Config, updates: Arc<Updates>) -> Result<Arc<Self>, StartError> {
+        let state = State::open(&config, &updates)?;
         let fleet = crate::fleet::Fleet::load(&state).map_err(|error| StartError::Store {
             path: config.places.database(),
             source: Box::new(error),
@@ -80,12 +124,8 @@ impl Shared {
         let integrations = crate::integrations::Integrations::new(&config);
         let dictation = Arc::new(crate::dictation::Dictations::new(&config.places.data_dir));
         let shared = Arc::new(Self {
-            update_pair: tokio::sync::Mutex::default(),
-            updates: ensemblr_update::daemon::Updates::new(
-                ensemblr_update::App::Ensemblr,
-                env!("CARGO_PKG_VERSION"),
-                true,
-            ),
+            update_hints: tokio::sync::Mutex::default(),
+            updates,
             config,
             state,
             live,
@@ -104,12 +144,6 @@ impl Shared {
             #[cfg(target_os = "linux")]
             cutover: tokio::sync::Mutex::new(()),
         });
-        crate::user_config::reload(&shared);
-        if let Some(relaunch) = shared.updates.prepare_start() {
-            shared.live.stop();
-            return Err(StartError::UpdateRestart(relaunch));
-        }
-        ops::started(&shared);
         Ok(shared)
     }
 
@@ -123,6 +157,9 @@ impl Shared {
 /// Why the daemon couldn't start.
 #[derive(Debug, thiserror::Error)]
 pub enum StartError {
+    /// The update's startup recovery or confirmation failed.
+    #[error("couldn't settle the application update before serving clients")]
+    UpdateStartup(#[from] ensemblr_update::UpdateError),
     /// An update requires relaunch before serving clients.
     #[error("the daemon is restarting after an application update")]
     UpdateRestart(ensemblr_update::daemon::Relaunch),

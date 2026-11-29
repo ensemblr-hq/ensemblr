@@ -8,6 +8,12 @@ pub struct UpdateSnapshot {
     pub policy: UpdatePolicy,
     pub automatic_updates: bool,
     pub state: UpdateState,
+    /// The last failed install when a verified version can still be retried.
+    #[cfg_attr(
+        feature = "serde",
+        serde(default, skip_serializing_if = "Option::is_none")
+    )]
+    pub last_install_error: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -80,7 +86,6 @@ pub enum UpdateRequest {
 pub enum UpdateRestart {
     Accepted,
     TurnsRunning { count: usize },
-    PeerWaiting,
     Stale,
     Unavailable,
     Failed { reason: String },

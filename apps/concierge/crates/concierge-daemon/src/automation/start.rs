@@ -19,6 +19,7 @@ use uuid::Uuid;
 
 use super::engine::is_newer_checkpoint;
 use super::spec::invalid;
+use crate::admission::Refusal;
 use crate::registry::{Beginning, Registry, internal};
 use crate::remembered;
 
@@ -53,6 +54,15 @@ pub(crate) enum RunStart {
     Skipped,
 }
 
+/// Whether a Run failed at admission or after work was admitted.
+#[derive(Debug, thiserror::Error)]
+pub(super) enum StartFailure {
+    #[error("Run admission refused: {0:?}")]
+    Admission(Refusal),
+    #[error(transparent)]
+    Run(#[from] Failure),
+}
+
 impl Registry {
     /// Starts a Run of `automation` for `cause`, with its Task set up from
     /// the Automation as it is now. `meta` is written in the same
@@ -84,25 +94,41 @@ impl Registry {
         cause: RunCause,
         meta: Vec<(String, String)>,
     ) -> Result<RunStart, Failure> {
+        self.try_start_run(automation, cause, meta)
+            .await
+            .map_err(|failure| match failure {
+                StartFailure::Admission(refusal) => refusal.into(),
+                StartFailure::Run(failure) => failure,
+            })
+    }
+
+    /// Starts a Run of `automation` for `cause`, writing `meta` with the Run.
+    /// Holds admission until the Task has its prompt and works (ADR 0025).
+    /// Returns the Run or `Skipped` if a save has already advanced the
+    /// schedule (ADR 0021). Admission refusals leave checkpoints untouched.
+    pub(super) async fn try_start_run(
+        &self,
+        automation: AutomationId,
+        cause: RunCause,
+        meta: Vec<(String, String)>,
+    ) -> Result<RunStart, StartFailure> {
         let _starting = self.starting.lock(automation).await;
-        // Held until the Run's Task has its prompt and works, so a restart
-        // that waits for idle Tasks can't stop in between (ADR 0025).
-        let _admitted = self.shared.admit()?;
+        let _admitted = self.shared.try_admit().map_err(StartFailure::Admission)?;
         let automation = self.automation(automation).await?;
         if let RunCause::Trigger(kind) = cause {
             if !automation.enabled() {
-                return Err(invalid(format!(
+                return Err(StartFailure::Run(invalid(format!(
                     "“{}” is disabled, so its Trigger starts no Runs until it is enabled \
                      again.",
                     automation.name()
-                )));
+                ))));
             }
             if automation.trigger().kind() != kind {
-                return Err(invalid(format!(
+                return Err(StartFailure::Run(invalid(format!(
                     "“{}” no longer starts from {}.",
                     automation.name(),
                     trigger_words(kind)
-                )));
+                ))));
             }
             if kind != TriggerKind::TerminalCommand
                 && let Some(running) = self.running_task(automation.id()).await?
@@ -117,9 +143,6 @@ impl Registry {
         }
         let offered = meta.len();
         let meta = self.newer_than_stored(meta).await?;
-        // A save that took the lock first moved the schedule: this fire was
-        // queued for the old one, and the schedule counts from the save
-        // (ADR 0021).
         if cause == RunCause::Trigger(TriggerKind::Schedule) && meta.len() < offered {
             tracing::info!(
                 automation = %automation.id(),
@@ -130,6 +153,7 @@ impl Registry {
         self.begin_run(&automation, cause, meta, None)
             .await
             .map(RunStart::Started)
+            .map_err(StartFailure::Run)
     }
 
     /// Starts the Run another Machine asked for through `account`'s Sync
@@ -556,6 +580,59 @@ mod tests {
 
         assert_eq!(registry.automation_runs(id, 10).await.unwrap().len(), 3);
         assert_ne!(now.task, typed.task);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_schedule_checkpoint_waits_for_update_admission() {
+        let fixture = fixture();
+        let registry = &fixture.registry;
+        let id = automation(
+            registry,
+            TriggerSpec::Schedule {
+                cron: "0 9 * * *".to_owned(),
+            },
+        )
+        .await;
+        let fired = chrono::Utc::now() + chrono::Duration::hours(1);
+        let (key, value) = super::super::engine::checkpoint(id, fired);
+        let before = registry.shared.store.meta(&key).await.unwrap();
+        let meta = vec![(key.clone(), value.clone())];
+        let cause = RunCause::Trigger(TriggerKind::Schedule);
+        let reservation = registry
+            .shared
+            .admissions
+            .reserve_update(false, || 0)
+            .unwrap();
+
+        assert!(matches!(
+            registry.try_start_run(id, cause, meta.clone()).await,
+            Err(StartFailure::Admission(Refusal::Updating))
+        ));
+        assert_eq!(registry.shared.store.meta(&key).await.unwrap(), before);
+        assert!(registry.automation_runs(id, 10).await.unwrap().is_empty());
+
+        let (_stop, stopping) = tokio::sync::watch::channel(false);
+        let worker = &registry.shared.updates.worker;
+        let enabled = worker.snapshot().automatic_updates;
+        let retry = super::super::engine::start_when_admitted(
+            registry,
+            id,
+            TriggerKind::Schedule,
+            meta,
+            stopping,
+        );
+        let reopen = async {
+            assert_eq!(registry.shared.store.meta(&key).await.unwrap(), before);
+            reservation.finish(false);
+            worker.set_enabled(!enabled);
+        };
+        tokio::time::timeout(std::time::Duration::from_secs(5), async {
+            tokio::join!(biased; retry, reopen);
+        })
+        .await
+        .unwrap();
+        assert_eq!(registry.shared.store.meta(&key).await.unwrap(), Some(value));
+        assert_eq!(registry.automation_runs(id, 10).await.unwrap().len(), 1);
     }
 
     #[tokio::test(flavor = "multi_thread")]

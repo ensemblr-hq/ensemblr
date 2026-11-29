@@ -64,14 +64,34 @@ impl PendingInstall {
     /// was settled, or the swap failed. A possibly completed exchange keeps
     /// its marker so the watchdog or startup can settle it.
     pub fn commit(self) -> Result<Installed, UpdateError> {
-        self.commit_with(&WallClock::new(), ACK_TIMEOUT)
+        self.commit_when(&WallClock::new(), ACK_TIMEOUT, || true)
     }
 
-    /// Waits for readiness using `clock` and `timeout`, then commits.
+    /// Commits only if `permit_swap` still allows replacing the installed copy.
+    #[cfg(feature = "daemon")]
+    pub(crate) fn commit_if(
+        self,
+        permit_swap: impl FnOnce() -> bool,
+    ) -> Result<Installed, UpdateError> {
+        self.commit_when(&WallClock::new(), ACK_TIMEOUT, permit_swap)
+    }
+
+    /// Waits for readiness with a test clock, then commits.
+    #[cfg(test)]
     pub(crate) fn commit_with(
         self,
         clock: &dyn Clock,
         timeout: Duration,
+    ) -> Result<Installed, UpdateError> {
+        self.commit_when(clock, timeout, || true)
+    }
+
+    /// Waits for the live watchdog, then checks the swap permit at the replacement boundary.
+    fn commit_when(
+        self,
+        clock: &dyn Clock,
+        timeout: Duration,
+        permit_swap: impl FnOnce() -> bool,
     ) -> Result<Installed, UpdateError> {
         loop {
             let lock = match self.layout.try_lock() {
@@ -89,7 +109,7 @@ impl PendingInstall {
                 return Err(UpdateError::InstallSuperseded);
             }
             if watchdog::acknowledged(&self.layout, &self.marker.id)? {
-                return self.swap();
+                return self.swap(permit_swap);
             }
             if clock.elapsed() >= timeout {
                 marker::clear(&self.layout.marker())?;
@@ -101,7 +121,7 @@ impl PendingInstall {
     }
 
     /// Swaps the reserved candidate into place while the caller holds the lock.
-    fn swap(self) -> Result<Installed, UpdateError> {
+    fn swap(self, permit_swap: impl FnOnce() -> bool) -> Result<Installed, UpdateError> {
         if !self.marker.candidate_unchanged().unwrap_or(false) {
             marker::clear(&self.layout.marker())?;
             return Err(UpdateError::NothingStaged);
@@ -109,6 +129,10 @@ impl PendingInstall {
         if Some(marker::inode(self.layout.install_path())?) != self.marker.old_ino {
             marker::clear(&self.layout.marker())?;
             return Err(UpdateError::InstallSuperseded);
+        }
+        if !permit_swap() {
+            marker::clear(&self.layout.marker())?;
+            return Err(UpdateError::Cancelled);
         }
         match swap::replace(
             self.layout.install_path(),

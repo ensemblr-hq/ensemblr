@@ -120,16 +120,27 @@ pub(crate) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 
 impl State {
     /// Opens the store under `config`'s data directory and folds it, and
-    /// reads `config.json`.
-    pub(crate) fn open(config: &Config) -> Result<Self, StartError> {
-        // The watcher watches it for config.json, so it must be there.
+    /// reads `config.json`. Confirms the candidate through `updates` before
+    /// any pending migration.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the store, config directory or migration
+    /// confirmation fails.
+    pub(crate) fn open(
+        config: &Config,
+        updates: &ensemblr_update::daemon::Updates,
+    ) -> Result<Self, StartError> {
         let config_dir = &config.places.config_dir;
         std::fs::create_dir_all(config_dir).map_err(|source| StartError::Directory {
             path: config_dir.clone(),
             source,
         })?;
         let path = config.places.database();
-        let store = Store::open(&path).map_err(|source| StartError::Store {
+        let store = Store::open_before_migration(&path, || {
+            updates.confirm_before_migration().map_err(Into::into)
+        })
+        .map_err(|source| StartError::Store {
             path: path.clone(),
             source: Box::new(source),
         })?;

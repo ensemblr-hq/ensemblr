@@ -92,14 +92,16 @@ enum MainError {
     },
     #[error(transparent)]
     Start(#[from] StartError),
+    #[error("couldn't start the async runtime")]
+    Runtime(#[source] io::Error),
     #[error("couldn't listen for signals")]
     Signals(#[source] io::Error),
     #[error("couldn't restart the updated application")]
     UpdateRelaunch(#[source] io::Error),
 }
 
-#[tokio::main]
-async fn main() -> ExitCode {
+/// Dispatches daemon modes and reports startup or service errors.
+fn main() -> ExitCode {
     if let Some(status) = ensemblr_update::daemon::watchdog_entry() {
         return status;
     }
@@ -110,7 +112,7 @@ async fn main() -> ExitCode {
         return print_version();
     }
     let log = init_logging();
-    match run(log).await {
+    match run_with_runtime(log) {
         Ok(status) => status,
         Err(error) => {
             tracing::error!(error = %describe(&error), "the daemon stopped");
@@ -119,6 +121,18 @@ async fn main() -> ExitCode {
     }
 }
 
+/// Runs the daemon with a bounded exit wait for cancelled network work.
+fn run_with_runtime(log: LogSink) -> Result<ExitCode, MainError> {
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()
+        .map_err(MainError::Runtime)?;
+    let result = runtime.block_on(run(log));
+    runtime.shutdown_timeout(std::time::Duration::from_secs(1));
+    result
+}
+
+/// Finds local daemon dependencies and serves until shutdown.
 async fn run(log: LogSink) -> Result<ExitCode, MainError> {
     let socket = default_socket_path()?;
     let home = env::var_os("HOME")
@@ -189,7 +203,15 @@ async fn run(log: LogSink) -> Result<ExitCode, MainError> {
     // that a signal would then leave running.
     let mut terminate = signal(SignalKind::terminate()).map_err(MainError::Signals)?;
     let mut interrupt = signal(SignalKind::interrupt()).map_err(MainError::Signals)?;
-    let daemon = match Daemon::start(config) {
+    let (shutdown, mut stopping) = tokio::sync::watch::channel(false);
+    tokio::spawn(async move {
+        tokio::select! {
+            _ = terminate.recv() => {}
+            _ = interrupt.recv() => {}
+        }
+        shutdown.send_replace(true);
+    });
+    let daemon = match Daemon::start_with_shutdown(config, &stopping) {
         Ok(daemon) => daemon,
         Err(StartError::UpdateRestart(relaunch)) => {
             relaunch.run().map_err(MainError::UpdateRelaunch)?;
@@ -203,20 +225,21 @@ async fn run(log: LogSink) -> Result<ExitCode, MainError> {
         tokio::spawn(async move { check_claude(&cli).await });
     }
     others.check();
-    let (status, relaunch) = tokio::select! {
-        _ = terminate.recv() => (ExitCode::SUCCESS, None),
-        _ = interrupt.recv() => (ExitCode::SUCCESS, None),
-        relaunch = daemon.update_restart_due() => (ExitCode::SUCCESS, Some(relaunch)),
+    let status = tokio::select! {
+        _ = stopping.wait_for(|stopped| *stopped) => ExitCode::SUCCESS,
+        () = daemon.update_restart_due() => ExitCode::SUCCESS,
         // A client asked for a restart and the Tasks allow it. The distinct
         // status makes the service manager start the upgraded binary.
         () = daemon.restart_due() => {
             tracing::info!("restarting at a client's request");
-            (ExitCode::from(RESTART_EXIT_STATUS), None)
+            ExitCode::from(RESTART_EXIT_STATUS)
         }
     };
+    let relaunch = daemon.finish_update_on_shutdown().await;
     daemon.shutdown().await;
     if let Some(relaunch) = relaunch {
         relaunch.run().map_err(MainError::UpdateRelaunch)?;
+        return Ok(ExitCode::SUCCESS);
     }
     Ok(status)
 }
@@ -670,132 +693,5 @@ fn describe(error: &dyn std::error::Error) -> String {
 }
 
 #[cfg(test)]
-mod tests {
-    use std::ffi::OsString;
-    use std::fs;
-    use std::io::Write as _;
-    use std::os::unix::fs::symlink;
-    use std::path::{Path, PathBuf};
-
-    use super::{
-        append_output_to, client_command, config_directory, data_directory, log_file_path,
-        parse_port, parse_switch,
-    };
-
-    #[test]
-    fn the_log_file_is_absolute_or_under_the_home_folder() {
-        let home = Some(Path::new("/Users/me"));
-        let path = |value: &str| log_file_path(value.as_ref(), home);
-        let accepted = [
-            (
-                "~/Library/Logs/Concierge/daemon.log",
-                "/Users/me/Library/Logs/Concierge/daemon.log",
-            ),
-            ("/var/log/concierge.log", "/var/log/concierge.log"),
-        ];
-        for (given, expected) in accepted {
-            assert_eq!(path(given), Some(PathBuf::from(expected)), "{given:?}");
-        }
-        for refused in ["", "~", "~/", "daemon.log", "~other/daemon.log"] {
-            assert_eq!(path(refused), None, "{refused:?}");
-        }
-        assert_eq!(log_file_path("~/daemon.log".as_ref(), None), None);
-    }
-
-    #[test]
-    fn the_log_files_folder_is_made_when_it_is_missing() {
-        let directory = tempfile::tempdir().unwrap();
-        let log = directory.path().join("Logs/Concierge/daemon.log");
-
-        // Only in a child, since it takes the process's standard error.
-        let status = std::process::Command::new(std::env::current_exe().unwrap())
-            .args([
-                "--exact",
-                "tests::the_log_file_child_writes_through_its_redirected_stderr",
-            ])
-            .env("CONCIERGE_TEST_LOG_FILE", &log)
-            .status()
-            .unwrap();
-
-        assert!(status.success());
-        let written = fs::read_to_string(&log).unwrap();
-        assert!(written.contains("to the log file"), "{written:?}");
-    }
-
-    /// Run by the test above, in a process of its own.
-    #[test]
-    fn the_log_file_child_writes_through_its_redirected_stderr() {
-        let Some(log) = std::env::var_os("CONCIERGE_TEST_LOG_FILE") else {
-            return;
-        };
-        append_output_to(Path::new(&log)).unwrap();
-        // Straight to the descriptor: the test harness captures `eprintln!`.
-        std::io::stderr().write_all(b"to the log file\n").unwrap();
-    }
-
-    #[test]
-    fn the_terminal_client_goes_by_its_name_only_when_the_path_finds_the_same_file() {
-        let directory = tempfile::tempdir().unwrap();
-        let make = |name: &str| {
-            let bin = directory.path().join(name);
-            fs::create_dir(&bin).unwrap();
-            bin
-        };
-        let package = make("package");
-        let own = package.join("concierge");
-        fs::write(&own, "").unwrap();
-        let profile = make("profile");
-        symlink(&own, profile.join("concierge")).unwrap();
-        let other = make("other");
-        fs::write(other.join("concierge"), "").unwrap();
-        let empty = make("empty");
-        let path = |directories: &[&Path]| std::env::join_paths(directories).unwrap();
-        let command = |path: Option<OsString>| client_command(own.clone(), path.as_deref());
-
-        assert_eq!(
-            command(Some(path(&[&empty, &profile]))),
-            PathBuf::from("concierge")
-        );
-        assert_eq!(command(Some(path(&[&other, &profile]))), own);
-        assert_eq!(command(Some(path(&[&empty]))), own);
-        assert_eq!(command(None), own);
-    }
-
-    #[test]
-    fn history_lives_under_the_users_data_directory() {
-        let data = data_directory(Path::new("/home/user"));
-
-        assert!(data.is_absolute());
-        if cfg!(target_os = "macos") {
-            assert_eq!(
-                data,
-                Path::new("/home/user/Library/Application Support/Concierge")
-            );
-            assert_eq!(config_directory(Path::new("/home/user")), data);
-        } else {
-            assert!(data.ends_with("concierge"));
-        }
-    }
-
-    #[test]
-    fn the_warm_spare_switch_reads_the_usual_words() {
-        for on in ["1", "on", "TRUE", " yes\n"] {
-            assert_eq!(parse_switch(on), Some(true), "{on:?}");
-        }
-        for off in ["0", "off", "False", "no"] {
-            assert_eq!(parse_switch(off), Some(false), "{off:?}");
-        }
-        for other in ["", "maybe", "2"] {
-            assert_eq!(parse_switch(other), None, "{other:?}");
-        }
-    }
-
-    #[test]
-    fn the_webhook_port_must_be_a_real_port() {
-        assert_eq!(parse_port("48000"), Some(48000));
-        assert_eq!(parse_port(" 48000\n"), Some(48000));
-        for value in ["", "0", "http", "70000", "-1"] {
-            assert_eq!(parse_port(value), None, "{value:?}");
-        }
-    }
-}
+#[path = "main/tests.rs"]
+mod tests;

@@ -24,7 +24,7 @@ use tokio::task::JoinSet;
 use uuid::Uuid;
 
 use crate::account::Accounts;
-use crate::admission::{Admissions, Admitted};
+use crate::admission::{Admissions, Admitted, Refusal};
 use crate::automation::{Clock, TriggerBoard};
 use crate::claude_setup::ClaudeSetup;
 use crate::computer_use::Broker;
@@ -51,6 +51,7 @@ use crate::task::{self, Conversation, Initial, Sandboxing, TaskHandle, Warm, rec
 
 mod builders;
 mod history;
+mod shared;
 
 /// What every Task's actor shares.
 pub(crate) struct Shared {
@@ -152,209 +153,6 @@ pub(crate) struct Shared {
     /// How long a Chat's Harness runs with nothing to do before it stops
     /// (ADR 0168).
     pub(crate) chat_idle: Duration,
-}
-
-impl Shared {
-    pub(crate) fn new(
-        store: StoreHandle,
-        backend: Option<CliBackend>,
-        layout: Layout,
-        notifier: Arc<dyn Notifier>,
-        sandboxing: Sandboxing,
-        webhook_port: u16,
-        clock: Arc<dyn Clock>,
-    ) -> Self {
-        let offered = Offered::cached(store.clone(), options::CACHE_KEY);
-        let codex_offered = Offered::cached(store.clone(), options::CODEX_CACHE_KEY);
-        let pi_offered = Offered::cached(store.clone(), options::PI_CACHE_KEY);
-        let accounts = Accounts::load(layout.accounts(), store.clone());
-        Self {
-            updates: crate::updates::LocalUpdates::load(layout.data()),
-            store,
-            backend,
-            codex: None,
-            pi: None,
-            claude_setup: ClaudeSetup::default(),
-            setup_fixes: SetupFixes::default(),
-            layout,
-            notifier,
-            sandboxing,
-            webhook_port,
-            clock,
-            triggers: TriggerBoard::default(),
-            computer_use: Arc::new(Broker::unavailable()),
-            process: Process::default(),
-            terminal_client: None,
-            login_path: None,
-            list: Mutex::default(),
-            statuses: Mutex::default(),
-            admissions: Admissions::default(),
-            restart: Restart::new(),
-            offered,
-            codex_offered,
-            pi_offered,
-            project_deletions: tokio::sync::RwLock::default(),
-            defaults: tokio::sync::Mutex::default(),
-            network_settings: tokio::sync::Mutex::default(),
-            storage: tokio::sync::Mutex::default(),
-            connectors: tokio::sync::Mutex::default(),
-            probes: CatalogProbes::default(),
-            accounts,
-            sync: Hub::default(),
-            files: FileSync::default(),
-            skills: crate::skills::Written::default(),
-            moves: crate::sync::Moves::default(),
-            ensemblr: crate::ensemblr::Bridge::default(),
-            media: crate::media::Fetches::default(),
-            chat_idle: crate::config::CHAT_IDLE,
-        }
-    }
-
-    /// Whether the daemon is stopping, so what waits is about to be
-    /// withdrawn rather than worth a notification.
-    pub(crate) fn is_stopping(&self) -> bool {
-        self.admissions.is_closed()
-    }
-
-    /// Lets a turn or a Run in, until its Task shows as working; refused
-    /// once the daemon stops or restarts.
-    pub(crate) fn admit(&self) -> Result<Admitted, Failure> {
-        self.admissions
-            .admit(|| {
-                self.updates.worker.snapshot().state != concierge_protocol::UpdateState::Installing
-            })
-            .ok_or_else(|| {
-                Failure::new(
-                    FailureKind::Internal,
-                    "Concierge is restarting. Send it again in a moment.",
-                )
-            })
-    }
-
-    /// Tells the Task list's subscribers that `task` changed.
-    pub(crate) fn publish(&self, task: &TaskInfo) {
-        {
-            let mut statuses = lock(&self.statuses);
-            // An idle Task is the default, and a Task at work on another
-            // Machine is read from the turns the sync engine knows of, so
-            // neither stays in the map once it changes.
-            if matches!(task.status, TaskStatus::Idle | TaskStatus::Elsewhere { .. }) {
-                statuses.remove(&task.id);
-            } else {
-                statuses.insert(task.id, task.status.clone());
-            }
-        }
-        lock(&self.list)
-            .retain(|subscriber| subscriber.send(Update::TaskChanged { task: task.clone() }));
-    }
-
-    /// Tells the Task list's subscribers that the Connectors, or what a
-    /// scope says about them, changed (ADR 0056).
-    pub(crate) fn publish_connectors(&self) {
-        lock(&self.list).retain(|subscriber| subscriber.send(Update::ConnectorsChanged));
-    }
-
-    /// Tells the Task list's subscribers that another Machine changed the
-    /// Projects (ADR 0073).
-    pub(crate) fn publish_projects(&self) {
-        lock(&self.list).retain(|subscriber| subscriber.send(Update::ProjectsChanged));
-    }
-
-    /// Tells the Task list's subscribers that another Machine changed the
-    /// Automations or their Runs (ADR 0073).
-    pub(crate) fn publish_automations(&self) {
-        lock(&self.list).retain(|subscriber| subscriber.send(Update::AutomationsChanged));
-    }
-
-    /// Tells the Task list's subscribers that `task` was deleted.
-    pub(crate) fn publish_deleted(&self, task: TaskId) {
-        lock(&self.statuses).remove(&task);
-        lock(&self.list).retain(|subscriber| subscriber.send(Update::TaskDeleted { task }));
-    }
-
-    /// Whether a Task can run at `level`: below Full access it needs a
-    /// sandbox.
-    pub(crate) fn require_sandbox(&self, level: AccessLevel) -> Result<(), Failure> {
-        match &self.sandboxing.sandbox {
-            Err(unavailable) if level != AccessLevel::FullAccess => Err(Failure::new(
-                FailureKind::SandboxUnavailable,
-                unavailable.to_string(),
-            )),
-            _ => Ok(()),
-        }
-    }
-
-    /// How many Tasks are working or waiting for the user's answer: what a
-    /// restart that waits waits for.
-    pub(crate) fn busy_tasks(&self) -> usize {
-        lock(&self.statuses)
-            .values()
-            .filter(|status| status.is_busy())
-            .count()
-    }
-
-    /// What `task` is doing: what its actor says, or else, when another
-    /// Machine runs a turn in it, that (ADR 0077), or else nothing.
-    pub(crate) fn status(&self, task: TaskId) -> TaskStatus {
-        let known = lock(&self.statuses).get(&task).cloned();
-        known.unwrap_or_else(|| self.elsewhere(task).unwrap_or(TaskStatus::Idle))
-    }
-
-    /// `task` at work on another Machine, when one runs a turn in it: that
-    /// Machine's name and, when it is another Account's, that Account's
-    /// address (ADR 0066).
-    pub(crate) fn elsewhere(&self, task: TaskId) -> Option<TaskStatus> {
-        let (account, holder) = self.sync.holder(task)?;
-        let me = self
-            .accounts
-            .get(account)
-            .map(|account| account.email().clone());
-        let by = holder
-            .email
-            .filter(|email| Some(email) != me.as_ref())
-            .map(|email| email.as_str().to_owned());
-        Some(TaskStatus::Elsewhere {
-            machine: holder.name,
-            by,
-        })
-    }
-
-    /// [`Registry::outputs`], for what holds only the shared state.
-    pub(crate) async fn outputs(&self, task: TaskId) -> Result<Vec<OutputInfo>, Failure> {
-        let layout = self.layout.clone();
-        let this = self.store.stream_of(&Thing::Task(task));
-        let listing = self
-            .store
-            .read(move |reader| Listing::read(reader, &layout, this, task))
-            .await
-            .map_err(|error| internal(&error))?
-            .ok_or_else(|| unknown_task(task))?;
-        // A file deleted since leaves the list (ADR 0057). One on another
-        // Machine only, which can't be looked for here, stays (ADR 0076).
-        let paths = listing.to_look_for();
-        let looked = tokio::task::spawn_blocking(move || {
-            paths
-                .into_iter()
-                .filter(|path| std::fs::symlink_metadata(path).is_err())
-                .collect::<HashSet<PathBuf>>()
-        });
-        let gone = tokio::time::timeout(OUTPUTS_PATIENCE, looked)
-            .await
-            .ok()
-            .and_then(Result::ok)
-            .unwrap_or_default();
-        Ok(listing.infos(&gone, |machine| machine_name(self, machine)))
-    }
-}
-
-impl fmt::Debug for Shared {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("Shared")
-            .field("backend", &self.backend)
-            .field("layout", &self.layout)
-            .field("sandboxing", &self.sandboxing)
-            .finish_non_exhaustive()
-    }
 }
 
 /// Every Task the daemon knows. A Task's actor starts the first time a

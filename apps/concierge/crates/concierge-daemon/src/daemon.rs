@@ -8,7 +8,7 @@ use std::sync::Arc;
 use std::thread;
 use std::time::Duration;
 
-use concierge_store::StoreError;
+use concierge_store::{Store, StoreError};
 use ensemblr_claude::{Cli, CliBackend};
 use ensemblr_codex::CodexBackend;
 use ensemblr_pi::PiBackend;
@@ -35,6 +35,9 @@ const STORE_GRACE: Duration = Duration::from_secs(10);
 /// Why the daemon couldn't start.
 #[derive(Debug, thiserror::Error)]
 pub enum StartError {
+    /// The update's startup recovery or confirmation failed.
+    #[error("couldn't settle the application update before serving clients")]
+    UpdateStartup(#[from] ensemblr_update::UpdateError),
     /// An update requires relaunch before serving clients.
     #[error("the daemon is restarting after an application update")]
     UpdateRestart(ensemblr_update::daemon::Relaunch),
@@ -91,17 +94,33 @@ impl Daemon {
     /// Opens the history store, makes the socket's directory private, and
     /// starts serving clients on `config.socket`. Call it inside a tokio
     /// runtime: the daemon's work runs on it.
+    /// Takes the instance lock before update recovery and confirms the
+    /// candidate before serving clients or starting Tasks. Data paths are
+    /// canonicalized for the Harness and Scratch scan.
+    /// The Trigger engine starts before Sync, which waits for its initial
+    /// Automation read (ADR 0092).
     ///
     /// # Errors
     ///
     /// [`StartError::Data`] when the data directory isn't there,
     /// [`StartError::Store`] when the database can't be opened, and
     /// [`StartError::Socket`] when the socket can't be set up, for example
-    /// because another daemon already runs on it.
+    /// because another daemon already runs on it. An update that needs a
+    /// relaunch or can't safely proceed also stops startup.
     pub fn start(config: Config) -> Result<Self, StartError> {
+        Self::start_with_shutdown(config, &watch::channel(false).1)
+    }
+
+    /// Starts the daemon on `config`, allowing `stopping` to cancel a deferred swap.
+    ///
+    /// # Errors
+    ///
+    /// Returns the same startup errors as [`Self::start`].
+    pub fn start_with_shutdown(
+        config: Config,
+        stopping: &watch::Receiver<bool>,
+    ) -> Result<Self, StartError> {
         let ensemblr = config.ensemblr_places();
-        // Resolved once, so every path under it is the one `claude` sees as
-        // its working directory and the one the Scratch scan reports.
         let data = fs::canonicalize(&config.data).map_err(|source| StartError::Data {
             path: config.data.clone(),
             source,
@@ -109,36 +128,37 @@ impl Daemon {
         let layout = Layout::new(data, config.home)
             .with_claude_config(config.cli.as_ref().and_then(Cli::config_directory))
             .with_trash(config.trash);
-        // The socket first: until its lock is ours another daemon may run on
-        // this data, and opening the store recovers its open Runs and turns.
-        let listener = socket::listen(&config.socket)?;
-        let socket_lock = listener.held_lock(&config.socket)?;
-        let local_updates = crate::updates::LocalUpdates::load(
+        let startup_lock = socket::lock(&config.socket)?;
+        let local_updates = crate::updates::LocalUpdates::load_for_socket(
             config
                 .sandbox_settings
                 .as_deref()
                 .and_then(Path::parent)
                 .unwrap_or_else(|| layout.data()),
+            &config.socket,
         );
-        if let Some(relaunch) = local_updates.worker.prepare_start() {
-            drop(listener);
-            if let Err(error) = fs::remove_file(&config.socket) {
-                tracing::warn!(%error, "couldn't remove the daemon socket before update restart");
-            }
+        if let Some(relaunch) = local_updates.worker.prepare_start(|| !*stopping.borrow())? {
             return Err(StartError::UpdateRestart(relaunch));
         }
-        let (store, store_thread) = open_store(&layout)?;
+        let listener = socket::listen_locked(&config.socket, startup_lock)?;
+        let socket_lock = listener.held_lock(&config.socket)?;
+        let (store, store_thread) = open_store(&layout, &local_updates.worker)?;
         let socket_directory = socket_directory(&config.socket);
-        // Both only after `listen`: until the socket is ours, another daemon
-        // may be running, and these are its. And both before any Task can
-        // run, so no second `claude` starts on a session an old one still
-        // writes.
-        leftovers::sweep(&socket_directory);
-        sweep_sandbox_sessions(&socket_directory);
-        let ledger = Arc::new(leftovers::Ledger::new(&socket_directory));
         let computer_use_socket = socket_directory.join(computer_use::listener::SOCKET_NAME);
         let computer_use_listener = computer_use::listener::listen(&computer_use_socket)?;
         let computer_use_lock = computer_use_listener.held_lock(&computer_use_socket)?;
+        if let Err(error) = local_updates.worker.confirm_started() {
+            drop((listener, computer_use_listener));
+            for socket in [&config.socket, &computer_use_socket] {
+                if let Err(error) = fs::remove_file(socket) {
+                    tracing::warn!(%error, path = %socket.display(), "couldn't remove a socket after failed update confirmation");
+                }
+            }
+            return Err(error.into());
+        }
+        leftovers::sweep(&socket_directory);
+        sweep_sandbox_sessions(&socket_directory);
+        let ledger = Arc::new(leftovers::Ledger::new(&socket_directory));
         let broker = Arc::new(Broker::new(
             config.computer_use,
             computer_use_socket.clone(),
@@ -169,7 +189,6 @@ impl Daemon {
             layout,
             config.notifier,
             sandboxing,
-            // The port actually bound, when 0 asked for any.
             webhook_address.map_or(config.webhook_port, |address| address.port()),
             Arc::clone(&config.triggers.clock),
         )
@@ -191,12 +210,8 @@ impl Daemon {
         connectors::probe_after_start(&registry.shared);
         crate::model_probe::probe_after_start(&registry.shared, config.model_probe);
         registry.shared.accounts.resume();
-        // What another Machine or a deletion changed while it was off reaches
-        // the Skills directory before the first Task (ADR 0090).
         write_out_skills(Arc::clone(&registry.shared));
         let (shutdown, stopping) = watch::channel(false);
-        // Before the sync engine, which waits for the trigger engine's first
-        // read of the Automations (ADR 0092).
         let triggers = automation::spawn_engine(
             Arc::clone(&registry),
             config.triggers,
@@ -205,17 +220,14 @@ impl Daemon {
         );
         let sync = crate::sync::spawn_engine(Arc::clone(&registry));
         let ensemblr = crate::ensemblr::spawn(&registry, &stopping);
-        // Finishes on the servers what moved to another Account (ADR 0097);
-        // it stops with the sync engines.
         drop(crate::sync::spawn_moves(Arc::clone(&registry)));
         let computer_use = tokio::spawn(computer_use::listener::accept(
             computer_use_listener,
             Arc::clone(&registry),
             stopping.clone(),
         ));
-        let updates = registry.shared.updates.worker.spawn(stopping.clone());
+        let updates = crate::updates::spawn(Arc::clone(&registry), stopping.clone());
         let acceptor = tokio::spawn(accept(listener, Arc::clone(&registry), stopping));
-        registry.shared.updates.worker.confirm_started();
         tracing::info!(socket = %config.socket.display(), "listening");
         Ok(Self {
             socket: config.socket,
@@ -260,8 +272,18 @@ impl Daemon {
     }
 
     /// Waits for an installed update to be ready to relaunch.
-    pub async fn update_restart_due(&self) -> ensemblr_update::daemon::Relaunch {
+    pub async fn update_restart_due(&self) {
         self.registry.shared.updates.worker.restart_due().await
+    }
+
+    /// Cancels pending updates and returns a committed handoff to perform after shutdown.
+    pub async fn finish_update_on_shutdown(&self) -> Option<ensemblr_update::daemon::Relaunch> {
+        self.registry
+            .shared
+            .updates
+            .worker
+            .stop_and_relaunch()
+            .await
     }
 
     /// Stops serving clients and firing Triggers, stops every Task's
@@ -407,15 +429,28 @@ async fn accept(
     while connections.join_next().await.is_some() {}
 }
 
-/// Opens the history store, after moving the one Account a daemon from
-/// before several Accounts kept into `accounts.json` (ADR 0097).
-fn open_store(layout: &Layout) -> Result<(StoreHandle, thread::JoinHandle<()>), StartError> {
+/// Opens the history store for `layout`, confirming via `updates` before
+/// a pending schema or legacy Account migration (ADR 0097). Returns the
+/// store handle and writer thread.
+///
+/// # Errors
+///
+/// Returns an update confirmation or history store error.
+fn open_store(
+    layout: &Layout,
+    updates: &ensemblr_update::daemon::Updates,
+) -> Result<(StoreHandle, thread::JoinHandle<()>), StartError> {
     let database = layout.database();
-    crate::account::migrate(layout, &database);
-    StoreHandle::open(&database).map_err(|source| StartError::Store {
-        path: database,
+    let store_error = |source| StartError::Store {
+        path: database.clone(),
         source,
+    };
+    let mut store = Store::open_before_migration(&database, || {
+        updates.confirm_before_migration().map_err(Into::into)
     })
+    .map_err(store_error)?;
+    crate::account::migrate(layout, &mut store, || updates.confirm_before_migration())?;
+    StoreHandle::from_store(store).map_err(store_error)
 }
 
 /// The directory of the daemon's `socket`, where its other sockets and

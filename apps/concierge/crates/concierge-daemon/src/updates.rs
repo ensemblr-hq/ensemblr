@@ -3,16 +3,55 @@
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::Duration;
 
-use concierge_protocol::{
-    Failure, FailureKind, Response, UpdateRequest, UpdateRestart, UpdateState,
-};
-use ensemblr_bridge::updates::UpdateIntent;
+use concierge_protocol::{Failure, FailureKind, Response, UpdateRequest, UpdateRestart};
 use ensemblr_update::App;
-use ensemblr_update::daemon::{PairGate, Updates};
-use tokio::sync::Mutex;
+use ensemblr_update::daemon::Updates;
+use tokio::sync::{Mutex, watch};
+use tokio::task::JoinHandle;
 
 use crate::registry::Registry;
+
+/// How soon a self-updating daemon notices a preference edited outside Settings.
+const PREFERENCE_POLL: Duration = Duration::from_secs(1);
+
+#[cfg(test)]
+mod tests {
+    use super::LocalUpdates;
+
+    /// Edits made outside Settings are applied by the next preference read.
+    #[tokio::test]
+    async fn a_live_read_applies_external_preference_edits_and_read_errors() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("automatic-updates.json");
+        let updates = LocalUpdates::load(directory.path());
+        let enabled = || updates.worker.snapshot().automatic_updates;
+        assert!(enabled());
+
+        for (text, expected) in [("false", false), ("true", true), ("broken", false)] {
+            std::fs::write(&path, text).unwrap();
+            assert_eq!(
+                LocalUpdates::load(directory.path())
+                    .worker
+                    .snapshot()
+                    .automatic_updates,
+                expected,
+                "{text:?}"
+            );
+            updates.refresh_preference().await;
+            assert_eq!(enabled(), expected, "{text:?}");
+        }
+        std::fs::remove_file(&path).unwrap();
+        std::fs::create_dir(&path).unwrap();
+        updates.refresh_preference().await;
+        assert!(!enabled());
+
+        std::fs::remove_dir(&path).unwrap();
+        updates.refresh_preference().await;
+        assert!(enabled());
+    }
+}
 
 /// Concierge's updater and the preference it owns on this Machine.
 #[derive(Debug)]
@@ -25,22 +64,65 @@ pub(crate) struct LocalUpdates {
 impl LocalUpdates {
     /// Loads the preference from the local settings directory and constructs the worker.
     pub(crate) fn load(directory: &Path) -> Self {
+        Self::load_with_socket(directory, None)
+    }
+
+    /// Loads the preference and binds handoff supervision to `socket`.
+    pub(crate) fn load_for_socket(directory: &Path, socket: &Path) -> Self {
+        Self::load_with_socket(directory, Some(socket))
+    }
+
+    /// Reads the local preference before creating a worker for the given socket, if any.
+    fn load_with_socket(directory: &Path, socket: Option<&Path>) -> Self {
         let preference = directory.join("automatic-updates.json");
-        let enabled = match std::fs::read(&preference) {
-            Ok(bytes) => serde_json::from_slice(&bytes).unwrap_or_else(|error| {
-                tracing::warn!(%error, "invalid automatic updates preference");
-                false
-            }),
-            Err(error) if error.kind() == io::ErrorKind::NotFound => true,
-            Err(error) => {
-                tracing::warn!(%error, "couldn't read the automatic updates preference");
+        let enabled = read_preference(&preference).unwrap_or_else(|error| {
+            tracing::warn!(%error, "couldn't read the automatic updates preference");
+            false
+        });
+        Self {
+            worker: match socket {
+                Some(socket) => Updates::new_for_socket(
+                    App::Concierge,
+                    env!("CARGO_PKG_VERSION"),
+                    enabled,
+                    socket,
+                ),
+                None => Updates::new(App::Concierge, env!("CARGO_PKG_VERSION"), enabled),
+            },
+            preference,
+            writing: Mutex::new(()),
+        }
+    }
+
+    /// Applies the preference currently on disk, serialized with Settings writes.
+    async fn refresh_preference(&self) {
+        let _writing = self.writing.lock().await;
+        let path = self.preference.clone();
+        let enabled = match tokio::task::spawn_blocking(move || read_preference(&path)).await {
+            Ok(Ok(enabled)) => enabled,
+            problem => {
+                if self.worker.snapshot().automatic_updates {
+                    tracing::warn!(?problem, "couldn't read the automatic updates preference");
+                }
                 false
             }
         };
-        Self {
-            worker: Updates::new(App::Concierge, env!("CARGO_PKG_VERSION"), enabled),
-            preference,
-            writing: Mutex::new(()),
+        self.worker.set_enabled(enabled);
+    }
+
+    /// Rereads the preference until `stopping` changes, including during downloads.
+    async fn follow_preference(&self, mut stopping: watch::Receiver<bool>) {
+        let mut timer = tokio::time::interval(PREFERENCE_POLL);
+        timer.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        loop {
+            tokio::select! {
+                biased;
+                _ = stopping.changed() => return,
+                () = async {
+                    timer.tick().await;
+                    self.refresh_preference().await;
+                } => {}
+            }
         }
     }
 
@@ -65,6 +147,40 @@ impl LocalUpdates {
     }
 }
 
+/// Starts the updater and preference follower for `registry` until `stopping`
+/// changes. Returns their joint handle if this installation updates itself.
+pub(crate) fn spawn(
+    registry: Arc<Registry>,
+    stopping: watch::Receiver<bool>,
+) -> Option<JoinHandle<()>> {
+    let worker = registry.shared.updates.worker.spawn(stopping.clone())?;
+    Some(tokio::spawn(async move {
+        let ((), result) =
+            tokio::join!(registry.shared.updates.follow_preference(stopping), worker);
+        if let Err(error) = result {
+            tracing::warn!(%error, "the update worker failed");
+        }
+    }))
+}
+
+/// Reads the boolean preference at `path`, defaulting on only if it is absent.
+///
+/// # Errors
+///
+/// Returns an I/O or invalid data error when the preference cannot be read.
+fn read_preference(path: &Path) -> io::Result<bool> {
+    match std::fs::read(path) {
+        Ok(bytes) => serde_json::from_slice(&bytes).map_err(io::Error::from),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {
+            match std::fs::symlink_metadata(path) {
+                Err(missing) if missing.kind() == io::ErrorKind::NotFound => Ok(true),
+                _ => Err(error),
+            }
+        }
+        Err(error) => Err(error),
+    }
+}
+
 /// Writes the local boolean using an atomic rename in the same directory.
 fn write_preference(path: &Path, enabled: bool) -> io::Result<()> {
     let directory = path
@@ -86,75 +202,53 @@ pub(crate) async fn answer(
     let local = &registry.shared.updates;
     Ok(match request {
         UpdateRequest::Watch { after } => {
+            local.refresh_preference().await;
             Response::UpdateSnapshot(local.worker.watch(after.as_deref()).await)
         }
         UpdateRequest::SetAutomatic { enabled } => {
             local.set_enabled(enabled).await?;
             Response::Done
         }
-        UpdateRequest::Restart { version, force } => Response::UpdateRestart(
-            restart(
-                registry,
-                UpdateIntent {
-                    version,
-                    force,
-                    defer: false,
-                },
-            )
-            .await,
-        ),
-        UpdateRequest::Defer { version } => Response::UpdateRestart(
-            restart(
-                registry,
-                UpdateIntent {
-                    version,
-                    force: false,
-                    defer: true,
-                },
-            )
-            .await,
-        ),
+        UpdateRequest::Restart { version, force } => {
+            Response::UpdateRestart(install(registry, version, force, false, true).await)
+        }
+        UpdateRequest::Defer { version } => {
+            Response::UpdateRestart(install(registry, version, false, true, false).await)
+        }
     })
 }
 
-/// Routes the local choice through Ensemblr if paired, or installs locally when standalone.
-async fn restart(registry: &Arc<Registry>, intent: UpdateIntent) -> UpdateRestart {
-    let snapshot = registry.shared.updates.worker.snapshot();
-    if !snapshot.automatic_updates || snapshot.state == UpdateState::Unsupported {
-        return UpdateRestart::Unavailable;
-    }
-    if snapshot.state
-        != (UpdateState::Ready {
-            version: intent.version.clone(),
-        })
-    {
-        return UpdateRestart::Stale;
-    }
-    if let Some(result) = crate::ensemblr::updates::request(&registry.shared, intent.clone()).await
-    {
-        return result;
-    }
-    install(registry, intent, None).await
-}
-
-/// Installs or defers the staged version with new turns excluded during the decision and swap.
+/// Installs or defers the verified local update, optionally sharing the user's choice.
 pub(crate) async fn install(
     registry: &Arc<Registry>,
-    intent: UpdateIntent,
-    gate: Option<PairGate>,
+    version: String,
+    force: bool,
+    defer: bool,
+    tell_peer: bool,
 ) -> UpdateRestart {
+    registry.shared.updates.refresh_preference().await;
     let shared = Arc::clone(&registry.shared);
-    let paired = gate.is_some();
+    let hints = Arc::clone(&registry.shared);
+    let hint_version = version.clone();
     registry
         .shared
         .updates
         .worker
-        .install(intent.version, intent.defer, gate, move || {
-            let reservation = shared
-                .admissions
-                .reserve_update(intent.force, || shared.busy_tasks())
-                .map_err(|count| UpdateRestart::TurnsRunning { count })?;
-            Ok(move |installed| reservation.finish(installed && !paired))
-        })
+        .install(
+            version,
+            defer,
+            move || {
+                let reservation = shared
+                    .admissions
+                    .reserve_update(force, || shared.busy_tasks())
+                    .map_err(|count| UpdateRestart::TurnsRunning { count })?;
+                Ok(move |installed| reservation.finish(installed))
+            },
+            async move {
+                if tell_peer {
+                    crate::ensemblr::updates::publish(&hints, hint_version).await;
+                }
+            },
+        )
         .await
 }

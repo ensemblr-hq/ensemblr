@@ -8,58 +8,75 @@ use std::path::Path;
 
 use concierge_core::{AccountChoice, AccountId, MachineId};
 use concierge_store::{Store, StoreError};
+use ensemblr_update::UpdateError;
 
 use super::saved::{self, Legacy};
 use crate::layout::Layout;
 use crate::sync::{CURSOR_KEY, DIVERGED_KEY, account_key};
 
-/// Moves `account.json` into `accounts.json`, giving its Account the
-/// store's stream, before the daemon opens the store for good. Nothing to
-/// move, or a move that fails, is logged and leaves things as they are; a
-/// move cut short is finished at the next start.
-pub(crate) fn migrate(layout: &Layout, database: &Path) {
+/// Moves the Account for `layout` into `accounts.json` using the open
+/// `store`. Runs `before_migration` before changing legacy Account state.
+/// A move cut short is finished at the next start.
+///
+/// # Errors
+///
+/// Returns the update confirmation error from `before_migration`.
+/// Other migration failures are logged and retried at the next start.
+pub(crate) fn migrate(
+    layout: &Layout,
+    store: &mut Store,
+    before_migration: impl FnOnce() -> Result<(), UpdateError>,
+) -> Result<(), UpdateError> {
     let legacy_file = layout.account();
     let legacy = match saved::read_legacy(&legacy_file) {
         Ok(Some(legacy)) => legacy,
-        Ok(None) => return,
+        Ok(None) => return Ok(()),
         Err(error) => {
             tracing::warn!(%error, file = %legacy_file.display(), "couldn't read the Account a daemon from before several Accounts kept");
-            return;
+            return Ok(());
         }
     };
     let file = layout.accounts();
     match saved::read(&file) {
         Ok(accounts) if accounts.is_empty() => {}
-        // Moved already; only the old file was left.
-        Ok(_) => return remove_legacy(&legacy_file),
+        Ok(_) => {
+            before_migration()?;
+            remove_legacy(&legacy_file);
+            return Ok(());
+        }
         Err(error) => {
             tracing::warn!(%error, file = %file.display(), "couldn't read the Accounts, so the old Account stays where it is");
-            return;
+            return Ok(());
         }
     }
     let Some(account) = legacy.account_id() else {
-        return;
+        return Ok(());
     };
-    let stream = match adopt(database, account) {
+    before_migration()?;
+    let stream = match adopt(store, account) {
         Ok(stream) => stream,
         Err(error) => {
             tracing::error!(%error, "couldn't give the Account the store's stream");
-            return;
+            return Ok(());
         }
     };
     if let Err(error) = write(&file, legacy, stream) {
         tracing::error!(%error, file = %file.display(), "couldn't save the Account in its new file");
-        return;
+        return Ok(());
     }
     tracing::info!(%account, %stream, "moved the Account into accounts.json");
     remove_legacy(&legacy_file);
+    Ok(())
 }
 
-/// Gives `account` the stream of This Machine only, unless a move cut short
+/// Gives `account` the `store`'s stream of This Machine only, unless a move cut short
 /// did already, and moves the sync's notes about the server to the
 /// Account's own keys. Returns the Account's stream.
-fn adopt(database: &Path, account: AccountId) -> Result<MachineId, StoreError> {
-    let mut store = Store::open(database)?;
+///
+/// # Errors
+///
+/// Returns the store error if adopting the stream or moving the notes fails.
+fn adopt(store: &mut Store, account: AccountId) -> Result<MachineId, StoreError> {
     let stream = if let Some(stream) = store.stream_for(AccountChoice::Account(account)) {
         stream
     } else {
@@ -123,14 +140,20 @@ mod tests {
         };
         std::fs::write(layout.account(), serde_json::to_vec(&legacy).unwrap()).unwrap();
 
-        migrate(&layout, &database);
-        // A second start finds nothing more to do.
-        migrate(&layout, &database);
+        let mut store = Store::open(&database).unwrap();
+        let result = migrate(&layout, &mut store, || {
+            Err(ensemblr_update::UpdateError::Cancelled)
+        });
+        assert!(result.is_err());
+        assert!(layout.account().exists());
+        assert!(!layout.accounts().exists());
+        assert_eq!(store.machine(), machine);
 
+        migrate(&layout, &mut store, || Ok(())).unwrap();
+        migrate(&layout, &mut store, || panic!("no legacy Account remains")).unwrap();
         assert!(!layout.account().exists());
         let accounts = saved::read(&layout.accounts()).unwrap();
         assert_eq!(accounts, [legacy.with_stream(machine)]);
-        let store = Store::open(&database).unwrap();
         let account: AccountId = ACCOUNT.parse().unwrap();
         assert_eq!(
             store.stream_for(AccountChoice::Account(account)),

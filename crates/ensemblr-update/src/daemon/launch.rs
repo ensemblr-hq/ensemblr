@@ -1,36 +1,61 @@
 //! Installed paths, the watchdog and process relaunch.
 
 use std::ffi::OsString;
+use std::fs::{File, TryLockError};
 use std::io;
-use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, ExitCode, Stdio};
-use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
-use std::time::Duration;
+use std::process::ExitCode;
+use std::sync::mpsc;
 
 use ensemblr_base::update::{UpdateBlocked, UpdateState};
 
-use super::PairGate;
-
 use crate::{
-    App, Config, Installed, Outcome, Staged, Target, UpdateError, Updater, layout::Layout, marker,
-    watchdog,
+    App, Config, Installed, Staged, Target, UpdateError, Updater, layout::Layout, marker, watchdog,
 };
 
+mod holder;
+mod host;
+mod start;
+mod supervise;
+#[cfg(test)]
+mod tests;
+
+use holder::{Identity, POLL};
+use host::{Host, System};
+use start::{Service, Started};
+
 const WATCHDOG: &str = "--update-watchdog";
+
+/// Polls the old daemon waits for the watchdog to take its relaunch request:
+/// five seconds.
+const PICKUP_POLLS: u32 = 50;
+
+/// Start number of a restored daemon; the candidate's starts count from one.
+const RESTORE_START: u32 = 0;
 
 /// An installed app and the per-installation staging folder alongside it.
 #[derive(Debug)]
 pub(super) struct Installation {
     pub(super) config: Config,
+    socket: Option<PathBuf>,
+}
+
+/// The relaunch request the old daemon hands the armed watchdog.
+#[derive(Debug, PartialEq, Eq)]
+struct Handoff {
+    request: PathBuf,
+    id: String,
 }
 
 /// A restart command to run after the daemon releases its service socket.
 #[derive(Debug, Default)]
 pub struct Relaunch {
-    command: Vec<OsString>,
+    service: Option<Service>,
     fallback: Vec<OsString>,
     layout: Option<Layout>,
+    socket: Option<PathBuf>,
+    identity: Option<Identity>,
+    transaction: Option<Box<marker::Marker>>,
 }
 
 impl Relaunch {
@@ -40,41 +65,188 @@ impl Relaunch {
     ///
     /// Neither the service manager nor standalone launch could start the daemon.
     pub fn run(&self) -> io::Result<()> {
-        if let Some(request) = self.awaiting_watchdog()? {
-            return marker::write_atomic(&request, b"restart");
+        self.run_with(&System)
+    }
+
+    /// Hands the start to a live watchdog, or starts the daemon from the
+    /// settled install path when none takes it.
+    fn run_with(&self, host: &dyn Host) -> io::Result<()> {
+        if self.installed_holder(host) {
+            return Ok(());
         }
-        self.start().map(drop)
+        match self.awaiting_watchdog().and_then(|handoff| {
+            handoff.map_or(Ok(false), |handoff| self.hand_to_watchdog(host, &handoff))
+        }) {
+            Ok(true) => return Ok(()),
+            Ok(false) => {}
+            Err(error) => {
+                tracing::warn!(%error, "couldn't hand the restart to the watchdog; starting the installed daemon")
+            }
+        }
+        if self.installed_holder(host) {
+            return Ok(());
+        }
+        self.start(host, false, RESTORE_START).map(drop)
+    }
+
+    /// Checks the live holder against the version now at the install path,
+    /// including a candidate that confirmed while this daemon was shutting down.
+    fn installed_holder(&self, host: &dyn Host) -> bool {
+        let (Some(socket), Some(identity)) = (&self.socket, &self.identity) else {
+            return false;
+        };
+        let version = self
+            .transaction
+            .as_ref()
+            .filter(|marker| marker.is_new_copy(&identity.install))
+            .map_or(identity.old.as_str(), |marker| marker.version.as_str());
+        let lock = holder::lock_path(socket);
+        host.lock_identity(&lock).is_some_and(|held| {
+            held.pid != host.pid()
+                && held.version == version
+                && host
+                    .lock_holders(&lock)
+                    .is_ok_and(|holders| holders.contains(&held.pid))
+        })
     }
 
     /// Finds the watchdog waiting to launch the installed candidate. A restored copy can
     /// still have a marker if rollback could not write its history.
-    fn awaiting_watchdog(&self) -> io::Result<Option<PathBuf>> {
+    fn awaiting_watchdog(&self) -> io::Result<Option<Handoff>> {
         let Some(layout) = &self.layout else {
             return Ok(None);
         };
         marker::read(&layout.marker())?
             .filter(|marker| marker.is_new_copy(layout.install_path()))
-            .map(|marker| launch_request(layout.staging(), &marker.id))
+            .map(|marker| {
+                Ok::<_, io::Error>(Handoff {
+                    request: launch_request(layout.staging(), &marker.id)?,
+                    id: marker.id,
+                })
+            })
             .transpose()
     }
 
-    /// Starts the installed daemon and returns a tracked child for a standalone launch.
-    fn start(&self) -> io::Result<Option<Child>> {
-        if !self.command.is_empty() && crate::transaction::run_restart(&self.command) {
-            return Ok(None);
+    /// Writes the relaunch request for a watchdog that acknowledged the
+    /// transaction and still runs, then waits for a separate launch acknowledgment.
+    /// Returns false, with the request withdrawn, when the watchdog is gone or
+    /// never claims it, so the caller can start the installed daemon.
+    fn hand_to_watchdog(&self, host: &dyn Host, handoff: &Handoff) -> io::Result<bool> {
+        let Some(layout) = &self.layout else {
+            return Ok(false);
+        };
+        if !watchdog::acknowledged(layout, &handoff.id)? {
+            return Ok(false);
+        }
+        let receipt = File::create_new(&handoff.request)?;
+        for _ in 0..PICKUP_POLLS {
+            if receipt.metadata()?.len() != 0 {
+                return Ok(true);
+            }
+            host.pause(POLL);
+        }
+        match std::fs::remove_file(&handoff.request) {
+            Ok(()) => return Ok(false),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+            Err(error) => return Err(error),
+        }
+        loop {
+            if receipt.metadata()?.len() != 0 || self.installed_holder(host) {
+                return Ok(true);
+            }
+            match receipt.try_lock() {
+                Ok(()) => return Ok(receipt.metadata()?.len() != 0),
+                Err(TryLockError::WouldBlock) => {}
+                Err(TryLockError::Error(error)) => return Err(error),
+            }
+            if self
+                .service
+                .as_ref()
+                .is_some_and(|service| service.stopping_caller(host))
+            {
+                return Ok(true);
+            }
+            host.pause(POLL);
+        }
+    }
+
+    /// Starts the installed daemon: through its service when it has one,
+    /// otherwise on its own. `patient` is the watchdog, which may wait for the
+    /// service manager; `attempt` numbers the start for its unit name.
+    fn start(&self, host: &dyn Host, patient: bool, attempt: u32) -> io::Result<Started> {
+        if let Some(service) = &self.service {
+            match service.restart(host, patient) {
+                Ok(()) => return Ok(Started::Managed(service.clone())),
+                Err(error) => {
+                    tracing::warn!(%error, "the service manager wouldn't restart the daemon; starting it directly");
+                }
+            }
         }
         let (program, args) = self
             .fallback
             .split_first()
             .ok_or_else(|| io::Error::other("no update restart command"))?;
-        isolated(program, args)
-            .env("ENSEMBLR_UPDATE_SUPERVISED", "1")
-            .spawn()
-            .map(Some)
+        let socket = self
+            .identity
+            .as_ref()
+            .map(|identity| identity.app)
+            .zip(self.socket.as_deref());
+        start::start_daemon(host, &self.unit_name(host, attempt), program, args, socket)
+    }
+
+    /// The transient unit for start number `attempt`, one name per attempt.
+    fn unit_name(&self, host: &dyn Host, attempt: u32) -> String {
+        let app = self
+            .identity
+            .as_ref()
+            .map_or("app", |identity| identity.app.as_str());
+        format!("ensemblr-update-{app}-daemon-{}-{attempt}", host.pid())
+    }
+
+    /// Brings the old daemon back after a rollback: stops what was started,
+    /// stops a candidate that a client started and still holds the instance
+    /// lock, starts the restored daemon and waits until it serves.
+    ///
+    /// # Errors
+    ///
+    /// A holder that isn't the candidate, a candidate that won't let go, a
+    /// daemon that won't start or one that never serves.
+    fn restore(&self, host: &dyn Host, started: Option<Started>) -> io::Result<()> {
+        if let Some(mut started) = started
+            && let Err(error) = started.stop(host)
+        {
+            tracing::warn!(%error, "couldn't stop the candidate launch; checking the instance lock");
+        }
+        if let (Some(socket), Some(identity)) = (&self.socket, &self.identity)
+            && holder::stop_candidate(host, identity, socket)?
+            && host.serving(socket)
+        {
+            return Ok(());
+        }
+        let _restored = self.start(host, true, RESTORE_START)?;
+        match (&self.socket, &self.identity) {
+            (Some(socket), Some(identity)) => holder::await_serving(host, identity, socket),
+            _ => Ok(()),
+        }
     }
 }
 
 impl Installation {
+    /// An installation without a daemon socket.
+    pub(super) fn new(config: Config) -> Self {
+        Self {
+            config,
+            socket: None,
+        }
+    }
+
+    /// Records the socket whose `<socket>.lock` the daemon holds, so the
+    /// watchdog and a rollback can tell who serves.
+    pub(super) fn with_socket(mut self, socket: PathBuf) -> Self {
+        self.socket = Some(socket);
+        self
+    }
+
     /// Finds this build's enclosing bundle or outer AppImage, never the mounted binary on Linux.
     pub(super) fn discover(app: App, version: &str) -> Option<Self> {
         let target = Target::current()?;
@@ -83,37 +255,18 @@ impl Installation {
         staging_name.push(install_path.file_name()?);
         staging_name.push(".updates");
         let staging = install_path.with_file_name(staging_name);
-        Some(Self {
-            config: Config::new(app, version, target, &install_path, &staging),
-        })
+        Some(Self::new(Config::new(
+            app,
+            version,
+            target,
+            &install_path,
+            &staging,
+        )))
     }
 
     /// Whether this installation has a staging directory to recover.
     pub(super) fn staging_exists(&self) -> bool {
         self.config.staging_dir.exists()
-    }
-
-    /// Reads the local interlock for confirmation and deferred installation.
-    pub(super) fn pair_gate(&self) -> Result<Option<PairGate>, UpdateError> {
-        Ok(PairGate::load(&self.config.staging_dir)?)
-    }
-
-    /// Returns the app and version of this running daemon.
-    pub(super) fn app_version(&self) -> (App, &str) {
-        (self.config.app, &self.config.current_version)
-    }
-
-    /// Persists the pair interlock before arming the updater, or removes an old interlock.
-    pub(super) fn set_pair_gate(&self, gate: Option<&PairGate>) -> Result<(), UpdateError> {
-        let path = PairGate::path(&self.config.staging_dir);
-        if let Some(gate) = gate {
-            marker::write_atomic(&path, &serde_json::to_vec(gate)?)?;
-        } else if let Err(error) = std::fs::remove_file(path)
-            && error.kind() != io::ErrorKind::NotFound
-        {
-            return Err(error.into());
-        }
-        Ok(())
     }
 
     /// Opens an updater for this installation.
@@ -138,39 +291,82 @@ impl Installation {
         }
     }
 
-    /// Arms the install, starts the original daemon in watchdog mode, then commits the swap.
+    /// The service manager's job for this daemon, only when this very process
+    /// is what the job runs from this installation.
+    fn service(&self, host: &dyn Host) -> Option<Service> {
+        let config = &self.config;
+        let service = Service::of(config.app);
+        service
+            .runs_this_process(host, &bundle_daemon(config.app, &config.install_path))
+            .then_some(service)
+    }
+
+    /// Arms the install, starts the original daemon in watchdog mode, then
+    /// commits the swap unless `permit_swap` refuses it at the last moment.
     pub(super) fn install(
         &self,
         updater: &Updater,
         staged: &Staged,
+        permit_swap: impl FnOnce() -> bool,
     ) -> Result<Installed, UpdateError> {
         let config = &self.config;
+        let host = System;
         let (program, mut leading) = watchdog_program(config.app, &config.install_path);
         leading.extend([
             OsString::from(config.app.as_str()),
-            OsString::from(if service_command(config.app).is_empty() {
-                "standalone"
-            } else {
+            OsString::from(if self.service(&host).is_some() {
                 "managed"
+            } else {
+                "standalone"
             }),
+            self.socket
+                .clone()
+                .map_or_else(OsString::new, PathBuf::into_os_string),
+            OsString::from(&staged.version),
+            OsString::from(&config.current_version),
         ]);
         let pending = updater.begin_install(staged, Vec::new())?;
-        if let Err(error) = watchdog::spawn(&program, &leading, pending.watchdog_args()) {
+        let extract = if cfg!(target_os = "linux") {
+            host.var("APPIMAGE_EXTRACT_AND_RUN")
+        } else {
+            None
+        };
+        if let Err(error) = watchdog::spawn_with_appimage_mode(
+            &program,
+            &leading,
+            pending.watchdog_args(),
+            extract.as_deref(),
+        ) {
             if let Err(abort) = pending.abort() {
                 tracing::warn!(%abort, "couldn't disarm the update watchdog");
             }
             return Err(io::Error::other(error).into());
         }
-        pending.commit()
+        pending.commit_if(permit_swap)
     }
 
     /// Builds managed and standalone restart commands for the current install.
     pub(super) fn relaunch(&self) -> Relaunch {
         let config = &self.config;
+        let layout = Layout::new(&config.staging_dir, &config.install_path);
+        let transaction = layout.as_ref().and_then(|layout| {
+            marker::read(&layout.marker()).unwrap_or_else(|error| {
+                tracing::warn!(%error, "couldn't read the transaction before relaunch");
+                None
+            })
+        });
         Relaunch {
-            command: service_command(config.app),
+            transaction: transaction.map(Box::new),
+            service: self.service(&System),
             fallback: standalone(config.app, &config.install_path),
-            layout: Layout::new(&config.staging_dir, &config.install_path),
+            layout,
+            socket: self.socket.clone(),
+            identity: Some(Identity {
+                app: config.app,
+                install: config.install_path.clone(),
+                candidate: String::new(),
+                old: config.current_version.clone(),
+            }),
         }
     }
 
@@ -180,12 +376,28 @@ impl Installation {
         let opened = if cfg!(target_os = "macos") {
             detached(&OsString::from("/usr/bin/open"), &[path])
         } else {
-            detached(&path, &[])
+            open_linux(&System, self.config.app, &path)
         };
         if let Err(error) = opened {
             tracing::warn!(%error, "couldn't reopen the updated application");
         }
     }
+}
+
+/// Opens the AppImage in a transient user unit of its own under systemd, so
+/// stopping or restarting the daemon's unit doesn't close the window.
+/// Outside systemd it starts the app directly.
+fn open_linux(host: &dyn Host, app: App, path: &OsString) -> io::Result<()> {
+    let unit = format!(
+        "ensemblr-update-{}-open-{}-{}",
+        app.as_str(),
+        host.pid(),
+        marker::now_secs()
+    );
+    if start::open_in_unit(host, &unit, path)? {
+        return Ok(());
+    }
+    detached(path, &[])
 }
 
 /// Dispatches the hidden watchdog mode with native argument bytes.
@@ -218,22 +430,32 @@ fn supervise_watchdog(
         Some("standalone") => false,
         _ => return Err(io::Error::other("missing watchdog service mode").into()),
     };
+    let socket = args
+        .next()
+        .filter(|socket| !socket.is_empty())
+        .map(PathBuf::from);
+    let candidate = watchdog_version(args.next(), "candidate")?;
+    let old = watchdog_version(args.next(), "current")?;
     let native: Vec<_> = args.collect();
     let parsed = watchdog::WatchdogArgs::parse(native.clone())?;
     let request = launch_request(&parsed.staging, &parsed.id)?;
     let relaunch = Relaunch {
-        command: if managed {
-            managed_command(app)
-        } else {
-            Vec::new()
-        },
+        transaction: None,
+        service: managed.then(|| Service::of(app)),
         fallback: standalone(app, &parsed.install_path),
         layout: None,
+        socket,
+        identity: Some(Identity {
+            app,
+            install: parsed.install_path.clone(),
+            candidate,
+            old,
+        }),
     };
     let (settled, outcome) = mpsc::channel();
     let supervisor = std::thread::Builder::new()
         .name("update-relaunch".into())
-        .spawn(move || supervise(&relaunch, &request, &outcome))?;
+        .spawn(move || supervise::run(&relaunch, &System, &request, &outcome))?;
     let result = watchdog::run(native);
     let _sent = settled.send(result.as_ref().ok().copied());
     let launch_result = supervisor
@@ -243,60 +465,11 @@ fn supervise_watchdog(
     launch_result.map_err(Into::into)
 }
 
-/// Starts the replacement after the old daemon releases its socket, retaining a standalone child
-/// until confirmation so rollback can stop it before relaunching the restored daemon.
-fn supervise(
-    relaunch: &Relaunch,
-    request: &Path,
-    settled: &Receiver<Option<Outcome>>,
-) -> io::Result<()> {
-    let mut launched = false;
-    let mut child = None;
-    let outcome = loop {
-        match settled.recv_timeout(Duration::from_millis(100)) {
-            Ok(outcome) => break outcome,
-            Err(RecvTimeoutError::Disconnected) => break None,
-            Err(RecvTimeoutError::Timeout) => {}
-        }
-        if !launched && request.exists() {
-            launched = true;
-            if let Err(error) = std::fs::remove_file(request) {
-                tracing::warn!(%error, "couldn't remove the watchdog's relaunch signal");
-            }
-            match relaunch.start() {
-                Ok(started) => child = started,
-                Err(error) => {
-                    tracing::warn!(%error, "couldn't start the replacement daemon; awaiting rollback");
-                }
-            }
-        }
-    };
-    if matches!(outcome, Some(Outcome::RolledBack { .. })) {
-        if let Some(mut child) = child {
-            stop_standalone(&mut child)?;
-        }
-        let _restored = relaunch.start()?;
-    }
-    Ok(())
-}
-
-/// Gives the exact standalone child a chance to release its socket, then reaps its process group.
-fn stop_standalone(child: &mut Child) -> io::Result<()> {
-    let group = i32::try_from(child.id())
-        .ok()
-        .and_then(rustix::process::Pid::from_raw);
-    let Some(group) = group else {
-        return Err(io::Error::other("invalid standalone process group"));
-    };
-    let _stopping = rustix::process::kill_process_group(group, rustix::process::Signal::TERM);
-    for _ in 0..40 {
-        if child.try_wait()?.is_some() {
-            return Ok(());
-        }
-        std::thread::sleep(Duration::from_millis(100));
-    }
-    let _killed = rustix::process::kill_process_group(group, rustix::process::Signal::KILL);
-    child.wait().map(drop)
+/// Reads a version argument of the hidden watchdog mode.
+fn watchdog_version(arg: Option<OsString>, which: &str) -> io::Result<String> {
+    arg.and_then(|version| version.into_string().ok())
+        .filter(|version| !version.is_empty())
+        .ok_or_else(|| io::Error::other(format!("missing watchdog {which} version")))
 }
 
 /// The old daemon's relaunch signal, named for the armed watchdog.
@@ -350,59 +523,6 @@ fn bundle_daemon(app: App, bundle: &Path) -> PathBuf {
     bundle.join(format!("Contents/MacOS/{}-daemon", app.as_str()))
 }
 
-/// Uses the service manager only for the daemon's own Linux unit, or on macOS with a direct fallback.
-fn service_command(app: App) -> Vec<OsString> {
-    if owns_service(app) {
-        managed_command(app)
-    } else {
-        Vec::new()
-    }
-}
-
-/// Checks that this daemon belongs to the packaged user unit, including when launched by AppRun.
-#[cfg(target_os = "linux")]
-fn owns_service(app: App) -> bool {
-    let name = format!("{}-daemon.service", app.as_str());
-    std::fs::read_to_string("/proc/self/cgroup").is_ok_and(|text| {
-        text.lines()
-            .any(|line| line.rsplit('/').next() == Some(name.as_str()))
-    })
-}
-
-/// Launchd may start the app's GUI agent; a missing agent falls back to direct launch.
-#[cfg(target_os = "macos")]
-const fn owns_service(_app: App) -> bool {
-    true
-}
-
-/// Restarts the packaged systemd user unit outside its own cgroup.
-#[cfg(target_os = "linux")]
-fn managed_command(app: App) -> Vec<OsString> {
-    vec![
-        "systemctl".into(),
-        "--user".into(),
-        "--no-block".into(),
-        "restart".into(),
-        format!("{}-daemon.service", app.as_str()).into(),
-    ]
-}
-
-/// The installed launchd GUI agent for this app and user.
-#[cfg(target_os = "macos")]
-fn managed_command(app: App) -> Vec<OsString> {
-    let id = match app {
-        App::Ensemblr => "dev.ensemblr.app.daemon",
-        App::Concierge => "dev.ensemblr.concierge.daemon",
-    };
-    let uid = rustix::process::getuid().as_raw();
-    vec![
-        "/bin/launchctl".into(),
-        "kickstart".into(),
-        "-k".into(),
-        format!("gui/{uid}/{id}").into(),
-    ]
-}
-
 /// The installed AppImage's daemon entry point.
 #[cfg(target_os = "linux")]
 fn standalone(_app: App, install_path: &Path) -> Vec<OsString> {
@@ -417,43 +537,5 @@ fn standalone(app: App, install_path: &Path) -> Vec<OsString> {
 
 /// Starts `program` with `args` independently of this daemon.
 fn detached(program: &OsString, args: &[OsString]) -> io::Result<()> {
-    isolated(program, args).spawn().map(drop)
-}
-
-/// Creates an independent launch command without an inherited AppImage mount path.
-fn isolated(program: &OsString, args: &[OsString]) -> Command {
-    let mut command = Command::new(program);
-    command
-        .args(args)
-        .env_remove("APPDIR")
-        .env_remove("APPIMAGE")
-        .env_remove("OWD")
-        .env_remove("ENSEMBLR_UPDATE_SUPERVISED")
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .process_group(0);
-    command
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_restored_copy_does_not_wait_for_an_old_watchdog() {
-        let dir = tempfile::tempdir().unwrap();
-        let installed = dir.path().join("installed");
-        let incoming = dir.path().join("candidate");
-        std::fs::write(&installed, "original").unwrap();
-        std::fs::write(&incoming, "candidate").unwrap();
-        let layout = Layout::new(dir.path(), &installed).unwrap();
-        let marker = marker::Marker::new("0.3.1", &incoming).unwrap();
-        marker::arm(&layout.marker(), &marker).unwrap();
-        let relaunch = Relaunch {
-            layout: Some(layout),
-            ..Relaunch::default()
-        };
-        assert_eq!(relaunch.awaiting_watchdog().unwrap(), None);
-    }
+    start::isolated(program, args).spawn().map(drop)
 }

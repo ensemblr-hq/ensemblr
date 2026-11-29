@@ -18,7 +18,7 @@ use serde::{Deserialize, Serialize};
 /// a fingerprint of the crate's code, recorded beside it in
 /// `handshake/fingerprint.rs`, so a change to a message can't leave it
 /// behind (as ADR 0174 does for Ensemblr's).
-pub const PROTOCOL_VERSION: u32 = 49;
+pub const PROTOCOL_VERSION: u32 = 50;
 
 /// How long either side waits for the other's half of the handshake.
 pub const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(5);

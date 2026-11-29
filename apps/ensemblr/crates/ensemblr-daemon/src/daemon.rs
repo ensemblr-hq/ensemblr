@@ -74,32 +74,35 @@ impl Daemon {
     /// [`StartError`]: [`StartError::InUse`] when another daemon holds the
     /// socket.
     pub async fn start(config: Config) -> Result<Self, StartError> {
+        Self::start_with_shutdown(config, watch::channel(false).1).await
+    }
+
+    /// Starts the daemon on `config`, allowing `stopping` to cancel a deferred swap.
+    ///
+    /// # Errors
+    ///
+    /// Returns the same startup errors as [`Self::start`].
+    pub async fn start_with_shutdown(
+        config: Config,
+        stopping: watch::Receiver<bool>,
+    ) -> Result<Self, StartError> {
         if let Some(home) = places::home()
             && let Some(path) = forbidden_places(&config.places, &home, &config.isolation)
         {
             return Err(StartError::Forbidden { path });
         }
         let socket = config.places.socket.clone();
-        // Before the state: a second daemon never opens the store.
         let lock = socket::lock(&socket)?;
         let database = config.places.database();
-        // Opening folds the whole log: off the runtime's workers.
-        let shared = tokio::task::spawn_blocking(move || Shared::open(config))
-            .await
-            .map_err(|error| StartError::Store {
-                path: database,
-                source: Box::new(error),
-            })??;
-        let listener = match socket::listen(&socket) {
-            Ok(listener) => listener,
-            Err(error) => {
-                shared.close();
-                return Err(error);
-            }
-        };
-        // The login shell's startup files are the user's: only a daemon that
-        // runs their own programs starts it. Off the start's path, as it can
-        // take seconds.
+        let (shared, listener, lock) = tokio::task::spawn_blocking(move || {
+            let (shared, listener) = open_and_confirm(config, &stopping)?;
+            Ok::<_, StartError>((shared, listener, lock))
+        })
+        .await
+        .map_err(|error| StartError::Store {
+            path: database,
+            source: Box::new(error),
+        })??;
         if shared.config.harnesses {
             let config = shared.config.clone();
             tokio::spawn(async move { crate::spawn::adopt_login_agent(&config).await });
@@ -112,10 +115,6 @@ impl Daemon {
             stopping: stopping_receiver,
         };
         let acceptor = tokio::spawn(accept(listener, server.clone()));
-        let started = Arc::clone(&shared.updates);
-        if let Err(error) = tokio::task::spawn_blocking(move || started.confirm_started()).await {
-            tracing::warn!(%error, "the update startup confirmation failed");
-        }
         let updates = shared.updates.spawn(stopping.subscribe());
         crate::fleet::start(&shared, server).await;
         tracing::info!(socket = %socket.display(), "listening");
@@ -149,8 +148,13 @@ impl Daemon {
     }
 
     /// Waits for an installed update to be ready to relaunch.
-    pub async fn update_restart_due(&self) -> ensemblr_update::daemon::Relaunch {
+    pub async fn update_restart_due(&self) {
         self.shared.updates.restart_due().await
+    }
+
+    /// Cancels pending updates and returns a committed handoff to perform after shutdown.
+    pub async fn finish_update_on_shutdown(&self) -> Option<ensemblr_update::daemon::Relaunch> {
+        self.shared.updates.stop_and_relaunch().await
     }
 
     /// Stops listening, ends every connection, stops what it started
@@ -235,6 +239,31 @@ impl Daemon {
             }
         }
     }
+}
+
+/// Prepares the update under the caller's instance lock, opens the state
+/// for `config`, then binds and confirms before starting lifecycle work.
+///
+/// # Errors
+///
+/// Returns a recovery, store, socket or update confirmation error.
+fn open_and_confirm(
+    config: Config,
+    stopping: &watch::Receiver<bool>,
+) -> Result<(Arc<Shared>, UnixListener), StartError> {
+    let socket = config.places.socket.clone();
+    let shared = Shared::open_for_start(config, stopping)?;
+    let listener = socket::listen(&socket).inspect_err(|_| shared.live.stop())?;
+    if let Err(error) = shared.updates.confirm_started() {
+        drop(listener);
+        shared.live.stop();
+        if let Err(error) = fs::remove_file(&socket) {
+            tracing::warn!(%error, "couldn't remove the daemon socket after failed update confirmation");
+        }
+        return Err(error.into());
+    }
+    crate::ops::started(&shared);
+    Ok((shared, listener))
 }
 
 /// Accepts clients until shutdown, then waits for their connections to

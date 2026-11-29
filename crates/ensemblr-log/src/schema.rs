@@ -78,6 +78,22 @@ CREATE TABLE event_scopes (
 /// `user_version`, and [`LogError::Database`] when SQLite fails, a
 /// migration included. Nothing changes then.
 pub fn migrate(connection: &mut Connection, migrations: &[&str]) -> Result<(), LogError> {
+    migrate_before_writing(connection, migrations, || Ok(()))
+}
+
+/// Updates the schema on `connection` to match `migrations`, calling
+/// `before_migration` only when there are migrations to apply and before
+/// writing them. A candidate that confirms here cannot roll itself back
+/// if its migration then fails.
+///
+/// # Errors
+///
+/// As [`migrate`], or [`LogError::BeforeMigration`] if the callback fails.
+pub fn migrate_before_writing(
+    connection: &mut Connection,
+    migrations: &[&str],
+    before_migration: impl FnOnce() -> Result<(), Box<dyn std::error::Error + Send + Sync>>,
+) -> Result<(), LogError> {
     connection.busy_timeout(Duration::from_secs(5))?;
     connection.pragma_update(None, "journal_mode", "WAL")?;
     connection.pragma_update(None, "synchronous", "FULL")?;
@@ -89,6 +105,10 @@ pub fn migrate(connection: &mut Connection, migrations: &[&str]) -> Result<(), L
     }
     let applied =
         usize::try_from(found).map_err(|_| corrupt(format!("negative schema version {found}")))?;
+    if applied == migrations.len() {
+        return Ok(());
+    }
+    before_migration().map_err(LogError::BeforeMigration)?;
     for migration in migrations.iter().skip(applied) {
         transaction.execute_batch(migration)?;
     }

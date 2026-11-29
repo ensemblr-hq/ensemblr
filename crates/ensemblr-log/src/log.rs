@@ -8,7 +8,7 @@ use rusqlite::{Connection, Transaction};
 
 use crate::error::LogError;
 use crate::rows::{is_new, last_sequence, latest};
-use crate::schema::{machine_id, migrate};
+use crate::schema::{machine_id, migrate_before_writing};
 use crate::table::{Continuity, Entry, Inserted, Subjects, Table};
 
 /// The log in one SQLite database, which it owns, with the app's own tables
@@ -31,21 +31,37 @@ pub struct Log {
 
 impl Log {
     /// Opens the database at `path`, creating it if it doesn't exist, and
-    /// brings it up to date with `migrations` ([`migrate`]): the app's list,
+    /// brings it up to date with `migrations` ([`crate::migrate`]): the app's list,
     /// which starts with [`LOG_V1`](crate::LOG_V1) and holds the app's own
     /// tables too. `subjects` says how its `events` table keeps subjects.
     ///
     /// # Errors
     ///
-    /// As [`migrate`] and [`machine_id`].
+    /// As [`crate::migrate`] and [`machine_id`].
     pub fn open(
         path: impl AsRef<Path>,
         migrations: &[&str],
         subjects: Subjects,
         clock: impl Clock + Send + 'static,
     ) -> Result<Self, LogError> {
+        Self::open_before_migration(path, migrations, subjects, clock, || Ok(()))
+    }
+
+    /// Opens `path` with `subjects` and `clock`, calling `before_migration`
+    /// before applying any pending entries in `migrations`.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::open`] and [`migrate_before_writing`].
+    pub fn open_before_migration(
+        path: impl AsRef<Path>,
+        migrations: &[&str],
+        subjects: Subjects,
+        clock: impl Clock + Send + 'static,
+        before_migration: impl FnOnce() -> Result<(), Box<dyn std::error::Error + Send + Sync>>,
+    ) -> Result<Self, LogError> {
         let mut connection = Connection::open(path)?;
-        migrate(&mut connection, migrations)?;
+        migrate_before_writing(&mut connection, migrations, before_migration)?;
         let machine = machine_id(&connection)?;
         let next = last_sequence(&connection, machine)?
             .checked_add(1)

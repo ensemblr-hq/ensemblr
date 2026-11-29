@@ -135,6 +135,28 @@ async fn two_machines_join_and_the_app_reaches_both_over_the_fleets_connection()
     let b_tunnel = b.fixture.places.fleet_tunnel_socket();
     let over = app_over_fleet(&a.tunnel(), &b_entry).await.unwrap();
     assert!(over.route().starts_with("fleet://"), "{}", over.route());
+    use ensemblr_client::ClientError;
+    use ensemblr_core::config::{patch::ConfigChange, spec::SettingId};
+    use ensemblr_protocol::Failure;
+
+    let switch = ConfigChange {
+        id: SettingId::AutomaticUpdates,
+        value: Some(false.into()),
+    };
+    assert!(matches!(
+        over.patch_config(vec![switch.clone()]).await,
+        Err(ClientError::Daemon(Failure::Unsupported))
+    ));
+    assert!(matches!(
+        over.set_automatic_updates(false).await,
+        Err(ClientError::Daemon(Failure::Unsupported))
+    ));
+    assert!(matches!(
+        over.restart_update("99.0.0".to_owned(), true).await,
+        Err(ClientError::Daemon(Failure::Unsupported))
+    ));
+    b.client.patch_config(vec![switch]).await.unwrap();
+
     let status = over.status().await.unwrap();
     assert_eq!(status.environment, b_entry.environment);
     assert_eq!(

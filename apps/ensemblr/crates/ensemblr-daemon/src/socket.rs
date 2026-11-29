@@ -48,10 +48,19 @@ pub(crate) fn lock(socket: &Path) -> Result<File, StartError> {
         .truncate(false)
         .write(true)
         .mode(SOCKET_MODE)
+        .custom_flags(
+            (rustix::fs::OFlags::NOFOLLOW | rustix::fs::OFlags::NONBLOCK)
+                .bits()
+                .cast_signed(),
+        )
         .open(&path)
         .map_err(failed)?;
     match flock(&file, FlockOperation::NonBlockingLockExclusive) {
-        Ok(()) => Ok(file),
+        Ok(()) => {
+            ensemblr_update::daemon::record_instance(&file, env!("CARGO_PKG_VERSION"))
+                .map_err(failed)?;
+            Ok(file)
+        }
         Err(error) if error == rustix::io::Errno::WOULDBLOCK => Err(StartError::InUse {
             socket: socket.to_owned(),
         }),
@@ -213,6 +222,21 @@ mod tests {
         assert_eq!(fs::metadata(&socket).unwrap().mode() & 0o777, 0o600);
         let lock_file = directory.join("daemon.sock.lock");
         assert_eq!(fs::metadata(lock_file).unwrap().mode() & 0o777, 0o600);
+    }
+
+    #[test]
+    fn recording_instance_identity_cannot_truncate_a_linked_file() {
+        let root = tempfile::tempdir().unwrap();
+        let socket = root.path().join("daemon.sock");
+        let identity = root.path().join("daemon.sock.lock");
+        let unrelated = root.path().join("unrelated");
+        fs::write(&unrelated, b"keep").unwrap();
+        std::os::unix::fs::symlink(&unrelated, &identity).unwrap();
+        assert!(lock(&socket).is_err());
+        fs::remove_file(&identity).unwrap();
+        fs::hard_link(&unrelated, &identity).unwrap();
+        assert!(lock(&socket).is_err());
+        assert_eq!(fs::read(&unrelated).unwrap(), b"keep");
     }
 
     #[test]

@@ -24,12 +24,7 @@ use crate::shared::Shared;
 pub(crate) async fn run(shared: &Arc<Shared>, args: Args) -> Reply {
     match args {
         Args::ExchangeUpdates(args) => {
-            let shared = Arc::clone(shared);
-            let exchange =
-                tokio::spawn(async move { crate::updates::exchange(&shared, args).await });
-            let reply = exchange
-                .await
-                .map_err(|_| Envelope::new(Code::Internal, "The update exchange failed."))?;
+            let reply = crate::updates::exchange(shared, args).await;
             serde_json::to_value(reply)
                 .map_err(|_| Envelope::new(Code::Internal, "Couldn't encode the update exchange."))
         }

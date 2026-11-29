@@ -14,13 +14,14 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use ensemblr_core::WorkspaceId;
+use ensemblr_core::config::spec::SettingId;
 use ensemblr_core::fleet::MachineKey;
 use ensemblr_protocol::MoveRequest;
 use ensemblr_protocol::frame::{FrameError, read_message, write_frame, write_message};
 use ensemblr_protocol::handshake::{
     HANDSHAKE_TIMEOUT, Hello, HelloReply, NOT_A_CLIENT, PROTOCOL_MISMATCH,
 };
-use ensemblr_protocol::settings::SettingsUpdate;
+use ensemblr_protocol::settings::{SettingsRequest, SettingsUpdate};
 use ensemblr_protocol::{
     ClientFrame, DaemonStatus, Failure, Outcome, PROTOCOL_VERSION, Request, RequestId, Response,
     ServerFrame, TerminalRequest, Update,
@@ -436,6 +437,7 @@ fn note_asker(shared: &Shared, peer: Peer, request: Request) -> Request {
 }
 /// Answers a request that isn't a subscription's. `Stop` is answered
 /// before the daemon hears of it, so the client gets its `Done`.
+/// Clone progress precedes its answer and may be dropped if the outbox fills.
 async fn answer(
     shared: Arc<Shared>,
     outbox: Outbox,
@@ -446,12 +448,18 @@ async fn answer(
     let stops = matches!(request, Request::Stop);
     let answered = match request {
         Request::Updates(_) if peer != Peer::Local => Err(Failure::Unsupported),
+        Request::Settings(SettingsRequest::PatchConfig { changes })
+            if peer != Peer::Local
+                && changes
+                    .iter()
+                    .any(|change| change.id == SettingId::AutomaticUpdates) =>
+        {
+            Err(Failure::Unsupported)
+        }
         Request::Status => Ok(Response::Status {
             status: status(&shared),
         }),
         Request::Stop => Ok(Response::Done),
-        // Its log goes out under its own id before its answer; a line that
-        // finds the client's queue full is dropped, as the next replaces it.
         Request::CloneProject {
             repository,
             destination,

@@ -723,13 +723,12 @@ No arguments.
 
 ### `exchangeUpdates`
 
-`/invoke` only, for the Ensemblr Bridge token. Exchanges the versions both daemons have staged and the number of turns a restart would interrupt. The reply can carry the paired restart plan. Concierge reports whether it applied that plan on its next poll.
+`/invoke` only, for the Ensemblr Bridge token. Request and reply carry optional `available` and `restarting` version hints. Each daemon checks and installs updates independently.
 
 | Argument | Type | Required | What it is |
 | --- | --- | --- | --- |
-| `report` | object | no | The result of the coordinator's most recent plan. |
-| `request` | object | no | A restart or deferred install chosen in Concierge. |
-| `status` | object | yes | Concierge's local update preference, staged version and active turns. |
+| `available` | string | no | A version this app has seen in its own feed. |
+| `restarting` | string | no | A version this app's user chose to install. |
 
 ### `listConciergeProjects`
 

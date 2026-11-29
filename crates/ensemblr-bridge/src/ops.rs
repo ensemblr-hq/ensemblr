@@ -18,7 +18,7 @@
 //! - [`APPROVE_SETTINGS`]: one exact app-settings input may run once for
 //!   the named Concierge Task token.
 //! - [`RENEW`]: a live Concierge Task token's short lease starts again.
-//! - [`EXCHANGE_UPDATES`]: the daemons exchange readiness and paired restart intent.
+//! - [`EXCHANGE_UPDATES`]: the daemons exchange optional available and restarting versions.
 //!
 //! The arguments are strict (an unknown key is `invalid-args`); the
 //! results are read tolerantly, so Ensemblr can add to them.
@@ -43,7 +43,7 @@ pub const TAKE: &str = "takeConciergeMessages";
 pub const APPROVE_SETTINGS: &str = "approveConciergeSettings";
 /// `renewConciergeToken`.
 pub const RENEW: &str = "renewConciergeToken";
-/// Exchange the two daemons’ update readiness and restart intent.
+/// Exchange the two daemons’ available and restarting versions.
 pub const EXCHANGE_UPDATES: &str = "exchangeUpdates";
 /// `listConciergeProjects`: `listProjects` is the agents' own op.
 pub const LIST_PROJECTS: &str = "listConciergeProjects";

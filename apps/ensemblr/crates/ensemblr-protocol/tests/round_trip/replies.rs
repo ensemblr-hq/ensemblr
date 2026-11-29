@@ -99,6 +99,7 @@ fn every_response_reads_back_as_it_was_written() {
             Response::UpdateSnapshot(ensemblr_protocol::UpdateSnapshot {
                 policy: ensemblr_protocol::UpdatePolicy::Developer,
                 automatic_updates: true,
+                last_install_error: None,
                 state: ensemblr_protocol::UpdateState::Unsupported,
             }),
             Response::UpdateRestart(ensemblr_protocol::UpdateRestart::TurnsRunning { count: 2 }),

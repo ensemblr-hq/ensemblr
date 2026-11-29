@@ -206,6 +206,14 @@ fn run(config: Config, detached: bool) -> Result<(), MainError> {
 async fn serve(base: Config, detached: bool) -> Result<(), MainError> {
     let mut terminate = signal(SignalKind::terminate()).map_err(MainError::Signals)?;
     let mut interrupt = signal(SignalKind::interrupt()).map_err(MainError::Signals)?;
+    let (shutdown, mut stopping) = tokio::sync::watch::channel(false);
+    tokio::spawn(async move {
+        tokio::select! {
+            _ = terminate.recv() => {}
+            _ = interrupt.recv() => {}
+        }
+        shutdown.send_replace(true);
+    });
     if detached {
         drop(signal(SignalKind::hangup()).map_err(MainError::Signals)?);
     }
@@ -243,7 +251,7 @@ async fn serve(base: Config, detached: bool) -> Result<(), MainError> {
         ports,
         ..base
     };
-    let daemon = match Daemon::start(config).await {
+    let daemon = match Daemon::start_with_shutdown(config, stopping.clone()).await {
         Ok(daemon) => daemon,
         Err(StartError::InUse { socket }) => {
             tracing::info!(socket = %socket.display(), "another daemon is running; leaving it be");
@@ -257,12 +265,12 @@ async fn serve(base: Config, detached: bool) -> Result<(), MainError> {
     if let Err(error) = clear_refusal(&refusal_file) {
         tracing::warn!(%error, file = %refusal_file.display(), "couldn't clear an old refusal");
     }
-    let relaunch = tokio::select! {
-        _ = terminate.recv() => None,
-        _ = interrupt.recv() => None,
-        () = daemon.stopped() => None,
-        relaunch = daemon.update_restart_due() => Some(relaunch),
-    };
+    tokio::select! {
+        _ = stopping.wait_for(|stopped| *stopped) => {}
+        () = daemon.stopped() => {}
+        () = daemon.update_restart_due() => {}
+    }
+    let relaunch = daemon.finish_update_on_shutdown().await;
     daemon.shutdown().await;
     relaunch.map_or(Ok(()), |relaunch| {
         relaunch.run().map_err(MainError::UpdateRelaunch)

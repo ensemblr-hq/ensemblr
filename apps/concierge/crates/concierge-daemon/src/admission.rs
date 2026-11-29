@@ -41,15 +41,41 @@ impl Drop for Admitted {
     }
 }
 
+/// Why work could not be admitted.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Refusal {
+    Stopping,
+    Updating,
+}
+
+impl From<Refusal> for concierge_protocol::Failure {
+    /// Converts admission's refusal into the request's retry message.
+    fn from(_refusal: Refusal) -> Self {
+        Self::new(
+            concierge_protocol::FailureKind::Internal,
+            "Concierge is restarting. Send it again in a moment.",
+        )
+    }
+}
+
 impl Admissions {
     /// Lets work in, or `None` once the daemon stops taking it.
+    #[cfg(test)]
     pub(crate) fn admit(&self, allowed: impl FnOnce() -> bool) -> Option<Admitted> {
+        self.try_admit(allowed).ok()
+    }
+
+    /// Admits work if the daemon is taking it, distinguishing a temporary update from shutdown.
+    pub(crate) fn try_admit(&self, allowed: impl FnOnce() -> bool) -> Result<Admitted, Refusal> {
         let mut state = lock(&self.state);
-        if state.closed || state.update_reserved || !allowed() {
-            return None;
+        if state.closed {
+            return Err(Refusal::Stopping);
+        }
+        if state.update_reserved || !allowed() {
+            return Err(Refusal::Updating);
         }
         state.in_flight += 1;
-        Some(Admitted {
+        Ok(Admitted {
             state: Arc::clone(&self.state),
         })
     }
@@ -120,6 +146,27 @@ fn lock(mutex: &Mutex<State>) -> MutexGuard<'_, State> {
 #[cfg(test)]
 mod tests {
     use super::Admissions;
+
+    #[test]
+    fn an_update_refuses_work_until_the_reservation_is_released() {
+        let admissions = Admissions::default();
+        let reservation = admissions.reserve_update(false, || 0).unwrap();
+
+        assert!(matches!(
+            admissions.try_admit(|| true),
+            Err(super::Refusal::Updating)
+        ));
+
+        reservation.finish(false);
+        assert!(admissions.try_admit(|| true).is_ok());
+
+        let reservation = admissions.reserve_update(false, || 0).unwrap();
+        reservation.finish(true);
+        assert!(matches!(
+            admissions.try_admit(|| true),
+            Err(super::Refusal::Stopping)
+        ));
+    }
 
     #[test]
     fn work_coming_in_keeps_the_door_open_until_it_is_in() {
