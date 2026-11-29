@@ -1,160 +1,243 @@
 #!/usr/bin/env bash
-# Runs `just check` for the current tree on a shared Linux host over SSH, from
-# a Mac, and cleans up after itself. The host is the household's server
-# (BigTasty by default), so everything here is careful about what it touches.
+# Runs a Linux check in a private ~/ensemblr-ci/run-* directory on the host.
+# The host holds one lock across the copy, check and cleanup. KEEP retains
+# the sources after the check, but target/ always goes.
 #
-# Usage: scripts/linux-remote.sh preflight
-#        scripts/linux-remote.sh check [SHA]
-#        scripts/linux-remote.sh clean
-#
-# Environment:
-#   ENSEMBLR_LINUX_HOST  the SSH host; default bigtasty. Letters, digits and
-#                        . _ @ - only, and never a leading dash.
-#   LINUX_WORKTREE       the worktree to name the remote folder after, when
-#                        this runs from a temporary copy of it (a signoff).
-#   KEEP                 set to keep the copied sources; `target/` always goes.
-#   CONCIERGE_REQUIRE_SANDBOX, ENSEMBLR_REQUIRE_SSHD   passed on when set.
-#
-# Every remote folder is ~/ensemblr-ci/<worktree name>-<hash of its path>,
-# plus -signoff-<commit> for a signoff, built from [A-Za-z0-9._-] only, so no
-# name needs quoting in any of the shells it passes through, and two worktrees
-# with the same leaf name, or one with spaces in it, never share a folder.
-# A deletion happens only after the folder's real path is checked to be inside
-# ~/ensemblr-ci. A run holds a lock there, so heavy runs queue on the host
-# instead of filling its disk side by side. The check runs on a terminal
-# (ssh -tt), so Ctrl-C or a dropped connection hangs up on the remote build,
-# and the cleanup kills whatever still runs from the folder before deleting it.
+# Usage: scripts/linux-remote.sh preflight | check | clean
 set -euo pipefail
 
 host=${ENSEMBLR_LINUX_HOST:-bigtasty}
-remote_root=ensemblr-ci
 ssh_options=(-o BatchMode=yes -o ConnectTimeout=10 -o ServerAliveInterval=15 -o ServerAliveCountMax=4)
+scratch=
+ssh_pid=
+copy_pid=
 
+# Prints the error arguments and exits with an incomplete check.
 fail() {
     echo "linux-remote: $*" >&2
-    exit 1
+    exit 125
 }
 
-# validate_host: refuses a host that ssh could read as an option or a command.
-validate_host() {
-    [[ $host =~ ^[A-Za-z0-9][A-Za-z0-9._@-]*$ ]] || fail "'$host' isn't a plain SSH host name"
+# Quotes one argument for the login shell on the other end of SSH.
+quote() {
+    printf "'%s'" "${1//\'/\'\\\'\'}"
 }
 
-# preflight: exits 1 when the host doesn't answer, before anything is posted.
-preflight() {
-    validate_host
-    ssh "${ssh_options[@]}" "$host" true || fail "$host is unreachable"
-}
-
-# folder_prefix: prints this worktree's remote folder name, without a commit.
-folder_prefix() {
-    local worktree=${LINUX_WORKTREE:-$(git rev-parse --show-toplevel)}
-    local leaf hash
-    leaf=$(basename "$worktree" | tr -c 'A-Za-z0-9._-' '-' | cut -c1-40)
-    hash=$(printf '%s' "$worktree" | cksum | cut -d' ' -f1)
-    printf '%s-%s' "$leaf" "$hash"
-}
-
-# remove_remote PREFIX KEEP: on the host, ends every process whose working
-# directory is in the folders named PREFIX and PREFIX-signoff-*, then deletes
-# their `target/`, and the folders too unless KEEP is not empty. Refuses a
-# folder that isn't inside ~/ensemblr-ci once its links are resolved.
-remove_remote() {
-    local prefix=$1 flag=0
-    [ -z "$2" ] || flag=1
-    # The script is quoted, so the host's shell never sees these expansions.
+# Prints the SSH command for ACTION. The host and client handshake on
+# stdio. A check exits 42 if `just check` completed and failed.
+host_command() {
+    local action=$1 script
     # shellcheck disable=SC2016
-    ssh "${ssh_options[@]}" "$host" bash -s -- "$prefix" "$flag" <<'REMOTE' ||
+    script=$(cat <<'REMOTE'
 set -euo pipefail
-prefix=$1 keep=$2
-kill_in() {
-    local signal=$1 folder=$2 entry cwd
-    for entry in /proc/[0-9]*; do
-        cwd=$(readlink "$entry/cwd" 2>/dev/null || true)
-        case "$cwd" in
-        "$folder" | "$folder"/*) kill "-$signal" "${entry#/proc/}" 2>/dev/null || true ;;
+umask 077
+root=$HOME/ensemblr-ci
+[[ ! -L $root ]] || { echo "linux-remote: refusing symlink $root" >&2; exit 125; }
+mkdir -p -- "$root"
+[[ -d $root && -O $root && ! -L $root && ! -L $root/.lock ]] || exit 125
+echo "linux-remote: waiting for the host lock (if another run is active)" >&2
+cd -- "$root"
+flock -o -w 10800 .lock bash --noprofile --norc -s -- "$@" 3<&0 <<'LOCKED'
+set -euo pipefail
+action=$1 keep=$2 sandbox=$3 sshd=$4
+
+# Waits for the client to authorize work, or returns failure on disconnect.
+await_ready() {
+    local message
+    while IFS= read -r -t 15 message <&3; do
+        case "$message" in ready) return 0 ;; pulse) ;; *) break ;; esac
+    done
+    return 125
+}
+
+if [[ $action == clean ]]; then
+    printf '%s\n' clean
+    await_ready
+    status=0
+    for dir in run-????????; do
+        [[ $dir =~ ^run-[[:alnum:]]{8}$ ]] || continue
+        if [[ -L $dir ]]; then
+            echo "linux-remote: refusing symlink $PWD/$dir" >&2
+            status=125
+        elif [[ -d $dir ]]; then
+            find "$dir" -xdev -depth -delete || status=125
+        fi
+    done
+    exit "$status"
+fi
+
+dir=$(mktemp -d run-XXXXXXXX)
+scope=
+check_pid=
+watcher_pid=
+
+# Stops this run's check and removes its build products and, unless KEEP
+# was set, its sources. The lock stays with the parent until this exits.
+cleanup() {
+    trap '' HUP INT TERM
+    if [[ -n $watcher_pid ]]; then
+        kill "$watcher_pid" 2>/dev/null || true
+        wait "$watcher_pid" 2>/dev/null || true
+    fi
+    if [[ -n $check_pid ]]; then
+        kill -TERM "$check_pid" 2>/dev/null || true
+        if [[ -n $scope ]]; then
+            systemctl --user stop "$scope" 2>/dev/null || true
+        fi
+        wait "$check_pid" 2>/dev/null || true
+        kill -KILL -- "-$check_pid" 2>/dev/null || true
+    fi
+    if [[ -L $dir ]]; then
+        echo "linux-remote: refusing to clean symlink $PWD/$dir" >&2
+        return
+    fi
+    if ! flock -o "$dir/.copy.lock" bash --noprofile --norc -ec '
+        rm -f -- "$1/.copy-receive"
+        if [[ -n $2 ]]; then
+            rm -f -- "$1/.copy.lock"
+            set -- "$1/target"
+        fi
+        if [[ -e $1 || -L $1 ]]; then find "$1" -xdev -depth -delete; fi
+    ' bash "$dir" "$keep"; then
+        echo "linux-remote: could not clean $PWD/$dir" >&2
+    fi
+}
+
+# Signals SUPERVISOR when the client stops sending heartbeats on fd 3.
+watch_connection() {
+    local supervisor=$1 message
+    while IFS= read -r -t 15 message <&3 && [[ $message == pulse ]]; do :; done
+    kill -TERM "$supervisor" 2>/dev/null || true
+}
+
+trap cleanup EXIT
+trap 'exit 130' HUP INT TERM
+cat > "$dir/.copy-receive" <<'RECEIVE'
+set -euo pipefail
+exec rsync "$@"
+RECEIVE
+printf '%s\n' "$dir"
+await_ready
+[[ -d $dir && ! -L $dir ]] || exit 125
+flock -o "$dir/.copy.lock" rm -f -- "$dir/.copy-receive" "$dir/.copy.lock"
+
+if [[ -n $sandbox ]]; then export CONCIERGE_REQUIRE_SANDBOX=1; fi
+if [[ -n $sshd ]]; then export ENSEMBLR_REQUIRE_SSHD=1; fi
+supervisor=(setsid timeout --kill-after=10s 3h)
+if systemctl --user show-environment >/dev/null 2>&1; then
+    scope=ensemblr-ci-$dir.scope
+    supervisor+=(systemd-run --user --quiet --scope "--unit=$scope" -p RuntimeMaxSec=3h)
+fi
+"${supervisor[@]}" bash --noprofile --norc -c '
+    cd -- "$1" && git init -q && git add -A || exit 125
+    exec nix develop -c bash --noprofile --norc -c "
+        status=0
+        just check || status=\$?
+        case \$status in
+            0|129|130|143|255) exit \"\$status\" ;;
+            *) exit 42 ;;
         esac
+    "
+' bash "$dir" </dev/null 3<&- &
+check_pid=$!
+watch_connection "$$" &
+watcher_pid=$!
+status=0
+wait "$check_pid" || status=$?
+case "$status" in
+    0|42|129|130|143|255) exit "$status" ;;
+    *) exit 125 ;;
+esac
+LOCKED
+REMOTE
+)
+    printf 'bash --noprofile --norc -c %s bash %s %s %s %s' "$(quote "$script")" "$action" \
+        "$(quote "${KEEP:+1}")" "$(quote "${CONCIERGE_REQUIRE_SANDBOX:+1}")" "$(quote "${ENSEMBLR_REQUIRE_SSHD:+1}")"
+}
+
+# Sends heartbeats until SSH closes. Sends ready once the copy is complete.
+heartbeat() {
+    local waiting=1
+    while :; do
+        if [[ -n $waiting && -f $scratch/ready ]]; then
+            printf '%s\n' ready
+            waiting=
+        fi
+        printf '%s\n' pulse
+        sleep 2
     done
 }
-case "$prefix" in '' | . | .. | *[!A-Za-z0-9._-]*) echo "bad folder name" >&2; exit 1 ;; esac
-root=$HOME/ensemblr-ci
-[ -d "$root" ] || exit 0
-root=$(realpath -- "$root")
-for folder in "$root/$prefix" "$root/$prefix"-signoff-*; do
-    [ -d "$folder" ] || continue
-    [ ! -L "$folder" ] || { echo "refusing the link $folder" >&2; continue; }
-    real=$(realpath -- "$folder")
-    case "$real" in "$root"/?*) ;; *) echo "refusing $real, outside $root" >&2; continue ;; esac
-    kill_in TERM "$real"
-    sleep 3
-    kill_in KILL "$real"
-    sleep 1
-    rm -rf -- "$real/target"
-    [ "$keep" = 1 ] || rm -rf -- "$real"
-done
-REMOTE
-        echo "linux-remote: could not clean $host:$remote_root/$prefix*" >&2
-}
 
-# The folder and the ssh process of a run, which the cleanup reads at exit.
-dir=
-ssh_pid=
-
-# cleanup: stops the remote build, then removes what it left.
-cleanup() {
-    trap - EXIT INT TERM HUP
-    [ -z "$ssh_pid" ] || kill "$ssh_pid" 2>/dev/null || true
-    [ -z "$dir" ] || remove_remote "$dir" "${KEEP-}"
-}
-
-# check_tree [SHA]: copies the current directory to the host and runs
-# `just check` there; with SHA, the folder is that commit's own. Exits with
-# the check's status.
-check_tree() {
-    local sha=${1-} prefix
-    prefix=$(folder_prefix)
-    dir=$prefix
-    if [ -n "$sha" ]; then
-        [[ $sha =~ ^[0-9a-f]{7,64}$ ]] || fail "'$sha' isn't a commit id"
-        dir=$prefix-signoff-${sha:0:12}
+# Closes this run's SSH connection and removes the local handshake files.
+cleanup_local() {
+    trap '' HUP INT TERM
+    if [[ -n $copy_pid ]]; then kill "$copy_pid" 2>/dev/null || true; fi
+    if [[ -n $ssh_pid ]]; then kill "$ssh_pid" 2>/dev/null || true; fi
+    if [[ -n $scratch ]]; then
+        rm -f -- "$scratch/ready" "$scratch/output"
+        rmdir -- "$scratch"
     fi
-    local env_prefix=""
-    [ -z "${CONCIERGE_REQUIRE_SANDBOX-}" ] || env_prefix+="CONCIERGE_REQUIRE_SANDBOX=1 "
-    [ -z "${ENSEMBLR_REQUIRE_SSHD-}" ] || env_prefix+="ENSEMBLR_REQUIRE_SSHD=1 "
+}
 
-    trap cleanup EXIT
+# Copies this tree to the validated host run name. The receiving rsync
+# holds its own lock so the server waits for it before deleting the tree.
+copy_tree() {
+    local dir=$1 remote=ensemblr-ci/$1 receiver
+    receiver="test ! -L ensemblr-ci && test ! -L $remote && test -f $remote/.copy-receive && exec flock -o $remote/.copy.lock bash --noprofile --norc $remote/.copy-receive"
+    rsync -a --timeout=30 --delete --filter=':- .gitignore' --exclude=.git --exclude=/target --exclude=/.context \
+        --exclude=/.copy-receive --exclude=/.copy.lock \
+        --rsync-path="$receiver" -e "ssh ${ssh_options[*]}" ./ "$host:ensemblr-ci/$dir/" &
+    copy_pid=$!
+    wait "$copy_pid" || fail "could not copy sources to $host:ensemblr-ci/$dir"
+    copy_pid=
+}
+
+# Runs ACTION after acquiring the host lock. On a check, copies the source
+# tree first. Setup failures and SSH failures cannot masquerade as 42.
+run_on_host() {
+    local action=$1
+    local dir command status=0
+    mkdir -p .context
+    scratch=$(mktemp -d .context/linux-remote.XXXXXXXX)
+    trap cleanup_local EXIT
     trap 'exit 130' INT TERM HUP
-
-    ssh "${ssh_options[@]}" "$host" mkdir -p "$remote_root/$dir"
-    rsync -a --delete --filter=':- .gitignore' --exclude=.git --exclude=/target \
-        -e "ssh ${ssh_options[*]}" ./ "$host:$remote_root/$dir/"
-
-    local remote_command
-    # shellcheck disable=SC2016
-    remote_command="bash -lc 'exec 9>\$HOME/$remote_root/.lock && flock 9 && cd \$HOME/$remote_root/$dir && (test -d .git || git init -q) && git add -A && ${env_prefix}nix develop -c just check'"
-    ssh -tt "${ssh_options[@]}" "$host" "$remote_command" </dev/null &
+    mkfifo "$scratch/output"
+    command=$(host_command "$action")
+    # shellcheck disable=SC2029
+    ssh "${ssh_options[@]}" "$host" "$command" < <(heartbeat) > "$scratch/output" &
     ssh_pid=$!
-    local status=0
+    exec 3< "$scratch/output"
+    if ! IFS= read -r dir <&3; then
+        wait "$ssh_pid" || status=$?
+        ssh_pid=
+        [[ $status != 255 ]] || return 255
+        fail "the host did not start $action"
+    fi
+    if [[ $action == check ]]; then
+        [[ $dir =~ ^run-[a-zA-Z0-9]{8}$ ]] || fail "invalid run name from $host"
+        copy_tree "$dir"
+    else
+        [[ $dir == clean ]] || fail "invalid cleanup acknowledgment from $host"
+    fi
+    touch "$scratch/ready"
+    cat <&3 &
+    wait "$!"
     wait "$ssh_pid" || status=$?
-    ssh_pid=""
+    ssh_pid=
+    if [[ $action == clean && $status != 0 ]]; then
+        echo "linux-remote: could not clean $host:ensemblr-ci" >&2
+    fi
     return "$status"
 }
 
+# Runs the requested operation after rejecting host names with shell syntax.
 main() {
-    local command=${1-}
-    shift || true
-    validate_host
-    case "$command" in
-    preflight) preflight ;;
-    check)
-        preflight
-        check_tree "$@"
-        ;;
-    clean)
-        preflight
-        remove_remote "$(folder_prefix)" ""
-        ;;
-    *) fail "usage: linux-remote.sh preflight | check [SHA] | clean" ;;
+    [[ $host =~ ^[A-Za-z0-9][A-Za-z0-9._@-]*$ ]] || fail "'$host' isn't a plain SSH host name"
+    case "${1-}" in
+        preflight) ssh "${ssh_options[@]}" "$host" bash --noprofile --norc -c true || fail "$host is unreachable" ;;
+        check) run_on_host check ;;
+        clean) run_on_host clean ;;
+        *) fail "usage: linux-remote.sh preflight | check | clean" ;;
     esac
 }
 

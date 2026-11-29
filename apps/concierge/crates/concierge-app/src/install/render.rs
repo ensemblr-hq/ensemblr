@@ -107,7 +107,8 @@ pub(crate) struct UnknownProgram {
     program: String,
 }
 
-/// The daemon's unit, starting `<AppImage> daemon`.
+/// The daemon's unit, starting `<AppImage> daemon` so the runtime passes
+/// the stable AppImage path in `APPIMAGE` to the daemon and its updater.
 pub(super) fn unit(target: Target<'_>) -> String {
     let exec = format!("{} daemon", systemd_quoted(target.path));
     let mut body = without_leading_comments(UNIT_TEMPLATE).replace(DAEMON_PLACEHOLDER, &exec);

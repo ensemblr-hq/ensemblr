@@ -23,7 +23,7 @@ Concierge, a separate app in the same repository, gives agents work outside code
 
 Ensemblr ships for Linux as an AppImage and as a Nix package.
 
-For the AppImage, download `Ensemblr-<version>-x86_64.AppImage` from GitHub Releases, run `chmod +x` on it and start it. It needs an x86_64 distribution with glibc 2.39 or newer (Ubuntu 24.04, Fedora 40) and a Vulkan driver. It starts its own daemon, and `Ensemblr-<version>-x86_64.AppImage cli` runs the `ensemblr` command. [Installing on Linux](../../linux-install.md) has the details.
+The AppImage will be on GitHub Releases from 0.3.0; [Installing on Linux](../../linux-install.md) says how to build it before then. Download `Ensemblr-<version>-x86_64.AppImage`, run `chmod +x` on it and start it. It needs an x86_64 distribution with glibc 2.39 or newer (Ubuntu 24.04, Fedora 40) and a Vulkan driver. It starts its own daemon, and `Ensemblr-<version>-x86_64.AppImage cli` runs the `ensemblr` command. [Installing on Linux](../../linux-install.md) has the details.
 
 To try the Nix package without changing your profile:
 

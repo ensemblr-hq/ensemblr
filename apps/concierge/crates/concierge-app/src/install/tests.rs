@@ -1,4 +1,4 @@
-use std::ffi::OsString;
+use std::ffi::{OsStr, OsString};
 use std::fs;
 use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
@@ -96,6 +96,20 @@ fn an_appimage_path_the_files_couldnt_hold_is_refused() {
             Err(InstallError::BadAppImage(_))
         ));
     }
+}
+
+#[test]
+fn an_unpacked_appimage_installs_a_unit_that_unpacks_again() {
+    let image = AppImage::from_vars(
+        Some("/home/me/Apps/Concierge.AppImage".into()),
+        None,
+        Some(OsStr::new("/tmp/appimage_extracted_a1b2c3")),
+    )
+    .unwrap()
+    .unwrap();
+    let unit = render::unit(image.target());
+    assert!(unit.contains("ExecStart=\"/home/me/Apps/Concierge.AppImage\" daemon\n"));
+    assert!(unit.contains("Environment=APPIMAGE_EXTRACT_AND_RUN=1 NO_CLEANUP=1\n"));
 }
 
 #[test]

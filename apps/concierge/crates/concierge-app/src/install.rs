@@ -25,7 +25,7 @@ pub(crate) mod autostart;
 mod render;
 
 use std::env;
-use std::ffi::OsString;
+use std::ffi::{OsStr, OsString};
 use std::fmt::Write as _;
 use std::fs::{self, OpenOptions};
 use std::io::{self, Write as _};
@@ -185,11 +185,31 @@ pub(crate) struct AppImage {
 impl AppImage {
     /// The AppImage `APPIMAGE` names, or `None` when this process isn't one.
     pub(crate) fn from_env() -> Result<Option<Self>, InstallError> {
-        let Some(path) = env::var_os("APPIMAGE") else {
+        Self::from_vars(
+            env::var_os("APPIMAGE"),
+            env::var_os(EXTRACT_AND_RUN).as_deref(),
+            env::var_os("APPDIR").as_deref(),
+        )
+    }
+
+    /// Resolves the AppImage from its `path` and whether its runtime unpacked
+    /// it. The runtime names the extraction `appimage_extracted_*` in
+    /// `appdir`, including when the app uses the extract-and-run flag or
+    /// AppRun has cleared the extract variable.
+    ///
+    /// # Errors
+    ///
+    /// An AppImage path the unit or desktop entries cannot represent.
+    fn from_vars(
+        path: Option<OsString>,
+        extract_and_run: Option<&OsStr>,
+        appdir: Option<&OsStr>,
+    ) -> Result<Option<Self>, InstallError> {
+        let Some(path) = path else {
             return Ok(None);
         };
-        let extract_and_run = env::var_os(EXTRACT_AND_RUN).is_some_and(|value| !value.is_empty());
-        Self::new(path, extract_and_run).map(Some)
+        let unpacked = ensemblr_base::appimage::is_extracted(extract_and_run, appdir);
+        Self::new(path, unpacked).map(Some)
     }
 
     /// Refuses a path the unit and the desktop entries couldn't hold.

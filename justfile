@@ -576,8 +576,24 @@ mac-check: (mac-check-tree "." mac_dir)
 [linux]
 [private]
 mac-check-tree src dir:
-    rsync -a --delete --filter=':- .gitignore' --exclude=.git {{ src }}/ {{ mac_host }}:{{ dir }}/
-    ssh {{ mac_host }} "bash -lc 'cd {{ dir }} && (test -d .git || git init -q) && git add -A && ${CONCIERGE_REQUIRE_SANDBOX:+CONCIERGE_REQUIRE_SANDBOX=1} ${ENSEMBLR_REQUIRE_SSHD:+ENSEMBLR_REQUIRE_SSHD=1} /nix/var/nix/profiles/default/bin/nix develop -c just check'"
+    #!/usr/bin/env bash
+    set -euo pipefail
+    rsync -a --delete --filter=':- .gitignore' --exclude=.git {{ src }}/ {{ mac_host }}:{{ dir }}/ || exit 125
+    ssh -o BatchMode=yes -o ConnectTimeout=10 -o ServerAliveInterval=15 -o ServerAliveCountMax=4 \
+        {{ mac_host }} bash --noprofile --norc -s -- "{{ dir }}" "0${CONCIERGE_REQUIRE_SANDBOX:+1}" "0${ENSEMBLR_REQUIRE_SSHD:+1}" <<'REMOTE'
+    set -euo pipefail
+    cd -- "$1" && (test -d .git || git init -q) && git add -A || exit 125
+    if [[ $2 == 01 ]]; then export CONCIERGE_REQUIRE_SANDBOX=1; fi
+    if [[ $3 == 01 ]]; then export ENSEMBLR_REQUIRE_SSHD=1; fi
+    exec /nix/var/nix/profiles/default/bin/nix develop -c bash --noprofile --norc -c '
+        status=0
+        just check || status=$?
+        case $status in
+            0|129|130|143|255) exit "$status" ;;
+            *) exit 42 ;;
+        esac
+    '
+    REMOTE
 
 # `just signoff` for the Mac, from here: the Mac checks a detached worktree
 # of a clean, pushed HEAD, in a folder of that commit's own, so neither this
@@ -589,17 +605,27 @@ mac-check-tree src dir:
 mac-signoff: require-pushed
     #!/usr/bin/env bash
     set -euo pipefail
-    ssh -o BatchMode=yes -o ConnectTimeout=10 {{ mac_host }} true || {
+    ssh -o BatchMode=yes -o ConnectTimeout=10 {{ mac_host }} bash --noprofile --norc -c true || {
         echo "mac-signoff: {{ mac_host }} is unreachable; nothing was posted" >&2
         exit 1
     }
     sha=$(git rev-parse HEAD)
     dir=/tmp/concierge-signoff-$sha
-    # The copy and its target dir take many GB; drop them, pass or fail.
-    trap 'ssh {{ mac_host }} "rm -rf $dir" || echo "mac-signoff: could not remove {{ mac_host }}:$dir" >&2' EXIT
-    state=success result=Passed
+    # Removes this signoff's copy and build products on the Mac.
+    cleanup() {
+        ssh {{ mac_host }} "bash --noprofile --norc -c '[[ ! -d $dir ]] || find $dir -xdev -depth -delete'" ||
+            echo "mac-signoff: could not remove {{ mac_host }}:$dir" >&2
+    }
+    trap cleanup EXIT
+    trap 'exit 130' INT TERM HUP
+    status=0
     CONCIERGE_REQUIRE_SANDBOX=1 ENSEMBLR_REQUIRE_SSHD=1 scripts/at-commit.sh "$sha" \
-        just mac-check-tree . "$dir" || { state=failure result=Failed; }
+        just mac-check-tree . "$dir" || status=$?
+    case $status in
+        0) state=success result=Passed ;;
+        42) state=failure result=Failed ;;
+        *) echo "mac-signoff: check did not complete (exit $status). No status posted." >&2; exit "$status" ;;
+    esac
     gh api --method POST "repos/{owner}/{repo}/statuses/$sha" --silent \
         -f state="$state" -f context="just check (macOS)" \
         -f description="$result on {{ mac_host }} over SSH"
@@ -637,12 +663,10 @@ mac-ui-capture:
 
 # ENSEMBLR_LINUX_HOST picks the machine (BigTasty by default, `ssh bigtasty`);
 # it needs Nix. It is the household's server, so scripts/linux-remote.sh keeps
-# to ~/ensemblr-ci/<worktree>-<hash>/ there (never ~/Ensemblr), queues heavy
-# runs behind one lock, stops the remote build on Ctrl-C or a dropped
-# connection, and afterwards always removes `target/`, and the folder with it
-# unless KEEP=1. Whopper is often asleep, so it isn't the default. Nothing on
-# the host is restarted or installed. A CONCIERGE_REQUIRE_SANDBOX and
-# ENSEMBLR_REQUIRE_SSHD set here go with it.
+# the host's ~/ensemblr-ci/run-* folders. It holds one host lock across the
+# copy and check. On exit, Ctrl-C or a lost connection, the host deletes
+# the run's folder. KEEP=1 keeps the sources after deleting target/.
+# CONCIERGE_REQUIRE_SANDBOX and ENSEMBLR_REQUIRE_SSHD go with the run.
 # Copy this checkout to the Linux host and run `just check` there.
 [macos]
 linux-check:
@@ -650,29 +674,32 @@ linux-check:
 
 # `just signoff` for Linux, from a Mac: the host checks a detached worktree of
 # a clean, pushed HEAD, in a folder of that commit's own (ADR 0171). This
-# machine posts the status, and only once the host has answered: an
-# unreachable host is not a failed check. The escape tests must run a real
-# bubblewrap sandbox, not skip.
+# machine posts the status once the remote check finishes. The escape tests
+# must run in a real bubblewrap sandbox.
 # Run `just check` on the Linux host and post it to GitHub as `just check (Linux)`.
 [macos]
 linux-signoff: require-pushed
     #!/usr/bin/env bash
     set -euo pipefail
-    scripts/linux-remote.sh preflight
+    trap 'exit 130' INT TERM HUP
     sha=$(git rev-parse HEAD)
-    state=success result=Passed
-    LINUX_WORKTREE="{{ justfile_directory() }}" CONCIERGE_REQUIRE_SANDBOX=1 ENSEMBLR_REQUIRE_SSHD=1 \
-        scripts/at-commit.sh "$sha" scripts/linux-remote.sh check "$sha" || { state=failure result=Failed; }
+    status=0
+    CONCIERGE_REQUIRE_SANDBOX=1 ENSEMBLR_REQUIRE_SSHD=1 \
+        scripts/at-commit.sh "$sha" scripts/linux-remote.sh check || status=$?
+    case $status in
+        0) state=success result=Passed ;;
+        42) state=failure result=Failed ;;
+        *) echo "linux-signoff: check did not complete (exit $status). No status posted." >&2; exit "$status" ;;
+    esac
     gh api --method POST "repos/{owner}/{repo}/statuses/$sha" --silent \
         -f state="$state" -f context="just check (Linux)" \
         -f description="$result on ${ENSEMBLR_LINUX_HOST:-bigtasty} over SSH"
     echo "linux-signoff: marked $sha as $state for just check (Linux)"
     [ "$state" = success ]
 
-# What `just linux-check` and `just linux-signoff` leave behind when KEEP=1 or
-# a hard stop kept them from cleaning up: this worktree's folder and its
-# -signoff-* folders in ~/ensemblr-ci, after ending what runs in them.
-# Delete this worktree's scratch folders on the Linux host.
+# Clear scratch folders left by KEEP=1 or a host shutdown after any active
+# run finishes.
+# Delete inactive scratch folders on the Linux host.
 [macos]
 linux-clean:
     scripts/linux-remote.sh clean

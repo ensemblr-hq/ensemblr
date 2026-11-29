@@ -501,6 +501,9 @@ pub(crate) async fn try_overlay(program: &Path, init: &Path) -> Result<(), Strin
     try_with(program, init, &overlay).await
 }
 
+/// Runs `init --check` in a minimal sandbox `program` starts, with the
+/// `extra` arguments before it, without the AppImage runtime's variables.
+/// The error is what went wrong, in `bwrap`'s words.
 async fn try_with(program: &Path, init: &Path, extra: &[OsString]) -> Result<(), String> {
     let mut command = Command::new(program);
     command
@@ -514,6 +517,7 @@ async fn try_with(program: &Path, init: &Path, extra: &[OsString]) -> Result<(),
         .stdout(Stdio::null())
         .stderr(Stdio::piped())
         .kill_on_drop(true);
+    ensemblr_base::appimage::scrub(command.as_std_mut());
     match timeout(PROBE_TIMEOUT, command.output()).await {
         Ok(Ok(output)) if output.status.success() => Ok(()),
         Ok(Ok(output)) => {

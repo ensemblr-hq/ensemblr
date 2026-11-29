@@ -124,10 +124,10 @@ matter:
 | `just appimage` | Linux, Ubuntu 24.04 only, outside the dev shell: builds `target/appimage/Concierge-<version>-x86_64.AppImage`. `just appimage-docker` runs it. |
 | `just appimage-docker` | Linux: runs the AppImage build in an `ubuntu:24.04` container. `just release` builds the AppImage this way. |
 | `just ensemblr-appimage` | Linux, Ubuntu 24.04 only, outside the dev shell: builds `target/appimage/Ensemblr-<version>-x86_64.AppImage` (daemon, CLI and app, `ENSEMBLR_BUILD_CHANNEL=release`). `just ensemblr-appimage-docker` runs it in a container on x86-64 Linux. |
-| `just appimage-smoke`, `just ensemblr-appimage-smoke` | Linux x86-64, needs Docker and a built AppImage: starts a renamed copy in a clean `ubuntu:24.04` container under Xvfb, mounted (FUSE) and unpacked. The app must stay up 20 s and the CLI print its version. Ensemblr's app must start its own daemon, which survives the app being killed; Concierge's daemon must start by hand. |
-| `just linux-check` | macOS: copies this checkout to `ENSEMBLR_LINUX_HOST` (default `bigtasty`), into `~/ensemblr-ci/<worktree>-<hash>/`, and runs `just check` there, one heavy run at a time (`flock`). Ctrl-C or a dropped connection stops the remote build. Removes `target/` afterwards always, and the folder unless `KEEP=1`. |
-| `just linux-signoff` | macOS: `just signoff` for Linux. Checks a detached worktree of a clean, pushed HEAD on that host, with the sandbox tests required, and posts `just check (Linux)` to GitHub. An unreachable host posts nothing. |
-| `just linux-clean` | macOS: removes this worktree's folders under `~/ensemblr-ci/` on that host. |
+| `just appimage-smoke`, `just ensemblr-appimage-smoke` | Linux x86-64, needs Docker and a built AppImage: starts a renamed copy in a clean `ubuntu:24.04` container under Xvfb, mounted (FUSE) and unpacked (`APPIMAGE_EXTRACT_AND_RUN=1`; for Ensemblr also `--appimage-extract-and-run`). The app must stay up 20 s and the CLI print its version. Ensemblr's app must start one daemon with a clean environment (no `ARGV0`, `OWD`, `APPIMAGE_EXTRACT_AND_RUN` or `NO_CLEANUP`), which keeps its PID, its files and its socket when the app is killed, checked with a connect-only `cli --socket`; Concierge's daemon must start by hand. |
+| `just linux-check` | macOS: copies this checkout to `ENSEMBLR_LINUX_HOST` (default `bigtasty`), into a folder of its own, `~/ensemblr-ci/run-XXXXXXXX/`, and runs `just check` there, one heavy run at a time (`flock`, taken around the copy and the build). Ctrl-C or a dropped connection stops the remote build. Removes `target/` afterwards always, and the folder unless `KEEP=1`. |
+| `just linux-signoff` | macOS: `just signoff` for Linux. Checks a detached worktree of a clean, pushed HEAD on that host, with the sandbox tests required, and posts `just check (Linux)` to GitHub only when the remote check ran to its own end. Ctrl-C, TERM, HUP and an unreachable host or a lost connection post nothing. |
+| `just linux-clean` | macOS: removes every `~/ensemblr-ci/run-*` folder on that host that no live run holds; fails when the SSH connection does. |
 | `just bundle` | macOS: builds `target/macos/Concierge.app` from release binaries and signs it, ad hoc unless `APPLE_SIGNING_IDENTITY` names a Developer ID certificate (ADR 0067). |
 | `just dmg` | macOS: packs that app into `target/macos/Concierge-<version>-<arch>.dmg`. |
 | `just notarize FILE` | macOS: notarizes the app or the DMG and staples the ticket. Needs Apple credentials; `packaging/macos/notarize.sh` says which. |
@@ -168,8 +168,8 @@ matter:
 
 `.ensemblr/settings.toml` wires these into Ensemblr: `just setup` runs in
 every new workspace, and the run scripts are `check` (the default), `test`,
-`signoff`, `app`, `mac-check`, `mac-signoff`, `release-check` and `release`.
-Each is
+`signoff`, `app`, `mac-check`, `mac-signoff`, `linux-check`, `linux-signoff`,
+`release-check` and `release`. Each is
 `nix develop -c just <recipe>`, so the same line works on Linux and macOS
 under any login shell; `release-check` and `release` run it under
 `infisical run` (ADR 0171). The file's `[infisical]` block links the "Apple
@@ -213,8 +213,8 @@ it (staging is enough) or `nix develop` won't see it.
 Working on a Mac? Verify Linux changes with `just linux-check`. It runs on
 BigTasty (`ssh bigtasty`, override with `ENSEMBLR_LINUX_HOST`), the always-on
 home server; Whopper is often asleep, so don't use it. Work there only in
-`~/ensemblr-ci/<worktree>/`, never in `~/Ensemblr`, and delete the folder when
-you are done (`just linux-clean`; the recipes do it unless `KEEP=1`). Never
+`~/ensemblr-ci/run-XXXXXXXX/`, never in `~/Ensemblr`, and delete the folder
+when you are done (`just linux-clean`; the recipes do it unless `KEEP=1`). Never
 restart a service or install anything system-wide on BigTasty, and keep to one
 heavy build at a time. Docker and Nix are there for your use.
 

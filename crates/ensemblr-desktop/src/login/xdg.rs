@@ -46,8 +46,8 @@ pub fn switched_off(text: &str) -> bool {
 ///
 /// # Errors
 ///
-/// When `program` or an argument isn't UTF-8 or holds a control character,
-/// which an entry's `Exec` can't carry.
+/// When `program` isn't UTF-8, or the program or an argument contains a
+/// control character that an entry's `Exec` can't carry.
 pub fn entry(name: &str, program: &Path, args: &[&str]) -> Result<String, String> {
     let program = program
         .to_str()

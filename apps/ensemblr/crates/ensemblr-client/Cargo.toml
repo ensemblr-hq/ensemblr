@@ -16,6 +16,7 @@ ensemblr-socket.workspace = true
 rustix.workspace = true
 serde.workspace = true
 sha2.workspace = true
+tempfile.workspace = true
 thiserror.workspace = true
 # `process` starts the daemon when no socket answers.
 tokio = { workspace = true, features = ["io-util", "macros", "net", "process", "rt", "sync", "time"] }
@@ -26,7 +27,6 @@ ensemblr-desktop.workspace = true
 objc2-foundation = { workspace = true, features = ["NSPathUtilities"] }
 
 [dev-dependencies]
-tempfile.workspace = true
 tokio = { workspace = true, features = ["test-util"] }
 
 [lints]

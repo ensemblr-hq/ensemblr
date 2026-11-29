@@ -10,10 +10,10 @@
 //! arguments. Inside one it starts through the AppImage file with the
 //! `daemon` argument, so it mounts or unpacks a copy of its own, and an
 //! image running unpacked (the variable, or the runtime's flag, which shows
-//! only in `APPDIR`'s folder name) unpacks it into a private folder of its
-//! own with `NO_CLEANUP`, away from the folder the app's and the CLI's exits
-//! delete. The daemon calls `setsid` itself, so it outlives the client. Two clients racing
-//! start two daemons; the one that loses the socket exits 0, and both
+//! only in `APPDIR`'s folder name) unpacks it into a fresh private folder
+//! for each start. The daemon calls `setsid` itself, so it outlives the
+//! client. Two clients racing start two daemons in separate folders. The
+//! one that loses the socket exits 0, and both
 //! clients connect to the winner.
 
 use std::io::{self, ErrorKind};
@@ -71,21 +71,9 @@ pub async fn connect_or_start(
         Err(ClientError::Unreachable { source, .. }) if is_absent(&source) => {}
         connected => return connected,
     }
-    let unpack_into = unpacking_base(places, daemon);
-    let _one_start_at_a_time = match &unpack_into {
-        Some(base) => {
-            let held = lock_unpack_folder(base.clone()).await?;
-            match Client::connect(&places.socket, name).await {
-                Err(ClientError::Unreachable { source, .. }) if is_absent(&source) => {}
-                connected => return connected,
-            }
-            Some(held)
-        }
-        None => None,
-    };
     tracing::debug!(program = %daemon.display(), "starting the daemon");
     let asked = SystemTime::now();
-    let mut started = start(places, daemon, unpack_into.as_deref()).await?;
+    let mut started = start(places, daemon).await?;
     let deadline = Instant::now() + START_PATIENCE;
     let refused = |status: Option<i32>| {
         let home = std::env::var_os("HOME").map(PathBuf::from);
@@ -180,11 +168,7 @@ impl Started {
 /// Starts this product's packaged launchd agent on macOS. A binary outside
 /// the bundle keeps the development direct-spawn path.
 #[cfg(target_os = "macos")]
-async fn start(
-    places: &Places,
-    daemon: &Path,
-    unpack_into: Option<&Path>,
-) -> Result<Started, ClientError> {
+async fn start(places: &Places, daemon: &Path) -> Result<Started, ClientError> {
     if launchd_compatible(places, daemon) {
         let app_id = Product::built().channel.spec().app_id;
         let daemon = daemon.to_owned();
@@ -202,17 +186,13 @@ async fn start(
         started.map_err(|reason| ClientError::Launchd { reason })?;
         return Ok(Started::Launchd);
     }
-    spawn(places, daemon, unpack_into).map(Started::Child)
+    spawn(places, daemon).map(Started::Child)
 }
 
 /// Starts a detached child on platforms without launchd.
 #[cfg(not(target_os = "macos"))]
-fn start(
-    places: &Places,
-    daemon: &Path,
-    unpack_into: Option<&Path>,
-) -> std::future::Ready<Result<Started, ClientError>> {
-    std::future::ready(spawn(places, daemon, unpack_into).map(Started::Child))
+fn start(places: &Places, daemon: &Path) -> std::future::Ready<Result<Started, ClientError>> {
+    std::future::ready(spawn(places, daemon).map(Started::Child))
 }
 
 /// Whether launchd can reproduce exactly this request. A custom daemon,
@@ -303,44 +283,16 @@ fn unpacking_base(places: &Places, daemon: &Path) -> Option<PathBuf> {
     .then(|| extract_base(places))
 }
 
-/// Creates `base` for the user alone, with its parents.
-fn create_private(base: &Path) -> io::Result<()> {
+/// Creates a fresh private extraction directory in `base` for one daemon
+/// runtime. A client can die while its runtime is still extracting, so
+/// concurrent runtimes must always write to separate directories.
+fn new_unpack_dir(base: &Path) -> io::Result<tempfile::TempDir> {
     use std::os::unix::fs::DirBuilderExt;
     std::fs::DirBuilder::new()
         .recursive(true)
         .mode(0o700)
-        .create(base)
-}
-
-/// Creates `base` and takes the exclusive lock on the file in it, waiting
-/// for another client that holds it. The runtime has no lock of its own and
-/// unpacks every run into the same folder over what is there, so two daemons
-/// starting at once would write over each other's files. The lock lasts as
-/// long as the returned file does, and the kernel drops it if its holder
-/// dies. A client that waited connects to the daemon the first one started
-/// before it starts another.
-///
-/// # Errors
-///
-/// [`ClientError::Spawn`] when the folder or the lock file can't be made or
-/// locked.
-async fn lock_unpack_folder(base: PathBuf) -> Result<std::fs::File, ClientError> {
-    let failed = |program: PathBuf| move |source: io::Error| ClientError::Spawn { program, source };
-    let in_base = base.clone();
-    tokio::task::spawn_blocking(move || {
-        create_private(&in_base)?;
-        let file = std::fs::OpenOptions::new()
-            .create(true)
-            .truncate(false)
-            .write(true)
-            .open(in_base.join(".start.lock"))?;
-        file.lock()?;
-        Ok(file)
-    })
-    .await
-    .map_err(|error| io::Error::other(error.to_string()))
-    .and_then(|locked| locked)
-    .map_err(failed(base))
+        .create(base)?;
+    tempfile::Builder::new().prefix("daemon-").tempdir_in(base)
 }
 
 /// The command that starts `daemon`. Inside an AppImage's mount the daemon
@@ -367,14 +319,12 @@ fn daemon_command(daemon: &Path) -> Command {
 /// error isn't the journal, whatever this process's is, so `JOURNAL_STREAM`
 /// is removed.
 ///
-/// With `unpack_into`, the private folder of an image running unpacked
-/// ([`unpacking_base`]), the daemon unpacks there and keeps its copy: the
-/// runtime unpacks every run of one image into the same folder and deletes
-/// it when that run exits, so otherwise the app's or the CLI's exit would
-/// delete the daemon's files. AppRun restores the caller's `TMPDIR` before
-/// it runs the daemon. The variables are set after the inherited ones are
-/// removed, so no inherited `ENSEMBLR_*` can undo them.
-fn spawn(places: &Places, daemon: &Path, unpack_into: Option<&Path>) -> Result<Child, ClientError> {
+/// For an image running unpacked ([`unpacking_base`]), the
+/// runtime uses an image's checksum to name its extraction. Each start
+/// gets its own parent directory so the app, CLI and other daemon starts
+/// cannot touch its files. The runtime deletes the extraction when the
+/// daemon exits, and AppRun restores the caller's `TMPDIR` before exec.
+fn spawn(places: &Places, daemon: &Path) -> Result<Child, ClientError> {
     let product = Product::built();
     let variables = product.channel.spec().environment;
     let mut command = daemon_command(daemon);
@@ -392,16 +342,30 @@ fn spawn(places: &Places, daemon: &Path, unpack_into: Option<&Path>) -> Result<C
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null());
-    if let Some(base) = unpack_into {
-        command.envs(ensemblr_core::appimage::daemon_extract_env(
-            base,
-            std::env::var_os("TMPDIR"),
-        ));
+    let unpack_dir = unpacking_base(places, daemon)
+        .map(|base| {
+            new_unpack_dir(&base).map_err(|source| ClientError::Spawn {
+                program: base,
+                source,
+            })
+        })
+        .transpose()?;
+    if let Some(dir) = &unpack_dir {
+        command
+            .env_remove(ensemblr_core::appimage::NO_CLEANUP)
+            .envs(ensemblr_core::appimage::private_extract_env(
+                dir.path(),
+                std::env::var_os("TMPDIR"),
+            ));
     }
-    command.spawn().map_err(|source| ClientError::Spawn {
+    let child = command.spawn().map_err(|source| ClientError::Spawn {
         program: daemon.to_owned(),
         source,
-    })
+    })?;
+    if let Some(dir) = unpack_dir {
+        let _ = dir.keep();
+    }
+    Ok(child)
 }
 
 #[cfg(test)]
@@ -413,7 +377,7 @@ mod tests {
 
     use ensemblr_protocol::start::StartRefusal;
 
-    use super::{extract_base, lock_unpack_folder, matches_launchd_defaults, stopped};
+    use super::{extract_base, matches_launchd_defaults, new_unpack_dir, stopped};
     use crate::ClientError;
 
     #[test]
@@ -469,18 +433,15 @@ mod tests {
         assert!(base.ends_with(env!("CARGO_PKG_VERSION")));
     }
 
-    #[tokio::test]
-    async fn a_second_start_waits_for_the_first_to_let_go_of_the_folder() {
+    #[test]
+    fn concurrent_starts_unpack_to_different_folders_of_the_same_version() {
         let dir = tempfile::tempdir().unwrap();
         let base = dir.path().join("appimage/0.0.0");
-        let first = lock_unpack_folder(base.clone()).await.unwrap();
-        let other = std::fs::File::open(base.join(".start.lock")).unwrap();
-        assert!(matches!(
-            other.try_lock(),
-            Err(std::fs::TryLockError::WouldBlock)
-        ));
-        drop(first);
-        assert!(other.try_lock().is_ok());
+        let first = new_unpack_dir(&base).unwrap();
+        let other = new_unpack_dir(&base).unwrap();
+        assert_ne!(first.path(), other.path());
+        assert_eq!(first.path().parent(), Some(base.as_path()));
+        assert_eq!(other.path().parent(), Some(base.as_path()));
     }
 
     #[test]

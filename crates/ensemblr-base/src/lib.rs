@@ -5,6 +5,7 @@
 
 mod access;
 mod account;
+pub mod appimage;
 mod connector;
 mod harness;
 pub mod harness_activity;

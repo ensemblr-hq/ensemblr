@@ -9,16 +9,23 @@
 #
 #   1. the CLI prints its version;
 #   2. the app is still running after 20 seconds;
-#   3. Ensemblr only: the app started its own daemon, `cli` reaches it, and
-#      once the app is killed the daemon still runs and still answers. Its
-#      files must not die with the app's mount or unpacked copy. Concierge's
-#      app leaves its daemon to systemd, which the container has no use for,
-#      so there the daemon is started by hand and must stay up for 5 seconds.
+#   3. Ensemblr only: the app started exactly one daemon, whose environment has
+#      no ARGV0, OWD, APPIMAGE_EXTRACT_AND_RUN or NO_CLEANUP, keeps APPIMAGE and
+#      APPDIR, and has the caller's TMPDIR. The daemon is reached with a
+#      connect-only `cli --socket` call, which can't start a replacement. Then
+#      the app is killed. The daemon must have the same PID, an executable
+#      that isn't "(deleted)", readable usr/bin files in a folder other than the
+#      app's, and answer the same connect-only call on the same socket.
+#      Concierge's app leaves its daemon to systemd, which the container has no
+#      use for, so there the daemon is started by hand and must stay up for 5
+#      seconds.
 #
 # The modes are `fuse`, the AppImage mounting itself, when the host has
-# /dev/fuse to give the container, and `extract`, APPIMAGE_EXTRACT_AND_RUN=1
-# without NO_CLEANUP, which is how Ensemblr is run where there is no FUSE.
-# Without /dev/fuse on the host only `extract` runs, and it says so.
+# /dev/fuse to give the container; `extract`, APPIMAGE_EXTRACT_AND_RUN=1 without
+# NO_CLEANUP for Ensemblr; and `flag`, the AppImage runtime's
+# --appimage-extract-and-run argument, which
+# sets no variable. Without /dev/fuse on the host `fuse` is skipped, and it says
+# so.
 #
 # It needs Docker and a built AppImage on x86-64 Linux; `just appimage-smoke`
 # and `just ensemblr-appimage-smoke` run it, and the release workflow can too.
@@ -61,6 +68,7 @@ host_packages=(
     dbus-x11
     fuse3
     procps
+    iproute2
     ca-certificates
 )
 
@@ -83,30 +91,133 @@ stop_all() {
     sleep 2
 }
 
-# run_mode MODE IMAGE: one pass of the checks above, with `fuse` or `extract`.
+# one_daemon: prints the process id of the one daemon running; fails when there
+# are none or several.
+one_daemon() {
+    local pids
+    pids=$(daemon_pids)
+    [ -n "$pids" ] || fail "no daemon is running"
+    [ "$(printf '%s\n' "$pids" | wc -l)" -eq 1 ] || fail "more than one daemon is running: $pids"
+    printf '%s\n' "$pids"
+}
+
+# daemon_socket PID: prints the path of the unix socket process PID listens on.
+daemon_socket() {
+    ss -xlnp | awk -v pid="pid=$1," '$5 ~ /\/daemon\.sock$/ && index($0, pid) { print $5; exit }'
+}
+
+# environment PID: prints process PID's environment, one NAME=value per line.
+environment() {
+    tr '\0' '\n' <"/proc/$1/environ"
+}
+
+# check_environment LABEL PID: fails when process PID has a runtime variable
+# AppRun should have removed, or lacks APPIMAGE, APPDIR or the caller's TMPDIR.
+check_environment() {
+    local label=$1 env
+    env=$(environment "$2")
+    if printf '%s\n' "$env" | grep -Eq '^(ARGV0|OWD|APPIMAGE_EXTRACT_AND_RUN|NO_CLEANUP)='; then
+        fail "the $label has a runtime variable in its environment"
+    fi
+    printf '%s\n' "$env" | grep -q '^APPIMAGE=' || fail "the $label lost APPIMAGE"
+    printf '%s\n' "$env" | grep -q '^APPDIR=' || fail "the $label lost APPDIR"
+    printf '%s\n' "$env" | grep -qx "TMPDIR=$TMPDIR" || fail "the $label doesn't have the caller's TMPDIR"
+}
+
+# check_files PID: fails when process PID runs from a deleted file, or when a
+# file beside its executable can't be read.
+check_files() {
+    local exe file
+    exe=$(readlink "/proc/$1/exe")
+    case "$exe" in
+    *" (deleted)") fail "the daemon runs from a deleted file: $exe" ;;
+    esac
+    for file in "$(dirname "$exe")"/*; do
+        [ -r "$file" ] || fail "the daemon's $file can't be read"
+    done
+}
+
+# probe IMAGE SOCKET FLAGS...: a connect-only CLI call against SOCKET, which
+# starts no daemon; fails when nothing answers.
+probe() {
+    local image=$1 socket=$2
+    shift 2
+    # shellcheck disable=SC2086
+    timeout 60 "$image" "$@" cli $cli_probe --socket "$socket" >/dev/null || fail "nothing answers on $socket"
+}
+
+# check_daemon_after_app_kill IMAGE SOCKET PID EXE APPDIR FLAGS...: the daemon
+# is the one it was, from files that are still there, and still answers.
+check_daemon_after_app_kill() {
+    local image=$1 socket=$2 pid=$3 exe=$4 app_dir=$5
+    shift 5
+    [ "$(one_daemon)" = "$pid" ] || fail "the daemon is not process $pid after the app was killed"
+    [ "$(readlink "/proc/$pid/exe")" = "$exe" ] || fail "the daemon's executable changed"
+    [ "$(dirname "$exe")" != "$app_dir" ] || fail "the daemon runs from the app's own copy of the image"
+    check_files "$pid"
+    [ "$(daemon_socket "$pid")" = "$socket" ] || fail "the daemon no longer listens on $socket"
+    probe "$image" "$socket" "$@"
+}
+
+# check_ensemblr_daemon IMAGE LAUNCHER FLAGS...: the Ensemblr half of a mode,
+# once the app has run for 20 s: the daemon's environment and files, then the
+# app is killed and the daemon has to outlive it.
+check_ensemblr_daemon() {
+    local image=$1 launcher=$2 pid socket exe app_pid app_dir
+    shift 2
+    pid=$(one_daemon)
+    socket=$(daemon_socket "$pid")
+    [ -n "$socket" ] || fail "the daemon listens on no socket"
+    exe=$(readlink "/proc/$pid/exe")
+    app_pid=$(pgrep -f "/usr/bin/$app_binary( |\$)" | head -n 1)
+    [ -n "$app_pid" ] || fail "no app process to kill"
+    app_dir=$(dirname "$(readlink "/proc/$app_pid/exe")")
+    check_environment "daemon" "$pid"
+    check_environment "app" "$app_pid"
+    check_files "$pid"
+    probe "$image" "$socket" "$@"
+    kill "$app_pid"
+    wait "$launcher" || true
+    sleep 3
+    check_daemon_after_app_kill "$image" "$socket" "$pid" "$exe" "$app_dir" "$@"
+}
+
+# run_mode MODE IMAGE: one pass of the checks above, with `fuse`, `extract` or
+# `flag`.
 run_mode() {
-    local mode=$1 image=$2
+    local mode=$1 image=$2 flags=()
     echo "smoke: --- $app, $mode mode"
-    export HOME=/tmp/smoke-$mode-home XDG_RUNTIME_DIR=/tmp/smoke-$mode-run
-    mkdir -p "$HOME" "$XDG_RUNTIME_DIR" "/tmp/smoke-copy-$mode"
+    export HOME=/tmp/smoke-$mode-home XDG_RUNTIME_DIR=/tmp/smoke-$mode-run TMPDIR=/tmp/smoke-$mode-tmp
+    mkdir -p "$HOME" "$XDG_RUNTIME_DIR" "$TMPDIR" "/tmp/smoke-copy-$mode"
     chmod 700 "$XDG_RUNTIME_DIR"
     unset APPIMAGE_EXTRACT_AND_RUN NO_CLEANUP
-    if [ "$mode" = extract ]; then
+    case "$mode" in
+    extract)
         export APPIMAGE_EXTRACT_AND_RUN=1
         [ "$app" = ensemblr ] || export NO_CLEANUP=1
-    fi
+        ;;
+    flag)
+        flags=(--appimage-extract-and-run)
+        [ "$app" = ensemblr ] || export NO_CLEANUP=1
+        ;;
+    esac
     local copy=/tmp/smoke-copy-$mode/smoke-copy/$name.AppImage
     mkdir -p "$(dirname "$copy")"
     cp "$image" "$copy"
 
     echo "smoke: the CLI's version"
-    "$copy" cli --version
+    "$copy" "${flags[@]}" cli --version
 
     if [ "$app" = concierge ]; then
-        "$copy" daemon &
+        "$copy" "${flags[@]}" daemon &
         local hand=$!
         sleep 5
         kill -0 "$hand" || fail "the daemon exited within 5 s"
+        local pid
+        pid=$(one_daemon)
+        check_environment "daemon" "$pid"
+        environment "$pid" | grep -Fx "APPIMAGE=$copy" >/dev/null ||
+            fail "the daemon's APPIMAGE does not point to $copy"
         kill "$hand" || true
         stop_all
     else
@@ -114,20 +225,12 @@ run_mode() {
     fi
 
     echo "smoke: the app for 20 s"
-    dbus-run-session -- "$copy" &
+    dbus-run-session -- "$copy" "${flags[@]}" &
     local launcher=$!
     sleep 20
     kill -0 "$launcher" || fail "the app exited within 20 s"
     if [ "$app" = ensemblr ]; then
-        [ -n "$(daemon_pids)" ] || fail "the app did not start its daemon"
-        # shellcheck disable=SC2086
-        "$copy" cli $cli_probe >/dev/null || fail "the CLI can't reach the app's daemon"
-        pkill -f "/usr/bin/$app_binary( |\$)" || fail "no app process to kill"
-        wait "$launcher" || true
-        sleep 3
-        [ -n "$(daemon_pids)" ] || fail "the daemon died with the app"
-        # shellcheck disable=SC2086
-        "$copy" cli $cli_probe >/dev/null || fail "the daemon stopped answering after the app was killed"
+        check_ensemblr_daemon "$copy" "$launcher" "${flags[@]}"
     fi
     stop_all
     echo "smoke: $app $mode passed"
@@ -161,10 +264,10 @@ main() {
     version=$("$root/packaging/version.sh")
     file=$name-$version-x86_64.AppImage
     [ -f "$root/target/appimage/$file" ] || fail "build $root/target/appimage/$file first"
-    local docker_options=() modes=(extract)
+    local docker_options=() modes=(extract flag)
     if [ -e /dev/fuse ]; then
         docker_options=(--device /dev/fuse --cap-add SYS_ADMIN --security-opt apparmor=unconfined)
-        modes=(fuse extract)
+        modes=(fuse "${modes[@]}")
     else
         echo "smoke: this host has no /dev/fuse, so the FUSE path isn't tested"
     fi

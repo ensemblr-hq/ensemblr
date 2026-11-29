@@ -39,12 +39,13 @@ command = "nix develop -c just mac-signoff"
 icon = "badge-check"
 
 # macOS only: runs `just check` on BigTasty over SSH (ENSEMBLR_LINUX_HOST), in
-# ~/ensemblr-ci/<worktree>/, removed afterwards unless KEEP=1.
+# its own ~/ensemblr-ci/run-XXXXXXXX/, removed afterwards unless KEEP=1.
 [scripts.run.linux-check]
 command = "nix develop -c just linux-check"
 icon = "upload"
 
-# macOS only: `just linux-check` on the pushed HEAD, posted as Linux's signoff.
+# macOS only: `just linux-check` on the pushed HEAD, posted as Linux's signoff
+# only when the remote check ran to its own end.
 [scripts.run.linux-signoff]
 command = "nix develop -c just linux-signoff"
 icon = "badge-check"

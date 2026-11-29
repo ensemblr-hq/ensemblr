@@ -1298,6 +1298,7 @@ dependencies = [
  "concierge-client",
  "concierge-core",
  "dirs 6.0.0",
+ "ensemblr-base",
  "ensemblr-desktop",
  "ensemblr-dictation",
  "ensemblr-lang",

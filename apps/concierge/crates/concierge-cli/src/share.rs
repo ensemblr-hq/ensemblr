@@ -18,6 +18,7 @@
 //! started the app with it, or exits non-zero with the reason on stderr.
 
 use std::env;
+use std::ffi::OsString;
 use std::fs;
 use std::io::{self, IsTerminal as _, Read as _};
 use std::path::{Path, PathBuf};
@@ -26,6 +27,7 @@ use std::time::Duration;
 
 use concierge_client::Client;
 use concierge_core::{MAX_SHARED_FILES, MAX_SHARED_TEXT, Share, TaskId};
+use ensemblr_base::appimage::{NO_CLEANUP, is_extracted, private_extract_env};
 use serde_json::{Map, Value, json};
 use tokio::io::{AsyncBufReadExt as _, AsyncReadExt as _, AsyncWriteExt as _, BufReader};
 use tokio::process::Command;
@@ -310,13 +312,15 @@ async fn hand_over(payload: &Value) -> Result<Handed, CliError> {
         })
 }
 
-/// [`hand_over`] without its time limit.
+/// Starts the app and gives it `payload` without a time limit. The
+/// app can outlive this terminal. Closing stdin ends the Share input,
+/// and an absent reply is reported with the app's error or exit status.
 async fn start_and_ask(payload: &Value) -> Result<Handed, CliError> {
     let failed = CliError::App;
-    let mut child = app_command()
+    let (mut command, unpack_dir) =
+        app_command().map_err(|error| failed(format!("couldn't prepare {APP}: {error}")))?;
+    let mut child = command
         .args(["--share", "--json"])
-        // It may become the app and run for the rest of the session: it
-        // keeps no directory busy and doesn't go when this terminal closes.
         .current_dir("/")
         .process_group(0)
         .stdin(Stdio::piped())
@@ -324,17 +328,18 @@ async fn start_and_ask(payload: &Value) -> Result<Handed, CliError> {
         .stderr(Stdio::piped())
         .spawn()
         .map_err(|error| failed(format!("couldn't start {APP}: {error}")))?;
+    if let Some(dir) = unpack_dir {
+        let _ = dir.keep();
+    }
     let body = serde_json::to_vec(payload).map_err(|error| failed(error.to_string()))?;
     if let Some(mut stdin) = child.stdin.take() {
         stdin
             .write_all(&body)
             .await
             .map_err(|error| failed(format!("couldn't give {APP} the Share: {error}")))?;
-        // Dropped here, so the app sees the end of the Share.
     }
     let mut line = String::new();
     if let Some(stdout) = child.stdout.take() {
-        // A read that fails leaves the line empty, which says why below.
         let _read = BufReader::new(stdout).read_line(&mut line).await;
     }
     match line.trim() {
@@ -342,7 +347,6 @@ async fn start_and_ask(payload: &Value) -> Result<Handed, CliError> {
             let _exited = child.wait().await;
             Ok(Handed::Shared)
         }
-        // The app it started goes on running after this command exits.
         "opened" => Ok(Handed::Opened),
         _ => {
             let mut reason = String::new();
@@ -360,27 +364,63 @@ async fn start_and_ask(payload: &Value) -> Result<Handed, CliError> {
     }
 }
 
-/// How to start the app: the program [`APP_VARIABLE`] names, the AppImage
-/// this runs from, the app beside this binary, or the one on `PATH`.
-fn app_command() -> Command {
+/// Returns the command to start the app and any private extraction
+/// directory it uses. The app can start through [`APP_VARIABLE`], this
+/// binary's AppImage, an adjacent binary or the app on `PATH`. In an
+/// AppImage, the new runtime owns a separate mount or extraction so the
+/// CLI can exit as soon as the app acknowledges the Share.
+///
+/// # Errors
+///
+/// Creating the private extraction directory failed.
+fn app_command() -> io::Result<(Command, Option<tempfile::TempDir>)> {
     let set = |name: &str| env::var_os(name).filter(|value| !value.is_empty());
     if let Some(program) = set(APP_VARIABLE) {
-        return Command::new(program);
+        return Ok((Command::new(program), None));
     }
-    // Inside an AppImage the app would lose its files when this command
-    // exits and the image unmounts. The AppImage starts it in a mount of
-    // its own. Every program an AppImage starts inherits `APPIMAGE`, so it
-    // counts only when this binary is inside the image's own mount.
     let exe = env::current_exe().ok();
     if let (Some(appimage), Some(appdir)) = (set("APPIMAGE"), set("APPDIR"))
         && exe.as_ref().is_some_and(|exe| exe.starts_with(&appdir))
     {
-        return Command::new(appimage);
+        return appimage_command(
+            Path::new(&appimage),
+            Path::new(&appdir),
+            env::var_os("TMPDIR"),
+        );
     }
     let beside = exe
         .and_then(|exe| exe.parent().map(|directory| directory.join(APP)))
         .filter(|program| program.is_file());
-    Command::new(beside.as_deref().unwrap_or_else(|| Path::new(APP)))
+    Ok((
+        Command::new(beside.as_deref().unwrap_or_else(|| Path::new(APP))),
+        None,
+    ))
+}
+
+/// Runs `image` using the same launch mode as `appdir`. Returns its
+/// command and, for extraction, a fresh parent directory which the
+/// caller keeps alive after spawning. AppRun restores the caller's
+/// `tmpdir` before launching the app.
+///
+/// # Errors
+///
+/// Creating the private extraction directory failed.
+fn appimage_command(
+    image: &Path,
+    appdir: &Path,
+    tmpdir: Option<OsString>,
+) -> io::Result<(Command, Option<tempfile::TempDir>)> {
+    let mut command = Command::new(image);
+    if !is_extracted(None, Some(appdir.as_os_str())) {
+        return Ok((command, None));
+    }
+    let dir = tempfile::Builder::new()
+        .prefix("concierge-share-")
+        .tempdir()?;
+    command
+        .env_remove(NO_CLEANUP)
+        .envs(private_extract_env(dir.path(), tmpdir));
+    Ok((command, Some(dir)))
 }
 
 /// What to tell the user once the app has the Share.
@@ -403,11 +443,27 @@ fn said(handed: Handed, target: Target) -> &'static str {
 #[cfg(test)]
 mod tests {
     use std::io::Cursor;
+    use std::path::Path;
 
     use concierge_core::Share;
     use serde_json::json;
 
-    use super::{Target, browser_share, payload, read_message, write_message};
+    use super::{Target, appimage_command, browser_share, payload, read_message, write_message};
+
+    #[test]
+    fn sharing_from_an_unpacking_appimage_starts_the_app_from_its_own_extraction() {
+        let image = Path::new("/home/me/Concierge.AppImage");
+        let cli_dir = Path::new("/tmp/appimage_extracted_0123");
+        let (command, app_dir) = appimage_command(image, cli_dir, Some("/tmp".into())).unwrap();
+        let app_dir = app_dir.unwrap();
+        let envs: Vec<_> = command.as_std().get_envs().collect();
+
+        assert_eq!(command.as_std().get_program(), image.as_os_str());
+        assert_ne!(app_dir.path(), cli_dir);
+        assert!(envs.contains(&("TMPDIR".as_ref(), Some(app_dir.path().as_os_str()))));
+        assert!(envs.contains(&("APPIMAGE_EXTRACT_AND_RUN".as_ref(), Some("1".as_ref()))));
+        assert!(envs.contains(&("NO_CLEANUP".as_ref(), None)));
+    }
 
     #[test]
     fn a_native_message_comes_back_as_it_was_written() {

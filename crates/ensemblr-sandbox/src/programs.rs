@@ -135,7 +135,9 @@ impl HostedPrograms {
     /// Listens on a free port on 127.0.0.1. Each program runs, when its pipe
     /// connects with its token, in `working_directory`, with the daemon's
     /// own environment, `environment` set over it (the login shell's PATH),
-    /// and the program's own `env` over that.
+    /// none of the AppImage runtime's variables
+    /// ([`ensemblr_base::appimage::LEAKED`]), and the program's own `env`
+    /// over that.
     ///
     /// # Errors
     ///
@@ -370,20 +372,30 @@ fn matching(token: &[u8], programs: &[Hosted]) -> Option<usize> {
     found
 }
 
+/// Starts `program` in `working_directory`, its stdio piped, in a process
+/// group of its own, so killing that kills what it started too. It gets
+/// `environment` over this process's, none of the AppImage runtime's
+/// variables, and its own `env` on top of that.
+///
+/// # Errors
+///
+/// When the program can't be started.
 fn spawn(
     program: &HostedProgram,
     environment: &[(OsString, OsString)],
     working_directory: &Path,
 ) -> io::Result<Child> {
-    Command::new(&program.command)
+    let mut command = Command::new(&program.command);
+    command
         .args(&program.args)
-        .envs(environment.iter().map(|(name, value)| (name, value)))
+        .envs(environment.iter().map(|(name, value)| (name, value)));
+    ensemblr_base::appimage::scrub(command.as_std_mut());
+    command
         .envs(program.env.iter().map(|(name, value)| (name, value)))
         .current_dir(working_directory)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
-        // A group of its own, so killing it kills what it started too.
         .process_group(0)
         .kill_on_drop(true)
         .spawn()
