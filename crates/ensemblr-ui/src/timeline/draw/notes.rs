@@ -135,7 +135,7 @@ pub(super) fn notice(column: &Column, id: &Id, notice: &Notice, cx: &App) -> Any
                     .flex_wrap()
                     .items_center()
                     .justify_center()
-                    .gap_x_3()
+                    .gap_x_4()
                     .children(link)
                     .children(
                         notice
