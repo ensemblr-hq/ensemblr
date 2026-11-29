@@ -8,6 +8,7 @@ use std::path::Path;
 use concierge_client::{StorageItem, StorageItemKind};
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::parts::file_name;
+use ensemblr_ui::probe::Probe as _;
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::assets::IconName as Lucide;
 use gpui::prelude::FluentBuilder as _;
@@ -144,7 +145,8 @@ fn trash_action(item: &StorageItem, row: &ItemRow<'_>, id: SharedString) -> Opti
     };
     let model = row.model.clone();
     let asked = item.clone();
-    let button = Button::new(id)
+    let button = Button::new(id.clone())
+        .probe(id)
         .dense()
         .ghost()
         .icon(Lucide::Trash)

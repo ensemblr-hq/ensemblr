@@ -108,7 +108,8 @@ impl ModelPicker {
     }
 
     /// The open footer control's list, over the picker's bottom right, no
-    /// taller than the picker above the footer: it scrolls past that.
+    /// shorter than the picker above the footer, and taller when a language's
+    /// text needs it, growing upward so the last option and its padding show.
     pub(super) fn footer_list(&self, cx: &mut Context<'_, Self>) -> Option<AnyElement> {
         let menu = self.footer_open?;
         let control = self.data.footer.get(menu)?;
@@ -162,35 +163,38 @@ impl ModelPicker {
         });
         Some(
             v_flex()
-                .id("model-picker-footer-list")
                 .absolute()
                 .right(px(space::INLINE))
-                // The picker's whole body, from its top edge to the footer:
-                // the list covers the search and Thinking headings whole
-                // instead of slicing them, and never leaves the picker.
                 .top(px(space::TIGHT))
                 .bottom(px(FOOTER + space::TIGHT))
                 .w(px(FOOTER_LIST))
-                .overflow_y_scroll()
-                .p_1()
-                .gap_1()
-                .rounded(theme.radius_lg)
-                .border_1()
-                .border_color(theme.border)
-                .bg(theme.popover)
-                .shadow_md()
-                .occlude()
+                .justify_end()
                 .child(
-                    div()
-                        .px_2()
-                        .pt_1()
-                        .pb_1()
-                        .text_small()
-                        .font_weight(FontWeight::MEDIUM)
-                        .text_color(muted)
-                        .child(control.heading.clone()),
+                    v_flex()
+                        .id("model-picker-footer-list")
+                        .flex_none()
+                        .min_h_full()
+                        .w_full()
+                        .p_1()
+                        .gap_1()
+                        .rounded(theme.radius_lg)
+                        .border_1()
+                        .border_color(theme.border)
+                        .bg(theme.popover)
+                        .shadow_md()
+                        .occlude()
+                        .child(
+                            div()
+                                .px_2()
+                                .pt_1()
+                                .pb_1()
+                                .text_small()
+                                .font_weight(FontWeight::MEDIUM)
+                                .text_color(muted)
+                                .child(control.heading.clone()),
+                        )
+                        .children(options),
                 )
-                .children(options)
                 .into_any_element(),
         )
     }

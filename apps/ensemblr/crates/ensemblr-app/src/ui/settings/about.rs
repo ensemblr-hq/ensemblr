@@ -1,7 +1,9 @@
 //! About uses Concierge's Settings layout with Ensemblr's identity and facts.
 
 use ensemblr_ui::parts::Dense as _;
-use ensemblr_ui::settings_parts::{code, fact, group, note, section, sections};
+use ensemblr_ui::settings_parts::{
+    code, fact, fact_in, fact_label_width, group, note, section, sections,
+};
 use ensemblr_ui::tooltip::{Tip, Tipped as _};
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::{
@@ -151,7 +153,23 @@ impl AboutPane {
         cx.notify();
     }
 
-    fn facts(&self, cx: &App) -> impl IntoElement {
+    /// The details table: every label in one column as wide as the widest label
+    /// in the language on screen, so the values line up.
+    ///
+    /// `window` measures the labels, `cx` is the app. Returns the table's group.
+    fn facts(&self, window: &Window, cx: &App) -> impl IntoElement {
+        let labels: Vec<SharedString> = [
+            words_a::BUILD,
+            words_a::INSTALLED,
+            words_a::CREATOR,
+            words_a::APP_ID,
+            words_a::BACKGROUND_SERVICE,
+            words_a::LICENSE,
+        ]
+        .into_iter()
+        .map(SharedString::from)
+        .collect();
+        let width = fact_label_width(&labels, window);
         let links = LINKS.iter().enumerate().map(|(index, &(shown, link))| {
             Button::new(("about-link", index))
                 .link()
@@ -160,9 +178,10 @@ impl AboutPane {
                 .on_click(move |_, _, cx| cx.open_url(link))
         });
         let mut rows = vec![
-            fact(words_a::BUILD, SharedString::from(build()), cx),
-            fact(words_a::INSTALLED, words::installed(install()), cx),
-            fact(
+            fact_in(width, words_a::BUILD, SharedString::from(build()), cx),
+            fact_in(width, words_a::INSTALLED, words::installed(install()), cx),
+            fact_in(
+                width,
                 words_a::CREATOR,
                 v_flex()
                     .gap_1()
@@ -172,22 +191,28 @@ impl AboutPane {
                     .child(h_flex().flex_wrap().gap_x_3().gap_y_1().children(links)),
                 cx,
             ),
-            fact(words_a::APP_ID, code(crate::app::window::APP_ID, cx), cx),
+            fact_in(
+                width,
+                words_a::APP_ID,
+                code(crate::app::window::APP_ID, cx),
+                cx,
+            ),
         ];
         rows.extend(self.daemon.as_ref().map(|version| {
-            fact(
+            fact_in(
+                width,
                 words_a::BACKGROUND_SERVICE,
                 SharedString::from(version.clone()),
                 cx,
             )
         }));
-        rows.push(fact(words_a::LICENSE, "Apache-2.0", cx));
+        rows.push(fact_in(width, words_a::LICENSE, "Apache-2.0", cx));
         group(rows, cx)
     }
 }
 
 impl Render for AboutPane {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         let mut credits: Vec<AnyElement> = BUILT_ON
             .iter()
             .map(|(name, license)| fact(*name, *license, cx))
@@ -207,7 +232,7 @@ impl Render for AboutPane {
                             .child(note(words_a::version(env!("CARGO_PKG_VERSION")), cx)),
                     ),
             )
-            .child(self.facts(cx))
+            .child(self.facts(window, cx))
             .child(section(
                 words_a::OPEN_SOURCE.get(),
                 None,

@@ -4,6 +4,7 @@
 use concierge_core::AccountId;
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::parts::SmallText as _;
+use ensemblr_ui::probe::Probe as _;
 use gpui::{
     AnyElement, Context, IntoElement, ParentElement as _, SharedString, Styled as _, div, px,
 };
@@ -120,6 +121,7 @@ impl AccountPane {
         let sign_out = (!machine.this).then(|| {
             let (model, id, name) = (self.model.clone(), machine.id, machine.name.clone());
             Button::new(SharedString::from(format!("sign-out-machine-{id}")))
+                .probe(format!("sign-out-machine-{id}"))
                 .dense()
                 .outline()
                 .label(if signing_out {

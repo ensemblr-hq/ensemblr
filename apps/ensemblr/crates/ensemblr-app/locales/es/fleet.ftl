@@ -57,7 +57,7 @@ fleet-port = Puerto
 fleet-port-problem = El puerto debe ser un número del 1 al 65535.
 
 # The port field while it is empty: the Channel picks one.
-fleet-port-placeholder = Predeterminado
+fleet-port-placeholder = Por defecto
 
 # Heading of the hostnames list.
 fleet-hostnames-title = Nombres de host

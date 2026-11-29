@@ -141,7 +141,7 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
     };
     opened.redraw();
     match scene {
-        Scene::Section => opened.click(170., 58.),
+        Scene::Section => opened.click_probed("settings-section-menu"),
         Scene::Model => opened.click_probed("default-model"),
         Scene::Harness => opened.click_probed("default-harness"),
         Scene::Thinking => opened.click_probed("default-thinking"),

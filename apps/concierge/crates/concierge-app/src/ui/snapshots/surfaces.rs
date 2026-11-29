@@ -288,6 +288,31 @@ fn missed(frame: &RgbaImage) -> PathBuf {
     path
 }
 
+/// The name of the topmost element on screen whose probe starts with
+/// `prefix`, for controls probed by an id the scene doesn't know.
+///
+/// # Panics
+///
+/// When nothing on screen is probed so, naming the scene.
+pub(super) fn topmost_probed(prefix: &str) -> gpui::SharedString {
+    ensemblr_ui::probe::names()
+        .into_iter()
+        .filter(|name| name.starts_with(prefix))
+        .filter_map(|name| {
+            ensemblr_ui::probe::bounds(&name).map(|bounds| (f32::from(bounds.origin.y), name))
+        })
+        .min_by(|(a, _), (b, _)| a.total_cmp(b))
+        .map_or_else(
+            || {
+                panic!(
+                    "{}: nothing on screen is probed as {prefix:?}…",
+                    super::scene()
+                )
+            },
+            |(_, name)| name,
+        )
+}
+
 /// The middle of the element probed as `name`, in the window's pixels.
 ///
 /// # Panics
