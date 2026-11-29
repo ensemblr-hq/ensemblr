@@ -129,14 +129,29 @@ pub(crate) struct QueueRow {
     /// What it is called.
     pub(crate) label: String,
     /// The command line it runs, without the whitespace around it; what the
-    /// row's tip shows.
+    /// row's card shows whole.
     pub(crate) command: String,
-    /// Its Workspace's name, or nothing when the store doesn't know it.
+    /// Its Workspace's name, or nothing when the store doesn't know it;
+    /// with the Machine's after it where the app has several.
     pub(crate) place: String,
     /// Where it stands.
     pub(crate) waiting: Waiting,
     /// Its log, relative to the worktree.
     pub(crate) log: String,
+    /// Who queued it.
+    pub(crate) queued_by: QueuedBy,
+    /// When it was queued, in milliseconds since the Unix epoch.
+    pub(crate) queued_at: i64,
+}
+
+/// Who put a job in the queue.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum QueuedBy {
+    /// The user, from the app.
+    You,
+    /// A Session, by its name; `None` while it has none, or the store
+    /// doesn't know it.
+    Session(Option<String>),
 }
 
 /// The panel's rows: the running jobs first, by when they started, then
@@ -162,6 +177,16 @@ pub(crate) fn rows(jobs: &[JobView], store: &Store) -> Vec<QueueRow> {
                     .unwrap_or_default(),
                 waiting,
                 log: job.log.clone(),
+                queued_by: job.session.map_or(QueuedBy::You, |session| {
+                    QueuedBy::Session(
+                        store
+                            .sessions
+                            .get(&session)
+                            .and_then(|summary| summary.name.clone())
+                            .filter(|name| !name.trim().is_empty()),
+                    )
+                }),
+                queued_at: job.queued_at,
             })
         })
         .collect();
@@ -182,7 +207,7 @@ mod tests {
     use ensemblr_core::queue::JobId;
     use ensemblr_core::{HarnessId, SessionId};
 
-    use super::{CARD_LINES, ComposerModes, Review, Waiting, body, clamped, rows};
+    use super::{CARD_LINES, ComposerModes, QueuedBy, Review, Waiting, body, clamped, rows};
     use crate::model::chat::TabKey;
     use crate::model::chat::draft::Draft;
     use crate::model::workspaces::Store;
@@ -244,6 +269,43 @@ mod tests {
         }];
 
         assert_eq!(rows(&jobs, &Store::default())[0].command, "");
+    }
+
+    #[test]
+    fn a_row_says_who_queued_the_job_by_the_sessions_name() {
+        let session = SessionId::from_uuid(uuid::Uuid::from_u128(9));
+        let mut store = Store::default();
+        store.sessions.insert(
+            session,
+            SessionSummary {
+                name: Some("Fix the login redirect".to_owned()),
+                ..SessionSummary::new(
+                    session,
+                    workspace_id(1),
+                    HarnessId::ClaudeCode,
+                    None,
+                    SessionState::Idle,
+                )
+            },
+        );
+        let by = |session| {
+            let jobs = [JobView {
+                session,
+                queued_at: 77,
+                ..job(1, JobState::Queued { position: 1 })
+            }];
+            let row = rows(&jobs, &store).remove(0);
+            assert_eq!(row.queued_at, 77);
+            row.queued_by
+        };
+
+        assert_eq!(by(None), QueuedBy::You);
+        assert_eq!(
+            by(Some(session)),
+            QueuedBy::Session(Some("Fix the login redirect".to_owned()))
+        );
+        let unknown = SessionId::from_uuid(uuid::Uuid::from_u128(10));
+        assert_eq!(by(Some(unknown)), QueuedBy::Session(None));
     }
 
     #[test]

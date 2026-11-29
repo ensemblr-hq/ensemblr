@@ -30,7 +30,7 @@ use gpui_component::clipboard::Clipboard;
 use gpui_component::{ActiveTheme as _, h_flex, v_flex};
 
 use crate::parts::{DENSE_CONTROL, sunken};
-use crate::tooltip::{Tip, Tipped as _};
+use crate::tooltip::{Tip, Tipped as _, no_break_after_hyphens};
 use crate::type_ramp::TypeRamp as _;
 use crate::words::msg;
 use ensemblr_lang::Msg;
@@ -43,6 +43,40 @@ pub fn command_chip(
     cx: &App,
 ) -> gpui::AnyElement {
     chip(id.into(), command.into(), Chip::Command, cx)
+}
+
+/// A command to run in a terminal that may be long: a command box showing at
+/// most `lines` lines, ending in an ellipsis past them, its text never broken
+/// after a hyphen ([`no_break_after_hyphens`]). Its Copy icon copies the whole
+/// command, not the part shown.
+///
+/// # Arguments
+/// * `id` - the box's element id; its Copy icon's is derived from it.
+/// * `command` - the command as the user would paste it.
+/// * `lines` - how many lines the box shows before it cuts.
+/// * `cx` - the app, for the theme.
+///
+/// Returns the box, on a line of its own.
+pub fn command_chip_clamped(
+    id: impl Into<ElementId>,
+    command: impl Into<SharedString>,
+    lines: usize,
+    cx: &App,
+) -> gpui::AnyElement {
+    let command: SharedString = command.into();
+    let shown = SharedString::from(no_break_after_hyphens(&command));
+    let text = mono(&shown, cx)
+        .py_1()
+        .text_small()
+        .line_clamp(lines)
+        .text_ellipsis();
+    boxed(
+        id.into(),
+        command,
+        text,
+        msg("ui-commands-copy-command"),
+        cx,
+    )
 }
 
 /// A short value to type elsewhere, such as `gh`'s `ABCD-1234`: a code

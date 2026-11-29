@@ -76,3 +76,49 @@ agent-modes-toggle-tip-off = { $name }：オフ。{ $does }
 
 # The review bar while a plan waits and has no title.
 agent-modes-plan-ready-untitled = プランのレビュー待ち
+
+# The job card the compute queue's rows open on hover.
+# The job card's label for who queued the job.
+agent-modes-card-queued-by = 追加元
+# Who queued a job the user put in the queue themselves.
+agent-modes-card-you = あなた
+# The job card's label for when the job was queued.
+agent-modes-card-queued = 追加時刻
+# The job card's label for how long a running job has run.
+agent-modes-card-running = 実行時間
+# The job card's label for a queued job's place in line.
+agent-modes-card-in-line = 待ち順
+# The job card's label for the job's Workspace.
+agent-modes-card-workspace = ワークスペース
+# The job card's label for where the job runs: a Child worktree and a folder in it.
+agent-modes-card-runs-in = 実行場所
+# The job card's label for the job's log file.
+agent-modes-card-log = ログ
+# The job card's label for the typical duration of earlier runs of the command.
+agent-modes-card-typical = 通常の所要時間
+# The job card's label for the latest earlier run of the command.
+agent-modes-card-last-run = 前回の実行
+# The job card's label for what the job's processes use.
+agent-modes-card-usage = 使用状況
+# A queued job's place in line, `position`, from 1.
+agent-modes-card-place = #{ $position }
+# When a job that runs was queued, `time`, and how long it waited for a slot, `waited`.
+agent-modes-card-queued-waited = { $time } · { $waited } 待機
+# The folder `folder` a job runs in, inside the Child worktree `worktree`.
+agent-modes-card-runs-in-both = { $worktree } の { $folder }
+# The typical duration of earlier runs, `typical`, and how much longer than it this run has taken, `over`.
+agent-modes-card-typical-over = { $typical } · { $over } 超過
+# The latest earlier run exited with 0 after `duration`, `ago` ago.
+agent-modes-card-last-passed = 成功（{ $duration }）· { $ago }
+# The latest earlier run exited with the code `code` after `duration`, `ago` ago.
+agent-modes-card-last-failed = 失敗（{ $duration }、終了コード { $code }）· { $ago }
+# The latest earlier run was ended by a signal after `duration`, `ago` ago.
+agent-modes-card-last-signal = シグナルで停止（{ $duration }）· { $ago }
+# The latest earlier run was cancelled after `duration`, `ago` ago.
+agent-modes-card-last-cancelled = キャンセル（{ $duration }）· { $ago }
+# What a job's processes use: CPU, `cpu`, resident memory, `memory`, and how many processes there are.
+agent-modes-card-usage-cpu = CPU { $cpu } · { $memory } · { $processes } プロセス
+# What a job's processes use before a CPU reading exists: resident memory, `memory`, and how many processes there are.
+agent-modes-card-usage-idle = { $memory } · { $processes } プロセス
+# A CPU share in whole percent of one core.
+agent-modes-card-percent = { $percent }%

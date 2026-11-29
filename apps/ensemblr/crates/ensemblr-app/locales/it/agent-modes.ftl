@@ -79,3 +79,57 @@ agent-modes-toggle-tip-off = { $name }: disattivata. { $does }
 
 # The review bar while a plan waits and has no title.
 agent-modes-plan-ready-untitled = Piano da rivedere
+
+# The job card the compute queue's rows open on hover.
+# The job card's label for who queued the job.
+agent-modes-card-queued-by = Messo in coda da
+# Who queued a job the user put in the queue themselves.
+agent-modes-card-you = Tu
+# The job card's label for when the job was queued.
+agent-modes-card-queued = In coda dalle
+# The job card's label for how long a running job has run.
+agent-modes-card-running = In esecuzione da
+# The job card's label for a queued job's place in line.
+agent-modes-card-in-line = Posizione in coda
+# The job card's label for the job's Workspace.
+agent-modes-card-workspace = Spazio di lavoro
+# The job card's label for where the job runs: a Child worktree and a folder in it.
+agent-modes-card-runs-in = Eseguito in
+# The job card's label for the job's log file.
+# Same as English.
+agent-modes-card-log = Log
+# The job card's label for the typical duration of earlier runs of the command.
+agent-modes-card-typical = Durata tipica
+# The job card's label for the latest earlier run of the command.
+agent-modes-card-last-run = Ultima esecuzione
+# The job card's label for what the job's processes use.
+agent-modes-card-usage = Utilizzo
+# A queued job's place in line, `position`, from 1.
+agent-modes-card-place = n. { $position }
+# When a job that runs was queued, `time`, and how long it waited for a slot, `waited`.
+agent-modes-card-queued-waited = { $time } · attesa di { $waited }
+# The folder `folder` a job runs in, inside the Child worktree `worktree`.
+# Same as English.
+agent-modes-card-runs-in-both = { $folder } in { $worktree }
+# The typical duration of earlier runs, `typical`, and how much longer than it this run has taken, `over`.
+agent-modes-card-typical-over = { $typical } · { $over } oltre
+# The latest earlier run exited with 0 after `duration`, `ago` ago.
+agent-modes-card-last-passed = Riuscita in { $duration } · { $ago }
+# The latest earlier run exited with the code `code` after `duration`, `ago` ago.
+agent-modes-card-last-failed = Fallita dopo { $duration } (codice { $code }) · { $ago }
+# The latest earlier run was ended by a signal after `duration`, `ago` ago.
+agent-modes-card-last-signal = Interrotta da un segnale dopo { $duration } · { $ago }
+# The latest earlier run was cancelled after `duration`, `ago` ago.
+agent-modes-card-last-cancelled = Annullata dopo { $duration } · { $ago }
+# What a job's processes use: CPU, `cpu`, resident memory, `memory`, and how many processes there are.
+agent-modes-card-usage-cpu = { $cpu } di CPU · { $memory } · { $processes ->
+        [one] 1 processo
+       *[other] { $processes } processi
+    }
+# What a job's processes use before a CPU reading exists: resident memory, `memory`, and how many processes there are.
+agent-modes-card-usage-idle = { $memory } · { $processes ->
+        [one] 1 processo
+       *[other] { $processes } processi
+    }
+# A CPU share in whole percent of one core.
+agent-modes-card-percent = { $percent }%

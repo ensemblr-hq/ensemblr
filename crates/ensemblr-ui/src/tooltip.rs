@@ -23,8 +23,8 @@ use std::cell::Cell;
 
 use gpui::{
     Action, AnchoredPositionMode, AnyElement, AnyView, App, AppContext as _, AsKeystroke as _,
-    Bounds, Context, Decorations, Div, Edges, InteractiveElement, IntoElement, ParentElement as _, Pixels,
-    Point, Render, SharedString, Size, Styled as _, Window, anchored, div, point, px, size,
+    Bounds, Context, Decorations, Div, Edges, InteractiveElement, IntoElement, ParentElement as _,
+    Pixels, Point, Render, SharedString, Size, Styled as _, Window, anchored, div, point, px, size,
 };
 use gpui_component::{ActiveTheme as _, kbd::Kbd};
 
@@ -56,9 +56,11 @@ const BORDER: f32 = 1.;
 const SHORTCUT_GAP: f32 = 12.;
 /// How far below the title band a tip of one of its controls hangs, in px.
 const BELOW_BAND: f32 = crate::space::TIGHT;
-/// How far right of a row's edge a tip placed beside it starts, in px: clear
-/// of the border of the panel the row is in.
-const BESIDE_GAP: f32 = MARGIN;
+/// How far right of a row's edge a surface placed beside it starts, in px:
+/// clear of the border of the panel the row is in. A hover card that stays
+/// open while the pointer crosses to it fills this gap with an invisible
+/// bridge of its own.
+pub const BESIDE_GAP: f32 = MARGIN;
 /// U+2060 WORD JOINER. UAX #14 forbids a line break on either side of it,
 /// and it is zero-width and drawn as nothing. GPUI's line wrapper may break
 /// after a hyphen-minus; code puts this after each one so a token such as
