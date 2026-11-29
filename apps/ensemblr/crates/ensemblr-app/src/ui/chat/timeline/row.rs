@@ -205,6 +205,20 @@ pub(super) fn root(timeline: &SessionTimeline, cx: &App) -> Option<PathBuf> {
     model.read(cx).detail().map(|detail| detail.path.clone())
 }
 
+/// The folder of `timeline`'s Child worktree, if its summary and path are in `cx`.
+pub(super) fn child_root(timeline: &SessionTimeline, cx: &App) -> Option<PathBuf> {
+    let app = app(cx)?;
+    let store = app.read(cx).store();
+    let session = store
+        .sessions
+        .get(&timeline.session())
+        .or_else(|| timeline.summary())?;
+    let workspace = store.workspace(session.workspace)?;
+    crate::model::worktree_marks::of_session(workspace, session)?
+        .path
+        .clone()
+}
+
 /// Reads `read` off the summary the app keeps of `timeline`'s Session, when
 /// the app has one: `None` without an app or a summary.
 pub(super) fn summary_of<T>(

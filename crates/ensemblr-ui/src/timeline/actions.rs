@@ -49,8 +49,8 @@ impl TabShown {
     /// would show earlier edits as if they were this one.
     #[must_use]
     pub fn of(call: &ToolCall) -> Self {
-        let changed = matches!(call.kind, ToolKind::Edit | ToolKind::Write)
-            && call.state == CallState::Done;
+        let changed =
+            matches!(call.kind, ToolKind::Edit | ToolKind::Write) && call.state == CallState::Done;
         if changed { Self::Change } else { Self::File }
     }
 }
@@ -198,9 +198,18 @@ mod tests {
 
     #[test]
     fn only_a_finished_edit_or_write_opens_its_change() {
-        assert_eq!(TabShown::of(&call(ToolKind::Edit, CallState::Done)), TabShown::Change);
-        assert_eq!(TabShown::of(&call(ToolKind::Write, CallState::Done)), TabShown::Change);
-        assert_eq!(TabShown::of(&call(ToolKind::Read, CallState::Done)), TabShown::File);
+        assert_eq!(
+            TabShown::of(&call(ToolKind::Edit, CallState::Done)),
+            TabShown::Change
+        );
+        assert_eq!(
+            TabShown::of(&call(ToolKind::Write, CallState::Done)),
+            TabShown::Change
+        );
+        assert_eq!(
+            TabShown::of(&call(ToolKind::Read, CallState::Done)),
+            TabShown::File
+        );
         for state in [
             CallState::Running,
             CallState::AwaitingApproval,

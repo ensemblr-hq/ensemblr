@@ -87,7 +87,7 @@ impl Ignored {
 
 /// `file`, as a call names it, as a path of the worktree at `root`; `None`
 /// for one outside it.
-fn repo_path(file: &Path, root: &Path) -> Option<RepoPath> {
+pub(super) fn repo_path(file: &Path, root: &Path) -> Option<RepoPath> {
     let inside = if file.is_absolute() {
         file.strip_prefix(root).ok()?
     } else {

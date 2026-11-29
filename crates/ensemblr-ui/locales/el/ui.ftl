@@ -152,6 +152,8 @@ ui-timeline-try-again = Επανάληψη
 
 # The tooltip and accessible name of a control that focuses the chat tab called $title.
 ui-timeline-focus-tab = Μετάβαση στο { $title }
+ui-timeline-open-in-tab = Άνοιγμα σε καρτέλα
+ui-timeline-open-file-in-tab = Άνοιγμα του { $path } σε καρτέλα
 
 # What a Question the user left unanswered says in an answered-questions panel.
 ui-timeline-no-answer = Καμία απάντηση

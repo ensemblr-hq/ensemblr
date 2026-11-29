@@ -214,3 +214,18 @@ fn a_tip_stays_away_while_the_pointer_rests_where_it_pressed() {
         "moved off"
     );
 }
+
+/// A detail line sits under the words, so the tip is two lines and as wide
+/// as the longer of them; a long one wraps within the max width.
+#[test]
+fn a_detail_adds_a_mono_line_under_the_words() {
+    let plain = shape_of(&Tip::new("Open in a tab"), 1280.);
+    let detailed = shape_of(&Tip::new("Open in a tab").detail("src/lib.rs"), 1280.);
+    assert_eq!(detailed.lines, plain.lines + 1);
+    assert!(detailed.width >= plain.width);
+
+    let long = "a/".repeat(300);
+    let wrapped = shape_of(&Tip::new("Open in a tab").detail(long), 1280.);
+    assert_eq!(wrapped.width, px(MAX_WIDTH));
+    assert!(wrapped.lines > 2, "{wrapped:?}");
+}

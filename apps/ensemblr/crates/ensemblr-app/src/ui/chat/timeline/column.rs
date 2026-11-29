@@ -4,17 +4,18 @@
 //! acts through the timeline, the composer's commands or `AppState`; the
 //! components never reach the client themselves.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::time::Duration;
 
-use ensemblr_core::RepoPath;
+use ensemblr_client::FileRef;
 use ensemblr_core::attachment::AttachmentKind;
 use ensemblr_core::review::DiffSource;
 use ensemblr_core::timeline::{EntryKind, TimelineSeq};
+use ensemblr_core::{RepoPath, WorkspaceId};
 use ensemblr_ui::probe::Probe as _;
 use ensemblr_ui::timeline::actions::{
-    FilePlace, FilesPress, OnChoice, OnFile, OnFiles, OnLine, WrapFile,
+    FilePlace, FilesPress, OnChoice, OnFile, OnFiles, OnLine, OpenTab, TabShown, WrapFile,
 };
 use ensemblr_ui::timeline::{Actions, Changes, Column, Entry, FileAction, Id, Preset, fold_lift};
 use gpui::{
@@ -22,13 +23,14 @@ use gpui::{
     SharedString, StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, div,
 };
 
-use super::{TimelineView, menu, row, text};
+use super::{TimelineView, ignored::repo_path, menu, row, text};
 use crate::command::chat::Recover;
 use crate::model::chat::failure::{Recovery, mode_of_id};
 use crate::model::chat::timeline::lines::Source;
 use crate::state::chat::timeline::SessionTimeline;
-use crate::state::review::Preview;
+use crate::state::review::{Preview, ReviewState};
 use crate::ui::agent::files::{self, RestorePoint};
+use crate::ui::chat::attachment::review_of;
 use crate::ui::chat::view::{ChatTabsView, send_recover};
 use crate::ui::main_window::MainWindow;
 
@@ -59,6 +61,7 @@ pub(super) fn column(
         recover: Some(recover(timeline, view)),
         act: Some(open_connectors(view)),
         file: Some(file(timeline)),
+        open_tab: Some(open_tab(timeline)),
         files: Some(toggle_changes(timeline, view)),
         text: Some(text::drawing(timeline.clone())),
         slot: Some(text::slot(timeline.clone())),
@@ -388,4 +391,155 @@ fn file(timeline: &WeakEntity<SessionTimeline>) -> OnFile {
             });
         },
     )
+}
+
+/// Returns the handler that opens a tool file from `timeline` in the clicked window.
+fn open_tab(timeline: &WeakEntity<SessionTimeline>) -> OpenTab {
+    let timeline = timeline.clone();
+    Rc::new(move |_, path, shown, window, cx| {
+        let Some(timeline) = timeline.upgrade() else {
+            return;
+        };
+        let timeline = timeline.read(cx);
+        let (Some(workspace), Some(root)) = (row::workspace(timeline, cx), row::root(timeline, cx))
+        else {
+            return;
+        };
+        let child = row::child_root(timeline, cx);
+        let path = tool_path(path, child.as_deref().unwrap_or(&root));
+        let window = window.window_handle();
+        cx.defer(move |cx| {
+            let Some(review) = review_of(window, cx) else {
+                return;
+            };
+            let changed = (shown == TabShown::Change)
+                .then(|| changed_file(review.read(cx), workspace, &path, &root))
+                .flatten();
+            let preview =
+                tool_tab_preview(workspace, &path, shown, &root, child.as_deref(), changed);
+            review.update(cx, |review, cx| review.open(preview, cx));
+        });
+    })
+}
+
+/// Reports whether `path` is in `workspace`'s root change list, or `None` when
+/// `review` has no worktree list to consult for it.
+fn changed_file(
+    review: &ReviewState,
+    workspace: WorkspaceId,
+    path: &Path,
+    root: &Path,
+) -> Option<bool> {
+    let shown = review.shown();
+    if shown.workspace != Some(workspace) || review.view().worktree.is_some() {
+        return None;
+    }
+    let changes = shown.changes.as_ref()?;
+    if changes.source != DiffSource::default() || changes.degraded.is_some() {
+        return None;
+    }
+    let path = repo_path(path, root)?;
+    Some(changes.files.iter().any(|file| file.path == path))
+}
+
+/// Anchors `path` on the Session's `worktree`, preserving home paths for the daemon.
+fn tool_path(path: &Path, worktree: &Path) -> PathBuf {
+    if path.starts_with("~") {
+        path.to_owned()
+    } else {
+        worktree.join(path)
+    }
+}
+
+/// Chooses what `shown` opens for the anchored `path` in `workspace`, with
+/// its `root`, the Session's `child` folder, and the change list's verdict `changed`.
+fn tool_tab_preview(
+    workspace: WorkspaceId,
+    path: &Path,
+    shown: TabShown,
+    root: &Path,
+    child: Option<&Path>,
+    changed: Option<bool>,
+) -> Preview {
+    let inside = !path.starts_with("~") && !child.is_some_and(|child| path.starts_with(child));
+    let file = if inside && let Some(path) = repo_path(path, root) {
+        if shown == TabShown::Change && changed == Some(true) {
+            return Preview::Diff {
+                workspace,
+                source: DiffSource::default(),
+                path,
+            };
+        }
+        FileRef::Workspace { path }
+    } else {
+        FileRef::External {
+            path: path.to_owned(),
+        }
+    };
+    Preview::File { workspace, file }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::workspaces::testing::workspace_id;
+
+    /// Checks tool-file preview choices for a Workspace and its Child worktree.
+    #[test]
+    fn tool_tab_preview_follows_the_clicked_path_and_current_changes() {
+        let workspace = workspace_id(1);
+        let root = Path::new("/work/root");
+        let child = Path::new("/work/root/.context/child");
+        let path = RepoPath::parse("src/a.rs").unwrap();
+        let file = Preview::File {
+            workspace,
+            file: FileRef::Workspace { path: path.clone() },
+        };
+        let diff = Preview::Diff {
+            workspace,
+            source: DiffSource::AllChanges,
+            path,
+        };
+        for (shown, changed, expected) in [
+            (TabShown::Change, Some(true), &diff),
+            (TabShown::Change, Some(false), &file),
+            (TabShown::Change, None, &file),
+            (TabShown::File, Some(true), &file),
+        ] {
+            for clicked in ["src/a.rs", "./src/a.rs", "/work/root/src/a.rs"] {
+                let path = tool_path(Path::new(clicked), root);
+                assert_eq!(
+                    tool_tab_preview(workspace, &path, shown, root, None, changed),
+                    *expected
+                );
+            }
+        }
+
+        for (clicked, child, absolute) in [
+            (
+                "src/a.rs",
+                Some(child),
+                "/work/root/.context/child/src/a.rs",
+            ),
+            (
+                "/work/root/.context/child/src/a.rs",
+                Some(child),
+                "/work/root/.context/child/src/a.rs",
+            ),
+            ("/other/a.rs", None, "/other/a.rs"),
+            ("../a.rs", None, "/work/root/../a.rs"),
+            ("~/a.rs", Some(child), "~/a.rs"),
+        ] {
+            let path = tool_path(Path::new(clicked), child.unwrap_or(root));
+            assert_eq!(
+                tool_tab_preview(workspace, &path, TabShown::Change, root, child, Some(true)),
+                Preview::File {
+                    workspace,
+                    file: FileRef::External {
+                        path: absolute.into()
+                    },
+                }
+            );
+        }
+    }
 }

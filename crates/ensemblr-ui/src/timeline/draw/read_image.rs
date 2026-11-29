@@ -17,6 +17,7 @@ use gpui_component::{ActiveTheme as _, Icon, IconName, v_flex};
 use super::{Column, READING_WIDTH, frame, tool_detail};
 use crate::focus::Reach as _;
 use crate::markdown::Opened;
+use crate::timeline::actions::TabShown;
 use crate::timeline::model::{Id, ImageShown, Picture, ReadImage, ToolCall};
 use crate::timeline::words;
 use crate::type_ramp::TypeRamp as _;
@@ -42,7 +43,7 @@ pub(super) fn detail(
             picture,
             path,
             size,
-        } => picture_of(column, id, (picture, path), (&image.name, *size), cx),
+        } => picture_of(column, id, call, (picture, path), (&image.name, *size), cx),
         ImageShown::Loading => placeholder(
             id,
             &image.name,
@@ -73,11 +74,13 @@ pub(super) fn detail(
         .into_any_element()
 }
 
-/// The picture, on the surface step, a click away from the system's
-/// viewer; its name and size under it.
+/// The picture, on the surface step, a click away from a preview tab when
+/// the column opens tabs and the call names its file, else from the
+/// system's viewer; its name and size under it.
 fn picture_of(
     column: &Column,
     id: &Id,
+    call: &ToolCall,
     (picture, path): (&Picture, &Path),
     (name, size): (&SharedString, (u32, u32)),
     cx: &App,
@@ -92,30 +95,41 @@ fn picture_of(
         .filter(|_| crate::markdown::openable(&opened));
     let key = id.key.clone();
     let caption = format!("{name} · {}", words::pixels(size));
+    let opens_tab = column.actions.open_tab.clone().zip(call.file.clone());
+    let owner = id.clone();
+    let preview = div()
+        .id(frame::element_id("read-picture", id))
+        .debug_selector(move || format!("read-picture-{key}"))
+        .flex_none()
+        .w(px(width))
+        .h(px(width / ratio))
+        .rounded_lg()
+        .bg(cx.theme().secondary)
+        .child(
+            img(picture.clone())
+                .size_full()
+                .rounded_lg()
+                .object_fit(ObjectFit::Contain),
+        );
+    let preview = match (opens_tab, resolver) {
+        (Some((open, file)), _) => preview
+            .cursor_pointer()
+            .role(gpui::Role::Link)
+            .aria_label(words::open_file_in_tab(&file.to_string_lossy()))
+            .tip(words::OPEN_IN_TAB)
+            .on_click(move |_, window, cx| open(&owner, &file, TabShown::File, window, cx))
+            .reachable()
+            .into_any_element(),
+        (None, Some(resolver)) => preview
+            .cursor_pointer()
+            .tip(OPEN_PICTURE)
+            .on_click(move |_, _, cx| resolver.open(Opened::Picture(&opened), cx))
+            .into_any_element(),
+        (None, None) => preview.into_any_element(),
+    };
     v_flex()
         .gap_1()
-        .child(
-            div()
-                .id(frame::element_id("read-picture", id))
-                .debug_selector(move || format!("read-picture-{key}"))
-                .flex_none()
-                .w(px(width))
-                .h(px(width / ratio))
-                .rounded_lg()
-                .bg(cx.theme().secondary)
-                .when_some(resolver, |preview, resolver| {
-                    preview
-                        .cursor_pointer()
-                        .tip(OPEN_PICTURE)
-                        .on_click(move |_, _, cx| resolver.open(Opened::Picture(&opened), cx))
-                })
-                .child(
-                    img(picture.clone())
-                        .size_full()
-                        .rounded_lg()
-                        .object_fit(ObjectFit::Contain),
-                ),
-        )
+        .child(preview)
         .child(frame::tabular(
             div()
                 .min_w_0()

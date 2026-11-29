@@ -61,6 +61,7 @@ pub struct Tip {
     text: SharedString,
     shortcut: Option<SharedString>,
     code: bool,
+    detail: Option<SharedString>,
 }
 
 impl Tip {
@@ -70,6 +71,7 @@ impl Tip {
             text: text.into(),
             shortcut: None,
             code: false,
+            detail: None,
         }
     }
 
@@ -78,6 +80,16 @@ impl Tip {
         Self {
             code: true,
             ..Self::new(text)
+        }
+    }
+
+    /// Adds `text` under the tip's words, muted and in the mono font: the
+    /// path or command the words act on.
+    #[must_use]
+    pub fn detail(self, text: impl Into<SharedString>) -> Self {
+        Self {
+            detail: Some(text.into()),
+            ..self
         }
     }
 
@@ -165,13 +177,24 @@ impl Tip {
         });
         let chrome = px(2. * (PAD_X + BORDER)) + shortcut;
         let room = (max_width - chrome).max(px(1.));
-        let Some(natural) = measure(&self.text, self.code, None) else {
-            return Shape::new(max_width, 1);
-        };
-        if natural.widest <= room {
-            return Shape::new(natural.widest.ceil() + chrome, natural.lines);
+        let parts = [(Some(&self.text), self.code), (self.detail.as_ref(), true)];
+        let mut widest = Pixels::ZERO;
+        let mut lines = 0;
+        for (text, code) in parts.iter().filter_map(|(t, c)| Some((t.as_ref()?, *c))) {
+            let Some(natural) = measure(text, code, None) else {
+                return Shape::new(max_width, 1);
+            };
+            widest = widest.max(natural.widest);
+            lines += natural.lines;
         }
-        let wrapped = measure(&self.text, self.code, Some(room)).map_or(MAX_LINES, |m| m.lines);
+        if widest <= room {
+            return Shape::new(widest.ceil() + chrome, lines);
+        }
+        let wrapped = parts
+            .iter()
+            .filter_map(|(t, c)| Some((t.as_ref()?, *c)))
+            .map(|(text, code)| measure(text, code, Some(room)).map_or(MAX_LINES, |m| m.lines))
+            .sum();
         Shape::new(max_width, wrapped)
     }
 
@@ -193,12 +216,27 @@ impl Tip {
             .text_small()
             .child(
                 div()
+                    .flex()
+                    .flex_col()
                     .flex_1()
                     .min_w_0()
-                    .font_family(family)
-                    .line_clamp(MAX_LINES)
-                    .text_ellipsis()
-                    .child(self.text.clone()),
+                    .child(
+                        div()
+                            .min_w_0()
+                            .font_family(family)
+                            .line_clamp(MAX_LINES)
+                            .text_ellipsis()
+                            .child(self.text.clone()),
+                    )
+                    .children(self.detail.clone().map(|detail| {
+                        div()
+                            .min_w_0()
+                            .font_family(theme.mono_font_family.clone())
+                            .text_color(theme.muted_foreground)
+                            .line_clamp(MAX_LINES)
+                            .text_ellipsis()
+                            .child(detail)
+                    })),
             )
             .children(self.shortcut.clone().map(|keys| {
                 div()

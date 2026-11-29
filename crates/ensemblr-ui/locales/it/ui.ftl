@@ -156,6 +156,8 @@ ui-timeline-try-again = Riprova
 
 # The tooltip and accessible name of a control that focuses the chat tab called $title.
 ui-timeline-focus-tab = Vai a { $title }
+ui-timeline-open-in-tab = Apri in una scheda
+ui-timeline-open-file-in-tab = Apri { $path } in una scheda
 
 # What a Question the user left unanswered says in an answered-questions panel.
 ui-timeline-no-answer = Nessuna risposta
