@@ -529,12 +529,22 @@ impl Under {
 }
 
 impl Render for CodeSurface {
+    /// Draws the document in `window`, taking the keyboard after a changed-file step.
     fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         if let Some(input) = self.doc.read(cx).composer().map(|c| c.input.clone()) {
             self.grow.fit(&input, COMPOSER_LINE, window, cx);
         }
+        let focus = self.doc.read(cx).focus().clone();
+        if self
+            .review
+            .read(cx)
+            .wants_diff_focus(self.doc.read(cx).preview())
+        {
+            self.review
+                .update(cx, |review, _| review.clear_diff_focus());
+            window.focus(&focus, cx);
+        }
         let doc = self.doc.read(cx);
-        let focus = doc.focus().clone();
         let header = header::header(doc, &self.review, window, cx);
         let notices = header::notices(doc, &self.review, cx);
         let (review, active) = (self.review.clone(), self.doc.clone());

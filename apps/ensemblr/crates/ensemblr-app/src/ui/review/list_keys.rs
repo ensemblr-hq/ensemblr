@@ -72,6 +72,42 @@ impl ListKeys {
         window.focus(&self.rows.of(path.clone(), cx), cx);
     }
 
+    /// Whether the list has the keyboard and is waiting for its first row.
+    pub(super) fn waiting_for_rows(&self, window: &Window) -> bool {
+        self.held.is_none() && self.list.is_focused(window)
+    }
+
+    /// Focuses the stop at `preferred` in `rows`, or the first stop, scrolling
+    /// it into view. With no stop yet, keeps the keyboard on the list itself.
+    pub(super) fn enter<'a, T>(
+        &mut self,
+        rows: &'a [T],
+        preferred: Option<&RepoPath>,
+        stop: impl Fn(&'a T) -> Option<(&'a RepoPath, bool)>,
+        scroll: &UniformListScrollHandle,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        let mut stops = rows
+            .iter()
+            .enumerate()
+            .filter_map(|(index, row)| stop(row).map(|(path, _)| (index, path)));
+        let first = stops.next();
+        let at = match (first, preferred) {
+            (Some((_, path)), Some(wanted)) if path != wanted => {
+                stops.find(|(_, path)| *path == wanted).or(first)
+            }
+            _ => first,
+        };
+        if let Some((index, path)) = at {
+            scroll.scroll_to_item(index, ScrollStrategy::Nearest);
+            self.focus(path, window, cx);
+        } else {
+            self.held = None;
+            window.focus(&self.list, cx);
+        }
+    }
+
     /// Whether the keyboard is in the list: on a row, a control inside
     /// one, or the list itself.
     pub(super) fn within(&self, window: &Window, cx: &App) -> bool {

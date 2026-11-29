@@ -78,7 +78,7 @@ pub(crate) const MENU_CHANGES: Msg = msg("review-menu-changes");
 
 /// What each command is called. A test holds that every command has its
 /// words here.
-const LABELS: [(ReviewCommand, Msg); 41] = [
+const LABELS: [(ReviewCommand, Msg); 43] = [
     (ReviewCommand::SearchFiles, msg("review-label-search-files")),
     (
         ReviewCommand::KeepPreviewTabOpen,
@@ -160,6 +160,11 @@ const LABELS: [(ReviewCommand, Msg); 41] = [
     (
         ReviewCommand::PreviousChange,
         msg("review-label-previous-change"),
+    ),
+    (ReviewCommand::NextFile, msg("review-label-next-file")),
+    (
+        ReviewCommand::PreviousFile,
+        msg("review-label-previous-file"),
     ),
     (ReviewCommand::AddComment, msg("review-label-add-comment")),
     (
