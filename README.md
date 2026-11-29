@@ -63,6 +63,8 @@ Both apps run on macOS 15 or later and on Linux. Each release on the [Releases p
 | Ensemblr | Nix package and Home Manager module | DMG |
 | Concierge | Nix package, Home Manager module, or AppImage | DMG |
 
+On Nix, `github:ensemblr-hq/ensemblr/release` follows the last release and `github:ensemblr-hq/ensemblr` follows `master`.
+
 The install steps for each app and platform:
 
 - Ensemblr: [Install](docs/guide/ensemblr/README.md#install) in the Ensemblr guide.

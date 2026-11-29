@@ -15,11 +15,14 @@
   cargo-nextest,
   cargo-deny,
   cargo-llvm-cov,
+  actionlint,
   gh,
   jq,
   just,
+  minisign,
   nixfmt,
   openssh,
+  shellcheck,
   # macOS
   resvg,
   # Linux
@@ -47,6 +50,13 @@ let
     cargo-deny
     # `just coverage`, with the toolchain's llvm-tools (phase 12).
     cargo-llvm-cov
+    # `just workflow-lint` checks .github/workflows with it, and with
+    # shellcheck on every `run:` step (ADR 0221).
+    actionlint
+    shellcheck
+    # The release's draft job signs the update artifacts with it, and
+    # `packaging/draft.sh` can be tried here (ADR 0220, 0221).
+    minisign
     # `just signoff` posts its result to GitHub with it (ADR 0019).
     gh
     # `just boundaries` reads `cargo metadata` with it (ADR 0102).

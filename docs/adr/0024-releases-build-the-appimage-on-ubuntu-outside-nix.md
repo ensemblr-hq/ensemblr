@@ -1,5 +1,7 @@
 # Releases build the AppImage on Ubuntu 24.04, outside Nix, on a tag push
 
+Amended by ADR 0221: the AppImage builds in `.github/workflows/release.yml` again, on a GitHub runner, with the scripts below.
+
 Partly superseded by ADR 0068. No workflow builds releases any more: `just release` builds the AppImage on the developer's Linux machine with the same scripts, in the same `ubuntu:24.04` container, and publishes it with `gh`. Building the AppImage outside Nix on Ubuntu 24.04 still stands. The text below is kept as the record of the earlier decision.
 
 ADR 0010 ships Linux as a Nix flake and an AppImage. Phase 11 adds the release workflow that builds the AppImage and publishes it to GitHub Releases with checksums. Two earlier rules stand in its way. ADR 0019 says CI compiles nothing, and AGENTS.md says every tool comes from the Nix dev shell, never from rustup.

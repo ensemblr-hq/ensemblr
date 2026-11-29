@@ -5,7 +5,8 @@
 #
 # Runs on macOS inside the dev shell, which links Rust binaries against the
 # system's libraries only and puts resvg on PATH for the icon. It builds for
-# the Mac it runs on, arm64 on Apple silicon.
+# the Mac it runs on, unless CONCIERGE_MAC_ARCH names arm64 or x64: the release
+# builds both, and x64 is cross-built on an Apple silicon runner.
 #
 # The bundle:
 #   Contents/Info.plist                    packaging/macos/Info.plist
@@ -23,7 +24,15 @@ root=$(cd "$(dirname "$0")/../.." && pwd)
 here="$root/packaging/macos"
 out="$root/target/macos"
 app="$out/Concierge.app"
-release="${CARGO_TARGET_DIR:-$root/target}/release"
+cargo_target="${CARGO_TARGET_DIR:-$root/target}"
+release="$cargo_target/release"
+target_arguments=()
+case ${CONCIERGE_MAC_ARCH:-native} in
+native) ;;
+arm64) target_arguments=(--target aarch64-apple-darwin) release="$cargo_target/aarch64-apple-darwin/release" ;;
+x64) target_arguments=(--target x86_64-apple-darwin) release="$cargo_target/x86_64-apple-darwin/release" ;;
+*) echo "bundle: CONCIERGE_MAC_ARCH is native, arm64 or x64, not $CONCIERGE_MAC_ARCH" >&2; exit 1 ;;
+esac
 version=$("$root/packaging/version.sh")
 label=dev.ensemblr.concierge.daemon
 
@@ -55,7 +64,8 @@ build_binaries() {
         date=$(git -C "$root" show -s --format=%cs HEAD 2>/dev/null || true)
     fi
     CONCIERGE_GIT_COMMIT="$commit" CONCIERGE_BUILD_DATE="$date" \
-        cargo build --manifest-path "$root/Cargo.toml" --release --locked "${arguments[@]}"
+        cargo build --manifest-path "$root/Cargo.toml" --release --locked \
+            ${target_arguments[@]+"${target_arguments[@]}"} "${arguments[@]}"
 }
 
 # The icon at every size macOS asks an .icns for, from the Linux app's SVG,

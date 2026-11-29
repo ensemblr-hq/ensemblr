@@ -24,9 +24,11 @@ Concierge, a separate app in the same repository, gives agents work outside code
 Ensemblr ships for Linux as a Nix package. There is no AppImage yet. To try it without changing your profile:
 
 ```sh
-nix build github:ensemblr-hq/ensemblr/master#ensemblr
+nix build github:ensemblr-hq/ensemblr/release#ensemblr
 ./result/bin/ensemblr --version
 ```
+
+`github:ensemblr-hq/ensemblr/release` is the last release. `github:ensemblr-hq/ensemblr` is `master`, which is ahead of it.
 
 The package contains the daemon, the `ensemblr` command-line client and the app, `ensemblr-app`, with its desktop entry and icons. Nix owns updates: the app does not check for new versions or replace itself.
 
@@ -38,7 +40,7 @@ To install it with Home Manager, add the repository as a flake input and import 
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
     home-manager.url = "github:nix-community/home-manager";
     home-manager.inputs.nixpkgs.follows = "nixpkgs";
-    ensemblr.url = "github:ensemblr-hq/ensemblr/master";
+    ensemblr.url = "github:ensemblr-hq/ensemblr/release";
   };
 
   outputs = { nixpkgs, home-manager, ensemblr, ... }: {

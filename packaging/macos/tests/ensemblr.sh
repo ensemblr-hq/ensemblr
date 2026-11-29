@@ -88,7 +88,6 @@ scripts=(
     "$root/packaging/macos/ensemblr-notarize.sh"
     "$root/packaging/macos/ensemblr-artifacts.sh"
     "$root/packaging/macos/release.sh"
-    "$root/packaging/release.sh"
 )
 for script in "${scripts[@]}"; do
     bash -n "$script"
@@ -122,27 +121,28 @@ grep -q 'ensemblr-notarize.sh.*dmg' "$root/packaging/macos/ensemblr-artifacts.sh
 grep -q 'rm -rf.*ENSEMBLR_APP' "$root/packaging/macos/ensemblr-artifacts.sh" ||
     fail "an incomplete Developer ID aggregate can leave an app output"
 
-# `just release` ships Ensemblr's Release-channel DMG beside Concierge's, under
-# one tag and one SHA256SUMS, and builds it before the keys are out.
+# The release workflow builds Ensemblr's Release channel for both architectures
+# beside Concierge's (ADR 0221). Nothing is unlocked while cargo builds: the
+# secrets reach `preflight` and `seal`, never `build`.
 mac_release="$root/packaging/macos/release.sh"
-linux_release="$root/packaging/release.sh"
-grep -q '^export ENSEMBLR_BUILD_CHANNEL=release' "$mac_release" ||
+workflow="$root/.github/workflows/release.yml"
+grep -q 'export ENSEMBLR_BUILD_CHANNEL=release' "$mac_release" ||
     fail "the release no longer pins Ensemblr's Release channel"
-grep -q 'ensemblr_preflight$' "$mac_release" || fail "the Mac's preflight skips Ensemblr"
-bundle_line=$(grep -n 'ensemblr-bundle.sh"$' "$mac_release" | cut -d: -f1)
-unlock_line=$(grep -n '^    unlock$' "$mac_release" | tail -n1 | cut -d: -f1)
-[ -n "$bundle_line" ] && [ -n "$unlock_line" ] && [ "$bundle_line" -lt "$unlock_line" ] ||
-    fail "Ensemblr's bundle no longer builds before the keys are unlocked"
-for step in 'ensemblr-sign.sh' 'ensemblr-notarize.sh" "$ENSEMBLR_APP"' \
-    'ensemblr_packaging_require_app_staple' 'ensemblr-dmg.sh' 'ensemblr-notarize.sh.*dmg'; do
-    grep -q -- "$step" "$mac_release" || fail "the Mac's release skips $step"
+grep -q '"$here/ensemblr-bundle.sh"' "$mac_release" || fail "the release doesn't bundle Ensemblr"
+build_body=$(sed -n '/^build() {/,/^}/p' "$mac_release")
+grep -q 'unlock' <<<"$build_body" && fail "the build unlocks the signing keys"
+for step in 'ensemblr-sign.sh' 'ensemblr-notarize.sh" "$out/Ensemblr.app"' \
+    'ensemblr-zip.sh' 'ensemblr-dmg.sh' 'notarize.sh" "$dmg"'; do
+    grep -q -- "$step" "$mac_release" || fail "the release skips $step"
 done
-grep -q 'include="Ensemblr-$version-\*.dmg"' "$linux_release" ||
-    fail "the release no longer fetches Ensemblr's DMG"
-grep -q 'sha256sum Concierge-\* Ensemblr-\* >SHA256SUMS' "$linux_release" ||
-    fail "SHA256SUMS no longer covers both apps"
-grep -q -- '--generate-notes.*Ensemblr-\*' "$linux_release" ||
-    fail "the release no longer publishes Ensemblr's DMG"
+grep -q 'darwin-\$ENSEMBLR_ARTIFACT_ARCH.zip' "$root/packaging/macos/ensemblr-zip.sh" ||
+    fail "the update zip is not named Ensemblr-<version>-darwin-<arch>.zip"
+grep -q 'ditto -c -k --keepParent' "$root/packaging/macos/ensemblr-zip.sh" ||
+    fail "the update zip is not made with ditto -c -k --keepParent"
+for arch in arm64 x64; do
+    grep -q "arch: $arch" "$workflow" || fail "the release workflow doesn't build $arch"
+done
+grep -q 'release.sh build' "$workflow" || fail "the release workflow doesn't call release.sh build"
 
 # The app icon is Icon Composer's file (ADR 0137, 0213): every layer it names
 # is there, and the bundle points macOS 26 at Assets.car and macOS 15 at the icns.

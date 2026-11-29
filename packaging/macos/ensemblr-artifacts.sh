@@ -8,7 +8,7 @@ source "$here/ensemblr/common.sh"
 ensemblr_packaging_identity
 
 dmg=$ENSEMBLR_PACKAGING_OUT/$ENSEMBLR_ARTIFACT_BASE.dmg
-archive=$ENSEMBLR_PACKAGING_OUT/$ENSEMBLR_ARTIFACT_BASE.zip
+archive=$ENSEMBLR_PACKAGING_OUT/$ENSEMBLR_ARTIFACT_NAME-$ENSEMBLR_VERSION-darwin-$ENSEMBLR_ARTIFACT_ARCH.zip
 developer_id=false
 complete=false
 

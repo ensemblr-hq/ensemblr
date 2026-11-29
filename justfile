@@ -22,12 +22,12 @@ setup:
 # CI runs only the gates that compile nothing (ADR 0019). This runs them all,
 # and `just signoff` reports it to the pull request.
 # Every gate.
-check: nix-fmt-check flake-check boundaries ensemblr-macos-packaging-test concierge-macos-packaging-test rust-check
+check: nix-fmt-check flake-check workflow-lint boundaries ensemblr-macos-packaging-test concierge-macos-packaging-test rust-check
 
 # CI runs this, and nothing else, on every push.
 # The gates that compile nothing: Nix and Rust formatting, the flake's
-# evaluation, the crate boundaries, cargo-deny.
-ci: nix-fmt-check flake-check boundaries ensemblr-macos-packaging-test concierge-macos-packaging-test rust-fmt-check deny
+# evaluation, the workflows' lint, the crate boundaries, cargo-deny.
+ci: nix-fmt-check flake-check workflow-lint boundaries ensemblr-macos-packaging-test concierge-macos-packaging-test rust-fmt-check deny
 
 # ADR 0102: nothing in crates/ or apps/ensemblr/ may depend on Concierge's
 # crates, nor anything in crates/ on Ensemblr's own, and each crate's license
@@ -593,21 +593,29 @@ mac-ui-capture:
     mkdir -p docs/plan/ensemblr/design/mac
     scp "{{ mac_host }}:{{ mac_dir }}/target/mac-ui-capture/*.png" docs/plan/ensemblr/design/mac/
 
-# --- Releases (ADR 0068) ----------------------------------------------------
+# --- Releases (ADR 0221) ----------------------------------------------------
 
-# Releases Concierge and Ensemblr together at the workspace version: one tag,
-# one GitHub Release, one SHA256SUMS. Needs the Apple secrets, which
-# Ensemblr's `release` run script takes from Infisical, the Mac at
-# CONCIERGE_MAC_HOST, and Docker. Only a pushed commit with both `just check`
-# statuses and an untagged version is published.
-# Build Concierge's AppImage and both apps' notarized DMGs and publish them as v<version>.
-[linux]
+# Tagging runs .github/workflows/release.yml, which builds both apps for both
+# Mac architectures and both AppImages, signs and notarizes them, and leaves a
+# draft GitHub Release. Needs a clean, pushed HEAD with both signoffs, release
+# notes in docs/releases/v<version>.md, no tag or release for the version yet,
+# and the `release` environment's secrets.
+# Check that HEAD could be released, then push the v<version> tag.
 release:
-    packaging/release.sh
+    packaging/release-check.sh --tag
 
-# Builds nothing: the secrets, the Mac's signing and notarization, the Mac's
-# readiness to build both apps, and the commit's signoffs.
-# Check that this commit could be released, Concierge and Ensemblr both.
-[linux]
+# Everything `just release` checks, and no tag.
+# Check that HEAD could be released.
 release-check:
-    packaging/release.sh --check
+    packaging/release-check.sh
+
+# Refuses a draft that lacks any asset of the contract. It publishes the draft as
+# the Latest release, moves the `release` branch to its tag, fast-forward only,
+# and bumps the Homebrew casks. Run it after the draft has been checked.
+# Publish the draft release for the workspace version.
+release-publish:
+    packaging/release-publish.sh
+
+# Lint .github/workflows with actionlint, which runs shellcheck on the steps.
+workflow-lint:
+    actionlint

@@ -8,7 +8,14 @@ However it is installed, the app starts the daemon with `systemctl --user start 
 
 ## Nix flake
 
-The flake builds Concierge from source at the revision you point it at. It has no release channel: following `master` gets you whatever `master` is, and `nix flake update concierge` moves you forward. The first build compiles the whole workspace and takes a while; later builds only rebuild when the source changed.
+The flake builds Concierge from source at the revision you point it at. It has two channels, which are branches of the repository:
+
+| Input | Follows |
+| --- | --- |
+| `github:ensemblr-hq/ensemblr/release` | The last release. Each published release moves the `release` branch to its tag. |
+| `github:ensemblr-hq/ensemblr` | `master`, whatever is merged. |
+
+`nix flake update concierge` moves either one forward. The first build compiles the whole workspace and takes a while; later builds only rebuild when the source changed.
 
 The repository is private, so the flake input has three forms, depending on how Nix reaches it:
 
@@ -18,7 +25,7 @@ The repository is private, so the flake input has three forms, depending on how 
 | `git+ssh://git@github.com/ensemblr-hq/ensemblr` | Fetches over SSH with your GitHub key, the way `git clone` does. |
 | `github:ensemblr-hq/ensemblr` | Fetches GitHub's tarball. Nix needs a GitHub token for it in its `access-tokens` setting (`access-tokens = github.com=<token>` in `nix.conf`). |
 
-The examples below use `github:`; any of the three works in their place.
+The examples below use `github:` and follow `master`; add `/release` after the repository name to follow the last release, and any of the three forms works in their place.
 
 The flake has these packages for `x86_64-linux` and `aarch64-linux`:
 
