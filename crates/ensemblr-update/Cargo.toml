@@ -1,0 +1,41 @@
+[package]
+name = "ensemblr-update"
+description = "What both apps' daemons use to update themselves: the feed, the release pick, minisign and designated-requirement checks, the swap, its rollback and the watchdog (ADR 0220)"
+license = "Apache-2.0"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "ensemblr-feed"
+path = "src/bin/ensemblr-feed.rs"
+
+[features]
+# Lets another crate's tests point the updater at a local server and a test
+# key. Never on in a product build: it unlocks the trust anchors.
+test-support = []
+
+[dependencies]
+chrono.workspace = true
+clap.workspace = true
+minisign-verify.workspace = true
+rustix = { workspace = true, features = ["fs"] }
+semver.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tempfile.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+ureq.workspace = true
+url.workspace = true
+
+# Phase 25: the staged bundle is checked against the running app's designated
+# requirement through Security.framework, as Squirrel does.
+[target.'cfg(target_os = "macos")'.dependencies]
+core-foundation.workspace = true
+security-framework.workspace = true
+
+[lints]
+workspace = true
