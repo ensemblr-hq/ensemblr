@@ -33,9 +33,20 @@ cleanup() {
     fi
 }
 
+# True when the trusted comment of $1's signature has a `file:` field naming $1.
+names_file() {
+    local file=$1 field
+    for field in $(sed -n 's/^trusted comment: //p' "$file.minisig"); do
+        [ "$field" = "file:$(basename "$file")" ] && return 0
+    done
+    return 1
+}
+
 # Signs every zip and AppImage in $1 with minisign and checks each signature
-# against the public key built into the apps. The key file exists only while
-# this runs.
+# against the public key built into the apps. Each is signed under its final
+# asset name with minisign's default trusted comment, whose `file:` the updater
+# requires to equal the asset's name, so nothing may be renamed afterwards. The
+# key file exists only while this runs.
 sign() {
     local dir=$1 key verify file
     scratch=$(mktemp -d)
@@ -56,6 +67,7 @@ sign() {
         minisign -S -s "$key" -m "$file" -x "$file.minisig" >/dev/null
         minisign -V "${verify[@]}" -m "$file" -x "$file.minisig" >/dev/null ||
             fail "$file.minisig doesn't verify"
+        names_file "$file" || fail "$file.minisig's trusted comment doesn't name $(basename "$file")"
         echo "draft: signed $(basename "$file")"
     done
 }

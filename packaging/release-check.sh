@@ -79,6 +79,8 @@ main() {
     version=$("$root/packaging/version.sh")
     tag=v$version
     [ -n "$version" ] || fail "no version in Cargo.toml"
+    [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] ||
+        fail "version $version has a pre-release suffix; the updater skips pre-releases, so release only X.Y.Z"
     check_commit "$sha"
     [ -f "docs/releases/$tag.md" ] || fail "write the release notes at docs/releases/$tag.md first"
     check_signoffs "$sha"

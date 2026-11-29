@@ -58,6 +58,10 @@ jobs:
             echo "::error::no version found in Cargo.toml"
             exit 1
           fi
+          if ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::version $version in Cargo.toml has a pre-release suffix; the updater skips pre-releases, so release only X.Y.Z"
+            exit 1
+          fi
           if [ "$RELEASE_DRY_RUN" = 0 ] && [ "$TAG" != "v$version" ]; then
             echo "::error::tag $TAG doesn't match Cargo.toml, which says $version"
             exit 1
