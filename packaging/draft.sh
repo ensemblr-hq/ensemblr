@@ -129,28 +129,56 @@ verify() (
     done <<<"$expected"
 )
 
-# Creates the draft for $1 with assets from $2 and the notes at $3. Replaces
-# a previous draft for the same tag so a failed upload can be retried.
+# Creates the draft for $1 from directory $2 and notes $3, pinned to build
+# commit $4. Leaves a complete draft intact and replaces an incomplete one.
 create() {
-    local version=$1 dir=$2 notes=$3 tag=v$1 name existing names files=()
+    local version=$1 dir=$2 notes=$3 sha=$4 tag=v$1 name existing names files=()
+    local remote id uploaded missing current
     [ "$dry_run" != 1 ] || fail "a dry run makes no release"
-    [ -f "$notes" ] || fail "there are no release notes at $notes"
-    names=$("$assets" list "$version")
+    "$assets" notes "$notes"
+    names=$("$assets" list "$version" | LC_ALL=C sort)
     while IFS= read -r name; do
         [ -f "$dir/$name" ] || fail "missing $dir/$name"
-        files+=("$dir/$name")
+        if [ "$name" = SHA256SUMS ]; then
+            files+=("$dir/$name#built-from:$sha")
+        else
+            files+=("$dir/$name")
+        fi
     done <<<"$names"
-    existing=$(gh api "repos/$repository/releases" --paginate \
-        --jq ".[] | select(.tag_name == \"$tag\") | .draft")
-    case $existing in
-    true) gh release delete "$tag" --repo "$repository" --yes ;;
-    false) fail "$tag is already published" ;;
-    '') ;;
-    *) fail "unexpected release state for $tag" ;;
-    esac
+    remote=$("$assets" tag-commit "$tag")
+    [ "$remote" = "$sha" ] || fail "$tag points to $remote, but the workflow built $sha"
+    existing=$("$assets" find "$tag" "$repository")
+    if [ "$existing" != null ]; then
+        jq -e '.draft' <<<"$existing" >/dev/null || fail "$tag is already published"
+        uploaded=$("$assets" uploaded <<<"$existing" | LC_ALL=C sort)
+        missing=$(LC_ALL=C comm -23 <(printf '%s\n' "$names") <(printf '%s\n' "$uploaded"))
+        if [ -z "$missing" ]; then
+            if [ "$uploaded" != "$names" ] ||
+                ! jq -e --arg label "built-from:$sha" '
+                    (.assets | length) == 23 and any(.assets[]; .name == "SHA256SUMS" and .label == $label)
+                ' <<<"$existing" >/dev/null; then
+                fail "$tag has a complete draft with unexpected assets or a different build commit"
+            fi
+            echo "draft: $tag already has a complete draft"
+            return
+        fi
+        id=$(jq -er '.id' <<<"$existing")
+        current=$(gh api "repos/$repository/releases/$id" | "$assets" snapshot)
+        [ "$current" = "$existing" ] || fail "$tag changed while checking its draft"
+        remote=$("$assets" tag-commit "$tag")
+        [ "$remote" = "$sha" ] || fail "$tag moved during draft creation"
+        gh api --method DELETE "repos/$repository/releases/$id"
+    fi
+    remote=$("$assets" tag-commit "$tag")
+    [ "$remote" = "$sha" ] || fail "$tag moved during draft creation"
     gh release create "$tag" "${files[@]}" --repo "$repository" --draft --verify-tag \
         --title "Concierge and Ensemblr $version" --notes-file "$notes"
-    "$assets" check "$version" "$repository"
+    current=$("$assets" find "$tag" "$repository")
+    uploaded=$("$assets" uploaded <<<"$current" | LC_ALL=C sort)
+    [ "$uploaded" = "$names" ] || fail "$tag does not have exactly the 23 release assets"
+    jq -e --arg label "built-from:$sha" \
+        '.draft and any(.assets[]; .name == "SHA256SUMS" and .label == $label)' <<<"$current" >/dev/null ||
+        fail "$tag does not have the build commit on its draft checksum asset"
 }
 
 # Dispatches the subcommand and validates its required arguments.
@@ -161,7 +189,7 @@ main() {
     feeds) feeds write "${2:?version}" "${3:?dir}" "${4:?feed writer}" "${5:?notes}" ;;
     checksums) checksums "${2:?dir}" ;;
     verify) verify "${2:?version}" "${3:?dir}" "${4:?verifier}" "${5:-}" ;;
-    create) create "${2:?version}" "${3:?dir}" "${4:?notes}" ;;
+    create) create "${2:?version}" "${3:?dir}" "${4:?notes}" "${5:?build commit}" ;;
     *) fail "usage: draft.sh stage|sign|feeds|checksums|verify|create ..." ;;
     esac
 }

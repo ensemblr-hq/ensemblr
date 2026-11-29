@@ -54,8 +54,8 @@ let
     # shellcheck on every `run:` step (ADR 0221).
     actionlint
     shellcheck
-    # The release's draft job signs the update artifacts with it, and
-    # `packaging/draft.sh` can be tried here (ADR 0220, 0221).
+    # Local update signing tests use this copy. The sign job installs its own
+    # from Ubuntu's package repository (ADR 0221).
     minisign
     # `just signoff` posts its result to GitHub with it (ADR 0019).
     gh

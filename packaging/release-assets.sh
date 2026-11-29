@@ -4,11 +4,11 @@
 #
 #   packaging/release-assets.sh list <version>
 #       prints every asset name, one per line
-#   packaging/release-assets.sh check <version> [repository]
-#       reads v<version>'s release, a draft or published, from GitHub and fails
-#       unless it has exactly the contract's assets
+# The other subcommands share release lookups and validation across the
+# workflow, the local release gate and publication.
 set -euo pipefail
 
+# Prints its arguments to stderr and exits with status 1.
 fail() {
     echo "release-assets: $*" >&2
     exit 1
@@ -36,23 +36,66 @@ list() {
     echo SHA256SUMS
 }
 
-# Checks that the GitHub release for version $1 in repository $2 has exactly
-# the contract's assets.
-check() {
-    local version=$1 tag=v$1 repository=$2 assets expected
-    assets=$(gh release view "$tag" --repo "$repository" --json assets --jq '.assets[].name' | LC_ALL=C sort)
-    expected=$(list "$version" | LC_ALL=C sort)
-    [ "$assets" = "$expected" ] || fail "$tag does not have exactly the 23 release assets"
-    echo "release-assets: $tag has exactly the 23 release assets"
+# Prints the release for tag $1 in repository $2, or null if absent.
+find_release() {
+    local pages
+    pages=$(gh api "repos/$2/releases" --paginate --slurp) || fail "could not list GitHub releases"
+    [ -n "$pages" ] || fail "GitHub returned no release list"
+    jq -ce --arg tag "$1" '
+        if type != "array" or length == 0 or any(.[]; type != "array")
+        then error("invalid release list") else . end
+        | [ .[][] | select(.tag_name == $tag) ]
+        | if length > 1 then error("multiple releases for " + $tag) else .[0] // "absent" end
+    ' <<<"$pages" | snapshot
 }
 
+# Normalizes the release on stdin for identity, state and asset comparisons.
+snapshot() {
+    jq -cS 'if . == "absent" then null
+        elif (.id | type) != "number" or (.tag_name | type) != "string"
+            or (.draft | type) != "boolean" or (.prerelease | type) != "boolean"
+            or (.assets | type) != "array" then error("invalid release response")
+        else
+        {id, tag_name, draft, prerelease, assets: (.assets | map({id, name, label, state}) | sort_by(.id))}
+    end'
+}
+
+# Prints the uploaded asset names for the release on stdin.
+uploaded() {
+    jq -r '.assets[] | select(.state == "uploaded") | .name'
+}
+
+# Reads tag $1 from origin and prints its peeled commit, failing on lookup errors.
+tag_commit() {
+    local ref="refs/tags/$1" refs sha
+    refs=$(git ls-remote origin "$ref" "$ref^{}") || fail "could not look up $1 on origin"
+    sha=$(awk -v ref="$ref" '$2 == ref { raw = $1 } $2 == ref "^{}" { peeled = $1 }
+        END { if (raw != "") print (peeled == "" ? raw : peeled) }' <<<"$refs")
+    [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || fail "$1 has no readable tag on origin"
+    printf '%s\n' "$sha"
+}
+
+# Fails if the notes at $1 cannot be read, are blank, or contain a placeholder line.
+notes() {
+    awk '/[^[:space:]]/ { text = 1 } /^[[:space:]]*Placeholder:/ { placeholder = 1 }
+        END { exit !(text && !placeholder) }' "$1" ||
+        fail "write complete release notes at $1"
+}
+
+# Dispatches the requested contract check, printing its result or failing.
 main() {
-    local mode=${1:-} version=${2:-}
-    [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail "usage: release-assets.sh list|check <version> [repository]"
+    local mode=${1:-} version
     case $mode in
-    list) list "$version" ;;
-    check) check "$version" "${3:-ensemblr-hq/ensemblr}" ;;
-    *) fail "usage: release-assets.sh list|check <version> [repository]" ;;
+    list)
+        version=${2:-}
+        [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail "expected an X.Y.Z release version"
+        list "$version" ;;
+    find) find_release "${2:?tag}" "${3:?repository}" ;;
+    snapshot) snapshot ;;
+    uploaded) uploaded ;;
+    tag-commit) tag_commit "${2:?tag}" ;;
+    notes) notes "${2:?release notes path}" ;;
+    *) fail "usage: release-assets.sh list|find|snapshot|uploaded|tag-commit|notes ..." ;;
     esac
 }
 

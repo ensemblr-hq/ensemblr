@@ -123,7 +123,7 @@ grep -q 'rm -rf.*ENSEMBLR_APP' "$root/packaging/macos/ensemblr-artifacts.sh" ||
 
 # The release workflow builds Ensemblr's Release channel for both architectures
 # beside Concierge's (ADR 0221). Nothing is unlocked while cargo builds: the
-# secrets reach `preflight` and `seal`, never `build`.
+# signing secrets reach the seal job on a separate runner.
 mac_release="$root/packaging/macos/release.sh"
 workflow="$root/.github/workflows/release.yml"
 grep -q 'export ENSEMBLR_BUILD_CHANNEL=release' "$mac_release" ||

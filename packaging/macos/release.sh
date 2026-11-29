@@ -9,7 +9,6 @@
 #
 # <arch> is arm64 or x64. x64 is cross-built on an Apple silicon runner.
 #
-#   release.sh preflight        checks the secrets sign and notarize, builds nothing
 #   release.sh build ARCH       builds both apps, unsigned: no secret is in reach
 #   release.sh seal ARCH        signs, notarizes, packs and checks what `build` made
 #
@@ -54,7 +53,7 @@ fail() {
 
 # Deletes the key file and the keychain, which `unlock` made. Fails when
 # either won't go, keeping the keychain's name so `cleanup` tries again: a
-# secret is still reachable, so nothing may build. Each step checks itself,
+# secret is still reachable. Each step checks itself,
 # since `lock || fail` turns errexit off in here.
 lock() {
     local status=0
@@ -130,28 +129,6 @@ unlock() {
     unset APPLE_API_KEY
     APPLE_API_KEY_PATH="$scratch/notary.p8"
     export APPLE_SIGNING_IDENTITY APPLE_TEAM_ID APPLE_API_KEY_PATH APPLE_API_KEY_ID APPLE_API_ISSUER
-}
-
-# Asks the notary service for its history and signs a copy of `true` the way
-# sign.sh signs the app, so a bad key or certificate fails in seconds rather
-# than after the build.
-preflight() {
-    xcrun notarytool history --key "$APPLE_API_KEY_PATH" --key-id "$APPLE_API_KEY_ID" \
-        --issuer "$APPLE_API_ISSUER" --output-format json >/dev/null ||
-        fail "Apple's notary service refused the API key"
-    echo "release (macOS): the notary service takes the API key"
-    local probe="$scratch/probe" options=(--force --options runtime --timestamp)
-    cp /usr/bin/true "$probe"
-    options+=(--keychain "$CONCIERGE_SIGN_KEYCHAIN")
-    codesign "${options[@]}" --sign "$APPLE_SIGNING_IDENTITY" "$probe" ||
-        fail "the Developer ID didn't sign"
-    local team
-    team=$(codesign --display --verbose=2 "$probe" 2>&1 | sed -n 's/^TeamIdentifier=//p')
-    [ "$team" = "$APPLE_TEAM_ID" ] || fail "the certificate belongs to team $team, not $APPLE_TEAM_ID"
-    echo "release (macOS): the Developer ID of team $team signs"
-    codesign "${options[@]}" --entitlements "$here/ensemblr/app.entitlements" \
-        --sign "$APPLE_SIGNING_IDENTITY" "$probe" ||
-        fail "the Developer ID didn't sign with Ensemblr's entitlements"
 }
 
 # Names the architecture for both apps' scripts, and pins Ensemblr's Release
@@ -265,12 +242,13 @@ verify_artifacts() {
     rm -rf "$staging"
 }
 
+# Runs the build or seal mode in $1 for architecture $2.
 main() {
     local mode=${1:-} arch=${2:-}
     [ "$(uname -s)" = Darwin ] || fail "this half of the release runs on macOS"
     case $mode in
-    preflight | build | seal) ;;
-    *) fail "usage: release.sh preflight | build ARCH | seal ARCH" ;;
+    build | seal) ;;
+    *) fail "usage: release.sh build ARCH | seal ARCH" ;;
     esac
     if [ "$mode" = build ]; then
         build "$arch"
@@ -280,11 +258,6 @@ main() {
     trap cleanup EXIT
     if [ "$dry_run" != 1 ]; then
         unlock
-    fi
-    if [ "$mode" = preflight ]; then
-        [ "$dry_run" = 1 ] || preflight
-        lock || fail "the signing keychain is still unlocked"
-        return 0
     fi
     seal "$arch"
     verify_artifacts "$arch"

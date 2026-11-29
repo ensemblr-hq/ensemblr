@@ -20,6 +20,7 @@ cd "$root"
 secrets=(APPLE_CERT_P12 APPLE_CERT_PASSWORD APPLE_API_KEY APPLE_API_KEY_ID APPLE_API_ISSUER MINISIGN_SECRET_KEY_B64)
 variables=(APPLE_TEAM_ID)
 
+# Prints its arguments to stderr and exits with status 1.
 fail() {
     echo "release: $*" >&2
     exit 1
@@ -27,7 +28,9 @@ fail() {
 
 # The tree is HEAD and GitHub has HEAD, so the statuses below name what gets built.
 check_commit() {
-    [ -z "$(git status --porcelain)" ] || fail "commit or stash your changes first"
+    local status
+    status=$(git status --porcelain) || fail "could not check the worktree"
+    [ -z "$status" ] || fail "commit or stash your changes first"
     gh api "repos/{owner}/{repo}/commits/$1" --silent ||
         fail "push $1 first; GitHub can only build a commit it has"
 }
@@ -37,7 +40,8 @@ check_signoffs() {
     local context state
     for context in "just check (Linux)" "just check (macOS)"; do
         state=$(gh api "repos/{owner}/{repo}/commits/$1/status" \
-            --jq "[.statuses[] | select(.context == \"$context\")][0].state // \"missing\"")
+            --jq "[.statuses[] | select(.context == \"$context\")][0].state // \"missing\"") ||
+            fail "could not read the $context signoff"
         [ "$state" = success ] ||
             fail "$1 has no passing \"$context\" status (it is $state); run \`just signoff\` or \`just mac-signoff\` on it"
     done
@@ -45,12 +49,14 @@ check_signoffs() {
 
 # Nothing exists yet for the tag, a leftover draft included.
 check_untagged() {
-    local tag=$1
-    [ -z "$(git tag --list "$tag")" ] || fail "$tag already exists here; delete it, or bump version in Cargo.toml"
-    [ -z "$(git ls-remote --tags origin "refs/tags/$tag")" ] ||
+    local tag=$1 found
+    found=$(git tag --list "$tag") || fail "could not check local tags"
+    [ -z "$found" ] || fail "$tag already exists here; delete it, or bump version in Cargo.toml"
+    found=$(git ls-remote --tags origin "refs/tags/$tag") || fail "could not check tags on origin"
+    [ -z "$found" ] ||
         fail "$tag already exists on GitHub; delete it, or bump version in Cargo.toml"
-    [ -z "$(gh api "repos/{owner}/{repo}/releases" --paginate \
-        --jq ".[] | select(.tag_name == \"$tag\") | .id")" ] ||
+    found=$("$root/packaging/release-assets.sh" find "$tag" '{owner}/{repo}') || fail "could not check GitHub releases"
+    [ "$found" = null ] ||
         fail "$tag already has a release, a draft perhaps: \`gh release delete $tag --cleanup-tag --yes\`"
 }
 
@@ -62,13 +68,15 @@ check_environment() {
     for name in "${secrets[@]}"; do
         grep -qx "$name" <<<"$present" || missing="$missing $name"
     done
-    present=$(gh variable list --env release --json name --jq '.[].name')
+    present=$(gh variable list --env release --json name --jq '.[].name') ||
+        fail "could not read the release environment's variables"
     for name in "${variables[@]}"; do
         grep -qx "$name" <<<"$present" || missing="$missing $name"
     done
     [ -z "$missing" ] || fail "the release environment lacks:$missing"
 }
 
+# Checks the release prerequisites, then tags and pushes HEAD if passed --tag.
 main() {
     local mode=${1:-check} sha version tag
     case $mode in
@@ -82,7 +90,7 @@ main() {
     [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] ||
         fail "version $version has a pre-release suffix; the updater skips pre-releases, so release only X.Y.Z"
     check_commit "$sha"
-    [ -f "docs/releases/$tag.md" ] || fail "write the release notes at docs/releases/$tag.md first"
+    "$root/packaging/release-assets.sh" notes "docs/releases/$tag.md"
     check_signoffs "$sha"
     check_untagged "$tag"
     check_environment

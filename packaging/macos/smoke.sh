@@ -19,11 +19,13 @@ seconds=20
 scratch=""
 mount=""
 
+# Prints its arguments to stderr and exits with status 1.
 fail() {
     echo "smoke: $*" >&2
     exit 1
 }
 
+# Detaches any mounted DMG and removes the scratch directory on exit.
 cleanup() {
     if [ -n "$mount" ]; then
         hdiutil detach "$mount" -force >/dev/null 2>&1 || true

@@ -65,10 +65,7 @@ jobs:
             echo "::error::tag $TAG doesn't match Cargo.toml, which says $version"
             exit 1
           fi
-          if [ ! -f "docs/releases/v$version.md" ]; then
-            echo "::error::write the release notes at docs/releases/v$version.md, then tag again"
-            exit 1
-          fi
+          packaging/release-assets.sh notes "docs/releases/v$version.md"
           echo "version=$version" >> "$GITHUB_OUTPUT"
 
       - name: The commit has both signoffs
@@ -527,6 +524,7 @@ jobs:
       - name: Create the draft release
         env:
           GH_TOKEN: ${{ github.token }}
+          SHA: ${{ github.sha }}
         run: |
           version=$(packaging/version.sh)
-          packaging/draft.sh create "$version" dist "docs/releases/v$version.md"
+          packaging/draft.sh create "$version" dist "docs/releases/v$version.md" "$SHA"

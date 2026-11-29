@@ -9,11 +9,13 @@ root=$(cd "$(dirname "$0")/../.." && pwd)
 out="$root/target/macos"
 app="$out/Concierge.app"
 
+# Prints its arguments to stderr and exits with status 1.
 fail() {
     echo "zip: $*" >&2
     exit 1
 }
 
+# Builds and checks the update ZIP for the signed Concierge bundle.
 main() {
     [ -d "$app" ] || fail "there is no $app; run \`just bundle\` first"
     codesign --verify --deep --strict "$app" || fail "$app isn't signed; run \`just bundle\` again"

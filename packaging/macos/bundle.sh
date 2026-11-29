@@ -56,8 +56,8 @@ build_binaries() {
     for package in "${packages[@]}"; do
         arguments+=(-p "$package")
     done
-    # The build Settings' About shows (ADR 0040). `just release` names it,
-    # since the copy it builds from on the Mac has no history.
+    # Settings' About shows the build commit (ADR 0040). Release builds read
+    # it from the GitHub checkout.
     local commit=${CONCIERGE_GIT_COMMIT:-} date=${CONCIERGE_BUILD_DATE:-}
     if [ -z "$commit" ]; then
         commit=$(git -C "$root" rev-parse --short=12 HEAD 2>/dev/null || true)
