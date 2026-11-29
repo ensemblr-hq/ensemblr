@@ -303,8 +303,8 @@ impl Updater {
         if marker::read(&self.layout.marker())?.is_none() {
             match self.layout.try_download_lock() {
                 Ok(_download) => swap::remove_any(&self.layout.download_dir())?,
-                Err(std::fs::TryLockError::WouldBlock) => {}
-                Err(std::fs::TryLockError::Error(error)) => return Err(error.into()),
+                Err(fs::TryLockError::WouldBlock) => {}
+                Err(fs::TryLockError::Error(error)) => return Err(error.into()),
             }
             self.clear_staging(lock)?;
         }
