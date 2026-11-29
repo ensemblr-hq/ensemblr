@@ -128,7 +128,7 @@ just ensemblr-zip arm64
 ```
 
 The release outputs are `target/macos/Ensemblr.app`,
-`Ensemblr-<version>-arm64.dmg` and `Ensemblr-<version>-arm64.zip`. Replace
+`Ensemblr-<version>-arm64.dmg` and `Ensemblr-<version>-darwin-arm64.zip`. Replace
 `arm64` with `x64` for the Intel artifacts. Set
 `ENSEMBLR_BUILD_CHANNEL=canary` for `Ensemblr Canary.app`, or `dev` for
 `Ensemblr Next.app`; each channel has its own bundle id, launch agent and
@@ -170,7 +170,7 @@ git remote set-url origin git@github.com:ensemblr-hq/ensemblr.git
 ## Release gate
 
 Run the gate from the exact pushed commit that will receive the
-`ensemblr-v<version>` tag:
+`v<version>` tag shared by Ensemblr and Concierge:
 
 1. `just signoff` and `just mac-signoff` pass on that commit. `just check`
    covers both applications; CI still compiles nothing.
@@ -187,7 +187,7 @@ Run the gate from the exact pushed commit that will receive the
    dry run and apply against the copy. Confirm a second apply is empty and
    that the original root has not changed.
 
-Concierge releases use `concierge-v<version>` tags. Ensemblr releases use
-`ensemblr-v<version>` tags. The developer machines build and publish the
-release artifacts after the two signoffs; GitHub Actions does not compile the
-desktop applications.
+After both signoffs pass, run `just release` to push the tag. GitHub Actions
+builds both apps and creates a draft release. Check the draft's notes and
+assets, then run `just release-publish` to verify the uploaded assets and
+publish the release.
