@@ -128,6 +128,9 @@ pub(crate) struct QueueRow {
     pub(crate) workspace: WorkspaceId,
     /// What it is called.
     pub(crate) label: String,
+    /// The command line it runs, without the whitespace around it; what the
+    /// row's tip shows.
+    pub(crate) command: String,
     /// Its Workspace's name, or nothing when the store doesn't know it.
     pub(crate) place: String,
     /// Where it stands.
@@ -151,6 +154,7 @@ pub(crate) fn rows(jobs: &[JobView], store: &Store) -> Vec<QueueRow> {
                 id: job.id,
                 workspace: job.workspace,
                 label: job.label.clone(),
+                command: job.command.trim().to_owned(),
                 place: store
                     .workspaces
                     .get(&job.workspace)
@@ -216,6 +220,30 @@ mod tests {
             shown,
             [Waiting::Running(50), Waiting::Queued(1), Waiting::Queued(2)]
         );
+    }
+
+    #[test]
+    fn a_row_carries_its_jobs_command_whole_and_trimmed() {
+        let command = "cargo clippy --all-targets &&\n  cargo nextest run";
+        let jobs = [JobView {
+            command: format!("\n  {command}  \n"),
+            ..job(1, JobState::Queued { position: 1 })
+        }];
+
+        let shown = rows(&jobs, &Store::default());
+
+        assert_eq!(shown.len(), 1);
+        assert_eq!(shown[0].command, command);
+    }
+
+    #[test]
+    fn a_job_with_no_command_has_an_empty_one() {
+        let jobs = [JobView {
+            command: "   ".to_owned(),
+            ..job(1, JobState::Running { started_at: 5 })
+        }];
+
+        assert_eq!(rows(&jobs, &Store::default())[0].command, "");
     }
 
     #[test]

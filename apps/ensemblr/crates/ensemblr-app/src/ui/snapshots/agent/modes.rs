@@ -21,6 +21,7 @@ use gpui::{AnyView, App, AppContext as _, Window};
 
 use super::super::chat::{fixtures, timeline};
 use super::super::fixtures::SELECTED;
+use super::super::surface::{Driver, Surface};
 use super::super::{Chromes, Scene};
 use crate::model::chat::timeline::Row;
 use crate::model::chat::timeline::rows::EntryRow;
@@ -326,20 +327,45 @@ fn refining(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     shown(app, rows, detail, &[], chrome, window, cx)
 }
 
-/// The sidebar's queue: a test run running for 1:42, two jobs queued.
-fn queue_panel(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
-    let job = |n: u128, workspace: u128, label: &str, state| JobView {
+/// How long the pointer rests: GPUI shows a tooltip half a second after it
+/// stops.
+const REST: u64 = 600;
+
+/// A job of the queue: job `n`, of Workspace `workspace`, called `label`
+/// and running `command`, in `state`.
+fn queue_job(n: u128, workspace: u128, label: &str, command: &str, state: JobState) -> JobView {
+    JobView {
         id: JobId::from_uuid(uuid::Uuid::from_u128(
             0x0197_0000_0000_7000_8000_0000_0000_0000 + n,
         )),
         workspace: workspace_id(workspace),
         session: None,
         label: label.to_owned(),
-        command: label.to_owned(),
+        command: command.to_owned(),
         state,
         queued_at: fixtures::NOW - 300_000,
         log: format!(".context/compute-queue/{n}.log"),
-    };
+    }
+}
+
+/// The window with `jobs` in the sidebar's queue.
+fn queue_shown(jobs: Vec<JobView>, chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    let _queue = Queue::showing(jobs, cx);
+    let app = app(SessionState::Running, SessionModes::OFF, &[]);
+    shown(
+        app,
+        fixtures::kinds(),
+        fixtures::idle_detail(),
+        &fixtures::KINDS_OPEN,
+        chrome,
+        window,
+        cx,
+    )
+}
+
+/// The sidebar's queue: a test run running for 1:42, two jobs queued.
+fn queue_panel(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    let job = |n, workspace, label: &str, state| queue_job(n, workspace, label, label, state);
     let jobs = vec![
         job(
             1,
@@ -362,15 +388,70 @@ fn queue_panel(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
             JobState::Queued { position: 2 },
         ),
     ];
-    let _queue = Queue::showing(jobs, cx);
-    let app = app(SessionState::Running, SessionModes::OFF, &[]);
-    shown(
-        app,
-        fixtures::kinds(),
-        fixtures::idle_detail(),
-        &fixtures::KINDS_OPEN,
-        chrome,
-        window,
-        cx,
-    )
+    queue_shown(jobs, chrome, window, cx)
+}
+
+/// The queue the command tips are hovered over: a short command running,
+/// a long `&&` chain queued first, and a two-line one queued second.
+fn queue_commands(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    let jobs = vec![
+        queue_job(
+            1,
+            SELECTED,
+            "cargo nextest run",
+            "cargo nextest run -p ensemblr-app",
+            JobState::Running {
+                started_at: fixtures::NOW - 102_000,
+            },
+        ),
+        queue_job(
+            2,
+            2,
+            "just check",
+            "nix develop -c just check && cargo nextest run --workspace --no-fail-fast \
+             -E 'not test(/live/)' && cargo clippy --workspace --all-targets -- -D warnings \
+             && cargo doc --workspace --no-deps --document-private-items",
+            JobState::Queued { position: 1 },
+        ),
+        queue_job(
+            3,
+            3,
+            "nix build .#ensemblr",
+            "cd apps/ensemblr &&\n  nix build .#ensemblr --print-build-logs",
+            JobState::Queued { position: 2 },
+        ),
+    ];
+    queue_shown(jobs, chrome, window, cx)
+}
+
+/// The scenes that hover the queue: each job's command tip, and an action's
+/// own tip winning over the row's.
+pub(super) fn surfaces() -> Vec<Surface> {
+    let scene = |name, act: fn(&mut Driver<'_>)| Surface {
+        name,
+        sizes: &SIZES,
+        chromes: Chromes::Both,
+        build: queue_commands,
+        act: Some(act),
+    };
+    vec![
+        scene("queue-command-short", |d| {
+            d.hover("compute-job-0");
+            d.wait(REST);
+        }),
+        scene("queue-command-long", |d| {
+            d.hover("compute-job-1");
+            d.wait(REST);
+        }),
+        scene("queue-command-lines", |d| {
+            d.hover("compute-job-2");
+            d.wait(REST);
+        }),
+        scene("queue-command-action", |d| {
+            d.hover("compute-job-1");
+            d.wait(REST);
+            d.hover("compute-job-1-cancel");
+            d.wait(REST);
+        }),
+    ]
 }

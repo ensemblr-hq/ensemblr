@@ -3,11 +3,17 @@
 //! then a virtualized row per job, its label and Workspace, `Queued #n` or
 //! `Running m:ss`, and Start now, Cancel and Open log. A running job's
 //! clock ticks once a second while the panel is drawn and the clock runs.
+//! Resting on a row shows the command it runs, whole, as a code tip: the
+//! row's actions keep their own tips, which win over it where the pointer
+//! is on one (`docs/gpui.md` §Tooltips).
 
+use ensemblr_ui::probe::Probe as _;
+use ensemblr_ui::tooltip::{Tip, Tipped};
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use std::rc::Rc;
 use std::time::Duration;
 
+use gpui::prelude::FluentBuilder as _;
 use gpui::{
     App, Context, Entity, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _,
     Render, ScrollStrategy, SharedString, StatefulInteractiveElement as _, Styled as _,
@@ -108,6 +114,10 @@ impl QueuePanel {
 }
 
 impl Render for QueuePanel {
+    /// The panel: nothing while the queue is empty; else a header with the
+    /// count over the virtualized rows, under a solid top edge so a row the
+    /// sidebar's list cuts reads as scrolled under, not as half a row. A
+    /// running job's clock ticks once a second until nothing runs.
     fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         if self.rows.is_empty() {
             self.tick = None;
@@ -135,8 +145,6 @@ impl Render for QueuePanel {
             .id("compute-queue")
             .debug_selector(|| "compute-queue".to_owned())
             .flex_none()
-            // A solid edge over the sidebar's list, so a row it cuts reads
-            // as scrolled under, not as half a row.
             .border_t_1()
             .border_color(theme.sidebar_border)
             .pt_1()
@@ -172,10 +180,12 @@ impl Render for QueuePanel {
                     .relative()
                     .child(
                         uniform_list("compute-queue-rows", count, move |range, _, cx| {
+                            let first = range.start;
                             rows.get(range)
                                 .unwrap_or_default()
                                 .iter()
-                                .map(|row| job_row(row, now, &app, cx))
+                                .enumerate()
+                                .map(|(offset, row)| job_row(row, first + offset, now, &app, cx))
                                 .collect()
                         })
                         .track_scroll(&self.scroll)
@@ -189,11 +199,24 @@ impl Render for QueuePanel {
     }
 }
 
-/// One job: its mark (Working, or the idle ring while it waits) and label
-/// over its Workspace and where it stands, on one right edge; its actions
-/// in two fixed slots: Start now while it waits or Open log while it runs,
-/// then Cancel.
-fn job_row(row: &QueueRow, now: i64, app: &Entity<AppState>, cx: &App) -> impl IntoElement + use<> {
+/// One job, the `index`th of the queue: its mark (Working, or the idle
+/// ring while it waits) and label over its Workspace and where it stands,
+/// on one right edge; its actions in two fixed slots: Start now while it
+/// waits or Open log while it runs, then Cancel.
+///
+/// Resting on the row shows its command as a code tip, which wraps to the
+/// window's width and shows whole up to the tip's line limit; a job with
+/// no command has no tip. The tip belongs to the row, not to the actions
+/// over its end: each action has a tip of its own, and where two tips are
+/// due GPUI draws the one registered last, the action's. The `index` names
+/// the row and its Cancel slot for the snapshot scenes.
+fn job_row(
+    row: &QueueRow,
+    index: usize,
+    now: i64,
+    app: &Entity<AppState>,
+    cx: &App,
+) -> impl IntoElement + use<> {
     let theme = cx.theme();
     let key = row.id.uuid().as_u64_pair().1;
     let (state, ink, mark) = match row.waiting {
@@ -206,9 +229,11 @@ fn job_row(row: &QueueRow, now: i64, app: &Entity<AppState>, cx: &App) -> impl I
     };
     let group = SharedString::from(format!("compute-job-{key}"));
     let fill = ensemblr_ui::nav_row::hover_bg(cx);
-    let actions = actions(row, key, fill, app);
+    let actions = actions(row, index, key, fill, app);
+    let command = (!row.command.is_empty()).then(|| Tip::code(row.command.clone()));
     h_flex()
         .id(("compute-job", key))
+        .probe(format!("compute-job-{index}"))
         .group(group.clone())
         .relative()
         .w_full()
@@ -217,6 +242,7 @@ fn job_row(row: &QueueRow, now: i64, app: &Entity<AppState>, cx: &App) -> impl I
         .gap_2()
         .rounded_md()
         .hover(move |row| row.bg(fill))
+        .when_some(command, Tipped::tip)
         .child(
             v_flex()
                 .flex_1()
@@ -264,8 +290,19 @@ fn job_row(row: &QueueRow, now: i64, app: &Entity<AppState>, cx: &App) -> impl I
 /// row's width; the actions show on hover or under the keyboard, laid
 /// over the row's end on the row's hover `fill`, which fades in over the
 /// lines' ends as a Workspace row's pin and menu do. Opaque, so a
-/// translucent sidebar can't show through.
-fn actions(row: &QueueRow, key: u64, fill: gpui::Hsla, app: &Entity<AppState>) -> gpui::Div {
+/// translucent sidebar can't show through. The Cancel slot of the
+/// `index`th row is probed for the snapshot scenes.
+///
+/// A queued job has no Open log, since its log file is made when it
+/// starts. The backing's inner end is rounded as the row's own corners
+/// are, because a rounded row clips none of its children.
+fn actions(
+    row: &QueueRow,
+    index: usize,
+    key: u64,
+    fill: gpui::Hsla,
+    app: &Entity<AppState>,
+) -> gpui::Div {
     let queued = matches!(row.waiting, Waiting::Queued(_));
     let (job, workspace, log) = (row.id, row.workspace, row.log.clone());
     let slot = || {
@@ -292,7 +329,6 @@ fn actions(row: &QueueRow, key: u64, fill: gpui::Hsla, app: &Entity<AppState>) -
             },
         )
     };
-    // A queued job has no log yet: the file is made when it starts.
     let open = (!queued).then(|| {
         let app = app.clone();
         icon_button(("job-log", key), IconName::FileText, words::OPEN_LOG.get()).on_click(
@@ -313,11 +349,13 @@ fn actions(row: &QueueRow, key: u64, fill: gpui::Hsla, app: &Entity<AppState>) -
             h_flex()
                 .h_full()
                 .pr_2()
-                // The row's corners: a rounded row clips none of its
-                // children.
                 .rounded_r_md()
                 .bg(fill)
                 .child(slot().children(start).children(open))
-                .child(slot().child(cancel)),
+                .child(
+                    slot()
+                        .probe(format!("compute-job-{index}-cancel"))
+                        .child(cancel),
+                ),
         )
 }
