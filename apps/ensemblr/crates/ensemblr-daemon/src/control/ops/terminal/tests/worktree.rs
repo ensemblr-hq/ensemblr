@@ -90,6 +90,27 @@ async fn a_job_queued_in_a_child_runs_in_its_folder_and_cwd_is_relative_to_it() 
         .await
         .unwrap();
 
+    for (answer, dir) in [(&here, None), (&below, Some("sub"))] {
+        let job = answer["jobs"][0]["jobId"]
+            .as_str()
+            .unwrap()
+            .parse()
+            .unwrap();
+        let response = crate::agent::handle(
+            &fixture.shared,
+            ensemblr_protocol::AgentRequest::JobDetail { job },
+        )
+        .await
+        .unwrap();
+        let ensemblr_protocol::Response::Agent(ensemblr_protocol::AgentResponse::JobDetail(detail)) =
+            response
+        else {
+            panic!("expected job detail");
+        };
+        assert_eq!(detail.worktree.as_deref(), Some("parser"));
+        assert_eq!(detail.dir.as_deref(), dir);
+        assert_eq!(detail.history.runs, 0);
+    }
     let folder = folder.canonicalize().unwrap();
     let printed = |answer: &serde_json::Value| {
         answer["jobs"][0]["tail"]

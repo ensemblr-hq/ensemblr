@@ -121,6 +121,11 @@ pub enum AgentRequest {
         /// The job.
         job: JobId,
     },
+    /// A job's card details → `Agent(JobDetail)`; `unknown_job` once it left the queue.
+    JobDetail {
+        /// The job.
+        job: JobId,
+    },
     /// Start a queued job now, past the slots: the user's own say →
     /// `Done`.
     StartJobNow {
@@ -234,8 +239,70 @@ pub enum JobState {
     Cancelled,
 }
 
+/// Details read on demand for a compute queue job.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct JobDetail {
+    /// The job.
+    pub job: JobId,
+    /// The Child worktree it runs in, by name. `None` for the Workspace's own worktree.
+    pub worktree: Option<String>,
+    /// The folder it runs in, relative to that worktree, with `/` separators. `None` at its root.
+    pub dir: Option<String>,
+    /// Earlier runs of the same command in the same Workspace and folder.
+    pub history: JobHistory,
+    /// Its processes' use now. `None` while queued, after it ended, or where it can't be read.
+    pub usage: Option<JobUsage>,
+}
+
+/// The retained history for a command in one Workspace and folder.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub struct JobHistory {
+    /// Earlier runs of the same command line in the same Workspace and folder that exited or were cancelled.
+    pub runs: u32,
+    /// The median duration in ms of earlier runs that exited 0. `None` when none did.
+    pub typical_ms: Option<i64>,
+    /// The latest of those earlier runs.
+    pub last: Option<PastRun>,
+}
+
+/// A compute queue job that ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PastRun {
+    /// How it ended.
+    pub outcome: PastOutcome,
+    /// How long it ran, in ms.
+    pub duration_ms: i64,
+    /// When it ended, in ms since the Unix epoch.
+    pub ended_at: i64,
+}
+
+/// How a past run ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "outcome", rename_all = "snake_case")]
+pub enum PastOutcome {
+    /// The job exited.
+    Exited {
+        /// Its exit code, if there was one.
+        code: Option<i32>,
+    },
+    /// The job was cancelled.
+    Cancelled,
+}
+
+/// A live sample of a job's process group.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct JobUsage {
+    /// CPU as a percentage of one core, summed over the job's processes. May exceed 100.
+    /// `None` on the first read, when there is no baseline.
+    pub cpu_percent: Option<f32>,
+    /// Resident memory summed over the job's processes, in bytes.
+    pub rss_bytes: u64,
+    /// The number of processes in the job.
+    pub processes: u32,
+}
+
 /// A phase 11 answer.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "agent", rename_all = "snake_case")]
 pub enum AgentResponse {
     /// A Session's modes now.
@@ -298,6 +365,8 @@ pub enum AgentResponse {
         /// They.
         jobs: Vec<JobView>,
     },
+    /// One compute queue job's card details.
+    JobDetail(JobDetail),
 }
 
 /// A phase 11 subscription's update.

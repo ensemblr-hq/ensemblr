@@ -29,7 +29,7 @@ ensemblr-media.workspace = true
 # The speech model and whisper.cpp; the app records (ADR 0142).
 ensemblr-dictation.workspace = true
 # `system` (phase 16, A): the host name a Machine signs in to its Account with.
-rustix = { workspace = true, features = ["fs", "net", "process", "stdio", "system"] }
+rustix = { workspace = true, features = ["fs", "net", "param", "process", "stdio", "system"] }
 thiserror.workspace = true
 tokio = { workspace = true, features = [
   "fs",

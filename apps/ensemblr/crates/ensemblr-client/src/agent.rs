@@ -12,8 +12,8 @@ use ensemblr_core::plan::PlanRecord;
 use ensemblr_core::queue::JobId;
 use ensemblr_core::{SessionId, WorkspaceId};
 use ensemblr_protocol::{
-    AgentRequest, AgentResponse, AgentUpdate, CheckpointInfo, CheckpointPreview, JobView,
-    McpServerInfo, PlanAnswer, Request, Response, SessionSummary, Update,
+    AgentRequest, AgentResponse, AgentUpdate, CheckpointInfo, CheckpointPreview, JobDetail,
+    JobView, McpServerInfo, PlanAnswer, Request, Response, SessionSummary, Update,
 };
 
 use crate::client::Client;
@@ -238,6 +238,18 @@ impl Client {
     pub async fn cancel_job(&self, job: JobId) -> Result<(), ClientError> {
         self.done(Request::Agent(AgentRequest::CancelJob { job }))
             .await
+    }
+
+    /// Reads working directory, history and live usage for `job`.
+    ///
+    /// # Errors
+    ///
+    /// A [`ClientError`] when the daemon can't be reached or refuses, including `unknown_job`.
+    pub async fn job_detail(&self, job: JobId) -> Result<JobDetail, ClientError> {
+        match self.agent(AgentRequest::JobDetail { job }).await? {
+            AgentResponse::JobDetail(detail) => Ok(detail),
+            _ => Err(ClientError::Unexpected),
+        }
     }
 
     /// Starts a queued job now, past the slots.

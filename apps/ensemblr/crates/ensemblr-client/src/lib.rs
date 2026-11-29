@@ -82,7 +82,8 @@ pub use ensemblr_protocol::{
     SessionActivity, SessionCapabilities, StopProblem, TaskUsage,
 };
 pub use ensemblr_protocol::{
-    AgentFailure, CheckpointInfo, CheckpointPreview, JobState, JobView, PlanAnswer,
+    AgentFailure, CheckpointInfo, CheckpointPreview, JobDetail, JobHistory, JobState, JobUsage,
+    JobView, PastOutcome, PastRun, PlanAnswer,
 };
 pub use ensemblr_protocol::{
     AttachmentProblem, AttachmentSource, BranchInfo, Capture, ChangeTotals, ContextUsage,
