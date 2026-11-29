@@ -21,7 +21,11 @@ Concierge, a separate app in the same repository, gives agents work outside code
 
 ### Linux
 
-Ensemblr ships for Linux as a Nix package. There is no AppImage yet. To try it without changing your profile:
+Ensemblr ships for Linux as an AppImage and as a Nix package.
+
+The AppImage will be on GitHub Releases from 0.3.0; [Installing on Linux](../../linux-install.md) says how to build it before then. Download `Ensemblr-<version>-x86_64.AppImage`, run `chmod +x` on it and start it. It needs an x86_64 distribution with glibc 2.39 or newer (Ubuntu 24.04, Fedora 40) and a Vulkan driver. It starts its own daemon, and `Ensemblr-<version>-x86_64.AppImage cli` runs the `ensemblr` command. [Installing on Linux](../../linux-install.md) has the details.
+
+To try the Nix package without changing your profile:
 
 ```sh
 nix build github:ensemblr-hq/ensemblr/release#ensemblr
@@ -61,13 +65,21 @@ On NixOS, other Machines reach this one only when its firewall lets the Fleet po
 
 ### macOS
 
-On a Mac, Ensemblr is one app, `Ensemblr.app`, shipped as a signed and notarized disk image. Each release on the repository's GitHub Releases page carries `Ensemblr-<version>-<arch>.dmg` for the architecture the release was built on, with a `SHA256SUMS` file beside it. The minimum macOS version is 15.
+On a Mac, Ensemblr ships as a signed and notarized `Ensemblr-<version>-<arch>.dmg` for macOS 14 or later. Choose `arm64` for Apple silicon or `x64` for Intel.
 
 1. Download the DMG and check it against `SHA256SUMS`.
 2. Open the DMG and drag Ensemblr onto Applications.
 3. Open Ensemblr from Applications.
 
-The app starts the daemon on demand, from inside the bundle. Like the Linux package, the macOS build has no self-update feed: to update, download a newer DMG and replace the app.
+To install with Homebrew instead:
+
+```sh
+brew install --cask ensemblr-hq/tap/ensemblr
+```
+
+The cask installs the app and the GitHub CLI, `gh`. The app updates itself, so the cask is marked `auto_updates true`: a plain `brew upgrade` skips a copy that is already current but still replaces one older than the tap's version, which is how an Ensemblr 0.2 install reaches 0.3.0. `brew upgrade --cask ensemblr` is the command that moves a 0.2.6 install to 0.3.0. `--greedy` also checks auto-updating casks, but it won't upgrade a copy whose recorded version equals the tap's.
+
+The app starts the daemon on demand, from inside the bundle. The app updates itself. To update by hand, download a newer DMG and replace the app.
 
 ### From Ensemblr 0.2
 
