@@ -110,7 +110,7 @@ pub fn selected_mark(cx: &App) -> Div {
         .bottom(px(crate::space::INLINE))
         .w(px(MARK_WIDTH))
         .rounded_full()
-        .bg(crate::theme::accent(cx))
+        .bg(crate::theme::accent_mark(cx))
 }
 
 /// Rows stacked [`GAP`] apart, in rems as Concierge's Task list is.

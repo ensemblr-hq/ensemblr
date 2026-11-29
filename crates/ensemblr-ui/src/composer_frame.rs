@@ -93,10 +93,13 @@ pub fn frame(cx: &App) -> Div {
 }
 
 /// The cue a drag of `T` (files, say) shows over the frame: a dashed
-/// outline in the app's accent and [`DROP`] on the frame's own surface,
-/// covering what the frame holds. It stays transparent until
+/// outline in the app's accent mark and [`DROP`] on the frame's own
+/// surface, covering what the frame holds. It stays transparent until
 /// such a drag is over it, or while `lit` (the scenes). Add it last, so it
 /// paints over the field; it takes no clicks.
+///
+/// Its surface is opaque: the draft, the toolbar and Send hide behind the
+/// words until the drop lands, so nothing reads as clickable under it.
 #[must_use]
 pub fn drop_cue<T: 'static>(lit: bool, cx: &App) -> Div {
     div()
@@ -108,9 +111,7 @@ pub fn drop_cue<T: 'static>(lit: bool, cx: &App) -> Div {
         .rounded_xl()
         .border_2()
         .border_dashed()
-        .border_color(crate::theme::accent(cx))
-        // Opaque: the draft, the toolbar and Send hide behind the words
-        // until the drop lands, so nothing reads as clickable under it.
+        .border_color(crate::theme::accent_mark(cx))
         .bg(cx.theme().popover)
         .text_body()
         .font_weight(FontWeight::MEDIUM)
