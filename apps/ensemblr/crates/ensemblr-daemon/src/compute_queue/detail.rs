@@ -28,70 +28,108 @@ pub(super) fn relative_folder(root: &Path, cwd: &Path) -> Option<PathBuf> {
 ///
 /// Returns `unknown_job` if the queue forgot it, or `internal` if the blocking task fails.
 pub(crate) async fn detail(shared: &Arc<Shared>, job: JobId) -> Result<JobDetail, Failure> {
-    let shared = Arc::clone(shared);
-    tokio::task::spawn_blocking(move || read_detail(&shared, job))
-        .await
-        .map_err(|error| {
-            tracing::warn!(%job, %error, "couldn't read a queue job's details");
-            Failure::Internal
-        })?
+    loop {
+        let snapshot = snapshot(shared, job).await?;
+        let reading = Arc::clone(shared);
+        let card = tokio::task::spawn_blocking(move || read_detail(&reading, job, snapshot))
+            .await
+            .map_err(|error| {
+                tracing::warn!(%job, %error, "couldn't read a queue job's details");
+                Failure::Internal
+            })??;
+        if let Some(card) = card {
+            return Ok(card);
+        }
+    }
 }
 
-/// Reads history and working directory for `job` in `shared`, then samples its group.
-/// The queue lock is released before any process inspection.
+/// What a detail read needs from the queue before using the blocking pool.
+struct Snapshot {
+    key: history::Key,
+    worktree: Option<String>,
+    dir: Option<String>,
+    group: Option<Arc<Group>>,
+    ended_at: Option<i64>,
+    before: Option<(i64, i64)>,
+}
+
+/// Copies `job`'s card data from `shared` after any pending history write is published.
+/// Ended jobs without a row show runs from strictly earlier milliseconds.
+///
+/// # Errors
+///
+/// Returns `unknown_job` if the queue forgot this job.
+async fn snapshot(shared: &Shared, job: JobId) -> Result<Snapshot, Failure> {
+    let unknown = || Failure::Agent(AgentFailure::UnknownJob { job });
+    loop {
+        let mut published = {
+            let inner = lock(&shared.agent.queue.inner);
+            let known = inner
+                .jobs
+                .iter()
+                .find(|known| known.view.id == job)
+                .ok_or_else(unknown)?;
+            if known.ended_at.is_none() || known.ended.borrow().is_some() {
+                return Ok(Snapshot {
+                    key: history::key(known),
+                    worktree: known.child.clone(),
+                    dir: (!known.folder.as_os_str().is_empty())
+                        .then(|| known.folder.to_string_lossy().into_owned()),
+                    group: known.group.clone(),
+                    ended_at: known.ended_at,
+                    before: known
+                        .ended_at
+                        .map(|ended_at| (ended_at, known.history_row.unwrap_or(i64::MIN))),
+                });
+            }
+            known.ended.subscribe()
+        };
+        published
+            .wait_for(Option::is_some)
+            .await
+            .map_err(|_| unknown())?;
+    }
+}
+
+/// Reads `job`'s history and usage for `snapshot` in `shared` without holding the queue lock.
+/// Returns `None` to retry if the job ended during the read and may have added its own row.
 ///
 /// # Errors
 ///
 /// Returns `unknown_job` if the queue forgot this job, or `internal` if its history cannot be read.
-fn read_detail(shared: &Shared, job: JobId) -> Result<JobDetail, Failure> {
-    let unknown = || Failure::Agent(AgentFailure::UnknownJob { job });
-    let (mut detail, group) = {
-        let inner = lock(&shared.agent.queue.inner);
-        let known = inner
-            .jobs
-            .iter()
-            .find(|known| known.view.id == job)
-            .ok_or_else(unknown)?;
-        let history = history::read(
-            &shared.state.store(),
-            history::key(known),
-            known
-                .ended_at
-                .map(|ended_at| (ended_at, known.history_row.unwrap_or(i64::MAX))),
-        )
-        .map_err(|error| {
+fn read_detail(
+    shared: &Shared,
+    job: JobId,
+    snapshot: Snapshot,
+) -> Result<Option<JobDetail>, Failure> {
+    let history =
+        history::read(&shared.state.store(), &snapshot.key, snapshot.before).map_err(|error| {
             tracing::warn!(%job, %error, "couldn't read a queue job's history");
             Failure::Internal
         })?;
-        let dir = (!known.folder.as_os_str().is_empty())
-            .then(|| known.folder.to_string_lossy().into_owned());
-        (
-            JobDetail {
-                job,
-                worktree: known.child.clone(),
-                dir,
-                history,
-                usage: None,
-            },
-            known.group.clone(),
-        )
-    };
-    if let Some(group) = group {
-        let sample = group.read();
-        let inner = lock(&shared.agent.queue.inner);
-        let known = inner
-            .jobs
-            .iter()
-            .find(|known| known.view.id == job)
-            .ok_or_else(unknown)?;
-        if known.group.is_some() {
-            detail.usage = sample;
-        }
-    }
-    Ok(detail)
+    let usage = snapshot.group.as_ref().and_then(|group| group.read());
+    let inner = lock(&shared.agent.queue.inner);
+    let known = inner
+        .jobs
+        .iter()
+        .find(|known| known.view.id == job)
+        .ok_or(Failure::Agent(AgentFailure::UnknownJob { job }))?;
+    Ok((known.ended_at == snapshot.ended_at).then_some(JobDetail {
+        job,
+        worktree: snapshot.worktree,
+        dir: snapshot.dir,
+        history,
+        usage: known.group.as_ref().and(usage),
+    }))
 }
 
-/// A running group and its previous successful sample, if a card read it.
+/// Minimum time between process-group probes, including unsuccessful probes.
+const SAMPLE_INTERVAL: Duration = Duration::from_secs(1);
+
+/// Maximum age for a CPU baseline before the next probe starts a fresh one.
+const BASELINE_MAX_AGE: Duration = Duration::from_secs(5);
+
+/// A running group and its last attempted sample, if a card read it.
 #[derive(Debug)]
 pub(super) struct Group {
     leader: u32,
@@ -104,11 +142,12 @@ struct Process {
     rss: Option<u64>,
 }
 
-/// A group snapshot used to compute CPU deltas on the next read.
+/// The cached probe result and the last successful cumulative CPU reading.
 #[derive(Debug)]
 struct Sample {
     at: Instant,
-    cpu: Duration,
+    usage: Option<JobUsage>,
+    baseline: Option<(Instant, Duration)>,
 }
 
 impl Group {
@@ -124,34 +163,71 @@ impl Group {
     /// The group total includes CPU time of reaped children reported by their parents,
     /// so workers that start and finish between reads can still count.
     pub(super) fn read(&self) -> Option<JobUsage> {
+        self.sample(Instant::now, || platform::processes(self.leader))
+    }
+
+    /// Reads usage using `now` for sample times and `processes` for the group's counters.
+    fn sample(
+        &self,
+        now: impl Fn() -> Instant,
+        processes: impl FnOnce() -> Option<Vec<Process>>,
+    ) -> Option<JobUsage> {
         let mut previous = lock(&self.previous);
-        let processes = platform::processes(self.leader)?;
-        let count = u32::try_from(
-            processes
-                .iter()
-                .filter(|process| process.rss.is_some())
-                .count(),
-        )
-        .ok()
-        .filter(|count| *count > 0)?;
-        let rss_bytes = processes.iter().filter_map(|process| process.rss).sum();
-        let at = Instant::now();
-        let cpu: Duration = processes.iter().map(|process| process.cpu).sum();
-        let cpu_percent = previous.as_ref().and_then(|prior| {
-            let elapsed = at.duration_since(prior.at);
-            if elapsed.is_zero() {
-                return None;
-            }
-            let used = cpu.saturating_sub(prior.cpu);
-            Some(100.0 * used.as_secs_f32() / elapsed.as_secs_f32())
+        if let Some(prior) = previous.as_ref()
+            && now().duration_since(prior.at) < SAMPLE_INTERVAL
+        {
+            return prior.usage;
+        }
+        let processes = processes();
+        let at = now();
+        let baseline = previous
+            .as_ref()
+            .and_then(|prior| prior.baseline)
+            .filter(|(sampled_at, _)| at.duration_since(*sampled_at) <= BASELINE_MAX_AGE);
+        let measurement = processes.and_then(|processes| {
+            measure(
+                &processes,
+                baseline.map(|(sampled_at, cpu)| (cpu, at.duration_since(sampled_at))),
+            )
         });
-        *previous = Some(Sample { at, cpu });
-        Some(JobUsage {
+        let usage = measurement.map(|(_, usage)| usage);
+        let baseline = measurement.map(|(cpu, _)| (at, cpu)).or(baseline);
+        *previous = Some(Sample {
+            at,
+            usage,
+            baseline,
+        });
+        usage
+    }
+}
+
+/// Returns cumulative CPU and usage for live `processes`, using `baseline` for the CPU rate.
+fn measure(
+    processes: &[Process],
+    baseline: Option<(Duration, Duration)>,
+) -> Option<(Duration, JobUsage)> {
+    let count = u32::try_from(
+        processes
+            .iter()
+            .filter(|process| process.rss.is_some())
+            .count(),
+    )
+    .ok()
+    .filter(|count| *count > 0)?;
+    let rss_bytes = processes.iter().filter_map(|process| process.rss).sum();
+    let cpu: Duration = processes.iter().map(|process| process.cpu).sum();
+    let cpu_percent = baseline.map(|(prior_cpu, elapsed)| {
+        let used = cpu.saturating_sub(prior_cpu);
+        100.0 * used.as_secs_f32() / elapsed.as_secs_f32()
+    });
+    Some((
+        cpu,
+        JobUsage {
             cpu_percent,
             rss_bytes,
             processes: count,
-        })
-    }
+        },
+    ))
 }
 
 #[cfg(target_os = "macos")]
@@ -258,5 +334,54 @@ mod platform {
                 u64::try_from(rustix::param::page_size()).ok()?,
             )?))
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::Cell;
+
+    use super::{Duration, Group, Instant, Process};
+
+    /// Returns one process with the given cumulative CPU seconds and a fixed RSS.
+    fn counters(seconds: u64) -> Vec<Process> {
+        vec![Process {
+            cpu: Duration::from_secs(seconds),
+            rss: Some(1024),
+        }]
+    }
+
+    /// A second reader within one second shares the first group's sample.
+    #[test]
+    fn job_detail_reuses_recent_group_samples() {
+        let group = Group::new(0);
+        let at = Instant::now();
+        let reads = Cell::new(0);
+        let read = || {
+            reads.set(reads.get() + 1);
+            Some(counters(1))
+        };
+        let first = group.sample(|| at, read).unwrap();
+        let second = group
+            .sample(|| at + Duration::from_millis(500), read)
+            .unwrap();
+        assert_eq!(reads.get(), 1);
+        assert_eq!(first, second);
+    }
+
+    /// The first sample after a long gap reports memory and resets the CPU baseline.
+    #[test]
+    fn job_detail_resets_stale_group_baselines() {
+        let group = Group::new(0);
+        let first = Instant::now();
+        let later = first + Duration::from_secs(6);
+        group.sample(|| first, || Some(counters(1))).unwrap();
+        let reset = group.sample(|| later, || Some(counters(4))).unwrap();
+        assert_eq!(reset.cpu_percent, None);
+        assert_eq!(reset.rss_bytes, 1024);
+        let next = group
+            .sample(|| later + Duration::from_secs(2), || Some(counters(5)))
+            .unwrap();
+        assert_eq!(next.cpu_percent, Some(50.0));
     }
 }
