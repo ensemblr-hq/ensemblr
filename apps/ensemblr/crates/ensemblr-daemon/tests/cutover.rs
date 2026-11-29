@@ -391,7 +391,7 @@ async fn apply_checks_the_exact_rescan_and_a_repeat_is_idempotent() {
             ..
         })
     ));
-    let allowed = vec![
+    let mut allowed = vec![
         fixture
             .places
             .data_dir
@@ -399,12 +399,11 @@ async fn apply_checks_the_exact_rescan_and_a_repeat_is_idempotent() {
             .unwrap()
             .to_owned(),
     ];
-    let mut allowed = allowed;
     if cfg!(target_os = "macos") {
         allowed.push(
             config(&fixture, UpdatePolicy::SelfUpdating)
                 .places
-                .config_file()
+                .config_dir
                 .strip_prefix(fixture.top())
                 .unwrap()
                 .to_owned(),
@@ -413,6 +412,11 @@ async fn apply_checks_the_exact_rescan_and_a_repeat_is_idempotent() {
     assert_eq!(
         before_apply.changes_outside(&fixture.manifest().unwrap(), &allowed),
         Vec::<PathBuf>::new()
+    );
+
+    assert_eq!(
+        fs::read(&fixture.config).unwrap(),
+        fs::read(&fixture.valid_config).unwrap()
     );
 
     let repeat = dry_run(&daemon).await;
@@ -765,7 +769,9 @@ async fn ordinary_settings_are_not_electron_evidence() {
 #[tokio::test]
 async fn reviewed_settings_transfer_preserves_existing_values() {
     let fixture = LegacyRoot::build(ConfigCase::Valid).unwrap();
-    fs::write(&fixture.config, br#"{"schemaVersion":1,"app":{"general":{"language":"fr"},"appearance":{"theme":"dark","terminalFontSize":999}}}"#).unwrap();
+    fs::remove_file(&fixture.legacy_database_path).unwrap();
+    fs::remove_dir_all(&fixture.electron_dir).unwrap();
+    fs::write(&fixture.config, br#"{"schemaVersion":1,"app":{"general":{"language":"fr"},"appearance":{"theme":"dark","terminalFontSize":999}},"ui":{"theme":"purple"},"old.option":true}"#).unwrap();
     let mut config = config(&fixture, UpdatePolicy::SelfUpdating);
     config.places.config_dir = fixture.top().join("rust-config");
     fs::create_dir(&config.places.config_dir).unwrap();
@@ -786,7 +792,11 @@ async fn reviewed_settings_transfer_preserves_existing_values() {
     );
     assert_eq!(
         plan.facts.config.skipped,
-        ["/app/appearance/terminalFontSize"]
+        [
+            "/app/appearance/terminalFontSize",
+            "/old.option",
+            "/ui/theme"
+        ]
     );
     daemon
         .request(Request::Cutover(CutoverRequest::Apply {
@@ -795,7 +805,7 @@ async fn reviewed_settings_transfer_preserves_existing_values() {
         .await
         .unwrap();
     let settings: serde_json::Value =
-        serde_json::from_slice(&fs::read(destination).unwrap()).unwrap();
+        serde_json::from_slice(&fs::read(&destination).unwrap()).unwrap();
     assert_eq!(settings["app"]["general"]["language"], "de");
     assert_eq!(settings["app"]["appearance"]["theme"], "dark");
     assert!(
@@ -803,6 +813,17 @@ async fn reviewed_settings_transfer_preserves_existing_values() {
             .get("terminalFontSize")
             .is_none()
     );
+    let newer = br#"{"schemaVersion":2}"#;
+    fs::write(&destination, newer).unwrap();
+    assert_eq!(
+        daemon
+            .request(Request::Cutover(CutoverRequest::DryRun))
+            .await,
+        Err(Failure::Cutover(CutoverFailure::Apply {
+            detail: CutoverApplyProblem::Config
+        }))
+    );
+    assert_eq!(fs::read(&destination).unwrap(), newer);
     daemon.close();
 }
 
@@ -895,17 +916,23 @@ async fn lost_claim_can_be_reclaimed_and_decline_survives_restart() {
     let mut config = config(&fixture, UpdatePolicy::SelfUpdating);
     config.places.socket = fixture.top().join("d.sock");
     let daemon = Daemon::start(config.clone()).await.unwrap();
-    let first = Client::connect(daemon.socket(), "first desktop")
-        .await
-        .unwrap();
-    assert!(first.claim_cutover_review().await.unwrap().is_some());
-    let second = Client::connect(daemon.socket(), "second desktop")
-        .await
-        .unwrap();
-    assert!(second.claim_cutover_review().await.unwrap().is_none());
+    let unread = connect_or_start_for_desktop(
+        &config.places,
+        "unread desktop offer",
+        std::path::Path::new("/unused"),
+    )
+    .await
+    .unwrap();
+    drop(unread);
+    let desktop =
+        |name| connect_or_start_for_desktop(&config.places, name, std::path::Path::new("/unused"));
+    let first = desktop("first desktop").await.unwrap();
+    assert!(first.take_cutover_review_pending().await.unwrap());
+    let second = desktop("second desktop").await.unwrap();
+    assert!(!second.take_cutover_review_pending().await.unwrap());
     drop(first);
     timeout(Duration::from_secs(3), async {
-        while second.claim_cutover_review().await.unwrap().is_none() {
+        while !second.take_cutover_review_pending().await.unwrap() {
             sleep(Duration::from_millis(10)).await;
         }
     })
@@ -981,4 +1008,43 @@ async fn claim_fixture_offer(daemon: &Daemon) -> ensemblr_client::CutoverOffer {
     })
     .await
     .unwrap()
+}
+
+/// Oversized legacy JSON remains writable through Settings and is rejected only when scanned.
+#[tokio::test]
+async fn large_snapshot_does_not_block_settings() {
+    let fixture = LegacyRoot::build(ConfigCase::Valid).unwrap();
+    let mut config = config(&fixture, UpdatePolicy::SelfUpdating);
+    config
+        .places
+        .config_dir
+        .clone_from(&fixture.places.config_dir);
+    config.places.socket = fixture.top().join("d.sock");
+    let mut original = br#"{"schemaVersion":1}"#.to_vec();
+    original.resize(1024 * 1024 + 1, b' ');
+    fs::write(&fixture.config, &original).unwrap();
+    let daemon = Daemon::start(config.clone()).await.unwrap();
+    let client = Client::connect(daemon.socket(), "cutover").await.unwrap();
+    client
+        .patch_config(vec![ConfigChange {
+            id: SettingId::Language,
+            value: Some(serde_json::json!("fr")),
+        }])
+        .await
+        .unwrap();
+    assert_eq!(
+        fs::read(config.places.data_dir.join("electron-config.json")).unwrap(),
+        original
+    );
+    assert!(matches!(
+        client.cutover_dry_run().await,
+        Err(ensemblr_client::ClientError::Daemon(Failure::Cutover(
+            CutoverFailure::Scan {
+                detail: CutoverScanProblem::ResourceLimit {
+                    resource: CutoverResource::ConfigBytes
+                }
+            }
+        )))
+    ));
+    daemon.shutdown().await;
 }

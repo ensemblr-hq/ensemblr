@@ -31,7 +31,7 @@ impl Client {
     /// The daemon could not answer the claim.
     pub async fn take_cutover_review_pending(&self) -> Result<bool, ClientError> {
         let connection = self.connection().await?;
-        if !connection.take_cutover_review_pending() {
+        if !connection.cutover_review_pending() {
             return Ok(false);
         }
         self.claim_cutover_review()

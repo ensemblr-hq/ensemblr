@@ -2,8 +2,6 @@
 //! this client's dial, its handshake and its errors (ADR 0204).
 
 use ensemblr_protocol::frame::{read_message, write_message};
-use std::sync::atomic::{AtomicBool, Ordering};
-
 use ensemblr_protocol::handshake::{HANDSHAKE_TIMEOUT, Hello, HelloReply};
 use ensemblr_protocol::{
     ClientFrame, Failure, Outcome, PROTOCOL_VERSION, Request, RequestId, Response, ServerFrame,
@@ -80,7 +78,7 @@ impl From<CallError<Failure>> for ClientError {
 pub(crate) struct Connection {
     /// The daemon's own version, from its welcome.
     daemon: String,
-    cutover_review_pending: AtomicBool,
+    cutover_review_pending: bool,
     socket: ensemblr_socket::Connection<Wire>,
 }
 
@@ -111,7 +109,7 @@ impl Connection {
         })??;
         Ok(Self {
             daemon,
-            cutover_review_pending: AtomicBool::new(cutover_review_pending),
+            cutover_review_pending,
             socket: ensemblr_socket::Connection::start(reader, writer),
         })
     }
@@ -121,9 +119,9 @@ impl Connection {
         &self.daemon
     }
 
-    /// Consumes the offer this connection received, shared by all client clones.
-    pub(crate) fn take_cutover_review_pending(&self) -> bool {
-        self.cutover_review_pending.swap(false, Ordering::Relaxed)
+    /// The advisory cutover hint this connection received in its welcome.
+    pub(crate) const fn cutover_review_pending(&self) -> bool {
+        self.cutover_review_pending
     }
 
     /// Whether the connection has dropped.

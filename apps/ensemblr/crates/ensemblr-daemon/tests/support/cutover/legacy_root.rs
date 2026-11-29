@@ -165,10 +165,20 @@ impl LegacyRoot {
     /// Starts a harmless process with the fixture's Linux Electron flags.
     #[cfg(target_os = "linux")]
     pub(crate) fn spawn_legacy_process(&self) -> io::Result<LegacyProcess> {
-        let mut command = Command::new("tail");
+        let search = self
+            .command_environment
+            .get(&OsString::from("PATH"))
+            .ok_or_else(|| io::Error::other("fixture has no PATH"))?;
+        let sleep = std::env::split_paths(search)
+            .map(|dir| dir.join("sleep"))
+            .find(|path| path.is_file())
+            .ok_or_else(|| io::Error::other("fixture cannot find sleep"))?;
+        let executable = self.top().join("Ensemblr");
+        fs::copy(sleep, &executable)?;
+        let mut command = Command::new(executable);
         command.env_clear().envs(&self.command_environment);
         let child = command
-            .args(["-f", "/dev/null"])
+            .arg("300")
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null())

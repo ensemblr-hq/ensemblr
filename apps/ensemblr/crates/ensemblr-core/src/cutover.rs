@@ -547,6 +547,7 @@ mod tests {
         }
     }
 
+    /// The canonical v2 fingerprint is stable across scan ordering.
     #[test]
     fn fingerprint_is_stable_independent_of_enumeration_order() {
         let one = CutoverPlan::from_facts(facts()).unwrap();
@@ -561,10 +562,11 @@ mod tests {
         assert_eq!(one, two);
         assert_eq!(
             one.fingerprint.to_string(),
-            "f04285d9cc19f32c7d8a6997014e69459a45b7c12750be8af187d0226b1d5b67"
+            "fab49334f31849ece4b9a97f5baf489623df4f21c67ffad67ec413f89c47c818"
         );
     }
 
+    /// A reviewed root, config decision or Git fact changes the fingerprint.
     #[test]
     fn every_cutover_fact_category_changes_the_fingerprint() {
         let original = CutoverPlan::from_facts(facts()).unwrap().fingerprint;
@@ -572,6 +574,32 @@ mod tests {
 
         let mut changed = facts();
         changed.config_digest = ConfigDigest::of(b"changed");
+        assert_ne!(fingerprint(changed), original);
+
+        let mut changed = facts();
+        changed
+            .config
+            .imported
+            .push("/app/general/language".to_owned());
+        assert_ne!(fingerprint(changed), original);
+
+        let mut changed = facts();
+        changed.config.kept.push("/app/general/language".to_owned());
+        assert_ne!(fingerprint(changed), original);
+
+        let mut changed = facts();
+        changed
+            .config
+            .skipped
+            .push("/app/general/language".to_owned());
+        assert_ne!(fingerprint(changed), original);
+
+        let mut changed = facts();
+        changed.config.destination_digest = Some(ConfigDigest::of(b"existing Rust settings"));
+        assert_ne!(fingerprint(changed), original);
+
+        let mut changed = facts();
+        changed.places.source_root = path("/different/confirmed/root");
         assert_ne!(fingerprint(changed), original);
 
         let mut changed = facts();

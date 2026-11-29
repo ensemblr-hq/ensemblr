@@ -67,7 +67,8 @@ mod macos_tests {
     }
 }
 
-/// Whether a live singleton owner is Electron or cannot safely be identified.
+/// Checks the executable for the live PID named by the Electron profile's
+/// singleton lock. Unidentifiable owners still block cutover.
 #[cfg(target_os = "linux")]
 fn singleton_running(pid: u32) -> bool {
     if pid == std::process::id() {
@@ -80,15 +81,18 @@ fn singleton_running(pid: u32) -> bool {
         Ok(_) => match fs::read_link(process.join("exe")) {
             Ok(exe)
                 if exe.file_name().is_some_and(|name| {
-                    matches!(
-                        name.to_str(),
-                        Some("ensemblr-app" | "ensemblr-daemon" | "ensemblr")
-                    )
+                    matches!(name.to_str(), Some("ensemblr-app" | "ensemblr-daemon"))
                 }) =>
             {
                 false
             }
-            Ok(_) => true,
+            Ok(exe) => exe
+                .file_name()
+                .and_then(|name| name.to_str())
+                .is_none_or(|name| {
+                    let name = name.to_ascii_lowercase();
+                    name.starts_with("ensemblr") || name == "electron"
+                }),
             Err(error) => error.kind() != std::io::ErrorKind::NotFound || process.exists(),
         },
     }

@@ -84,7 +84,7 @@ pub(crate) fn write_atomic_if(
         .file_name()
         .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "no file name"))?;
     let (mut file, temporary) = create_temporary(directory, name)?;
-    let written = (|| {
+    let written: io::Result<bool> = (|| {
         file.write_all(bytes)?;
         if let Ok(old) = fs::metadata(path) {
             file.set_permissions(old.permissions())?;

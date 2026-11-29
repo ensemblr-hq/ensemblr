@@ -29,6 +29,13 @@ impl Transfer {
         let source = load(source)?;
         let before = read(&config.places.config_file()).map_err(config_error)?;
         let destination = load(before.as_deref().unwrap_or(b"{}"))?;
+        if destination
+            .raw
+            .get("schemaVersion")
+            .is_some_and(|version| *version != 1)
+        {
+            return Err(invalid_config());
+        }
         let mut next = destination.raw.clone();
         let mut keys = CutoverConfig {
             destination_digest: before.as_deref().map(ConfigDigest::of),
@@ -36,13 +43,14 @@ impl Transfer {
         };
         let source_keys = source.raw.as_object().ok_or_else(invalid_config)?;
         let next_keys = next.as_object_mut().ok_or_else(invalid_config)?;
-        let invalid = |key: &str| {
-            source
-                .diagnostics
-                .iter()
-                .any(|note| related(&note.path, key))
+        let invalid = |key: &str, value: &Value| {
+            !valid_compatibility_value(key, value)
+                || source
+                    .diagnostics
+                    .iter()
+                    .any(|note| related(&note.path, key))
         };
-        merge(source_keys, next_keys, "", "", &invalid, &mut keys);
+        merge(source_keys, next_keys, "", "$", &invalid, &mut keys);
         let after = candidate(&destination, &next, &mut keys)?;
         Ok(Self {
             keys,
@@ -73,17 +81,13 @@ fn merge(
     source: &Map<String, Value>,
     destination: &mut Map<String, Value>,
     path: &str,
-    dotted: &str,
-    invalid: &impl Fn(&str) -> bool,
+    diagnostic_path: &str,
+    invalid: &impl Fn(&str, &Value) -> bool,
     report: &mut CutoverConfig,
 ) {
     for (name, value) in source {
         let pointer = format!("{path}/{}", name.replace('~', "~0").replace('/', "~1"));
-        let key = if dotted.is_empty() {
-            name.clone()
-        } else {
-            format!("{dotted}.{name}")
-        };
+        let key = ensemblr_core::diagnostic_child_path(diagnostic_path, name);
         match (destination.get_mut(name), value) {
             (Some(Value::Object(existing)), Value::Object(children)) if !children.is_empty() => {
                 merge(children, existing, &pointer, &key, invalid, report);
@@ -96,7 +100,7 @@ fn merge(
                     destination.insert(name.clone(), Value::Object(added));
                 }
             }
-            (None, _) if invalid(&key) => report.skipped.push(pointer),
+            (None, _) if invalid(&key, value) => report.skipped.push(pointer),
             (None, _) => {
                 destination.insert(name.clone(), value.clone());
                 report.imported.push(pointer);
@@ -105,15 +109,24 @@ fn merge(
     }
 }
 
-/// Whether a schema diagnostic at `path` concerns the proposed dotted `key`.
+/// Validates the schema values the Settings reader deliberately passes through.
+fn valid_compatibility_value(path: &str, value: &Value) -> bool {
+    match path {
+        "$.$schema" => value.is_string(),
+        "$.ui" => value.is_object(),
+        "$.ui.theme" => config::patch::validate(config::spec::SettingId::Theme, value).is_ok(),
+        other => !other.starts_with("$.ui.") && !other.starts_with("$.ui["),
+    }
+}
+
+/// Whether a schema diagnostic at `path` concerns the proposed diagnostic `key`.
 fn related(path: &str, key: &str) -> bool {
-    let full = format!("$.{key}");
     path == "$"
-        || path == full
+        || path == key
         || path
-            .strip_prefix(&full)
+            .strip_prefix(key)
             .is_some_and(|tail| tail.starts_with(['.', '[']))
-        || full
+        || key
             .strip_prefix(path)
             .is_some_and(|tail| tail.starts_with(['.', '[']))
 }
