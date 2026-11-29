@@ -67,7 +67,6 @@ pub(crate) struct Shared {
 
 impl Shared {
     /// Opens the shared state for a fixture and starts its lifecycle services.
-    #[cfg(test)]
     pub(crate) fn open(config: Config) -> Result<Arc<Self>, StartError> {
         let updates = Updates::new(
             ensemblr_update::App::Ensemblr,
