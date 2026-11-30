@@ -73,6 +73,18 @@ impl Global for Avatars {}
 
 /// `owner`'s avatar, `size` square with rounded corners. The first call
 /// for an owner asks the daemon; the windows draw again once it answers.
+/// Until the picture comes, the owner's own tint stands in, as a Project's
+/// mark has, so owners tell apart before their pictures load; its letter is
+/// sized to read at the sidebar's 14 px.
+///
+/// # Parameters
+/// - `app`: the app state, whose client asks the daemon.
+/// - `owner`: the GitHub owner's name.
+/// - `size`: the side of the square.
+/// - `cx`: the app context.
+///
+/// # Returns
+/// The picture, or the tinted initial.
 pub(crate) fn owner_avatar(
     app: &Entity<AppState>,
     owner: &str,
@@ -82,8 +94,6 @@ pub(crate) fn owner_avatar(
     if let Some(path) = avatar_file(app, owner, cx) {
         return picture(path, size);
     }
-    // Until the picture comes, the owner's own tint, as a Project's mark
-    // has, so owners tell apart before their pictures load.
     let (fill, ink) = tint_of(&owner.to_ascii_lowercase(), cx.theme().is_dark());
     div()
         .flex_none()
@@ -93,7 +103,6 @@ pub(crate) fn owner_avatar(
         .flex()
         .items_center()
         .justify_center()
-        // Big enough to read as a letter at the sidebar's 14 px.
         .text_size(size * 0.64)
         .line_height(size)
         .font_weight(FontWeight::SEMIBOLD)
@@ -104,6 +113,15 @@ pub(crate) fn owner_avatar(
 
 /// A Project's avatar: its GitHub owner's, from the remote (`owner/repo`)
 /// it has, once the daemon has the picture; else its own mark.
+///
+/// # Parameters
+/// - `app`: the app state, which holds the Project and asks the daemon.
+/// - `id`: the Project.
+/// - `size`: the side of the square.
+/// - `cx`: the app context.
+///
+/// # Returns
+/// The owner's picture or the Project's mark.
 pub(crate) fn project_avatar(
     app: &Entity<AppState>,
     id: ProjectId,
@@ -129,6 +147,14 @@ pub(crate) fn project_avatar(
 
 /// `owner`'s avatar as a file on this computer, once the daemon gave it.
 /// Every call lets [`ask`] decide whether the daemon is due another look.
+///
+/// # Parameters
+/// - `app`: the app state, whose client asks the daemon.
+/// - `owner`: the GitHub owner's name, in any case.
+/// - `cx`: the app context.
+///
+/// # Returns
+/// The file's path, or `None` until the daemon names one.
 fn avatar_file(app: &Entity<AppState>, owner: &str, cx: &mut App) -> Option<PathBuf> {
     let key = owner.to_ascii_lowercase();
     ask(app, &key, cx);
@@ -138,6 +164,13 @@ fn avatar_file(app: &Entity<AppState>, owner: &str, cx: &mut App) -> Option<Path
 }
 
 /// The picture at `path`, `size` square with rounded corners.
+///
+/// # Parameters
+/// - `path`: the avatar file.
+/// - `size`: the side of the square.
+///
+/// # Returns
+/// The image element.
 fn picture(path: PathBuf, size: Pixels) -> AnyElement {
     img(ensemblr_ui::bounded_image::source(path))
         .flex_none()
@@ -149,6 +182,15 @@ fn picture(path: PathBuf, size: Pixels) -> AnyElement {
 
 /// A Project's own mark: its initial on its own muted tint, for a Project
 /// with no GitHub owner or until the owner's picture comes.
+///
+/// # Parameters
+/// - `id`: the Project, whose tint it takes.
+/// - `name`: the Project's name, for its initial.
+/// - `size`: the side of the square.
+/// - `cx`: the app context, for the theme.
+///
+/// # Returns
+/// The mark element.
 fn project_mark(id: ProjectId, name: &str, size: Pixels, cx: &App) -> AnyElement {
     let (fill, ink) = tint(id, cx.theme().is_dark());
     div()
@@ -173,13 +215,27 @@ const HUES: [f32; 6] = [20., 150., 175., 265., 295., 330.];
 
 /// `id`'s fill and ink, for a `dark` theme or a light one: the same hue
 /// for as long as the Project lives, whatever it is called.
+///
+/// # Parameters
+/// - `id`: the Project.
+/// - `dark`: whether the theme is dark.
+///
+/// # Returns
+/// The fill and the ink.
 fn tint(id: ProjectId, dark: bool) -> (Hsla, Hsla) {
     tint_of(&id.to_string(), dark)
 }
 
-/// `key`'s fill and ink: one of [`HUES`], the same for the same key.
+/// `key`'s fill and ink: one of [`HUES`], the same for the same key. The hue
+/// comes from an FNV-1a hash of the key, stable across runs and builds.
+///
+/// # Parameters
+/// - `key`: what the tint is kept for.
+/// - `dark`: whether the theme is dark.
+///
+/// # Returns
+/// The fill and the ink.
 fn tint_of(key: &str, dark: bool) -> (Hsla, Hsla) {
-    // FNV-1a over the key: stable across runs and builds.
     let hash = key.bytes().fold(0xcbf2_9ce4_8422_2325_u64, |hash, byte| {
         (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
     });
@@ -193,6 +249,12 @@ fn tint_of(key: &str, dark: bool) -> (Hsla, Hsla) {
 }
 
 /// The owner's first letter, capitalized; `?` for none.
+///
+/// # Parameters
+/// - `owner`: the owner's name.
+///
+/// # Returns
+/// The letter, as text.
 fn initial(owner: &str) -> String {
     owner
         .chars()
@@ -206,6 +268,11 @@ impl Avatars {
     /// keeps the known picture, and a file whose time couldn't be read keeps
     /// the last time read for the same path, so a replacement after the failed
     /// read still shows; a new path starts with the time it came with.
+    ///
+    /// # Parameters
+    /// - `key`: the owner, lowercased.
+    /// - `path`: the avatar file the daemon named, if it did.
+    /// - `modified`: the file's modification time, if it could be read.
     ///
     /// # Returns
     /// Which decoded picture to drop and whether to draw again; an
@@ -247,6 +314,11 @@ impl Avatars {
 /// last one is under [`RECHECK_AFTER`] old. Without a connection nothing is
 /// asked, so a later draw asks again. The answer's file is stat-ed on a
 /// background thread, never while drawing.
+///
+/// # Parameters
+/// - `app`: the app state, whose client and I/O handle the request needs.
+/// - `key`: the owner, lowercased.
+/// - `cx`: the app context.
 fn ask(app: &Entity<AppState>, key: &str, cx: &mut App) {
     let now = cx.background_executor().now();
     let due = cx
@@ -312,7 +384,13 @@ fn ask(app: &Entity<AppState>, key: &str, cx: &mut App) {
     .detach();
 }
 
-/// When the file at `path` was last written; `None` when it can't be read.
+/// When the file at `path` was last written.
+///
+/// # Parameters
+/// - `path`: the avatar file.
+///
+/// # Returns
+/// The modification time, or `None` when it can't be read.
 fn modified_at(path: &Path) -> Option<SystemTime> {
     std::fs::metadata(path)
         .and_then(|meta| meta.modified())
@@ -323,6 +401,10 @@ fn modified_at(path: &Path) -> Option<SystemTime> {
 /// Starts the one timer that, every [`TICK`], lets [`ask`] revisit each
 /// owner, so an idle window picks up a new avatar without a draw. It ends
 /// with the app's state.
+///
+/// # Parameters
+/// - `app`: the app state the timer watches, weakly.
+/// - `cx`: the app context.
 fn start_ticker(app: &Entity<AppState>, cx: &mut App) {
     let avatars = cx.default_global::<Avatars>();
     if avatars.ticking {
@@ -360,6 +442,9 @@ fn start_ticker(app: &Entity<AppState>, cx: &mut App) {
 /// Draws every window again shortly, once for the answers that land
 /// together: cached views draw again only on a refresh, and a sidebar of
 /// fifteen owners shouldn't cost fifteen.
+///
+/// # Parameters
+/// - `cx`: the app context.
 fn refresh_soon(cx: &mut App) {
     let avatars = cx.default_global::<Avatars>();
     if avatars.refresh_pending {
@@ -400,6 +485,7 @@ mod tests {
     use crate::state::fake_daemon::{FakeDaemon, wait_until};
     use crate::ui::chat::view::tests::{connected, fake};
 
+    /// Project 1's remote is `you/ensemblr`.
     #[gpui::test]
     fn a_project_on_github_asks_for_its_owners_avatar_and_shows_it(cx: &mut TestAppContext) {
         FakeDaemon::allow(cx);
@@ -412,7 +498,6 @@ mod tests {
         });
         let (app, _runtime) = connected(&fake, 0, cx);
 
-        // Project 1's remote is `you/ensemblr`.
         cx.update(|cx| drop(project_avatar(&app, project_id(1), px(14.), cx)));
         wait_until(cx, |_| !fake.requests("gh_avatar").is_empty());
         wait_until(cx, |cx| {
@@ -426,6 +511,13 @@ mod tests {
     }
 
     /// WCAG 2's contrast ratio between two colours.
+    ///
+    /// # Parameters
+    /// - `one`: the first colour.
+    /// - `other`: the second colour.
+    ///
+    /// # Returns
+    /// The ratio, at least 1.
     fn contrast(one: gpui::Hsla, other: gpui::Hsla) -> f32 {
         let luminance = |color: gpui::Hsla| {
             let rgb = color.to_rgb();
@@ -510,6 +602,12 @@ mod tests {
     type Answer = Arc<Mutex<Option<Value>>>;
 
     /// A fake daemon answering `gh_avatar` with what `answer` holds.
+    ///
+    /// # Parameters
+    /// - `answer`: what to answer with; read at each request.
+    ///
+    /// # Returns
+    /// The fake daemon.
     fn daemon(answer: &Answer) -> FakeDaemon {
         let answer = answer.clone();
         fake(Vec::new(), move |request| {
@@ -522,6 +620,12 @@ mod tests {
     }
 
     /// A one-owner avatar file in `dir`.
+    ///
+    /// # Parameters
+    /// - `dir`: where to write it.
+    ///
+    /// # Returns
+    /// The file's path.
     fn avatar_in(dir: &Path) -> PathBuf {
         let path = dir.join("you");
         std::fs::write(&path, b"\x89PNG\r\n\x1a\n").unwrap();
@@ -529,11 +633,18 @@ mod tests {
     }
 
     /// Draws `you`'s avatar once, as a view would.
+    ///
+    /// # Parameters
+    /// - `app`: the app state.
+    /// - `cx`: the test context.
     fn draw(app: &gpui::Entity<crate::state::app::AppState>, cx: &mut TestAppContext) {
         cx.update(|cx| drop(owner_avatar(app, "you", px(14.), cx)));
     }
 
     /// Lets the daemon's answers and the draws they cause settle.
+    ///
+    /// # Parameters
+    /// - `cx`: the test context.
     fn settle(cx: &mut TestAppContext) {
         cx.run_until_parked();
         cx.executor().advance_clock(REFRESH_AFTER * 2);
@@ -541,17 +652,34 @@ mod tests {
     }
 
     /// How many `gh_avatar` requests the daemon has seen.
+    ///
+    /// # Parameters
+    /// - `fake`: the fake daemon.
+    ///
+    /// # Returns
+    /// The count.
     fn asked(fake: &FakeDaemon) -> usize {
         fake.requests("gh_avatar").len()
     }
 
     /// How many times the windows were told to draw again.
+    ///
+    /// # Parameters
+    /// - `cx`: the test context.
+    ///
+    /// # Returns
+    /// The count.
     fn redraws(cx: &mut TestAppContext) -> u32 {
         cx.update(|cx| cx.default_global::<Avatars>().redraws)
     }
 
     /// Waits for `fake` to have seen `count` requests and the app to have
     /// taken their answers in, then lets the draws they cause settle.
+    ///
+    /// # Parameters
+    /// - `fake`: the fake daemon.
+    /// - `count`: how many requests to wait for.
+    /// - `cx`: the test context.
     fn wait_asked(fake: &FakeDaemon, count: usize, cx: &mut TestAppContext) {
         wait_until(cx, |_| asked(fake) >= count);
         wait_until(cx, |cx| {
@@ -580,7 +708,14 @@ mod tests {
     /// the daemon's first answer.
     ///
     /// `with_picture` makes that answer the avatar file's path; otherwise the
-    /// daemon first answers `null`, no picture. Returns the running [`Rig`].
+    /// daemon first answers `null`, no picture.
+    ///
+    /// # Parameters
+    /// - `with_picture`: what the first answer holds.
+    /// - `cx`: the test context.
+    ///
+    /// # Returns
+    /// The running [`Rig`].
     fn drawn_once(with_picture: bool, cx: &mut TestAppContext) -> Rig {
         FakeDaemon::allow(cx);
         let dir = tempfile::tempdir().unwrap();
@@ -685,6 +820,13 @@ mod tests {
     }
 
     /// Has GPUI load and cache `path`'s picture, as a drawn `img` would.
+    ///
+    /// # Parameters
+    /// - `path`: the avatar file.
+    /// - `cx`: the test context.
+    ///
+    /// # Returns
+    /// The path, as the cache keys it.
     fn cache_picture(path: &Path, cx: &mut TestAppContext) -> Arc<Path> {
         let path: Arc<Path> = Arc::from(path);
         cx.update(|cx| drop(cx.fetch_asset::<Bounded>(&path)));

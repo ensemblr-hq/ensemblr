@@ -154,6 +154,12 @@ impl<T> Kept<T> {
     }
 
     /// Drops `path`'s entry, answering its payload when there was one.
+    ///
+    /// # Parameters
+    /// - `path`: the entry's path.
+    ///
+    /// # Returns
+    /// The dropped entry's payload, or `None` when the path held none.
     fn forget(&mut self, path: &Arc<Path>) -> Option<T> {
         let at = self.entries.iter().position(|entry| entry.path == *path)?;
         Some(self.entries.swap_remove(at).payload)

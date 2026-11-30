@@ -67,7 +67,15 @@ mod tests {
         }
     }
 
-    /// A diff side's facts.
+    /// A diff side's facts, 2 MiB big with a fixed hash.
+    ///
+    /// # Parameters
+    /// - `binary`: whether the side is binary.
+    /// - `truncated`: whether the line limit cut the side.
+    /// - `lines`: how many lines the side has.
+    ///
+    /// # Returns
+    /// The side's [`TextMeta`].
     fn meta(binary: bool, truncated: bool, lines: u32) -> TextMeta {
         TextMeta {
             hash: Some(ContentHash::from_bytes([0x42; 20])),

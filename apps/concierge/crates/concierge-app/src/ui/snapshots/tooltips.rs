@@ -113,7 +113,13 @@ fn open(mode: ThemeMode) -> Opened {
 
 /// Hovers the scene's tooltip in `mode` and writes the window to `path`.
 /// The button's scene hovers its probed middle, so a layout change can't
-/// leave the pointer on empty space.
+/// leave the pointer on empty space. GPUI shows a tooltip half a second after
+/// the pointer stops, so the clock advances 600 ms before the shot.
+///
+/// # Parameters
+/// - `scene`: which tooltip to hover.
+/// - `mode`: the theme.
+/// - `path`: where to write the PNG.
 fn render(scene: Scene, mode: ThemeMode, path: &Path) {
     let mut opened = open(mode);
     match scene {
@@ -121,7 +127,6 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
         Scene::Path => opened.hover(1100., 245.),
         Scene::Button => opened.hover_probed(SIDEBAR_TOGGLE),
     }
-    // GPUI shows a tooltip half a second after the pointer stops.
     opened.cx.advance_clock(Duration::from_millis(600));
     opened.redraw();
     opened.save(path);

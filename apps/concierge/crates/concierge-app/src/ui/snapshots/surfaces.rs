@@ -199,6 +199,9 @@ impl Opened {
     /// [`Self::hover`] over the middle of the control probed as `name`,
     /// which moves with the window's chrome where a fixed point would miss
     /// it; panics when nothing is probed so or the hover changes nothing.
+    ///
+    /// # Parameters
+    /// - `name`: the probe's name.
     pub(super) fn hover_probed(&mut self, name: &str) {
         let (x, y) = centre_of(name);
         self.hover(x, y);

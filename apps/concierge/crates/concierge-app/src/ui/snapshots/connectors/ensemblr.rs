@@ -228,8 +228,14 @@ fn settings_report(scene: Scene) -> ConnectorsReport {
 }
 
 /// The sample Tasks, active a few minutes apart so the picker's times read
-/// as a day's, none of them working, and the Task that supervises
-/// Ensemblr's agents.
+/// as a day's, none of them working (a working Task's spinner would move
+/// between two renders), and the Task that supervises Ensemblr's agents.
+///
+/// # Parameters
+/// - `now`: the clock's seconds, which the Tasks' activity counts back from.
+///
+/// # Returns
+/// The Tasks, the supervisor first.
 fn recent_tasks(now: u64) -> Vec<TaskInfo> {
     let supervisor = TaskInfo {
         project: Some(super::super::project_id(1)),
@@ -240,7 +246,6 @@ fn recent_tasks(now: u64) -> Vec<TaskInfo> {
         .enumerate()
         .map(|(order, info)| {
             let ago = (u64::try_from(order).unwrap_or(0) + 1) * 7 * MINUTE;
-            // A working Task's spinner would move between two renders.
             let status = match info.status {
                 TaskStatus::Working => TaskStatus::Idle,
                 status => status,
@@ -471,8 +476,13 @@ const MOST_SCROLLS: u32 = 8;
 /// height again, so the click lands on the control and not on its rim.
 const CLEARANCE: f32 = 24.;
 
-/// Where the Bridge Task picker's trigger was last laid out; panics naming
-/// the probes drawn when it isn't drawn at all.
+/// Where the Bridge Task picker's trigger was last laid out.
+///
+/// # Returns
+/// The trigger's bounds.
+///
+/// # Panics
+/// Naming the probes drawn, when the trigger isn't drawn at all.
 fn trigger_bounds() -> gpui::Bounds<gpui::Pixels> {
     ensemblr_ui::probe::bounds(BRIDGE_PICKER_PROBE).unwrap_or_else(|| {
         panic!(
@@ -487,6 +497,10 @@ fn trigger_bounds() -> gpui::Bounds<gpui::Pixels> {
 /// Task picker lies below the fold. Panics when it still isn't within the
 /// window after [`MOST_SCROLLS`] scrolls, which would mean a person can't
 /// reach it either.
+///
+/// # Parameters
+/// - `cx`: the headless app.
+/// - `window`: the window showing the Settings page.
 fn scroll_trigger_into_view(cx: &mut HeadlessAppContext, window: AnyWindowHandle) {
     let height = cx
         .update_window(window, |_, window, _| {
@@ -526,6 +540,10 @@ fn scroll_trigger_into_view(cx: &mut HeadlessAppContext, window: AnyWindowHandle
 /// fold, then clicks its middle, found by its probe, as a person opens it;
 /// panics when the trigger isn't drawn or reachable or the click opens
 /// nothing.
+///
+/// # Parameters
+/// - `cx`: the headless app.
+/// - `window`: the window showing the Settings page.
 fn open_picker(cx: &mut HeadlessAppContext, window: AnyWindowHandle) {
     scroll_trigger_into_view(cx, window);
     let position = trigger_bounds().center();
@@ -580,6 +598,12 @@ fn open_picker(cx: &mut HeadlessAppContext, window: AnyWindowHandle) {
 
 /// All nine scenes at five sizes, in two themes and both chromes: 180
 /// PNGs, each rendered twice from a fresh deterministic GPUI app.
+/// `CONCIERGE_SIZES=1440x900` and `CONCIERGE_CHROMES=mac` narrow the run, as a
+/// climb round's core pack needs. Concierge's window goes down to its own
+/// least size, not Ensemblr's. `AppState` still owns an `Io` handle but these
+/// snapshots have no client, so each gets a current-thread runtime that
+/// starts no worker and is never driven; GPUI's simulated executor remains the
+/// only executor doing work.
 #[cfg_attr(test, test)]
 #[cfg_attr(
     test,
@@ -587,8 +611,6 @@ fn open_picker(cx: &mut HeadlessAppContext, window: AnyWindowHandle) {
 )]
 pub(in crate::ui::snapshots) fn render_the_ensemblr_connector_scenes() {
     let dir = directory();
-    // `CONCIERGE_SIZES=1440x900` and `CONCIERGE_CHROMES=mac` narrow the run,
-    // as a climb round's core pack needs.
     let pick = |var: &str, name: &str| {
         std::env::var(var)
             .ok()
@@ -598,7 +620,6 @@ pub(in crate::ui::snapshots) fn render_the_ensemblr_connector_scenes() {
     for scene in Scene::ALL {
         for (size_name, width, height) in SIZES
             .into_iter()
-            // Concierge's window goes down to its own least size, not Ensemblr's.
             .map(|(name, width, height)| {
                 if name == "min" {
                     (name, crate::app::MIN_SIZE.0, crate::app::MIN_SIZE.1)
@@ -620,10 +641,6 @@ pub(in crate::ui::snapshots) fn render_the_ensemblr_connector_scenes() {
                         mode,
                         chrome,
                     };
-                    // AppState still owns an Io handle, but these snapshots
-                    // have no client. A current-thread runtime starts no
-                    // worker and is never driven; GPUI's simulated executor
-                    // remains the only executor doing work.
                     let runtime = Builder::new_current_thread().build().unwrap();
                     shoot_with(
                         &dir,

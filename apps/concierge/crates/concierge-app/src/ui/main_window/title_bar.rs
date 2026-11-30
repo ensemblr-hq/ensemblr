@@ -114,6 +114,12 @@ fn placeholder_chrome(chrome: Chrome, snapshot_run: bool) -> Option<Chrome> {
 
 /// Without `ui-snapshots` no window draws placeholders: AppKit draws the
 /// real lights.
+///
+/// # Parameters
+/// - `_chrome`: the chrome the window really has, unused.
+///
+/// # Returns
+/// Always `None`.
 #[cfg(not(feature = "ui-snapshots"))]
 fn mac_snapshot_chrome(_chrome: Chrome) -> Option<Chrome> {
     None
@@ -122,7 +128,17 @@ fn mac_snapshot_chrome(_chrome: Chrome) -> Option<Chrome> {
 impl MainWindow {
     /// The title bar: the sidebar's button, the brand, then the open
     /// Automation or the open Task's Project and title, then the window's
-    /// controls.
+    /// controls. A snapshot's chrome, or a snapshot run's Mac window, draws
+    /// the shared band instead. The bar moves the window on a press once the
+    /// pointer moves: a move hands the press's release to the compositor, so
+    /// a text selection the press started would never end.
+    ///
+    /// # Parameters
+    /// - `window`: the window, for its chrome and decorations.
+    /// - `cx`: the view's context.
+    ///
+    /// # Returns
+    /// The bar.
     pub(super) fn title_bar(&self, window: &Window, cx: &Context<'_, Self>) -> AnyElement {
         if let Some(chrome) = self
             .snapshot_chrome
@@ -134,8 +150,6 @@ impl MainWindow {
                 .into_any_element();
         }
         let decorated = matches!(window.window_decorations(), Decorations::Client { .. });
-        // A move hands the press's release to the compositor, so a text
-        // selection the press started would never end.
         no_text_selection(h_flex().id("title-bar"))
             .pl(px(Chrome::of(window).leading_reserve()))
             .h(px(HEIGHT))
@@ -192,7 +206,14 @@ impl MainWindow {
         .tip_with_action(tooltip, &ToggleSidebar)
     }
 
-    /// The brand, then where the user is.
+    /// The brand, then where the user is: the current place reads in the
+    /// text's own colour, the way there stays muted.
+    ///
+    /// # Parameters
+    /// - `cx`: the view's context.
+    ///
+    /// # Returns
+    /// The breadcrumb.
     fn breadcrumb(&self, cx: &Context<'_, Self>) -> impl IntoElement {
         let title = self
             .task
@@ -218,8 +239,6 @@ impl MainWindow {
                 draft
             }
         });
-        // Where the user is reads in the text's own colour; the way there
-        // stays muted.
         let current = |crumb: gpui::Div| {
             crumb
                 .text_color(cx.theme().foreground)
@@ -320,6 +339,9 @@ impl MainWindow {
 
 /// What a double click on the title bar does: maximize on Linux, and on
 /// macOS what the system setting says.
+///
+/// # Parameters
+/// - `window`: the window the click landed in.
 fn double_click(window: &Window) {
     if cfg!(target_os = "macos") {
         window.titlebar_double_click();
@@ -330,7 +352,20 @@ fn double_click(window: &Window) {
 
 /// A title bar control that runs `press`, square with the corners the app's
 /// buttons have, drawn at `scale`. Close turns red under the pointer; the
-/// others only light up. `id` also probes it, for the snapshot scenes that hover or press it.
+/// others only light up, as far as a selected row. `id` also probes it, for
+/// the snapshot scenes that hover or press it. The press belongs to the
+/// control, not to the title bar's move.
+///
+/// # Parameters
+/// - `id`: the control's element id and probe name.
+/// - `icon`: its glyph.
+/// - `close`: whether it is the close button.
+/// - `(side, glyph)`: how big it draws.
+/// - `press`: what a click does.
+/// - `cx`: the app context, for the theme.
+///
+/// # Returns
+/// The control, reachable from the keyboard.
 fn control(
     id: &'static str,
     icon: impl Into<Icon>,
@@ -343,7 +378,6 @@ fn control(
     let (hover, hover_text) = if close {
         ensemblr_ui::state::danger_hover(cx)
     } else {
-        // A window control lights up as far as a selected row.
         (Fill::Selected.color(cx), theme.foreground)
     };
     div()
@@ -358,7 +392,6 @@ fn control(
         .text_color(theme.muted_foreground)
         .hover(move |style| style.bg(hover).text_color(hover_text))
         .active(|style| style.opacity(0.8))
-        // The press belongs to the control, not to the title bar's move.
         .on_mouse_down(MouseButton::Left, |_, window, cx| {
             window.prevent_default();
             cx.stop_propagation();
