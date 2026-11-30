@@ -65,6 +65,20 @@ uploaded() {
     jq -r '.assets[] | select(.state == "uploaded") | .name'
 }
 
+# Requires Ensemblr's file to be the first of each kind for version $1, in the
+# order GitHub lists the assets of the release on stdin. Ensemblr 0.2's
+# installer takes the first AppImage it finds, and the website's downloads take
+# the first match for each platform.
+check_order() {
+    local version=$1 names kind first
+    names=$(jq -er '.assets[].name') || fail "could not read the release's assets"
+    for kind in x86_64.AppImage arm64.dmg x64.dmg darwin-arm64.zip darwin-x64.zip; do
+        first=$(grep -m 1 -- "-${kind//./\\.}\$" <<<"$names") || fail "the release has no $kind"
+        [ "$first" = "Ensemblr-$version-$kind" ] ||
+            fail "GitHub lists $first before Ensemblr-$version-$kind, and older installers take the first one"
+    done
+}
+
 # Requires both origin URLs to point at the repository named by $1.
 check_origin() {
     local repository=$1 fetch push url
@@ -115,11 +129,12 @@ main() {
     find) find_release "${2:?tag}" "${3:?repository}" ;;
     snapshot) snapshot ;;
     uploaded) uploaded ;;
+    check-order) check_order "${2:?version}" ;;
     check-origin) check_origin "${2:?repository}" ;;
     check-master) check_master "${2:?commit}" ;;
     tag-commit) tag_commit "${2:?tag}" ;;
     notes) notes "${2:?release notes path}" ;;
-    *) fail "usage: release-assets.sh list|find|snapshot|uploaded|check-origin|check-master|tag-commit|notes ..." ;;
+    *) fail "usage: release-assets.sh list|find|snapshot|uploaded|check-order|check-origin|check-master|tag-commit|notes ..." ;;
     esac
 }
 

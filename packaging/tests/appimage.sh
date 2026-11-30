@@ -20,7 +20,9 @@ cat >"$scratch/program" <<'STUB'
 #!/bin/sh
 printf '%s\n' "${0##*/}" "$@"
 STUB
-cp "$root/packaging/appimage/glibc.sh" "$scratch/app dir/"
+mkdir "$scratch/system"
+sed "s|/usr/bin/getconf|$scratch/system/getconf|" "$root/packaging/appimage/glibc.sh" >"$scratch/app dir/glibc.sh"
+grep -Fq "$scratch/system/getconf" "$scratch/app dir/glibc.sh"
 chmod +x "$scratch/bin/getconf" "$scratch/dialog" "$scratch/program"
 export APPDIR="$scratch/app dir" DIALOG_LOG="$scratch/dialog.log"
 unset DISPLAY WAYLAND_DISPLAY
@@ -45,6 +47,20 @@ for app in concierge ensemblr; do
     for host_glibc in 'glibc 2.39' 'glibc 2.100' 'glibc 3.0' 'glibc 2.39.1' 'glibc 2.39:bad' 'musl' ''; do
         [ "$(HOST_GLIBC="$host_glibc" PATH="$scratch/bin" /bin/sh "$run" cli '--with space')" = "$(printf '%s\n' "$app" '--with space')" ]
     done
+    for system_glibc in 2.36 2.39; do
+        printf '#!/bin/sh\necho "glibc %s"\n' "$system_glibc" >"$scratch/system/getconf"
+        chmod +x "$scratch/system/getconf"
+        path_glibc='glibc 2.39'
+        expected=1
+        if [ "$system_glibc" = 2.39 ]; then path_glibc='glibc 2.36' expected=0; fi
+        status=0
+        HOST_GLIBC="$path_glibc" PATH="$scratch/bin" /bin/sh "$run" cli >"$scratch/out" 2>"$scratch/err" || status=$?
+        if [ "$status" != "$expected" ]; then
+            echo "$app did not use the system's getconf (glibc $system_glibc, exit $status)" >&2
+            exit 1
+        fi
+    done
+    rm "$scratch/system/getconf"
     for dialog in notify-send xmessage kdialog zenity; do
         cp "$scratch/dialog" "$scratch/bin/$dialog"
         status=0

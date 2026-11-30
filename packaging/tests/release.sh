@@ -24,13 +24,7 @@ check="$project/packaging/release-check.sh"
 
 ordered_assets=$("$assets" list "$version" | LC_ALL=C sort -f)
 [ "$(wc -l <<<"$ordered_assets" | tr -d ' ')" = 23 ]
-for suffix in x86_64.AppImage arm64.dmg x64.dmg darwin-arm64.zip darwin-x64.zip; do
-    first=$(awk -v suffix="-$suffix" 'substr($0, length($0) - length(suffix) + 1) == suffix { print; exit }' <<<"$ordered_assets")
-    if [ "$first" != "Ensemblr-$version-$suffix" ]; then
-        printf 'Ensemblr must sort first for %s, got %s\n' "$suffix" "$first" >&2
-        exit 1
-    fi
-done
+jq -Rn '{assets: [inputs | {name: .}]}' <<<"$ordered_assets" | "$assets" check-order "$version"
 
 cat >"$scratch/bin/git" <<'STUB'
 #!/usr/bin/env bash
@@ -83,7 +77,8 @@ case "$1 $2" in
         jq -c --arg changed "${CHANGE_ON_REREAD:-}" 'if $changed == "1" then .draft = false else . end' "$RELEASE_STATE" ;;
     api\ */releases)
         if [ "${LOOKUP_FAIL:-}" = gh ]; then echo 'gh lookup fixture failed' >&2; exit 5; fi
-        jq -c '[if . == null then [] else [.] end]' "$RELEASE_STATE" ;;
+        jq -c --arg reversed "${LIST_REVERSED:-}" \
+            '[if . == null then [] elif $reversed == "1" then [.assets |= reverse] else [.] end]' "$RELEASE_STATE" ;;
     'release create') cp "$RELEASE_STATE.complete" "$RELEASE_STATE" ;;
     'secret list')
         printf '%s\n' APPLE_CERT_P12 APPLE_CERT_PASSWORD APPLE_API_KEY APPLE_API_KEY_ID APPLE_API_ISSUER MINISIGN_SECRET_KEY_B64 ;;
@@ -157,6 +152,10 @@ no_mutation
 : >"$CALLS"
 refuses "can't fast-forward" env BRANCH_ADVANCED=1 "$publish" "$version"
 refuses 'changed during release verification' env CHANGE_ON_REREAD=1 "$publish" "$version"
+refuses 'GitHub lists EnsemblrConcierge-' env LIST_REVERSED=1 "$publish" "$version"
+jq '.assets |= sort_by(.name | startswith("Ensemblr-"))' "$RELEASE_STATE.complete" >"$RELEASE_STATE"
+refuses 'GitHub lists EnsemblrConcierge-' "$publish" "$version"
+cp "$RELEASE_STATE.complete" "$RELEASE_STATE"
 refuses 'gh lookup fixture failed' env LOOKUP_FAIL=gh "$draft" create "$version" "$FIXTURE" "$notes" "$BUILD_SHA"
 no_mutation
 : >"$CALLS"

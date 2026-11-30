@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Makes a checked draft release public (ADR 0221):
 #
-#   1. checks the uploaded assets and that `release` can fast-forward to the tag
+#   1. checks the uploaded assets, that GitHub lists Ensemblr's files before
+#      Concierge's, and that `release` can fast-forward to the tag
 #   2. publishes it as a full release marked Latest, never a pre-release (the
 #      updater skips both pre-releases and pre-release version tags), which hands
 #      every Ensemblr 0.2 install the update (ADR 0220)
@@ -64,6 +65,16 @@ check_newer_latest() {
     fi
 }
 
+# Requires Ensemblr's files to come first for version $1 in release ID $2, both
+# in the release itself and in the release list that 0.2's installer reads.
+check_order() {
+    local version=$1 id=$2
+    gh api "repos/$repository/releases/$id" | "$assets" check-order "$version"
+    gh api "repos/$repository/releases" --paginate --slurp |
+        jq -e --argjson id "$id" '[.[][] | select(.id == $id)] | .[0]' |
+        "$assets" check-order "$version"
+}
+
 # Verifies version $1 from the asset IDs in release snapshot $2.
 check_assets() (
     local version=$1 release=$2 scratch tools="$root/target/release-tools"
@@ -116,6 +127,7 @@ main() {
     if [ "$draft" = true ]; then
         check_newer_latest "$version"
         check_release_branch "$tag" "$sha"
+        check_order "$version" "$id"
         response=$(gh api --method PATCH "repos/$repository/releases/$id" \
             -f tag_name="$tag" -F draft=false -F prerelease=false -f make_latest=true)
         jq -e --argjson id "$id" --arg tag "$tag" \

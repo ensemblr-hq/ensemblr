@@ -16,8 +16,12 @@ show_glibc_warning() {
 
 # Requires glibc version $1, with recovery instructions $2. Argument $3 is
 # the launch mode. Unreadable versions pass through. Older versions exit 1.
+# The system's own getconf comes first, because one on PATH, as in a Nix
+# shell, can report another glibc. NixOS has none in /usr/bin.
 check_glibc() {
-    detected=$(getconf GNU_LIBC_VERSION 2>/dev/null) || return 0
+    getconf=/usr/bin/getconf
+    [ -x "$getconf" ] || getconf='getconf'
+    detected=$("$getconf" GNU_LIBC_VERSION 2>/dev/null) || return 0
     case "$detected" in
         'glibc '*.*) found=${detected#glibc } ;;
         *) return 0 ;;
