@@ -529,7 +529,11 @@ impl GitBarrier {
             .parse::<u64>()
             .unwrap();
         fs::write(&self.counter, "0\n").unwrap();
-        fs::write(&self.block_at, format!("{}\n", scan_calls.saturating_add(1))).unwrap();
+        fs::write(
+            &self.block_at,
+            format!("{}\n", scan_calls.saturating_add(1)),
+        )
+        .unwrap();
         fs::write(&self.armed, b"\n").unwrap();
     }
 }
