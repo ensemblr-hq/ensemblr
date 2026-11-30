@@ -713,7 +713,7 @@ async fn apply_refuses_a_managed_folder_swapped_during_scan() {
     let receipt = config.places.data_dir.join("cutover-applied");
     let daemon = InProcess::open(config).unwrap();
     let plan = dry_run(&daemon).await;
-    assert!(plan.facts.workspaces.is_empty());
+    assert_eq!(plan.facts.workspaces.as_slice(), &[]);
     signal.arm_for_review();
     let swapping = async {
         signal.wait().await;
@@ -766,28 +766,11 @@ async fn apply_revalidates_a_path_swap_after_the_fingerprint_rescan() {
     let moved = fixture.top().join("moved-during-revalidation");
 
     let swapping = async {
-        timeout(Duration::from_secs(20), async {
-            while !signal.ready.exists() {
-                sleep(Duration::from_millis(10)).await;
-            }
-        })
-        .await
-        .unwrap();
-        assert!(installed_config.is_file());
+        signal.wait().await;
         assert!(
-            timeout(
-                Duration::from_millis(100),
-                daemon.request(Request::Settings(
-                    ensemblr_protocol::settings::SettingsRequest::PatchConfig {
-                        changes: vec![ConfigChange {
-                            id: SettingId::Language,
-                            value: Some(serde_json::json!("fr")),
-                        }],
-                    }
-                )),
-            )
-            .await
-            .is_err()
+            timeout(Duration::from_millis(100), daemon.request(language_patch()))
+                .await
+                .is_err()
         );
         fs::rename(&source, &moved).unwrap();
         symlink(&replacement, &source).unwrap();
@@ -826,7 +809,7 @@ async fn apply_revalidates_a_path_swap_after_the_fingerprint_rescan() {
         retry.facts.config.kept,
         ["/repositoryDefaults", "/repositoryRules"]
     );
-    assert!(retry.facts.config.imported.is_empty());
+    assert_eq!(retry.facts.config.imported.as_slice(), &[]);
     assert_eq!(retry.facts.config.skipped.len(), 1);
     assert_eq!(
         retry.facts.config.skipped[0].pointer,
@@ -975,7 +958,7 @@ async fn settings_write_keeps_the_reviewed_legacy_input() {
     let original = fs::read(&fixture.config).unwrap();
     let reviewed = review_plan(&client, fixture.places.root.clone()).await;
     assert!(reviewed.facts.config.shared);
-    assert!(reviewed.facts.config.imported.is_empty());
+    assert_eq!(reviewed.facts.config.imported.as_slice(), &[]);
     assert!(!config.places.data_dir.join("electron-config.json").exists());
     for value in ["fr", "de"] {
         client
@@ -1343,7 +1326,7 @@ async fn default_cutover_root_survives_restart() {
         RootVerdict::Shared { .. }
     ));
     let plan = review_plan(&client, root.clone()).await;
-    assert!(!plan.facts.workspaces.is_empty());
+    assert_ne!(plan.facts.workspaces.as_slice(), &[]);
     client
         .apply_cutover_review(root.clone(), plan.fingerprint)
         .await

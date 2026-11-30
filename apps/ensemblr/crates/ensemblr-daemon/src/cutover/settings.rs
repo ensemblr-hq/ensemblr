@@ -698,7 +698,7 @@ mod tests {
         }
         let (after, report) = transfer(&source, &json!({}));
         assert_eq!(after, source);
-        assert!(report.skipped.is_empty());
+        assert_eq!(report.skipped.as_slice(), &[]);
     }
 
     /// Invalid fields are removed while valid rules, including matchless rules, keep their order.

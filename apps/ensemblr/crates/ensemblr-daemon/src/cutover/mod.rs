@@ -332,8 +332,8 @@ mod tests {
             let shared = Shared::open(config).unwrap();
             let _writing = shared.settings.config.writing.lock().await;
             let (plan, transfer, confirmed) = scan::plan(&shared, &root).unwrap();
-            assert!(plan.facts.projects.is_empty());
-            assert!(plan.facts.workspaces.is_empty());
+            assert_eq!(plan.facts.projects.as_slice(), &[]);
+            assert_eq!(plan.facts.workspaces.as_slice(), &[]);
 
             let moved = fixture.path().join("moved");
             fs::rename(&root, &moved).unwrap();
