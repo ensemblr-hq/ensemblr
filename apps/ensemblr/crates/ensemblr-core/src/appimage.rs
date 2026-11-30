@@ -74,7 +74,7 @@ pub fn launcher(
         .filter(|value| !value.is_empty())
         .and_then(|path| Path::new(&path).canonicalize().ok());
     match (executable, mount) {
-        (Some(executable), Some(mount)) if !executable.starts_with(mount) => None,
+        (Some(executable), Some(mount)) if !executable.starts_with(&mount) => None,
         _ => Some(PathBuf::from(appimage)),
     }
 }

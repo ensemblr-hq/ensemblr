@@ -56,8 +56,10 @@ pub(super) fn items() -> Option<Arc<dyn LoginItems>> {
 #[cfg(target_os = "linux")]
 fn login_command() -> Option<(std::path::PathBuf, Vec<String>)> {
     let exe = std::env::current_exe()
-        .inspect_err(|error| tracing::warn!(%error, "no path to start at login"))
-        .ok()?;
+        .inspect_err(
+            |error| tracing::warn!(%error, "could not locate the app executable for login"),
+        )
+        .ok();
     login_command_for(
         exe,
         std::env::var_os("APPIMAGE"),
@@ -66,20 +68,20 @@ fn login_command() -> Option<(std::path::PathBuf, Vec<String>)> {
 }
 
 /// Starts `exe` hidden, or starts the AppImage named by `image` if `exe` is
-/// inside `appdir`. Preserves unpacking and keeps the shared copy only if
+/// inside `appdir` or its path could not be resolved. Preserves unpacking and keeps the shared copy only if
 /// the running image is unpacked. Returns no command for an unpacked image
 /// whose path cannot appear as an Exec argument.
 #[cfg(target_os = "linux")]
 fn login_command_for(
-    exe: std::path::PathBuf,
+    exe: Option<std::path::PathBuf>,
     image: Option<std::ffi::OsString>,
     appdir: Option<std::ffi::OsString>,
 ) -> Option<(std::path::PathBuf, Vec<String>)> {
     use ensemblr_core::appimage::{EXTRACT_AND_RUN, NO_CLEANUP, is_extracted, launcher};
 
     let unpacked = is_extracted(appdir.as_deref());
-    let Some(image) = launcher(Some(&exe), image, appdir) else {
-        return Some((exe, vec!["--hidden".to_owned()]));
+    let Some(image) = launcher(exe.as_deref(), image, appdir) else {
+        return Some((exe?, vec!["--hidden".to_owned()]));
     };
     if !unpacked {
         return Some((image, vec!["--hidden".to_owned()]));
@@ -187,7 +189,7 @@ mod tests {
         let image = "/home/me/Ensemblr.AppImage";
         assert_eq!(
             login_command_for(
-                "/tmp/.mount_ensemblr/usr/bin/ensemblr-app".into(),
+                None,
                 Some(image.into()),
                 Some("/tmp/.mount_ensemblr".into()),
             ),
@@ -195,7 +197,7 @@ mod tests {
         );
         assert_eq!(
             login_command_for(
-                "/tmp/appimage_extracted_123/usr/bin/ensemblr-app".into(),
+                Some("/tmp/appimage_extracted_123/usr/bin/ensemblr-app".into()),
                 Some(image.into()),
                 Some("/tmp/appimage_extracted_123".into()),
             ),
