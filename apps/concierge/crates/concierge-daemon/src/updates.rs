@@ -244,10 +244,15 @@ pub(crate) async fn install(
         .install(
             version,
             defer,
+            tell_peer,
             move || {
                 let reservation = shared
                     .admissions
-                    .reserve_update(force, || shared.busy_tasks())
+                    .reserve_update(
+                        force,
+                        || shared.busy_tasks(),
+                        || shared.updates.worker.cancelled_admission(),
+                    )
                     .map_err(|count| {
                         if count == 0 {
                             UpdateRestart::Unavailable

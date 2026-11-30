@@ -9,6 +9,7 @@ mod startup;
 use std::collections::HashSet;
 use std::future::Future;
 use std::path::Path;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
@@ -20,7 +21,7 @@ use tokio::task::JoinHandle;
 use crate::{App, Blocked};
 
 pub use launch::Relaunch;
-pub use self_check::{StoreFormats, permits_rollback, self_check_entry, self_check_json};
+pub use self_check::{StoreFormats, self_check_entry, self_check_json};
 
 const CHECK_INTERVAL: Duration = Duration::from_hours(4);
 const ADMISSION_LIMIT: Duration = Duration::from_secs(10);
@@ -42,6 +43,19 @@ pub struct Updates {
     operation: Arc<tokio::sync::Mutex<()>>,
     swap: watch::Sender<Swap>,
     cancel: watch::Sender<bool>,
+    desktops: AtomicUsize,
+}
+
+/// One local desktop connection present until its daemon socket closes.
+#[derive(Debug)]
+#[must_use]
+pub struct DesktopConnection(Arc<Updates>);
+
+impl Drop for DesktopConnection {
+    /// Removes this desktop from the update worker's connected count.
+    fn drop(&mut self) {
+        self.0.desktops.fetch_sub(1, Ordering::Relaxed);
+    }
 }
 
 #[derive(Debug, Default)]
@@ -60,6 +74,18 @@ struct Gate {
 #[derive(Debug)]
 #[must_use]
 pub struct PromptAdmission(Arc<Updates>);
+
+impl PromptAdmission {
+    /// Runs `start` for this admitted prompt even while an install is waiting.
+    pub fn before_turn(&self, start: impl FnOnce()) -> bool {
+        let gate = self.0.gate();
+        if gate.stopped {
+            return false;
+        }
+        start();
+        true
+    }
+}
 
 impl Drop for PromptAdmission {
     /// Releases the prompt's reservation and wakes a waiting installer.
@@ -142,6 +168,7 @@ impl Updates {
             operation: Arc::default(),
             swap: watch::channel(Swap::Idle).0,
             cancel: watch::channel(false).0,
+            desktops: AtomicUsize::default(),
         })
     }
 
@@ -157,20 +184,32 @@ impl Updates {
     }
 
     /// Simulates admission closing or reopening in daemon tests.
-    #[cfg(feature = "test-support")]
+    #[cfg(any(feature = "test-support", test))]
     pub fn set_installing_for_test(&self, installing: bool) {
-        let _gate = self.gate();
-        self.set_state(if installing {
+        self.set_state_for_test(if installing {
             UpdateState::Installing
         } else {
             UpdateState::Idle
         });
     }
 
+    /// Simulates a worker state change in daemon fixtures.
+    #[cfg(any(feature = "test-support", test))]
+    pub fn set_state_for_test(&self, state: UpdateState) {
+        let _gate = self.gate();
+        self.set_state(state);
+    }
+
     /// Subscribes to status changes, including admission reopening after a failed swap.
     #[must_use]
     pub fn subscribe(&self) -> watch::Receiver<UpdateSnapshot> {
         self.state.subscribe()
+    }
+
+    /// Registers a local desktop connection for the lifetime of the returned guard.
+    pub fn desktop_connected(self: &Arc<Self>) -> DesktopConnection {
+        self.desktops.fetch_add(1, Ordering::Relaxed);
+        DesktopConnection(Arc::clone(self))
     }
 
     /// Returns the snapshot once it differs from `after`, or after a short idle wait.
@@ -193,6 +232,7 @@ impl Updates {
             return;
         }
         gate.generation = gate.generation.wrapping_add(1);
+        self.admitted.notify_all();
         self.state.send_modify(|snapshot| {
             snapshot.automatic_updates = enabled;
             if self.installation.is_some()
@@ -324,6 +364,11 @@ impl Updates {
         self.cancel.send_replace(true);
     }
 
+    /// Whether the install's local admission wait should end without a swap.
+    pub fn cancelled_admission(&self) -> bool {
+        *self.cancel.borrow() || !self.state.borrow().automatic_updates
+    }
+
     /// Records a turn starting under the same gate that checks for idle work before a swap.
     pub fn before_turn(&self, start: impl FnOnce()) -> bool {
         let gate = self.gate();
@@ -395,6 +440,7 @@ impl Updates {
         self: &Arc<Self>,
         version: String,
         defer: bool,
+        reopen: bool,
         admit: impl FnOnce() -> Result<G, UpdateRestart> + Send + 'static,
         hint: impl Future<Output = ()> + Send + 'static,
     ) -> UpdateRestart {
@@ -416,7 +462,7 @@ impl Updates {
         let runtime = tokio::runtime::Handle::current();
         match tokio::task::spawn_blocking(move || {
             let _lane = lane;
-            updates.install_held(version, defer, admit, || runtime.block_on(hint))
+            updates.install_held(version, defer, reopen, admit, || runtime.block_on(hint))
         })
         .await
         {
@@ -458,20 +504,34 @@ impl Updates {
         let (gate, _) = self
             .admitted
             .wait_timeout_while(gate, ADMISSION_LIMIT, |gate| {
-                gate.prompts != 0 && !gate.stopped
+                gate.prompts != 0 && !gate.stopped && gate.generation == generation
             })
             .unwrap_or_else(PoisonError::into_inner);
-        let admission = if gate.prompts == 0 && !gate.stopped {
-            admit()
-        } else {
+        let waiting = if gate.stopped || gate.generation != generation {
+            Err(UpdateRestart::Unavailable)
+        } else if gate.prompts != 0 {
             Err(UpdateRestart::Failed {
                 reason: "A prompt did not finish recording before the update deadline.".into(),
             })
+        } else {
+            Ok(())
+        };
+        drop(gate);
+        let admission = waiting.and_then(|()| admit());
+        let gate = self.gate();
+        let admission = if gate.stopped || gate.generation != generation {
+            Err(UpdateRestart::Unavailable)
+        } else {
+            admission
         };
         if admission.is_err() && !gate.stopped {
             self.state.send_modify(|snapshot| {
-                snapshot.state = UpdateState::Ready {
-                    version: version.to_owned(),
+                snapshot.state = if snapshot.automatic_updates {
+                    UpdateState::Ready {
+                        version: version.to_owned(),
+                    }
+                } else {
+                    UpdateState::Idle
                 }
             });
         }
@@ -483,12 +543,14 @@ impl Updates {
         &self,
         version: String,
         defer: bool,
+        reopen: bool,
         admit: impl FnOnce() -> Result<G, UpdateRestart>,
         hint: impl FnOnce(),
     ) -> UpdateRestart {
         let Some(installation) = self.installation.as_ref() else {
             return UpdateRestart::Unavailable;
         };
+        let reopen = self.should_reopen(reopen);
         let (generation, admission) = match self.reserve(&version, defer, admit) {
             Ok(reservation) => reservation,
             Err(result) => return result,
@@ -517,7 +579,7 @@ impl Updates {
                     return Err(crate::UpdateError::Cancelled);
                 }
                 installation
-                    .install(&updater, &staged, true, || self.permit_swap(generation))
+                    .install(&updater, &staged, reopen, || self.permit_swap(generation))
                     .map(|installed| self.gate().installed = Some(installed))
             }
         });
@@ -549,6 +611,11 @@ impl Updates {
                 UpdateRestart::Failed { reason }
             }
         }
+    }
+
+    /// Resolves an explicit reopen request or a connected desktop for a peer install.
+    fn should_reopen(&self, explicit: bool) -> bool {
+        explicit || self.desktops.load(Ordering::Relaxed) != 0
     }
 
     /// Publishes a retryable Ready state only when the same staged artifact still verifies.

@@ -300,8 +300,7 @@ impl Updater {
                     .file_name()
                     .ok_or(std::io::ErrorKind::InvalidInput)
                     .map_err(std::io::Error::from)?;
-                let mut artifact =
-                    parent.file(leaf, rustix::fs::OFlags::RDONLY, MAX_ARTIFACT_BYTES)?;
+                let mut artifact = parent.copy_file(leaf, MAX_ARTIFACT_BYTES)?;
                 verify::verify_reader(
                     &mut artifact,
                     &signature,

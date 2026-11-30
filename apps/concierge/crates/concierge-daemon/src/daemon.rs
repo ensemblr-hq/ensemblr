@@ -181,6 +181,7 @@ impl Daemon {
         .with_ensemblr(ensemblr, config.ensemblr_renewal)
         .with_process(Process::begun(config.socket.clone(), config.log));
         shared.updates = local_updates;
+        shared.updates.worker.confirm_started(*stopping.borrow());
         let registry = Arc::new(Registry::new(shared).with_warm_spare(config.warm_spare));
         connectors::probe_after_start(&registry.shared);
         crate::model_probe::probe_after_start(&registry.shared, config.model_probe);
@@ -456,7 +457,6 @@ impl Startup {
         let computer_use_socket = socket_directory.join(computer_use::listener::SOCKET_NAME);
         let computer_use_listener = computer_use::listener::listen(&computer_use_socket)?;
         let computer_use_lock = computer_use_listener.held_lock(&computer_use_socket)?;
-        local_updates.worker.confirm_started(*stopping.borrow());
         Ok(Self {
             layout,
             local_updates,

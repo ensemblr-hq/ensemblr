@@ -10,10 +10,12 @@
 //! so nothing slips in between the look and the close.
 
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// How long an update gives admitted work to finish recording.
 const UPDATE_WAIT: Duration = Duration::from_secs(10);
+/// Rechecks the updater's independent cancellation signal while work is draining.
+const UPDATE_POLL: Duration = Duration::from_millis(50);
 
 /// The door new work comes in by.
 #[derive(Debug, Default)]
@@ -120,17 +122,27 @@ impl Admissions {
         &self,
         force: bool,
         busy: impl FnOnce() -> usize,
+        cancelled: impl Fn() -> bool,
     ) -> Result<UpdateReservation, usize> {
         let mut state = lock(&self.state);
         state.update_reserved = true;
-        let (mut state, _) = self
-            .settled
-            .wait_timeout_while(state, UPDATE_WAIT, |state| {
-                state.in_flight > 0 && !state.closed
-            })
-            .unwrap_or_else(PoisonError::into_inner);
+        let deadline = Instant::now() + UPDATE_WAIT;
+        while state.in_flight > 0 && !state.closed && !cancelled() {
+            let left = deadline.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                break;
+            }
+            (state, _) = self
+                .settled
+                .wait_timeout(state, left.min(UPDATE_POLL))
+                .unwrap_or_else(PoisonError::into_inner);
+        }
+        if state.closed || cancelled() {
+            state.update_reserved = false;
+            return Err(0);
+        }
         let count = state.in_flight.max(if force { 0 } else { busy() });
-        if count > 0 || state.closed {
+        if count > 0 {
             state.update_reserved = false;
             return Err(count);
         }
@@ -151,6 +163,7 @@ impl UpdateReservation {
 }
 
 impl Drop for UpdateReservation {
+    /// Reopens update admission when the reservation ends.
     fn drop(&mut self) {
         lock(&self.0).update_reserved = false;
     }
@@ -169,7 +182,8 @@ mod tests {
         let admissions = std::sync::Arc::new(Admissions::default());
         let prompt = admissions.admit(|| true).unwrap();
         let waiting = std::sync::Arc::clone(&admissions);
-        let update = std::thread::spawn(move || waiting.reserve_update(true, || 1).unwrap());
+        let update =
+            std::thread::spawn(move || waiting.reserve_update(true, || 1, || false).unwrap());
         while !super::lock(&admissions.state).update_reserved {
             std::thread::yield_now();
         }
@@ -181,7 +195,7 @@ mod tests {
     #[test]
     fn an_update_refuses_work_until_the_reservation_is_released() {
         let admissions = Admissions::default();
-        let reservation = admissions.reserve_update(false, || 0).unwrap();
+        let reservation = admissions.reserve_update(false, || 0, || false).unwrap();
 
         assert!(matches!(
             admissions.try_admit(|| true),
@@ -191,7 +205,7 @@ mod tests {
         reservation.finish(false);
         assert!(admissions.try_admit(|| true).is_ok());
 
-        let reservation = admissions.reserve_update(false, || 0).unwrap();
+        let reservation = admissions.reserve_update(false, || 0, || false).unwrap();
         reservation.finish(true);
         assert!(matches!(
             admissions.try_admit(|| true),
@@ -218,8 +232,11 @@ mod tests {
                 true
             });
             start.wait();
-            let reservation = admissions
-                .reserve_update(false, || usize::from(acknowledged.load(Ordering::Relaxed)));
+            let reservation = admissions.reserve_update(
+                false,
+                || usize::from(acknowledged.load(Ordering::Relaxed)),
+                || false,
+            );
             if sender.join().unwrap() {
                 assert!(matches!(reservation, Err(1)));
             } else {

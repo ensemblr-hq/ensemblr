@@ -193,15 +193,18 @@ impl Layout {
             }
             "ready" => {
                 for file in directory.names()? {
-                    let limit = if Path::new(&file)
+                    if Path::new(&file)
                         .extension()
-                        .is_some_and(|extension| extension == "minisig")
+                        .is_none_or(|extension| extension != "AppImage")
                     {
-                        crate::fetch::MAX_SIGNATURE_BYTES
+                        directory.check_optional(&file, crate::fetch::MAX_SIGNATURE_BYTES)?;
                     } else {
-                        crate::download::MAX_ARTIFACT_BYTES
-                    };
-                    directory.check_optional(&file, limit)?;
+                        match directory.copy_file(&file, crate::download::MAX_ARTIFACT_BYTES) {
+                            Ok(_) => {}
+                            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+                            Err(error) => return Err(error),
+                        }
+                    }
                 }
             }
             _ => {}

@@ -1,6 +1,13 @@
 //! Test doubles: a local HTTP server that plays GitHub, and on macOS small
 //! signed bundles. No test touches the network.
 
+/// Changes both recorded copy devices and the legacy old device after a simulated reboot.
+pub(crate) fn change_recorded_device(record: &mut crate::marker::Marker) {
+    record.old_dev = record.old_dev.map(|device| device ^ 1);
+    record.old_stamp.as_mut().unwrap().change_recorded_device();
+    record.new_stamp.as_mut().unwrap().change_recorded_device();
+}
+
 use std::collections::HashMap;
 use std::fmt::Write as _;
 use std::io::{BufRead, BufReader, Write};

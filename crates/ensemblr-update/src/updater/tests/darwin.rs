@@ -73,11 +73,38 @@ fn a_zipped_bundle_that_meets_the_requirement_and_the_release_is_unpacked_and_sw
     let folder = tempfile::tempdir().expect("scratch folder");
     let updater = updater(folder.path(), Some(FIXTURE_REQUIREMENT));
     let staged = unpacked(&updater, folder.path(), "two");
+    let executable = Path::new("Contents/MacOS/ensemblr-daemon");
+    for part in [Path::new(""), executable] {
+        fs::set_permissions(staged.path.join(part), fs::Permissions::from_mode(0o700)).unwrap();
+        fs::set_permissions(
+            updater.config.install_path.join(part),
+            fs::Permissions::from_mode(0o755),
+        )
+        .unwrap();
+    }
     assert!(staged.path.ends_with("unpacked/0.3.0/Ensemblr.app"));
     let installed = install_fixture(&updater, &staged).expect("installed");
     let data = |bundle: &Path| text(&bundle.join("Contents/Resources/data.txt"));
     assert_eq!(data(&updater.config.install_path), "two");
     assert_eq!(data(&installed.marker.incoming), "one");
+    for part in [Path::new(""), executable] {
+        assert_eq!(
+            fs::metadata(updater.config.install_path.join(part))
+                .unwrap()
+                .permissions()
+                .mode()
+                & 0o777,
+            0o755
+        );
+        assert_eq!(
+            fs::metadata(installed.marker.incoming.join(part))
+                .unwrap()
+                .permissions()
+                .mode()
+                & 0o777,
+            0o755
+        );
+    }
 }
 
 #[test]

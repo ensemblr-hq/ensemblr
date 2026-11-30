@@ -48,13 +48,14 @@ impl Launch {
 
     /// Captures the report, bounding execution by `limit`.
     fn self_check_for(&self, staging: &PrivateDir, limit: Duration) -> io::Result<Vec<u8>> {
-        let mut output = staging.temporary()?;
+        let mut output = staging.temporary().map_err(setup_error)?;
         let mut child = self
             .command(["--update-self-check".into()])
             .stdin(Stdio::null())
-            .stdout(output.try_clone()?)
+            .stdout(output.try_clone().map_err(setup_error)?)
             .stderr(Stdio::null())
-            .spawn()?;
+            .spawn()
+            .map_err(setup_error)?;
         let start = Instant::now();
         let status = loop {
             match child.try_wait() {
@@ -67,7 +68,7 @@ impl Launch {
                     let _ = child.wait();
                     return Err(result
                         .err()
-                        .unwrap_or_else(|| io::ErrorKind::TimedOut.into()));
+                        .map_or_else(|| io::ErrorKind::TimedOut.into(), setup_error));
                 }
             }
         };
@@ -76,9 +77,12 @@ impl Launch {
                 "daemon self-check exited with {status}"
             )));
         }
-        output.rewind()?;
+        output.rewind().map_err(setup_error)?;
         let mut report = Vec::new();
-        output.take(MAX_REPORT + 1).read_to_end(&mut report)?;
+        output
+            .take(MAX_REPORT + 1)
+            .read_to_end(&mut report)
+            .map_err(setup_error)?;
         if report.len() as u64 > MAX_REPORT {
             return Err(io::Error::other(
                 "staged daemon self-check report is too large",
@@ -88,7 +92,17 @@ impl Launch {
     }
 
     /// Replaces the daemon, retaining its original flags. Returns only on error.
+    ///
+    /// No descriptor above stderr is passed intentionally. The AppImage runtime
+    /// leaves its keepalive pipe open. Marking it close-on-exec preserves the
+    /// current mount if exec fails.
     pub(super) fn exec(&self) -> io::Error {
+        close_fds::set_fds_cloexec_threadsafe(3, &[]);
         self.command(std::env::args_os().skip(1)).exec()
     }
+}
+
+/// Preserves a local self-check setup error separately from the checked copy's result.
+pub(super) fn setup_error(error: io::Error) -> io::Error {
+    io::Error::other(crate::inspect::CheckSetup(error))
 }

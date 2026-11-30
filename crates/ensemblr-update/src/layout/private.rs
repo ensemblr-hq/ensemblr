@@ -81,13 +81,30 @@ impl PrivateDir {
 
     /// Opens a single file `name` in this directory with a bounded size and checked metadata.
     pub(crate) fn file(&self, name: &OsStr, flags: OFlags, limit: u64) -> io::Result<File> {
+        self.open_file(name, flags, limit, 0o022)
+    }
+
+    /// Opens an owned executable copy under this private directory.
+    /// Its digest or signature, rather than its mode, establishes its contents.
+    pub(crate) fn copy_file(&self, name: &OsStr, limit: u64) -> io::Result<File> {
+        self.open_file(name, OFlags::RDONLY, limit, 0)
+    }
+
+    /// Opens `name` with `flags` and verifies its owner, size and forbidden mode bits.
+    fn open_file(
+        &self,
+        name: &OsStr,
+        flags: OFlags,
+        limit: u64,
+        forbidden: u32,
+    ) -> io::Result<File> {
         let path = Path::new(name);
         if path.file_name() != Some(name) {
             return Err(io::ErrorKind::InvalidInput.into());
         }
         let file = File::from(fs::openat(&self.0, name, flags | NO_LINKS, PRIVATE_FILE)?);
         let metadata = file.metadata()?;
-        if !metadata.is_file() || !trusted(metadata.uid(), metadata.mode(), 0o022) {
+        if !metadata.is_file() || !trusted(metadata.uid(), metadata.mode(), forbidden) {
             return Err(io::Error::new(
                 io::ErrorKind::PermissionDenied,
                 "untrusted update file",
@@ -239,14 +256,18 @@ impl PrivateDir {
             Ok(open) => {
                 let folder = File::from(open);
                 let metadata = folder.metadata()?;
-                if !trusted(metadata.uid(), metadata.mode(), 0o022) {
+                if !trusted(metadata.uid(), metadata.mode(), 0) {
                     return Err(io::ErrorKind::PermissionDenied.into());
                 }
                 empty(&folder)?;
                 fs::unlinkat(&self.0, name, AtFlags::REMOVEDIR)?;
                 self.sync()
             }
-            Err(error) if error == rustix::io::Errno::NOTDIR => self.remove(name, limit),
+            Err(error) if error == rustix::io::Errno::NOTDIR => {
+                self.copy_file(name, limit)?;
+                fs::unlinkat(&self.0, name, AtFlags::empty())?;
+                self.sync()
+            }
             Err(error) if error == rustix::io::Errno::NOENT => Ok(()),
             Err(error) => Err(error.into()),
         }

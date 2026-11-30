@@ -76,6 +76,7 @@ async fn install(
         .install(
             version,
             defer,
+            tell_peer,
             move || {
                 let count = state.agent.modes.running_turns();
                 if !force && count > 0 {

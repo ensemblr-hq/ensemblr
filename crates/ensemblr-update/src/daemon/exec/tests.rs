@@ -7,6 +7,36 @@ use super::*;
 
 const ENV_FIXTURE: &str = "ENSEMBLR_IMAGE_OVERRIDE_TEST_PATH";
 
+/// Verifies the production exec drops an inherited descriptor without dropping stdio.
+#[test]
+fn exec_does_not_pass_inherited_descriptors() {
+    let scratch = crate::test_support::private_tempdir();
+    let image = scratch.path().join("replacement");
+    fixture(&image, "test ! -e /dev/fd/9 && printf 'stdio still open'");
+    let output = Command::new("/bin/sh")
+        .args(["-c", "exec 9</dev/null; exec \"$@\"", "fixture"])
+        .arg(std::env::current_exe().unwrap())
+        .args([
+            "--exact",
+            "daemon::exec::tests::exec_descriptor_child",
+            "--nocapture",
+        ])
+        .env("ENSEMBLR_TEST_REPLACEMENT", &image)
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    assert!(String::from_utf8_lossy(&output.stdout).contains("stdio still open"));
+}
+
+/// Takes the production replacement path for the descriptor fixture.
+#[test]
+fn exec_descriptor_child() {
+    if let Some(path) = std::env::var_os("ENSEMBLR_TEST_REPLACEMENT") {
+        assert!(Path::new("/dev/fd/9").exists());
+        panic!("{}", Launch::Binary(path.into()).exec());
+    }
+}
+
 #[test]
 fn a_subprocess_with_a_decoy_target_self_checks_the_requested_copy() {
     let scratch = crate::test_support::private_tempdir();

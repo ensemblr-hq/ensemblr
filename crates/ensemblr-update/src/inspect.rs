@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 use std::fs::{self, File, OpenOptions};
 use std::io;
-use std::os::unix::fs::{MetadataExt as _, OpenOptionsExt as _};
+use std::os::unix::fs::{MetadataExt as _, OpenOptionsExt as _, PermissionsExt as _};
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
@@ -14,6 +14,23 @@ use sha2::{Digest as _, Sha256};
 pub(crate) struct CopyReport {
     pub(crate) version: semver::Version,
     pub(crate) formats: Option<BTreeMap<String, u32>>,
+}
+
+/// A local I/O failure while preparing or collecting a copy's self-check.
+#[derive(Debug, thiserror::Error)]
+#[error("couldn't run the daemon self-check: {0}")]
+pub(crate) struct CheckSetup(pub(crate) io::Error);
+
+/// Classifies setup failures separately from a copy's own failed report.
+pub(crate) fn backup_check_error(error: io::Error) -> crate::UpdateError {
+    if error
+        .get_ref()
+        .is_some_and(<dyn std::error::Error + Send + Sync>::is::<CheckSetup>)
+    {
+        crate::UpdateError::Io(error)
+    } else {
+        crate::UpdateError::InstalledSelfCheck(error)
+    }
 }
 
 /// The file examined by self-check and its enclosing bundle, if applicable.
@@ -53,10 +70,82 @@ pub(crate) fn open_image(path: &Path) -> io::Result<File> {
                 .cast_signed(),
         )
         .open(path)?;
-    if !file.metadata()?.is_file() {
+    let metadata = file.metadata()?;
+    require_owner(&metadata)?;
+    if !metadata.is_file() || metadata.len() > crate::download::MAX_ARTIFACT_BYTES {
         return Err(io::ErrorKind::InvalidData.into());
     }
     Ok(file)
+}
+
+/// Validates ownership of an open copy whose metadata came from its handle.
+fn require_owner(metadata: &fs::Metadata) -> io::Result<()> {
+    if metadata.uid() == rustix::process::geteuid().as_raw() {
+        Ok(())
+    } else {
+        Err(io::ErrorKind::PermissionDenied.into())
+    }
+}
+
+/// Opens the root of a bundle without following a link and checks ownership.
+fn open_bundle(path: &Path) -> io::Result<File> {
+    use rustix::fs::{Mode, OFlags};
+    let directory = File::from(rustix::fs::open(
+        path,
+        OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC,
+        Mode::empty(),
+    )?);
+    require_owner(&directory.metadata()?)?;
+    Ok(directory)
+}
+
+/// Preserves access to `old` on the replacement `new` while it is private.
+#[cfg(any(feature = "daemon", test))]
+pub(crate) fn preserve_access(old: &Path, new: &Path, bundle: bool) -> io::Result<()> {
+    if bundle {
+        for part in ["", "Contents", "Contents/MacOS"] {
+            let old = open_bundle(&old.join(part))?;
+            preserve_permissions(&old, &open_bundle(&new.join(part))?)?;
+        }
+        return preserve_bundle_executables(
+            &old.join("Contents/MacOS"),
+            &new.join("Contents/MacOS"),
+        );
+    }
+    preserve_permissions(&open_image(old)?, &open_image(new)?)
+}
+
+/// Preserves access to existing regular launchers in `new` from the previous
+/// bundle's executable directory `old`. New launchers keep their release modes.
+#[cfg(any(feature = "daemon", test))]
+fn preserve_bundle_executables(old: &Path, new: &Path) -> io::Result<()> {
+    for entry in fs::read_dir(new)? {
+        let entry = entry?;
+        if !entry.file_type()?.is_file() {
+            continue;
+        }
+        let old = old.join(entry.file_name());
+        let metadata = match old.symlink_metadata() {
+            Ok(metadata) => metadata,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
+            Err(error) => return Err(error),
+        };
+        if metadata.is_file() {
+            preserve_permissions(&open_image(&old)?, &open_image(&entry.path())?)?;
+        }
+    }
+    Ok(())
+}
+
+/// Gives `new` the owner's access and the other access already granted by `old`.
+#[cfg(any(feature = "daemon", test))]
+fn preserve_permissions(old: &File, new: &File) -> io::Result<()> {
+    let mode = 0o700 | (old.metadata()?.mode() & 0o077);
+    if new.metadata()?.mode() & 0o7777 != mode {
+        new.set_permissions(fs::Permissions::from_mode(mode))?;
+        new.sync_all()?;
+    }
+    Ok(())
 }
 
 impl CopyStamp {
@@ -76,24 +165,10 @@ impl CopyStamp {
         } else {
             entry.to_owned()
         };
-        let metadata = OpenOptions::new()
-            .read(true)
-            .custom_flags(
-                (rustix::fs::OFlags::NOFOLLOW | rustix::fs::OFlags::NONBLOCK)
-                    .bits()
-                    .cast_signed(),
-            )
-            .open(binary)?
-            .metadata()?;
-        if !metadata.is_file() {
-            return Err(io::ErrorKind::InvalidData.into());
-        }
+        let metadata = open_image(&binary)?.metadata()?;
         let file = (metadata.dev(), metadata.ino());
         let (identity, bundle) = if daemon.is_some() {
-            let directory = fs::symlink_metadata(entry)?;
-            if !directory.is_dir() {
-                return Err(io::ErrorKind::InvalidData.into());
-            }
+            let directory = open_bundle(entry)?.metadata()?;
             (
                 (directory.dev(), directory.ino()),
                 Some(BundleStamp {
@@ -120,8 +195,8 @@ impl CopyStamp {
     /// or the bundle signature before comparing a freshly captured exact stamp.
     pub(crate) fn matches_after_exchange(&self, entry: &Path) -> bool {
         Self::read(entry, self.daemon.as_deref()).is_ok_and(|now| {
-            now.entry == self.entry
-                && now.file == self.file
+            now.entry.1 == self.entry.1
+                && now.file.1 == self.file.1
                 && now.bytes == self.bytes
                 && now.modified == self.modified
                 && now
@@ -138,6 +213,13 @@ impl CopyStamp {
     /// Matches `entry` before moving it, including ctime.
     pub(crate) fn matches_before_exchange(&self, entry: &Path) -> bool {
         Self::read(entry, self.daemon.as_deref()).is_ok_and(|now| &now == self)
+    }
+
+    /// Changes the recorded device for a simulated reboot.
+    #[cfg(test)]
+    pub(crate) fn change_recorded_device(&mut self) {
+        self.entry.0 ^= 1;
+        self.file.0 ^= 1;
     }
 }
 
