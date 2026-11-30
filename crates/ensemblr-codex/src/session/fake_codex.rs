@@ -26,9 +26,14 @@ const THREAD: &str = "01a15d9d-9385-7c73-9d4b-e17628db38e0";
 /// The thread a fork gets.
 const FORK: &str = "01a15d9e-0000-7000-8000-000000000002";
 
-/// A `codex` in `directory` that writes its environment to `env` and what
-/// it reads to `stdin` there, and refuses a Steer that says "refuse". The
-/// `final-error` marker makes it report a final error without completing the turn.
+/// Writes and returns a fake Codex in `directory` that logs requests and the
+/// environment. The `no-turn-start` marker suppresses the confirmation, which
+/// `confirm-turn-start` can release on the next MCP status query. The
+/// `final-error` marker reports an error without completing the turn.
+#[expect(
+    clippy::too_many_lines,
+    reason = "the fixture is one app-server script"
+)]
 fn fake_codex(directory: &Path) -> Codex {
     let program = directory.join("codex");
     let script = format!(
@@ -89,7 +94,7 @@ while IFS= read -r line; do
         result=$(printf '{{"goal":%s}}' "$goal") ;;
     thread/goal/clear:*) result='{{"cleared":true}}' ;;
 	thread/fork:*) thread={FORK}; result="{{${{reviewer}}\"thread\":{{\"id\":\"{FORK}\",\"turns\":[{{\"id\":\"t0\"}},{{\"id\":\"t1\"}}]}},\"model\":\"gpt-sol\"}}" ;;
-	turn/start:*) result='{{"turn":{{"id":"t2"}}}}' ;;
+	turn/start:*) [ ! -f "$here/no-turn-start" ] || continue; result='{{"turn":{{"id":"t2"}}}}' ;;
 	turn/steer:*refuse*)
 		printf '{{"id":%s,"error":{{"code":-32600,"message":"the active turn can not be steered","data":{{"codexErrorInfo":{{"activeTurnNotSteerable":{{"turnKind":"review"}}}}}}}}}}\n' "$id"
 		continue ;;
@@ -107,6 +112,10 @@ while IFS= read -r line; do
             printf '{{"method":"error","params":{{"threadId":"%s","turnId":"t2","willRetry":false,"error":{{"message":"request failed","codexErrorInfo":"badRequest"}}}}}}\n' "$thread"
         fi ;;
     mcpServerStatus/list)
+        if [ -f "$here/confirm-turn-start" ]; then
+            rm "$here/confirm-turn-start"
+            printf '{{"method":"turn/started","params":{{"threadId":"%s","turn":{{"id":"t2"}}}}}}\n' "$thread"
+        fi
         if [ -f "$here/late-completion" ]; then
             printf '{{"method":"turn/completed","params":{{"threadId":"%s","turn":{{"id":"t2","status":"failed"}}}}}}\n' "$thread"
         fi ;;
@@ -452,7 +461,7 @@ async fn codex_reports_missing_config() {
             SessionStart::new_session(),
         )
         .await;
-    assert!(sent(directory.path(), "thread/start").is_empty());
+    assert_eq!(sent(directory.path(), "thread/start"), [] as [Value; 0]);
     assert!(
         matches!(
             result,
@@ -461,6 +470,105 @@ async fn codex_reports_missing_config() {
         ),
         "{result:?}"
     );
+}
+
+/// Checks that a stalled start ends even after Stop and quarantines all late frames.
+#[tokio::test]
+async fn stalled_turn_start_retires_the_process() {
+    let directory = tempfile::tempdir().unwrap();
+    fs::write(directory.path().join("no-turn-start"), "").unwrap();
+    let backend = CodexBackend::new(fake_codex(directory.path()));
+    let mut session = backend
+        .start(
+            &SpawnSettings::new(directory.path()),
+            SessionStart::new_session(),
+        )
+        .await
+        .unwrap();
+    session.send_user_message("keep this prompt").await.unwrap();
+    session.send_user_message("do not send this").await.unwrap();
+    session.interrupt().await.unwrap();
+
+    session.request_mcp_status().unwrap().await.unwrap();
+    let request = fs::read_to_string(directory.path().join("stdin"))
+        .unwrap()
+        .lines()
+        .map(|line| serde_json::from_str::<Value>(line).unwrap())
+        .find(|message| message["method"] == "turn/start")
+        .unwrap();
+
+    let (frames, incoming) = tokio::sync::mpsc::unbounded_channel();
+    session.incoming = incoming;
+    tokio::time::pause();
+    tokio::time::advance(Duration::from_secs(121)).await;
+    for frame in [
+        json!({"id":request["id"],"result":{"turn":{"id":"t2"}}}),
+        json!({"method":"turn/started","params":{"threadId":THREAD,"turn":{"id":"t2"}}}),
+        json!({"method":"item/agentMessage/delta","params":{"threadId":THREAD,
+            "turnId":"t2","itemId":"i1","delta":"late text"}}),
+        json!({"method":"turn/completed","params":{"threadId":THREAD,
+            "turn":{"id":"t2","status":"completed"}}}),
+    ] {
+        frames
+            .send(crate::wire::parse(&frame.to_string()).unwrap())
+            .unwrap();
+    }
+
+    assert!(
+        matches!(session.next_event().await, Some(Event::User(message))
+        if !message.was_kept() && text(&message) == Some("keep this prompt"))
+    );
+    assert!(session.has_exited());
+    assert!(
+        matches!(session.next_event().await, Some(Event::Failure(failure))
+        if failure.text.as_deref().is_some_and(|text| text.contains("confirm")))
+    );
+    assert!(matches!(session.next_event().await, Some(Event::Result(result)) if result.is_error));
+    assert!(session.next_event().await.is_none());
+    assert!(matches!(
+        session.send_user_message("retry").await,
+        Err(SessionError::Exited)
+    ));
+    assert_eq!(sent(directory.path(), "turn/start").len(), 1);
+    tokio::time::resume();
+}
+
+/// Checks that a slow confirmation still keeps the prompt, with or without a pending Stop.
+#[tokio::test]
+async fn slow_turn_start_confirms_before_the_deadline() {
+    for stopping in [false, true] {
+        let directory = tempfile::tempdir().unwrap();
+        fs::write(directory.path().join("no-turn-start"), "").unwrap();
+        let backend = CodexBackend::new(fake_codex(directory.path()));
+        let mut session = backend
+            .start(
+                &SpawnSettings::new(directory.path()),
+                SessionStart::new_session(),
+            )
+            .await
+            .unwrap();
+        tokio::time::pause();
+        session.send_user_message("slow prompt").await.unwrap();
+        if stopping {
+            session.interrupt().await.unwrap();
+        }
+        tokio::time::advance(Duration::from_secs(110)).await;
+        tokio::time::resume();
+
+        fs::write(directory.path().join("confirm-turn-start"), "").unwrap();
+        session.request_mcp_status().unwrap().await.unwrap();
+        let replay = next_replay(&mut session).await;
+        assert!(replay.was_kept());
+        assert_eq!(text(&replay), Some("slow prompt"));
+
+        session.request_mcp_status().unwrap().await.unwrap();
+        let interrupts = sent(directory.path(), "turn/interrupt");
+        assert_eq!(interrupts.len(), usize::from(stopping));
+        if stopping {
+            assert_eq!(interrupts[0]["turnId"], "t2");
+        }
+        session.stop().await.unwrap();
+    }
 }
 
 /// A thread settings notification can retire the session before another prompt is sent.

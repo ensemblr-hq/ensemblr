@@ -113,6 +113,11 @@ pub(crate) struct Translator {
 /// How long Codex has to deliver completion and its additional details after a final error.
 const FINAL_ERROR_GRACE: Duration = Duration::from_secs(2);
 
+/// How long Codex has to announce a turn after `turn/start`.
+/// Match the thread-opening budget so slow app-server setup has time to
+/// finish. This bounds confirmation only, so model execution can take longer.
+const TURN_START_TIMEOUT: Duration = Duration::from_secs(120);
+
 /// A final error awaiting Codex's completion notification.
 #[derive(Debug)]
 struct FinalError {
@@ -131,6 +136,7 @@ enum Turn {
         request: u64,
         text: String,
         id: Option<String>,
+        deadline: Instant,
     },
     /// The turn `id` runs.
     Running { id: String },
@@ -621,6 +627,7 @@ impl Turns for Translator {
             request,
             text,
             id: None,
+            deadline: Instant::now() + TURN_START_TIMEOUT,
         };
         out.push(Output::Send(message));
     }
