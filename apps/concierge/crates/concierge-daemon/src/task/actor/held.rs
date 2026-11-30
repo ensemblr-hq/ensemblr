@@ -324,7 +324,10 @@ mod tests {
                     assert_eq!(actor.held_bridge.front().unwrap(), "Bridge message");
                 } else {
                     actor.release_held().await;
-                    assert_eq!(actor.held_remote[0].attachments, [attachment.clone()]);
+                    assert_eq!(
+                        actor.held_remote[0].attachments.as_slice(),
+                        std::slice::from_ref(&attachment)
+                    );
                     assert!(attachment.exists());
                 }
                 assert_eq!(shared.busy_tasks(), 1);

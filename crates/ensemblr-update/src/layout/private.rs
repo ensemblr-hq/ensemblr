@@ -1,4 +1,7 @@
-//! Staging trusts only private directories and files owned by the effective user.
+//! Staging trusts only owner-controlled directories and records. Copy entries
+//! must also belong to the effective user. Their modes can preserve shared app
+//! access because the parent directory controls reach and the updater verifies
+//! the copy's contents before using it.
 //! The install's parent may be shared. Its owner can replace the app directly,
 //! and another process of the same user can change their staging permissions.
 //! Both are outside this boundary. On macOS this checks Unix mode bits.

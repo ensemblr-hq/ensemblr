@@ -193,8 +193,9 @@ impl CopyStamp {
         })
     }
 
-    /// Matches `entry` across rename, which can change ctime. Recovery also checks bytes
-    /// or the bundle signature before comparing a freshly captured exact stamp.
+    /// Matches `entry` across a rename and reboot, ignoring ctime and device numbers.
+    /// Recovery also checks the bytes or bundle signature before using a fresh
+    /// stamp to compare exact identities within this boot.
     pub(crate) fn matches_after_exchange(&self, entry: &Path) -> bool {
         Self::read(entry, self.daemon.as_deref()).is_ok_and(|now| {
             now.entry.1 == self.entry.1
