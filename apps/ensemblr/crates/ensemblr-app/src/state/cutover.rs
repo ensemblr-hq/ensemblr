@@ -1,6 +1,6 @@
 //! App-side orchestration for the reviewed Release cutover.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use ensemblr_client::{ClientError, CutoverClaim, CutoverFailure, CutoverResponse, Failure};
@@ -58,16 +58,28 @@ enum ReviewVisit {
     CoveredMutation,
 }
 
+/// Whether automatic review is waiting, settled for this connection, or declined.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+enum AutomaticOffer {
+    #[default]
+    Waiting,
+    Settled,
+    Declined,
+}
+
 /// The AppState-owned lifetime of an automatic offer and the review it opens.
 #[derive(Debug, Default)]
 pub(super) struct OfferFlow {
     checked: Option<u64>,
     retried: Option<u64>,
     claiming: bool,
-    settled: bool,
+    automatic: AutomaticOffer,
     pending: Option<PendingOffer>,
     acknowledging: Option<(u64, String)>,
+    awaiting_offer_frame: bool,
     visit: ReviewVisit,
+    original_root: Option<PathBuf>,
+    dismissed_original: Option<PathBuf>,
     dismissed_root: Option<PathBuf>,
     keep_outcome: bool,
     refresh_onboarding: u64,
@@ -123,6 +135,7 @@ impl AppState {
             return false;
         };
         product().is_release_build()
+            && self.cutover_offer.automatic != AutomaticOffer::Declined
             && ((!self.cutover_offer.claiming && self.cutover_offer.checked != Some(connection))
                 || self
                     .cutover_offer
@@ -135,11 +148,15 @@ impl AppState {
     fn can_present_offer(&self, offer: &PendingOffer) -> bool {
         offer.root.is_some()
             && (!self.view().covers_window() || self.view() == View::Cutover)
-            && (self.matches_offer(offer) || !self.keeps_cutover_outcome())
+            && (self.reuses_review(offer)
+                || (!self.keeps_cutover_outcome() && !self.cutover.confirming_decline()))
     }
 
     /// The presented token to acknowledge on the ready local connection, if still unsent.
     pub(crate) fn cutover_acknowledgement(&self) -> Option<&str> {
+        if self.cutover.confirming_decline() || self.cutover.root().is_none() {
+            return None;
+        }
         let connection = self.cutover_connection()?;
         let token = self.cutover.offer()?;
         (!self
@@ -158,7 +175,7 @@ impl AppState {
         }
         let flow = &self.cutover_offer;
         if !product().is_release_build()
-            || (flow.settled
+            || (flow.automatic != AutomaticOffer::Waiting
                 && flow.visit == ReviewVisit::None
                 && flow.pending.is_none()
                 && !self.cutover_needs_frame())
@@ -176,11 +193,12 @@ pub(crate) fn main_ready(app: &Entity<AppState>, dialog_open: bool, cx: &mut App
     if !dialog_open {
         show_claim(app, cx);
         let state = app.read(cx);
-        if let Some(token) = state
-            .cutover
-            .dismissed_offer(state.cutover_offer.dismissed_root.as_deref())
-            .filter(|_| state.cutover_offer.visit == ReviewVisit::None)
-            .map(str::to_owned)
+        if state.cutover_offer.visit == ReviewVisit::None
+            && state
+                .cutover
+                .offered_root()
+                .is_some_and(|path| state.matches_offer_root(path))
+            && let Some(token) = state.cutover.offer().map(str::to_owned)
         {
             acknowledge(app, token, cx);
         }
@@ -192,7 +210,7 @@ fn claim(app: &Entity<AppState>, retry: bool, cx: &mut App) {
     let Some(connection) = app.update(cx, |state, _| {
         let connection = state.cutover_connection()?;
         let flow = &mut state.cutover_offer;
-        if flow.claiming {
+        if flow.claiming || flow.automatic == AutomaticOffer::Declined {
             return None;
         }
         if retry {
@@ -205,7 +223,7 @@ fn claim(app: &Entity<AppState>, retry: bool, cx: &mut App) {
                 return None;
             }
             flow.checked = Some(connection);
-            flow.settled = false;
+            flow.automatic = AutomaticOffer::Waiting;
         }
         flow.claiming = true;
         Some(connection)
@@ -244,8 +262,8 @@ fn claim(app: &Entity<AppState>, retry: bool, cx: &mut App) {
 fn settle_offer(app: &Entity<AppState>, connection: u64, cx: &mut App) {
     app.update(cx, |state, cx| {
         let flow = &mut state.cutover_offer;
-        if flow.checked == Some(connection) && !flow.settled {
-            flow.settled = true;
+        if flow.checked == Some(connection) && flow.automatic == AutomaticOffer::Waiting {
+            flow.automatic = AutomaticOffer::Settled;
             cx.notify();
         }
     });
@@ -259,10 +277,13 @@ fn claimed(
     answer: Result<Option<CutoverClaim>, ClientError>,
     cx: &mut App,
 ) {
-    app.update(cx, |state, cx| {
+    if app.update(cx, |state, cx| {
         state.cutover_offer.claiming = false;
         cx.notify();
-    });
+        state.cutover_offer.automatic == AutomaticOffer::Declined
+    }) {
+        return;
+    }
     let claim = match answer {
         Ok(Some(claim)) => claim,
         answer => {
@@ -327,7 +348,7 @@ fn show_claim(app: &Entity<AppState>, cx: &mut App) {
         if state.cutover_client().is_none() {
             return;
         }
-        let matching = state.matches_offer(offer);
+        let matching = state.reuses_review(offer);
         let flow = &mut state.cutover_offer;
         let Some(PendingOffer {
             claim,
@@ -337,8 +358,10 @@ fn show_claim(app: &Entity<AppState>, cx: &mut App) {
             return;
         };
         let path = claim.offer.suggested_root;
-        flow.settled = true;
+        flow.automatic = AutomaticOffer::Settled;
         if !matching {
+            flow.awaiting_offer_frame = true;
+            flow.original_root = Some(path.clone());
             let warning = claim
                 .offer
                 .evidence_problem
@@ -359,14 +382,28 @@ fn show_claim(app: &Entity<AppState>, cx: &mut App) {
 }
 
 impl AppState {
-    /// Whether `offer` names the folder shown by this visit or its dismissal.
-    fn matches_offer(&self, offer: &PendingOffer) -> bool {
-        let root = if self.cutover_offer.visit == ReviewVisit::None {
-            self.cutover_offer.dismissed_root.as_deref()
+    /// Whether `offer` can reuse the visit without changing its root confirmation.
+    fn reuses_review(&self, offer: &PendingOffer) -> bool {
+        self.matches_offer_root(&offer.claim.offer.suggested_root)
+            && !(offer.root == Some(Ok(true))
+                && self.cutover.root().is_some_and(|(_, fixed)| !fixed))
+    }
+
+    /// Whether `path` was offered or shown during this visit or its dismissal.
+    fn matches_offer_root(&self, path: &Path) -> bool {
+        let flow = &self.cutover_offer;
+        let (original, displayed) = if flow.visit == ReviewVisit::None {
+            (
+                flow.dismissed_original.as_deref(),
+                flow.dismissed_root.as_deref(),
+            )
         } else {
-            self.cutover.root().map(|(path, _)| path)
+            (
+                flow.original_root.as_deref(),
+                self.cutover.root().map(|(root, _)| root),
+            )
         };
-        root == Some(offer.claim.offer.suggested_root.as_path())
+        original == Some(path) || displayed == Some(path)
     }
 
     /// Whether the current mutation or its result must stay available.
@@ -386,6 +423,7 @@ pub(crate) fn acknowledge(app: &Entity<AppState>, token: String, cx: &mut App) {
             return None;
         }
         state.cutover_offer.acknowledging = Some(pending);
+        state.cutover_offer.awaiting_offer_frame = false;
         Some(connection)
     }) else {
         return;
@@ -487,7 +525,7 @@ fn request_root(app: &Entity<AppState>, request: u64, from_environment: bool, cx
                 }
                 match answer {
                     Ok((root, fixed)) => state.cutover.choose_root(root, fixed, None),
-                    Err(error) => state.cutover.root_failed(failures::of(&error)),
+                    Err(error) => state.cutover_root_failed(failures::of(&error)),
                 }
                 cx.notify();
             });
@@ -495,9 +533,19 @@ fn request_root(app: &Entity<AppState>, request: u64, from_environment: bool, cx
     );
     if !asked {
         app.update(cx, |state, cx| {
-            state.cutover.root_failed(disconnected());
+            state.cutover_root_failed(disconnected());
             cx.notify();
         });
+    }
+}
+
+impl AppState {
+    /// Preserves the claimed folder when retrieving its Settings fails with `error`.
+    fn cutover_root_failed(&mut self, error: String) {
+        if let Some(root) = self.cutover_offer.original_root.clone() {
+            self.cutover.choose_root(root, true, None);
+        }
+        self.cutover.root_failed(error);
     }
 }
 
@@ -639,6 +687,8 @@ fn finish_decline(app: &Entity<AppState>, request: u64, failure: Option<String>,
     app.update(cx, |state, cx| {
         let success = failure.is_none();
         if state.cutover.finish_decline(request, failure) && success {
+            state.cutover_offer.automatic = AutomaticOffer::Declined;
+            state.cutover_offer.pending = None;
             if let Some(token) = state.cutover.offer().map(str::to_owned) {
                 state.cutover.clear_offer(&token);
             }
@@ -650,22 +700,17 @@ fn finish_decline(app: &Entity<AppState>, request: u64, failure: Option<String>,
 
 /// Leaves the review shown by `app`, or cancels the decline question.
 pub(crate) fn close(app: &Entity<AppState>, cx: &mut App) {
-    let token = app.update(cx, |state, cx| {
+    app.update(cx, |state, cx| {
         if state.cutover.mutating() {
-            return None;
+            return;
         }
         if state.cutover.confirming_decline() {
             state.cutover.confirm_decline(false);
             cx.notify();
-            return None;
+            return;
         }
-        let token = state.cutover.offer().map(str::to_owned);
         state.end_cutover(cx);
-        token
     });
-    if let Some(token) = token {
-        acknowledge(app, token, cx);
-    }
 }
 
 impl AppState {
@@ -703,8 +748,10 @@ impl AppState {
     fn dismiss_cutover(&mut self) {
         let flow = &mut self.cutover_offer;
         flow.visit = ReviewVisit::None;
-        if let Some((path, _)) = self.cutover.root() {
-            flow.dismissed_root = Some(path.to_owned());
+        let original = flow.original_root.take();
+        if !flow.awaiting_offer_frame {
+            flow.dismissed_original = original;
+            flow.dismissed_root = self.cutover.root().map(|(path, _)| path.to_owned());
         }
         flow.keep_outcome = false;
         flow.refresh_onboarding = flow.refresh_onboarding.wrapping_add(1);

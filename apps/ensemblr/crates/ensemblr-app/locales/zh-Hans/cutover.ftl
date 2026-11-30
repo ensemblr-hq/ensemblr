@@ -131,7 +131,7 @@ cutover-environment-root = 此文件夹由环境变量指定。
 cutover-before-apply = 点击「应用」后才会进行更改。Ensemblr 不会改动 0.2 的数据库或工作区文件。继续前请退出 Ensemblr 0.2。
 
 # Explains which root Ensemblr uses after Apply.
-cutover-root-after-apply = 应用方案后，即使没有内容可导入，Ensemblr 也会将此文件夹用作根文件夹。
+cutover-root-after-apply = 应用计划后，即使没有内容可导入，Ensemblr 也会将此文件夹用作根文件夹。
 cutover-fixed-root-recovery = Ensemblr 无法使用此根文件夹。请更改指定该文件夹的环境变量，然后重启 Ensemblr 及其守护进程。
 
 # Confirms the proposed folder and checks it.
@@ -154,7 +154,7 @@ cutover-evidence = Ensemblr 未能检查 0.2 安装中的部分内容。请确�
 
 # Recovery when some of the requested changes may already be in place.
 cutover-review-again = 部分更改可能已生效。你可以安全地重新检查并核对新计划。
-cutover-root-interrupted = 部分更改可能已经生效。请确认文件夹并查看新方案。继续前请退出 Ensemblr 0.2。0.2 的数据库和工作区文件会保持原样。
+cutover-root-interrupted = 部分更改可能已经生效。请确认文件夹并查看新计划。继续前请退出 Ensemblr 0.2。0.2 的数据库和工作区文件会保持原样。
 
 # Opens the confirmation for turning off future offers.
 cutover-decline = 不再提示

@@ -130,7 +130,7 @@ cutover-evidence = Ensemblr konnte einen Teil der 0.2-Installation nicht prüfen
 
 # Recovery when some of the requested changes may already be in place.
 cutover-review-again = Einige Änderungen können bereits wirksam sein. Sie können ohne Risiko erneut prüfen und den neuen Plan ansehen.
-cutover-root-interrupted = Einige Änderungen wurden möglicherweise bereits übernommen. Bestätige den Ordner und prüfe den neuen Plan. Beende Ensemblr 0.2, bevor du fortfährst. Die Datenbank von 0.2 und die Dateien deiner Arbeitsbereiche bleiben unverändert.
+cutover-root-interrupted = Einige Änderungen wurden möglicherweise bereits übernommen. Bestätigen Sie den Ordner und prüfen Sie den neuen Plan. Beenden Sie Ensemblr 0.2, bevor Sie fortfahren. Die Datenbank von 0.2 und die Dateien Ihrer Workspaces bleiben unverändert.
 
 # Opens the confirmation for turning off future offers.
 cutover-decline = Nicht mehr anbieten

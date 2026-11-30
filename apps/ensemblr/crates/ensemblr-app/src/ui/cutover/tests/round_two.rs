@@ -371,3 +371,206 @@ fn region_shortcuts_keep_review_keys_working(cx: &mut TestAppContext) {
     assert!(main_focus.is_some());
     assert_ne!(main_focus, review_focus);
 }
+
+/// A replacement offer stays visible with a retry when its Settings request times out.
+#[gpui::test]
+fn replacement_offer_displays_its_folder_after_settings_timeout(cx: &mut TestAppContext) {
+    let reads = AtomicUsize::new(0);
+    let (_runtime, fake, app) = connected_with(
+        true,
+        move |request, plan| {
+            if request["type"] == "subscribe_config" && reads.fetch_add(1, Ordering::Relaxed) == 1 {
+                std::thread::sleep(cutover::OFFER_WAIT + std::time::Duration::from_millis(250));
+            }
+            if request["action"] == "claim" && reads.load(Ordering::Relaxed) > 0 {
+                let mut answer = cutover_answer(request, true, plan);
+                answer["ok"]["claim"]["token"] = json!("second-root");
+                answer["ok"]["claim"]["offer"]["suggested_root"] = json!("/fixtures/second");
+                return Some(answer);
+            }
+            if request["action"] == "review" && request["confirmed_root"].is_null() {
+                return Some(json!({"ok": {"type":"cutover", "result":"choose_root",
+                    "suggested_root":"/fixtures/second"}}));
+            }
+            None
+        },
+        cx,
+    );
+    let window = open_window(app.clone(), cx);
+    settle(window, |_| fake.requests("cutover").len() == 2);
+    fake.drop_connections();
+    settle(window, |window| {
+        window.debug_bounds("cutover-check-again").is_some()
+    });
+    assert!(window.debug_bounds("cutover-root-path").is_some());
+    assert!(app.read_with(window, |app, _| app.cutover().failure().is_some()));
+    assert!(
+        !fake
+            .requests("cutover")
+            .iter()
+            .any(|req| req["token"] == "second-root")
+    );
+    settle(window, |_| {
+        fake.requests("cutover")
+            .iter()
+            .any(|req| req["token"] == "second-root")
+    });
+    click(window, "cutover-check-again");
+    settle(window, |window| {
+        window.debug_bounds("cutover-confirm-root").is_some()
+    });
+}
+
+/// A restart that fixes the displayed folder invalidates the already-reviewed plan.
+#[gpui::test]
+fn matching_offer_reconfirms_when_the_environment_fixes_the_folder(cx: &mut TestAppContext) {
+    let claims = AtomicUsize::new(0);
+    let (_runtime, fake, app) = connected_with(
+        true,
+        move |request, plan| {
+            if request["action"] == "claim" && claims.fetch_add(1, Ordering::Relaxed) > 0 {
+                let mut answer = cutover_answer(request, true, plan);
+                answer["ok"]["claim"]["token"] = json!("fixed");
+                return Some(answer);
+            }
+            if request["type"] == "subscribe_config" && claims.load(Ordering::Relaxed) > 1 {
+                let mut snapshot = config_snapshot(None);
+                snapshot["ok"]["snapshot"]["root"]["source"] = json!("environment");
+                snapshot["ok"]["snapshot"]["root"]["path"] = json!("/home/p/Ensemblr");
+                return Some(snapshot);
+            }
+            None
+        },
+        cx,
+    );
+    let window = open_window(app, cx);
+    settle(window, |_| fake.requests("cutover").len() == 2);
+    click(window, "cutover-confirm-root");
+    settle(window, |window| {
+        window.debug_bounds("cutover-run").is_some()
+    });
+    fake.drop_connections();
+    settle(window, |_| {
+        fake.requests("cutover")
+            .iter()
+            .any(|req| req["token"] == "fixed")
+    });
+    assert!(window.debug_bounds("cutover-confirm-root").is_some());
+    assert!(window.debug_bounds("cutover-change-root").is_none());
+}
+
+/// The original offer still matches after picking another folder or dismissing that visit.
+#[gpui::test]
+fn a_picked_folder_does_not_forget_the_original_offer(cx: &mut TestAppContext) {
+    for dismissed in [false, true] {
+        let claims = AtomicUsize::new(0);
+        let (_runtime, fake, app) = connected_with(
+            true,
+            move |request, plan| {
+                if request["action"] == "claim" && claims.fetch_add(1, Ordering::Relaxed) > 0 {
+                    let mut answer = cutover_answer(request, true, plan);
+                    answer["ok"]["claim"]["token"] = json!("original");
+                    return Some(answer);
+                }
+                None
+            },
+            cx,
+        );
+        let window = open_window(app.clone(), cx);
+        settle(window, |_| fake.requests("cutover").len() == 2);
+        click(window, "cutover-change-root");
+        window.simulate_path_prompt_response(|_| Some(vec!["/fixtures/picked".into()]));
+        window.run_until_parked();
+        assert!(app.read_with(window, |app, _| {
+            app.cutover().root().unwrap().0.ends_with("picked")
+        }));
+        if dismissed {
+            click(window, "cutover-close");
+        }
+        fake.drop_connections();
+        settle(window, |_| {
+            fake.requests("cutover")
+                .iter()
+                .any(|req| req["token"] == "original")
+        });
+        app.read_with(window, |app, _| {
+            assert_eq!(app.view() == View::Cutover, !dismissed);
+            if !dismissed {
+                assert!(app.cutover().root().unwrap().0.ends_with("picked"));
+            }
+        });
+    }
+}
+
+/// Permanent decline drops a replacement waiting behind a failed Apply and ignores later offers.
+#[gpui::test]
+fn permanent_decline_ends_automatic_offers_for_this_run(cx: &mut TestAppContext) {
+    let claims = AtomicUsize::new(0);
+    let (_runtime, fake, app) = connected_with(
+        true,
+        move |request, plan| match request["action"].as_str() {
+            Some("claim") if claims.fetch_add(1, Ordering::Relaxed) > 0 => {
+                let mut answer = cutover_answer(request, true, plan);
+                answer["ok"]["claim"]["token"] = json!("second-root");
+                answer["ok"]["claim"]["offer"]["suggested_root"] = json!("/fixtures/second");
+                Some(answer)
+            }
+            Some("apply_review") => Some(json!({"err":{"code":"internal"}})),
+            Some("review") if request["confirmed_root"].is_null() => {
+                Some(json!({"ok": {"type":"cutover", "result":"choose_root",
+                    "suggested_root":"/fixtures/manual"}}))
+            }
+            _ => None,
+        },
+        cx,
+    );
+    let window = open_window(app.clone(), cx);
+    settle(window, |_| fake.requests("cutover").len() == 2);
+    click(window, "cutover-confirm-root");
+    settle(window, |window| {
+        window.debug_bounds("cutover-run").is_some()
+    });
+    click(window, "cutover-run");
+    settle(window, |window| {
+        window.debug_bounds("cutover-check-again").is_some()
+    });
+    fake.drop_connections();
+    settle(window, |_| fake.requests("subscribe_config").len() == 2);
+    click(window, "cutover-decline");
+    settle(window, |window| {
+        window.debug_bounds("cutover-confirm-decline").is_some()
+    });
+    click(window, "cutover-confirm-decline");
+    settle(window, |window| {
+        app.read_with(window, |app, _| app.view() != View::Cutover)
+    });
+    let connection = app.read_with(window, |app, _| app.cutover_connection());
+    fake.drop_connections();
+    settle(window, |window| {
+        app.read_with(window, |app, _| {
+            app.cutover_connection().is_some() && app.cutover_connection() != connection
+        })
+    });
+    for _ in 0..10 {
+        window.update(gpui::Window::simulate_next_frame);
+        window.run_until_parked();
+    }
+    assert_eq!(
+        fake.requests("cutover")
+            .iter()
+            .filter(|req| req["action"] == "claim")
+            .count(),
+        2
+    );
+    assert!(
+        !fake
+            .requests("cutover")
+            .iter()
+            .any(|req| req["token"] == "second-root")
+    );
+    assert_ne!(app.read_with(window, |app, _| app.view()), View::Cutover);
+    window.update(|_, cx| cutover::open(&app, cx));
+    settle(window, |window| {
+        window.debug_bounds("cutover-confirm-root").is_some()
+    });
+}

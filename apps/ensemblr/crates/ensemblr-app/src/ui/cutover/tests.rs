@@ -236,6 +236,7 @@ fn first_launch_reviews_before_offering_the_wizard(cx: &mut TestAppContext) {
     settle(window, |window| {
         app.read_with(window, |app, _| app.view() == View::Onboarding)
     });
+    settle(window, |_| fake.requests("cutover").len() == 2);
     assert_eq!(fake.requests("cutover")[1]["action"], "acknowledge");
 }
 

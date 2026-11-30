@@ -180,11 +180,9 @@ impl CutoverModel {
         self.offer_token.as_ref().map(|(token, _)| token.as_str())
     }
 
-    /// The token for the displayed folder the user dismissed, if it is still attached.
-    pub(crate) fn dismissed_offer(&self, dismissed: Option<&std::path::Path>) -> Option<&str> {
-        self.offer_token
-            .as_ref()
-            .and_then(|(token, root)| (dismissed == Some(root.as_path())).then_some(token.as_str()))
+    /// The folder named by the claim awaiting acknowledgement.
+    pub(crate) fn offered_root(&self) -> Option<&std::path::Path> {
+        self.offer_token.as_ref().map(|(_, root)| root.as_path())
     }
 
     /// Clears the acknowledged or refused `token` if it still belongs to the review.

@@ -154,7 +154,7 @@ cutover-evidence = Ensemblr가 0.2 설치의 일부를 확인하지 못했습니
 
 # Recovery when some of the requested changes may already be in place.
 cutover-review-again = 일부 변경 사항은 이미 반영되었을 수 있습니다. 안전하게 다시 확인하고 새 계획을 검토할 수 있습니다.
-cutover-root-interrupted = 일부 변경 사항이 이미 적용되었을 수 있습니다. 폴더를 확인하고 새 계획을 검토하세요. 계속하기 전에 Ensemblr 0.2를 종료하세요. 0.2의 데이터베이스와 작업 공간 파일은 그대로 유지됩니다.
+cutover-root-interrupted = 일부 변경 사항이 이미 적용되었을 수 있습니다. 폴더를 확인하고 새 계획을 검토하세요. 계속하기 전에 Ensemblr 0.2를 종료하세요. 0.2의 데이터베이스와 워크스페이스 파일은 그대로 유지됩니다.
 
 # Opens the confirmation for turning off future offers.
 cutover-decline = 다시 제안하지 않기

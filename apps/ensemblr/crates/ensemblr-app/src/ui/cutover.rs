@@ -92,9 +92,11 @@ impl CutoverView {
                     words::REVIEW_AGAIN
                 })
             })
-            .when(model.stage() == CutoverStage::ChooseRoot, |body| {
-                body.children(Self::proposed_root(model, cx))
-            })
+            .when(
+                model.stage() == CutoverStage::ChooseRoot
+                    || (model.stage() == CutoverStage::Failed && !model.has_confirmed_root()),
+                |body| body.children(Self::proposed_root(model, cx)),
+            )
             .when(
                 !model.interrupted()
                     && matches!(
@@ -125,19 +127,26 @@ impl CutoverView {
             .into_any_element()
     }
 
-    /// The root to confirm, including whether the environment chose it.
+    /// The folder to confirm or recover, with the source when it is known.
     fn proposed_root(model: &CutoverModel, cx: &App) -> Option<gpui::Div> {
         let (root, fixed) = model.root()?;
+        let confirming = model.stage() == CutoverStage::ChooseRoot;
         Some(
             v_flex()
                 .gap_2()
-                .when(!fixed, |body| body.child(words::ROOT_DETAIL))
-                .child(command_chip(
-                    "cutover-root-path",
-                    root.display().to_string(),
-                    cx,
-                ))
-                .when(fixed, |body| body.child(words::ENVIRONMENT_ROOT)),
+                .when(confirming && !fixed, |body| body.child(words::ROOT_DETAIL))
+                .child(
+                    div()
+                        .debug_selector(|| "cutover-root-path".to_owned())
+                        .child(command_chip(
+                            "cutover-root-path",
+                            root.display().to_string(),
+                            cx,
+                        )),
+                )
+                .when(confirming && fixed, |body| {
+                    body.child(words::ENVIRONMENT_ROOT)
+                }),
         )
     }
 
@@ -145,16 +154,26 @@ impl CutoverView {
     fn footer(&self, model: &CutoverModel, cx: &App) -> AnyElement {
         let (product, connected) = self.app.read(cx).cutover_controls();
         let held = model.held_back(product, connected);
-        let not_now = self
-            .action(
-                "cutover-close",
-                if model.ran() {
-                    words::DONE
-                } else {
-                    words::CLOSE
-                },
-                cutover::close,
-            )
+        let token = self
+            .app
+            .read(cx)
+            .cutover_acknowledgement()
+            .map(str::to_owned);
+        let app = self.app.clone();
+        let not_now = Button::new("cutover-close")
+            .outline()
+            .dense()
+            .label(if model.ran() {
+                words::DONE
+            } else {
+                words::CLOSE
+            })
+            .on_click(move |_, _, cx| {
+                if let Some(token) = token.clone() {
+                    cutover::acknowledge(&app, token, cx);
+                }
+                cutover::close(&app, cx);
+            })
             .disabled(model.stage() == CutoverStage::Applying);
         v_flex()
             .gap_2()
