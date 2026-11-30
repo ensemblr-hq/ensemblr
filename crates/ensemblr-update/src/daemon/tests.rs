@@ -369,7 +369,7 @@ async fn an_extracted_appimage_with_only_appdir_checks_without_staging() {
 fn a_normal_fuse_mount_requires_the_existing_original_appimage() {
     let folder = tempfile::tempdir().unwrap();
     let path = folder.path().join("Ensemblr.AppImage");
-    let appdir = std::path::Path::new("/tmp/.mount_EnsembUG3U");
+    let appdir = Path::new("/tmp/.mount_EnsembUG3U");
     let target = Target::new(Platform::Linux, Arch::X64).unwrap();
     fs::write(&path, b"original").unwrap();
     let installation = launch::Installation::from_appimage(

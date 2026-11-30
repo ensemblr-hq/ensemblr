@@ -97,14 +97,14 @@ mod tests {
     fn a_fuse_source_must_still_resolve_to_its_original_file() {
         let scratch = tempfile::tempdir().unwrap();
         let path = scratch.path().join("installed.AppImage");
-        std::fs::write(&path, b"original").unwrap();
+        fs::write(&path, b"original").unwrap();
         let source = AppImageOrigin::open(path.clone()).unwrap();
         assert!(source.verify().is_ok());
 
-        std::fs::rename(&path, scratch.path().join("renamed.AppImage")).unwrap();
+        fs::rename(&path, scratch.path().join("renamed.AppImage")).unwrap();
         assert!(source.verify().is_err());
 
-        std::fs::write(&path, b"replacement").unwrap();
+        fs::write(&path, b"replacement").unwrap();
         assert!(source.verify().is_err());
     }
 }
