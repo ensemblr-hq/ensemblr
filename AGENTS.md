@@ -40,7 +40,7 @@ Each crate's place says which side it is on (ADR 0102):
 
 | Place | Holds | Names | `license` |
 | --- | --- | --- | --- |
-| `crates/` | what both apps share: Harness drivers, sandbox, event log, Concierge's sync, the UI's look | `ensemblr-*` | `Apache-2.0` |
+| `crates/` | what both apps share: Harness drivers, sandbox, event log, Concierge's sync, the UI's look, the updater | `ensemblr-*` | `Apache-2.0` |
 | `apps/ensemblr/crates/` | Ensemblr's own | `ensemblr-*` | `Apache-2.0` |
 | `apps/concierge/crates/` | Concierge's own | `concierge-*` | `Apache-2.0` |
 
@@ -117,17 +117,17 @@ matter:
 | `just setup` | Prepares a fresh checkout: allows `.envrc`, fetches crates. |
 | `just check` | Every gate. Must pass before work is done. |
 | `just signoff` | Runs `just check` on a detached worktree of a clean, pushed HEAD and posts it to GitHub as the commit status `just check (Linux)` (or `(macOS)`). Run it before asking for review. |
-| `just ci` | The gates that compile nothing: Nix and Rust formatting, the flake's evaluation, the crate boundaries, cargo-deny. The only recipe CI runs. |
+| `just ci` | The gates that compile nothing: Nix and Rust formatting, the flake's evaluation, the workflows' lint (`actionlint`), the crate boundaries, cargo-deny. The only recipe CI runs. |
 | `just boundaries` | The boundary rule and each crate's license, from `cargo metadata`; its test on fixtures runs first. Part of `check` and `ci`. |
 | `just flake-check` | `nix flake check --no-build --all-systems`: evaluates every flake output of every system the flake has, the macOS dev shell included on Linux, and checks the home-manager module. Part of `check` and `ci`. |
 | `just package` | Linux: `nix build .#concierge`, the release build Nix users get, into `./result`. |
 | `just appimage` | Linux, Ubuntu 24.04 only, outside the dev shell: builds `target/appimage/Concierge-<version>-x86_64.AppImage`. `just appimage-docker` runs it. |
-| `just appimage-docker` | Linux: runs the AppImage build in an `ubuntu:24.04` container. `just release` builds the AppImage this way. |
+| `just appimage-docker` | Linux: runs the AppImage build in an `ubuntu:24.04` container, to try the release's build without an Ubuntu machine. |
 | `just ensemblr-appimage` | Linux, Ubuntu 24.04 only, outside the dev shell: builds `target/appimage/Ensemblr-<version>-x86_64.AppImage` (daemon, CLI and app, `ENSEMBLR_BUILD_CHANNEL=release`). `just ensemblr-appimage-docker` runs it in a container on x86-64 Linux. |
-| `just appimage-smoke`, `just ensemblr-appimage-smoke` | Linux x86-64, needs Docker and a built AppImage: starts a renamed copy in a clean `ubuntu:24.04` container under Xvfb, mounted (FUSE) and unpacked (`APPIMAGE_EXTRACT_AND_RUN=1`; for Ensemblr also `--appimage-extract-and-run`). The app must stay up 20 s and the CLI print its version. Ensemblr's app must start one daemon with a clean environment (no `ARGV0`, `OWD`, `APPIMAGE_EXTRACT_AND_RUN` or `NO_CLEANUP`), which keeps its PID, its files and its socket when the app is killed, checked with a connect-only `cli --socket`; Concierge's daemon must start by hand. |
+| `just appimage-smoke`, `just ensemblr-appimage-smoke` | Linux x86-64, needs Docker and a built AppImage: starts a renamed copy in a clean `ubuntu:24.04` container under Xvfb, mounted (FUSE) and unpacked (`APPIMAGE_EXTRACT_AND_RUN=1 NO_CLEANUP=1`; for Ensemblr also `--appimage-extract-and-run`). The app must stay up 20 s and the CLI print its version. Ensemblr's app must start one daemon with a clean environment (no `ARGV0`, `OWD`, `APPIMAGE_EXTRACT_AND_RUN` or `NO_CLEANUP`), which keeps its PID, its files and its socket when the app is killed, checked with a connect-only `cli --socket`. In extract mode the probe must also leave the running app and its sibling binaries readable. Concierge's daemon must start by hand. |
 | `just linux-check` | macOS: copies this checkout to `ENSEMBLR_LINUX_HOST` (default `bigtasty`), into a folder of its own, `~/ensemblr-ci/run-XXXXXXXX/`, and runs `just check` there, one heavy run at a time (`flock`, taken around the copy and the build). Ctrl-C or a dropped connection stops the remote build. Removes `target/` afterwards always, and the folder unless `KEEP=1`. |
 | `just linux-signoff` | macOS: `just signoff` for Linux. Checks a detached worktree of a clean, pushed HEAD on that host, with the sandbox tests required, and posts `just check (Linux)` to GitHub only when the remote check ran to its own end. Ctrl-C, TERM, HUP and an unreachable host or a lost connection post nothing. |
-| `just linux-clean` | macOS: waits up to 3 hours for the host lock, then removes every `~/ensemblr-ci/run-*` folder, including those retained with `KEEP=1`. Fails if the SSH connection fails. |
+| `just linux-clean` | macOS: waits up to 3 hours for the host lock, then removes idle `~/ensemblr-ci/run-*` folders, including those retained with `KEEP=1`. Keeps folders with mounts or whose owner, scope or transfer cannot be verified and returns failure. Also fails if SSH fails. |
 | `just bundle` | macOS: builds `target/macos/Concierge.app` from release binaries and signs it, ad hoc unless `APPLE_SIGNING_IDENTITY` names a Developer ID certificate (ADR 0067). |
 | `just dmg` | macOS: packs that app into `target/macos/Concierge-<version>-<arch>.dmg`. |
 | `just notarize FILE` | macOS: notarizes the app or the DMG and staples the ticket. Needs Apple credentials; `packaging/macos/notarize.sh` says which. |
@@ -148,12 +148,15 @@ matter:
 | `just mac-check` | From Linux: rsyncs the checkout to a Mac, into a folder of this worktree's own, and runs `just check` there. |
 | `just mac-signoff` | From Linux: `just mac-check` on a detached worktree of a clean, pushed HEAD, in a Mac folder of that commit's own, posted to GitHub as `just check (macOS)`. |
 | `just mac-ui-capture` | From Linux: builds Ensemblr on the Mac, opens it on an empty root and captures the menu bar and the screen into `docs/plan/ensemblr/design/mac/`. Needs a logged-in GUI session on the Mac that allows screen capture over SSH. |
-| `just release` | From Linux: builds Concierge's AppImage here and both apps' signed, notarized DMGs on the Mac (Ensemblr's from its Release channel), and publishes them as one `v<version>` GitHub Release, "Concierge and Ensemblr <version>", with one `SHA256SUMS`, using `gh` (ADR 0068, 0181). Ensemblr has no AppImage yet. Builds from a detached worktree of the commit. Needs the Apple secrets, which only the `release` and `release-check` run scripts get (ADR 0171). |
-| `just release-check` | From Linux: checks that HEAD could be released, the Mac's signing and notarization for both apps included, and builds nothing. |
+| `just release` | Checks that HEAD could be released, then creates and pushes the `v<version>` tag, which runs `.github/workflows/release.yml` (ADR 0221). The checks: a clean tree, a pushed HEAD, both signoffs, release notes in `docs/releases/v<version>.md`, no `v<version>` tag or release yet, and every secret name in the GitHub environment `release` (`gh secret list --env release`). The workflow leaves a draft. |
+| `just release-check` | The same checks as `just release`, and no tag. |
+| `just release-publish` | Downloads and verifies all 23 release assets, publishes the draft as Latest, moves the flake's `release` branch to the tag by fast-forward and runs `packaging/tap.sh`. Run it again to resume channel updates for the published Latest release. |
+| `just workflow-lint` | `actionlint` over `.github/workflows`, shellcheck on the steps included. Part of `check` and `ci`. |
 | `just daemon-start` | Builds the daemon and `concierge-sandbox-init` and (re)starts this checkout's debug build as a systemd user unit on Linux, or a launchd agent on macOS. `daemon-stop` and `daemon-logs` go with it; on macOS `daemon-stop` also removes the agent, so it doesn't start at the next login. |
 | `just concierge …` | Runs the `concierge` CLI against the running daemon, e.g. `just concierge chat "hello"`. |
-| `just ensemblr …` | Runs the `ensemblr` CLI, which starts Ensemblr's daemon when no socket answers, e.g. `just ensemblr project list`. `ENSEMBLR_NEXT_DIRS` moves every place under one directory (ADR 0106). |
-| `just ensemblr-daemon-start` | Linux: builds Ensemblr's daemon and (re)starts this checkout's debug build as the systemd user unit `ensemblr-next-daemon.service`; `ensemblr-daemon-stop` stops it. |
+| `just ensemblr …` | Runs the `ensemblr` CLI, which starts Ensemblr's daemon when no socket answers, e.g. `just ensemblr project list`. Local builds use scratch places outside `~/Ensemblr` and the `ensemblr-local` keyring service (ADR 0218). |
+| `just ensemblr-daemon-start` | Linux: builds Ensemblr's daemon and (re)starts this checkout's debug build as the systemd user unit `ensemblr-local-daemon.service`; `ensemblr-daemon-stop` stops it. There is no local launchd agent: on macOS an unbundled build starts its daemon itself. |
+| `just ensemblr-app` | Builds and runs Ensemblr's GPUI app and its daemon with the checkout's scratch places. `just app` runs Concierge's. |
 | `just ensemblr-test-live-claude` | Ensemblr's daemon against the installed, logged-in `claude`: a Session answers, resumes after a restart, asks in Approval required, is refused in Read only, and branches. Uses the real API on your account; CI never runs it. |
 | `just ensemblr-test-live-codex` | The same against the installed, signed-in `codex`. Uses your ChatGPT account; CI never runs it. |
 | `just ensemblr-test-live-pi` | The same against the installed `pi`, without the branch; `ENSEMBLR_LIVE_PI_MODEL` names the `<provider>/<id>`. Uses that provider's account; CI never runs it. |
@@ -166,16 +169,20 @@ matter:
 | `just server-image` | Builds the Sync server's Docker image, `concierge-server:dev`, the way the `server-v<version>` workflow does. |
 | `just server-test` | Linux: the NixOS module's VM test. Needs KVM; signs up over SMTP, signs a second Machine in, runs the admin commands. `check` and CI never run it. |
 
+A local build of Ensemblr uses checkout-specific scratch places outside
+`~/Ensemblr` and the `ensemblr-local` keyring service (ADR 0218).
+Developer builds protect the installed app's places and keyring service.
+Ensemblr has one id, `dev.ensemblr.app`.
+
 `.ensemblr/settings.toml` wires these into Ensemblr: `just setup` runs in
 every new workspace, and the run scripts are `check` (the default), `test`,
 `signoff`, `app`, `mac-check`, `mac-signoff`, `linux-check`, `linux-signoff`,
-`release-check` and `release`. Each is
+`release-check`, `release` and `release-publish`. Each is
 `nix develop -c just <recipe>`, so the same line works on Linux and macOS
-under any login shell; `release-check` and `release` run it under
-`infisical run` (ADR 0171). The file's `[infisical]` block links the "Apple
-Developer Secrets" project too, so Ensemblr hands the Apple secrets to every
+under any login shell. The file's `[infisical]` block links the "Apple
+Developer Secrets" project, so Ensemblr hands the Apple secrets to every
 run script, terminal and agent of a Workspace whose link the user approved
-(ADR 0217). Keep platform logic in the justfile, never in `settings.toml`.
+(ADR 0217); the release recipes need none (ADR 0221). Keep platform logic in the justfile, never in `settings.toml`.
 
 CI (`.github/workflows/ci.yml`) compiles nothing (ADR 0019). It runs
 `nix develop -c just ci` on Linux for every pull request and every push to
@@ -184,19 +191,24 @@ CI (`.github/workflows/ci.yml`) compiles nothing (ADR 0019). It runs
 `just check`, and in `just ci` too if it compiles nothing; never give CI its
 own list of steps.
 
-Releases don't compile on GitHub either (ADR 0068). `just release`, from
-Linux, builds Concierge's AppImage in an `ubuntu:24.04` container here and
-both apps' DMGs on the Mac, which signs and notarizes them with the Developer
-ID, then publishes all three as one GitHub Release, `v<version>`, with one
-`SHA256SUMS` (ADR 0181). It builds the commit from a
-detached worktree, and the Mac from a folder of that commit's own, so no edit
-or other worktree reaches the build. It needs the Apple secrets, which
-Ensemblr's `release` and `release-check` run scripts get through
-`infisical run --projectId … --env dev --domain … --` (ADR 0171), and a
-Workspace's terminals through the `[infisical]` block (ADR 0217); anywhere
-else, run it under that same `infisical run`. It releases only a pushed
-commit with both signoffs: run `just signoff` and `just mac-signoff` first,
-and bump `version` in `Cargo.toml` for each release.
+Releases build on GitHub from a tag (ADR 0221). `just release` checks HEAD and
+pushes `v<version>`, which runs `.github/workflows/release.yml`. It checks the
+version and both signoffs, builds both Mac architectures and both AppImages,
+and signs and notarizes the Mac bundles on fresh runners. It checks the
+macOS 14 minimum from the binaries, smoke-tests the DMGs, update zips and
+AppImages, signs the updates with minisign, writes and verifies the feed
+documents and `SHA256SUMS`, and leaves a draft with 23 assets and the notes from
+`docs/releases/v<version>.md`. The user approves `just release-publish` after
+the draft has been checked. Re-run failed jobs to replace an incomplete draft.
+ADR 0221 covers re-tagging a fixed commit.
+
+The GitHub environment `release` admits only `v*` tags and holds the signing
+secrets copied from Infisical. Cargo builds run on separate VMs from signing.
+Admin-only GitHub rulesets protect the release tags and the `release` branch.
+A branch named `ci/release-dry-run/**` runs with read-only tokens and no secrets,
+signs ad hoc, skips notarization and skips creating the release. Every
+third-party action is pinned to a commit SHA. Bump `version` in `Cargo.toml`
+for each release.
 
 The Sync server is the exception (ADR 0070). Pushing a `server-v<version>`
 tag runs `.github/workflows/server-release.yml`, which builds
@@ -227,7 +239,7 @@ Xcode installed.
 ```
 Cargo.toml                 virtual workspace for both apps: shared package fields, deps, lints
 crates/                    shared ensemblr-* crates, Apache-2.0:
-  ensemblr-base/           the domain types both apps share: ids, Harness, Model, Thinking level, Access level, Grants, host patterns (ADR 0102)
+  ensemblr-base/           the domain types both apps share: ids, Harness, Model, Thinking level, Access level, Grants, host patterns, and the build's identity and update policy (`UpdatePolicy`, `PackageManager`; ADR 0102, 0127, 0218)
   ensemblr-event/          a replicated log's mechanics: event ids, the HLC, Subjects, blob hashes, the envelope, the codec framework (ADR 0011, 0073, 0074, 0117)
   ensemblr-log/            the log in SQLite: migrations, own and other Machines' events, Subject reads, late-event rebuilds (ADR 0073, 0117)
   ensemblr-harness/        what every Harness shares: the event model, the backend and session traits, the process plumbing (ADR 0087)
@@ -237,6 +249,7 @@ crates/                    shared ensemblr-* crates, Apache-2.0:
   ensemblr-sandbox/        OS sandbox per Access level, its proxy and init (ADR 0004, 0016-0018, 0055)
   ensemblr-dictation/      dictation: PipeWire or Core Audio capture, the model's download, whisper.cpp (ADR 0027, 0142)
   ensemblr-ui/             the look both apps share: theme and fonts, icons, window frame and blur, Claude's Markdown, small parts (ADR 0102, 0104)
+  ensemblr-update/         what each daemon runs to update its app: the feed (Ensemblr 0.2's shape, written by the `ensemblr-feed` bin), the release pick, minisign and designated-requirement checks, the swap, its rollback and the watchdog (ADR 0220)
   ensemblr-lang/           the languages both UIs speak: the one on screen, the system's, each crate's Fluent catalogue and its test (ADR 0212)
   ensemblr-fake-harness/   a Harness that plays scripts, for the bench and tests: no tokens spent (ADR 0108)
   ensemblr-desktop/        what keeps an app in reach with no window open: the tray, open at login, the single instance (ADR 0105)
@@ -432,7 +445,7 @@ Ensemblr's own rules are in its ADRs, from 0102 on, and its plan's
 - `Cargo.lock` is committed. Release builds keep `overflow-checks` on.
 - The macOS app ships with a Developer ID, the hardened runtime and no App
   Sandbox (ADR 0010); `just bundle` builds it (ADR 0067). Local builds sign
-  ad hoc. The minimum is macOS 15. The
+  ad hoc. The minimum is macOS 14 (ADR 0219). The
   bundle ID is `dev.ensemblr.concierge`, the app id the Linux app uses too
   (ADR 0216).
 

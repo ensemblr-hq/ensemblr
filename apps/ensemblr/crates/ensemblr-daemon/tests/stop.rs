@@ -49,16 +49,13 @@ fn spawn(fixture: &Fixture) -> Child {
         .env_clear()
         .env("PATH", &config.path)
         .envs(config.git_env)
+        .env("ENSEMBLR_DIRS", fixture.places.data_dir.parent().unwrap())
+        .env("ENSEMBLR_FAKE_HARNESS", "1")
         .env(
-            "ENSEMBLR_NEXT_DIRS",
-            fixture.places.data_dir.parent().unwrap(),
-        )
-        .env("ENSEMBLR_NEXT_FAKE_HARNESS", "1")
-        .env(
-            "ENSEMBLR_NEXT_FAKE_SCRIPTS",
+            "ENSEMBLR_FAKE_SCRIPTS",
             concat!(env!("CARGO_MANIFEST_DIR"), "/../../bench/scripts"),
         )
-        .env("ENSEMBLR_NEXT_FAKE_RATE", "50")
+        .env("ENSEMBLR_FAKE_RATE", "50")
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())

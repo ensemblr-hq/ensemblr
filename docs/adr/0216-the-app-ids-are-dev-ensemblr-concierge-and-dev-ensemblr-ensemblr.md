@@ -1,5 +1,7 @@
 # The app ids are dev.ensemblr.concierge and dev.ensemblr.ensemblr
 
+Amended by ADR 0218.
+
 ADR 0037 gave Concierge the app id `dev.soldunov.concierge`, after the person who made it, and Ensemblr's channels later took `dev.soldunov.ensemblr` and `dev.soldunov.ensemblr-next`. Both apps now live in one public repository, `ensemblr-hq/ensemblr`, which `psoldunov/concierge` became. Ensemblr 0.2, the Electron app, moved to `ensemblr-hq/ensemblr-electron`.
 
 ## Decision

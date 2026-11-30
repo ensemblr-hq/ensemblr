@@ -8,9 +8,9 @@ A **Machine** is one of your computers. An **Environment** is one Ensemblr daemo
 
 The app on your desktop always has an Environment of its own, listed as **This Mac** on macOS and **This computer** on Linux. Other Environments are the ones you add. Each one keeps its own Projects, Workspaces, Sessions, terminals, settings and sign-ins.
 
-A **Channel** is one independently installable Ensemblr. Ensemblr ships one Channel, Release. A second Channel, Dev, exists for builds made from a checkout of the repository. A Dev build has its own app id, its own folders (`~/Ensemblr-next` instead of `~/Ensemblr`) and its own Fleet port, so it can run beside Release without sharing anything. Run `ensemblr --version` to see which Channel a build belongs to.
+A **Channel** is one independently installable Ensemblr. Ensemblr ships one Channel, Release. A build made from a checkout of the repository runs in its own folder and never updates itself. Run `ensemblr --version` to see which Channel a build belongs to.
 
-Channels never reach each other. An app connects only to Environments of its own Channel. If you point a Release app at a Machine that runs a Dev build, the connection fails and says which Channel each side runs.
+An app connects only to Environments of its own Channel. If the Machine runs a different Channel, the connection fails and says which Channel each side runs.
 
 If you use Concierge on the same computer, its Ensemblr Connector reaches only the Environment on that computer. See [Integrations](integrations.md).
 
@@ -143,7 +143,7 @@ The **Fleet** section sits under the Environments list. **Fleet…** in the app 
 
 - **This Machine.** Shows **Not in a Fleet** or **In the Fleet**, with your key's fingerprint.
 - **Listening.** Choose **Every interface**, **Chosen addresses** or **Off**. With **Chosen addresses**, tick at least one address or nothing listens. With **Off**, nothing connects to this Machine, and it can still reach the others. **Listening on** shows what is bound now.
-- **Port and hostnames.** The port is empty by default, and the Channel picks one: 7362 for Release and 7363 for Dev. A port is a number from 1 to 65535. **Hostnames** are names other Machines can try when an address changes, such as a name from DNS or a tailnet. Type one and choose **Add**.
+- **Port and hostnames.** The port is empty by default, and the Channel picks one: 7362 for Release. A port is a number from 1 to 65535. **Hostnames** are names other Machines can try when an address changes, such as a name from DNS or a tailnet. Type one and choose **Add**.
 - **Members.** Each member shows **Reachable**, **Not reachable** or **Checking**, **Added by** the Machine that added it, and its addresses behind a disclosure. Your own row has the **This Machine** badge.
 
 On NixOS, a Machine's firewall must also allow the Fleet's port. See [Installing and releasing Ensemblr](../../../apps/ensemblr/docs/release.md) for the module option.

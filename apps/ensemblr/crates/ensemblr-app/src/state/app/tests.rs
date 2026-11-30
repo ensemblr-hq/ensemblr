@@ -128,7 +128,7 @@ fn archiving_the_selected_workspace_leaves_the_selection(cx: &mut TestAppContext
 fn a_failure_says_whether_waiting_helps() {
     let mut app = AppState::offline();
     app.fold(Feed::Failed(ClientError::Unreachable {
-        socket: PathBuf::from("/run/user/1000/ensemblr-next/daemon.sock"),
+        socket: PathBuf::from("/run/user/1000/ensemblr/daemon.sock"),
         source: std::io::Error::from(std::io::ErrorKind::ConnectionRefused),
     }));
     assert_eq!(app.connection(), Connection::Unreachable);

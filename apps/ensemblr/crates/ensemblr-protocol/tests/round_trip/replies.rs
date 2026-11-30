@@ -406,7 +406,7 @@ fn every_failure_reads_back_as_it_was_written() {
             },
             Failure::Internal,
             Failure::Cutover(CutoverFailure::WrongChannel {
-                channel: ensemblr_core::product::Channel::Dev,
+                channel: ensemblr_core::product::Channel::Release,
             }),
             Failure::UnknownProject { project: project() },
             Failure::UnknownWorkspace {

@@ -465,9 +465,9 @@ fn clean_command(program: impl AsRef<OsStr>, home: &Path) -> Command {
 
 fn ensemblr_environment(command: &mut Command, dirs: &Path, scripts: &Path) {
     command
-        .env("ENSEMBLR_NEXT_DIRS", dirs)
-        .env("ENSEMBLR_NEXT_FAKE_HARNESS", "1")
-        .env("ENSEMBLR_NEXT_FAKE_SCRIPTS", scripts);
+        .env("ENSEMBLR_DIRS", dirs)
+        .env("ENSEMBLR_FAKE_HARNESS", "1")
+        .env("ENSEMBLR_FAKE_SCRIPTS", scripts);
 }
 
 fn binaries() -> Binaries {

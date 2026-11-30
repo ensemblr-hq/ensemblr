@@ -53,6 +53,7 @@ ensemblr-socket = { path = "crates/ensemblr-socket" }
 ensemblr-sync = { path = "crates/ensemblr-sync" }
 ensemblr-terminal = { path = "apps/ensemblr/crates/ensemblr-terminal" }
 ensemblr-ui = { path = "crates/ensemblr-ui" }
+ensemblr-update = { path = "crates/ensemblr-update" }
 # The Sync server's HTTP API and its WebSocket (ADR 0065, 0070), on the
 # hyper, hyper-util and tower already in the tree. `ws` brings the same
 # tokio-tungstenite the daemon's side uses.
@@ -362,6 +363,13 @@ cpal = "0.18.2"
 # the tree through GPUI) with Mozilla's roots compiled in; no gzip, no
 # OpenSSL.
 ureq = { version = "3.4.2", default-features = false, features = ["rustls"] }
+# Verifies the minisign signature on every update artifact (ADR 0220), with
+# no dependencies of its own. Streams the file, so an AppImage isn't read into
+# memory.
+minisign-verify = "0.2.4"
+# Orders versions strictly for the updater: `cmp_precedence`, so build
+# metadata never makes a release newer (ADR 0220). Already in the tree.
+semver = "1.0.28"
 # Checks the speech model's SHA-256. 0.10: 0.11 dropped `io::Write`. Also the
 # hash behind `ensemblr-crypto`'s key derivation, nonces and fingerprints.
 sha2 = "0.10.9"

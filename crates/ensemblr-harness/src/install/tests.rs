@@ -195,16 +195,13 @@ fn the_command_a_person_would_type_names_the_script_or_the_cask() {
 async fn ensemblr_variables_are_removed_from_an_installers_environment_and_others_stay() {
     let mut command = tokio::process::Command::new("/bin/sh");
     command
-        .args([
-            "-c",
-            r#"echo "${ENSEMBLR_NEXT_SECRET-unset} ${KEEP_ME-unset}""#,
-        ])
-        .env("ENSEMBLR_NEXT_SECRET", "leaked")
+        .args(["-c", r#"echo "${ENSEMBLR_SECRET-unset} ${KEEP_ME-unset}""#])
+        .env("ENSEMBLR_SECRET", "leaked")
         .env("KEEP_ME", "kept");
 
     remove_ensemblr(
         &mut command,
-        ["ENSEMBLR_NEXT_SECRET", "KEEP_ME"].map(std::ffi::OsString::from),
+        ["ENSEMBLR_SECRET", "KEEP_ME"].map(std::ffi::OsString::from),
     );
     let output = command.output().await.unwrap();
 

@@ -4,13 +4,12 @@
 //! the daemon belongs to the system and survives the app or CLI. An
 //! unbundled developer build, and every other platform, spawns the daemon
 //! with its standard streams on `/dev/null`, and with this process's
-//! environment minus every `ENSEMBLR_*` variable but Ensemblr Next's own
-//! (ADR 0106): Ensemblr 0.2 sets them in every terminal, its control token
+//! environment minus every `ENSEMBLR_*` variable but the overrides `ProductEnvironment` names
+//! (ADR 0106, ADR 0218): Ensemblr 0.2 sets them in every terminal, its control token
 //! among them. A daemon program outside an AppImage's mount takes no
 //! arguments. Inside one it starts through the AppImage file with the
 //! `daemon` argument, so it mounts or unpacks a copy of its own, and an
-//! image running unpacked (the variable, or the runtime's flag, which shows
-//! only in `APPDIR`'s folder name) unpacks it into a fresh private folder
+//! image running unpacked (as identified by `APPDIR`) unpacks it into a fresh private folder
 //! for each start. The daemon calls `setsid` itself, so it outlives the
 //! client. Two clients racing start two daemons in separate folders. The
 //! one that loses the socket exits 0, and both
@@ -22,8 +21,9 @@ use std::process::Stdio;
 use std::time::{Duration, SystemTime};
 
 use ensemblr_core::env::{is_inherited_ensemblr, is_ours};
-use ensemblr_core::paths::Places;
-use ensemblr_core::product::{Channel, Product};
+use ensemblr_core::paths::{Isolation, Places, forbidden};
+use ensemblr_core::product::{Product, keyring_service};
+use ensemblr_protocol::places as local_places;
 use ensemblr_protocol::start::{StartRefusal, read_refusal};
 use tokio::process::{Child, Command};
 use tokio::time::{Instant, sleep};
@@ -43,19 +43,27 @@ const START_PATIENCE: Duration = Duration::from_secs(10);
 const START_RETRY: Duration = Duration::from_millis(20);
 
 /// The daemon's program: `ensemblr-daemon` beside this process's own
-/// executable, else `ensemblr-daemon` on `PATH`.
+/// executable. Only release builds fall back to `ensemblr-daemon` on `PATH`.
 #[must_use]
 pub fn daemon_program() -> PathBuf {
-    std::env::current_exe()
+    let sibling = std::env::current_exe()
         .ok()
-        .map(|exe| exe.with_file_name(DAEMON))
+        .map(|exe| exe.with_file_name(DAEMON));
+    if !Product::built().is_release_build() {
+        return sibling.unwrap_or_else(|| PathBuf::from(".").join(DAEMON));
+    }
+    sibling
         .filter(|program| program.is_file())
         .unwrap_or_else(|| PathBuf::from(DAEMON))
 }
 
 /// Connects to the daemon at `places.socket`, starting `daemon` first when
 /// nothing is there to answer. The daemon is told `places` through its
-/// `ENSEMBLR_NEXT_*` variables, so it listens where this client looks.
+/// `ENSEMBLR_*` variables, so it listens where this client looks.
+///
+/// A daemon that exits successfully lost the socket race. A launchd
+/// daemon reports a refusal through its refusal file. If launchd holds
+/// back a repeatedly failing daemon, its last refusal explains the timeout.
 ///
 /// # Errors
 ///
@@ -67,6 +75,13 @@ pub async fn connect_or_start(
     name: &str,
     daemon: &Path,
 ) -> Result<Client, ClientError> {
+    if !Product::built().is_release_build() {
+        local_places::check(
+            places,
+            &local_places::scratch(),
+            &[&places.log_file(), &places.refusal_file()],
+        )?;
+    }
     match Client::connect(&places.socket, name).await {
         Err(ClientError::Unreachable { source, .. }) if is_absent(&source) => {}
         connected => return connected,
@@ -77,7 +92,7 @@ pub async fn connect_or_start(
     let deadline = Instant::now() + START_PATIENCE;
     let refused = |status: Option<i32>| {
         let home = std::env::var_os("HOME").map(PathBuf::from);
-        stopped(status, places, home.as_deref(), Product::built().channel)
+        stopped(status, places, home.as_deref())
     };
     loop {
         sleep(START_RETRY).await;
@@ -85,19 +100,13 @@ pub async fn connect_or_start(
             Err(ClientError::Unreachable { source, .. }) if is_absent(&source) => {}
             connected => return connected,
         }
-        // Exiting 0 is losing the race to another daemon, which will
-        // answer; anything else is a daemon that can't run.
         if let Some(status) = started.failed() {
             return Err(refused(status.0));
         }
-        // A daemon launchd started can't hand its status here; it leaves
-        // its refusal in a file, written since this start was asked for.
         if let Some(refusal) = read_refusal(&places.refusal_file(), Some(asked)) {
             return Err(refused(Some(refusal.code().into())));
         }
         if Instant::now() >= deadline {
-            // launchd may hold back a daemon that keeps refusing, so the
-            // last refusal still says more than a timeout does.
             if let Some(refusal) = read_refusal(&places.refusal_file(), None) {
                 return Err(refused(Some(refusal.code().into())));
             }
@@ -111,20 +120,13 @@ pub async fn connect_or_start(
 
 /// What a daemon that stopped with `status` as it started says: its
 /// refusal, with the place it is about, when its status names one.
-fn stopped(
-    status: Option<i32>,
-    places: &Places,
-    home: Option<&Path>,
-    channel: Channel,
-) -> ClientError {
+fn stopped(status: Option<i32>, places: &Places, home: Option<&Path>) -> ClientError {
     let log = places.log_file();
     let Some(refusal) = status.and_then(StartRefusal::from_code) else {
         return ClientError::DaemonFailed { status, log };
     };
     let place = match refusal {
-        StartRefusal::ForbiddenPlace => {
-            home.and_then(|home| ensemblr_core::paths::forbidden(places, home, channel))
-        }
+        StartRefusal::ForbiddenPlace => home.and_then(|home| forbidden_place(places, home)),
         StartRefusal::SocketOccupied | StartRefusal::Listen => Some(places.socket.clone()),
         StartRefusal::Store => Some(places.database()),
         _ => None,
@@ -134,6 +136,14 @@ fn stopped(
         place,
         log,
     }
+}
+
+/// The place under `places` that a daemon refused to start on: one Concierge
+/// owns, or one the installed app owns in a scratch run. The refusal
+/// carries no [`Isolation`], so both are tried, the weaker first.
+fn forbidden_place(places: &Places, home: &Path) -> Option<PathBuf> {
+    forbidden(places, home, &Isolation::Installed)
+        .or_else(|| forbidden(places, home, &local_places::scratch()))
 }
 
 /// How this client asked the daemon to start.
@@ -221,7 +231,9 @@ fn launchd_compatible(places: &Places, daemon: &Path) -> bool {
     ) && ensemblr_desktop::login::main_app::from_bundle(product.channel.spec().app_id)
 }
 
-/// Pure half of [`launchd_compatible`], also exercised on Linux.
+/// Checks whether `places` and `daemon` match the installed bundle's
+/// defaults, using the process and login homes and the build's `product`.
+/// Runtime overrides require direct spawning.
 #[cfg(any(target_os = "macos", test))]
 fn matches_launchd_defaults(
     places: &Places,
@@ -232,7 +244,11 @@ fn matches_launchd_defaults(
     product: Product,
     overridden: bool,
 ) -> bool {
-    if overridden || daemon != bundled_daemon || process_home != login_home {
+    if !product.is_release_build()
+        || overridden
+        || daemon != bundled_daemon
+        || process_home != login_home
+    {
         return false;
     }
     let Some(home) = process_home else {
@@ -283,11 +299,33 @@ fn unpacking_base(places: &Places, daemon: &Path) -> Option<PathBuf> {
 /// concurrent runtimes must always write to separate directories.
 fn new_unpack_dir(base: &Path) -> io::Result<tempfile::TempDir> {
     use std::os::unix::fs::DirBuilderExt;
+    let root = base.parent().ok_or(io::ErrorKind::InvalidInput)?;
     std::fs::DirBuilder::new()
         .recursive(true)
         .mode(0o700)
-        .create(base)?;
+        .create(root)?;
+    check_unpack_dir(root)?;
+    match std::fs::DirBuilder::new().mode(0o700).create(base) {
+        Ok(()) => {}
+        Err(error) if error.kind() == ErrorKind::AlreadyExists => {}
+        Err(error) => return Err(error),
+    }
+    check_unpack_dir(base)?;
     tempfile::Builder::new().prefix("daemon-").tempdir_in(base)
+}
+
+/// Refuses an extraction ancestor at `path` unless it is a real directory
+/// owned and writable only by this user.
+fn check_unpack_dir(path: &Path) -> io::Result<()> {
+    use std::os::unix::fs::MetadataExt as _;
+    let metadata = path.symlink_metadata()?;
+    if !metadata.is_dir()
+        || metadata.uid() != rustix::process::geteuid().as_raw()
+        || metadata.mode() & 0o022 != 0
+    {
+        return Err(io::Error::other("unsafe AppImage cache root"));
+    }
+    Ok(())
 }
 
 /// The command that starts `daemon`. Inside an AppImage's mount the daemon
@@ -327,6 +365,9 @@ fn spawn(places: &Places, daemon: &Path) -> Result<Child, ClientError> {
         if is_inherited_ensemblr(&name) && !is_ours(&name, product.channel) {
             command.env_remove(name);
         }
+    }
+    if !product.is_release_build() {
+        command.env(variables.keyring_service, keyring_service(product)?);
     }
     command
         .env_remove("JOURNAL_STREAM")
@@ -376,33 +417,37 @@ mod tests {
     use crate::ClientError;
 
     #[test]
-    fn a_daemon_refused_for_another_channels_folder_names_that_folder() {
+    fn a_daemon_refused_for_a_forbidden_folder_names_that_folder() {
         let home = Path::new("/Users/tester");
-        let places = ensemblr_core::paths::Places::under(&home.join("qa/ensemblr"));
-        let error = stopped(
-            Some(StartRefusal::ForbiddenPlace.code().into()),
-            &places,
-            Some(&home.join("qa")),
-            Channel::Dev,
-        );
-        let ClientError::DaemonRefused {
-            refusal,
-            place,
-            log,
-        } = error
-        else {
-            panic!("{error:?}");
-        };
-        assert_eq!(refusal, StartRefusal::ForbiddenPlace);
-        assert!(place.is_some_and(|place| place.starts_with(home.join("qa/ensemblr"))));
-        assert_eq!(log, places.log_file());
+        for forbidden_dir in [".config/concierge", "Ensemblr"] {
+            let places = ensemblr_core::paths::Places::under(&home.join(forbidden_dir));
+            let error = stopped(
+                Some(StartRefusal::ForbiddenPlace.code().into()),
+                &places,
+                Some(home),
+            );
+            let ClientError::DaemonRefused {
+                refusal,
+                place,
+                log,
+            } = error
+            else {
+                panic!("{error:?}");
+            };
+            assert_eq!(refusal, StartRefusal::ForbiddenPlace);
+            assert!(
+                place.is_some_and(|place| place.starts_with(home.join(forbidden_dir))),
+                "{forbidden_dir}"
+            );
+            assert_eq!(log, places.log_file());
+        }
     }
 
     #[test]
     fn a_daemon_that_stopped_with_an_unknown_status_only_points_at_its_log() {
         let places = ensemblr_core::paths::Places::under(Path::new("/tmp/isolated"));
         for status in [Some(1), None] {
-            let error = stopped(status, &places, Some(Path::new("/tmp")), Channel::Dev);
+            let error = stopped(status, &places, Some(Path::new("/tmp")));
             assert!(
                 matches!(&error, ClientError::DaemonFailed { status: got, .. } if *got == status),
                 "{error:?}"
@@ -412,7 +457,6 @@ mod tests {
             Some(StartRefusal::SocketOccupied.code().into()),
             &places,
             None,
-            Channel::Dev,
         );
         assert!(
             matches!(&occupied, ClientError::DaemonRefused { place: Some(socket), .. } if *socket == places.socket),
@@ -439,14 +483,16 @@ mod tests {
         assert_eq!(other.path().parent(), Some(base.as_path()));
     }
 
+    /// Installed defaults may use launchd only for the bundled daemon.
     #[test]
     fn launchd_is_only_for_the_bundled_daemon_at_channel_defaults() {
         let home = Path::new("/Users/tester");
         let bundled = Path::new("/Applications/Ensemblr.app/Contents/MacOS/ensemblr-daemon");
-        for channel in [Channel::Release, Channel::Dev] {
+        {
+            let channel = Channel::Release;
             let product = Product {
                 channel,
-                update_policy: UpdatePolicy::Developer,
+                update_policy: UpdatePolicy::SelfUpdating,
             };
             let defaults = resolve(
                 &Env {

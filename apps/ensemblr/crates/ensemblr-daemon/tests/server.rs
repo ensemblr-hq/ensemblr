@@ -87,8 +87,8 @@ fn daemon_process(dirs: &Path, env: &[(&str, &Path)]) -> Command {
         }
     }
     command
-        .env("ENSEMBLR_NEXT_DIRS", dirs)
-        .env("ENSEMBLR_NEXT_HARNESSES", "0")
+        .env("ENSEMBLR_DIRS", dirs)
+        .env("ENSEMBLR_HARNESSES", "0")
         .envs(env.iter().copied());
     command
 }
@@ -104,6 +104,29 @@ async fn a_second_daemon_on_the_same_socket_is_refused() {
         "{second:?}"
     );
     first.shutdown().await;
+}
+
+/// A second daemon with a different socket cannot use the live daemon's data.
+#[tokio::test]
+async fn a_second_daemon_with_the_same_data_is_refused() {
+    let (directory, first) = daemon().await;
+    let socket = directory.path().join("other.sock");
+    let places = Places {
+        socket: socket.clone(),
+        ..Places::under(directory.path())
+    };
+
+    let second = Daemon::start(config(places.clone())).await;
+    assert!(matches!(second, Err(StartError::DataInUse { path }) if path == places.data_dir));
+    assert!(!socket.exists());
+    connect(first.socket()).await;
+    first.shutdown().await;
+
+    Daemon::start(config(places))
+        .await
+        .unwrap()
+        .shutdown()
+        .await;
 }
 
 #[tokio::test]
@@ -124,7 +147,7 @@ async fn a_second_daemon_process_that_loses_the_socket_exits_0() {
 }
 
 #[test]
-fn a_daemon_whose_places_are_ensemblr_0_2s_refuses_to_start_and_touches_nothing() {
+fn a_daemon_on_the_installed_apps_places_in_a_scratch_run_refuses_to_start_and_touches_nothing() {
     let directory = tempfile::tempdir().unwrap();
     let home = directory.path().join("home");
     fs::create_dir(&home).unwrap();
@@ -132,7 +155,7 @@ fn a_daemon_whose_places_are_ensemblr_0_2s_refuses_to_start_and_touches_nothing(
 
     let status = daemon_process(
         &directory.path().join("next-alias"),
-        &[("HOME", &home), ("ENSEMBLR_NEXT_ROOT", &theirs)],
+        &[("HOME", &home), ("ENSEMBLR_ROOT", &theirs)],
     )
     .status()
     .unwrap();
@@ -144,7 +167,7 @@ fn a_daemon_whose_places_are_ensemblr_0_2s_refuses_to_start_and_touches_nothing(
 
 #[cfg(unix)]
 #[test]
-fn a_daemon_refuses_a_not_yet_created_place_through_another_channels_symlink() {
+fn a_scratch_daemon_refuses_a_not_yet_created_place_through_the_installed_apps_symlink() {
     use std::os::unix::fs::symlink;
 
     let directory = tempfile::tempdir().unwrap();
@@ -157,7 +180,7 @@ fn a_daemon_refuses_a_not_yet_created_place_through_another_channels_symlink() {
 
     let status = daemon_process(
         &directory.path().join("next"),
-        &[("HOME", &home), ("ENSEMBLR_NEXT_ROOT", &through_alias)],
+        &[("HOME", &home), ("ENSEMBLR_ROOT", &through_alias)],
     )
     .status()
     .unwrap();
@@ -175,7 +198,7 @@ fn a_daemon_refuses_a_not_yet_created_place_through_another_channels_symlink() {
 
     let status = daemon_process(
         &directory.path().join("next-protected"),
-        &[("HOME", &home), ("ENSEMBLR_NEXT_ROOT", &direct_target)],
+        &[("HOME", &home), ("ENSEMBLR_ROOT", &direct_target)],
     )
     .status()
     .unwrap();

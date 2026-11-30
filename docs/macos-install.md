@@ -1,6 +1,6 @@
 # Installing Concierge on macOS
 
-Concierge on a Mac is one app, `Concierge.app`. It holds the menu-bar app, the daemon that runs in the background as a launchd agent, and the terminal client `concierge`. The daemon starts Claude Code for every Task, so `claude` has to be installed and logged in (`claude /login`) on your login shell's `PATH`. It needs macOS 15 or later, on Apple silicon.
+Concierge on a Mac is one app, `Concierge.app`. It holds the menu-bar app, the daemon that runs in the background as a launchd agent, and the terminal client `concierge`. The daemon starts Claude Code for every Task, so `claude` has to be installed and logged in (`claude /login`) on your login shell's `PATH`. It needs macOS 14 or later, on Apple silicon or Intel.
 
 ## Installing
 
@@ -9,6 +9,14 @@ Concierge on a Mac is one app, `Concierge.app`. It holds the menu-bar app, the d
 3. Open Concierge from Applications.
 
 The release is signed with a Developer ID and notarized, so it opens without a Gatekeeper warning.
+
+To install with Homebrew instead:
+
+```sh
+brew install --cask ensemblr-hq/tap/concierge
+```
+
+Concierge updates itself, so the cask is marked `auto_updates true`: a plain `brew upgrade` skips a copy that is already current but still replaces one older than the tap's version. `brew upgrade --cask concierge` upgrades an older copy. `--greedy` also checks auto-updating casks, but it won't upgrade a copy whose recorded version equals the tap's. `brew uninstall --cask concierge` quits the app, stops the daemon's launchd agent and removes the app, and `--zap` also deletes `~/Library/Application Support/Concierge` and the logs. A leftover entry under System Settings › General › Login Items & Extensions after `--zap` can be removed there.
 
 On its first start the app sets up two things, and macOS shows a notification that Concierge added items that can run in the background:
 
@@ -19,7 +27,7 @@ Both show in System Settings › General › Login Items & Extensions: the app u
 
 The Open at login switch in Concierge's Settings › General turns the app's login item on and off as well. The daemon keeps starting at login either way, so Automations still run while the app is closed.
 
-To update, download the new DMG and drag the app onto the old one. The permissions you granted it, such as Screen Recording, stay granted.
+The app updates itself. To update by hand, download the new DMG and drag the app onto the old one. The permissions you granted it, such as Screen Recording, stay granted.
 
 ## Logs
 

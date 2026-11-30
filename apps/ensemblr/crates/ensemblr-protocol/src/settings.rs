@@ -380,7 +380,7 @@ pub enum SettingsFailure {
         /// Why.
         problem: RootProblem,
     },
-    /// `ENSEMBLR_NEXT_ROOT` or `ENSEMBLR_NEXT_DIRS` sets the root.
+    /// `ENSEMBLR_ROOT` or `ENSEMBLR_DIRS` sets the root.
     #[error("the environment sets the root")]
     RootFromEnvironment,
     /// No Open in target has this id.

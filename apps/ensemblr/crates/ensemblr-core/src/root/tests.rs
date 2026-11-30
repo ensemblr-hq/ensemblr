@@ -2,7 +2,7 @@ use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
 use super::{ManagedDir, RootListing, RootProblem, RootSource, RootVerdict, places, verdict};
-use crate::paths::{Env, Platform};
+use crate::paths::{Env, Isolation, Platform};
 use crate::product::Channel;
 
 const HOME: &str = "/home/u";
@@ -20,7 +20,16 @@ fn empty(path: &str) -> RootListing {
 }
 
 fn judged(listing: &RootListing) -> RootVerdict {
-    verdict(listing, Path::new(HOME), Channel::Dev)
+    verdict(listing, Path::new(HOME), &Isolation::Installed)
+}
+
+/// Judges a listing under the scratch policy.
+fn judged_in_a_scratch_run(listing: &RootListing) -> RootVerdict {
+    verdict(
+        listing,
+        Path::new(HOME),
+        &Isolation::scratch(&Env::default()),
+    )
 }
 
 fn refused(problem: RootProblem) -> RootVerdict {
@@ -40,30 +49,42 @@ fn an_empty_or_missing_folder_can_be_the_root() {
 }
 
 #[test]
-fn root_under_ensemblr_is_forbidden_until_cutover() {
+fn concierges_places_are_never_a_root() {
+    for path in [
+        "/home/u/.config/concierge",
+        "/home/u/.local/share/concierge",
+        "/home/u/Library/Application Support/Concierge/x",
+        "/home/u/Work/../.config/Concierge",
+    ] {
+        for judged in [judged, judged_in_a_scratch_run] {
+            assert_eq!(
+                judged(&empty(path)),
+                refused(RootProblem::Forbidden),
+                "{path}"
+            );
+        }
+    }
+}
+
+#[test]
+fn the_installed_apps_root_is_usable_to_it_and_forbidden_to_a_scratch_run() {
     for path in [
         "/home/u/Ensemblr",
         "/home/u/Ensemblr/repos",
         "/home/u/ensemblr",
         "/home/u/.config/ensemblr",
-        "/home/u/.local/share/concierge",
         "/home/u/Work/../Ensemblr",
     ] {
+        assert_eq!(judged(&empty(path)), RootVerdict::Usable, "{path}");
         assert_eq!(
-            judged(&empty(path)),
+            judged_in_a_scratch_run(&empty(path)),
             refused(RootProblem::Forbidden),
             "{path}"
         );
     }
-    assert_eq!(judged(&empty("/home/u/Ensemblr-next")), RootVerdict::Usable);
     assert_eq!(
-        verdict(
-            &empty("/home/u/Ensemblr"),
-            Path::new(HOME),
-            Channel::Release,
-        ),
-        RootVerdict::Usable,
-        "Release owns the legacy-compatible root after cutover"
+        judged_in_a_scratch_run(&empty("/home/u/Ensemblr-old")),
+        RootVerdict::Usable
     );
 }
 
@@ -133,13 +154,13 @@ fn env(root: Option<&str>, dirs: Option<&str>) -> Env {
 fn the_environment_beats_the_stored_root_which_beats_the_default() {
     let stored = Path::new("/home/u/Work/root");
     let root_of = |env: &Env, stored| {
-        let (places, source) = places(env, Platform::Linux, Channel::Dev, stored).unwrap();
+        let (places, source) = places(env, Platform::Linux, Channel::Release, stored).unwrap();
         (places.root, source)
     };
 
     assert_eq!(
         root_of(&env(None, None), None),
-        (PathBuf::from("/home/u/Ensemblr-next"), RootSource::Default)
+        (PathBuf::from("/home/u/Ensemblr"), RootSource::Default)
     );
     assert_eq!(
         root_of(&env(None, None), Some(stored)),

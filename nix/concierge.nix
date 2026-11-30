@@ -119,9 +119,14 @@ rustPlatform.buildRustPackage {
     stdenv.cc.cc
   ];
 
-  env =
-    lib.optionalAttrs (gitCommit != null) { CONCIERGE_GIT_COMMIT = gitCommit; }
-    // lib.optionalAttrs (buildDate != null) { CONCIERGE_BUILD_DATE = buildDate; };
+  # Both apps read the build identity from `ensemblr-base`, so this build says
+  # what ensemblr.nix does: the Release channel, installed through Nix.
+  env = {
+    ENSEMBLR_BUILD_CHANNEL = "release";
+    ENSEMBLR_BUILD_PACKAGE_MANAGER = "nix";
+  }
+  // lib.optionalAttrs (gitCommit != null) { CONCIERGE_GIT_COMMIT = gitCommit; }
+  // lib.optionalAttrs (buildDate != null) { CONCIERGE_BUILD_DATE = buildDate; };
 
   nativeBuildInputs = [
     pkg-config

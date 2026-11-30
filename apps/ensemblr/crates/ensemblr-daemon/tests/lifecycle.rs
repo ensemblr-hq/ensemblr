@@ -665,7 +665,13 @@ async fn the_setup_script_gets_the_workspace_variables_and_no_inherited_ones() {
             .map(str::to_owned)
     };
     assert!(!env.contains("ENSEMBLR_CONTROL"), "{env}");
-    assert!(!env.contains("ENSEMBLR_NEXT_"), "{env}");
+    for name in ensemblr_core::product::Channel::Release
+        .spec()
+        .environment
+        .variables()
+    {
+        assert!(var(name).is_none(), "{name} reached a setup script: {env}");
+    }
     assert_eq!(
         var("ENSEMBLR_ROOT_PATH").as_deref(),
         fixture.places.root.to_str()

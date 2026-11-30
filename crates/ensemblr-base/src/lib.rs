@@ -1,11 +1,13 @@
 //! The domain types Concierge and Ensemblr share (ADR 0102), named after
-//! `GLOSSARY.md`, and the terminal-escape filter both CLIs print through.
+//! `GLOSSARY.md`, what one build knows about itself ([`build`]), and the
+//! terminal-escape filter both CLIs print through.
 //! Plain types and pure functions: no I/O, no clock, no randomness, no
 //! platform code.
 
 mod access;
 mod account;
 pub mod appimage;
+pub mod build;
 mod connector;
 mod harness;
 pub mod harness_activity;

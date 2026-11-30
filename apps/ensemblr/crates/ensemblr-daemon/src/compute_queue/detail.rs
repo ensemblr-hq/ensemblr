@@ -327,7 +327,7 @@ mod platform {
     /// Parses RSS from `fields` for `state`, returning no RSS for dead processes.
     #[expect(
         clippy::option_option,
-        reason = "the outer None is a malformed stat line, the inner None a dead process"
+        reason = "None is an unreadable stat line, Some(None) a dead process with no RSS"
     )]
     fn rss(state: &str, fields: &mut std::str::SplitAsciiWhitespace<'_>) -> Option<Option<u64>> {
         if matches!(state, "Z" | "X") {

@@ -31,7 +31,7 @@ failures-folder-not-found = Diesen Ordner gibt es nicht.
 failures-folder-not-a-folder = Das ist kein Ordner.
 failures-folder-denied = Ensemblr kann diesen Ordner nicht lesen.
 # Why the one-time move from Ensemblr 0.2 was refused.
-failures-cutover-wrong-channel = Nur ein Release-Build kann eine Ensemblr-0.2-Installation umziehen.
+failures-cutover-wrong-channel = Nur eine installierte Release-Version kann die Workspaces aus Ensemblr 0.2 übernehmen.
 failures-cutover-unsupported-platform = Dieses Betriebssystem kann eine Ensemblr-0.2-Installation nicht umziehen.
 failures-cutover-legacy-running = Beenden Sie Ensemblr 0.2 und stoppen Sie seinen Daemon, und prüfen Sie dann erneut.
 failures-cutover-stale-plan = Die Dateien von Ensemblr 0.2 haben sich nach der Prüfung geändert. Prüfen Sie sie erneut, bevor Sie den Umzug starten.

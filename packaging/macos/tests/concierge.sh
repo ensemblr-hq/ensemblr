@@ -11,7 +11,7 @@ fail() {
     exit 1
 }
 
-for script in bundle.sh sign.sh dmg.sh notarize.sh; do
+for script in bundle.sh sign.sh dmg.sh zip.sh notarize.sh release.sh; do
     bash -n "$macos/$script"
 done
 

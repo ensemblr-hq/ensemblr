@@ -77,6 +77,34 @@ scope_inactive() {
     state=$(systemctl --user show --property=ActiveState --value "$1" 2>/dev/null) && [[ $state == inactive ]]
 }
 
+# Refuses deletion at ROOT if mountinfo is unreadable, malformed or lists
+# a mount at or below ROOT. The second argument lets fixtures supply mountinfo.
+check_mounts() {
+    local root=$1 mountinfo line mount
+    local -a fields
+    if ! mountinfo=$(cat -- "${2:-/proc/self/mountinfo}") || [[ -z $mountinfo ]]; then
+        echo "linux-remote: keeping $root (could not read mountinfo)" >&2
+        return 125
+    fi
+    while IFS= read -r line; do
+        read -ra fields <<< "$line"
+        mount=${fields[4]-}
+        if [[ ${#fields[@]} -lt 10 || $line != *' - '* ||
+            ! $mount =~ ^/([^\\]|\\(040|011|012|134))*$ ]]; then
+            echo "linux-remote: keeping $root (could not decode mountinfo)" >&2
+            return 125
+        fi
+        mount=${mount//\\040/ }
+        mount=${mount//\\011/$'\t'}
+        mount=${mount//\\012/$'\n'}
+        mount=${mount//\\134/\\}
+        if [[ $mount == "$root" || $mount == "$root/"* ]]; then
+            printf 'linux-remote: keeping %s (mount at %q)\n' "$root" "$mount" >&2
+            return 125
+        fi
+    done <<< "$mountinfo"
+}
+
 if [[ $action == clean ]]; then
     printf '%s\n' clean
     await_ready
@@ -89,6 +117,7 @@ if [[ $action == clean ]]; then
         elif [[ -d $dir ]]; then
             if [[ -O $dir && ! -L $dir/.copy.lock ]] &&
                 scope_inactive "ensemblr-ci-$dir.scope" &&
+                check_mounts "$(pwd -P)/$dir" &&
                 flock -on "$dir/.copy.lock" find "$dir" -xdev -depth -delete; then
                 continue
             else
@@ -124,6 +153,7 @@ cleanup() {
         echo "linux-remote: refusing to clean unsafe directory $PWD/$dir" >&2
         exit 125
     fi
+    check_mounts "$(pwd -P)/$dir" || exit 125
     if ! flock -o "$dir/.copy.lock" bash --noprofile --norc -ec '
         rm -f -- "$1/.copy-receive" "$1/.scope-ready"
         if [[ -n $2 ]]; then
@@ -161,6 +191,7 @@ RECEIVE
 printf '%s\n' "$dir"
 await_ready
 [[ -d $dir && ! -L $dir ]] || exit 125
+check_mounts "$(pwd -P)/$dir" || exit 125
 flock -o "$dir/.copy.lock" rm -f -- "$dir/.copy-receive" "$dir/.copy.lock"
 
 if [[ -n $sandbox ]]; then export CONCIERGE_REQUIRE_SANDBOX=1; fi
@@ -168,7 +199,7 @@ if [[ -n $sshd ]]; then export ENSEMBLR_REQUIRE_SSHD=1; fi
 scope=ensemblr-ci-$dir.scope
 interrupted=
 trap 'interrupted=1' HUP INT TERM
-systemd-run --user --quiet --scope "--unit=$scope" -p RuntimeMaxSec=3h bash --noprofile --norc -c '
+systemd-run --user --quiet --scope --collect "--unit=$scope" -p RuntimeMaxSec=3h bash --noprofile --norc -c '
     touch -- "$1/.scope-ready" || exit 125
     cd -- "$1" && git init -q && git add -A || exit 125
     exec nix develop -c bash --noprofile --norc -c "

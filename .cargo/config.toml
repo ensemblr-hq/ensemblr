@@ -1,7 +1,7 @@
 [env]
 # Rust code that ships inside the Mac app targets the app's minimum macOS
 # (ADR 0002). Ignored on every other platform.
-MACOSX_DEPLOYMENT_TARGET = "15.0"
+MACOSX_DEPLOYMENT_TARGET = "14.0"
 # whisper.cpp's GGML, for dictation (ADR 0027). whisper-rs-sys passes every
 # GGML_* variable to CMake. Left alone, GGML builds for the build machine's
 # own CPU (-march=native), and a release built on a newer machine crashes on

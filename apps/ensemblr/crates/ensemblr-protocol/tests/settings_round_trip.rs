@@ -42,7 +42,7 @@ use serde::de::DeserializeOwned;
 use serde_json::json;
 
 fn path() -> PathBuf {
-    PathBuf::from("/home/you/Ensemblr-next/repos/notes")
+    PathBuf::from("/home/you/Ensemblr/repos/notes")
 }
 
 fn project() -> ProjectId {
@@ -55,19 +55,19 @@ fn workspace() -> WorkspaceId {
 
 fn root() -> RootInfo {
     RootInfo {
-        path: PathBuf::from("/home/you/Ensemblr-next"),
+        path: PathBuf::from("/home/you/Ensemblr"),
         source: RootSource::Stored,
     }
 }
 
 fn places() -> Places {
-    Places::under(&PathBuf::from("/tmp/ensemblr-next"))
+    Places::under(&PathBuf::from("/tmp/ensemblr"))
 }
 
 fn snapshot() -> Box<ConfigSnapshot> {
     Box::new(ConfigSnapshot {
         revision: 7,
-        path: PathBuf::from("/home/you/.config/ensemblr-next/config.json"),
+        path: PathBuf::from("/home/you/.config/ensemblr/config.json"),
         file: FileState::Unparseable {
             line: 12,
             column: 4,

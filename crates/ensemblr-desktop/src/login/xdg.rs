@@ -206,9 +206,7 @@ mod tests {
     #[test]
     fn the_switch_writes_and_removes_its_entry() {
         let folder = tempfile::tempdir().unwrap();
-        let path = folder
-            .path()
-            .join("autostart/dev.ensemblr.ensemblr-next.desktop");
+        let path = folder.path().join("autostart/dev.ensemblr.app.desktop");
         let contents = entry("Ensemblr", Path::new("/bin/ensemblr-app"), &["--hidden"]).unwrap();
         let items = XdgAutostart::new(path.clone(), contents.clone());
 

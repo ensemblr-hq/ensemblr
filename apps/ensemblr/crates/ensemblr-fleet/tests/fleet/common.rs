@@ -11,7 +11,7 @@ use ensemblr_core::product::Channel;
 use ensemblr_fleet::{FleetStream, MachineSecret, accept, connect};
 use tokio::io::{AsyncRead, AsyncWrite, DuplexStream, ReadBuf, duplex};
 
-pub(crate) const CHANNEL: Channel = Channel::Dev;
+pub(crate) const CHANNEL: Channel = Channel::Release;
 
 pub(crate) fn secret() -> MachineSecret {
     MachineSecret::generate().expect("a key")

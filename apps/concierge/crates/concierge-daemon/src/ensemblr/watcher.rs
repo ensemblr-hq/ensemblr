@@ -156,13 +156,13 @@ mod tests {
 
     #[test]
     fn only_the_files_directory_and_the_way_to_it_concern_the_watch() {
-        let file = Path::new("/run/user/1000/ensemblr-next/control.json");
+        let file = Path::new("/run/user/1000/ensemblr/control.json");
 
         assert!(concerns(
-            Path::new("/run/user/1000/ensemblr-next/control.json.x.tmp"),
+            Path::new("/run/user/1000/ensemblr/control.json.x.tmp"),
             file
         ));
-        assert!(concerns(Path::new("/run/user/1000/ensemblr-next"), file));
+        assert!(concerns(Path::new("/run/user/1000/ensemblr"), file));
         assert!(!concerns(Path::new("/run/user/1000/pulse/native"), file));
     }
 
