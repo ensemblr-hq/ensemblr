@@ -21,6 +21,56 @@ use crate::verify::VerifyError;
 mod darwin;
 mod installation;
 
+#[test]
+fn descriptor_exhaustion_does_not_hide_a_deferred_update() {
+    use rustix::process::{Resource, Rlimit, getrlimit, setrlimit};
+
+    const CHILD: &str = "ENSEMBLR_STAGE_DESCRIPTOR_TEST";
+    if std::env::var_os(CHILD).is_none() {
+        let output = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "updater::tests::descriptor_exhaustion_does_not_hide_a_deferred_update",
+            ])
+            .env(CHILD, "1")
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stdout)
+        );
+        return;
+    }
+
+    let rig = Rig::new("0.2.6");
+    let staged = rig.staged();
+    rig.updater.defer_install(&staged).unwrap();
+    let original = getrlimit(Resource::Nofile);
+    setrlimit(
+        Resource::Nofile,
+        Rlimit {
+            current: Some(64),
+            ..original
+        },
+    )
+    .unwrap();
+    let mut files = Vec::new();
+    while let Ok(file) = fs::File::open(&staged.path) {
+        files.push(file);
+    }
+    files.truncate(files.len() - 4);
+    let result = rig.updater.deferred_install();
+    setrlimit(Resource::Nofile, original).unwrap();
+    drop(files);
+
+    assert!(
+        matches!(&result, Err(UpdateError::Io(error)) if error.raw_os_error() == Some(rustix::io::Errno::MFILE.raw_os_error())),
+        "{result:?}"
+    );
+    assert_eq!(rig.updater.deferred_install().unwrap(), Some(staged));
+}
+
 const GOOD_KEY: &str = include_str!("../../tests/fixtures/minisign/good.pub");
 const OTHER_KEY: &str = include_str!("../../tests/fixtures/minisign/other.pub");
 const PAYLOAD: &[u8] = include_bytes!("../../tests/fixtures/minisign/payload.bin");

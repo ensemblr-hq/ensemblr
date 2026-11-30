@@ -4,7 +4,9 @@ use std::ops::ControlFlow;
 
 use ensemblr_base::update::{UpdateBlocked, UpdateProgress, UpdateState};
 
-use super::{Updates, blocked_reason, failed, launch, staging_refusal};
+use super::{
+    Updates, blocked_reason, failed, io_cause, launch, staging_refusal, temporary_stage_error,
+};
 use crate::{Available, CheckOutcome, Step, UpdateError, Updater};
 
 impl Updates {
@@ -57,28 +59,32 @@ impl Updates {
     ///
     /// # Errors
     ///
-    /// Returns a read error in the deferred record.
+    /// Returns local errors that prevent checking a pending or deferred offer.
     fn publish_pending(
         &self,
         generation: u64,
         installation: &launch::Installation,
         updater: &Updater,
     ) -> Result<bool, UpdateError> {
-        if !installation.extracted()
-            && let Ok(Some(installed)) = installation.pending_forward(updater)
-        {
-            self.publish(
-                generation,
-                UpdateState::Ready {
-                    version: installed.marker.version,
-                },
-            );
-            return Ok(true);
+        if installation.extracted() {
+            return Ok(false);
         }
-        if !installation.extracted()
-            && installation.staging_writable().unwrap_or(false)
+        match installation.pending_forward(updater) {
+            Ok(Some(installed)) => {
+                self.publish(
+                    generation,
+                    UpdateState::Ready {
+                        version: installed.marker.version,
+                    },
+                );
+                return Ok(true);
+            }
+            Err(error) if temporary_stage_error(&error) => return Err(error),
+            _ => {}
+        }
+        if staging_accessible(installation)?
             && let Some(staged) = updater.deferred_install()?
-            && updater.verified_staged(&staged.version).unwrap_or(false)
+            && verified_offer(updater, &staged.version)?
         {
             self.publish(
                 generation,
@@ -167,7 +173,7 @@ impl Updates {
             && updater
                 .staged()?
                 .is_some_and(|staged| staged.version == version);
-        if !ready && !updater.verified_staged(&version).unwrap_or(false) {
+        if !ready && !verified_offer(updater, &version)? {
             let download = updater.download(&available, &mut |step| {
                 if self.download_step(generation, step) {
                     ControlFlow::Continue(())
@@ -209,6 +215,10 @@ impl Updates {
 
 /// Recovers a verified offer hidden by `previous` after an idle or failed check.
 /// Uses `installation` to check staging access, and `updater` to read and verify the offer.
+///
+/// # Errors
+///
+/// Returns local staging access and verification errors.
 fn restore_ready_offer(
     installation: &launch::Installation,
     updater: &Updater,
@@ -216,15 +226,46 @@ fn restore_ready_offer(
 ) -> Result<UpdateState, UpdateError> {
     if matches!(previous, UpdateState::Idle | UpdateState::Failed { .. })
         && !installation.extracted()
-        && installation.staging_writable().unwrap_or(false)
+        && staging_accessible(installation)?
         && let Some(staged) = updater.staged()?
-        && updater.verified_staged(&staged.version).unwrap_or(false)
+        && verified_offer(updater, &staged.version)?
     {
         return Ok(UpdateState::Ready {
             version: staged.version,
         });
     }
     Ok(previous)
+}
+
+/// Whether `installation` has staging that the updater can write to.
+///
+/// # Errors
+///
+/// Returns errors that do not establish an access or trust refusal.
+fn staging_accessible(installation: &launch::Installation) -> Result<bool, UpdateError> {
+    match installation.staging_writable() {
+        Err(error) if staging_refusal(&error) => Ok(false),
+        result => Ok(result?),
+    }
+}
+
+/// Whether `updater` can offer the verified staged copy of `version`.
+///
+/// # Errors
+///
+/// Returns local failures without allowing a replacement download to discard the offer.
+fn verified_offer(updater: &Updater, version: &str) -> Result<bool, UpdateError> {
+    match updater.verified_staged(version) {
+        Ok(verified) => Ok(verified),
+        Err(error)
+            if temporary_stage_error(&error)
+                || io_cause(&error)
+                    .is_some_and(|error| error.kind() != std::io::ErrorKind::NotFound) =>
+        {
+            Err(error)
+        }
+        Err(_) => Ok(false),
+    }
 }
 
 /// Checks where `updater` can stage for `installation`. Returns a block
