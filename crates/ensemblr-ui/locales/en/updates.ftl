@@ -34,8 +34,8 @@ ui-updates-preference-failed = Couldn't save the update setting. { $reason }
 
 ui-updates-busy =
     { $count ->
-        [one] Restarting will interrupt { $count } item in progress.
-        *[other] Restarting will interrupt { $count } items in progress.
+        [one] Restarting will interrupt { $count } item. The count includes turns and messages waiting to be delivered.
+        *[other] Restarting will interrupt { $count } items. The count includes turns and messages waiting to be delivered.
     }
 
 ui-updates-blocked-no-link = The app can't prepare updates in its current location.
@@ -48,8 +48,8 @@ ui-updates-restart-unconfirmed = The restart couldn't be confirmed.
 
 ui-updates-busy-work =
     { $count ->
-        [one] Restarting will stop { $count } item. The count includes turns, scripts and compute jobs.
-        *[other] Restarting will stop { $count } items. The count includes turns, scripts and compute jobs.
+        [one] Restarting will stop { $count } item. The count includes turns, scripts, programs running in terminals, and compute jobs.
+        *[other] Restarting will stop { $count } items. The count includes turns, scripts, programs running in terminals, and compute jobs.
     }
 
 ui-updates-reopen = Quit and reopen the app to use the new version.

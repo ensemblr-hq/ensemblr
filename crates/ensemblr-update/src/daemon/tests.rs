@@ -1,5 +1,7 @@
 //! Worker tests with disk fixtures and an injected startup installer. No server, service or swap.
 
+mod recovery;
+
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 

@@ -196,7 +196,7 @@ fn modifying_a_backup_resource_invalidates_its_signature_before_restore() {
     let installed = install_fixture(&updater, &unpacked(&updater, folder.path(), "two")).unwrap();
     let path = &installed.marker.incoming;
     fs::write(path.join("Contents/Resources/data.txt"), "tampered").unwrap();
-    assert!(installed.matches_backup(path));
+    assert!(installed.matches_backup(path).unwrap());
     let lock = installed.layout.lock().unwrap();
     let result = installed.verify_backup(&lock, |_| {
         panic!("a changed signature must fail before launch")
@@ -205,5 +205,5 @@ fn modifying_a_backup_resource_invalidates_its_signature_before_restore() {
         result,
         Err(UpdateError::Mac(MacError::Rejected(_)))
     ));
-    assert!(installed.matches_candidate());
+    assert!(installed.matches_candidate().unwrap());
 }

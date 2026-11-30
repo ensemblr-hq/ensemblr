@@ -79,20 +79,35 @@ fn refused_restart_result_survives_a_dismissed_offer_and_snapshot_change() {
     assert_eq!(model.notice().unwrap().1, NoticeKey::Version("4.1".into()));
 }
 
-/// The restart confirmation gives the count and work that this app interrupts.
+/// Ensemblr names the kinds of work behind singular and plural restart counts.
 #[gpui::test]
 fn restart_confirmation_names_the_work_each_app_interrupts() {
     use super::RunningWork;
     use super::copy::busy;
     assert_eq!(
         busy(1, RunningWork::TurnsScriptsAndJobs),
-        "Restarting will stop 1 item. The count includes turns, scripts and compute jobs."
+        "Restarting will stop 1 item. The count includes turns, scripts, programs running in terminals, and compute jobs."
     );
     assert_eq!(
         busy(3, RunningWork::TurnsScriptsAndJobs),
-        "Restarting will stop 3 items. The count includes turns, scripts and compute jobs."
+        "Restarting will stop 3 items. The count includes turns, scripts, programs running in terminals, and compute jobs."
     );
-    assert!(!busy(3, RunningWork::TurnsAndWaitingMessages).contains("compute jobs"));
+}
+
+/// Concierge's confirmation also describes counts made up of waiting messages alone.
+#[gpui::test]
+fn concierge_restart_confirmation_names_turns_and_waiting_messages() {
+    use super::RunningWork::TurnsAndWaitingMessages;
+    use super::copy::busy;
+
+    assert_eq!(
+        busy(1, TurnsAndWaitingMessages),
+        "Restarting will interrupt 1 item. The count includes turns and messages waiting to be delivered."
+    );
+    assert_eq!(
+        busy(3, TurnsAndWaitingMessages),
+        "Restarting will interrupt 3 items. The count includes turns and messages waiting to be delivered."
+    );
 }
 
 /// An unfinished restart is single-flight and only a matching question can force it.

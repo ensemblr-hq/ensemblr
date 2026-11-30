@@ -34,8 +34,8 @@ ui-updates-preference-failed = Impossibile salvare l'impostazione di aggiornamen
 
 ui-updates-busy =
     { $count ->
-        [one] Il riavvio interromperà { $count } attività in corso.
-        *[other] Il riavvio interromperà { $count } attività in corso.
+        [one] Il riavvio interromperà { $count } attività. Il conteggio include turni e messaggi in attesa di consegna.
+        *[other] Il riavvio interromperà { $count } attività. Il conteggio include turni e messaggi in attesa di consegna.
     }
 
 ui-updates-blocked-no-link = L'app non può preparare gli aggiornamenti nella posizione attuale.
@@ -48,9 +48,9 @@ ui-updates-restart-unconfirmed = Impossibile confermare il riavvio.
 
 ui-updates-busy-work =
     { $count ->
-        [one] Il riavvio interromperà { $count } attività. Il conteggio include turni, script e processi di calcolo.
-        [many] Il riavvio interromperà { $count } attività. Il conteggio include turni, script e processi di calcolo.
-        *[other] Il riavvio interromperà { $count } attività. Il conteggio include turni, script e processi di calcolo.
+        [one] Il riavvio interromperà { $count } attività. Il conteggio include turni, script, programmi in esecuzione nei terminali e processi di calcolo.
+        [many] Il riavvio interromperà { $count } attività. Il conteggio include turni, script, programmi in esecuzione nei terminali e processi di calcolo.
+        *[other] Il riavvio interromperà { $count } attività. Il conteggio include turni, script, programmi in esecuzione nei terminali e processi di calcolo.
     }
 
 ui-updates-reopen = Chiudi e riapri l'app per usare la nuova versione.

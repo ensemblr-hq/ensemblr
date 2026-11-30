@@ -53,19 +53,20 @@ impl Installed {
         Ok(installed)
     }
 
-    /// Whether this transaction's candidate is still installed.
-    pub(crate) fn matches_candidate(&self) -> bool {
+    /// Whether this transaction's candidate is still installed, or why its stamp cannot be read.
+    pub(crate) fn matches_candidate(&self) -> io::Result<bool> {
         self.marker.is_new_copy(self.layout.install_path())
     }
 
-    /// Checks that `path` holds this transaction's original copy.
-    pub(crate) fn matches_backup(&self, path: &Path) -> bool {
-        marker::identity(path).is_ok_and(|(_, inode)| Some(inode) == self.marker.old_ino)
-            && self
-                .marker
-                .old_stamp
-                .as_ref()
-                .is_none_or(|stamp| stamp.matches_after_exchange(path))
+    /// Whether `path` holds this transaction's original copy, or why its stamp cannot be read.
+    pub(crate) fn matches_backup(&self, path: &Path) -> io::Result<bool> {
+        if Some(marker::identity(path)?.1) != self.marker.old_ino {
+            return Ok(false);
+        }
+        self.marker
+            .old_stamp
+            .as_ref()
+            .map_or(Ok(true), |stamp| stamp.matches_after_exchange(path))
     }
 
     /// Syncs the install and staged names recovered from a previous exchange.
@@ -80,11 +81,12 @@ impl Installed {
         Ok(())
     }
 
-    /// Rechecks the complete marker under `lock` and requires the installed candidate.
+    /// Checks the marker under `lock` and verifies the installed candidate's identity.
+    /// A failed identity read is returned as an I/O error.
     pub(crate) fn recheck(&self, lock: &LockGuard) -> Result<(), UpdateError> {
         if !lock.directory.still_at(self.layout.staging())?
             || lock.marker()?.as_ref() != Some(&self.marker)
-            || !self.matches_candidate()
+            || !self.matches_candidate()?
         {
             return Err(UpdateError::InstallSuperseded);
         }
@@ -110,8 +112,7 @@ impl Installed {
             .old_stamp
             .as_ref()
             .ok_or(UpdateError::InstallSuperseded)?;
-        path.symlink_metadata()?;
-        if !self.matches_backup(path) {
+        if !self.matches_backup(path)? {
             return Err(UpdateError::InstallSuperseded);
         }
         let current = stamp.read_again(path)?;
@@ -164,6 +165,7 @@ impl Installed {
     }
 
     /// Verifies the installed candidate's identity and contents before any exec or rollback.
+    /// Returns its fresh stamp or an error if verification fails.
     pub(crate) fn verify_installed(&self) -> Result<crate::inspect::CopyStamp, UpdateError> {
         let path = self.layout.install_path();
         let stamp = self
@@ -171,7 +173,7 @@ impl Installed {
             .new_stamp
             .as_ref()
             .ok_or(UpdateError::InstallSuperseded)?;
-        if !self.matches_candidate() {
+        if !self.matches_candidate()? {
             return Err(UpdateError::InstallSuperseded);
         }
         let current = stamp.read_again(path)?;
@@ -188,10 +190,10 @@ impl Installed {
         Ok(current)
     }
 
-    /// Verifies the original still installed before resuming an unfinished forward exchange.
+    /// Verifies the original before resuming a forward exchange, returning any read or verification error.
     pub(crate) fn verify_original_at_install_path(&self) -> Result<(), UpdateError> {
         let path = self.layout.install_path();
-        if !self.matches_backup(path) {
+        if !self.matches_backup(path)? {
             return Err(UpdateError::InstallSuperseded);
         }
         if let Some(digest) = self.marker.backup_digest {
@@ -225,7 +227,7 @@ impl Installed {
         };
         lock.arm(&rolling_back)?;
         self.exchange(lock)?;
-        if !backup.matches_after_exchange(self.layout.install_path()) {
+        if !backup.matches_after_exchange(self.layout.install_path())? {
             return Err(UpdateError::InstallSuperseded);
         }
         transaction::record_rolled_back(lock, &self.marker)?;
@@ -306,12 +308,17 @@ impl Installed {
         Ok(())
     }
 
-    /// Cleans up the displaced copy only while the staging location is still trusted.
+    /// Removes the displaced copy under `lock` when staging is trusted and its identity matches.
+    /// A missing backup needs no cleanup. Other read or removal failures are returned.
     pub(crate) fn remove_backup(&self, lock: &LockGuard) -> Result<(), UpdateError> {
-        if !lock.directory.still_at(self.layout.staging())?
-            || !self.matches_backup(&self.marker.incoming)
-        {
+        if !lock.directory.still_at(self.layout.staging())? {
             return Ok(());
+        }
+        match self.matches_backup(&self.marker.incoming) {
+            Ok(true) => {}
+            Ok(false) => return Ok(()),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
+            Err(error) => return Err(error.into()),
         }
         let path = self
             .marker

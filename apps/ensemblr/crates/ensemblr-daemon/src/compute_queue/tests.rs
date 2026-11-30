@@ -126,6 +126,72 @@ async fn only_unfinished_jobs_count_towards_restart() {
     shared.close();
 }
 
+/// Explicit approval and Bridge hints use the same Machine-wide work count.
+#[tokio::test]
+async fn restart_and_hints_share_the_admission_count() {
+    use ensemblr_core::control::Lineage;
+    use ensemblr_core::modes::SessionModes;
+    use ensemblr_core::settings::Scripts;
+    use ensemblr_protocol::{StartTerminal, UpdateRestart, UpdateState};
+    use ensemblr_update::daemon::InstallAction;
+
+    let fixture = Fixture::new().await;
+    let shared = &fixture.shared;
+    let session = fixture.session(Lineage::ROOT, SessionModes::OFF);
+    let facts = crate::sessions::modes::read_facts(shared, session).unwrap();
+    shared.agent.modes.put(
+        session,
+        crate::sessions::modes::Facts {
+            running: true,
+            ..facts
+        },
+    );
+    crate::settings::write_scripts(
+        shared,
+        fixture.workspace,
+        &Scripts {
+            setup: Some("exec sleep 30".into()),
+            ..Scripts::default()
+        },
+    )
+    .await
+    .unwrap();
+    crate::terminals::start(shared, fixture.workspace, StartTerminal::Setup)
+        .await
+        .unwrap();
+    let queued = live_job(&fixture, "true");
+    lock(&shared.agent.queue.inner).jobs.push(queued);
+
+    let version = "0.3.1";
+    shared.updates.set_enabled(true);
+    let reserve = |action| {
+        shared.updates.set_state_for_test(UpdateState::Ready {
+            version: version.into(),
+        });
+        shared
+            .updates
+            .reserve_for_test(version, action, |approved| {
+                crate::updates::approve_restart(shared, approved)
+            })
+    };
+    let restart = |approved| InstallAction::Restart {
+        approved,
+        desktop: None,
+    };
+    assert_eq!(
+        reserve(restart(2)),
+        Err(UpdateRestart::TurnsRunning { count: 3 })
+    );
+    assert_eq!(reserve(restart(3)), Ok(true));
+    shared.agent.modes.forget(session);
+    assert_eq!(reserve(InstallAction::Hint), Ok(false));
+    crate::terminals::stopping(shared);
+    assert_eq!(reserve(InstallAction::Hint), Ok(false));
+    lock(&shared.agent.queue.inner).jobs.clear();
+    assert_eq!(reserve(InstallAction::Hint), Ok(true));
+    shared.close();
+}
+
 #[tokio::test]
 async fn one_slot_runs_one_job_and_the_next_starts_when_it_ends() {
     let top = tempfile::tempdir().unwrap();

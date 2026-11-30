@@ -77,13 +77,7 @@ async fn install(shared: &Arc<Shared>, version: String, action: InstallAction) -
         .install(
             version,
             action,
-            move |approved| {
-                let count = state.agent.modes.running_turns()
-                    + crate::terminals::interrupted_by_restart(&state)
-                    + crate::compute_queue::interrupted_by_restart(&state);
-                check_approval(approved, count)?;
-                Ok(|_| {})
-            },
+            move |approved| approve_restart(&state, approved),
             async move {
                 if matches!(action, InstallAction::Restart { .. }) {
                     publish(&hints.update_hints, hint_version).await;
@@ -91,6 +85,20 @@ async fn install(shared: &Arc<Shared>, version: String, action: InstallAction) -
             },
         )
         .await
+}
+
+/// Lets the restart or Bridge hint proceed if `approved` covers this Machine's work.
+/// An admitted Ensemblr restart needs no completion callback beyond the shared updater.
+pub(crate) fn approve_restart(shared: &Shared, approved: u32) -> Result<fn(bool), UpdateRestart> {
+    check_approval(approved, interrupted_by_restart(shared))?;
+    Ok(|_| {})
+}
+
+/// Counts running turns, Dock work and unfinished compute jobs on this Machine.
+fn interrupted_by_restart(shared: &Shared) -> usize {
+    shared.agent.modes.running_turns()
+        + crate::terminals::interrupted_by_restart(shared)
+        + crate::compute_queue::interrupted_by_restart(shared)
 }
 
 /// Offers a restart hint to a recent poller and bounds the time spent waiting for collection.

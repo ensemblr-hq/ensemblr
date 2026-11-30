@@ -259,7 +259,9 @@ impl Updater {
         Installed::swap(&self.layout, record, &lock)
     }
 
-    /// Finishes a format-changing exchange after recovery of its original names.
+    /// Finishes `installed` after recovery of its original names, applying `live_reopen`
+    /// if supplied. Uses `inspect` to self-check the copies before asking `permit_swap`.
+    /// Reports `ForwardRetired` when it clears a transaction with a missing staged file.
     #[cfg(any(feature = "daemon", test))]
     pub(crate) fn finish_install(
         &self,
@@ -270,15 +272,7 @@ impl Updater {
     ) -> Result<(), UpdateError> {
         let lock = self.layout.lock()?;
         let record = &installed.marker;
-        if record.rollback
-            || lock.marker()?.as_ref() != Some(record)
-            || !installed.matches_backup(self.layout.install_path())
-        {
-            return Err(UpdateError::InstallSuperseded);
-        }
-        if let Err(error) = self.preflight() {
-            return Self::reject_forward(&lock, record, error);
-        }
+        self.require_forward_exchange(installed, &lock)?;
         installed.verify_original_at_install_path()?;
         let (old_stamp, old) = self.inspect_installed(&inspect)?;
         if old.version.to_string() != record.old_version {
@@ -290,9 +284,9 @@ impl Updater {
         };
         Self::require_newer(&staged, &old.version)?;
         if self.retire_missing_forward(&lock, record, &staged)? {
-            return Err(UpdateError::NothingStaged);
+            return Err(UpdateError::ForwardRetired);
         }
-        if !self.staged_location_matches(&staged) || !record.is_new_copy(&staged.path) {
+        if !self.staged_location_matches(&staged) || !record.is_new_copy(&staged.path)? {
             return Self::reject_forward(&lock, record, UpdateError::NothingStaged);
         }
         let new_stamp = match self.inspect_candidate(&staged, &inspect) {
@@ -304,6 +298,27 @@ impl Updater {
             return Err(UpdateError::Cancelled);
         }
         installed.finish_forward(&lock, live_reopen)
+    }
+
+    /// Checks that `installed` still describes a forward exchange under `lock`.
+    /// Reports a superseded install or preflight failure before either copy is inspected.
+    #[cfg(any(feature = "daemon", test))]
+    fn require_forward_exchange(
+        &self,
+        installed: &Installed,
+        lock: &LockGuard,
+    ) -> Result<(), UpdateError> {
+        let record = &installed.marker;
+        if record.rollback
+            || lock.marker()?.as_ref() != Some(record)
+            || !installed.matches_backup(self.layout.install_path())?
+        {
+            return Err(UpdateError::InstallSuperseded);
+        }
+        if let Err(error) = self.preflight() {
+            return Self::reject_forward(lock, record, error);
+        }
+        Ok(())
     }
 
     /// Records the original installed file's digest or bundle requirement in `record`.
@@ -498,10 +513,13 @@ impl Updater {
     #[cfg(feature = "daemon")]
     pub(crate) fn other_candidate_installed(&self) -> Result<bool, UpdateError> {
         let lock = self.layout.lock()?;
-        Ok(lock.marker()?.is_some_and(|marker| {
-            marker.version != self.config.current_version
-                && marker.is_new_copy(self.layout.install_path())
-        }))
+        let Some(marker) = lock
+            .marker()?
+            .filter(|marker| marker.version != self.config.current_version)
+        else {
+            return Ok(false);
+        };
+        Ok(marker.is_new_copy(self.layout.install_path())?)
     }
 
     /// Revalidates a retryable staged version using the ordinary install checks.

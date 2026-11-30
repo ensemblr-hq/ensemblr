@@ -242,12 +242,14 @@ impl Installation {
         }
         self.staging_owned()?;
         let lock = updater.layout.lock()?;
-        Ok(
-            Installed::owned(updater.layout.clone(), owner, &lock)?.filter(|installed| {
-                !installed.marker.rollback
-                    && installed.matches_backup(updater.layout.install_path())
-            }),
-        )
+        let Some(installed) = Installed::owned(updater.layout.clone(), owner, &lock)?
+            .filter(|installed| !installed.marker.rollback)
+        else {
+            return Ok(None);
+        };
+        Ok(installed
+            .matches_backup(updater.layout.install_path())?
+            .then_some(installed))
     }
 
     /// Returns an in-place handoff, optionally with an unclaimed install to recover.
@@ -306,15 +308,13 @@ impl Installation {
         let launch = std::thread::Builder::new()
             .name("update-reopen".into())
             .spawn(move || {
-                if let Some(desktop) = desktop {
-                    let start = Instant::now();
-                    desktop.wait_until_exit(
-                        DESKTOP_QUIT_LIMIT,
-                        process_started,
-                        || start.elapsed(),
-                        std::thread::sleep,
-                    );
-                }
+                let start = Instant::now();
+                wait_for_desktop(
+                    desktop,
+                    process_started,
+                    || start.elapsed(),
+                    std::thread::sleep,
+                );
                 match command
                     .stdin(Stdio::null())
                     .stdout(Stdio::null())
@@ -328,6 +328,20 @@ impl Installation {
         if let Err(error) = launch {
             tracing::warn!(%error, "couldn't start the application reopen task");
         }
+    }
+}
+
+/// Waits for the requesting `desktop` using the process probe, clock and sleep supplied by the caller.
+fn wait_for_desktop(
+    desktop: Option<DesktopProcess>,
+    started: impl Fn(i32) -> Option<u64>,
+    elapsed: impl Fn() -> Duration,
+    mut pause: impl FnMut(Duration),
+) {
+    if let Some(desktop) = desktop {
+        desktop.wait_until_exit(DESKTOP_QUIT_LIMIT, started, elapsed, pause);
+    } else {
+        pause(DESKTOP_QUIT_LIMIT);
     }
 }
 

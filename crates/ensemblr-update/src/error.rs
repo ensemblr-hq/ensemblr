@@ -74,6 +74,9 @@ pub enum UpdateError {
     /// staged, is a symlink or is no longer newer than the running version.
     #[error("there is no staged update to install")]
     NothingStaged,
+    /// A format-changing install had a missing file and was released for a fresh download.
+    #[error("the unfinished update was retired because a staged file was missing")]
+    ForwardRetired,
     /// An update download already owns the download directory.
     #[error("another update download is running")]
     DownloadPending,

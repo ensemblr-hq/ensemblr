@@ -66,7 +66,7 @@ If an environment variable sets the root, the row is locked and names the variab
 
 ### Updates on this Machine
 
-Under **General**, **Updates** shows what Ensemblr is doing and names the version when it is ready. Choose **Restart to update** there or in the Main window notice. The Ensemblr menu and command palette call it **Restart to Update**. If restarting would stop any work, Ensemblr shows how much and asks first, and asks again if that number grows. It counts turns, setup and run scripts, terminals with a program running, and compute jobs that haven't finished. Send is paused while the app waits for the restart request.
+Under **General**, **Updates** shows what Ensemblr is doing and names the version when it is ready. Choose **Restart to update** there or in the Main window notice. The Ensemblr menu and command palette call it **Restart to Update**. If restarting would stop any work, Ensemblr shows how much and asks first, and asks again if that number grows. It counts running turns, setup and run scripts, programs running in the Dock, commands just submitted there, and unfinished compute jobs. Send is paused while the app waits for the restart request.
 
 If Ensemblr couldn't send the restart request or couldn't confirm it, it keeps the window open and tells you what happened. If an installation fails and the same version is still ready, **Updates** shows that you can try again.
 

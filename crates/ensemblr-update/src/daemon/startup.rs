@@ -154,7 +154,7 @@ impl Updates {
             }
         };
         let layout = &updater.layout;
-        let Some(mut installed) = (match Installed::owned(layout.clone(), owner, &lock) {
+        let Some(installed) = (match Installed::owned(layout.clone(), owner, &lock) {
             Ok(installed) => installed,
             Err(error) => {
                 self.block_staging(&error);
@@ -163,7 +163,14 @@ impl Updates {
         }) else {
             return Ok(None);
         };
-        if installed.matches_backup(layout.install_path()) {
+        let original = match installed.matches_backup(layout.install_path()) {
+            Ok(original) => original,
+            Err(error) => {
+                self.set_state(failed(&error.into()));
+                return Ok(None);
+            }
+        };
+        if original {
             if let Err(error) = installed.verify_original_at_install_path() {
                 self.set_state(failed(&error));
                 return Ok(None);
@@ -174,10 +181,29 @@ impl Updates {
             drop(lock);
             return self.finish_exchange(installation, updater, &installed, permit_swap);
         }
-        if !installed.matches_candidate() {
-            self.clear_inactive(&lock);
-            return Ok(None);
+        match installed.matches_candidate() {
+            Ok(true) => self.prepare_candidate(installation, installed, &lock, boot_id, limit),
+            Ok(false) => {
+                self.clear_inactive(&lock);
+                Ok(None)
+            }
+            Err(error) => {
+                self.set_state(failed(&error.into()));
+                Ok(None)
+            }
         }
+    }
+
+    /// Starts probation, hands over or restores the verified candidate under `lock`.
+    /// Uses the supplied boot identity and probation limit to decide a due rollback.
+    fn prepare_candidate(
+        &self,
+        installation: &launch::Installation,
+        mut installed: Installed,
+        lock: &crate::layout::LockGuard,
+        boot_id: impl FnOnce() -> String,
+        limit: Duration,
+    ) -> Result<Option<Relaunch>, UpdateError> {
         if let Err(error) = installed.verify_installed() {
             self.set_state(failed(&error));
             return Ok(None);
@@ -188,7 +214,7 @@ impl Updates {
         if installed.marker.rollback {
             let boot = boot_id();
             if installed.marker.rolling_back || installed.marker.attempt.as_ref() == Some(&boot) {
-                return Self::restore(installation, &installed, &lock);
+                return Self::restore(installation, &installed, lock);
             }
             installed.marker.attempt = Some(boot);
             lock.arm(&installed.marker)?;
@@ -211,12 +237,7 @@ impl Updates {
         lock: &crate::layout::LockGuard,
     ) -> Result<bool, UpdateError> {
         if installed.marker.rolling_back {
-            installed.sync_copies()?;
-            if let Err(error) = crate::transaction::record_rolled_back(lock, &installed.marker) {
-                tracing::warn!(%error, "serving the restored copy with rollback history pending");
-                return Ok(true);
-            }
-            lock.clear()?;
+            finish_rollback_history(installed, lock)?;
             return Ok(true);
         }
         if !installed.marker.rollback {
@@ -224,6 +245,31 @@ impl Updates {
         }
         self.clear_inactive(lock);
         Ok(true)
+    }
+
+    /// Retries history for this installation's restored original under the updater's install lock.
+    /// Returns read or verification errors without clearing the recovery marker.
+    pub(super) fn retry_rollback_history(
+        installation: &launch::Installation,
+        updater: &Updater,
+    ) -> Result<(), UpdateError> {
+        let Some(owner) = &installation.owner else {
+            return Ok(());
+        };
+        if installation.extracted() || !installation.staging_exists() {
+            return Ok(());
+        }
+        let lock = updater.layout.lock()?;
+        let Some(installed) = Installed::owned(updater.layout.clone(), owner, &lock)?
+            .filter(|installed| installed.marker.rolling_back)
+        else {
+            return Ok(());
+        };
+        if installed.matches_backup(updater.layout.install_path())? {
+            installed.verify_original_at_install_path()?;
+            finish_rollback_history(&installed, &lock)?;
+        }
+        Ok(())
     }
 
     /// Clears an inactive marker when possible and otherwise reports the staging block.
@@ -283,7 +329,8 @@ impl Updates {
         installed.recheck(lock)?;
         let backup = match installed.verify_backup(lock, |path| installation.inspect(path)) {
             Ok(backup) => backup,
-            Err(error) if missing_backup(&error) => {
+            Err(error) if missing_backup(installed, &error) => {
+                installed.recheck(lock)?;
                 tracing::warn!(%error, "the backup cannot be verified, so the update cannot roll back");
                 lock.clear()?;
                 return Ok(None);
@@ -330,6 +377,15 @@ impl Updates {
     /// Confirms once the socket is ready, or clears probation on a clean stop.
     /// A confirmation failure never stops service for a compatible store.
     pub fn confirm_started(&self, stopping: bool) {
+        self.confirm_started_with(stopping, launch::Installation::open_app);
+    }
+
+    /// Settles probation and uses `reopen` for the confirmed desktop restart, if requested.
+    pub(super) fn confirm_started_with(
+        &self,
+        stopping: bool,
+        reopen: impl FnOnce(&launch::Installation, Option<crate::marker::DesktopProcess>),
+    ) {
         let Some(probation) = self.gate().probation.take() else {
             return;
         };
@@ -351,15 +407,35 @@ impl Updates {
             && installed.marker.reopen
             && let Some(installation) = &self.installation
         {
-            installation.open_app(installed.marker.desktop);
+            reopen(installation, installed.marker.desktop);
         }
     }
 }
 
-/// Whether the rollback can be retired because the backup is absent or cannot report its version.
-fn missing_backup(error: &UpdateError) -> bool {
+/// Syncs the restored copy under `lock` and clears the marker once history is durable.
+/// A failed history write leaves the marker for the next check or start.
+fn finish_rollback_history(
+    installed: &Installed,
+    lock: &crate::layout::LockGuard,
+) -> Result<(), UpdateError> {
+    installed.sync_copies()?;
+    if let Err(error) = crate::transaction::record_rolled_back(lock, &installed.marker) {
+        tracing::warn!(%error, "serving the restored copy with rollback history pending");
+        return Ok(());
+    }
+    lock.clear()?;
+    Ok(())
+}
+
+/// Whether `error` establishes that the backup itself is absent or cannot report its version.
+fn missing_backup(installed: &Installed, error: &UpdateError) -> bool {
     matches!(error, UpdateError::InstalledSelfCheck(_))
         || matches!(error, UpdateError::Io(error) if error.kind() == std::io::ErrorKind::NotFound)
+            && installed
+                .marker
+                .incoming
+                .symlink_metadata()
+                .is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound)
 }
 
 /// Removes the marker durably before deleting the old copy in the background.

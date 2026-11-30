@@ -318,7 +318,7 @@ impl Updater {
             parent.remove(signature, MAX_SIGNATURE_BYTES)?;
             return Ok(true);
         }
-        if signed || !record.is_new_copy(&record.incoming) {
+        if signed || !record.is_new_copy(&record.incoming)? {
             return Ok(false);
         }
         let mut file = parent.copy_file(leaf, MAX_ARTIFACT_BYTES)?;

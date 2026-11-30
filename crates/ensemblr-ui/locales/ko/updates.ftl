@@ -34,7 +34,7 @@ ui-updates-preference-failed = 업데이트 설정을 저장하지 못했어요.
 
 ui-updates-busy =
     { $count ->
-        *[other] 다시 시작하면 진행 중인 작업 { $count }건이 중단돼요.
+        *[other] 다시 시작하면 작업 { $count }건이 중단돼요. 진행 중인 턴과 전달 대기 중인 메시지가 포함돼요.
     }
 
 ui-updates-blocked-no-link = 현재 위치에서는 업데이트를 준비할 수 없어요.
@@ -47,7 +47,7 @@ ui-updates-restart-unconfirmed = 다시 시작 여부를 확인하지 못했어�
 
 ui-updates-busy-work =
     { $count ->
-        *[other] 다시 시작하면 작업 { $count }건이 중단돼요. 진행 중인 턴, 스크립트, 계산 작업이 포함돼요.
+        *[other] 다시 시작하면 작업 { $count }건이 중단돼요. 진행 중인 턴, 스크립트, 터미널에서 실행 중인 프로그램, 계산 작업이 포함돼요.
     }
 
 ui-updates-reopen = 새 버전을 사용하려면 앱을 종료한 후 다시 여세요.

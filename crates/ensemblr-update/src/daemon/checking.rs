@@ -8,10 +8,11 @@ use super::{Updates, blocked_reason, failed, launch, staging_refusal};
 use crate::{Available, CheckOutcome, Step, UpdateError, Updater};
 
 impl Updates {
-    /// Checks and stages one update, retaining the `ETag` only after a complete check.
+    /// Retries rollback history, then checks and stages one update for `generation`.
+    /// Keeps the supplied `etag` only after a complete check.
     pub(super) fn check(&self, generation: u64, etag: Option<String>) -> Option<String> {
         let installation = self.installation.as_ref()?;
-        let mut previous = self.snapshot().state;
+        let previous = self.snapshot().state;
         if previous == UpdateState::Installing || self.enabled_generation() != Some(generation) {
             return etag;
         }
@@ -24,28 +25,15 @@ impl Updates {
             if !self.publish(generation, checking) {
                 return Ok(None);
             }
+            if let Err(error) = Self::retry_rollback_history(installation, &updater) {
+                tracing::warn!(%error, "couldn't settle pending rollback history");
+            }
             let result = updater.check_feed(etag.as_deref());
             if self.publish_pending(generation, installation, &updater)? {
                 return Ok(None);
             }
-            if matches!(previous, UpdateState::Idle | UpdateState::Failed { .. })
-                && !installation.extracted()
-                && installation.staging_writable().unwrap_or(false)
-                && let Some(staged) = updater.staged()?
-                && updater.verified_staged(&staged.version).unwrap_or(false)
-            {
-                previous = UpdateState::Ready {
-                    version: staged.version,
-                };
-            }
-            self.checked(
-                generation,
-                installation,
-                &updater,
-                result?,
-                previous.clone(),
-                etag,
-            )
+            let previous = restore_ready_offer(installation, &updater, previous)?;
+            self.checked(generation, installation, &updater, result?, previous, etag)
         });
         match result {
             Ok(etag) => etag,
@@ -217,6 +205,26 @@ impl Updates {
             _ => self.enabled_generation() == Some(generation),
         }
     }
+}
+
+/// Recovers a verified offer hidden by `previous` after an idle or failed check.
+/// Uses `installation` to check staging access, and `updater` to read and verify the offer.
+fn restore_ready_offer(
+    installation: &launch::Installation,
+    updater: &Updater,
+    previous: UpdateState,
+) -> Result<UpdateState, UpdateError> {
+    if matches!(previous, UpdateState::Idle | UpdateState::Failed { .. })
+        && !installation.extracted()
+        && installation.staging_writable().unwrap_or(false)
+        && let Some(staged) = updater.staged()?
+        && updater.verified_staged(&staged.version).unwrap_or(false)
+    {
+        return Ok(UpdateState::Ready {
+            version: staged.version,
+        });
+    }
+    Ok(previous)
 }
 
 /// Checks where `updater` can stage for `installation`. Returns a block

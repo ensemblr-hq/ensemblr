@@ -38,7 +38,7 @@ use std::ffi::OsString;
 use std::fmt;
 use std::io::{Read, Write};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Receiver, TrySendError};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError, Weak};
 use std::thread;
@@ -219,6 +219,8 @@ const DRAIN: Duration = Duration::from_millis(200);
 /// How often a Shell's foreground job is looked at: one `ioctl`, and the
 /// leader's name read only when the job changed.
 pub const FOREGROUND_POLL: Duration = Duration::from_millis(500);
+/// Maximum grace for a submitted line that has not taken the foreground.
+const SUBMITTED_LINE_LIMIT: Duration = Duration::from_secs(5);
 
 /// One running terminal. Cheap to clone: clones share it.
 #[derive(Clone)]
@@ -247,6 +249,10 @@ pub(crate) struct Inner {
     master: Mutex<Box<dyn MasterPty + Send>>,
     /// The program's process group: its own pid, after `setsid`.
     group: Option<i32>,
+    /// Origin for monotonic timestamps in `submitted_until`.
+    started: Instant,
+    /// Pending line's deadline in nanoseconds since `started`, or zero.
+    submitted_until: AtomicU64,
     exit: watch::Sender<TerminalState>,
 }
 
@@ -292,6 +298,8 @@ impl Terminal {
             on_status,
             master: Mutex::new(opened.master),
             group,
+            started: Instant::now(),
+            submitted_until: AtomicU64::new(0),
             exit: watch::channel(TerminalState::Running).0,
         });
         let started = inner.start_threads(opened.reader, opened.writer, opened.child, queued);
@@ -317,9 +325,22 @@ impl Terminal {
     /// Whether a program other than the login shell owns this PTY's foreground now.
     #[must_use]
     pub fn has_foreground_job(&self) -> bool {
-        lock(&self.inner.master)
+        let pending = self.inner.submitted_until.load(Ordering::Relaxed);
+        let busy = lock(&self.inner.master)
             .process_group_leader()
-            .is_some_and(|leader| Some(leader) != self.inner.group)
+            .is_some_and(|leader| Some(leader) != self.inner.group);
+        if busy {
+            self.inner.replace_submission(pending, 0);
+        }
+        busy
+    }
+
+    /// Whether a foreground job or a recently submitted line could be stopped by Restart.
+    #[must_use]
+    pub fn has_restart_work(&self) -> bool {
+        self.has_foreground_job()
+            || self.inner.submitted_until.load(Ordering::Relaxed)
+                > self.inner.elapsed_nanos(Duration::ZERO)
     }
 
     /// A watcher for a client that shows it at `size`, whose first frame is
@@ -339,6 +360,7 @@ impl Terminal {
 
     /// Takes input: encoded against the modes the grid has now, scrolled
     /// to the bottom first for a key, text or a paste.
+    /// Keeps submission and delivery ordered under the existing grid lock.
     ///
     /// # Errors
     ///
@@ -354,10 +376,26 @@ impl Terminal {
             return Err(InputError::TooLarge);
         }
         let mut emu = lock(&self.inner.emu);
+        let can_submit = match &input {
+            Input::Text(_) | Input::Key { .. } => true,
+            Input::Paste(_) => !emu.modes().bracketed_paste,
+            Input::Mouse(_) | Input::Focus(_) => false,
+        };
         let mut bytes = Vec::new();
         emu.encode(input, &mut bytes);
-        // Under the lock, so two inputs reach the PTY in the order they came.
-        send(&emu, bytes, WRITER_BYTES)
+        let submission = (can_submit && bytes.iter().any(|byte| matches!(byte, b'\r' | b'\n')))
+            .then(|| {
+                let until = self.inner.elapsed_nanos(SUBMITTED_LINE_LIMIT);
+                let prior = self.inner.submitted_until.swap(until, Ordering::Relaxed);
+                (until, prior)
+            });
+        let result = send(&emu, bytes, WRITER_BYTES);
+        if result.is_err()
+            && let Some((until, prior)) = submission
+        {
+            self.inner.replace_submission(until, prior);
+        }
+        result
     }
 
     /// Resizes the grid, which reflows, and the PTY, whose foreground
@@ -565,6 +603,21 @@ fn subtract(queued: &AtomicUsize, len: usize) {
 }
 
 impl Inner {
+    /// Monotonic nanoseconds since the terminal started, plus `offset`.
+    fn elapsed_nanos(&self, offset: Duration) -> u64 {
+        u64::try_from(self.started.elapsed().saturating_add(offset).as_nanos()).unwrap_or(u64::MAX)
+    }
+
+    /// Updates a submission from `expected` to `next` if no other thread has changed it.
+    fn replace_submission(&self, expected: u64, next: u64) {
+        let _replaced = self.submitted_until.compare_exchange(
+            expected,
+            next,
+            Ordering::Relaxed,
+            Ordering::Relaxed,
+        );
+    }
+
     fn start_threads(
         self: &Arc<Self>,
         reader: Box<dyn Read + Send>,
@@ -596,14 +649,19 @@ impl Inner {
 
     /// Names the program in the PTY's foreground while the Shell runs: the
     /// leader of its foreground group, unless that is the Shell's own.
+    /// Clears the line observed before the foreground changes to a job.
     fn foreground_loop(&self) {
         let mut seen = self.group;
         while !self.wait(FOREGROUND_POLL) {
+            let pending = self.submitted_until.load(Ordering::Relaxed);
             let leader = lock(&self.master).process_group_leader();
             if leader == seen {
                 continue;
             }
             seen = leader;
+            if leader.is_some_and(|leader| Some(leader) != self.group) {
+                self.replace_submission(pending, 0);
+            }
             let command = leader
                 .filter(|leader| Some(*leader) != self.group)
                 .and_then(pty::process_name);
