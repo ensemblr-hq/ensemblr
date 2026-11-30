@@ -116,6 +116,31 @@ impl Installed {
             return Err(UpdateError::InstallSuperseded);
         }
         let current = stamp.read_again(path)?;
+        self.verify_backup_contents(path, relative, &directory)?;
+        let report = inspect(path).map_err(UpdateError::InstalledSelfCheck)?;
+        if report.version.to_string() != self.marker.old_version {
+            return Err(UpdateError::InstalledSelfCheck(io::Error::other(
+                "backup reported a different version",
+            )));
+        }
+        if stamp.read_again(path)? != current {
+            return Err(UpdateError::InstallSuperseded);
+        }
+        Ok(current)
+    }
+
+    /// Verifies the backup at `path` by signature or by hashing its `relative`
+    /// entry through its verified parent `directory`.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the backup cannot be read or fails verification.
+    fn verify_backup_contents(
+        &self,
+        path: &Path,
+        relative: &Path,
+        directory: &crate::layout::PrivateDir,
+    ) -> Result<(), UpdateError> {
         if let Some(digest) = self.marker.backup_digest {
             let leaf = relative.file_name().ok_or(UpdateError::BadInstallPath)?;
             let mut file = directory.file(
@@ -129,16 +154,7 @@ impl Installed {
         } else {
             self.verify_requirement(path)?;
         }
-        let report = inspect(path).map_err(UpdateError::InstalledSelfCheck)?;
-        if report.version.to_string() != self.marker.old_version {
-            return Err(UpdateError::InstalledSelfCheck(io::Error::other(
-                "backup reported a different version",
-            )));
-        }
-        if stamp.read_again(path)? != current {
-            return Err(UpdateError::InstallSuperseded);
-        }
-        Ok(current)
+        Ok(())
     }
 
     /// Checks a signed bundle at `path` against the requirement recorded at install.

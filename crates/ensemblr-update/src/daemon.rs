@@ -367,7 +367,9 @@ impl Updates {
             _ => None,
         }
     }
+}
 
+impl Updates {
     /// Marks the swap past its cancellation point only while the preference still permits it.
     fn permit_swap(&self, generation: u64) -> bool {
         if !self.preference_allows_swap() {

@@ -157,7 +157,6 @@ async fn run(log: LogSink) -> Result<ExitCode, MainError> {
     let login_path = login_path(cli.as_ref(), &others).await;
     let sandbox = find_sandbox(login_path.as_ref()).await;
     let settings = config_directory(&home).join("sandbox.json");
-    // macOS's Trash is `~/.Trash`, which the daemon finds itself.
     let trash = cfg!(target_os = "linux").then(|| data_home(&home).join("Trash"));
     let ensemblr = ensemblr_places(&home);
     let ensemblr_root = ensemblr_bridge::release::root(&home);
@@ -190,18 +189,7 @@ async fn run(log: LogSink) -> Result<ExitCode, MainError> {
             mcp: find_computer_use_mcp(),
             ..ComputerUseSetup::default()
         });
-    let config = match webhook_port() {
-        Some(port) => config.with_webhook_port(port),
-        None => config,
-    };
-    let config = match find_terminal_client(login_path.as_ref()) {
-        Some(command) => config.with_terminal_client(command),
-        None => config,
-    };
-    let config = config
-        .with_warm_spare(warm_spare())
-        .with_catalog_probe(true)
-        .with_model_probe(true);
+    let config = configure_local_runtime(config, login_path.as_ref());
     let mut stopping = watch_shutdown_signals()?;
     let daemon = match Daemon::start_with_shutdown(config, &stopping) {
         Ok(daemon) => daemon,
@@ -214,18 +202,46 @@ async fn run(log: LogSink) -> Result<ExitCode, MainError> {
         }
         Err(error) => return Err(error.into()),
     };
-    // Clients can connect while `claude` answers; the answer only goes to
-    // the log.
     if let Some(cli) = cli {
         tokio::spawn(async move { check_claude(&cli).await });
     }
     others.check();
+    serve_until_shutdown(daemon, &mut stopping).await
+}
+
+/// Sets the local webhook, terminal and Harness startup options on `config`,
+/// looking for the terminal client in `login_path`.
+fn configure_local_runtime(config: Config, login_path: Option<&OsString>) -> Config {
+    let config = match webhook_port() {
+        Some(port) => config.with_webhook_port(port),
+        None => config,
+    };
+    let config = match find_terminal_client(login_path) {
+        Some(command) => config.with_terminal_client(command),
+        None => config,
+    };
+    config
+        .with_warm_spare(warm_spare())
+        .with_catalog_probe(true)
+        .with_model_probe(true)
+}
+
+/// Waits for a stop or restart, shuts down `daemon`, then performs any
+/// committed update handoff if an external stop has not taken precedence.
+///
+/// A legacy client restart returns the service-manager restart status.
+///
+/// # Errors
+///
+/// Returns an error if the daemon's update handoff fails.
+async fn serve_until_shutdown(
+    daemon: Daemon,
+    stopping: &mut tokio::sync::watch::Receiver<bool>,
+) -> Result<ExitCode, MainError> {
     let (status, updating) = tokio::select! {
         biased;
         _ = stopping.wait_for(|stopped| *stopped) => (ExitCode::SUCCESS, false),
         () = daemon.update_restart_due() => (ExitCode::SUCCESS, true),
-        // A client asked for a restart and the Tasks allow it. The distinct
-        // status makes the service manager start the upgraded binary.
         () = daemon.restart_due() => {
             tracing::info!("restarting at a client's request");
             (ExitCode::from(RESTART_EXIT_STATUS), false)

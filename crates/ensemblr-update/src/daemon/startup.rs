@@ -151,33 +151,18 @@ impl Updates {
             return Ok(None);
         };
         if installed.matches_backup(layout.install_path()) {
-            if installed.marker.rolling_back {
-                installed.sync_copies()?;
-                crate::transaction::record_rolled_back(&lock, &installed.marker)?;
-            }
-            if !installed.marker.rollback {
-                drop(lock);
-                if self.preference_allows_swap() && self.snapshot().automatic_updates {
-                    return self.finish_exchange(installation, updater, &installed, || {
-                        self.preference_allows_swap() && permit_swap()
-                    });
-                }
+            if Self::settle_original(&installed, &lock)? {
                 return Ok(None);
             }
-            lock.clear()?;
-            return Ok(None);
+            drop(lock);
+            return self.finish_exchange(installation, updater, &installed, permit_swap);
         }
         if !installed.matches_candidate() {
             lock.clear()?;
             return Ok(None);
         }
         if installed.marker.version != installation.config.current_version {
-            if installed.marker.old_version == installation.config.current_version {
-                installed.verify_installed()?;
-                installed.sync_copies()?;
-                return Ok(Some(installation.relaunch(None)));
-            }
-            return Ok(None);
+            return Self::handover_stale(installation, &installed);
         }
         if installed.marker.rollback {
             let boot = boot_id();
@@ -192,15 +177,60 @@ impl Updates {
         Ok(None)
     }
 
+    /// Settles an installed original under `lock`. Returns false when
+    /// `installed` represents a format-changing update still to finish.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if recovery metadata or the restored copy cannot be synced.
+    fn settle_original(
+        installed: &Installed,
+        lock: &crate::layout::LockGuard,
+    ) -> Result<bool, UpdateError> {
+        if installed.marker.rolling_back {
+            installed.sync_copies()?;
+            crate::transaction::record_rolled_back(lock, &installed.marker)?;
+        }
+        if !installed.marker.rollback {
+            return Ok(false);
+        }
+        lock.clear()?;
+        Ok(true)
+    }
+
+    /// Returns a handoff when this `installation` is running the old version
+    /// and the candidate for `installed` is already at the install path.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the installed candidate cannot be verified or synced.
+    fn handover_stale(
+        installation: &launch::Installation,
+        installed: &Installed,
+    ) -> Result<Option<Relaunch>, UpdateError> {
+        if installed.marker.old_version != installation.config.current_version {
+            return Ok(None);
+        }
+        installed.verify_installed()?;
+        installed.sync_copies()?;
+        Ok(Some(installation.relaunch(None)))
+    }
+
     /// Finishes the original owner's format-changing install after recovery.
     fn finish_exchange(
         &self,
         installation: &launch::Installation,
         updater: &Updater,
         installed: &Installed,
-        permit_swap: impl FnOnce() -> bool,
+        permit_swap: &impl Fn() -> bool,
     ) -> Result<Option<Relaunch>, UpdateError> {
-        match installation.finish_install(updater, installed, permit_swap) {
+        if !self.preference_allows_swap() || !self.snapshot().automatic_updates {
+            return Ok(None);
+        }
+        let result = installation.finish_install(updater, installed, || {
+            self.preference_allows_swap() && permit_swap()
+        });
+        match result {
             Ok(()) => Ok(Some(installation.relaunch(None))),
             Err(error @ UpdateError::Swap(crate::swap::SwapError::Durability { .. })) => Err(error),
             Err(error) => {

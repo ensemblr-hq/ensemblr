@@ -389,6 +389,27 @@ impl Actor {
             } => {
                 let _gone = done.send(self.answer_question(&request, answer).await);
             }
+            command @ (Command::Model { .. }
+            | Command::Thinking { .. }
+            | Command::MarkRead { .. }
+            | Command::Drain
+            | Command::RefreshConnectors { .. }
+            | Command::Record { .. }
+            | Command::Brief { .. }
+            | Command::Retire { .. }
+            | Command::CloseWhenIdle { .. }
+            | Command::Ask { .. }
+            | Command::Unask { .. }
+            | Command::Confirming
+            | Command::Close { .. }
+            | Command::Restart { .. }) => self.session_command(command).await,
+        }
+    }
+
+    /// Dispatches a Session command after the prompt and turn replies are routed.
+    /// The caller handles termination and turn commands.
+    async fn session_command(&mut self, command: Command) {
+        match command {
             Command::Model { model, done } => {
                 let set = self.session.set_model(model.as_deref()).await;
                 let _gone = done.send(self.out.changed(SessionSetting::Model, set));
@@ -425,7 +446,7 @@ impl Actor {
                 self.withdrawn(&id).await;
             }
             Command::Confirming => self.publish_gate(),
-            Command::Close { .. } | Command::Restart { .. } => {}
+            _ => {}
         }
     }
 

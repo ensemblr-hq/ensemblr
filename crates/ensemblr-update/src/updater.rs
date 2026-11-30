@@ -207,7 +207,9 @@ impl Updater {
         }
         Ok(())
     }
+}
 
+impl Updater {
     /// Inspects both copies under the install lock and exchanges a verified newer release.
     #[cfg(any(feature = "daemon", test))]
     pub(crate) fn install_for(

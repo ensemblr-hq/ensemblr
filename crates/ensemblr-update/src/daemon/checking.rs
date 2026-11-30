@@ -5,7 +5,7 @@ use std::ops::ControlFlow;
 use ensemblr_base::update::{UpdateBlocked, UpdateProgress, UpdateState};
 
 use super::{Updates, blocked_reason, failed, launch};
-use crate::{CheckOutcome, Step, Updater};
+use crate::{Available, CheckOutcome, Step, UpdateError, Updater};
 
 impl Updates {
     /// Checks and stages one update, retaining the `ETag` only after a complete check.
@@ -25,28 +25,7 @@ impl Updates {
                 return Ok(None);
             }
             let result = updater.check_feed(etag.as_deref());
-            if !installation.extracted()
-                && let Ok(Some(installed)) = installation.pending_forward(&updater)
-            {
-                self.publish(
-                    generation,
-                    UpdateState::Ready {
-                        version: installed.marker.version,
-                    },
-                );
-                return Ok(None);
-            }
-            if !installation.extracted()
-                && installation.staging_writable().unwrap_or(false)
-                && let Some(staged) = updater.deferred_install()?
-                && updater.verified_staged(&staged.version).unwrap_or(false)
-            {
-                self.publish(
-                    generation,
-                    UpdateState::Ready {
-                        version: staged.version,
-                    },
-                );
+            if self.publish_pending(generation, installation, &updater)? {
                 return Ok(None);
             }
             if matches!(previous, UpdateState::Idle | UpdateState::Failed { .. })
@@ -82,6 +61,48 @@ impl Updates {
         }
     }
 
+    /// Publishes a pending or deferred version for `generation` and returns
+    /// whether it found one.
+    ///
+    /// Uses `installation` for pending recovery and `updater` for the staged
+    /// artifact.
+    ///
+    /// # Errors
+    ///
+    /// Returns a read error in the deferred record.
+    fn publish_pending(
+        &self,
+        generation: u64,
+        installation: &launch::Installation,
+        updater: &Updater,
+    ) -> Result<bool, UpdateError> {
+        if !installation.extracted()
+            && let Ok(Some(installed)) = installation.pending_forward(updater)
+        {
+            self.publish(
+                generation,
+                UpdateState::Ready {
+                    version: installed.marker.version,
+                },
+            );
+            return Ok(true);
+        }
+        if !installation.extracted()
+            && installation.staging_writable().unwrap_or(false)
+            && let Some(staged) = updater.deferred_install()?
+            && updater.verified_staged(&staged.version).unwrap_or(false)
+        {
+            self.publish(
+                generation,
+                UpdateState::Ready {
+                    version: staged.version,
+                },
+            );
+            return Ok(true);
+        }
+        Ok(false)
+    }
+
     /// Applies the release check result on the current preference generation.
     fn checked(
         &self,
@@ -91,7 +112,7 @@ impl Updates {
         result: CheckOutcome,
         previous: UpdateState,
         etag: Option<String>,
-    ) -> Result<Option<String>, crate::UpdateError> {
+    ) -> Result<Option<String>, UpdateError> {
         match result {
             CheckOutcome::NotModified => {
                 self.publish(generation, previous);
@@ -111,71 +132,89 @@ impl Updates {
                 Ok(etag)
             }
             CheckOutcome::Available(available) => {
-                if self.enabled_generation() != Some(generation) {
-                    return Ok(None);
-                }
-                let version = available.version.to_string();
-                {
-                    let mut gate = self.gate();
-                    if gate.stopped || gate.generation != generation {
-                        return Ok(None);
-                    }
-                    gate.seen.insert(version.clone());
-                    gate.available = Some(version.clone());
-                }
-                let blocked = if installation.extracted() {
-                    Some(UpdateBlocked::ExtractedAppImage)
-                } else {
-                    updater
-                        .preflight()
-                        .err()
-                        .as_ref()
-                        .map(blocked_reason)
-                        .or_else(|| {
-                            installation
-                                .staging_writable()
-                                .err()
-                                .map(|_| UpdateBlocked::NotWritable)
-                        })
-                };
-                if let Some(blocked) = blocked {
-                    self.publish(generation, installation.blocked(blocked, version));
-                    return Ok(None);
-                }
-                if updater.was_rolled_back(&version)? {
-                    self.publish(generation, UpdateState::RolledBack { version });
-                    return Ok(available.etag);
-                }
-                let ready = previous
-                    == (UpdateState::Ready {
-                        version: version.clone(),
-                    })
-                    && updater
-                        .staged()?
-                        .is_some_and(|staged| staged.version == version);
-                if !ready && !updater.verified_staged(&version).unwrap_or(false) {
-                    let download = updater.download(&available, &mut |step| {
-                        if self.download_step(generation, step) {
-                            ControlFlow::Continue(())
-                        } else {
-                            ControlFlow::Break(())
-                        }
-                    });
-                    if matches!(&download, Err(crate::UpdateError::Io(error))
-                        if error.kind() == std::io::ErrorKind::PermissionDenied)
-                    {
-                        self.publish(
-                            generation,
-                            installation.blocked(UpdateBlocked::NotWritable, version),
-                        );
-                        return Ok(None);
-                    }
-                    download?;
-                }
-                self.publish(generation, UpdateState::Ready { version });
-                Ok(available.etag)
+                self.stage_available(generation, installation, updater, available, &previous)
             }
         }
+    }
+
+    /// Stages the available release for `generation`, or retains a verified
+    /// copy. Uses `previous` to recognize a ready offer and `installation`
+    /// to build blocked states. Returns the release `ETag` if applied.
+    ///
+    /// # Errors
+    ///
+    /// Returns a staging read or download failure from `updater`.
+    fn stage_available(
+        &self,
+        generation: u64,
+        installation: &launch::Installation,
+        updater: &Updater,
+        available: Available,
+        previous: &UpdateState,
+    ) -> Result<Option<String>, UpdateError> {
+        if self.enabled_generation() != Some(generation) {
+            return Ok(None);
+        }
+        let version = available.version.to_string();
+        {
+            let mut gate = self.gate();
+            if gate.stopped || gate.generation != generation {
+                return Ok(None);
+            }
+            gate.seen.insert(version.clone());
+            gate.available = Some(version.clone());
+        }
+        let blocked = if installation.extracted() {
+            Some(UpdateBlocked::ExtractedAppImage)
+        } else {
+            updater
+                .preflight()
+                .err()
+                .as_ref()
+                .map(blocked_reason)
+                .or_else(|| {
+                    installation
+                        .staging_writable()
+                        .err()
+                        .map(|_| UpdateBlocked::NotWritable)
+                })
+        };
+        if let Some(blocked) = blocked {
+            self.publish(generation, installation.blocked(blocked, version));
+            return Ok(None);
+        }
+        if updater.was_rolled_back(&version)? {
+            self.publish(generation, UpdateState::RolledBack { version });
+            return Ok(available.etag);
+        }
+        let ready = *previous
+            == (UpdateState::Ready {
+                version: version.clone(),
+            })
+            && updater
+                .staged()?
+                .is_some_and(|staged| staged.version == version);
+        if !ready && !updater.verified_staged(&version).unwrap_or(false) {
+            let download = updater.download(&available, &mut |step| {
+                if self.download_step(generation, step) {
+                    ControlFlow::Continue(())
+                } else {
+                    ControlFlow::Break(())
+                }
+            });
+            if matches!(&download, Err(UpdateError::Io(error))
+                if error.kind() == std::io::ErrorKind::PermissionDenied)
+            {
+                self.publish(
+                    generation,
+                    installation.blocked(UpdateBlocked::NotWritable, version),
+                );
+                return Ok(None);
+            }
+            download?;
+        }
+        self.publish(generation, UpdateState::Ready { version });
+        Ok(available.etag)
     }
 
     /// Reports progress and lets a disabled or stopped worker cancel the download.
