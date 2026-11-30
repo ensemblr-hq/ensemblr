@@ -11,6 +11,15 @@ trust hash, and a gated thread must report that matcher enabled and
 trusted before it can take a prompt. [0.163 dispatch][163] ·
 [0.167 dispatch][167] · [0.172 dispatch][172]
 
+Codex 0.163 to 0.165 load the hook, but their `hooks/list` leaves out a
+thread's own hooks. Ensemblr can't confirm the hook there, so it refuses to
+start. The old `Bash` hook failed the same check on 0.163.0. Both apps now
+name 0.166.0 as their oldest supported Codex, and Ensemblr's error says so.
+We checked this with real binaries, without an account or a turn. On
+0.166.0, 0.167.0 and 0.172.0, `hooks/list` reports the hook as enabled and
+trusted, with the same hash we compute. Older versions can still run in
+Concierge, which doesn't use the hook and marks them as outdated.
+
 The hook sends an ordinary MCP call to the gate as an unvouched tool.
 Codex reports a normalized model name, which has no authority to select a
 Connector, a trusted tool or a control tool. A name starting with

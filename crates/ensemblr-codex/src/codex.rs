@@ -20,11 +20,11 @@ pub const SIGN_IN_TIMEOUT: Duration = Duration::from_mins(15);
 /// The binary's name.
 const PROGRAM: &str = "codex";
 
-/// The oldest Codex release Concierge supports: the first it was checked
-/// against.
-pub const OLDEST_SUPPORTED: CliVersion = CliVersion::new(0, 163, 0);
+/// The oldest Codex release both apps support: the first whose `hooks/list`
+/// reports a thread's own hooks, which Ensemblr's gate needs (ADR 0224).
+pub const OLDEST_SUPPORTED: CliVersion = CliVersion::new(0, 166, 0);
 
-/// The releases app-server was checked against: codex-cli 0.163 through
+/// The releases app-server was checked against: codex-cli 0.166 through
 /// 0.172. Move it when the fixtures and the live smoke test move to a newer Codex.
 pub const TESTED_VERSIONS: RangeInclusive<CliVersion> =
     OLDEST_SUPPORTED..=CliVersion::new(0, 172, u32::MAX);
@@ -238,8 +238,8 @@ mod tests {
             Some(CliVersion::new(0, 163, 0))
         );
         assert_eq!(parse_version("codex-cli\n"), None);
-        assert!(!TESTED_VERSIONS.contains(&CliVersion::new(0, 162, u32::MAX)));
-        assert!(TESTED_VERSIONS.contains(&CliVersion::new(0, 163, 0)));
+        assert!(!TESTED_VERSIONS.contains(&CliVersion::new(0, 165, u32::MAX)));
+        assert!(TESTED_VERSIONS.contains(&CliVersion::new(0, 166, 0)));
         assert!(TESTED_VERSIONS.contains(&CliVersion::new(0, 172, u32::MAX)));
         assert!(!TESTED_VERSIONS.contains(&CliVersion::new(0, 173, 0)));
     }

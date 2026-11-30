@@ -32,7 +32,7 @@ use support::{Fixture, add_project, create, new_workspace};
 
 const CODEX: &str = r#"#!/bin/sh
 case "$1" in
-  --version) echo 'codex-cli 0.163.0'; exit 0 ;;
+  --version) echo 'codex-cli 0.166.0'; exit 0 ;;
   login) exit 0 ;;
 esac
 here=$(dirname "$0")

@@ -144,7 +144,7 @@ async fn each_way_a_harness_fails_to_run_has_its_code() {
     let signed_out = program(
         &bin,
         "codex",
-        "case \"$1\" in --version) echo 'codex-cli 0.163.0' ;; login) exit 1 ;; esac",
+        "case \"$1\" in --version) echo 'codex-cli 0.166.0' ;; login) exit 1 ;; esac",
         0o755,
     );
     let garbled = program(&bin, "pi", "echo 'not a version'", 0o755);

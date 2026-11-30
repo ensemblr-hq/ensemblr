@@ -53,7 +53,7 @@ fn fake_codex(program: &Path, login: &str) {
         &format!(
             r#"dir=$(dirname "$0")
 case "$1" in
---version) echo 'codex-cli 0.163.0' ;;
+--version) echo 'codex-cli 0.166.0' ;;
 login)
   if [ "$2" = status ]; then
     [ -f "$dir/signed-in" ] && exit 0

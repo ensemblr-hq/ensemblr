@@ -130,7 +130,7 @@ fn quiet(report: &SetupReport) -> bool {
 fn fake_codex(bin: &Path, signed_in: bool) -> PathBuf {
     let login = i32::from(!signed_in);
     let script = r#"case "$1" in
-  --version) echo 'codex-cli 0.163.0' ;;
+  --version) echo 'codex-cli 0.166.0' ;;
   login) exit LOGIN_STATUS ;;
   app-server)
     while IFS= read -r line; do
@@ -212,7 +212,7 @@ async fn a_signed_in_harness_that_cannot_list_models_is_unreadable() {
     let codex = program(
         &bin,
         "codex",
-        "case \"$1\" in --version) echo 'codex-cli 0.163.0' ;; login) exit 0 ;; *) exit 2 ;; esac",
+        "case \"$1\" in --version) echo 'codex-cli 0.166.0' ;; login) exit 0 ;; *) exit 2 ;; esac",
     );
     let nothing = bin.join("nothing");
     let daemon = daemon(

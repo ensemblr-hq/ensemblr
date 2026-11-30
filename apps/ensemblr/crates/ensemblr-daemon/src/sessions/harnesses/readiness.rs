@@ -229,7 +229,7 @@ mod tests {
         let codex_out = program(
             here,
             "codex",
-            "case \"$1\" in --version) echo 'codex-cli 0.163.0' ;; login) exit 1 ;; esac",
+            "case \"$1\" in --version) echo 'codex-cli 0.166.0' ;; login) exit 1 ;; esac",
             true,
         );
 

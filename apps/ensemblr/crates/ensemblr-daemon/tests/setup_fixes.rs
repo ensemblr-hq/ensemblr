@@ -485,7 +485,7 @@ fn fake_codex(bin: &Path) -> PathBuf {
         "codex",
         r#"here="$(dirname "$0")"
 case "$1" in
-  --version) echo 'codex-cli 0.163.0' ;;
+  --version) echo 'codex-cli 0.166.0' ;;
   login)
     if [ "$2" = "status" ]; then [ -f "$here/signed-in" ]; exit $?; fi
     touch "$here/signed-in" ;;
@@ -587,7 +587,7 @@ esac"#,
         &world.bin().join("codex-dir"),
         "codex",
         r#"case "$1" in
-  --version) echo 'codex-cli 0.163.0' ;;
+  --version) echo 'codex-cli 0.166.0' ;;
   login) if [ "$2" = "status" ]; then exit 1; fi; exec sleep 30 ;;
 esac"#,
     );

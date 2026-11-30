@@ -3,7 +3,7 @@
 - Linear: [TSC-407](https://linear.app/theswisscheese/issue/TSC-407)
 - Milestone: M7 Release
 - Depends on: [phase 17](phase-17-linux-packaging-and-cutover.md) and [phase 18](phase-18-macos.md)
-- ADRs: 0218, 0219, 0220, with 0067, 0068, 0112, 0127, 0171, 0181, 0216
+- ADRs: 0218, 0219, 0220, 0221, 0222, 0223, 0224, with 0067, 0068, 0112, 0127, 0171, 0181, 0216
 - Crates: `ensemblr-update` (new, shared), `ensemblr-core`, `ensemblr-protocol`, `ensemblr-client`, `ensemblr-daemon`, `ensemblr-app`, `ensemblr-bridge`, `concierge-protocol`, `concierge-client`, `concierge-daemon`, `concierge-app`, `concierge-computer-use`
 - Folds in: [TSC-333](https://linear.app/theswisscheese/issue/TSC-333) (Ensemblr's AppImage and its updater)
 
