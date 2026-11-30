@@ -136,6 +136,7 @@ async fn register(shared: &Weak<Shared>, leader: Option<u32>) -> Option<Registra
 /// `SIGKILL` if anything is left in it after [`CANCEL_GRACE`]. Only this
 /// owns the child: before the reap its pid is the group's, and after it
 /// the group is signalled only right after a look found a member.
+/// If the cancellation sender closes, waits for the child without cancelling it.
 async fn run_out(
     mut child: tokio::process::Child,
     mut cancelling: watch::Receiver<bool>,
@@ -147,7 +148,6 @@ async fn run_out(
     tokio::select! {
         status = child.wait() => return (code(status), false),
         asked = async { cancelling.wait_for(|cancel| *cancel).await.is_ok() } => if !asked {
-            // The queue is gone; nobody can cancel it any more.
             return (code(child.wait().await), false);
         },
     }

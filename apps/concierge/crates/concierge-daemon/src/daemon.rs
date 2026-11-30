@@ -442,6 +442,7 @@ impl Startup {
                 .as_deref()
                 .and_then(Path::parent)
                 .unwrap_or_else(|| layout.data()),
+            layout.data(),
             &config.socket,
         );
         if let Some(relaunch) = local_updates.worker.prepare_start(|| !*stopping.borrow())? {

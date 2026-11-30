@@ -85,10 +85,16 @@ impl<'a> Supervisor<'a> {
         self.starts += 1;
         self.since_check = 0;
         self.gone_checks = 0;
+        if self.relaunch.service.is_some()
+            && let Err(error) = self.acknowledge()
+        {
+            tracing::warn!(%error, "couldn't take ownership of the managed restart");
+            return;
+        }
         self.started = match self.relaunch.start(self.host, true, self.starts) {
             Ok(started) => {
-                if let Some(claim) = &self.claim
-                    && let Err(error) = claim.write_all_at(b"1", 0)
+                if self.relaunch.service.is_none()
+                    && let Err(error) = self.acknowledge()
                 {
                     tracing::warn!(%error, "couldn't acknowledge the daemon launch");
                 }
@@ -99,6 +105,11 @@ impl<'a> Supervisor<'a> {
                 None
             }
         };
+    }
+
+    /// Acknowledges ownership on the inode the old daemon still holds.
+    fn acknowledge(&self) -> io::Result<()> {
+        self.claim.as_ref().map_or(Ok(()), |claim| claim.write_all_at(b"1", 0))
     }
 
     /// Whether the last start no longer runs. A failed start counts as gone.

@@ -157,6 +157,8 @@ impl Engine {
         }
     }
 
+    /// Handles a power notification. A missed notification only rechecks schedules
+    /// because it does not establish that the Machine woke.
     pub(super) async fn power(&mut self, power: Power) {
         match power {
             Power::Event(PowerEvent::Woke) => {
@@ -178,9 +180,6 @@ impl Engine {
                 self.evaluate(now).await;
             }
             Power::Event(PowerEvent::Sleeping) => tracing::debug!("the machine is suspending"),
-            // A wake may be among the events missed, but it may not, and
-            // the schedules are all that checking can safely settle: a
-            // missed wake never fires login-or-wake.
             Power::Missed => self.evaluate(self.clock.now()).await,
             Power::Gone => {
                 if self.detecting_power {

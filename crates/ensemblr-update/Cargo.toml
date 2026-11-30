@@ -39,6 +39,7 @@ url.workspace = true
 [target.'cfg(target_os = "macos")'.dependencies]
 core-foundation.workspace = true
 security-framework.workspace = true
+libc.workspace = true
 
 [lints]
 workspace = true

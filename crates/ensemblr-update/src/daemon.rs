@@ -2,6 +2,7 @@
 
 mod instance;
 mod launch;
+mod startup;
 
 use std::collections::HashSet;
 use std::future::Future;
@@ -17,7 +18,7 @@ use ensemblr_base::update::{
 use tokio::sync::{Notify, watch};
 use tokio::task::JoinHandle;
 
-use crate::{App, Blocked, CheckOutcome, Outcome, Recovery, Staged, Step, Updater};
+use crate::{App, Blocked, CheckOutcome, Step, Updater};
 
 pub use instance::record_instance;
 pub use launch::{Relaunch, watchdog_entry};
@@ -30,6 +31,7 @@ const INSTALL_ERROR: &str = "The application update failed. See the daemon log f
 #[derive(Debug)]
 pub struct Updates {
     installation: Option<launch::Installation>,
+    preference: Option<(std::path::PathBuf, fn(&Path) -> bool)>,
     state: watch::Sender<UpdateSnapshot>,
     gate: Mutex<Gate>,
     changed: Notify,
@@ -63,15 +65,27 @@ impl Updates {
         Self::with_policy(app, version, enabled, UpdatePolicy::built())
     }
 
-    /// Discovers this installation and records the instance socket to supervise handoff.
+    /// Discovers the installation, preserving the daemon's resolved socket and launch environment.
+    /// Reads the authoritative preference at the swap boundary; later edits take effect next time.
     #[must_use]
-    pub fn new_for_socket(app: App, version: &str, enabled: bool, socket: &Path) -> Arc<Self> {
+    pub fn new_for_instance(
+        app: App,
+        version: &str,
+        enabled: bool,
+        socket: &Path,
+        paths: Vec<(std::ffi::OsString, std::ffi::OsString)>,
+        preference: (std::path::PathBuf, fn(&Path) -> bool),
+    ) -> Arc<Self> {
         let policy = UpdatePolicy::built();
         let installation = (policy == UpdatePolicy::SelfUpdating)
             .then(|| launch::Installation::discover(app, version))
             .flatten()
-            .map(|installation| installation.with_socket(socket.to_owned()));
-        Self::with_installation(installation, enabled, policy)
+            .map(|installation| installation.with_instance(socket.to_owned(), paths));
+        let mut updates = Self::with_installation(installation, enabled, policy);
+        if let Some(worker) = Arc::get_mut(&mut updates) {
+            worker.preference = Some(preference);
+        }
+        updates
     }
 
     /// Constructs the worker under the supplied build policy.
@@ -95,6 +109,7 @@ impl Updates {
         };
         Arc::new(Self {
             installation,
+            preference: None,
             state: watch::channel(UpdateSnapshot {
                 policy,
                 automatic_updates: enabled,
@@ -160,7 +175,7 @@ impl Updates {
         gate.generation = gate.generation.wrapping_add(1);
         self.state.send_modify(|snapshot| {
             snapshot.automatic_updates = enabled;
-            if self.installation.is_some() && snapshot.state != UpdateState::Installing {
+            if self.installation.is_some() && !matches!(snapshot.state, UpdateState::Installing | UpdateState::Blocked { reason: UpdateBlocked::NotWritable, .. }) {
                 snapshot.state = UpdateState::Idle;
                 snapshot.last_install_error = None;
             }
@@ -200,116 +215,6 @@ impl Updates {
             self.set_state(state);
         }
         active
-    }
-
-    /// Recovers interrupted swaps and applies deferred updates before the daemon serves clients.
-    /// Checks `permit_swap` just before a deferred swap, so shutdown can cancel it.
-    /// A returned relaunch must happen after releasing the instance lock.
-    ///
-    /// # Errors
-    ///
-    /// Recovery could not establish which copy is installed.
-    pub fn prepare_start(
-        &self,
-        permit_swap: impl FnOnce() -> bool,
-    ) -> Result<Option<Relaunch>, crate::UpdateError> {
-        let Some(installation) = &self.installation else {
-            return Ok(None);
-        };
-        if installation.extracted() || !installation.config.staging_dir.try_exists()? {
-            return Ok(None);
-        }
-        self.prepare(installation, |updater, staged| {
-            installation.install(updater, staged, permit_swap).map(drop)
-        })
-    }
-
-    /// Settles a prior swap, then installs any applicable deferred update under the current preference.
-    fn prepare(
-        &self,
-        installation: &launch::Installation,
-        install: impl FnOnce(&Updater, &Staged) -> Result<(), crate::UpdateError>,
-    ) -> Result<Option<Relaunch>, crate::UpdateError> {
-        let updater = installation.updater()?;
-        if let Some(candidate) = updater.startup_candidate()? {
-            if candidate != installation.config.current_version {
-                return Ok(Some(installation.relaunch()));
-            }
-            self.gate().pending_confirmation = true;
-            return Ok(None);
-        }
-        if matches!(
-            updater.recover_for_daemon()?,
-            Recovery::Settled(Outcome::RolledBack { .. })
-        ) {
-            return Ok(Some(installation.relaunch()));
-        }
-        if self.snapshot().automatic_updates
-            && let Some(staged) = updater.deferred_install()?
-        {
-            match install(&updater, &staged) {
-                Ok(()) => return Ok(Some(installation.relaunch())),
-                Err(error) => {
-                    self.set_state(failed(&error));
-                    if updater.other_candidate_installed()? {
-                        return Ok(Some(installation.relaunch()));
-                    }
-                }
-            }
-        }
-        Ok(None)
-    }
-
-    /// Confirms an installed candidate before a store upgrades, preserving the right to open the UI.
-    ///
-    /// An update that fails its database migration after confirmation cannot roll itself back.
-    ///
-    /// # Errors
-    ///
-    /// The candidate's confirmation could not be made durable.
-    pub fn confirm_before_migration(&self) -> Result<(), crate::UpdateError> {
-        if self.confirm_candidate()? {
-            self.gate().reopen_after_migration = true;
-        }
-        Ok(())
-    }
-
-    /// Confirms this daemon's own candidate before admitting work and reopens its application.
-    ///
-    /// # Errors
-    ///
-    /// The candidate's confirmation could not be made durable.
-    pub fn confirm_started(&self) -> Result<(), crate::UpdateError> {
-        let confirmed = self.confirm_candidate()?;
-        let reopen = std::mem::take(&mut self.gate().reopen_after_migration);
-        if let Some(installation) = &self.installation
-            && (confirmed || reopen)
-        {
-            installation.open_app();
-        }
-        Ok(())
-    }
-
-    /// Confirms the current installation's candidate, returning whether it owned the marker.
-    fn confirm_candidate(&self) -> Result<bool, crate::UpdateError> {
-        let Some(installation) = &self.installation else {
-            return Ok(false);
-        };
-        if installation.extracted() {
-            return Ok(false);
-        }
-        let pending = self.gate().pending_confirmation;
-        if !pending && !installation.config.staging_dir.try_exists()? {
-            return Ok(false);
-        }
-        let confirmed = installation.updater()?.confirm_started()?;
-        if pending && !confirmed {
-            return Err(crate::UpdateError::InstallSuperseded);
-        }
-        if confirmed {
-            self.gate().pending_confirmation = false;
-        }
-        Ok(confirmed)
     }
 
     /// Returns the latest version this worker observed in its own feed.
@@ -428,11 +333,16 @@ impl Updates {
     /// Marks the swap past its cancellation point only while the preference still permits it.
     fn permit_swap(&self, generation: u64) -> bool {
         let gate = self.gate();
-        if gate.stopped || gate.generation != generation {
+        if gate.stopped || gate.generation != generation || !self.preference_allows_swap() {
             return false;
         }
         self.swap.send_replace(Swap::Committing);
         true
+    }
+
+    /// Reads the saved switch immediately before a swap; a later change applies next time.
+    fn preference_allows_swap(&self) -> bool {
+        self.preference.as_ref().is_none_or(|(path, read)| read(path))
     }
 
     /// Checks and stages one update, retaining the `ETag` only after a complete check.
@@ -441,6 +351,14 @@ impl Updates {
         let mut previous = self.snapshot().state;
         if previous == UpdateState::Installing || self.enabled_generation() != Some(generation) {
             return etag;
+        }
+        if !installation.extracted() && installation.staging_writable().is_err() {
+            self.publish(generation, UpdateState::Blocked {
+                reason: UpdateBlocked::NotWritable,
+                version: None,
+                release_url: None,
+            });
+            return None;
         }
         let result = installation.updater().and_then(|updater| {
             if !installation.extracted()
@@ -455,7 +373,7 @@ impl Updates {
                 );
                 return Ok(None);
             }
-            if previous == UpdateState::Idle
+            if matches!(previous, UpdateState::Idle | UpdateState::Failed { .. })
                 && !installation.extracted()
                 && installation.staging_exists()
                 && updater.preflight().is_ok()

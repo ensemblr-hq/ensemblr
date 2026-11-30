@@ -12,9 +12,6 @@ use crate::App;
 use super::holder::{POLL, lock_path};
 use super::host::{Host, joined, words};
 
-/// The display variables a reopened window needs, passed on by value.
-const DISPLAY_VARS: [&str; 3] = ["DISPLAY", "WAYLAND_DISPLAY", "XAUTHORITY"];
-
 /// Polls of a stopping standalone child before SIGKILL: four seconds.
 const STOP_POLLS: u32 = 40;
 
@@ -79,7 +76,7 @@ impl Service {
     /// status leaves a potentially live daemon alone until the watchdog deadline.
     fn exited(&self, host: &dyn Host) -> bool {
         match self {
-            Self::Systemd { unit } => host
+            Self::Systemd { unit } => !Self::job_pending(host, unit) && host
                 .run(
                     "systemctl",
                     &words(&["--user", "show", "--property=MainPID", "--value", unit]),
@@ -94,19 +91,23 @@ impl Service {
         }
     }
 
-    /// Whether systemd has accepted a restart job for the caller’s unit.
-    /// The old main process must exit before the synchronous restart can finish.
-    pub(super) fn stopping_caller(&self, host: &dyn Host) -> bool {
-        let Self::Systemd { unit } = self else {
-            return false;
-        };
-        let args = words(&["--user", "list-jobs", "--no-legend", "--no-pager", unit]);
-        host.run("systemctl", &args).is_ok_and(|jobs| {
-            jobs.lines().any(|line| {
-                let mut fields = line.split_whitespace();
-                fields.nth(1) == Some(unit.as_str()) && fields.next() == Some("restart")
-            })
-        })
+    /// Polls an uncertain restart briefly. The manager retains ownership even
+    /// if it gives no conclusive result, so the caller never spawns a duplicate.
+    pub(super) fn observe_restart(&self, host: &dyn Host, socket: Option<&Path>) {
+        for _ in 0..3 {
+            if socket.is_some_and(|socket| host.lock_holders(&lock_path(socket)).is_ok_and(|holders| !holders.is_empty()))
+                || self.exited(host)
+            {
+                break;
+            }
+            host.pause(POLL);
+        }
+    }
+
+    /// Checks for any queued systemd job. An unreadable listing may still hide a job.
+    fn job_pending(host: &dyn Host, unit: &str) -> bool {
+        host.run("systemctl", &words(&["--user", "list-jobs", "--no-legend", "--no-pager", unit]))
+            .map_or(true, |jobs| jobs.lines().any(|line| line.split_whitespace().nth(1) == Some(unit)))
     }
 
     /// Whether this process is the one the service runs: under systemd it sits
@@ -206,15 +207,6 @@ fn stop_child(host: &dyn Host, child: &mut Child) -> io::Result<()> {
     child.wait().map(drop)
 }
 
-/// The display variables this process has, so a window opened outside its
-/// unit still reaches the screen.
-fn display_env(host: &dyn Host) -> Vec<(OsString, OsString)> {
-    DISPLAY_VARS
-        .iter()
-        .filter_map(|&name| Some((OsString::from(name), host.var(name)?)))
-        .collect()
-}
-
 /// Whether this process runs as a systemd unit, which sets `INVOCATION_ID`.
 pub(super) fn under_systemd(host: &dyn Host) -> bool {
     host.var("INVOCATION_ID").is_some()
@@ -254,15 +246,15 @@ pub(super) fn transient(
 /// # Errors
 ///
 /// `systemd-run` could not move the app into its own unit.
-pub(super) fn open_in_unit(host: &dyn Host, unit: &str, program: &OsString) -> io::Result<bool> {
+pub(super) fn open_in_unit(host: &dyn Host, unit: &str, program: &OsString, env: &[(OsString, OsString)]) -> io::Result<bool> {
     if !under_systemd(host) {
         return Ok(false);
     }
-    transient(host, unit, program, &[], &display_env(host)).map(|()| true)
+    transient(host, unit, program, &[], env).map(|()| true)
 }
 
 /// Starts the standalone daemon `program args` for the watchdog or a relaunch.
-/// Passes the app’s `socket` override when supplied.
+/// Passes the resolved instance environment supplied by the launcher.
 /// Under systemd it gets a transient unit named `unit`, and there is no
 /// fallback to a child, which would die with the watchdog's own unit.
 ///
@@ -274,16 +266,10 @@ pub(super) fn start_daemon(
     unit: &str,
     program: &OsString,
     args: &[OsString],
-    socket: Option<(App, &Path)>,
+    env: &[(OsString, OsString)],
 ) -> io::Result<Started> {
-    let mut env = vec![("ENSEMBLR_UPDATE_SUPERVISED".into(), "1".into())];
-    if let Some((app, path)) = socket {
-        let name = match app {
-            App::Ensemblr => "ENSEMBLR_SOCKET",
-            App::Concierge => "CONCIERGE_SOCKET",
-        };
-        env.push((name.into(), path.as_os_str().to_owned()));
-    }
+    let mut env = env.to_vec();
+    env.push(("ENSEMBLR_UPDATE_SUPERVISED".into(), "1".into()));
     if under_systemd(host) {
         transient(host, unit, program, args, &env)?;
         return Ok(Started::Unit(unit.to_owned()));
@@ -306,6 +292,7 @@ pub(super) fn isolated(program: &OsString, args: &[OsString]) -> Command {
         .env_remove("APPIMAGE")
         .env_remove("OWD")
         .env_remove("ENSEMBLR_UPDATE_SUPERVISED")
+        .env_remove("ENSEMBLR_UPDATE_IMAGE_INODE")
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())

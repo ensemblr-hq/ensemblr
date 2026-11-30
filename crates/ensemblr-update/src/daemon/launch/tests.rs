@@ -4,11 +4,10 @@ use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::fs;
 use std::io;
-use std::os::unix::fs::symlink;
 use std::time::Duration;
 
 use super::holder::{self, is_candidate, lock_path};
-use super::host::{Host, LockIdentity, parse_lock_identity, parse_pids, proc_holders};
+use super::host::{Host, LockIdentity, Process, parse_lock_identity, parse_lsof, parse_proc_locks};
 use super::start::{self, Service, Started, job_runs, unit_in_cgroup};
 use super::supervise::Supervisor;
 use super::*;
@@ -28,6 +27,7 @@ struct Fake {
     calls: RefCell<Vec<String>>,
     signals: RefCell<Vec<(u32, bool)>>,
     on_pause: RefCell<Option<Box<dyn FnMut()>>>,
+    before_restart: RefCell<Option<Box<dyn FnOnce()>>>,
     pauses: Cell<u32>,
 }
 
@@ -94,8 +94,13 @@ impl Host for Fake {
         let words: Vec<_> = args.iter().map(|arg| arg.to_string_lossy()).collect();
         let line = format!("{program} {}", words.join(" "));
         self.calls.borrow_mut().push(line.clone());
+        if (line.starts_with("systemctl --user restart") || line.starts_with("/bin/launchctl kickstart"))
+            && let Some(restart) = self.before_restart.borrow_mut().take()
+        {
+            restart();
+        }
         if self.failing.iter().any(|prefix| line.starts_with(prefix)) {
-            return Err(io::Error::other("refused"));
+            return Err(io::Error::new(io::ErrorKind::TimedOut, "manager status unknown"));
         }
         Ok(self.outputs.get(&line).cloned().unwrap_or_default())
     }
@@ -130,9 +135,23 @@ impl Host for Fake {
         }
     }
 
-    fn terminate(&self, pid: u32, force: bool) -> io::Result<()> {
+    /// Validates the scripted kernel identity before recording a fake signal.
+    fn terminate(&self, pid: u32, force: bool, validate: &dyn Fn(&Process) -> io::Result<bool>) -> io::Result<bool> {
+        let Ok(shown) = self.run("ps", &words_for_test(pid)) else {
+            return Ok(false);
+        };
+        let mut fields = shown.split_whitespace();
+        let Some(uid) = fields.next().and_then(|field| field.parse().ok()) else {
+            return Ok(false);
+        };
+        let Some(exe) = fields.next() else {
+            return Ok(false);
+        };
+        if !validate(&Process { uid, exe: exe.into(), start: (1, 0) })? {
+            return Ok(false);
+        }
         self.signals.borrow_mut().push((pid, force));
-        Ok(())
+        Ok(true)
     }
 
     fn serving(&self, _socket: &Path) -> bool {
@@ -165,6 +184,7 @@ fn relaunch(service: Option<Service>) -> Relaunch {
         service,
         transaction: None,
         fallback: vec![IMAGE.into(), "daemon".into()],
+        env: vec![("ENSEMBLR_SOCKET".into(), SOCKET.into())],
         layout: None,
         socket: Some(PathBuf::from(SOCKET)),
         identity: Some(identity()),
@@ -314,27 +334,22 @@ fn a_candidate_under_systemd_starts_in_a_unit_of_its_own() {
         [format!(
             "systemd-run --user --collect --quiet --property=Type=exec \
              --unit=ensemblr-update-ensemblr-daemon-77-2 \
-             --setenv=ENSEMBLR_UPDATE_SUPERVISED=1 --setenv=ENSEMBLR_SOCKET={SOCKET} -- {IMAGE} daemon"
+             --setenv=ENSEMBLR_SOCKET={SOCKET} --setenv=ENSEMBLR_UPDATE_SUPERVISED=1 -- {IMAGE} daemon"
         )]
     );
 }
 
+/// A timed-out restart may still be pending, so no second daemon is started directly.
 #[test]
-fn a_concierge_fallback_passes_only_its_own_socket_override() {
-    let fake = Fake::new()
-        .with_var("INVOCATION_ID", "abc")
-        .with_var("ENSEMBLR_SOCKET", "/other")
-        .failing("systemctl --user restart");
-    let mut launch = relaunch(Some(Service::Systemd {
-        unit: "concierge-daemon.service".into(),
-    }));
-    launch.identity.as_mut().unwrap().app = App::Concierge;
-    launch.socket = Some("/custom location/concierge.sock".into());
-    launch.start(&fake, true, 1).unwrap();
-    let calls = fake.calls();
-    let fallback = calls.last().unwrap();
-    assert!(fallback.contains("--setenv=CONCIERGE_SOCKET=/custom location/concierge.sock"));
-    assert!(!fallback.contains("--setenv=ENSEMBLR_SOCKET="));
+fn a_managed_restart_timeout_never_starts_a_standalone_daemon() {
+    for service in [unit(), Service::Launchd { target: "gui/501/app".into() }] {
+        let fake = Fake::new()
+            .with_var("INVOCATION_ID", "abc")
+            .failing("systemctl --user restart")
+            .failing("/bin/launchctl kickstart");
+        assert!(matches!(relaunch(Some(service)).start(&fake, true, 1).unwrap(), Started::Managed(_)));
+        assert_eq!(fake.count("systemd-run"), 0);
+    }
 }
 
 #[test]
@@ -368,20 +383,20 @@ fn the_old_daemon_asks_its_service_without_waiting_for_the_restart_that_ends_it(
     );
 }
 
+/// Either manager can wait for the old daemon to exit once the receipt is acknowledged.
 #[test]
-fn only_a_pending_restart_of_this_unit_lets_the_old_service_exit_before_acknowledgment() {
-    let query = "systemctl --user list-jobs --no-legend --no-pager ensemblr-daemon.service";
-    let job = unit();
-    for (jobs, restarting) in [
-        ("42 ensemblr-daemon.service restart running", true),
-        ("42 ensemblr-daemon.service stop running", false),
-        ("42 concierge-daemon.service restart running", false),
-        ("", false),
-    ] {
-        assert_eq!(
-            job.stopping_caller(&Fake::new().printing(query, jobs)),
-            restarting
-        );
+fn managed_restarts_are_acknowledged_before_the_manager_is_called() {
+    for service in [unit(), Service::Launchd { target: "gui/501/app".into() }] {
+        let dir = tempfile::tempdir().unwrap();
+        let request = dir.path().join("restart");
+        let receipt = File::create(&request).unwrap();
+        let launch = relaunch(Some(service));
+        let fake = Fake::new();
+        *fake.before_restart.borrow_mut() = Some(Box::new(move || {
+            assert_eq!(receipt.metadata().unwrap().len(), 1);
+        }));
+        Supervisor::new(&launch, &fake, &request).tick();
+        assert_eq!(fake.count("/bin/launchctl kickstart") + fake.count("systemctl --user restart"), 1);
     }
 }
 
@@ -441,22 +456,21 @@ fn the_unit_is_found_in_the_cgroup_listing() {
     assert!(!unit_in_cgroup(text, "concierge-daemon.service"));
 }
 
+/// Process names in argv do not qualify unrelated executables as candidates.
 #[test]
 fn only_this_apps_daemon_run_by_this_user_is_the_candidate() {
     let identity = identity();
-    assert!(is_candidate(
-        &identity,
-        501,
-        &format!("501 {IMAGE} daemon\n")
-    ));
-    assert!(is_candidate(
-        &identity,
-        501,
-        "  501 /tmp/.mount_x/usr/bin/ensemblr-daemon"
-    ));
-    assert!(!is_candidate(&identity, 501, "501 /usr/bin/vim notes.txt"));
-    assert!(!is_candidate(&identity, 501, &format!("0 {IMAGE} daemon")));
-    assert!(!is_candidate(&identity, 501, ""));
+    let process = |uid, path: &str| Process { uid, exe: path.into(), start: (1, 0) };
+    assert!(is_candidate(&identity, 501, &process(501, IMAGE)));
+    assert!(is_candidate(&identity, 501, &process(501, "/tmp/.mount_x/usr/bin/ensemblr-daemon")));
+    assert!(!is_candidate(&identity, 501, &process(501, "/usr/bin/ensemblr-daemon")));
+    assert!(!is_candidate(&identity, 501, &process(0, IMAGE)));
+}
+
+/// Arguments selecting the fake process to inspect.
+fn words_for_test(pid: u32) -> Vec<OsString> {
+    ["-o", "uid=", "-o", "args=", "-p"].into_iter().map(OsString::from)
+        .chain([pid.to_string().into()]).collect()
 }
 
 /// The `ps` line the launcher asks about `pid`.
@@ -717,7 +731,7 @@ fn the_reopened_app_gets_a_unit_of_its_own_under_systemd() {
         .with_var("DISPLAY", ":0")
         .with_var("WAYLAND_DISPLAY", "wayland-0");
     let opened =
-        start::open_in_unit(&fake, "ensemblr-update-open", &OsString::from(IMAGE)).unwrap();
+        start::open_in_unit(&fake, "ensemblr-update-open", &OsString::from(IMAGE), &environment::capture(&fake, App::Ensemblr, Vec::new())).unwrap();
     assert!(opened);
     assert_eq!(
         fake.calls(),
@@ -732,7 +746,7 @@ fn the_reopened_app_gets_a_unit_of_its_own_under_systemd() {
 #[test]
 fn outside_systemd_the_reopened_app_needs_no_unit() {
     let fake = Fake::new();
-    let opened = start::open_in_unit(&fake, "u", &OsString::from(IMAGE)).unwrap();
+    let opened = start::open_in_unit(&fake, "u", &OsString::from(IMAGE), &[]).unwrap();
     assert!(!opened);
     assert_eq!(fake.calls(), Vec::<String>::new());
 }
@@ -745,30 +759,22 @@ fn the_lock_sits_beside_the_socket() {
     );
 }
 
+/// lsof reports only holders with a whole-file write lock; open descriptors do not count.
 #[test]
-fn lsof_output_is_read_as_sorted_unique_process_ids() {
-    assert_eq!(parse_pids("300\n12\nnoise\n300\n"), [12, 300]);
+fn lsof_distinguishes_locked_and_merely_open_descriptors() {
+    assert_eq!(parse_lsof("p300\nf3\nlW\np12\nf4\nl \np300\nf8\nlW\n"), [300]);
 }
 
+/// A process that disappears during validation does not prevent the old daemon starting.
 #[test]
-fn the_proc_scan_finds_only_processes_with_the_lock_open() {
-    let dir = tempfile::tempdir().unwrap();
-    let lock = dir.path().join("daemon.sock.lock");
-    let other = dir.path().join("other");
-    fs::write(&lock, "").unwrap();
-    fs::write(&other, "").unwrap();
-    let proc = dir.path().join("proc");
-    for (pid, target) in [("12", &lock), ("13", &other)] {
-        let fds = proc.join(pid).join("fd");
-        fs::create_dir_all(&fds).unwrap();
-        symlink(target.canonicalize().unwrap(), fds.join("3")).unwrap();
-    }
-    fs::create_dir_all(proc.join("self")).unwrap();
-    assert_eq!(proc_holders(&proc, &lock).unwrap(), [12]);
-    assert_eq!(
-        proc_holders(&proc, &dir.path().join("missing")).unwrap(),
-        Vec::<u32>::new()
-    );
+fn a_disappearing_holder_does_not_block_restore() {
+    let fake = Fake::new()
+        .holders(&[&[4242], &[], &[4243]])
+        .named(&[None, Some((4243, "0.3.0"))]);
+    fake.serving_after.set(Some(0));
+    relaunch(Some(unit())).restore(&fake, None).unwrap();
+    assert!(fake.signals.borrow().is_empty());
+    assert_eq!(fake.count("systemctl --user restart"), 1);
 }
 
 #[test]
@@ -783,3 +789,12 @@ fn rollback_keeps_a_restored_daemon_that_serves_already() {
     assert_eq!(fake.calls(), Vec::<String>::new());
     assert!(fake.signals.borrow().is_empty());
 }
+
+/// Granted Linux flock entries are matched by device and inode and exclude waiters.
+#[test]
+fn proc_locks_distinguishes_holders_and_waiters() {
+    let locks = "1: FLOCK ADVISORY WRITE 12 08:01:100 0 EOF\n1: -> FLOCK ADVISORY WRITE 13 08:01:100 0 EOF\n2: POSIX ADVISORY WRITE 14 08:01:100 0 EOF\n3: FLOCK ADVISORY WRITE 15 08:01:101 0 EOF\n";
+    assert_eq!(parse_proc_locks(locks, (8, 1, 100)), [12]);
+}
+
+mod paths;

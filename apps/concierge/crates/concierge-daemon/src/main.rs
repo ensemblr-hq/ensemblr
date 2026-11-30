@@ -570,6 +570,9 @@ fn ensemblr_places(home: &Path) -> Option<EnsemblrPlaces> {
 /// The directory of the user's settings: the data directory on macOS,
 /// `$XDG_CONFIG_HOME/concierge`, or `~/.config/concierge`, elsewhere.
 fn config_directory(home: &Path) -> PathBuf {
+    if let Some(path) = env::var_os("CONCIERGE_CONFIG_DIR").map(PathBuf::from).filter(|path| path.is_absolute()) {
+        return path;
+    }
     if cfg!(target_os = "macos") {
         return data_directory(home);
     }
@@ -585,6 +588,9 @@ fn config_directory(home: &Path) -> PathBuf {
 /// `concierge_protocol::default_socket_path` puts the socket in the macOS
 /// one.
 fn data_directory(home: &Path) -> PathBuf {
+    if let Some(path) = env::var_os("CONCIERGE_DATA_DIR").map(PathBuf::from).filter(|path| path.is_absolute()) {
+        return path;
+    }
     if cfg!(target_os = "macos") {
         home.join("Library")
             .join("Application Support")

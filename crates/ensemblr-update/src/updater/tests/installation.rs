@@ -500,6 +500,7 @@ fn a_dangling_appimage_alias_chain_resolves_to_its_missing_install_target() {
 fn cancellation_after_watchdog_readiness_leaves_the_old_install_and_stage() {
     let rig = Rig::new("0.2.6");
     let staged = rig.staged();
+    rig.updater.defer_install(&staged).unwrap();
     let pending = rig.updater.begin_install(&staged, Vec::new()).unwrap();
     let _watchdog = acknowledge(&pending);
 
@@ -508,7 +509,8 @@ fn cancellation_after_watchdog_readiness_leaves_the_old_install_and_stage() {
         Err(UpdateError::Cancelled)
     ));
     assert_eq!(text(&rig.install_path()), "old");
-    assert_eq!(rig.updater.staged().unwrap(), Some(staged));
+    assert_eq!(rig.updater.staged().unwrap(), Some(staged.clone()));
+    assert_eq!(rig.updater.deferred_install().unwrap(), Some(staged));
     assert!(!rig.updater.layout.marker().exists());
 }
 
@@ -555,11 +557,25 @@ fn a_candidate_late_to_start_cannot_serve_after_its_rollback() {
     let rig = Rig::new("0.2.6");
     let installed = rig.installed(&rig.staged());
     let candidate = rig.updater_at("0.3.0");
+    let running = marker::inode(&rig.install_path()).unwrap();
     installed.roll_back().unwrap();
     assert!(!rig.updater.layout.marker().exists());
-    assert!(matches!(
-        candidate.startup_candidate(),
-        Err(UpdateError::RolledBack { version }) if version == "0.3.0"
-    ));
-    assert_eq!(rig.updater.startup_candidate().unwrap(), None);
+    assert!(candidate.stale_image(Some(running)).unwrap());
+    fs::remove_file(rig.install_path()).unwrap();
+    fs::write(rig.install_path(), PAYLOAD).unwrap();
+    assert!(!candidate.stale_image(Some(marker::inode(&rig.install_path()).unwrap())).unwrap());
+    assert_eq!(candidate.installed_candidate().unwrap(), None);
+}
+
+/// After power loss, a single unconfirmed start is allowed before restoring the backup.
+#[cfg(feature = "daemon")]
+#[test]
+fn a_candidate_without_a_watchdog_gets_one_start() {
+    let rig = Rig::new("0.2.6");
+    let _installed = rig.installed(&rig.staged());
+    let candidate = rig.updater_at("0.3.0");
+    assert!(matches!(candidate.candidate_attempt().unwrap(), super::super::CandidateAttempt::Retry(..)));
+    assert!(matches!(candidate.candidate_attempt().unwrap(), super::super::CandidateAttempt::Relaunch));
+    assert_eq!(text(&rig.install_path()), "old");
+    assert!(transaction::was_rolled_back(&rig.updater.layout, "0.3.0").unwrap());
 }

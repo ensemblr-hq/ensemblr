@@ -284,7 +284,7 @@ async fn begin(
     };
     let commands = actor::spawn(shared, &spawn, session, Arc::clone(feed));
     if let Some(message) = prompt {
-        let how = (SendHow::Auto, prompt_id);
+        let how = Delivery::Prompt(SendHow::Auto, prompt_id);
         deliver(
             shared,
             (workspace, id),
@@ -345,7 +345,24 @@ pub(crate) async fn send(
     message: Message,
     how: (SendHow, Option<PromptId>),
 ) -> Result<Response, Failure> {
-    send_message(shared, session, message, how, None).await
+    send_message(shared, session, message, Delivery::Prompt(how.0, how.1), None).await
+}
+
+/// Carries a durable queued row to the actor that will admit or deliver it.
+pub(super) async fn send_queued(
+    shared: &Arc<Shared>,
+    session: SessionId,
+    message: Message,
+    prompt_id: PromptId,
+) -> Result<Response, Failure> {
+    send_message(shared, session, message, Delivery::Queued(prompt_id), None).await
+}
+
+/// Which actor command uses the message's routing and validation.
+#[derive(Clone, Copy)]
+enum Delivery {
+    Prompt(SendHow, Option<PromptId>),
+    Queued(PromptId),
 }
 
 /// Delivers the scheduled `message` only if `armed` still owns its reset
@@ -356,7 +373,7 @@ pub(super) async fn send_reset(
     message: Message,
     armed: Armed,
 ) -> Result<Response, Failure> {
-    send_message(shared, session, message, (SendHow::Auto, None), Some(armed)).await
+    send_message(shared, session, message, Delivery::Prompt(SendHow::Auto, None), Some(armed)).await
 }
 
 /// Validates and delivers `message` with its follow-up `how`, starting or
@@ -367,7 +384,7 @@ async fn send_message(
     shared: &Arc<Shared>,
     session: SessionId,
     message: Message,
-    how: (SendHow, Option<PromptId>),
+    how: Delivery,
     armed: Option<Armed>,
 ) -> Result<Response, Failure> {
     checked(&message)?;
@@ -451,18 +468,15 @@ async fn deliver(
     (workspace, session): (WorkspaceId, SessionId),
     commands: &mpsc::Sender<Command>,
     message: Message,
-    (how, prompt_id): (SendHow, Option<PromptId>),
+    delivery: Delivery,
     armed: Option<Armed>,
     start_lock: OwnedMutexGuard<()>,
 ) -> Result<Disposition, Failure> {
     naming::first_message(shared, workspace, session, &message.own_words());
     let gone = Failure::SessionNotRunning { session };
-    let send = |message, done| Command::Send {
-        message,
-        how,
-        prompt_id,
-        armed,
-        done,
+    let send = |message, done| match delivery {
+        Delivery::Prompt(how, prompt_id) => Command::Send { message, how, prompt_id, armed, done },
+        Delivery::Queued(prompt_id) => Command::SendQueued { prompt_id, done },
     };
     if let Some(result) =
         deliver_once(commands, |done| send(message.clone(), done), start_lock).await
@@ -738,141 +752,4 @@ pub(super) fn harness_model(record: &SessionRecord) -> Option<String> {
 }
 
 #[cfg(test)]
-mod tests {
-    use ensemblr_core::{HarnessId, SessionRecord};
-
-    use super::harness_model;
-
-    /// Sending orders the actor command before Restart, then releases the lock
-    /// even while the send is waiting for the actor's reply.
-    #[tokio::test]
-    async fn send_holds_the_start_lock_until_its_command_is_enqueued() {
-        use std::future::pending;
-        use std::pin::pin;
-        use std::task::{Context, Waker};
-
-        use super::*;
-        use crate::control::ops::workspace::tests::fixture::Fixture;
-        use crate::sessions::Running;
-        use crate::state::lock;
-        use ensemblr_core::control::Lineage;
-
-        let fixture = Fixture::new().await;
-        let shared = &fixture.shared;
-        let session = fixture.session(Lineage::ROOT, SessionModes::OFF);
-        let (commands, mut inbox) = mpsc::channel(1);
-        commands.try_send(Command::Drain).unwrap();
-        let worker = tokio::spawn(pending::<()>());
-        lock(&shared.sessions.running).insert(
-            session,
-            Running {
-                commands,
-                task: worker.abort_handle(),
-            },
-        );
-
-        let mut send = pin!(send_message(
-            shared,
-            session,
-            Message::text("go"),
-            (SendHow::Auto, None),
-            None,
-        ));
-        let mut restart = pin!(shared.sessions.reopening(session));
-        let cx = &mut Context::from_waker(Waker::noop());
-        assert!(send.as_mut().poll(cx).is_pending());
-        assert!(restart.as_mut().poll(cx).is_pending());
-
-        assert!(matches!(inbox.try_recv(), Ok(Command::Drain)));
-        assert!(send.as_mut().poll(cx).is_pending());
-        assert!(restart.as_mut().poll(cx).is_ready());
-        let Command::Send { done, .. } = inbox.try_recv().unwrap() else {
-            panic!("the send did not enqueue its command");
-        };
-        done.send(Ok(Disposition::Start)).unwrap();
-        assert!(matches!(
-            send.await,
-            Ok(Response::Sent {
-                disposition: Disposition::Start
-            })
-        ));
-    }
-
-    /// A send queued during actor retirement reaches the replacement after teardown.
-    #[tokio::test]
-    async fn send_retries_after_the_retiring_actor_drops_its_inbox() {
-        use std::future::pending;
-        use std::pin::pin;
-        use std::task::{Context, Waker};
-
-        use super::*;
-        use crate::control::ops::workspace::tests::fixture::Fixture;
-        use crate::sessions::Running;
-        use crate::state::lock;
-        use ensemblr_core::control::Lineage;
-
-        let fixture = Fixture::new().await;
-        let shared = &fixture.shared;
-        let session = fixture.session(Lineage::ROOT, SessionModes::OFF);
-        let worker = tokio::spawn(pending::<()>());
-        let (commands, retiring) = mpsc::channel(1);
-        lock(&shared.sessions.running).insert(
-            session,
-            Running {
-                commands: commands.clone(),
-                task: worker.abort_handle(),
-            },
-        );
-
-        let mut send = pin!(send(
-            shared,
-            session,
-            Message::text("try again"),
-            (SendHow::Auto, None),
-        ));
-        let cx = &mut Context::from_waker(Waker::noop());
-        assert!(send.as_mut().poll(cx).is_pending());
-        assert_eq!(commands.capacity(), 0);
-
-        let (commands, mut replacement) = mpsc::channel(1);
-        lock(&shared.sessions.running).insert(
-            session,
-            Running {
-                commands,
-                task: worker.abort_handle(),
-            },
-        );
-        drop(retiring);
-
-        assert!(send.as_mut().poll(cx).is_pending());
-        let Command::Send { message, done, .. } = replacement.try_recv().unwrap() else {
-            panic!("the replacement did not receive the prompt");
-        };
-        assert_eq!(message.own_words(), "try again");
-        done.send(Ok(Disposition::Start)).unwrap();
-        assert!(matches!(
-            send.await,
-            Ok(Response::Sent {
-                disposition: Disposition::Start
-            })
-        ));
-        worker.abort();
-    }
-
-    #[test]
-    fn a_harness_is_told_its_model_without_its_prefix() {
-        let record = |model: &str| SessionRecord::opened(HarnessId::Fake, Some(model.to_owned()));
-
-        assert_eq!(harness_model(&record("fake/e2e")).as_deref(), Some("e2e"));
-        assert_eq!(harness_model(&record("opus")).as_deref(), Some("opus"));
-        assert_eq!(
-            harness_model(&record("pi/mistral/large")).as_deref(),
-            Some("pi/mistral/large"),
-            "another Harness's prefix stays"
-        );
-        assert_eq!(
-            harness_model(&SessionRecord::opened(HarnessId::Fake, None)),
-            None
-        );
-    }
-}
+mod tests;

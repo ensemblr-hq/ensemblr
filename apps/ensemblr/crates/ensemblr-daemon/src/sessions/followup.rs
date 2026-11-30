@@ -13,7 +13,6 @@
 use std::sync::Arc;
 
 use ensemblr_core::SessionId;
-use ensemblr_core::followup::{Disposition, SendHow};
 use ensemblr_core::message::{Message, PromptId};
 use ensemblr_protocol::{Failure, QueuedMessage, Response};
 use rusqlite::{Connection, OptionalExtension, params};
@@ -300,146 +299,53 @@ fn reconciled(
     kept.into_iter().flatten().collect()
 }
 
-/// `SendQueued`: takes the message queued as `prompt_id` out of the queue
-/// and sends it as a Steer, which starts a turn when none runs → `Sent`;
-/// `Done` when it isn't queued any more. A send that fails before its
-/// prompt is recorded puts it back, held as it was, so the message is
-/// never lost; one recorded stays sent, as a queued message the actor
-/// starts does. A Steer the Harness can't take goes back to its place, not
-/// to the end. It runs as a task of its own, so a connection that closes
-/// meanwhile can't cancel it between the take and the put-back.
+/// Sends the message queued as `prompt_id` as a Steer or a new turn.
+/// The actor consumes the row only after admission or recorded delivery.
 pub(super) async fn send_now(
     shared: &Arc<Shared>,
     session: SessionId,
     prompt_id: PromptId,
 ) -> Result<Response, Failure> {
-    let shared = Arc::clone(shared);
-    tokio::spawn(async move { sending_now(&shared, session, prompt_id).await })
-        .await
-        .map_err(|error| workspaces::internal(&error))?
-}
-
-async fn sending_now(
-    shared: &Arc<Shared>,
-    session: SessionId,
-    prompt_id: PromptId,
-) -> Result<Response, Failure> {
-    let feed = super::open_feed(shared, session)?;
-    let Some((place, message)) = take(shared, session, prompt_id)? else {
+    let _feed = super::open_feed(shared, session)?;
+    let Some(message) = queued_message(shared, session, prompt_id, false)? else {
         return Ok(Response::Done);
     };
-    publish(shared, &feed);
-    let how = (SendHow::Steer, Some(prompt_id));
-    let sent = super::open::send(shared, session, message.clone(), how).await;
-    match &sent {
-        Ok(Response::Sent {
-            disposition: Disposition::Queue,
-        }) => {
-            // The actor queued it at the end, held as the queue is.
-            if let Some(((_, parked), message)) = take(shared, session, prompt_id)? {
-                put_back(shared, session, (place.0, parked), &message, prompt_id)?;
-                publish(shared, &feed);
-            }
-        }
-        // The feed as it is now: a Harness started again may have a new one.
-        Err(_)
-            if !shared
-                .live
-                .hub
-                .session(session)
-                .is_some_and(|now| now.has_prompt(prompt_id)) =>
-        {
-            put_back(shared, session, place, &message, prompt_id)?;
-            publish(shared, &feed);
-        }
-        _ => {}
-    }
-    sent
+    super::open::send_queued(shared, session, message, prompt_id).await
 }
 
-/// Where a queued message stood: its position, and whether it was held.
-type Place = (i64, bool);
-
-/// Takes the message queued as `prompt_id` out of `session`'s queue, and
-/// where it stood.
-fn take(
+/// Reads the queued message named by `prompt_id`, optionally consuming that row.
+pub(super) fn queued_message(
     shared: &Shared,
     session: SessionId,
     prompt_id: PromptId,
-) -> Result<Option<(Place, Message)>, Failure> {
-    let mut taken = None;
-    shared
-        .state
-        .store()
-        .local(|sql| {
-            let mut select = sql.prepare_cached(
-                "SELECT position, parked, text, message FROM queued_messages
-                 WHERE session = ?1 ORDER BY position",
-            )?;
-            let rows = select
-                .query_map([session.to_string()], |row| {
-                    let place = (row.get(0)?, row.get::<_, i64>(1)? != 0);
-                    Ok((place, row.get(2)?, row.get(3)?))
-                })?
-                .collect::<rusqlite::Result<Vec<(Place, String, Option<String>)>>>()?;
-            let found = rows.into_iter().find_map(|(place, text, json)| {
-                let (message, id) = message_of(text, json);
-                (id == Some(prompt_id)).then_some((place, message))
-            });
-            if let Some(((position, _), _)) = &found {
-                sql.execute(
-                    "DELETE FROM queued_messages WHERE session = ?1 AND position = ?2",
-                    params![session.to_string(), position],
-                )?;
+    consume: bool,
+) -> Result<Option<Message>, Failure> {
+    let mut message = None;
+    shared.state.store().local(|sql| {
+        let session = session.to_string();
+        let mut select = sql.prepare_cached(
+            "SELECT position, text, message FROM queued_messages WHERE session = ?1 ORDER BY position",
+        )?;
+        let rows = select.query_map([&session], |row| {
+            Ok((row.get::<_, i64>(0)?, row.get(1)?, row.get(2)?))
+        })?;
+        for row in rows {
+            let (position, text, json) = row?;
+            let (queued, id) = message_of(text, json);
+            if id == Some(prompt_id) {
+                if consume {
+                    sql.execute(
+                        "DELETE FROM queued_messages WHERE session = ?1 AND position = ?2",
+                        params![session, position],
+                    )?;
+                }
+                message = Some(queued);
+                break;
             }
-            taken = found;
-            Ok(())
-        })
-        .map_err(|error| workspaces::internal(&error))?;
-    Ok(taken)
-}
-
-/// Puts a message [`take`] took back where it stood (`place`), held if it
-/// was or the queue is now, or at the end when another took that place
-/// meanwhile.
-fn put_back(
-    shared: &Shared,
-    session: SessionId,
-    place: Place,
-    message: &Message,
-    prompt_id: PromptId,
-) -> Result<(), Failure> {
-    let json = json_of(message, Some(prompt_id))?;
-    let mut placed = 0;
-    shared
-        .state
-        .store()
-        .local(|sql| {
-            placed = reinsert(sql, session, place, &message.text, &json)?;
-            Ok(())
-        })
-        .map_err(|error| workspaces::internal(&error))?;
-    if placed == 0 {
-        push(shared, session, message, Some(prompt_id))?;
-    }
-    Ok(())
-}
-
-/// [`put_back`]'s row: at `position` unless that is taken, held if
-/// `parked` or the rest of the queue is; how many rows went in.
-fn reinsert(
-    sql: &Connection,
-    session: SessionId,
-    (position, parked): Place,
-    text: &str,
-    json: &str,
-) -> rusqlite::Result<usize> {
-    sql.execute(
-        "INSERT OR IGNORE INTO queued_messages (session, position, text, message, parked)
-         SELECT ?1, ?2, ?3, ?4, MAX(?5, COALESCE(MAX(parked), 0))
-         FROM queued_messages WHERE session = ?1",
-        params![session.to_string(), position, text, json, i64::from(parked)],
-    )
+        }
+        Ok(())
+    }).map_err(|error| workspaces::internal(&error))?;
+    Ok(message)
 }
 
 /// `ResumeQueue`: lets the queue go, and starts its first message if no
@@ -462,33 +368,7 @@ mod tests {
     use ensemblr_core::message::{Message, PromptId};
     use ensemblr_protocol::QueuedMessage;
 
-    use super::{edited, read, reconciled, reinsert};
-    use crate::store::Store;
-
-    #[test]
-    fn a_message_put_back_stays_held_even_in_a_queue_it_emptied() {
-        let directory = tempfile::tempdir().unwrap();
-        let mut store = Store::open(&directory.path().join("store.sqlite3")).unwrap();
-        let session = "0192f2a0-7c1e-7d3a-9b4e-1f2a3b4c5d70".parse().unwrap();
-
-        let queue = store
-            .local(|sql| {
-                // Send now took the only message, held; its send failed.
-                assert_eq!(reinsert(sql, session, (1, true), "b", "{}")?, 1);
-                // One that wasn't held goes back into a held queue held.
-                assert_eq!(reinsert(sql, session, (2, false), "c", "{}")?, 1);
-                // A place taken meanwhile isn't overwritten.
-                assert_eq!(reinsert(sql, session, (2, false), "d", "{}")?, 0);
-                Ok(read(sql, session)?)
-            })
-            .unwrap();
-
-        let held: Vec<_> = queue
-            .iter()
-            .map(|q| (q.message.text.as_str(), q.parked))
-            .collect();
-        assert_eq!(held, [("b", true), ("c", true)]);
-    }
+    use super::{edited, reconciled};
 
     fn queued(text: &str, n: u128) -> QueuedMessage {
         QueuedMessage {

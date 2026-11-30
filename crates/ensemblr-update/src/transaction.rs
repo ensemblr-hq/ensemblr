@@ -3,7 +3,7 @@
 //! folder's lock, which the caller holds and passes in as proof, so that a
 //! late confirm can't race a rollback.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsString;
 use std::fs;
 use std::io;
@@ -44,6 +44,7 @@ pub enum Outcome {
 #[derive(Debug, Deserialize)]
 #[serde(untagged)]
 enum RollbackHistory {
+    Copies(BTreeMap<String, Option<(u64, u64)>>),
     Versions(BTreeSet<String>),
     Legacy { version: String },
 }
@@ -68,7 +69,8 @@ pub(crate) fn confirm_locked(
     marker: &Marker,
     lock: &LockGuard,
 ) -> Result<bool, UpdateError> {
-    if !marker.is_new_copy(layout.install_path()) || was_rolled_back(layout, &marker.version)? {
+    if !marker.is_new_copy(layout.install_path()) || rollback_history(layout)
+        .is_ok_and(|history| history.get(&marker.version) == Some(&Some((marker.new_dev, marker.new_ino)))) {
         return Ok(false);
     }
     swap::sync_exchange(layout.install_path(), &marker.incoming, &layout.backup())?;
@@ -200,7 +202,7 @@ fn finish_rollback(layout: &Layout, marker: &Marker, displaced: Option<&std::pat
         } else if marker.is_new_copy(&failed) {
             marker::sync_parent(&failed)?;
         }
-        record_rolled_back(layout, &marker.version)?;
+        record_rolled_back(layout, marker)?;
         marker::clear(&layout.marker())
     })();
     if let Err(error) = saved {
@@ -216,24 +218,25 @@ fn drop_backup(layout: &Layout, _lock: &LockGuard) {
 }
 
 /// Reads the rollback history, returning an empty set for a first install.
-fn rollback_history(layout: &Layout) -> io::Result<BTreeSet<String>> {
+fn rollback_history(layout: &Layout) -> io::Result<BTreeMap<String, Option<(u64, u64)>>> {
     match fs::read(layout.rolled_back_file()) {
         Ok(bytes) => match serde_json::from_slice(&bytes) {
-            Ok(RollbackHistory::Versions(versions)) => Ok(versions),
-            Ok(RollbackHistory::Legacy { version }) => Ok(BTreeSet::from([version])),
+            Ok(RollbackHistory::Copies(copies)) => Ok(copies),
+            Ok(RollbackHistory::Versions(versions)) => Ok(versions.into_iter().map(|version| (version, None)).collect()),
+            Ok(RollbackHistory::Legacy { version }) => Ok(BTreeMap::from([(version, None)])),
             Err(error) => {
                 tracing::warn!(%error, "ignoring malformed rollback history");
-                Ok(BTreeSet::new())
+                Ok(BTreeMap::new())
             }
         },
-        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(BTreeSet::new()),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(BTreeMap::new()),
         Err(error) => Err(error),
     }
 }
 
 /// Whether `version` is in the rollback history.
 pub(crate) fn was_rolled_back(layout: &Layout, version: &str) -> io::Result<bool> {
-    Ok(rollback_history(layout)?.contains(version))
+    Ok(rollback_history(layout)?.contains_key(version))
 }
 
 /// Runs the restart command, program first; false when there is none, it
@@ -268,9 +271,9 @@ fn old_copy(layout: &Layout, marker: &Marker) -> Option<PathBuf> {
 }
 
 /// Persists the failure of `version` after restoring the original copy.
-fn record_rolled_back(layout: &Layout, version: &str) -> io::Result<()> {
+fn record_rolled_back(layout: &Layout, marker: &Marker) -> io::Result<()> {
     let mut history = rollback_history(layout)?;
-    history.insert(version.to_owned());
+    history.insert(marker.version.clone(), Some((marker.new_dev, marker.new_ino)));
     let bytes = serde_json::to_vec(&history).map_err(io::Error::other)?;
     marker::write_atomic(&layout.rolled_back_file(), &bytes)
 }
@@ -381,7 +384,7 @@ mod tests {
     fn a_recorded_rollback_cannot_be_confirmed() {
         let (_folder, layout, marker) = armed();
         commit(&layout, &marker);
-        record_rolled_back(&layout, &marker.version).expect("rollback decision");
+        record_rolled_back(&layout, &marker).expect("rollback decision");
         assert!(!confirm(&layout, &marker.version).expect("confirmation refused"));
         assert_eq!(text(&layout.backup()), "old");
         assert_eq!(

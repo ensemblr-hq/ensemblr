@@ -90,11 +90,17 @@ impl Shared {
         stopping: &tokio::sync::watch::Receiver<bool>,
         locks: (Lock, Lock),
     ) -> Result<Arc<Self>, StartError> {
-        let updates = Updates::new_for_socket(
+        let updates = Updates::new_for_instance(
             ensemblr_update::App::Ensemblr,
             env!("CARGO_PKG_VERSION"),
             false,
             &config.places.socket,
+            [
+                ("ENSEMBLR_ROOT", &config.places.root),
+                ("ENSEMBLR_CONFIG_DIR", &config.places.config_dir),
+                ("ENSEMBLR_DATA_DIR", &config.places.data_dir),
+            ].into_iter().map(|(name, path)| (name.into(), path.as_os_str().to_owned())).collect(),
+            (config.places.config_file(), crate::user_config::startup_updates_enabled),
         );
         updates.set_enabled(crate::user_config::startup_updates_enabled(
             &config.places.config_file(),

@@ -16,8 +16,8 @@ const CONNECT: Duration = Duration::from_secs(30);
 /// How long a whole body may take: 400 MiB at about 250 KiB/s.
 const BODY: Duration = Duration::from_mins(30);
 
-/// The longest a socket read may wait for bytes.
-const READ_IDLE: Duration = Duration::from_secs(60);
+/// A stalled download gets at most 15 seconds per read before returning to the worker.
+const READ_IDLE: Duration = Duration::from_secs(15);
 
 /// The most a release list may be.
 pub const MAX_RELEASE_LIST_BYTES: u64 = 4 * 1024 * 1024;

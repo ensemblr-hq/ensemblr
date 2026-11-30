@@ -52,13 +52,67 @@ impl Actor {
                 self.start_turn(message, prompt_id, continued_by).await?;
                 Ok(Disposition::Start)
             }
-            Disposition::Steer => self.steer(message, prompt_id).await,
+            Disposition::Steer => self.steer(message, prompt_id, false).await,
             Disposition::Queue => {
                 self.out.enqueue(&message, prompt_id)?;
                 Ok(Disposition::Queue)
             }
             Disposition::Refuse => Err(Failure::TurnRunning),
         }
+    }
+
+    /// Delivers `prompt_id` once from the durable queue. Admission precedes removal
+    /// for a new turn; a Steer is removed only after its prompt is recorded.
+    pub(super) async fn queued_message(&mut self, prompt_id: PromptId) -> Result<Disposition, Failure> {
+        let shared = Arc::clone(&self.out.shared);
+        let id = self.out.id;
+        if self.gate.closing {
+            return Err(Failure::SessionClosed { session: id });
+        }
+        let Some(message) = followup::queued_message(&shared, id, prompt_id, false)? else {
+            return Ok(Disposition::Queue);
+        };
+        if !shared.updates.before_turn(|| {}) {
+            return Err(Failure::Unsupported);
+        }
+        self.out.disarm_reset();
+        if let Some(result) = self.composer_goal(&message, Some(prompt_id)).await {
+            if result.is_ok() {
+                self.consume_queued(prompt_id)?;
+            }
+            return result;
+        }
+        if self.out.turn_open {
+            if self.slash_message(&message).is_some() {
+                return Ok(Disposition::Queue);
+            }
+            let disposition = self.steer(message, Some(prompt_id), true).await?;
+            if disposition == Disposition::Steer {
+                self.consume_queued(prompt_id)?;
+            }
+            return Ok(disposition);
+        }
+        if !self.reserve_turn() {
+            return Err(Failure::Unsupported);
+        }
+        match self.consume_queued(prompt_id) {
+            Ok(Some(message)) => {
+                crate::power::update(&shared);
+                self.start_admitted_turn(message, Some(prompt_id), None).await?;
+                Ok(Disposition::Start)
+            }
+            other => {
+                self.update_power();
+                other.map(|_| Disposition::Queue)
+            }
+        }
+    }
+
+    /// Consumes this actor's queued `prompt_id` and publishes the new queue.
+    fn consume_queued(&self, prompt_id: PromptId) -> Result<Option<Message>, Failure> {
+        let message = followup::queued_message(&self.out.shared, self.out.id, prompt_id, true)?;
+        self.out.publish_queue();
+        Ok(message)
     }
 
     /// Starts a turn for `message` using its optional prompt and continuation IDs.
@@ -158,11 +212,12 @@ impl Actor {
 
     /// Sends `message` into the turn that runs. A Harness that can't take
     /// it now (Codex in a turn it can't steer) gets it as the next turn,
-    /// with a notice that says so.
+    /// with a notice that says so. A previously queued message keeps its row.
     async fn steer(
         &mut self,
         message: Message,
         prompt_id: Option<PromptId>,
+        queued: bool,
     ) -> Result<Disposition, Failure> {
         match self.session.steer(&message.compose()).await {
             Ok(()) => {
@@ -178,7 +233,9 @@ impl Actor {
             }
             Err(SessionError::Refused(reason)) => {
                 tracing::info!(session = %self.out.id, %reason, "a Steer went into the queue");
-                self.out.enqueue(&message, prompt_id)?;
+                if !queued {
+                    self.out.enqueue(&message, prompt_id)?;
+                }
                 let notice = SessionNotice::SteerQueued;
                 self.out
                     .record(

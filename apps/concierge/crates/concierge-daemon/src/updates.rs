@@ -68,12 +68,12 @@ impl LocalUpdates {
     }
 
     /// Loads the preference and binds handoff supervision to `socket`.
-    pub(crate) fn load_for_socket(directory: &Path, socket: &Path) -> Self {
-        Self::load_with_socket(directory, Some(socket))
+    pub(crate) fn load_for_socket(directory: &Path, data: &Path, socket: &Path) -> Self {
+        Self::load_with_socket(directory, Some((data, socket)))
     }
 
     /// Reads the local preference before creating a worker for the given socket, if any.
-    fn load_with_socket(directory: &Path, socket: Option<&Path>) -> Self {
+    fn load_with_socket(directory: &Path, socket: Option<(&Path, &Path)>) -> Self {
         let preference = directory.join("automatic-updates.json");
         let enabled = read_preference(&preference).unwrap_or_else(|error| {
             tracing::warn!(%error, "couldn't read the automatic updates preference");
@@ -81,11 +81,19 @@ impl LocalUpdates {
         });
         Self {
             worker: match socket {
-                Some(socket) => Updates::new_for_socket(
+                Some((data, socket)) => Updates::new_for_instance(
                     App::Concierge,
                     env!("CARGO_PKG_VERSION"),
                     enabled,
                     socket,
+                    vec![
+                        ("CONCIERGE_CONFIG_DIR".into(), directory.as_os_str().to_owned()),
+                        ("CONCIERGE_DATA_DIR".into(), data.as_os_str().to_owned()),
+                    ],
+                    (preference.clone(), |path| read_preference(path).unwrap_or_else(|error| {
+                        tracing::warn!(%error, "couldn't read the automatic updates preference");
+                        false
+                    })),
                 ),
                 None => Updates::new(App::Concierge, env!("CARGO_PKG_VERSION"), enabled),
             },

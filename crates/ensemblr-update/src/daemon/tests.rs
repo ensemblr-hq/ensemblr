@@ -388,3 +388,36 @@ fn a_normal_fuse_mount_requires_the_existing_original_appimage() {
     assert!(installation.updater().is_err());
     assert!(!installation.config.staging_dir.exists());
 }
+
+/// Startup and confirmation tolerate a staging directory blocked for either preference.
+#[test]
+fn inaccessible_staging_does_not_prevent_serving() {
+    for enabled in [true, false] {
+        let (_folder, worker, _) = fixture(enabled);
+        let staging = &worker.installation.as_ref().unwrap().config.staging_dir;
+        fs::set_permissions(staging, fs::Permissions::from_mode(0o500)).unwrap();
+        assert!(worker.prepare_start(|| true).unwrap().is_none());
+        worker.confirm_before_migration().unwrap();
+        worker.confirm_started().unwrap();
+        assert!(matches!(
+            worker.snapshot().state,
+            UpdateState::Blocked { reason: ensemblr_base::update::UpdateBlocked::NotWritable, .. }
+        ));
+        fs::set_permissions(staging, fs::Permissions::from_mode(0o700)).unwrap();
+    }
+}
+
+/// A preference change on disk supersedes the worker's cached preference before a swap.
+#[test]
+fn swap_reads_the_latest_preference() {
+    let (folder, mut worker, _) = fixture(true);
+    let path = folder.path().join("preference");
+    fs::write(&path, "on").unwrap();
+    Arc::get_mut(&mut worker).unwrap().preference = Some((path.clone(), |path| {
+        fs::read_to_string(path).is_ok_and(|value| value == "on")
+    }));
+    let generation = worker.enabled_generation().unwrap();
+    fs::write(&path, "off").unwrap();
+    assert!(!worker.permit_swap(generation));
+    assert_eq!(*worker.swap.borrow(), Swap::Idle);
+}

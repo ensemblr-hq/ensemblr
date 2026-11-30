@@ -47,6 +47,12 @@ pub struct Marker {
     /// Recovery began restoring an empty install path.
     #[serde(default)]
     pub(crate) restoring_empty: bool,
+    /// Version of the original installed copy.
+    #[serde(default)]
+    pub(crate) old_version: String,
+    /// Whether a startup already retried this candidate without its original watchdog.
+    #[serde(default)]
+    pub(crate) retried_start: bool,
     /// When the swap was armed, in seconds since the epoch.
     pub armed_at: u64,
 }
@@ -78,6 +84,8 @@ impl Marker {
                 .then(|| (metadata.mtime(), metadata.mtime_nsec())),
             old_ino: None,
             restoring_empty: false,
+            old_version: String::new(),
+            retried_start: false,
             armed_at: 0,
         })
     }

@@ -44,6 +44,14 @@ pub struct Updater {
     layout: Layout,
 }
 
+/// Startup's decision for a candidate already at the install path.
+#[cfg(feature = "daemon")]
+pub(crate) enum CandidateAttempt {
+    Supervised,
+    Retry(WatchdogArgs, String),
+    Relaunch,
+}
+
 impl Updater {
     /// An updater for the app `config` describes.
     ///
@@ -203,9 +211,15 @@ impl Updater {
     ) -> Result<PendingInstall, UpdateError> {
         let lock = self.layout.lock()?;
         self.require_unreserved(&lock)?;
+        let deferred = match fs::read(self.layout.deferred_file()) {
+            Ok(bytes) => Some(bytes),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => None,
+            Err(error) => return Err(error.into()),
+        };
         marker::clear(&self.layout.deferred_file())?;
         self.preflight()?;
         let mut marker = self.verify_candidate(staged, &lock)?;
+        marker.old_version.clone_from(&self.config.current_version);
         marker.old_ino = Some(marker::inode(self.layout.install_path())?);
         marker::sync_parent(&self.layout.marker())?;
         swap::remove_any(&self.layout.backup())?;
@@ -223,7 +237,7 @@ impl Updater {
         };
         marker.armed_at = marker::now_secs();
         marker::arm(&self.layout.marker(), &marker)?;
-        Ok(PendingInstall::new(self.layout.clone(), marker, watchdog))
+        Ok(PendingInstall::new(self.layout.clone(), marker, watchdog, deferred))
     }
 
     /// Identifies, verifies and syncs the candidate reserved under `lock`.
@@ -286,25 +300,44 @@ impl Updater {
             .map(|marker| marker.version))
     }
 
-    /// Finds the installed candidate or refuses a process left running after its own rollback.
+    /// Compares the running copy's inode with the copy at the install path.
     #[cfg(feature = "daemon")]
-    pub(crate) fn startup_candidate(&self) -> Result<Option<String>, UpdateError> {
-        let _lock = self.layout.lock()?;
-        let marker = marker::read(&self.layout.marker())?;
-        if let Some(marker) = &marker
-            && marker.is_new_copy(self.layout.install_path())
+    pub(crate) fn stale_image(&self, running: Option<u64>) -> io::Result<bool> {
+        running.map_or(Ok(false), |ino| {
+            marker::inode(self.layout.install_path()).map(|current| ino != current)
+        })
+    }
+
+    /// Reserves a single retry without a live watchdog before opening any store.
+    /// Subsequent unsupervised starts restore the original copy under the lock.
+    #[cfg(feature = "daemon")]
+    pub(crate) fn candidate_attempt(&self) -> Result<CandidateAttempt, UpdateError> {
+        let lock = self.layout.lock()?;
+        let marker_path = self.layout.marker();
+        let Some(mut current) = marker::read(&marker_path)? else {
+            return Err(UpdateError::InstallSuperseded);
+        };
+        if current.version != self.config.current_version
+            || !current.is_new_copy(self.layout.install_path())
         {
-            return Ok(Some(marker.version.clone()));
+            return Ok(CandidateAttempt::Relaunch);
         }
-        let version = &self.config.current_version;
-        if marker.is_some_and(|marker| &marker.version == version)
-            || transaction::was_rolled_back(&self.layout, version)?
-        {
-            return Err(UpdateError::RolledBack {
-                version: version.clone(),
-            });
+        if crate::watchdog::acknowledged(&self.layout, &current.id)? {
+            return Ok(CandidateAttempt::Supervised);
         }
-        Ok(None)
+        if current.retried_start {
+            transaction::settle(&self.layout, &current, &lock)?;
+            return Ok(CandidateAttempt::Relaunch);
+        }
+        current.retried_start = true;
+        marker::arm(&marker_path, &current)?;
+        Ok(CandidateAttempt::Retry(WatchdogArgs {
+            staging: std::path::absolute(self.layout.staging())?,
+            install_path: std::path::absolute(self.layout.install_path())?,
+            id: current.id,
+            deadline: DEFAULT_DEADLINE,
+            restart: Vec::new(),
+        }, current.old_version))
     }
 
     /// Leaves a candidate's marker intact until the daemon has actually started.

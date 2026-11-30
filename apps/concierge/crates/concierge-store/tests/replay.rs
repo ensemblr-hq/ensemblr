@@ -536,3 +536,18 @@ fn the_generated_logs_reach_every_projection() {
         "seed {COVERING_SEED} reaches no"
     );
 }
+
+/// A current schema with an old fold version calls the guard before rebuilding.
+#[test]
+fn stale_projections_call_the_migration_guard() {
+    let directory = tempfile::tempdir().unwrap();
+    let database = directory.path().join("concierge.db");
+    drop(concierge_store::Store::open(&database).unwrap());
+    let db = rusqlite::Connection::open(&database).unwrap();
+    db.execute("UPDATE meta SET value = '0' WHERE key = 'projections'", []).unwrap();
+    drop(db);
+    let result = concierge_store::Store::open_before_migration(&database, || {
+        Err(std::io::Error::other("guard ran before refold").into())
+    });
+    assert!(matches!(result, Err(concierge_store::StoreError::BeforeMigration(_))));
+}

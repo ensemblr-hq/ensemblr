@@ -26,6 +26,7 @@ pub struct PendingInstall {
     layout: Layout,
     marker: Marker,
     watchdog: WatchdogArgs,
+    deferred: Option<Vec<u8>>,
 }
 
 /// A swap that has happened. The new copy is at the install path and the old
@@ -45,6 +46,7 @@ impl PendingInstall {
             layout,
             marker,
             watchdog,
+            deferred,
         }
     }
 
@@ -131,6 +133,9 @@ impl PendingInstall {
             return Err(UpdateError::InstallSuperseded);
         }
         if !permit_swap() {
+            if let Some(deferred) = &self.deferred {
+                marker::write_atomic(&self.layout.deferred_file(), deferred)?;
+            }
             marker::clear(&self.layout.marker())?;
             return Err(UpdateError::Cancelled);
         }

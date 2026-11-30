@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use crate::App;
 
-use super::host::{Host, words};
+use super::host::{Host, Process};
 
 /// The gap between two polls of the process table or the socket.
 pub(super) const POLL: Duration = Duration::from_millis(100);
@@ -38,88 +38,75 @@ pub(super) fn lock_path(socket: &Path) -> PathBuf {
     PathBuf::from(name)
 }
 
-/// Whether a process, shown by `ps` as `<uid> <command line>`, is this app's
-/// daemon run by `uid`: its command line names the installed path or the
-/// app's daemon binary. A lock holder is never signalled on the lock alone.
-pub(super) fn is_candidate(identity: &Identity, uid: u32, shown: &str) -> bool {
-    let shown = shown.trim();
-    let Some((owner, line)) = shown.split_once(char::is_whitespace) else {
+/// Whether the kernel names this user's bundled daemon as the executable.
+pub(super) fn is_candidate(identity: &Identity, uid: u32, process: &Process) -> bool {
+    if process.uid != uid {
         return false;
-    };
-    owner.parse::<u32>().ok() == Some(uid)
-        && (line.contains(identity.install.to_string_lossy().as_ref())
-            || line.contains(&format!("{}-daemon", identity.app.as_str())))
+    }
+    let exe = &process.exe;
+    let name = format!("{}-daemon", identity.app.as_str());
+    let installed = super::bundle_daemon(identity.app, &identity.install);
+    if exe == &installed || exe == &identity.install {
+        return true;
+    }
+    if exe.ends_with(Path::new("usr/bin").join(&name)) {
+        return exe.ancestors().nth(3).and_then(Path::file_name)
+            .is_some_and(|root| root.as_encoded_bytes().starts_with(b".mount_"));
+    }
+    exe.ends_with(Path::new("Contents/MacOS").join(name))
+        && exe.ancestors().nth(3).and_then(super::installed_bundle)
+            .is_some_and(|install| install == identity.install)
 }
 
-/// Stops every other process that holds the instance lock, but only the
-/// update candidate: the lock file must name that process and the staged
-/// version, and `ps` must show this app's daemon run by this user. The holder
-/// gets SIGTERM, then SIGKILL after four seconds if the same checks still
-/// hold. A holder the lock file doesn't name, or one that runs the old
-/// version, is never signalled. Returns whether the restored version already holds the lock.
-///
-/// # Errors
-///
-/// A holder is not the candidate, its identity is unreadable, or a candidate
-/// would not release the lock.
+/// Stops the verified candidate holding the instance lock. A disappearing or
+/// changing holder is read again. A restored daemon already holding the lock
+/// is left in place.
 pub(super) fn stop_candidate(
     host: &dyn Host,
     identity: &Identity,
     socket: &Path,
 ) -> io::Result<bool> {
     let lock = lock_path(socket);
-    let mut restored = false;
-    for pid in host.lock_holders(&lock)? {
-        if pid == host.pid() {
-            continue;
-        }
-        let Some(held) = host.lock_identity(&lock) else {
-            return Err(io::Error::other(format!(
-                "process {pid} holds the instance lock and its lock file names no daemon"
-            )));
+    for _ in 0..RELEASE_POLLS {
+        let holders = host.lock_holders(&lock)?;
+        let Some(pid) = holders.into_iter().find(|pid| *pid != host.pid()) else {
+            return Ok(false);
         };
-        if held.pid == pid && held.version == identity.old {
-            restored = true;
-            continue;
+        let held = host.lock_identity(&lock);
+        if held.as_ref().is_some_and(|held| held.pid == pid && held.version == identity.old) {
+            return Ok(true);
         }
-        if !candidate_holds(host, identity, &lock, pid) {
-            return Err(io::Error::other(format!(
-                "process {pid} holds the instance lock and is not the update candidate"
-            )));
+        if signal_candidate(host, identity, &lock, pid, false)?
+            && !released(host, &lock, pid)?
+            && signal_candidate(host, identity, &lock, pid, true)?
+            && !released(host, &lock, pid)?
+        {
+            return Err(io::Error::other(format!("process {pid} would not release the instance lock")));
         }
-        host.terminate(pid, false)?;
-        if !released(host, &lock, pid)? {
-            if !candidate_holds(host, identity, &lock, pid) {
-                continue;
-            }
-            host.terminate(pid, true)?;
-            if !released(host, &lock, pid)? {
-                return Err(io::Error::other(format!(
-                    "process {pid} would not release the instance lock"
-                )));
-            }
-        }
+        host.pause(POLL);
     }
-    Ok(restored)
+    let holders = host.lock_holders(&lock)?;
+    if let Some(pid) = holders.into_iter().find(|pid| *pid != host.pid()) {
+        return Err(io::Error::other(format!("process {pid} holds the instance lock and is not the update candidate")));
+    }
+    Ok(false)
 }
 
-/// Whether `pid` holds `lock` as the staged candidate: the lock file names
-/// this pid and the staged version, and `ps` shows this app's daemon run by
-/// this user.
-fn candidate_holds(host: &dyn Host, identity: &Identity, lock: &Path, pid: u32) -> bool {
-    let named = host.lock_identity(lock).is_some_and(|held| {
-        held.pid == pid && !identity.candidate.is_empty() && held.version == identity.candidate
-    });
-    named
-        && host
-            .lock_holders(lock)
-            .is_ok_and(|holders| holders.contains(&pid))
-        && host
-            .run(
-                "ps",
-                &words(&["-o", "uid=", "-o", "args=", "-p", &pid.to_string()]),
-            )
-            .is_ok_and(|shown| is_candidate(identity, host.uid(), &shown))
+/// Checks the actual owner, recorded candidate version and executable before signalling.
+fn signal_candidate(
+    host: &dyn Host,
+    identity: &Identity,
+    lock: &Path,
+    pid: u32,
+    force: bool,
+) -> io::Result<bool> {
+    host.terminate(pid, force, &|process| {
+        Ok(is_candidate(identity, host.uid(), process)
+            && host.lock_identity(lock).is_some_and(|held| {
+                held.pid == pid && !identity.candidate.is_empty() && held.version == identity.candidate
+            })
+            && host.lock_holders(lock)?.contains(&pid))
+    })
 }
 
 /// Polls until `pid` no longer holds `lock`.

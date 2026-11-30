@@ -63,6 +63,8 @@ pub(crate) enum Command {
         armed: Option<continue_at::Armed>,
         done: Reply<Disposition>,
     },
+    /// Delivers a stored follow-up without removing it before admission.
+    SendQueued { prompt_id: PromptId, done: Reply<Disposition> },
     /// An action on live background work or the goal.
     Activity(activity::ActivityCommand),
     /// Stop the turn it runs, and hold its queue.
@@ -359,6 +361,9 @@ impl Actor {
             } => {
                 self.send_command(message, how, prompt_id, armed, done)
                     .await;
+            }
+            Command::SendQueued { prompt_id, done } => {
+                let _gone = done.send(self.queued_message(prompt_id).await);
             }
             Command::ContinueAt { action, done } => {
                 let _gone = done.send(self.change_reset(action));

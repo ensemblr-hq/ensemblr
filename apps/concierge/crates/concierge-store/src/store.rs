@@ -98,7 +98,7 @@ impl Store {
     }
 
     /// Opens a history store at `path` using `clock` and checks
-    /// `before_migration` before applying any pending migrations.
+    /// `before_migration` once before migrations or rebuilding stale projections.
     ///
     /// # Errors
     ///
@@ -110,9 +110,11 @@ impl Store {
     ) -> Result<Self, StoreError> {
         let path = path.as_ref().to_owned();
         let mut connection = Connection::open(&path)?;
-        schema::prepare(&mut connection, before_migration)?;
+        let mut guard = Some(before_migration);
+        let mut guard_once = || guard.take().map_or(Ok(()), |guard| guard());
+        schema::prepare(&mut connection, &mut guard_once)?;
         streams::ensure_local(&connection, ensemblr_log::machine_id(&connection)?)?;
-        projection::rebuild_if_stale(&mut connection)?;
+        projection::rebuild_if_stale(&mut connection, guard_once)?;
         let last = ensemblr_log::latest(&connection)?;
         let streams = streams::load(&connection)?;
         Ok(Self {

@@ -3014,6 +3014,7 @@ dependencies = [
  "clap",
  "core-foundation 0.10.1",
  "ensemblr-base",
+ "libc",
  "minisign-verify",
  "rustix",
  "security-framework",
