@@ -23,7 +23,7 @@ Concierge, a separate app in the same repository, gives agents work outside code
 
 Ensemblr ships for Linux as an AppImage and as a Nix package.
 
-The AppImage will be on GitHub Releases from 0.3.0; [Installing on Linux](../../linux-install.md) says how to build it before then. Download `Ensemblr-<version>-x86_64.AppImage`, run `chmod +x` on it and start it. It needs an x86_64 distribution with glibc 2.39 or newer (Ubuntu 24.04, Fedora 40) and a Vulkan driver. It starts its own daemon, and `Ensemblr-<version>-x86_64.AppImage cli` runs the `ensemblr` command. [Installing on Linux](../../linux-install.md) has the details.
+Download `Ensemblr-<version>-x86_64.AppImage` from GitHub Releases, run `chmod +x` on it and start it. It needs an x86_64 distribution with glibc 2.39 or later, such as Ubuntu 24.04, Debian 13 or Fedora 40, and a Vulkan driver. The release AppImage starts its own daemon and updates itself where supported. Run `Ensemblr-<version>-x86_64.AppImage cli` to use the `ensemblr` command. See [Installing on Linux](../../linux-install.md) for details.
 
 To try the Nix package without changing your profile:
 
@@ -32,7 +32,7 @@ nix build github:ensemblr-hq/ensemblr/release#ensemblr
 ./result/bin/ensemblr --version
 ```
 
-`github:ensemblr-hq/ensemblr/release` is the last release. `github:ensemblr-hq/ensemblr` is `master`, which is ahead of it.
+`github:ensemblr-hq/ensemblr/release` follows the last release. `github:ensemblr-hq/ensemblr` follows `master`. If you used the default package or Home Manager module with Ensemblr 0.2, switch to `#ensemblr` or `homeManagerModules.ensemblr`. The defaults in this flake select Concierge.
 
 The package contains the daemon, the `ensemblr` command-line client and the app, `ensemblr-app`, with its desktop entry and icons. Nix owns updates: the app does not check for new versions or replace itself.
 

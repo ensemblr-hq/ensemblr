@@ -4,7 +4,7 @@ Concierge on a Mac is one app, `Concierge.app`. It holds the menu-bar app, the d
 
 ## Installing
 
-1. Download `Concierge-<version>-arm64.dmg` from the repository's GitHub Releases. `SHA256SUMS` beside it has its checksum.
+1. For Apple silicon, download `EnsemblrConcierge-<version>-arm64.dmg`. For Intel, download `EnsemblrConcierge-<version>-x64.dmg`. Both are on GitHub Releases with `SHA256SUMS`.
 2. Open the DMG and drag Concierge onto Applications.
 3. Open Concierge from Applications.
 
