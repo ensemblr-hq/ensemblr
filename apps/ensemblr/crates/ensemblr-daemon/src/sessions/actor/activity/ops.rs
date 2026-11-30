@@ -266,14 +266,12 @@ impl Actor {
         prompt_id: Option<PromptId>,
         admission: Option<&ensemblr_update::daemon::PromptAdmission>,
     ) -> Result<Disposition, Failure> {
-        let capability = self.session.capabilities().goal;
-        if capability == GoalCapability::None {
-            return Err(Failure::Unsupported);
-        }
-        self.check_goal_change(&change)?;
-        match capability {
+        match self.session.capabilities().goal {
             GoalCapability::None => Err(Failure::Unsupported),
-            GoalCapability::SlashCommand => self.slash_goal(change, prompt_id, admission).await,
+            GoalCapability::SlashCommand => {
+                self.check_goal_change(&change)?;
+                self.slash_goal(change, prompt_id, admission).await
+            }
             GoalCapability::Native => self.native_goal(change, None).await,
         }
     }
@@ -303,6 +301,12 @@ impl Actor {
         change: GoalChange,
         pending: Option<(ensemblr_core::timeline::TimelineEntry, usize)>,
     ) -> Result<Disposition, Failure> {
+        if let Err(error) = self.check_goal_change(&change) {
+            if let Some(entry) = pending {
+                self.out.discard_prepared(entry).await?;
+            }
+            return Err(error);
+        }
         let result = self.session.change_goal(change).await;
         self.out
             .settle_prompt(pending, result.as_ref().err())

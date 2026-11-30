@@ -563,7 +563,7 @@ impl Publisher {
     }
 
     /// Removes `pending` before publication, or shows it with a failure if removal fails.
-    async fn discard_prepared(
+    pub(super) async fn discard_prepared(
         &mut self,
         (entry, bytes): (TimelineEntry, usize),
     ) -> Result<(), Failure> {
