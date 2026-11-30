@@ -356,7 +356,9 @@ impl Actor {
         }
         Ok(pending)
     }
+}
 
+impl Actor {
     /// Steers `message` with its optional prompt ID. A temporary refusal
     /// queues it for another turn or leaves it in place if already `queued`.
     async fn steer(
