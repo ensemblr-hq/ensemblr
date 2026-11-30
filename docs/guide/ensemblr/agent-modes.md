@@ -57,7 +57,7 @@ The timeline records your choice: "You approved the plan", "You asked for change
 
 Each plan is saved to `.context/plans/<YYYYMMDD-HHmm>-<slug>.md` in the Workspace. A Session has one plan file, and each revision rewrites it. A plan is limited to 60,000 characters and its title to 80.
 
-On Claude Code, the agent submits the plan with its own `ExitPlanMode` tool. On Codex and Pi it uses Ensemblr's `exit_plan_mode` control tool, or ends its turn with the whole plan as its final message if it doesn't have that tool.
+The agent submits the plan with Ensemblr's `exit_plan_mode` control tool. If the tool is unavailable, the agent can put the whole plan in its final message. That reply appears in the timeline. The Session returns to idle in Plan Mode without a review bar.
 
 ## AFK
 

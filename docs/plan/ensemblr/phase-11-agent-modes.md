@@ -19,8 +19,8 @@ Unattended work is safe. Plan Mode can't write and fails closed. AFK carries a c
   - `ensemblr-policy` holds the one classifier. It has three parts: a tool guard (write tools blocked), a read-only bash classifier (a shell lexer plus an allowlist that denies by default), and the control-op denials from `agent-control.md`'s Plan Mode section.
   - Every Harness asks it on every guarded call. Claude Code goes through the daemon answering its permission requests and a `PreToolUse` hook; Codex through its approval requests over app-server; Pi through the extension's `tool_call` hook, until phase 12 provides `/invoke`.
   - No answer means blocked.
-  - Codex and Pi submit plans through phase 12's `exit_plan_mode`. Until then their plan block asks them to end the turn with the plan.
-  - Plans are saved to `.context/plans/<timestamp>-<slug>.md`. The review bar offers **Approve**, **Refine** and **Hand off**, and Claude Code's own `ExitPlanMode` goes through the same submission path. Workspaces started in planning get a provisional name (Ensemblr 0.2 ADR 0050).
+  - All Harnesses submit plans through Ensemblr's `exit_plan_mode`. If the tool is unavailable, the plan block asks the agent to give the plan in its final message (ADR 0223).
+  - Plans are saved to `.context/plans/<timestamp>-<slug>.md`. The review bar offers **Approve**, **Refine** and **Hand off**. Workspaces started in planning get a provisional name (Ensemblr 0.2 ADR 0050).
 - **AFK (Ensemblr-only, ADR 0104).** A per-chat toggle (⌥⇧A), stored in the daemon.
   - It refuses `ask_user_question` with instructions: act on your best reading and record the assumption. Phase 12 serves `ask_user_question`, so that refusal arrives with it.
   - It auto-approves only prompts that the Approval required mode would ask about. It refuses peer spawns, frontier-model spawns and merges.
