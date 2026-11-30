@@ -60,12 +60,43 @@ const BAND_BUTTON: Scale = (30., Glyph::Row);
 /// The brand's side in the bar: Ensemblr's mark's in its band.
 const MARK: f32 = 18.;
 
+/// What a snapshot of a real Mac window draws in place of AppKit's traffic
+/// lights: Ensemblr's dashed placeholders, through the shared band. The
+/// real app never compiles this in, and Linux chrome has no lights to
+/// stand in for.
+///
+/// # Parameters
+/// - `chrome`: the chrome the window really has.
+///
+/// # Returns
+/// The same Mac chrome with placeholders on, or `None` for Linux chrome.
+#[cfg(feature = "ui-snapshots")]
+fn mac_snapshot_chrome(chrome: Chrome) -> Option<Chrome> {
+    match chrome {
+        Chrome::Mac { full_screen, .. } => Some(Chrome::Mac {
+            full_screen,
+            placeholders: true,
+        }),
+        Chrome::Linux { .. } => None,
+    }
+}
+
+/// Without `ui-snapshots` no window draws placeholders: AppKit draws the
+/// real lights.
+#[cfg(not(feature = "ui-snapshots"))]
+fn mac_snapshot_chrome(_chrome: Chrome) -> Option<Chrome> {
+    None
+}
+
 impl MainWindow {
     /// The title bar: the sidebar's button, the brand, then the open
     /// Automation or the open Task's Project and title, then the window's
     /// controls.
     pub(super) fn title_bar(&self, window: &Window, cx: &Context<'_, Self>) -> AnyElement {
-        if let Some(chrome) = self.snapshot_chrome {
+        if let Some(chrome) = self
+            .snapshot_chrome
+            .or_else(|| mac_snapshot_chrome(Chrome::of(window)))
+        {
             return SnapshotTitleBar::new(chrome)
                 .leading(self.sidebar_toggle(cx))
                 .center(self.breadcrumb(cx))
@@ -309,4 +340,37 @@ fn control(
             Glyph::Mark => Icon::new(icon).xsmall(),
             Glyph::Row => Icon::new(icon).medium(),
         })
+}
+
+#[cfg(all(test, feature = "ui-snapshots"))]
+mod tests {
+    use ensemblr_ui::title_bar::Chrome;
+    use gpui::WindowControls;
+
+    use super::mac_snapshot_chrome;
+
+    #[test]
+    fn a_mac_window_snapshot_draws_the_placeholders_and_a_linux_one_does_not() {
+        let mac = Chrome::Mac {
+            full_screen: false,
+            placeholders: false,
+        };
+        assert_eq!(
+            mac_snapshot_chrome(mac),
+            Some(Chrome::Mac {
+                full_screen: false,
+                placeholders: true,
+            })
+        );
+        let linux = Chrome::Linux {
+            controls: WindowControls {
+                fullscreen: true,
+                maximize: true,
+                minimize: true,
+                window_menu: true,
+            },
+            decorated: true,
+        };
+        assert_eq!(mac_snapshot_chrome(linux), None);
+    }
 }
