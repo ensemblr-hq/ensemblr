@@ -147,10 +147,12 @@ fn a_closed_restart_connection_keeps_the_window_open(cx: &mut gpui::TestAppConte
             controls.read_with(cx, |c, _| c.model().restart_feedback().is_some())
         });
         let message = controls.read_with(window, |c, _| feedback(c.model()));
-        assert_eq!(
-            message.as_deref(),
-            Some("The restart couldn't be confirmed.")
-        );
+        let expected = if was_sent {
+            "The restart couldn't be confirmed."
+        } else {
+            "Couldn't send the update request."
+        };
+        assert_eq!(message.unwrap().trim(), expected);
         assert_eq!(window.read(|cx| cx.global::<ExitCount>().0), 0);
         assert!(calls.try_recv().is_err());
     }
@@ -174,7 +176,9 @@ fn a_save_error_survives_beside_restart_feedback(cx: &mut gpui::TestAppContext) 
         });
     });
     wait(window, |cx| {
-        controls.read_with(cx, |c, _| c.model().restart_feedback().is_some())
+        controls.read_with(cx, |c, _| {
+            c.model().restart_feedback().is_some() && !c.model().busy()
+        })
     });
     controls.update(window, |c, cx| c.set_automatic(false, cx));
     wait(window, |cx| {
@@ -262,8 +266,10 @@ fn accepted_restart_releases_the_old_instance_after_the_connection_drops(
         defer_waits: false,
         delayed_install: Some(allow.clone()),
         watch_error: None,
+        watch_gate: None,
         restart_disconnects: false,
         save_fails: false,
+        save_disconnects: false,
         running: std::sync::atomic::AtomicU32::new(0).into(),
         refused: None,
     };

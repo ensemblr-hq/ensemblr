@@ -42,8 +42,8 @@ ui-updates-busy =
 ui-updates-blocked-no-link = Die App kann an ihrem aktuellen Speicherort keine Updates vorbereiten.
 ui-updates-install-unavailable = Das Update kann gerade nicht installiert werden.
 ui-updates-install-failed = Version { $version } konnte nicht installiert werden.
-ui-updates-cannot-retry = Dieses Update kann in der App nicht erneut versucht werden.
-ui-updates-can-retry = Sie können die Installation des Updates erneut versuchen.
+ui-updates-cannot-retry = Version { $version } konnte nicht installiert werden. Dieses Update kann in der App nicht erneut versucht werden.
+ui-updates-can-retry = Version { $version } konnte nicht installiert werden. Sie können die Installation des Updates erneut versuchen.
 ui-updates-request-failed = Die Update-Anfrage konnte nicht gesendet werden. { $message }
 ui-updates-restart-unconfirmed = Der Neustart konnte nicht bestätigt werden.
 

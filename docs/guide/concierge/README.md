@@ -123,6 +123,8 @@ Open **Settings** from the gear, from the shortcut, or from the tray or menu-bar
 
 Under **General**, **Updates** shows what Concierge is doing and names the version when it is ready. Choose **Restart to update** there or in the Main window notice. Concierge asks what to do with unsaved Automation edits first. If work would be interrupted, it shows the count and asks again if that number grows. Messages waiting to be delivered may not go through. Send is paused while the app waits for the restart request.
 
+If Concierge couldn't send the restart request or couldn't confirm it, it keeps the window open and tells you what happened. If an installation fails and the same version is still ready, **Updates** shows that you can try again.
+
 **Dismiss** hides the notice for that version until you quit. Settings still shows the update. If Concierge can't replace its copy, the notice says how to proceed and links to a download when one is available. On macOS it may ask you to move the app to Applications and reopen it.
 
 Turning **Automatic updates** off stops checks, downloads and installs on this Machine. Copies managed by Nix or Homebrew name their package manager, and developer builds explain that they cannot update themselves.

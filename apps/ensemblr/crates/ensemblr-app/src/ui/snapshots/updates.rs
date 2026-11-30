@@ -103,11 +103,6 @@ pub(super) fn scenes() -> Vec<Scene> {
 fn general(case: Case, chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     let app = cx.new(|_| crowded());
     app.update(cx, |app, cx| app.preview_updates(case.snapshot(), cx));
-    if matches!(case, Case::Retry)
-        && let Some(updates) = app.read(cx).updates().cloned()
-    {
-        updates.update(cx, ensemblr_ui::updates::Updates::preview_install_failure);
-    }
     settings::on_settings_in(
         &app,
         Pane::General,

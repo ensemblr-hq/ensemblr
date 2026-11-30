@@ -1,6 +1,7 @@
 //! Update controls only act on the local daemon's current snapshot.
 
 mod round2;
+mod round3;
 
 use ensemblr_base::build::{PackageManager, UpdatePolicy};
 use ensemblr_base::update::{
@@ -257,7 +258,10 @@ fn an_install_failure_preserves_a_retryable_version() {
         ),
         ..ready("4.0")
     });
-    assert!(status(&model).contains("ready to install"));
+    let retry = status(&model);
+    assert!(retry.contains("Version 4.0 couldn't be installed."));
+    assert!(retry.contains("You can try installing the update again."));
+    assert!(!retry.contains("daemon log"));
     assert!(feedback(&model).is_none());
     let request = model.begin_restart("4.0", None).unwrap();
     model.restart_answer(
@@ -272,7 +276,9 @@ fn an_install_failure_preserves_a_retryable_version() {
             .unwrap()
             .contains("try installing the update again")
     );
-    assert!(!status(&model).contains("daemon log"));
+    assert!(status(&model).contains("ready to install"));
+    model.dismiss(model.notice().unwrap().1);
+    assert_eq!(status(&model), retry);
     assert_eq!(model.ready(), Some("4.0"));
 }
 
@@ -292,8 +298,10 @@ struct Fake {
     defer_waits: bool,
     delayed_install: Option<std::sync::Arc<tokio::sync::Notify>>,
     watch_error: Option<std::sync::Arc<tokio::sync::Notify>>,
+    watch_gate: Option<round3::WatchGate>,
     restart_disconnects: bool,
     save_fails: bool,
+    save_disconnects: bool,
     running: std::sync::Arc<std::sync::atomic::AtomicU32>,
     refused: Option<UpdateRestart>,
 }
@@ -328,15 +336,15 @@ impl super::UpdateSubscription for FakeSubscription {
 
 impl super::UpdateEndpoint for Fake {
     /// Opens a fixture feed seeded with the current snapshot.
-    fn subscribe(
-        &self,
-    ) -> impl Future<Output = Result<impl super::UpdateSubscription, super::RequestFailure>> + Send
-    {
-        std::future::ready(Ok(FakeSubscription {
+    async fn subscribe(&self) -> Result<impl super::UpdateSubscription, super::RequestFailure> {
+        if let Some(gate) = &self.watch_gate {
+            gate.wait().await?;
+        }
+        Ok(FakeSubscription {
             initial: self.snapshot.borrow().clone(),
             changes: self.snapshot.subscribe(),
             watch_error: self.watch_error.clone(),
-        }))
+        })
     }
 
     /// Records and saves the fixture's preference.
@@ -345,6 +353,9 @@ impl super::UpdateEndpoint for Fake {
         enabled: bool,
     ) -> impl Future<Output = Result<(), super::RequestFailure>> {
         self.calls.send(Call::Mode(enabled)).unwrap();
+        if self.save_disconnects {
+            return std::future::ready(Err(super::RequestFailure::Disconnected));
+        }
         if self.save_fails {
             return std::future::ready(Err(super::RequestFailure::Failed("Try again.".into())));
         }
@@ -360,7 +371,7 @@ impl super::UpdateEndpoint for Fake {
         approved: u32,
     ) -> Result<UpdateRestart, super::RequestFailure> {
         if self.restart_disconnects && self.delayed_install.is_none() {
-            return Err(super::RequestFailure::Disconnected);
+            return Err(super::RequestFailure::Failed(String::new()));
         }
         self.calls.send(Call::Install(version, approved)).unwrap();
         let count = self.running.load(std::sync::atomic::Ordering::Relaxed);
@@ -424,8 +435,10 @@ fn connected(
         defer_waits,
         delayed_install: None,
         watch_error: None,
+        watch_gate: None,
         restart_disconnects: false,
         save_fails: false,
+        save_disconnects: false,
         running: std::sync::atomic::AtomicU32::new(3).into(),
         refused: None,
     };

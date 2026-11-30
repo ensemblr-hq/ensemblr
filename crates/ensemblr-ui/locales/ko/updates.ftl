@@ -40,8 +40,8 @@ ui-updates-busy =
 ui-updates-blocked-no-link = 현재 위치에서는 업데이트를 준비할 수 없어요.
 ui-updates-install-unavailable = 지금은 업데이트를 설치할 수 없어요.
 ui-updates-install-failed = 버전 { $version } 설치에 실패했어요.
-ui-updates-cannot-retry = 앱에서 이 업데이트를 다시 시도할 수 없어요.
-ui-updates-can-retry = 업데이트 설치를 다시 시도할 수 있어요.
+ui-updates-cannot-retry = 버전 { $version } 설치에 실패했어요. 앱에서 이 업데이트를 다시 시도할 수 없어요.
+ui-updates-can-retry = 버전 { $version } 설치에 실패했어요. 업데이트 설치를 다시 시도할 수 있어요.
 ui-updates-request-failed = 업데이트 요청을 보내지 못했어요. { $message }
 ui-updates-restart-unconfirmed = 다시 시작 여부를 확인하지 못했어요.
 

@@ -43,8 +43,8 @@ ui-updates-busy =
 ui-updates-blocked-no-link = Приложение не может подготовить обновление в текущей папке.
 ui-updates-install-unavailable = Сейчас установить обновление не получится.
 ui-updates-install-failed = Не удалось установить версию { $version }.
-ui-updates-cannot-retry = Повторить это обновление из приложения нельзя.
-ui-updates-can-retry = Можно повторить установку обновления.
+ui-updates-cannot-retry = Не удалось установить версию { $version }. Повторить это обновление из приложения нельзя.
+ui-updates-can-retry = Не удалось установить версию { $version }. Можно повторить установку обновления.
 ui-updates-request-failed = Не удалось отправить запрос на обновление. { $message }
 ui-updates-restart-unconfirmed = Не удалось подтвердить перезапуск.
 

@@ -6,7 +6,7 @@ use ensemblr_base::update::{UpdateBlocked, UpdateProgress, UpdateSnapshot, Updat
 use crate::words::{tr, tr_with};
 use ensemblr_update_client::{Feedback, Model};
 
-/// Describes the daemon's latest snapshot or the most relevant action failure.
+/// Describes the daemon's latest snapshot, including any retryable install failure.
 pub(super) fn status(model: &Model) -> String {
     match model.policy() {
         UpdatePolicy::Developer => return tr("ui-updates-developer").into(),
@@ -36,6 +36,15 @@ fn snapshot_status(model: &Model, snapshot: &UpdateSnapshot) -> String {
         UpdateState::Idle => tr("ui-updates-current").into(),
         UpdateState::Checking => tr("ui-updates-checking").into(),
         UpdateState::Downloading { progress } => downloading(*progress),
+        UpdateState::Ready { version }
+            if snapshot.last_install_error.is_some()
+                && !matches!(model.restart_feedback(), Some(Feedback::InstallFailed { version: failed }) if failed == version) =>
+        {
+            tr_with(
+                "ui-updates-can-retry",
+                &[("version", version.as_str().into())],
+            )
+        }
         UpdateState::Ready { version } => {
             tr_with("ui-updates-ready", &[("version", version.as_str().into())])
         }
@@ -66,13 +75,21 @@ pub(super) fn feedback(model: &Model) -> Option<String> {
 
 /// Describes the failed restart for `version` alongside the latest status.
 fn install_feedback(model: &Model, version: &str) -> String {
-    let failed = tr_with("ui-updates-install-failed", &[("version", version.into())]);
-    let retry = match model.ready() {
-        Some(ready) if ready == version => tr("ui-updates-can-retry"),
-        Some(_) => return failed,
-        None => tr("ui-updates-cannot-retry"),
+    let message = if model.ready() == Some(version) {
+        "ui-updates-can-retry"
+    } else if model.automatic() == Some(true)
+        && model.snapshot().is_some_and(|snapshot| {
+            matches!(
+                snapshot.state,
+                UpdateState::Failed { .. } | UpdateState::Blocked { .. }
+            )
+        })
+    {
+        "ui-updates-cannot-retry"
+    } else {
+        "ui-updates-install-failed"
     };
-    format!("{failed} {retry}")
+    tr_with(message, &[("version", version.into())])
 }
 
 /// Keeps a failed switch save beside the switch even when a restart result is also visible.

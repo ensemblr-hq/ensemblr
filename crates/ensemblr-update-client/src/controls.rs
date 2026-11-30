@@ -25,6 +25,8 @@ pub trait UpdateSubscription: Send {
 pub enum RequestFailure {
     /// The pinned daemon connection closed.
     Disconnected,
+    /// The request was sent and the reply did not arrive before the deadline.
+    Unconfirmed,
     /// A live daemon refused or the request could not be sent.
     Failed(String),
 }
@@ -33,7 +35,7 @@ impl RequestFailure {
     /// Any localized detail the app supplied.
     pub(super) fn message(self) -> String {
         match self {
-            Self::Disconnected => String::new(),
+            Self::Disconnected | Self::Unconfirmed => String::new(),
             Self::Failed(message) => message,
         }
     }
@@ -184,6 +186,9 @@ impl<C: UpdateEndpoint> Updates<C> {
                     return;
                 }
             }
+            let _gone = this.update(cx, |this, cx| {
+                this.observed(worker_unavailable(), after, cx)
+            });
         }));
         cx.notify();
     }
@@ -202,6 +207,7 @@ impl<C: UpdateEndpoint> Updates<C> {
                 self.model.forget_snapshot();
             }
         }
+        self.model.refreshed();
         if let Some(QuestionAfterRefresh {
             id,
             version,
@@ -267,22 +273,6 @@ impl<C: UpdateEndpoint> Updates<C> {
         }
     }
 
-    /// Folds the ready version's failed restart reply for a retry fixture.
-    #[cfg(feature = "test-support")]
-    pub fn preview_install_failure(&mut self, cx: &mut Context<'_, Self>) {
-        if let Some(version) = self.model.ready().map(str::to_owned)
-            && let Some(reason) = self
-                .model
-                .snapshot()
-                .and_then(|snapshot| snapshot.last_install_error.clone())
-            && let Some(id) = self.model.begin_restart(&version, None)
-        {
-            self.model
-                .restart_answer(id, &version, Ok(UpdateRestart::Failed { reason }));
-            cx.notify();
-        }
-    }
-
     /// Saves the new switch value, retaining the current value until the daemon answers.
     pub fn set_automatic(&mut self, enabled: bool, cx: &mut Context<'_, Self>) {
         let Some((client, io)) = self.link.clone() else {
@@ -293,15 +283,18 @@ impl<C: UpdateEndpoint> Updates<C> {
         };
         let answer = io.run(async move { client.set_automatic(enabled).await });
         cx.spawn(async move |this, cx| {
-            let answer = answer
-                .await
-                .unwrap_or_else(worker_unavailable)
-                .map_err(RequestFailure::message);
+            let answer = answer.await.unwrap_or_else(worker_unavailable);
             let _gone = this.update(cx, |this, cx| {
-                if this.model.owns(id) {
-                    this.model.set_answer(id, answer);
-                    this.follow(None, cx);
+                if !this.model.owns(id) {
+                    return;
                 }
+                if matches!(answer, Err(RequestFailure::Disconnected)) {
+                    this.disconnect(cx);
+                    return;
+                }
+                this.model
+                    .set_answer(id, enabled, answer.map_err(RequestFailure::message));
+                this.follow(None, cx);
             });
         })
         .detach();
@@ -380,6 +373,12 @@ impl<C: UpdateEndpoint> Updates<C> {
                     self.disconnect(cx);
                 }
             }
+            Err(RequestFailure::Unconfirmed) => {
+                self.model.restart_unconfirmed(id);
+                if same_link {
+                    self.follow(None, cx);
+                }
+            }
             Ok(UpdateRestart::TurnsRunning { count }) if same_link => {
                 self.model.restart_replied(id);
                 self.follow(
@@ -393,6 +392,10 @@ impl<C: UpdateEndpoint> Updates<C> {
                 );
             }
             answer => {
+                let refused_offer = matches!(
+                    answer,
+                    Ok(UpdateRestart::Stale | UpdateRestart::Unavailable)
+                );
                 if same_link && matches!(answer, Ok(UpdateRestart::Failed { .. })) {
                     self.model.refresh_failed_install(&version);
                 }
@@ -402,6 +405,9 @@ impl<C: UpdateEndpoint> Updates<C> {
                 };
                 self.model.restart_answer(id, &version, answer);
                 if same_link {
+                    if refused_offer {
+                        self.model.await_refresh();
+                    }
                     self.follow(None, cx);
                 }
             }
@@ -448,7 +454,9 @@ impl<C: UpdateEndpoint> Updates<C> {
                     return None;
                 }
                 cx.notify();
-                let version = (!this.model.restart_pending())
+                let version = this
+                    .model
+                    .can_defer()
                     .then(|| this.model.ready().map(str::to_owned))
                     .flatten();
                 Some(this.link.clone().zip(version))

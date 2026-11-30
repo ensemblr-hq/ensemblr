@@ -45,6 +45,7 @@ enum Action {
     Restart(u64),
     AwaitingQuestion(u64),
     Confirm { id: u64, version: String },
+    Refreshing,
 }
 
 /// Feedback for an action when the refreshed snapshot has no more specific message.
@@ -62,7 +63,8 @@ pub enum Feedback {
 pub struct Model {
     pub(super) snapshot: Option<UpdateSnapshot>,
     pub(super) disconnected: bool,
-    preference_error: Option<String>,
+    /// The displayed switch value and its save error, kept through status-only changes.
+    preference_error: Option<(bool, String)>,
     restart_result: Option<(u64, Feedback)>,
     question: Option<(String, Approval)>,
     action: Option<Action>,
@@ -87,11 +89,20 @@ impl Model {
     /// A refusal to save the automatic update preference.
     #[must_use]
     pub fn preference_feedback(&self) -> Option<&str> {
-        self.preference_error.as_deref()
+        self.preference_error
+            .as_ref()
+            .map(|(_, error)| error.as_str())
     }
 
     /// Replaces the current snapshot and invalidates approval when its version is no longer ready.
     pub fn replace(&mut self, snapshot: UpdateSnapshot) {
+        if self
+            .preference_error
+            .as_ref()
+            .is_some_and(|(enabled, _)| *enabled != snapshot.automatic_updates)
+        {
+            self.preference_error = None;
+        }
         if self.snapshot.as_ref() != Some(&snapshot) {
             if let UpdateState::Failed { reason } = &snapshot.state {
                 tracing::warn!(%reason, "application update status failed");
@@ -123,6 +134,7 @@ impl Model {
     pub(super) fn forget_snapshot(&mut self) {
         self.snapshot = None;
         self.disconnected = true;
+        self.preference_error = None;
         if matches!(self.action, Some(Action::Confirm { .. }))
             && let Some((_, approval)) = &self.question
         {
@@ -224,7 +236,7 @@ impl Model {
         self.restart_result.as_ref().map(|(_, feedback)| feedback)
     }
 
-    /// Whether a request, confirmation or explicit quit already owns the controls.
+    /// Whether a request, confirmation, refresh or explicit quit already owns the controls.
     #[must_use]
     pub const fn busy(&self) -> bool {
         self.action.is_some() || self.quitting
@@ -274,6 +286,11 @@ impl Model {
         matches!(self.action, Some(Action::Restart(_)))
     }
 
+    /// Whether quitting can use the current snapshot to defer an update.
+    pub(super) const fn can_defer(&self) -> bool {
+        !matches!(self.action, Some(Action::Restart(_) | Action::Refreshing))
+    }
+
     /// Whether this app's restart or its confirmation is holding the editor.
     #[must_use]
     pub const fn restart_locked(&self) -> bool {
@@ -288,7 +305,7 @@ impl Model {
         self.action = Some(Action::AwaitingQuestion(id));
     }
 
-    /// Ends the request when its own connection closes without a reply.
+    /// Ends the request when its reply cannot be confirmed.
     pub(super) fn restart_unconfirmed(&mut self, id: u64) {
         if self.action == Some(Action::Restart(id)) {
             self.action = None;
@@ -309,11 +326,26 @@ impl Model {
         }
     }
 
-    /// Applies the preference request's result if `id` still owns the controls.
-    pub(super) fn set_answer(&mut self, id: u64, result: Result<(), String>) {
+    /// Applies the save result for `enabled` if `id` still owns the controls.
+    pub(super) fn set_answer(&mut self, id: u64, enabled: bool, result: Result<(), String>) {
         if self.owns(id) {
+            self.action = result.is_ok().then_some(Action::Refreshing);
+            self.preference_error = result
+                .err()
+                .filter(|_| self.automatic() != Some(enabled))
+                .map(|error| (!enabled, error));
+        }
+    }
+
+    /// Holds the update controls until the watch replaces the prior offer or fails.
+    pub(super) fn await_refresh(&mut self) {
+        self.action = Some(Action::Refreshing);
+    }
+
+    /// Ends the refresh hold without changing an in-flight request or question.
+    pub(super) fn refreshed(&mut self) {
+        if self.action == Some(Action::Refreshing) {
             self.action = None;
-            self.preference_error = result.err();
         }
     }
 

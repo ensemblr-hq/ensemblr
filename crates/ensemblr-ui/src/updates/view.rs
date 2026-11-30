@@ -212,13 +212,16 @@ fn action<C: UpdateEndpoint>(
     Some(
         gpui::base::Link::new((ElementId::from(id), "download"))
             .href(url)
+            .disabled(locked)
             .text_small()
             .text_color(cx.theme().link)
+            .styles(|styles| styles.disabled(|style| style.text_color(cx.theme().muted_foreground)))
             .text_decoration_1()
             .accessibility_label(label)
             .child(label)
             .open_with(move |url, _, _, cx| {
-                if controls.read(cx).model().download() == Some(url) {
+                let model = controls.read(cx).model();
+                if !model.busy() && model.download() == Some(url) {
                     cx.open_url(url);
                 }
             })

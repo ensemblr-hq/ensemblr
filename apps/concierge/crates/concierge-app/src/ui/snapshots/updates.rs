@@ -73,11 +73,6 @@ pub(super) fn render_updates() {
 fn render((case, surface): (Case, Surface), mode: ThemeMode, path: &Path, size: (f32, f32)) {
     let mut opened = open_main_size(mode, size, |app, cx| {
         app.preview_updates(case.snapshot(), cx);
-        if matches!(case, Case::Retry)
-            && let Some(updates) = app.updates().cloned()
-        {
-            updates.update(cx, ensemblr_ui::updates::Updates::preview_install_failure);
-        }
         if matches!(surface, Surface::Settings) {
             app.show_settings_section(SettingsSection::General, cx);
         }

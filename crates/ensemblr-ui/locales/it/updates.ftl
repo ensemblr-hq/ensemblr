@@ -41,8 +41,8 @@ ui-updates-busy =
 ui-updates-blocked-no-link = L'app non può preparare gli aggiornamenti nella posizione attuale.
 ui-updates-install-unavailable = Al momento non è possibile installare l'aggiornamento.
 ui-updates-install-failed = Impossibile installare la versione { $version }.
-ui-updates-cannot-retry = Non puoi riprovare questo aggiornamento dall'app.
-ui-updates-can-retry = Puoi riprovare a installare l'aggiornamento.
+ui-updates-cannot-retry = Impossibile installare la versione { $version }. Non puoi riprovare questo aggiornamento dall'app.
+ui-updates-can-retry = Impossibile installare la versione { $version }. Puoi riprovare a installare l'aggiornamento.
 ui-updates-request-failed = Impossibile inviare la richiesta di aggiornamento. { $message }
 ui-updates-restart-unconfirmed = Impossibile confermare il riavvio.
 
