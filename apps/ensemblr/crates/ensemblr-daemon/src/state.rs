@@ -22,6 +22,7 @@ use tokio::time::Instant;
 use crate::config::Config;
 use crate::settings;
 use crate::shared::StartError;
+use crate::socket::Lock;
 use crate::store::{ArchiveRow, ProjectPlace, SetupMark, Store, WorkspacePlace};
 use crate::user_config;
 
@@ -29,6 +30,9 @@ use crate::user_config;
 #[derive(Debug)]
 pub(crate) struct State {
     store: Mutex<Store>,
+    /// Field order closes the store before the data lock and then the socket lock.
+    _data_lock: Option<Lock>,
+    _socket_lock: Option<Lock>,
     records: Mutex<Records>,
     project_locks: Mutex<HashMap<ProjectId, Arc<AsyncMutex<()>>>>,
     workspace_locks: Mutex<HashMap<WorkspaceId, Arc<AsyncMutex<()>>>>,
@@ -130,168 +134,5 @@ impl State {
     pub(crate) fn open(
         config: &Config,
         updates: &ensemblr_update::daemon::Updates,
+        locks: Option<(Lock, Lock)>,
     ) -> Result<Self, StartError> {
-        let config_dir = &config.places.config_dir;
-        std::fs::create_dir_all(config_dir).map_err(|source| StartError::Directory {
-            path: config_dir.clone(),
-            source,
-        })?;
-        let path = config.places.database();
-        let store = Store::open_before_migration(&path, || {
-            updates.confirm_before_migration().map_err(Into::into)
-        })
-        .map_err(|source| StartError::Store {
-            path: path.clone(),
-            source: Box::new(source),
-        })?;
-        let contents = store.contents().map_err(|source| StartError::Store {
-            path,
-            source: Box::new(source),
-        })?;
-        let mut records = Records::default();
-        for (id, (project, place, personal)) in contents.projects {
-            let Some(place) = place else {
-                tracing::warn!(%id, "a Project has no place on this Machine; leaving it out");
-                continue;
-            };
-            records.projects.insert(
-                id,
-                ProjectEntry {
-                    project,
-                    place,
-                    personal,
-                },
-            );
-        }
-        let mut marks = contents.marks;
-        let mut archives = contents.archives;
-        for (id, (workspace, place)) in contents.workspaces {
-            let Some(place) = place else {
-                tracing::warn!(%id, "a Workspace has no place on this Machine; leaving it out");
-                continue;
-            };
-            if !records.projects.contains_key(&workspace.project) {
-                continue;
-            }
-            let live = workspace.lifecycle == Lifecycle::Live;
-            let work = if live && !crate::workspaces::is_worktree(&place.path) {
-                WorkState::Missing
-            } else {
-                WorkState::Ready
-            };
-            let settings = if work == WorkState::Ready && live {
-                settings::read(&place.path)
-            } else {
-                Parsed::default()
-            };
-            records.workspaces.insert(
-                id,
-                WorkspaceEntry {
-                    workspace,
-                    place,
-                    work,
-                    setup: SetupState::NotRun,
-                    settings,
-                    mark: marks.remove(&id),
-                    archive: archives.remove(&id),
-                },
-            );
-        }
-        Ok(Self {
-            store: Mutex::new(store),
-            records: Mutex::new(records),
-            project_locks: Mutex::default(),
-            workspace_locks: Mutex::default(),
-            user_config: Mutex::new(
-                user_config::read(&config.places.config_file()).unwrap_or_default(),
-            ),
-            gh_login: OnceCell::new(),
-            setups: Mutex::default(),
-            holds: Mutex::default(),
-            asked_afar: Mutex::default(),
-            tasks: Mutex::default(),
-        })
-    }
-
-    /// The records, for a short section.
-    pub(crate) fn records(&self) -> MutexGuard<'_, Records> {
-        lock(&self.records)
-    }
-
-    /// The store, for one write.
-    pub(crate) fn store(&self) -> MutexGuard<'_, Store> {
-        lock(&self.store)
-    }
-
-    /// The lock git writes to `project`'s repository take.
-    pub(crate) fn project_lock(&self, project: ProjectId) -> Arc<AsyncMutex<()>> {
-        Arc::clone(lock(&self.project_locks).entry(project).or_default())
-    }
-
-    /// `workspace`'s operation lock, unless another operation holds it.
-    pub(crate) fn workspace_lock(
-        &self,
-        workspace: WorkspaceId,
-    ) -> Result<OwnedMutexGuard<()>, Failure> {
-        let mutex = Arc::clone(lock(&self.workspace_locks).entry(workspace).or_default());
-        mutex
-            .try_lock_owned()
-            .map_err(|_| Failure::WorkspaceBusy { workspace })
-    }
-
-    /// The last good `config.json`.
-    pub(crate) fn user_config(&self) -> UserConfig {
-        lock(&self.user_config).clone()
-    }
-
-    /// A newly read `config.json`.
-    pub(crate) fn set_user_config(&self, config: UserConfig) {
-        *lock(&self.user_config) = config;
-    }
-
-    /// The setup scripts running.
-    pub(crate) fn setups(&self) -> MutexGuard<'_, HashMap<WorkspaceId, Running>> {
-        lock(&self.setups)
-    }
-
-    /// The Workspaces held for a Move.
-    pub(crate) fn holds(&self) -> MutexGuard<'_, HashMap<WorkspaceId, Held>> {
-        lock(&self.holds)
-    }
-
-    /// Notes that another Machine of the Fleet asked for `workspace`.
-    pub(crate) fn asked_from_another_machine(&self, workspace: WorkspaceId) {
-        lock(&self.asked_afar).insert(workspace);
-    }
-
-    /// Whether another Machine of the Fleet asked for `workspace`.
-    pub(crate) fn was_asked_from_another_machine(&self, workspace: WorkspaceId) -> bool {
-        lock(&self.asked_afar).contains(&workspace)
-    }
-
-    /// Refuses a request that would change `workspace` or start work in it
-    /// while a Move holds it: the check every choke point makes (ADR 0194).
-    ///
-    /// # Errors
-    ///
-    /// `Failure::Move(MoveFailure::Moving)` when the Workspace is held.
-    pub(crate) fn refuse_if_held(&self, workspace: WorkspaceId) -> Result<(), Failure> {
-        if lock(&self.holds).contains_key(&workspace) {
-            Err(Failure::Move(MoveFailure::Moving { workspace }))
-        } else {
-            Ok(())
-        }
-    }
-
-    /// Stops `task` with the daemon.
-    pub(crate) fn keep_task(&self, task: AbortHandle) {
-        lock(&self.tasks).push(task);
-    }
-
-    /// Stops every task kept with [`State::keep_task`].
-    pub(crate) fn stop_tasks(&self) {
-        for task in lock(&self.tasks).drain(..) {
-            task.abort();
-        }
-    }
-}

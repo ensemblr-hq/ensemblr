@@ -128,7 +128,7 @@ async fn daemon_start_names_the_running_daemon_and_daemon_stop_stops_it() {
         stderr(&started)
     );
 
-    // `daemon stop` waits for the socket to go, which `shutdown` does.
+    // `daemon stop` waits for shutdown to release the socket lock.
     let stopping = tokio::spawn({
         let socket = socket.clone();
         async move { ensemblr(&socket, &["daemon", "stop"]).await }

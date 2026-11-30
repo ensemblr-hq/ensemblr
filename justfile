@@ -22,12 +22,12 @@ setup:
 # CI runs only the gates that compile nothing (ADR 0019). This runs them all,
 # and `just signoff` reports it to the pull request.
 # Every gate.
-check: nix-fmt-check flake-check boundaries ensemblr-macos-packaging-test concierge-macos-packaging-test rust-check
+check: nix-fmt-check flake-check workflow-lint boundaries ensemblr-macos-packaging-test concierge-macos-packaging-test release-shell-test rust-check
 
 # CI runs this, and nothing else, on every push.
 # The gates that compile nothing: Nix and Rust formatting, the flake's
-# evaluation, the crate boundaries, cargo-deny.
-ci: nix-fmt-check flake-check boundaries ensemblr-macos-packaging-test concierge-macos-packaging-test rust-fmt-check deny
+# evaluation, the workflows' lint, the crate boundaries, cargo-deny.
+ci: nix-fmt-check flake-check workflow-lint boundaries ensemblr-macos-packaging-test concierge-macos-packaging-test release-shell-test rust-fmt-check deny
 
 # ADR 0102: nothing in crates/ or apps/ensemblr/ may depend on Concierge's
 # crates, nor anything in crates/ on Ensemblr's own, and each crate's license
@@ -37,8 +37,8 @@ boundaries:
     scripts/tests/check-crate-boundaries.sh
     scripts/check-crate-boundaries.sh
 
-# Shell-only contract for Ensemblr's two macOS channels, both artifact
-# architectures and its place in the release. It runs on Linux too, so CI catches packaging drift.
+# Shell-only contract for Ensemblr's macOS identity, both architectures and
+# its place in the release. It runs on Linux too, so CI catches packaging drift.
 ensemblr-macos-packaging-test:
     packaging/macos/tests/ensemblr.sh
 
@@ -46,6 +46,9 @@ ensemblr-macos-packaging-test:
 # the Apple Events entitlement and usage string Tasks need (ADR 0182).
 concierge-macos-packaging-test:
     packaging/macos/tests/concierge.sh
+
+release-shell-test:
+    packaging/tests/release.sh
 
 # Vouches for HEAD as GitHub has it, so it refuses uncommitted or unpushed
 # work, and checks a detached worktree of that commit, not this live one
@@ -391,20 +394,21 @@ daemon-logs:
 # Talk to this checkout's daemon: `just ensemblr project list`.
 [positional-arguments]
 ensemblr *args:
-    cargo build --quiet -p ensemblr-daemon --bin ensemblr-daemon
-    cargo run --quiet -p ensemblr-cli -- "$@"
+    env -u ENSEMBLR_BUILD_CHANNEL -u ENSEMBLR_BUILD_PACKAGE_MANAGER cargo build --quiet -p ensemblr-daemon --bin ensemblr-daemon
+    env -u ENSEMBLR_BUILD_CHANNEL -u ENSEMBLR_BUILD_PACKAGE_MANAGER cargo run --quiet -p ensemblr-cli -- "$@"
 
 # Build and start Ensemblr's app with this checkout's daemon.
 ensemblr-app:
-    cargo build -p ensemblr-daemon --bin ensemblr-daemon
-    cargo run -p ensemblr-app
+    env -u ENSEMBLR_BUILD_CHANNEL -u ENSEMBLR_BUILD_PACKAGE_MANAGER cargo build -p ensemblr-daemon --bin ensemblr-daemon
+    env -u ENSEMBLR_BUILD_CHANNEL -u ENSEMBLR_BUILD_PACKAGE_MANAGER cargo run -p ensemblr-app
 
 # The local unit uses the developer build's scratch places (ADR 0218).
+# This replaces whichever checkout's daemon the unit was running.
 # On macOS the unbundled app and CLI start the daemon themselves.
 # Build Ensemblr's daemon and (re)start it as a systemd user unit.
 [linux]
 ensemblr-daemon-start:
-    cargo build -p ensemblr-daemon -p ensemblr-cli --bins
+    env -u ENSEMBLR_BUILD_CHANNEL -u ENSEMBLR_BUILD_PACKAGE_MANAGER cargo build -p ensemblr-daemon -p ensemblr-cli --bins
     mkdir -p "{{ config_directory() }}/systemd/user"
     sed -e "s|@daemon@|{{ justfile_directory() }}/target/debug/ensemblr-daemon|" \
         apps/ensemblr/crates/ensemblr-daemon/systemd/ensemblr-local-daemon.service \
@@ -596,21 +600,28 @@ mac-ui-capture:
     mkdir -p docs/plan/ensemblr/design/mac
     scp "{{ mac_host }}:{{ mac_dir }}/target/mac-ui-capture/*.png" docs/plan/ensemblr/design/mac/
 
-# --- Releases (ADR 0068) ----------------------------------------------------
+# --- Releases (ADR 0221) ----------------------------------------------------
 
-# Releases Concierge and Ensemblr together at the workspace version: one tag,
-# one GitHub Release, one SHA256SUMS. Needs the Apple secrets, which
-# Ensemblr's `release` run script takes from Infisical, the Mac at
-# CONCIERGE_MAC_HOST, and Docker. Only a pushed commit with both `just check`
-# statuses and an untagged version is published.
-# Build Concierge's AppImage and both apps' notarized DMGs and publish them as v<version>.
-[linux]
+# Tagging runs .github/workflows/release.yml, which builds both apps for both
+# Mac architectures and both AppImages, signs and notarizes them, and leaves a
+# draft GitHub Release. Needs a clean, pushed HEAD with both signoffs, release
+# notes in docs/releases/v<version>.md, no tag or release for the version yet,
+# and the `release` environment's secrets.
+# Check that HEAD could be released, then push the v<version> tag.
 release:
-    packaging/release.sh
+    packaging/release-check.sh --tag
 
-# Builds nothing: the secrets, the Mac's signing and notarization, the Mac's
-# readiness to build both apps, and the commit's signoffs.
-# Check that this commit could be released, Concierge and Ensemblr both.
-[linux]
+# Everything `just release` checks, and no tag.
+# Check that HEAD could be released.
 release-check:
-    packaging/release.sh --check
+    packaging/release-check.sh
+
+# Verifies the 23 assets downloaded from GitHub, publishes the draft as Latest,
+# advances the release branch by fast-forward and bumps the Homebrew casks.
+# Run after the draft has been checked. Re-run to resume channel updates.
+release-publish:
+    packaging/release-publish.sh
+
+# Lint .github/workflows with actionlint, which runs shellcheck on the steps.
+workflow-lint:
+    actionlint

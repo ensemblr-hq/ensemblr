@@ -4,6 +4,9 @@ Supersedes ADR 0171's rule that `.ensemblr/settings.toml` has no `[infisical]` b
 
 ADR 0171 left the block out so that only the `release` and `release-check` run scripts would see `APPLE_CERT_P12`, `APPLE_CERT_PASSWORD` and `APPLE_API_KEY`. The user has linked the project in the file again.
 
+Amended by ADR 0221. GitHub now builds releases, so the release run scripts
+use `just` directly. The Workspace's Infisical link still applies.
+
 ## Decision
 
 `.ensemblr/settings.toml` has an `[infisical]` block for the "Apple Developer Secrets" project: project `a79a0de4-2054-4c44-8814-742f5ae80894`, environment `dev`, site `https://infisical.theswisscheese.com`. In a Workspace whose link the user approved (ADR 0175), Ensemblr puts the project's values in the environment of every terminal, run script and agent Session it starts there.

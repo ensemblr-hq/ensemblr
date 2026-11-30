@@ -74,17 +74,14 @@ fn stored(shared: &Shared) -> u64 {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_stop_that_runs_out_of_its_close_grace_still_writes_every_waiting_entry() {
     let top = tempfile::tempdir().unwrap();
-    // The store is held past the close's grace, as slow terminals would.
     let daemon = daemon_with_entries_waiting(&top, Duration::from_millis(400)).await;
 
+    let shared = Arc::clone(&daemon.shared);
     let lost = daemon
         .shutdown_within(Duration::from_millis(50), Duration::from_secs(20))
         .await;
-    let restarted = Daemon::start(config(&top)).await.unwrap();
-
     assert_eq!(lost, 0);
-    assert_eq!(stored(&restarted.shared), ENTRIES);
-    restarted.shutdown().await;
+    assert_eq!(stored(&shared), ENTRIES);
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -104,6 +101,47 @@ async fn a_connection_that_never_ends_holds_the_stop_only_for_its_grace() {
     assert!(started.elapsed() < super::CONNECTIONS_GRACE + Duration::from_secs(2));
 }
 
+/// A cancelled shutdown leaves both locks with any surviving store owner.
+#[tokio::test]
+async fn dropping_shutdown_keeps_both_locks_with_the_store() {
+    let top = tempfile::tempdir().unwrap();
+    let mut daemon = Daemon::start(config(&top)).await.unwrap();
+    let held = Arc::clone(&daemon.shared);
+    let mut stopping = daemon.stopping.subscribe();
+    daemon.acceptor.abort();
+    daemon.acceptor = tokio::spawn(std::future::pending());
+
+    let shutdown = tokio::spawn(daemon.shutdown());
+    stopping.changed().await.unwrap();
+    shutdown.abort();
+    assert!(shutdown.await.unwrap_err().is_cancelled());
+    assert_locks_held(&top).await;
+    crate::fleet::stop(&held, Duration::from_secs(1)).await;
+}
+
+/// Unwinding after startup has launched work leaves the locks with that work.
+#[tokio::test]
+async fn a_startup_panic_keeps_both_locks_with_the_store() {
+    let top = tempfile::tempdir().unwrap();
+    let config = config(&top);
+    let (send, receive) = tokio::sync::oneshot::channel();
+    let startup = tokio::task::spawn_blocking(move || {
+        let lock = crate::socket::lock(&config.places.socket).unwrap();
+        let data_lock = crate::socket::lock_data(&config.places.data_dir).unwrap();
+        let (_, stopping) = tokio::sync::watch::channel(false);
+        let (shared, _listener) = super::open_and_confirm(config, &stopping, (data_lock, lock)).unwrap();
+        send.send(Arc::clone(&shared)).unwrap();
+        panic!("startup failed after starting the store's work");
+    });
+    let held = receive.await.unwrap();
+    assert!(startup.await.unwrap_err().is_panic());
+    assert_locks_held(&top).await;
+    tokio::task::spawn_blocking(move || held.close())
+        .await
+        .unwrap();
+}
+
+/// A timed-out flush reports the loss and keeps both startup locks.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_store_that_takes_nothing_holds_the_stop_only_for_its_grace_and_counts_the_loss() {
     let top = tempfile::tempdir().unwrap();
@@ -116,4 +154,19 @@ async fn a_store_that_takes_nothing_holds_the_stop_only_for_its_grace_and_counts
 
     assert!(started.elapsed() < Duration::from_secs(2));
     assert_eq!(lost, usize::try_from(ENTRIES).unwrap());
+    assert_locks_held(&top).await;
+}
+
+/// Checks that replacements using either the same socket or only the same data are refused.
+async fn assert_locks_held(top: &tempfile::TempDir) {
+    assert!(matches!(
+        Daemon::start(config(top)).await,
+        Err(crate::shared::StartError::InUse { .. })
+    ));
+    let mut alternate = config(top);
+    alternate.places.socket.set_file_name("other.sock");
+    assert!(matches!(
+        Daemon::start(alternate).await,
+        Err(crate::shared::StartError::DataInUse { .. })
+    ));
 }

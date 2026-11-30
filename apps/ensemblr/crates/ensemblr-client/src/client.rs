@@ -607,7 +607,6 @@ impl Client {
         Ok((live, start))
     }
 
-    /// The open connection, or a new one if it dropped.
     /// Returns the open connection, or checks and dials the socket again.
     pub(crate) async fn connection(&self) -> Result<Arc<Connection>, ClientError> {
         let mut slot = self.inner.connection.lock().await;

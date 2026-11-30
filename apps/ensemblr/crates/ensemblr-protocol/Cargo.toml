@@ -10,18 +10,4 @@ publish.workspace = true
 
 [dependencies]
 ensemblr-base = { workspace = true, features = ["serde"] }
-# Dictation's recordings ride the wire as base64 (ADR 0142).
-base64.workspace = true
-ensemblr-core.workspace = true
-ensemblr-socket.workspace = true
-serde.workspace = true
-serde_json.workspace = true
-thiserror.workspace = true
-# Phase 14: a secret's value is wiped once the daemon has it.
-zeroize.workspace = true
-
-[dev-dependencies]
-tokio = { workspace = true, features = ["macros", "rt"] }
-
-[lints]
-workspace = true
+rustix.workspace = true

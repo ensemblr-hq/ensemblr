@@ -261,7 +261,7 @@ fn run(shared: &Arc<Shared>, only: Option<&[CheckId]>, probe: bool) {
         }
         let runs = begin(shared, &ids);
         let weak = Arc::downgrade(shared);
-        runtime.spawn(async move {
+        let task = runtime.spawn(async move {
             let Some(shared) = weak.upgrade() else {
                 return;
             };
@@ -269,6 +269,7 @@ fn run(shared: &Arc<Shared>, only: Option<&[CheckId]>, probe: bool) {
                 finish(&shared, id, runs.get(&id).copied(), outcome);
             }
         });
+        shared.state.keep_task(task.abort_handle());
     }
 }
 

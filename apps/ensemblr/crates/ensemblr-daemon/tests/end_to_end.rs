@@ -127,16 +127,19 @@ fn an_auto_started_daemon_passes_no_ensemblr_0_2_variable_to_what_it_starts() {
     .unwrap();
     let home = std::env::var_os("HOME").unwrap();
 
-    // The client runs in a process of its own, so this test can give it the
-    // variables an Ensemblr 0.2 terminal has.
-    let status = Command::new(std::env::current_exe().unwrap())
+    let mut command = Command::new(std::env::current_exe().unwrap());
+    for (name, _) in std::env::vars_os() {
+        if name.as_encoded_bytes().starts_with(b"ENSEMBLR_") {
+            command.env_remove(name);
+        }
+    }
+    let status = command
         .args(["the_client_that_starts_the_daemon", "--exact", "--ignored"])
         .env(DIRECTORY, directory.path())
         .env("ENSEMBLR_CONTROL_URL", "http://127.0.0.1:1")
         .env("ENSEMBLR_CONTROL_TOKEN", "x")
         .env("ENSEMBLR_ROOT_PATH", Path::new(&home).join("Ensemblr"))
         .env("ENSEMBLR_DIRS", directory.path().join("next"))
-        // The daemon it starts looks for none of the user's Harnesses.
         .env("ENSEMBLR_HARNESSES", "0")
         .env("PATH", path)
         .env("FAKE_GH_ENV", directory.path().join("gh.env"))
@@ -420,21 +423,22 @@ async fn a_workspace_nobody_has_open_shows_its_edits_in_its_summary() {
     daemon.shutdown().await;
 }
 
-/// The developer daemon starts on its own root and short socket without place overrides.
+/// The developer daemon uses scratch state under a temporary home and an isolated socket.
 #[tokio::test]
-async fn a_developer_daemon_starts_on_its_checkout_defaults() {
+async fn a_developer_daemon_uses_scratch_state_under_the_temporary_home() {
     use ensemblr_core::product::Product;
 
     if Product::built().is_release_build() {
         return;
     }
     let home = tempfile::tempdir().unwrap();
-    let runtime = tempfile::tempdir().unwrap();
+    let runtime = tempfile::tempdir_in("/tmp").unwrap();
+    let socket = runtime.path().join("daemon.sock");
     let mut child = Command::new(env!("CARGO_BIN_EXE_ensemblr-daemon"))
         .env_clear()
         .env("HOME", home.path())
         .env("XDG_RUNTIME_DIR", runtime.path())
-        .env("TMPDIR", runtime.path())
+        .env("ENSEMBLR_SOCKET", &socket)
         .env("ENSEMBLR_HARNESSES", "0")
         .spawn()
         .unwrap();
@@ -443,19 +447,7 @@ async fn a_developer_daemon_starts_on_its_checkout_defaults() {
     let client = timeout(PATIENCE, async {
         loop {
             assert!(child.try_wait().unwrap().is_none(), "daemon stopped");
-            let socket = fs::read_dir(runtime.path())
-                .unwrap()
-                .flatten()
-                .find(|entry| {
-                    entry
-                        .file_name()
-                        .as_encoded_bytes()
-                        .starts_with(b"ensemblr-local-")
-                })
-                .map(|entry| entry.path().join("daemon.sock"));
-            if let Some(socket) = socket
-                && let Ok(client) = Client::connect(socket, "identity test").await
-            {
+            if let Ok(client) = Client::connect(&socket, "identity test").await {
                 break client;
             }
             sleep(Duration::from_millis(20)).await;
@@ -474,7 +466,7 @@ async fn a_developer_daemon_starts_on_its_checkout_defaults() {
     assert!(status.places.data_dir.starts_with(&state));
     assert!(!home.path().join("Ensemblr").exists());
     assert!(!runtime.path().join("ensemblr").exists());
-    assert!(status.places.socket.as_os_str().len() <= 103);
+    assert_eq!(status.places.socket, socket);
     client.stop().await.unwrap();
     let status = child.wait().unwrap();
     running.0 = None;

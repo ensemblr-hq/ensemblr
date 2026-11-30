@@ -15,8 +15,8 @@ Ensemblr installs on NixOS from this repository's flake. The user switches from 
 
 ### Step 0 contract
 
-- `Product` fixes the Channel and update owner at compile time. Unknown present build values fail compilation; an unset developer build is Dev and developer-owned.
-- Release and Dev own separate app ids, paths, environment variables, services and keyring names. Client-to-daemon inheritance is an exact allowlist for the built Channel. Daemon children still lose every inherited `ENSEMBLR_*` variable.
+- `Product` fixes the Channel and update owner at compile time. Unknown build values fail compilation. With the build markers unset, the developer owns updates.
+- Installed and developer builds share one app id and one set of environment variables. Developer builds use scratch places and a separate keyring service (ADR 0218). Client-to-daemon inheritance uses an exact allowlist. Daemon children still lose every inherited `ENSEMBLR_*` variable.
 - Cutover facts are pure serializable values. Their fingerprint covers the config digest, Project and Workspace Git facts, discovered Sessions, typed skips and everything reported as not migrated, in a stable order.
 - Protocol v8 adds dry-run and fingerprint-bound apply requests, typed cutover answers and failures, and the daemon's `Product` in status. Tests may inject a Product; production uses `Product::built()`.
 - The phase 17 command-table entry exists from Step 0 but stays disabled until its daemon path and review UI land. It has no partial handler.
