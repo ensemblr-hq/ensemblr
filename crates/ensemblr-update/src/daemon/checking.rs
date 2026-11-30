@@ -164,20 +164,7 @@ impl Updates {
             gate.seen.insert(version.clone());
             gate.available = Some(version.clone());
         }
-        let blocked = if installation.extracted() {
-            Some(UpdateBlocked::ExtractedAppImage)
-        } else {
-            match updater.preflight() {
-                Err(UpdateError::Blocked(reason)) => Some(blocked_reason(&reason)),
-                Err(error) => return Err(error),
-                Ok(()) => match installation.staging_writable() {
-                    Ok(_) => None,
-                    Err(error) if staging_refusal(&error) => Some(UpdateBlocked::NotWritable),
-                    Err(error) => return Err(error.into()),
-                },
-            }
-        };
-        if let Some(blocked) = blocked {
+        if let Some(blocked) = stage_block(installation, updater)? {
             self.publish(generation, installation.blocked(blocked, version));
             return Ok(None);
         }
@@ -229,5 +216,26 @@ impl Updates {
             ),
             _ => self.enabled_generation() == Some(generation),
         }
+    }
+}
+
+/// Checks where `updater` can stage for `installation`. Returns a block
+/// reason for an access or trust refusal and preserves other I/O failures.
+fn stage_block(
+    installation: &launch::Installation,
+    updater: &Updater,
+) -> Result<Option<UpdateBlocked>, UpdateError> {
+    if installation.extracted() {
+        return Ok(Some(UpdateBlocked::ExtractedAppImage));
+    }
+    match updater.preflight() {
+        Ok(()) => {}
+        Err(UpdateError::Blocked(reason)) => return Ok(Some(blocked_reason(&reason))),
+        Err(error) => return Err(error),
+    }
+    match installation.staging_writable() {
+        Ok(_) => Ok(None),
+        Err(error) if staging_refusal(&error) => Ok(Some(UpdateBlocked::NotWritable)),
+        Err(error) => Err(error.into()),
     }
 }

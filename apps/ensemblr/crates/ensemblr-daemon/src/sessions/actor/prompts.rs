@@ -263,27 +263,9 @@ impl Actor {
         };
         let prompt = message.compose();
         let slash = self.slash_message(&message);
-        let pending = if message.is_blank() {
-            None
-        } else {
-            let kind = user_prompt(message, false, started);
-            match self.out.persist_prompt(kind, turn_number).await {
-                Ok(entry) => Some(entry),
-                Err(error) => {
-                    conversation::turn(&shared, id, false);
-                    self.update_power();
-                    return Err(error);
-                }
-            }
-        };
-        if check_plan && let Err(error) = modes::check_send(&shared, id) {
-            conversation::turn(&shared, id, false);
-            self.update_power();
-            if let Some(pending) = pending {
-                self.out.discard_prepared(pending).await?;
-            }
-            return Err(error);
-        }
+        let pending = self
+            .prepare_turn_prompt(message, started, turn_number, check_plan)
+            .await?;
         self.out.turn = turn_number;
         self.out.turn_open = true;
         conversation::turn(&shared, id, true);
@@ -339,6 +321,40 @@ impl Actor {
         settled?;
         self.start_silence();
         Ok(())
+    }
+
+    /// Persists `message` with its `started` facts and `turn_number`.
+    /// Returns the unpublished record and, with `check_plan`, discards it
+    /// if a plan awaits review. On refusal, releases the turn reservation.
+    async fn prepare_turn_prompt(
+        &mut self,
+        message: Message,
+        started: Started,
+        turn_number: u32,
+        check_plan: bool,
+    ) -> Result<Option<(TimelineEntry, usize)>, Failure> {
+        let pending = if message.is_blank() {
+            None
+        } else {
+            let kind = user_prompt(message, false, started);
+            match self.out.persist_prompt(kind, turn_number).await {
+                Ok(entry) => Some(entry),
+                Err(error) => {
+                    conversation::turn(&self.out.shared, self.out.id, false);
+                    self.update_power();
+                    return Err(error);
+                }
+            }
+        };
+        if check_plan && let Err(error) = modes::check_send(&self.out.shared, self.out.id) {
+            conversation::turn(&self.out.shared, self.out.id, false);
+            self.update_power();
+            if let Some(pending) = pending {
+                self.out.discard_prepared(pending).await?;
+            }
+            return Err(error);
+        }
+        Ok(pending)
     }
 
     /// Steers `message` with its optional prompt ID. A temporary refusal
