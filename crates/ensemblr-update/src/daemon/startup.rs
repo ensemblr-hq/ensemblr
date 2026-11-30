@@ -86,12 +86,7 @@ impl Updates {
             return Ok(None);
         }
         if let Err(error) = installation.staging_owned() {
-            tracing::warn!(%error, "update staging is unavailable");
-            self.set_state(UpdateState::Blocked {
-                reason: UpdateBlocked::NotWritable,
-                version: None,
-                release_url: None,
-            });
+            self.block_staging(&error);
             return Ok(None);
         }
         let updater = installation.updater()?;
@@ -107,18 +102,23 @@ impl Updates {
             return Ok(None);
         }
         if let Err(error) = installation.staging_writable() {
-            tracing::warn!(%error, "update staging is not writable");
-            self.set_state(UpdateState::Blocked {
-                reason: UpdateBlocked::NotWritable,
-                version: None,
-                release_url: None,
-            });
+            self.block_staging(&error);
             return Ok(None);
         }
         if !self.snapshot().automatic_updates {
             return Ok(None);
         }
         self.prepare_deferred(installation, &updater, permit_swap)
+    }
+
+    /// Reports why staging cannot be used while allowing ordinary startup to continue.
+    fn block_staging(&self, error: &std::io::Error) {
+        tracing::warn!(%error, "update staging is unavailable");
+        self.set_state(UpdateState::Blocked {
+            reason: UpdateBlocked::NotWritable,
+            version: None,
+            release_url: None,
+        });
     }
 
     /// Handles the owned transaction under the install lock or leaves other instances alone.
@@ -136,7 +136,7 @@ impl Updates {
         let lock = match updater.layout.lock() {
             Ok(lock) => lock,
             Err(error) => {
-                self.set_state(failed(&error.into()));
+                self.block_staging(&error);
                 return Ok(None);
             }
         };
@@ -144,12 +144,7 @@ impl Updates {
         let Some(mut installed) = (match Installed::owned(layout.clone(), owner, &lock) {
             Ok(installed) => installed,
             Err(error) => {
-                tracing::warn!(%error, "update recovery evidence is untrusted");
-                self.set_state(UpdateState::Blocked {
-                    reason: UpdateBlocked::NotWritable,
-                    version: None,
-                    release_url: None,
-                });
+                self.block_staging(&error);
                 return Ok(None);
             }
         }) else {

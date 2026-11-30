@@ -272,6 +272,34 @@ fn startup_serves_without_touching_untrusted_staging_records() {
     }
 }
 
+/// A lock with unexpected contents is never acquired or used as recovery evidence.
+#[test]
+fn startup_ignores_a_nonempty_staging_lock() {
+    for name in ["update.lock", "download.lock"] {
+        let (_scratch, installed, owner, _) = fixture(true);
+        let lock = installed.layout.staging().join(name);
+        let marker = installed.layout.marker();
+        let before = fs::read(&marker).unwrap();
+        fs::write(&lock, "leave me").unwrap();
+        assert!(
+            owner
+                .prepare_start(|| panic!("untrusted staging cannot swap"))
+                .unwrap()
+                .is_none()
+        );
+        owner.confirm_started(false);
+        assert!(matches!(
+            owner.snapshot().state,
+            UpdateState::Blocked {
+                reason: UpdateBlocked::NotWritable,
+                ..
+            }
+        ));
+        assert_eq!(fs::read_to_string(&lock).unwrap(), "leave me");
+        assert_eq!(fs::read(&marker).unwrap(), before);
+    }
+}
+
 #[test]
 fn an_incomplete_marker_never_records_an_attempt() {
     for field in ["old_stamp", "new_stamp", "changed"] {

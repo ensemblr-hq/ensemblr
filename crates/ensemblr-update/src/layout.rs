@@ -154,9 +154,10 @@ impl Layout {
     /// Opens and checks the staging root and its existing update records.
     pub(crate) fn private(&self, create: bool) -> io::Result<PrivateDir> {
         let directory = PrivateDir::open(&self.staging, create)?;
+        for file in ["update.lock", "download.lock"] {
+            directory.check_optional(file.as_ref(), 0)?;
+        }
         for file in [
-            "update.lock",
-            "download.lock",
             "pending-install",
             "pending-install.tmp",
             "install-at-startup",
