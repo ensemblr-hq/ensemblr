@@ -12,8 +12,7 @@ ui-updates-progress = アップデートをダウンロードしています（{
 ui-updates-downloaded = アップデートをダウンロードしています（{ $size } KiB 受信済み）。
 ui-updates-ready = バージョン { $version } をインストールできます。
 ui-updates-installing = アップデートをインストールしています…
-ui-updates-failed = アップデートを確認またはダウンロードできませんでした。アプリが再試行します。
-ui-updates-retry = バージョン { $version } のインストールに失敗しました。現在のバージョンはそのままです。インストールを再試行できます。
+ui-updates-failed = 前回のアップデートに失敗しました。現在のバージョンはそのままです。
 ui-updates-rolled-back = バージョン { $version } は使用できませんでした。現在のバージョンはそのままです。
 ui-updates-unsupported = このビルドではアップデートを利用できません。
 ui-updates-changed = アップデートの内容が変わりました。再起動する前に現在のバージョンを確認してください。
@@ -40,10 +39,11 @@ ui-updates-busy =
 
 ui-updates-blocked-no-link = 現在の場所ではアップデートを準備できません。
 ui-updates-install-unavailable = 今はアップデートをインストールできません。
-ui-updates-install-failed = アップデートを完了できませんでした。現在のバージョンはそのままです。
+ui-updates-install-failed = バージョン { $version } のインストールに失敗しました。
 ui-updates-cannot-retry = アプリ内からこのアップデートを再試行することはできません。
 ui-updates-can-retry = アップデートのインストールを再試行できます。
 ui-updates-request-failed = アップデートのリクエストを送信できませんでした。{ $message }
+ui-updates-restart-unconfirmed = 再起動を確認できませんでした。
 
 ui-updates-busy-turns =
     { $count ->
@@ -52,3 +52,4 @@ ui-updates-busy-turns =
 
 ui-updates-reopen = 新しいバージョンを使うには、アプリを終了して開き直してください。
 ui-updates-send-paused = 再起動を要求している間は送信が一時停止します。
+ui-updates-edit-paused = 再起動を要求している間は編集が一時停止します。

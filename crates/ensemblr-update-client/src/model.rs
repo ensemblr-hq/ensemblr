@@ -43,6 +43,7 @@ impl Approval {
 enum Action {
     Request(u64),
     Restart(u64),
+    AwaitingQuestion(u64),
     Confirm { id: u64, version: String },
 }
 
@@ -53,7 +54,7 @@ pub enum Feedback {
     Unavailable,
     InstallFailed { version: String },
     RequestFailed(String),
-    PreferenceFailed(String),
+    RestartUnconfirmed,
 }
 
 #[derive(Debug, Default)]
@@ -61,7 +62,7 @@ pub enum Feedback {
 pub struct Model {
     pub(super) snapshot: Option<UpdateSnapshot>,
     pub(super) disconnected: bool,
-    pub(super) feedback: Option<Feedback>,
+    preference_error: Option<String>,
     restart_result: Option<(u64, Feedback)>,
     question: Option<(String, Approval)>,
     action: Option<Action>,
@@ -85,14 +86,13 @@ impl Model {
 
     /// A refusal to save the automatic update preference.
     #[must_use]
-    pub const fn preference_feedback(&self) -> Option<&Feedback> {
-        self.feedback.as_ref()
+    pub fn preference_feedback(&self) -> Option<&str> {
+        self.preference_error.as_deref()
     }
 
     /// Replaces the current snapshot and invalidates approval when its version is no longer ready.
     pub fn replace(&mut self, snapshot: UpdateSnapshot) {
         if self.snapshot.as_ref() != Some(&snapshot) {
-            self.feedback = None;
             if let UpdateState::Failed { reason } = &snapshot.state {
                 tracing::warn!(%reason, "application update status failed");
             }
@@ -102,18 +102,20 @@ impl Model {
         }
         self.snapshot = Some(snapshot);
         self.disconnected = false;
-        if let Some((version, approval)) = &self.question
+        if matches!(self.action, Some(Action::Confirm { .. }))
+            && let Some((version, approval)) = &self.question
             && self.ready() != Some(version)
         {
             self.cancel(*approval);
         }
     }
 
-    /// Clears the displayed state and requests belonging to the previous connection.
+    /// Invalidates the previous connection's controls but keeps an unanswered restart.
     pub fn disconnect(&mut self) {
         self.forget_snapshot();
-        self.feedback = None;
-        self.action = None;
+        if !self.restart_pending() {
+            self.action = None;
+        }
         self.question = None;
     }
 
@@ -121,6 +123,11 @@ impl Model {
     pub(super) fn forget_snapshot(&mut self) {
         self.snapshot = None;
         self.disconnected = true;
+        if matches!(self.action, Some(Action::Confirm { .. }))
+            && let Some((_, approval)) = &self.question
+        {
+            self.cancel(*approval);
+        }
     }
 
     /// Returns the daemon's policy, or the policy compiled into this app before it answers.
@@ -230,6 +237,7 @@ impl Model {
         {
             return None;
         }
+        self.preference_error = None;
         Some(self.next_request(Action::Request))
     }
 
@@ -244,20 +252,20 @@ impl Model {
                 if *id == approved && asked == version => {}
             _ => return None,
         }
+        self.restart_result = None;
         Some(self.next_request(Action::Restart))
     }
 
-    /// Reserves the next action id and clears feedback superseded by the new request.
+    /// Reserves the next action id and records the action that owns it.
     fn next_request(&mut self, action: impl FnOnce(u64) -> Action) -> u64 {
         self.sequence = self.sequence.wrapping_add(1);
         self.action = Some(action(self.sequence));
-        self.feedback = None;
         self.sequence
     }
 
     /// Whether the pending request still belongs to `id`.
     pub(super) fn owns(&self, id: u64) -> bool {
-        self.action == Some(Action::Request(id)) || self.action == Some(Action::Restart(id))
+        matches!(self.action, Some(Action::Request(current) | Action::Restart(current) | Action::AwaitingQuestion(current)) if current == id)
     }
 
     /// Whether this app has asked its daemon to restart and is still awaiting the reply.
@@ -266,16 +274,46 @@ impl Model {
         matches!(self.action, Some(Action::Restart(_)))
     }
 
-    /// Marks a non-accepted restart reply before the refresh reads the newest status.
+    /// Whether this app's restart or its confirmation is holding the editor.
+    #[must_use]
+    pub const fn restart_locked(&self) -> bool {
+        matches!(
+            self.action,
+            Some(Action::Restart(_) | Action::AwaitingQuestion(_) | Action::Confirm { .. })
+        )
+    }
+
+    /// Records the count reply while refreshing the snapshot for the question.
     pub(super) fn restart_replied(&mut self, id: u64) {
-        self.action = Some(Action::Request(id));
+        self.action = Some(Action::AwaitingQuestion(id));
+    }
+
+    /// Ends the request when its own connection closes without a reply.
+    pub(super) fn restart_unconfirmed(&mut self, id: u64) {
+        if self.action == Some(Action::Restart(id)) {
+            self.action = None;
+            self.question = None;
+            self.restart_result = Some((id, Feedback::RestartUnconfirmed));
+        }
+    }
+
+    /// Hides the finished install's obsolete state until its own link refreshes it.
+    pub(super) fn refresh_failed_install(&mut self, version: &str) {
+        if self.ready() == Some(version)
+            || self
+                .snapshot
+                .as_ref()
+                .is_some_and(|snapshot| snapshot.state == UpdateState::Installing)
+        {
+            self.snapshot = None;
+        }
     }
 
     /// Applies the preference request's result if `id` still owns the controls.
     pub(super) fn set_answer(&mut self, id: u64, result: Result<(), String>) {
         if self.owns(id) {
             self.action = None;
-            self.feedback = result.err().map(Feedback::PreferenceFailed);
+            self.preference_error = result.err();
         }
     }
 

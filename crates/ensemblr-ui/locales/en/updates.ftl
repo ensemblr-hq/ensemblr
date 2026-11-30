@@ -12,8 +12,7 @@ ui-updates-progress = Downloading the update ({ $percent }%).
 ui-updates-downloaded = Downloading the update ({ $size } KiB received).
 ui-updates-ready = Version { $version } is ready to install.
 ui-updates-installing = Installing the update…
-ui-updates-failed = The update check or download failed. The app will try again.
-ui-updates-retry = Version { $version } couldn't be installed. The app is still on its current version. You can try installing it again.
+ui-updates-failed = The last update attempt failed. The app is still on its current version.
 ui-updates-rolled-back = Version { $version } couldn't be used. The app is still on its current version.
 ui-updates-unsupported = Updates aren't available in this build.
 ui-updates-changed = The update changed. Check the current version before restarting.
@@ -41,10 +40,11 @@ ui-updates-busy =
 
 ui-updates-blocked-no-link = The app can't prepare updates in its current location.
 ui-updates-install-unavailable = The update can't be installed right now.
-ui-updates-install-failed = The update couldn't be finished. The app is still on its current version.
+ui-updates-install-failed = Version { $version } couldn't be installed.
 ui-updates-cannot-retry = This update can't be retried from the app.
 ui-updates-can-retry = You can try installing the update again.
 ui-updates-request-failed = Couldn't send the update request. { $message }
+ui-updates-restart-unconfirmed = The restart couldn't be confirmed.
 
 ui-updates-busy-turns =
     { $count ->
@@ -54,3 +54,4 @@ ui-updates-busy-turns =
 
 ui-updates-reopen = Quit and reopen the app to use the new version.
 ui-updates-send-paused = Sending is paused while the app asks to restart.
+ui-updates-edit-paused = Editing is paused while the app asks to restart.

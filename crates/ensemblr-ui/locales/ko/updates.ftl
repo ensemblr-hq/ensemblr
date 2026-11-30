@@ -12,8 +12,7 @@ ui-updates-progress = 업데이트 다운로드 중({ $percent }%).
 ui-updates-downloaded = 업데이트 다운로드 중({ $size } KiB 받음).
 ui-updates-ready = 설치 가능한 버전 { $version }
 ui-updates-installing = 업데이트 설치 중…
-ui-updates-failed = 업데이트를 확인하거나 다운로드하지 못했어요. 앱에서 다시 시도해요.
-ui-updates-retry = 버전 { $version } 설치에 실패했어요. 앱은 현재 버전 그대로예요. 설치를 다시 시도할 수 있어요.
+ui-updates-failed = 마지막 업데이트 시도가 실패했어요. 앱은 현재 버전 그대로예요.
 ui-updates-rolled-back = 버전 { $version } 사용에 실패했어요. 앱은 현재 버전 그대로예요.
 ui-updates-unsupported = 이 빌드에는 업데이트가 제공되지 않아요.
 ui-updates-changed = 업데이트가 바뀌었어요. 다시 시작하기 전에 현재 버전을 확인하세요.
@@ -40,10 +39,11 @@ ui-updates-busy =
 
 ui-updates-blocked-no-link = 현재 위치에서는 업데이트를 준비할 수 없어요.
 ui-updates-install-unavailable = 지금은 업데이트를 설치할 수 없어요.
-ui-updates-install-failed = 업데이트를 완료하지 못했어요. 앱은 현재 버전 그대로예요.
+ui-updates-install-failed = 버전 { $version } 설치에 실패했어요.
 ui-updates-cannot-retry = 앱에서 이 업데이트를 다시 시도할 수 없어요.
 ui-updates-can-retry = 업데이트 설치를 다시 시도할 수 있어요.
 ui-updates-request-failed = 업데이트 요청을 보내지 못했어요. { $message }
+ui-updates-restart-unconfirmed = 다시 시작 여부를 확인하지 못했어요.
 
 ui-updates-busy-turns =
     { $count ->
@@ -52,3 +52,4 @@ ui-updates-busy-turns =
 
 ui-updates-reopen = 새 버전을 사용하려면 앱을 종료한 후 다시 여세요.
 ui-updates-send-paused = 앱에서 다시 시작을 요청하는 동안 메시지를 보낼 수 없어요.
+ui-updates-edit-paused = 앱에서 다시 시작을 요청하는 동안 편집할 수 없어요.

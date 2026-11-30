@@ -1,5 +1,7 @@
 //! Update controls only act on the local daemon's current snapshot.
 
+mod round2;
+
 use ensemblr_base::build::{PackageManager, UpdatePolicy};
 use ensemblr_base::update::{
     UpdateBlocked, UpdateProgress, UpdateRestart, UpdateSnapshot, UpdateState,
@@ -68,9 +70,10 @@ fn refused_restart_result_survives_a_dismissed_offer_and_snapshot_change() {
     model.replace(release(UpdateState::Checking));
     assert!(model.notice().is_some());
     assert!(status(&model).contains("Checking for updates"));
-    assert!(feedback(&model).unwrap().contains("couldn't be finished"));
+    assert!(feedback(&model).unwrap().contains("couldn't be installed"));
     model.replace(ready("4.1"));
-    assert!(feedback(&model).unwrap().contains("can't be retried"));
+    assert!(feedback(&model).unwrap().contains("4.0"));
+    assert!(!feedback(&model).unwrap().contains("retried"));
     model.dismiss(result);
     assert_eq!(model.notice().unwrap().1, NoticeKey::Version("4.1".into()));
 }
@@ -87,9 +90,10 @@ fn restart_confirmation_is_bound_to_the_version_and_request() {
         .unwrap();
     assert_eq!(approval.count(), 3);
     assert!(model.begin_restart("4.0", None).is_none());
-    assert!(model.begin_restart("4.0", Some(approval.id())).is_some());
+    let sent = model.begin_restart("4.0", Some(approval.id())).unwrap();
 
     model.disconnect();
+    model.restart_answer(sent, "4.0", Ok(UpdateRestart::Unavailable));
     model.replace(ready("4.0"));
     let second = model.begin_restart("4.0", None).unwrap();
     let approval = model
@@ -162,7 +166,7 @@ fn statuses_cover_every_state_and_policy() {
             S::Failed {
                 reason: "The application update failed. See the daemon log for details.".into(),
             },
-            "will try again",
+            "last update attempt failed",
         ),
         (
             S::Blocked {
@@ -253,7 +257,21 @@ fn an_install_failure_preserves_a_retryable_version() {
         ),
         ..ready("4.0")
     });
-    assert!(status(&model).contains("try installing it again"));
+    assert!(status(&model).contains("ready to install"));
+    assert!(feedback(&model).is_none());
+    let request = model.begin_restart("4.0", None).unwrap();
+    model.restart_answer(
+        request,
+        "4.0",
+        Ok(UpdateRestart::Failed {
+            reason: "self-check".into(),
+        }),
+    );
+    assert!(
+        feedback(&model)
+            .unwrap()
+            .contains("try installing the update again")
+    );
     assert!(!status(&model).contains("daemon log"));
     assert_eq!(model.ready(), Some("4.0"));
 }
@@ -273,6 +291,9 @@ struct Fake {
     calls: std::sync::mpsc::Sender<Call>,
     defer_waits: bool,
     delayed_install: Option<std::sync::Arc<tokio::sync::Notify>>,
+    watch_error: Option<std::sync::Arc<tokio::sync::Notify>>,
+    restart_disconnects: bool,
+    save_fails: bool,
     running: std::sync::Arc<std::sync::atomic::AtomicU32>,
     refused: Option<UpdateRestart>,
 }
@@ -280,6 +301,7 @@ struct Fake {
 struct FakeSubscription {
     initial: UpdateSnapshot,
     changes: tokio::sync::watch::Receiver<UpdateSnapshot>,
+    watch_error: Option<std::sync::Arc<tokio::sync::Notify>>,
 }
 
 impl super::UpdateSubscription for FakeSubscription {
@@ -290,10 +312,16 @@ impl super::UpdateSubscription for FakeSubscription {
 
     /// Waits for the next update snapshot on this fixture connection.
     async fn next(&mut self) -> Result<UpdateSnapshot, super::RequestFailure> {
-        self.changes
-            .changed()
-            .await
-            .map_err(|_| super::RequestFailure::Disconnected)?;
+        let change = self.changes.changed();
+        if let Some(watch_error) = &self.watch_error {
+            tokio::select! {
+                result = change => result,
+                () = watch_error.notified() => return Err(super::RequestFailure::Failed("watch refused".into())),
+            }
+        } else {
+            change.await
+        }
+        .map_err(|_| super::RequestFailure::Disconnected)?;
         Ok(self.changes.borrow_and_update().clone())
     }
 }
@@ -307,6 +335,7 @@ impl super::UpdateEndpoint for Fake {
         std::future::ready(Ok(FakeSubscription {
             initial: self.snapshot.borrow().clone(),
             changes: self.snapshot.subscribe(),
+            watch_error: self.watch_error.clone(),
         }))
     }
 
@@ -316,6 +345,9 @@ impl super::UpdateEndpoint for Fake {
         enabled: bool,
     ) -> impl Future<Output = Result<(), super::RequestFailure>> {
         self.calls.send(Call::Mode(enabled)).unwrap();
+        if self.save_fails {
+            return std::future::ready(Err(super::RequestFailure::Failed("Try again.".into())));
+        }
         self.snapshot
             .send_modify(|snapshot| snapshot.automatic_updates = enabled);
         std::future::ready(Ok(()))
@@ -327,12 +359,18 @@ impl super::UpdateEndpoint for Fake {
         version: String,
         approved: u32,
     ) -> Result<UpdateRestart, super::RequestFailure> {
+        if self.restart_disconnects && self.delayed_install.is_none() {
+            return Err(super::RequestFailure::Disconnected);
+        }
         self.calls.send(Call::Install(version, approved)).unwrap();
         let count = self.running.load(std::sync::atomic::Ordering::Relaxed);
         if let Some(allow) = &self.delayed_install {
             allow.notified().await;
-            Ok(UpdateRestart::Accepted)
-        } else if let Some(refused) = &self.refused {
+        }
+        if self.restart_disconnects {
+            return Err(super::RequestFailure::Disconnected);
+        }
+        if let Some(refused) = &self.refused {
             Ok(refused.clone())
         } else if approved >= count {
             Ok(UpdateRestart::Accepted)
@@ -385,6 +423,9 @@ fn connected(
         calls,
         defer_waits,
         delayed_install: None,
+        watch_error: None,
+        restart_disconnects: false,
+        save_fails: false,
         running: std::sync::atomic::AtomicU32::new(3).into(),
         refused: None,
     };
@@ -568,57 +609,6 @@ fn wait_for_confirmation(window: &mut gpui::VisualTestContext) {
         assert!(started.elapsed() < std::time::Duration::from_secs(5));
         std::thread::sleep(std::time::Duration::from_millis(5));
     }
-}
-
-/// An Accepted restart still releases the old instance if its summaries feed drops first.
-#[gpui::test]
-fn accepted_restart_releases_the_old_instance_after_the_connection_drops(
-    cx: &mut gpui::TestAppContext,
-) {
-    use gpui::AppContext as _;
-    let (model, _ignored, runtime, _endpoint) = connected(false, cx);
-    let io = ensemblr_runtime::Io::new(runtime.handle().clone());
-    let (calls, seen) = std::sync::mpsc::channel();
-    let allow = std::sync::Arc::new(tokio::sync::Notify::new());
-    let client = Fake {
-        snapshot: tokio::sync::watch::Sender::new(ready("4.1")),
-        calls,
-        defer_waits: false,
-        delayed_install: Some(allow.clone()),
-        running: std::sync::atomic::AtomicU32::new(0).into(),
-        refused: None,
-    };
-    model.update(cx, |updates, cx| updates.connect(client, io, cx));
-    wait(cx, |cx| {
-        model.read_with(cx, |model, _| model.available_restart() == Some("4.1"))
-    });
-    let (_, window) = cx.add_window_view(|window, cx| {
-        let body = cx.new(|_| Settings(model.clone()));
-        gpui::base::Root::new(body, window, cx)
-    });
-    window.run_until_parked();
-    let trigger = window
-        .debug_bounds("updates-notice-restart")
-        .unwrap()
-        .center();
-    window.simulate_click(trigger, gpui::Modifiers::none());
-    assert_eq!(
-        seen.recv_timeout(std::time::Duration::from_secs(1))
-            .unwrap(),
-        Call::Install("4.1".into(), 0)
-    );
-    model.update(window, super::Updates::disconnect);
-    assert_eq!(
-        model.read_with(window, |model, _| model
-            .available_restart()
-            .map(str::to_owned)),
-        None
-    );
-    wait(window, |cx| cx.read(|cx| cx.global::<ExitCount>().0 == 1));
-    allow.notify_one();
-    window.run_until_parked();
-    assert_eq!(window.read(|cx| cx.global::<ExitCount>().0), 1);
-    assert!(seen.try_recv().is_err());
 }
 
 /// Opens the real notice and sends an initial restart request for the visible release.

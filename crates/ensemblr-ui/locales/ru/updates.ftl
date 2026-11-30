@@ -12,8 +12,7 @@ ui-updates-progress = Скачивается обновление ({ $percent }�
 ui-updates-downloaded = Скачивается обновление (получено { $size } КиБ).
 ui-updates-ready = Версия { $version } готова к установке.
 ui-updates-installing = Устанавливается обновление…
-ui-updates-failed = Не удалось проверить или скачать обновление. Приложение попробует снова.
-ui-updates-retry = Не удалось установить версию { $version }. Приложение осталось на текущей версии. Можно повторить установку.
+ui-updates-failed = Последняя попытка обновления не удалась. Приложение осталось на текущей версии.
 ui-updates-rolled-back = Версию { $version } не удалось использовать. Приложение осталось на текущей версии.
 ui-updates-unsupported = В этой сборке обновления недоступны.
 ui-updates-changed = Обновление изменилось. Перед перезапуском проверьте текущую версию.
@@ -43,10 +42,11 @@ ui-updates-busy =
 
 ui-updates-blocked-no-link = Приложение не может подготовить обновление в текущей папке.
 ui-updates-install-unavailable = Сейчас установить обновление не получится.
-ui-updates-install-failed = Не удалось завершить обновление. Приложение осталось на текущей версии.
+ui-updates-install-failed = Не удалось установить версию { $version }.
 ui-updates-cannot-retry = Повторить это обновление из приложения нельзя.
 ui-updates-can-retry = Можно повторить установку обновления.
 ui-updates-request-failed = Не удалось отправить запрос на обновление. { $message }
+ui-updates-restart-unconfirmed = Не удалось подтвердить перезапуск.
 
 ui-updates-busy-turns =
     { $count ->
@@ -58,3 +58,4 @@ ui-updates-busy-turns =
 
 ui-updates-reopen = Закройте и снова откройте приложение, чтобы перейти на новую версию.
 ui-updates-send-paused = Отправка приостановлена, пока приложение запрашивает перезапуск.
+ui-updates-edit-paused = Редактирование приостановлено, пока приложение запрашивает перезапуск.

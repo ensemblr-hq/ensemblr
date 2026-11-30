@@ -70,27 +70,23 @@ pub enum RunningWork {
     TurnsAndWaitingMessages,
 }
 
-enum AfterRefresh {
-    Preference {
-        id: u64,
-        answer: Result<(), String>,
-    },
-    Restart {
-        id: u64,
-        version: String,
-        answer: Result<UpdateRestart, String>,
-        window: AnyWindowHandle,
-    },
+struct QuestionAfterRefresh {
+    id: u64,
+    version: String,
+    count: usize,
+    window: AnyWindowHandle,
 }
 
-/// One update controller per app process, shared by all windows and entry points.
+/// Presents a counted restart question in the window that started it.
 type Present<C> =
     fn(&WeakEntity<Updates<C>>, AnyWindowHandle, String, Approval, RunningWork, &mut App);
 type BeforeRestart = fn(String, AnyWindowHandle, &mut App);
 
+/// One update controller per app process, shared by all windows and entry points.
 #[derive(Debug)]
 pub struct Updates<C> {
     link: Option<(C, Io)>,
+    link_generation: u64,
     watch: Option<Task<()>>,
     pub(super) model: Model,
     work: RunningWork,
@@ -106,6 +102,7 @@ impl<C: UpdateEndpoint> Updates<C> {
     pub fn new(work: RunningWork, exit: fn(&mut App), present: Present<C>) -> Self {
         Self {
             link: None,
+            link_generation: 0,
             watch: None,
             model: Model::default(),
             work,
@@ -138,17 +135,16 @@ impl<C: UpdateEndpoint> Updates<C> {
     /// Connects to the local daemon through `client` and installs a fresh snapshot before enabling actions.
     pub fn connect(&mut self, client: C, io: Io, cx: &mut Context<'_, Self>) {
         self.model.disconnect();
+        self.link_generation = self.link_generation.wrapping_add(1);
         self.confirmation_window = None;
         self.link = Some((client, io));
         self.model.disconnected = false;
         self.follow(None, cx);
     }
 
-    /// Drops the previous daemon's watcher, state and pending approvals.
+    /// Drops the watcher and approvals after a summaries-feed disconnect.
     pub fn disconnect(&mut self, cx: &mut Context<'_, Self>) {
-        if self.model.restart_pending() {
-            self.release(cx);
-        }
+        self.link_generation = self.link_generation.wrapping_add(1);
         self.link = None;
         self.watch = None;
         self.model.disconnect();
@@ -172,7 +168,7 @@ impl<C: UpdateEndpoint> Updates<C> {
     }
 
     /// Starts a fresh watch and resolves an action against its first snapshot when needed.
-    fn follow(&mut self, mut after: Option<AfterRefresh>, cx: &mut Context<'_, Self>) {
+    fn follow(&mut self, mut after: Option<QuestionAfterRefresh>, cx: &mut Context<'_, Self>) {
         let Some((client, io)) = self.link.clone() else {
             return;
         };
@@ -196,40 +192,27 @@ impl<C: UpdateEndpoint> Updates<C> {
     fn observed(
         &mut self,
         result: Result<UpdateSnapshot, RequestFailure>,
-        after: Option<AfterRefresh>,
+        after: Option<QuestionAfterRefresh>,
         cx: &mut Context<'_, Self>,
     ) {
-        let failure = match result {
-            Ok(snapshot) => {
-                self.model.replace(snapshot);
-                None
-            }
+        match result {
+            Ok(snapshot) => self.model.replace(snapshot),
             Err(error) => {
                 tracing::debug!(?error, "couldn't watch application updates");
                 self.model.forget_snapshot();
-                Some(error)
             }
-        };
-        match after {
-            Some(AfterRefresh::Preference { id, answer }) => self.model.set_answer(id, answer),
-            Some(AfterRefresh::Restart {
-                id,
-                version,
-                answer,
-                window,
-            }) => {
-                if let Some(approval) = self.model.restart_answer(id, &version, answer) {
-                    self.show_confirmation(window, version, approval, cx);
-                }
-            }
-            None => {}
         }
-        if let Some(failure) = failure {
-            if matches!(failure, RequestFailure::Disconnected) {
-                self.disconnect(cx);
-            } else {
-                self.model.disconnect();
-            }
+        if let Some(QuestionAfterRefresh {
+            id,
+            version,
+            count,
+            window,
+        }) = after
+            && let Some(approval) =
+                self.model
+                    .restart_answer(id, &version, Ok(UpdateRestart::TurnsRunning { count }))
+        {
+            self.show_confirmation(window, version, approval, cx);
         }
         cx.notify();
     }
@@ -275,6 +258,31 @@ impl<C: UpdateEndpoint> Updates<C> {
         }
     }
 
+    /// Shows the request in flight for a fixture that needs paused controls.
+    #[cfg(feature = "test-support")]
+    pub fn preview_restart_pending(&mut self, cx: &mut Context<'_, Self>) {
+        if let Some(version) = self.model.ready().map(str::to_owned) {
+            self.model.begin_restart(&version, None);
+            cx.notify();
+        }
+    }
+
+    /// Folds the ready version's failed restart reply for a retry fixture.
+    #[cfg(feature = "test-support")]
+    pub fn preview_install_failure(&mut self, cx: &mut Context<'_, Self>) {
+        if let Some(version) = self.model.ready().map(str::to_owned)
+            && let Some(reason) = self
+                .model
+                .snapshot()
+                .and_then(|snapshot| snapshot.last_install_error.clone())
+            && let Some(id) = self.model.begin_restart(&version, None)
+        {
+            self.model
+                .restart_answer(id, &version, Ok(UpdateRestart::Failed { reason }));
+            cx.notify();
+        }
+    }
+
     /// Saves the new switch value, retaining the current value until the daemon answers.
     pub fn set_automatic(&mut self, enabled: bool, cx: &mut Context<'_, Self>) {
         let Some((client, io)) = self.link.clone() else {
@@ -291,7 +299,8 @@ impl<C: UpdateEndpoint> Updates<C> {
                 .map_err(RequestFailure::message);
             let _gone = this.update(cx, |this, cx| {
                 if this.model.owns(id) {
-                    this.follow(Some(AfterRefresh::Preference { id, answer }), cx);
+                    this.model.set_answer(id, answer);
+                    this.follow(None, cx);
                 }
             });
         })
@@ -334,6 +343,7 @@ impl<C: UpdateEndpoint> Updates<C> {
             return;
         };
         let requested = version.clone();
+        let generation = self.link_generation;
         let approved = approval.map_or(0, |approval| {
             u32::try_from(approval.count()).unwrap_or(u32::MAX)
         });
@@ -341,27 +351,61 @@ impl<C: UpdateEndpoint> Updates<C> {
         cx.spawn(async move |this, cx| {
             let answer = answer.await.unwrap_or_else(worker_unavailable);
             let _gone = this.update(cx, |this, cx| {
-                if matches!(answer, Ok(UpdateRestart::Accepted)) {
-                    this.release(cx);
-                } else if this.model.owns(id) {
-                    if matches!(answer, Err(RequestFailure::Disconnected)) {
-                        this.disconnect(cx);
-                        return;
-                    }
-                    this.model.restart_replied(id);
-                    this.follow(
-                        Some(AfterRefresh::Restart {
-                            id,
-                            version,
-                            answer: answer.map_err(RequestFailure::message),
-                            window,
-                        }),
-                        cx,
-                    );
-                }
+                this.restart_finished(id, generation, version, window, answer, cx);
             });
         })
         .detach();
+        cx.notify();
+    }
+
+    /// Resolves this request's own result. Only that pin may open an approval.
+    fn restart_finished(
+        &mut self,
+        id: u64,
+        generation: u64,
+        version: String,
+        window: AnyWindowHandle,
+        answer: Result<UpdateRestart, RequestFailure>,
+        cx: &mut Context<'_, Self>,
+    ) {
+        if !self.model.owns(id) {
+            return;
+        }
+        let same_link = self.link_generation == generation;
+        match answer {
+            Ok(UpdateRestart::Accepted) => self.release(cx),
+            Err(RequestFailure::Disconnected) => {
+                self.model.restart_unconfirmed(id);
+                if same_link {
+                    self.disconnect(cx);
+                }
+            }
+            Ok(UpdateRestart::TurnsRunning { count }) if same_link => {
+                self.model.restart_replied(id);
+                self.follow(
+                    Some(QuestionAfterRefresh {
+                        id,
+                        version,
+                        count,
+                        window,
+                    }),
+                    cx,
+                );
+            }
+            answer => {
+                if same_link && matches!(answer, Ok(UpdateRestart::Failed { .. })) {
+                    self.model.refresh_failed_install(&version);
+                }
+                let answer = match answer {
+                    Ok(UpdateRestart::TurnsRunning { .. }) => Ok(UpdateRestart::Stale),
+                    other => other.map_err(RequestFailure::message),
+                };
+                self.model.restart_answer(id, &version, answer);
+                if same_link {
+                    self.follow(None, cx);
+                }
+            }
+        }
         cx.notify();
     }
 

@@ -83,6 +83,7 @@ fn route_of(conn: &EnvironmentConn) -> String {
     }
 }
 
+/// Builds the row for `conn` at `slot`, resolving duplicate names through `all`.
 fn row(slot: Slot, conn: &EnvironmentConn, all: &Environments) -> Row {
     let name = name_of(conn);
     let state = match (&conn.duplicate_of, conn.connection) {

@@ -12,8 +12,7 @@ ui-updates-progress = Descargando la actualización ({ $percent } %).
 ui-updates-downloaded = Descargando la actualización ({ $size } KiB recibidos).
 ui-updates-ready = La versión { $version } está lista para instalar.
 ui-updates-installing = Instalando la actualización…
-ui-updates-failed = Falló la búsqueda o la descarga. La aplicación volverá a intentarlo.
-ui-updates-retry = No se pudo instalar la versión { $version }. La aplicación sigue en su versión actual. Puedes volver a intentar la instalación.
+ui-updates-failed = El último intento de actualización falló. La aplicación sigue en su versión actual.
 ui-updates-rolled-back = No se pudo usar la versión { $version }. La aplicación sigue en su versión actual.
 ui-updates-unsupported = Esta compilación no admite actualizaciones.
 ui-updates-changed = La actualización ha cambiado. Comprueba la versión actual antes de reiniciar.
@@ -41,10 +40,11 @@ ui-updates-busy =
 
 ui-updates-blocked-no-link = La aplicación no puede preparar actualizaciones en su ubicación actual.
 ui-updates-install-unavailable = La actualización no se puede instalar en este momento.
-ui-updates-install-failed = No se pudo completar la actualización. La aplicación sigue en su versión actual.
+ui-updates-install-failed = No se pudo instalar la versión { $version }.
 ui-updates-cannot-retry = No puedes volver a intentar esta actualización desde la aplicación.
 ui-updates-can-retry = Puedes volver a intentar instalar la actualización.
 ui-updates-request-failed = No se pudo enviar la solicitud de actualización. { $message }
+ui-updates-restart-unconfirmed = No se pudo confirmar el reinicio.
 
 ui-updates-busy-turns =
     { $count ->
@@ -55,3 +55,4 @@ ui-updates-busy-turns =
 
 ui-updates-reopen = Cierra y vuelve a abrir la aplicación para usar la versión nueva.
 ui-updates-send-paused = El envío se pausa mientras la aplicación solicita el reinicio.
+ui-updates-edit-paused = La edición se pausa mientras la aplicación solicita el reinicio.

@@ -8,7 +8,7 @@ use std::{
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, AnyWindowHandle, App, ElementId, Entity, FocusHandle, InteractiveElement as _,
-    IntoElement as _, ParentElement as _, Styled as _, WeakEntity, Window, div,
+    IntoElement as _, ParentElement as _, Styled as _, WeakEntity, Window, div, px,
 };
 use gpui_component::button::{Button, ButtonVariant, ButtonVariants as _};
 use gpui_component::dialog::DialogEntrance;
@@ -22,7 +22,7 @@ use crate::settings_parts::{dimmable_row, group, section};
 use crate::type_ramp::TypeRamp as _;
 use crate::words::{tr, tr_with};
 
-use super::copy::{blocked_version, busy, feedback, status};
+use super::copy::{blocked_version, busy, feedback, preference_feedback, status};
 use ensemblr_update_client::{Approval, Model};
 use ensemblr_update_client::{RunningWork, UpdateEndpoint, Updates};
 
@@ -61,8 +61,18 @@ pub fn settings_with<C: UpdateEndpoint>(
                 .map(|action| h_flex().child(action)),
         )
         .into_any_element();
-    let control = automatic_switch(controls, model, locked)
-        .unwrap_or_else(div)
+    let control = v_flex()
+        .items_end()
+        .gap_1()
+        .children(automatic_switch(controls, model, locked))
+        .children(preference_feedback(model).map(|text| {
+            div()
+                .probe("updates-preference-error")
+                .max_w(px(240.))
+                .text_small()
+                .text_color(cx.theme().danger)
+                .child(text)
+        }))
         .into_any_element();
     let body = row(
         tr("ui-updates-automatic"),
@@ -254,7 +264,7 @@ pub fn confirm<C: UpdateEndpoint>(
                 if count_changed && let Some(owner) = drawn.borrow().clone() {
                     focus_new_question(owner, first.clone(), window, cx);
                 }
-                let enabled = enabled && !count_changed;
+                let restart_enabled = enabled && !count_changed;
                 let cancel = dialog.clone();
                 let keyboard = dialog.clone();
                 let focus = restart.clone();
@@ -281,10 +291,10 @@ pub fn confirm<C: UpdateEndpoint>(
                         dialog.clone(),
                         version,
                         shown,
-                        enabled,
+                        (enabled, restart_enabled),
                     ))
                     .on_ok(move |_, window, cx| {
-                        if enabled && focus.is_focused(window) {
+                        if restart_enabled && focus.is_focused(window) {
                             submit_approval(&keyboard, &chosen, shown, window, cx);
                         }
                         false
@@ -307,6 +317,7 @@ fn focus_new_question(owner: FocusHandle, cancel: FocusHandle, window: &mut Wind
         if owner.contains_focused(window, cx) {
             cancel.focus(window, cx);
         }
+        window.refresh();
     });
 }
 
@@ -328,16 +339,18 @@ fn restart_footer<C: UpdateEndpoint>(
     controls: WeakEntity<Updates<C>>,
     version: String,
     approval: Approval,
-    enabled: bool,
+    (cancel_enabled, restart_enabled): (bool, bool),
 ) -> AnyElement {
     let cancel = controls.clone();
     let confirm = Button::new("update-confirm-restart")
         .with_variant(ButtonVariant::Danger)
         .track_focus(restart_focus)
         .label(tr("ui-updates-restart"))
-        .disabled(!enabled)
-        .on_click(move |_, window: &mut Window, cx| {
-            submit_approval(&controls, &version, approval, window, cx);
+        .disabled(!restart_enabled)
+        .on_click(move |event, window: &mut Window, cx| {
+            if event.click_count() <= 1 {
+                submit_approval(&controls, &version, approval, window, cx);
+            }
         });
     h_flex()
         .justify_end()
@@ -347,7 +360,7 @@ fn restart_footer<C: UpdateEndpoint>(
                 .outline()
                 .track_focus(cancel_focus)
                 .label(tr("ui-dialog-cancel"))
-                .disabled(!enabled)
+                .disabled(!cancel_enabled)
                 .on_click(move |_, window, cx| {
                     Updates::cancel(&cancel, approval, cx);
                     window.close_dialog(cx);

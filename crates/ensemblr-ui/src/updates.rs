@@ -5,7 +5,10 @@ mod copy;
 pub mod fixtures;
 mod view;
 
-pub use copy::{busy_label, reopen_label, restart_label, send_paused_label, unavailable_label};
+pub use copy::{
+    busy_label, edit_paused_label, reopen_label, restart_label, send_paused_label,
+    unavailable_label,
+};
 pub use ensemblr_update_client::{
     RequestFailure, RunningWork, UpdateEndpoint, UpdateSubscription, Updates,
 };

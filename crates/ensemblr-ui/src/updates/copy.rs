@@ -32,11 +32,6 @@ pub(super) fn status(model: &Model) -> String {
 
 /// Describes the latest self-updating snapshot after checking the preference.
 fn snapshot_status(model: &Model, snapshot: &UpdateSnapshot) -> String {
-    if snapshot.last_install_error.is_some()
-        && let Some(version) = model.ready()
-    {
-        return tr_with("ui-updates-retry", &[("version", version.into())]);
-    }
     match &snapshot.state {
         UpdateState::Idle => tr("ui-updates-current").into(),
         UpdateState::Checking => tr("ui-updates-checking").into(),
@@ -45,14 +40,6 @@ fn snapshot_status(model: &Model, snapshot: &UpdateSnapshot) -> String {
             tr_with("ui-updates-ready", &[("version", version.as_str().into())])
         }
         UpdateState::Installing => tr("ui-updates-installing").into(),
-        UpdateState::Failed { .. }
-            if matches!(
-                model.restart_feedback(),
-                Some(Feedback::InstallFailed { .. })
-            ) =>
-        {
-            tr("ui-updates-install-failed").into()
-        }
         UpdateState::Failed { .. } => tr("ui-updates-failed").into(),
         UpdateState::Blocked { reason, .. } => blocked(*reason, model.download().is_some()).into(),
         UpdateState::RolledBack { version } => tr_with(
@@ -65,14 +52,11 @@ fn snapshot_status(model: &Model, snapshot: &UpdateSnapshot) -> String {
 
 /// Shows a refused request alongside, and without replacing, the current snapshot.
 pub(super) fn feedback(model: &Model) -> Option<String> {
-    match model.restart_feedback().or(model.preference_feedback())? {
+    match model.restart_feedback()? {
         Feedback::Changed => Some(tr("ui-updates-changed").into()),
         Feedback::Unavailable => Some(tr("ui-updates-install-unavailable").into()),
-        Feedback::PreferenceFailed(reason) => Some(tr_with(
-            "ui-updates-preference-failed",
-            &[("reason", reason.as_str().into())],
-        )),
-        Feedback::InstallFailed { version } => install_feedback(model, version),
+        Feedback::RestartUnconfirmed => Some(tr("ui-updates-restart-unconfirmed").into()),
+        Feedback::InstallFailed { version } => Some(install_feedback(model, version)),
         Feedback::RequestFailed(message) => Some(tr_with(
             "ui-updates-request-failed",
             &[("message", message.as_str().into())],
@@ -81,24 +65,23 @@ pub(super) fn feedback(model: &Model) -> Option<String> {
 }
 
 /// Describes the failed restart for `version` alongside the latest status.
-fn install_feedback(model: &Model, version: &str) -> Option<String> {
-    let can_retry = model.ready() == Some(version);
-    let snapshot = model.snapshot();
-    if can_retry && snapshot.is_some_and(|snapshot| snapshot.last_install_error.is_some()) {
-        return None;
-    }
-    let retry = if can_retry {
-        tr("ui-updates-can-retry")
-    } else {
-        tr("ui-updates-cannot-retry")
+fn install_feedback(model: &Model, version: &str) -> String {
+    let failed = tr_with("ui-updates-install-failed", &[("version", version.into())]);
+    let retry = match model.ready() {
+        Some(ready) if ready == version => tr("ui-updates-can-retry"),
+        Some(_) => return failed,
+        None => tr("ui-updates-cannot-retry"),
     };
-    if snapshot.is_some_and(|snapshot| matches!(snapshot.state, UpdateState::Failed { .. }))
-        && model.automatic() == Some(true)
-    {
-        return Some(retry.into());
-    }
-    let failed = tr("ui-updates-install-failed");
-    Some(format!("{failed} {retry}"))
+    format!("{failed} {retry}")
+}
+
+/// Keeps a failed switch save beside the switch even when a restart result is also visible.
+pub(super) fn preference_feedback(model: &Model) -> Option<String> {
+    let reason = model.preference_feedback()?;
+    Some(tr_with(
+        "ui-updates-preference-failed",
+        &[("reason", reason.into())],
+    ))
 }
 
 /// Gives the specific recovery step for `reason`, offering a download only with `has_link`.
@@ -180,4 +163,10 @@ pub fn reopen_label() -> &'static str {
 #[must_use]
 pub fn send_paused_label() -> &'static str {
     tr("ui-updates-send-paused")
+}
+
+/// Explains why the Automation editor is read-only during a restart request or its question.
+#[must_use]
+pub fn edit_paused_label() -> &'static str {
+    tr("ui-updates-edit-paused")
 }

@@ -13,8 +13,7 @@ ui-updates-progress = Das Update wird heruntergeladen ({ $percent } %).
 ui-updates-downloaded = Das Update wird heruntergeladen ({ $size } KiB empfangen).
 ui-updates-ready = Version { $version } kann installiert werden.
 ui-updates-installing = Das Update wird installiert …
-ui-updates-failed = Die Suche oder der Download ist fehlgeschlagen. Die App versucht es erneut.
-ui-updates-retry = Version { $version } konnte nicht installiert werden. Die App bleibt auf ihrer aktuellen Version. Sie können die Installation erneut versuchen.
+ui-updates-failed = Der letzte Updateversuch ist fehlgeschlagen. Die App bleibt auf ihrer aktuellen Version.
 ui-updates-rolled-back = Version { $version } konnte nicht verwendet werden. Die App bleibt auf ihrer aktuellen Version.
 ui-updates-unsupported = Für diesen Build sind keine Updates verfügbar.
 ui-updates-changed = Das Update hat sich geändert. Prüfen Sie vor dem Neustart die aktuelle Version.
@@ -42,10 +41,11 @@ ui-updates-busy =
 
 ui-updates-blocked-no-link = Die App kann an ihrem aktuellen Speicherort keine Updates vorbereiten.
 ui-updates-install-unavailable = Das Update kann gerade nicht installiert werden.
-ui-updates-install-failed = Das Update konnte nicht abgeschlossen werden. Die App bleibt auf ihrer aktuellen Version.
+ui-updates-install-failed = Version { $version } konnte nicht installiert werden.
 ui-updates-cannot-retry = Dieses Update kann in der App nicht erneut versucht werden.
 ui-updates-can-retry = Sie können die Installation des Updates erneut versuchen.
 ui-updates-request-failed = Die Update-Anfrage konnte nicht gesendet werden. { $message }
+ui-updates-restart-unconfirmed = Der Neustart konnte nicht bestätigt werden.
 
 ui-updates-busy-turns =
     { $count ->
@@ -55,3 +55,4 @@ ui-updates-busy-turns =
 
 ui-updates-reopen = Beenden und öffnen Sie die App erneut, um die neue Version zu verwenden.
 ui-updates-send-paused = Das Senden ist während der Neustartanfrage pausiert.
+ui-updates-edit-paused = Die Bearbeitung ist während der Neustartanfrage pausiert.

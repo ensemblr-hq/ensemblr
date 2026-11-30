@@ -12,8 +12,7 @@ ui-updates-progress = 正在下載更新（{ $percent }%）。
 ui-updates-downloaded = 正在下載更新（已接收 { $size } KiB）。
 ui-updates-ready = 版本 { $version } 已就緒，可以安裝。
 ui-updates-installing = 正在安裝更新…
-ui-updates-failed = 檢查或下載更新失敗。App 會再試一次。
-ui-updates-retry = 無法安裝版本 { $version }。App 仍在執行目前版本。你可以重試安裝。
+ui-updates-failed = 上次更新失敗。App 仍在執行目前版本。
 ui-updates-rolled-back = 版本 { $version } 無法使用。App 仍在執行目前版本。
 ui-updates-unsupported = 此版本不支援更新。
 ui-updates-changed = 更新已變更。請先確認目前的版本，再重新啟動。
@@ -40,10 +39,11 @@ ui-updates-busy =
 
 ui-updates-blocked-no-link = App 無法在目前位置準備更新。
 ui-updates-install-unavailable = 目前無法安裝更新。
-ui-updates-install-failed = 無法完成更新。App 仍在執行目前版本。
+ui-updates-install-failed = 無法安裝版本 { $version }。
 ui-updates-cannot-retry = 無法在 App 內重試這次更新。
 ui-updates-can-retry = 可以重試安裝更新。
 ui-updates-request-failed = 無法傳送更新要求。{ $message }
+ui-updates-restart-unconfirmed = 無法確認是否已重新啟動。
 
 ui-updates-busy-turns =
     { $count ->
@@ -52,3 +52,4 @@ ui-updates-busy-turns =
 
 ui-updates-reopen = 結束並重新開啟 App，即可使用新版本。
 ui-updates-send-paused = App 要求重新啟動時會暫停傳送。
+ui-updates-edit-paused = App 要求重新啟動時會暫停編輯。
