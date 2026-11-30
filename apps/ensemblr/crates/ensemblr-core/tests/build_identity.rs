@@ -163,8 +163,8 @@ fn scratch_protects_custom_xdg_places() {
     let installed = resolve(&env, Platform::Linux, Channel::Release).unwrap();
     for path in [
         installed.config_dir,
-        installed.data_dir,
         installed.socket,
+        "/data/dev.ensemblr.app".into(),
         "/data/ensemblr".into(),
     ] {
         let places = Places {
