@@ -272,15 +272,7 @@ impl Updater {
     ) -> Result<(), UpdateError> {
         let lock = self.layout.lock()?;
         let record = &installed.marker;
-        if record.rollback
-            || lock.marker()?.as_ref() != Some(record)
-            || !installed.matches_backup(self.layout.install_path())?
-        {
-            return Err(UpdateError::InstallSuperseded);
-        }
-        if let Err(error) = self.preflight() {
-            return Self::reject_forward(&lock, record, error);
-        }
+        self.require_forward_exchange(installed, &lock)?;
         installed.verify_original_at_install_path()?;
         let (old_stamp, old) = self.inspect_installed(&inspect)?;
         if old.version.to_string() != record.old_version {
@@ -306,6 +298,27 @@ impl Updater {
             return Err(UpdateError::Cancelled);
         }
         installed.finish_forward(&lock, live_reopen)
+    }
+
+    /// Checks that `installed` still describes a forward exchange under `lock`.
+    /// Reports a superseded install or preflight failure before either copy is inspected.
+    #[cfg(any(feature = "daemon", test))]
+    fn require_forward_exchange(
+        &self,
+        installed: &Installed,
+        lock: &LockGuard,
+    ) -> Result<(), UpdateError> {
+        let record = &installed.marker;
+        if record.rollback
+            || lock.marker()?.as_ref() != Some(record)
+            || !installed.matches_backup(self.layout.install_path())?
+        {
+            return Err(UpdateError::InstallSuperseded);
+        }
+        if let Err(error) = self.preflight() {
+            return Self::reject_forward(lock, record, error);
+        }
+        Ok(())
     }
 
     /// Records the original installed file's digest or bundle requirement in `record`.
