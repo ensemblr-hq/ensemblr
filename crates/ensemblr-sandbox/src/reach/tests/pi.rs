@@ -122,15 +122,20 @@ fn a_pi_task_without_a_session_or_a_login_yet_can_make_only_pis_locks() {
 #[test]
 fn a_pi_task_can_lock_its_read_only_trust_store() {
     let home = Fixture::new(&PI_FILES);
-    let reach = Fixture::reach_in(AccessLevel::Sandboxed, &home.pi_places());
-
-    assert_eq!(home.shown(&reach, ".pi/agent/trust.json"), Show::Read);
-    assert_eq!(home.shown(&reach, ".pi/agent/trust.json.lock"), Show::Write);
-    assert!(
-        !reach
-            .editable()
-            .get(&home.home.join(".pi/agent/trust.json.lock"))
-    );
+    for level in [
+        AccessLevel::Sandboxed,
+        AccessLevel::FolderAccess,
+        AccessLevel::HomeAccess,
+    ] {
+        let reach = Fixture::reach_in(level, &home.pi_places());
+        for path in [".pi/agent", ".pi/agent/trust.json", ".pi/agent/models.json"] {
+            assert_eq!(home.shown(&reach, path), Show::Read, "{path} at {level}");
+            assert!(!reach.editable().get(&home.home.join(path)));
+        }
+        let lock = ".pi/agent/trust.json.lock";
+        assert_eq!(home.shown(&reach, lock), Show::Write, "{level}");
+        assert!(!reach.editable().get(&home.home.join(lock)));
+    }
 }
 
 #[test]
@@ -158,18 +163,20 @@ fn a_pi_session_that_is_a_link_or_outside_pis_sessions_is_ignored() {
     }
 }
 
+/// Checks that Pi's lock allowance leaves a symlink target outside the sandbox.
 #[test]
 fn a_link_where_pis_lock_would_be_is_left_out() {
-    let home = Fixture::new(&PI_FILES);
-    symlink(
-        home.home.join("Documents"),
-        home.home.join(".pi/agent/auth.json.lock"),
-    )
-    .unwrap();
-    let reach = Fixture::reach_in(AccessLevel::Sandboxed, &home.pi_places());
-
-    assert_eq!(home.shown(&reach, "Documents/x"), Show::Omit);
-    assert_eq!(home.shown(&reach, "Documents"), Show::Omit);
+    for name in ["auth.json.lock", "trust.json.lock"] {
+        let home = Fixture::new(&PI_FILES);
+        symlink(
+            home.home.join("Documents"),
+            home.home.join(".pi/agent").join(name),
+        )
+        .unwrap();
+        let reach = Fixture::reach_in(AccessLevel::Sandboxed, &home.pi_places());
+        assert_eq!(home.shown(&reach, "Documents/x"), Show::Omit);
+        assert_eq!(home.shown(&reach, "Documents"), Show::Omit);
+    }
 }
 
 #[test]
