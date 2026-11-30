@@ -246,3 +246,15 @@ fn a_load_is_counted_when_it_lands_though_no_view_asks_again(cx: &mut TestAppCon
     let kept = PICTURES.lock().unwrap();
     assert!(kept.entries.iter().any(|entry| entry.path == path));
 }
+
+#[test]
+fn forgetting_a_path_answers_its_payload_once_and_leaves_the_others() {
+    let one: Arc<Path> = Arc::from(Path::new("/a/one"));
+    let two: Arc<Path> = Arc::from(Path::new("/a/two"));
+    let mut kept = Kept::new();
+    kept.keep(&one, 1, 10, "one", 100);
+    kept.keep(&two, 2, 10, "two", 100);
+    assert_eq!(kept.forget(&one), Some("one"));
+    assert_eq!(kept.forget(&one), None);
+    assert_eq!(kept.forget(&two), Some("two"));
+}

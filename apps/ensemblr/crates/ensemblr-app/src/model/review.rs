@@ -14,6 +14,7 @@ pub(crate) mod files;
 pub(crate) mod language;
 pub(crate) mod markdown_doc;
 pub(crate) mod merge;
+pub(crate) mod notices;
 pub(crate) mod strip;
 pub(crate) mod text;
 pub(crate) mod zoom;

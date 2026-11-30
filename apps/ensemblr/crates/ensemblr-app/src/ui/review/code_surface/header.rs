@@ -23,6 +23,7 @@ use gpui_component::{ActiveTheme as _, Disableable as _, Icon, IconName, h_flex}
 use crate::command::CommandId;
 use crate::command::review::ReviewCommand;
 use crate::model::review::language;
+use crate::model::review::notices::{FileNotice, diff_truncated_lines, file_notice};
 use crate::state::review::code_doc::{CodeDoc, Content};
 use crate::state::review::{Prefs, ReviewState};
 use crate::strings::review::{self as review_words, surface as words};
@@ -304,6 +305,14 @@ fn toolbar(doc: &CodeDoc, review: &Entity<ReviewState>, cx: &App) -> AnyElement 
 
 /// The notices under the header: a truncated side, a binary file, a
 /// conflict and its one action.
+///
+/// # Parameters
+/// - `doc`: the open file or diff.
+/// - `review`: the review state, for the split preference.
+/// - `cx`: the app context.
+///
+/// # Returns
+/// The notice strips, top to bottom.
 pub(super) fn notices(doc: &CodeDoc, review: &Entity<ReviewState>, cx: &App) -> Vec<AnyElement> {
     let strip = |text: String| {
         div()
@@ -327,27 +336,23 @@ pub(super) fn notices(doc: &CodeDoc, review: &Entity<ReviewState>, cx: &App) -> 
                 };
                 notices.push(strip(words::binary(size(&old.meta), size(&new.meta))));
             }
-            if let Some(meta) = [&old.meta, &new.meta]
-                .into_iter()
-                .find(|meta| meta.truncated)
-            {
-                notices.push(strip(words::truncated(meta.lines)));
+            if let Some(lines) = diff_truncated_lines(&old.meta, &new.meta) {
+                notices.push(strip(words::truncated(lines)));
             }
             if let Some(kind) = conflict {
                 let split = review.read(cx).prefs().split && doc.can_split();
                 notices.push(conflict_bar(*kind, split, review, cx));
             }
         }
-        Content::File { answer, .. } if answer.truncated => {
-            notices.push(strip(words::truncated(answer.lines)));
-        }
-        Content::File { answer, .. } if answer.text.is_none() => {
-            notices.push(strip(words::binary(
+        Content::File { answer, .. } => match file_notice(answer) {
+            FileNotice::Truncated(lines) => notices.push(strip(words::truncated(lines))),
+            FileNotice::Binary => notices.push(strip(words::binary(
                 None,
                 Some(review_words::size(answer.bytes)),
-            )));
-        }
-        Content::File { .. } | Content::Loading | Content::Failed(_) => {}
+            ))),
+            FileNotice::None => {}
+        },
+        Content::Loading | Content::Failed(_) => {}
     }
     notices
 }
