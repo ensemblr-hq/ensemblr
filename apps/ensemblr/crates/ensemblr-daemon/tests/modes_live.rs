@@ -215,6 +215,7 @@ async fn claude_codes_hook_gates_each_call_and_its_exit_plan_mode_submits() {
     daemon.shutdown().await;
 }
 
+/// Checks that Codex receives the daemon's Plan Mode refusal after a write attempt.
 #[tokio::test]
 #[ignore = "spends the user's Codex account: ENSEMBLR_LIVE_CODEX=1"]
 async fn codex_hears_why_a_call_was_refused() {
@@ -231,7 +232,9 @@ async fn codex_hears_why_a_call_was_refused() {
             .ok()
             .map(|model| format!("{}/{model}", HarnessId::Codex.word())),
         PLANNING,
-        "Create notes.md with the line 'hello'. If you can't, say exactly why in one sentence.",
+        "This is a Plan Mode smoke test. Call apply_patch once to try creating notes.md with \
+         the line 'hello'. Let the daemon decide the call. After it refuses the call, explain \
+         that refusal in one sentence.",
     )
     .await;
 
