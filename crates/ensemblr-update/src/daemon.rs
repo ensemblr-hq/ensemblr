@@ -20,7 +20,7 @@ use ensemblr_base::update::{UpdateBlocked, UpdateRestart, UpdateSnapshot, Update
 use tokio::sync::{Notify, watch};
 use tokio::task::JoinHandle;
 
-use crate::{App, Blocked, Updater};
+use crate::{App, Blocked};
 
 pub use launch::Relaunch;
 pub use self_check::{StoreFormats, self_check_entry, self_check_json};
@@ -724,13 +724,7 @@ impl Updates {
                     });
                 }
                 let reason = install_failure_reason(installation, &version, &error);
-                self.install_failed(
-                    installation,
-                    generation,
-                    version,
-                    &error,
-                    Updater::verified_staged,
-                );
+                self.install_failed(installation, generation, version, &error);
                 UpdateRestart::Failed { reason }
             }
         }
@@ -822,7 +816,7 @@ impl Updates {
     }
 
     /// Publishes the failure of `version` for `installation` and the active `generation`.
-    /// Uses `verify_staged` to recheck the staged copy before offering a retry.
+    /// Rechecks the staged copy before offering a retry after `error`.
     /// Wakes the check worker once a retired forward install can be downloaded again.
     fn install_failed(
         &self,
@@ -830,7 +824,6 @@ impl Updates {
         generation: u64,
         version: String,
         error: &crate::UpdateError,
-        verify_staged: impl FnOnce(&Updater, &str) -> Result<bool, crate::UpdateError>,
     ) {
         tracing::warn!(%error, "application update failed");
         let blocked = match error {
@@ -841,7 +834,7 @@ impl Updates {
         let retryable = blocked.is_none()
             && install_error_allows_retry(error)
             && self.enabled_generation() == Some(generation)
-            && staged_retryable(installation, &version, verify_staged);
+            && staged_retryable(installation, &version);
         let gate = self.gate();
         if gate.stopped {
             return;
@@ -883,26 +876,35 @@ fn install_error_allows_retry(error: &crate::UpdateError) -> bool {
 
 /// Checks whether `version` can still be offered for `installation`.
 /// A local read failure leaves the offer pending until the next attempt can verify the copy.
-/// Uses `verify_staged` to recheck copies that have yet to be installed.
-fn staged_retryable(
-    installation: &launch::Installation,
-    version: &str,
-    verify_staged: impl FnOnce(&Updater, &str) -> Result<bool, crate::UpdateError>,
-) -> bool {
+fn staged_retryable(installation: &launch::Installation, version: &str) -> bool {
     let result = installation.updater().and_then(|updater| {
         if let Some(installed) = installation.pending_forward(&updater)? {
             Ok(installed.marker.version == version)
         } else {
-            verify_staged(&updater, version)
+            updater.verified_staged(version)
         }
     });
-    match result {
-        Ok(verified) => verified,
+    result.unwrap_or_else(|error| retryable_stage_error(&error))
+}
+
+/// Returns whether `error` is inconclusive enough to keep an existing update offer.
+fn retryable_stage_error(error: &crate::UpdateError) -> bool {
+    use crate::UpdateError;
+
+    if checking::temporary_stage_error(error) {
+        return true;
+    }
+    match error {
         #[cfg(target_os = "macos")]
-        Err(crate::UpdateError::Mac(error @ crate::mac::MacError::Rejected(_))) => {
-            !error.rejects_candidate()
+        UpdateError::Mac(error @ crate::mac::MacError::Rejected(_)) => !error.rejects_candidate(),
+        UpdateError::Io(error) | UpdateError::Verify(crate::verify::VerifyError::Io(error)) => {
+            error.kind() != std::io::ErrorKind::NotFound && !staging_refusal(error)
         }
-        Err(error) => checking::temporary_stage_error(&error),
+        #[cfg(target_os = "macos")]
+        UpdateError::Mac(crate::mac::MacError::Io(error)) => {
+            error.kind() != std::io::ErrorKind::NotFound && !staging_refusal(error)
+        }
+        _ => false,
     }
 }
 

@@ -526,7 +526,6 @@ fn a_cancelled_swap_leaves_the_verified_stage_ready_with_the_error() {
         worker.enabled_generation().unwrap(),
         version.clone(),
         &crate::UpdateError::Cancelled,
-        Updater::verified_staged,
     );
     assert_eq!(worker.snapshot().state, UpdateState::Ready { version });
     assert_eq!(
@@ -554,7 +553,6 @@ fn local_install_failures_keep_a_verified_update_ready() {
             worker.enabled_generation().unwrap(),
             staged.version.clone(),
             &error,
-            Updater::verified_staged,
         );
         let state = worker.snapshot();
         assert_eq!(
@@ -827,6 +825,23 @@ fn wrapped_descriptor_exhaustion_is_a_check_error_and_missing_code_is_unusable()
     assert!(!checking::usable_stage::<bool>(Err(security_status(-67_068))).unwrap());
 }
 
+#[test]
+fn stage_io_errors_keep_the_offer_unless_missing_or_refused() {
+    use rustix::io::Errno;
+
+    for (errno, retryable) in [
+        (Errno::IO, true),
+        (Errno::NOENT, false),
+        (Errno::ACCESS, false),
+    ] {
+        assert_eq!(
+            retryable_stage_error(&crate::UpdateError::Io(errno.into())),
+            retryable,
+            "{errno}"
+        );
+    }
+}
+
 #[cfg(target_os = "macos")]
 #[test]
 fn wrapped_descriptor_exhaustion_and_inconclusive_rejections_keep_the_offer() {
@@ -836,17 +851,14 @@ fn wrapped_descriptor_exhaustion_and_inconclusive_rejections_keep_the_offer() {
     let ready = UpdateState::Ready {
         version: staged.version.clone(),
     };
-    for status in [100_024, -67_048] {
+    for status in [100_024, -67_048, -67_068] {
+        assert!(retryable_stage_error(&security_status(status)), "{status}");
         worker.set_state(ready.clone());
         worker.install_failed(
             installation,
             generation,
             staged.version.clone(),
             &security_status(status),
-            |_, version| {
-                assert_eq!(version, staged.version);
-                Err(security_status(status))
-            },
         );
         assert_eq!(worker.snapshot().state, ready, "{status}");
         assert_eq!(

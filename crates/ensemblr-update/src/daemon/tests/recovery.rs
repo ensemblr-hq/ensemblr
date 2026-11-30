@@ -1,6 +1,7 @@
 //! Live update requests and failure recovery with private installation fixtures.
 
 use super::*;
+use crate::Updater;
 use crate::install::Installed;
 use crate::marker::Reopen;
 
@@ -147,7 +148,6 @@ async fn a_local_reverification_failure_keeps_the_offer_retryable() {
         generation,
         CANDIDATE.into(),
         &crate::UpdateError::Io(rustix::io::Errno::MFILE.into()),
-        Updater::verified_staged,
     );
     setrlimit(resource, original).unwrap();
     assert_eq!(
