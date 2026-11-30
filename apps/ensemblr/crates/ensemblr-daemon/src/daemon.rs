@@ -25,6 +25,9 @@ use crate::socket;
 /// past this the daemon drops it.
 const CONNECTIONS_GRACE: Duration = Duration::from_secs(2);
 
+/// Time for cancelled or winding-down tasks to drop their references to the store.
+const STORE_RELEASE_GRACE: Duration = Duration::from_secs(1);
+
 /// How long a stopping daemon waits for what it started to stop: the
 /// Sessions, their timeline entries, setup scripts and terminals, which
 /// alone may take `STOP_GRACE` and a kill.
@@ -98,7 +101,7 @@ impl Daemon {
             Ok(listener) => listener,
             Err(error) => {
                 shared.close();
-                finish_locks(shared, data_lock, lock, false);
+                finish_locks(shared, data_lock, lock, false).await;
                 return Err(error);
             }
         };
@@ -197,7 +200,8 @@ impl Daemon {
             self.data_lock,
             self.lock,
             accepted.is_err() || fleet_timed_out || closed.is_err() || flush_timed_out,
-        );
+        )
+        .await;
         lost
     }
 
@@ -229,8 +233,18 @@ impl Daemon {
 }
 
 /// Drops the store before releasing its data lock and then its socket lock.
-/// If work timed out or still owns the store, the OS releases both locks at process exit.
-fn finish_locks(shared: Arc<Shared>, data_lock: File, lock: File, timed_out: bool) {
+/// Gives finishing tasks [`STORE_RELEASE_GRACE`] to drop their store references on an otherwise
+/// clean stop. If work timed out or still owns the store, the OS releases both
+/// locks at process exit.
+async fn finish_locks(shared: Arc<Shared>, data_lock: File, lock: File, timed_out: bool) {
+    if !timed_out {
+        let _ = timeout(STORE_RELEASE_GRACE, async {
+            while Arc::strong_count(&shared) > 1 {
+                sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await;
+    }
     let shared = Arc::into_inner(shared);
     if timed_out || shared.is_none() {
         static EXIT_LOCKS: Mutex<Vec<(File, File)>> = Mutex::new(Vec::new());

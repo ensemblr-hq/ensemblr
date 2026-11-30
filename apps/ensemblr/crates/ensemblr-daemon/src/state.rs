@@ -272,9 +272,11 @@ impl State {
         }
     }
 
-    /// Stops `task` with the daemon.
+    /// Stops `task` with the daemon and discards completed tasks' handles.
     pub(crate) fn keep_task(&self, task: AbortHandle) {
-        lock(&self.tasks).push(task);
+        let mut tasks = lock(&self.tasks);
+        tasks.retain(|task| !task.is_finished());
+        tasks.push(task);
     }
 
     /// Stops every task kept with [`State::keep_task`].
