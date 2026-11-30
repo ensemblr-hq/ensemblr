@@ -125,6 +125,7 @@ async fn a_branch_at_an_entry_that_isnt_a_prompt_is_refused() {
     world.shutdown().await;
 }
 
+/// Checks that branching copies exactly the stored rows before the selected prompt.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_branch_keeps_history_up_to_the_prompt() {
     let journal = FakeJournal::default();
@@ -149,12 +150,7 @@ async fn a_branch_keeps_history_up_to_the_prompt() {
         .entries
         .iter()
         .rev()
-        .find(|entry| {
-            matches!(
-                entry.kind,
-                ensemblr_core::timeline::EntryKind::UserPrompt { .. }
-            )
-        })
+        .find(|entry| matches!(entry.kind, EntryKind::UserPrompt { .. }))
         .map(|entry| entry.seq)
         .unwrap();
 
