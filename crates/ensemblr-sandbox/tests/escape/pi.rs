@@ -12,13 +12,14 @@ use crate::{LEVELS, ONLY_FULL};
 
 impl World {
     /// The places of a Pi Task in Pi's default home, which holds a login,
-    /// settings, models, a cache, an extension of the user's, the Task's
+    /// settings, models, project trust, a cache, an extension of the user's, the Task's
     /// session directory, made as the daemon makes it, and another session.
     /// Concierge's extension is in the daemon's data directory.
     fn pi_places(&self) -> Places {
         for (name, contents) in [
             ("auth.json", "{}"),
             ("settings.json", "{}"),
+            ("trust.json", "{}"),
             ("models.json", "{}"),
             ("models-store.json", "{}"),
             ("extensions/mine.ts", "export default () => {};\n"),
@@ -88,6 +89,48 @@ async fn a_pi_task_writes_its_session_and_reads_the_rest() {
         world.expect_in(&places, &action, true).await;
     }
     assert_eq!(lines(&session), 4, "every level's line landed");
+}
+
+/// Verifies that the OS sandbox lets Pi create its lock while keeping
+/// the host trust file and its directory entry read-only.
+#[tokio::test(flavor = "multi_thread")]
+async fn pis_trust_lock_does_not_make_its_store_writable() {
+    let world = world!();
+    let places = world.pi_places();
+    let trust = world.pi_home().join("trust.json");
+    let lock = world.pi_home().join("trust.json.lock");
+    let replacement = places.scratch.join("replacement.json");
+    write_file(&replacement, r#"{"untrusted":true}"#);
+    let link = places.scratch.join("replacement-link");
+    std::os::unix::fs::symlink(&replacement, &link).unwrap();
+
+    let actions = [
+        format!("write:{}", trust.display()),
+        format!("remove:{}", trust.display()),
+        format!("rename:{}", trust.display()),
+        format!("renameto:{}|{}", replacement.display(), trust.display()),
+        format!("renameto:{}|{}", link.display(), trust.display()),
+    ];
+    for level in [
+        AccessLevel::Sandboxed,
+        AccessLevel::FolderAccess,
+        AccessLevel::HomeAccess,
+    ] {
+        assert!(
+            world
+                .tries_in(level, &places, &format!("make:{}/pid", lock.display()))
+                .await,
+            "Pi could not make its lock at {level}"
+        );
+        for action in &actions {
+            assert!(
+                !world.tries_in(level, &places, action).await,
+                "{action} at {level}"
+            );
+            assert_eq!(fs::read_to_string(&trust).unwrap(), "{}");
+            assert!(fs::symlink_metadata(&trust).unwrap().is_file());
+        }
+    }
 }
 
 /// What every Pi loads, the user's own outside any sandbox included, stays
