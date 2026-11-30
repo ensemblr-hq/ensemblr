@@ -331,8 +331,9 @@ impl Updates {
 
     /// Resolves `installed`'s due rollback for `installation` under `lock`.
     /// Returns a relaunch for a verified backup. A missing backup or one that
-    /// fails its self-check retires the marker. Other backup check errors keep
-    /// the marker and let the reverified candidate serve.
+    /// fails its self-check retires the marker. Other backup check errors let
+    /// the reverified candidate serve with the marker unchanged, so a new boot
+    /// can claim probation unless a rollback exchange was already marked.
     ///
     /// # Errors
     ///
@@ -357,14 +358,6 @@ impl Updates {
             Err(error) => {
                 installed.recheck(lock)?;
                 installed.verify_installed()?;
-                if !installed.marker.rolling_back
-                    && let Err(write_error) = lock.arm(&Marker {
-                        rolling_back: true,
-                        ..installed.marker.clone()
-                    })
-                {
-                    tracing::warn!(%write_error, "couldn't keep rollback due across a reboot");
-                }
                 tracing::warn!(%error, "serving the verified update because the backup is unusable");
                 let failure = failed(&error);
                 let mut gate = self.gate();

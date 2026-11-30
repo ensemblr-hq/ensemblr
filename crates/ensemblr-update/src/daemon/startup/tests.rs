@@ -492,8 +492,8 @@ fn a_backup_check_setup_failure_keeps_the_due_rollback() {
     let original = fs::read(backup).unwrap();
     fs::set_permissions(backup, fs::Permissions::from_mode(0o600)).unwrap();
 
-    for boot in ["boot-a", "boot-a", "boot-b"] {
-        assert!(start(&owner, boot).is_none());
+    for _ in 0..2 {
+        assert!(start(&owner, "boot-a").is_none());
         assert!(matches!(owner.snapshot().state, UpdateState::Failed { .. }));
         assert!(owner.gate().probation.is_none());
         owner.confirm_started(false);
@@ -508,13 +508,12 @@ fn a_backup_check_setup_failure_keeps_the_due_rollback() {
     assert_eq!(fs::read(backup).unwrap(), original);
     assert!(matches!(owner.snapshot().state, UpdateState::Failed { .. }));
 
-    fs::set_permissions(backup, fs::Permissions::from_mode(0o700)).unwrap();
-    assert!(start(&owner, "boot-b").is_some());
-    assert!(
-        installed
-            .matches_backup(installed.layout.install_path())
-            .unwrap()
-    );
+    assert!(start(&owner, "boot-b").is_none());
+    assert!(owner.gate().probation.is_some());
+    owner.confirm_started(false);
+    assert!(installed.matches_candidate().unwrap());
+    assert!(!installed.layout.marker().exists());
+    assert_eq!(owner.snapshot().state, UpdateState::Idle);
 }
 
 #[test]
