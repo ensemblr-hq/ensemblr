@@ -186,7 +186,12 @@ impl Actor {
 
     /// Updates the count after a held delivery or its notice has settled.
     pub(super) fn refresh_held_work(&self) {
-        let held = !self.held_remote.is_empty() || !self.held_bridge.is_empty();
+        let held = !self.held_remote.is_empty()
+            || !self.held_bridge.is_empty()
+            || self
+                .preparing
+                .as_ref()
+                .is_some_and(super::begin::Preparing::has_acknowledged_message);
         self.shared.set_held_work(self.task.id(), held);
     }
 }
