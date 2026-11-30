@@ -73,14 +73,19 @@ impl Actor {
     /// free; it starts the Task's next turn.
     pub(super) async fn release_bridge(&mut self) {
         self.bridge_release_due = false;
-        if self.busy_for_ensemblr() {
+        if self.busy_for_ensemblr() || self.held_bridge.is_empty() {
             return;
         }
+        let Some(admission) = self.admit_held() else {
+            return;
+        };
         let Some(text) = self.held_bridge.pop_front() else {
             return;
         };
         self.held_changed();
-        self.send(Outgoing::from_ensemblr(text, None)).await;
+        let mut outgoing = Outgoing::from_ensemblr(text, None);
+        outgoing.admitted = Some(admission);
+        self.send(outgoing).await;
         self.refresh_held_work();
     }
 

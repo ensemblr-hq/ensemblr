@@ -75,6 +75,8 @@ const BEHIND_MAX: Duration = Duration::from_millis(256);
 pub(crate) struct SessionFeed {
     id: SessionId,
     workspace: WorkspaceId,
+    /// Serializes editing the queue with a sender's claim.
+    pub(crate) queue_claimed: Mutex<bool>,
     feed: Mutex<Feed>,
 }
 
@@ -213,6 +215,7 @@ impl SessionFeed {
         Self {
             id,
             workspace,
+            queue_claimed: Mutex::default(),
             feed: Mutex::new(Feed {
                 summary,
                 detail,

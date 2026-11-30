@@ -85,13 +85,11 @@ impl Shared {
         })
     }
 
-    /// Tells the Task list's subscribers that `task` changed.
+    /// Tells subscribers that `task` changed. Idle is the default and the
+    /// Sync engine supplies other Machines’ status, so neither is cached here.
     pub(crate) fn publish(&self, task: &TaskInfo) {
         {
             let mut statuses = lock(&self.statuses);
-            // An idle Task is the default, and a Task at work on another
-            // Machine is read from the turns the sync engine knows of, so
-            // neither stays in the map once it changes.
             if matches!(task.status, TaskStatus::Idle | TaskStatus::Elsewhere { .. }) {
                 statuses.remove(&task.id);
             } else {
@@ -187,6 +185,7 @@ impl Shared {
     }
 
     /// [`super::Registry::outputs`], for what holds only the shared state.
+    /// Drops locally deleted outputs and keeps outputs on other Machines.
     pub(crate) async fn outputs(&self, task: TaskId) -> Result<Vec<OutputInfo>, Failure> {
         let layout = self.layout.clone();
         let this = self.store.stream_of(&Thing::Task(task));
@@ -196,8 +195,6 @@ impl Shared {
             .await
             .map_err(|error| internal(&error))?
             .ok_or_else(|| unknown_task(task))?;
-        // A file deleted since leaves the list (ADR 0057). One on another
-        // Machine only, which can't be looked for here, stays (ADR 0076).
         let paths = listing.to_look_for();
         let looked = tokio::task::spawn_blocking(move || {
             paths

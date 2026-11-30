@@ -115,6 +115,7 @@ failures-branch-unsupported = { $harness } не умеет ветвить чат
 failures-branch-point-missing = Там нет промпта, от которого можно ответвиться.
 failures-harness-timed-out = { $harness } не ответил вовремя. Повторите попытку.
 failures-no-reset-waiting = Для этого лимита запросов неизвестно время сброса, которого можно ждать.
+failures-update-in-progress = Ensemblr устанавливает обновление. Отправьте сообщение снова после перезапуска.
 failures-turn-running = Дождитесь, пока агент завершит свой ход.
 failures-unknown-prompt = На этот вопрос уже ответили.
 failures-invalid-reply = Эти ответы не подходят к вопросам.

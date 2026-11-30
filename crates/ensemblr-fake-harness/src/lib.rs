@@ -149,9 +149,24 @@ pub struct FakeJournal(Arc<Mutex<Journal>>);
 struct Journal {
     calls: Vec<FakeCall>,
     sessions: Vec<SessionId>,
+    exit_next_delivery: bool,
 }
 
 impl FakeJournal {
+    /// Makes the next send or Steer report that its process had already exited.
+    pub fn exit_next_delivery(&self) {
+        if let Ok(mut journal) = self.0.lock() {
+            journal.exit_next_delivery = true;
+        }
+    }
+
+    /// Consumes the next delivery's simulated exit.
+    pub(crate) fn take_delivery_exit(&self) -> bool {
+        self.0
+            .lock()
+            .is_ok_and(|mut journal| std::mem::take(&mut journal.exit_next_delivery))
+    }
+
     /// Everything written down so far.
     #[must_use]
     pub fn calls(&self) -> Vec<FakeCall> {

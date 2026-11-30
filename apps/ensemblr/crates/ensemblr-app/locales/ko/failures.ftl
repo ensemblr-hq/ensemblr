@@ -110,6 +110,7 @@ failures-branch-unsupported = { $harness } 하네스는 채팅을 분기할 수 
 failures-branch-point-missing = 분기할 프롬프트가 해당 위치에 없어요.
 failures-harness-timed-out = { $harness } 하네스가 제시간에 응답하지 않았어요. 다시 시도해 주세요.
 failures-no-reset-waiting = 사용량 제한이 언제 해제될지 알 수 없어요.
+failures-update-in-progress = Ensemblr가 업데이트를 설치하고 있습니다. 다시 시작한 후 메시지를 다시 보내세요.
 failures-turn-running = 에이전트의 턴이 끝날 때까지 기다려 주세요.
 failures-unknown-prompt = 이미 응답한 질문이에요.
 failures-invalid-reply = 답변이 질문에 맞지 않아요.

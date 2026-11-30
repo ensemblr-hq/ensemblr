@@ -159,6 +159,23 @@ pub(crate) fn spawn(shared: Arc<Shared>, initial: Initial) -> TaskHandle {
         task: initial.task.id(),
         deleted: Arc::default(),
     };
+    let actor = prepare_actor(
+        shared,
+        initial,
+        commands.downgrade(),
+        Arc::clone(&gone.deleted),
+    );
+    tokio::spawn(actor.run(received));
+    TaskHandle { commands, gone }
+}
+
+/// Builds the actor for `initial` with its shared state, command sender and deletion flag.
+fn prepare_actor(
+    shared: Arc<Shared>,
+    initial: Initial,
+    me: mpsc::WeakUnboundedSender<Command>,
+    deleted: Arc<AtomicBool>,
+) -> Actor {
     let outputs = Outputs::new(shared.layout.scratch(initial.task.id()));
     let own_options = initial.warm.as_ref().map(|warm| {
         options::with_defaults(
@@ -186,8 +203,8 @@ pub(crate) fn spawn(shared: Arc<Shared>, initial: Initial) -> TaskHandle {
         .elsewhere(initial.task.id())
         .unwrap_or(TaskStatus::Idle);
     let idle_stop = shared.chat_idle;
-    let actor = Actor {
-        me: commands.downgrade(),
+    Actor {
+        me,
         lease: None,
         parking: Arc::default(),
         next_epoch: 0,
@@ -200,10 +217,11 @@ pub(crate) fn spawn(shared: Arc<Shared>, initial: Initial) -> TaskHandle {
         ensemblr_link: shared.ensemblr.subscribe(),
         ensemblr: None,
         held_retry: None,
+        held_blocked: false,
         reload_due: None,
         finishing: Vec::new(),
         uploads: Arc::default(),
-        deleted: Arc::clone(&gone.deleted),
+        deleted,
         offered,
         context_window: ContextWindowMeter::default(),
         options: own_options,
@@ -247,9 +265,7 @@ pub(crate) fn spawn(shared: Arc<Shared>, initial: Initial) -> TaskHandle {
         open_calls: Vec::new(),
         last_at: initial.last_at,
         marked: false,
-    };
-    tokio::spawn(actor.run(received));
-    TaskHandle { commands, gone }
+    }
 }
 
 /// The Task's `claude`.
@@ -502,6 +518,8 @@ struct Actor {
     /// When the held messages ask the server again whether the turn they
     /// wait for is over.
     held_retry: Option<Instant>,
+    /// A waiting message needs another try when update admission reopens.
+    held_blocked: bool,
     /// Other Machines changed the Task, and the actor reads it again once
     /// no turn runs here.
     reload_due: Option<Reload>,
@@ -603,6 +621,7 @@ struct Actor {
 }
 impl Actor {
     async fn run(mut self, mut commands: mpsc::UnboundedReceiver<Command>) {
+        let mut updates = self.shared.updates.worker.subscribe();
         loop {
             tokio::select! {
                 command = commands.recv() => match command {
@@ -617,6 +636,7 @@ impl Actor {
                     None => break,
                 },
                 () = alarm(self.held_retry) => self.retry_held().await,
+                Ok(()) = updates.changed(), if self.held_blocked => self.retry_after_update().await,
                 () = alarm(self.company.typing_expires()) => self.typing_expired(),
                 prepared = next_prepared(&mut self.preparing) => self.prepared(prepared).await,
                 () = alarm(self.unused_until) => self.release_unused().await,

@@ -474,7 +474,7 @@ impl Actor {
         self.out.disarm_reset();
         if activity::goal_args(&message) == Some("clear") && self.should_defer_clear() {
             let Some(admitted) = self.out.shared.updates.admit_prompt() else {
-                let _gone = done.send(Err(Failure::Unsupported));
+                let _gone = done.send(Err(Failure::UpdateInProgress));
                 return;
             };
             self.defer_clear(activity::ClearReply::Prompt(prompt_id, done, admitted))

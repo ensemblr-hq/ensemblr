@@ -141,7 +141,7 @@ impl Actor {
                 self.defer_clear(ClearReply::Goal(done)).await;
             }
             ActivityCommand::Goal { change, done } => {
-                let _gone = done.send(self.change_goal(change, None).await.map(|_| ()));
+                let _gone = done.send(self.change_goal(change, None, None).await.map(|_| ()));
             }
         }
     }
@@ -264,6 +264,7 @@ impl Actor {
         &mut self,
         change: GoalChange,
         prompt_id: Option<PromptId>,
+        admission: Option<&ensemblr_update::daemon::PromptAdmission>,
     ) -> Result<Disposition, Failure> {
         let capability = self.session.capabilities().goal;
         if capability == GoalCapability::None {
@@ -285,7 +286,7 @@ impl Actor {
         }
         match capability {
             GoalCapability::None => Err(Failure::Unsupported),
-            GoalCapability::SlashCommand => self.slash_goal(change, prompt_id).await,
+            GoalCapability::SlashCommand => self.slash_goal(change, prompt_id, admission).await,
             GoalCapability::Native => {
                 let result = self.session.change_goal(change).await;
                 let caps = self.session.capabilities();
@@ -310,6 +311,7 @@ impl Actor {
         &mut self,
         change: GoalChange,
         prompt_id: Option<PromptId>,
+        admission: Option<&ensemblr_update::daemon::PromptAdmission>,
     ) -> Result<Disposition, Failure> {
         match change {
             GoalChange::Set {
@@ -317,11 +319,11 @@ impl Actor {
                 token_budget: None,
             } if objective.trim() != "clear" => {
                 let message = Message::text(format!("/goal {objective}"));
-                self.follow_up(message, SendHow::Queue, prompt_id, None)
+                self.follow_up(message, SendHow::Queue, prompt_id, None, admission)
                     .await
             }
             GoalChange::Clear => {
-                self.start_turn(Message::text("/goal clear"), prompt_id, None)
+                self.start_turn(Message::text("/goal clear"), prompt_id, None, admission)
                     .await?;
                 Ok(Disposition::Start)
             }
@@ -363,9 +365,14 @@ impl Actor {
             return false;
         }
         let prompt_id = pending.iter().find_map(ClearReply::prompt_id);
+        let admission = pending.iter().find_map(|reply| match reply {
+            ClearReply::Prompt(_, _, admitted) => Some(admitted),
+            ClearReply::Goal(_) => None,
+        });
         let message = Message::text("/goal clear");
         let result = if self.session.capabilities().goal == GoalCapability::SlashCommand {
-            self.start_turn(message.clone(), prompt_id, None).await
+            self.start_turn(message.clone(), prompt_id, None, admission)
+                .await
         } else {
             Err(Failure::Unsupported)
         };
@@ -411,6 +418,7 @@ impl Actor {
         &mut self,
         message: &Message,
         prompt_id: Option<PromptId>,
+        admission: &ensemblr_update::daemon::PromptAdmission,
     ) -> Option<Result<Disposition, Failure>> {
         let args = goal_args(message)?;
         match self.out.harness {
@@ -422,7 +430,10 @@ impl Actor {
                     return Some(Err(error));
                 }
                 if !args.is_empty() {
-                    return Some(self.change_goal(native_change(args), prompt_id).await);
+                    return Some(
+                        self.change_goal(native_change(args), prompt_id, Some(admission))
+                            .await,
+                    );
                 }
                 let markdown = goal_output(self.activity.view.goal.as_ref());
                 self.out
@@ -437,9 +448,10 @@ impl Actor {
                 }
                 Some(Ok(Disposition::Start))
             }
-            HarnessId::ClaudeCode if args == "clear" => {
-                Some(self.change_goal(GoalChange::Clear, prompt_id).await)
-            }
+            HarnessId::ClaudeCode if args == "clear" => Some(
+                self.change_goal(GoalChange::Clear, prompt_id, Some(admission))
+                    .await,
+            ),
             _ => None,
         }
     }

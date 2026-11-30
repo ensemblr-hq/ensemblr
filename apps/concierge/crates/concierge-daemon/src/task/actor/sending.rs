@@ -3,6 +3,7 @@
 //! them to `claude`.
 
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use concierge_core::Task;
 use concierge_event::{Author, Event, TaskActivity, TaskEvent};
@@ -33,7 +34,7 @@ pub(super) struct Outgoing {
     pub(super) reply: Option<Reply<Sent>>,
     /// Keeps a restart that waits for idle Tasks from stopping between the
     /// message coming in and its Task working (ADR 0025).
-    admitted: Option<Admitted>,
+    pub(super) admitted: Option<Arc<Admitted>>,
     /// An Ensemblr agent wrote it to the Bridge Task (ADR 0124).
     from_ensemblr: bool,
 }
@@ -152,7 +153,9 @@ impl Actor {
         }
         // Held until the status says the Task works, so a restart that waits
         // for idle Tasks can't stop in between (ADR 0025).
-        message.admitted = Some(self.shared.admit()?);
+        if message.admitted.is_none() {
+            message.admitted = Some(Arc::new(self.shared.admit()?));
+        }
         Ok(())
     }
 

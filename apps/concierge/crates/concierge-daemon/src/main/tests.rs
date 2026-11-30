@@ -31,12 +31,12 @@ fn the_log_file_is_absolute_or_under_the_home_folder() {
     assert_eq!(log_file_path("~/daemon.log".as_ref(), None), None);
 }
 
+/// Checks in a child because redirecting stderr changes the process.
 #[test]
 fn the_log_files_folder_is_made_when_it_is_missing() {
     let directory = tempfile::tempdir().unwrap();
     let log = directory.path().join("Logs/Concierge/daemon.log");
 
-    // Only in a child, since it takes the process's standard error.
     let status = std::process::Command::new(std::env::current_exe().unwrap())
         .args([
             "--exact",
@@ -51,14 +51,13 @@ fn the_log_files_folder_is_made_when_it_is_missing() {
     assert!(written.contains("to the log file"), "{written:?}");
 }
 
-/// Run by the test above, in a process of its own.
+/// Writes through the child’s stderr descriptor, bypassing test capture.
 #[test]
 fn the_log_file_child_writes_through_its_redirected_stderr() {
     let Some(log) = std::env::var_os("CONCIERGE_TEST_LOG_FILE") else {
         return;
     };
     append_output_to(Path::new(&log)).unwrap();
-    // Straight to the descriptor: the test harness captures `eprintln!`.
     std::io::stderr().write_all(b"to the log file\n").unwrap();
 }
 
