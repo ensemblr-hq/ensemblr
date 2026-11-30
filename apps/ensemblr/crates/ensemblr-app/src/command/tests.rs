@@ -142,6 +142,7 @@ const fn exhaustive(id: CommandId) {
         | CommandId::Agent(_)
         | CommandId::Integrations(_)
         | CommandId::Cutover(_)
+        | CommandId::RestartToUpdate
         | CommandId::Environment(_)
         | CommandId::Fixes(_)
         | CommandId::Activity(_)
@@ -154,6 +155,7 @@ const fn exhaustive(id: CommandId) {
 /// selected, nothing selected.
 pub(crate) fn contexts() -> Vec<(&'static str, Ctx)> {
     let base = Ctx {
+        update_ready: false,
         window_open: true,
         connected: true,
         selected: None,

@@ -120,7 +120,10 @@ impl AppState {
         }
         if connected || resubscribed {
             self.cutover_connection = self.cutover_connection.wrapping_add(1);
+            self.follow_updates(cx);
             self.finish_pending_moves(cx);
+        } else if self.environments.own.connection != Connection::Ready {
+            self.disconnect_updates(cx);
         }
         if connected || fleet_stale {
             self.refresh_fleet(cx);

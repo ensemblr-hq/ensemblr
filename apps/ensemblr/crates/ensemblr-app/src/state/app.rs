@@ -134,6 +134,7 @@ pub(crate) struct AppState {
     /// What the last change did, for the views that splice their rows.
     changed: Option<Changed>,
     pub(super) io: Option<Io>,
+    pub(super) updates: Option<Entity<crate::state::updates::LocalUpdates>>,
     pub(super) places: Option<Places>,
     recent: Recent,
     pub(super) models: BTreeMap<WsKey, Entity<WorkspaceModel>>,
@@ -585,6 +586,7 @@ impl AppState {
             return;
         }
         self.environments.own.connection = Connection::Connecting;
+        self.disconnect_updates(cx);
         cx.notify();
         self.follow(cx);
     }

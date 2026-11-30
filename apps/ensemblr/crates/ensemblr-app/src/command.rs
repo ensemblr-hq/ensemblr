@@ -39,6 +39,7 @@ pub(crate) mod review;
 pub(crate) mod settings;
 mod shell;
 pub(crate) mod terminals;
+pub(crate) mod updates;
 pub(crate) mod worktrees;
 
 pub(crate) use availability::{Availability, DisabledReason};
@@ -246,6 +247,8 @@ pub(crate) enum CommandId {
     Integrations(integrations::IntegrationsCommand),
     /// Phase 17's legacy Release cutover (`command::cutover`).
     Cutover(cutover::CutoverCommand),
+    /// Installs the update ready on this Machine.
+    RestartToUpdate,
     /// Phase 19's: the app's Environments (`command::environments`).
     Environment(environments::EnvironmentCommand),
     /// Phase 20's: ending an Install or a Sign-in.
@@ -738,6 +741,7 @@ const TABLES: &[&[Command]] = &[
     worktrees::COMMANDS,
     activity::COMMANDS,
     failures::COMMANDS,
+    updates::COMMANDS,
 ];
 
 /// Every command of every table, in table order. Menus, keys, the palette
@@ -795,6 +799,8 @@ pub(crate) struct Ctx {
     pub(crate) activity: activity::Facts,
     /// What the focused Session lets its failure commands do.
     pub(crate) failures: failures::Facts,
+    /// Whether the local update can currently be requested.
+    pub(crate) update_ready: bool,
 }
 
 impl Ctx {
@@ -807,6 +813,9 @@ impl Ctx {
             setup_runs,
             activity: app.focused_activity(cx),
             failures: app.focused_failures(cx),
+            update_ready: app
+                .updates()
+                .is_some_and(|controls| controls.read(cx).available_restart().is_some()),
             ..Self::with_integrations(app, layout, window_open, IntegrationsCtx::of(app, cx))
         }
     }
@@ -843,6 +852,7 @@ impl Ctx {
             setup_runs: false,
             activity: activity::Facts::default(),
             failures: failures::Facts::default(),
+            update_ready: false,
             live_children: app
                 .target()
                 .and_then(|workspace| store.workspace(workspace))
@@ -883,6 +893,7 @@ pub(crate) fn availability(id: CommandId, ctx: &Ctx) -> Availability {
         CommandId::Agent(id) => agent::availability(id, ctx),
         CommandId::Integrations(id) => integrations::availability(id, ctx),
         CommandId::Cutover(id) => cutover::availability(id, ctx),
+        CommandId::RestartToUpdate => updates::availability(ctx),
         CommandId::Environment(id) => environments::availability(id, ctx),
         CommandId::Fixes(id) => fixes::availability(id, ctx),
         CommandId::Worktree(id) => worktrees::availability(id, ctx),
@@ -964,6 +975,7 @@ pub(crate) fn action(id: CommandId) -> Box<dyn Action> {
         CommandId::Agent(id) => agent::action(id),
         CommandId::Integrations(id) => integrations::action(id),
         CommandId::Cutover(id) => cutover::action(id),
+        CommandId::RestartToUpdate => Box::new(updates::RestartToUpdate),
         CommandId::Environment(id) => environments::action(id),
         CommandId::Fixes(id) => fixes::action(id),
         CommandId::Worktree(id) => worktrees::action(id),

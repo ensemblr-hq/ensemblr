@@ -131,6 +131,7 @@ pub(crate) struct ShareReturned {
 )]
 pub(crate) struct AppState {
     io: Io,
+    updates: Option<Entity<updates::LocalUpdates>>,
     client: Option<Client>,
     connection: Connection,
     /// What the daemon last said about `claude`, once it has.
@@ -293,6 +294,7 @@ impl AppState {
     pub(crate) fn new(io: Io) -> Self {
         Self {
             io,
+            updates: None,
             client: None,
             connection: Connection::Connecting,
             claude: None,
@@ -401,6 +403,7 @@ impl AppState {
                 self.generation += 1;
                 self.tasks.reset(tasks);
                 self.daemon_changed(cx);
+                self.follow_updates(cx);
                 self.recheck_setup(cx);
                 self.check_grants(cx);
                 self.load_projects(cx);
@@ -444,6 +447,7 @@ impl AppState {
             ListFeed::Event(TaskListEvent::AutomationsChanged) => self.load_automations(cx),
             ListFeed::Event(TaskListEvent::Disconnected) => {
                 self.connection = Connection::Reconnecting;
+                self.disconnect_updates(cx);
             }
             ListFeed::Event(TaskListEvent::Resubscribed(tasks)) => {
                 self.connection = Connection::Ready;
@@ -456,6 +460,7 @@ impl AppState {
                 // The daemon may have restarted with another build and
                 // another `claude`.
                 self.daemon_changed(cx);
+                self.follow_updates(cx);
                 self.recheck_setup(cx);
                 self.check_grants(cx);
                 self.load_projects(cx);
@@ -469,6 +474,7 @@ impl AppState {
             ListFeed::Failed(error) => {
                 tracing::warn!(%error, "couldn't reach the daemon");
                 self.connection = Connection::failed(&error);
+                self.disconnect_updates(cx);
             }
         }
         self.tend_daemon(cx);
@@ -872,3 +878,5 @@ async fn subscribe() -> Result<(Client, TaskListSubscription), ClientError> {
 mod sync_tests;
 #[cfg(test)]
 mod tests;
+
+pub(crate) mod updates;

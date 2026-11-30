@@ -118,6 +118,7 @@ pub(super) fn availability(id: CommandId, ctx: &Ctx) -> Availability {
         | CommandId::Agent(_)
         | CommandId::Integrations(_)
         | CommandId::Cutover(_)
+        | CommandId::RestartToUpdate
         | CommandId::Environment(_)
         | CommandId::Fixes(_)
         | CommandId::Activity(_)

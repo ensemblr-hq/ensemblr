@@ -291,9 +291,7 @@ mod tests {
             .filter(|id| row(**id, &facts(&snapshot)).off == Some(Off::Inert))
             .copied()
             .collect();
-        // The list is the honest one: each of these has no consumer yet.
         assert_eq!(inert, INERT);
-        assert_eq!(inert, [SettingId::AutomaticUpdates]);
     }
 
     #[test]

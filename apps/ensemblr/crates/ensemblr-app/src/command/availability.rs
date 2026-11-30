@@ -78,6 +78,8 @@ pub(crate) enum DisabledReason {
     NotInSettings,
     /// It works from Settings' Integrations pane.
     NotInIntegrations,
+    /// The local daemon has no update ready to be installed now.
+    UpdateUnavailable,
 }
 
 /// The availability of a command that acts on the focused Session.

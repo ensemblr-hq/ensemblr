@@ -4,8 +4,7 @@
 //! quit names how many Sessions it stops, asks, sends `Request::Stop`,
 //! then quits.
 //!
-//! Only Stop all agents and quit reaches the daemon. Neither closing nor
-//! Quit sends it anything: its agents keep working with no app open.
+//! Explicit Quit defers a ready update, then leaves the daemon and agents running.
 
 use gpui::{App, Window};
 use gpui_component::button::ButtonVariant;
@@ -50,7 +49,7 @@ pub(super) fn quit(cx: &mut App) {
         .as_ref()
         .filter(|_| running > 0)
     else {
-        quit_now(cx);
+        defer_ready_update(cx);
         return;
     };
     let (summary, body) = quit_with_agents(running);
@@ -61,13 +60,19 @@ pub(super) fn quit(cx: &mut App) {
     });
     cx.spawn(async move |cx| {
         posted.await;
-        cx.update(quit_now);
+        cx.update(defer_ready_update);
     })
     .detach();
 }
 
+/// Defers an update on explicit Quit before releasing the running app.
+fn defer_ready_update(cx: &mut App) {
+    let controls = cx.global::<Ensemblr>().app.read(cx).updates().cloned();
+    crate::state::updates::LocalUpdates::quit(controls.as_ref(), quit_now, cx);
+}
+
 /// Quits, so the windows closing on the way say nothing.
-fn quit_now(cx: &mut App) {
+pub(crate) fn quit_now(cx: &mut App) {
     cx.global_mut::<Ensemblr>().quitting = true;
     cx.quit();
 }

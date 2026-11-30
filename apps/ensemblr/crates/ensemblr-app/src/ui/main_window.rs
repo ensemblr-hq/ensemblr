@@ -532,6 +532,7 @@ impl Render for MainWindow {
         let root = agent_handlers::attach(root, &ctx, &self.app, &self.chat);
         let root = integrations_handlers::attach(root, &ctx, &self.app);
         let root = cutover_handlers::attach(root, &ctx, &self.app);
+        let root = crate::command::updates::attach(root, &ctx, &self.app);
         let root = environment_handlers::attach(root, &ctx, &self.app);
         let root = crate::command::fixes::attach(root, &ctx);
         let root =
@@ -554,10 +555,16 @@ impl Render for MainWindow {
             &ctx,
             cx.listener(|this, _: &Dismiss, window, cx| this.dismiss(window, cx)),
         );
+        let root = root.child(self.title_band(&ctx, window, cx)).children(
+            self.app
+                .read(cx)
+                .updates()
+                .and_then(|controls| ensemblr_ui::updates::notice(controls, cx)),
+        );
         if let Some(body) = self.overlay(window, cx) {
-            return root.child(self.title_band(&ctx, window, cx)).child(body);
+            return root.child(body);
         }
-        root.child(self.title_band(&ctx, window, cx)).child(
+        root.child(
             h_flex()
                 .flex_1()
                 .min_h_0()

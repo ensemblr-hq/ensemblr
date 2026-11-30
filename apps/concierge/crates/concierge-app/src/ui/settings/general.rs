@@ -40,14 +40,24 @@ const CHECKING: Msg = msg("settings-general-checking");
 /// The pane.
 pub(crate) struct GeneralPane {
     model: Entity<OpenAtLoginModel>,
+    app: Entity<crate::state::app::AppState>,
     _subscriptions: Vec<Subscription>,
 }
 
 impl GeneralPane {
-    pub(crate) fn new(model: Entity<OpenAtLoginModel>, cx: &mut Context<'_, Self>) -> Self {
-        let subscriptions = vec![cx.observe(&model, |_, _, cx| cx.notify())];
+    /// Follows open-at-login and the local app's update controller for this pane.
+    pub(crate) fn new(
+        model: Entity<OpenAtLoginModel>,
+        app: Entity<crate::state::app::AppState>,
+        cx: &mut Context<'_, Self>,
+    ) -> Self {
+        let subscriptions = vec![
+            cx.observe(&model, |_, _, cx| cx.notify()),
+            cx.observe(&app, |_, _, cx| cx.notify()),
+        ];
         Self {
             model,
+            app,
             _subscriptions: subscriptions,
         }
     }
@@ -124,9 +134,9 @@ impl GeneralPane {
 }
 
 impl Render for GeneralPane {
+    /// Shows General sections using the latest local status for each preference.
     fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         let model = self.model.read(cx);
-        // Before the first answer, a failed read shows in the row's place.
         let problem = model.shown().and(model.problem()).map(str::to_owned);
         sections()
             .text_color(cx.theme().foreground)
@@ -140,5 +150,9 @@ impl Render for GeneralPane {
                 cx,
             ))
             .child(language_section(cx))
+            .child(ensemblr_ui::updates::settings(
+                self.app.read(cx).updates(),
+                cx,
+            ))
     }
 }

@@ -267,7 +267,9 @@ pub(crate) fn match_commands(query: &str, ctx: &Ctx, scorer: &mut Scorer) -> Vec
     let mut matched: Vec<(u32, Row)> = commands()
         .filter_map(|id| {
             let availability = availability(id, ctx);
-            if matches!(id, CommandId::Activity(_)) && !availability.is_live() {
+            if matches!(id, CommandId::Activity(_) | CommandId::RestartToUpdate)
+                && !availability.is_live()
+            {
                 return None;
             }
             let label = words::command(id);

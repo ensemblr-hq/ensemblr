@@ -358,6 +358,12 @@ fn window_closed(cx: &mut App, closed: WindowId) {
     }
 }
 
+/// Defers a ready update on explicit Quit before releasing this instance.
+pub(crate) fn quit_explicit(cx: &mut App) {
+    let controls = cx.global::<Concierge>().app.read(cx).updates().cloned();
+    crate::state::app::updates::LocalUpdates::quit(controls.as_ref(), |cx| cx.quit(), cx);
+}
+
 fn on_tray(event: TrayEvent, cx: &mut App) {
     let app = cx.global::<Concierge>().app.clone();
     match event {
@@ -367,7 +373,7 @@ fn on_tray(event: TrayEvent, cx: &mut App) {
             keep_reachable(cx);
         }
         TrayEvent::Command(command) => on_command(Received::now(command, Source::Tray), cx),
-        TrayEvent::Quit => cx.quit(),
+        TrayEvent::Quit => quit_explicit(cx),
     }
     // Concierge lives in the menu bar with no Dock icon only while the icon
     // is there.

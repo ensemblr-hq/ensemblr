@@ -14,7 +14,7 @@ use ensemblr_ui::tooltip::Tipped as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     Action as _, AnyElement, AnyView, App, Context, Entity, IntoElement, ParentElement as _,
-    Render, Styled as _, Window, div,
+    Render, Styled as _, Subscription, Window, div,
 };
 use gpui_component::button::Button;
 use gpui_component::switch::Switch;
@@ -33,14 +33,19 @@ use crate::strings::settings_rows as words;
 
 /// The pane.
 pub(super) fn pane(context: &PaneContext, window: &mut Window, cx: &mut App) -> AnyView {
+    let app = context.app.clone();
     pane_view(context, window, cx, |config, window, cx| GeneralPane {
         form: Form::new(Pane::General, config, window, cx),
+        _app_changes: cx.observe(&app, |_, _, cx| cx.notify()),
+        app,
     })
 }
 
 /// General, while it shows.
 struct GeneralPane {
     form: Form,
+    app: Entity<crate::state::app::AppState>,
+    _app_changes: Subscription,
 }
 
 impl std::fmt::Debug for GeneralPane {
@@ -50,12 +55,18 @@ impl std::fmt::Debug for GeneralPane {
 }
 
 impl Render for GeneralPane {
+    /// Draws General for this Environment, with local-only update and startup controls.
     fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
-        let skip = [GroupId::Storage, GroupId::Startup];
+        let skip = [GroupId::Updates, GroupId::Storage, GroupId::Startup];
         let mut sections = self.form.groups(&skip, window, cx);
         let elsewhere = self.form.config().read(cx).is_elsewhere();
+        if !elsewhere {
+            sections.push(ensemblr_ui::updates::settings(
+                self.app.read(cx).updates(),
+                cx,
+            ));
+        }
         sections.push(storage(self.form.config(), cx));
-        // Open at login is this app's own, not a value in the config.
         if !elsewhere {
             sections.push(startup(cx));
         }

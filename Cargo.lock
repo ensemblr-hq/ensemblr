@@ -2953,6 +2953,7 @@ dependencies = [
  "ensemblr-base",
  "ensemblr-chart",
  "ensemblr-lang",
+ "ensemblr-runtime",
  "gpui-component",
  "gpui-kit",
  "image",

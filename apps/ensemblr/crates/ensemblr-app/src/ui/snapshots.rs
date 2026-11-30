@@ -37,6 +37,7 @@ mod surfaces;
 mod terminals;
 mod tooltips;
 mod tray;
+mod updates;
 mod worktrees;
 
 use std::path::Path;
@@ -80,6 +81,7 @@ fn all() -> Vec<surface::Surface> {
         .chain(fleet_scenes::surfaces())
         .chain(surfaces::scenes())
         .chain(settings_scrolled::surfaces())
+        .chain(updates::surfaces())
         .chain(tooltips::surfaces())
         .chain(agent::surfaces())
         .chain(chat::code::surfaces())
@@ -123,6 +125,7 @@ fn scenes() -> Vec<Scene> {
         agent::scenes(),
         control::scenes(),
         cutover::scenes(),
+        updates::scenes(),
         integrations_linear::scenes(),
         integrations_secrets::scenes(),
         integrations_trackers::scenes(),
