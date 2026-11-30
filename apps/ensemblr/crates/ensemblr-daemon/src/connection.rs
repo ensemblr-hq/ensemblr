@@ -77,6 +77,16 @@ pub(crate) enum Peer {
     Fleet(MachineKey),
 }
 
+impl Peer {
+    /// How long this peer's first handshake may take.
+    const fn hello_wait(self) -> Duration {
+        match self {
+            Self::Local => HANDSHAKE_TIMEOUT,
+            Self::Fleet(_) => crate::fleet::HELLO_WAIT,
+        }
+    }
+}
+
 impl fmt::Display for Peer {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
@@ -100,6 +110,7 @@ impl Gone {
         if !self.done {
             self.done = true;
             live::disconnected(&self.shared, self.connection);
+            crate::cutover::disconnected(&self.shared, self.connection);
         }
     }
 }
@@ -124,7 +135,8 @@ impl Drop for Owned {
 /// Serves one client until it hangs up or the daemon stops. `reader` and
 /// `writer` are its two halves: a Unix socket's, or a Fleet connection's
 /// once its Noise handshake has passed. Nothing is read from them before
-/// the client's `Hello`.
+/// the client's `Hello`. The read future retains partial frames across loop
+/// turns, and the hub may still hold the outbox when the writer is closed.
 pub(crate) async fn serve<R, W>(
     mut reader: R,
     mut writer: W,
@@ -140,20 +152,8 @@ pub(crate) async fn serve<R, W>(
         stop,
         mut stopping,
     } = server;
-    let hello_wait = match peer {
-        Peer::Local => HANDSHAKE_TIMEOUT,
-        Peer::Fleet(_) => crate::fleet::HELLO_WAIT,
-    };
-    match timeout(hello_wait, handshake(&mut reader, &mut writer)).await {
-        Ok(Ok(client)) => tracing::debug!(%connection, %peer, %client, "client connected"),
-        Ok(Err(reason)) => {
-            tracing::info!(%connection, %peer, %reason, "turned a client away");
-            return;
-        }
-        Err(_) => {
-            tracing::info!(%connection, %peer, "a client didn't finish the handshake in time");
-            return;
-        }
+    if !greet(&mut reader, &mut writer, &shared, connection, peer).await {
+        return;
     }
     let mut gone = Gone {
         shared: Arc::clone(&shared),
@@ -178,12 +178,21 @@ pub(crate) async fn serve<R, W>(
         queued,
     )));
     let mut requests = JoinSet::new();
-    // Kept across turns of the loop: a frame half read stays half read.
     let mut read = pin!(read_frame(reader));
     loop {
         tokio::select! {
             (reader, frame) = &mut read, if requests.len() < MAX_IN_FLIGHT => {
                 match frame {
+                    Ok(Some(ClientFrame { id, request: Request::Cutover(
+                        action @ (ensemblr_protocol::CutoverRequest::Claim | ensemblr_protocol::CutoverRequest::Acknowledge { .. })
+                    ) })) => {
+                        let answer = if peer == Peer::Local {
+                            crate::cutover::claim(&shared, connection, action)
+                        } else {
+                            Err(Failure::Unsupported)
+                        };
+                        outbox.respond(id, outcome(answer)).await;
+                    }
                     Ok(Some(ClientFrame { id, request })) if is_subscription(&request) => {
                         if lane.send((id, request)).await.is_err() {
                             break;
@@ -247,9 +256,39 @@ async fn read_frame<R: AsyncRead + Unpin>(
     (reader, frame)
 }
 
-/// Reads the client's hello and answers it. Returns who the client says it
-/// is, or why it was turned away, for the log.
-async fn handshake<R, W>(reader: &mut R, writer: &mut W) -> Result<String, String>
+/// Runs the first handshake for `connection` and logs whether `peer` connected.
+async fn greet<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
+    reader: &mut R,
+    writer: &mut W,
+    shared: &Shared,
+    connection: ConnectionId,
+    peer: Peer,
+) -> bool {
+    match timeout(peer.hello_wait(), handshake(reader, writer, shared, peer)).await {
+        Ok(Ok(client)) => {
+            tracing::debug!(%connection, %peer, %client, "client connected");
+            true
+        }
+        Ok(Err(reason)) => {
+            tracing::info!(%connection, %peer, %reason, "turned a client away");
+            false
+        }
+        Err(_) => {
+            tracing::info!(%connection, %peer, "a client didn't finish the handshake in time");
+            false
+        }
+    }
+}
+
+/// Reads and answers a hello, including this daemon's cutover review
+/// hint to an opt-in local peer. Returns the client's name or the
+/// reason the hello failed, for the log.
+async fn handshake<R, W>(
+    reader: &mut R,
+    writer: &mut W,
+    shared: &Shared,
+    peer: Peer,
+) -> Result<String, String>
 where
     R: AsyncRead + Unpin,
     W: AsyncWrite + Unpin,
@@ -273,6 +312,9 @@ where
     let welcome = HelloReply::Welcome {
         protocol: PROTOCOL_VERSION,
         daemon: env!("CARGO_PKG_VERSION").to_owned(),
+        cutover_review_pending: peer == Peer::Local
+            && hello.offer_cutover_review
+            && crate::cutover::offer(shared).is_some(),
     };
     write_message(writer, &welcome)
         .await
@@ -537,7 +579,7 @@ fn status(shared: &Shared) -> DaemonStatus {
         product: shared.config.product,
         version: env!("CARGO_PKG_VERSION").to_owned(),
         pid: std::process::id(),
-        places: shared.config.places.clone(),
+        places: crate::root::places(shared),
         environment: facts.environment,
         machine: facts.machine,
         home: facts.home,
@@ -749,6 +791,7 @@ mod tests {
         let hello = Hello {
             protocol: PROTOCOL_VERSION,
             client: "test".to_owned(),
+            offer_cutover_review: false,
         };
         write_message(&mut requests, &hello).await.unwrap();
         let _welcome: HelloReply = read_message(&mut answers).await.unwrap().unwrap();

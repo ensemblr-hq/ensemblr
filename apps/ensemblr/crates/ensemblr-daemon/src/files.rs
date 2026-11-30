@@ -8,6 +8,7 @@ pub(crate) mod index;
 
 use std::fs::{self, File};
 use std::io::{self, Read as _, Write as _};
+use std::os::unix::fs::OpenOptionsExt as _;
 use std::path::{Path, PathBuf};
 
 use rustix::fs::{Mode, OFlags};
@@ -67,33 +68,64 @@ pub(crate) fn read_small_text(path: &Path, max: u64) -> Option<String> {
 /// one, never half of either: a temporary file beside it, synced, given the
 /// old file's mode, renamed over it.
 pub(crate) fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    write_atomic_checked(path, bytes, 0o666, || Ok(true)).map(|_| ())
+}
+
+/// Stages private config `bytes` for `path` and checks its revision with
+/// `check` just before replacing it. An existing file keeps its mode.
+/// Returns whether the rename took place, or an I/O error.
+pub(crate) fn write_atomic_if(
+    path: &Path,
+    bytes: &[u8],
+    check: impl FnOnce() -> io::Result<bool>,
+) -> io::Result<bool> {
+    write_atomic_checked(path, bytes, 0o600, check)
+}
+
+/// Stages and syncs `bytes` at `path` using `mode` for a new file, then
+/// runs `check` immediately before renaming. Returns whether it renamed.
+fn write_atomic_checked(
+    path: &Path,
+    bytes: &[u8],
+    mode: u32,
+    check: impl FnOnce() -> io::Result<bool>,
+) -> io::Result<bool> {
     let directory = path
         .parent()
         .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "no parent directory"))?;
     let name = path
         .file_name()
         .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "no file name"))?;
-    let (mut file, temporary) = create_temporary(directory, name)?;
-    let written = (|| {
+    let (mut file, temporary) = create_temporary(directory, name, mode)?;
+    let written: io::Result<bool> = (|| {
         file.write_all(bytes)?;
         if let Ok(old) = fs::metadata(path) {
             file.set_permissions(old.permissions())?;
         }
         file.sync_all()?;
-        fs::rename(&temporary, path)
+        if !check()? {
+            return Ok(false);
+        }
+        fs::rename(&temporary, path)?;
+        Ok(true)
     })();
-    if written.is_err() {
+    if !matches!(written, Ok(true)) {
         let _gone = fs::remove_file(&temporary);
     }
-    written?;
-    // The rename itself reaches the disk with the directory.
-    File::open(directory)?.sync_all()
+    if written? {
+        File::open(directory)?.sync_all()?;
+        return Ok(true);
+    }
+    Ok(false)
 }
 
-/// A new, empty temporary file beside `name` in `directory`, under a name
-/// nobody can predict and made exclusively, so a link planted there is never
-/// followed; another name when that one is taken.
-fn create_temporary(directory: &Path, name: &std::ffi::OsStr) -> io::Result<(File, PathBuf)> {
+/// Creates an exclusive empty file with `mode` beside `name` in `directory`.
+/// Returns its descriptor and unpredictable path, or an I/O error.
+fn create_temporary(
+    directory: &Path,
+    name: &std::ffi::OsStr,
+    mode: u32,
+) -> io::Result<(File, PathBuf)> {
     let mut attempts = 0_u8;
     loop {
         let mut temporary_name = std::ffi::OsString::from(".");
@@ -103,6 +135,7 @@ fn create_temporary(directory: &Path, name: &std::ffi::OsStr) -> io::Result<(Fil
         match fs::OpenOptions::new()
             .write(true)
             .create_new(true)
+            .mode(mode)
             .open(&temporary)
         {
             Ok(file) => return Ok((file, temporary)),

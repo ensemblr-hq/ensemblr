@@ -49,7 +49,9 @@ fn path(value: &str) -> CutoverPath {
 fn plan() -> CutoverPlan {
     CutoverPlan::from_facts(CutoverFacts {
         places: places(),
+        root_identity: ensemblr_core::cutover::CutoverRootIdentity::default(),
         config_digest: ConfigDigest::of(b"cutover snapshot"),
+        config: ensemblr_core::cutover::CutoverConfig::default(),
         projects: vec![
             CutoverProject {
                 name: "concierge".to_owned(),
@@ -109,7 +111,9 @@ fn plan() -> CutoverPlan {
 fn empty_plan() -> CutoverPlan {
     CutoverPlan::from_facts(CutoverFacts {
         places: places(),
+        root_identity: ensemblr_core::cutover::CutoverRootIdentity::default(),
         config_digest: ConfigDigest::of(b"empty cutover snapshot"),
+        config: ensemblr_core::cutover::CutoverConfig::default(),
         projects: Vec::new(),
         workspaces: Vec::new(),
         sessions: Vec::new(),
@@ -129,17 +133,19 @@ fn places() -> CutoverPlaces {
     }
 }
 
+/// Builds the cutover model after the supplied scan result.
 fn scanned(result: Result<CutoverPlan, CutoverProblem>) -> CutoverModel {
     let mut model = CutoverModel::default();
-    let request = model.begin_scan();
+    let request = model.begin_scan(places().source_root.as_str().into());
     assert!(model.finish_scan(request, result));
     model
 }
 
+/// Builds the cutover model after applying the fixture plan with the supplied adoption counts.
 fn applied_model(counts: (u32, u32, u32)) -> CutoverModel {
     let reviewed = plan();
     let mut model = scanned(Ok(reviewed.clone()));
-    let (request, _) = model.begin_apply().unwrap();
+    let (request, _, _) = model.begin_apply().unwrap();
     assert!(model.finish_apply(
         request,
         Ok(AppliedCutover {
@@ -164,7 +170,7 @@ fn main(model: CutoverModel, chrome: Chrome, window: &mut Window, cx: &mut App) 
 
 fn scanning(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     let mut model = CutoverModel::default();
-    model.begin_scan();
+    model.begin_scan(places().source_root.as_str().into());
     main(model, chrome, window, cx)
 }
 

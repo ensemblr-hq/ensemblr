@@ -10,10 +10,9 @@ use std::time::Duration;
 
 use ensemblr_core::HarnessId;
 use ensemblr_core::config;
-use ensemblr_core::root::RootVerdict;
+use ensemblr_core::root::{RootProblem, RootVerdict};
 use ensemblr_core::setup::{CheckId, CheckProblem, CheckState, Fact, Fix};
 use ensemblr_core::worktree::supports_merge_tree;
-use ensemblr_protocol::settings::SettingsResponse;
 use ensemblr_protocol::{
     HarnessInfo, Readiness, Request, RequestId, Response, ServerFrame, Update,
 };
@@ -229,15 +228,29 @@ fn store(database: &Path) -> Outcome {
 }
 
 /// The root in use, the one the user chose if they did, judged as a new one
-/// would be by Builder A's `root::check`. A root that holds Ensemblr's own
-/// Projects is in use, not shared. Until that check answers, it stays
-/// pending.
+/// would be by `root::disk_verdict`. A root that holds Ensemblr's own
+/// Projects is in use, not shared. A cutover receipt permits extra content
+/// at its root. Until the disk check answers, the outcome stays pending.
 async fn root(shared: &Arc<Shared>) -> Outcome {
     let path = crate::root::current(shared);
     let checking = Arc::clone(shared);
     let judged = path.clone();
-    let verdict = tokio::task::spawn_blocking(move || crate::root::check(&checking, &judged)).await;
-    let Ok(Ok(Response::Settings(SettingsResponse::RootVerdict { verdict }))) = verdict else {
+    let verdict = tokio::task::spawn_blocking(move || {
+        let verdict = crate::root::disk_verdict(&judged, &checking.config.isolation);
+        if matches!(
+            verdict,
+            RootVerdict::Refused {
+                problem: RootProblem::UnmanagedContent { .. }
+            }
+        ) && crate::cutover::is_applied_root(&checking.config, &judged)
+        {
+            RootVerdict::Usable
+        } else {
+            verdict
+        }
+    })
+    .await;
+    let Ok(verdict) = verdict else {
         return Outcome::pending();
     };
     let ours = {

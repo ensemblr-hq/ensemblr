@@ -92,6 +92,7 @@ pub mod workspace;
 pub mod worktree;
 
 pub use branch::{BaseBranch, BranchName, Holder, InvalidBranchName, Refusal};
+pub use diagnostics::child as diagnostic_child_path;
 pub use diagnostics::{Diagnostic, DiagnosticCode, Format, Severity, ValueKind};
 pub use ensemblr_base::harness_activity;
 pub use ensemblr_base::{AccountId, EmailAddress, MachineId, ThinkingLevel};

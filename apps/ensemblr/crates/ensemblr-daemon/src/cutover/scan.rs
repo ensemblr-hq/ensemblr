@@ -2,8 +2,8 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsString;
-use std::fs::{self, File};
-use std::io::{self, Read as _};
+use std::fs;
+use std::io;
 use std::os::unix::ffi::OsStringExt as _;
 use std::os::unix::process::CommandExt as _;
 use std::path::{Path, PathBuf};
@@ -17,13 +17,17 @@ use ensemblr_core::cutover::{
     CutoverPlan, CutoverProject, CutoverSession, CutoverSkip, CutoverSkipReason, CutoverVerdict,
     CutoverWorkspace, NotMigratedKind,
 };
+use ensemblr_core::root::ManagedDir;
 use ensemblr_core::{HarnessId, ProjectId};
 use ensemblr_harness::{DiscoveryBudget, DiscoveryError, DiscoveryLimits, DiscoveryOverflow};
 use ensemblr_protocol::{CutoverFailure, CutoverResource, CutoverScanProblem, Failure};
 
 use crate::config::Config;
 use crate::projects;
+use crate::root::ConfirmedRoot;
 use crate::shared::Shared;
+
+use super::{evidence, settings::Transfer};
 
 const CONFIG_BYTES_MAX: u64 = 1024 * 1024;
 const DIRECTORY_ENTRIES_MAX: u64 = 10_000;
@@ -38,6 +42,7 @@ const GIT_POLL_INTERVAL: Duration = Duration::from_millis(5);
 struct GitFacts {
     top: PathBuf,
     common: PathBuf,
+    git_dir: PathBuf,
     branch: Option<String>,
     head: String,
     remote: Option<String>,
@@ -53,13 +58,13 @@ struct WorkspaceFound {
     head: String,
 }
 
-#[derive(Debug)]
 struct ScanBasis {
-    source_root: PathBuf,
-    repos: PathBuf,
-    worktree_root: PathBuf,
+    repos: Option<PathBuf>,
+    worktree_root: Option<PathBuf>,
     config_bytes: Vec<u8>,
+    transfer: Transfer,
     places: CutoverPlaces,
+    confirmed: ConfirmedRoot,
 }
 
 type ProjectScan = (Vec<CutoverProject>, BTreeMap<PathBuf, Option<ProjectId>>);
@@ -108,27 +113,39 @@ impl EntryBudget {
     }
 }
 
-pub(super) fn plan(shared: &Shared) -> Result<CutoverPlan, Failure> {
+/// Builds a canonical, read-only cutover plan from this daemon’s source and state.
+pub(super) fn plan(
+    shared: &Shared,
+    root: &Path,
+) -> Result<(CutoverPlan, Transfer, ConfirmedRoot), Failure> {
     let ScanBasis {
-        source_root,
         repos,
         worktree_root,
         config_bytes,
+        transfer,
         places,
-    } = scan_basis(&shared.config)?;
+        confirmed,
+    } = scan_basis(shared, root)?;
     let mut skips = Vec::new();
     let mut budget = EntryBudget::default();
-    let mut repositories = repositories(&shared.config, &repos, &mut budget, &mut skips)?;
-    let mut discovered_workspaces =
-        workspace_facts(&shared.config, &worktree_root, &mut budget, &mut skips)?;
+    let mut repositories = repos.as_deref().map_or_else(
+        || Ok(BTreeMap::new()),
+        |repos| repositories(&shared.config, repos, &mut budget, &mut skips),
+    )?;
+    let mut discovered_workspaces = worktree_root.as_deref().map_or_else(
+        || Ok(Vec::new()),
+        |root| workspace_facts(&shared.config, root, &mut budget, &mut skips),
+    )?;
     infer_external_projects(&shared.config, &mut repositories, &discovered_workspaces)?;
     assign_projects(&repositories, &mut discovered_workspaces, &mut skips);
     let (projects, project_ids) = projects(shared, repositories)?;
     let workspaces = workspaces(shared, discovered_workspaces, &project_ids, &mut skips)?;
-    let sessions = sessions(shared, &source_root, &workspaces)?;
+    let sessions = sessions(shared, &workspaces)?;
     let facts = CutoverFacts {
         places,
+        root_identity: confirmed.identity(),
         config_digest: ConfigDigest::of(&config_bytes),
+        config: transfer.keys.clone(),
         projects,
         workspaces,
         sessions,
@@ -143,109 +160,93 @@ pub(super) fn plan(shared: &Shared) -> Result<CutoverPlan, Failure> {
         .map(|kind| CutoverNotMigrated { kind, count: None })
         .collect(),
     };
-    CutoverPlan::from_facts(facts).map_err(|error| {
-        tracing::error!(%error, "couldn't fingerprint the cutover scan");
-        Failure::Internal
-    })
+    CutoverPlan::from_facts(facts)
+        .map(|plan| (plan, transfer, confirmed))
+        .map_err(|error| {
+            tracing::error!(%error, "couldn't fingerprint the cutover scan");
+            Failure::Internal
+        })
 }
 
-fn scan_basis(config: &Config) -> Result<ScanBasis, Failure> {
-    let source_root = container(&config.places.root, None)?;
-    let source_config = container(&config.places.config_dir, None)?;
-    let repos = container(&source_root.join("repos"), Some(&source_root))?;
-    let worktree_root = container(&source_root.join("workspaces"), Some(&source_root))?;
-    let config_file = source_config.join(ensemblr_core::config::FILE);
-    let config_bytes = legacy_config(&config_file)?;
+/// Captures the confirmed root and reads the config for the scan.
+fn scan_basis(shared: &Shared, root: &Path) -> Result<ScanBasis, Failure> {
+    let config = &shared.config;
+    let source_root = container(root, None)?;
+    let confirmed = ConfirmedRoot::capture(root)?;
+    confirmed.verify(&source_root)?;
+    let source_config = evidence::config_dir(config);
+    let repos = optional_container(&source_root.join("repos"), Some(&source_root))?;
+    let worktree_root = optional_container(&source_root.join("workspaces"), Some(&source_root))?;
+    for dir in [ManagedDir::Worktrees, ManagedDir::ArchivedContexts] {
+        optional_container(&source_root.join(dir.name()), Some(&source_root))?;
+    }
+    crate::root::validate(&source_root, &config.isolation, true)?;
     let places = cutover_places(config, &source_root, &source_config)?;
+    let config_bytes = evidence::config_bytes(config)?;
+    let transfer = Transfer::plan(config, &config_bytes)?;
     Ok(ScanBasis {
-        source_root,
         repos,
         worktree_root,
         config_bytes,
+        transfer,
         places,
+        confirmed,
     })
 }
 
-fn legacy_config(config_file: &Path) -> Result<Vec<u8>, Failure> {
-    validate_config_metadata(config_file)?;
-    let config_handle = open_config(config_file)?;
-    let config_bytes = read_config(config_file, config_handle)?;
-    validate_config(config_file, &config_bytes)?;
-    Ok(config_bytes)
-}
-
-fn validate_config_metadata(config_file: &Path) -> Result<(), Failure> {
-    let config_metadata = fs::symlink_metadata(config_file)
-        .map_err(|error| scan_error(CutoverScanProblem::ConfigRead, config_file, &error))?;
-    if !config_metadata.file_type().is_file() {
-        return Err(unsafe_source(if config_metadata.file_type().is_symlink() {
-            CutoverPathProblem::Symlink
-        } else {
-            CutoverPathProblem::NotDirectory
-        }));
-    }
-    if config_metadata.len() > CONFIG_BYTES_MAX {
-        return Err(resource_limit(CutoverResource::ConfigBytes));
+/// Refuses any existing managed container under `root` that is not a real directory.
+pub(crate) fn validate_managed(root: &Path) -> Result<(), Failure> {
+    for dir in ManagedDir::ALL {
+        optional_container(&root.join(dir.name()), Some(root))?;
     }
     Ok(())
 }
 
-fn open_config(config_file: &Path) -> Result<File, Failure> {
-    let descriptor = rustix::fs::open(
-        config_file,
-        rustix::fs::OFlags::RDONLY
-            | rustix::fs::OFlags::CLOEXEC
-            | rustix::fs::OFlags::NONBLOCK
-            | rustix::fs::OFlags::NOFOLLOW,
-        rustix::fs::Mode::empty(),
-    )
-    .map_err(|error| scan_error(CutoverScanProblem::ConfigRead, config_file, &error))?;
-    let config_handle = File::from(descriptor);
-    if !config_handle
-        .metadata()
-        .is_ok_and(|metadata| metadata.is_file())
-    {
-        return Err(unsafe_source(CutoverPathProblem::NotDirectory));
+/// Reads bounded bytes from the regular file reached by `config_file`.
+/// Opening a pipe never blocks. A missing file returns `None`.
+pub(super) fn legacy_config(config_file: &Path) -> Result<Option<Vec<u8>>, Failure> {
+    match crate::files::read_small(config_file, CONFIG_BYTES_MAX) {
+        Ok(Some(bytes)) => Ok(Some(bytes)),
+        Ok(None) => Err(unsafe_source(CutoverPathProblem::NotDirectory)),
+        Err(error)
+            if error.kind() == io::ErrorKind::NotFound
+                && config_file.symlink_metadata().is_err_and(|metadata_error| {
+                    metadata_error.kind() == io::ErrorKind::NotFound
+                }) =>
+        {
+            Ok(None)
+        }
+        Err(error) if error.kind() == io::ErrorKind::FileTooLarge => {
+            Err(resource_limit(CutoverResource::ConfigBytes))
+        }
+        Err(error) => Err(scan_error(
+            CutoverScanProblem::ConfigRead,
+            config_file,
+            &error,
+        )),
     }
-    Ok(config_handle)
 }
 
-fn read_config(config_file: &Path, config_handle: File) -> Result<Vec<u8>, Failure> {
-    let mut config_reader = config_handle.take(CONFIG_BYTES_MAX.saturating_add(1));
-    let mut config_bytes = Vec::new();
-    config_reader
-        .read_to_end(&mut config_bytes)
-        .map_err(|error| scan_error(CutoverScanProblem::ConfigRead, config_file, &error))?;
-    if u64::try_from(config_bytes.len()).map_or(true, |size| size > CONFIG_BYTES_MAX) {
-        return Err(resource_limit(CutoverResource::ConfigBytes));
-    }
-    Ok(config_bytes)
-}
-
-fn validate_config(config_file: &Path, config_bytes: &[u8]) -> Result<(), Failure> {
-    if !serde_json::from_slice::<serde_json::Map<String, serde_json::Value>>(config_bytes)
-        .is_ok_and(|config| config.contains_key("schemaVersion"))
-    {
-        tracing::warn!(path = %config_file.display(), "the legacy config is malformed");
-        return Err(scan_failure(CutoverScanProblem::ConfigParse));
-    }
-    Ok(())
-}
-
+/// Describes the legacy root and config, and the daemon places that receive the result.
+///
+/// The config paths may be aliases. Managed Workspace containers use the stricter scan checks.
 fn cutover_places(
     config: &Config,
     source_root: &Path,
     source_config: &Path,
 ) -> Result<CutoverPlaces, Failure> {
+    let source_config = ensemblr_protocol::places::physical(source_config);
+    let destination_config = ensemblr_protocol::places::physical(&config.places.config_dir);
     Ok(CutoverPlaces {
         source_root: path(source_root)?,
-        source_config: path(source_config)?,
+        source_config: path(&optional_container(&source_config, None)?.unwrap_or(source_config))?,
         destination_root: path(source_root)?,
-        destination_config: path(source_config)?,
+        destination_config: path(&container(&destination_config, None)?)?,
         destination_data: path(&container(&config.places.data_dir, None)?)?,
     })
 }
 
+/// Scans root clones directly under `repos`, recording unsupported entries in `skips`.
 fn repositories(
     config: &Config,
     repos: &Path,
@@ -268,7 +269,11 @@ fn repositories(
         }
         let candidate = container(&entry.path(), Some(repos))?;
         match git_facts(config, &candidate)? {
-            Some(facts) if facts.top == candidate && candidate.parent() == Some(repos) => {
+            Some(facts)
+                if facts.git_dir == facts.common
+                    && facts.top == candidate
+                    && candidate.parent() == Some(repos) =>
+            {
                 found.insert(facts.common.clone(), (name, facts));
             }
             _ => skips.push(CutoverSkip {
@@ -348,6 +353,7 @@ fn workspace_facts(
     Ok(found)
 }
 
+/// Adds main checkouts identified by the scanned Workspaces when `repositories` lacks them.
 fn infer_external_projects(
     config: &Config,
     repositories: &mut BTreeMap<PathBuf, (String, GitFacts)>,
@@ -361,6 +367,7 @@ fn infer_external_projects(
             continue;
         };
         if let Some(facts) = git_facts(config, candidate)?
+            && facts.git_dir == facts.common
             && facts.common == workspace.common
             && same_file(&facts.top, candidate)
         {
@@ -475,30 +482,27 @@ fn workspaces(
     Ok(result)
 }
 
+/// Discovers bounded Harness Session metadata in the daemon's configured homes,
+/// consulting its existing Session claims for the reviewed `workspaces`.
 fn sessions(
     shared: &Shared,
-    root: &Path,
     workspaces: &[CutoverWorkspace],
 ) -> Result<Vec<CutoverSession>, Failure> {
-    let home = root.parent().ok_or_else(|| {
-        Failure::Cutover(CutoverFailure::UnsafeSource {
-            path_problem: CutoverPathProblem::Relative,
-        })
-    })?;
     let limits = DiscoveryLimits {
         entries: HARNESS_ENTRIES_MAX,
         bytes: HARNESS_BYTES_MAX,
     };
     let mut budget = DiscoveryBudget::new(limits);
-    let claude_home = home.join(".claude");
-    let codex_home = home.join(".codex");
-    let pi_home = home.join(".pi/agent");
+    let homes = &shared.config.harness_homes;
+    let claude_home = homes.home.join(".claude");
+    let codex_home = &homes.codex;
+    let pi_home = &homes.pi;
     let claude = ensemblr_claude::transcripts_by_cwd(&claude_home, &mut budget)
         .map_err(|error| discovery_error(&claude_home, &error))?;
-    let codex = ensemblr_codex::rollouts_by_cwd(&codex_home, &mut budget)
-        .map_err(|error| discovery_error(&codex_home, &error))?;
-    let pi = ensemblr_pi::sessions_by_cwd(&pi_home, &mut budget)
-        .map_err(|error| discovery_error(&pi_home, &error))?;
+    let codex = ensemblr_codex::rollouts_by_cwd(codex_home, &mut budget)
+        .map_err(|error| discovery_error(codex_home, &error))?;
+    let pi = ensemblr_pi::sessions_by_cwd(pi_home, &mut budget)
+        .map_err(|error| discovery_error(pi_home, &error))?;
     let result_count = index_count(&claude)
         .and_then(|count| count.checked_add(index_count(&codex)?))
         .and_then(|count| count.checked_add(index_count(&pi)?))
@@ -617,6 +621,7 @@ fn entries(path: &Path, budget: &mut EntryBudget) -> Result<Vec<fs::DirEntry>, F
     Ok(entries)
 }
 
+/// Reads the checkout and branch facts at `candidate` within the scan's Git limits.
 fn git_facts(config: &Config, candidate: &Path) -> Result<Option<GitFacts>, Failure> {
     let Some(top) = git_path(config, candidate, &["rev-parse", "--show-toplevel"])? else {
         return Ok(None);
@@ -629,42 +634,59 @@ fn git_facts(config: &Config, candidate: &Path) -> Result<Option<GitFacts>, Fail
     else {
         return Ok(None);
     };
+    let Some(git_dir) = git_path(config, candidate, &["rev-parse", "--absolute-git-dir"])? else {
+        return Ok(None);
+    };
     let Some(head) = git_line(config, candidate, &["rev-parse", "HEAD"])? else {
         return Ok(None);
     };
-    let branch = git_line(config, candidate, &["symbolic-ref", "--short", "HEAD"])?;
+    let branch = git_line(config, candidate, &["symbolic-ref", "HEAD"])?
+        .and_then(|reference| reference.strip_prefix("refs/heads/").map(str::to_owned));
     let remote = git_line(config, candidate, &["remote", "get-url", "origin"])?
         .and_then(|url| projects::github_repository(&url));
     Ok(Some(GitFacts {
         top: canonical(&top),
         common: canonical(&common),
+        git_dir: canonical(&git_dir),
         branch,
         head,
         remote,
     }))
 }
 
-pub(super) fn project_still_matches(
+/// Rediscovers the reviewed Project within the scan's Git deadlines.
+pub(crate) fn discover_project(
     config: &Config,
     project: &CutoverProject,
-) -> Result<bool, Failure> {
+) -> Result<(crate::git::cli::Discovered, Option<String>), Failure> {
     let source = Path::new(project.source.as_str());
-    if project.source != project.destination || !real_directory(source) {
-        return Ok(false);
-    }
-    let Some(current) = git_facts(config, source)? else {
-        return Ok(false);
+    let changed = || Failure::NotARepository {
+        path: source.to_owned(),
     };
-    Ok(current
-        == GitFacts {
-            top: source.to_owned(),
-            common: PathBuf::from(project.common_dir.as_str()),
-            branch: project.branch.clone(),
-            head: project.head.clone().unwrap_or_default(),
-            remote: project.remote.clone(),
-        })
+    if project.source != project.destination || !real_directory(source) {
+        return Err(changed());
+    }
+    let current = git_facts(config, source)?.ok_or_else(changed)?;
+    if current.top != source
+        || current.common != Path::new(project.common_dir.as_str())
+        || current.branch != project.branch
+        || Some(current.head.as_str()) != project.head.as_deref()
+        || current.remote != project.remote
+        || !real_directory(source)
+    {
+        return Err(changed());
+    }
+    Ok((
+        crate::git::cli::Discovered {
+            toplevel: Some(current.top),
+            git_dir: current.git_dir,
+            common_dir: current.common,
+        },
+        current.remote,
+    ))
 }
 
+/// Compares the Workspace at its reviewed path with its reviewed Git facts.
 pub(super) fn workspace_still_matches(
     config: &Config,
     workspace: &CutoverWorkspace,
@@ -852,6 +874,15 @@ fn trim_line(mut bytes: Vec<u8>) -> Vec<u8> {
 
 fn canonical(path: &Path) -> PathBuf {
     fs::canonicalize(path).unwrap_or_else(|_| path.to_owned())
+}
+
+/// Resolves an optional scan directory `path` within its expected parent.
+/// An absent directory is a valid empty source.
+fn optional_container(path: &Path, within: Option<&Path>) -> Result<Option<PathBuf>, Failure> {
+    if fs::symlink_metadata(path).is_err_and(|error| error.kind() == io::ErrorKind::NotFound) {
+        return Ok(None);
+    }
+    container(path, within).map(Some)
 }
 
 fn container(path: &Path, within: Option<&Path>) -> Result<PathBuf, Failure> {

@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use ensemblr_core::control::Lineage;
-use ensemblr_core::cutover::{CutoverPlan, CutoverSession, CutoverVerdict};
+use ensemblr_core::cutover::{CutoverPlan, CutoverSession, CutoverVerdict, CutoverWorkspace};
 use ensemblr_core::events::WorkspaceEvent;
 use ensemblr_core::modes::SessionModes;
 use ensemblr_core::{HarnessSessionId, ProjectId, SessionId, WorkspaceId};
@@ -16,6 +16,7 @@ use crate::{projects, sessions, workspaces};
 
 use super::scan;
 
+/// Records the reviewed Projects, Workspaces and Sessions and returns their counts.
 pub(super) async fn plan(
     shared: &Arc<Shared>,
     plan: CutoverPlan,
@@ -30,15 +31,7 @@ pub(super) async fn plan(
     for project in &plan.facts.projects {
         let path = PathBuf::from(project.source.as_str());
         if project.verdict == CutoverVerdict::Adopt {
-            revalidate(
-                shared,
-                project,
-                CutoverApplyProblem::Project,
-                "Project",
-                scan::project_still_matches,
-            )
-            .await?;
-            let response = projects::add(shared, path.clone())
+            let response = projects::add_cutover(shared, project)
                 .await
                 .map_err(|error| apply_error(CutoverApplyProblem::Project, &error))?;
             let Response::Project { project: added } = response else {
@@ -65,14 +58,7 @@ pub(super) async fn plan(
             apply_failure(CutoverApplyProblem::Workspace)
         })?;
         let source = PathBuf::from(workspace.source.as_str());
-        revalidate(
-            shared,
-            workspace,
-            CutoverApplyProblem::Workspace,
-            "Workspace",
-            scan::workspace_still_matches,
-        )
-        .await?;
+        revalidate_workspace(shared, workspace).await?;
         let id = workspaces::adopt(shared, project, &source, &workspace.name, &workspace.branch)
             .map_err(|error| apply_error(CutoverApplyProblem::Workspace, &error))?;
         workspace_ids.insert(canonical(&source), id);
@@ -137,55 +123,32 @@ fn session_workspace(
         })
 }
 
-async fn revalidate<T>(
+/// Rechecks a Workspace's path and Git facts immediately before adoption.
+async fn revalidate_workspace(
     shared: &Arc<Shared>,
-    item: &T,
-    detail: CutoverApplyProblem,
-    kind: &'static str,
-    check: fn(&crate::Config, &T) -> Result<bool, Failure>,
-) -> Result<(), Failure>
-where
-    T: Clone + CutoverSource + Send + 'static,
-{
-    let source = source(item).to_owned();
+    item: &CutoverWorkspace,
+) -> Result<(), Failure> {
+    let source = item.source.clone();
     let shared = Arc::clone(shared);
     let item = item.clone();
-    let matches = tokio::task::spawn_blocking(move || check(&shared.config, &item))
-        .await
-        .map_err(|error| apply_error(detail.clone(), &error))?
-        .map_err(|error| apply_error(detail.clone(), &error))?;
+    let detail = CutoverApplyProblem::Workspace;
+    let matches =
+        tokio::task::spawn_blocking(move || scan::workspace_still_matches(&shared.config, &item))
+            .await
+            .map_err(|error| apply_error(detail.clone(), &error))?
+            .map_err(|error| apply_error(detail.clone(), &error))?;
     if matches {
         Ok(())
     } else {
         tracing::error!(
-            path = source,
-            kind,
-            "the cutover source changed before adoption"
+            path = source.as_str(),
+            "the cutover Workspace changed before adoption"
         );
         Err(apply_failure(detail))
     }
 }
 
-trait CutoverSource {
-    fn source(&self) -> &str;
-}
-
-impl CutoverSource for ensemblr_core::cutover::CutoverProject {
-    fn source(&self) -> &str {
-        self.source.as_str()
-    }
-}
-
-impl CutoverSource for ensemblr_core::cutover::CutoverWorkspace {
-    fn source(&self) -> &str {
-        self.source.as_str()
-    }
-}
-
-fn source(item: &impl CutoverSource) -> &str {
-    item.source()
-}
-
+/// Indexes existing Project records by physical path.
 fn existing_projects(shared: &Shared) -> BTreeMap<PathBuf, ProjectId> {
     shared
         .state

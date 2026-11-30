@@ -9,7 +9,9 @@ use std::io::{self, Write as _};
 use std::os::unix::ffi::OsStringExt as _;
 use std::os::unix::fs::{PermissionsExt as _, symlink};
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Output, Stdio};
+#[cfg(target_os = "linux")]
+use std::process::{Child, Stdio};
+use std::process::{Command, Output};
 
 use tempfile::TempDir;
 
@@ -108,6 +110,7 @@ impl LegacyRoot {
         ] {
             fs::create_dir_all(directory)?;
         }
+        write(&places.root.join("concierge/keep.txt"), b"Concierge data\n")?;
         let command_environment = command_environment(&places);
         let outside_guard = top.join("outside/keep.txt");
         write(&outside_guard, b"outside must stay byte-identical\n")?;
@@ -139,10 +142,6 @@ impl LegacyRoot {
         self.temp.path()
     }
 
-    pub(crate) fn configure_command(&self, command: &mut Command) {
-        command.env_clear().envs(&self.command_environment);
-    }
-
     pub(crate) fn command_environment(&self) -> &BTreeMap<OsString, OsString> {
         &self.command_environment
     }
@@ -164,12 +163,23 @@ impl LegacyRoot {
         Manifest::capture(outside, &[], &[], &self.command_environment)
     }
 
+    /// Starts a harmless process with the fixture's Linux Electron flags.
+    #[cfg(target_os = "linux")]
     pub(crate) fn spawn_legacy_process(&self) -> io::Result<LegacyProcess> {
-        let mut command = Command::new("tail");
-        self.configure_command(&mut command);
-        let marker = format!("--user-data-dir={}", self.electron_dir.display());
+        let search = self
+            .command_environment
+            .get(&OsString::from("PATH"))
+            .ok_or_else(|| io::Error::other("fixture has no PATH"))?;
+        let sleep = std::env::split_paths(search)
+            .map(|dir| dir.join("sleep"))
+            .find(|path| path.is_file())
+            .ok_or_else(|| io::Error::other("fixture cannot find sleep"))?;
+        let executable = self.top().join("Ensemblr");
+        fs::copy(sleep, &executable)?;
+        let mut command = Command::new(executable);
+        command.env_clear().envs(&self.command_environment);
         let child = command
-            .args(["-f", "/dev/null", "--", "Ensemblr", &marker])
+            .arg("300")
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null())
@@ -194,16 +204,19 @@ impl LegacyRoot {
 }
 
 #[derive(Debug)]
+#[cfg(target_os = "linux")]
 pub(crate) struct LegacyProcess {
     child: Child,
 }
 
+#[cfg(target_os = "linux")]
 impl LegacyProcess {
     pub(crate) fn id(&self) -> u32 {
         self.child.id()
     }
 }
 
+#[cfg(target_os = "linux")]
 impl Drop for LegacyProcess {
     fn drop(&mut self) {
         let _ = self.child.kill();
@@ -523,8 +536,18 @@ fn build_configs(
     Ok((config, valid, malformed))
 }
 
+/// Creates an unreadable placeholder at the native legacy location for `places`.
+/// The returned handle lets the fixture detect changes independently of its mode.
 fn build_legacy_database(places: &FixturePlaces) -> io::Result<(PathBuf, File)> {
-    let path = places.config_dir.join("ensemblr.db");
+    let directory = if cfg!(target_os = "macos") {
+        places
+            .home
+            .join("Library/Application Support/dev.ensemblr.app")
+    } else {
+        places.config_dir.clone()
+    };
+    fs::create_dir_all(&directory)?;
+    let path = directory.join("ensemblr.db");
     let mut file = OpenOptions::new()
         .create_new(true)
         .read(true)
@@ -707,7 +730,8 @@ fn fact<'a>(facts: &'a [WorkspaceFact], label: &str) -> io::Result<&'a Path> {
         .ok_or_else(|| io::Error::other(format!("missing fixture fact {label}")))
 }
 
-fn git_text(
+/// Runs Git in `cwd` with string arguments and the supplied fixture environment.
+pub(crate) fn git_text(
     cwd: &Path,
     args: &[&str],
     environment: &BTreeMap<OsString, OsString>,
