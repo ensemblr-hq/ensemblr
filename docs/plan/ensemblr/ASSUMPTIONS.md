@@ -19,6 +19,20 @@ Each entry gets these fields:
 
 Newest first.
 
+### 2026-11-30 · The AppImages need glibc 2.39, and older systems get a warning
+- **Phase:** 25 (TSC-407), ADR 0024.
+- **Decision:** the AppImages are still built on Ubuntu 24.04, so they need glibc 2.39. AppRun checks the version before it starts anything. On an older system, it says what it found and what to do, and Ensemblr's links to 0.2.6. The release notes give the minimum beside the macOS one. The build fails if a bundled file needs a newer glibc than AppRun allows.
+- **Why:** 0.2.6 ran on glibc 2.36, and its updater can't filter by glibc. On Debian 12, for example, it can replace a working copy with one that won't start. The user's data isn't touched, and reinstalling 0.2.6 with its automatic updates off brings the old app back. The user made the same choice for macOS 13: warn, and keep 0.2.6 available. Nothing in 0.2's docs says that it shows the release notes before **Restart**, so AppRun's message may be the first warning. The final council's reviewers disagreed: Claude accepted this, and Codex wanted a safer hand-off.
+- **How to undo:** build on an older system, such as Debian 12, and test the AppImages again. It's best decided before 0.3.0 is published, so the user is asked then.
+- **ADR:** 0024.
+
+### 2026-11-30 · Concierge's downloads are called `EnsemblrConcierge`, and Linux data has a folder of its own
+- **Phase:** 25 (TSC-407), ADRs 0218 and 0221.
+- **Decision:** Concierge's release files start with `EnsemblrConcierge-`. The app is still called Concierge, and its feed documents and package names don't change. On Linux, Ensemblr's data is in `${XDG_DATA_HOME:-~/.local/share}/dev.ensemblr.app`, and nothing is migrated, because no Rust release has shipped. `just release-publish` refuses a draft in which GitHub lists a Concierge file before Ensemblr's file of the same kind.
+- **Why:** 0.2's Linux installer takes the first AppImage in the newest release, and the website's downloads also take the first match. GitHub lists files by name, so `Concierge-` would have come first. The installer's uninstall command deletes the whole of `~/.local/share/ensemblr`, where the new app would have kept its database. The website is changed separately.
+- **How to undo:** rename the files once the installer and the website match Ensemblr's exact name. Moving the data folder after the release would need a migration.
+- **ADR:** 0218, 0221.
+
 ### 2026-11-30 · Concierge's waiting messages count as work, and stay in memory
 - **Phase:** 25 (TSC-407), ADR 0220.
 - **Decision:** messages that Concierge has accepted but not yet delivered (held messages, and the Bridge's queue) stay in memory. For an update, each Task with one counts once as running work. An update that comes from the other app's hint waits, and Restart asks first. If the user confirms, the restart treats these messages as any restart does today.

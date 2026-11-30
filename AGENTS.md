@@ -249,7 +249,7 @@ crates/                    shared ensemblr-* crates, Apache-2.0:
   ensemblr-sandbox/        OS sandbox per Access level, its proxy and init (ADR 0004, 0016-0018, 0055)
   ensemblr-dictation/      dictation: PipeWire or Core Audio capture, the model's download, whisper.cpp (ADR 0027, 0142)
   ensemblr-ui/             the look both apps share: theme and fonts, icons, window frame and blur, Claude's Markdown, small parts (ADR 0102, 0104)
-  ensemblr-update/         what each daemon runs to update its app: the feed (Ensemblr 0.2's shape, written by the `ensemblr-feed` bin), the release pick, minisign and designated-requirement checks, the swap, its rollback and the watchdog (ADR 0220)
+  ensemblr-update/         what each daemon runs to update its app: the feed (Ensemblr 0.2's shape, written by the `ensemblr-feed` bin), the release pick, minisign and designated-requirement checks, the swap and its rollback (ADR 0220)
   ensemblr-update-client/  both desktop apps' local update subscriptions, restart approval, and Quit deferral (ADR 0220)
   ensemblr-lang/           the languages both UIs speak: the one on screen, the system's, each crate's Fluent catalogue and its test (ADR 0212)
   ensemblr-fake-harness/   a Harness that plays scripts, for the bench and tests: no tokens spent (ADR 0108)
