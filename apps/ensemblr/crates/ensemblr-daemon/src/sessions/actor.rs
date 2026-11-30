@@ -64,7 +64,10 @@ pub(crate) enum Command {
         done: Reply<Disposition>,
     },
     /// Delivers a stored follow-up without removing it before admission.
-    SendQueued { prompt_id: PromptId, done: Reply<Disposition> },
+    SendQueued {
+        prompt_id: PromptId,
+        done: Reply<Disposition>,
+    },
     /// An action on live background work or the goal.
     Activity(activity::ActivityCommand),
     /// Stop the turn it runs, and hold its queue.

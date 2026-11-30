@@ -99,8 +99,14 @@ impl Shared {
                 ("ENSEMBLR_ROOT", &config.places.root),
                 ("ENSEMBLR_CONFIG_DIR", &config.places.config_dir),
                 ("ENSEMBLR_DATA_DIR", &config.places.data_dir),
-            ].into_iter().map(|(name, path)| (name.into(), path.as_os_str().to_owned())).collect(),
-            (config.places.config_file(), crate::user_config::startup_updates_enabled),
+            ]
+            .into_iter()
+            .map(|(name, path)| (name.into(), path.as_os_str().to_owned()))
+            .collect(),
+            (
+                config.places.config_file(),
+                crate::user_config::startup_updates_enabled,
+            ),
         );
         updates.set_enabled(crate::user_config::startup_updates_enabled(
             &config.places.config_file(),
@@ -117,5 +123,123 @@ impl Shared {
     /// # Errors
     ///
     /// Returns any store, Fleet or watcher initialization error.
-    fn open_state(config: Config, updates: Arc<Updates>, locks: Option<(Lock, Lock)>) -> Result<Arc<Self>, StartError> {
+    fn open_state(
+        config: Config,
+        updates: Arc<Updates>,
+        locks: Option<(Lock, Lock)>,
+    ) -> Result<Arc<Self>, StartError> {
         let state = State::open(&config, &updates, locks)?;
+        let fleet = crate::fleet::Fleet::load(&state).map_err(|error| StartError::Store {
+            path: config.places.database(),
+            source: Box::new(error),
+        })?;
+        let live = Live::start(&config)?;
+        let sessions = Sessions::new(&config);
+        let terminals = Terminals::new(&config);
+        let review = Review::new(&config);
+        let settings = Services::new(&config);
+        let integrations = crate::integrations::Integrations::new(&config);
+        let dictation = Arc::new(crate::dictation::Dictations::new(&config.places.data_dir));
+        let shared = Arc::new(Self {
+            update_hints: tokio::sync::Mutex::default(),
+            updates,
+            config,
+            state,
+            live,
+            sessions,
+            terminals,
+            files: Indexes::default(),
+            metrics: Metrics::default(),
+            review,
+            settings,
+            agent: crate::agent::Agent::default(),
+            control: crate::control::Control::default(),
+            integrations,
+            media: crate::media::Fetches::default(),
+            dictation,
+            fleet,
+            #[cfg(target_os = "linux")]
+            cutover: tokio::sync::Mutex::new(()),
+        });
+        Ok(shared)
+    }
+
+    /// Stops the in-process fixture's work and watcher while the caller keeps its state.
+    pub(crate) fn close(self: &Arc<Self>) {
+        Arc::clone(self).close_owned();
+    }
+
+    /// Stops the daemon's store users, then gives up this task's store reference
+    /// before stopping the watcher, which can block on the OS.
+    pub(crate) fn close_owned(self: Arc<Self>) {
+        ops::stopping(&self);
+        let live = self.live.clone();
+        drop(self);
+        live.stop();
+    }
+}
+
+/// Why the daemon couldn't start.
+#[derive(Debug, thiserror::Error)]
+pub enum StartError {
+    /// The update's startup recovery or confirmation failed.
+    #[error("couldn't settle the application update before serving clients")]
+    UpdateStartup(#[from] ensemblr_update::UpdateError),
+    /// An update requires relaunch before serving clients.
+    #[error("the daemon is restarting after an application update")]
+    UpdateRestart(Box<ensemblr_update::daemon::Relaunch>),
+    /// An installed app owns one of the daemon's places (ADR 0218).
+    #[error("protected place: {}", path.display())]
+    Forbidden {
+        /// The place.
+        path: PathBuf,
+    },
+    /// Another daemon answers on the socket.
+    #[error("another daemon is running on {}", socket.display())]
+    InUse {
+        /// The socket.
+        socket: PathBuf,
+    },
+    /// Another daemon holds the data directory.
+    #[error("another daemon is using {}", path.display())]
+    DataInUse {
+        /// The data directory.
+        path: PathBuf,
+    },
+    /// Something that isn't a socket is where the socket goes.
+    #[error("something that isn't a socket is at {}", socket.display())]
+    Occupied {
+        /// The socket's path.
+        socket: PathBuf,
+    },
+    /// Listening on the socket failed.
+    #[error("couldn't listen on {}", socket.display())]
+    Listen {
+        /// The socket.
+        socket: PathBuf,
+        /// Why.
+        #[source]
+        source: io::Error,
+    },
+    /// A directory the daemon needs couldn't be made ready.
+    #[error("couldn't prepare {}", path.display())]
+    Directory {
+        /// The directory.
+        path: PathBuf,
+        /// Why.
+        #[source]
+        source: io::Error,
+    },
+    /// The store couldn't be opened.
+    #[error("couldn't open the store at {}", path.display())]
+    Store {
+        /// The database.
+        path: PathBuf,
+        /// Why.
+        #[source]
+        source: Box<dyn Error + Send + Sync>,
+    },
+    /// The file watcher couldn't start.
+    #[error("couldn't start the file watcher")]
+    Watch(#[source] Box<dyn Error + Send + Sync>),
+}

@@ -94,13 +94,17 @@ impl Host for Fake {
         let words: Vec<_> = args.iter().map(|arg| arg.to_string_lossy()).collect();
         let line = format!("{program} {}", words.join(" "));
         self.calls.borrow_mut().push(line.clone());
-        if (line.starts_with("systemctl --user restart") || line.starts_with("/bin/launchctl kickstart"))
+        if (line.starts_with("systemctl --user restart")
+            || line.starts_with("/bin/launchctl kickstart"))
             && let Some(restart) = self.before_restart.borrow_mut().take()
         {
             restart();
         }
         if self.failing.iter().any(|prefix| line.starts_with(prefix)) {
-            return Err(io::Error::new(io::ErrorKind::TimedOut, "manager status unknown"));
+            return Err(io::Error::new(
+                io::ErrorKind::TimedOut,
+                "manager status unknown",
+            ));
         }
         Ok(self.outputs.get(&line).cloned().unwrap_or_default())
     }
@@ -136,7 +140,12 @@ impl Host for Fake {
     }
 
     /// Validates the scripted kernel identity before recording a fake signal.
-    fn terminate(&self, pid: u32, force: bool, validate: &dyn Fn(&Process) -> io::Result<bool>) -> io::Result<bool> {
+    fn terminate(
+        &self,
+        pid: u32,
+        force: bool,
+        validate: &dyn Fn(&Process) -> io::Result<bool>,
+    ) -> io::Result<bool> {
         let Ok(shown) = self.run("ps", &words_for_test(pid)) else {
             return Ok(false);
         };
@@ -147,7 +156,11 @@ impl Host for Fake {
         let Some(exe) = fields.next() else {
             return Ok(false);
         };
-        if !validate(&Process { uid, exe: exe.into(), start: (1, 0) })? {
+        if !validate(&Process {
+            uid,
+            exe: exe.into(),
+            start: (1, 0),
+        })? {
             return Ok(false);
         }
         self.signals.borrow_mut().push((pid, force));
@@ -342,12 +355,20 @@ fn a_candidate_under_systemd_starts_in_a_unit_of_its_own() {
 /// A timed-out restart may still be pending, so no second daemon is started directly.
 #[test]
 fn a_managed_restart_timeout_never_starts_a_standalone_daemon() {
-    for service in [unit(), Service::Launchd { target: "gui/501/app".into() }] {
+    for service in [
+        unit(),
+        Service::Launchd {
+            target: "gui/501/app".into(),
+        },
+    ] {
         let fake = Fake::new()
             .with_var("INVOCATION_ID", "abc")
             .failing("systemctl --user restart")
             .failing("/bin/launchctl kickstart");
-        assert!(matches!(relaunch(Some(service)).start(&fake, true, 1).unwrap(), Started::Managed(_)));
+        assert!(matches!(
+            relaunch(Some(service)).start(&fake, true, 1).unwrap(),
+            Started::Managed(_)
+        ));
         assert_eq!(fake.count("systemd-run"), 0);
     }
 }
@@ -386,7 +407,12 @@ fn the_old_daemon_asks_its_service_without_waiting_for_the_restart_that_ends_it(
 /// Either manager can wait for the old daemon to exit once the receipt is acknowledged.
 #[test]
 fn managed_restarts_are_acknowledged_before_the_manager_is_called() {
-    for service in [unit(), Service::Launchd { target: "gui/501/app".into() }] {
+    for service in [
+        unit(),
+        Service::Launchd {
+            target: "gui/501/app".into(),
+        },
+    ] {
         let dir = tempfile::tempdir().unwrap();
         let request = dir.path().join("restart");
         let receipt = File::create(&request).unwrap();
@@ -396,7 +422,10 @@ fn managed_restarts_are_acknowledged_before_the_manager_is_called() {
             assert_eq!(receipt.metadata().unwrap().len(), 1);
         }));
         Supervisor::new(&launch, &fake, &request).tick();
-        assert_eq!(fake.count("/bin/launchctl kickstart") + fake.count("systemctl --user restart"), 1);
+        assert_eq!(
+            fake.count("/bin/launchctl kickstart") + fake.count("systemctl --user restart"),
+            1
+        );
     }
 }
 
@@ -456,148 +485,16 @@ fn the_unit_is_found_in_the_cgroup_listing() {
     assert!(!unit_in_cgroup(text, "concierge-daemon.service"));
 }
 
-/// Process names in argv do not qualify unrelated executables as candidates.
-#[test]
-fn only_this_apps_daemon_run_by_this_user_is_the_candidate() {
-    let identity = identity();
-    let process = |uid, path: &str| Process { uid, exe: path.into(), start: (1, 0) };
-    assert!(is_candidate(&identity, 501, &process(501, IMAGE)));
-    assert!(is_candidate(&identity, 501, &process(501, "/tmp/.mount_x/usr/bin/ensemblr-daemon")));
-    assert!(!is_candidate(&identity, 501, &process(501, "/usr/bin/ensemblr-daemon")));
-    assert!(!is_candidate(&identity, 501, &process(0, IMAGE)));
-}
-
 /// Arguments selecting the fake process to inspect.
 fn words_for_test(pid: u32) -> Vec<OsString> {
-    ["-o", "uid=", "-o", "args=", "-p"].into_iter().map(OsString::from)
-        .chain([pid.to_string().into()]).collect()
+    ["-o", "uid=", "-o", "args=", "-p"]
+        .into_iter()
+        .map(OsString::from)
+        .chain([pid.to_string().into()])
+        .collect()
 }
 
-/// The `ps` line the launcher asks about `pid`.
-fn ps(pid: u32) -> String {
-    format!("ps -o uid= -o args= -p {pid}")
-}
-
-#[test]
-fn a_rollback_stops_the_candidate_a_client_started_then_restarts_and_waits_for_service() {
-    let fake = Fake::new()
-        .holders(&[&[4242], &[4242], &[], &[4243]])
-        .named(&[
-            Some((4242, "0.3.1")),
-            Some((4242, "0.3.1")),
-            Some((4243, "0.3.0")),
-        ])
-        .printing(&ps(4242), &format!("501 {IMAGE} daemon\n"));
-    fake.serving_after.set(Some(3));
-    relaunch(Some(unit())).restore(&fake, None).unwrap();
-    assert_eq!(*fake.signals.borrow(), [(4242, false)]);
-    assert_eq!(
-        fake.calls(),
-        [
-            ps(4242),
-            "systemctl --user reset-failed ensemblr-daemon.service".to_owned(),
-            "systemctl --user restart ensemblr-daemon.service".to_owned(),
-        ]
-    );
-    assert_eq!(fake.pauses.get(), 3);
-}
-
-#[test]
-fn a_rollback_stops_the_unit_it_started_before_anything_else() {
-    let fake = Fake::new()
-        .with_var("INVOCATION_ID", "abc")
-        .holders(&[&[], &[4243]])
-        .named(&[Some((4243, "0.3.0"))]);
-    fake.serving_after.set(Some(0));
-    relaunch(None)
-        .restore(&fake, Some(Started::Unit("ensemblr-update-x".into())))
-        .unwrap();
-    assert_eq!(fake.calls()[0], "systemctl --user stop ensemblr-update-x");
-}
-
-#[test]
-fn a_holder_that_is_neither_candidate_nor_old_is_never_signalled_and_nothing_starts() {
-    let fake = Fake::new()
-        .holders(&[&[4242]])
-        .named(&[Some((4242, "0.2.0"))])
-        .printing(&ps(4242), &format!("501 {IMAGE} daemon"));
-    let error = relaunch(Some(unit())).restore(&fake, None).unwrap_err();
-    assert!(error.to_string().contains("not the update candidate"));
-    assert!(fake.signals.borrow().is_empty());
-    assert_eq!(fake.count("systemctl"), 0);
-}
-
-#[test]
-fn a_holder_the_lock_file_does_not_name_is_never_signalled() {
-    let unnamed = Fake::new()
-        .holders(&[&[4242]])
-        .named(&[None])
-        .printing(&ps(4242), &format!("501 {IMAGE} daemon"));
-    assert!(relaunch(None).restore(&unnamed, None).is_err());
-    let other = Fake::new()
-        .holders(&[&[4242]])
-        .named(&[Some((999, "0.3.1"))])
-        .printing(&ps(4242), &format!("501 {IMAGE} daemon"));
-    assert!(relaunch(None).restore(&other, None).is_err());
-    assert!(unnamed.signals.borrow().is_empty());
-    assert!(other.signals.borrow().is_empty());
-}
-
-#[test]
-fn another_users_daemon_is_never_signalled() {
-    let fake = Fake::new()
-        .holders(&[&[4242]])
-        .named(&[Some((4242, "0.3.1"))])
-        .printing(&ps(4242), &format!("0 {IMAGE} daemon"));
-    assert!(relaunch(None).restore(&fake, None).is_err());
-    assert!(fake.signals.borrow().is_empty());
-}
-
-#[test]
-fn a_holder_whose_command_cannot_be_checked_is_never_signalled() {
-    let fake = Fake::new()
-        .holders(&[&[4242]])
-        .named(&[Some((4242, "0.3.1"))])
-        .failing("ps ");
-    assert!(relaunch(None).restore(&fake, None).is_err());
-    assert!(fake.signals.borrow().is_empty());
-}
-
-#[test]
-fn a_candidate_that_ignores_sigterm_is_killed_and_a_survivor_fails_the_restore() {
-    let fake = Fake::new()
-        .holders(&[&[4242]])
-        .named(&[Some((4242, "0.3.1"))])
-        .printing(&ps(4242), &format!("501 {IMAGE} daemon"));
-    assert!(relaunch(None).restore(&fake, None).is_err());
-    assert_eq!(*fake.signals.borrow(), [(4242, false), (4242, true)]);
-}
-
-#[test]
-fn the_kill_is_skipped_when_the_holder_stopped_being_the_candidate_after_the_term() {
-    let fake = Fake::new()
-        .with_var("INVOCATION_ID", "abc")
-        .holders(&[&[4242]])
-        .named(&[
-            Some((4242, "0.3.1")),
-            Some((4242, "0.3.1")),
-            Some((4242, "0.3.0")),
-        ])
-        .printing(&ps(4242), &format!("501 {IMAGE} daemon"));
-    fake.serving_after.set(Some(0));
-    relaunch(None).restore(&fake, None).unwrap();
-    assert_eq!(*fake.signals.borrow(), [(4242, false)]);
-}
-
-#[test]
-fn the_old_daemon_already_holding_the_lock_is_left_alone() {
-    let fake = Fake::new()
-        .holders(&[&[4243]])
-        .named(&[Some((4243, "0.3.0"))]);
-    fake.serving_after.set(Some(0));
-    relaunch(Some(unit())).restore(&fake, None).unwrap();
-    assert!(fake.signals.borrow().is_empty());
-}
+mod rollback;
 
 #[test]
 fn a_restored_daemon_that_never_serves_fails_the_rollback() {
@@ -637,9 +534,10 @@ fn asking(dir: &Path) -> PathBuf {
 fn a_candidate_that_lost_the_lock_and_exited_is_started_again() {
     let dir = tempfile::tempdir().unwrap();
     let request = asking(dir.path());
-    let fake = Fake::new()
-        .with_var("INVOCATION_ID", "abc")
-        .failing("systemctl --user is-active");
+    let fake = Fake::new().with_var("INVOCATION_ID", "abc").printing(
+        "systemctl --user show --property=ActiveState --value ensemblr-update-ensemblr-daemon-77-1",
+        "inactive",
+    );
     let relaunch = relaunch(None);
     let mut worker = Supervisor::new(&relaunch, &fake, &request);
     let receipt = File::open(&request).unwrap();
@@ -668,8 +566,8 @@ fn a_service_managed_candidate_is_restarted_after_two_empty_checks() {
     let dir = tempfile::tempdir().unwrap();
     let request = asking(dir.path());
     let fake = Fake::new().holders(&[&[]]).printing(
-        "systemctl --user show --property=MainPID --value ensemblr-daemon.service",
-        "0",
+        "systemctl --user show --property=ActiveState --value ensemblr-daemon.service",
+        "inactive",
     );
     let relaunch = relaunch(Some(unit()));
     let mut worker = Supervisor::new(&relaunch, &fake, &request);
@@ -687,8 +585,8 @@ fn a_managed_process_still_starting_before_its_lock_is_left_running() {
     for (service, query, reply, restart) in [
         (
             unit(),
-            "systemctl --user show --property=MainPID --value ensemblr-daemon.service",
-            "4201",
+            "systemctl --user show --property=ActiveState --value ensemblr-daemon.service",
+            "activating",
             "systemctl --user restart",
         ),
         (
@@ -730,8 +628,13 @@ fn the_reopened_app_gets_a_unit_of_its_own_under_systemd() {
         .with_var("INVOCATION_ID", "abc")
         .with_var("DISPLAY", ":0")
         .with_var("WAYLAND_DISPLAY", "wayland-0");
-    let opened =
-        start::open_in_unit(&fake, "ensemblr-update-open", &OsString::from(IMAGE), &environment::capture(&fake, App::Ensemblr, Vec::new())).unwrap();
+    let opened = start::open_in_unit(
+        &fake,
+        "ensemblr-update-open",
+        &OsString::from(IMAGE),
+        &environment::capture(&fake, App::Ensemblr, Vec::new()),
+    )
+    .unwrap();
     assert!(opened);
     assert_eq!(
         fake.calls(),
@@ -762,7 +665,10 @@ fn the_lock_sits_beside_the_socket() {
 /// lsof reports only holders with a whole-file write lock; open descriptors do not count.
 #[test]
 fn lsof_distinguishes_locked_and_merely_open_descriptors() {
-    assert_eq!(parse_lsof("p300\nf3\nlW\np12\nf4\nl \np300\nf8\nlW\n"), [300]);
+    assert_eq!(
+        parse_lsof("p300\nf3\nlW\np12\nf4\nl \np300\nf8\nlW\n"),
+        [300]
+    );
 }
 
 /// A process that disappears during validation does not prevent the old daemon starting.

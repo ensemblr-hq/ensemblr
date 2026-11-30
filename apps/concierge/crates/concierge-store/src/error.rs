@@ -10,7 +10,7 @@ use ensemblr_log::LogError;
 #[derive(Debug)]
 #[non_exhaustive]
 pub enum StoreError {
-    /// The caller refused to allow a pending schema migration.
+    /// The caller refused a pending schema migration or projection rebuild.
     BeforeMigration(Box<dyn Error + Send + Sync>),
     /// SQLite failed: the file can't be opened, the disk is full, another
     /// process holds the write lock, and so on.
@@ -61,7 +61,7 @@ pub enum StoreError {
 impl fmt::Display for StoreError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::BeforeMigration(_) => f.write_str("couldn't proceed with the database migration"),
+            Self::BeforeMigration(_) => f.write_str("couldn't proceed with the database upgrade"),
             Self::Database(_) => f.write_str("the history database failed"),
             Self::Corrupt { reason } => write!(f, "the history database is damaged: {reason}"),
             Self::NewerSchema { found, supported } => write!(

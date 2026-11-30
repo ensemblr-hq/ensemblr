@@ -237,7 +237,12 @@ impl Updater {
         };
         marker.armed_at = marker::now_secs();
         marker::arm(&self.layout.marker(), &marker)?;
-        Ok(PendingInstall::new(self.layout.clone(), marker, watchdog, deferred))
+        Ok(PendingInstall::new(
+            self.layout.clone(),
+            marker,
+            watchdog,
+            deferred,
+        ))
     }
 
     /// Identifies, verifies and syncs the candidate reserved under `lock`.
@@ -300,44 +305,45 @@ impl Updater {
             .map(|marker| marker.version))
     }
 
-    /// Compares the running copy's inode with the copy at the install path.
-    #[cfg(feature = "daemon")]
-    pub(crate) fn stale_image(&self, running: Option<u64>) -> io::Result<bool> {
-        running.map_or(Ok(false), |ino| {
-            marker::inode(self.layout.install_path()).map(|current| ino != current)
-        })
-    }
-
     /// Reserves a single retry without a live watchdog before opening any store.
-    /// Subsequent unsupervised starts restore the original copy under the lock.
+    /// If that start did not confirm, the next start restores the original copy under the lock.
     #[cfg(feature = "daemon")]
     pub(crate) fn candidate_attempt(&self) -> Result<CandidateAttempt, UpdateError> {
         let lock = self.layout.lock()?;
         let marker_path = self.layout.marker();
         let Some(mut current) = marker::read(&marker_path)? else {
-            return Err(UpdateError::InstallSuperseded);
+            return Ok(CandidateAttempt::Relaunch);
         };
         if current.version != self.config.current_version
             || !current.is_new_copy(self.layout.install_path())
         {
             return Ok(CandidateAttempt::Relaunch);
         }
-        if crate::watchdog::acknowledged(&self.layout, &current.id)? {
-            return Ok(CandidateAttempt::Supervised);
-        }
         if current.retried_start {
             transaction::settle(&self.layout, &current, &lock)?;
             return Ok(CandidateAttempt::Relaunch);
         }
+        if crate::watchdog::acknowledged(&self.layout, &current.id)? {
+            return Ok(CandidateAttempt::Supervised);
+        }
         current.retried_start = true;
         marker::arm(&marker_path, &current)?;
-        Ok(CandidateAttempt::Retry(WatchdogArgs {
-            staging: std::path::absolute(self.layout.staging())?,
-            install_path: std::path::absolute(self.layout.install_path())?,
-            id: current.id,
-            deadline: DEFAULT_DEADLINE,
-            restart: Vec::new(),
-        }, current.old_version))
+        Ok(CandidateAttempt::Retry(
+            WatchdogArgs {
+                staging: std::path::absolute(self.layout.staging())?,
+                install_path: std::path::absolute(self.layout.install_path())?,
+                id: current.id,
+                deadline: DEFAULT_DEADLINE,
+                restart: Vec::new(),
+            },
+            current.old_version,
+        ))
+    }
+
+    /// Checks whether rollback history can be read during startup.
+    #[cfg(feature = "daemon")]
+    pub(crate) fn check_history(&self) -> io::Result<()> {
+        transaction::was_rolled_back(&self.layout, &self.config.current_version).map(drop)
     }
 
     /// Leaves a candidate's marker intact until the daemon has actually started.
@@ -375,7 +381,8 @@ impl Updater {
         };
         let age = now.saturating_sub(marker.armed_at);
         let stale = age > DEFAULT_DEADLINE.as_secs() + IN_FLIGHT_GRACE_SECS;
-        if !stale
+        let interrupted = !confirm && !self.layout.install_path().try_exists()?;
+        if (!stale && !interrupted)
             || crate::watchdog::acknowledged(&self.layout, &marker.id)?
             || (!confirm && marker.is_new_copy(self.layout.install_path()))
         {

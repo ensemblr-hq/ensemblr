@@ -567,10 +567,13 @@ fn ensemblr_places(home: &Path) -> Option<EnsemblrPlaces> {
     })
 }
 
-/// The directory of the user's settings: the data directory on macOS,
+/// The resolved config override, or the user's settings directory: the data directory on macOS,
 /// `$XDG_CONFIG_HOME/concierge`, or `~/.config/concierge`, elsewhere.
 fn config_directory(home: &Path) -> PathBuf {
-    if let Some(path) = env::var_os("CONCIERGE_CONFIG_DIR").map(PathBuf::from).filter(|path| path.is_absolute()) {
+    if let Some(path) = env::var_os("CONCIERGE_CONFIG_DIR")
+        .map(PathBuf::from)
+        .filter(|path| path.is_absolute())
+    {
         return path;
     }
     if cfg!(target_os = "macos") {
@@ -583,12 +586,15 @@ fn config_directory(home: &Path) -> PathBuf {
         .join("concierge")
 }
 
-/// The data directory: `~/Library/Application Support/Concierge` on macOS,
+/// The resolved data override, or `~/Library/Application Support/Concierge` on macOS,
 /// `$XDG_DATA_HOME/concierge`, or `~/.local/share/concierge`, elsewhere.
 /// `concierge_protocol::default_socket_path` puts the socket in the macOS
 /// one.
 fn data_directory(home: &Path) -> PathBuf {
-    if let Some(path) = env::var_os("CONCIERGE_DATA_DIR").map(PathBuf::from).filter(|path| path.is_absolute()) {
+    if let Some(path) = env::var_os("CONCIERGE_DATA_DIR")
+        .map(PathBuf::from)
+        .filter(|path| path.is_absolute())
+    {
         return path;
     }
     if cfg!(target_os = "macos") {

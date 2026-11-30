@@ -113,7 +113,9 @@ impl Host for System {
         #[cfg(target_os = "macos")]
         let holders = lsof_holders(lock)?;
         if holders.is_empty() && locked(lock)? {
-            return Err(io::Error::other("instance lock is held but its owner cannot be determined"));
+            return Err(io::Error::other(
+                "instance lock is held but its owner cannot be determined",
+            ));
         }
         Ok(holders)
     }
@@ -214,8 +216,14 @@ pub(super) fn words(items: &[&str]) -> Vec<OsString> {
 
 /// Probes the flock without retaining it; an open file alone is not a lock.
 fn locked(lock: &Path) -> io::Result<bool> {
-    let file = match File::options().read(true).write(true)
-        .custom_flags((rustix::fs::OFlags::NOFOLLOW | rustix::fs::OFlags::NONBLOCK).bits().cast_signed())
+    let file = match File::options()
+        .read(true)
+        .write(true)
+        .custom_flags(
+            (rustix::fs::OFlags::NOFOLLOW | rustix::fs::OFlags::NONBLOCK)
+                .bits()
+                .cast_signed(),
+        )
         .open(lock)
     {
         Ok(file) => file,
@@ -236,25 +244,33 @@ fn proc_holders(lock: &Path) -> io::Result<Vec<u32>> {
     let metadata = std::fs::metadata(lock)?;
     let major = rustix::fs::major(metadata.dev());
     let minor = rustix::fs::minor(metadata.dev());
-    Ok(parse_proc_locks(&std::fs::read_to_string("/proc/locks")?, (major, minor, metadata.ino())))
+    Ok(parse_proc_locks(
+        &std::fs::read_to_string("/proc/locks")?,
+        (major, minor, metadata.ino()),
+    ))
 }
 
 /// Extracts granted Linux flock holders of the file identified by major, minor and inode.
 #[cfg(any(test, target_os = "linux"))]
 pub(super) fn parse_proc_locks(text: &str, file: (u32, u32, u64)) -> Vec<u32> {
-    text.lines().filter_map(|line| {
-        let mut fields = line.split_whitespace();
-        fields.next()?;
-        if fields.next()? != "FLOCK" || fields.next()? != "ADVISORY" || fields.next()? != "WRITE" {
-            return None;
-        }
-        let pid = fields.next()?.parse().ok()?;
-        let mut parts = fields.next()?.split(':');
-        let major = u32::from_str_radix(parts.next()?, 16).ok()?;
-        let minor = u32::from_str_radix(parts.next()?, 16).ok()?;
-        let inode = parts.next()?.parse().ok()?;
-        ((major, minor, inode) == file).then_some(pid)
-    }).collect()
+    text.lines()
+        .filter_map(|line| {
+            let mut fields = line.split_whitespace();
+            fields.next()?;
+            if fields.next()? != "FLOCK"
+                || fields.next()? != "ADVISORY"
+                || fields.next()? != "WRITE"
+            {
+                return None;
+            }
+            let pid = fields.next()?.parse().ok()?;
+            let mut parts = fields.next()?.split(':');
+            let major = u32::from_str_radix(parts.next()?, 16).ok()?;
+            let minor = u32::from_str_radix(parts.next()?, 16).ok()?;
+            let inode = parts.next()?.parse().ok()?;
+            ((major, minor, inode) == file).then_some(pid)
+        })
+        .collect()
 }
 
 /// Runs macOS lsof without blocking kernel probes. A normal no-match
@@ -262,14 +278,16 @@ pub(super) fn parse_proc_locks(text: &str, file: (u32, u32, u64)) -> Vec<u32> {
 #[cfg(target_os = "macos")]
 fn lsof_holders(lock: &Path) -> io::Result<Vec<u32>> {
     let mut args = words(&["-b", "-nP", "-Fpl", "--"]);
-    args.push(lock.as_os_str().to_owned());
+    args.push(lock.canonicalize()?.into_os_string());
     let (status, output, errors) = bounded("/usr/sbin/lsof", &args)?;
     if status.success() {
         Ok(parse_lsof(&output))
     } else if status.code() == Some(1) && output.is_empty() && errors.is_empty() {
         Ok(Vec::new())
     } else {
-        Err(io::Error::other(format!("lsof exited with {status}: {errors}")))
+        Err(io::Error::other(format!(
+            "lsof exited with {status}: {errors}"
+        )))
     }
 }
 
@@ -281,7 +299,9 @@ pub(super) fn parse_lsof(text: &str) -> Vec<u32> {
     for line in text.lines() {
         if let Some(value) = line.strip_prefix('p') {
             pid = value.parse().ok();
-        } else if line == "lW" && let Some(pid) = pid {
+        } else if line == "lW"
+            && let Some(pid) = pid
+        {
             holders.push(pid);
         }
     }
@@ -295,17 +315,41 @@ pub(super) fn parse_lsof(text: &str) -> Vec<u32> {
 fn process(pid: Pid) -> Option<Process> {
     let root = PathBuf::from(format!("/proc/{}", pid.as_raw_nonzero()));
     let status = std::fs::read_to_string(root.join("status")).ok()?;
-    let uid = status.lines().find_map(|line| line.strip_prefix("Uid:"))?
-        .split_whitespace().nth(1)?.parse().ok()?;
+    let uid = status
+        .lines()
+        .find_map(|line| line.strip_prefix("Uid:"))?
+        .split_whitespace()
+        .nth(1)?
+        .parse()
+        .ok()?;
     let stat = std::fs::read_to_string(root.join("stat")).ok()?;
-    let start = stat.rsplit_once(')')?.1.split_whitespace().nth(19)?.parse().ok()?;
+    let start = stat
+        .rsplit_once(')')?
+        .1
+        .split_whitespace()
+        .nth(19)?
+        .parse()
+        .ok()?;
     let exe = std::fs::read_link(root.join("exe")).ok()?;
-    Some(Process { uid, exe, start: (start, 0) })
+    Some(Process {
+        uid,
+        exe,
+        start: (start, 0),
+    })
+}
+
+/// The kernel's path to the current executable, including moves after launch.
+#[cfg(target_os = "macos")]
+pub(super) fn running_executable() -> Option<PathBuf> {
+    process(rustix::process::getpid()).map(|process| process.exe)
 }
 
 /// Queries the executable, effective UID and microsecond process birth time from libproc.
 #[cfg(target_os = "macos")]
-#[expect(unsafe_code, reason = "libproc exposes macOS process birth times and executable paths")]
+#[expect(
+    unsafe_code,
+    reason = "libproc exposes macOS process birth times and executable paths"
+)]
 fn process(pid: Pid) -> Option<Process> {
     use std::os::unix::ffi::OsStringExt as _;
     let pid = pid.as_raw_nonzero().get();
@@ -314,10 +358,21 @@ fn process(pid: Pid) -> Option<Process> {
     let mut executable = [0_u8; libc::PROC_PIDPATHINFO_MAXSIZE as usize];
     // SAFETY: Both buffers have the sizes reported to libproc; the struct is read only on a full write.
     let (detail, used) = unsafe {
-        if libc::proc_pidinfo(pid, libc::PROC_PIDTBSDINFO, 0, detail.as_mut_ptr().cast(), length) != length {
+        if libc::proc_pidinfo(
+            pid,
+            libc::PROC_PIDTBSDINFO,
+            0,
+            detail.as_mut_ptr().cast(),
+            length,
+        ) != length
+        {
             return None;
         }
-        let used = libc::proc_pidpath(pid, executable.as_mut_ptr().cast(), u32::try_from(executable.len()).ok()?);
+        let used = libc::proc_pidpath(
+            pid,
+            executable.as_mut_ptr().cast(),
+            u32::try_from(executable.len()).ok()?,
+        );
         (detail.assume_init(), usize::try_from(used).ok()?)
     };
     let bytes = executable.get(..used)?;

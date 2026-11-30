@@ -19,11 +19,18 @@ impl Updates {
         let Some(installation) = &self.installation else {
             return Ok(None);
         };
+        if installation.stale_image() {
+            return Ok(Some(installation.relaunch()));
+        }
         if !self.startup_staging(installation) {
             return Ok(None);
         }
         match self.prepare(installation, |updater, staged| {
-            installation.install(updater, staged, || permit_swap() && self.preference_allows_swap()).map(drop)
+            installation
+                .install(updater, staged, || {
+                    permit_swap() && self.preference_allows_swap()
+                })
+                .map(drop)
         }) {
             Err(error) if !installation.swap_in_progress() => {
                 self.set_state(failed(&error));
@@ -40,15 +47,14 @@ impl Updates {
         install: impl FnOnce(&Updater, &Staged) -> Result<(), crate::UpdateError>,
     ) -> Result<Option<Relaunch>, crate::UpdateError> {
         let updater = installation.updater()?;
-        if installation.stale_image(&updater)? {
-            return Ok(Some(installation.relaunch()));
-        }
         if let Some(candidate) = updater.installed_candidate()? {
             if candidate != installation.config.current_version {
                 return Ok(Some(installation.relaunch()));
             }
             match updater.candidate_attempt()? {
-                crate::updater::CandidateAttempt::Relaunch => return Ok(Some(installation.relaunch())),
+                crate::updater::CandidateAttempt::Relaunch => {
+                    return Ok(Some(installation.relaunch()));
+                }
                 crate::updater::CandidateAttempt::Supervised => {}
                 crate::updater::CandidateAttempt::Retry(args, old) => {
                     if let Err(error) = installation.spawn_watchdog(&args, &candidate, &old) {
@@ -59,11 +65,18 @@ impl Updates {
             self.gate().pending_confirmation = true;
             return Ok(None);
         }
-        if matches!(
-            updater.recover_for_daemon()?,
-            Recovery::Settled(Outcome::RolledBack { .. })
-        ) {
-            return Ok(Some(installation.relaunch()));
+        match updater.recover_for_daemon()? {
+            Recovery::Settled(Outcome::RolledBack { .. }) => {
+                return Ok(Some(installation.relaunch()));
+            }
+            Recovery::InFlight if !installation.config.install_path.try_exists()? => {
+                return Err(crate::UpdateError::InstallPending);
+            }
+            _ => {}
+        }
+        if let Err(error) = updater.check_history() {
+            self.set_state(failed(&error.into()));
+            return Ok(None);
         }
         if self.snapshot().automatic_updates
             && let Some(staged) = updater.deferred_install()?
@@ -139,7 +152,10 @@ impl Updates {
             return Ok(false);
         }
         let pending = self.gate().pending_confirmation;
-        let confirmed = match installation.updater().and_then(|updater| updater.confirm_started()) {
+        let confirmed = match installation
+            .updater()
+            .and_then(|updater| updater.confirm_started())
+        {
             Ok(confirmed) => confirmed,
             Err(error) if pending || installation.swap_in_progress() => return Err(error),
             Err(error) => {
@@ -155,5 +171,4 @@ impl Updates {
         }
         Ok(confirmed)
     }
-
 }

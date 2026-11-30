@@ -69,8 +69,11 @@ pub(crate) fn confirm_locked(
     marker: &Marker,
     lock: &LockGuard,
 ) -> Result<bool, UpdateError> {
-    if !marker.is_new_copy(layout.install_path()) || rollback_history(layout)
-        .is_ok_and(|history| history.get(&marker.version) == Some(&Some((marker.new_dev, marker.new_ino)))) {
+    if !marker.is_new_copy(layout.install_path())
+        || rollback_history(layout).is_ok_and(|history| {
+            history.get(&marker.version) == Some(&Some((marker.new_dev, marker.new_ino)))
+        })
+    {
         return Ok(false);
     }
     swap::sync_exchange(layout.install_path(), &marker.incoming, &layout.backup())?;
@@ -222,7 +225,10 @@ fn rollback_history(layout: &Layout) -> io::Result<BTreeMap<String, Option<(u64,
     match fs::read(layout.rolled_back_file()) {
         Ok(bytes) => match serde_json::from_slice(&bytes) {
             Ok(RollbackHistory::Copies(copies)) => Ok(copies),
-            Ok(RollbackHistory::Versions(versions)) => Ok(versions.into_iter().map(|version| (version, None)).collect()),
+            Ok(RollbackHistory::Versions(versions)) => Ok(versions
+                .into_iter()
+                .map(|version| (version, None))
+                .collect()),
             Ok(RollbackHistory::Legacy { version }) => Ok(BTreeMap::from([(version, None)])),
             Err(error) => {
                 tracing::warn!(%error, "ignoring malformed rollback history");
@@ -273,7 +279,10 @@ fn old_copy(layout: &Layout, marker: &Marker) -> Option<PathBuf> {
 /// Persists the failure of `version` after restoring the original copy.
 fn record_rolled_back(layout: &Layout, marker: &Marker) -> io::Result<()> {
     let mut history = rollback_history(layout)?;
-    history.insert(marker.version.clone(), Some((marker.new_dev, marker.new_ino)));
+    history.insert(
+        marker.version.clone(),
+        Some((marker.new_dev, marker.new_ino)),
+    );
     let bytes = serde_json::to_vec(&history).map_err(io::Error::other)?;
     marker::write_atomic(&layout.rolled_back_file(), &bytes)
 }

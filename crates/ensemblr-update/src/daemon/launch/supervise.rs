@@ -109,7 +109,9 @@ impl<'a> Supervisor<'a> {
 
     /// Acknowledges ownership on the inode the old daemon still holds.
     fn acknowledge(&self) -> io::Result<()> {
-        self.claim.as_ref().map_or(Ok(()), |claim| claim.write_all_at(b"1", 0))
+        self.claim
+            .as_ref()
+            .map_or(Ok(()), |claim| claim.write_all_at(b"1", 0))
     }
 
     /// Whether the last start no longer runs. A failed start counts as gone.

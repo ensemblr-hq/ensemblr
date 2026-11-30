@@ -7,7 +7,7 @@ use std::os::unix::fs::PermissionsExt;
 use ensemblr_base::build::PackageManager;
 
 use super::*;
-use crate::{Arch, Config, Platform, Progress, Target, layout::Layout};
+use crate::{Arch, Config, Platform, Progress, Staged, Target, layout::Layout};
 
 const CURRENT: &str = "0.2.6";
 const CANDIDATE: &str = "0.3.0";
@@ -401,7 +401,10 @@ fn inaccessible_staging_does_not_prevent_serving() {
         worker.confirm_started().unwrap();
         assert!(matches!(
             worker.snapshot().state,
-            UpdateState::Blocked { reason: ensemblr_base::update::UpdateBlocked::NotWritable, .. }
+            UpdateState::Blocked {
+                reason: ensemblr_base::update::UpdateBlocked::NotWritable,
+                ..
+            }
         ));
         fs::set_permissions(staging, fs::Permissions::from_mode(0o700)).unwrap();
     }
@@ -410,14 +413,64 @@ fn inaccessible_staging_does_not_prevent_serving() {
 /// A preference change on disk supersedes the worker's cached preference before a swap.
 #[test]
 fn swap_reads_the_latest_preference() {
-    let (folder, mut worker, _) = fixture(true);
+    let (folder, mut worker, staged) = fixture(true);
     let path = folder.path().join("preference");
     fs::write(&path, "on").unwrap();
     Arc::get_mut(&mut worker).unwrap().preference = Some((path.clone(), |path| {
         fs::read_to_string(path).is_ok_and(|value| value == "on")
     }));
     let generation = worker.enabled_generation().unwrap();
+    let installation = worker.installation.as_ref().unwrap();
+    let pending = installation
+        .updater()
+        .unwrap()
+        .begin_install(&staged, Vec::new())
+        .unwrap();
+    let watchdog = pending.watchdog_args();
+    let layout = Layout::new(&watchdog.staging, &watchdog.install_path).unwrap();
+    let _alive = crate::watchdog::lock_liveness(&layout).unwrap();
+    fs::write(layout.watchdog_ack(), &watchdog.id).unwrap();
+
     fs::write(&path, "off").unwrap();
-    assert!(!worker.permit_swap(generation));
+    assert!(matches!(
+        pending.commit_if(|| worker.permit_swap(generation)),
+        Err(crate::UpdateError::Cancelled)
+    ));
+    assert_eq!(fs::read_to_string(layout.install_path()).unwrap(), "old");
     assert_eq!(*worker.swap.borrow(), Swap::Idle);
+}
+
+/// An unchanged feed must not leave a revalidated staged update hidden behind Failed.
+#[test]
+fn checking_after_a_failure_restores_the_verified_stage() {
+    use crate::test_support::{Reply, Stub};
+
+    let (_folder, mut worker, _) = fixture(true);
+    let server = Stub::start();
+    let etag = "\"same-release-list\"";
+    server.route(
+        "/repos/o/r/releases?per_page=30",
+        Reply::ok("[]").with_etag(etag),
+    );
+    let installation = Arc::get_mut(&mut worker)
+        .unwrap()
+        .installation
+        .as_mut()
+        .unwrap();
+    installation.config = installation
+        .config
+        .clone()
+        .with_source(crate::Source::custom(&server.base, &server.base, "o/r"));
+    worker.set_state(failed(&crate::UpdateError::WatchdogNotReady));
+    let generation = worker.enabled_generation().unwrap();
+    assert_eq!(
+        worker.check(generation, Some(etag.into())).as_deref(),
+        Some(etag)
+    );
+    assert_eq!(
+        worker.snapshot().state,
+        UpdateState::Ready {
+            version: CANDIDATE.into()
+        }
+    );
 }

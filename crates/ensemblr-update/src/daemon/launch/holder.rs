@@ -50,11 +50,17 @@ pub(super) fn is_candidate(identity: &Identity, uid: u32, process: &Process) -> 
         return true;
     }
     if exe.ends_with(Path::new("usr/bin").join(&name)) {
-        return exe.ancestors().nth(3).and_then(Path::file_name)
+        return exe
+            .ancestors()
+            .nth(3)
+            .and_then(Path::file_name)
             .is_some_and(|root| root.as_encoded_bytes().starts_with(b".mount_"));
     }
     exe.ends_with(Path::new("Contents/MacOS").join(name))
-        && exe.ancestors().nth(3).and_then(super::installed_bundle)
+        && exe
+            .ancestors()
+            .nth(3)
+            .and_then(super::installed_bundle)
             .is_some_and(|install| install == identity.install)
 }
 
@@ -73,7 +79,10 @@ pub(super) fn stop_candidate(
             return Ok(false);
         };
         let held = host.lock_identity(&lock);
-        if held.as_ref().is_some_and(|held| held.pid == pid && held.version == identity.old) {
+        if held
+            .as_ref()
+            .is_some_and(|held| held.pid == pid && held.version == identity.old)
+        {
             return Ok(true);
         }
         if signal_candidate(host, identity, &lock, pid, false)?
@@ -81,13 +90,17 @@ pub(super) fn stop_candidate(
             && signal_candidate(host, identity, &lock, pid, true)?
             && !released(host, &lock, pid)?
         {
-            return Err(io::Error::other(format!("process {pid} would not release the instance lock")));
+            return Err(io::Error::other(format!(
+                "process {pid} would not release the instance lock"
+            )));
         }
         host.pause(POLL);
     }
     let holders = host.lock_holders(&lock)?;
     if let Some(pid) = holders.into_iter().find(|pid| *pid != host.pid()) {
-        return Err(io::Error::other(format!("process {pid} holds the instance lock and is not the update candidate")));
+        return Err(io::Error::other(format!(
+            "process {pid} holds the instance lock and is not the update candidate"
+        )));
     }
     Ok(false)
 }
@@ -103,7 +116,9 @@ fn signal_candidate(
     host.terminate(pid, force, &|process| {
         Ok(is_candidate(identity, host.uid(), process)
             && host.lock_identity(lock).is_some_and(|held| {
-                held.pid == pid && !identity.candidate.is_empty() && held.version == identity.candidate
+                held.pid == pid
+                    && !identity.candidate.is_empty()
+                    && held.version == identity.candidate
             })
             && host.lock_holders(lock)?.contains(&pid))
     })

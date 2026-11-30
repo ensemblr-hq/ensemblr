@@ -85,7 +85,7 @@ impl Store {
     }
 
     /// Opens `path` using the system clock. Calls `before_migration` before
-    /// applying any pending database migrations.
+    /// applying pending migrations or rebuilding stale projections.
     ///
     /// # Errors
     ///

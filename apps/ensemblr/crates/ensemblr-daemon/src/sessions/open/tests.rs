@@ -80,7 +80,10 @@ async fn a_manual_send_waiting_for_reopen_keeps_its_prompt_during_an_update() {
     assert!(send.as_mut().poll(cx).is_pending());
 
     shared.updates.set_installing_for_test(true);
-    assert_eq!(followup::queued_message(shared, session, prompt, false).unwrap(), Some(message));
+    assert_eq!(
+        followup::queued_message(shared, session, prompt, false).unwrap(),
+        Some(message)
+    );
     drop(reopening);
 }
 

@@ -76,12 +76,9 @@ impl Service {
     /// status leaves a potentially live daemon alone until the watchdog deadline.
     fn exited(&self, host: &dyn Host) -> bool {
         match self {
-            Self::Systemd { unit } => !Self::job_pending(host, unit) && host
-                .run(
-                    "systemctl",
-                    &words(&["--user", "show", "--property=MainPID", "--value", unit]),
-                )
-                .is_ok_and(|pid| pid.trim() == "0"),
+            Self::Systemd { unit } => {
+                !Self::job_pending(host, unit) && systemd_inactive(host, unit)
+            }
             Self::Launchd { target } => host
                 .run("/bin/launchctl", &words(&["print", target]))
                 .is_ok_and(|job| {
@@ -95,8 +92,10 @@ impl Service {
     /// if it gives no conclusive result, so the caller never spawns a duplicate.
     pub(super) fn observe_restart(&self, host: &dyn Host, socket: Option<&Path>) {
         for _ in 0..3 {
-            if socket.is_some_and(|socket| host.lock_holders(&lock_path(socket)).is_ok_and(|holders| !holders.is_empty()))
-                || self.exited(host)
+            if socket.is_some_and(|socket| {
+                host.lock_holders(&lock_path(socket))
+                    .is_ok_and(|holders| !holders.is_empty())
+            }) || self.exited(host)
             {
                 break;
             }
@@ -106,8 +105,14 @@ impl Service {
 
     /// Checks for any queued systemd job. An unreadable listing may still hide a job.
     fn job_pending(host: &dyn Host, unit: &str) -> bool {
-        host.run("systemctl", &words(&["--user", "list-jobs", "--no-legend", "--no-pager", unit]))
-            .map_or(true, |jobs| jobs.lines().any(|line| line.split_whitespace().nth(1) == Some(unit)))
+        host.run(
+            "systemctl",
+            &words(&["--user", "list-jobs", "--no-legend", "--no-pager", unit]),
+        )
+        .map_or(true, |jobs| {
+            jobs.lines()
+                .any(|line| line.split_whitespace().nth(1) == Some(unit))
+        })
     }
 
     /// Whether this process is the one the service runs: under systemd it sits
@@ -175,9 +180,7 @@ impl Started {
     pub(super) fn gone(&mut self, host: &dyn Host, socket: Option<&Path>) -> bool {
         match self {
             Self::Child(child) => child.try_wait().is_ok_and(|status| status.is_some()),
-            Self::Unit(unit) => host
-                .run("systemctl", &words(&["--user", "is-active", unit]))
-                .is_err(),
+            Self::Unit(unit) => systemd_inactive(host, unit),
             Self::Managed(service) => {
                 service.exited(host)
                     && socket.is_some_and(|socket| {
@@ -187,6 +190,15 @@ impl Started {
             }
         }
     }
+}
+
+/// Whether systemd confirms the unit has stopped. A timeout gives no such proof.
+fn systemd_inactive(host: &dyn Host, unit: &str) -> bool {
+    host.run(
+        "systemctl",
+        &words(&["--user", "show", "--property=ActiveState", "--value", unit]),
+    )
+    .is_ok_and(|state| matches!(state.trim(), "inactive" | "failed"))
 }
 
 /// Gives the exact standalone child a chance to release its socket, then reaps
@@ -246,7 +258,12 @@ pub(super) fn transient(
 /// # Errors
 ///
 /// `systemd-run` could not move the app into its own unit.
-pub(super) fn open_in_unit(host: &dyn Host, unit: &str, program: &OsString, env: &[(OsString, OsString)]) -> io::Result<bool> {
+pub(super) fn open_in_unit(
+    host: &dyn Host,
+    unit: &str,
+    program: &OsString,
+    env: &[(OsString, OsString)],
+) -> io::Result<bool> {
     if !under_systemd(host) {
         return Ok(false);
     }

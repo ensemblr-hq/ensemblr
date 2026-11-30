@@ -63,7 +63,10 @@ impl Actor {
 
     /// Delivers `prompt_id` once from the durable queue. Admission precedes removal
     /// for a new turn; a Steer is removed only after its prompt is recorded.
-    pub(super) async fn queued_message(&mut self, prompt_id: PromptId) -> Result<Disposition, Failure> {
+    pub(super) async fn queued_message(
+        &mut self,
+        prompt_id: PromptId,
+    ) -> Result<Disposition, Failure> {
         let shared = Arc::clone(&self.out.shared);
         let id = self.out.id;
         if self.gate.closing {
@@ -78,7 +81,7 @@ impl Actor {
         self.out.disarm_reset();
         if let Some(result) = self.composer_goal(&message, Some(prompt_id)).await {
             if result.is_ok() {
-                self.consume_queued(prompt_id)?;
+                let _ = self.consume_queued(prompt_id)?;
             }
             return result;
         }
@@ -88,7 +91,7 @@ impl Actor {
             }
             let disposition = self.steer(message, Some(prompt_id), true).await?;
             if disposition == Disposition::Steer {
-                self.consume_queued(prompt_id)?;
+                let _ = self.consume_queued(prompt_id)?;
             }
             return Ok(disposition);
         }
@@ -98,7 +101,8 @@ impl Actor {
         match self.consume_queued(prompt_id) {
             Ok(Some(message)) => {
                 crate::power::update(&shared);
-                self.start_admitted_turn(message, Some(prompt_id), None).await?;
+                self.start_admitted_turn(message, Some(prompt_id), None)
+                    .await?;
                 Ok(Disposition::Start)
             }
             other => {

@@ -143,7 +143,8 @@ impl Relaunch {
     /// Writes the relaunch request for a watchdog that acknowledged the
     /// transaction and still runs, then waits for a separate launch acknowledgment.
     /// Returns false, with the request withdrawn, when the watchdog is gone or
-    /// never claims it, so the caller can start the installed daemon.
+    /// never claims it, so the caller can start the installed daemon. A claim
+    /// that remains live after the acknowledgment wait retains restart ownership.
     fn hand_to_watchdog(&self, host: &dyn Host, handoff: &Handoff) -> io::Result<bool> {
         let Some(layout) = &self.layout else {
             return Ok(false);
@@ -163,7 +164,7 @@ impl Relaunch {
             Err(error) if error.kind() == io::ErrorKind::NotFound => {}
             Err(error) => return Err(error),
         }
-        loop {
+        for _ in 0..PICKUP_POLLS {
             if receipt.metadata()?.len() != 0 || self.installed_holder(host) {
                 return Ok(true);
             }
@@ -174,6 +175,7 @@ impl Relaunch {
             }
             host.pause(POLL);
         }
+        Ok(true)
     }
 
     /// Starts the installed daemon: through its service when it has one,
@@ -197,9 +199,14 @@ impl Relaunch {
             .ok_or_else(|| io::Error::other("no update restart command"))?;
         let env = self.env.clone();
         #[cfg(target_os = "linux")]
-        let env = env.into_iter().chain(marker::inode(Path::new(program)).ok().map(|ino| {
-            ("ENSEMBLR_UPDATE_IMAGE_INODE".into(), ino.to_string().into())
-        })).collect::<Vec<_>>();
+        let env = env
+            .into_iter()
+            .chain(
+                marker::inode(Path::new(program))
+                    .ok()
+                    .map(|ino| ("ENSEMBLR_UPDATE_IMAGE_INODE".into(), ino.to_string().into())),
+            )
+            .collect::<Vec<_>>();
         start::start_daemon(host, &self.unit_name(host, attempt), program, args, &env)
     }
 
@@ -228,9 +235,8 @@ impl Relaunch {
         }
         if let (Some(socket), Some(identity)) = (&self.socket, &self.identity)
             && holder::stop_candidate(host, identity, socket)?
-            && host.serving(socket)
         {
-            return Ok(());
+            return holder::await_serving(host, identity, socket);
         }
         let _restored = self.start(host, true, RESTORE_START)?;
         match (&self.socket, &self.identity) {
@@ -254,7 +260,11 @@ impl Installation {
 
     /// Records the socket whose `<socket>.lock` the daemon holds, so the
     /// watchdog and a rollback can tell who serves.
-    pub(super) fn with_instance(mut self, socket: PathBuf, mut paths: Vec<(OsString, OsString)>) -> Self {
+    pub(super) fn with_instance(
+        mut self,
+        socket: PathBuf,
+        mut paths: Vec<(OsString, OsString)>,
+    ) -> Self {
         let name = match self.config.app {
             App::Ensemblr => "ENSEMBLR_SOCKET",
             App::Concierge => "CONCIERGE_SOCKET",
@@ -296,7 +306,8 @@ impl Installation {
         let origin = appimage::AppImageOrigin::open(launcher?).ok()?;
         let mut installation = Self::from_path(app, version, target, &origin.install)?;
         installation.running_inode = std::env::var("ENSEMBLR_UPDATE_IMAGE_INODE")
-            .ok().and_then(|inode| inode.parse().ok());
+            .ok()
+            .and_then(|inode| inode.parse().ok());
         installation.appimage = Some(ImageMode::Fuse(origin));
         Some(installation)
     }
@@ -347,16 +358,20 @@ impl Installation {
         if !metadata.is_dir() || metadata.uid() != rustix::process::geteuid().as_raw() {
             return Err(io::Error::from(io::ErrorKind::PermissionDenied));
         }
-        tempfile::Builder::new().prefix(".startup-").tempfile_in(staging)?;
+        tempfile::Builder::new()
+            .prefix(".startup-")
+            .tempfile_in(staging)?;
         Ok(true)
     }
 
     /// Whether a readable marker requires recovery or confirmation before serving.
     pub(super) fn swap_in_progress(&self) -> bool {
         Layout::new(&self.config.staging_dir, &self.config.install_path).is_some_and(|layout| {
-            marker::read(&layout.marker()).is_ok_and(|current| current.is_some_and(|marker| {
-                marker.is_new_copy(layout.install_path()) || !layout.install_path().exists()
-            }))
+            marker::read(&layout.marker()).is_ok_and(|current| {
+                current.is_some_and(|marker| {
+                    marker.is_new_copy(layout.install_path()) || !layout.install_path().exists()
+                })
+            })
         })
     }
 
@@ -403,7 +418,11 @@ impl Installation {
     ) -> Result<Installed, UpdateError> {
         self.verify_origin()?;
         let pending = updater.begin_install(staged, Vec::new())?;
-        if let Err(error) = self.spawn_watchdog(pending.watchdog_args(), &staged.version, &self.config.current_version) {
+        if let Err(error) = self.spawn_watchdog(
+            pending.watchdog_args(),
+            &staged.version,
+            &self.config.current_version,
+        ) {
             if let Err(abort) = pending.abort() {
                 tracing::warn!(%abort, "couldn't disarm the update watchdog");
             }
@@ -428,8 +447,14 @@ impl Installation {
         let (program, mut leading) = watchdog_program(config.app, launcher);
         leading.extend([
             OsString::from(config.app.as_str()),
-            OsString::from(if self.service(&System).is_some() { "managed" } else { "standalone" }),
-            self.socket.clone().map_or_else(OsString::new, PathBuf::into_os_string),
+            OsString::from(if self.service(&System).is_some() {
+                "managed"
+            } else {
+                "standalone"
+            }),
+            self.socket
+                .clone()
+                .map_or_else(OsString::new, PathBuf::into_os_string),
             OsString::from(candidate),
             OsString::from(old),
         ]);
@@ -439,8 +464,10 @@ impl Installation {
     }
 
     /// Checks whether the running copy was displaced by a swap or a rollback.
-    pub(super) fn stale_image(&self, updater: &Updater) -> io::Result<bool> {
-        updater.stale_image(self.running_inode)
+    pub(super) fn stale_image(&self) -> bool {
+        self.running_inode.is_some_and(|inode| {
+            marker::inode(&self.config.install_path).is_ok_and(|current| inode != current)
+        })
     }
 
     /// Builds managed and standalone restart commands for the current install.
@@ -455,7 +482,7 @@ impl Installation {
         });
         Relaunch {
             transaction: transaction.map(Box::new),
-            service: self.service(&System),
+            service: self.socket.as_ref().and_then(|_| self.service(&System)),
             fallback: standalone(config.app, &config.install_path),
             env: self.env.clone(),
             layout,
@@ -498,7 +525,12 @@ impl Installation {
 /// Opens the AppImage in a transient user unit of its own under systemd, so
 /// stopping or restarting the daemon's unit doesn't close the window.
 /// Outside systemd it starts the app directly.
-fn open_linux(host: &dyn Host, app: App, path: &OsString, env: &[(OsString, OsString)]) -> io::Result<()> {
+fn open_linux(
+    host: &dyn Host,
+    app: App,
+    path: &OsString,
+    env: &[(OsString, OsString)],
+) -> io::Result<()> {
     let unit = format!(
         "ensemblr-update-{}-open-{}-{}",
         app.as_str(),
@@ -508,7 +540,10 @@ fn open_linux(host: &dyn Host, app: App, path: &OsString, env: &[(OsString, OsSt
     if start::open_in_unit(host, &unit, path, env)? {
         return Ok(());
     }
-    start::isolated(path, &[]).envs(env.iter().cloned()).spawn().map(drop)
+    start::isolated(path, &[])
+        .envs(env.iter().cloned())
+        .spawn()
+        .map(drop)
 }
 
 /// Dispatches the hidden watchdog mode with native argument bytes.
@@ -546,7 +581,9 @@ fn supervise_watchdog(
         .filter(|socket| !socket.is_empty())
         .map(PathBuf::from);
     let candidate = watchdog_version(args.next(), "candidate")?;
-    let old = args.next().and_then(|version| version.into_string().ok())
+    let old = args
+        .next()
+        .and_then(|version| version.into_string().ok())
         .ok_or_else(|| io::Error::other("missing watchdog current version"))?;
     let env = environment::read(app, &mut args)?;
     let native: Vec<_> = args.collect();
@@ -610,7 +647,7 @@ const fn running_bundle() -> Option<PathBuf> {
 /// Returns the bundle containing the daemon executable.
 #[cfg(target_os = "macos")]
 fn running_bundle() -> Option<PathBuf> {
-    let executable = std::env::current_exe().ok()?;
+    let executable = host::running_executable().or_else(|| std::env::current_exe().ok())?;
     let macos = executable.parent()?;
     let contents = macos.parent()?;
     let bundle = contents.parent()?;
@@ -620,17 +657,21 @@ fn running_bundle() -> Option<PathBuf> {
         .then(|| bundle.to_owned())
 }
 
-/// Finds the install path of a bundle moved into its own updater's holding folder.
+/// Finds the original install path of a bundle displaced by an exchange.
 fn installed_bundle(bundle: &Path) -> Option<PathBuf> {
     let holding = bundle.parent()?;
-    if !matches!(holding.file_name()?.to_str()?, "backup" | "failed") {
-        return None;
-    }
-    let staging = holding.parent()?;
+    let staging = match holding.file_name()?.to_str()? {
+        "backup" | "failed" => holding.parent()?,
+        _ => {
+            let unpacked = holding.parent()?;
+            (unpacked.file_name()? == "unpacked").then_some(unpacked.parent()?)?
+        }
+    };
+    let name = bundle.file_name()?;
     let mut expected = OsString::from(".");
-    expected.push(bundle.file_name()?);
+    expected.push(name);
     expected.push(".updates");
-    (staging.file_name()? == expected).then(|| staging.with_file_name(bundle.file_name().unwrap_or_default()))
+    (staging.file_name()? == expected).then(|| staging.with_file_name(name))
 }
 
 /// Runs the original daemon before the swap, using the outer file on AppImage.

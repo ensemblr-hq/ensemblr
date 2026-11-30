@@ -64,6 +64,8 @@ async fn a_queued_prompt_survives_install_and_drains_when_admission_reopens() {
 
     assert_eq!(feed.detail().queue[0].prompt_id, Some(prompt));
     assert!(!feed.has_prompt(prompt));
+    assert!(followup::send_now(shared, session, prompt).await.is_err());
+    assert_eq!(feed.detail().queue[0].prompt_id, Some(prompt));
 
     shared.updates.set_installing_for_test(false);
     let sends = || {

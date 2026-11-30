@@ -551,22 +551,6 @@ fn rolling_back_an_install_leaves_the_other_confirmed_install_in_place() {
     ));
 }
 
-#[cfg(feature = "daemon")]
-#[test]
-fn a_candidate_late_to_start_cannot_serve_after_its_rollback() {
-    let rig = Rig::new("0.2.6");
-    let installed = rig.installed(&rig.staged());
-    let candidate = rig.updater_at("0.3.0");
-    let running = marker::inode(&rig.install_path()).unwrap();
-    installed.roll_back().unwrap();
-    assert!(!rig.updater.layout.marker().exists());
-    assert!(candidate.stale_image(Some(running)).unwrap());
-    fs::remove_file(rig.install_path()).unwrap();
-    fs::write(rig.install_path(), PAYLOAD).unwrap();
-    assert!(!candidate.stale_image(Some(marker::inode(&rig.install_path()).unwrap())).unwrap());
-    assert_eq!(candidate.installed_candidate().unwrap(), None);
-}
-
 /// After power loss, a single unconfirmed start is allowed before restoring the backup.
 #[cfg(feature = "daemon")]
 #[test]
@@ -574,8 +558,14 @@ fn a_candidate_without_a_watchdog_gets_one_start() {
     let rig = Rig::new("0.2.6");
     let _installed = rig.installed(&rig.staged());
     let candidate = rig.updater_at("0.3.0");
-    assert!(matches!(candidate.candidate_attempt().unwrap(), super::super::CandidateAttempt::Retry(..)));
-    assert!(matches!(candidate.candidate_attempt().unwrap(), super::super::CandidateAttempt::Relaunch));
+    assert!(matches!(
+        candidate.candidate_attempt().unwrap(),
+        super::super::CandidateAttempt::Retry(..)
+    ));
+    assert!(matches!(
+        candidate.candidate_attempt().unwrap(),
+        super::super::CandidateAttempt::Relaunch
+    ));
     assert_eq!(text(&rig.install_path()), "old");
     assert!(transaction::was_rolled_back(&rig.updater.layout, "0.3.0").unwrap());
 }

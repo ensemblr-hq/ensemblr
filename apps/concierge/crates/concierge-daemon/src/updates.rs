@@ -87,13 +87,18 @@ impl LocalUpdates {
                     enabled,
                     socket,
                     vec![
-                        ("CONCIERGE_CONFIG_DIR".into(), directory.as_os_str().to_owned()),
+                        (
+                            "CONCIERGE_CONFIG_DIR".into(),
+                            directory.as_os_str().to_owned(),
+                        ),
                         ("CONCIERGE_DATA_DIR".into(), data.as_os_str().to_owned()),
                     ],
-                    (preference.clone(), |path| read_preference(path).unwrap_or_else(|error| {
+                    (preference.clone(), |path| {
+                        read_preference(path).unwrap_or_else(|error| {
                         tracing::warn!(%error, "couldn't read the automatic updates preference");
                         false
-                    })),
+                    })
+                    }),
                 ),
                 None => Updates::new(App::Concierge, env!("CARGO_PKG_VERSION"), enabled),
             },

@@ -345,7 +345,14 @@ pub(crate) async fn send(
     message: Message,
     how: (SendHow, Option<PromptId>),
 ) -> Result<Response, Failure> {
-    send_message(shared, session, message, Delivery::Prompt(how.0, how.1), None).await
+    send_message(
+        shared,
+        session,
+        message,
+        Delivery::Prompt(how.0, how.1),
+        None,
+    )
+    .await
 }
 
 /// Carries a durable queued row to the actor that will admit or deliver it.
@@ -373,7 +380,14 @@ pub(super) async fn send_reset(
     message: Message,
     armed: Armed,
 ) -> Result<Response, Failure> {
-    send_message(shared, session, message, Delivery::Prompt(SendHow::Auto, None), Some(armed)).await
+    send_message(
+        shared,
+        session,
+        message,
+        Delivery::Prompt(SendHow::Auto, None),
+        Some(armed),
+    )
+    .await
 }
 
 /// Validates and delivers `message` with its follow-up `how`, starting or
@@ -475,7 +489,13 @@ async fn deliver(
     naming::first_message(shared, workspace, session, &message.own_words());
     let gone = Failure::SessionNotRunning { session };
     let send = |message, done| match delivery {
-        Delivery::Prompt(how, prompt_id) => Command::Send { message, how, prompt_id, armed, done },
+        Delivery::Prompt(how, prompt_id) => Command::Send {
+            message,
+            how,
+            prompt_id,
+            armed,
+            done,
+        },
         Delivery::Queued(prompt_id) => Command::SendQueued { prompt_id, done },
     };
     if let Some(result) =

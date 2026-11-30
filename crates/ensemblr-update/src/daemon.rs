@@ -175,7 +175,16 @@ impl Updates {
         gate.generation = gate.generation.wrapping_add(1);
         self.state.send_modify(|snapshot| {
             snapshot.automatic_updates = enabled;
-            if self.installation.is_some() && !matches!(snapshot.state, UpdateState::Installing | UpdateState::Blocked { reason: UpdateBlocked::NotWritable, .. }) {
+            if self.installation.is_some()
+                && !matches!(
+                    snapshot.state,
+                    UpdateState::Installing
+                        | UpdateState::Blocked {
+                            reason: UpdateBlocked::NotWritable,
+                            ..
+                        }
+                )
+            {
                 snapshot.state = UpdateState::Idle;
                 snapshot.last_install_error = None;
             }
@@ -342,7 +351,9 @@ impl Updates {
 
     /// Reads the saved switch immediately before a swap; a later change applies next time.
     fn preference_allows_swap(&self) -> bool {
-        self.preference.as_ref().is_none_or(|(path, read)| read(path))
+        self.preference
+            .as_ref()
+            .is_none_or(|(path, read)| read(path))
     }
 
     /// Checks and stages one update, retaining the `ETag` only after a complete check.
@@ -353,11 +364,14 @@ impl Updates {
             return etag;
         }
         if !installation.extracted() && installation.staging_writable().is_err() {
-            self.publish(generation, UpdateState::Blocked {
-                reason: UpdateBlocked::NotWritable,
-                version: None,
-                release_url: None,
-            });
+            self.publish(
+                generation,
+                UpdateState::Blocked {
+                    reason: UpdateBlocked::NotWritable,
+                    version: None,
+                    release_url: None,
+                },
+            );
             return None;
         }
         let result = installation.updater().and_then(|updater| {
