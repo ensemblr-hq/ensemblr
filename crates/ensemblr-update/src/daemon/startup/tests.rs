@@ -448,7 +448,9 @@ fn a_stale_original_hands_over_once_and_a_manual_reinstall_is_left_in_place() {
 #[derive(Clone, Copy, Debug)]
 enum RecoveryPoint {
     BeforeExchange,
+    ManualReinstall,
     FirstStart,
+    MissingBackup,
     SameBoot,
     NewBoot,
     Stop,
@@ -458,10 +460,15 @@ enum RecoveryPoint {
 
 #[test]
 fn recovery_uses_the_durable_state_and_not_the_update_preference_for_probation() {
-    use RecoveryPoint::{BeforeExchange, Confirm, FirstStart, NewBoot, Restored, SameBoot, Stop};
+    use RecoveryPoint::{
+        BeforeExchange, Confirm, FirstStart, ManualReinstall, MissingBackup, NewBoot, Restored,
+        SameBoot, Stop,
+    };
     let cases = [
         BeforeExchange,
+        ManualReinstall,
         FirstStart,
+        MissingBackup,
         SameBoot,
         NewBoot,
         Stop,
@@ -506,7 +513,10 @@ fn recover_at(
     compatible: bool,
     preference: Option<bool>,
 ) -> (bool, (bool, bool), bool, bool, bool) {
-    use RecoveryPoint::{BeforeExchange, Confirm, FirstStart, NewBoot, Restored, SameBoot, Stop};
+    use RecoveryPoint::{
+        BeforeExchange, Confirm, FirstStart, ManualReinstall, MissingBackup, NewBoot, Restored,
+        SameBoot, Stop,
+    };
     if matches!(point, BeforeExchange | Restored) {
         let lock = installed.layout.lock().unwrap();
         installed.exchange(&lock).unwrap();
@@ -522,10 +532,18 @@ fn recover_at(
         let failed = matches!(point, Restored) || (!compatible && preference == Some(true));
         return (false, (exec, false), !failed && !compatible, false, failed);
     }
+    if matches!(point, ManualReinstall) {
+        let path = installed.layout.install_path();
+        fs::rename(path, path.with_extension("replaced")).unwrap();
+        fs::write(path, "manual reinstall").unwrap();
+        let exec = start(owner, "boot-a").is_some();
+        assert_eq!(fs::read_to_string(path).unwrap(), "manual reinstall");
+        return (false, (exec, false), false, false, false);
+    }
     let first = start(owner, "boot-a").is_some();
     assert!(!first);
     match point {
-        BeforeExchange | Restored => unreachable!(),
+        BeforeExchange | ManualReinstall | Restored => unreachable!(),
         FirstStart => (true, (first, false), true, compatible, false),
         Stop => {
             owner.confirm_started(true);
@@ -535,8 +553,11 @@ fn recover_at(
             owner.confirm_started(false);
             (true, (first, false), false, false, false)
         }
-        SameBoot | NewBoot => {
+        MissingBackup | SameBoot | NewBoot => {
             drop(owner.gate().probation.take());
+            if matches!(point, MissingBackup) {
+                fs::remove_file(&installed.marker.incoming).unwrap();
+            }
             let boot = if matches!(point, NewBoot) {
                 "boot-b"
             } else {
@@ -544,11 +565,12 @@ fn recover_at(
             };
             let exec = start(owner, boot).is_some();
             let restored = compatible && matches!(point, SameBoot);
+            let retired = compatible && matches!(point, SameBoot | MissingBackup);
             (
                 !restored,
                 (exec, restored),
-                !restored,
-                compatible && !restored,
+                !retired,
+                compatible && !retired,
                 restored,
             )
         }
