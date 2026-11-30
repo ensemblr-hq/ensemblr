@@ -352,8 +352,9 @@ impl Client {
         }
     }
 
-    /// `owner`'s GitHub avatar as a file on this computer, which the daemon
-    /// fetches the first time; `None` when it couldn't.
+    /// `owner`'s GitHub avatar as a file on this computer. The daemon
+    /// refreshes a stale file in the background. Returns `None` when it
+    /// has no saved avatar and could not fetch one.
     ///
     /// # Errors
     ///

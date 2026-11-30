@@ -3533,3 +3533,10 @@ The user asked for "software factories": a Workspace whose agents each work in a
 - **Why:** The destination Environment may already have the repository on disk without a registered Project. Registering it keeps its files, branches and configuration as they are.
 - **How to undo:** Restore the occupied-destination check in `apps/ensemblr/crates/ensemblr-daemon/src/projects.rs`.
 - **ADR:** none.
+
+### 2026-11-30 · Refresh GitHub avatars (TSC-418)
+
+- **Decision:** The daemon serves saved GitHub avatars immediately and refreshes files at least 24 hours old in the background. The app asks again hourly. This replaces the 2026-10-27 decision to keep each saved avatar indefinitely.
+- **Why:** Owners can change their avatars. Serving the saved file while refreshing keeps avatars available offline.
+- **How to undo:** Restore the previous cache behaviour in `apps/ensemblr/crates/ensemblr-daemon/src/avatars.rs` and remove the app's hourly refresh.
+- **ADR:** none.
