@@ -872,20 +872,26 @@ fn staged_retryable(installation: &launch::Installation, version: &str) -> bool 
 
 /// Identifies a local stage read error that does not establish absence or a trust refusal.
 fn temporary_stage_error(error: &crate::UpdateError) -> bool {
+    #[cfg(target_os = "macos")]
+    if let crate::UpdateError::Mac(error @ crate::mac::MacError::Rejected(_)) = error {
+        return !error.rejects_candidate();
+    }
+    io_cause(error).is_some_and(|error| {
+        error.kind() != std::io::ErrorKind::NotFound && !staging_refusal(error)
+    })
+}
+
+/// Returns the I/O error that stopped a stage read, if `error` carries one.
+fn io_cause(error: &crate::UpdateError) -> Option<&std::io::Error> {
     use crate::UpdateError;
-    let error = match error {
+    match error {
         UpdateError::Io(error) | UpdateError::Verify(crate::verify::VerifyError::Io(error)) => {
-            error
+            Some(error)
         }
         #[cfg(target_os = "macos")]
-        UpdateError::Mac(crate::mac::MacError::Io(error)) => error,
-        #[cfg(target_os = "macos")]
-        UpdateError::Mac(error @ crate::mac::MacError::Rejected(_)) => {
-            return !error.rejects_candidate();
-        }
-        _ => return false,
-    };
-    error.kind() != std::io::ErrorKind::NotFound && !staging_refusal(error)
+        UpdateError::Mac(crate::mac::MacError::Io(error)) => Some(error),
+        _ => None,
+    }
 }
 
 /// Adds the manual install link when the installed copy cannot self-check.
