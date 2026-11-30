@@ -365,7 +365,7 @@ async fn claude_clear_works_with_a_pending_plan() {
                 .unwrap()
         };
         assert!(
-            matches!(result, Ok(Response::Sent { .. }) | Ok(Response::Done)),
+            matches!(result, Ok(Response::Sent { .. } | Response::Done)),
             "{result:?}"
         );
         marked(&bin.join("clears")).await;
