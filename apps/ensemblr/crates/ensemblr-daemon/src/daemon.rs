@@ -113,7 +113,7 @@ impl Daemon {
         {
             let shared = Arc::clone(&shared);
             tokio::task::spawn_blocking(move || {
-                crate::appimage_cleanup::sweep(&shared.config.places)
+                crate::appimage_cleanup::sweep(&shared.config.places);
             });
         }
         crate::fleet::start(&shared, server).await;
