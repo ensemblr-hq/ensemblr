@@ -413,7 +413,8 @@ impl Actor {
         }
     }
 
-    /// Intercepts a composer goal command. Other `message`s use normal follow-ups.
+    /// Intercepts a composer goal `message` with its `prompt_id` and `admission`.
+    /// A goal that can start work checks plan review before recording its prompt.
     pub(in crate::sessions) async fn composer_goal(
         &mut self,
         message: &Message,
@@ -425,6 +426,11 @@ impl Actor {
             HarnessId::Codex => {
                 if self.session.capabilities().goal != GoalCapability::Native {
                     return Some(Err(Failure::Unsupported));
+                }
+                if !bypasses_send_check(self.out.harness, message)
+                    && let Err(error) = modes::check_send(&self.out.shared, self.out.id)
+                {
+                    return Some(Err(error));
                 }
                 if let Err(error) = self.out.command_prompt(message.clone(), prompt_id).await {
                     return Some(Err(error));

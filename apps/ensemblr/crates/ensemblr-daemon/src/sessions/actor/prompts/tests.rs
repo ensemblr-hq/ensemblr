@@ -1,4 +1,4 @@
-//! Follow-up admission while an update owns the gate.
+//! Prompt delivery and admission during updates and plan review.
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -14,6 +14,120 @@ use tokio::time::{sleep, timeout};
 use crate::control::ops::workspace::tests::fixture::Fixture;
 use crate::sessions::actor::Command;
 use crate::sessions::{Opened, followup, open};
+
+/// A plan submitted after the request check still gates delivery at the actor.
+#[tokio::test]
+async fn a_plan_submitted_between_the_request_check_and_the_actor_holds_prompts() {
+    use std::pin::pin;
+    use std::task::{Context, Waker};
+
+    use ensemblr_core::followup::{Disposition, SendHow};
+    use ensemblr_protocol::{AgentFailure, Failure, PlanAnswer, Response};
+
+    for how in [Some(SendHow::Auto), Some(SendHow::Queue), None] {
+        let (fixture, feed, journal) = session_with_script(
+            r#"{"step":"text","literal":"Hello."}"#,
+            SessionModes {
+                plan: true,
+                ..SessionModes::OFF
+            },
+        )
+        .await;
+        let shared = &fixture.shared;
+        let session = feed.id();
+        let prompt = PromptId::from_uuid(uuid::Uuid::now_v7());
+        let message = Message::text("wait for the plan");
+        if how.is_none() {
+            followup::push(shared, session, &message, Some(prompt)).unwrap();
+            followup::publish(shared, &feed);
+        }
+        let commands = shared.sessions.commands(session).unwrap();
+        let before = commands.capacity();
+        let mut send = pin!(async {
+            match how {
+                Some(how) => {
+                    open::send(shared, session, message.clone(), (how, Some(prompt))).await
+                }
+                None => followup::send_now(shared, session, prompt).await,
+            }
+        });
+        assert!(
+            send.as_mut()
+                .poll(&mut Context::from_waker(Waker::noop()))
+                .is_pending()
+        );
+        assert_eq!(
+            commands.capacity() + 1,
+            before,
+            "the request already passed its guard"
+        );
+        crate::plans::submit(shared, session, "test", None, "Review this plan")
+            .await
+            .unwrap();
+
+        let result = send.await;
+        if how == Some(SendHow::Queue) {
+            assert!(
+                matches!(
+                    result,
+                    Ok(Response::Sent {
+                        disposition: Disposition::Queue
+                    })
+                ),
+                "{result:?}"
+            );
+        } else {
+            assert!(
+                matches!(result, Err(Failure::Agent(AgentFailure::PlanReviewPending { session: blocked })) if blocked == session),
+                "{result:?}"
+            );
+        }
+        let queued = how != Some(SendHow::Auto);
+        assert_eq!(
+            feed.detail().queue.first().and_then(|row| row.prompt_id),
+            queued.then_some(prompt)
+        );
+        assert!(!followup::recorded(shared, session, prompt).unwrap());
+        assert!(
+            !journal
+                .calls()
+                .iter()
+                .any(|call| matches!(call, FakeCall::Send { .. }))
+        );
+
+        if queued {
+            followup::resume(shared, session).await.unwrap();
+            wait_for_actor(&commands).await;
+            assert_eq!(feed.detail().queue[0].prompt_id, Some(prompt));
+            assert!(!followup::recorded(shared, session, prompt).unwrap());
+            crate::plans::answer(shared, session, PlanAnswer::Refine)
+                .await
+                .unwrap();
+            wait_for_actor(&commands).await;
+            assert_eq!(
+                feed.detail().queue,
+                [] as [ensemblr_protocol::QueuedMessage; 0]
+            );
+            assert!(followup::recorded(shared, session, prompt).unwrap());
+            assert_eq!(
+                journal
+                    .calls()
+                    .iter()
+                    .filter(|call| matches!(call, FakeCall::Send { .. }))
+                    .count(),
+                1
+            );
+        }
+        shared.close();
+    }
+}
+
+/// Waits for the actor to handle the messages already in `commands`.
+async fn wait_for_actor(commands: &tokio::sync::mpsc::Sender<Command>) {
+    let (done, answered) = oneshot::channel();
+    commands.send(Command::MarkRead { done }).await.unwrap();
+    answered.await.unwrap().unwrap();
+}
 
 /// An insertion failure cannot erase the prepared Steer.
 #[tokio::test(flavor = "multi_thread")]
@@ -148,6 +262,7 @@ async fn an_exited_delivery_keeps_direct_and_queued_prompts_retryable() {
     for (queued, steer) in [(false, false), (true, false), (false, true), (true, true)] {
         let (fixture, feed, journal) = session_with_script(
             "{\"step\":\"pause\",\"ms\":1000}\n{\"step\":\"text\",\"literal\":\"Hello.\"}",
+            SessionModes::OFF,
         )
         .await;
         let shared = &fixture.shared;
@@ -223,12 +338,13 @@ async fn session() -> (
     std::sync::Arc<crate::hub::sessions::SessionFeed>,
     FakeJournal,
 ) {
-    session_with_script(r#"{"step":"text","literal":"Hello."}"#).await
+    session_with_script(r#"{"step":"text","literal":"Hello."}"#, SessionModes::OFF).await
 }
 
-/// Opens a fake Session using the supplied Harness script.
+/// Opens a fake Session using the supplied Harness script and `modes`.
 async fn session_with_script(
     source: &str,
+    modes: SessionModes,
 ) -> (
     Fixture,
     std::sync::Arc<crate::hub::sessions::SessionFeed>,
@@ -251,7 +367,7 @@ async fn session_with_script(
             workspace: fixture.workspace,
             model: Some("fake/hello".to_owned()),
             thinking: None,
-            modes: SessionModes::OFF,
+            modes,
             linked: Vec::new(),
             worktree: None,
             lineage: Lineage::ROOT,

@@ -53,6 +53,7 @@ impl Actor {
 
     /// Sends `message` with its prompt id and reset provenance through
     /// the disposition selected by `how` and the configured follow-up behaviour.
+    /// An explicit Queue that reached the actor late still waits for plan review.
     pub(super) async fn follow_up(
         &mut self,
         message: Message,
@@ -63,6 +64,13 @@ impl Actor {
     ) -> Result<Disposition, Failure> {
         let mode = self.out.shared.state.user_config().follow_up;
         match on_message(self.out.turn_open, mode, how) {
+            Disposition::Start
+                if how == SendHow::Queue
+                    && modes::check_send(&self.out.shared, self.out.id).is_err() =>
+            {
+                self.out.enqueue(&message, prompt_id)?;
+                Ok(Disposition::Queue)
+            }
             Disposition::Start => {
                 self.start_turn(message, prompt_id, continued_by, admission)
                     .await?;
@@ -124,12 +132,8 @@ impl Actor {
             let result = self.steer(message, Some(prompt_id), true).await;
             return self.finish_queued(prompt_id, result);
         }
-        if !self.reserve_turn(admission) {
-            return Err(Failure::UpdateInProgress);
-        }
-        crate::power::update(&shared);
         let result = self
-            .start_admitted_turn(message, Some(prompt_id), None)
+            .start_turn(message, Some(prompt_id), None, Some(admission))
             .await
             .map(|()| Disposition::Start);
         self.finish_queued(prompt_id, result)
@@ -158,7 +162,7 @@ impl Actor {
     }
 
     /// Starts a turn for `message` using its optional prompt and continuation IDs.
-    /// Refuses the request while update admission is closed.
+    /// Refuses before writing the prompt if a plan awaits review or update admission is closed.
     pub(super) async fn start_turn(
         &mut self,
         message: Message,
@@ -166,6 +170,7 @@ impl Actor {
         continued_by: Option<ContinueBy>,
         admission: Option<&PromptAdmission>,
     ) -> Result<(), Failure> {
+        modes::check_send(&self.out.shared, self.out.id)?;
         let owned;
         let admission = if let Some(admission) = admission {
             admission
