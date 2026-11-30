@@ -67,6 +67,7 @@ struct Gate {
     seen: HashSet<String>,
     restart_hints: HashSet<String>,
     probation: Option<startup::Probation>,
+    rollback_failed: bool,
     installed: Option<crate::install::Installed>,
     prompts: usize,
     desktops: usize,
@@ -282,7 +283,7 @@ impl Updates {
         self.snapshot()
     }
 
-    /// Applies the saved preference and invalidates all callbacks from the old generation.
+    /// Sets the saved preference to `enabled` and invalidates the old generation's callbacks.
     pub fn set_enabled(&self, enabled: bool) {
         let mut gate = self.gate();
         if gate.stopped || self.snapshot().automatic_updates == enabled {
@@ -293,6 +294,7 @@ impl Updates {
         self.state.send_modify(|snapshot| {
             snapshot.automatic_updates = enabled;
             if self.installation.is_some()
+                && !gate.rollback_failed
                 && !matches!(
                     snapshot.state,
                     UpdateState::Installing
@@ -314,10 +316,12 @@ impl Updates {
         self.changed.notify_one();
     }
 
-    /// Returns the generation of enabled work that can still publish or install.
+    /// Returns the generation when enabled work can still publish or install.
+    /// An unresolved rollback keeps its failure visible until the next startup.
     fn enabled_generation(&self) -> Option<u64> {
         let gate = self.gate();
-        (!gate.stopped && self.snapshot().automatic_updates).then_some(gate.generation)
+        (!gate.stopped && !gate.rollback_failed && self.snapshot().automatic_updates)
+            .then_some(gate.generation)
     }
 
     /// Sets the public state while holding the caller's operation gate.

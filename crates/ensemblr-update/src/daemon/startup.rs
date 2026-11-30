@@ -101,8 +101,11 @@ impl Updates {
         {
             return Ok(Some(relaunch));
         }
-        if self.gate().probation.is_some() {
-            return Ok(None);
+        {
+            let gate = self.gate();
+            if gate.probation.is_some() || gate.rollback_failed {
+                return Ok(None);
+            }
         }
         if matches!(self.snapshot().state, UpdateState::Blocked { .. }) {
             return Ok(None);
@@ -134,7 +137,14 @@ impl Updates {
         self.set_state(state);
     }
 
-    /// Handles the owned transaction under the install lock or leaves other instances alone.
+    /// Recovers this `installation`'s transaction through `updater`, using
+    /// `boot_id` and `limit` for probation and `permit_swap` for a forward exchange.
+    /// Returns a relaunch when recovery changes the executable to run.
+    ///
+    /// # Errors
+    ///
+    /// The transaction cannot recover, verify the candidate for a due rollback,
+    /// or persist required probation state.
     fn prepare_owned(
         &self,
         installation: &launch::Installation,
@@ -181,8 +191,19 @@ impl Updates {
             drop(lock);
             return self.finish_exchange(installation, updater, &installed, permit_swap);
         }
+        let boot = (installed.marker.rollback
+            && installed.marker.version == installation.config.current_version)
+            .then(boot_id);
+        let rollback_due = boot.as_ref().is_some_and(|boot| {
+            installed.marker.rolling_back || installed.marker.attempt.as_ref() == Some(boot)
+        });
+        if rollback_due
+            && crate::marker::identity(layout.install_path())?.1 == installed.marker.new_ino
+        {
+            return self.restore(installation, &installed, &lock);
+        }
         match installed.matches_candidate() {
-            Ok(true) => self.prepare_candidate(installation, installed, &lock, boot_id, limit),
+            Ok(true) => self.prepare_candidate(installation, installed, &lock, boot, limit),
             Ok(false) => {
                 self.clear_inactive(&lock);
                 Ok(None)
@@ -194,14 +215,18 @@ impl Updates {
         }
     }
 
-    /// Starts probation, hands over or restores the verified candidate under `lock`.
-    /// Uses the supplied boot identity and probation limit to decide a due rollback.
+    /// Verifies `installed` for `installation` under `lock`. Returns a relaunch
+    /// for a stale daemon or starts probation for `limit`, recording `boot` when supplied.
+    ///
+    /// # Errors
+    ///
+    /// The attempts or exchanged names could not be persisted.
     fn prepare_candidate(
         &self,
         installation: &launch::Installation,
         mut installed: Installed,
         lock: &crate::layout::LockGuard,
-        boot_id: impl FnOnce() -> String,
+        boot: Option<String>,
         limit: Duration,
     ) -> Result<Option<Relaunch>, UpdateError> {
         if let Err(error) = installed.verify_installed() {
@@ -211,11 +236,7 @@ impl Updates {
         if installed.marker.version != installation.config.current_version {
             return Self::handover_stale(installation, &installed);
         }
-        if installed.marker.rollback {
-            let boot = boot_id();
-            if installed.marker.rolling_back || installed.marker.attempt.as_ref() == Some(&boot) {
-                return Self::restore(installation, &installed, lock);
-            }
+        if let Some(boot) = boot {
             installed.marker.attempt = Some(boot);
             lock.arm(&installed.marker)?;
         }
@@ -320,22 +341,41 @@ impl Updates {
         }
     }
 
-    /// Restores the verified backup or clears the marker when that file is absent.
+    /// Resolves `installed`'s due rollback for `installation` under `lock`.
+    /// Returns a relaunch for a verified backup. If backup verification fails,
+    /// keeps the marker and reports the failure while the verified candidate serves.
+    ///
+    /// # Errors
+    ///
+    /// The candidate or transaction no longer verifies, or the rollback exchange
+    /// or its completion fails.
     fn restore(
+        &self,
         installation: &launch::Installation,
         installed: &Installed,
         lock: &crate::layout::LockGuard,
     ) -> Result<Option<Relaunch>, UpdateError> {
+        verify_rollback_candidate(installed)?;
         installed.recheck(lock)?;
         let backup = match installed.verify_backup(lock, |path| installation.inspect(path)) {
             Ok(backup) => backup,
-            Err(error) if missing_backup(installed, &error) => {
+            Err(error) => {
                 installed.recheck(lock)?;
-                tracing::warn!(%error, "the backup cannot be verified, so the update cannot roll back");
-                lock.clear()?;
+                verify_rollback_candidate(installed)?;
+                if !installed.marker.rolling_back
+                    && let Err(error) = lock.arm(&Marker {
+                        rolling_back: true,
+                        ..installed.marker.clone()
+                    })
+                {
+                    tracing::warn!(%error, "couldn't keep rollback due across a reboot");
+                }
+                tracing::warn!(%error, "serving the verified update because the backup is unusable");
+                let mut gate = self.gate();
+                gate.rollback_failed = true;
+                self.set_state(failed(&error));
                 return Ok(None);
             }
-            Err(error) => return Err(error),
         };
         installed.rollback(lock, &backup)?;
         Ok(Some(installation.relaunch(None)))
@@ -432,15 +472,18 @@ fn finish_rollback_history(
     Ok(())
 }
 
-/// Whether `error` establishes that the backup itself is absent or cannot report its version.
-fn missing_backup(installed: &Installed, error: &UpdateError) -> bool {
-    matches!(error, UpdateError::InstalledSelfCheck(_))
-        || matches!(error, UpdateError::Io(error) if error.kind() == std::io::ErrorKind::NotFound)
-            && installed
-                .marker
-                .incoming
-                .symlink_metadata()
-                .is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound)
+/// Confirms the installed candidate is safe to use during `installed`'s due rollback.
+///
+/// # Errors
+///
+/// Returns the candidate verification failure with rollback context.
+fn verify_rollback_candidate(installed: &Installed) -> Result<(), UpdateError> {
+    installed.verify_installed().map(|_| ()).map_err(|error| {
+        std::io::Error::other(format!(
+            "cannot verify the installed update during rollback: {error}"
+        ))
+        .into()
+    })
 }
 
 /// Removes the marker durably before deleting the old copy in the background.
