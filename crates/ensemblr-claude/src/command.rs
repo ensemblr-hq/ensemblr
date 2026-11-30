@@ -163,10 +163,14 @@ pub(crate) fn arguments(
     if let Some(skills) = &settings.skills {
         arguments.push(flag("--plugin-dir", skills.as_os_str()));
     }
-    // Ensemblr's control layer delegates for this session (its phase 12):
-    // Claude Code's own sub-agents go. The default keeps them.
-    if !settings.native_subagents {
-        arguments.push(flag("--disallowed-tools", "Agent,Task".as_ref()));
+    let disallowed = match (settings.native_subagents, settings.native_plan_mode) {
+        (true, true) => None,
+        (false, true) => Some("Agent,Task"),
+        (true, false) => Some("EnterPlanMode,ExitPlanMode"),
+        (false, false) => Some("Agent,Task,EnterPlanMode,ExitPlanMode"),
+    };
+    if let Some(tools) = disallowed {
+        arguments.push(flag("--disallowed-tools", tools.as_ref()));
     }
     // One of the two whenever `claude` has them, so the user's own Chrome
     // default never decides for a Task. This turns a capability on or off;
@@ -251,6 +255,7 @@ mod tests {
             gate_tool_calls: true,
             // The default: Claude Code keeps its own sub-agents.
             native_subagents: true,
+            native_plan_mode: true,
             // Only Pi reads it.
             extensions: Vec::new(),
         }

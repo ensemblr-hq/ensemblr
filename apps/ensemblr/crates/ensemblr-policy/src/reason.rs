@@ -1,8 +1,8 @@
 //! The sentences refusals share and the daemon's own answers to the model
 //! (the plan's §1.1.3, §1.2, §1.1.2). Model-facing English (ADR 0115):
 //! the app never shows these; it words the [`crate::RefuseReason`] code.
-//! `{exit}` is the submit tool as the caller holds it: `ExitPlanMode` on
-//! Claude Code, the control tool `exit_plan_mode` in its spelling elsewhere.
+//! `{exit}` names the control tool `exit_plan_mode` in the caller's
+//! spelling and gives the final-message fallback.
 
 /// What every Plan Mode refusal of a root ends with.
 pub const ESCAPE_HATCH: &str = "Plan Mode is on, so nothing in this workspace changes until the \
