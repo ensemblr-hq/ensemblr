@@ -1,10 +1,18 @@
 //! GitHub owners' avatars: the daemon fetches each into its cache and
-//! answers a file (ADR 0105: the app fetches nothing itself), asked once
-//! per owner for the app's run. Until the file is known, or when there is
+//! answers a file (ADR 0105: the app fetches nothing itself). The app asks
+//! again for an owner at most once an hour, when something draws the owner
+//! or a timer all owners share fires, so an avatar the daemon replaced
+//! under the same path reaches an idle window too. The file's modification
+//! time, read off the main thread, says whether it changed: only then does
+//! the old decoded picture leave GPUI's image cache and the windows draw
+//! again. The known picture stays through a repeat that fails, comes back
+//! empty or finds no connection. Until a file is known, or when there is
 //! none, a neutral square with the owner's initial stands in.
 
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::{Duration, Instant, SystemTime};
 
 use ensemblr_client::ClientError;
 use ensemblr_core::ProjectId;
@@ -16,18 +24,50 @@ use gpui_component::ActiveTheme as _;
 
 use crate::state::app::AppState;
 
-/// What the app knows of each owner's avatar, lowercased: `None` once the
-/// daemon couldn't get it, absent while asked or not yet asked.
+/// What the app knows of one owner's avatar.
+#[derive(Debug, Default)]
+struct Owner {
+    /// The avatar's file on this computer; `None` while the daemon has none.
+    path: Option<PathBuf>,
+    /// The file's modification time when last read, to tell a replacement.
+    modified: Option<SystemTime>,
+    /// When the daemon was last asked, on the executor's clock.
+    asked_at: Option<Instant>,
+    /// A request is on its way: never a second one for the owner.
+    in_flight: bool,
+}
+
+/// What the app knows of each owner's avatar, by lowercased name.
 #[derive(Debug, Default)]
 struct Avatars {
-    known: HashMap<String, Option<PathBuf>>,
-    asked: std::collections::HashSet<String>,
+    owners: HashMap<String, Owner>,
     /// A refresh for answers that just landed is on its way.
     refresh_pending: bool,
+    /// The one timer that revisits every owner is running.
+    ticking: bool,
+    /// How many times the windows were told to draw again.
+    #[cfg(test)]
+    redraws: u32,
+}
+
+/// What an answer changed, for the caller to act on.
+#[derive(Debug, Default, PartialEq, Eq)]
+struct Settled {
+    /// The file whose decoded picture is out of date.
+    stale: Option<PathBuf>,
+    /// What is on screen has to change.
+    redraw: bool,
 }
 
 /// How long answers gather before the windows draw them.
-const REFRESH_AFTER: std::time::Duration = std::time::Duration::from_millis(60);
+const REFRESH_AFTER: Duration = Duration::from_millis(60);
+
+/// The least time between two requests for one owner.
+const RECHECK_AFTER: Duration = Duration::from_hours(1);
+
+/// How often the shared timer looks for owners due again: often enough that
+/// an owner waits little past [`RECHECK_AFTER`], rare enough to cost nothing.
+const TICK: Duration = Duration::from_mins(10);
 
 impl Global for Avatars {}
 
@@ -87,18 +127,14 @@ pub(crate) fn project_avatar(
     }
 }
 
-/// `owner`'s avatar as a file on this computer, once the daemon gave it;
-/// asks for it the first time.
+/// `owner`'s avatar as a file on this computer, once the daemon gave it.
+/// Every call lets [`ask`] decide whether the daemon is due another look.
 fn avatar_file(app: &Entity<AppState>, owner: &str, cx: &mut App) -> Option<PathBuf> {
     let key = owner.to_ascii_lowercase();
-    let known = cx
-        .try_global::<Avatars>()
-        .and_then(|avatars| avatars.known.get(&key).cloned());
-    if let Some(path) = known {
-        return path;
-    }
-    ask(app, key, cx);
-    None
+    ask(app, &key, cx);
+    cx.try_global::<Avatars>()
+        .and_then(|avatars| avatars.owners.get(&key))
+        .and_then(|owner| owner.path.clone())
 }
 
 /// The picture at `path`, `size` square with rounded corners.
@@ -164,38 +200,153 @@ fn initial(owner: &str) -> String {
         .map_or_else(|| "?".to_owned(), |c| c.to_ascii_uppercase().to_string())
 }
 
-/// Asks the daemon for `key`'s avatar unless it was asked already. Without
-/// a connection nothing is asked, so a later draw asks again.
-fn ask(app: &Entity<AppState>, key: String, cx: &mut App) {
-    if cx
+impl Avatars {
+    /// Folds in an answer for `key`: `path` is the file the daemon named and
+    /// `modified` its modification time, when it named one. An empty answer
+    /// keeps the known picture.
+    ///
+    /// # Returns
+    /// Which decoded picture to drop and whether to draw again; an
+    /// unchanged file asks for neither.
+    fn settle(
+        &mut self,
+        key: &str,
+        path: Option<PathBuf>,
+        modified: Option<SystemTime>,
+    ) -> Settled {
+        let owner = self.owners.entry(key.to_owned()).or_default();
+        owner.in_flight = false;
+        let Some(path) = path else {
+            return Settled::default();
+        };
+        let touched = owner.path.as_ref() == Some(&path)
+            && matches!((owner.modified, modified), (Some(was), Some(now)) if was != now);
+        let moved = owner.path.as_ref().is_some_and(|was| *was != path);
+        let appeared = owner.path.is_none();
+        let stale = if touched || moved {
+            owner.path.clone()
+        } else {
+            None
+        };
+        owner.path = Some(path);
+        owner.modified = modified;
+        Settled {
+            redraw: appeared || stale.is_some(),
+            stale,
+        }
+    }
+}
+
+/// Asks the daemon for `key`'s avatar unless a request is on its way or the
+/// last one is under [`RECHECK_AFTER`] old. Without a connection nothing is
+/// asked, so a later draw asks again. The answer's file is stat-ed on a
+/// background thread, never while drawing.
+fn ask(app: &Entity<AppState>, key: &str, cx: &mut App) {
+    let now = cx.background_executor().now();
+    let due = cx
         .try_global::<Avatars>()
-        .is_some_and(|avatars| avatars.asked.contains(&key))
-    {
+        .and_then(|avatars| avatars.owners.get(key))
+        .is_none_or(|owner| {
+            !owner.in_flight
+                && owner
+                    .asked_at
+                    .is_none_or(|at| now.saturating_duration_since(at) >= RECHECK_AFTER)
+        });
+    if !due {
         return;
     }
     let state = app.read(cx);
     let (Some(client), Some(io)) = (state.client().cloned(), state.io().cloned()) else {
         return;
     };
-    cx.default_global::<Avatars>().asked.insert(key.clone());
-    let owner = key.clone();
-    let asked = io.run(async move { client.gh_avatar(owner).await });
+    let avatars = cx.default_global::<Avatars>();
+    let owner = avatars.owners.entry(key.to_owned()).or_default();
+    owner.in_flight = true;
+    owner.asked_at = Some(now);
+    start_ticker(app, cx);
+    let key = key.to_owned();
+    let name = key.clone();
+    let asked = io.run(async move { client.gh_avatar(name).await });
     cx.spawn(async move |cx| {
         let answer = asked.await.unwrap_or(Err(ClientError::Disconnected));
-        cx.update(|cx| {
-            let avatars = cx.default_global::<Avatars>();
-            if matches!(answer, Err(ClientError::Disconnected)) {
-                // Not an answer: a draw once connected asks again.
-                avatars.asked.remove(&key);
-                return;
+        if matches!(answer, Err(ClientError::Disconnected)) {
+            cx.update(|cx| {
+                let owner = cx
+                    .default_global::<Avatars>()
+                    .owners
+                    .entry(key)
+                    .or_default();
+                owner.in_flight = false;
+                owner.asked_at = None;
+            });
+            return;
+        }
+        let path = answer
+            .inspect_err(|error| tracing::debug!(%error, "no avatar"))
+            .ok()
+            .flatten();
+        let modified = match path.clone() {
+            Some(path) => {
+                cx.background_executor()
+                    .spawn(async move { modified_at(&path) })
+                    .await
             }
-            let path = answer
-                .inspect_err(|error| tracing::debug!(%error, "no avatar"))
-                .ok()
-                .flatten();
-            avatars.known.insert(key, path);
-            refresh_soon(cx);
+            None => None,
+        };
+        cx.update(|cx| {
+            let settled = cx.default_global::<Avatars>().settle(&key, path, modified);
+            if let Some(stale) = settled.stale {
+                ensemblr_ui::bounded_image::evict(&Arc::<Path>::from(stale), cx);
+            }
+            if settled.redraw {
+                refresh_soon(cx);
+            }
         });
+    })
+    .detach();
+}
+
+/// When the file at `path` was last written; `None` when it can't be read.
+fn modified_at(path: &Path) -> Option<SystemTime> {
+    std::fs::metadata(path)
+        .and_then(|meta| meta.modified())
+        .inspect_err(|error| tracing::debug!(%error, "no avatar file times"))
+        .ok()
+}
+
+/// Starts the one timer that, every [`TICK`], lets [`ask`] revisit each
+/// owner, so an idle window picks up a new avatar without a draw. It ends
+/// with the app's state.
+fn start_ticker(app: &Entity<AppState>, cx: &mut App) {
+    let avatars = cx.default_global::<Avatars>();
+    if avatars.ticking {
+        return;
+    }
+    avatars.ticking = true;
+    let app = app.downgrade();
+    cx.spawn(async move |cx| {
+        loop {
+            cx.background_executor().timer(TICK).await;
+            let alive = cx.update(|cx| {
+                let Some(app) = app.upgrade() else {
+                    cx.default_global::<Avatars>().ticking = false;
+                    return false;
+                };
+                let keys: Vec<String> = cx
+                    .default_global::<Avatars>()
+                    .owners
+                    .keys()
+                    .cloned()
+                    .collect();
+                for key in keys {
+                    ask(&app, &key, cx);
+                }
+                true
+            });
+            if !alive {
+                break;
+            }
+        }
     })
     .detach();
 }
@@ -212,7 +363,12 @@ fn refresh_soon(cx: &mut App) {
     cx.spawn(async move |cx| {
         cx.background_executor().timer(REFRESH_AFTER).await;
         cx.update(|cx| {
-            cx.default_global::<Avatars>().refresh_pending = false;
+            let avatars = cx.default_global::<Avatars>();
+            avatars.refresh_pending = false;
+            #[cfg(test)]
+            {
+                avatars.redraws += 1;
+            }
             cx.refresh_windows();
         });
     })
@@ -221,11 +377,19 @@ fn refresh_soon(cx: &mut App) {
 
 #[cfg(test)]
 mod tests {
-    use ensemblr_core::ProjectId;
-    use gpui::{TestAppContext, px};
-    use serde_json::json;
+    use std::path::{Path, PathBuf};
+    use std::sync::{Arc, Mutex};
+    use std::time::{Duration, SystemTime};
 
-    use super::{avatar_file, initial, project_avatar, tint};
+    use ensemblr_core::ProjectId;
+    use ensemblr_ui::bounded_image::Bounded;
+    use gpui::{TestAppContext, px};
+    use serde_json::{Value, json};
+
+    use super::{
+        Avatars, RECHECK_AFTER, REFRESH_AFTER, avatar_file, initial, owner_avatar, project_avatar,
+        tint,
+    };
     use crate::model::workspaces::testing::project_id;
     use crate::state::fake_daemon::{FakeDaemon, wait_until};
     use crate::ui::chat::view::tests::{connected, fake};
@@ -300,5 +464,218 @@ mod tests {
         assert_eq!(initial("octocat"), "O");
         assert_eq!(initial("-x"), "X");
         assert_eq!(initial(""), "?");
+    }
+
+    /// What the fake daemon answers `gh_avatar` with: a file's path, `null`
+    /// for none, or nothing at all, which is a failure.
+    type Answer = Arc<Mutex<Option<Value>>>;
+
+    /// A fake daemon answering `gh_avatar` with what `answer` holds.
+    fn daemon(answer: &Answer) -> FakeDaemon {
+        let answer = answer.clone();
+        fake(Vec::new(), move |request| {
+            if request["type"] != "gh_avatar" {
+                return None;
+            }
+            let held = answer.lock().unwrap().clone()?;
+            Some(json!({"ok": {"type": "gh_avatar", "path": held}}))
+        })
+    }
+
+    /// A one-owner avatar file in `dir`.
+    fn avatar_in(dir: &Path) -> PathBuf {
+        let path = dir.join("you");
+        std::fs::write(&path, b"\x89PNG\r\n\x1a\n").unwrap();
+        path
+    }
+
+    /// Draws `you`'s avatar once, as a view would.
+    fn draw(app: &gpui::Entity<crate::state::app::AppState>, cx: &mut TestAppContext) {
+        cx.update(|cx| drop(owner_avatar(app, "you", px(14.), cx)));
+    }
+
+    /// Lets the daemon's answers and the draws they cause settle.
+    fn settle(cx: &mut TestAppContext) {
+        cx.run_until_parked();
+        cx.executor().advance_clock(REFRESH_AFTER * 2);
+        cx.run_until_parked();
+    }
+
+    /// How many `gh_avatar` requests the daemon has seen.
+    fn asked(fake: &FakeDaemon) -> usize {
+        fake.requests("gh_avatar").len()
+    }
+
+    /// How many times the windows were told to draw again.
+    fn redraws(cx: &mut TestAppContext) -> u32 {
+        cx.update(|cx| cx.default_global::<Avatars>().redraws)
+    }
+
+    /// Waits for `fake` to have seen `count` requests and the app to have
+    /// taken their answers in, then lets the draws they cause settle.
+    fn wait_asked(fake: &FakeDaemon, count: usize, cx: &mut TestAppContext) {
+        wait_until(cx, |_| asked(fake) >= count);
+        wait_until(cx, |cx| {
+            cx.update(|cx| {
+                !cx.default_global::<Avatars>()
+                    .owners
+                    .values()
+                    .any(|owner| owner.in_flight)
+            })
+        });
+        settle(cx);
+    }
+
+    #[gpui::test]
+    fn an_owner_is_asked_again_after_an_hour_and_not_before(cx: &mut TestAppContext) {
+        FakeDaemon::allow(cx);
+        let dir = tempfile::tempdir().unwrap();
+        let path = avatar_in(dir.path());
+        let answer: Answer = Arc::new(Mutex::new(Some(json!(path))));
+        let fake = daemon(&answer);
+        let (app, _runtime) = connected(&fake, 0, cx);
+
+        draw(&app, cx);
+        wait_asked(&fake, 1, cx);
+        cx.executor()
+            .advance_clock(RECHECK_AFTER.saturating_sub(Duration::from_mins(1)));
+        draw(&app, cx);
+        settle(cx);
+        assert_eq!(asked(&fake), 1, "asked again within the hour");
+
+        cx.executor().advance_clock(Duration::from_secs(120));
+        draw(&app, cx);
+        wait_asked(&fake, 2, cx);
+    }
+
+    #[gpui::test]
+    fn an_idle_window_asks_again_through_the_shared_timer(cx: &mut TestAppContext) {
+        FakeDaemon::allow(cx);
+        let dir = tempfile::tempdir().unwrap();
+        let path = avatar_in(dir.path());
+        let answer: Answer = Arc::new(Mutex::new(Some(json!(path))));
+        let fake = daemon(&answer);
+        let (app, _runtime) = connected(&fake, 0, cx);
+
+        draw(&app, cx);
+        wait_asked(&fake, 1, cx);
+        cx.executor()
+            .advance_clock(RECHECK_AFTER + Duration::from_secs(60));
+        wait_asked(&fake, 2, cx);
+    }
+
+    #[gpui::test]
+    fn the_known_picture_stays_through_a_failed_or_empty_repeat(cx: &mut TestAppContext) {
+        FakeDaemon::allow(cx);
+        let dir = tempfile::tempdir().unwrap();
+        let path = avatar_in(dir.path());
+        let answer: Answer = Arc::new(Mutex::new(Some(json!(path))));
+        let fake = daemon(&answer);
+        let (app, _runtime) = connected(&fake, 0, cx);
+        draw(&app, cx);
+        wait_asked(&fake, 1, cx);
+        let drawn = redraws(cx);
+
+        for (round, held) in [None, Some(Value::Null)].into_iter().enumerate() {
+            *answer.lock().unwrap() = held;
+            cx.executor()
+                .advance_clock(RECHECK_AFTER + Duration::from_secs(60));
+            let during = cx.update(|cx| avatar_file(&app, "you", cx));
+            assert_eq!(
+                during,
+                Some(path.clone()),
+                "round {round}: dropped while asking"
+            );
+            wait_asked(&fake, round + 2, cx);
+            let after = cx.update(|cx| avatar_file(&app, "you", cx));
+            assert_eq!(
+                after,
+                Some(path.clone()),
+                "round {round}: dropped by the answer"
+            );
+        }
+        assert_eq!(redraws(cx), drawn, "a repeat that changed nothing redrew");
+    }
+
+    #[gpui::test]
+    fn an_owner_first_answered_with_none_is_asked_again(cx: &mut TestAppContext) {
+        FakeDaemon::allow(cx);
+        let dir = tempfile::tempdir().unwrap();
+        let path = avatar_in(dir.path());
+        let answer: Answer = Arc::new(Mutex::new(Some(Value::Null)));
+        let fake = daemon(&answer);
+        let (app, _runtime) = connected(&fake, 0, cx);
+        draw(&app, cx);
+        wait_asked(&fake, 1, cx);
+        assert_eq!(cx.update(|cx| avatar_file(&app, "you", cx)), None);
+
+        *answer.lock().unwrap() = Some(json!(path));
+        cx.executor()
+            .advance_clock(RECHECK_AFTER + Duration::from_secs(60));
+        wait_asked(&fake, 2, cx);
+        assert_eq!(cx.update(|cx| avatar_file(&app, "you", cx)), Some(path));
+    }
+
+    /// Has GPUI load and cache `path`'s picture, as a drawn `img` would.
+    fn cache_picture(path: &Path, cx: &mut TestAppContext) -> Arc<Path> {
+        let path: Arc<Path> = Arc::from(path);
+        cx.update(|cx| drop(cx.fetch_asset::<Bounded>(&path)));
+        cx.run_until_parked();
+        assert!(cx.update(|cx| cx.has_asset::<Bounded>(&path)));
+        path
+    }
+
+    #[gpui::test]
+    fn a_changed_modification_time_evicts_the_picture_and_redraws(cx: &mut TestAppContext) {
+        FakeDaemon::allow(cx);
+        let dir = tempfile::tempdir().unwrap();
+        let path = avatar_in(dir.path());
+        let answer: Answer = Arc::new(Mutex::new(Some(json!(path))));
+        let fake = daemon(&answer);
+        let (app, _runtime) = connected(&fake, 0, cx);
+        draw(&app, cx);
+        wait_asked(&fake, 1, cx);
+        let cached = cache_picture(&path, cx);
+        let drawn = redraws(cx);
+
+        let later = SystemTime::now() + Duration::from_secs(3600);
+        std::fs::File::options()
+            .write(true)
+            .open(&path)
+            .unwrap()
+            .set_modified(later)
+            .unwrap();
+        cx.executor()
+            .advance_clock(RECHECK_AFTER + Duration::from_secs(60));
+        draw(&app, cx);
+        wait_asked(&fake, 2, cx);
+
+        assert!(
+            !cx.update(|cx| cx.has_asset::<Bounded>(&cached)),
+            "still cached"
+        );
+        assert_eq!(redraws(cx), drawn + 1);
+    }
+
+    #[gpui::test]
+    fn an_unchanged_modification_time_neither_evicts_nor_redraws(cx: &mut TestAppContext) {
+        FakeDaemon::allow(cx);
+        let dir = tempfile::tempdir().unwrap();
+        let path = avatar_in(dir.path());
+        let answer: Answer = Arc::new(Mutex::new(Some(json!(path))));
+        let fake = daemon(&answer);
+        let (app, _runtime) = connected(&fake, 0, cx);
+        draw(&app, cx);
+        wait_asked(&fake, 1, cx);
+        let cached = cache_picture(&path, cx);
+        let drawn = redraws(cx);
+
+        cx.executor()
+            .advance_clock(RECHECK_AFTER + Duration::from_secs(60));
+        draw(&app, cx);
+        wait_asked(&fake, 2, cx);
+
+        assert!(cx.update(|cx| cx.has_asset::<Bounded>(&cached)), "evicted");
+        assert_eq!(redraws(cx), drawn);
     }
 }
