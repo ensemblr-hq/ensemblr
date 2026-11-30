@@ -98,6 +98,9 @@ pub struct SpawnSettings {
     /// only through its caller's tools (Ensemblr's control layer, phase
     /// 12). Pi has none.
     pub native_subagents: bool,
+    /// Claude Code keeps its native plan tools unless the caller supplies
+    /// its own plan submission tool. Defaults to keeping both tools.
+    pub native_plan_mode: bool,
     /// Extensions loaded beside the driver's own, one `-e` each (Ensemblr's
     /// control extension, phase 12). Only Pi reads it; empty, the default,
     /// loads none.
@@ -130,6 +133,7 @@ impl fmt::Debug for SpawnSettings {
             .field("setting_sources", &self.setting_sources)
             .field("gate_tool_calls", &self.gate_tool_calls)
             .field("native_subagents", &self.native_subagents)
+            .field("native_plan_mode", &self.native_plan_mode)
             .field("extensions", &self.extensions)
             .finish()
     }
@@ -215,6 +219,7 @@ impl SpawnSettings {
             setting_sources: None,
             gate_tool_calls: false,
             native_subagents: true,
+            native_plan_mode: true,
             extensions: Vec::new(),
         }
     }

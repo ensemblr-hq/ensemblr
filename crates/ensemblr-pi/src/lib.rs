@@ -25,7 +25,8 @@
 //!   ([`session_directory`]), under the id Concierge picks.
 //!
 //! Shapes were checked against Pi 1.3.0 in live recordings
-//! (`tests/fixtures/`, redacted) and its RPC documentation.
+//! (`tests/fixtures/`, redacted) and its RPC documentation. Pi 1.7.0
+//! passed both apps' live recipes using a scripted local model.
 //! [`TESTED_VERSIONS`] is the range the daemon warns outside of. A live
 //! smoke test runs against the installed `pi` with `CONCIERGE_LIVE_PI=1`;
 //! see `tests/live.rs`.

@@ -7,9 +7,9 @@
 //! The blocks, each `None` when it has nothing to say, in this order:
 //!
 //! - [`plan_block`]: read and plan, then submit the whole plan with
-//!   `exit_plan_mode`, which every Harness holds from phase 12 (Claude
-//!   Code's own `ExitPlanMode` works too); a planning investigator reports
-//!   instead.
+//!   `exit_plan_mode`, or give the whole plan in the final message if the
+//!   control tool is unavailable. A planning investigator reports to its
+//!   parent.
 //! - [`approved_block`]: the user approved the plan at its path; implement
 //!   it. Once, on the turn Approve starts.
 //! - [`refinement_block`]: revise, then submit the whole plan again.

@@ -46,7 +46,7 @@ use ensemblr_base::SessionId;
 /// drives a fake session without depending on `ensemblr-harness` itself.
 pub use ensemblr_harness as harness;
 use ensemblr_harness::{
-    Backend, BranchPoint, GoalCapability, SessionStart, SpawnSettings, StartError,
+    Backend, BranchPoint, GoalCapability, HarnessWarning, SessionStart, SpawnSettings, StartError,
 };
 
 pub use script::{
@@ -87,6 +87,8 @@ pub struct FakeConfig {
     /// It can branch a session (`Backend::branch`). `false` answers
     /// `StartError::BranchUnsupported`, as Pi does.
     pub branches: bool,
+    /// A warning each branch emits before it receives a prompt.
+    pub branch_warning: Option<HarnessWarning>,
     /// It takes a Steer into the turn that runs. `false` refuses one with
     /// `SessionError::Refused` while a turn runs, as Codex does for a turn
     /// it can't steer.
@@ -129,6 +131,7 @@ impl FakeConfig {
             stall: None,
             picks_id: false,
             branches: false,
+            branch_warning: None,
             steers: true,
             exec_bash: false,
             control_calls: false,
@@ -317,6 +320,7 @@ impl Backend for FakeBackend {
         ready(if self.config.branches {
             self.reopen(settings, from)
                 .and_then(|_| self.open(settings, self.own(new), true))
+                .map(|session| session.with_startup_warning(self.config.branch_warning.clone()))
         } else {
             Err(StartError::BranchUnsupported)
         })

@@ -349,6 +349,7 @@ fn a_planning_root_submits_its_plan_with_its_title() {
     );
 }
 
+/// Checks the plan submission guidance and the fallback for each caller.
 #[test]
 fn refusals_end_with_what_this_caller_can_do() {
     let input = json!({"file_path": "a.rs"});
@@ -362,7 +363,10 @@ fn refusals_end_with_what_this_caller_can_do() {
         ..base()
     };
 
-    assert!(message(plan, false).contains("`ExitPlanMode`"));
+    let claude = message(plan, false);
+    assert!(claude.contains("`mcp__ensemblr__ensemblr_exit_plan_mode`"));
+    assert!(claude.contains("final message"));
+    assert!(!claude.contains("`ExitPlanMode`"));
     let codex = message(
         Moment {
             harness: HarnessId::Codex,

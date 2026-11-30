@@ -163,10 +163,8 @@ pub(crate) fn arguments(
     if let Some(skills) = &settings.skills {
         arguments.push(flag("--plugin-dir", skills.as_os_str()));
     }
-    // Ensemblr's control layer delegates for this session (its phase 12):
-    // Claude Code's own sub-agents go. The default keeps them.
-    if !settings.native_subagents {
-        arguments.push(flag("--disallowed-tools", "Agent,Task".as_ref()));
+    if let Some(tools) = disallowed_tools(settings) {
+        arguments.push(flag("--disallowed-tools", tools.as_ref()));
     }
     // One of the two whenever `claude` has them, so the user's own Chrome
     // default never decides for a Task. This turns a capability on or off;
@@ -191,6 +189,16 @@ fn flag(name: &str, value: &OsStr) -> OsString {
     argument.push("=");
     argument.push(value);
     argument
+}
+
+/// Returns the one disallowed-tools list for the requested native tool settings.
+fn disallowed_tools(settings: &SpawnSettings) -> Option<&'static str> {
+    match (settings.native_subagents, settings.native_plan_mode) {
+        (true, true) => None,
+        (false, true) => Some("Agent,Task"),
+        (true, false) => Some("EnterPlanMode,ExitPlanMode"),
+        (false, false) => Some("Agent,Task,EnterPlanMode,ExitPlanMode"),
+    }
 }
 
 #[cfg(test)]
@@ -251,6 +259,7 @@ mod tests {
             gate_tool_calls: true,
             // The default: Claude Code keeps its own sub-agents.
             native_subagents: true,
+            native_plan_mode: true,
             // Only Pi reads it.
             extensions: Vec::new(),
         }
@@ -465,24 +474,35 @@ mod tests {
         assert_eq!(built[effort + 1], "--setting-sources=user,project");
     }
 
+    /// Checks the exact disallowed-tools argument for both independent settings.
     #[test]
-    fn a_session_without_native_sub_agents_loses_agent_and_task() {
-        let delegated = SpawnSettings {
-            native_subagents: false,
-            ..SpawnSettings::new("/home/user")
-        };
-        let built = arguments(&delegated, SessionStart::New(session()), EVERY_FLAG);
-        assert!(strings(&built).contains(&"--disallowed-tools=Agent,Task"));
-        let own = arguments(
-            &SpawnSettings::new("/home/user"),
-            SessionStart::New(session()),
-            EVERY_FLAG,
-        );
-        assert!(
-            !strings(&own)
-                .iter()
-                .any(|a| a.starts_with("--disallowed-tools"))
-        );
+    fn disallowed_tools_follow_the_native_tool_settings() {
+        for (subagents, plan, expected) in [
+            (true, true, None),
+            (false, true, Some("--disallowed-tools=Agent,Task")),
+            (
+                true,
+                false,
+                Some("--disallowed-tools=EnterPlanMode,ExitPlanMode"),
+            ),
+            (
+                false,
+                false,
+                Some("--disallowed-tools=Agent,Task,EnterPlanMode,ExitPlanMode"),
+            ),
+        ] {
+            let settings = SpawnSettings {
+                native_subagents: subagents,
+                native_plan_mode: plan,
+                ..SpawnSettings::new("/home/user")
+            };
+            let built = arguments(&settings, SessionStart::New(session()), EVERY_FLAG);
+            let flags: Vec<_> = strings(&built)
+                .into_iter()
+                .filter(|arg| arg.starts_with("--disallowed-tools"))
+                .collect();
+            assert_eq!(flags, expected.into_iter().collect::<Vec<_>>());
+        }
     }
 
     #[test]

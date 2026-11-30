@@ -13,8 +13,9 @@
 //!    Child worktree into the root, outside its `.context/`, or into another
 //!    child (ADR 0207).
 //! 3. `EnterPlanMode` is refused in every mode: Plan Mode is the user's
-//!    toggle. `ExitPlanMode` from a planning root is the plan's
-//!    submission; from a descendant, or outside Plan Mode, it is refused.
+//!    toggle. The control tool submits a planning root's plan. A native
+//!    `ExitPlanMode` that reaches the gate can still submit from a planning
+//!    root; descendants and Sessions outside Plan Mode are refused.
 //! 4. While classifying (Plan Mode, or the Workspace Read only): the tool's
 //!    kind ([`crate::kind`]), the read-only shell classifier for a shell
 //!    command, then the trust list, which only clears a tool neither
@@ -541,23 +542,18 @@ fn held(
     } else if descends(moment, call) {
         format!("{cause} {}", reason::DESCENDANT)
     } else {
-        format!("{cause} {}", escape_hatch(moment))
+        format!("{cause} {}", escape_hatch(moment.spelling))
     };
     Refusal::new(code, message)
 }
 
-/// The escape hatch, its `{exit}` the way this caller submits a plan:
-/// Claude Code's own `ExitPlanMode`; elsewhere the control tool, or,
-/// until phase 12 serves it, the turn's final message (Q2).
-fn escape_hatch(moment: &Moment<'_>) -> String {
-    let exit = match moment.harness {
-        HarnessId::ClaudeCode | HarnessId::Fake => "`ExitPlanMode`".to_owned(),
-        HarnessId::Codex | HarnessId::Pi => format!(
-            "`{}`, or, if you don't have that tool, by ending your turn with the whole plan as \
-             your final message",
-            moment.spelling.tool("exit_plan_mode")
-        ),
-    };
+/// Names the control tool in the caller's spelling and explains the fallback.
+pub(crate) fn escape_hatch(spelling: Spelling) -> String {
+    let exit = format!(
+        "`{}`, or, if you don't have that tool, by ending your turn with the whole plan as \
+         your final message",
+        spelling.tool("exit_plan_mode")
+    );
     reason::ESCAPE_HATCH.replace("{exit}", &exit)
 }
 

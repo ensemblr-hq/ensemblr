@@ -21,8 +21,8 @@ use std::ffi::OsString;
 use std::time::Duration;
 
 use ensemblr_control::audience::Audience;
-use ensemblr_control::describe;
 use ensemblr_control::origin::{Origin, OriginKind, Token};
+use ensemblr_control::{Op, describe, policy};
 use ensemblr_core::control::{Delegation, Lineage};
 use ensemblr_core::terminal::TerminalKind;
 use ensemblr_core::{HarnessId, SessionId, WorkspaceId};
@@ -84,6 +84,19 @@ pub(crate) fn decorate(
     caller: Option<Caller>,
     settings: SpawnSettings,
 ) -> SpawnSettings {
+    decorate_with_token(shared, workspace, caller, settings, |origin| {
+        server::registry(shared).mint(origin)
+    })
+}
+
+/// Adds the available control tools after obtaining a token for the caller.
+fn decorate_with_token(
+    shared: &Shared,
+    workspace: WorkspaceId,
+    caller: Option<Caller>,
+    settings: SpawnSettings,
+    mint: impl FnOnce(Origin) -> Option<Token>,
+) -> SpawnSettings {
     let Some(caller) = caller else {
         return settings;
     };
@@ -103,7 +116,7 @@ pub(crate) fn decorate(
         spelling: Spelling::of(caller.harness),
     };
     let audience = endpoint.dispatch.audience(&origin);
-    let Some(token) = server::registry(shared).mint(origin) else {
+    let Some(token) = mint(origin) else {
         return settings;
     };
     wire(shared, &endpoint, caller, audience, token, settings)
@@ -122,6 +135,9 @@ fn wire(
     let playbook = describe::instructions(&audience, spelling);
     settings = appended(settings, &playbook);
     settings.native_subagents = caller.lineage.delegation == Delegation::Native;
+    if matches!(caller.harness, HarnessId::ClaudeCode | HarnessId::Fake) {
+        settings.native_plan_mode = !policy::listed(&audience, Op::ExitPlanMode);
+    }
     if settings.skills.is_none() {
         settings.skills = stage::plugin(shared);
     }

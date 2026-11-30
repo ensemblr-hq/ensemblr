@@ -250,6 +250,7 @@ fn the_spelling_renders_per_caller() {
     assert!(mcp_plan.contains("`mcp__ensemblr__ensemblr_exit_plan_mode`"));
 }
 
+/// Checks both tool spellings and the fallback for an unwired Session.
 #[test]
 fn every_harness_submits_its_plan_through_exit_plan_mode() {
     for spelling in [Spelling::Mcp, Spelling::Bare] {
@@ -259,10 +260,8 @@ fn every_harness_submits_its_plan_through_exit_plan_mode() {
         })
         .unwrap();
         assert!(plan.contains(&spelling.tool("exit_plan_mode")), "{plan}");
-        assert!(
-            !plan.contains("final message"),
-            "no Harness ends its turn with the plan any more: {plan}"
-        );
+        assert!(plan.contains("final message"), "{plan}");
+        assert!(!plan.contains("`ExitPlanMode`"), "{plan}");
     }
 }
 

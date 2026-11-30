@@ -13,9 +13,9 @@ use std::collections::BTreeMap;
 
 use ensemblr_base::{CODEX_APP_PREFIX, ConnectorSetting};
 use ensemblr_harness::{McpServerConfig, McpServerState, McpServerStatus, mcp_tool_prefix};
-use serde_json::{Map, Value, json};
+use serde_json::{Map, Value};
 
-use crate::options;
+use crate::{config::USER_REVIEWER, options};
 
 /// The name of Codex's own server for the apps of the user's account.
 pub(crate) const SERVER: &str = "codex_apps";
@@ -110,23 +110,63 @@ pub(crate) fn split(server: &Value, status: McpServerStatus) -> Vec<McpServerSta
         .collect()
 }
 
-/// The `apps` table of a thread's config for apps whose Connectors say
-/// `settings`, by the app's id. Codex asks about every call to an app's
-/// tools, whatever the user's own config says, so the daemon decides each
-/// by the Task's Approval mode and Connectors, as it does for Claude Code;
-/// an app that is Off is turned off.
-pub(crate) fn thread_config(settings: &[(String, ConnectorSetting)]) -> Value {
-    let ask = || json!({"default_tools_approval_mode": ASK_EVERY_CALL});
-    let mut table = Map::new();
-    table.insert("_default".to_owned(), ask());
+/// Builds the thread's app approval overrides from the Connector settings
+/// and the user's effective app configuration. Codex's managed requirements
+/// can take precedence over our overrides.
+pub(crate) fn thread_config(settings: &[(String, ConnectorSetting)], effective: &Value) -> Value {
+    let user_apps = effective.pointer("/config/apps").and_then(Value::as_object);
+    let mut table = Map::from_iter([("_default".to_owned(), Value::Object(app_approval()))]);
+    for (id, app) in user_apps.into_iter().flatten() {
+        if id != "_default" {
+            table.insert(id.clone(), Value::Object(app_config(app)));
+        }
+    }
     for (id, setting) in settings {
-        let app = match setting {
-            ConnectorSetting::Off => json!({"enabled": false}),
-            ConnectorSetting::AskFirst | ConnectorSetting::Allowed => ask(),
-        };
-        table.insert(id.clone(), app);
+        let existing = user_apps
+            .and_then(|apps| apps.get(id))
+            .unwrap_or(&Value::Null);
+        let mut app = app_config(existing);
+        if *setting == ConnectorSetting::Off {
+            app.insert("enabled".to_owned(), false.into());
+        }
+        table.insert(id.clone(), Value::Object(app));
     }
     Value::Object(table)
+}
+
+/// Returns the app or linked account approval settings used by the daemon.
+fn app_approval() -> Map<String, Value> {
+    Map::from_iter([
+        (
+            "default_tools_approval_mode".to_owned(),
+            ASK_EVERY_CALL.into(),
+        ),
+        ("approvals_reviewer".to_owned(), USER_REVIEWER.into()),
+    ])
+}
+
+/// Overrides the configured tools and links of one app while preserving
+/// fields that Codex merges from the user's config.
+fn app_config(app: &Value) -> Map<String, Value> {
+    let mut entry = app_approval();
+    if let Some(tools) = app.get("tools").and_then(Value::as_object) {
+        let tools = tools.iter().map(|(name, tool)| {
+            let mut approval =
+                Map::from_iter([("approval_mode".to_owned(), ASK_EVERY_CALL.into())]);
+            if tool.get("approvals_reviewer").is_some() {
+                approval.insert("approvals_reviewer".to_owned(), USER_REVIEWER.into());
+            }
+            (name.clone(), Value::Object(approval))
+        });
+        entry.insert("tools".to_owned(), Value::Object(tools.collect()));
+    }
+    if let Some(links) = app.get("links").and_then(Value::as_object) {
+        let links = links
+            .keys()
+            .map(|name| (name.clone(), Value::Object(app_approval())));
+        entry.insert("links".to_owned(), Value::Object(links.collect()));
+    }
+    entry
 }
 
 /// The text `tool`'s `_meta` holds under `key`, trimmed, when there is some.
@@ -224,21 +264,25 @@ mod tests {
         assert_eq!(mcp_status(&none), []);
     }
 
+    /// Checks prompt settings for defaults and Connectors, including an app set to Off.
     #[test]
     fn every_app_call_asks_the_daemon_and_an_off_app_is_off() {
-        let config = thread_config(&[
-            ("connector_76".to_owned(), ConnectorSetting::Off),
-            ("asdk_app_69".to_owned(), ConnectorSetting::AskFirst),
-            ("connector_21".to_owned(), ConnectorSetting::Allowed),
-        ]);
+        let config = thread_config(
+            &[
+                ("connector_76".to_owned(), ConnectorSetting::Off),
+                ("asdk_app_69".to_owned(), ConnectorSetting::AskFirst),
+                ("connector_21".to_owned(), ConnectorSetting::Allowed),
+            ],
+            &Value::Null,
+        );
 
         assert_eq!(
             config,
             json!({
-                "_default": {"default_tools_approval_mode": "prompt"},
-                "connector_76": {"enabled": false},
-                "asdk_app_69": {"default_tools_approval_mode": "prompt"},
-                "connector_21": {"default_tools_approval_mode": "prompt"},
+                "_default": {"default_tools_approval_mode": "prompt", "approvals_reviewer": "user"},
+                "connector_76": {"enabled": false, "default_tools_approval_mode": "prompt", "approvals_reviewer": "user"},
+                "asdk_app_69": {"default_tools_approval_mode": "prompt", "approvals_reviewer": "user"},
+                "connector_21": {"default_tools_approval_mode": "prompt", "approvals_reviewer": "user"},
             })
         );
     }

@@ -151,11 +151,7 @@ pub fn plan_denial(op: &str, role: Role, facts: &OpFacts, spelling: Spelling) ->
         if role == Role::Root {
             Refusal {
                 code: RefuseReason::PlanMode,
-                message: format!(
-                    "{cause} {}",
-                    reason::ESCAPE_HATCH
-                        .replace("{exit}", &format!("`{}`", spelling.tool("exit_plan_mode")))
-                ),
+                message: format!("{cause} {}", crate::gate::escape_hatch(spelling)),
             }
         } else {
             descendant(cause)

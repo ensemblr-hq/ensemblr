@@ -1218,13 +1218,13 @@ Newest first.
 - **ADR:** none.
 
 ### 2026-10-26 08:30 · Phase 11 (TSC-323)
-- **Decision:** Ensemblr doesn't use Claude Code's native plan permission mode. The daemon's gate runs Plan Mode on every Harness: `ExitPlanMode` submits the plan, and `EnterPlanMode` is refused.
+- **Decision:** Ensemblr doesn't use Claude Code's native plan permission mode. The daemon's gate runs Plan Mode on every Harness: `ExitPlanMode` submits the plan, and `EnterPlanMode` is refused. ADR 0223 supersedes the submission guidance.
 - **Why:** the plan's Q1, answered at step 0. One gate in the daemon judges every agent tool call, whichever Harness makes it.
 - **How to undo:** `ensemblr-policy` (`gate.rs`, `tool.rs`) and `ensemblr-daemon`'s `sessions/gate.rs`.
 - **ADR:** 0121. It is 0121 because 0120 went to the app's jemalloc ADR first.
 
 ### 2026-10-26 08:30 · Phase 11 (TSC-323)
-- **Decision:** Codex and Pi can't submit a plan until phase 12's `exit_plan_mode`, and Codex's `collaborationMode: plan` is unused. The plan block can't tell which Harness reads it, so it names both `ExitPlanMode` and `exit_plan_mode`, "whichever you have", and otherwise asks for the whole plan as the turn's final message. The gate's refusals name the exact tool.
+- **Decision:** Codex and Pi can't submit a plan until phase 12's `exit_plan_mode`, and Codex's `collaborationMode: plan` is unused. The plan block can't tell which Harness reads it, so it names both `ExitPlanMode` and `exit_plan_mode`, "whichever you have", and otherwise asks for the whole plan as the turn's final message. The gate's refusals name the exact tool. ADR 0223 supersedes the submission guidance.
 - **Why:** the plan's Q2, answered at step 0.
 - **How to undo:** `ensemblr-policy`'s `brief/plan.md` and `reason.rs`.
 - **ADR:** none.

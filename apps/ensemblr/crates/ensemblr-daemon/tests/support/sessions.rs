@@ -272,7 +272,8 @@ pub(crate) fn prompts(entries: &[TimelineEntry]) -> Vec<(&str, bool, u32)> {
         .collect()
 }
 
-fn fold(view: &mut SessionView, change: SessionChange) {
+/// Applies one subscription change to the retained Session view.
+pub(crate) fn fold(view: &mut SessionView, change: SessionChange) {
     let live = &mut view.live;
     match change {
         SessionChange::Begin { block, kind } => live.push(LiveBlock {
