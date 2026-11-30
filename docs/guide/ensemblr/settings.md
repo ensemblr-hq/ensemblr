@@ -40,7 +40,7 @@ If `config.json` doesn't parse, a notice names the line and column and says whic
 | Compute queue | **Also heavy** | Command patterns, one a line | Empty |
 | Compute queue | **Never heavy** | Command patterns, one a line | Empty |
 | Power | **Keep the computer awake while agents work** | On or off | Off |
-| Updates | **Install updates automatically** | Shown as **Not available yet** in this version | n/a |
+| Updates | **Automatic updates** | On or off for self-updating copies | On |
 | Storage | **Root folder** | Choose with **Change** | See below |
 | Startup | **Open at login** | On or off | Off |
 
@@ -63,6 +63,16 @@ If an environment variable sets the root, the row is locked and names the variab
 **Keep the computer awake while agents work** asks the system not to go to sleep from idleness while any Session runs a turn. While AFK is on for a Session, Ensemblr makes the same request for that Session's running turn, even with this setting off. A system that can't grant the request may still sleep. See [Agent modes](agent-modes.md).
 
 **Open at login** starts Ensemblr in the tray when you log in. Where your system or a Nix configuration decides this, the row says so and is off.
+
+### Updates on this Machine
+
+Under **General**, **Updates** shows what Ensemblr is doing and names the version when it is ready. Choose **Restart to update** there, in the Main window notice, or in the command palette. If any turns would be interrupted, Ensemblr shows how many and asks first.
+
+**Dismiss** hides the notice for that version until you quit. Settings still shows the update. If Ensemblr can't replace its copy, the notice says how to proceed and links to a download when one is available. On macOS it may ask you to move the app to Applications and reopen it.
+
+Turning **Automatic updates** off stops checks, downloads and installs on this Machine. Copies managed by Nix or Homebrew name their package manager, and developer builds explain that they cannot update themselves.
+
+If you quit with an update ready, Ensemblr asks its daemon to save it for the daemon's next start. Closing the window to the tray leaves the update ready.
 
 ![The General pane of Settings with the Composer, Timeline, Agents and Language groups](images/settings-general.png)
 
