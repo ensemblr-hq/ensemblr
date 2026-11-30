@@ -109,10 +109,18 @@ impl Shared {
         Ok(shared)
     }
 
-    /// Stops what the daemon started: setup scripts and the watcher.
-    pub(crate) fn close(&self) {
-        ops::stopping(self);
-        self.live.stop();
+    /// Stops the in-process fixture's work and watcher while the caller keeps its state.
+    pub(crate) fn close(self: &Arc<Self>) {
+        Arc::clone(self).close_owned();
+    }
+
+    /// Stops the daemon's store users, then gives up this task's store reference
+    /// before stopping the watcher, which can block on the OS.
+    pub(crate) fn close_owned(self: Arc<Self>) {
+        ops::stopping(&self);
+        let live = self.live.clone();
+        drop(self);
+        live.stop();
     }
 }
 

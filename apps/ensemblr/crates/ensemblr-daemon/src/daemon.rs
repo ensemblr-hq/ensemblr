@@ -92,7 +92,7 @@ impl Daemon {
         let listener = match socket::listen(&socket) {
             Ok(listener) => listener,
             Err(error) => {
-                let cleanup = tokio::task::spawn_blocking(move || shared.close());
+                let cleanup = tokio::task::spawn_blocking(move || shared.close_owned());
                 let _ = timeout(CLOSE_GRACE, cleanup).await;
                 return Err(error);
             }
@@ -172,7 +172,7 @@ impl Daemon {
         }
         crate::fleet::stop(&self.shared, CONNECTIONS_GRACE).await;
         let shared = Arc::clone(&self.shared);
-        let closing = tokio::task::spawn_blocking(move || shared.close());
+        let closing = tokio::task::spawn_blocking(move || shared.close_owned());
         match timeout(close_grace, closing).await {
             Ok(Ok(())) => {}
             Ok(Err(error)) => tracing::error!(%error, "stopping what the daemon started failed"),
