@@ -65,15 +65,23 @@ set -euo pipefail
 action=$1 keep=$2 sandbox=$3 sshd=$4
 readonly start_gb=120 floor_gb=60
 
-# Ends this run unless the current directory's file system has GB gigabytes
-# free. A size it cannot read counts as too little.
+# Requires at least $1 GB free on the file system of path $2 and on a
+# separate Nix store. Exits 125 if space is low or cannot be checked.
 require_space() {
-    local free
-    free=$(df -B1G --output=avail . | tail -n 1) || free=
-    if [[ ! $free =~ ^[[:space:]]*([0-9]+)[[:space:]]*$ ]] || (( BASH_REMATCH[1] < $1 )); then
-        echo "linux-remote: stopping: less than $1 GB free on the host" >&2
+    local gb=$1 work=$2 work_device store_device path free
+    local paths=("$work")
+    if ! work_device=$(stat -Lc %d -- "$work") || ! store_device=$(stat -Lc %d -- /nix/store); then
+        echo "linux-remote: could not identify the file systems for $work and /nix/store" >&2
         exit 125
     fi
+    if [[ $work_device != "$store_device" ]]; then paths+=(/nix/store); fi
+    for path in "${paths[@]}"; do
+        free=$(df -B1 --output=avail -- "$path" | tail -n 1) || free=
+        if [[ ! $free =~ ^[[:space:]]*([0-9]+)[[:space:]]*$ ]] || (( BASH_REMATCH[1] < gb * 1024 * 1024 * 1024 )); then
+            echo "linux-remote: stopping: less than $gb GB free on $path, or free space could not be read" >&2
+            exit 125
+        fi
+    done
 }
 
 # Waits for the client to authorize work, or returns failure on disconnect.
@@ -145,7 +153,7 @@ if [[ $action == clean ]]; then
     exit "$status"
 fi
 
-require_space "$start_gb"
+require_space "$start_gb" .
 dir=$(mktemp -d run-XXXXXXXX)
 scope=
 scope_ready=
@@ -217,6 +225,7 @@ if [[ -n $sshd ]]; then export ENSEMBLR_REQUIRE_SSHD=1; fi
 scope=ensemblr-ci-$dir.scope
 interrupted=
 trap 'interrupted=1' HUP INT TERM
+require_space "$start_gb" "$dir"
 systemd-run --user --quiet --scope --collect "--unit=$scope" -p RuntimeMaxSec=3h bash --noprofile --norc -c '
     touch -- "$1/.scope-ready" || exit 125
     cd -- "$1" && git init -q && git add -A || exit 125
@@ -235,7 +244,7 @@ trap 'exit 130' HUP INT TERM
 await_scope
 while launcher_running; do
     IFS= read -r -t 65 message <&3 && [[ $message == pulse ]] || exit 130
-    require_space "$floor_gb"
+    require_space "$floor_gb" "$dir"
 done
 status=0
 wait "$check_pid" || status=$?

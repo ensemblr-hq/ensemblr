@@ -252,11 +252,12 @@ mod tests {
         assert!(matches!(local_date.validate(), Err(FeedError::PubDate(_))));
     }
 
+    /// Rejects feed URLs outside the expected app, version and release source.
     #[test]
     fn a_url_to_another_asset_or_release_or_host_is_refused() {
         let source = Source::github();
         for url in [
-            "https://github.com/ensemblr-hq/ensemblr/releases/download/v0.3.0/Concierge-0.3.0-darwin-arm64.zip",
+            "https://github.com/ensemblr-hq/ensemblr/releases/download/v0.3.0/EnsemblrConcierge-0.3.0-darwin-arm64.zip",
             "https://github.com/ensemblr-hq/ensemblr/releases/download/v0.2.9/Ensemblr-0.3.0-darwin-arm64.zip",
             "https://evil.test/ensemblr-hq/ensemblr/releases/download/v0.3.0/Ensemblr-0.3.0-darwin-arm64.zip",
         ] {

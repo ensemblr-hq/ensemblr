@@ -1,6 +1,6 @@
 # Releases build on GitHub from a tag and leave a draft
 
-Amends ADR 0019, ADR 0024, ADR 0068, ADR 0171, ADR 0181 and ADR 0217.
+Amends ADR 0019, ADR 0024, ADR 0068, ADR 0171, ADR 0181, ADR 0217, ADR 0219 and ADR 0220.
 
 ADR 0068 moved release builds onto the developer's two machines: `just release` ran on Linux and built the DMG on a Mac over SSH. That worked for one Mac architecture and one AppImage. A release now has two Mac architectures for each of two apps (ADR 0219), two AppImages, a minisign signature on every update artifact and a set of feed documents (ADR 0220). Built by hand over SSH that is about twice the Mac work, it needs both machines awake, and it leaves no record of what ran. GitHub's hosted runners are clean on every run, which also suits the signing secrets better than a Mac that stays logged in.
 
@@ -10,7 +10,7 @@ Nothing a user can see changes until a person publishes. Publishing hands every 
 
 **Pushing a `v<version>` tag runs `.github/workflows/release.yml`, which builds everything and leaves a draft GitHub Release. Pushing a branch under `ci/release-dry-run/**` runs the same workflow without signing secrets or release creation.** Its jobs:
 
-1. `gate` checks that the tag matches the workspace version and that the commit has successful `just check (Linux)` and `just check (macOS)` statuses. It refuses a tag that is already published.
+1. `gate` checks that the tag matches the workspace version, that the commit is on `master` and that it has successful `just check (Linux)` and `just check (macOS)` statuses. It refuses a tag that is already published.
 2. `mac-build` bundles both apps unsigned for arm64 and x64 on macos-26. A tar archive carries the bundle permissions and symlinks to `mac-seal`. The seal job signs with Developer ID, notarizes and staples each app, makes the update zip, and makes, signs, notarizes and staples the DMG. It checks the architecture, signatures and tickets, and requires a Mach-O `minos` and plist `LSMinimumSystemVersion` of 14.0 or lower.
 3. `linux` builds both AppImages on ubuntu-24.04 with the scripts ADR 0024 describes. The smoke jobs start the apps from the DMGs and the update zips on macos-15 arm64, macos-15-intel and under Rosetta. They also start both AppImages on ubuntu-24.04. Each app has to stay up for 20 seconds and its CLI has to print the version.
 4. `tools` builds the feed writer and verifier, and `feeds` writes the six feed documents. `sign` uses minisign to sign the zips and AppImages under their final names. `assemble` writes `SHA256SUMS` and uploads the 23 assets as one immutable workflow artifact. `verify` downloads it and checks the manifest, exact feed URLs and signatures. It uses the updater's feed parser and the built-in public key. Each signature's trusted `file:` comment must name the expected asset.
@@ -18,9 +18,11 @@ Nothing a user can see changes until a person publishes. Publishing hands every 
 
 Every third-party action is pinned to a commit SHA.
 
+**The download names are part of the release contract.** Each app ships two DMGs, two update zips and one AppImage. Ensemblr uses the prefix `Ensemblr-`. Concierge uses `EnsemblrConcierge-`. In case-insensitive filename order, Ensemblr sorts first for every platform and architecture. This keeps older installers that take the first matching download on Ensemblr. Each minisign signature appends `.minisig` to its payload name and carries that name in its trusted comment. The two macOS bundles are `Ensemblr.app` and `Concierge.app`.
+
 **`just release-publish` makes the draft public.** It downloads all 23 assets from GitHub and verifies their names, checksums, minisign signatures and exact feed URLs before setting the verified release ID to Latest. It requires the build commit from the checksum asset label to match the peeled tag and the commit it will push, and re-reads the release before publishing. It moves the flake's `release` branch to the tag by fast-forward, creating the branch on first publication, then runs `packaging/tap.sh <version>` to bump the casks in `ensemblr-hq/homebrew-tap`. If the release is already public and is a full release marked Latest, the command verifies the assets again and resumes the branch and tap updates. Both updates are safe to repeat. The gate, `just release` and `just release-publish` accept only a plain `X.Y.Z` version. Only admins can publish. The final branch and Latest rechecks narrow the race window to the few requests before publishing. The orchestrator checks the draft and the user approves before publication.
 
-**`just release` starts a release and `just release-check` rehearses it.** Both check that the tree is clean, HEAD is pushed, both signoffs are green, no `v<version>` tag or release exists, and the `release` environment has every secret name the workflow reads (`gh secret list --env release`). `just release` then creates and pushes the tag. Neither needs Docker, a Mac or Infisical any more.
+**`just release` starts a release and `just release-check` rehearses it.** Both check that the tree is clean, HEAD is on the remote `master`, both signoffs are green, no `v<version>` tag or release exists, and the `release` environment has every secret name the workflow reads (`gh secret list --env release`). `just release` then creates and pushes the tag. Neither needs Docker, a Mac or Infisical any more.
 
 **The signing secrets are in the GitHub environment `release`, copied from Infisical.** Infisical stays the source: a rotated secret is changed there and copied again. The environment admits only `v*` tags, so a branch or a pull request never receives a secret. Only `mac-seal` and `sign` use the environment. Each starts on a fresh runner with a clean checkout and runs packaging scripts and platform signing tools. The build jobs run on separate VMs. The signing jobs treat build output as data and never run the apps or tools built by Cargo. The Developer ID travels as a base64 `.p12` that a step imports into a keychain made for that run. The notary key is written to a file readable by its owner for the seal step and deleted when the script exits. `security import -P` takes the `.p12` password on its command line; that is the one way in that needs no GUI prompt, and the runner is a fresh VM that runs nothing else.
 
@@ -28,7 +30,7 @@ Every third-party action is pinned to a commit SHA.
 
 **Recover from a failed run before publishing.** For an incomplete draft, use **Re-run failed jobs** in Actions. The draft job replaces an incomplete draft and keeps the tag. A complete draft is kept as it is. If the run stopped before creating a draft, re-run the failed jobs for transient failures. If a code fix needs a new tagged commit, delete the draft and tag with `gh release delete v<version> --cleanup-tag --yes`. When only the tag exists, delete it with `git push origin --delete v<version>` and `git tag -d v<version>` if it exists locally. Merge the fix, sign off the new commit and run `just release`. Only an administrator can change the protected refs.
 
-**A branch named `ci/release-dry-run/**` runs the workflow with read-only tokens and without secrets.** It skips the signoff gate, signs Mac apps ad hoc, uses a temporary minisign key, skips notarization and skips creating the release. The verified assets stay on the workflow run.
+**A branch named `ci/release-dry-run/**` runs the workflow with read-only tokens and without secrets.** It skips the tag ancestry and signoff checks, signs Mac apps ad hoc, uses a temporary minisign key, skips notarization and skips creating the release. The verified assets stay on the workflow run.
 
 **Repository admins control the release refs.** Ruleset 28355458 protects `refs/tags/v*`. Ruleset 28355459 protects `refs/heads/release`. Both restrict creation, updates and deletion, and grant the repository Admin role an always bypass. These are the calls used to create them.
 
@@ -52,7 +54,9 @@ done
 - ADR 0068: releases build on GitHub, not on the developer's machines. `just release` no longer runs the build, and `packaging/release.sh` is gone. The part of ADR 0068 that says `.github/workflows/release.yml` is gone is reversed.
 - ADR 0171: the signing secrets are also in the GitHub environment `release`. The run scripts `release` and `release-check` take no Infisical command, and the new `release-publish` takes none. The rule that only a release script gets the secrets now holds for the workflow's signing steps.
 - ADR 0019: CI still compiles nothing for a pull request or a push to `master`; `ci.yml` runs `just ci` and nothing else. Besides the Sync server's workflow (ADR 0070), the release workflow is the only one that compiles. It runs on a tag, never on a pull request.
-- ADR 0024: the AppImage builds on a GitHub runner again, not in `just appimage-docker`'s container for a release. The scripts are the same.
+- ADR 0024: the AppImages build directly on a GitHub runner. For local builds, the Docker recipes use the same scripts.
+- ADR 0219: hosted Mac jobs build and smoke-test both architectures.
+- ADR 0220: the workflow assembles and verifies the feed and signed payloads before creating a draft. Publication and tap updates run separately.
 
 ## Considered options
 

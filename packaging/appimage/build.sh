@@ -37,7 +37,7 @@ runtime_url=https://github.com/AppImage/type2-runtime/releases/download/20251108
 runtime_sha256=2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d
 
 # Both apps are release builds, so the updater treats them as self-updating
-# copies (ADR 0219).
+# copies (ADR 0218).
 export ENSEMBLR_BUILD_CHANNEL=release
 
 # Per app: the Cargo packages whose binaries ship, the binaries, the desktop
@@ -46,7 +46,7 @@ export ENSEMBLR_BUILD_CHANNEL=release
 # Ensemblr's ships its daemon, CLI and app, as its Nix package does.
 case "$app" in
 concierge)
-    name=Concierge
+    name=EnsemblrConcierge
     app_id=dev.ensemblr.concierge
     packages=(concierge-daemon ensemblr-sandbox concierge-computer-use concierge-cli concierge-app)
     binaries=(concierge-daemon concierge-sandbox-init concierge-computer-use-mcp concierge concierge-app)
@@ -142,6 +142,7 @@ git_show() {
     git -c safe.directory="$root" -C "$root" show -s "$@" HEAD
 }
 
+# Stages the packaged binaries, libraries and entry point in AppDir $1.
 make_appdir() {
     local appdir=$1 arguments=()
     for binary in "${binaries[@]}"; do
@@ -157,6 +158,7 @@ make_appdir() {
     "$out/tools/linuxdeploy" --appdir "$appdir" "${arguments[@]}" \
         --desktop-file "$desktop_file" --icon-file "$icon" \
         --custom-apprun "$apprun"
+    cp "$here/glibc.sh" "$appdir/glibc.sh"
 }
 
 # Unpacks the AppImage, asks every program for its version and makes sure
@@ -182,6 +184,7 @@ check_appimage() {
     rm -rf "$scratch"
 }
 
+# Builds, checks and packs the selected AppImage, then prints its path and size.
 main() {
     check_host
     mkdir -p "$out/tools"
@@ -193,6 +196,7 @@ main() {
 
     build_binaries
     make_appdir "$out/AppDir-$app"
+    "$here/glibc-symbols.sh" "$apprun" "$out/AppDir-$app"
     rm -f "$appimage"
     ARCH=x86_64 VERSION=$version "$out/tools/appimagetool" --no-appstream \
         --runtime-file "$out/tools/runtime-x86_64" "$out/AppDir-$app" "$appimage"

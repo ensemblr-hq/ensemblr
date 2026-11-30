@@ -121,15 +121,15 @@ matter:
 | `just boundaries` | The boundary rule and each crate's license, from `cargo metadata`; its test on fixtures runs first. Part of `check` and `ci`. |
 | `just flake-check` | `nix flake check --no-build --all-systems`: evaluates every flake output of every system the flake has, the macOS dev shell included on Linux, and checks the home-manager module. Part of `check` and `ci`. |
 | `just package` | Linux: `nix build .#concierge`, the release build Nix users get, into `./result`. |
-| `just appimage` | Linux, Ubuntu 24.04 only, outside the dev shell: builds `target/appimage/Concierge-<version>-x86_64.AppImage`. `just appimage-docker` runs it. |
-| `just appimage-docker` | Linux: builds Concierge's AppImage in an `ubuntu:24.04` container, as the release workflow does. |
+| `just appimage` | Linux, Ubuntu 24.04 only, outside the dev shell: builds `target/appimage/EnsemblrConcierge-<version>-x86_64.AppImage`. `just appimage-docker` runs it. |
+| `just appimage-docker` | Linux: builds Concierge's AppImage in an `ubuntu:24.04` container. The workflow runs `just appimage` directly on Ubuntu 24.04. |
 | `just ensemblr-appimage` | Linux, Ubuntu 24.04 only, outside the dev shell: builds `target/appimage/Ensemblr-<version>-x86_64.AppImage` (daemon, CLI and app, `ENSEMBLR_BUILD_CHANNEL=release`). `just ensemblr-appimage-docker` runs it in a container on x86-64 Linux. |
 | `just appimage-smoke`, `just ensemblr-appimage-smoke` | Linux x86-64, needs Docker and a built AppImage: starts a renamed copy in a clean `ubuntu:24.04` container under Xvfb, mounted (FUSE) and unpacked (`APPIMAGE_EXTRACT_AND_RUN=1 NO_CLEANUP=1`; for Ensemblr also `--appimage-extract-and-run`). The app must stay up 20 s and the CLI print its version. Ensemblr's app must start one daemon with a clean environment (no `ARGV0`, `OWD`, `APPIMAGE_EXTRACT_AND_RUN` or `NO_CLEANUP`), which keeps its PID, its files and its socket when the app is killed, checked with a connect-only `cli --socket`. In extract mode the probe must also leave the running app and its sibling binaries readable. Concierge's daemon must start by hand. |
-| `just linux-check` | macOS: copies this checkout to `ENSEMBLR_LINUX_HOST` (default `bigtasty`), into a folder of its own, `~/ensemblr-ci/run-XXXXXXXX/`, and runs `just check` there, one heavy run at a time (`flock`, taken around the copy and the build). The host runs other services on the same disk, so a run builds without debug info, needs 120 GB free to start and stops when less than 60 GB is left. Ctrl-C or a dropped connection stops the remote build. Removes `target/` afterwards always, and the folder unless `KEEP=1`. |
+| `just linux-check` | macOS: copies this checkout to `ENSEMBLR_LINUX_HOST` (default `bigtasty`), into a folder of its own, `~/ensemblr-ci/run-XXXXXXXX/`, and runs `just check` there, one heavy run at a time (`flock`, taken around the copy and the build). The host runs other services on the same disk, so a run builds without debug info, needs 120 GB free before transfer and again before building. It stops when less than 60 GB is left. The limits also apply to `/nix/store` when it is on a separate file system. Ctrl-C or a dropped connection stops the remote build. Removes `target/` afterwards always, and the folder unless `KEEP=1`. |
 | `just linux-signoff` | macOS: `just signoff` for Linux. Checks a detached worktree of a clean, pushed HEAD on that host, with the sandbox tests required, and posts `just check (Linux)` to GitHub only when the remote check ran to its own end. Ctrl-C, TERM, HUP and an unreachable host or a lost connection post nothing. |
 | `just linux-clean` | macOS: waits up to 3 hours for the host lock, then removes idle `~/ensemblr-ci/run-*` folders, including those retained with `KEEP=1`. Keeps folders with mounts or whose owner, scope or transfer cannot be verified and returns failure. Also fails if SSH fails. |
 | `just bundle` | macOS: builds `target/macos/Concierge.app` from release binaries and signs it, ad hoc unless `APPLE_SIGNING_IDENTITY` names a Developer ID certificate (ADR 0067). |
-| `just dmg` | macOS: packs that app into `target/macos/Concierge-<version>-<arch>.dmg`. |
+| `just dmg` | macOS: packs that app into `target/macos/EnsemblrConcierge-<version>-<arch>.dmg`. |
 | `just notarize FILE` | macOS: notarizes the app or the DMG and staples the ticket. Needs Apple credentials; `packaging/macos/notarize.sh` says which. |
 | `just fmt` | Formats Nix and Rust. |
 | `just app` | Builds and runs this platform's UI in the foreground. |
@@ -148,7 +148,7 @@ matter:
 | `just mac-check` | From Linux: rsyncs the checkout to a Mac, into a folder of this worktree's own, and runs `just check` there. |
 | `just mac-signoff` | From Linux: `just mac-check` on a detached worktree of a clean, pushed HEAD, in a Mac folder of that commit's own, posted to GitHub as `just check (macOS)`. |
 | `just mac-ui-capture` | From Linux: builds Ensemblr on the Mac, opens it on an empty root and captures the menu bar and the screen into `docs/plan/ensemblr/design/mac/`. Needs a logged-in GUI session on the Mac that allows screen capture over SSH. |
-| `just release` | Checks that HEAD could be released, then creates and pushes the `v<version>` tag, which runs `.github/workflows/release.yml` (ADR 0221). The checks: a clean tree, a pushed HEAD, both signoffs, release notes in `docs/releases/v<version>.md`, no `v<version>` tag or release yet, and every secret name in the GitHub environment `release` (`gh secret list --env release`). The workflow builds both AppImages and leaves a draft. |
+| `just release` | Checks that HEAD could be released, then creates and pushes the `v<version>` tag, which runs `.github/workflows/release.yml` (ADR 0221). The checks: a clean tree, a pushed HEAD on `master`, both signoffs, release notes in `docs/releases/v<version>.md`, no `v<version>` tag or release yet, and every secret name in the GitHub environment `release` (`gh secret list --env release`). The workflow builds both AppImages and leaves a draft. |
 | `just release-check` | The same checks as `just release`, and no tag. |
 | `just release-publish` | Downloads and verifies all 23 release assets, publishes the draft as Latest, moves the flake's `release` branch to the tag by fast-forward and runs `packaging/tap.sh`. Run it again to resume channel updates for the published Latest release. |
 | `just workflow-lint` | `actionlint` over `.github/workflows`, shellcheck on the steps included. Part of `check` and `ci`. |
@@ -193,7 +193,7 @@ own list of steps.
 
 Releases build on GitHub from a tag (ADR 0221). `just release` checks HEAD and
 pushes `v<version>`, which runs `.github/workflows/release.yml`. It checks the
-version and both signoffs, builds both Mac architectures and both AppImages,
+version, ancestry on `master` and both signoffs, builds both Mac architectures and both AppImages,
 and signs and notarizes the Mac bundles on fresh runners. It checks the
 macOS 14 minimum from the binaries, smoke-tests the DMGs, update zips and
 AppImages, signs the updates with minisign, writes and verifies the feed

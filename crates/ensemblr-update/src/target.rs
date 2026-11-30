@@ -64,12 +64,21 @@ impl App {
         }
     }
 
-    /// The app's name as its asset names capitalise it.
+    /// The app's display name, also used for its macOS bundle.
     #[must_use]
     pub const fn product(self) -> &'static str {
         match self {
             Self::Ensemblr => "Ensemblr",
             Self::Concierge => "Concierge",
+        }
+    }
+
+    /// The release filename prefix. Ensemblr sorts first for older installers
+    /// that pick the first matching asset in a case-insensitive list.
+    const fn asset_prefix(self) -> &'static str {
+        match self {
+            Self::Ensemblr => "Ensemblr",
+            Self::Concierge => "EnsemblrConcierge",
         }
     }
 
@@ -95,10 +104,10 @@ impl App {
     /// zipped bundle on macOS, the AppImage on Linux.
     #[must_use]
     pub fn artifact_name(self, version: &str, target: Target) -> String {
-        let product = self.product();
+        let prefix = self.asset_prefix();
         match target.platform {
-            Platform::Darwin => format!("{product}-{version}-darwin-{}.zip", target.arch),
-            Platform::Linux => format!("{product}-{version}-x86_64.AppImage"),
+            Platform::Darwin => format!("{prefix}-{version}-darwin-{}.zip", target.arch),
+            Platform::Linux => format!("{prefix}-{version}-x86_64.AppImage"),
         }
     }
 
@@ -112,7 +121,7 @@ impl App {
     /// the link shown when an update can't be installed in place.
     #[must_use]
     pub fn dmg_name(self, version: &str, target: Target) -> String {
-        format!("{}-{version}-{}.dmg", self.product(), target.arch)
+        format!("{}-{version}-{}.dmg", self.asset_prefix(), target.arch)
     }
 }
 
@@ -272,6 +281,7 @@ mod tests {
         assert_eq!(name, "concierge-update-darwin-x64.json");
     }
 
+    /// Checks the download names and the Concierge bundle name.
     #[test]
     fn artifacts_are_named_as_the_release_contract_says() {
         let mac = target(Platform::Darwin, Arch::Arm64);
@@ -284,7 +294,7 @@ mod tests {
             ),
             (
                 App::Concierge.artifact_name("0.3.0", linux),
-                "Concierge-0.3.0-x86_64.AppImage",
+                "EnsemblrConcierge-0.3.0-x86_64.AppImage",
             ),
             (
                 App::signature_name("Ensemblr-0.3.0-darwin-arm64.zip"),
@@ -292,7 +302,7 @@ mod tests {
             ),
             (
                 App::Concierge.dmg_name("0.3.0", intel),
-                "Concierge-0.3.0-x64.dmg",
+                "EnsemblrConcierge-0.3.0-x64.dmg",
             ),
             (App::Concierge.bundle_name(), "Concierge.app"),
         ];

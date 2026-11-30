@@ -35,13 +35,13 @@ cleanup() {
     fi
 }
 
-# Copies $1.app out of the DMG into destination $2.
+# Copies bundle $1.app from the DMG at $2 into directory $3.
 unpack_dmg() {
     local name=$1
     mount="$scratch/mount-$name"
     mkdir -p "$mount"
-    hdiutil attach -nobrowse -readonly -mountpoint "$mount" "$dir/$name-$version-$arch.dmg" >/dev/null
-    ditto "$mount/$name.app" "$2/$name.app"
+    hdiutil attach -nobrowse -readonly -mountpoint "$mount" "$2" >/dev/null
+    ditto "$mount/$name.app" "$3/$name.app"
     hdiutil detach "$mount" >/dev/null
     mount=""
 }
@@ -78,13 +78,14 @@ smoke_app() {
     echo "smoke: $app ($arch) was still running after $seconds seconds"
 }
 
-# Tests $1.app's GUI $2 and CLI $3 from each release artifact.
+# Smoke-tests bundle $1.app with GUI $2 and CLI $3 from downloads
+# with file prefix $4.
 smoke_artifacts() {
-    local name=$1 app_binary=$2 cli=$3
+    local name=$1 app_binary=$2 cli=$3 asset=$4
     mkdir -p "$scratch/dmg-$name/home" "$scratch/zip-$name/home"
-    unpack_dmg "$name" "$scratch/dmg-$name"
+    unpack_dmg "$name" "$dir/$asset-$version-$arch.dmg" "$scratch/dmg-$name"
     smoke_app "$scratch/dmg-$name/$name.app" "$app_binary" "$cli" "$scratch/dmg-$name/home"
-    ditto -x -k "$dir/$name-$version-darwin-$arch.zip" "$scratch/zip-$name"
+    ditto -x -k "$dir/$asset-$version-darwin-$arch.zip" "$scratch/zip-$name"
     smoke_app "$scratch/zip-$name/$name.app" "$app_binary" "$cli" "$scratch/zip-$name/home"
 }
 
@@ -98,8 +99,8 @@ main() {
     scratch=$(mktemp -d)
     trap cleanup EXIT
     sw_vers
-    smoke_artifacts Concierge concierge-app concierge
-    smoke_artifacts Ensemblr ensemblr-app ensemblr
+    smoke_artifacts Concierge concierge-app concierge EnsemblrConcierge
+    smoke_artifacts Ensemblr ensemblr-app ensemblr Ensemblr
 }
 
 main "$@"

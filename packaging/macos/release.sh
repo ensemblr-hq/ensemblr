@@ -4,8 +4,8 @@
 # Release channel, signs each app with the Developer ID, notarizes and staples
 # it, then leaves these in target/macos/:
 #
-#   Concierge-<version>-darwin-<arch>.zip  Ensemblr-<version>-darwin-<arch>.zip
-#   Concierge-<version>-<arch>.dmg         Ensemblr-<version>-<arch>.dmg
+#   EnsemblrConcierge-<version>-darwin-<arch>.zip  Ensemblr-<version>-darwin-<arch>.zip
+#   EnsemblrConcierge-<version>-<arch>.dmg         Ensemblr-<version>-<arch>.dmg
 #
 # <arch> is arm64 or x64. x64 is cross-built on an Apple silicon runner.
 #
@@ -166,7 +166,7 @@ seal() {
     if [ "$dry_run" != 1 ]; then
         local dmg version
         version=$("$root/packaging/version.sh")
-        for dmg in "$out/Concierge-$version-$1.dmg" "$out/Ensemblr-$version-$1.dmg"; do
+        for dmg in "$out/EnsemblrConcierge-$version-$1.dmg" "$out/Ensemblr-$version-$1.dmg"; do
             "$here/notarize.sh" "$dmg"
         done
     fi
@@ -221,23 +221,25 @@ verify_app() {
     echo "release (macOS): $app is $want and passes"
 }
 
-# Opens a zip as the updater will and checks the app in it, then checks the
-# DMG's signature and, unless a dry run, its ticket.
+# Verifies both update zips and DMGs for architecture $1, including their
+# signatures and notarization when required.
 verify_artifacts() {
-    local arch=$1 version name app staging
+    local arch=$1 version name asset app staging
     version=$("$root/packaging/version.sh")
     staging="$scratch/verify"
     for name in Concierge Ensemblr; do
+        asset=$name
+        if [ "$name" = Concierge ]; then asset=EnsemblrConcierge; fi
         rm -rf "$staging"
         mkdir -p "$staging"
-        ditto -x -k "$out/$name-$version-darwin-$arch.zip" "$staging"
-        [ -d "$staging/$name.app" ] || fail "$name-$version-darwin-$arch.zip has no $name.app at its top"
+        ditto -x -k "$out/$asset-$version-darwin-$arch.zip" "$staging"
+        [ -d "$staging/$name.app" ] || fail "$asset-$version-darwin-$arch.zip has no $name.app at its top"
         verify_app "$staging/$name.app" "$arch"
         verify_app "$out/$name.app" "$arch"
         if [ "$dry_run" != 1 ]; then
-            codesign --verify --strict --verbose=2 "$out/$name-$version-$arch.dmg"
-            xcrun stapler validate "$out/$name-$version-$arch.dmg"
-            spctl -a -t open --context context:primary-signature -vv "$out/$name-$version-$arch.dmg"
+            codesign --verify --strict --verbose=2 "$out/$asset-$version-$arch.dmg"
+            xcrun stapler validate "$out/$asset-$version-$arch.dmg"
+            spctl -a -t open --context context:primary-signature -vv "$out/$asset-$version-$arch.dmg"
         fi
     done
     if [ "$dry_run" != 1 ]; then

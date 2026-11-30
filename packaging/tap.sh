@@ -121,8 +121,8 @@ main() {
     jq -e '.assets[] | select(.name == "SHA256SUMS")' <<<"$release" >/dev/null || fail "release $tag has no SHA256SUMS"
 
     gh release download "$tag" --repo "$app_repo" --pattern SHA256SUMS --dir "$work"
-    local app lower arm intel arch
-    for app in Ensemblr Concierge; do
+    local app cask arm intel arch
+    for app in Ensemblr EnsemblrConcierge; do
         for arch in arm64 x64; do
             [[ $(sum_of "$work/SHA256SUMS" "$app-$version-$arch.dmg") =~ ^[0-9a-f]{64}$ ]] ||
                 fail "SHA256SUMS has no checksum for $app-$version-$arch.dmg"
@@ -156,12 +156,15 @@ main() {
         fi
     fi
 
-    for app in Ensemblr Concierge; do
-        lower=$(tr '[:upper:]' '[:lower:]' <<<"$app")
-        [ -f "Casks/$lower.rb" ] || fail "the tap has no Casks/$lower.rb on $branch"
+    for app in Ensemblr EnsemblrConcierge; do
+        case $app in
+        Ensemblr) cask=ensemblr ;;
+        EnsemblrConcierge) cask=concierge ;;
+        esac
+        [ -f "Casks/$cask.rb" ] || fail "the tap has no Casks/$cask.rb on $branch"
         arm=$(sum_of "$work/SHA256SUMS" "$app-$version-arm64.dmg")
         intel=$(sum_of "$work/SHA256SUMS" "$app-$version-x64.dmg")
-        rewrite_cask "Casks/$lower.rb" "$version" "$arm" "$intel"
+        rewrite_cask "Casks/$cask.rb" "$version" "$arm" "$intel"
     done
 
     if git diff --quiet "origin/$base" -- Casks; then

@@ -49,6 +49,7 @@ concierge-macos-packaging-test:
 
 release-shell-test:
     packaging/tests/release.sh
+    packaging/tests/appimage.sh
 
 # Vouches for HEAD as GitHub has it, so it refuses uncommitted or unpushed
 # work, and checks a detached worktree of that commit, not this live one

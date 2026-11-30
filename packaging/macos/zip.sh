@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Archives the signed, notarized and stapled target/macos/Concierge.app as
-# target/macos/Concierge-<version>-darwin-<arch>.zip, the file the updater
+# target/macos/EnsemblrConcierge-<version>-darwin-<arch>.zip, the file the updater
 # downloads (ADR 0220). `ditto -c -k --keepParent` makes the archive's top level
 # Concierge.app, which is what the updater unpacks.
 set -euo pipefail
@@ -23,7 +23,7 @@ main() {
     version=$("$root/packaging/version.sh")
     arch=$(lipo -archs "$app/Contents/MacOS/concierge-app" | tr ' ' '-')
     arch=${arch//x86_64/x64}
-    archive="$out/Concierge-$version-darwin-$arch.zip"
+    archive="$out/EnsemblrConcierge-$version-darwin-$arch.zip"
     rm -f "$archive"
     ditto -c -k --keepParent "$app" "$archive"
     /usr/bin/unzip -tq "$archive" >/dev/null

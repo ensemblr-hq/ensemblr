@@ -1,6 +1,6 @@
 # The apps update themselves through a shared crate, and Ensemblr 0.2 updates into Ensemblr
 
-Amends ADR 0127 and ADR 0181.
+Amends ADR 0127 and ADR 0181. Amended by ADR 0221, which defines the hosted release and publication process.
 
 ADR 0181 left the updater for later. The Bridge refuses to connect two apps of different versions, so until then the user keeps Concierge and Ensemblr in step by hand. ADR 0127 left copies built by Nix or Homebrew to those package managers.
 
@@ -21,7 +21,7 @@ The crate has no UI. Each app shows the update's state with words from its own c
 | `concierge-update-<platform>-<arch>.json` | Concierge |
 | `<artifact>.minisig` | the updaters, beside every update zip and AppImage |
 
-Every document has exactly Ensemblr 0.2's shape, and its `url` names an asset of the same release. A release without its documents would strand every installed copy, so `just release` refuses to publish one. Linux ships x64 only.
+Every document has exactly Ensemblr 0.2's shape, and its `url` names an asset of the same release. The release workflow and `just release-publish` both verify the feed documents and their exact URLs (ADR 0221). Linux ships x64 only.
 
 **A download is trusted only after two checks.** First, its minisign signature has to verify against the public key built into the app. The private key lives in Infisical beside the Apple secrets, with a copy in GitHub's `release` environment for the release workflow (ADR 0221). Second, on macOS, the staged bundle has to meet the installed app's designated requirement, the same check Squirrel makes. The signature's trusted comment has to name the exact asset, which carries the app, version and target, so an older signed artifact under a new name is refused. The swap is an atomic exchange. Where the file system can't do one, the app links to the download instead. A version that failed isn't offered again.
 
@@ -54,7 +54,7 @@ Every document has exactly Ensemblr 0.2's shape, and its `url` names an asset of
 ## Consequences
 
 - A DMG or AppImage from a release now updates itself, where ADR 0127 gave it no updater, and ADR 0181's in-app updater is this one. TSC-333's AppImage updater becomes part of it, shipped with Ensemblr's AppImage.
-- `just release` builds both apps' DMGs and update zips for each Mac architecture and both apps' AppImages, signs every artifact with minisign, writes the feed documents, publishes them and bumps the tap's casks.
+- `just release` pushes the tag. The workflow builds the DMGs, update zips and AppImages, signs the update zips and AppImages with minisign, writes the feed documents and leaves a verified draft. `just release-publish` verifies and publishes the draft, fast-forwards the release branch and bumps the tap’s casks (ADR 0221).
 - The feed's names and shapes are frozen from the first release on, as 0.2's were.
 - There are no delta updates. Each update downloads the whole zip or AppImage.
 - An update that keeps every database format rolls back if its daemon doesn't start. A release that changes a format never rolls back, so if its daemon can't start, the user installs a fixed release by hand. A release that starts but misbehaves is fixed by the next release.

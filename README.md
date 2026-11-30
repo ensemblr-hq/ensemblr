@@ -56,14 +56,14 @@ Start with the [Concierge guide](docs/guide/concierge/README.md).
 
 ## Install
 
-Both apps run on macOS 14 or later and on Linux. Each [release](https://github.com/ensemblr-hq/ensemblr/releases) includes signed and notarized DMGs for Apple silicon (arm64) and Intel (x64), plus `Ensemblr-<version>-x86_64.AppImage` and `Concierge-<version>-x86_64.AppImage` for Linux. Check downloads against `SHA256SUMS`.
+Both apps run on macOS 14 or later and on Linux. Each [release](https://github.com/ensemblr-hq/ensemblr/releases) includes signed and notarized DMGs for Apple silicon (arm64) and Intel (x64), plus `Ensemblr-<version>-x86_64.AppImage` and `EnsemblrConcierge-<version>-x86_64.AppImage` for Linux. Check downloads against `SHA256SUMS`. Both AppImages need an x86_64 system with glibc 2.39 or later, such as Ubuntu 24.04, Debian 13 or Fedora 40.
 
 | App | Linux | macOS |
 | --- | --- | --- |
 | Ensemblr | Nix package, Home Manager module, or `Ensemblr-<version>-x86_64.AppImage` | DMG or Homebrew |
 | Concierge | Nix package, Home Manager module, or AppImage | DMG or Homebrew |
 
-On Nix, `github:ensemblr-hq/ensemblr/release` follows the last release and `github:ensemblr-hq/ensemblr` follows `master`.
+The Nix packages are for Linux. Use `github:ensemblr-hq/ensemblr/release#ensemblr` for Ensemblr or `github:ensemblr-hq/ensemblr/release#concierge` for Concierge. The same package names are available on `master` at `github:ensemblr-hq/ensemblr`. If you used the default package or Home Manager module with Ensemblr 0.2, switch to `#ensemblr` or `homeManagerModules.ensemblr`. The defaults in this flake select Concierge.
 
 On a Mac, install either app from the Homebrew tap:
 

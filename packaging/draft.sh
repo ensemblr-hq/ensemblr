@@ -67,7 +67,7 @@ feeds() {
     for app in ensemblr concierge; do
         case $app in
         ensemblr) name=Ensemblr; prefix=update ;;
-        concierge) name=Concierge; prefix=concierge-update ;;
+        concierge) name=EnsemblrConcierge; prefix=concierge-update ;;
         esac
         for target in darwin-arm64 darwin-x64 linux-x64; do
             platform=${target%-*}

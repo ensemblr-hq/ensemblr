@@ -92,6 +92,7 @@ main() {
     [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] ||
         fail "version $version has a pre-release suffix; the updater skips pre-releases, so release only X.Y.Z"
     check_commit "$sha"
+    "$root/packaging/release-assets.sh" check-master "$sha"
     "$root/packaging/release-assets.sh" notes "docs/releases/$tag.md"
     check_signoffs "$sha"
     check_untagged "$tag"
