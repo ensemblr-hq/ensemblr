@@ -139,9 +139,9 @@ fn a_proven_missing_forward_candidate_can_be_downloaded_and_installed_again() {
     }
 }
 
-/// An I/O failure from self-check setup leaves the forward transaction reserved.
+/// An error reading the signature during the missing-file check leaves the marker reserved.
 #[test]
-fn a_forward_candidate_io_error_keeps_its_marker() {
+fn a_forward_missing_file_probe_error_keeps_its_marker() {
     let rig = Rig::new("0.2.6");
     let staged = rig.staged();
     let inspect = |path: &Path| {
@@ -160,22 +160,24 @@ fn a_forward_candidate_io_error_keeps_its_marker() {
     installed
         .exchange(&installed.layout.lock().unwrap())
         .unwrap();
+    let signature = staged.path.with_added_extension("minisig");
     let result = rig.updater.finish_install(
         &installed,
         None,
         |path| {
-            if path == staged.path {
-                Err(rustix::io::Errno::IO.into())
-            } else {
-                inspect(path)
-            }
+            assert_eq!(path, rig.updater.layout.install_path());
+            fs::remove_file(&signature).unwrap();
+            symlink(signature.with_extension("missing"), &signature).unwrap();
+            inspect(path)
         },
         || true,
     );
     assert!(
-        matches!(result, Err(UpdateError::SelfCheck(error)) if error.raw_os_error() == Some(rustix::io::Errno::IO.raw_os_error()))
+        matches!(result, Err(UpdateError::Io(error)) if error.raw_os_error() == Some(rustix::io::Errno::LOOP.raw_os_error()))
     );
     assert!(installed.layout.marker().exists());
+    assert!(staged.path.exists());
+    fs::remove_file(signature).unwrap();
     assert!(!rig.updater.was_rolled_back(&staged.version).unwrap());
 }
 

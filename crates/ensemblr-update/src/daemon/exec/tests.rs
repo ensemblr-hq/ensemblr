@@ -103,6 +103,20 @@ fn report_capture_keeps_writes_separated_by_a_pause() {
     assert_eq!(Launch::Binary(binary).self_check().unwrap(), b"firstsecond");
 }
 
+/// A descendant holding the output pipe cannot delay the direct child's report.
+#[test]
+fn report_capture_finishes_while_a_descendant_holds_stdout() {
+    let scratch = crate::test_support::private_tempdir();
+    let binary = scratch.path().join("daemon");
+    fixture(&binary, "sleep 2 & printf report");
+    assert_eq!(
+        Launch::Binary(binary)
+            .self_check_for(Duration::from_millis(500))
+            .unwrap(),
+        b"report"
+    );
+}
+
 /// Writes executable fixture code at `path` without touching a real app.
 fn fixture(path: &Path, source: &str) {
     fs::write(path, format!("#!/bin/sh\n{source}\n")).unwrap();

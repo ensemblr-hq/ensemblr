@@ -377,6 +377,15 @@ impl Updates {
     /// Confirms once the socket is ready, or clears probation on a clean stop.
     /// A confirmation failure never stops service for a compatible store.
     pub fn confirm_started(&self, stopping: bool) {
+        self.confirm_started_with(stopping, launch::Installation::open_app);
+    }
+
+    /// Settles probation and uses `reopen` for the confirmed desktop restart, if requested.
+    pub(super) fn confirm_started_with(
+        &self,
+        stopping: bool,
+        reopen: impl FnOnce(&launch::Installation, Option<crate::marker::DesktopProcess>),
+    ) {
         let Some(probation) = self.gate().probation.take() else {
             return;
         };
@@ -398,7 +407,7 @@ impl Updates {
             && installed.marker.reopen
             && let Some(installation) = &self.installation
         {
-            installation.open_app(installed.marker.desktop);
+            reopen(installation, installed.marker.desktop);
         }
     }
 }

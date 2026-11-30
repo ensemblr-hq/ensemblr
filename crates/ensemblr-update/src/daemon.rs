@@ -779,7 +779,8 @@ impl Updates {
         }
     }
 
-    /// Publishes retryable Ready for the same verified artifact or a still-owned forward install.
+    /// Publishes the failure of `version` for `installation` and the active `generation`.
+    /// Wakes the check worker once a retired forward install can be downloaded again.
     fn install_failed(
         &self,
         installation: &launch::Installation,
@@ -794,27 +795,9 @@ impl Updates {
             _ => None,
         };
         let retryable = blocked.is_none()
-            && match error {
-                crate::UpdateError::SelfCheck(error)
-                | crate::UpdateError::InstalledSelfCheck(error) => {
-                    crate::inspect::check_setup_failed(error)
-                }
-                crate::UpdateError::RunningCopyChanged | crate::UpdateError::NotNewer { .. } => {
-                    false
-                }
-                _ => true,
-            }
+            && install_error_allows_retry(error)
             && self.enabled_generation() == Some(generation)
-            && installation
-                .updater()
-                .and_then(|updater| {
-                    if let Some(installed) = installation.pending_forward(&updater)? {
-                        Ok(installed.marker.version == version)
-                    } else {
-                        updater.verified_staged(&version)
-                    }
-                })
-                .unwrap_or(false);
+            && staged_retryable(installation, &version);
         let gate = self.gate();
         if gate.stopped {
             return;
@@ -833,7 +816,59 @@ impl Updates {
                 }
             };
         });
+        drop(gate);
+        if matches!(error, crate::UpdateError::ForwardRetired) {
+            self.check_soon();
+        }
     }
+}
+
+/// Whether the install error leaves another attempt on this version possible.
+fn install_error_allows_retry(error: &crate::UpdateError) -> bool {
+    use crate::UpdateError;
+    match error {
+        UpdateError::SelfCheck(error) | UpdateError::InstalledSelfCheck(error) => {
+            crate::inspect::check_setup_failed(error)
+        }
+        UpdateError::RunningCopyChanged
+        | UpdateError::NotNewer { .. }
+        | UpdateError::ForwardRetired => false,
+        _ => true,
+    }
+}
+
+/// Checks whether `version` can still be offered for `installation`.
+/// A local read failure leaves the offer pending until the next attempt can verify the copy.
+fn staged_retryable(installation: &launch::Installation, version: &str) -> bool {
+    let result = installation.updater().and_then(|updater| {
+        if let Some(installed) = installation.pending_forward(&updater)? {
+            Ok(installed.marker.version == version)
+        } else {
+            updater.verified_staged(version)
+        }
+    });
+    match result {
+        Ok(verified) => verified,
+        Err(error) => temporary_stage_error(&error),
+    }
+}
+
+/// Identifies a local stage read error that does not establish absence or a trust refusal.
+fn temporary_stage_error(error: &crate::UpdateError) -> bool {
+    use crate::UpdateError;
+    let error = match error {
+        UpdateError::Io(error) | UpdateError::Verify(crate::verify::VerifyError::Io(error)) => {
+            error
+        }
+        #[cfg(target_os = "macos")]
+        UpdateError::Mac(crate::mac::MacError::Io(error)) => error,
+        #[cfg(target_os = "macos")]
+        UpdateError::Mac(error @ crate::mac::MacError::Rejected(_)) => {
+            return !error.rejects_candidate();
+        }
+        _ => return false,
+    };
+    error.kind() != std::io::ErrorKind::NotFound && !staging_refusal(error)
 }
 
 /// Adds the manual install link when the installed copy cannot self-check.

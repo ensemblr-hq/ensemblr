@@ -4,12 +4,59 @@ use std::os::unix::fs::PermissionsExt as _;
 
 use super::*;
 
-/// The platform probe recognizes this process and its stable start identity.
+/// The real probe tracks a living child, then ignores it before and after reaping.
 #[test]
-fn the_process_start_identity_is_stable() {
-    let pid = i32::try_from(std::process::id()).unwrap();
+fn the_process_probe_ignores_an_exited_child() {
+    use rustix::process::{Pid, WaitId, WaitIdOptions, waitid};
+
+    let mut child = Command::new("/bin/sh")
+        .args(["-c", "read -r line"])
+        .stdin(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let pid = i32::try_from(child.id()).unwrap();
     let desktop = DesktopProcess::capture(pid).unwrap();
     assert_eq!(DesktopProcess::capture(pid), Some(desktop));
+    #[cfg(target_os = "linux")]
+    {
+        let stat = fs::read_to_string(format!("/proc/{pid}/stat")).unwrap();
+        let start_ticks: u64 = stat
+            .split_ascii_whitespace()
+            .nth(21)
+            .unwrap()
+            .parse()
+            .unwrap();
+        assert_eq!(desktop.started, start_ticks);
+    }
+    drop(child.stdin.take());
+    assert!(
+        waitid(
+            WaitId::Pid(Pid::from_raw(pid).unwrap()),
+            WaitIdOptions::EXITED | WaitIdOptions::NOWAIT
+        )
+        .unwrap()
+        .is_some()
+    );
+    assert_eq!(
+        DesktopProcess::capture(pid),
+        None,
+        "exited child is still unreaped"
+    );
+    child.wait().unwrap();
+    assert_ne!(DesktopProcess::capture(pid), Some(desktop));
+}
+
+/// An unidentified desktop gets a full quit window before the app is reopened.
+#[test]
+fn a_restart_from_an_unidentified_desktop_waits_the_full_limit() {
+    let slept = Cell::new(Duration::ZERO);
+    wait_for_desktop(
+        None,
+        |_| panic!("no process to probe"),
+        || slept.get(),
+        |pause| slept.set(slept.get() + pause),
+    );
+    assert_eq!(slept.get(), Duration::from_secs(10));
 }
 
 /// Reopens after a slow quit, immediately after an early quit or PID reuse,

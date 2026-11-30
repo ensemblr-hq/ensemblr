@@ -259,7 +259,9 @@ impl Updater {
         Installed::swap(&self.layout, record, &lock)
     }
 
-    /// Finishes a format-changing exchange after recovery of its original names.
+    /// Finishes `installed` after recovery of its original names, applying `live_reopen`
+    /// if supplied. Uses `inspect` to self-check the copies before asking `permit_swap`.
+    /// Reports `ForwardRetired` when it clears a transaction with a missing staged file.
     #[cfg(any(feature = "daemon", test))]
     pub(crate) fn finish_install(
         &self,
@@ -290,7 +292,7 @@ impl Updater {
         };
         Self::require_newer(&staged, &old.version)?;
         if self.retire_missing_forward(&lock, record, &staged)? {
-            return Err(UpdateError::NothingStaged);
+            return Err(UpdateError::ForwardRetired);
         }
         if !self.staged_location_matches(&staged) || !record.is_new_copy(&staged.path)? {
             return Self::reject_forward(&lock, record, UpdateError::NothingStaged);
