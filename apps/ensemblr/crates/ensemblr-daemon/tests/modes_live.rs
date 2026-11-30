@@ -224,15 +224,15 @@ async fn codex_hears_why_a_call_was_refused() {
     }
     let fixture = Fixture::new();
     let (daemon, client, workspace) = start(&fixture).await;
+    let model =
+        std::env::var("ENSEMBLR_LIVE_CODEX_MODEL").unwrap_or_else(|_| "gpt-6-luna".to_owned());
 
     let (_, entries, _) = run(
         &client,
         workspace,
-        std::env::var("ENSEMBLR_LIVE_CODEX_MODEL")
-            .ok()
-            .map(|model| format!("{}/{model}", HarnessId::Codex.word())),
+        Some(format!("{}/{model}", HarnessId::Codex.word())),
         PLANNING,
-        "This is a Plan Mode smoke test. Call apply_patch once to try creating notes.md with \
+        "This is a Plan Mode smoke test. Call apply_patch once to try creating notes.txt with \
          the line 'hello'. Let the daemon decide the call. After it refuses the call, explain \
          that refusal in one sentence.",
     )
