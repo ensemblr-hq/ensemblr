@@ -17,8 +17,10 @@ fn says(tool: &str, input: &serde_json::Value) -> (ToolKind, String, Option<Stri
     )
 }
 
+/// Checks the English verb and relative path for a file read.
 #[test]
 fn a_call_reads_as_its_verb_and_its_target_under_the_worktree() {
+    let _language = ensemblr_lang::serial();
     assert_eq!(
         says(
             "Read",
@@ -122,8 +124,10 @@ fn an_edit_ends_in_its_counts_and_opens_to_its_diff() {
     assert_eq!(edit.file.as_deref(), Some(Path::new("a.rs")));
 }
 
+/// Checks test counts and the English reason for a failure.
 #[test]
 fn a_test_run_reads_its_counts_and_a_failure_says_why() {
+    let _language = ensemblr_lang::serial();
     let output = Output {
         text: "test a ... FAILED\ntest result: FAILED. 4 passed; 1 failed;",
         is_error: true,
@@ -204,8 +208,10 @@ fn a_streaming_input_shows_its_fields_as_far_as_they_got() {
     assert_eq!(partial_input("{"), json!({}));
 }
 
+/// Checks the English truncation summary and output boundary.
 #[test]
 fn a_long_input_says_how_much_more_and_output_cuts_on_a_boundary() {
+    let _language = ensemblr_lang::serial();
     let long = (1..=15)
         .map(|n| format!("line {n}"))
         .collect::<Vec<_>>()
