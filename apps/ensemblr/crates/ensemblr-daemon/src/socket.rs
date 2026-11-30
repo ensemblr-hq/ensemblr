@@ -80,7 +80,7 @@ fn lock_file(path: &Path) -> io::Result<Lock> {
         .open(path)?;
     let metadata = file.metadata()?;
     if !metadata.is_file() || metadata.uid() != own_uid() || metadata.nlink() != 1 {
-        return Err(io::ErrorKind::PermissionDenied.into());
+        return Err(ErrorKind::PermissionDenied.into());
     }
     flock(&file, FlockOperation::NonBlockingLockExclusive)?;
     Ok(Lock(file))

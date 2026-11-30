@@ -105,8 +105,14 @@ impl Updater {
             DownloadError::Cancelled => UpdateError::Cancelled,
             other => other.into(),
         })?;
-        verify::verify_file(
-            &artifact,
+        let directory = self.layout.private_parent(&artifact, false)?;
+        let artifact_file = directory.file(
+            artifact_name.as_ref(),
+            rustix::fs::OFlags::RDONLY,
+            MAX_ARTIFACT_BYTES,
+        )?;
+        verify::verify_reader(
+            artifact_file,
             &signature,
             &self.config.public_key,
             &artifact_name,
