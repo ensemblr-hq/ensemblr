@@ -135,6 +135,20 @@ impl CodexSession {
         }
     }
 
+    /// Closes the old stream and stops its process group before returning the
+    /// failed start's events. If polling is cancelled, the unchanged deadline
+    /// sends the next poll back here before it can read another frame.
+    pub(super) async fn expire_turn_start(&mut self) -> Vec<Output> {
+        close(&self.waiting);
+        self.incoming.close();
+        self.stdout_reader.abort();
+        if let Err(error) = self.process.terminate().await {
+            tracing::warn!(%error, "couldn't stop Codex after a turn start timed out");
+        }
+        self.retired = true;
+        self.translator.turn_start_timed_out()
+    }
+
     /// Processes the frames queued when grace expires, then returns any fallback outcome.
     /// Without a completion, closes the stream to late frames and new requests.
     pub(super) async fn finish_received_before_grace(&mut self) -> Vec<Output> {

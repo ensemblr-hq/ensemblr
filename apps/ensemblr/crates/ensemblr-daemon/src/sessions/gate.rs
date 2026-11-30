@@ -20,7 +20,8 @@
 
 use std::path::Path;
 
-use ensemblr_core::permission::{AskReason, PermissionMode};
+use ensemblr_core::HarnessId;
+use ensemblr_core::permission::{AskReason, PermissionMode, RefuseReason};
 use ensemblr_core::timeline::EntryKind;
 use ensemblr_harness::{PermissionDecision, PermissionRequest, PermissionRequestId, Session as _};
 use ensemblr_policy::{Call, Gate, Moment, Refusal, Spelling, reason};
@@ -81,9 +82,9 @@ impl Actor {
             .cloned()
     }
 
-    /// Refuses `request` with `refusal`: the model reads its message, the
-    /// timeline its code. A Harness that doesn't hand a refusal's message
-    /// to its model (Codex) is told it in a Steer.
+    /// Refuses `request` with `refusal`, recording its code under `parent_call`
+    /// and steering the message to Codex. The Unvouched message already names
+    /// the tool, using the hook's display name when supplied.
     pub(super) async fn refuse(
         &mut self,
         request: PermissionRequest,
@@ -99,24 +100,29 @@ impl Actor {
             reason: code,
         };
         self.out.record(kind, parent_call).await;
-        self.tell_model(&request.tool_name, &message).await;
+        let tool = (self.out.harness != HarnessId::Codex || code != RefuseReason::Unvouched)
+            .then_some(request.tool_name.as_str());
+        self.tell_model(tool, &message).await;
     }
 
-    /// Steers `message` about the refused `tool` into the turn on a Harness
-    /// whose refusal carries no text (D11).
-    pub(super) async fn tell_model(&mut self, tool: &str, message: &str) {
+    /// Steers `message` into the turn when the Harness cannot deliver refusal
+    /// text itself (D11), naming the refused `tool` if supplied.
+    pub(super) async fn tell_model(&mut self, tool: Option<&str>, message: &str) {
         if self.session.refusal_reaches_model() {
             return;
         }
-        let text = format!("Ensemblr refused {tool}: {message}");
+        let text = tool.map_or_else(
+            || message.to_owned(),
+            |tool| format!("Ensemblr refused {tool}: {message}"),
+        );
         if let Err(error) = self.session.steer(&text).await {
             tracing::warn!(session = %self.out.id, %error, "couldn't tell a Harness why a call was refused");
         }
     }
 
-    /// A planning root submitted its plan: saved, put in front of the
-    /// user, and the turn ends. A plan that can't be saved is refused with
-    /// what to do instead, and the turn goes on.
+    /// Saves the submitted `plan` and optional `title` under `parent_call`,
+    /// answers the `request` and ends the turn. If saving fails, the model
+    /// receives a refusal and the turn continues.
     pub(super) async fn submit_plan(
         &mut self,
         request: PermissionRequest,
@@ -141,7 +147,7 @@ impl Actor {
                 };
                 self.answer_gate(&request.id, PermissionDecision::deny(message))
                     .await;
-                self.tell_model(&request.tool_name, message).await;
+                self.tell_model(Some(&request.tool_name), message).await;
                 return;
             }
         };
@@ -225,7 +231,7 @@ fn verdict(
         input: &request.input,
         sub_agent: request.agent_id.is_some(),
     };
-    ensemblr_policy::gate(&moment, &call)
+    ensemblr_policy::gate_with_display_name(&moment, &call, request.display_name.as_deref())
 }
 
 #[cfg(test)]
@@ -288,6 +294,32 @@ mod tests {
             panic!("a Session the gate can't read passed: {unknown:?}");
         };
         assert_eq!(refusal.code, RefuseReason::Unreachable);
+    }
+
+    #[test]
+    fn codex_hook_refusal_names_the_reported_tool() {
+        let name = "mcp__plugin__get_issue";
+        let request = PermissionRequest {
+            tool_name: "Codex MCP tool".to_owned(),
+            display_name: Some(name.to_owned()),
+            ..write()
+        };
+        let codex = Facts {
+            harness: HarnessId::Codex,
+            ..facts(true)
+        };
+        let Gate::Refuse(refusal) = verdict(
+            Some(&codex),
+            false,
+            (Path::new("/work"), None),
+            &request,
+            None,
+        ) else {
+            panic!("an unvouched tool passed");
+        };
+        assert_eq!(refusal.code, RefuseReason::Unvouched);
+        assert!(refusal.message.contains(name), "{}", refusal.message);
+        assert!(!refusal.message.contains("Codex MCP tool"));
     }
 
     #[test]

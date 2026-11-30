@@ -511,13 +511,17 @@ async fn open_thread(
 
 /// Reads the effective configuration for the working directory so the
 /// thread can set the user's apps and MCP servers to ask the caller.
+///
+/// # Errors
+///
+/// Propagates an RPC failure or rejects a reply without a config object.
 async fn user_config(session: &mut CodexSession, settings: &SpawnSettings) -> Result<Value, Step> {
     let params = json!({"cwd": settings.working_directory.to_string_lossy()});
     let answer = session.call("config/read", params, REQUEST_TIMEOUT).await?;
     if answer.get("config").is_some_and(Value::is_object) {
         Ok(answer)
     } else {
-        Err(SessionError::Refused(config::REVIEWER_REFUSAL.to_owned()).into())
+        Err(SessionError::Refused("Codex returned no config.".to_owned()).into())
     }
 }
 
@@ -615,8 +619,8 @@ pub struct CodexSession {
 }
 
 impl CodexSession {
-    /// Whether the stream ends after the final Result, due to grace expiring
-    /// or a change of reviewer.
+    /// Whether the stream ends after the final Result because the driver retired
+    /// Codex on a deadline or a change of reviewer.
     #[must_use]
     pub const fn retired_after_grace(&self) -> bool {
         self.retired
@@ -782,7 +786,8 @@ impl Session for CodexSession {
         self.session_id
     }
 
-    /// Returns the next translated event, ending the stream after a grace settlement.
+    /// Returns the next event, retiring Codex if turn confirmation expires.
+    /// The deadline wins over queued frames, which belong to the expired turn.
     async fn next_event(&mut self) -> Option<Event> {
         loop {
             if let Some(event) = self.ready.pop_front() {
@@ -791,13 +796,26 @@ impl Session for CodexSession {
             if self.retired {
                 return None;
             }
+            let start_deadline = self.translator.turn_start_deadline();
+            let start_expired = || start_deadline.is_some_and(|at| at <= time::Instant::now());
             let deadline = self.translator.final_error_deadline();
-            let outputs = if deadline.is_some_and(|deadline| deadline <= time::Instant::now()) {
+            let outputs = if start_expired() {
+                self.expire_turn_start().await
+            } else if deadline.is_some_and(|deadline| deadline <= time::Instant::now()) {
                 self.finish_received_before_grace().await
             } else {
                 tokio::select! {
-                    event = activity::gate_event(&mut self.gate) => return Some(event),
+                    () = activity::wait_until(start_deadline) => continue,
+                    event = activity::gate_event(&mut self.gate) => {
+                        if start_expired() {
+                            continue;
+                        }
+                        return Some(event);
+                    }
                     received = self.incoming.recv() => {
+                        if start_expired() {
+                            continue;
+                        }
                         if let Some(incoming) = received {
                             self.received(incoming).await
                         } else {
