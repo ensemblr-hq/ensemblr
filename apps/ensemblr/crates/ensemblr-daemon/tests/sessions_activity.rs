@@ -39,7 +39,8 @@ while IFS= read -r line; do
             printf '{"id":%s,"error":{"code":-32600,"message":"the goal was refused"}}\n' "$id"
             continue ;;
         *'"method":"account/read"'*) result='{"account":{"type":"chatgpt"}}' ;;
-        *'"method":"thread/start"'*) result='{"thread":{"id":"01a15d9e-0000-7000-8000-000000000001","turns":[]},"model":"gpt-sol"}' ;;
+        *'"method":"config/read"'*) result='{"config":{}}' ;;
+        *'"method":"thread/start"'*) result='{"thread":{"id":"01a15d9e-0000-7000-8000-000000000001","turns":[]},"model":"gpt-sol","approvalsReviewer":"user"}' ;;
         *'"method":"thread/goal/get"'*) result='{"goal":null}' ;;
         *'"method":"hooks/list"'*) result='{"data":[{"hooks":[{"key":"/<session-flags>/config.toml:pre_tool_use:0:0","enabled":true,"trustStatus":"trusted"}]}]}' ;;
         *'"method":"mcpServerStatus/list"'*) result='{"data":[{"name":"ensemblr","runtimeStatus":"connected"}]}' ;;

@@ -355,6 +355,31 @@ async fn a_codex_task_that_codex_isnt_signed_in_for_says_how_to_sign_in() {
     );
 }
 
+/// Keeps the user's prompt in Task history and sends no turn when Codex would review itself.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_codex_task_with_a_refused_reviewer_keeps_the_unsent_prompt() {
+    let harness = with_codex();
+    fs::write(harness.directory.path().join("codex-managed-reviewer"), "").unwrap();
+    let client = harness.client().await;
+    let task = codex_task(&client).await;
+
+    let outcome = turn(&client, task.id, "kept prompt").await;
+
+    assert!(
+        matches!(outcome, TurnOutcome::Failed { message } if message.contains("review approvals itself"))
+    );
+    assert!(
+        !harness
+            .codex_stdin()
+            .iter()
+            .any(|line| line["method"] == "turn/start")
+    );
+    let history = client.history(task.id, None, 100).await.unwrap();
+    assert!(history.entries.iter().any(|entry| matches!(&entry.kind,
+        EntryKind::Message { author: Author::User, text, .. } if text == "kept prompt"
+    )));
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_codex_that_dies_before_taking_the_first_message_leaves_the_task_a_new_thread() {
     let harness = with_codex();

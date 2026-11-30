@@ -266,7 +266,14 @@ async fn start_problems_are_returned_and_kept_on_the_session() {
         if let Some(stderr) = stderr {
             assert!(detail.as_ref().unwrap().text.contains(stderr), "{script}");
         }
-        let problem = world.follow(id).await.view.summary.problem.unwrap();
+        let view = world.follow(id).await.view;
+        assert!(
+            !view
+                .entries
+                .iter()
+                .any(|entry| matches!(entry.kind, EntryKind::UserPrompt { .. }))
+        );
+        let problem = view.summary.problem.unwrap();
         assert_eq!(problem.kind, ProblemKind::StartFailed { cause });
         assert_eq!(problem.detail, detail);
     }

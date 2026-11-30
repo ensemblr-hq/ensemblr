@@ -9,9 +9,10 @@ use serde_json::{Value, json};
 use tokio::process::ChildStdout;
 use tokio::sync::{mpsc, oneshot};
 
+use crate::config::USER_REVIEWER;
 use crate::wire::{self, Incoming, RpcError};
 
-use super::CodexSession;
+use super::{CodexSession, REVIEWER_REFUSAL};
 
 /// The session's own requests that wait for their answers, by id, shared
 /// with the stdout reader; `None` once stdout has ended and nothing gets
@@ -98,8 +99,28 @@ pub(super) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 impl CodexSession {
-    /// Returns the translated outputs from an inbound frame after handling terminal activity.
-    pub(super) fn received(&mut self, incoming: Incoming) -> Vec<Output> {
+    /// Handles a frame for the session, terminating its process if the
+    /// thread now reports a reviewer that cannot send approvals to the caller.
+    pub(super) async fn received(&mut self, incoming: Incoming) -> Vec<Output> {
+        if let Incoming::Notification { method, params } = &incoming
+            && method == "thread/settings/updated"
+            && self.translator.is_main(params)
+            && params
+                .pointer("/threadSettings/approvalsReviewer")
+                .and_then(Value::as_str)
+                != Some(USER_REVIEWER)
+        {
+            self.retired = true;
+            close(&self.waiting);
+            self.incoming.close();
+            self.stdout_reader.abort();
+            let outputs = self.translator.reviewer_revoked(REVIEWER_REFUSAL);
+            self.publish_outputs(outputs);
+            if let Err(error) = self.process.terminate().await {
+                tracing::warn!(%error, "couldn't stop Codex after the reviewer changed");
+            }
+            return Vec::new();
+        }
         if self.observe_activity(&incoming) {
             Vec::new()
         } else {
@@ -116,14 +137,14 @@ impl CodexSession {
 
     /// Processes the frames queued when grace expires, then returns any fallback outcome.
     /// Without a completion, closes the stream to late frames and new requests.
-    pub(super) fn finish_received_before_grace(&mut self) -> Vec<Output> {
+    pub(super) async fn finish_received_before_grace(&mut self) -> Vec<Output> {
         for _ in 0..self.incoming.len() {
             let Ok(incoming) = self.incoming.try_recv() else {
                 break;
             };
-            let outputs = self.received(incoming);
+            let outputs = self.received(incoming).await;
             self.publish_outputs(outputs);
-            if self.translator.final_error_deadline().is_none() {
+            if self.retired || self.translator.final_error_deadline().is_none() {
                 return Vec::new();
             }
         }

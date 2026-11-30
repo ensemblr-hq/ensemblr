@@ -221,6 +221,9 @@ impl Backend for CodexBackend {
     }
 }
 
+/// Shown when the reported Codex reviewer cannot send approvals to the caller.
+const REVIEWER_REFUSAL: &str = "Codex is set to review approvals itself, so its tool calls can't be checked here. Your organization's Codex settings may require this. Ask its administrator to allow `approvals_reviewer = \"user\"`.";
+
 /// The thread a new process holds.
 enum Opening {
     /// A new thread, or one to resume.
@@ -256,16 +259,21 @@ impl Opening {
         }
     }
 
+    /// Builds the requested thread opening from its settings, servers,
+    /// effective Codex configuration and optional gate hook.
     fn params(
         &self,
         settings: &SpawnSettings,
         mcp_servers: serde_json::Map<String, Value>,
+        effective: &Value,
         hooks: Option<&Value>,
     ) -> Value {
         match self {
-            Self::Thread(start) => config::thread_params(settings, *start, mcp_servers, hooks),
+            Self::Thread(start) => {
+                config::thread_params(settings, *start, mcp_servers, effective, hooks)
+            }
             Self::Fork { from, at, .. } => {
-                config::fork_params(settings, *from, at, mcp_servers, hooks)
+                config::fork_params(settings, *from, at, mcp_servers, effective, hooks)
             }
         }
     }
@@ -445,14 +453,16 @@ async fn list_skills(session: &mut CodexSession, directory: &Path) {
 
 /// Starts, resumes or forks the session's thread, which names the
 /// session.
+/// Opens a thread with the effective settings and MCP servers, then verifies
+/// the reported reviewer before the session can receive a prompt. Lists
+/// Skills after setting any extra root. Resumes and forks remember the
+/// last turn Codex returned.
 async fn open_thread(
     session: &mut CodexSession,
     settings: &SpawnSettings,
     opening: &Opening,
     mcp_servers: serde_json::Map<String, Value>,
 ) -> Result<(), Step> {
-    // Concierge Skills, beside the user's own, for this process's threads
-    // (ADR 0090). A Codex that can't take them still runs the Task.
     if let Some(root) = settings.skill_root() {
         let roots = json!({"extraRoots": [root.to_string_lossy()]});
         if let Err(error) = session
@@ -462,17 +472,18 @@ async fn open_thread(
             tracing::warn!(%error, "Codex didn't take Concierge's Skills; going ahead without them");
         }
     }
-    // After the extra root, so its Skills are among the commands.
     list_skills(session, &settings.working_directory).await;
-    let users = users_servers(session, settings).await?;
-    // The driver's own, whole, over a user's server of the same name.
-    let servers = config::layer_servers(users, mcp_servers);
+    let effective = user_config(session, settings).await?;
+    let servers = config::layer_servers(config::ask_on_users_servers(&effective), mcp_servers);
     let hooks = session.gate.as_ref().map(Relay::thread_config);
-    let params = opening.params(settings, servers, hooks.as_ref());
+    let params = opening.params(settings, servers, &effective, hooks.as_ref());
     let answer = match session.call(opening.method(), params, THREAD_TIMEOUT).await {
         Ok(answer) => answer,
         Err(error) => return Err(thread_refused(opening.reopens(), error)),
     };
+    if answer.get("approvalsReviewer").and_then(Value::as_str) != Some(config::USER_REVIEWER) {
+        return Err(SessionError::Refused(REVIEWER_REFUSAL.to_owned()).into());
+    }
     let thread = answer
         .pointer("/thread/id")
         .and_then(Value::as_str)
@@ -490,7 +501,6 @@ async fn open_thread(
         .or_else(|| settings.model.clone())
         .unwrap_or_default();
     session.translator.attach(thread, model);
-    // A resumed or forked thread lists its turns; a new one has none.
     let last_turn = answer
         .pointer("/thread/turns")
         .and_then(Value::as_array)
@@ -502,21 +512,15 @@ async fn open_thread(
     Ok(())
 }
 
-/// The thread's entries that make the user's own MCP servers ask about
-/// every call (ADR 0169). A gated session that can't read them fails to
-/// start; any other goes ahead without them.
-async fn users_servers(
-    session: &mut CodexSession,
-    settings: &SpawnSettings,
-) -> Result<serde_json::Map<String, Value>, Step> {
+/// Reads the effective configuration for the working directory so the
+/// thread can set the user's apps and MCP servers to ask the caller.
+async fn user_config(session: &mut CodexSession, settings: &SpawnSettings) -> Result<Value, Step> {
     let params = json!({"cwd": settings.working_directory.to_string_lossy()});
-    match session.call("config/read", params, REQUEST_TIMEOUT).await {
-        Ok(answer) => Ok(config::ask_on_users_servers(&answer)),
-        Err(error) if session.gate.is_some() => Err(error.into()),
-        Err(error) => {
-            tracing::warn!(%error, "couldn't read Codex's MCP servers; they keep their approval modes");
-            Ok(serde_json::Map::new())
-        }
+    let answer = session.call("config/read", params, REQUEST_TIMEOUT).await?;
+    if answer.get("config").is_some_and(Value::is_object) {
+        Ok(answer)
+    } else {
+        Err(SessionError::Refused(REVIEWER_REFUSAL.to_owned()).into())
     }
 }
 
@@ -600,7 +604,7 @@ pub struct CodexSession {
     incoming: mpsc::UnboundedReceiver<Incoming>,
     /// Events translated and not handed on yet.
     ready: VecDeque<Event>,
-    /// Grace expired, so this process must be terminated once its final events are delivered.
+    /// The driver retired this process and will deliver its final events.
     retired: bool,
     translator: Translator,
     waiting: Arc<Mutex<Waiting>>,
@@ -614,7 +618,8 @@ pub struct CodexSession {
 }
 
 impl CodexSession {
-    /// Whether grace settled the final turn and the stream ends after its result.
+    /// Whether the stream ends after the final Result, due to grace expiring
+    /// or a change of reviewer.
     #[must_use]
     pub const fn retired_after_grace(&self) -> bool {
         self.retired
@@ -791,13 +796,13 @@ impl Session for CodexSession {
             }
             let deadline = self.translator.final_error_deadline();
             let outputs = if deadline.is_some_and(|deadline| deadline <= time::Instant::now()) {
-                self.finish_received_before_grace()
+                self.finish_received_before_grace().await
             } else {
                 tokio::select! {
                     event = activity::gate_event(&mut self.gate) => return Some(event),
                     received = self.incoming.recv() => {
                         if let Some(incoming) = received {
-                            self.received(incoming)
+                            self.received(incoming).await
                         } else {
                             let outputs = self.translator.ended();
                             if outputs.is_empty() {
