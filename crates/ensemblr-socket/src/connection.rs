@@ -93,6 +93,7 @@ pub enum CallError<F> {
 }
 
 type Answer<P> = Result<<P as Protocol>::Response, <P as Protocol>::Failure>;
+type Reply<P> = Result<<P as Protocol>::Response, CallError<<P as Protocol>::Failure>>;
 
 /// Where each frame from the daemon goes.
 struct Routes<P: Protocol> {
@@ -215,20 +216,32 @@ impl<P: Protocol> Connection<P> {
     ///
     /// [`CallError::Daemon`] when the daemon refused it, or
     /// [`CallError::Disconnected`].
-    pub fn request(
+    pub fn request(&self, request: P::Request) -> impl Future<Output = Reply<P>> + Send + '_ {
+        let queued = self.try_request(request);
+        async move { queued?.await }
+    }
+
+    /// Queues `request` and returns the future that waits for its reply.
+    /// Once queued, a disconnect leaves delivery uncertain.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`CallError::Disconnected`] immediately if the request could not be queued.
+    /// Errors from the returned future have the same meaning as in [`Self::request`].
+    pub fn try_request(
         &self,
         request: P::Request,
-    ) -> impl Future<Output = Result<P::Response, CallError<P::Failure>>> + Send + '_ {
+    ) -> Result<impl Future<Output = Reply<P>> + Send + '_, CallError<P::Failure>> {
         let id = self.outgoing.next_id();
-        let sent = self.dispatch(id, request);
+        let answer = self.dispatch(id, request)?;
         let waiting = Waiting {
             routes: &self.routes,
             id,
         };
-        async move {
+        Ok(async move {
             let _waiting = waiting;
-            receive::<P>(sent?).await
-        }
+            receive::<P>(answer).await
+        })
     }
 
     /// Sends a request that opens a subscription, and waits for its
@@ -553,6 +566,21 @@ mod tests {
         while let Some(frame) = read_message::<(u64, String), _>(&mut reader).await.unwrap() {
             write_message(&mut writer, &frame).await.unwrap();
         }
+    }
+
+    /// Distinguishes a closed writer queue from a daemon that drops the reply after reading.
+    #[tokio::test]
+    async fn dispatch_rejection_is_distinct_from_losing_the_reply() {
+        let (connection, (mut reader, writer)) = connected();
+        let reply = connection.try_request("restart".into()).unwrap();
+        let received = read_message::<(u64, String), _>(&mut reader).await.unwrap();
+        assert_eq!(received.unwrap().1, "restart");
+        drop((reader, writer));
+        assert_eq!(reply.await, Err(CallError::Disconnected));
+        assert!(matches!(
+            connection.try_request("restart".into()),
+            Err(CallError::Disconnected)
+        ));
     }
 
     #[tokio::test]

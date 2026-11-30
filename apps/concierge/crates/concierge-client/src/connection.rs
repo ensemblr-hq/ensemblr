@@ -2,6 +2,7 @@
 //! this client's dial, its handshake, its request timeout and its errors
 //! (ADR 0204).
 
+use std::future::Future;
 use std::path::Path;
 use std::time::Duration;
 
@@ -134,9 +135,23 @@ impl Connection {
         if is_unlimited(&request) {
             return Ok(self.socket.request(request).await?);
         }
-        // Giving up drops the request, so a late answer finds nobody
-        // waiting, and is dropped.
-        match timeout(REQUEST_TIMEOUT, self.socket.request(request)).await {
+        Self::bounded_reply(self.socket.request(request)).await
+    }
+
+    /// Sends the restart `request`, distinguishing dispatch rejection from a lost reply.
+    pub(crate) async fn request_restart(&self, request: Request) -> Result<Response, ClientError> {
+        let reply = self
+            .socket
+            .try_request(request)
+            .map_err(|_| ClientError::NotSent)?;
+        Self::bounded_reply(reply).await
+    }
+
+    /// Waits at most [`REQUEST_TIMEOUT`] for `reply`, dropping its route on timeout.
+    async fn bounded_reply(
+        reply: impl Future<Output = Result<Response, CallError<Failure>>>,
+    ) -> Result<Response, ClientError> {
+        match timeout(REQUEST_TIMEOUT, reply).await {
             Ok(answered) => Ok(answered?),
             Err(_) => Err(ClientError::TimedOut {
                 after: REQUEST_TIMEOUT,
@@ -305,6 +320,35 @@ mod tests {
             "{error:?}"
         );
         assert!(!error.is_transient());
+    }
+
+    /// Distinguishes a lost reply from the next restart's rejection by the closed connection.
+    #[tokio::test]
+    async fn restart_distinguishes_dispatch_rejection_from_reply_loss() {
+        use concierge_protocol::{ClientFrame, UpdateRequest};
+
+        let (client, mut daemon) = tokio::net::UnixStream::pair().unwrap();
+        let (reader, writer) = client.into_split();
+        let connection = Connection {
+            socket: ensemblr_socket::Connection::start(reader, writer),
+            daemon: "fixture".into(),
+        };
+        let request = || {
+            Request::Updates(UpdateRequest::Restart {
+                version: "4.0".into(),
+                approved: 0,
+            })
+        };
+        let close_after_request = async move {
+            let received: Option<ClientFrame> = read_message(&mut daemon).await.unwrap();
+            assert!(received.is_some());
+        };
+        let (reply, ()) = tokio::join!(connection.request_restart(request()), close_after_request);
+        assert!(matches!(reply, Err(ClientError::Disconnected)));
+        assert!(matches!(
+            connection.request_restart(request()).await,
+            Err(ClientError::NotSent)
+        ));
     }
 
     #[tokio::test]

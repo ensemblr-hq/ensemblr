@@ -82,13 +82,16 @@ impl UpdateEndpoint for Local {
     }
 }
 
-/// Logs a local update error and uses the existing connection message when disconnected.
+/// Logs a local update error and preserves whether the connection or the reply was lost.
 fn update_error(error: &ClientError) -> RequestFailure {
     tracing::debug!(%error, "local update request failed");
     if matches!(error, ClientError::Disconnected) {
         return RequestFailure::Disconnected;
     }
-    let message = if error.is_transient() {
+    if matches!(error, ClientError::TimedOut { .. }) {
+        return RequestFailure::Unconfirmed;
+    }
+    let message = if error.is_transient() && !matches!(error, ClientError::NotSent) {
         super::NOT_CONNECTED.to_string()
     } else {
         String::new()

@@ -49,6 +49,9 @@ pub enum ClientError {
     /// The connection dropped while the call was in flight.
     #[error("lost the connection to the Ensemblr daemon")]
     Disconnected,
+    /// A restart could not be queued on the daemon connection.
+    #[error("the restart request could not be sent to the Ensemblr daemon")]
+    NotSent,
     /// A message couldn't be read or written.
     #[error(transparent)]
     Protocol(#[from] FrameError),
@@ -134,6 +137,7 @@ impl ClientError {
             Self::Unreachable { .. }
             | Self::Handshake(_)
             | Self::Disconnected
+            | Self::NotSent
             | Self::Protocol(_) => true,
             Self::Unroutable(error) => error.is_transient(),
             _ => false,

@@ -89,7 +89,7 @@ fn update_error(error: &ClientError) -> RequestFailure {
     }
     let message = if matches!(
         error,
-        ClientError::AppImageCache { .. } | ClientError::Daemon(_)
+        ClientError::AppImageCache { .. } | ClientError::Daemon(_) | ClientError::NotSent
     ) {
         String::new()
     } else {
@@ -184,10 +184,18 @@ mod tests {
                 UpdateRestart::TurnsRunning { count: 3 }
             );
             fake.drop_connections();
+            assert!(matches!(
+                pinned.subscribe_updates().await,
+                Err(ClientError::Disconnected)
+            ));
             let result = pinned.restart_update("4.0".to_owned(), 3).await;
-            assert!(matches!(result, Err(ClientError::Disconnected)));
+            assert!(matches!(result, Err(ClientError::NotSent)));
             let _fresh = client.pin_update_connection().await.unwrap();
-            let calls = fake.requests("updates");
+            let calls: Vec<_> = fake
+                .requests("updates")
+                .into_iter()
+                .filter(|request| request["action"] == "restart")
+                .collect();
             assert_eq!(calls.len(), 1);
             assert_eq!(calls[0]["approved"], 0);
         });

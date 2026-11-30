@@ -139,6 +139,15 @@ impl Connection {
         Ok(self.socket.request(request).await?)
     }
 
+    /// Sends the restart `request`, distinguishing dispatch rejection from a lost reply.
+    pub(crate) async fn request_restart(&self, request: Request) -> Result<Response, ClientError> {
+        let reply = self
+            .socket
+            .try_request(request)
+            .map_err(|_| ClientError::NotSent)?;
+        Ok(reply.await?)
+    }
+
     /// Sends a request that opens a subscription, and waits for its
     /// response. The subscription's updates go to the receiver from the
     /// moment the request leaves, so none can slip past. Dropping the
