@@ -25,6 +25,7 @@ ui-updates-swap-unsupported = Este sistema de archivos no puede sustituir la apl
 ui-updates-extracted = Este AppImage se ha descomprimido. Descarga el nuevo AppImage y ejecútalo directamente.
 ui-updates-available = La versión { $version } está disponible.
 ui-updates-restart = Reiniciar para actualizar
+ui-updates-restart-command = { ui-updates-restart }
 ui-updates-dismiss = Ocultar
 ui-updates-download = Descargar actualización
 ui-updates-confirm = ¿Instalar la versión { $version } y reiniciar?

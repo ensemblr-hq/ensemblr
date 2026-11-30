@@ -231,20 +231,33 @@ struct Fake {
     delayed_install: Option<std::sync::Arc<tokio::sync::Notify>>,
 }
 
+struct FakeSubscription(UpdateSnapshot);
+
+impl super::UpdateSubscription for FakeSubscription {
+    /// Returns the snapshot recorded at subscription time.
+    fn snapshot(&self) -> &UpdateSnapshot {
+        &self.0
+    }
+
+    /// Leaves this fixture subscribed until the controller closes it.
+    fn next(&mut self) -> impl Future<Output = Result<UpdateSnapshot, String>> + Send {
+        std::future::pending()
+    }
+}
+
 impl super::UpdateEndpoint for Fake {
-    /// Sends the current fixture snapshot, then waits for its watcher to stop.
-    async fn watch(self, send: tokio::sync::mpsc::UnboundedSender<Result<UpdateSnapshot, String>>) {
-        let value = self.snapshot.lock().unwrap().clone();
-        if send.send(Ok(value)).is_ok() {
-            send.closed().await;
-        }
+    /// Opens a fixture feed seeded with the current snapshot.
+    fn subscribe(
+        &self,
+    ) -> impl Future<Output = Result<impl super::UpdateSubscription, String>> + Send {
+        std::future::ready(Ok(FakeSubscription(self.snapshot.lock().unwrap().clone())))
     }
 
     /// Records and saves the fixture's preference.
-    async fn set_automatic(&self, enabled: bool) -> Result<(), String> {
+    fn set_automatic(&self, enabled: bool) -> impl Future<Output = Result<(), String>> {
         self.calls.send(Call::Mode(enabled)).unwrap();
         self.snapshot.lock().unwrap().automatic_updates = enabled;
-        Ok(())
+        std::future::ready(Ok(()))
     }
 
     /// Records a request, requiring explicit approval on the second call.
@@ -404,7 +417,7 @@ fn the_settings_switch_waits_for_the_daemons_saved_value(cx: &mut gpui::TestAppC
 #[gpui::test]
 fn the_notice_only_forces_restart_from_its_confirmation(cx: &mut gpui::TestAppContext) {
     use gpui::AppContext as _;
-    use gpui_component::WindowExt as _;
+    use gpui_component::WindowExt;
     let (model, seen, _runtime) = connected(false, cx);
     let (_, window) = cx.add_window_view(|window, cx| {
         let body = cx.new(|_| Settings(model.clone()));
@@ -423,7 +436,7 @@ fn the_notice_only_forces_restart_from_its_confirmation(cx: &mut gpui::TestAppCo
         Call::Install("4.0".into(), false)
     );
     let started = std::time::Instant::now();
-    while !window.update(|window, cx| window.has_active_dialog(cx)) {
+    while !window.update(WindowExt::has_active_dialog) {
         window.run_until_parked();
         assert!(started.elapsed() < std::time::Duration::from_secs(5));
         std::thread::sleep(std::time::Duration::from_millis(5));

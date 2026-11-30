@@ -122,7 +122,7 @@ fn main(case: Case, confirm: bool, chrome: Chrome, window: &mut Window, cx: &mut
         let handle = window.window_handle();
         window.defer(cx, move |_, cx| {
             updates.update(cx, |updates, cx| {
-                updates.preview_confirmation(3, handle, cx)
+                updates.preview_confirmation(3, handle, cx);
             });
         });
     }

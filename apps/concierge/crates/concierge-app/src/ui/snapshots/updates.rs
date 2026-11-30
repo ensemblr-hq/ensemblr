@@ -67,7 +67,7 @@ fn render((case, surface): (Case, Surface), mode: ThemeMode, path: &Path) {
         opened.cx.update(|cx| {
             if let Some(updates) = app.read(cx).updates().cloned() {
                 updates.update(cx, |updates, cx| {
-                    updates.preview_confirmation(3, window, cx)
+                    updates.preview_confirmation(3, window, cx);
                 });
             }
         });

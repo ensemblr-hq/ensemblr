@@ -24,8 +24,43 @@ use super::model::{Approval, Model};
 pub fn settings<C: UpdateEndpoint>(controls: Option<&Entity<Updates<C>>>, cx: &App) -> AnyElement {
     let offline = Model::default();
     let model = controls.map_or(&offline, |controls| &controls.read(cx).model);
-    let id = "updates-settings";
-    let switch = controls.zip(model.automatic()).map(|(controls, enabled)| {
+    let body = v_flex()
+        .p_4()
+        .gap_2()
+        .children(automatic_switch(controls, model))
+        .child(
+            div()
+                .text_small()
+                .text_color(cx.theme().muted_foreground)
+                .child(status(model)),
+        )
+        .children(feedback(model).map(|text| {
+            div()
+                .text_small()
+                .text_color(cx.theme().muted_foreground)
+                .child(text)
+        }))
+        .children(
+            controls
+                .and_then(|controls| action("updates-settings", controls, cx))
+                .map(|action| h_flex().child(action)),
+        );
+    section(
+        tr("ui-updates-title"),
+        None,
+        group(vec![body.into_any_element()], cx),
+        cx,
+    )
+    .probe("updates-settings")
+    .into_any_element()
+}
+
+/// Builds the switch only for a snapshot with a local automatic-update preference.
+fn automatic_switch<C: UpdateEndpoint>(
+    controls: Option<&Entity<Updates<C>>>,
+    model: &Model,
+) -> Option<gpui::Div> {
+    controls.zip(model.automatic()).map(|(controls, enabled)| {
         let controls = controls.clone();
         let label = tr("ui-updates-automatic");
         let installing = model.snapshot.as_ref().is_some_and(|snapshot| {
@@ -42,36 +77,11 @@ pub fn settings<C: UpdateEndpoint>(controls: Option<&Entity<Updates<C>>>, cx: &A
                         .checked(enabled)
                         .disabled(model.busy() || installing)
                         .on_click(move |enabled, _, cx| {
-                            controls.update(cx, |updates, cx| updates.set_automatic(*enabled, cx))
+                            controls.update(cx, |updates, cx| updates.set_automatic(*enabled, cx));
                         }),
                 ),
             )
-    });
-    let body = v_flex()
-        .p_4()
-        .gap_2()
-        .children(switch)
-        .child(
-            div()
-                .text_small()
-                .text_color(cx.theme().muted_foreground)
-                .child(status(model)),
-        )
-        .children(feedback(model).map(|text| {
-            div()
-                .text_small()
-                .text_color(cx.theme().muted_foreground)
-                .child(text)
-        }))
-        .children(controls.and_then(|controls| action(id, controls, cx)));
-    section(
-        tr("ui-updates-title"),
-        None,
-        group(vec![body.into_any_element()], cx),
-        cx,
-    )
-    .probe("updates-settings")
-    .into_any_element()
+    })
 }
 
 /// Shows the ready or blocked notice in normal layout, with its own dismissal.
@@ -115,7 +125,7 @@ pub fn notice<C: UpdateEndpoint>(controls: &Entity<Updates<C>>, cx: &App) -> Opt
                                 dismiss.update(cx, |updates, cx| {
                                     updates.model.dismiss(key.clone());
                                     cx.notify();
-                                })
+                                });
                             }),
                     ),
             )
@@ -145,7 +155,7 @@ fn action<C: UpdateEndpoint>(
                         .on_click(move |_, window, cx| {
                             controls.update(cx, |updates, cx| {
                                 updates.restart(version.clone(), window.window_handle(), cx);
-                            })
+                            });
                         }),
                 )
                 .into_any_element(),
@@ -173,7 +183,7 @@ fn action<C: UpdateEndpoint>(
 
 /// Asks in the originating window before interrupting the counted work for `version`.
 pub(super) fn confirm<C: UpdateEndpoint>(
-    controls: WeakEntity<Updates<C>>,
+    controls: &WeakEntity<Updates<C>>,
     window: AnyWindowHandle,
     version: String,
     approval: Approval,
@@ -221,6 +231,6 @@ pub(super) fn confirm<C: UpdateEndpoint>(
         })
         .is_err()
     {
-        Updates::cancel(&controls, approval, cx);
+        Updates::cancel(controls, approval, cx);
     }
 }

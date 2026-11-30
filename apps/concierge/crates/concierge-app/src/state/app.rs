@@ -49,9 +49,7 @@ use crate::model::projects::screen::ProjectTab;
 use crate::model::selection::{Selection, SettingsSection, Switch};
 use crate::model::service::ServiceStart;
 use crate::model::skew::Restart;
-use crate::model::status::{
-    Connection, Hotkey, Notice, Tray, can_return, claude_failure_notice, hotkey_notice, notices,
-};
+use crate::model::status::{Connection, Hotkey, Tray, can_return};
 use crate::model::tasks::TaskList;
 use crate::runtime::Io;
 use crate::service::Supervisor;
@@ -769,26 +767,6 @@ impl AppState {
     /// How many times the daemon said the Connectors changed.
     pub(crate) const fn connectors_revision(&self) -> u64 {
         self.connectors_revision
-    }
-
-    /// The banners the Main window shows.
-    pub(crate) fn notices(&self) -> Vec<Notice> {
-        let mut shown = notices(
-            &self.connection,
-            self.supervisor.as_ref().map(|_| &self.service_start),
-            self.claude.as_ref(),
-            &self.harnesses,
-            &self.tray,
-            self.can_return(),
-        );
-        if self.connection == Connection::Ready {
-            shown.extend(self.claude_failure.as_deref().map(claude_failure_notice));
-            shown.extend(self.skew_notice());
-        }
-        if !self.hotkey_notice_hidden {
-            shown.extend(hotkey_notice(&self.hotkey));
-        }
-        shown
     }
 }
 

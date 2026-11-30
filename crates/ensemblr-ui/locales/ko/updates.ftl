@@ -25,6 +25,7 @@ ui-updates-swap-unsupported = 이 파일 시스템에서는 앱을 안전하게 
 ui-updates-extracted = 이 AppImage는 압축을 푼 상태입니다. 새 AppImage를 다운로드하여 바로 실행하세요.
 ui-updates-available = 버전 { $version }을 사용할 수 있습니다.
 ui-updates-restart = 다시 시작하여 업데이트
+ui-updates-restart-command = { ui-updates-restart }
 ui-updates-dismiss = 숨기기
 ui-updates-download = 업데이트 다운로드
 ui-updates-confirm = 버전 { $version }을 설치하고 다시 시작할까요?

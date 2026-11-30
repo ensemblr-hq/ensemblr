@@ -2,15 +2,17 @@
 
 use gpui::{App, Div, Entity, actions};
 
-use super::{Availability, Command, CommandId, Ctx, DisabledReason, Keys, Scope, handlers::on};
+use super::{
+    Availability, Command, CommandId, Ctx, DisabledReason, Keys, MenuPlace, Scope, handlers::on,
+};
 use crate::state::app::AppState;
 
 actions!(ensemblr, [RestartToUpdate]);
 
-/// The palette entry for the current Machine's ready update.
+/// The menu and palette entry for the current Machine's ready update.
 pub(crate) const COMMANDS: &[Command] = &[Command {
     id: CommandId::RestartToUpdate,
-    places: &[],
+    places: &[(MenuPlace::App, 2)],
     keys: Keys::None,
     scope: Scope::Window,
 }];
@@ -34,7 +36,7 @@ pub(crate) fn attach(root: Div, ctx: &Ctx, app: &Entity<AppState>) -> Div {
         move |_: &RestartToUpdate, window, cx| {
             if let Some((controls, version)) = ready(&app, cx) {
                 controls.update(cx, |controls, cx| {
-                    controls.restart(version, window.window_handle(), cx)
+                    controls.restart(version, window.window_handle(), cx);
                 });
             }
         },

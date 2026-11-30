@@ -25,6 +25,7 @@ ui-updates-swap-unsupported = Эта файловая система не мож
 ui-updates-extracted = Этот AppImage распакован. Скачайте новый AppImage и запустите его напрямую.
 ui-updates-available = Доступна версия { $version }.
 ui-updates-restart = Перезапустить для обновления
+ui-updates-restart-command = { ui-updates-restart }
 ui-updates-dismiss = Скрыть
 ui-updates-download = Скачать обновление
 ui-updates-confirm = Установить версию { $version } и перезапустить приложение?

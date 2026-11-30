@@ -130,10 +130,10 @@ pub(super) fn busy(count: usize) -> String {
     )
 }
 
-/// The command label shared by both apps' views and the Ensemblr palette.
+/// The Ensemblr menu and palette label, in title case for English.
 #[must_use]
 pub fn restart_label() -> &'static str {
-    tr("ui-updates-restart")
+    tr("ui-updates-restart-command")
 }
 
 /// Explains why a restart command is currently disabled.

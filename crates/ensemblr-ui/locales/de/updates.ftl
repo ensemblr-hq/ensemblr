@@ -26,6 +26,7 @@ ui-updates-swap-unsupported = Dieses Dateisystem kann die App nicht sicher erset
 ui-updates-extracted = Dieses AppImage wurde entpackt. Laden Sie das neue AppImage herunter und starten Sie es direkt.
 ui-updates-available = Version { $version } ist verfügbar.
 ui-updates-restart = Zum Aktualisieren neu starten
+ui-updates-restart-command = { ui-updates-restart }
 ui-updates-dismiss = Ausblenden
 ui-updates-download = Update herunterladen
 ui-updates-confirm = Version { $version } installieren und neu starten?

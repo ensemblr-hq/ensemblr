@@ -25,6 +25,7 @@ ui-updates-swap-unsupported = Αυτό το σύστημα αρχείων δεν
 ui-updates-extracted = Αυτό το AppImage έχει εξαχθεί. Κατεβάστε το νέο AppImage και εκτελέστε το απευθείας.
 ui-updates-available = Η έκδοση { $version } είναι διαθέσιμη.
 ui-updates-restart = Επανεκκίνηση για ενημέρωση
+ui-updates-restart-command = { ui-updates-restart }
 ui-updates-dismiss = Απόκρυψη
 ui-updates-download = Λήψη ενημέρωσης
 ui-updates-confirm = Να εγκατασταθεί η έκδοση { $version } και να γίνει επανεκκίνηση;

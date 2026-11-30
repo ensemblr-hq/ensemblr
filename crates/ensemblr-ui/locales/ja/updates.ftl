@@ -25,6 +25,7 @@ ui-updates-swap-unsupported = このファイルシステムではアプリを�
 ui-updates-extracted = この AppImage は展開されています。新しい AppImage をダウンロードし、そのまま実行してください。
 ui-updates-available = バージョン { $version } を利用できます。
 ui-updates-restart = 再起動してアップデート
+ui-updates-restart-command = { ui-updates-restart }
 ui-updates-dismiss = 非表示
 ui-updates-download = アップデートをダウンロード
 ui-updates-confirm = バージョン { $version } をインストールして再起動しますか？

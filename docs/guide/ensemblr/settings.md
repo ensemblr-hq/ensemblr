@@ -66,7 +66,7 @@ If an environment variable sets the root, the row is locked and names the variab
 
 ### Updates on this Machine
 
-Under **General**, **Updates** shows what Ensemblr is doing and names the version when it is ready. Choose **Restart to update** there, in the Main window notice, or in the command palette. If any turns would be interrupted, Ensemblr shows how many and asks first.
+Under **General**, **Updates** shows what Ensemblr is doing and names the version when it is ready. Choose **Restart to update** there or in the Main window notice. The Ensemblr menu and command palette call it **Restart to Update**. If any turns would be interrupted, Ensemblr shows how many and asks first.
 
 **Dismiss** hides the notice for that version until you quit. Settings still shows the update. If Ensemblr can't replace its copy, the notice says how to proceed and links to a download when one is available. On macOS it may ask you to move the app to Applications and reopen it.
 

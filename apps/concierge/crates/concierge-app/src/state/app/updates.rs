@@ -1,9 +1,8 @@
 //! The local daemon's connection to the shared update controls.
 
-use concierge_client::{Client, UpdateRestart, UpdateSnapshot};
-use ensemblr_ui::updates::{RunningWork, UpdateEndpoint, Updates};
+use concierge_client::{Client, UpdateFeed, UpdateRestart, UpdateSnapshot};
+use ensemblr_ui::updates::{RunningWork, UpdateEndpoint, UpdateSubscription, Updates};
 use gpui::{App, AppContext as _, Context, Entity};
-use tokio::sync::mpsc::UnboundedSender;
 
 use crate::state::app::AppState;
 
@@ -11,24 +10,28 @@ use crate::state::app::AppState;
 #[derive(Clone)]
 pub(crate) struct Local(Client);
 
+struct LocalFeed(UpdateFeed);
+
+impl UpdateSubscription for LocalFeed {
+    /// Returns the initial local update snapshot.
+    fn snapshot(&self) -> &UpdateSnapshot {
+        self.0.snapshot()
+    }
+
+    /// Waits for the local daemon's next snapshot.
+    async fn next(&mut self) -> Result<UpdateSnapshot, String> {
+        self.0.next().await.map_err(|error| error.to_string())
+    }
+}
+
 impl UpdateEndpoint for Local {
-    /// Follows the local client's snapshots until the controller stops listening.
-    async fn watch(self, send: UnboundedSender<Result<UpdateSnapshot, String>>) {
-        let mut feed = match self.0.subscribe_updates().await {
-            Ok(feed) => feed,
-            Err(error) => {
-                let _closed = send.send(Err(error.to_string()));
-                return;
-            }
-        };
-        let mut snapshot = Ok(feed.snapshot().clone());
-        loop {
-            let stopping = snapshot.is_err();
-            if send.send(snapshot).is_err() || stopping {
-                return;
-            }
-            snapshot = feed.next().await.map_err(|error| error.to_string());
-        }
+    /// Opens the local daemon's update feed.
+    async fn subscribe(&self) -> Result<impl UpdateSubscription, String> {
+        self.0
+            .subscribe_updates()
+            .await
+            .map(LocalFeed)
+            .map_err(|error| error.to_string())
     }
 
     /// Asks the local daemon to save the preference and reports any refusal.
@@ -67,7 +70,7 @@ impl AppState {
 
     /// Connects the update controller to the fresh local connection.
     pub(crate) fn follow_updates(&mut self, cx: &mut Context<'_, Self>) {
-        let Some(client) = self.client.as_ref().cloned() else {
+        let Some(client) = self.client.clone() else {
             return;
         };
         let io = self.io.clone();
@@ -83,11 +86,10 @@ impl AppState {
     }
 
     /// Seeds General or the notice without a reachable daemon.
-    #[cfg(feature = "ui-snapshots")]
+    #[cfg(any(test, feature = "ui-snapshots"))]
     pub(crate) fn preview_updates(&mut self, snapshot: UpdateSnapshot, cx: &mut Context<'_, Self>) {
-        let controls = self.updates.get_or_insert_with(|| cx.new(|_| controller()));
-        controls.update(cx, |updates, cx| updates.set_fixture(snapshot, cx));
-        cx.notify();
+        self.updates =
+            Some(cx.new(|_| Updates::fixture(snapshot, RunningWork::TurnsAndWaitingMessages)));
     }
 }
 
@@ -143,12 +145,12 @@ mod tests {
         };
         wait_until(cx, |cx| ready(cx, Some("4.0.1")));
         app.update(cx, |app, cx| {
-            app.receive(ListFeed::Event(TaskListEvent::Disconnected), cx)
+            app.receive(ListFeed::Event(TaskListEvent::Disconnected), cx);
         });
         assert!(ready(cx, None));
         changed.store(true, Ordering::Relaxed);
         app.update(cx, |app, cx| {
-            app.receive(ListFeed::Event(TaskListEvent::Resubscribed(Vec::new())), cx)
+            app.receive(ListFeed::Event(TaskListEvent::Resubscribed(Vec::new())), cx);
         });
         assert!(ready(cx, None));
         wait_until(cx, |cx| ready(cx, Some("4.0.2")));

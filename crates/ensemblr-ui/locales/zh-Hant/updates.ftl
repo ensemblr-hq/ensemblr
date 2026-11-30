@@ -25,6 +25,7 @@ ui-updates-swap-unsupported = 此檔案系統無法安全取代應用程式。�
 ui-updates-extracted = 此 AppImage 已解開。請下載新的 AppImage 並直接執行。
 ui-updates-available = 版本 { $version } 已推出。
 ui-updates-restart = 重新啟動以更新
+ui-updates-restart-command = { ui-updates-restart }
 ui-updates-dismiss = 隱藏
 ui-updates-download = 下載更新
 ui-updates-confirm = 安裝版本 { $version } 並重新啟動？

@@ -25,6 +25,7 @@ ui-updates-swap-unsupported = Questo file system non può sostituire l’app in 
 ui-updates-extracted = Questa AppImage è stata estratta. Scarica la nuova AppImage ed eseguila direttamente.
 ui-updates-available = È disponibile la versione { $version }.
 ui-updates-restart = Riavvia per aggiornare
+ui-updates-restart-command = { ui-updates-restart }
 ui-updates-dismiss = Nascondi
 ui-updates-download = Scarica aggiornamento
 ui-updates-confirm = Installare la versione { $version } e riavviare?

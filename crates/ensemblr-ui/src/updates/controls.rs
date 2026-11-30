@@ -13,13 +13,18 @@ use super::view;
 
 const DEFER_LIMIT: Duration = Duration::from_millis(500);
 
+/// The current snapshot and changes from a local update subscription.
+pub trait UpdateSubscription: Send {
+    /// Returns the initial snapshot received from the daemon.
+    fn snapshot(&self) -> &UpdateSnapshot;
+    /// Waits for the next snapshot or a terminal failure.
+    fn next(&mut self) -> impl Future<Output = Result<UpdateSnapshot, String>> + Send;
+}
+
 /// Provides the local daemon's snapshots and operations to the update controls.
 pub trait UpdateEndpoint: Clone + Send + 'static {
-    /// Sends the initial snapshot, changes, or a terminal failure through `send`.
-    fn watch(
-        self,
-        send: UnboundedSender<Result<UpdateSnapshot, String>>,
-    ) -> impl Future<Output = ()> + Send;
+    /// Reads the initial snapshot and opens a subscription for changes.
+    fn subscribe(&self) -> impl Future<Output = Result<impl UpdateSubscription, String>> + Send;
     /// Saves the chosen preference on this Machine.
     fn set_automatic(&self, enabled: bool) -> impl Future<Output = Result<(), String>> + Send;
     /// Requests an install of the shown version. Only the confirmed dialog sets `force`.
@@ -100,11 +105,13 @@ impl<C: UpdateEndpoint> Updates<C> {
         (!self.model.busy()).then(|| self.model.ready()).flatten()
     }
 
-    /// Seeds `snapshot` for an offline fixture with no endpoint.
+    /// Builds offline controls showing `snapshot` and the app's `work` count.
     #[cfg(feature = "test-support")]
-    pub fn set_fixture(&mut self, snapshot: UpdateSnapshot, cx: &mut Context<'_, Self>) {
-        self.model.replace(snapshot);
-        cx.notify();
+    #[must_use]
+    pub fn fixture(snapshot: UpdateSnapshot, work: RunningWork) -> Self {
+        let mut controls = Self::new(work, |_| {});
+        controls.model.replace(snapshot);
+        controls
     }
 
     /// Starts a fresh watch and resolves an action against its first snapshot when needed.
@@ -112,7 +119,7 @@ impl<C: UpdateEndpoint> Updates<C> {
         let Some((client, io)) = self.link.clone() else {
             return;
         };
-        let mut feed = io.forward(move |send| client.watch(send));
+        let mut feed = io.forward(move |send| forward_snapshots(client, send));
         self.watch = Some(cx.spawn(async move |this, cx| {
             while let Some(result) = feed.recv().await {
                 let stopping = result.is_err();
@@ -177,7 +184,7 @@ impl<C: UpdateEndpoint> Updates<C> {
             }
         }));
         let work = self.work;
-        cx.defer(move |cx| view::confirm(this, window, version, approval, work, cx));
+        cx.defer(move |cx| view::confirm(&this, window, version, approval, work, cx));
     }
 
     /// Opens the counted interruption question in a fixture.
@@ -306,6 +313,28 @@ impl<C: UpdateEndpoint> Updates<C> {
             cx.update(exit);
         })
         .detach();
+    }
+}
+
+/// Sends the initial snapshot and subsequent changes until the receiver closes or a read fails.
+async fn forward_snapshots<C: UpdateEndpoint>(
+    client: C,
+    send: UnboundedSender<Result<UpdateSnapshot, String>>,
+) {
+    let mut feed = match client.subscribe().await {
+        Ok(feed) => feed,
+        Err(error) => {
+            let _closed = send.send(Err(error));
+            return;
+        }
+    };
+    let mut snapshot = Ok(feed.snapshot().clone());
+    loop {
+        let stopping = snapshot.is_err();
+        if send.send(snapshot).is_err() || stopping {
+            return;
+        }
+        snapshot = feed.next().await;
     }
 }
 
