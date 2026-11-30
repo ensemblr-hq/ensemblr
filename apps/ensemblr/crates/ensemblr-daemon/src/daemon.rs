@@ -1,10 +1,10 @@
 //! The daemon as a whole: its state, and the socket its clients connect
 //! to (as Concierge's `daemon.rs`).
 
-use std::fs::{self, File};
+use std::fs;
 use std::io::ErrorKind;
 use std::path::Path;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::Arc;
 use std::time::Duration;
 
 use ensemblr_core::paths::{self, Isolation, Places};
@@ -12,7 +12,7 @@ use ensemblr_protocol::places;
 use tokio::net::UnixListener;
 use tokio::sync::watch;
 use tokio::task::{JoinHandle, JoinSet};
-use tokio::time::{sleep, timeout};
+use tokio::time::{Instant, sleep, timeout, timeout_at};
 
 use crate::config::Config;
 use crate::connection::{self, Peer, Server};
@@ -33,14 +33,10 @@ const STORE_RELEASE_GRACE: Duration = Duration::from_secs(1);
 /// alone may take `STOP_GRACE` and a kill.
 const CLOSE_GRACE: Duration = Duration::from_secs(10);
 
-/// How long it then waits for the store to take the timeline entries still
-/// waiting. Only a store that takes nothing for this long, a disk that
-/// stopped answering, loses them, and the daemon says how many; a normal
-/// stop never comes near it. With [`CONNECTIONS_GRACE`] and
-/// [`CLOSE_GRACE`] it stays under the 30 s
-/// the launchd agent and the systemd unit give a stop before they kill, so
-/// the daemon is still there to say what it lost.
-const STORE_GRACE: Duration = Duration::from_secs(15);
+/// Time to flush timeline entries. The two connection waits (2 s each),
+/// closing work (10 s), this flush (13 s), store release (1 s), and runtime
+/// exit (1 s) are budgeted for 29 s of the service manager's 30 s.
+const STORE_GRACE: Duration = Duration::from_secs(13);
 
 /// A forbidden place by its written name or by the existing filesystem
 /// objects that name resolves through.
@@ -57,10 +53,6 @@ pub(crate) fn forbidden_places(
 #[derive(Debug)]
 pub struct Daemon {
     shared: Arc<Shared>,
-    /// The single-instance lock, held until the socket is gone.
-    lock: File,
-    /// The store's single-instance lock, held through shutdown.
-    data_lock: File,
     /// Set once a client asks the daemon to stop.
     stop: Arc<watch::Sender<bool>>,
     /// Tells the acceptor and every connection to end.
@@ -88,9 +80,9 @@ impl Daemon {
         let socket = config.places.socket.clone();
         let lock = socket::lock(&socket)?;
         let database = config.places.database();
-        let (shared, data_lock) = tokio::task::spawn_blocking(move || {
+        let shared = tokio::task::spawn_blocking(move || {
             let data_lock = socket::lock_data(&config.places.data_dir)?;
-            Shared::open(config).map(|shared| (shared, data_lock))
+            Shared::open_with_locks(config, Some((data_lock, lock)))
         })
         .await
         .map_err(|error| StartError::Store {
@@ -100,8 +92,8 @@ impl Daemon {
         let listener = match socket::listen(&socket) {
             Ok(listener) => listener,
             Err(error) => {
-                shared.close();
-                finish_locks(shared, data_lock, lock, false).await;
+                let cleanup = tokio::task::spawn_blocking(move || shared.close());
+                let _ = timeout(CLOSE_GRACE, cleanup).await;
                 return Err(error);
             }
         };
@@ -121,8 +113,6 @@ impl Daemon {
         tracing::info!(socket = %socket.display(), "listening");
         Ok(Self {
             shared,
-            lock,
-            data_lock,
             stop,
             stopping,
             acceptor,
@@ -162,8 +152,7 @@ impl Daemon {
     async fn shutdown_within(mut self, close_grace: Duration, store_grace: Duration) -> usize {
         tracing::info!("shutting down");
         self.stopping.send_replace(true);
-        let accepted = timeout(CONNECTIONS_GRACE, &mut self.acceptor).await;
-        match &accepted {
+        match timeout(CONNECTIONS_GRACE, &mut self.acceptor).await {
             Ok(Ok(())) => {}
             Ok(Err(error)) => tracing::warn!(%error, "the connection acceptor failed"),
             Err(_) => {
@@ -174,11 +163,10 @@ impl Daemon {
                 self.acceptor.abort();
             }
         }
-        let fleet_timed_out = crate::fleet::stop(&self.shared, CONNECTIONS_GRACE).await;
+        crate::fleet::stop(&self.shared, CONNECTIONS_GRACE).await;
         let shared = Arc::clone(&self.shared);
         let closing = tokio::task::spawn_blocking(move || shared.close());
-        let closed = timeout(close_grace, closing).await;
-        match &closed {
+        match timeout(close_grace, closing).await {
             Ok(Ok(())) => {}
             Ok(Err(error)) => tracing::error!(%error, "stopping what the daemon started failed"),
             Err(_) => tracing::warn!(
@@ -186,7 +174,7 @@ impl Daemon {
                 "what the daemon started didn't stop in time; writing the timeline anyway"
             ),
         }
-        let (lost, flush_timed_out) = self.flush_timeline(store_grace).await;
+        let lost = self.flush_timeline(store_grace).await;
         let socket = &self.shared.config.places.socket;
         match fs::remove_file(socket) {
             Ok(()) => {}
@@ -195,29 +183,23 @@ impl Daemon {
                 tracing::warn!(%error, socket = %socket.display(), "couldn't remove the socket");
             }
         }
-        finish_locks(
-            self.shared,
-            self.data_lock,
-            self.lock,
-            accepted.is_err() || fleet_timed_out || closed.is_err() || flush_timed_out,
-        )
-        .await;
+        release_store(self.shared).await;
         lost
     }
 
     /// Writes the timeline entries still waiting, whatever closing got to:
     /// it may have run out of time before the Sessions' entries, or a
-    /// Harness may have sent more since. Returns the number left and whether it timed out.
-    async fn flush_timeline(&self, grace: Duration) -> (usize, bool) {
+    /// Harness may have sent more since. Returns the number of entries left.
+    async fn flush_timeline(&self, grace: Duration) -> usize {
         let shared = Arc::clone(&self.shared);
         let flushing =
             tokio::task::spawn_blocking(move || crate::sessions::flush_timeline(&shared));
         match timeout(grace, flushing).await {
-            Ok(Ok(())) => (0, false),
+            Ok(Ok(())) => 0,
             Ok(Err(error)) => {
                 let lost = crate::sessions::timeline_waiting(&self.shared);
                 tracing::error!(%error, entries = lost, "writing the last timeline entries failed");
-                (lost, false)
+                lost
             }
             Err(_) => {
                 let lost = crate::sessions::timeline_waiting(&self.shared);
@@ -226,36 +208,27 @@ impl Daemon {
                     entries = lost,
                     "the store took no timeline entries in time; stopping without them, so they are lost"
                 );
-                (lost, true)
+                lost
             }
         }
     }
 }
 
-/// Drops the store before releasing its data lock and then its socket lock.
-/// Gives finishing tasks [`STORE_RELEASE_GRACE`] to drop their store references on an otherwise
-/// clean stop. If work timed out or still owns the store, the OS releases both
-/// locks at process exit.
-async fn finish_locks(shared: Arc<Shared>, data_lock: File, lock: File, timed_out: bool) {
-    if !timed_out {
-        let _ = timeout(STORE_RELEASE_GRACE, async {
-            while Arc::strong_count(&shared) > 1 {
-                sleep(Duration::from_millis(10)).await;
-            }
+/// Waits for the store's other owners and closes it off the runtime, sharing
+/// one deadline between both steps. An outstanding owner keeps the locks.
+async fn release_store(shared: Arc<Shared>) {
+    let deadline = Instant::now() + STORE_RELEASE_GRACE;
+    let closed = tokio::task::spawn_blocking(move || {
+        while Arc::strong_count(&shared) > 1 && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        Arc::into_inner(shared).is_some_and(|shared| {
+            drop(shared);
+            true
         })
-        .await;
-    }
-    let shared = Arc::into_inner(shared);
-    if timed_out || shared.is_none() {
-        static EXIT_LOCKS: Mutex<Vec<(File, File)>> = Mutex::new(Vec::new());
-        EXIT_LOCKS
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .push((data_lock, lock));
-    } else {
-        drop(shared);
-        socket::unlock(&data_lock);
-        socket::unlock(&lock);
+    });
+    if !matches!(timeout_at(deadline, closed).await, Ok(Ok(true))) {
+        tracing::warn!("the store did not close within its shutdown grace");
     }
 }
 

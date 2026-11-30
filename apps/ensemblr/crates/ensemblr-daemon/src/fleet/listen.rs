@@ -31,6 +31,7 @@ const ADDRESSES: Duration = Duration::from_secs(60);
 #[derive(Debug, Default)]
 pub(super) struct Listeners {
     tasks: Vec<JoinHandle<()>>,
+    stopping: bool,
     /// Where they are bound.
     pub(super) bound: Vec<SocketAddr>,
     /// Why something isn't, while it isn't.
@@ -38,10 +39,11 @@ pub(super) struct Listeners {
 }
 
 /// Ends every accept loop and waits for each, so the ports are free to bind
-/// again before this returns.
-pub(super) async fn stop(fleet: &Fleet) {
+/// again before this returns. Permanent shutdown prevents any new binding.
+pub(super) async fn stop(fleet: &Fleet, shutdown: bool) {
     let tasks = {
         let mut held = lock(&fleet.listeners);
+        held.stopping |= shutdown;
         held.bound.clear();
         held.problem = None;
         std::mem::take(&mut held.tasks)
@@ -58,16 +60,19 @@ pub(super) async fn stop(fleet: &Fleet) {
 /// that doesn't it only stops. Call it under the Fleet's change lock.
 pub(super) async fn rebind(shared: &Arc<Shared>) {
     let fleet = &shared.fleet;
-    stop(fleet).await;
+    stop(fleet, false).await;
     let Some(secret) = fleet.secret() else {
         return;
     };
     let setting = fleet.setting();
+    let mut held = lock(&fleet.listeners);
+    if held.stopping {
+        return;
+    }
     let (listeners, problem) = bind(&setting, shared.config.product.fleet_port());
     if let Some(problem) = &problem {
         tracing::warn!(%problem, "the Fleet's listener isn't fully up");
     }
-    let mut held = lock(&fleet.listeners);
     held.bound = listeners
         .iter()
         .filter_map(|listener| listener.local_addr().ok())

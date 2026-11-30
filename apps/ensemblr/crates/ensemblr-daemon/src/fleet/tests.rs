@@ -91,6 +91,55 @@ async fn quiet(a: &Node, b: &Node) {
     }
 }
 
+/// A Fleet task blocked in a synchronous store operation cannot delay shutdown indefinitely.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn fleet_stop_bounds_its_task_joins() {
+    let node = node().await;
+    let shared = std::sync::Arc::clone(node.daemon.shared());
+    let (entered, started) = tokio::sync::oneshot::channel();
+    let (release, blocked) = std::sync::mpsc::channel::<()>();
+    let task = tokio::spawn(async move {
+        let _store = shared.state.store();
+        entered.send(()).unwrap();
+        let _ = blocked.recv();
+    });
+    lock(&node.daemon.shared().fleet.tasks).push(task);
+    started.await.unwrap();
+    let stopped = timeout(
+        Duration::from_secs(1),
+        crate::fleet::stop(node.daemon.shared(), Duration::from_millis(25)),
+    )
+    .await;
+    drop(release);
+    assert!(stopped.is_ok());
+    node.daemon.shutdown().await;
+}
+
+/// A join or settings change cannot bind after the Fleet's listeners stop.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_fleet_that_is_stopping_cannot_bind_again() {
+    let node = node().await;
+    crate::fleet::stop(node.daemon.shared(), Duration::from_secs(1)).await;
+    node.client.fleet_join().await.unwrap();
+    assert_eq!(
+        node.client.fleet_view().await.unwrap().listening,
+        Vec::<SocketAddr>::new()
+    );
+
+    node.client
+        .fleet_set_listen(ListenSetting {
+            mode: Listen::Addresses(vec![Ipv4Addr::LOCALHOST.into()]),
+            port: Some(0),
+        })
+        .await
+        .unwrap();
+    assert_eq!(
+        node.client.fleet_view().await.unwrap().listening,
+        Vec::<SocketAddr>::new()
+    );
+    node.daemon.shutdown().await;
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_machine_that_finds_itself_removed_deletes_its_key_and_stops_listening() {
     let (a, b) = (node().await, node().await);

@@ -15,6 +15,7 @@ use crate::ops;
 use crate::review::Review;
 use crate::sessions::Sessions;
 use crate::settings_ops::Services;
+use crate::socket::Lock;
 use crate::state::State;
 use crate::terminals::Terminals;
 
@@ -63,10 +64,18 @@ pub(crate) struct Shared {
 }
 
 impl Shared {
-    /// Opens the store and starts the watcher, then lets the lifecycle tell
-    /// the hub what it holds. Call it inside a tokio runtime.
+    /// Opens fixture state for `config` without a daemon's socket and data locks.
     pub(crate) fn open(config: Config) -> Result<Arc<Self>, StartError> {
-        let state = State::open(&config)?;
+        Self::open_with_locks(config, None)
+    }
+
+    /// Opens `config`'s store with its optional data and socket locks, then
+    /// starts the watcher and lifecycle. Call it inside a tokio runtime.
+    pub(crate) fn open_with_locks(
+        config: Config,
+        locks: Option<(Lock, Lock)>,
+    ) -> Result<Arc<Self>, StartError> {
+        let state = State::open(&config, locks)?;
         let fleet = crate::fleet::Fleet::load(&state).map_err(|error| StartError::Store {
             path: config.places.database(),
             source: Box::new(error),
