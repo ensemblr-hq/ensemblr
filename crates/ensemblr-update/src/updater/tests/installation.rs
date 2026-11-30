@@ -1,4 +1,4 @@
-//! Installing, relaunching and recovering signed scratch AppImages.
+//! Installing, relaunching and recovering signed scratch AppImage files.
 
 use super::*;
 

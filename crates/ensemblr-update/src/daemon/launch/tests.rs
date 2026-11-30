@@ -222,7 +222,7 @@ fn a_confirmed_candidate_holding_the_lock_prevents_a_fallback_restart() {
     launch.identity.as_mut().unwrap().install = install;
     let host = Fake::new().holders(&[&[42]]).named(&[Some((42, "0.3.1"))]);
     launch.run_with(&host).unwrap();
-    assert!(host.calls().is_empty());
+    assert_eq!(host.calls(), Vec::<String>::new());
 }
 
 #[test]
@@ -274,7 +274,7 @@ fn a_request_nobody_takes_is_withdrawn_and_the_caller_starts_itself() {
     assert!(!handoff.request.exists());
     assert_eq!(fake.pauses.get(), PICKUP_POLLS);
     Supervisor::new(&relaunch, &fake, &handoff.request).tick();
-    assert!(fake.calls().is_empty());
+    assert_eq!(fake.calls(), Vec::<String>::new());
 }
 
 #[test]
@@ -734,7 +734,7 @@ fn outside_systemd_the_reopened_app_needs_no_unit() {
     let fake = Fake::new();
     let opened = start::open_in_unit(&fake, "u", &OsString::from(IMAGE)).unwrap();
     assert!(!opened);
-    assert!(fake.calls().is_empty());
+    assert_eq!(fake.calls(), Vec::<String>::new());
 }
 
 #[test]
@@ -765,10 +765,9 @@ fn the_proc_scan_finds_only_processes_with_the_lock_open() {
     }
     fs::create_dir_all(proc.join("self")).unwrap();
     assert_eq!(proc_holders(&proc, &lock).unwrap(), [12]);
-    assert!(
-        proc_holders(&proc, &dir.path().join("missing"))
-            .unwrap()
-            .is_empty()
+    assert_eq!(
+        proc_holders(&proc, &dir.path().join("missing")).unwrap(),
+        Vec::<u32>::new()
     );
 }
 
@@ -781,6 +780,6 @@ fn rollback_keeps_a_restored_daemon_that_serves_already() {
 
     relaunch(Some(unit())).restore(&fake, None).unwrap();
 
-    assert!(fake.calls().is_empty());
+    assert_eq!(fake.calls(), Vec::<String>::new());
     assert!(fake.signals.borrow().is_empty());
 }

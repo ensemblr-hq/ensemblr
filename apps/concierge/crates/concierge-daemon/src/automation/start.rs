@@ -609,7 +609,10 @@ mod tests {
             Err(StartFailure::Admission(Refusal::Updating))
         ));
         assert_eq!(registry.shared.store.meta(&key).await.unwrap(), before);
-        assert!(registry.automation_runs(id, 10).await.unwrap().is_empty());
+        assert_eq!(
+            registry.automation_runs(id, 10).await.unwrap(),
+            Vec::<RunInfo>::new()
+        );
 
         let (_stop, stopping) = tokio::sync::watch::channel(false);
         let worker = &registry.shared.updates.worker;

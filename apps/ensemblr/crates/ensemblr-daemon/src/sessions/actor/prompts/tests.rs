@@ -81,7 +81,10 @@ async fn a_queued_prompt_survives_install_and_drains_when_admission_reopens() {
     .await
     .unwrap();
 
-    assert!(feed.detail().queue.is_empty());
+    assert_eq!(
+        feed.detail().queue,
+        Vec::<ensemblr_protocol::QueuedMessage>::new()
+    );
     assert_eq!(sends(), 1);
     shared.close();
 }

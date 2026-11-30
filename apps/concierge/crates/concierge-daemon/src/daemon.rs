@@ -121,44 +121,19 @@ impl Daemon {
         stopping: &watch::Receiver<bool>,
     ) -> Result<Self, StartError> {
         let ensemblr = config.ensemblr_places();
-        let data = fs::canonicalize(&config.data).map_err(|source| StartError::Data {
-            path: config.data.clone(),
-            source,
-        })?;
-        let layout = Layout::new(data, config.home)
-            .with_claude_config(config.cli.as_ref().and_then(Cli::config_directory))
-            .with_trash(config.trash);
-        let startup_lock = socket::lock(&config.socket)?;
-        let local_updates = crate::updates::LocalUpdates::load_for_socket(
-            config
-                .sandbox_settings
-                .as_deref()
-                .and_then(Path::parent)
-                .unwrap_or_else(|| layout.data()),
-            &config.socket,
-        );
-        if let Some(relaunch) = local_updates.worker.prepare_start(|| !*stopping.borrow())? {
-            return Err(StartError::UpdateRestart(Box::new(relaunch)));
-        }
-        let listener = socket::listen_locked(&config.socket, startup_lock)?;
-        let socket_lock = listener.held_lock(&config.socket)?;
-        let (store, store_thread) = open_store(&layout, &local_updates.worker)?;
+        let Startup {
+            layout,
+            local_updates,
+            listener,
+            socket_lock,
+            store,
+            store_thread,
+            computer_use_socket,
+            computer_use_listener,
+            computer_use_lock,
+        } = Startup::open(&config, stopping)?;
         let socket_directory = socket_directory(&config.socket);
-        let computer_use_socket = socket_directory.join(computer_use::listener::SOCKET_NAME);
-        let computer_use_listener = computer_use::listener::listen(&computer_use_socket)?;
-        let computer_use_lock = computer_use_listener.held_lock(&computer_use_socket)?;
-        if let Err(error) = local_updates.worker.confirm_started() {
-            drop((listener, computer_use_listener));
-            for socket in [&config.socket, &computer_use_socket] {
-                if let Err(error) = fs::remove_file(socket) {
-                    tracing::warn!(%error, path = %socket.display(), "couldn't remove a socket after failed update confirmation");
-                }
-            }
-            return Err(error.into());
-        }
-        leftovers::sweep(&socket_directory);
-        sweep_sandbox_sessions(&socket_directory);
-        let ledger = Arc::new(leftovers::Ledger::new(&socket_directory));
+        let ledger = process_ledger(&socket_directory);
         let broker = Arc::new(Broker::new(
             config.computer_use,
             computer_use_socket.clone(),
@@ -273,7 +248,7 @@ impl Daemon {
 
     /// Waits for an installed update to be ready to relaunch.
     pub async fn update_restart_due(&self) {
-        self.registry.shared.updates.worker.restart_due().await
+        self.registry.shared.updates.worker.restart_due().await;
     }
 
     /// Cancels pending updates and returns a committed handoff to perform after shutdown.
@@ -427,6 +402,79 @@ async fn accept(
     // The lock stays until the connections close.
     drop(listening.listener);
     while connections.join_next().await.is_some() {}
+}
+
+/// Reaps leftover processes under `directory` and returns the new process ledger.
+fn process_ledger(directory: &Path) -> Arc<leftovers::Ledger> {
+    leftovers::sweep(directory);
+    sweep_sandbox_sessions(directory);
+    Arc::new(leftovers::Ledger::new(directory))
+}
+
+/// The confirmed instance, history store and Computer use socket before starting services.
+#[derive(Debug)]
+struct Startup {
+    layout: Layout,
+    local_updates: crate::updates::LocalUpdates,
+    listener: socket::Listening,
+    socket_lock: fs::File,
+    store: StoreHandle,
+    store_thread: thread::JoinHandle<()>,
+    computer_use_socket: PathBuf,
+    computer_use_listener: socket::Listening,
+    computer_use_lock: fs::File,
+}
+
+impl Startup {
+    /// Takes the instance lock, recovers updates and confirms before admitting service work.
+    fn open(config: &Config, stopping: &watch::Receiver<bool>) -> Result<Self, StartError> {
+        let data = fs::canonicalize(&config.data).map_err(|source| StartError::Data {
+            path: config.data.clone(),
+            source,
+        })?;
+        let layout = Layout::new(data, config.home.clone())
+            .with_claude_config(config.cli.as_ref().and_then(Cli::config_directory))
+            .with_trash(config.trash.clone());
+        let startup_lock = socket::lock(&config.socket)?;
+        let local_updates = crate::updates::LocalUpdates::load_for_socket(
+            config
+                .sandbox_settings
+                .as_deref()
+                .and_then(Path::parent)
+                .unwrap_or_else(|| layout.data()),
+            &config.socket,
+        );
+        if let Some(relaunch) = local_updates.worker.prepare_start(|| !*stopping.borrow())? {
+            return Err(StartError::UpdateRestart(Box::new(relaunch)));
+        }
+        let listener = socket::listen_locked(&config.socket, startup_lock)?;
+        let socket_lock = listener.held_lock(&config.socket)?;
+        let (store, store_thread) = open_store(&layout, &local_updates.worker)?;
+        let socket_directory = socket_directory(&config.socket);
+        let computer_use_socket = socket_directory.join(computer_use::listener::SOCKET_NAME);
+        let computer_use_listener = computer_use::listener::listen(&computer_use_socket)?;
+        let computer_use_lock = computer_use_listener.held_lock(&computer_use_socket)?;
+        if let Err(error) = local_updates.worker.confirm_started() {
+            drop((listener, computer_use_listener));
+            for socket in [&config.socket, &computer_use_socket] {
+                if let Err(error) = fs::remove_file(socket) {
+                    tracing::warn!(%error, path = %socket.display(), "couldn't remove a socket after failed update confirmation");
+                }
+            }
+            return Err(error.into());
+        }
+        Ok(Self {
+            layout,
+            local_updates,
+            listener,
+            socket_lock,
+            store,
+            store_thread,
+            computer_use_socket,
+            computer_use_listener,
+            computer_use_lock,
+        })
+    }
 }
 
 /// Opens the history store for `layout`, confirming via `updates` before

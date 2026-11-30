@@ -89,7 +89,7 @@ impl Relaunch {
             Ok(true) => return Ok(()),
             Ok(false) => {}
             Err(error) => {
-                tracing::warn!(%error, "couldn't hand the restart to the watchdog; starting the installed daemon")
+                tracing::warn!(%error, "couldn't hand the restart to the watchdog; starting the installed daemon");
             }
         }
         if self.installed_holder(host) {

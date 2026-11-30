@@ -168,7 +168,7 @@ mod tests {
         let hints = Mutex::new(Hints::default());
         assert_eq!(hints.lock().await.poll(), None);
         let start = Instant::now();
-        let (_, polled) = tokio::join!(publish(&hints, "0.3.1".into()), async {
+        let ((), polled) = tokio::join!(publish(&hints, "0.3.1".into()), async {
             hints.lock().await.poll()
         });
         assert_eq!(polled.as_deref(), Some("0.3.1"));

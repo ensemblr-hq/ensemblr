@@ -96,13 +96,6 @@ fn every_response_reads_back_as_it_was_written() {
     check_all(
         &[
             Response::Done,
-            Response::UpdateSnapshot(ensemblr_protocol::UpdateSnapshot {
-                policy: ensemblr_protocol::UpdatePolicy::Developer,
-                automatic_updates: true,
-                last_install_error: None,
-                state: ensemblr_protocol::UpdateState::Unsupported,
-            }),
-            Response::UpdateRestart(ensemblr_protocol::UpdateRestart::TurnsRunning { count: 2 }),
             Response::Status { status: status() },
             Response::Cutover(CutoverResponse::Plan {
                 plan: cutover_plan(),
@@ -190,6 +183,23 @@ fn every_response_reads_back_as_it_was_written() {
                 },
             },
             Response::Review(ReviewResponse::Pushed { set_upstream: true }),
+        ],
+        "type",
+        response_tag,
+    );
+}
+
+#[test]
+fn update_responses_read_back_as_they_were_written() {
+    check_all(
+        &[
+            Response::UpdateSnapshot(ensemblr_protocol::UpdateSnapshot {
+                policy: ensemblr_protocol::UpdatePolicy::Developer,
+                automatic_updates: true,
+                last_install_error: None,
+                state: ensemblr_protocol::UpdateState::Unsupported,
+            }),
+            Response::UpdateRestart(ensemblr_protocol::UpdateRestart::TurnsRunning { count: 2 }),
         ],
         "type",
         response_tag,

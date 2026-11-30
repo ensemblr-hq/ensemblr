@@ -149,7 +149,7 @@ impl Daemon {
 
     /// Waits for an installed update to be ready to relaunch.
     pub async fn update_restart_due(&self) {
-        self.shared.updates.restart_due().await
+        self.shared.updates.restart_due().await;
     }
 
     /// Cancels pending updates and returns a committed handoff to perform after shutdown.
