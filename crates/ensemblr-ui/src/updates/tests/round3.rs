@@ -152,8 +152,11 @@ fn a_save_error_lasts_until_the_preference_changes_or_the_link_drops(
 ) {
     for lost_reply in [false, true] {
         let (controls, calls, runtime, mut endpoint) = connected(false, cx);
-        endpoint.save_fails = !lost_reply;
-        endpoint.save_disconnects = lost_reply;
+        endpoint.save = if lost_reply {
+            PreferenceSave::Disconnected
+        } else {
+            PreferenceSave::Refused
+        };
         let io = ensemblr_runtime::Io::new(runtime.handle().clone());
         controls.update(cx, |c, cx| c.connect(endpoint.clone(), io.clone(), cx));
         wait(cx, |cx| {

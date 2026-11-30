@@ -217,8 +217,16 @@ impl<P: Protocol> Connection<P> {
     /// [`CallError::Daemon`] when the daemon refused it, or
     /// [`CallError::Disconnected`].
     pub fn request(&self, request: P::Request) -> impl Future<Output = Reply<P>> + Send + '_ {
-        let queued = self.try_request(request);
-        async move { queued?.await }
+        let id = self.outgoing.next_id();
+        let sent = self.dispatch(id, request);
+        let waiting = Waiting {
+            routes: &self.routes,
+            id,
+        };
+        async move {
+            let _waiting = waiting;
+            receive::<P>(sent?).await
+        }
     }
 
     /// Queues `request` and returns the future that waits for its reply.

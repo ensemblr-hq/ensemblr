@@ -290,6 +290,14 @@ enum Call {
     Defer(String),
 }
 
+/// How the fixture answers a preference write.
+#[derive(Debug, Clone, Copy)]
+enum PreferenceSave {
+    Saved,
+    Refused,
+    Disconnected,
+}
+
 /// A local endpoint with its own fresh snapshot and fixture dispositions.
 #[derive(Debug, Clone)]
 struct Fake {
@@ -300,8 +308,7 @@ struct Fake {
     watch_error: Option<std::sync::Arc<tokio::sync::Notify>>,
     watch_gate: Option<round3::WatchGate>,
     restart_disconnects: bool,
-    save_fails: bool,
-    save_disconnects: bool,
+    save: PreferenceSave,
     running: std::sync::Arc<std::sync::atomic::AtomicU32>,
     refused: Option<UpdateRestart>,
 }
@@ -353,15 +360,15 @@ impl super::UpdateEndpoint for Fake {
         enabled: bool,
     ) -> impl Future<Output = Result<(), super::RequestFailure>> {
         self.calls.send(Call::Mode(enabled)).unwrap();
-        if self.save_disconnects {
-            return std::future::ready(Err(super::RequestFailure::Disconnected));
-        }
-        if self.save_fails {
-            return std::future::ready(Err(super::RequestFailure::Failed("Try again.".into())));
-        }
-        self.snapshot
-            .send_modify(|snapshot| snapshot.automatic_updates = enabled);
-        std::future::ready(Ok(()))
+        std::future::ready(match self.save {
+            PreferenceSave::Saved => {
+                self.snapshot
+                    .send_modify(|snapshot| snapshot.automatic_updates = enabled);
+                Ok(())
+            }
+            PreferenceSave::Refused => Err(super::RequestFailure::Failed("Try again.".into())),
+            PreferenceSave::Disconnected => Err(super::RequestFailure::Disconnected),
+        })
     }
 
     /// Records a request, requiring explicit approval on the second call.
@@ -437,8 +444,7 @@ fn connected(
         watch_error: None,
         watch_gate: None,
         restart_disconnects: false,
-        save_fails: false,
-        save_disconnects: false,
+        save: PreferenceSave::Saved,
         running: std::sync::atomic::AtomicU32::new(3).into(),
         refused: None,
     };

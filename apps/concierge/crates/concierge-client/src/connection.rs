@@ -2,7 +2,6 @@
 //! this client's dial, its handshake, its request timeout and its errors
 //! (ADR 0204).
 
-use std::future::Future;
 use std::path::Path;
 use std::time::Duration;
 
@@ -16,7 +15,7 @@ use ensemblr_socket::{CallError, Incoming, Protocol};
 use tokio::net::UnixStream;
 use tokio::net::unix::{OwnedReadHalf, OwnedWriteHalf};
 use tokio::sync::mpsc;
-use tokio::time::timeout;
+use tokio::time::{error::Elapsed, timeout};
 
 use crate::error::ClientError;
 
@@ -135,7 +134,7 @@ impl Connection {
         if is_unlimited(&request) {
             return Ok(self.socket.request(request).await?);
         }
-        Self::bounded_reply(self.socket.request(request)).await
+        Self::bounded_reply(timeout(REQUEST_TIMEOUT, self.socket.request(request)).await)
     }
 
     /// Sends the restart `request`, distinguishing dispatch rejection from a lost reply.
@@ -144,14 +143,14 @@ impl Connection {
             .socket
             .try_request(request)
             .map_err(|_| ClientError::NotSent)?;
-        Self::bounded_reply(reply).await
+        Self::bounded_reply(timeout(REQUEST_TIMEOUT, reply).await)
     }
 
-    /// Waits at most [`REQUEST_TIMEOUT`] for `reply`, dropping its route on timeout.
-    async fn bounded_reply(
-        reply: impl Future<Output = Result<Response, CallError<Failure>>>,
+    /// Interprets a reply awaited for at most [`REQUEST_TIMEOUT`].
+    fn bounded_reply(
+        reply: Result<Result<Response, CallError<Failure>>, Elapsed>,
     ) -> Result<Response, ClientError> {
-        match timeout(REQUEST_TIMEOUT, reply).await {
+        match reply {
             Ok(answered) => Ok(answered?),
             Err(_) => Err(ClientError::TimedOut {
                 after: REQUEST_TIMEOUT,

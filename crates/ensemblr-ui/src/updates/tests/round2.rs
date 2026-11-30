@@ -163,7 +163,7 @@ fn a_closed_restart_connection_keeps_the_window_open(cx: &mut gpui::TestAppConte
 fn a_save_error_survives_beside_restart_feedback(cx: &mut gpui::TestAppContext) {
     let (controls, calls, runtime, mut endpoint) = connected(false, cx);
     endpoint.refused = Some(UpdateRestart::Unavailable);
-    endpoint.save_fails = true;
+    endpoint.save = PreferenceSave::Refused;
     let io = ensemblr_runtime::Io::new(runtime.handle().clone());
     controls.update(cx, |c, cx| c.connect(endpoint, io, cx));
     wait(cx, |cx| {
@@ -268,8 +268,7 @@ fn accepted_restart_releases_the_old_instance_after_the_connection_drops(
         watch_error: None,
         watch_gate: None,
         restart_disconnects: false,
-        save_fails: false,
-        save_disconnects: false,
+        save: PreferenceSave::Saved,
         running: std::sync::atomic::AtomicU32::new(0).into(),
         refused: None,
     };
