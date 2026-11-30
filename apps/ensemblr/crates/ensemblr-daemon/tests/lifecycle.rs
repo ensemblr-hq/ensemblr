@@ -771,6 +771,8 @@ async fn clone_refuses_occupied_destinations_without_a_matching_checkout() {
     fs::create_dir_all(repos.join("no-origin")).unwrap();
     git(&repos.join("no-origin"), &["init", "-q"]);
 
+    std::os::unix::fs::symlink(&fixture.root, repos.join("demo")).unwrap();
+
     for (name, parent, repository) in [
         ("other", &repos, "octocat/other"),
         ("no-origin", &repos, "octocat/no-origin"),
@@ -778,6 +780,7 @@ async fn clone_refuses_occupied_destinations_without_a_matching_checkout() {
         ("file", &repos, "octocat/file"),
         ("broken", &repos, "octocat/broken"),
         ("demo", &fixture.root, "octocat/demo"),
+        ("demo", &repos, "octocat/demo"),
     ] {
         let result = daemon
             .request(Request::CloneProject {
@@ -792,6 +795,12 @@ async fn clone_refuses_occupied_destinations_without_a_matching_checkout() {
             })
         );
     }
+    assert_eq!(
+        daemon.request(Request::ListProjects).await,
+        Ok(Response::Projects {
+            projects: Vec::new()
+        })
+    );
     assert_eq!(fs::read_to_string(repos.join("file")).unwrap(), "keep me");
     let calls = fs::read_to_string(fixture.gh.join("log")).unwrap_or_default();
     assert!(!calls.contains("repo clone"), "{calls}");

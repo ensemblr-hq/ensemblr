@@ -3529,7 +3529,7 @@ The user asked for "software factories": a Workspace whose agents each work in a
 
 ### 2026-11-30 · Reuse an existing checkout (TSC-417)
 
-- **Decision:** A clone request opens an existing checkout in place when its normalised `origin` matches the requested repository. This applies to the clone dialog, the Environment switch in the composer and a full Workspace move.
+- **Decision:** A clone request opens an existing checkout in place when the destination is a directory and its normalised `origin` matches the requested repository. The destination itself cannot be a symlink. Symlinks in its parent path are allowed. This applies to the clone dialog, the Environment switch in the composer and a full Workspace move.
 - **Why:** The destination Environment may already have the repository on disk without a registered Project. Registering it keeps its files, branches and configuration as they are.
 - **How to undo:** Restore the occupied-destination check in `apps/ensemblr/crates/ensemblr-daemon/src/projects.rs`.
 - **ADR:** none.

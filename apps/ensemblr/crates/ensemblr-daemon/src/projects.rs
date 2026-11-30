@@ -296,11 +296,15 @@ pub(crate) async fn clone(
     register(shared, real, true, remote)
 }
 
-/// The canonical path of the checkout at `destination` when its fetch
-/// origin matches `repository`. A GitHub `owner/repo` is also accepted.
+/// Returns the canonical path of the checkout at a real directory
+/// `destination` if its fetch origin matches `repository`, including a GitHub
+/// `owner/repo`. Symlinks are allowed in parent directories.
 fn matching_checkout(destination: &Path, repository: &str) -> Option<PathBuf> {
     use ensemblr_core::project_key::normalize;
 
+    if !destination.symlink_metadata().ok()?.is_dir() {
+        return None;
+    }
     let key = normalize(repository).or_else(|| {
         let (owner, _) = repository.trim_end_matches('/').split_once('/')?;
         if owner.is_empty()
