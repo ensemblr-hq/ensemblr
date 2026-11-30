@@ -194,24 +194,20 @@ async fn the_daemon_process_exits_with_the_restart_status() {
         .local_addr()
         .unwrap()
         .port();
+    let socket = path("run").join("d");
     let mut daemon = Command::new(env!("CARGO_BIN_EXE_concierge-daemon"))
         .env_clear()
         .env("HOME", path("home"))
         .env("XDG_RUNTIME_DIR", path("run"))
         .env("XDG_DATA_HOME", path("data"))
         .env("XDG_CONFIG_HOME", path("config"))
+        .env("CONCIERGE_SOCKET", &socket)
         .env("PATH", "/usr/bin:/bin")
         .env("CONCIERGE_WEBHOOK_PORT", port.to_string())
         .env("CONCIERGE_WARM_SPARE", "0")
         .kill_on_drop(true)
         .spawn()
         .unwrap();
-    // macOS keeps the socket in the data directory and ignores XDG.
-    let socket = if cfg!(target_os = "macos") {
-        path("home").join("Library/Application Support/Concierge/daemon.sock")
-    } else {
-        path("run").join("concierge").join("daemon.sock")
-    };
     let client = timeout(PATIENCE, async {
         loop {
             if let Ok(client) = Client::connect(&socket, "restart test").await {
