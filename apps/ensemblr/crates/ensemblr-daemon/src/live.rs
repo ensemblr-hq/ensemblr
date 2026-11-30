@@ -74,9 +74,18 @@ enum Job {
 }
 
 impl Live {
-    /// Starts the one file watcher, which also watches `config.json`'s
-    /// directory. Call it inside a tokio runtime.
+    /// Starts routing immediately for an in-process daemon on `config`.
     pub(crate) fn start(config: &Config) -> Result<Self, StartError> {
+        let (live, start) = Self::prepare(config)?;
+        let _started = start.send(());
+        Ok(live)
+    }
+
+    /// Prepares the file watcher for `config` inside a tokio runtime.
+    /// Its router waits for the returned sender before processing events.
+    pub(crate) fn prepare(
+        config: &Config,
+    ) -> Result<(Self, std::sync::mpsc::Sender<()>), StartError> {
         let runtime = Handle::try_current().map_err(|error| StartError::Watch(Box::new(error)))?;
         let directory = &config.places.config_dir;
         let config_dir = fs::create_dir_all(directory)
@@ -86,21 +95,24 @@ impl Live {
                 source,
             })?;
         let config_changes = watch::channel(0).0;
-        let watch = Watch::start(&config_dir, config_changes.clone())
+        let (watch, start) = Watch::prepare(&config_dir, config_changes.clone())
             .map_err(|error| StartError::Watch(Box::new(error)))?;
         let hub = Hub::new();
-        Ok(Self {
-            hub: hub.clone(),
-            config_changes,
-            inner: Arc::new(Inner {
-                hub,
-                watch,
-                workers: Mutex::default(),
-                shared: OnceLock::new(),
-                runtime,
-                closed: Semaphore::new(CLOSED_AT_ONCE),
-            }),
-        })
+        Ok((
+            Self {
+                hub: hub.clone(),
+                config_changes,
+                inner: Arc::new(Inner {
+                    hub,
+                    watch,
+                    workers: Mutex::default(),
+                    shared: OnceLock::new(),
+                    runtime,
+                    closed: Semaphore::new(CLOSED_AT_ONCE),
+                }),
+            },
+            start,
+        ))
     }
 
     /// The daemon's shared state as an `Arc`, while the daemon lives: what a

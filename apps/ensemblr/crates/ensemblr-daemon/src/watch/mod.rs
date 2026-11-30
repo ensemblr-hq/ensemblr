@@ -112,11 +112,19 @@ impl fmt::Debug for Watch {
 }
 
 impl Watch {
-    /// Starts the watcher and its thread, watching `config_dir`, which must
-    /// exist and be canonical, for `config.json`. `ticks` ticks whenever it
-    /// may have changed.
-    pub(crate) fn start(config_dir: &Path, ticks: watch::Sender<u64>) -> notify::Result<Self> {
+    /// Prepares a watcher on the canonical `config_dir` and starts a thread
+    /// that waits for the returned sender before routing events. `ticks`
+    /// signals changes to `config.json`.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the watcher, its registration or its thread cannot start.
+    pub(crate) fn prepare(
+        config_dir: &Path,
+        ticks: watch::Sender<u64>,
+    ) -> notify::Result<(Self, mpsc::Sender<()>)> {
         let (events, received) = mpsc::sync_channel(QUEUE);
+        let (start, prepared) = mpsc::channel();
         let lost = Arc::new(AtomicBool::new(false));
         let overflowed = Arc::clone(&lost);
         let mut watcher = notify::recommended_watcher(move |event: notify::Result<Event>| {
@@ -138,6 +146,9 @@ impl Watch {
         thread::Builder::new()
             .name("ensemblr-watch".to_owned())
             .spawn(move || {
+                if prepared.recv().is_err() {
+                    return;
+                }
                 Router {
                     received,
                     lost,
@@ -150,7 +161,7 @@ impl Watch {
                 .run();
             })
             .map_err(notify::Error::io)?;
-        Ok(Self { registry })
+        Ok((Self { registry }, start))
     }
 
     /// Starts watching `workspace`'s worktree and git, sending its batches
@@ -660,8 +671,10 @@ mod tests {
     fn watching() -> Watching {
         let config = tempfile::tempdir().unwrap();
         let config_dir = config.path().canonicalize().unwrap();
+        let (watch, start) = Watch::prepare(&config_dir, watch::channel(0).0).unwrap();
+        start.send(()).unwrap();
         Watching {
-            watch: Watch::start(&config_dir, watch::channel(0).0).unwrap(),
+            watch,
             _config: config,
         }
     }
