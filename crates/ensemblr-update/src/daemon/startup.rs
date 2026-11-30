@@ -194,8 +194,13 @@ impl Updates {
         }
     }
 
-    /// Starts probation, hands over or restores the verified candidate under `lock`.
-    /// Uses the supplied boot identity and probation limit to decide a due rollback.
+    /// Verifies `installed` for `installation` under `lock`. Uses `boot_id`
+    /// and `limit` to decide between probation and rollback, returning a relaunch
+    /// for a stale daemon or a restored copy.
+    ///
+    /// # Errors
+    ///
+    /// Required probation state or rollback recovery could not be completed.
     fn prepare_candidate(
         &self,
         installation: &launch::Installation,
@@ -214,7 +219,7 @@ impl Updates {
         if installed.marker.rollback {
             let boot = boot_id();
             if installed.marker.rolling_back || installed.marker.attempt.as_ref() == Some(&boot) {
-                return Self::restore(installation, &installed, lock);
+                return self.restore(installation, &installed, lock);
             }
             installed.marker.attempt = Some(boot);
             lock.arm(&installed.marker)?;
@@ -320,8 +325,17 @@ impl Updates {
         }
     }
 
-    /// Restores the verified backup or clears the marker when that file is absent.
+    /// Resolves `installed`'s due rollback for `installation` under `lock`.
+    /// Returns a relaunch for a verified backup. A missing backup or one that
+    /// fails its self-check retires the marker. Other backup check errors keep
+    /// the marker and let the reverified candidate serve.
+    ///
+    /// # Errors
+    ///
+    /// The candidate or transaction no longer verifies, or the rollback
+    /// or marker retirement fails.
     fn restore(
+        &self,
         installation: &launch::Installation,
         installed: &Installed,
         lock: &crate::layout::LockGuard,
@@ -335,7 +349,21 @@ impl Updates {
                 lock.clear()?;
                 return Ok(None);
             }
-            Err(error) => return Err(error),
+            Err(error) => {
+                installed.recheck(lock)?;
+                installed.verify_installed()?;
+                if !installed.marker.rolling_back
+                    && let Err(write_error) = lock.arm(&Marker {
+                        rolling_back: true,
+                        ..installed.marker.clone()
+                    })
+                {
+                    tracing::warn!(%write_error, "couldn't keep rollback due across a reboot");
+                }
+                tracing::warn!(%error, "serving the verified update because the backup is unusable");
+                self.set_state(failed(&error));
+                return Ok(None);
+            }
         };
         installed.rollback(lock, &backup)?;
         Ok(Some(installation.relaunch(None)))

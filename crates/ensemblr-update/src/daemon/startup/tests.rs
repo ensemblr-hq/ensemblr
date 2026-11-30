@@ -422,50 +422,54 @@ fn a_backup_that_cannot_prove_its_version_is_never_restored() {
         .unwrap()
         .arm(&installed.marker)
         .unwrap();
+    owner.set_enabled(true);
     assert!(start(&owner, "boot-a").is_none());
     drop(owner.gate().probation.take());
     assert!(start(&owner, "boot-a").is_none());
     assert!(installed.matches_candidate().unwrap());
     assert!(!installed.layout.marker().exists());
+    assert!(owner.enabled_generation().is_some());
 }
 
-/// A failure to launch a check leaves probation and the backup available.
 #[test]
 fn a_backup_check_setup_failure_keeps_the_due_rollback() {
     let (_scratch, installed, owner, _) = fixture(true);
+    owner.set_enabled(true);
     assert!(start(&owner, "boot-a").is_none());
     drop(owner.gate().probation.take());
-    fs::set_permissions(
-        &installed.marker.incoming,
-        fs::Permissions::from_mode(0o600),
-    )
-    .unwrap();
-    let installation = owner.installation.as_ref().unwrap();
-    let updater = installation.updater().unwrap();
-    assert!(
-        owner
-            .prepare_owned(
-                installation,
-                &updater,
-                &|| true,
-                || "boot-a".into(),
-                START_LIMIT
-            )
-            .is_err()
-    );
+    let backup = &installed.marker.incoming;
+    let original = fs::read(backup).unwrap();
+    fs::set_permissions(backup, fs::Permissions::from_mode(0o600)).unwrap();
+
+    for boot in ["boot-a", "boot-a", "boot-b"] {
+        assert!(start(&owner, boot).is_none());
+        assert!(matches!(owner.snapshot().state, UpdateState::Failed { .. }));
+        assert!(owner.gate().probation.is_none());
+        owner.confirm_started(false);
+        assert!(installed.matches_candidate().unwrap());
+        assert_eq!(fs::read(backup).unwrap(), original);
+        assert!(installed.layout.marker().exists());
+    }
+    assert!(owner.enabled_generation().is_some());
+    let updater = owner.installation.as_ref().unwrap().updater().unwrap();
+    updater.discard_staged().unwrap();
     assert!(installed.layout.marker().exists());
-    assert!(installed.matches_candidate().unwrap());
-    fs::set_permissions(
-        &installed.marker.incoming,
-        fs::Permissions::from_mode(0o700),
-    )
-    .unwrap();
-    assert!(start(&owner, "boot-a").is_some());
+    assert_eq!(fs::read(backup).unwrap(), original);
+    assert!(matches!(owner.snapshot().state, UpdateState::Failed { .. }));
+
+    fs::set_permissions(backup, fs::Permissions::from_mode(0o700)).unwrap();
+    assert!(start(&owner, "boot-b").is_some());
+    assert!(
+        installed
+            .matches_backup(installed.layout.install_path())
+            .unwrap()
+    );
 }
 
 #[test]
 fn a_missing_backup_lets_the_installed_copy_serve() {
     let (_scratch, installed, owner, _) = fixture(true);
+    owner.set_enabled(true);
     assert!(start(&owner, "boot-a").is_none());
     drop(owner.gate().probation.take());
     fs::remove_file(&installed.marker.incoming).unwrap();
@@ -473,6 +477,7 @@ fn a_missing_backup_lets_the_installed_copy_serve() {
     assert!(installed.matches_candidate().unwrap());
     assert!(!installed.layout.marker().exists());
     assert!(!crate::transaction::was_rolled_back(&installed.layout, "2.0.0").unwrap());
+    assert!(owner.enabled_generation().is_some());
 }
 
 #[test]
