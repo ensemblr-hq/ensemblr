@@ -353,10 +353,15 @@ pub(crate) struct Harness {
     daemon: Option<Daemon>,
 }
 
-/// Adds the per-session values the fixture records for assertions.
+/// Appends shell code to `wrapper` that records tokens, arguments and PIDs
+/// under `root` for fresh and resumed sessions. The PID follows the arguments
+/// and survives the wrapper's `exec`.
+///
+/// Argument newlines become spaces before one `printf` appends the record and
+/// its terminator together. Records larger than the shell's output buffer
+/// may span multiple writes.
 fn trace_sessions(wrapper: &mut String, root: &Path) {
     let path = |name: &str| root.join(name).display().to_string();
-    // One line per session: the Ensemblr token it got, or `unset`.
     writeln!(
         wrapper,
         "case \"$*\" in *--session-id=*|*--resume=*) \
@@ -364,15 +369,10 @@ fn trace_sessions(wrapper: &mut String, root: &Path) {
         path("ensemblr-tokens")
     )
     .unwrap();
-    // One line per session, its process id: `exec` keeps it. The probe for
-    // the version isn't one. The command line goes on one line too, though
-    // the system prompt in it has several. It is written first, so a test
-    // that sees the start doesn't wait on it.
     writeln!(
         wrapper,
         "case \"$*\" in *--session-id=*|*--resume=*) \
-         printf '%s' \"$*\" | tr '\\n' ' ' >> '{}'; echo >> '{}'; echo $$ >> '{}' ;; esac",
-        path("invocations"),
+         printf '%s\\n' \"$(printf '%s' \"$*\" | tr '\\n' ' ')\" >> '{}'; echo $$ >> '{}' ;; esac",
         path("invocations"),
         path("starts")
     )
