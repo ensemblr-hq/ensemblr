@@ -135,7 +135,7 @@ The AppImage also runs the daemon and the terminal client: `Concierge-<version>-
 
 ### What the distribution has to provide
 
-- **FUSE.** The AppImage mounts itself with `fusermount3`, from the `fuse3` package, which Ubuntu 24.04 and Fedora install by default. Without FUSE, for example in a container, run it with `APPIMAGE_EXTRACT_AND_RUN=1` in the environment. It then unpacks into `/tmp` on every start, and the unit and autostart entry it installs keep the variable, together with `NO_CLEANUP=1`: the app, the daemon and the CLI share one unpacked copy, and without it the first to exit would delete it under the others. Set `NO_CLEANUP=1` too when you run the AppImage that way by hand. The unit also stops the daemon with `KillMode=control-group` instead of `mixed`: run that way, the AppImage runtime stays the unit's main process and doesn't pass SIGTERM on to the daemon, so systemd sends it to every process in the unit, Tasks' `claude` included.
+- **FUSE.** Install FUSE first. The AppImage mounts itself with `fusermount3` from the `fuse3` package, which Ubuntu 24.04 and Fedora install by default. If FUSE is unavailable, start either app and its CLI with `APPIMAGE_EXTRACT_AND_RUN=1 NO_CLEANUP=1`. The runtime unpacks into a shared directory with a predictable name in `/tmp`. On a computer shared with other people, set `TMPDIR` to a private directory you own. `NO_CLEANUP=1` keeps an app or CLI exit from deleting files the other still needs. Unpacked copies show a download link when an update is available. Concierge's login entry and daemon unit preserve extract mode when installed from an unpacked copy. The unit uses `KillMode=control-group` so systemd can stop the runtime, the daemon, and their children.
 - **Vulkan.** The app draws with Vulkan, so it needs the distribution's Vulkan loader (`libvulkan1` on Ubuntu, `vulkan-loader` on Fedora) and a Vulkan driver for the GPU.
 - **The X11 and Wayland client libraries**: `libxcb`, `libX11` and `libwayland-client`, which every graphical desktop installs. The AppImage doesn't bundle them.
 - **PipeWire.** Computer use takes screenshots through PipeWire and uses the distribution's `libpipewire-0.3`, which the AppImage doesn't bundle. Every desktop with the ScreenCast portal has it; on a machine without it, install `libpipewire-0.3-0t64` (Ubuntu) or `pipewire-libs` (Fedora).
@@ -143,6 +143,16 @@ The AppImage also runs the daemon and the terminal client: `Concierge-<version>-
 - **Claude Code.** `claude` on your login shell's `PATH`, logged in with `claude /login`.
 
 Follow the daemon with `journalctl --user -u concierge-daemon -f`.
+
+## Ensemblr's AppImage
+
+Ensemblr has its own AppImage, `Ensemblr-<version>-x86_64.AppImage`, built the same way as Concierge's and for the same distributions. It holds the app, the daemon and the `ensemblr` client. GitHub Releases will carry it from 0.3.0; until then, build it with `just ensemblr-appimage-docker`.
+
+Download it, check it, make it executable and start it. There is no install step, and nothing is written to `~/.config/systemd`. The app starts the daemon when none answers, through the AppImage file itself (`Ensemblr-<version>-x86_64.AppImage daemon`), so the daemon has a mount of its own and keeps running after the app quits. The Open at login switch in Settings writes an autostart entry that starts the AppImage file with `--hidden`, not a path inside its mount. `Ensemblr-<version>-x86_64.AppImage cli --version` is `ensemblr --version`.
+
+Ensemblr needs the same host libraries and FUSE as Concierge. Install whichever agent CLIs you use. If FUSE is unavailable, use the fallback above. For both apps, only a login entry written by an unpacked app sets the two extract variables. Ensemblr unpacks each daemon into a private cache folder. The AppImage runtime removes its unpacked files on a normal exit. Once a later daemon starts serving, it clears leftover extraction folders more than an hour old and keeps its own.
+
+The image is built with `ENSEMBLR_BUILD_CHANNEL=release`, the build the updater treats as self-updating once it ships. `just ensemblr-appimage-docker` builds it in a container on any x86-64 Linux machine with Docker, and `just ensemblr-appimage-smoke` starts a renamed copy in a clean `ubuntu:24.04` container under a virtual display, mounted (FUSE, when the host supports it), unpacked with `APPIMAGE_EXTRACT_AND_RUN=1 NO_CLEANUP=1` and unpacked with `--appimage-extract-and-run`. The app has to stay up for 20 seconds and start one daemon that keeps the AppImage path and mount location without passing on the runtime's launch flags. When the app is killed, that daemon has to keep its PID, run from files that still exist, and answer a connect-only `cli --socket` call on the same socket.
 
 ## Ensemblr on a server with no display
 

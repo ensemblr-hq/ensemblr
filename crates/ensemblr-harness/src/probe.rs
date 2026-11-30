@@ -55,8 +55,8 @@ pub async fn probe(mut command: Command, program: &Path) -> Result<Output, CliEr
     }
 }
 
-/// Runs `program` with `arguments` and the login shell's `environment`, as
-/// [`probe`] runs a command.
+/// Runs `program` with `arguments` and the login shell's `environment`,
+/// without the AppImage runtime's variables, as [`probe`] runs a command.
 ///
 /// # Errors
 ///
@@ -70,6 +70,7 @@ pub async fn ask(
     command
         .envs(environment.iter().map(|(name, value)| (name, value)))
         .args(arguments);
+    ensemblr_base::appimage::scrub(command.as_std_mut());
     probe(command, program).await
 }
 

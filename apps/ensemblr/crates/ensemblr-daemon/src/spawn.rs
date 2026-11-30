@@ -14,7 +14,7 @@
 use std::ffi::{OsStr, OsString};
 use std::process::Stdio;
 
-use ensemblr_core::env::is_inherited_ensemblr;
+use ensemblr_core::env::is_scrubbed;
 use tokio::process::Command;
 
 use crate::config::{Config, EnvChanges};
@@ -41,12 +41,12 @@ const EVAL: &str = "eval \"$1\"";
 const SSH_AGENT: [&str; 2] = ["SSH_AUTH_SOCK", "SSH_AGENT_PID"];
 
 /// A command for `program` with the daemon's environment: no inherited
-/// `ENSEMBLR_*`, `config`'s `PATH`, its SSH agent once known, [`QUIET`],
+/// `ENSEMBLR_*` or AppImage runtime variables, `config`'s `PATH`, its SSH agent once known, [`QUIET`],
 /// nothing on standard input, and killed when dropped.
 pub(crate) fn command(config: &Config, program: impl AsRef<OsStr>) -> Command {
     let mut command = Command::new(program);
     std::env::vars_os()
-        .filter(|(name, _)| is_inherited_ensemblr(name))
+        .filter(|(name, _)| is_scrubbed(name))
         .for_each(|(name, _)| {
             command.env_remove(name);
         });

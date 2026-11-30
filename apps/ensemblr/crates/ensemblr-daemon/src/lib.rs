@@ -39,6 +39,9 @@
 //!   (Builder A), Linear and the Integrations feed (Builder B), the
 //!   Backlog's Tracker issues (Builder C).
 
+#[cfg(target_os = "linux")]
+mod appimage_cleanup;
+
 mod agent;
 mod attachments;
 mod avatars;

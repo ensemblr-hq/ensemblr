@@ -69,7 +69,9 @@ impl DaemonDown {
                     log: Some(log.clone()),
                 }
             }
-            ClientError::Spawn { .. } | ClientError::Launchd { .. } => Self::Stopped { log: None },
+            ClientError::Spawn { .. }
+            | ClientError::AppImageCache { .. }
+            | ClientError::Launchd { .. } => Self::Stopped { log: None },
             _ => Self::NotAnswering,
         }
     }

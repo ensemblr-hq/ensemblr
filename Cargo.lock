@@ -1298,6 +1298,7 @@ dependencies = [
  "concierge-client",
  "concierge-core",
  "dirs 6.0.0",
+ "ensemblr-base",
  "ensemblr-desktop",
  "ensemblr-dictation",
  "ensemblr-lang",
@@ -2543,6 +2544,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2 0.10.9",
+ "tempfile",
  "thiserror 2.0.21",
  "toml_edit 0.25.17+spec-1.1.0",
 ]

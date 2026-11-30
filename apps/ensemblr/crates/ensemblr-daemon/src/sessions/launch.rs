@@ -11,7 +11,9 @@ use std::ffi::{OsStr, OsString};
 use std::path::PathBuf;
 
 use ensemblr_base::ThinkingLevel;
-use ensemblr_core::env::{ROOT_WORKTREE, WorkspaceVars, is_inherited_ensemblr, workspace_env};
+use ensemblr_core::env::{
+    ROOT_WORKTREE, WorkspaceVars, is_inherited_ensemblr, is_scrubbed, workspace_env,
+};
 use ensemblr_core::{WorkspaceId, WorktreeId};
 use ensemblr_harness::{PermissionMode, SettingSource, SpawnSettings};
 use ensemblr_protocol::{Failure, WorkState};
@@ -222,7 +224,7 @@ pub(crate) fn workspace_vars(
 }
 
 /// The environment entries a Harness gets, applied in order: every
-/// `inherited` `ENSEMBLR_*` removed, then the user's and the repository's
+/// `inherited` `ENSEMBLR_*` and AppImage runtime variables removed, then the user's and the repository's
 /// `variables`, then the Workspace's `own`. An `ENSEMBLR_*` among
 /// `variables` is dropped: only the daemon sets those, and a control
 /// variable a layer sets is logged as dropped (phase 12), never its value.
@@ -232,7 +234,7 @@ fn environment(
     own: Vars,
 ) -> Vec<(OsString, Option<OsString>)> {
     let removed = inherited
-        .filter(|name| is_inherited_ensemblr(name))
+        .filter(|name| is_scrubbed(name))
         .map(|name| (name, None));
     let set = variables
         .into_iter()
@@ -315,6 +317,27 @@ mod tests {
                 (os("ENSEMBLR_DIRS"), None),
                 (os("RUST_LOG"), Some(os("debug"))),
                 (os("ENSEMBLR_PORT"), Some(os("4000"))),
+            ]
+        );
+    }
+
+    #[test]
+    fn the_appimage_runtimes_variables_never_reach_a_harness() {
+        let inherited =
+            ["ARGV0", "APPIMAGE", "APPDIR", "OWD", "NO_CLEANUP", "PATH"].map(OsString::from);
+        let entries = environment(inherited.into_iter(), BTreeMap::new(), Vec::new());
+        let removed: Vec<_> = entries
+            .iter()
+            .map(|(name, value)| (name.to_str().unwrap(), value.is_none()))
+            .collect();
+        assert_eq!(
+            removed,
+            [
+                ("ARGV0", true),
+                ("APPIMAGE", true),
+                ("APPDIR", true),
+                ("OWD", true),
+                ("NO_CLEANUP", true)
             ]
         );
     }

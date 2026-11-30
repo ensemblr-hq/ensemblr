@@ -92,7 +92,7 @@ async fn failed(failure: &PipeFailure) -> Result<ExitCode, CliError> {
 
 fn failure_of(error: &ClientError, places: &Places) -> PipeFailure {
     let kind = match error {
-        ClientError::Spawn { .. } => "spawn",
+        ClientError::Spawn { .. } | ClientError::AppImageCache { .. } => "spawn",
         ClientError::DaemonFailed { .. } => "daemon_failed",
         ClientError::DaemonRefused { .. } => "refused",
         _ => "not_ready",

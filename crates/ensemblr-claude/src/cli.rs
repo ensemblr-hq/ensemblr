@@ -124,16 +124,19 @@ impl Cli {
             .find_map(|(name, value)| (name == "CLAUDE_CONFIG_DIR").then_some(value))
     }
 
-    /// A command that runs the binary with the right environment.
+    /// A command that runs the binary with the right environment, without
+    /// the AppImage runtime's variables.
     pub(crate) fn command(&self) -> Command {
         let mut command = Command::new(&self.program);
         command.envs(self.environment.iter().map(|(name, value)| (name, value)));
+        ensemblr_base::appimage::scrub(command.as_std_mut());
         command
     }
 
     /// A command that runs the binary through `wrapper`, when there is one,
-    /// with the right environment and the wrapper's variables on top.
-    /// Arguments added to it go to `claude`.
+    /// with the right environment, without the AppImage runtime's
+    /// variables, and the wrapper's variables on top. Arguments added to it
+    /// go to `claude`.
     pub(crate) fn command_through(&self, wrapper: Option<&Wrapper>) -> Command {
         let Some(wrapper) = wrapper else {
             return self.command();
@@ -142,13 +145,14 @@ impl Cli {
         command
             .args(&wrapper.arguments)
             .arg(&self.program)
-            .envs(self.environment.iter().map(|(name, value)| (name, value)))
-            .envs(
-                wrapper
-                    .environment
-                    .iter()
-                    .map(|(name, value)| (name, value)),
-            );
+            .envs(self.environment.iter().map(|(name, value)| (name, value)));
+        ensemblr_base::appimage::scrub(command.as_std_mut());
+        command.envs(
+            wrapper
+                .environment
+                .iter()
+                .map(|(name, value)| (name, value)),
+        );
         command
     }
 
@@ -575,7 +579,11 @@ mod tests {
         let cli = cli_with(&[("ANTHROPIC_API_KEY", "sk-secret"), ("PATH", "/a/bin")]);
 
         let command = cli.command();
-        let envs: Vec<_> = command.as_std().get_envs().collect();
+        let envs: Vec<_> = command
+            .as_std()
+            .get_envs()
+            .filter(|(_, value)| value.is_some())
+            .collect();
 
         assert_eq!(envs.len(), 2);
         assert!(envs.contains(&("ANTHROPIC_API_KEY".as_ref(), Some("sk-secret".as_ref()))));
@@ -623,8 +631,31 @@ mod tests {
     fn a_cli_at_a_known_path_adds_nothing_to_the_environment() {
         let cli = Cli::at("/usr/bin/claude");
 
-        assert_eq!(cli.command().as_std().get_envs().count(), 0);
+        let command = cli.command();
+        assert!(
+            command
+                .as_std()
+                .get_envs()
+                .all(|(_, value)| value.is_none())
+        );
         assert_eq!(cli.path(), None);
+    }
+
+    #[test]
+    fn claude_never_gets_the_appimage_runtimes_variables_wrapped_or_not() {
+        let cli = cli_with(&[("APPIMAGE", "/a/C.AppImage"), ("APPDIR", "/tmp/.mount_x")]);
+        let wrapper = Wrapper {
+            program: PathBuf::from("/usr/bin/bwrap"),
+            arguments: Vec::new(),
+            environment: Vec::new(),
+        };
+
+        for command in [cli.command(), cli.command_through(Some(&wrapper))] {
+            let envs: Vec<_> = command.as_std().get_envs().collect();
+            for name in ensemblr_base::appimage::LEAKED {
+                assert!(envs.contains(&(name.as_ref(), None)), "{name}");
+            }
+        }
     }
 
     #[test]
