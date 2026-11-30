@@ -22,8 +22,8 @@ Newest first.
 ### 2026-11-30 · The AppImages need glibc 2.39, and older systems get a warning
 - **Phase:** 25 (TSC-407), ADR 0024.
 - **Decision:** the AppImages are still built on Ubuntu 24.04, so they need glibc 2.39. AppRun checks the version before it starts anything. On an older system, it says what it found and what to do, and Ensemblr's links to 0.2.6. The release notes give the minimum beside the macOS one. The build fails if a bundled file needs a newer glibc than AppRun allows.
-- **Why:** 0.2.6 ran on glibc 2.36, and its updater can't filter by glibc. On Debian 12, for example, it can replace a working copy with one that won't start. The user's data isn't touched, and reinstalling 0.2.6 with its automatic updates off brings the old app back. The user made the same choice for macOS 13: warn, and keep 0.2.6 available. Nothing in 0.2's docs says that it shows the release notes before **Restart**, so AppRun's message may be the first warning. The final council's reviewers disagreed: Claude accepted this, and Codex wanted a safer hand-off.
-- **How to undo:** build on an older system, such as Debian 12, and test the AppImages again. It's best decided before 0.3.0 is published, so the user is asked then.
+- **Why:** 0.2.6 ran on glibc 2.36, and its updater can't filter by glibc. On Debian 12, for example, it can replace a working copy with one that won't start. The user's data isn't touched, and reinstalling 0.2.6 with its automatic updates off brings the old app back. The user made the same choice for macOS 13: warn, and keep 0.2.6 available. Nothing in 0.2's docs says that it shows the release notes before **Restart**, so AppRun's message may be the first warning. The final council's reviewers disagreed: Claude accepted this, and Codex wanted a safer hand-off. The user settled it on 2026-11-30: older systems don't need to work.
+- **How to undo:** build on an older system, such as Debian 12, and test the AppImages again. The user decided against this for 0.3.0.
 - **ADR:** 0024.
 
 ### 2026-11-30 · Concierge's downloads are called `EnsemblrConcierge`, and Linux data has a folder of its own
