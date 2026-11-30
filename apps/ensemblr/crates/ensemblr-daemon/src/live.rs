@@ -39,7 +39,7 @@ use crate::{review, sessions, settings_ops, terminals, workspaces};
 const CLOSED_AT_ONCE: usize = 2;
 
 /// The live side of the daemon.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub(crate) struct Live {
     /// Every subscriber, and the latest of what they follow.
     pub(crate) hub: Hub,
