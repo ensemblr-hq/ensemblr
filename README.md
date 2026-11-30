@@ -95,7 +95,7 @@ Then, inside the shell:
 | Command | What it does |
 | --- | --- |
 | `cargo build -p ensemblr-daemon --bins` | Builds Ensemblr's daemon. The app and the CLI start the daemon they find beside themselves when none is running. |
-| `cargo run -p ensemblr-app` | Builds and opens Ensemblr. |
+| `just ensemblr-app` | Builds and opens Ensemblr with checkout-specific scratch directories and the `ensemblr-local` keyring service. |
 | `just ensemblr project list` | Runs the `ensemblr` CLI. |
 | `just daemon-start` | Builds Concierge's daemon and starts it as a user service: a systemd unit on Linux, a launchd agent on macOS. `just daemon-stop` stops it. |
 | `just app` | Builds and opens Concierge. |

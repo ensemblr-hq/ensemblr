@@ -397,7 +397,7 @@ mod tests {
     async fn the_banner_is_found_past_login_noise_and_the_bytes_after_it_are_kept() {
         let ready = Banner::Ready {
             version: 1,
-            channel: Channel::Dev,
+            channel: Channel::Release,
         };
         let frame = [0_u8, 0, 0, 3, b'{', b'}', b'\n'];
         let mut stdout = b"Welcome to box\r\nmotd line\n".to_vec();
@@ -414,10 +414,10 @@ mod tests {
 
     #[test]
     fn the_default_command_runs_the_login_shell_and_names_the_channel_app() {
-        let command = default_command(Channel::Dev);
+        let command = default_command(Channel::Release);
 
         assert!(command.starts_with("exec \"$SHELL\" -lc '"));
-        assert!(command.contains("/Applications/Ensemblr Next.app/Contents/MacOS/ensemblr"));
+        assert!(command.contains("/Applications/Ensemblr.app/Contents/MacOS/ensemblr"));
         assert!(command.contains("daemon pipe"));
     }
 }

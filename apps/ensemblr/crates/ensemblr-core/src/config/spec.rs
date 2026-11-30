@@ -72,7 +72,7 @@ settings! {
     /// Their thinking level.
     ReviewThinkingLevel = "app.models.reviewThinkingLevel",
     /// The model Session titles are made on; `null` for the default
-    /// (new in Ensemblr Next, ADR 0147).
+    /// (new since Ensemblr 0.2, ADR 0147).
     TextGenerationModel = "app.models.textGenerationModel",
     /// Its thinking level; `null` for the model's quickest.
     TextGenerationThinkingLevel = "app.models.textGenerationThinkingLevel",
@@ -115,9 +115,9 @@ settings! {
     Theme = "app.appearance.theme",
     /// The colour-blind palette.
     AccessibleColors = "app.appearance.accessibleColors",
-    /// Stronger borders and text, opaque chrome (new in Ensemblr Next).
+    /// Stronger borders and text, opaque chrome (new since Ensemblr 0.2).
     IncreaseContrast = "app.appearance.increaseContrast",
-    /// No animations (new in Ensemblr Next).
+    /// No animations (new since Ensemblr 0.2).
     ReduceMotion = "app.appearance.reduceMotion",
     /// The code theme's family.
     CodeTheme = "app.appearance.codeTheme",
@@ -127,8 +127,8 @@ settings! {
     CodeLigatures = "app.appearance.codeLigatures",
     /// How Markdown in the timeline is set.
     MarkdownStyle = "app.appearance.markdownStyle",
-    /// The daemon fetches the pictures answers link to over https (new in
-    /// Ensemblr Next, ADR 0132).
+    /// The daemon fetches the pictures answers link to over https (new since
+    /// Ensemblr 0.2, ADR 0132).
     LoadImagesFromWeb = "app.appearance.loadImagesFromWeb",
     /// The terminal's font.
     TerminalFont = "app.appearance.terminalFont",

@@ -28,7 +28,7 @@ automated checks below again on the commit that gets released.
 
 - Test matrix for Linux: KDE Plasma 6, GNOME 48+, Hyprland, Sway and COSMIC,
   on NixOS, Fedora and Ubuntu 24.04.
-- Test matrix for macOS: macOS 15 and macOS 26 or later, on Apple silicon,
+- Test matrix for macOS: macOS 14 and macOS 26 or later, on Apple silicon,
   from the signed and notarized DMG (phase 16).
 - Record each row's result in the tables below.
 - The sandbox escape suite runs green on every pull request, with bubblewrap

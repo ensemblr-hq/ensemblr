@@ -84,7 +84,7 @@ pub struct Options {
     pub rate: f64,
     /// The fake's seed.
     pub seed: u64,
-    /// The fake's slow mode (`ENSEMBLR_NEXT_FAKE_STALL_MS=5`), which must
+    /// The fake's slow mode (`ENSEMBLR_FAKE_STALL_MS=5`), which must
     /// miss the latency budget.
     pub slow: bool,
     /// Where to write a flamegraph of the daemon under load.

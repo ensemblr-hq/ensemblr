@@ -14,8 +14,7 @@
 //!    empty, so the answer can't be mistaken for one.
 //! 2. Message 1, caller to Environment: a `u16` length and IK's
 //!    `-> e, es, s, ss` with an empty payload. The Noise prologue is the
-//!    preamble followed by the Channel's name, so a Release Machine never
-//!    completes a handshake with a Dev one. The responder looks the caller's
+//!    preamble followed by the Channel's name. The responder looks the caller's
 //!    key up and, when it isn't admitted, closes without writing a byte.
 //! 3. Message 2, Environment to caller: a `u16` length and
 //!    `<- e, ee, se`, empty payload.

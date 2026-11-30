@@ -414,14 +414,14 @@ pub(crate) fn connecting() -> AppState {
 pub(crate) fn unreachable() -> AppState {
     let mut app = AppState::offline();
     app.fold(Feed::Failed(ClientError::Unreachable {
-        socket: PathBuf::from("/run/user/1000/ensemblr-next/daemon.sock"),
+        socket: PathBuf::from("/run/user/1000/ensemblr/daemon.sock"),
         source: std::io::Error::from(std::io::ErrorKind::ConnectionRefused),
     }));
     app
 }
 
 /// No Project, and the daemon refused to start: its folder is the Release
-/// channel's, as with `ENSEMBLR_NEXT_DIRS=~/ensemblr`.
+/// channel's, as with `ENSEMBLR_DIRS=~/ensemblr`.
 pub(crate) fn refused() -> AppState {
     let mut app = AppState::offline();
     app.fold(Feed::Failed(ClientError::DaemonRefused {
@@ -438,12 +438,12 @@ pub(crate) fn stopped() -> AppState {
     let mut app = AppState::offline();
     app.fold(Feed::Failed(ClientError::DaemonFailed {
         status: Some(1),
-        log: PathBuf::from("/home/me/.local/share/ensemblr-next/daemon.log"),
+        log: PathBuf::from("/home/me/.local/share/ensemblr/daemon.log"),
     }));
     app.set_daemon_log_tail(vec![
         "2026-11-07T09:14:02.118Z  INFO ensemblr_daemon: starting version=0.9.5".to_owned(),
         "2026-11-07T09:14:02.140Z ERROR ensemblr_daemon: the daemon stopped error=couldn't \
-         open the store at /home/me/.local/share/ensemblr-next/store.sqlite3: database disk \
+         open the store at /home/me/.local/share/ensemblr/store.sqlite3: database disk \
          image is malformed"
             .to_owned(),
     ]);

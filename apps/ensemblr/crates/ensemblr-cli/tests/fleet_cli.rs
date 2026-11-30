@@ -6,11 +6,12 @@
     reason = "the helpers outside #[test] functions fail the test on a broken fixture"
 )]
 
+use std::net::Ipv4Addr;
 use std::path::Path;
 use std::process::{Output, Stdio};
 use std::time::Duration;
 
-use ensemblr_client::Client;
+use ensemblr_client::{Client, Listen, ListenSetting};
 use ensemblr_core::paths::Places;
 use ensemblr_daemon::{Config, Daemon};
 use tokio::process::Command;
@@ -37,6 +38,17 @@ async fn ensemblr(socket: &Path, arguments: &[&str]) -> Output {
         .stdin(Stdio::null())
         .kill_on_drop(true);
     timeout(PATIENCE, command.output()).await.unwrap().unwrap()
+}
+
+/// Configures `client` to join using an ephemeral loopback port.
+async fn listen_on_loopback(client: &Client) {
+    client
+        .fleet_set_listen(ListenSetting {
+            mode: Listen::Addresses(vec![Ipv4Addr::LOCALHOST.into()]),
+            port: Some(0),
+        })
+        .await
+        .unwrap();
 }
 
 fn stdout(output: &Output) -> String {
@@ -70,6 +82,7 @@ async fn a_machine_outside_a_fleet_says_so_and_one_inside_lists_itself() {
     let client = Client::connect(socket.clone(), "fleet-cli-test")
         .await
         .unwrap();
+    listen_on_loopback(&client).await;
     let me = client.fleet_join().await.unwrap();
 
     let after = ensemblr(&socket, &["fleet", "list"]).await;
@@ -102,6 +115,7 @@ async fn listen_hostname_and_addresses_go_through_the_daemon() {
     let client = Client::connect(socket.clone(), "fleet-cli-test")
         .await
         .unwrap();
+    listen_on_loopback(&client).await;
     client.fleet_join().await.unwrap();
 
     let off = ensemblr(&socket, &["fleet", "listen", "off"]).await;
@@ -131,6 +145,7 @@ async fn removing_takes_a_name_or_a_fingerprint_and_leaving_is_removing_itself()
     let client = Client::connect(socket.clone(), "fleet-cli-test")
         .await
         .unwrap();
+    listen_on_loopback(&client).await;
     let me = client.fleet_join().await.unwrap();
 
     let unknown = ensemblr(&socket, &["fleet", "remove", "--yes", "nobody"]).await;

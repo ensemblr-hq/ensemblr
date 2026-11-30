@@ -38,20 +38,20 @@ build_binaries() {
         date=$(git -C "$ENSEMBLR_PACKAGING_ROOT" show -s --format=%cs HEAD 2>/dev/null || true)
     fi
     ENSEMBLR_GIT_COMMIT="$commit" ENSEMBLR_BUILD_DATE="$date" \
-        MACOSX_DEPLOYMENT_TARGET=15.0 \
+        MACOSX_DEPLOYMENT_TARGET=14.0 \
         cargo build --manifest-path "$ENSEMBLR_PACKAGING_ROOT/Cargo.toml" \
             --release --locked --target "$ENSEMBLR_RUST_TARGET" "${arguments[@]}"
 }
 
 # The app icon (ADR 0137): Icon Composer's file, compiled into Assets.car,
 # which macOS 26 draws in every appearance, and Ensemblr.icns, which
-# macOS 15 reads.
+# macOS 14 reads.
 make_icon() {
     local resources=$1 partial="$ENSEMBLR_PACKAGING_OUT/Ensemblr-icon.plist"
     xcrun actool "$here/ensemblr/Ensemblr.icon" \
         --compile "$resources" \
         --platform macosx \
-        --minimum-deployment-target 15.0 \
+        --minimum-deployment-target 14.0 \
         --app-icon Ensemblr \
         --output-partial-info-plist "$partial" >/dev/null
     [ -s "$resources/Assets.car" ] && [ -s "$resources/Ensemblr.icns" ] ||

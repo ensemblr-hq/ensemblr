@@ -70,7 +70,7 @@ mod tests {
     fn the_macos_app_folder_gives_way_to_a_short_one_that_fits() {
         // The folder that broke Add Environment on a Mac, with a long user name.
         let home = format!("/Users/{}", "a".repeat(32));
-        let deep = Path::new(&home).join("Library/Application Support/Ensemblr Next/ssh");
+        let deep = Path::new(&home).join("Library/Application Support/Ensemblr/ssh");
 
         let folder = ssh_control_dir(&deep);
 

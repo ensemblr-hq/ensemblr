@@ -335,10 +335,10 @@ mod tests {
     fn a_real_icon_is_cached_as_a_png_in_place_of_the_old_tiff() {
         let temp = tempfile::tempdir().unwrap();
         let bytes = b"a PNG fixture";
-        let cache = icon_cache_dir(temp.path(), Channel::Dev);
+        let cache = icon_cache_dir(temp.path(), Channel::Release);
         fs::create_dir_all(&cache).unwrap();
         fs::write(cache.join("com.example.Editor.tiff"), b"old").unwrap();
-        let icon = cache_icon(temp.path(), Channel::Dev, "com.example.Editor", bytes).unwrap();
+        let icon = cache_icon(temp.path(), Channel::Release, "com.example.Editor", bytes).unwrap();
 
         assert_eq!(icon.extension(), Some(OsStr::new("png")));
         assert_eq!(fs::read(icon).unwrap(), bytes);
@@ -354,15 +354,15 @@ mod tests {
             temp.path().join("cache/open-in-icons/ensemblr")
         );
         assert_eq!(
-            icon_cache_dir(temp.path(), Channel::Dev),
-            temp.path().join("cache/open-in-icons/ensemblr-next")
+            icon_cache_dir(temp.path(), Channel::Release),
+            temp.path().join("cache/open-in-icons/ensemblr")
         );
     }
 
     #[test]
     fn hostile_cache_links_are_never_followed() {
         let temp = tempfile::tempdir().unwrap();
-        let cache = icon_cache_dir(temp.path(), Channel::Dev);
+        let cache = icon_cache_dir(temp.path(), Channel::Release);
         fs::create_dir_all(&cache).unwrap();
         let victim = temp.path().join("victim");
         fs::write(&victim, b"keep").unwrap();
@@ -372,7 +372,7 @@ mod tests {
         assert!(
             cache_icon_with_token(
                 temp.path(),
-                Channel::Dev,
+                Channel::Release,
                 "com.example.Editor",
                 b"replacement",
                 "fixed",
@@ -387,7 +387,7 @@ mod tests {
 
         let cached = cache_icon_with_token(
             temp.path(),
-            Channel::Dev,
+            Channel::Release,
             "com.example.Editor",
             b"replacement",
             "other",

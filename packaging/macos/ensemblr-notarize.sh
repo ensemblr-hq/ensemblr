@@ -15,7 +15,7 @@ main() {
     local file=${1%/} name
     name=$(basename "$file")
     case $name in
-    Ensemblr.app | "Ensemblr Next.app" | Ensemblr-*.dmg) ;;
+    Ensemblr.app | Ensemblr-*.dmg) ;;
     *) fail "$file is not an Ensemblr app or DMG" ;;
     esac
     "$here/notarize.sh" "$file"

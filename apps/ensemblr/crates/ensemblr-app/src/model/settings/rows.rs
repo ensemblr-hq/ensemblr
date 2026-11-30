@@ -24,7 +24,7 @@ pub(crate) enum Badge {
     UserDefault,
     /// A `.worktreeinclude`.
     WorktreeInclude,
-    /// `ENSEMBLR_NEXT_ROOT` or `ENSEMBLR_NEXT_DIRS`.
+    /// `ENSEMBLR_ROOT` or `ENSEMBLR_DIRS`.
     Environment,
 }
 
@@ -222,7 +222,7 @@ mod tests {
             values,
             diagnostics: Vec::new(),
             root: RootInfo {
-                path: PathBuf::from("/home/me/Ensemblr-next"),
+                path: PathBuf::from("/home/me/Ensemblr"),
                 source: RootSource::Default,
             },
         }

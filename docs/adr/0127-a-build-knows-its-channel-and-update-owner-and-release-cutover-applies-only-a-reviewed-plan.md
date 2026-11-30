@@ -1,5 +1,7 @@
 # A build knows its channel and update owner, and Release cutover applies only a reviewed plan
 
+Amended by ADR 0218.
+
 > Amended by ADR 0181: Canary is gone, so Ensemblr ships only Release and Dev stays local, and both apps release under one `v<version>` tag instead of `ensemblr-v` and `concierge-v`.
 
 Ensemblr needs stable, canary and developer builds on the same Machine without sharing state, sockets, desktop identity or services. Packaged builds also need to leave updates to the package manager that installed them. Release must adopt Ensemblr 0.2 projects and workspaces without trusting its private database or applying a plan that changed after review.

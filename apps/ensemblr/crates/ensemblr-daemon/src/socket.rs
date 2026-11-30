@@ -3,18 +3,18 @@
 //! cleared, a live one refused, the socket made 0600, and every peer
 //! checked to be this user (as Concierge's `socket.rs`).
 
-use std::fs::{self, DirBuilder, File, OpenOptions, Permissions};
+use std::fs::{self, File, OpenOptions, Permissions};
 use std::io::{self, ErrorKind};
-use std::os::unix::fs::{DirBuilderExt, FileTypeExt, MetadataExt, OpenOptionsExt, PermissionsExt};
-use std::path::{Path, PathBuf};
+use std::os::unix::fs::{FileTypeExt, OpenOptionsExt, PermissionsExt};
+use std::path::Path;
+
+use ensemblr_core::paths::socket_lock_path;
 
 use rustix::fs::{FlockOperation, flock};
 use tokio::net::{UnixListener, UnixStream};
 
 use crate::shared::StartError;
 
-/// The socket's directory: the user alone may list or enter it.
-const DIRECTORY_MODE: u32 = 0o700;
 /// The socket itself, and its lock: the user alone may connect. The
 /// directory already keeps everyone else out; this is a second lock on the
 /// same door.
@@ -25,11 +25,24 @@ fn own_uid() -> u32 {
     rustix::process::getuid().as_raw()
 }
 
+/// A daemon lock that releases even when a forked child still holds the descriptor.
+#[derive(Debug)]
+pub(crate) struct Lock(File);
+
+impl Drop for Lock {
+    /// Unlocks this file before its descriptor closes.
+    fn drop(&mut self) {
+        if let Err(error) = flock(&self.0, FlockOperation::Unlock) {
+            tracing::warn!(%error, "couldn't release the daemon lock");
+        }
+    }
+}
+
 /// Makes the socket's directory private and takes the lock beside the
 /// socket, `<socket>.lock`, which the daemon holds until it exits. Taken
 /// before the stale socket is cleared, so two daemons starting at once
 /// can't both clear and bind it.
-pub(crate) fn lock(socket: &Path) -> Result<File, StartError> {
+pub(crate) fn lock(socket: &Path) -> Result<Lock, StartError> {
     let directory = socket
         .parent()
         .filter(|directory| !directory.as_os_str().is_empty())
@@ -38,41 +51,47 @@ pub(crate) fn lock(socket: &Path) -> Result<File, StartError> {
             source: io::Error::from(ErrorKind::InvalidInput),
         })?;
     prepare_directory(directory)?;
-    let path = lock_path(socket);
+    let path = socket_lock_path(socket);
     let failed = |source| StartError::Directory {
         path: path.clone(),
         source,
     };
+    match lock_file(&path) {
+        Ok(file) => Ok(file),
+        Err(error) if error.kind() == ErrorKind::WouldBlock => Err(StartError::InUse {
+            socket: socket.to_owned(),
+        }),
+        Err(error) => Err(failed(error)),
+    }
+}
+
+/// Opens and exclusively locks the file at `path`, returning its guard.
+fn lock_file(path: &Path) -> io::Result<Lock> {
     let file = OpenOptions::new()
         .create(true)
         .truncate(false)
         .write(true)
         .mode(SOCKET_MODE)
-        .open(&path)
-        .map_err(failed)?;
-    match flock(&file, FlockOperation::NonBlockingLockExclusive) {
-        Ok(()) => Ok(file),
-        Err(error) if error == rustix::io::Errno::WOULDBLOCK => Err(StartError::InUse {
-            socket: socket.to_owned(),
+        .open(path)?;
+    flock(&file, FlockOperation::NonBlockingLockExclusive)?;
+    Ok(Lock(file))
+}
+
+/// Locks `data_dir` before opening the store. Shutdown keeps it through store
+/// closure or process exit, including when another daemon uses a different socket.
+pub(crate) fn lock_data(data_dir: &Path) -> Result<Lock, StartError> {
+    fs::create_dir_all(data_dir).map_err(|source| StartError::Directory {
+        path: data_dir.to_owned(),
+        source,
+    })?;
+    let path = data_dir.join("daemon.lock");
+    match lock_file(&path) {
+        Ok(file) => Ok(file),
+        Err(error) if error.kind() == ErrorKind::WouldBlock => Err(StartError::DataInUse {
+            path: data_dir.to_owned(),
         }),
-        Err(error) => Err(failed(error.into())),
+        Err(source) => Err(StartError::Directory { path, source }),
     }
-}
-
-/// Releases [`lock`]'s lock. Closing the file isn't enough: a child forked
-/// a moment ago holds a copy of the descriptor until it execs, and with it
-/// the lock, so a daemon started right after would find it taken.
-pub(crate) fn unlock(file: &File) {
-    if let Err(error) = flock(file, FlockOperation::Unlock) {
-        tracing::warn!(%error, "couldn't release the socket's lock");
-    }
-}
-
-/// `<socket>.lock`.
-fn lock_path(socket: &Path) -> PathBuf {
-    let mut name = socket.file_name().unwrap_or_default().to_owned();
-    name.push(".lock");
-    socket.with_file_name(name)
 }
 
 /// Clears a stale socket left by a daemon that died, listens, and makes
@@ -113,34 +132,12 @@ pub(crate) fn listen_beside(socket: &Path) -> Result<UnixListener, StartError> {
 /// Creates `directory` with mode 0700, or checks that the one there belongs
 /// to this user and makes it 0700.
 fn prepare_directory(directory: &Path) -> Result<(), StartError> {
-    let failed = |source| StartError::Directory {
-        path: directory.to_owned(),
-        source,
-    };
-    let metadata = match fs::symlink_metadata(directory) {
-        Ok(metadata) => metadata,
-        Err(error) if error.kind() == ErrorKind::NotFound => {
-            DirBuilder::new()
-                .recursive(true)
-                .mode(DIRECTORY_MODE)
-                .create(directory)
-                .map_err(failed)?;
-            fs::symlink_metadata(directory).map_err(failed)?
+    ensemblr_protocol::places::prepare_socket_directory(directory).map_err(|source| {
+        StartError::Directory {
+            path: directory.to_owned(),
+            source,
         }
-        Err(error) => return Err(failed(error)),
-    };
-    // A symlink reads as not a directory here, so it can't redirect the
-    // socket somewhere else.
-    if !metadata.is_dir() || metadata.uid() != own_uid() {
-        return Err(failed(io::Error::new(
-            ErrorKind::PermissionDenied,
-            "not a directory of this user's",
-        )));
-    }
-    if metadata.mode() & 0o777 != DIRECTORY_MODE {
-        fs::set_permissions(directory, Permissions::from_mode(DIRECTORY_MODE)).map_err(failed)?;
-    }
-    Ok(())
+    })
 }
 
 /// Removes a socket nobody answers on. A socket somebody answers on means
@@ -198,7 +195,7 @@ mod tests {
 
     use tokio::net::UnixStream;
 
-    use super::{StartError, admits, is_same_user, listen, lock, unlock};
+    use super::{StartError, admits, is_same_user, listen, lock, lock_data};
 
     #[tokio::test]
     async fn the_socket_directory_and_the_socket_are_private_to_the_user() {
@@ -254,19 +251,23 @@ mod tests {
         let _second = lock(&socket).unwrap();
     }
 
+    /// Both locks release even if a forked child still holds the open file descriptions.
     #[test]
-    fn an_unlocked_lock_is_free_while_a_child_still_holds_a_copy() {
+    fn dropping_the_guards_unlocks_both_files_while_copies_are_open() {
         let root = tempfile::tempdir().unwrap();
         let socket = root.path().join("run").join("daemon.sock");
-        let first = lock(&socket).unwrap();
-        // What a child forked but not yet exec'd holds.
-        let copy = first.try_clone().unwrap();
+        let data_dir = root.path().join("data");
+        let socket_lock = lock(&socket).unwrap();
+        let data_lock = lock_data(&data_dir).unwrap();
+        let socket_copy = socket_lock.0.try_clone().unwrap();
+        let data_copy = data_lock.0.try_clone().unwrap();
 
-        unlock(&first);
-        drop(first);
-
-        let _second = lock(&socket).unwrap();
-        drop(copy);
+        drop(data_lock);
+        drop(socket_lock);
+        let _next_data_lock = lock_data(&data_dir).unwrap();
+        let _next_socket_lock = lock(&socket).unwrap();
+        drop(data_copy);
+        drop(socket_copy);
     }
 
     #[tokio::test]

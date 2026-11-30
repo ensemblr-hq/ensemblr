@@ -1,17 +1,17 @@
-# The Ensemblr daemon's systemd user unit, as Concierge's. @daemon@ is the
-# daemon's binary: `just ensemblr-daemon-start` puts this checkout's debug
-# build there and installs the unit into ~/.config/systemd/user.
+# The developer daemon uses its scratch defaults. `just ensemblr-daemon-start`
+# replaces @daemon@ with this checkout's binary and installs this unit.
 #
 # Without the unit, a client starts the daemon itself when it finds no
 # socket. Under it the daemon logs to the journal:
-# `journalctl --user --unit ensemblr-next-daemon.service`.
+# `journalctl --user --unit ensemblr-local-daemon.service`.
 
 [Unit]
-Description=Ensemblr Next daemon
+Description=Ensemblr local daemon
 
 [Service]
 Type=simple
 ExecStart=@daemon@
+UnsetEnvironment=ENSEMBLR_DIRS ENSEMBLR_ROOT ENSEMBLR_CONFIG_DIR ENSEMBLR_DATA_DIR ENSEMBLR_SOCKET ENSEMBLR_LOG_FILE ENSEMBLR_KEYRING_SERVICE
 # SIGTERM goes to the daemon alone, which stops the scripts it started
 # itself; whatever is left after TimeoutStopSec gets SIGKILL.
 KillMode=mixed

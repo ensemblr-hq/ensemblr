@@ -31,7 +31,7 @@
   <string>public.app-category.productivity</string>
   <!-- MACOSX_DEPLOYMENT_TARGET in .cargo/config.toml. -->
   <key>LSMinimumSystemVersion</key>
-  <string>15.0</string>
+  <string>14.0</string>
   <!-- The Dock icon shows only while the Main window is open (ADR 0063).
        The app starts without one, and turns it on when it opens the
        window, so a start at login never shows it. -->

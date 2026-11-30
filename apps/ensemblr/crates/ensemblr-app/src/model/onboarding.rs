@@ -256,7 +256,7 @@ pub(crate) mod testing {
     pub(crate) fn snapshot(completed_at: Option<&str>) -> ConfigSnapshot {
         ConfigSnapshot {
             revision: 1,
-            path: PathBuf::from("/home/sam/.config/ensemblr-next/config.json"),
+            path: PathBuf::from("/home/sam/.config/ensemblr/config.json"),
             file: FileState::Parsed,
             last_good_at_ms: Some(0),
             values: vec![Resolved {
@@ -271,7 +271,7 @@ pub(crate) mod testing {
             }],
             diagnostics: Vec::new(),
             root: RootInfo {
-                path: PathBuf::from("/home/sam/Ensemblr-next"),
+                path: PathBuf::from("/home/sam/Ensemblr"),
                 source: RootSource::Default,
             },
         }

@@ -15,6 +15,7 @@ use crate::ops;
 use crate::review::Review;
 use crate::sessions::Sessions;
 use crate::settings_ops::Services;
+use crate::socket::Lock;
 use crate::state::State;
 use crate::terminals::Terminals;
 
@@ -62,10 +63,18 @@ pub(crate) struct Shared {
 }
 
 impl Shared {
-    /// Opens the store and starts the watcher, then lets the lifecycle tell
-    /// the hub what it holds. Call it inside a tokio runtime.
+    /// Opens fixture state for `config` without a daemon's socket and data locks.
     pub(crate) fn open(config: Config) -> Result<Arc<Self>, StartError> {
-        let state = State::open(&config)?;
+        Self::open_with_locks(config, None)
+    }
+
+    /// Opens `config`'s store with its optional data and socket locks, then
+    /// starts the watcher and lifecycle. Call it inside a tokio runtime.
+    pub(crate) fn open_with_locks(
+        config: Config,
+        locks: Option<(Lock, Lock)>,
+    ) -> Result<Arc<Self>, StartError> {
+        let state = State::open(&config, locks)?;
         let fleet = crate::fleet::Fleet::load(&state).map_err(|error| StartError::Store {
             path: config.places.database(),
             source: Box::new(error),
@@ -110,8 +119,8 @@ impl Shared {
 /// Why the daemon couldn't start.
 #[derive(Debug, thiserror::Error)]
 pub enum StartError {
-    /// One of its places is Ensemblr 0.2's or Concierge's (ADR 0106).
-    #[error("{} belongs to Ensemblr 0.2 or Concierge", path.display())]
+    /// An installed app owns one of the daemon's places (ADR 0218).
+    #[error("protected place: {}", path.display())]
     Forbidden {
         /// The place.
         path: PathBuf,
@@ -121,6 +130,12 @@ pub enum StartError {
     InUse {
         /// The socket.
         socket: PathBuf,
+    },
+    /// Another daemon holds the data directory.
+    #[error("another daemon is using {}", path.display())]
+    DataInUse {
+        /// The data directory.
+        path: PathBuf,
     },
     /// Something that isn't a socket is where the socket goes.
     #[error("something that isn't a socket is at {}", socket.display())]

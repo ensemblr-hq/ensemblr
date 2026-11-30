@@ -30,7 +30,7 @@ pub(crate) enum HarnessBackend {
     Codex(CodexBackend),
     /// The user's `pi --mode rpc`.
     Pi(PiBackend),
-    /// The fake, under `ENSEMBLR_NEXT_FAKE_HARNESS=1` only.
+    /// The fake, under `ENSEMBLR_FAKE_HARNESS=1` only.
     Fake(FakeBackend),
 }
 

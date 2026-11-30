@@ -1,5 +1,7 @@
 # SwiftUI on macOS, a custom Rust UI on Linux, one shared Rust core
 
+Amended by ADR 0219.
+
 Superseded by ADR 0063. macOS runs the same GPUI app as Linux, with no Liquid Glass and no vibrancy, so there is no SwiftUI app. The shared Rust core and the line between core and UI still stand. The text below is kept as the record of the earlier decision.
 
 Concierge has two UIs on purpose. On macOS the interface is SwiftUI/AppKit, so every surface and control gets Apple's real Liquid Glass, morphing and interactive lensing included. On Linux it's a custom-drawn Rust UI that doesn't touch GTK or Qt, so it looks the same on every desktop. It must run natively on Wayland. Both UIs sit on one Rust core that owns everything that isn't pixels: Tasks, the Claude Code protocol, Automations and their Triggers, and storage.

@@ -18,7 +18,7 @@ After this phase, both apps update themselves on macOS and Linux, and one click 
 The user decided these on 2026-11-29, in a grilling session in Workspace `grill-prepping-releasing`:
 
 1. Electron users reach the Rust app through 0.2's own updater. Ensemblr's id becomes `dev.ensemblr.app` everywhere (ADR 0218).
-2. The Dev channel goes, and there are no nightlies. Local builds run in `target/local/` and never update themselves (ADR 0218).
+2. The Dev channel goes, and there are no nightlies. Local builds use checkout-specific scratch places outside `~/Ensemblr` and never update themselves (ADR 0218).
 3. Both apps need macOS 14. Electron users on macOS 13 are warned in the feed notes (ADR 0219).
 4. Every Mac release ships arm64 and x64, cross-built on the release Mac (ADR 0219).
 5. macOS and Linux both ship in this phase: Ensemblr's AppImage, the AppImage updater for both apps, and the hand-off from 0.2's AppImage.
@@ -44,7 +44,7 @@ The user also confirmed these defaults: Concierge's feed documents are named `co
 
 In this order, since each step needs the one before it:
 
-1. **One namespace** (ADR 0218). Rename every `dev.ensemblr.ensemblr` id to `dev.ensemblr.app`. Remove `Channel::Dev` and the `-next` names from `ensemblr-core`'s `product` and `paths`. Move every `ENSEMBLR_NEXT_*` reader to its `ENSEMBLR_*` override, and add an override for the keyring service. Point `just app`, `just ensemblr` and `just ensemblr-daemon-start` at `target/local/`. Test that no override shares a name with a Workspace variable.
+1. **One namespace** (ADR 0218). Rename every `dev.ensemblr.ensemblr` id to `dev.ensemblr.app`. Remove `Channel::Dev` and the `-next` names from `ensemblr-core`'s `product` and `paths`. Move every `ENSEMBLR_NEXT_*` reader to its `ENSEMBLR_*` override, and add an override for the keyring service. Give developer builds their own scratch places and keyring service. Use those defaults in the local recipes. Test that no override shares a name with a Workspace variable.
 2. **macOS 14 and Intel** (ADR 0219). Move the minimum from 15.0 to 14.0 in `.cargo/config.toml`, both `Info.plist` files, `packaging/macos/ensemblr-bundle.sh` and its test, and the docs. Cross-build `x86_64-apple-darwin` for both apps in `packaging/macos/release.sh`, producing a DMG and an update zip per architecture, and check each with `lipo -archs`.
 3. **Ensemblr's AppImage** (from TSC-333). Add `just ensemblr-appimage` and its Docker variant, built on Ubuntu 24.04 outside Nix as Concierge's is. Add its native libraries to `packaging/appimage/build-deps.sh`, and smoke-test it in a clean Ubuntu 24.04 container with a display.
 4. **`crates/ensemblr-update`.** Keep the parts that need no I/O pure and tested on their own: choosing the release and the feed document, comparing versions, and checking a feed document's shape against 0.2's. On top of them sit the GitHub Releases read with an ETag, the download into a staging folder on the bundle's volume, the minisign check, and the designated-requirement check through Security.framework. Then come the swap and its rollback (the `.app` by rename, the AppImage by rename over `$APPIMAGE`), the writability and translocation checks, and the restart through `launchctl kickstart` or `systemctl --user restart`. Fixture tests cover a wrongly signed bundle, a bad signature, a missing feed document, a downgrade and a swap that fails halfway.

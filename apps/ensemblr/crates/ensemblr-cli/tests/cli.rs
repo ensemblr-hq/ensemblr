@@ -128,7 +128,7 @@ async fn daemon_start_names_the_running_daemon_and_daemon_stop_stops_it() {
         stderr(&started)
     );
 
-    // `daemon stop` waits for the socket to go, which `shutdown` does.
+    // `daemon stop` waits for shutdown to release the socket lock.
     let stopping = tokio::spawn({
         let socket = socket.clone();
         async move { ensemblr(&socket, &["daemon", "stop"]).await }
@@ -193,4 +193,53 @@ async fn cutover_dry_run_then_interactive_apply_the_reviewed_plan() {
     );
 
     daemon.shutdown().await;
+}
+
+/// The developer CLI refuses the installed socket before dialing it.
+#[tokio::test]
+async fn a_developer_cli_refuses_the_installed_socket() {
+    use ensemblr_client::places;
+    use ensemblr_core::paths::{Env, resolve};
+    use ensemblr_core::product::Product;
+
+    let product = Product::built();
+    if product.is_release_build() {
+        return;
+    }
+    let directory = tempfile::tempdir().unwrap();
+    let home = directory.path().as_os_str().to_owned();
+    let installed = resolve(
+        &Env {
+            home: Some(home.clone()),
+            xdg_runtime_dir: Some(home.clone()),
+            ..Env::default()
+        },
+        places::platform(),
+        product.channel,
+    )
+    .unwrap();
+
+    for explicit_socket in [false, true] {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_ensemblr"));
+        command
+            .env_clear()
+            .env("HOME", &home)
+            .env("XDG_RUNTIME_DIR", &home)
+            .kill_on_drop(true);
+        if explicit_socket {
+            command.arg("--socket").arg(&installed.socket);
+        } else {
+            command.env("ENSEMBLR_SOCKET", &installed.socket);
+        }
+        let output = timeout(PATIENCE, command.args(["project", "list"]).output())
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(1));
+        assert!(
+            stderr(&output).contains("protected place"),
+            "{}",
+            stderr(&output)
+        );
+    }
 }

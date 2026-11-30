@@ -82,7 +82,7 @@ impl Client {
     /// [`ClientError::Unreachable`] when the daemon isn't running,
     /// [`ClientError::Incompatible`] when it speaks another protocol
     /// version, and [`ClientError::Handshake`] when whatever answers isn't
-    /// an Ensemblr daemon.
+    /// an Ensemblr daemon. Developer clients refuse protected sockets.
     pub async fn connect(
         socket: impl Into<PathBuf>,
         name: impl Into<String>,
@@ -607,11 +607,14 @@ impl Client {
         Ok((live, start))
     }
 
-    /// The open connection, or a new one if it dropped.
+    /// Returns the open connection, or checks and dials the socket again.
     pub(crate) async fn connection(&self) -> Result<Arc<Connection>, ClientError> {
         let mut slot = self.inner.connection.lock().await;
         if let Some(open) = slot.as_ref().filter(|connection| !connection.is_closed()) {
             return Ok(Arc::clone(open));
+        }
+        if let Some(socket) = self.socket() {
+            ensemblr_protocol::places::check_socket(socket)?;
         }
         let opened = Connection::open(self.inner.route.as_ref(), &self.inner.name).await?;
         Ok(Arc::clone(slot.insert(Arc::new(opened))))

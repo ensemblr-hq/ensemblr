@@ -196,7 +196,7 @@ check_minimum() {
 # and needs no newer macOS than the minimum, and its signature holds. With a
 # Developer ID it also needs a ticket and Gatekeeper's yes.
 verify_app() {
-    local app=$1 arch=$2 want program archs
+    local app=$1 arch=$2 want program archs id expected_id
     case $arch in
     arm64) want=arm64 ;;
     x64) want=x86_64 ;;
@@ -205,6 +205,13 @@ verify_app() {
         archs=$(lipo -archs "$program")
         [ "$archs" = "$want" ] || fail "$program is $archs, not $want"
     done
+    case ${app##*/} in
+    Concierge.app) expected_id=dev.ensemblr.concierge ;;
+    Ensemblr.app) expected_id=dev.ensemblr.app ;;
+    *) fail "unexpected app bundle $app" ;;
+    esac
+    id=$(plutil -extract CFBundleIdentifier raw -o - "$app/Contents/Info.plist")
+    [ "$id" = "$expected_id" ] || fail "$app has bundle id $id, expected $expected_id"
     check_minimum "$app" "$want"
     codesign --verify --deep --strict --verbose=2 "$app"
     if [ "$dry_run" != 1 ]; then

@@ -3,7 +3,7 @@
 use std::fmt::Write as _;
 
 use ensemblr_core::cutover::{CutoverFingerprint, CutoverPlan, CutoverVerdict};
-use ensemblr_core::product::{Channel, Product};
+use ensemblr_core::product::Product;
 
 use crate::strings::cutover as words;
 
@@ -87,12 +87,12 @@ impl CutoverModel {
         self.reviewed_fingerprint().is_some()
     }
 
-    /// Why a non-empty reviewed plan can't run here: not a Release, or not
+    /// Why a non-empty reviewed plan can't run here: not a release build, or not
     /// connected; `None` when it can, or when there is nothing to run.
     pub(crate) fn held_back(&self, product: Product, connected: bool) -> Option<HeldBack> {
         if !self.actionable() || self.empty() {
             None
-        } else if product.channel != Channel::Release {
+        } else if !product.is_release_build() {
             Some(HeldBack::NotRelease)
         } else if !connected {
             Some(HeldBack::NotConnected)
@@ -101,9 +101,9 @@ impl CutoverModel {
         }
     }
 
-    /// Only a connected Release can apply a non-empty reviewed plan.
+    /// Only a connected release build can apply a non-empty reviewed plan.
     pub(crate) fn can_apply(&self, product: Product, connected: bool) -> bool {
-        product.channel == Channel::Release && connected && self.actionable() && !self.empty()
+        product.is_release_build() && connected && self.actionable() && !self.empty()
     }
 
     pub(crate) fn failure(&self) -> Option<&str> {

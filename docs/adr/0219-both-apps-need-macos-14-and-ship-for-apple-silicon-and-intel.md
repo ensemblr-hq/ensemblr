@@ -1,6 +1,6 @@
 # Both apps need macOS 14 and ship for Apple silicon and Intel
 
-Amends ADR 0002 and ADR 0181.
+Amends ADR 0002, ADR 0137 and ADR 0181.
 
 ADR 0002 made macOS 15 the minimum. That was a choice of test matrix, not an API limit. Ensemblr 0.2 runs on macOS 13 and later and ships both `darwin-arm64` and `darwin-x64` (its ADR 0074); 22 of the 51 Mac downloads of 0.2.6 were the Intel build. Its users move to the Rust Ensemblr through 0.2's own updater (ADR 0220), and that updater can't check the macOS version before it installs. `just release` builds each app for the release Mac's own architecture only, arm64 (ADR 0181).
 

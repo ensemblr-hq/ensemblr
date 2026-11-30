@@ -1,5 +1,7 @@
 # Ensemblr takes the 2026-11 brand as its identity
 
+Amended by ADR 0219, which sets the minimum macOS version for the app and its icon to 14.
+
 > Amended by ADR 0186: Concierge draws the symbolic e as its Ensemblr Bridge's icon: alone on the composer's button, beside the name on a Project's tab and in Settings' list.
 >
 > Amended by ADR 0213: the app icon, the title band's coloured e and the 48 px tray glyph draw the two-line e. The three-line e is no longer used.

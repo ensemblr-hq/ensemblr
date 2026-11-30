@@ -21,14 +21,14 @@ use crate::strings;
 
 /// This build's login item: an XDG autostart entry that starts it hidden on
 /// Linux, the main app's login item on macOS, unless Nix starts it.
-#[cfg_attr(
-    target_os = "macos",
-    expect(
-        clippy::unnecessary_wraps,
-        reason = "Linux may have no autostart folder to keep an entry in"
-    )
-)]
 pub(super) fn items() -> Option<Arc<dyn LoginItems>> {
+    if !Product::built().is_release_build() {
+        return None;
+    }
+    #[cfg(target_os = "macos")]
+    if !ensemblr_desktop::login::main_app::from_bundle(window::APP_ID) {
+        return None;
+    }
     #[cfg(target_os = "linux")]
     {
         use ensemblr_desktop::login::xdg::{self, XdgAutostart};

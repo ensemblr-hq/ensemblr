@@ -219,8 +219,6 @@ fn relevant_environment() -> BTreeMap<OsString, Option<OsString>> {
         "ENSEMBLR_CONFIG_DIR",
         "ENSEMBLR_DATA_DIR",
         "ENSEMBLR_SOCKET",
-        "ENSEMBLR_NEXT_DIRS",
-        "ENSEMBLR_NEXT_ROOT",
     ]
     .into_iter()
     .map(|name| (name.into(), std::env::var_os(name)))

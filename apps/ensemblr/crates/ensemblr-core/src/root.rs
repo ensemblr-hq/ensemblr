@@ -1,7 +1,7 @@
 //! The root directory (phase 15 §1.7; ADR 0106; Ensemblr 0.2 ADR 0010,
-//! 0017): where new clones and Workspaces go. It is `~/Ensemblr-next` until
-//! cutover, the user may change it once they confirm, and
-//! `ENSEMBLR_NEXT_ROOT` or `ENSEMBLR_NEXT_DIRS` set it and lock it. It is
+//! 0017): where new clones and Workspaces go. It is `~/Ensemblr`, the user may
+//! change it once they confirm, and `ENSEMBLR_ROOT` or `ENSEMBLR_DIRS` set it
+//! and lock it. It is
 //! kept per Machine in the daemon's local table, never in `config.json`.
 //!
 //! [`verdict`] judges a folder from a [`RootListing`] the daemon reads, so
@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-use crate::paths::{Env, Places, PlacesError, Platform};
+use crate::paths::{Env, Isolation, Places, PlacesError, Platform};
 use crate::product::Channel;
 
 /// A folder the daemon keeps under the root.
@@ -110,12 +110,12 @@ pub enum RootVerdict {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum RootSource {
-    /// The default, `~/Ensemblr-next`.
+    /// The default, `~/Ensemblr`.
     Default,
     /// The user chose it; the local table keeps it.
     Stored,
-    /// `ENSEMBLR_NEXT_ROOT` or `ENSEMBLR_NEXT_DIRS` set it, so it can't be
-    /// changed from the app.
+    /// `ENSEMBLR_ROOT` or `ENSEMBLR_DIRS` set it, so it can't be changed from
+    /// the app.
     Environment,
 }
 
@@ -132,16 +132,16 @@ pub struct RootInfo {
 const ALSO_ALLOWED: &str = ".DS_Store";
 
 /// `listing`'s verdict. `home` is the user's home, which the forbidden
-/// places are under. The first problem wins, in this order: a relative
+/// places are under, and `isolation` says which of them this run keeps off. The first problem wins, in this order: a relative
 /// path, a forbidden place, something that isn't a folder, a folder the
 /// daemon can't write, content it doesn't manage.
 #[must_use]
-pub fn verdict(listing: &RootListing, home: &Path, channel: Channel) -> RootVerdict {
+pub fn verdict(listing: &RootListing, home: &Path, isolation: &Isolation) -> RootVerdict {
     let refused = |problem| RootVerdict::Refused { problem };
     if !listing.path.is_absolute() {
         return refused(RootProblem::Relative);
     }
-    if is_forbidden(&listing.path, home, channel) {
+    if is_forbidden(&listing.path, home, isolation) {
         return refused(RootProblem::Forbidden);
     }
     if listing.exists && !listing.is_dir {
@@ -175,16 +175,16 @@ pub fn verdict(listing: &RootListing, home: &Path, channel: Channel) -> RootVerd
     }
 }
 
-/// Whether `path` is, or is under, a place Ensemblr Next never touches
-/// until cutover: [`crate::paths::forbidden`] is the one list of them.
-fn is_forbidden(path: &Path, home: &Path, channel: Channel) -> bool {
+/// Whether `path` is, or is under, a place `isolation` keeps this run off:
+/// [`crate::paths::forbidden`] is the one list of them.
+fn is_forbidden(path: &Path, home: &Path, isolation: &Isolation) -> bool {
     let only = Places {
         root: path.to_owned(),
         config_dir: path.to_owned(),
         data_dir: path.to_owned(),
         socket: path.to_owned(),
     };
-    crate::paths::forbidden(&only, home, channel).is_some()
+    crate::paths::forbidden(&only, home, isolation).is_some()
 }
 
 /// The places, with the root the local table keeps (`stored`) unless the

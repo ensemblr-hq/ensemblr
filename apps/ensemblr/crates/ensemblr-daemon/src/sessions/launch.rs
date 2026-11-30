@@ -294,8 +294,7 @@ mod tests {
 
     #[test]
     fn inherited_ensemblr_variables_go_and_the_workspaces_own_come_last() {
-        let inherited =
-            ["PATH", "ENSEMBLR_CONTROL_TOKEN", "ENSEMBLR_NEXT_DIRS"].map(OsString::from);
+        let inherited = ["PATH", "ENSEMBLR_CONTROL_TOKEN", "ENSEMBLR_DIRS"].map(OsString::from);
         let variables = BTreeMap::from([
             ("RUST_LOG".to_owned(), "debug".to_owned()),
             ("ENSEMBLR_PORT".to_owned(), "1".to_owned()),
@@ -313,7 +312,7 @@ mod tests {
             entries,
             [
                 (os("ENSEMBLR_CONTROL_TOKEN"), None),
-                (os("ENSEMBLR_NEXT_DIRS"), None),
+                (os("ENSEMBLR_DIRS"), None),
                 (os("RUST_LOG"), Some(os("debug"))),
                 (os("ENSEMBLR_PORT"), Some(os("4000"))),
             ]

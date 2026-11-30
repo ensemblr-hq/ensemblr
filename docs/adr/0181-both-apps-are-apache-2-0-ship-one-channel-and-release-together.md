@@ -1,5 +1,7 @@
 # Both apps are Apache-2.0, ship one channel and release together
 
+Amended by ADR 0218 and ADR 0219.
+
 Amends ADR 0068, ADR 0102 and ADR 0127.
 
 Amended by ADR 0221. GitHub builds both apps from a release tag and leaves a draft for publication.

@@ -15,9 +15,12 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use ensemblr_core::Lifecycle;
+use ensemblr_core::paths::Isolation;
 use ensemblr_core::paths::Places;
 use ensemblr_core::product::Channel;
-use ensemblr_core::root::{ManagedDir, RootInfo, RootListing, RootSource, RootVerdict, verdict};
+use ensemblr_core::root::{
+    ManagedDir, RootInfo, RootListing, RootProblem, RootSource, RootVerdict, verdict,
+};
 use ensemblr_core::setup::CheckId;
 use ensemblr_protocol::settings::{SettingsFailure, SettingsNotice, SettingsResponse};
 use ensemblr_protocol::{Failure, Notice, Response, WorkState};
@@ -65,7 +68,7 @@ pub(crate) fn started(shared: &Arc<Shared>) {
     user_config::set_root(shared, root);
 }
 
-/// Whether `ENSEMBLR_NEXT_ROOT` or `ENSEMBLR_NEXT_DIRS` sets the root, so
+/// Whether `ENSEMBLR_ROOT` or `ENSEMBLR_DIRS` sets the root, so
 /// it can't be changed from the app.
 fn environment_sets_root(channel: Channel) -> bool {
     let environment = channel.spec().environment;
@@ -97,7 +100,7 @@ fn stored(shared: &Shared) -> Option<PathBuf> {
 )]
 pub(crate) fn check(shared: &Arc<Shared>, path: &Path) -> Result<Response, Failure> {
     Ok(Response::Settings(SettingsResponse::RootVerdict {
-        verdict: disk_verdict(path, shared.config.product.channel),
+        verdict: disk_verdict(path, &shared.config.isolation),
     }))
 }
 
@@ -120,8 +123,8 @@ pub(crate) async fn set(shared: &Arc<Shared>, path: PathBuf) -> Result<Response,
         .map(|entry| entry.place.path.clone())
         .collect();
     let prepared = path.clone();
-    let channel = shared.config.product.channel;
-    let unregistered = tokio::task::spawn_blocking(move || prepare(&prepared, &known, channel))
+    let isolation = shared.config.isolation.clone();
+    let unregistered = tokio::task::spawn_blocking(move || prepare(&prepared, &known, &isolation))
         .await
         .map_err(|_| Failure::Internal)??;
     let text = store::text(&path).map_err(|error| workspaces::internal(&error))?;
@@ -155,8 +158,8 @@ pub(crate) async fn set(shared: &Arc<Shared>, path: PathBuf) -> Result<Response,
 
 /// Judges `path`, makes its managed folders, and counts the clones in its
 /// `repos/` that aren't one of `known`.
-fn prepare(path: &Path, known: &[PathBuf], channel: Channel) -> Result<u32, Failure> {
-    if let RootVerdict::Refused { problem } = disk_verdict(path, channel) {
+fn prepare(path: &Path, known: &[PathBuf], isolation: &Isolation) -> Result<u32, Failure> {
+    if let RootVerdict::Refused { problem } = disk_verdict(path, isolation) {
         return Err(Failure::Settings(SettingsFailure::RootRefused { problem }));
     }
     for dir in ManagedDir::ALL {
@@ -184,10 +187,14 @@ fn prepare(path: &Path, known: &[PathBuf], channel: Channel) -> Result<u32, Fail
     Ok(u32::try_from(clones).unwrap_or(u32::MAX))
 }
 
-/// Judges both the path as written and the filesystem location reached
-/// through existing symlinked ancestors.
-fn disk_verdict(path: &Path, channel: Channel) -> RootVerdict {
-    let listing = listing(path);
+/// Judges a proposed absolute root against `isolation` before reading it,
+/// including the location reached through symlinked ancestors.
+fn disk_verdict(path: &Path, isolation: &Isolation) -> RootVerdict {
+    if !path.is_absolute() {
+        return RootVerdict::Refused {
+            problem: RootProblem::Relative,
+        };
+    }
     let home = home();
     let only = Places {
         root: path.to_owned(),
@@ -195,12 +202,12 @@ fn disk_verdict(path: &Path, channel: Channel) -> RootVerdict {
         data_dir: path.to_owned(),
         socket: path.to_owned(),
     };
-    if crate::daemon::forbidden_places(&only, &home, channel).is_some() {
+    if crate::daemon::forbidden_places(&only, &home, isolation).is_some() {
         return RootVerdict::Refused {
-            problem: ensemblr_core::root::RootProblem::Forbidden,
+            problem: RootProblem::Forbidden,
         };
     }
-    verdict(&listing, &home, channel)
+    verdict(&listing(path), &home, isolation)
 }
 
 /// What is at `path`, for its verdict.
