@@ -1,11 +1,13 @@
 //! Can this copy be replaced at all? When it can't, the app shows a message
 //! and a link, never an admin prompt (ADR 0220).
 
-use std::fs;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
+use std::{fs, io};
 
 use rustix::fs::{Access, access};
+
+use crate::UpdateError;
 
 /// The folder macOS puts an app in when it runs one from a disk image or the
 /// Downloads folder, so that the app can't see where it came from.
@@ -41,13 +43,12 @@ pub fn is_translocated(path: &Path) -> bool {
         .any(|component| component.as_os_str() == TRANSLOCATION_FOLDER)
 }
 
-/// Whether a file can be created in `folder`, which a missing permission, a
-/// read-only volume or a restrictive ACL each answer with no.
-fn can_create_in(folder: &Path) -> bool {
+/// Probes whether `folder` accepts a new file, preserving the underlying error.
+fn check_create_in(folder: &Path) -> io::Result<()> {
     tempfile::Builder::new()
         .prefix(".ensemblr-update-probe-")
         .tempfile_in(folder)
-        .is_ok()
+        .map(|_| ())
 }
 
 /// The device of `path`, or of its nearest ancestor that exists: where a
@@ -66,35 +67,47 @@ fn device_of_nearest(path: &Path) -> Option<u64> {
 /// # Errors
 ///
 /// [`Blocked::Translocated`], [`Blocked::OtherVolume`] or
-/// [`Blocked::NotWritable`], the folder or bundle named in the last.
-pub fn check(install_path: &Path, staging_dir: &Path) -> Result<(), Blocked> {
+/// [`Blocked::NotWritable`], or a local I/O failure.
+pub fn check(install_path: &Path, staging_dir: &Path) -> Result<(), UpdateError> {
     if fs::symlink_metadata(install_path).is_ok_and(|metadata| {
         (!metadata.is_dir() && !metadata.is_file())
             || metadata.uid() != rustix::process::geteuid().as_raw()
     }) {
-        return Err(Blocked::NotWritable(install_path.to_owned()));
+        return Err(Blocked::NotWritable(install_path.to_owned()).into());
     }
     let resolved = fs::canonicalize(install_path).unwrap_or_else(|_| install_path.to_owned());
     if is_translocated(&resolved) {
-        return Err(Blocked::Translocated(resolved));
+        return Err(Blocked::Translocated(resolved).into());
     }
     let install_device = fs::metadata(&resolved).ok().map(|meta| meta.dev());
     if install_device.is_some() && device_of_nearest(staging_dir) != install_device {
         return Err(Blocked::OtherVolume {
             staging: staging_dir.to_owned(),
             install: resolved,
-        });
+        }
+        .into());
     }
     let parent = resolved
         .parent()
         .ok_or_else(|| Blocked::NotWritable(resolved.clone()))?;
-    if !can_create_in(parent) {
-        return Err(Blocked::NotWritable(parent.to_owned()));
-    }
-    if resolved.is_dir() && access(&resolved, Access::WRITE_OK).is_err() {
-        return Err(Blocked::NotWritable(resolved));
+    check_create_in(parent).map_err(|error| access_error(parent, error))?;
+    if resolved.is_dir() {
+        access(&resolved, Access::WRITE_OK)
+            .map_err(|error| access_error(&resolved, error.into()))?;
     }
     Ok(())
+}
+
+/// Reports an access refusal for `path`, preserving other local I/O failures.
+pub(crate) fn access_error(path: &Path, error: io::Error) -> UpdateError {
+    if matches!(
+        error.kind(),
+        io::ErrorKind::PermissionDenied | io::ErrorKind::ReadOnlyFilesystem
+    ) {
+        Blocked::NotWritable(path.to_owned()).into()
+    } else {
+        error.into()
+    }
 }
 
 #[cfg(test)]
@@ -117,7 +130,7 @@ mod tests {
         fs::create_dir_all(&app).expect("app");
         assert!(matches!(
             check(&app, &folder.path().join("staging")),
-            Err(Blocked::Translocated(_))
+            Err(UpdateError::Blocked(Blocked::Translocated(_)))
         ));
     }
 
@@ -126,10 +139,10 @@ mod tests {
         let folder = tempfile::tempdir().expect("scratch folder");
         let app = folder.path().join("Ensemblr.app");
         fs::create_dir(&app).expect("app");
-        assert_eq!(check(&app, &folder.path().join("staging")), Ok(()));
+        check(&app, &folder.path().join("staging")).unwrap();
         let appimage = folder.path().join("Ensemblr.AppImage");
         fs::write(&appimage, b"x").expect("file");
-        assert_eq!(check(&appimage, &folder.path().join("staging")), Ok(()));
+        check(&appimage, &folder.path().join("staging")).unwrap();
     }
 
     #[test]
@@ -145,7 +158,10 @@ mod tests {
         if rustix::process::geteuid().is_root() {
             return;
         }
-        assert!(matches!(result, Err(Blocked::NotWritable(_))), "{result:?}");
+        assert!(
+            matches!(result, Err(UpdateError::Blocked(Blocked::NotWritable(_)))),
+            "{result:?}"
+        );
     }
 
     #[test]
@@ -159,7 +175,10 @@ mod tests {
         if rustix::process::geteuid().is_root() {
             return;
         }
-        assert!(matches!(result, Err(Blocked::NotWritable(_))), "{result:?}");
+        assert!(
+            matches!(result, Err(UpdateError::Blocked(Blocked::NotWritable(_)))),
+            "{result:?}"
+        );
     }
 
     #[test]
@@ -173,7 +192,10 @@ mod tests {
         let staging = other_volume.join("ensemblr-update-test-staging");
         let result = check(&app, &staging);
         assert!(
-            matches!(result, Err(Blocked::OtherVolume { .. })),
+            matches!(
+                result,
+                Err(UpdateError::Blocked(Blocked::OtherVolume { .. }))
+            ),
             "{result:?}"
         );
     }
@@ -198,6 +220,6 @@ mod tests {
         let app = folder.path().join("Ensemblr.app");
         fs::create_dir(&app).expect("app");
         let staging = folder.path().join("not/made/yet");
-        assert_eq!(check(&app, &staging), Ok(()));
+        check(&app, &staging).unwrap();
     }
 }

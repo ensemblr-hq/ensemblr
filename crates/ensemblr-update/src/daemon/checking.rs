@@ -4,7 +4,7 @@ use std::ops::ControlFlow;
 
 use ensemblr_base::update::{UpdateBlocked, UpdateProgress, UpdateState};
 
-use super::{Updates, blocked_reason, failed, launch};
+use super::{Updates, blocked_reason, failed, launch, staging_refusal};
 use crate::{Available, CheckOutcome, Step, UpdateError, Updater};
 
 impl Updates {
@@ -167,17 +167,15 @@ impl Updates {
         let blocked = if installation.extracted() {
             Some(UpdateBlocked::ExtractedAppImage)
         } else {
-            updater
-                .preflight()
-                .err()
-                .as_ref()
-                .map(blocked_reason)
-                .or_else(|| {
-                    installation
-                        .staging_writable()
-                        .err()
-                        .map(|_| UpdateBlocked::NotWritable)
-                })
+            match updater.preflight() {
+                Err(UpdateError::Blocked(reason)) => Some(blocked_reason(&reason)),
+                Err(error) => return Err(error),
+                Ok(()) => match installation.staging_writable() {
+                    Ok(_) => None,
+                    Err(error) if staging_refusal(&error) => Some(UpdateBlocked::NotWritable),
+                    Err(error) => return Err(error.into()),
+                },
+            }
         };
         if let Some(blocked) = blocked {
             self.publish(generation, installation.blocked(blocked, version));

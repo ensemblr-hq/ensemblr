@@ -117,14 +117,21 @@ impl Updates {
         self.prepare_deferred(installation, &updater, permit_swap)
     }
 
-    /// Reports why staging cannot be used while allowing ordinary startup to continue.
+    /// Reports why staging cannot be used after `error`, while allowing startup.
     fn block_staging(&self, error: &std::io::Error) {
         tracing::warn!(%error, "update staging is unavailable");
-        self.set_state(UpdateState::Blocked {
-            reason: UpdateBlocked::NotWritable,
-            version: None,
-            release_url: None,
-        });
+        let state = if super::staging_refusal(error) {
+            UpdateState::Blocked {
+                reason: UpdateBlocked::NotWritable,
+                version: None,
+                release_url: None,
+            }
+        } else {
+            UpdateState::Failed {
+                reason: super::INSTALL_ERROR.into(),
+            }
+        };
+        self.set_state(state);
     }
 
     /// Handles the owned transaction under the install lock or leaves other instances alone.
@@ -196,7 +203,8 @@ impl Updates {
     ///
     /// # Errors
     ///
-    /// Returns an error if recovery metadata or the restored copy cannot be synced.
+    /// Returns an error if the restored copy or the marker removal cannot be synced.
+    /// A rollback history write failure leaves the marker for the next start.
     fn settle_original(
         &self,
         installed: &Installed,
@@ -204,7 +212,10 @@ impl Updates {
     ) -> Result<bool, UpdateError> {
         if installed.marker.rolling_back {
             installed.sync_copies()?;
-            crate::transaction::record_rolled_back(lock, &installed.marker)?;
+            if let Err(error) = crate::transaction::record_rolled_back(lock, &installed.marker) {
+                tracing::warn!(%error, "serving the restored copy with rollback history pending");
+                return Ok(true);
+            }
             lock.clear()?;
             return Ok(true);
         }
@@ -340,7 +351,7 @@ impl Updates {
             && installed.marker.reopen
             && let Some(installation) = &self.installation
         {
-            installation.open_app();
+            installation.open_app(installed.marker.desktop);
         }
     }
 }

@@ -178,7 +178,10 @@ fn restart_approval_uses_the_count_at_reservation() {
             snapshot.last_install_error = Some("previous failure".into());
         });
         let old = worker.snapshot();
-        let restart = InstallAction::Restart { approved };
+        let restart = InstallAction::Restart {
+            approved,
+            desktop: None,
+        };
         assert!(matches!(
             worker.reserve::<fn(bool)>(CURRENT, restart, |_| panic!("stale")),
             Err(UpdateRestart::Stale)
@@ -211,11 +214,18 @@ async fn a_stop_or_preference_change_can_run_during_local_admission() {
         let (resume, release) = std::sync::mpsc::channel();
         let install = Arc::clone(&worker);
         let result = tokio::task::spawn_blocking(move || {
-            install.reserve(CANDIDATE, InstallAction::Restart { approved: 0 }, |_| {
-                entered.send(()).unwrap();
-                release.recv_timeout(Duration::from_secs(2)).unwrap();
-                Ok(())
-            })
+            install.reserve(
+                CANDIDATE,
+                InstallAction::Restart {
+                    approved: 0,
+                    desktop: None,
+                },
+                |_| {
+                    entered.send(()).unwrap();
+                    release.recv_timeout(Duration::from_secs(2)).unwrap();
+                    Ok(())
+                },
+            )
         });
         waiting.await.unwrap();
         if stop {
@@ -242,7 +252,10 @@ async fn an_install_waits_for_in_flight_prompt_admission() {
     let waiting = tokio::task::spawn_blocking(move || {
         release.reserve(
             CANDIDATE,
-            InstallAction::Restart { approved: 0 },
+            InstallAction::Restart {
+                approved: 0,
+                desktop: None,
+            },
             |_| Ok(()),
         )
     });
@@ -317,7 +330,10 @@ async fn developer_and_managed_builds_start_no_worker_or_install() {
             worker
                 .install(
                     CANDIDATE.into(),
-                    InstallAction::Restart { approved: 0 },
+                    InstallAction::Restart {
+                        approved: 0,
+                        desktop: None
+                    },
                     |_| -> Result<fn(bool), _> { panic!("the install must not reach admission") },
                     async {}
                 )
@@ -368,7 +384,10 @@ async fn busy_refusal_does_not_defer_and_an_idle_quit_installs_only_at_startup()
     let busy = worker
         .install(
             CANDIDATE.into(),
-            InstallAction::Restart { approved: 0 },
+            InstallAction::Restart {
+                approved: 0,
+                desktop: None,
+            },
             |_| -> Result<fn(bool), _> { Err(UpdateRestart::TurnsRunning { count: 2 }) },
             async {},
         )
@@ -513,6 +532,45 @@ fn a_cancelled_swap_leaves_the_verified_stage_ready_with_the_error() {
     );
 }
 
+/// Local self-check and access errors keep a verified release ready to retry.
+#[test]
+fn local_install_failures_keep_a_verified_update_ready() {
+    let (_folder, worker, staged) = fixture(true);
+    let installation = worker.installation.as_ref().unwrap();
+    let setup = || exec::setup_error(rustix::io::Errno::AGAIN.into());
+    let install = installation.config.install_path.clone();
+    for error in [
+        crate::UpdateError::SelfCheck(setup()),
+        crate::UpdateError::InstalledSelfCheck(setup()),
+        crate::preflight::access_error(&install, rustix::io::Errno::MFILE.into()),
+        crate::preflight::access_error(&install, rustix::io::Errno::NOSPC.into()),
+    ] {
+        worker.set_state(UpdateState::Installing);
+        worker.install_failed(
+            installation,
+            worker.enabled_generation().unwrap(),
+            staged.version.clone(),
+            &error,
+        );
+        let state = worker.snapshot();
+        assert_eq!(
+            state.state,
+            UpdateState::Ready {
+                version: staged.version.clone()
+            }
+        );
+        assert_eq!(state.last_install_error.as_deref(), Some(INSTALL_ERROR));
+        assert_eq!(
+            install_failure_reason(installation, &staged.version, &error),
+            INSTALL_ERROR
+        );
+    }
+    assert!(matches!(
+        crate::preflight::access_error(&install, rustix::io::Errno::PERM.into()),
+        crate::UpdateError::Blocked(Blocked::NotWritable(path)) if path == install
+    ));
+}
+
 #[tokio::test]
 async fn stopping_cancels_a_restart_waiting_behind_a_blocked_check() {
     let (_folder, worker, _) = fixture(true);
@@ -520,7 +578,10 @@ async fn stopping_cancels_a_restart_waiting_behind_a_blocked_check() {
     let _checking = worker.operation.lock().await;
     let request = worker.install(
         CANDIDATE.into(),
-        InstallAction::Restart { approved: 0 },
+        InstallAction::Restart {
+            approved: 0,
+            desktop: None,
+        },
         |_| -> Result<fn(bool), _> { panic!("a stopped worker must not reserve admission") },
         async { panic!("a stopped worker must not publish a hint") },
     );
@@ -585,7 +646,13 @@ async fn an_extracted_appimage_with_only_appdir_checks_without_staging() {
             "https://github.com/ensemblr-hq/ensemblr/releases/download/v0.3.0/Ensemblr-0.3.0-x86_64.AppImage"
         )
     );
-    for action in [InstallAction::Restart { approved: 0 }, InstallAction::Defer] {
+    for action in [
+        InstallAction::Restart {
+            approved: 0,
+            desktop: None,
+        },
+        InstallAction::Defer,
+    ] {
         assert_eq!(
             worker
                 .install(
@@ -694,7 +761,10 @@ fn swap_reads_the_latest_preference() {
     fs::write(&path, "off").unwrap();
     assert!(!worker.permit_swap(
         generation,
-        InstallAction::Restart { approved: 0 },
+        InstallAction::Restart {
+            approved: 0,
+            desktop: None
+        },
         &Cell::new(false)
     ));
     assert!(staged.path.exists());

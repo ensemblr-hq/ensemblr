@@ -7,6 +7,7 @@ use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
 
 use super::*;
+use crate::Blocked;
 use crate::config::{Available, Step};
 use crate::feed::FeedError;
 use crate::fetch::FetchError;

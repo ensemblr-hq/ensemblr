@@ -263,6 +263,98 @@ impl Updater {
             && self.confined(&staged.path)
     }
 
+    /// Retires `record` when its expected candidate or signature is absent under
+    /// `lock` and its original has already been verified. Returns whether it retired.
+    #[cfg(any(feature = "daemon", test))]
+    pub(super) fn retire_missing_forward(
+        &self,
+        lock: &crate::layout::LockGuard,
+        record: &crate::marker::Marker,
+        staged: &Staged,
+    ) -> Result<bool, UpdateError> {
+        use std::io;
+        if staged.path != self.staged_location(&staged.version)
+            || !lock.directory.still_at(self.layout.staging())?
+        {
+            return Ok(false);
+        }
+        let relative = staged
+            .path
+            .strip_prefix(self.layout.staging())
+            .map_err(io::Error::other)?;
+        let parent = relative.parent().ok_or(UpdateError::BadInstallPath)?;
+        let missing = match lock.directory.child(parent, false) {
+            Ok(parent) => self.remove_incomplete_candidate(&parent, record, relative)?,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => true,
+            Err(error) => return Err(error.into()),
+        };
+        if !missing {
+            return Ok(false);
+        }
+        Self::forget_forward_offer(lock, staged)?;
+        lock.clear()?;
+        tracing::info!(version = %record.version, "retired unfinished update with a missing staged file");
+        Ok(true)
+    }
+
+    /// Removes the remaining verified file from an incomplete forward attempt.
+    /// Returns false if the expected entries are present or a copy has changed.
+    #[cfg(any(feature = "daemon", test))]
+    fn remove_incomplete_candidate(
+        &self,
+        parent: &crate::layout::PrivateDir,
+        record: &crate::marker::Marker,
+        relative: &Path,
+    ) -> Result<bool, UpdateError> {
+        let leaf = relative.file_name().ok_or(UpdateError::BadInstallPath)?;
+        let missing = parent.entry_missing(leaf)?;
+        if self.config.target.platform() == Platform::Darwin {
+            return Ok(missing);
+        }
+        let signature = signature_beside(relative);
+        let signature = signature.file_name().ok_or(UpdateError::BadInstallPath)?;
+        let signed = parent.check_optional(signature, MAX_SIGNATURE_BYTES)?;
+        if missing {
+            parent.remove(signature, MAX_SIGNATURE_BYTES)?;
+            return Ok(true);
+        }
+        if signed || !record.is_new_copy(&record.incoming) {
+            return Ok(false);
+        }
+        let mut file = parent.copy_file(leaf, MAX_ARTIFACT_BYTES)?;
+        let digest = crate::inspect::appimage_hash(&mut file)?;
+        if record.candidate_digest != Some(digest) {
+            return Ok(false);
+        }
+        parent.remove_copy(leaf, MAX_ARTIFACT_BYTES)?;
+        Ok(true)
+    }
+
+    /// Removes only the staged and deferred records that still name this attempt.
+    #[cfg(any(feature = "daemon", test))]
+    fn forget_forward_offer(
+        lock: &crate::layout::LockGuard,
+        staged: &Staged,
+    ) -> Result<(), UpdateError> {
+        use crate::layout::STATE_LIMIT;
+        for name in ["staged.json", "install-at-startup"] {
+            let bytes = match lock.directory.read(name.as_ref(), STATE_LIMIT) {
+                Ok(bytes) => bytes,
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+                Err(error) => return Err(error.into()),
+            };
+            let owned = if name == "staged.json" {
+                serde_json::from_slice::<Staged>(&bytes).as_ref().ok() == Some(staged)
+            } else {
+                bytes == staged.version.as_bytes()
+            };
+            if owned {
+                lock.directory.remove(name.as_ref(), STATE_LIMIT)?;
+            }
+        }
+        Ok(())
+    }
+
     /// Whether `path` exists, is not itself a symlink, and resolves to a place
     /// inside the staging folder.
     fn confined(&self, path: &Path) -> bool {

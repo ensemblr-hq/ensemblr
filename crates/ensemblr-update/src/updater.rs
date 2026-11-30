@@ -11,7 +11,7 @@ use crate::fetch::{Client, Conditional, FetchError, MAX_FEED_BYTES};
 use crate::install::Installed;
 use crate::layout::{Layout, LockGuard};
 use crate::marker::{self, Marker};
-use crate::preflight::{self, Blocked};
+use crate::preflight;
 use crate::transaction;
 use crate::{release, swap, version};
 
@@ -54,14 +54,13 @@ impl Updater {
     }
 
     /// Whether this copy can be replaced at all, staging where the config
-    /// says. Ask before downloading anything: a [`Blocked`] copy gets a
+    /// says. Ask before downloading anything: a [`crate::Blocked`] copy gets a
     /// message and a link, never an update.
     ///
     /// # Errors
     ///
-    /// [`Blocked`] with the reason, a staging folder on another volume
-    /// included.
-    pub fn preflight(&self) -> Result<(), Blocked> {
+    /// A [`crate::Blocked`] reason or a local I/O error.
+    pub fn preflight(&self) -> Result<(), UpdateError> {
         preflight::check(&self.config.install_path, &self.config.staging_dir)
     }
 
@@ -216,7 +215,7 @@ impl Updater {
         &self,
         staged: &Staged,
         owner: marker::Owner,
-        reopen: bool,
+        reopen: impl Into<marker::Reopen>,
         inspect: impl Fn(&std::path::Path) -> io::Result<crate::inspect::CopyReport>,
         permit_swap: impl FnOnce() -> bool,
     ) -> Result<Installed, UpdateError> {
@@ -233,7 +232,7 @@ impl Updater {
         )
         .map_err(|error| {
             tracing::warn!(%error, "couldn't preserve access to the installed application");
-            Blocked::NotWritable(self.layout.install_path().to_owned())
+            preflight::access_error(self.layout.install_path(), error)
         })?;
         let (new_stamp, new) = match self.inspect_candidate(staged, &inspect) {
             Ok(checked) => checked,
@@ -250,7 +249,9 @@ impl Updater {
         record.new_stamp = Some(new_stamp.clone());
         self.seal_backup(&mut record)?;
         record.owner = Some(owner);
-        record.reopen = reopen;
+        let reopen = reopen.into();
+        record.reopen = reopen.requested;
+        record.desktop = reopen.desktop;
         self.require_stamps(staged, &old_stamp, &new_stamp)?;
         if !permit_swap() {
             return Err(UpdateError::Cancelled);
@@ -263,7 +264,7 @@ impl Updater {
     pub(crate) fn finish_install(
         &self,
         installed: &Installed,
-        live_reopen: Option<bool>,
+        live_reopen: Option<marker::Reopen>,
         inspect: impl Fn(&std::path::Path) -> io::Result<crate::inspect::CopyReport>,
         permit_swap: impl FnOnce() -> bool,
     ) -> Result<(), UpdateError> {
@@ -276,7 +277,7 @@ impl Updater {
             return Err(UpdateError::InstallSuperseded);
         }
         if let Err(error) = self.preflight() {
-            return Self::reject_forward(&lock, record, error.into());
+            return Self::reject_forward(&lock, record, error);
         }
         installed.verify_original_at_install_path()?;
         let (old_stamp, old) = self.inspect_installed(&inspect)?;
@@ -288,6 +289,9 @@ impl Updater {
             path: record.incoming.clone(),
         };
         Self::require_newer(&staged, &old.version)?;
+        if self.retire_missing_forward(&lock, record, &staged)? {
+            return Err(UpdateError::NothingStaged);
+        }
         if !self.staged_location_matches(&staged) || !record.is_new_copy(&staged.path) {
             return Self::reject_forward(&lock, record, UpdateError::NothingStaged);
         }
@@ -387,9 +391,10 @@ impl Updater {
         inspect: &impl Fn(&std::path::Path) -> io::Result<crate::inspect::CopyReport>,
     ) -> Result<(crate::inspect::CopyStamp, crate::inspect::CopyReport), UpdateError> {
         let path = self.layout.install_path();
-        let stamp = self
-            .copy_stamp(path)
-            .map_err(|_| Blocked::NotWritable(path.to_owned()))?;
+        let stamp = self.copy_stamp(path).map_err(|error| match error {
+            UpdateError::Io(error) => preflight::access_error(path, error),
+            error => error,
+        })?;
         #[cfg(target_os = "macos")]
         if self.config.target.platform() == crate::Platform::Darwin {
             let requirement = match &self.config.requirement {

@@ -64,27 +64,43 @@ fn a_subprocess_with_a_decoy_target_self_checks_the_requested_copy() {
 fn check_fixture_child() {
     if let Some(path) = std::env::var_os(ENV_FIXTURE) {
         let path = PathBuf::from(path);
-        let staging = PrivateDir::open(path.parent().unwrap(), false).unwrap();
-        assert_eq!(
-            Launch::Image(path).self_check(&staging).unwrap(),
-            b"installed"
-        );
+        assert_eq!(Launch::Image(path).self_check().unwrap(), b"installed");
     }
 }
 
 #[test]
 fn a_self_check_failure_or_hang_returns_an_error() {
     let scratch = crate::test_support::private_tempdir();
-    let staging = PrivateDir::open(scratch.path(), false).unwrap();
     let binary = scratch.path().join("daemon");
     fixture(&binary, "exit 9");
     let launch = Launch::Binary(binary.clone());
-    assert!(launch.self_check(&staging).is_err());
+    assert!(launch.self_check().is_err());
     fixture(&binary, "exec sleep 5");
     let error = launch
-        .self_check_for(&staging, Duration::from_millis(60))
+        .self_check_for(Duration::from_millis(60))
         .unwrap_err();
     assert_eq!(error.kind(), io::ErrorKind::TimedOut);
+}
+
+/// Bounds output without letting a full pipe turn into a candidate timeout.
+#[test]
+fn report_capture_bounds_a_stream_larger_than_the_pipe() {
+    let scratch = crate::test_support::private_tempdir();
+    let binary = scratch.path().join("daemon");
+    fixture(&binary, "exec head -c 1048576 /dev/zero");
+    let error = Launch::Binary(binary)
+        .self_check_for(Duration::from_secs(2))
+        .unwrap_err();
+    assert!(crate::inspect::check_setup_failed(&error));
+}
+
+/// Keeps the report bytes already collected when the pipe would block.
+#[test]
+fn report_capture_keeps_writes_separated_by_a_pause() {
+    let scratch = crate::test_support::private_tempdir();
+    let binary = scratch.path().join("daemon");
+    fixture(&binary, "printf first; sleep 0.1; printf second");
+    assert_eq!(Launch::Binary(binary).self_check().unwrap(), b"firstsecond");
 }
 
 /// Writes executable fixture code at `path` without touching a real app.

@@ -1,13 +1,13 @@
 //! Starts the staged daemon for its self-check and replaces this process in place.
 
 use std::ffi::OsString;
-use std::io::{self, Read as _, Seek as _};
+use std::io::{self, Read as _};
 use std::os::unix::process::CommandExt as _;
 use std::path::PathBuf;
-use std::process::{Command, Stdio};
+use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
-use crate::layout::PrivateDir;
+use rustix::fs::{OFlags, fcntl_getfl, fcntl_setfl};
 
 #[cfg(test)]
 mod tests;
@@ -40,19 +40,22 @@ impl Launch {
         command
     }
 
-    /// Runs the check with private output in `staging` and returns its report.
+    /// Runs the check and returns its report from a bounded pipe.
     /// On timeout, kills and reaps the child created by this call.
-    pub(super) fn self_check(&self, staging: &PrivateDir) -> io::Result<Vec<u8>> {
-        self.self_check_for(staging, SELF_CHECK_TIMEOUT)
+    pub(super) fn self_check(&self) -> io::Result<Vec<u8>> {
+        self.self_check_for(SELF_CHECK_TIMEOUT)
     }
 
     /// Captures the report, bounding execution by `limit`.
-    fn self_check_for(&self, staging: &PrivateDir, limit: Duration) -> io::Result<Vec<u8>> {
-        let mut output = staging.temporary().map_err(setup_error)?;
+    fn self_check_for(&self, limit: Duration) -> io::Result<Vec<u8>> {
+        let (output, input) = io::pipe().map_err(setup_error)?;
+        let flags = fcntl_getfl(&output).map_err(|error| setup_error(error.into()))?;
+        fcntl_setfl(&output, flags | OFlags::NONBLOCK)
+            .map_err(|error| setup_error(error.into()))?;
         let mut child = self
             .command(["--update-self-check".into()])
             .stdin(Stdio::null())
-            .stdout(output.try_clone().map_err(setup_error)?)
+            .stdout(input)
             .stderr(Stdio::null())
             .spawn()
             .map_err(|error| {
@@ -62,39 +65,12 @@ impl Launch {
                     setup_error(error)
                 }
             })?;
-        let start = Instant::now();
-        let status = loop {
-            match child.try_wait() {
-                Ok(Some(status)) => break status,
-                Ok(None) if start.elapsed() < limit => {
-                    std::thread::sleep(Duration::from_millis(20));
-                }
-                result => {
-                    let _ = child.kill();
-                    let _ = child.wait();
-                    return Err(result
-                        .err()
-                        .map_or_else(|| io::ErrorKind::TimedOut.into(), setup_error));
-                }
-            }
-        };
-        if !status.success() {
-            return Err(io::Error::other(format!(
-                "daemon self-check exited with {status}"
-            )));
+        let result = capture_report(&mut child, output, limit);
+        if result.is_err() {
+            let _ = child.kill();
+            let _ = child.wait();
         }
-        output.rewind().map_err(setup_error)?;
-        let mut report = Vec::new();
-        output
-            .take(MAX_REPORT + 1)
-            .read_to_end(&mut report)
-            .map_err(setup_error)?;
-        if report.len() as u64 > MAX_REPORT {
-            return Err(io::Error::other(
-                "staged daemon self-check report is too large",
-            ));
-        }
-        Ok(report)
+        result
     }
 
     /// Replaces the daemon, retaining its original flags. Returns only on error.
@@ -105,6 +81,43 @@ impl Launch {
     pub(super) fn exec(&self) -> io::Error {
         close_fds::set_fds_cloexec_threadsafe(3, &[]);
         self.command(std::env::args_os().skip(1)).exec()
+    }
+}
+
+/// Drains `output` while `child` runs, returning its report within `limit`.
+fn capture_report(
+    child: &mut Child,
+    output: io::PipeReader,
+    limit: Duration,
+) -> io::Result<Vec<u8>> {
+    let start = Instant::now();
+    let mut output = output.take(MAX_REPORT + 1);
+    let mut report = Vec::new();
+    loop {
+        let status = child.try_wait().map_err(setup_error)?;
+        match output.read_to_end(&mut report) {
+            Ok(_) => {}
+            Err(error) if error.kind() == io::ErrorKind::WouldBlock => {}
+            Err(error) => return Err(setup_error(error)),
+        }
+        if report.len() as u64 > MAX_REPORT {
+            return Err(setup_error(io::Error::other(
+                "daemon self-check report is too large",
+            )));
+        }
+        if let Some(status) = status {
+            return if status.success() {
+                Ok(report)
+            } else {
+                Err(io::Error::other(format!(
+                    "daemon self-check exited with {status}"
+                )))
+            };
+        }
+        if start.elapsed() >= limit {
+            return Err(io::ErrorKind::TimedOut.into());
+        }
+        std::thread::sleep(Duration::from_millis(20).min(limit.saturating_sub(start.elapsed())));
     }
 }
 

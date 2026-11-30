@@ -26,7 +26,10 @@ use ensemblr_protocol::{
     ClientFrame, DaemonStatus, Failure, Outcome, PROTOCOL_VERSION, Request, RequestId, Response,
     ServerFrame, TerminalRequest, Update,
 };
-use ensemblr_update::{App, daemon::DesktopConnection};
+use ensemblr_update::{
+    App,
+    daemon::{DesktopConnection, DesktopProcess},
+};
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::sync::{mpsc, oneshot, watch};
 use tokio::task::JoinSet;
@@ -140,12 +143,13 @@ impl Drop for Owned {
 /// the client's `Hello`. The read future retains partial frames across loop
 /// turns. On closing `connection`, the writer stops taking frames and drains
 /// those already queued even if the hub still holds the outbox.
+/// `peer_pid` is supplied by the local socket and is absent for Fleet peers.
 pub(crate) async fn serve<R, W>(
     mut reader: R,
     mut writer: W,
     server: Server,
     connection: ConnectionId,
-    peer: Peer,
+    (peer, peer_pid): (Peer, Option<i32>),
 ) where
     R: AsyncRead + Unpin + Send + 'static,
     W: AsyncWrite + Unpin + Send + 'static,
@@ -155,9 +159,13 @@ pub(crate) async fn serve<R, W>(
         stop,
         mut stopping,
     } = server;
-    let Ok(_desktop) = greet(&mut reader, &mut writer, &shared, connection, peer).await else {
+    let Ok(desktop) = greet(&mut reader, &mut writer, &shared, connection, peer).await else {
         return;
     };
+    let requester = desktop
+        .as_ref()
+        .and(peer_pid)
+        .and_then(DesktopProcess::capture);
     let mut gone = Gone {
         shared: Arc::clone(&shared),
         connection,
@@ -207,7 +215,7 @@ pub(crate) async fn serve<R, W>(
                             outbox.clone(),
                             Arc::clone(&stop),
                             id,
-                            (peer, note_asker(&shared, peer, request)),
+                            (peer, requester, note_asker(&shared, peer, request)),
                         ));
                     }
                     Ok(None) => break,
@@ -482,16 +490,18 @@ fn note_asker(shared: &Shared, peer: Peer, request: Request) -> Request {
 /// Answers a request that isn't a subscription's. `Stop` is answered
 /// before the daemon hears of it, so the client gets its `Done`.
 /// Clone progress precedes its answer and may be dropped if the outbox fills.
+/// Update requests carry the local desktop identity, if known.
 async fn answer(
     shared: Arc<Shared>,
     outbox: Outbox,
     stop: Arc<watch::Sender<bool>>,
     id: RequestId,
-    (peer, request): (Peer, Request),
+    (peer, desktop, request): (Peer, Option<DesktopProcess>, Request),
 ) {
     let stops = matches!(request, Request::Stop);
     let answered = match request {
         Request::Updates(_) if peer != Peer::Local => Err(Failure::Unsupported),
+        Request::Updates(request) => crate::updates::answer(&shared, request, desktop).await,
         Request::Settings(SettingsRequest::PatchConfig { changes })
             if peer != Peer::Local
                 && changes
@@ -784,6 +794,7 @@ mod tests {
         ));
     }
 
+    /// Aborting a connection closes its writer even if a full pipe stalls a frame.
     #[tokio::test]
     async fn an_aborted_connections_writer_stops_mid_write() {
         use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -796,9 +807,14 @@ mod tests {
             stopping,
         };
         let (reader, mut requests) = tokio::io::duplex(1 << 16);
-        // A peer that reads only what it asks for: the writer waits on a full pipe.
         let (writer, mut answers) = tokio::io::duplex(8);
-        let serving = tokio::spawn(serve(reader, writer, server, ConnectionId(1), Peer::Local));
+        let serving = tokio::spawn(serve(
+            reader,
+            writer,
+            server,
+            ConnectionId(1),
+            (Peer::Local, None),
+        ));
         let hello = Hello {
             protocol: PROTOCOL_VERSION,
             client: "test".to_owned(),
@@ -811,14 +827,11 @@ mod tests {
             request: Request::Status,
         };
         write_message(&mut requests, &status).await.unwrap();
-        // The answer's length is out and its body isn't: the writer is mid-frame.
         let mut length = [0; 4];
         answers.read_exact(&mut length).await.unwrap();
 
         serving.abort();
 
-        // A writer left running would hold its half forever; aborted, the
-        // half is dropped and a write to it fails.
         let gone = async { while answers.write_all(&[0]).await.is_ok() {} };
         assert!(timeout(Duration::from_secs(5), gone).await.is_ok());
     }

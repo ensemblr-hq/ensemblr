@@ -19,7 +19,7 @@ use concierge_protocol::{
 };
 use ensemblr_update::{
     App,
-    daemon::{DesktopConnection, Updates},
+    daemon::{DesktopConnection, DesktopProcess, Updates},
 };
 use tokio::net::UnixStream;
 use tokio::net::unix::{OwnedReadHalf, OwnedWriteHalf};
@@ -146,8 +146,9 @@ impl Subscriber {
 /// is waited for and sent from a task of its own. A message's Attachments
 /// are copied from that task too, and the requests after it for the same
 /// Task wait for it there. For `connection` from `stream`, socket credentials
-/// gate UI-only requests, and partial frames survive requests in `registry`
-/// until the client hangs up or `shutdown` is set.
+/// gate UI-only requests and identify the desktop for an update restart.
+/// Partial frames survive requests in `registry` until the client hangs up
+/// or `shutdown` is set.
 pub(crate) async fn serve(
     stream: UnixStream,
     registry: Arc<Registry>,
@@ -159,7 +160,7 @@ pub(crate) async fn serve(
         .ok()
         .and_then(|credentials| credentials.pid());
     let (mut reader, mut writer) = stream.into_split();
-    let (client_name, _desktop) = match timeout(
+    let (client_name, desktop) = match timeout(
         HANDSHAKE_TIMEOUT,
         handshake(&mut reader, &mut writer, &registry.shared.updates.worker),
     )
@@ -175,6 +176,7 @@ pub(crate) async fn serve(
             return;
         }
     };
+    let requester = desktop.as_ref().and(peer).and_then(DesktopProcess::capture);
     tracing::debug!(%connection, client = %client_name, "client connected");
 
     let (frames, outgoing) = mpsc::channel(OUTBOX_CAPACITY);
@@ -192,6 +194,7 @@ pub(crate) async fn serve(
         requests: JoinSet::new(),
         line: Line::default(),
         peer,
+        desktop: requester,
     };
     let mut read = pin!(read_frame(reader));
     loop {
@@ -320,6 +323,8 @@ struct Client {
     line: Line,
     /// The client's process id, when the kernel says it.
     peer: Option<i32>,
+    /// The desktop that opened this connection, when its start time was readable.
+    desktop: Option<DesktopProcess>,
 }
 
 impl Client {
@@ -340,11 +345,12 @@ impl Client {
         });
     }
 
-    /// Does what has to happen in arrival order: queues the request with
-    /// its Task, or registers the subscription. Returns the rest.
+    /// Handles `request` for `id` in arrival order and returns the remaining work.
+    /// Computer use gates requests an automated pointer could make (ADR 0022).
+    /// Overlay acknowledgments and changes to Project Folders take effect
+    /// before later requests. Update installs, automation changes and Project
+    /// deletion run independently so a disconnect cannot leave them half done.
     async fn start(&mut self, id: RequestId, request: Request) -> Result<Answer, Failure> {
-        // While Computer use runs, Claude's pointer could make the request
-        // in the Concierge app itself (ADR 0022).
         self.registry
             .shared
             .computer_use
@@ -354,9 +360,13 @@ impl Client {
                 peer::may_host(self.peer)?;
                 Ok(Box::pin(answer(Arc::clone(&self.registry), update)))
             }
-            update @ Request::Updates(_) => {
+            Request::Updates(update) => {
                 peer::may_host(self.peer)?;
-                let running = tokio::spawn(answer(Arc::clone(&self.registry), update));
+                let registry = Arc::clone(&self.registry);
+                let desktop = self.desktop;
+                let running = tokio::spawn(async move {
+                    crate::updates::answer(&registry, update, desktop).await
+                });
                 Ok(Box::pin(async move {
                     running.await.map_err(|error| {
                         tracing::error!(%error, "the application update request failed");
@@ -370,8 +380,6 @@ impl Client {
                 peer::may_host(self.peer)?;
                 self.subscribe_computer_use(id)
             }
-            // Answered in arrival order, so an overlay acknowledged before a
-            // later request counts before it.
             computer_use @ (Request::AnswerComputerUseConsent { .. }
             | Request::OverlayShown { .. }
             | Request::StopComputerUse { .. }) => Ok(Box::pin(ready(answer_computer_use(
@@ -405,18 +413,12 @@ impl Client {
             | Request::InviteCollaborator { .. }
             | Request::RemoveCollaborator { .. }
             | Request::SetTyping { .. }) => self.act_in_order(command).await,
-            // A Project's Tasks hear that its Folders changed before any later
-            // request on this connection reaches them.
             change @ (Request::AttachProjectFolder { .. }
             | Request::DetachProjectFolder { .. }
             | Request::SetFolderMode { .. }) => {
                 let answered = answer_project(&self.registry, change).await;
                 Ok(Box::pin(ready(answered)))
             }
-            // Started as it is read, on a task of its own: a client that
-            // hangs up stops only its wait, never a Run before its Task has
-            // the prompt, a save before the triggers reload, or a Project's
-            // deletion before its files go.
             whole @ (Request::RunAutomationNow { .. }
             | Request::TriggerAutomation { .. }
             | Request::CreateAutomation { .. }

@@ -27,7 +27,10 @@ fn fixture_at_mode(
         .unwrap()
         .child(std::path::Path::new("ready"), true)
         .unwrap();
-    let candidate = stage.join("ready/candidate.AppImage");
+    let target = Target::new(Platform::Linux, Arch::X64).unwrap();
+    let candidate = stage
+        .join("ready")
+        .join(App::Ensemblr.artifact_name("2.0.0", target));
     fs::write(
         &path,
         "#!/bin/sh\nprintf '%s' '{\"schema\":1,\"version\":\"1.0.0\"}'\n",
@@ -35,7 +38,6 @@ fn fixture_at_mode(
     .unwrap();
     fs::set_permissions(&path, fs::Permissions::from_mode(mode)).unwrap();
     fs::write(&candidate, "candidate").unwrap();
-    let target = Target::new(Platform::Linux, Arch::X64).unwrap();
     let updater = Updater::new(Config::new(App::Ensemblr, "2.0.0", target, &path, &stage)).unwrap();
     let worker = |name: &str| {
         let directory = scratch.path().join(name);
@@ -551,9 +553,39 @@ fn a_stale_original_hands_over_once_and_a_manual_reinstall_is_left_in_place() {
     assert!(installed.matches_candidate());
 }
 
+/// A restored installation serves with full rollback history and retries on its next start.
+#[test]
+fn a_restored_original_serves_when_rollback_history_cannot_be_written() {
+    let (_scratch, installed, owner, _) = fixture(true);
+    let lock = installed.layout.lock().unwrap();
+    installed.exchange(&lock).unwrap();
+    lock.arm(&Marker {
+        rolling_back: true,
+        ..installed.marker.clone()
+    })
+    .unwrap();
+    let full = format!(
+        r#"{{"{}":null}}"#,
+        "x".repeat(crate::layout::STATE_LIMIT as usize - 9)
+    );
+    fs::write(installed.layout.rolled_back_file(), full).unwrap();
+    drop(lock);
+
+    assert!(start(&owner, "boot").is_none());
+    assert!(installed.matches_backup(installed.layout.install_path()));
+    assert!(installed.layout.marker().exists());
+    assert!(!crate::transaction::was_rolled_back(&installed.layout, "2.0.0").unwrap());
+
+    fs::write(installed.layout.rolled_back_file(), "{}").unwrap();
+    assert!(start(&owner, "boot").is_none());
+    assert!(!installed.layout.marker().exists());
+    assert!(crate::transaction::was_rolled_back(&installed.layout, "2.0.0").unwrap());
+}
+
 #[derive(Clone, Copy, Debug)]
 enum RecoveryPoint {
-    BeforeExchange,
+    MissingForwardCandidate,
+    MissingForwardSignature,
     ManualReinstall,
     FirstStart,
     MissingBackup,
@@ -567,11 +599,12 @@ enum RecoveryPoint {
 #[test]
 fn recovery_uses_the_durable_state_and_not_the_update_preference_for_probation() {
     use RecoveryPoint::{
-        BeforeExchange, Confirm, FirstStart, ManualReinstall, MissingBackup, NewBoot, Restored,
-        SameBoot, Stop,
+        Confirm, FirstStart, ManualReinstall, MissingBackup, MissingForwardCandidate,
+        MissingForwardSignature, NewBoot, Restored, SameBoot, Stop,
     };
     let cases = [
-        BeforeExchange,
+        MissingForwardCandidate,
+        MissingForwardSignature,
         ManualReinstall,
         FirstStart,
         MissingBackup,
@@ -611,9 +644,8 @@ fn recovery_uses_the_durable_state_and_not_the_update_preference_for_probation()
     }
 }
 
-/// Recreates a durable crash boundary and returns its observed and expected outcomes.
-/// The missing signature in this fixture is local I/O, so an armed forward
-/// marker survives a refused finish.
+/// Recreates a crash boundary for `owner`'s `installed` update at `point`.
+/// `compatible` selects rollback. Returns copy, exec, marker, attempt and failure results.
 fn recover_at(
     owner: &Updates,
     installed: &Installed,
@@ -621,10 +653,13 @@ fn recover_at(
     compatible: bool,
 ) -> (bool, (bool, bool), bool, bool, bool) {
     use RecoveryPoint::{
-        BeforeExchange, Confirm, FirstStart, ManualReinstall, MissingBackup, NewBoot, Restored,
-        SameBoot, Stop,
+        Confirm, FirstStart, ManualReinstall, MissingBackup, MissingForwardCandidate,
+        MissingForwardSignature, NewBoot, Restored, SameBoot, Stop,
     };
-    if matches!(point, BeforeExchange | Restored) {
+    if matches!(
+        point,
+        MissingForwardCandidate | MissingForwardSignature | Restored
+    ) {
         let lock = installed.layout.lock().unwrap();
         installed.exchange(&lock).unwrap();
         if matches!(point, Restored) {
@@ -635,12 +670,15 @@ fn recover_at(
             lock.arm(&record).unwrap();
         }
         drop(lock);
+        if matches!(point, MissingForwardCandidate) {
+            fs::remove_file(&installed.marker.incoming).unwrap();
+        }
         let exec = start(owner, "boot-a").is_some();
         let restored = matches!(point, Restored);
         return (
             false,
             (exec, false),
-            !restored && !compatible,
+            !restored && !compatible && !owner.snapshot().automatic_updates,
             false,
             restored,
         );
@@ -656,7 +694,9 @@ fn recover_at(
     let first = start(owner, "boot-a").is_some();
     assert!(!first);
     match point {
-        BeforeExchange | ManualReinstall | Restored => unreachable!(),
+        MissingForwardCandidate | MissingForwardSignature | ManualReinstall | Restored => {
+            unreachable!()
+        }
         FirstStart => (true, (first, false), true, compatible, false),
         Stop => {
             owner.confirm_started(true);

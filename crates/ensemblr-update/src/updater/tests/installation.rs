@@ -84,6 +84,100 @@ fn only_candidate_failures_retire_a_release() {
     }
 }
 
+/// A missing candidate or signature releases the lane and allows the same release again.
+#[test]
+fn a_proven_missing_forward_candidate_can_be_downloaded_and_installed_again() {
+    for missing_signature in [false, true] {
+        let rig = Rig::new("0.2.6");
+        let staged = rig.staged();
+        let inspect = |path: &Path| {
+            Ok(if path == staged.path {
+                report("0.3.0", 2)
+            } else {
+                report("0.2.6", 1)
+            })
+        };
+        let installed = rig
+            .updater
+            .install_for(&staged, fixture_owner(&rig.updater), false, inspect, || {
+                true
+            })
+            .unwrap();
+        installed
+            .exchange(&installed.layout.lock().unwrap())
+            .unwrap();
+        let signature = staged.path.with_added_extension("minisig");
+        fs::remove_file(if missing_signature {
+            &signature
+        } else {
+            &staged.path
+        })
+        .unwrap();
+        let unrelated = staged.path.with_file_name("unrelated");
+        fs::write(&unrelated, "keep").unwrap();
+
+        assert!(
+            rig.updater
+                .finish_install(&installed, None, inspect, || true)
+                .is_err()
+        );
+        assert!(!installed.layout.marker().exists());
+        assert!(!staged.path.exists());
+        assert!(!signature.exists());
+        assert_eq!(text(&unrelated), "keep");
+        assert_eq!(text(&rig.install_path()), "old");
+        assert!(!rig.updater.was_rolled_back(&staged.version).unwrap());
+
+        let retried = rig.staged();
+        assert_eq!(retried.version, staged.version);
+        assert!(
+            install_fixture(&rig.updater, &retried)
+                .unwrap()
+                .matches_candidate()
+        );
+    }
+}
+
+/// An I/O failure from self-check setup leaves the forward transaction reserved.
+#[test]
+fn a_forward_candidate_io_error_keeps_its_marker() {
+    let rig = Rig::new("0.2.6");
+    let staged = rig.staged();
+    let inspect = |path: &Path| {
+        Ok(if path == staged.path {
+            report("0.3.0", 2)
+        } else {
+            report("0.2.6", 1)
+        })
+    };
+    let installed = rig
+        .updater
+        .install_for(&staged, fixture_owner(&rig.updater), false, inspect, || {
+            true
+        })
+        .unwrap();
+    installed
+        .exchange(&installed.layout.lock().unwrap())
+        .unwrap();
+    let result = rig.updater.finish_install(
+        &installed,
+        None,
+        |path| {
+            if path == staged.path {
+                Err(rustix::io::Errno::IO.into())
+            } else {
+                inspect(path)
+            }
+        },
+        || true,
+    );
+    assert!(
+        matches!(result, Err(UpdateError::SelfCheck(error)) if error.raw_os_error() == Some(rustix::io::Errno::IO.raw_os_error()))
+    );
+    assert!(installed.layout.marker().exists());
+    assert!(!rig.updater.was_rolled_back(&staged.version).unwrap());
+}
+
 /// Exercises the staged name through an install and rollback with shared access.
 #[test]
 fn shared_appimage_permissions_survive_install_recovery_and_rollback() {
@@ -488,7 +582,7 @@ fn a_format_changing_install_can_finish_after_the_exchange_names_revert() {
 
     assert!(matches!(
         rig.updater
-            .finish_install(&installed, Some(false), inspect, || false),
+            .finish_install(&installed, Some(false.into()), inspect, || false),
         Err(UpdateError::Cancelled)
     ));
     assert_eq!(text(&rig.install_path()), "old");
@@ -499,7 +593,7 @@ fn a_format_changing_install_can_finish_after_the_exchange_names_revert() {
             .reopen
     );
     rig.updater
-        .finish_install(&installed, Some(false), inspect, || true)
+        .finish_install(&installed, Some(false.into()), inspect, || true)
         .unwrap();
     assert!(
         !marker::read(&installed.layout.marker())
