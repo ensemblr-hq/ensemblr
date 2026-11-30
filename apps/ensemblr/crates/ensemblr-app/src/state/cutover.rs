@@ -1,18 +1,21 @@
 //! App-side orchestration for the reviewed Release cutover.
 
+use std::path::PathBuf;
 use std::time::Duration;
 
-use ensemblr_client::settings::SettingsFailure;
 use ensemblr_client::{ClientError, CutoverClaim, CutoverFailure, CutoverResponse, Failure};
 use ensemblr_core::product::Product;
 use ensemblr_core::root::RootSource;
 use gpui::{App, Entity, PathPromptOptions};
 
-use crate::model::cutover::{AppliedCutover, CutoverModel, CutoverProblem, CutoverStage};
+use crate::model::cutover::{CutoverModel, CutoverProblem, CutoverStage};
+
+mod answer;
 use crate::model::{Connection, View};
 use crate::state::app::AppState;
 use crate::state::ask::ask_with;
 use crate::strings::{cutover as words, failures};
+use answer::finish;
 
 /// The real build's cutover policy, or Release for fake-daemon tests.
 pub(crate) fn product() -> Product {
@@ -45,13 +48,14 @@ struct PendingOffer {
     root: Option<Result<bool, String>>,
 }
 
-/// Whether this app is showing a review or already dismissed its current offer.
+/// Where the current review sits in relation to the Main body.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 enum ReviewVisit {
     #[default]
     None,
     Open,
-    Dismissed,
+    Covered,
+    CoveredMutation,
 }
 
 /// The AppState-owned lifetime of an automatic offer and the review it opens.
@@ -64,6 +68,8 @@ pub(super) struct OfferFlow {
     pending: Option<PendingOffer>,
     acknowledging: Option<(u64, String)>,
     visit: ReviewVisit,
+    dismissed_root: Option<PathBuf>,
+    keep_outcome: bool,
     refresh_onboarding: u64,
 }
 
@@ -105,6 +111,7 @@ impl AppState {
         {
             self.cutover_preview = true;
         }
+        self.cutover_offer.keep_outcome = model.mutating();
         self.cutover = model;
         self.show(View::Cutover, cx);
         cx.notify();
@@ -117,12 +124,18 @@ impl AppState {
         };
         product().is_release_build()
             && ((!self.cutover_offer.claiming && self.cutover_offer.checked != Some(connection))
-                || (self.view() != View::Onboarding
-                    && self
-                        .cutover_offer
-                        .pending
-                        .as_ref()
-                        .is_some_and(|offer| offer.root.is_some())))
+                || self
+                    .cutover_offer
+                    .pending
+                    .as_ref()
+                    .is_some_and(|offer| self.can_present_offer(offer)))
+    }
+
+    /// Whether the Main body can present `offer` without replacing protected state.
+    fn can_present_offer(&self, offer: &PendingOffer) -> bool {
+        offer.root.is_some()
+            && (!self.view().covers_window() || self.view() == View::Cutover)
+            && (self.matches_offer(offer) || !self.keeps_cutover_outcome())
     }
 
     /// The presented token to acknowledge on the ready local connection, if still unsent.
@@ -140,12 +153,15 @@ impl AppState {
     /// The closed-review generation when setup may open, or zero for initial Settings.
     /// Returns `None` while an offer or a review owns the first-launch flow.
     pub(crate) fn onboarding_after_cutover(&self) -> Option<u64> {
-        if self.view() == View::Onboarding || self.view() == View::Cutover {
+        if self.view().covers_window() {
             return None;
         }
         let flow = &self.cutover_offer;
         if !product().is_release_build()
-            || (flow.settled && flow.visit != ReviewVisit::Open && !self.cutover_needs_frame())
+            || (flow.settled
+                && flow.visit == ReviewVisit::None
+                && flow.pending.is_none()
+                && !self.cutover_needs_frame())
         {
             Some(flow.refresh_onboarding)
         } else {
@@ -154,15 +170,20 @@ impl AppState {
     }
 }
 
-/// Checks for an offer and presents any retained answer after a ready Main frame.
-pub(crate) fn main_ready(app: &Entity<AppState>, cx: &mut App) {
+/// Checks for an offer after a Main frame and presents it when no dialog covers the window.
+pub(crate) fn main_ready(app: &Entity<AppState>, dialog_open: bool, cx: &mut App) {
     claim(app, false, cx);
-    show_claim(app, cx);
-    let state = app.read(cx);
-    if state.cutover_offer.visit == ReviewVisit::Dismissed
-        && let Some(token) = state.cutover.offer().map(str::to_owned)
-    {
-        acknowledge(app, token, cx);
+    if !dialog_open {
+        show_claim(app, cx);
+        let state = app.read(cx);
+        if let Some(token) = state
+            .cutover
+            .dismissed_offer(state.cutover_offer.dismissed_root.as_deref())
+            .filter(|_| state.cutover_offer.visit == ReviewVisit::None)
+            .map(str::to_owned)
+        {
+            acknowledge(app, token, cx);
+        }
     }
 }
 
@@ -185,12 +206,6 @@ fn claim(app: &Entity<AppState>, retry: bool, cx: &mut App) {
             }
             flow.checked = Some(connection);
             flow.settled = false;
-            if flow.visit == ReviewVisit::Dismissed
-                && flow.pending.is_none()
-                && state.cutover.offer().is_none()
-            {
-                flow.visit = ReviewVisit::None;
-            }
         }
         flow.claiming = true;
         Some(connection)
@@ -298,21 +313,22 @@ fn offer_root(
     });
 }
 
-/// Attaches a pending offer to the existing review or opens its root step.
+/// Attaches an offer to the matching review or shows its own confirmation.
 fn show_claim(app: &Entity<AppState>, cx: &mut App) {
     app.update(cx, |state, cx| {
-        if state.view() == View::Onboarding || state.cutover_client().is_none() {
-            return;
-        }
-        let visible = state.view() == View::Cutover;
-        let flow = &mut state.cutover_offer;
-        if flow
+        let Some(offer) = state
+            .cutover_offer
             .pending
             .as_ref()
-            .is_none_or(|offer| offer.root.is_none())
-        {
+            .filter(|offer| state.can_present_offer(offer))
+        else {
+            return;
+        };
+        if state.cutover_client().is_none() {
             return;
         }
+        let matching = state.matches_offer(offer);
+        let flow = &mut state.cutover_offer;
         let Some(PendingOffer {
             claim,
             root: Some(root),
@@ -320,29 +336,43 @@ fn show_claim(app: &Entity<AppState>, cx: &mut App) {
         else {
             return;
         };
+        let path = claim.offer.suggested_root;
         flow.settled = true;
-        state.cutover.set_offer(claim.token);
-        cx.notify();
-        if flow.visit == ReviewVisit::Dismissed {
-            return;
-        }
-        if flow.visit != ReviewVisit::Open && !visible && !state.cutover.mutating() {
+        if !matching {
             let warning = claim
                 .offer
                 .evidence_problem
                 .map(|_| words::EVIDENCE.get().to_owned());
             state.cutover.choose_root(
-                claim.offer.suggested_root,
+                path.clone(),
                 root.as_ref().copied().unwrap_or(true),
                 warning,
             );
             if let Err(error) = root {
                 state.cutover.root_failed(error);
             }
+            state.show(View::Cutover, cx);
         }
-        state.cutover_offer.visit = ReviewVisit::Open;
-        state.show(View::Cutover, cx);
+        state.cutover.set_offer(claim.token, path);
+        cx.notify();
     });
+}
+
+impl AppState {
+    /// Whether `offer` names the folder shown by this visit or its dismissal.
+    fn matches_offer(&self, offer: &PendingOffer) -> bool {
+        let root = if self.cutover_offer.visit == ReviewVisit::None {
+            self.cutover_offer.dismissed_root.as_deref()
+        } else {
+            self.cutover.root().map(|(path, _)| path)
+        };
+        root == Some(offer.claim.offer.suggested_root.as_path())
+    }
+
+    /// Whether the current mutation or its result must stay available.
+    fn keeps_cutover_outcome(&self) -> bool {
+        self.cutover.mutating() || self.cutover_offer.keep_outcome
+    }
 }
 
 /// Acknowledges `token` after presentation, even if the review has since closed.
@@ -407,33 +437,41 @@ fn acknowledged(
 /// Opens the manual review for `app`, preserving the current visit if it is still open.
 pub(crate) fn open(app: &Entity<AppState>, cx: &mut App) {
     let state = app.read(cx);
-    if state.cutover_offer.visit == ReviewVisit::Open || state.view() == View::Cutover {
-        app.update(cx, |state, cx| state.show(View::Cutover, cx));
-    } else {
+    if state.cutover_offer.visit == ReviewVisit::None {
         load_root(app, cx);
+    } else {
+        app.update(cx, |state, cx| state.show(View::Cutover, cx));
     }
 }
 
 /// Refreshes the suggested root for `app` without disturbing a pending mutation.
 pub(crate) fn load_root(app: &Entity<AppState>, cx: &mut App) {
     let Some(request) = app.update(cx, |state, cx| {
-        state.cutover_offer.visit = ReviewVisit::Open;
         state.show(View::Cutover, cx);
         if state.cutover.mutating() {
             return None;
         }
+        state.cutover_offer.keep_outcome = false;
         state.cutover.reset();
         cx.notify();
         Some(state.cutover.request())
     }) else {
         return;
     };
+    request_root(app, request, false, cx);
+}
+
+/// Loads the suggested folder or the configured environment root for `request`.
+fn request_root(app: &Entity<AppState>, request: u64, from_environment: bool, cx: &mut App) {
     let review = app.clone();
     let asked = ask_with(
         app,
         AppState::cutover_client,
-        |client| async move {
+        move |client| async move {
             let root = client.subscribe_config().await?.current().root.clone();
+            if from_environment {
+                return Ok((root.path, root.source == RootSource::Environment));
+            }
             let CutoverResponse::ChooseRoot { suggested_root } =
                 client.review_cutover(None).await?
             else {
@@ -515,6 +553,7 @@ pub(crate) fn review(app: &Entity<AppState>, cx: &mut App) {
     let root = root.to_owned();
     let request = app.update(cx, |state, cx| {
         let request = state.cutover.begin_scan(root.clone());
+        state.cutover_offer.keep_outcome = false;
         cx.notify();
         request
     });
@@ -540,6 +579,7 @@ pub(crate) fn apply(app: &Entity<AppState>, cx: &mut App) {
             return None;
         }
         let applying = state.cutover.begin_apply();
+        state.cutover_offer.keep_outcome |= applying.is_some();
         cx.notify();
         applying
     }) else {
@@ -557,103 +597,6 @@ pub(crate) fn apply(app: &Entity<AppState>, cx: &mut App) {
     }
 }
 
-/// Folds a scan or apply `answer` into the review still owned by `request`.
-fn finish(
-    app: &Entity<AppState>,
-    request: u64,
-    answer: Result<CutoverResponse, ClientError>,
-    cx: &mut App,
-) {
-    app.update(cx, |state, cx| {
-        let model = &mut state.cutover;
-        if !model.current(request) {
-            return;
-        }
-        match answer {
-            Ok(CutoverResponse::ChooseRoot { suggested_root }) => {
-                let fixed = model.root().is_some_and(|(_, fixed)| fixed);
-                model.choose_root(
-                    suggested_root,
-                    fixed,
-                    Some(words::ROOT_MISSING.get().to_owned()),
-                );
-            }
-            Err(ClientError::Daemon(Failure::Cutover(CutoverFailure::RootChanged))) => {
-                reconfirm(model, words::ROOT_CHANGED.get().to_owned());
-            }
-            Err(ClientError::Daemon(Failure::Settings(SettingsFailure::RootFromEnvironment))) => {
-                model.reset();
-                model.root_failed(words::FIXED_ROOT_RECOVERY.get().to_owned());
-            }
-            Err(
-                error @ ClientError::Daemon(
-                    Failure::Cutover(CutoverFailure::UnsafeSource { .. })
-                    | Failure::Settings(SettingsFailure::RootRefused { .. }),
-                ),
-            ) => {
-                let fixed = model.root().is_some_and(|(_, fixed)| fixed);
-                let failure = if fixed {
-                    words::FIXED_ROOT_RECOVERY.get().to_owned()
-                } else {
-                    failures::of(&error)
-                };
-                reconfirm(model, failure);
-            }
-            answer => finish_plan(model, request, answer),
-        }
-        cx.notify();
-    });
-}
-
-/// Returns the review to root confirmation, retaining any partial Apply warning.
-fn reconfirm(model: &mut CutoverModel, failure: String) {
-    if let Some((root, fixed)) = model.root() {
-        let applying = model.stage() == CutoverStage::Applying;
-        model.choose_root(root.to_owned(), fixed, Some(failure));
-        if applying {
-            model.mark_interrupted();
-        }
-    }
-}
-
-/// Records the returned plan, adoption totals or refusal for `request`.
-fn finish_plan(
-    model: &mut CutoverModel,
-    request: u64,
-    answer: Result<CutoverResponse, ClientError>,
-) {
-    let applying = model.stage() == CutoverStage::Applying;
-    match answer {
-        Ok(CutoverResponse::Plan { plan }) if !applying => {
-            model.finish_scan(request, Ok(plan));
-        }
-        Ok(CutoverResponse::Applied {
-            plan,
-            adopted_projects,
-            adopted_workspaces,
-            adopted_sessions,
-        }) if applying => {
-            model.finish_apply(
-                request,
-                Ok(AppliedCutover {
-                    plan,
-                    projects: adopted_projects,
-                    workspaces: adopted_workspaces,
-                    sessions: adopted_sessions,
-                }),
-            );
-        }
-        result => {
-            let error = result.err().unwrap_or(ClientError::Unexpected);
-            if applying {
-                model.finish_apply(request, Err(apply_problem(&error)));
-            } else {
-                model.finish_scan(request, Err(problem(&error)));
-            }
-        }
-    }
-}
-
 /// Opens or cancels the permanent decline question in `app`.
 pub(crate) fn confirm_decline(app: &Entity<AppState>, open: bool, cx: &mut App) {
     app.update(cx, |state, cx| {
@@ -666,6 +609,7 @@ pub(crate) fn confirm_decline(app: &Entity<AppState>, open: bool, cx: &mut App) 
 pub(crate) fn decline(app: &Entity<AppState>, cx: &mut App) {
     let Some(request) = app.update(cx, |state, cx| {
         let request = state.cutover.begin_decline();
+        state.cutover_offer.keep_outcome |= request.is_some();
         cx.notify();
         request
     }) else {
@@ -725,12 +669,51 @@ pub(crate) fn close(app: &Entity<AppState>, cx: &mut App) {
 }
 
 impl AppState {
-    /// Ends the current review, keeping its token so the visible offer can be acknowledged.
-    fn end_cutover(&mut self, cx: &mut gpui::Context<'_, Self>) {
+    /// Records the review transition when `view` replaces or covers the Main body.
+    pub(super) fn cutover_view_change(&mut self, view: View, cx: &mut gpui::Context<'_, Self>) {
+        let covered_mutation = self.cutover_offer.visit == ReviewVisit::CoveredMutation;
+        if view == View::Cutover {
+            self.cutover_offer.visit = ReviewVisit::Open;
+        } else if self.view() == View::Cutover || self.cutover_is_covered() {
+            let keep = covered_mutation || self.cutover.mutating();
+            if view.covers_window() {
+                self.cutover_offer.visit = if keep {
+                    ReviewVisit::CoveredMutation
+                } else {
+                    ReviewVisit::Covered
+                };
+            } else if keep {
+                self.cutover_offer.visit = ReviewVisit::Open;
+            } else if self.cutover_offer.visit != ReviewVisit::None {
+                self.dismiss_cutover();
+                cx.notify();
+            }
+        }
+    }
+
+    /// Whether closing the current overlay should return to cutover.
+    pub(super) fn cutover_is_covered(&self) -> bool {
+        matches!(
+            self.cutover_offer.visit,
+            ReviewVisit::Covered | ReviewVisit::CoveredMutation
+        )
+    }
+
+    /// Finishes the visit and remembers the folder the user dismissed.
+    fn dismiss_cutover(&mut self) {
         let flow = &mut self.cutover_offer;
-        flow.visit = ReviewVisit::Dismissed;
+        flow.visit = ReviewVisit::None;
+        if let Some((path, _)) = self.cutover.root() {
+            flow.dismissed_root = Some(path.to_owned());
+        }
+        flow.keep_outcome = false;
         flow.refresh_onboarding = flow.refresh_onboarding.wrapping_add(1);
         self.cutover.reset();
+    }
+
+    /// Ends the current review, keeping its token so the visible offer can be acknowledged.
+    fn end_cutover(&mut self, cx: &mut gpui::Context<'_, Self>) {
+        self.dismiss_cutover();
         if self.view() == View::Cutover {
             self.back(cx);
         }

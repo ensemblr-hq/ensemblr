@@ -147,13 +147,14 @@ cutover-review-root = 變更資料夾
 cutover-root-missing = Ensemblr 找不到此資料夾。請先還原資料夾，再確認。
 
 # The confirmed folder was replaced during Apply.
-cutover-root-changed = 套用期間此資料夾遭到取代。請重新確認資料夾並核對新計畫。
+cutover-root-changed = 套用期間此資料夾遭到取代。
 
 # Some evidence about the old installation could not be read.
 cutover-evidence = Ensemblr 未能檢查 0.2 安裝中的部分內容。請確認資料夾，查看可接管的內容。
 
 # Recovery when some of the requested changes may already be in place.
 cutover-review-again = 部分變更可能已生效。你可以安全地重新檢查並核對新計畫。
+cutover-root-interrupted = 部分變更可能已經生效。請確認資料夾並檢查新計畫。繼續之前，請結束 Ensemblr 0.2。0.2 的資料庫和工作區檔案會保持原樣。
 
 # Opens the confirmation for turning off future offers.
 cutover-decline = 不再提示

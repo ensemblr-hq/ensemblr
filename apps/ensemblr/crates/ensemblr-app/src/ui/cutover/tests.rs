@@ -45,40 +45,6 @@ fn the_footer_and_its_actions_stay_inside_the_overlay(cx: &mut TestAppContext) {
     );
 }
 
-/// Both region shortcuts stay in the review and Escape restores the Main window.
-#[gpui::test]
-fn region_shortcuts_keep_review_keys_working(cx: &mut TestAppContext) {
-    use crate::model::View;
-
-    cx.update(crate::command::keys::bind);
-    let app = cx.new(|_| AppState::offline());
-    let mut model = CutoverModel::default();
-    model.choose_root("/fixtures/old".into(), false, None);
-    app.update(cx, |app, cx| app.set_cutover_fixture(model, cx));
-    cx.update(|cx| theme::init_with(Look::Ensemblr, cx));
-    let window = open_window(app.clone(), cx);
-    window.update(|window, _| window.activate_window());
-    window.run_until_parked();
-    let review_focus = window.update(|window, cx| window.focused(cx));
-    for shortcut in ["f6", "shift-f6"] {
-        window.simulate_keystrokes(shortcut);
-        assert_eq!(window.update(|window, cx| window.focused(cx)), review_focus);
-    }
-    window.update(gpui::Window::focus_prev);
-    assert_ne!(window.update(|window, cx| window.focused(cx)), review_focus);
-    let mut scanning = CutoverModel::default();
-    scanning.begin_scan("/fixtures/old".into());
-    app.update(window, |app, cx| app.set_cutover_fixture(scanning, cx));
-    window.run_until_parked();
-    assert_eq!(window.update(|window, cx| window.focused(cx)), review_focus);
-    window.simulate_keystrokes("end");
-    window.simulate_keystrokes("escape");
-    assert_ne!(app.read_with(window, |app, _| app.view()), View::Cutover);
-    let main_focus = window.update(|window, cx| window.focused(cx));
-    assert!(main_focus.is_some());
-    assert_ne!(main_focus, review_focus);
-}
-
 /// A review with `model` in a Main window.
 fn opened(model: CutoverModel, cx: &mut TestAppContext) -> &mut gpui::VisualTestContext {
     cx.update(|cx| theme::init_with(Look::Ensemblr, cx));
@@ -797,3 +763,4 @@ fn decline_failure_does_not_replace_the_review_error(_cx: &mut TestAppContext) {
     assert_eq!(model.decline_failure(), None);
     assert_eq!(model.failure(), Some("Review error"));
 }
+mod round_two;

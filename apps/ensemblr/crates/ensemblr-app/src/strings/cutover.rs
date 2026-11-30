@@ -43,6 +43,7 @@ pub(crate) const ROOT_DETAIL: Msg = msg("cutover-root-detail");
 pub(crate) const ENVIRONMENT_ROOT: Msg = msg("cutover-environment-root");
 pub(crate) const BEFORE_APPLY: Msg = msg("cutover-before-apply");
 pub(crate) const ROOT_AFTER_APPLY: Msg = msg("cutover-root-after-apply");
+pub(crate) const ROOT_INTERRUPTED: Msg = msg("cutover-root-interrupted");
 pub(crate) const FIXED_ROOT_RECOVERY: Msg = msg("cutover-fixed-root-recovery");
 pub(crate) const CONFIRM_ROOT: Msg = msg("cutover-confirm-root");
 pub(crate) const CHANGE_ROOT: Msg = msg("cutover-change-root");

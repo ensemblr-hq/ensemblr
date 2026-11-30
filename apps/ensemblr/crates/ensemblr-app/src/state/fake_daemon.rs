@@ -177,7 +177,9 @@ pub(crate) fn subscribed(projects: &Value, workspaces: &Value) -> Value {
     }})
 }
 
-/// Welcomes one client, then answers its requests until it goes.
+/// Welcomes the client on `stream` using `pending` and answers through `respond`.
+/// Records request frames in `requests` and serializes response writes with
+/// the push side through the `streams` lock so frames never interleave.
 fn serve(
     mut stream: UnixStream,
     requests: &Mutex<Vec<Value>>,
@@ -205,7 +207,6 @@ fn serve(
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .push(frame);
-        // Writes share the pushing side's lock so frames never interleave.
         let _held = streams.lock().unwrap_or_else(PoisonError::into_inner);
         if write_frame(&mut writer, &response).is_err() {
             return;

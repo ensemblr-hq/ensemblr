@@ -45,7 +45,10 @@ impl MainWindow {
         if !matches!(view, View::Settings(_)) {
             self.overlays.closing = self.overlays.settings.take();
         }
-        if view != View::Cutover && self.overlays.cutover.take().is_some() && !view.covers_window()
+        if view != View::Cutover
+            && self.overlays.cutover.take().is_some()
+            && !view.covers_window()
+            && !crate::ui::cutover::dialog_open(window, cx)
         {
             self.focus.focus(window, cx);
         }

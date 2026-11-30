@@ -67,6 +67,7 @@ fn path(value: &str) -> CutoverPath {
     CutoverPath::from_path(Path::new(value)).unwrap()
 }
 
+/// Builds the reviewed fixture with Projects, Workspaces, Sessions and omissions.
 fn plan() -> CutoverPlan {
     CutoverPlan::from_facts(CutoverFacts {
         places: places(),
@@ -129,6 +130,7 @@ fn plan() -> CutoverPlan {
     .unwrap()
 }
 
+/// Builds the reviewed fixture with no records or settings to add.
 fn empty_plan() -> CutoverPlan {
     CutoverPlan::from_facts(CutoverFacts {
         places: places(),

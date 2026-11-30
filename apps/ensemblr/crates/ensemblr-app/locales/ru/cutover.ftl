@@ -162,13 +162,14 @@ cutover-review-root = Изменить папку
 cutover-root-missing = Ensemblr не нашёл эту папку. Восстановите её перед подтверждением.
 
 # The confirmed folder was replaced during Apply.
-cutover-root-changed = Во время применения плана папка была заменена. Подтвердите её заново и проверьте новый план.
+cutover-root-changed = Во время применения плана папка была заменена.
 
 # Some evidence about the old installation could not be read.
 cutover-evidence = Ensemblr не удалось проверить часть установки 0.2. Подтвердите папку, чтобы узнать, что можно добавить.
 
 # Recovery when some of the requested changes may already be in place.
 cutover-review-again = Некоторые изменения могли уже вступить в силу. Можно безопасно повторить проверку и просмотреть новый план.
+cutover-root-interrupted = Некоторые изменения уже могли вступить в силу. Подтвердите папку и проверьте новый план. Перед продолжением закройте Ensemblr 0.2. Его база данных и файлы ваших рабочих пространств останутся нетронутыми.
 
 # Opens the confirmation for turning off future offers.
 cutover-decline = Больше не предлагать

@@ -80,7 +80,7 @@ pub(crate) struct CutoverModel {
     root_fixed: bool,
     root: Option<PathBuf>,
     decline: DeclineStage,
-    offer_token: Option<String>,
+    offer_token: Option<(String, PathBuf)>,
     failure: Option<String>,
     decline_failure: Option<String>,
     request: u64,
@@ -170,14 +170,21 @@ impl CutoverModel {
         self.request
     }
 
-    /// Associates the current review with the daemon's offer `token`.
-    pub(crate) fn set_offer(&mut self, token: String) {
-        self.offer_token = Some(token);
+    /// Associates the daemon's offer `token` with its offered `root`.
+    pub(crate) fn set_offer(&mut self, token: String, root: PathBuf) {
+        self.offer_token = Some((token, root));
     }
 
     /// The visible review's token, pending acknowledgement.
     pub(crate) fn offer(&self) -> Option<&str> {
-        self.offer_token.as_deref()
+        self.offer_token.as_ref().map(|(token, _)| token.as_str())
+    }
+
+    /// The token for the displayed folder the user dismissed, if it is still attached.
+    pub(crate) fn dismissed_offer(&self, dismissed: Option<&std::path::Path>) -> Option<&str> {
+        self.offer_token
+            .as_ref()
+            .and_then(|(token, root)| (dismissed == Some(root.as_path())).then_some(token.as_str()))
     }
 
     /// Clears the acknowledged or refused `token` if it still belongs to the review.
@@ -518,6 +525,7 @@ mod tests {
         CutoverPath::from_path(Path::new(value)).unwrap()
     }
 
+    /// Builds the canonical plan used by the cutover model tests.
     fn plan() -> CutoverPlan {
         CutoverPlan::from_facts(CutoverFacts {
             places: CutoverPlaces {

@@ -147,13 +147,14 @@ cutover-review-root = 폴더 변경
 cutover-root-missing = Ensemblr가 이 폴더를 찾지 못했습니다. 확인하기 전에 폴더를 복원하세요.
 
 # The confirmed folder was replaced during Apply.
-cutover-root-changed = 적용 중에 폴더가 바뀌었습니다. 폴더를 다시 확인하고 새 계획을 검토하세요.
+cutover-root-changed = 적용 중에 폴더가 바뀌었습니다.
 
 # Some evidence about the old installation could not be read.
 cutover-evidence = Ensemblr가 0.2 설치의 일부를 확인하지 못했습니다. 폴더를 확인해 가져올 수 있는 항목을 살펴보세요.
 
 # Recovery when some of the requested changes may already be in place.
 cutover-review-again = 일부 변경 사항은 이미 반영되었을 수 있습니다. 안전하게 다시 확인하고 새 계획을 검토할 수 있습니다.
+cutover-root-interrupted = 일부 변경 사항이 이미 적용되었을 수 있습니다. 폴더를 확인하고 새 계획을 검토하세요. 계속하기 전에 Ensemblr 0.2를 종료하세요. 0.2의 데이터베이스와 작업 공간 파일은 그대로 유지됩니다.
 
 # Opens the confirmation for turning off future offers.
 cutover-decline = 다시 제안하지 않기

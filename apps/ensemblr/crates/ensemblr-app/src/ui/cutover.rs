@@ -16,7 +16,7 @@ use gpui::{
     px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
-use gpui_component::{ActiveTheme as _, Disableable as _, h_flex, v_flex};
+use gpui_component::{ActiveTheme as _, Disableable as _, WindowExt as _, h_flex, v_flex};
 
 use crate::model::cutover::{CutoverModel, CutoverStage, HeldBack};
 use crate::state::{app::AppState, cutover};
@@ -42,7 +42,9 @@ impl CutoverView {
     ) -> Self {
         let subscription = cx.observe(&app, |_, _, cx| cx.notify());
         let focus = cx.focus_handle();
-        window.focus(&focus, cx);
+        if !dialog_open(window, cx) {
+            window.focus(&focus, cx);
+        }
         Self {
             app,
             scroll: ScrollHandle::new(),
@@ -83,20 +85,27 @@ impl CutoverView {
             .child(div().text_heading().child(title))
             .children(detail.map(|detail| div().child(detail)))
             .children(model.failure().map(|line| error_line(line, cx)))
+            .when(model.interrupted(), |body| {
+                body.child(if model.stage() == CutoverStage::ChooseRoot {
+                    words::ROOT_INTERRUPTED
+                } else {
+                    words::REVIEW_AGAIN
+                })
+            })
             .when(model.stage() == CutoverStage::ChooseRoot, |body| {
                 body.children(Self::proposed_root(model, cx))
             })
             .when(
-                matches!(
-                    model.stage(),
-                    CutoverStage::ChooseRoot | CutoverStage::Ready
-                ),
+                !model.interrupted()
+                    && matches!(
+                        model.stage(),
+                        CutoverStage::ChooseRoot | CutoverStage::Ready
+                    ),
                 |body| body.child(words::BEFORE_APPLY),
             )
             .when(model.stage() == CutoverStage::Ready, |body| {
                 body.child(words::ROOT_AFTER_APPLY)
             })
-            .when(model.interrupted(), |body| body.child(words::REVIEW_AGAIN))
             .when_some(
                 model.plan().and_then(|_| model.root()),
                 |body, (root, _)| {
@@ -410,7 +419,10 @@ impl Render for CutoverView {
         if previous != Some(position) {
             self.scroll.set_offset(gpui::point(px(0.), px(0.)));
         }
-        if previous.is_some_and(|old| (old.1, old.2) != (position.1, position.2)) {
+        if previous.is_some_and(|old| (old.1, old.2) != (position.1, position.2))
+            && (window.focused(cx).is_none() || self.focus.contains_focused(window, cx))
+            && !dialog_open(window, cx)
+        {
             window.focus(&self.focus, cx);
         }
         let model = self.app.read(cx).cutover();
@@ -442,13 +454,25 @@ impl Render for CutoverView {
             .debug_selector(|| "cutover-root".to_owned())
             .track_focus(&self.focus)
             .on_key_down(cx.listener(Self::scroll_by_key))
-            .on_action(move |_: &crate::command::Dismiss, _, cx| cutover::close(&leave, cx))
+            .on_action(move |_: &crate::command::Dismiss, window, cx| {
+                if dialog_open(window, cx) {
+                    window.close_dialog(cx);
+                } else {
+                    cutover::close(&leave, cx);
+                }
+                cx.stop_propagation();
+            })
             .flex_1()
             .min_h_0()
             .size_full()
             .child(chrome::panel(true, panel.into_any_element(), cx))
             .into_any_element()
     }
+}
+
+/// Whether a component dialog owns the window, including in fixtures without a Root.
+pub(super) fn dialog_open(window: &mut Window, cx: &mut App) -> bool {
+    window.root::<gpui::base::Root>().flatten().is_some() && window.has_active_dialog(cx)
 }
 
 /// The review's shared content width and horizontal insets.

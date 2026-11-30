@@ -147,13 +147,14 @@ cutover-review-root = フォルダーを変更
 cutover-root-missing = このフォルダーが見つかりません。確認する前にフォルダーを復元してください。
 
 # The confirmed folder was replaced during Apply.
-cutover-root-changed = 適用中にフォルダーが置き換えられました。フォルダーを再確認し、新しいプランを確認してください。
+cutover-root-changed = 適用中にフォルダーが置き換えられました。
 
 # Some evidence about the old installation could not be read.
 cutover-evidence = 0.2 のインストールの一部を確認できませんでした。フォルダーを確認して、引き継げる項目を調べてください。
 
 # Recovery when some of the requested changes may already be in place.
 cutover-review-again = 一部の変更はすでに反映されている可能性があります。再確認して新しいプランを安全に確認できます。
+cutover-root-interrupted = 一部の変更はすでに適用されている可能性があります。フォルダーを確認し、新しいプランを確認してください。続ける前に Ensemblr 0.2 を終了してください。0.2 のデータベースとワークスペースのファイルはそのままです。
 
 # Opens the confirmation for turning off future offers.
 cutover-decline = 今後は案内しない

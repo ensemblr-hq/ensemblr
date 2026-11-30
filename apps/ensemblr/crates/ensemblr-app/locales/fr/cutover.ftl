@@ -156,13 +156,14 @@ cutover-review-root = Changer de dossier
 cutover-root-missing = Ensemblr n’a pas trouvé ce dossier. Restaurez-le avant de le confirmer.
 
 # The confirmed folder was replaced during Apply.
-cutover-root-changed = Ce dossier a été remplacé pendant l’application du plan. Confirmez-le à nouveau et vérifiez le nouveau plan.
+cutover-root-changed = Ce dossier a été remplacé pendant l’application du plan.
 
 # Some evidence about the old installation could not be read.
 cutover-evidence = Ensemblr n’a pas pu vérifier une partie de l’installation 0.2. Confirmez le dossier pour voir ce qui peut être repris.
 
 # Recovery when some of the requested changes may already be in place.
 cutover-review-again = Certains changements ont peut-être déjà été effectués. Vous pouvez relancer la vérification et examiner un nouveau plan sans risque.
+cutover-root-interrupted = Certains changements ont peut-être déjà été effectués. Confirmez le dossier et vérifiez le nouveau plan. Quittez Ensemblr 0.2 avant de continuer. Sa base de données et les fichiers de vos espaces de travail restent intacts.
 
 # Opens the confirmation for turning off future offers.
 cutover-decline = Ne plus proposer

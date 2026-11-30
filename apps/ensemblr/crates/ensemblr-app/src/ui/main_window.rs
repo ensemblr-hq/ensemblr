@@ -191,6 +191,11 @@ impl MainWindow {
             }),
             cx.observe_window_bounds(window, |this, window, cx| this.keep_bounds(window, cx)),
             cx.on_focus_lost(window, Self::restore_focus),
+            cx.on_focus_in(&focus, window, |this, _, cx| {
+                if this.app.read(cx).cutover_needs_frame() {
+                    cx.notify();
+                }
+            }),
             cx.observe_window_activation(window, |this, window, cx| {
                 if window.is_window_active() {
                     this.review.update(cx, |review, cx| review.app_focused(cx));
@@ -329,6 +334,9 @@ impl MainWindow {
 
     /// Restores focus to the review or Main when a control disappears from `window`.
     fn restore_focus(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        if super::cutover::dialog_open(window, cx) {
+            return;
+        }
         self.cutover_focus(cx)
             .unwrap_or_else(|| self.focus.clone())
             .focus(window, cx);
@@ -491,7 +499,10 @@ impl MainWindow {
     fn check_cutover(&self, window: &Window, cx: &gpui::App) {
         if self.app.read(cx).cutover_needs_frame() {
             let app = self.app.clone();
-            window.on_next_frame(move |_, cx| crate::state::cutover::main_ready(&app, cx));
+            window.on_next_frame(move |window, cx| {
+                let dialog_open = super::cutover::dialog_open(window, cx);
+                crate::state::cutover::main_ready(&app, dialog_open, cx);
+            });
         }
     }
 }

@@ -524,6 +524,7 @@ impl AppState {
         if let Some(previous) = previous.filter(|previous| *previous != key) {
             self.close(previous.id, cx);
         }
+        self.cutover_view_change(View::Workspace, cx);
         self.view = View::Workspace;
         self.under = View::Workspace;
         self.cursor = Some(key);

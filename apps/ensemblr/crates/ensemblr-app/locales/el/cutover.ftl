@@ -156,13 +156,14 @@ cutover-review-root = Αλλαγή φακέλου
 cutover-root-missing = Το Ensemblr δεν βρήκε αυτόν τον φάκελο. Επαναφέρετέ τον πριν τον επιβεβαιώσετε.
 
 # The confirmed folder was replaced during Apply.
-cutover-root-changed = Ο φάκελος αντικαταστάθηκε κατά την εφαρμογή. Επιβεβαιώστε τον ξανά και ελέγξτε το νέο σχέδιο.
+cutover-root-changed = Ο φάκελος αντικαταστάθηκε κατά την εφαρμογή.
 
 # Some evidence about the old installation could not be read.
 cutover-evidence = Το Ensemblr δεν μπόρεσε να ελέγξει μέρος της εγκατάστασης 0.2. Επιβεβαιώστε τον φάκελο για να δείτε τι μπορεί να προστεθεί.
 
 # Recovery when some of the requested changes may already be in place.
 cutover-review-again = Ορισμένες αλλαγές ίσως έχουν ήδη γίνει. Μπορείτε με ασφάλεια να ελέγξετε ξανά και να εξετάσετε το νέο σχέδιο.
+cutover-root-interrupted = Ορισμένες αλλαγές μπορεί να έχουν ήδη εφαρμοστεί. Επιβεβαιώστε τον φάκελο και ελέγξτε το νέο σχέδιο. Κλείστε το Ensemblr 0.2 πριν συνεχίσετε. Η βάση δεδομένων του και τα αρχεία των χώρων εργασίας σας παραμένουν ανέπαφα.
 
 # Opens the confirmation for turning off future offers.
 cutover-decline = Να μην προταθεί ξανά

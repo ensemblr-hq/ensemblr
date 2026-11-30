@@ -155,13 +155,14 @@ cutover-review-root = Change folder
 cutover-root-missing = Ensemblr couldn't find this folder. Restore it before confirming it.
 
 # The confirmed folder was replaced during Apply.
-cutover-root-changed = This folder was replaced during Apply. Confirm it again and review a fresh plan.
+cutover-root-changed = This folder was replaced during Apply.
 
 # Some evidence about the old installation could not be read.
 cutover-evidence = Ensemblr couldn't check part of the 0.2 installation. Confirm the folder to check what can be adopted.
 
 # Recovery when some of the requested changes may already be in place.
 cutover-review-again = Some changes may already be in place. It's safe to check again and review a fresh plan.
+cutover-root-interrupted = Some changes may already be in place. Confirm the folder and review a fresh plan. Quit Ensemblr 0.2 before continuing. Its database and your Workspace files stay intact.
 
 # Opens the confirmation for turning off future offers.
 cutover-decline = Don't offer this again
