@@ -241,3 +241,17 @@ fn a_scratch_run_may_not_use_the_installed_daemons_socket() {
         None
     );
 }
+
+/// Control discovery uses the same private directory as the daemon socket.
+#[test]
+fn the_control_file_sits_beside_the_socket() {
+    let linux = resolve(&installed_env(), Platform::Linux, Channel::Release).unwrap();
+    assert_eq!(
+        linux.control_file(),
+        Path::new("/run/user/1000/ensemblr/control.json")
+    );
+    assert_eq!(
+        Places::under(Path::new("/tmp/e")).control_file(),
+        Path::new("/tmp/e/run/control.json")
+    );
+}

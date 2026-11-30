@@ -372,6 +372,14 @@ fn resolve_with(
     })
 }
 
+/// The lock beside `socket`, with `.lock` appended to its name.
+#[must_use]
+pub fn socket_lock_path(socket: &Path) -> PathBuf {
+    let mut name = socket.file_name().unwrap_or_default().to_owned();
+    name.push(".lock");
+    socket.with_file_name(name)
+}
+
 /// The build's default developer socket on either platform, for this user.
 #[must_use]
 pub fn developer_socket() -> PathBuf {
@@ -829,20 +837,6 @@ mod tests {
         assert_eq!(
             Places::under(Path::new("/tmp/e")).fleet_tunnel_socket(),
             Path::new("/tmp/e/run/fleet.sock")
-        );
-    }
-
-    #[test]
-    fn the_control_file_sits_beside_the_socket() {
-        let linux = [("HOME", "/h"), ("XDG_RUNTIME_DIR", "/run/user/1000")];
-        let places = resolve(&env(&linux), Platform::Linux, Channel::Release).unwrap();
-        assert_eq!(
-            places.control_file(),
-            Path::new("/run/user/1000/ensemblr/control.json")
-        );
-        assert_eq!(
-            Places::under(Path::new("/tmp/e")).control_file(),
-            Path::new("/tmp/e/run/control.json")
         );
     }
 

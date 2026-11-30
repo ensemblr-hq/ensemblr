@@ -6,7 +6,9 @@
 use std::fs::{self, File, OpenOptions, Permissions};
 use std::io::{self, ErrorKind};
 use std::os::unix::fs::{FileTypeExt, OpenOptionsExt, PermissionsExt};
-use std::path::{Path, PathBuf};
+use std::path::Path;
+
+use ensemblr_core::paths::socket_lock_path;
 
 use rustix::fs::{FlockOperation, flock};
 use tokio::net::{UnixListener, UnixStream};
@@ -36,7 +38,7 @@ pub(crate) fn lock(socket: &Path) -> Result<File, StartError> {
             source: io::Error::from(ErrorKind::InvalidInput),
         })?;
     prepare_directory(directory)?;
-    let path = lock_path(socket);
+    let path = socket_lock_path(socket);
     let failed = |source| StartError::Directory {
         path: path.clone(),
         source,
@@ -77,22 +79,6 @@ pub(crate) fn lock_data(data_dir: &Path) -> Result<File, StartError> {
         }),
         Err(source) => Err(StartError::Directory { path, source }),
     }
-}
-
-/// Releases [`lock`]'s lock. Closing the file isn't enough: a child forked
-/// a moment ago holds a copy of the descriptor until it execs, and with it
-/// the lock, so a daemon started right after would find it taken.
-pub(crate) fn unlock(file: &File) {
-    if let Err(error) = flock(file, FlockOperation::Unlock) {
-        tracing::warn!(%error, "couldn't release the socket's lock");
-    }
-}
-
-/// `<socket>.lock`.
-fn lock_path(socket: &Path) -> PathBuf {
-    let mut name = socket.file_name().unwrap_or_default().to_owned();
-    name.push(".lock");
-    socket.with_file_name(name)
 }
 
 /// Clears a stale socket left by a daemon that died, listens, and makes
@@ -196,7 +182,7 @@ mod tests {
 
     use tokio::net::UnixStream;
 
-    use super::{StartError, admits, is_same_user, listen, lock, unlock};
+    use super::{StartError, admits, is_same_user, listen, lock};
 
     #[tokio::test]
     async fn the_socket_directory_and_the_socket_are_private_to_the_user() {
@@ -250,21 +236,6 @@ mod tests {
 
         drop(first);
         let _second = lock(&socket).unwrap();
-    }
-
-    #[test]
-    fn an_unlocked_lock_is_free_while_a_child_still_holds_a_copy() {
-        let root = tempfile::tempdir().unwrap();
-        let socket = root.path().join("run").join("daemon.sock");
-        let first = lock(&socket).unwrap();
-        // What a child forked but not yet exec'd holds.
-        let copy = first.try_clone().unwrap();
-
-        unlock(&first);
-        drop(first);
-
-        let _second = lock(&socket).unwrap();
-        drop(copy);
     }
 
     #[tokio::test]

@@ -7,6 +7,7 @@
 //! Workspace's lock, and git writes to one repository the Project's.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
+use std::fs::File;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
@@ -29,6 +30,9 @@ use crate::user_config;
 #[derive(Debug)]
 pub(crate) struct State {
     store: Mutex<Store>,
+    /// Field order closes the store before the data lock and then the socket lock.
+    _data_lock: Option<File>,
+    _socket_lock: Option<File>,
     records: Mutex<Records>,
     project_locks: Mutex<HashMap<ProjectId, Arc<AsyncMutex<()>>>>,
     workspace_locks: Mutex<HashMap<WorkspaceId, Arc<AsyncMutex<()>>>>,
@@ -121,7 +125,7 @@ pub(crate) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 impl State {
     /// Opens the store under `config`'s data directory and folds it, and
     /// reads `config.json`.
-    pub(crate) fn open(config: &Config) -> Result<Self, StartError> {
+    pub(crate) fn open(config: &Config, locks: Option<(File, File)>) -> Result<Self, StartError> {
         // The watcher watches it for config.json, so it must be there.
         let config_dir = &config.places.config_dir;
         std::fs::create_dir_all(config_dir).map_err(|source| StartError::Directory {
@@ -186,8 +190,11 @@ impl State {
                 },
             );
         }
+        let (data_lock, socket_lock) = locks.unzip();
         Ok(Self {
             store: Mutex::new(store),
+            _data_lock: data_lock,
+            _socket_lock: socket_lock,
             records: Mutex::new(records),
             project_locks: Mutex::default(),
             workspace_locks: Mutex::default(),
