@@ -126,7 +126,27 @@ app:
 # Build the AppImage into target/appimage/.
 [linux]
 appimage:
-    packaging/appimage/build.sh
+    packaging/appimage/build.sh concierge
+
+# Ensemblr's own, built with ENSEMBLR_BUILD_CHANNEL=release so it updates
+# itself; its daemon, CLI and app share one AppImage (ADR 0024, 0219).
+# Build target/appimage/Ensemblr-<version>-x86_64.AppImage.
+[linux]
+ensemblr-appimage:
+    packaging/appimage/build.sh ensemblr
+
+# Starts the AppImage in a clean ubuntu:24.04 container under Xvfb: the app
+# stays up for 20 s, the CLI prints its version and the daemon starts. Needs
+# Docker and a built AppImage; the release workflow runs it too.
+# Smoke-test Concierge's AppImage.
+[linux]
+appimage-smoke:
+    packaging/appimage/smoke.sh concierge
+
+# Smoke-test Ensemblr's AppImage, as `just appimage-smoke` does Concierge's.
+[linux]
+ensemblr-appimage-smoke:
+    packaging/appimage/smoke.sh ensemblr
 
 # Crates and the Rust toolchain stay in two Docker volumes between runs, and
 # what the build writes is handed back to you: target/appimage is made as you
@@ -144,7 +164,23 @@ appimage-docker:
         --env CONCIERGE_GIT_COMMIT --env CONCIERGE_BUILD_DATE \
         ubuntu:24.04@sha256:73b999393d07f2bf65a40373778a44dc9a6d54ad7718d29247d8ff9413c4d6a8 \
         bash -c 'trap "chown -R \$OWNER target/appimage" EXIT; \
-            packaging/appimage/build-deps.sh && packaging/appimage/build.sh'
+            packaging/appimage/build-deps.sh && packaging/appimage/build.sh concierge'
+
+# The same container and volumes as `just appimage-docker`; the release passes
+# ENSEMBLR_GIT_COMMIT and ENSEMBLR_BUILD_DATE in, as git can't read its
+# worktree there.
+# Build Ensemblr's AppImage in an ubuntu:24.04 container, as the release does.
+[linux]
+ensemblr-appimage-docker:
+    mkdir -p "{{ justfile_directory() }}/target/appimage"
+    docker run --rm --volume "{{ justfile_directory() }}:/src" --workdir /src \
+        --volume concierge-appimage-cargo:/root/.cargo \
+        --volume concierge-appimage-rustup:/root/.rustup \
+        --env OWNER="$(id -u):$(id -g)" \
+        --env ENSEMBLR_GIT_COMMIT --env ENSEMBLR_BUILD_DATE \
+        ubuntu:24.04@sha256:73b999393d07f2bf65a40373778a44dc9a6d54ad7718d29247d8ff9413c4d6a8 \
+        bash -c 'trap "chown -R \$OWNER target/appimage" EXIT; \
+            packaging/appimage/build-deps.sh && packaging/appimage/build.sh ensemblr'
 
 # Signs ad hoc unless APPLE_SIGNING_IDENTITY names a Developer ID
 # certificate (ADR 0067).
@@ -547,8 +583,24 @@ mac-check: (mac-check-tree "." mac_dir)
 [linux]
 [private]
 mac-check-tree src dir:
-    rsync -a --delete --filter=':- .gitignore' --exclude=.git {{ src }}/ {{ mac_host }}:{{ dir }}/
-    ssh {{ mac_host }} "bash -lc 'cd {{ dir }} && (test -d .git || git init -q) && git add -A && ${CONCIERGE_REQUIRE_SANDBOX:+CONCIERGE_REQUIRE_SANDBOX=1} ${ENSEMBLR_REQUIRE_SSHD:+ENSEMBLR_REQUIRE_SSHD=1} /nix/var/nix/profiles/default/bin/nix develop -c just check'"
+    #!/usr/bin/env bash
+    set -euo pipefail
+    rsync -a --delete --filter=':- .gitignore' --exclude=.git {{ src }}/ {{ mac_host }}:{{ dir }}/ || exit 125
+    ssh -o BatchMode=yes -o ConnectTimeout=10 -o ServerAliveInterval=15 -o ServerAliveCountMax=4 \
+        {{ mac_host }} bash --noprofile --norc -s -- "{{ dir }}" "0${CONCIERGE_REQUIRE_SANDBOX:+1}" "0${ENSEMBLR_REQUIRE_SSHD:+1}" <<'REMOTE'
+    set -euo pipefail
+    cd -- "$1" && (test -d .git || git init -q) && git add -A || exit 125
+    if [[ $2 == 01 ]]; then export CONCIERGE_REQUIRE_SANDBOX=1; fi
+    if [[ $3 == 01 ]]; then export ENSEMBLR_REQUIRE_SSHD=1; fi
+    exec /nix/var/nix/profiles/default/bin/nix develop -c bash --noprofile --norc -c '
+        status=0
+        just check || status=$?
+        case $status in
+            0|129|130|143|255) exit "$status" ;;
+            *) exit 42 ;;
+        esac
+    '
+    REMOTE
 
 # `just signoff` for the Mac, from here: the Mac checks a detached worktree
 # of a clean, pushed HEAD, in a folder of that commit's own, so neither this
@@ -560,13 +612,27 @@ mac-check-tree src dir:
 mac-signoff: require-pushed
     #!/usr/bin/env bash
     set -euo pipefail
+    ssh -o BatchMode=yes -o ConnectTimeout=10 {{ mac_host }} bash --noprofile --norc -c true || {
+        echo "mac-signoff: {{ mac_host }} is unreachable; nothing was posted" >&2
+        exit 1
+    }
     sha=$(git rev-parse HEAD)
     dir=/tmp/concierge-signoff-$sha
-    # The copy and its target dir take many GB; drop them, pass or fail.
-    trap 'ssh {{ mac_host }} "rm -rf $dir" || echo "mac-signoff: could not remove {{ mac_host }}:$dir" >&2' EXIT
-    state=success result=Passed
+    # Removes this signoff's copy and build products on the Mac.
+    cleanup() {
+        ssh {{ mac_host }} "bash --noprofile --norc -c '[[ ! -d $dir ]] || find $dir -xdev -depth -delete'" ||
+            echo "mac-signoff: could not remove {{ mac_host }}:$dir" >&2
+    }
+    trap cleanup EXIT
+    trap 'exit 130' INT TERM HUP
+    status=0
     CONCIERGE_REQUIRE_SANDBOX=1 ENSEMBLR_REQUIRE_SSHD=1 scripts/at-commit.sh "$sha" \
-        just mac-check-tree . "$dir" || { state=failure result=Failed; }
+        just mac-check-tree . "$dir" || status=$?
+    case $status in
+        0) state=success result=Passed ;;
+        42) state=failure result=Failed ;;
+        *) echo "mac-signoff: check did not complete (exit $status). No status posted." >&2; exit "$status" ;;
+    esac
     gh api --method POST "repos/{owner}/{repo}/statuses/$sha" --silent \
         -f state="$state" -f context="just check (macOS)" \
         -f description="$result on {{ mac_host }} over SSH"
@@ -599,6 +665,51 @@ mac-ui-capture:
     EOF
     mkdir -p docs/plan/ensemblr/design/mac
     scp "{{ mac_host }}:{{ mac_dir }}/target/mac-ui-capture/*.png" docs/plan/ensemblr/design/mac/
+
+# --- Remote Linux (from a Mac) ----------------------------------------------
+
+# ENSEMBLR_LINUX_HOST picks the machine (BigTasty by default, `ssh bigtasty`);
+# it needs Nix. It is the household's server, so scripts/linux-remote.sh keeps
+# the host's ~/ensemblr-ci/run-* folders. It holds one host lock across the
+# copy and check. On exit, Ctrl-C or a lost connection, the host deletes
+# the run's folder. KEEP=1 keeps the sources after deleting target/.
+# CONCIERGE_REQUIRE_SANDBOX and ENSEMBLR_REQUIRE_SSHD go with the run.
+# Copy this checkout to the Linux host and run `just check` there.
+[macos]
+linux-check:
+    scripts/linux-remote.sh check
+
+# `just signoff` for Linux, from a Mac: the host checks a detached worktree of
+# a clean, pushed HEAD, in a folder of that commit's own (ADR 0171). This
+# machine posts the status once the remote check finishes. The escape tests
+# must run in a real bubblewrap sandbox.
+# Run `just check` on the Linux host and post it to GitHub as `just check (Linux)`.
+[macos]
+linux-signoff: require-pushed
+    #!/usr/bin/env bash
+    set -euo pipefail
+    trap 'exit 130' INT TERM HUP
+    sha=$(git rev-parse HEAD)
+    status=0
+    CONCIERGE_REQUIRE_SANDBOX=1 ENSEMBLR_REQUIRE_SSHD=1 \
+        scripts/at-commit.sh "$sha" scripts/linux-remote.sh check || status=$?
+    case $status in
+        0) state=success result=Passed ;;
+        42) state=failure result=Failed ;;
+        *) echo "linux-signoff: check did not complete (exit $status). No status posted." >&2; exit "$status" ;;
+    esac
+    gh api --method POST "repos/{owner}/{repo}/statuses/$sha" --silent \
+        -f state="$state" -f context="just check (Linux)" \
+        -f description="$result on ${ENSEMBLR_LINUX_HOST:-bigtasty} over SSH"
+    echo "linux-signoff: marked $sha as $state for just check (Linux)"
+    [ "$state" = success ]
+
+# Clear scratch folders left by KEEP=1 or a host shutdown after any active
+# run finishes.
+# Delete inactive scratch folders on the Linux host.
+[macos]
+linux-clean:
+    scripts/linux-remote.sh clean
 
 # --- Releases (ADR 0221) ----------------------------------------------------
 

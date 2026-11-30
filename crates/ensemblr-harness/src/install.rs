@@ -122,7 +122,9 @@ pub enum InstallError {
     Start(#[from] std::io::Error),
 }
 
-/// The command for `way`, not yet started.
+/// The command for `way`, not yet started, without this process's
+/// `ENSEMBLR_*` variables or the AppImage runtime's. `plan` says what to
+/// install, and `context` where.
 ///
 /// # Errors
 ///
@@ -152,6 +154,7 @@ pub fn install_command(
         }
     };
     without_inherited_ensemblr(&mut command);
+    ensemblr_base::appimage::scrub(command.as_std_mut());
     command
         .env("HOME", &context.home)
         .env("PATH", &context.path);
