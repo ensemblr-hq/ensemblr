@@ -163,7 +163,7 @@ cutover-decline = Non proporre più
 
 cutover-decline-title = Non proporre più questa revisione?
 
-cutover-decline-detail = Puoi ancora aprirla dal menu dell’app o dalla tavolozza dei comandi con «Migra da Ensemblr 0.2…».
+cutover-decline-detail = Puoi ancora aprirla dal menu dell’app o dalla palette dei comandi con «Migra da Ensemblr 0.2…».
 
 cutover-decline-confirm = Non proporre più
 

@@ -153,7 +153,7 @@ cutover-decline = 不再提示
 
 cutover-decline-title = 不再提示進行此核對？
 
-cutover-decline-detail = 你仍可在應用程式選單或指令選擇區選擇「從 Ensemblr 0.2 移轉…」來開啟它。
+cutover-decline-detail = 你仍可在應用程式選單或指令面板選擇「從 Ensemblr 0.2 移轉…」來開啟它。
 
 cutover-decline-confirm = 不再提示
 
