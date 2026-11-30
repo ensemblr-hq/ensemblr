@@ -229,7 +229,11 @@ impl Updates {
     }
 
     /// Runs real install admission for `version` without staging or exchanging files.
-    /// Returns true for an admitted live `action`, false for deferral, or the refusal from `admit`.
+    /// Returns true for an admitted live `action` or false for deferral.
+    ///
+    /// # Errors
+    ///
+    /// Returns the reservation or `admit` refusal if the action cannot proceed.
     #[cfg(feature = "test-support")]
     pub fn reserve_for_test<G>(
         &self,
