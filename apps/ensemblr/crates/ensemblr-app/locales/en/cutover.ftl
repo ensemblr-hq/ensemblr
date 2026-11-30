@@ -136,8 +136,11 @@ cutover-environment-root = An environment variable sets this folder.
 # What Apply changes and what to close before continuing.
 cutover-before-apply = Apply is the first step that makes changes. Ensemblr leaves the 0.2 database and your Workspace files intact. Quit Ensemblr 0.2 before continuing.
 
-# Explains the shared settings file on Linux.
-cutover-linux-settings = On Linux, both versions of Ensemblr use the same settings file.
+# Explains which root Ensemblr uses after Apply.
+cutover-root-after-apply = After Apply, Ensemblr uses this folder as its root, even if there’s nothing to import.
+
+# Recovery when an environment variable fixes a refused root.
+cutover-fixed-root-recovery = Ensemblr can’t use this root folder. Change the environment variable that sets it, then restart Ensemblr and its daemon.
 
 # Confirms the proposed folder and checks it.
 cutover-confirm-root = Confirm folder
@@ -179,7 +182,9 @@ cutover-cancel = Cancel
 cutover-settings = Settings
 
 # The same settings file is already in use.
-cutover-settings-shared = Your existing settings already apply.
+cutover-settings-shared = Both versions use the same settings file. Your existing settings already apply.
+cutover-settings-source = Settings file in Ensemblr 0.2
+cutover-settings-destination = Settings file in this version
 
 # Explains why imported executable settings need review.
 cutover-settings-run-later = Imported scripts, commands and executable paths can run later. Check their values before applying.

@@ -130,8 +130,9 @@ cutover-environment-root = 此文件夹由环境变量指定。
 # What Apply changes and what to close before continuing.
 cutover-before-apply = 点击「应用」后才会进行更改。Ensemblr 不会改动 0.2 的数据库或工作区文件。继续前请退出 Ensemblr 0.2。
 
-# Explains the shared settings file on Linux.
-cutover-linux-settings = 在 Linux 上，两个版本的 Ensemblr 共用同一个设置文件。
+# Explains which root Ensemblr uses after Apply.
+cutover-root-after-apply = 应用方案后，即使没有内容可导入，Ensemblr 也会将此文件夹用作根文件夹。
+cutover-fixed-root-recovery = Ensemblr 无法使用此根文件夹。请更改指定该文件夹的环境变量，然后重启 Ensemblr 及其守护进程。
 
 # Confirms the proposed folder and checks it.
 cutover-confirm-root = 确认文件夹
@@ -173,7 +174,9 @@ cutover-cancel = 取消
 cutover-settings = 设置
 
 # The same settings file is already in use.
-cutover-settings-shared = 现有设置已生效。
+cutover-settings-shared = 两个版本使用同一个设置文件。现有设置已生效。
+cutover-settings-source = Ensemblr 0.2 的设置文件
+cutover-settings-destination = 此版本的设置文件
 
 # Explains why imported executable settings need review.
 cutover-settings-run-later = 导入的脚本、命令及可执行文件路径可能会在之后用于执行。请在应用前检查这些值。

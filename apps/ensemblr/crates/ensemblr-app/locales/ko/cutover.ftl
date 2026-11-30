@@ -130,8 +130,9 @@ cutover-environment-root = 환경 변수가 이 폴더를 지정합니다.
 # What Apply changes and what to close before continuing.
 cutover-before-apply = 적용을 선택하면 변경이 시작됩니다. Ensemblr는 0.2의 데이터베이스와 워크스페이스 파일을 그대로 둡니다. 계속하려면 Ensemblr 0.2를 종료하세요.
 
-# Explains the shared settings file on Linux.
-cutover-linux-settings = Linux에서는 두 버전의 Ensemblr가 같은 설정 파일을 사용합니다.
+# Explains which root Ensemblr uses after Apply.
+cutover-root-after-apply = 가져올 항목이 없어도 적용하면 Ensemblr가 이 폴더를 루트 폴더로 사용합니다.
+cutover-fixed-root-recovery = Ensemblr가 이 루트 폴더를 사용할 수 없습니다. 폴더를 지정하는 환경 변수를 변경한 뒤 Ensemblr와 데몬을 다시 시작하세요.
 
 # Confirms the proposed folder and checks it.
 cutover-confirm-root = 폴더 확인
@@ -173,7 +174,9 @@ cutover-cancel = 취소
 cutover-settings = 설정
 
 # The same settings file is already in use.
-cutover-settings-shared = 기존 설정이 이미 적용되어 있습니다.
+cutover-settings-shared = 두 버전은 같은 설정 파일을 사용합니다. 기존 설정이 이미 적용되어 있습니다.
+cutover-settings-source = Ensemblr 0.2의 설정 파일
+cutover-settings-destination = 이 버전의 설정 파일
 
 # Explains why imported executable settings need review.
 cutover-settings-run-later = 가져온 스크립트, 명령, 실행 파일 경로는 나중에 실행에 사용될 수 있습니다. 적용하기 전에 값을 확인하세요.

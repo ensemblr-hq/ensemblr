@@ -119,7 +119,7 @@ cutover-harness-fake = テスト用エージェント
 cutover-unreadable-item = 読み取れない項目
 
 # Heading for confirming the suggested root folder.
-cutover-root-title = ルートフォルダを確認
+cutover-root-title = ルートフォルダーを確認
 
 # Why the folder needs confirmation.
 cutover-root-detail = Ensemblr 0.2 が使うフォルダーを確認してください。別のフォルダーを選んでも、0.2 は元の場所を使い続けます。
@@ -130,8 +130,9 @@ cutover-environment-root = このフォルダーは環境変数で指定され�
 # What Apply changes and what to close before continuing.
 cutover-before-apply = 「適用」を選ぶまで変更は行われません。0.2 のデータベースとワークスペースのファイルは変更されません。続ける前に Ensemblr 0.2 を終了してください。
 
-# Explains the shared settings file on Linux.
-cutover-linux-settings = Linux では、両方のバージョンの Ensemblr が同じ設定ファイルを使います。
+# Explains which root Ensemblr uses after Apply.
+cutover-root-after-apply = 適用すると、インポートする項目がない場合でも、このフォルダーが Ensemblr のルートフォルダーになります。
+cutover-fixed-root-recovery = Ensemblr はこのルートフォルダーを使用できません。フォルダーを指定する環境変数を変更し、Ensemblr とデーモンを再起動してください。
 
 # Confirms the proposed folder and checks it.
 cutover-confirm-root = フォルダーを確認
@@ -173,7 +174,9 @@ cutover-cancel = キャンセル
 cutover-settings = 設定
 
 # The same settings file is already in use.
-cutover-settings-shared = 既存の設定がすでに適用されています。
+cutover-settings-shared = 両方のバージョンが同じ設定ファイルを使用します。既存の設定がすでに適用されています。
+cutover-settings-source = Ensemblr 0.2 の設定ファイル
+cutover-settings-destination = このバージョンの設定ファイル
 
 # Explains why imported executable settings need review.
 cutover-settings-run-later = 取り込んだスクリプト、コマンド、実行ファイルのパスは後で実行に使われることがあります。適用する前に値を確認してください。

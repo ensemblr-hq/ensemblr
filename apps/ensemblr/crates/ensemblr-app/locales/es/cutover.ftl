@@ -1,7 +1,7 @@
 ## The one-time Release cutover review: moving from Ensemblr 0.2.
 
 # Title of the cutover review.
-cutover-title = Trasladar desde Ensemblr 0.2
+cutover-title = Pasar desde Ensemblr 0.2
 
 # Closes the review.
 cutover-close = Ahora no
@@ -142,8 +142,9 @@ cutover-environment-root = Una variable de entorno define esta carpeta.
 # What Apply changes and what to close before continuing.
 cutover-before-apply = Los cambios empiezan al seleccionar Aplicar. Ensemblr deja intactos la base de datos de 0.2 y los archivos de tus espacios de trabajo. Cierra Ensemblr 0.2 antes de continuar.
 
-# Explains the shared settings file on Linux.
-cutover-linux-settings = En Linux, ambas versiones de Ensemblr usan el mismo archivo de configuración.
+# Explains which root Ensemblr uses after Apply.
+cutover-root-after-apply = Después de aplicar el plan, Ensemblr usará esta carpeta como raíz, aunque no haya nada que importar.
+cutover-fixed-root-recovery = Ensemblr no puede usar esta carpeta raíz. Cambia la variable de entorno que la define y reinicia Ensemblr y su servicio en segundo plano.
 
 # Confirms the proposed folder and checks it.
 cutover-confirm-root = Confirmar carpeta
@@ -173,7 +174,7 @@ cutover-decline = No volver a ofrecer
 cutover-decline-title = ¿Dejar de ofrecer esta revisión?
 
 # Explains how to open the review manually after declining.
-cutover-decline-detail = Puedes abrirla desde el menú de la aplicación o la paleta de comandos con «Trasladar desde Ensemblr 0.2…».
+cutover-decline-detail = Puedes abrirla desde el menú de la aplicación o la paleta de comandos con «Pasar desde Ensemblr 0.2…».
 
 # Turns off future offers.
 cutover-decline-confirm = No volver a ofrecer
@@ -185,7 +186,9 @@ cutover-cancel = Cancelar
 cutover-settings = Configuración
 
 # The same settings file is already in use.
-cutover-settings-shared = Tu configuración actual ya se aplica.
+cutover-settings-shared = Ambas versiones usan el mismo archivo de configuración. Tu configuración actual ya se aplica.
+cutover-settings-source = Archivo de configuración de Ensemblr 0.2
+cutover-settings-destination = Archivo de configuración de esta versión
 
 # Explains why imported executable settings need review.
 cutover-settings-run-later = Los scripts, comandos y rutas de ejecutables que importes se pueden ejecutar más adelante. Comprueba sus valores antes de aplicar el plan.

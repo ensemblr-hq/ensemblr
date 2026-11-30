@@ -1,6 +1,6 @@
 //! The Project, Workspace, Session and settings entries in the reviewed plan.
 
-use ensemblr_core::cutover::{CutoverConfig, CutoverPlan, CutoverVerdict};
+use ensemblr_core::cutover::{CutoverPlaces, CutoverPlan, CutoverVerdict};
 use ensemblr_ui::commands::command_chip;
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
@@ -48,7 +48,7 @@ pub(super) fn plan(model: &CutoverModel, plan: &CutoverPlan, cx: &App) -> AnyEle
                 || !plan.facts.config.imported.is_empty()
                 || !plan.facts.config.kept.is_empty()
                 || !plan.facts.config.skipped.is_empty(),
-            |body| body.child(settings(&plan.facts.config, moved, cx)),
+            |body| body.child(settings(plan, moved, cx)),
         )
         .into_any_element()
 }
@@ -122,13 +122,38 @@ fn path_row(
     ))
 }
 
-/// The settings `config` preview, preserving the daemon's exact redacted JSON.
-fn settings(config: &CutoverConfig, moved: bool, cx: &App) -> Div {
+/// Shows the settings files in the source and destination directories from `places`.
+fn config_paths(places: &CutoverPlaces, cx: &App) -> Div {
+    let file = ensemblr_core::config::FILE;
+    let source = std::path::Path::new(places.source_config.as_str()).join(file);
+    let destination = std::path::Path::new(places.destination_config.as_str()).join(file);
+    v_flex()
+        .gap_2()
+        .child(div().text_small().child(words::SETTINGS_SOURCE))
+        .child(command_chip(
+            "cutover-settings-source",
+            source.display().to_string(),
+            cx,
+        ))
+        .child(div().text_small().child(words::SETTINGS_DESTINATION))
+        .child(command_chip(
+            "cutover-settings-destination",
+            destination.display().to_string(),
+            cx,
+        ))
+}
+
+/// The settings in `plan`, preserving the redacted JSON and using past tense when `moved`.
+fn settings(plan: &CutoverPlan, moved: bool, cx: &App) -> Div {
+    let config = &plan.facts.config;
     v_flex()
         .w_full()
         .gap_3()
         .child(div().text_heading().child(words::SETTINGS))
         .when(config.shared, |body| body.child(words::SETTINGS_SHARED))
+        .when(!config.imported.is_empty(), |body| {
+            body.child(config_paths(&plan.facts.places, cx))
+        })
         .when(!moved && !config.imported.is_empty(), |body| {
             body.child(words::SETTINGS_RUN_LATER)
         })

@@ -139,8 +139,9 @@ cutover-environment-root = Ο φάκελος ορίζεται από μια με
 # What Apply changes and what to close before continuing.
 cutover-before-apply = Οι αλλαγές αρχίζουν με την επιλογή «Εφαρμογή». Το Ensemblr αφήνει ανέπαφη τη βάση δεδομένων της έκδοσης 0.2 και τα αρχεία των χώρων εργασίας σας. Κλείστε το Ensemblr 0.2 πριν συνεχίσετε.
 
-# Explains the shared settings file on Linux.
-cutover-linux-settings = Στο Linux και οι δύο εκδόσεις του Ensemblr χρησιμοποιούν το ίδιο αρχείο ρυθμίσεων.
+# Explains which root Ensemblr uses after Apply.
+cutover-root-after-apply = Μετά την εφαρμογή, το Ensemblr χρησιμοποιεί αυτόν τον φάκελο ως ριζικό φάκελο, ακόμη κι αν δεν υπάρχει τίποτα προς εισαγωγή.
+cutover-fixed-root-recovery = Το Ensemblr δεν μπορεί να χρησιμοποιήσει αυτόν τον ριζικό φάκελο. Αλλάξτε τη μεταβλητή περιβάλλοντος που τον ορίζει και επανεκκινήστε το Ensemblr και την υπηρεσία του.
 
 # Confirms the proposed folder and checks it.
 cutover-confirm-root = Επιβεβαίωση φακέλου
@@ -182,7 +183,9 @@ cutover-cancel = Ακύρωση
 cutover-settings = Ρυθμίσεις
 
 # The same settings file is already in use.
-cutover-settings-shared = Οι υπάρχουσες ρυθμίσεις σας ισχύουν ήδη.
+cutover-settings-shared = Και οι δύο εκδόσεις χρησιμοποιούν το ίδιο αρχείο ρυθμίσεων. Οι υπάρχουσες ρυθμίσεις σας ισχύουν ήδη.
+cutover-settings-source = Αρχείο ρυθμίσεων στο Ensemblr 0.2
+cutover-settings-destination = Αρχείο ρυθμίσεων σε αυτήν την έκδοση
 
 # Explains why imported executable settings need review.
 cutover-settings-run-later = Τα σενάρια, οι εντολές και οι διαδρομές εκτελέσιμων που εισάγονται μπορούν να χρησιμοποιηθούν για εκτέλεση αργότερα. Ελέγξτε τις τιμές τους πριν από την εφαρμογή.

@@ -82,6 +82,7 @@ pub(crate) struct CutoverModel {
     decline: DeclineStage,
     offer_token: Option<String>,
     failure: Option<String>,
+    decline_failure: Option<String>,
     request: u64,
     applied: Option<(u32, u32, u32)>,
     interrupted: bool,
@@ -110,14 +111,21 @@ impl CutoverModel {
         self.reviewed_fingerprint().is_some()
     }
 
-    /// Why a non-empty reviewed plan can't run here: not a release build, or not
-    /// connected; `None` when it can, or when there is nothing to run.
+    /// Why the current primary action is unavailable for this build or connection.
     pub(crate) fn held_back(&self, product: Product, connected: bool) -> Option<HeldBack> {
-        if !self.actionable() {
-            None
-        } else if !product.is_release_build() {
+        if self.actionable() && !self.confirming_decline() && !product.is_release_build() {
             Some(HeldBack::NotRelease)
-        } else if !connected {
+        } else if !connected
+            && !self.mutating()
+            && (self.confirming_decline()
+                || matches!(
+                    self.stage,
+                    CutoverStage::ChooseRoot
+                        | CutoverStage::Ready
+                        | CutoverStage::Failed
+                        | CutoverStage::BlockedRunning
+                ))
+        {
             Some(HeldBack::NotConnected)
         } else {
             None
@@ -189,9 +197,15 @@ impl CutoverModel {
         matches!(self.decline, DeclineStage::Saving)
     }
 
-    /// Opens or cancels the decline question, outside a pending mutation.
-    pub(crate) const fn confirm_decline(&mut self, open: bool) {
-        if !self.declining() && !matches!(self.stage, CutoverStage::Applying) {
+    /// Whether Apply or permanent decline must finish before the review can be replaced.
+    pub(crate) const fn mutating(&self) -> bool {
+        self.declining() || matches!(self.stage, CutoverStage::Applying)
+    }
+
+    /// Opens or cancels the decline question via `open`, outside a pending mutation.
+    pub(crate) fn confirm_decline(&mut self, open: bool) {
+        if !self.mutating() {
+            self.decline_failure = None;
             self.decline = if open {
                 DeclineStage::Confirming
             } else {
@@ -207,7 +221,7 @@ impl CutoverModel {
         }
         self.request = self.request.wrapping_add(1);
         self.decline = DeclineStage::Saving;
-        self.failure = None;
+        self.decline_failure = None;
         Some(self.request)
     }
 
@@ -217,8 +231,23 @@ impl CutoverModel {
             return false;
         }
         self.decline = DeclineStage::Confirming;
-        self.failure = failure;
+        self.decline_failure = failure;
         true
+    }
+
+    /// The error from saving the separate decline decision, if any.
+    pub(crate) fn decline_failure(&self) -> Option<&str> {
+        self.decline_failure.as_deref()
+    }
+
+    /// Whether a scan can retry the folder the user confirmed.
+    pub(crate) const fn has_confirmed_root(&self) -> bool {
+        self.confirmed_root.is_some()
+    }
+
+    /// Keeps the warning that a failed Apply may already have written some changes.
+    pub(crate) const fn mark_interrupted(&mut self) {
+        self.interrupted = true;
     }
 
     /// Shows a failure retrieving the suggested root.

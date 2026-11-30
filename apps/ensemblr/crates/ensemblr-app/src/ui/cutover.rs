@@ -2,7 +2,7 @@
 
 mod ledger;
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 use ensemblr_core::product::Product;
 use ensemblr_ui::chrome;
@@ -29,7 +29,6 @@ pub(crate) struct CutoverView {
     app: Entity<AppState>,
     scroll: ScrollHandle,
     focus: gpui::FocusHandle,
-    acknowledgement: Option<(u64, String)>,
     position: Option<(u64, CutoverStage, bool)>,
     _subscription: Subscription,
 }
@@ -48,22 +47,19 @@ impl CutoverView {
             app,
             scroll: ScrollHandle::new(),
             focus,
-            acknowledgement: None,
             position: None,
             _subscription: subscription,
         }
     }
 
-    /// Schedules acknowledgement once the frame containing this review has rendered.
-    fn acknowledge(&mut self, window: &Window, cx: &App) {
-        let shown = self.app.read(cx);
-        let Some((connection, token)) = shown.cutover_connection().zip(shown.cutover().offer())
-        else {
-            return;
-        };
-        let pending = (connection, token.to_owned());
-        if self.acknowledgement.as_ref() != Some(&pending) {
-            self.acknowledgement = Some(pending);
+    /// The focus handle scoped to this review, for Main window shortcuts.
+    pub(super) const fn focus(&self) -> &gpui::FocusHandle {
+        &self.focus
+    }
+
+    /// Acknowledges the pending offer after the frame drawn in `window`.
+    fn acknowledge(&self, window: &Window, cx: &App) {
+        if let Some(token) = self.app.read(cx).cutover_acknowledgement() {
             let app = self.app.clone();
             let token = token.to_owned();
             window.on_next_frame(move |_, cx| cutover::acknowledge(&app, token, cx));
@@ -77,7 +73,7 @@ impl CutoverView {
                 .gap_3()
                 .child(div().text_heading().child(words::DECLINE_TITLE))
                 .child(div().child(words::DECLINE_DETAIL))
-                .children(model.failure().map(|line| error_line(line, cx)))
+                .children(model.decline_failure().map(|line| error_line(line, cx)))
                 .into_any_element();
         }
         let (title, detail) = presentation(model);
@@ -97,9 +93,10 @@ impl CutoverView {
                 ),
                 |body| body.child(words::BEFORE_APPLY),
             )
-            .when(cfg!(target_os = "linux"), |body| {
-                body.child(words::LINUX_SETTINGS)
+            .when(model.stage() == CutoverStage::Ready, |body| {
+                body.child(words::ROOT_AFTER_APPLY)
             })
+            .when(model.interrupted(), |body| body.child(words::REVIEW_AGAIN))
             .when_some(
                 model.plan().and_then(|_| model.root()),
                 |body, (root, _)| {
@@ -224,33 +221,46 @@ impl CutoverView {
 
     /// Returns the action appropriate to the currently displayed stage.
     fn primary(&self, model: &CutoverModel, product: Product, connected: bool) -> Vec<AnyElement> {
-        let action = match model.stage() {
-            CutoverStage::ChooseRoot => return self.root_actions(model, connected),
+        match model.stage() {
+            CutoverStage::ChooseRoot => self.root_actions(model, connected),
             CutoverStage::Ready | CutoverStage::Applying => {
-                return self.apply_actions(model, product, connected);
+                self.apply_actions(model, product, connected)
             }
             CutoverStage::BlockedRunning | CutoverStage::Failed => {
-                let handler = if model.root().is_some() && model.plan().is_some()
-                    || model.stage() == CutoverStage::BlockedRunning
-                {
-                    cutover::review
-                } else {
-                    cutover::load_root
-                };
-                ("cutover-check-again", words::TRY_AGAIN, handler)
+                self.retry_actions(model, connected)
             }
-            _ => return Vec::new(),
+            _ => Vec::new(),
+        }
+    }
+
+    /// Returns a retry for the confirmed folder, plus a separate picker where permitted.
+    fn retry_actions(&self, model: &CutoverModel, connected: bool) -> Vec<AnyElement> {
+        let retry = if model.has_confirmed_root() {
+            cutover::review
+        } else {
+            cutover::load_root
         };
-        vec![
-            div()
+        self.choose_folder(model)
+            .into_iter()
+            .chain([div()
                 .debug_selector(|| "cutover-check-again".to_owned())
                 .child(
-                    self.action(action.0, action.1, action.2)
+                    self.action("cutover-check-again", words::TRY_AGAIN, retry)
                         .primary()
                         .disabled(!connected),
                 )
-                .into_any_element(),
-        ]
+                .into_any_element()])
+            .collect()
+    }
+
+    /// Returns the folder picker while `model` has an editable root.
+    fn choose_folder(&self, model: &CutoverModel) -> Option<AnyElement> {
+        model.root().is_some_and(|(_, fixed)| !fixed).then(|| {
+            div()
+                .debug_selector(|| "cutover-change-root".to_owned())
+                .child(self.action("cutover-change-root", words::CHANGE_ROOT, cutover::pick))
+                .into_any_element()
+        })
     }
 
     /// Returns the confirm control and the picker if the folder can be changed.
@@ -259,13 +269,7 @@ impl CutoverView {
             .action("cutover-confirm-root", words::CONFIRM_ROOT, cutover::review)
             .primary()
             .disabled(!connected);
-        let choose = model.root().is_some_and(|(_, fixed)| !fixed).then(|| {
-            div()
-                .debug_selector(|| "cutover-change-root".to_owned())
-                .child(self.action("cutover-change-root", words::CHANGE_ROOT, cutover::pick))
-                .into_any_element()
-        });
-        choose
+        self.choose_folder(model)
             .into_iter()
             .chain([div()
                 .debug_selector(|| "cutover-confirm-root".to_owned())
@@ -290,13 +294,8 @@ impl CutoverView {
         let mut actions = Vec::new();
         if !applying && model.root().is_some_and(|(_, fixed)| !fixed) {
             actions.push(
-                self.action(
-                    "cutover-review-root",
-                    words::REVIEW_ROOT,
-                    cutover::load_root,
-                )
-                .disabled(!connected)
-                .into_any_element(),
+                self.action("cutover-review-root", words::REVIEW_ROOT, cutover::pick)
+                    .into_any_element(),
             );
         }
         actions.push(
@@ -411,7 +410,7 @@ impl Render for CutoverView {
         if previous != Some(position) {
             self.scroll.set_offset(gpui::point(px(0.), px(0.)));
         }
-        if previous.is_some_and(|old| old.2 != position.2) {
+        if previous.is_some_and(|old| (old.1, old.2) != (position.1, position.2)) {
             window.focus(&self.focus, cx);
         }
         let model = self.app.read(cx).cutover();
@@ -464,10 +463,7 @@ fn presentation(model: &CutoverModel) -> (ensemblr_lang::Msg, Option<String>) {
         CutoverStage::ChooseRoot => (words::ROOT_TITLE, None),
         CutoverStage::Applying => (words::APPLYING, None),
         CutoverStage::BlockedRunning => (words::BLOCKED, Some(words::BLOCKED_DETAIL)),
-        CutoverStage::Failed => (
-            words::FAILED,
-            model.interrupted().then_some(words::REVIEW_AGAIN),
-        ),
+        CutoverStage::Failed => (words::FAILED, None),
         CutoverStage::Applied => {
             return (
                 words::APPLIED,

@@ -162,6 +162,8 @@ pub(crate) struct AppState {
     pub(crate) trackers: crate::state::trackers::Trackers,
     /// The one-time Release cutover review (phase 17).
     pub(super) cutover: CutoverModel,
+    /// Automatic offers and presentation state shared by Main windows.
+    pub(super) cutover_offer: super::cutover::OfferFlow,
     /// Changes when the local daemon subscription becomes ready.
     pub(super) cutover_connection: u64,
     /// The cutover snapshot has no live client.
@@ -721,6 +723,7 @@ async fn follow(
     }
 }
 
+/// Connects to `route` and returns the client, optional daemon status, and Workspace subscription.
 async fn subscribe(
     route: &Route,
 ) -> Result<

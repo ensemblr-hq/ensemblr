@@ -68,8 +68,6 @@ impl AppState {
         if connected {
             self.compare_on_connect(slot, cx);
         }
-        // A link back after a drop settles too: a Move left waiting then
-        // may have finished on its source since.
         if connected || resubscribed {
             self.finish_pending_moves(cx);
         }
@@ -97,11 +95,12 @@ impl AppState {
         }
     }
 
-    /// Applies one feed: the one entry point every change goes through.
+    /// Folds a local `feed`, then updates subscriptions and notifies views through `cx`.
+    ///
+    /// Reconnection settles pending moves and refreshes integrations that could
+    /// have changed while the subscription was down.
     pub(crate) fn receive(&mut self, feed: Feed, cx: &mut Context<'_, Self>) {
         let connected = matches!(&feed, Feed::Connected { .. });
-        // A change while the subscription was down comes with no flag, so a
-        // new subscription asks again too.
         let fleet_stale = matches!(
             &feed,
             Feed::Event(WorkspacesEvent::FleetChanged | WorkspacesEvent::Resubscribed { .. })
@@ -113,26 +112,22 @@ impl AppState {
         if let Some(status) = &self.environments.own.status {
             crate::state::blobs::Blobs::place(cx, &status.places);
         }
-        // Archived while shown: stop following the detail it no longer has.
         if let Some(left) = before.filter(|_| self.selected.is_none()) {
             self.close(left, cx);
         }
         if connected {
             self.follow_integrations(cx);
         }
-        // A link back after a drop settles too, as in `receive_from`.
         if connected || resubscribed {
             self.cutover_connection = self.cutover_connection.wrapping_add(1);
             self.finish_pending_moves(cx);
         }
-        // The Fleet's list changed in the daemon, or the app just met it.
         if connected || fleet_stale {
             self.refresh_fleet(cx);
         }
         if let Some(selected) = self.selected()
             && self.environments.own.connection == Connection::Ready
         {
-            // A new client after a failure: the detail follows it too.
             self.open_if_shown(selected, cx);
         }
         if changed != Changed::Nothing || self.changed.is_none() {

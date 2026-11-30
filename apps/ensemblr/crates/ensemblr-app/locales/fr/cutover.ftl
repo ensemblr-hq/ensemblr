@@ -1,7 +1,7 @@
 ## The one-time Release cutover review: moving from Ensemblr 0.2.
 
 # Title of the cutover review.
-cutover-title = Migrer depuis Ensemblr 0.2
+cutover-title = Passer depuis Ensemblr 0.2
 
 # Closes the review.
 cutover-close = Pas maintenant
@@ -139,8 +139,9 @@ cutover-environment-root = Une variable d’environnement définit ce dossier.
 # What Apply changes and what to close before continuing.
 cutover-before-apply = Les changements commencent lorsque vous choisissez Appliquer. Ensemblr laisse intacts la base de données de la version 0.2 et les fichiers de vos espaces de travail. Quittez Ensemblr 0.2 avant de continuer.
 
-# Explains the shared settings file on Linux.
-cutover-linux-settings = Sous Linux, les deux versions d’Ensemblr utilisent le même fichier de configuration.
+# Explains which root Ensemblr uses after Apply.
+cutover-root-after-apply = Après application du plan, Ensemblr utilisera ce dossier comme dossier racine, même si rien n’est à importer.
+cutover-fixed-root-recovery = Ensemblr ne peut pas utiliser ce dossier racine. Modifiez la variable d’environnement qui le définit, puis redémarrez Ensemblr et son daemon.
 
 # Confirms the proposed folder and checks it.
 cutover-confirm-root = Confirmer le dossier
@@ -170,7 +171,7 @@ cutover-decline = Ne plus proposer
 cutover-decline-title = Ne plus proposer cette vérification ?
 
 # Explains how to open the review manually after declining.
-cutover-decline-detail = Vous pouvez toujours l’ouvrir depuis le menu de l’application ou la palette de commandes avec «Passer depuis Ensemblr 0.2…».
+cutover-decline-detail = Vous pouvez toujours l’ouvrir depuis le menu de l’application ou la palette de commandes avec « Passer depuis Ensemblr 0.2… ».
 
 # Turns off future offers.
 cutover-decline-confirm = Ne plus proposer
@@ -182,7 +183,9 @@ cutover-cancel = Annuler
 cutover-settings = Paramètres
 
 # The same settings file is already in use.
-cutover-settings-shared = Vos paramètres actuels s’appliquent déjà.
+cutover-settings-shared = Les deux versions utilisent le même fichier de paramètres. Vos paramètres actuels s’appliquent déjà.
+cutover-settings-source = Fichier de paramètres d’Ensemblr 0.2
+cutover-settings-destination = Fichier de paramètres de cette version
 
 # Explains why imported executable settings need review.
 cutover-settings-run-later = Les scripts, commandes et chemins d’exécutables importés peuvent être utilisés plus tard pour lancer des programmes. Vérifiez leurs valeurs avant d’appliquer le plan.

@@ -45,6 +45,7 @@ fn offline(
     (app, config, onboarding)
 }
 
+/// The local setup flow reaches Ready and records its completion on the fake daemon.
 #[gpui::test]
 fn wizard_completes_against_fakes(cx: &mut TestAppContext) {
     FakeDaemon::allow(cx);
@@ -67,23 +68,21 @@ fn wizard_completes_against_fakes(cx: &mut TestAppContext) {
             .clone()
     });
 
-    // completedAt is unset, so the start shows the wizard on its own.
-    wait_until(cx, |cx| {
-        app.read_with(cx, |app, _| app.view() == View::Onboarding)
+    cx.update(|cx| ensemblr_ui::theme::init_with(ensemblr_ui::theme::Look::Ensemblr, cx));
+    let window = crate::ui::cutover::tests::open_window(app.clone(), cx);
+    crate::ui::cutover::tests::settle(window, |window| {
+        app.read_with(window, |app, _| app.view() == View::Onboarding)
     });
     onboarding.update(cx, |onboarding, cx| {
         onboarding.pick(Some(Start::New), cx);
         onboarding.proceed(cx);
         assert_eq!(onboarding.wizard().step, Step::Harness);
         onboarding.set_report(codex_only(), cx);
-        // Only Codex is ready: that passes.
         onboarding.proceed(cx);
         assert_eq!(onboarding.wizard().step, Step::Github);
-        // gh is signed out, so Continue waits: do it later.
         onboarding.proceed(cx);
         assert_eq!(onboarding.wizard().step, Step::Github);
         onboarding.defer(cx);
-        // Linear is optional: skipped.
         onboarding.proceed(cx);
         assert_eq!(onboarding.wizard().step, Step::Ready);
     });

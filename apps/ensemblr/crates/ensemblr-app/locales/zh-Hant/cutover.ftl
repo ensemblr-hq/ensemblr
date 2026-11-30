@@ -130,8 +130,9 @@ cutover-environment-root = 此資料夾由環境變數指定。
 # What Apply changes and what to close before continuing.
 cutover-before-apply = 選擇「套用」後才會進行變更。Ensemblr 不會更動 0.2 的資料庫或工作區檔案。繼續前請結束 Ensemblr 0.2。
 
-# Explains the shared settings file on Linux.
-cutover-linux-settings = 在 Linux 上，兩個版本的 Ensemblr 共用同一個設定檔。
+# Explains which root Ensemblr uses after Apply.
+cutover-root-after-apply = 套用計畫後，即使沒有內容可匯入，Ensemblr 也會將此資料夾用作根資料夾。
+cutover-fixed-root-recovery = Ensemblr 無法使用此根資料夾。請變更指定該資料夾的環境變數，再重新啟動 Ensemblr 及其常駐程式。
 
 # Confirms the proposed folder and checks it.
 cutover-confirm-root = 確認資料夾
@@ -173,7 +174,9 @@ cutover-cancel = 取消
 cutover-settings = 設定
 
 # The same settings file is already in use.
-cutover-settings-shared = 現有設定已生效。
+cutover-settings-shared = 兩個版本使用同一份設定檔。現有設定已生效。
+cutover-settings-source = Ensemblr 0.2 的設定檔
+cutover-settings-destination = 此版本的設定檔
 
 # Explains why imported executable settings need review.
 cutover-settings-run-later = 匯入的指令碼、指令和執行檔路徑之後可能會用於執行。請在套用前檢查這些值。

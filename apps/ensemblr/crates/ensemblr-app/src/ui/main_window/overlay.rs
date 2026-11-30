@@ -23,6 +23,17 @@ pub(super) struct Overlays {
 }
 
 impl MainWindow {
+    /// The active review's focus handle, read through `cx`.
+    pub(super) fn cutover_focus(&self, cx: &gpui::App) -> Option<gpui::FocusHandle> {
+        if self.app.read(cx).view() != View::Cutover {
+            return None;
+        }
+        self.overlays
+            .cutover
+            .as_ref()
+            .map(|view| view.read(cx).focus().clone())
+    }
+
     /// The body Settings or the wizard puts over the sidebar and the
     /// content panel, while one shows.
     pub(super) fn overlay(
@@ -34,8 +45,9 @@ impl MainWindow {
         if !matches!(view, View::Settings(_)) {
             self.overlays.closing = self.overlays.settings.take();
         }
-        if view != View::Cutover {
-            self.overlays.cutover = None;
+        if view != View::Cutover && self.overlays.cutover.take().is_some() && !view.covers_window()
+        {
+            self.focus.focus(window, cx);
         }
         if view != View::Onboarding {
             self.overlays.onboarding = None;

@@ -139,8 +139,9 @@ cutover-environment-root = Una variabile d’ambiente imposta questa cartella.
 # What Apply changes and what to close before continuing.
 cutover-before-apply = Le modifiche iniziano quando scegli Applica. Ensemblr lascia intatti il database della versione 0.2 e i file degli spazi di lavoro. Chiudi Ensemblr 0.2 prima di continuare.
 
-# Explains the shared settings file on Linux.
-cutover-linux-settings = Su Linux, entrambe le versioni di Ensemblr usano lo stesso file di configurazione.
+# Explains which root Ensemblr uses after Apply.
+cutover-root-after-apply = Dopo aver applicato il piano, Ensemblr userà questa cartella come cartella radice, anche se non c’è nulla da importare.
+cutover-fixed-root-recovery = Ensemblr non può usare questa cartella radice. Cambia la variabile d’ambiente che la imposta e riavvia Ensemblr e il suo demone.
 
 # Confirms the proposed folder and checks it.
 cutover-confirm-root = Conferma cartella
@@ -182,7 +183,9 @@ cutover-cancel = Annulla
 cutover-settings = Impostazioni
 
 # The same settings file is already in use.
-cutover-settings-shared = Le impostazioni esistenti sono già in uso.
+cutover-settings-shared = Entrambe le versioni usano lo stesso file delle impostazioni. Le impostazioni attuali sono già in uso.
+cutover-settings-source = File delle impostazioni di Ensemblr 0.2
+cutover-settings-destination = File delle impostazioni di questa versione
 
 # Explains why imported executable settings need review.
 cutover-settings-run-later = Script, comandi e percorsi di eseguibili importati possono essere usati più avanti per avviare programmi. Controlla i valori prima di applicare il piano.

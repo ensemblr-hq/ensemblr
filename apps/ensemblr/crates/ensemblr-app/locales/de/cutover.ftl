@@ -106,8 +106,9 @@ cutover-environment-root = Eine Umgebungsvariable legt diesen Ordner fest.
 # What Apply changes and what to close before continuing.
 cutover-before-apply = Erst beim Anwenden ändert sich etwas. Die Datenbank von 0.2 und die Dateien Ihrer Workspaces bleiben unverändert. Beenden Sie Ensemblr 0.2, bevor Sie fortfahren.
 
-# Explains the shared settings file on Linux.
-cutover-linux-settings = Unter Linux verwenden beide Versionen von Ensemblr dieselbe Einstellungsdatei.
+# Explains which root Ensemblr uses after Apply.
+cutover-root-after-apply = Nach dem Anwenden verwendet Ensemblr diesen Ordner als Stammordner, auch wenn nichts zu importieren ist.
+cutover-fixed-root-recovery = Ensemblr kann diesen Stammordner nicht verwenden. Ändere die Umgebungsvariable, die ihn festlegt, und starte Ensemblr und seinen Daemon neu.
 
 # Confirms the proposed folder and checks it.
 cutover-confirm-root = Ordner bestätigen
@@ -149,7 +150,9 @@ cutover-cancel = Abbrechen
 cutover-settings = Einstellungen
 
 # The same settings file is already in use.
-cutover-settings-shared = Ihre vorhandenen Einstellungen gelten bereits.
+cutover-settings-shared = Beide Versionen verwenden dieselbe Einstellungsdatei. Deine vorhandenen Einstellungen gelten bereits.
+cutover-settings-source = Einstellungsdatei in Ensemblr 0.2
+cutover-settings-destination = Einstellungsdatei in dieser Version
 
 # Explains why imported executable settings need review.
 cutover-settings-run-later = Importierte Skripte, Befehle und Programmpfade können später ausgeführt werden. Prüfen Sie ihre Werte vor dem Anwenden.

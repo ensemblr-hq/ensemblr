@@ -25,6 +25,7 @@ use crate::state::app::AppState;
 use crate::state::layout::Layout;
 use crate::ui::main_window::MainWindow;
 
+/// The deterministic cutover scenes available to the snapshot runner.
 pub(super) fn scenes() -> Vec<Scene> {
     let scene = |name, build| Scene {
         name,
@@ -53,7 +54,9 @@ pub(super) fn scenes() -> Vec<Scene> {
         scene("cutover-empty", empty),
         scene("cutover-failed", |chrome, window, cx| {
             let line = crate::strings::cutover::ROOT_CHANGED.get().to_owned();
-            main(root_model(Some(line)), chrome, window, cx)
+            let mut model = root_model(Some(line));
+            model.mark_interrupted();
+            main(model, chrome, window, cx)
         }),
         scene("cutover-applied", applied),
         scene("cutover-repeated", repeated),
@@ -141,6 +144,7 @@ fn empty_plan() -> CutoverPlan {
     .unwrap()
 }
 
+/// The fixture directories used by the reviewed source and destination.
 fn places() -> CutoverPlaces {
     CutoverPlaces {
         source_root: path("/home/p/Ensemblr"),
@@ -206,6 +210,7 @@ fn empty(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     main(scanned(Ok(empty_plan())), chrome, window, cx)
 }
 
+/// Renders adoption totals in the fixture `window` with the selected `chrome`.
 fn applied(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     main(applied_model(plan(), (1, 1, 1)), chrome, window, cx)
 }

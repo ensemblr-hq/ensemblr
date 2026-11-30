@@ -145,8 +145,9 @@ cutover-environment-root = Эта папка задана переменной �
 # What Apply changes and what to close before continuing.
 cutover-before-apply = Изменения начнутся после нажатия «Применить». Ensemblr не меняет базу данных 0.2 и файлы ваших рабочих пространств. Перед продолжением закройте Ensemblr 0.2.
 
-# Explains the shared settings file on Linux.
-cutover-linux-settings = В Linux обе версии Ensemblr используют общий файл настроек.
+# Explains which root Ensemblr uses after Apply.
+cutover-root-after-apply = После применения плана Ensemblr будет использовать эту папку как корневую, даже если импортировать нечего.
+cutover-fixed-root-recovery = Ensemblr не может использовать эту корневую папку. Измените задающую её переменную окружения и перезапустите Ensemblr и его демон.
 
 # Confirms the proposed folder and checks it.
 cutover-confirm-root = Подтвердить папку
@@ -188,7 +189,9 @@ cutover-cancel = Отмена
 cutover-settings = Настройки
 
 # The same settings file is already in use.
-cutover-settings-shared = Ваши прежние настройки уже действуют.
+cutover-settings-shared = Обе версии используют один файл настроек. Ваши настройки уже действуют.
+cutover-settings-source = Файл настроек Ensemblr 0.2
+cutover-settings-destination = Файл настроек этой версии
 
 # Explains why imported executable settings need review.
 cutover-settings-run-later = Импортированные скрипты, команды и исполняемые файлы по указанным путям могут запускаться позже. Проверьте значения перед применением.
