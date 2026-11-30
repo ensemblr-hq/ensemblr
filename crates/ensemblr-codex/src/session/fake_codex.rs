@@ -440,6 +440,29 @@ async fn codex_refuses_a_thread_without_the_user_reviewer() {
     }
 }
 
+/// Checks that a malformed config reply fails closed with the config-specific reason.
+#[tokio::test]
+async fn codex_reports_missing_config() {
+    let directory = tempfile::tempdir().unwrap();
+    fs::write(directory.path().join("config-read"), r#"{"config":null}"#).unwrap();
+    let backend = CodexBackend::new(fake_codex(directory.path()));
+    let result = backend
+        .start(
+            &SpawnSettings::new(directory.path()),
+            SessionStart::new_session(),
+        )
+        .await;
+    assert!(sent(directory.path(), "thread/start").is_empty());
+    assert!(
+        matches!(
+            result,
+            Err(StartError::Handshake(SessionError::Refused(ref message)))
+                if message == "Codex returned no config."
+        ),
+        "{result:?}"
+    );
+}
+
 /// A thread settings notification can retire the session before another prompt is sent.
 #[tokio::test]
 async fn codex_stops_on_a_reviewer_change() {

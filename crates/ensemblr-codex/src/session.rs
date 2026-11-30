@@ -511,13 +511,17 @@ async fn open_thread(
 
 /// Reads the effective configuration for the working directory so the
 /// thread can set the user's apps and MCP servers to ask the caller.
+///
+/// # Errors
+///
+/// Propagates an RPC failure or rejects a reply without a config object.
 async fn user_config(session: &mut CodexSession, settings: &SpawnSettings) -> Result<Value, Step> {
     let params = json!({"cwd": settings.working_directory.to_string_lossy()});
     let answer = session.call("config/read", params, REQUEST_TIMEOUT).await?;
     if answer.get("config").is_some_and(Value::is_object) {
         Ok(answer)
     } else {
-        Err(SessionError::Refused(config::REVIEWER_REFUSAL.to_owned()).into())
+        Err(SessionError::Refused("Codex returned no config.".to_owned()).into())
     }
 }
 
