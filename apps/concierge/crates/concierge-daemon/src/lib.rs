@@ -116,6 +116,7 @@ mod storage;
 mod store;
 mod sync;
 mod task;
+mod updates;
 
 pub use automation::{Clock, PowerEvent, SystemClock};
 pub use config::{
@@ -126,3 +127,29 @@ pub use daemon::{Daemon, StartError};
 pub use notify::{DesktopNotifier, Need, Notice, Notifier, SilentNotifier};
 pub use restart::EXIT_STATUS as RESTART_EXIT_STATUS;
 pub use socket::SocketError;
+
+/// Bump when startup recovery can write an event or row the previous release
+/// cannot read, or when what the release persists makes rollback unsafe.
+const EVENT_FORMAT: u32 = 1;
+
+/// Every format Concierge's daemon writes to its history store and projections.
+pub const STORE_FORMATS: ensemblr_update::daemon::StoreFormats =
+    ensemblr_update::daemon::StoreFormats::new(&[
+        ("history_schema", concierge_store::SCHEMA_VERSION),
+        ("history_projection", concierge_store::FOLD_VERSION),
+        ("events", EVENT_FORMAT),
+    ]);
+
+/// Replaces the daemon using `relaunch`. Failed exec recovery takes the
+/// original socket lock first and then the data lock, without waiting.
+///
+/// # Errors
+///
+/// The daemon could not replace itself or safely recover the update.
+pub fn relaunch_update(relaunch: ensemblr_update::daemon::Relaunch) -> std::io::Result<()> {
+    relaunch.run(|socket, data| {
+        let socket = socket::lock(socket).map_err(std::io::Error::other)?;
+        let data = socket::lock_data(data).map_err(std::io::Error::other)?;
+        Ok((socket, data))
+    })
+}

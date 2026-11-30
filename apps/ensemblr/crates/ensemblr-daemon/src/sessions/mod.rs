@@ -42,6 +42,7 @@ mod branch;
 pub(crate) mod child_notes;
 mod edit;
 mod followup;
+pub(crate) use followup::recover_queues;
 mod gate;
 mod harness;
 mod harnesses;
@@ -573,7 +574,7 @@ pub(crate) fn disconnected(shared: &Shared, connection: ConnectionId) {
 }
 
 /// Runs once the daemon's state is open: starts the store writer, probes
-/// the Harnesses in the background, holds every queue, and tells the hub
+/// the Harnesses in the background, and tells the hub
 /// of every recorded Session. None of those runs: they show as idle, and
 /// the next message resumes one (spec 5).
 pub(crate) fn started(shared: &Arc<Shared>) {
@@ -603,9 +604,6 @@ pub(crate) fn started(shared: &Arc<Shared>) {
         (recorded, projects)
     };
     lock(&shared.sessions.projects).extend(projects);
-    if let Err(failure) = followup::set_parked(shared, None, true) {
-        tracing::warn!(?failure, "couldn't hold the queues as the daemon started");
-    }
     for (id, workspace, record) in recorded {
         register(shared, id, workspace, record);
     }
@@ -663,6 +661,9 @@ fn register(shared: &Shared, id: SessionId, workspace: WorkspaceId, record: Sess
     let hub = &shared.live.hub;
     hub.put_session(Arc::clone(&feed));
     feed.update_summary(hub, |summary| summary.unread = unread);
+    if let Err(error) = followup::name_legacy(shared, id) {
+        tracing::warn!(session = %id, %error, "couldn't name old queued prompts");
+    }
     followup::publish(shared, &feed);
     lock(&shared.sessions.positions).insert(id, position);
 }

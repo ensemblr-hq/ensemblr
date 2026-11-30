@@ -141,10 +141,8 @@ async fn a_program_never_gets_the_appimage_runtimes_variables() {
 
     let mut connection = connect(&hosted, &token(&hosted, "mail")).await;
 
-    assert_eq!(
-        line(&mut connection).await,
-        "unset unset unset unset unset unset set\n"
-    );
+    let expected = format!("{}set\n", "unset ".repeat(names.len()));
+    assert_eq!(line(&mut connection).await, expected);
 }
 
 #[tokio::test]

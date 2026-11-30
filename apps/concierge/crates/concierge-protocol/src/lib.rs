@@ -112,3 +112,64 @@ pub use task::{
     HistoryCursor, HistoryPage, PermissionAnswer, PermissionPrompt, Resolution, Sharing, TaskInfo,
     TaskState, TaskStatus, TurnOutcome, WaitingChange, turn_failed_notice,
 };
+
+pub use ensemblr_base::{
+    build::{PackageManager, UpdatePolicy},
+    update::{
+        UpdateBlocked, UpdateProgress, UpdateRequest, UpdateRestart, UpdateSnapshot, UpdateState,
+    },
+};
+
+#[cfg(test)]
+mod update_wire_tests {
+    use super::{Request, Response};
+    use ensemblr_base::build::UpdatePolicy;
+    use ensemblr_base::update::{UpdateRequest, UpdateRestart, UpdateSnapshot, UpdateState};
+
+    #[test]
+    fn an_extracted_appimage_has_a_distinct_manual_download_reason() {
+        let json =
+            serde_json::to_value(ensemblr_base::update::UpdateBlocked::ExtractedAppImage).unwrap();
+        assert_eq!(json, serde_json::json!("extracted_app_image"));
+    }
+
+    #[test]
+    fn restart_confirmation_round_trips() {
+        let request = Request::Updates(UpdateRequest::Restart {
+            version: "0.3.1".into(),
+            approved: 2,
+        });
+        let json = serde_json::to_string(&request).unwrap();
+        assert!(
+            serde_json::from_str::<Request>(&json.replace(r#""approved":2"#, r#""force":true"#))
+                .is_err()
+        );
+        assert!(matches!(
+            serde_json::from_str::<Request>(&json).unwrap(),
+            Request::Updates(UpdateRequest::Restart { version, approved: 2 }) if version == "0.3.1"
+        ));
+        let response = Response::UpdateRestart(UpdateRestart::TurnsRunning { count: 2 });
+        let json = serde_json::to_string(&response).unwrap();
+        assert!(matches!(
+            serde_json::from_str::<Response>(&json).unwrap(),
+            Response::UpdateRestart(UpdateRestart::TurnsRunning { count: 2 })
+        ));
+    }
+
+    #[test]
+    fn a_late_update_subscriber_gets_the_staged_version_and_local_preference() {
+        let snapshot = UpdateSnapshot {
+            policy: UpdatePolicy::SelfUpdating,
+            automatic_updates: true,
+            last_install_error: None,
+            state: UpdateState::Ready {
+                version: "0.3.1".into(),
+            },
+        };
+        let encoded = serde_json::to_string(&Response::UpdateSnapshot(snapshot.clone())).unwrap();
+        assert!(matches!(
+            serde_json::from_str::<Response>(&encoded).unwrap(),
+            Response::UpdateSnapshot(decoded) if decoded == snapshot
+        ));
+    }
+}

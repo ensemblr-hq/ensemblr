@@ -536,3 +536,28 @@ fn the_generated_logs_reach_every_projection() {
         "seed {COVERING_SEED} reaches no"
     );
 }
+
+#[test]
+fn stale_projections_are_rebuilt_without_changing_the_store_schema() {
+    let directory = tempfile::tempdir().unwrap();
+    let database = directory.path().join("concierge.db");
+    drop(Store::open(&database).unwrap());
+    let db = rusqlite::Connection::open(&database).unwrap();
+    db.execute("UPDATE meta SET value = '0' WHERE key = 'projections'", [])
+        .unwrap();
+    drop(db);
+    drop(Store::open(&database).unwrap());
+    let db = rusqlite::Connection::open(&database).unwrap();
+    let fold: String = db
+        .query_row(
+            "SELECT value FROM meta WHERE key = 'projections'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    let schema: u32 = db
+        .query_row("PRAGMA user_version", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(fold, concierge_store::FOLD_VERSION.to_string());
+    assert_eq!(schema, concierge_store::SCHEMA_VERSION);
+}

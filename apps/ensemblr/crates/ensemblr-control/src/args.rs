@@ -34,7 +34,7 @@ pub enum OpArgs {
     Workspace(workspace::Args),
     /// Terminals, the compute queue and redaction (A).
     Terminal(terminal::Args),
-    /// The Concierge Bridge's five ops (phase 13, ADR 0124 and ADR 0126).
+    /// The Concierge Bridge's operations (phase 13, ADR 0124 and ADR 0126).
     Bridge(bridge::Args),
 }
 
@@ -214,6 +214,7 @@ ops! {
     TakeConciergeMessages: bridge => Bridge,
     ApproveConciergeSettings: bridge => Bridge,
     RenewConciergeToken: bridge => Bridge,
+    ExchangeUpdates: bridge => Bridge,
     ListConciergeProjects: bridge => Bridge,
 }
 

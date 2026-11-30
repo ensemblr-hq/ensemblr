@@ -113,6 +113,7 @@ failures-branch-unsupported = Το { $harness } δεν μπορεί να δημ�
 failures-branch-point-missing = Δεν υπάρχει prompt εκεί για να δημιουργηθεί κλάδος.
 failures-harness-timed-out = Το { $harness } δεν απάντησε εγκαίρως. Δοκιμάστε ξανά.
 failures-no-reset-waiting = Δεν είναι γνωστό πότε θα επανέλθει το όριο συχνότητας αιτημάτων.
+failures-update-in-progress = Το Ensemblr εγκαθιστά μια ενημέρωση. Δοκιμάστε να στείλετε ξανά το μήνυμα μετά την επανεκκίνηση.
 failures-turn-running = Περιμένετε να τελειώσει ο πράκτορας τον γύρο του.
 failures-unknown-prompt = Αυτή η ερώτηση έχει ήδη απαντηθεί.
 failures-invalid-reply = Αυτές οι απαντήσεις δεν ταιριάζουν με τις ερωτήσεις.

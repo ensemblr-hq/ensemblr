@@ -16,6 +16,7 @@ use std::sync::Arc;
 /// order with the requests around it.
 pub(super) async fn answer(registry: Arc<Registry>, request: Request) -> Result<Response, Failure> {
     Ok(match request {
+        Request::Updates(request) => return crate::updates::answer(&registry, request).await,
         Request::ListTasks { archived } => Response::Tasks {
             tasks: registry.list(archived).await?,
         },
@@ -50,19 +51,26 @@ pub(super) async fn answer(registry: Arc<Registry>, request: Request) -> Result<
         | Request::MoveToAccount(_)
         | Request::AccountReach { .. }
         | Request::CollaboratorKeys(_)) => return answer_published(&registry, published).await,
+        request => return answer_management(&registry, request).await,
+    })
+}
+
+/// Answers Connector, Account, restart, Folder, Skill and automation requests.
+async fn answer_management(registry: &Registry, request: Request) -> Result<Response, Failure> {
+    Ok(match request {
         connectors @ (Request::Connectors { .. }
         | Request::SetConnectors(_)
         | Request::SetEnsemblrTask { .. }
         | Request::SetEnsemblrProjects(_)
         | Request::ListEnsemblrProjects) => {
-            return answer_connectors(&registry, connectors).await;
+            return answer_connectors(registry, connectors).await;
         }
         request if account::is_account(&request) => {
-            return answer_account(&registry, request).await;
+            return answer_account(registry, request).await;
         }
         restart @ (Request::RestartWhenIdle { .. }
         | Request::CancelRestart
-        | Request::RestartStatus) => answer_restart(&registry, &restart),
+        | Request::RestartStatus) => answer_restart(registry, &restart),
         Request::MapFolder {
             target,
             folder,
@@ -77,8 +85,8 @@ pub(super) async fn answer(registry: Arc<Registry>, request: Request) -> Result<
         | Request::ReadSkill { .. }
         | Request::SaveSkill { .. }
         | Request::SetSkillEnabled { .. }
-        | Request::DeleteSkill { .. }) => return answer_skills(&registry, skills).await,
-        automation => return answer_automation(&registry, automation).await,
+        | Request::DeleteSkill { .. }) => return answer_skills(registry, skills).await,
+        automation => return answer_automation(registry, automation).await,
     })
 }
 

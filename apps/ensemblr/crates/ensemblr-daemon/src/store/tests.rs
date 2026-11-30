@@ -5,6 +5,23 @@ use super::{
     LOCAL_V10, LOCAL_V15, Store, TimelineRow, drop_workspace, local_setting, put_local_setting,
 };
 
+#[test]
+fn self_check_reports_the_fresh_store_schema_and_event_format() {
+    let directory = tempfile::tempdir().unwrap();
+    let store = Store::open(&directory.path().join("store.sqlite3")).unwrap();
+    let schema: u32 = store
+        .log
+        .connection()
+        .pragma_query_value(None, "user_version", |row| row.get(0))
+        .unwrap();
+    let report = ensemblr_update::daemon::self_check_json("0.3.0", crate::STORE_FORMATS).unwrap();
+    let report: serde_json::Value = serde_json::from_slice(&report).unwrap();
+    assert_eq!(
+        report["store_formats"],
+        serde_json::json!({ "history_schema": schema, "events": crate::EVENT_FORMAT }),
+    );
+}
+
 const SYNC_TABLES: [&str; 10] = [
     "sync_meta",
     "inbound_waiting",

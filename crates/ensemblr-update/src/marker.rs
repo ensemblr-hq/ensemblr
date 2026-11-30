@@ -1,14 +1,12 @@
-//! The marker file: present from the moment a swap is armed until the new
-//! daemon has started. The watchdog decides the swap's fate by what it says
-//! and by what is on disk.
+//! The daemon's durable evidence for an exchanged or pending update.
 //!
 //! The marker names the transaction (an id bound to the version being
 //! installed), where the staged copy was, and the identity of that copy's
 //! file or folder, so that anyone who finds the swap half done can tell
 //! whether the new copy is at the install path.
 
-use std::fs::{self, File};
-use std::io::{self, Write};
+use std::fs;
+use std::io;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -16,8 +14,20 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 
+use crate::layout::{PrivateDir, STATE_LIMIT};
+
 /// Tells two markers made in one process at one instant apart.
 static COUNTER: AtomicU64 = AtomicU64::new(0);
+
+/// The instance whose socket and history locks authorize the transaction.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct Owner {
+    pub(crate) uid: u32,
+    #[serde(with = "unix_path")]
+    pub(crate) data: PathBuf,
+    #[serde(with = "unix_path")]
+    pub(crate) socket: PathBuf,
+}
 
 /// What the marker file holds.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -44,14 +54,66 @@ pub struct Marker {
     /// Inode of the original installed copy.
     #[serde(default)]
     pub old_ino: Option<u64>,
-    /// Recovery began restoring an empty install path.
+    /// Version of the original installed copy.
     #[serde(default)]
-    pub(crate) restoring_empty: bool,
-    /// When the swap was armed, in seconds since the epoch.
-    pub armed_at: u64,
+    pub(crate) old_version: String,
+    /// Device of the original installed copy, paired with its inode.
+    #[serde(default)]
+    pub(crate) old_dev: Option<u64>,
+    /// The exact daemon or AppImage inspected at the install path.
+    #[serde(default)]
+    pub(crate) old_stamp: Option<crate::inspect::CopyStamp>,
+    /// The exact daemon or AppImage whose staged self-check was used.
+    #[serde(default)]
+    pub(crate) new_stamp: Option<crate::inspect::CopyStamp>,
+    /// Content digest of the installed AppImage before it became the backup.
+    #[serde(default)]
+    pub(crate) backup_digest: Option<[u8; 32]>,
+    /// Digest from the verified staged AppImage, kept across its exchange.
+    #[serde(default)]
+    pub(crate) candidate_digest: Option<[u8; 32]>,
+    /// Trusted requirement of the installed Mac bundle.
+    #[serde(default)]
+    pub(crate) backup_requirement: Option<String>,
+    /// Whether the verified candidate and the backup write the same store formats.
+    #[serde(default)]
+    pub(crate) rollback: bool,
+    /// The installation's owning daemon instance.
+    #[serde(default)]
+    pub(crate) owner: Option<Owner>,
+    /// The boot on which the owner last attempted an unconfirmed start.
+    #[serde(default)]
+    pub(crate) attempt: Option<String>,
+    /// Whether confirmation should reopen the application's window.
+    #[serde(default)]
+    pub(crate) reopen: bool,
+    /// A rollback was authorized before exchange. Recovery can finish its history.
+    #[serde(default)]
+    pub(crate) rolling_back: bool,
 }
 
 impl Marker {
+    /// Whether a marker contains complete copy identities and trusted backup evidence.
+    pub(crate) fn has_copy_evidence(&self) -> bool {
+        let Some((old, new)) = self.old_stamp.as_ref().zip(self.new_stamp.as_ref()) else {
+            return false;
+        };
+        let proof = if old.is_bundle() {
+            new.is_bundle() && self.backup_requirement.is_some()
+        } else {
+            !new.is_bundle() && self.backup_digest.is_some() && self.candidate_digest.is_some()
+        };
+        proof
+            && self.old_ino.is_some()
+            && self.old_dev.is_some()
+            && crate::version::parse(&self.old_version)
+                .and_then(|old| {
+                    crate::version::parse(&self.version)
+                        .map(|new| crate::version::is_newer(&new, &old))
+                })
+                .unwrap_or(false)
+    }
+
     /// A marker for installing `version` from `incoming`. Records the
     /// candidate metadata that commit must recheck just before exchanging it.
     ///
@@ -77,8 +139,18 @@ impl Marker {
                 .is_file()
                 .then(|| (metadata.mtime(), metadata.mtime_nsec())),
             old_ino: None,
-            restoring_empty: false,
-            armed_at: 0,
+            old_version: String::new(),
+            old_dev: None,
+            old_stamp: None,
+            new_stamp: None,
+            backup_digest: None,
+            candidate_digest: None,
+            backup_requirement: None,
+            rollback: false,
+            owner: None,
+            attempt: None,
+            reopen: false,
+            rolling_back: false,
         })
     }
 
@@ -95,6 +167,10 @@ impl Marker {
     #[must_use]
     pub fn is_new_copy(&self, path: &Path) -> bool {
         fs::symlink_metadata(path).is_ok_and(|metadata| self.matches_candidate(&metadata))
+            && self
+                .new_stamp
+                .as_ref()
+                .is_none_or(|stamp| stamp.matches_after_exchange(path))
     }
 
     /// Matches an inode across reboots and checks the recorded file metadata
@@ -109,11 +185,6 @@ impl Marker {
                 !metadata.is_file() || self.new_size == 0 || metadata.len() == self.new_size
             }
     }
-}
-
-/// The inode at `path`, without following the final symlink.
-pub(crate) fn inode(path: &Path) -> io::Result<u64> {
-    fs::symlink_metadata(path).map(|metadata| metadata.ino())
 }
 
 /// The device and inode of the file or folder at `path`, not following a
@@ -151,12 +222,8 @@ fn nanos() -> u32 {
 ///
 /// The file system's error when any step fails.
 pub fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
-    let temporary = path.with_added_extension("tmp");
-    let mut file = File::create(&temporary)?;
-    file.write_all(bytes)?;
-    file.sync_all()?;
-    fs::rename(&temporary, path)?;
-    sync_parent(path)
+    let (directory, name) = state_file(path)?;
+    directory.write(name, bytes, STATE_LIMIT)
 }
 
 /// Arms the marker.
@@ -176,7 +243,13 @@ pub fn arm(path: &Path, marker: &Marker) -> io::Result<()> {
 /// [`io::ErrorKind::InvalidData`] when the file isn't a marker, and the file
 /// system's error when it can't be read.
 pub fn read(path: &Path) -> io::Result<Option<Marker>> {
-    match fs::read(path) {
+    let bytes = state_file(path).and_then(|(directory, name)| directory.read(name, STATE_LIMIT));
+    decode(bytes)
+}
+
+/// Decodes the result of reading the marker without treating invalid data as absent.
+pub(crate) fn decode(bytes: io::Result<Vec<u8>>) -> io::Result<Option<Marker>> {
+    match bytes {
         Ok(bytes) => serde_json::from_slice(&bytes)
             .map(Some)
             .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error)),
@@ -185,9 +258,11 @@ pub fn read(path: &Path) -> io::Result<Option<Marker>> {
     }
 }
 
-/// Syncs the directory containing `path`.
-pub(crate) fn sync_parent(path: &Path) -> io::Result<()> {
-    File::open(path.parent().unwrap_or_else(|| Path::new(".")))?.sync_all()
+/// Opens a state file's private parent and returns that handle and the leaf name.
+fn state_file(path: &Path) -> io::Result<(PrivateDir, &std::ffi::OsStr)> {
+    let parent = path.parent().ok_or(io::ErrorKind::InvalidInput)?;
+    let name = path.file_name().ok_or(io::ErrorKind::InvalidInput)?;
+    Ok((PrivateDir::open(parent, false)?, name))
 }
 
 /// Removes the marker and syncs its parent before its backup can be deleted.
@@ -196,10 +271,12 @@ pub(crate) fn sync_parent(path: &Path) -> io::Result<()> {
 ///
 /// The file system's error when removal or directory sync fails.
 pub fn clear(path: &Path) -> io::Result<()> {
-    clear_with(path, sync_parent)
+    let (directory, name) = state_file(path)?;
+    directory.remove(name, STATE_LIMIT)
 }
 
 /// Removes `path` and calls `sync` to persist its removal.
+#[cfg(test)]
 fn clear_with(path: &Path, sync: impl FnOnce(&Path) -> io::Result<()>) -> io::Result<()> {
     match fs::remove_file(path) {
         Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
@@ -245,7 +322,7 @@ mod tests {
 
     /// A scratch folder with a staged file in it.
     fn staged() -> (tempfile::TempDir, PathBuf) {
-        let folder = tempfile::tempdir().expect("scratch folder");
+        let folder = crate::test_support::private_tempdir();
         let path = folder.path().join("staged");
         fs::write(&path, "new").expect("staged");
         (folder, path)
@@ -316,7 +393,7 @@ mod tests {
 
     #[test]
     fn a_file_that_is_not_a_marker_is_invalid_data() {
-        let folder = tempfile::tempdir().expect("scratch folder");
+        let folder = crate::test_support::private_tempdir();
         let path = folder.path().join("pending");
         fs::write(&path, "oops").expect("written");
         let error = read(&path).expect_err("invalid");

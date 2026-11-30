@@ -21,6 +21,7 @@ mod inbox;
 mod links;
 mod reads;
 mod server;
+pub(crate) mod updates;
 mod watcher;
 
 pub(crate) use links::{infos as link_infos, list as list_projects, validate_scope};
@@ -402,8 +403,9 @@ pub(crate) fn spawn(
     let data_dir = registry.shared.ensemblr.data_dir.clone();
     let watching = watcher::run(shared, file, data_dir, stopping.clone());
     let inbox = inbox::run(Arc::clone(registry), stopping.clone());
+    let updates = updates::run(Arc::clone(registry), stopping.clone());
     Some(tokio::spawn(async move {
-        tokio::join!(watching, inbox);
+        tokio::join!(watching, inbox, updates);
     }))
 }
 

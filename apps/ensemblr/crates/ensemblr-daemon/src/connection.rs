@@ -14,17 +14,19 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use ensemblr_core::WorkspaceId;
+use ensemblr_core::config::spec::SettingId;
 use ensemblr_core::fleet::MachineKey;
 use ensemblr_protocol::MoveRequest;
 use ensemblr_protocol::frame::{FrameError, read_message, write_frame, write_message};
 use ensemblr_protocol::handshake::{
     HANDSHAKE_TIMEOUT, Hello, HelloReply, NOT_A_CLIENT, PROTOCOL_MISMATCH,
 };
-use ensemblr_protocol::settings::SettingsUpdate;
+use ensemblr_protocol::settings::{SettingsRequest, SettingsUpdate};
 use ensemblr_protocol::{
     ClientFrame, DaemonStatus, Failure, Outcome, PROTOCOL_VERSION, Request, RequestId, Response,
     ServerFrame, TerminalRequest, Update,
 };
+use ensemblr_update::{App, daemon::DesktopConnection};
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::sync::{mpsc, oneshot, watch};
 use tokio::task::JoinSet;
@@ -136,7 +138,8 @@ impl Drop for Owned {
 /// `writer` are its two halves: a Unix socket's, or a Fleet connection's
 /// once its Noise handshake has passed. Nothing is read from them before
 /// the client's `Hello`. The read future retains partial frames across loop
-/// turns, and the hub may still hold the outbox when the writer is closed.
+/// turns. On closing `connection`, the writer stops taking frames and drains
+/// those already queued even if the hub still holds the outbox.
 pub(crate) async fn serve<R, W>(
     mut reader: R,
     mut writer: W,
@@ -152,9 +155,9 @@ pub(crate) async fn serve<R, W>(
         stop,
         mut stopping,
     } = server;
-    if !greet(&mut reader, &mut writer, &shared, connection, peer).await {
+    let Ok(_desktop) = greet(&mut reader, &mut writer, &shared, connection, peer).await else {
         return;
-    }
+    };
     let mut gone = Gone {
         shared: Arc::clone(&shared),
         connection,
@@ -204,7 +207,7 @@ pub(crate) async fn serve<R, W>(
                             outbox.clone(),
                             Arc::clone(&stop),
                             id,
-                            note_asker(&shared, peer, request),
+                            (peer, note_asker(&shared, peer, request)),
                         ));
                     }
                     Ok(None) => break,
@@ -239,8 +242,6 @@ pub(crate) async fn serve<R, W>(
     }
     gone.now();
     drop(outbox);
-    // The hub may still hold the outbox for a moment; the writer stops
-    // taking frames now and sends what is already queued.
     let _gone = closing.send(());
     if let Err(error) = (&mut sender.0).await {
         tracing::error!(%connection, %error, "a connection's writer failed");
@@ -256,39 +257,38 @@ async fn read_frame<R: AsyncRead + Unpin>(
     (reader, frame)
 }
 
-/// Runs the first handshake for `connection` and logs whether `peer` connected.
+/// Greets `peer` on `reader` and `writer`, logs `connection`, and returns its desktop guard if any.
 async fn greet<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
     reader: &mut R,
     writer: &mut W,
     shared: &Shared,
     connection: ConnectionId,
     peer: Peer,
-) -> bool {
+) -> Result<Option<DesktopConnection>, ()> {
     match timeout(peer.hello_wait(), handshake(reader, writer, shared, peer)).await {
-        Ok(Ok(client)) => {
+        Ok(Ok((client, desktop))) => {
             tracing::debug!(%connection, %peer, %client, "client connected");
-            true
+            Ok(desktop)
         }
         Ok(Err(reason)) => {
             tracing::info!(%connection, %peer, %reason, "turned a client away");
-            false
+            Err(())
         }
         Err(_) => {
             tracing::info!(%connection, %peer, "a client didn't finish the handshake in time");
-            false
+            Err(())
         }
     }
 }
 
-/// Reads and answers a hello, including this daemon's cutover review
-/// hint to an opt-in local peer. Returns the client's name or the
-/// reason the hello failed, for the log.
+/// Answers `reader`'s hello on `writer`, including the cutover hint for a local
+/// `peer` if offered. Returns the client name and its guard registered with `shared`.
 async fn handshake<R, W>(
     reader: &mut R,
     writer: &mut W,
     shared: &Shared,
     peer: Peer,
-) -> Result<String, String>
+) -> Result<(String, Option<DesktopConnection>), String>
 where
     R: AsyncRead + Unpin,
     W: AsyncWrite + Unpin,
@@ -316,10 +316,13 @@ where
             && hello.offer_cutover_review
             && crate::cutover::offer(shared).is_some(),
     };
+    let desktop = shared
+        .updates
+        .register_client(App::Ensemblr, &hello.client, peer == Peer::Local);
     write_message(writer, &welcome)
         .await
         .map_err(|error| error.to_string())?;
-    Ok(hello.client)
+    Ok((hello.client, desktop))
 }
 
 async fn reject<W: AsyncWrite + Unpin>(writer: &mut W, reason: &str) {
@@ -478,21 +481,29 @@ fn note_asker(shared: &Shared, peer: Peer, request: Request) -> Request {
 }
 /// Answers a request that isn't a subscription's. `Stop` is answered
 /// before the daemon hears of it, so the client gets its `Done`.
+/// Clone progress precedes its answer and may be dropped if the outbox fills.
 async fn answer(
     shared: Arc<Shared>,
     outbox: Outbox,
     stop: Arc<watch::Sender<bool>>,
     id: RequestId,
-    request: Request,
+    (peer, request): (Peer, Request),
 ) {
     let stops = matches!(request, Request::Stop);
     let answered = match request {
+        Request::Updates(_) if peer != Peer::Local => Err(Failure::Unsupported),
+        Request::Settings(SettingsRequest::PatchConfig { changes })
+            if peer != Peer::Local
+                && changes
+                    .iter()
+                    .any(|change| change.id == SettingId::AutomaticUpdates) =>
+        {
+            Err(Failure::Unsupported)
+        }
         Request::Status => Ok(Response::Status {
             status: status(&shared),
         }),
         Request::Stop => Ok(Response::Done),
-        // Its log goes out under its own id before its answer; a line that
-        // finds the client's queue full is dropped, as the next replaces it.
         Request::CloneProject {
             repository,
             destination,

@@ -59,7 +59,10 @@ pub(crate) async fn start(
 /// `control` is set: a sub-agent's gets none. A shell or command a Session
 /// in a Child worktree starts runs in that child's folder (`worktree`), as
 /// does a Setup started for one; the Dock's Run slot stays in the root,
-/// whoever starts it (ADR 0177, 0205).
+/// whoever starts it (ADR 0177, 0205). A nonconcurrent Run stops sibling
+/// scripts and waits for them so it can reuse a fixed port. A typed command
+/// goes through the user's input path and publishes the Dock before focusing
+/// it (ADR 0188).
 ///
 /// # Errors
 ///
@@ -71,8 +74,9 @@ pub(crate) async fn start_as(
     start: StartTerminal,
     control: bool,
 ) -> Result<TerminalInfo, Failure> {
-    // A Workspace held for a Move starts nothing (ADR 0194): not a shell,
-    // not a script, not the setup runner's.
+    if !shared.updates.before_turn(|| {}) {
+        return Err(Failure::Unsupported);
+    }
     shared.state.refuse_if_held(workspace)?;
     live(shared, workspace)?;
     let typed = typed(&start)?;
@@ -89,14 +93,15 @@ pub(crate) async fn start_as(
         history: None,
         restored: false,
     };
-    // Up to the spawn: a sibling's start that came meanwhile stops this one.
     let turn = if nonconcurrent {
         Some(shared.terminals.nonconcurrent.lock().await)
     } else {
         None
     };
     if nonconcurrent {
-        // Before the spawn, so a server on a fixed port finds it free.
+        if !shared.updates.before_turn(|| {}) {
+            return Err(Failure::Unsupported);
+        }
         let stopped = stop_siblings(shared, workspace);
         let settle = tokio::task::spawn_blocking(move || {
             for terminal in stopped {
@@ -111,24 +116,16 @@ pub(crate) async fn start_as(
     let info = spawn(shared, workspace, plan, (folder, worktree), env, control).await?;
     drop(turn);
     if let Some(text) = typed {
-        // The user's own line, as their keyboard would type it: no heavy
-        // gate, which is for agents' input (ADR 0188).
         let input = TerminalOp::Input {
             input: Input::Text(text.clone()),
         };
         if let Err(failure) = super::ops::run(shared, info.id, input) {
-            // Not left behind as an empty shell for each retry.
             if let Err(error) = registry::stop(shared, info.id, true) {
                 tracing::warn!(?error, terminal = %info.id, "a shell that couldn't be typed into didn't close");
             }
             return Err(failure);
         }
-        // The grid has no prompt yet to read the line from, as a typed
-        // one's is read: the review side sees the line itself.
         crate::review::terminal_line(shared, workspace, &text);
-        // The dock with the new tab goes out now, ahead of the focus that
-        // names it: an app told to show a terminal it doesn't know yet
-        // would start a Shell of its own for the empty tab.
         shared.live.hub.flush();
         crate::control::show_terminal(shared, workspace, info.id);
     }
@@ -196,6 +193,9 @@ async fn run(
     let scripts = scripts(shared, workspace)?;
     let (chosen, command) = choose(&scripts, name)?;
     if restart && let Some(running) = registry::running_run(shared, workspace) {
+        if !shared.updates.before_turn(|| {}) {
+            return Err(Failure::Unsupported);
+        }
         running.stop(StopHow::Term);
         settle(vec![running]).await;
     }
@@ -291,7 +291,10 @@ fn script(shared: &Shared, command: String) -> Program {
     }
 }
 
-/// Admits `plan`, takes its slot and starts it.
+/// Starts `plan` for `workspace` in `cwd`, under update admission and the
+/// terminal registry lock. `child` terminals stay transient. Remembers a
+/// new root shell only while it is still registered. Returns its Dock entry
+/// or the refusal that prevented it from starting.
 async fn spawn(
     shared: &Arc<Shared>,
     workspace: WorkspaceId,
@@ -310,8 +313,6 @@ async fn spawn(
         .await;
     let scrollback_bytes = lock(&shared.terminals.settings).scrollback_bytes();
     let mut registry = lock(&shared.terminals.registry);
-    // Again, under the lock a closing Workspace drains with: it may have
-    // started closing while this start waited.
     live(shared, workspace)?;
     let kind = claim(&mut registry, (workspace, child), plan.kind, plan.restored)?;
     let spec = SpawnSpec {
@@ -326,13 +327,19 @@ async fn spawn(
         history: plan.history,
         redactor: Redactor::with(crate::integrations::secrets::pairs(shared, Some(workspace))),
     };
-    let terminal =
-        Terminal::spawn(spec, registry::on_status(shared, workspace)).map_err(|error| {
-            tracing::warn!(%error, %workspace, "a terminal didn't start");
-            Failure::Terminal(TerminalFailure::SpawnFailed {
-                failure: error.failure(),
-            })
-        })?;
+    let mut terminal = None;
+    shared.updates.before_turn(|| {
+        terminal = Some(Terminal::spawn(
+            spec,
+            registry::on_status(shared, workspace),
+        ));
+    });
+    let terminal = terminal.ok_or(Failure::Unsupported)?.map_err(|error| {
+        tracing::warn!(%error, %workspace, "a terminal didn't start");
+        Failure::Terminal(TerminalFailure::SpawnFailed {
+            failure: error.failure(),
+        })
+    })?;
     let entry = Entry {
         workspace,
         worktree: child,
@@ -344,11 +351,8 @@ async fn spawn(
     let info = entry.info();
     registry.insert(plan.id, entry);
     drop(registry);
-    // A shell in a Child worktree isn't kept: it would come back in the root.
     if !plan.restored && child.is_none() {
         persist::remember(shared, plan.id, workspace, &info.kind);
-        // A shell that exited at once may be gone and forgotten already:
-        // don't leave its row for the next start to restore.
         if !lock(&shared.terminals.registry).contains_key(&plan.id) {
             persist::forget(shared, workspace, plan.id);
         }

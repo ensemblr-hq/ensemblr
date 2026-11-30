@@ -1,14 +1,45 @@
 //! Test doubles: a local HTTP server that plays GitHub, and on macOS small
 //! signed bundles. No test touches the network.
 
-use std::cell::{Cell, RefCell};
+/// Changes both recorded copy devices and the legacy old device after a simulated reboot.
+pub(crate) fn change_recorded_device(record: &mut crate::marker::Marker) {
+    record.old_dev = record.old_dev.map(|device| device ^ 1);
+    record.old_stamp.as_mut().unwrap().change_recorded_device();
+    record.new_stamp.as_mut().unwrap().change_recorded_device();
+}
+
 use std::collections::HashMap;
 use std::fmt::Write as _;
 use std::io::{BufRead, BufReader, Write};
 use std::net::{TcpListener, TcpStream};
 use std::sync::{Arc, Mutex};
 use std::thread;
-use std::time::Duration;
+
+/// Creates a temporary directory with the same mode as production staging.
+pub(crate) fn private_tempdir() -> tempfile::TempDir {
+    use std::os::unix::fs::PermissionsExt as _;
+    tempfile::Builder::new()
+        .permissions(std::fs::Permissions::from_mode(0o700))
+        .tempdir()
+        .unwrap()
+}
+
+/// Adds verified AppImage stamps and hashes to a scratch transaction.
+#[cfg(feature = "daemon")]
+pub(crate) fn stamp_images(
+    marker: &mut crate::marker::Marker,
+    original: &std::path::Path,
+    candidate: &std::path::Path,
+) {
+    let stamp = |path| crate::inspect::CopyStamp::read(path, None).unwrap();
+    let digest = |path| {
+        crate::inspect::appimage_hash(&mut crate::inspect::open_image(path).unwrap()).unwrap()
+    };
+    marker.old_stamp = Some(stamp(original));
+    marker.new_stamp = Some(stamp(candidate));
+    marker.backup_digest = Some(digest(original));
+    marker.candidate_digest = Some(digest(candidate));
+}
 
 /// What the stub answers one address with.
 #[derive(Debug, Clone)]
@@ -180,6 +211,7 @@ pub(crate) fn fixture_bundle(
     fs::create_dir_all(&macos).expect("MacOS");
     fs::create_dir_all(&resources).expect("Resources");
     fs::copy("/usr/bin/true", macos.join(executable)).expect("executable");
+    fs::copy("/usr/bin/true", macos.join("ensemblr-daemon")).expect("daemon executable");
     fs::write(resources.join("data.txt"), resource).expect("resource");
     symlink("data.txt", resources.join("alias.txt")).expect("symlink");
     fs::write(
@@ -200,45 +232,4 @@ pub(crate) fn fixture_bundle(
         .expect("codesign runs");
     assert!(signed.status.success(), "{signed:?}");
     bundle
-}
-
-/// A watchdog's clock that moves only when the watchdog waits: each wait
-/// advances it by `step`, then runs the hook with the number of waits so far,
-/// where a test plays what happens meanwhile (the new daemon confirming).
-pub(crate) struct VirtualClock<'a> {
-    now: Cell<Duration>,
-    waits: Cell<usize>,
-    step: Duration,
-    meanwhile: RefCell<Box<dyn FnMut(usize) + 'a>>,
-}
-
-impl<'a> VirtualClock<'a> {
-    /// A clock that advances `step` per wait and runs `meanwhile` after each.
-    pub(crate) fn new(step: Duration, meanwhile: impl FnMut(usize) + 'a) -> Self {
-        Self {
-            now: Cell::new(Duration::ZERO),
-            waits: Cell::new(0),
-            step,
-            meanwhile: RefCell::new(Box::new(meanwhile)),
-        }
-    }
-
-    /// A clock whose waits do nothing but pass time.
-    pub(crate) fn idle(step: Duration) -> Self {
-        Self::new(step, |_| {})
-    }
-}
-
-impl crate::watchdog::Clock for VirtualClock<'_> {
-    /// The virtual time that has passed.
-    fn elapsed(&self) -> Duration {
-        self.now.get()
-    }
-
-    /// Passes `step` of virtual time and runs the hook.
-    fn wait(&self) {
-        self.now.set(self.now.get() + self.step);
-        self.waits.set(self.waits.get() + 1);
-        (self.meanwhile.borrow_mut())(self.waits.get());
-    }
 }

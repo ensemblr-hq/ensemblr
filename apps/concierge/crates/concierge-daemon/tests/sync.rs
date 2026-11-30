@@ -526,6 +526,9 @@ async fn a_message_written_while_the_other_machine_runs_a_turn_waits_then_runs_h
     let waiting = pair.bc.subscribe_task(task).await.unwrap();
     assert_eq!(texts(&waiting.state().held), ["mine, from B"]);
     assert_eq!(pair.b.started(), Vec::<u32>::new());
+    let restart = pair.bc.restart_daemon(false).await.unwrap();
+    assert_eq!(restart, 1);
+    pair.bc.cancel_daemon_restart().await.unwrap();
 
     // Once A's turn ends it runs here, on B, and nowhere else.
     gate.open();
@@ -544,6 +547,9 @@ async fn a_message_written_while_the_other_machine_runs_a_turn_waits_then_runs_h
     .await;
     assert!(said(&entries).contains(&"User: the slow one, from A".to_owned()));
     assert_eq!(pair.b.started().len(), 1);
+    listed_with(&pair.bc, task, |info| info.status == TaskStatus::Idle).await;
+    assert_eq!(pair.bc.restart_daemon(false).await.unwrap(), 0);
+    pair.bc.cancel_daemon_restart().await.unwrap();
     assert!(
         format!("{:?}", pair.b.stdin()).contains("mine, from B"),
         "B ran its own message"
@@ -618,6 +624,37 @@ async fn a_message_that_waits_and_is_stopped_is_dropped_with_a_notice_and_its_co
         said(&entries)
     );
     assert_eq!(pair.b.started(), Vec::<u32>::new());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_forced_restart_preserves_the_notice_for_an_acknowledged_held_message() {
+    let gate = Gate::new();
+    let mut pair = Pair::start(&gated(&gate), &quick()).await;
+    let task = pair.ac.create_task(ApprovalMode::Auto).await.unwrap().id;
+    pair.ac
+        .send_message(task, "the slow one, from A", Vec::new())
+        .await
+        .unwrap();
+    listed_with(&pair.bc, task, |info| info.status.is_elsewhere()).await;
+    assert_eq!(
+        pair.bc
+            .send_message(task, "waiting on B", Vec::new())
+            .await
+            .unwrap(),
+        SendOutcome::Held
+    );
+    assert_eq!(pair.bc.restart_daemon(true).await.unwrap(), 0);
+    timeout(PATIENCE, pair.b.daemon().restart_due())
+        .await
+        .unwrap();
+    pair.b.stop().await;
+    pair.b.restart();
+    let client = pair.b.client().await;
+    let entries = history(&client, task).await.unwrap();
+    assert!(entries.iter().any(|entry| matches!(
+        &entry.kind, EntryKind::Notice { text, .. } if text.contains("“waiting on B”")
+    )));
+    gate.open();
 }
 
 #[tokio::test(flavor = "multi_thread")]

@@ -8,6 +8,7 @@ use std::mem;
 use std::path::PathBuf;
 use std::pin::{Pin, pin};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
 
 use concierge_core::{FolderMode, TaskId};
 use concierge_protocol::frame::{FrameError, read_message, write_message};
@@ -15,6 +16,10 @@ use concierge_protocol::handshake::{HANDSHAKE_TIMEOUT, Hello, HelloReply};
 use concierge_protocol::{
     ClientFrame, Failure, FailureKind, Outcome, PROTOCOL_VERSION, Request, RequestId, Response,
     ServerFrame, Update,
+};
+use ensemblr_update::{
+    App,
+    daemon::{DesktopConnection, Updates},
 };
 use tokio::net::UnixStream;
 use tokio::net::unix::{OwnedReadHalf, OwnedWriteHalf};
@@ -42,6 +47,9 @@ use answer::{answer, answer_computer_use};
 /// on it. A client that falls this far behind is disconnected; when it
 /// reconnects it reads the history and picks up from there.
 const OUTBOX_CAPACITY: usize = 4096;
+
+/// How long an updating daemon gives replies in flight to reach the app.
+const SHUTDOWN_DRAIN: Duration = Duration::from_secs(1);
 
 /// How many requests one client may have waiting for an answer. Past it,
 /// the daemon reads nothing more from it until one is answered.
@@ -137,21 +145,27 @@ impl Subscriber {
 /// request is queued with its Task in the order it arrived, and its answer
 /// is waited for and sent from a task of its own. A message's Attachments
 /// are copied from that task too, and the requests after it for the same
-/// Task wait for it there.
+/// Task wait for it there. For `connection` from `stream`, socket credentials
+/// gate UI-only requests, and partial frames survive requests in `registry`
+/// until the client hangs up or `shutdown` is set.
 pub(crate) async fn serve(
     stream: UnixStream,
     registry: Arc<Registry>,
     connection: ConnectionId,
     mut shutdown: watch::Receiver<bool>,
 ) {
-    // Who is on the other end, for the requests only a UI may make.
     let peer = stream
         .peer_cred()
         .ok()
         .and_then(|credentials| credentials.pid());
     let (mut reader, mut writer) = stream.into_split();
-    match timeout(HANDSHAKE_TIMEOUT, handshake(&mut reader, &mut writer)).await {
-        Ok(Ok(client)) => tracing::debug!(%connection, %client, "client connected"),
+    let (client_name, _desktop) = match timeout(
+        HANDSHAKE_TIMEOUT,
+        handshake(&mut reader, &mut writer, &registry.shared.updates.worker),
+    )
+    .await
+    {
+        Ok(Ok(client)) => client,
         Ok(Err(reason)) => {
             tracing::info!(%connection, %reason, "turned a client away");
             return;
@@ -160,7 +174,8 @@ pub(crate) async fn serve(
             tracing::info!(%connection, "a client didn't finish the handshake in time");
             return;
         }
-    }
+    };
+    tracing::debug!(%connection, client = %client_name, "client connected");
 
     let (frames, outgoing) = mpsc::channel(OUTBOX_CAPACITY);
     let overflow = Arc::new(Notify::new());
@@ -169,7 +184,7 @@ pub(crate) async fn serve(
         frames,
         overflow: Arc::clone(&overflow),
     };
-    let sender = tokio::spawn(send_frames(writer, outgoing));
+    let mut sender = tokio::spawn(send_frames(writer, outgoing));
     let mut client = Client {
         registry,
         outbox,
@@ -178,7 +193,6 @@ pub(crate) async fn serve(
         line: Line::default(),
         peer,
     };
-    // Kept across turns of the loop: a frame half read stays half read.
     let mut read = pin!(read_frame(reader));
     loop {
         tokio::select! {
@@ -207,10 +221,15 @@ pub(crate) async fn serve(
             _ = shutdown.changed() => break,
         }
     }
+    if *shutdown.borrow() {
+        let finish = async { while client.requests.join_next().await.is_some() {} };
+        let _elapsed = timeout(SHUTDOWN_DRAIN, finish).await;
+    }
     client.close();
-    // Subscriptions still hold the outbox, so the sender won't see it close
-    // by itself.
-    sender.abort();
+    drop(client);
+    if !*shutdown.borrow() || timeout(SHUTDOWN_DRAIN, &mut sender).await.is_err() {
+        sender.abort();
+    }
     tracing::debug!(%connection, "client disconnected");
 }
 
@@ -222,12 +241,13 @@ async fn read_frame(
     (reader, frame)
 }
 
-/// Reads the client's hello and answers it. Returns who the client says it
-/// is, or why it was turned away.
+/// Answers `reader`'s hello on `writer`. Returns the client name and its desktop
+/// guard registered with `updates`, or the reason it was turned away.
 async fn handshake(
     reader: &mut OwnedReadHalf,
     writer: &mut OwnedWriteHalf,
-) -> Result<String, String> {
+    updates: &Arc<Updates>,
+) -> Result<(String, Option<DesktopConnection>), String> {
     let hello: Hello = match read_message(reader).await {
         Ok(Some(hello)) => hello,
         Ok(None) => return Err("it hung up before saying hello".to_owned()),
@@ -251,10 +271,11 @@ async fn handshake(
         protocol: PROTOCOL_VERSION,
         daemon: env!("CARGO_PKG_VERSION").to_owned(),
     };
+    let desktop = updates.register_client(App::Concierge, &hello.client, true);
     write_message(writer, &welcome)
         .await
         .map_err(|error| error.to_string())?;
-    Ok(hello.client)
+    Ok((hello.client, desktop))
 }
 
 async fn reject(writer: &mut OwnedWriteHalf, reason: String) {
@@ -329,6 +350,20 @@ impl Client {
             .computer_use
             .refuse_during_session(&request)?;
         match request {
+            update @ Request::Updates(concierge_protocol::UpdateRequest::Watch { .. }) => {
+                peer::may_host(self.peer)?;
+                Ok(Box::pin(answer(Arc::clone(&self.registry), update)))
+            }
+            update @ Request::Updates(_) => {
+                peer::may_host(self.peer)?;
+                let running = tokio::spawn(answer(Arc::clone(&self.registry), update));
+                Ok(Box::pin(async move {
+                    running.await.map_err(|error| {
+                        tracing::error!(%error, "the application update request failed");
+                        Failure::new(FailureKind::Internal, "The update request couldn't finish.")
+                    })?
+                }))
+            }
             Request::SubscribeTask { task } => self.subscribe_task(id, task).await,
             Request::SubscribeTaskList => self.subscribe_list(id),
             Request::SubscribeComputerUse => {

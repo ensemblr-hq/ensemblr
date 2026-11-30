@@ -2,7 +2,7 @@
 //! every argument's name and whether it is required, as the reference in
 //! 0.2's `agent-control.md` lists them, transcribed by hand into
 //! `fixtures/tools-0.2.json`. Any difference fails, either way round, but
-//! for the Ensemblr Bridge's six ops, which are phase 13's (ADRs 0124 and 0126),
+//! for the Ensemblr Bridge's operations, which are phase 13's (ADRs 0124 and 0126),
 //! and the `workspaceId` phase 13's linked Projects added to the six tools
 //! they opened to the Concierge, which has no Workspace of its own
 //! (`ADDED`).
@@ -109,13 +109,13 @@ fn every_tool_and_argument_matches_ensemblr_0_2() {
     }
     seen.sort();
     seen.dedup();
-    // The Ensemblr Bridge's six ops are phase 13's, not 0.2's.
+    // The Ensemblr Bridge operations were added after 0.2.
     let ours: Vec<Op> = Op::ALL
         .into_iter()
         .filter(|op| !op.def().withheld.has(Withheld::BRIDGE) && !PHASE_21.contains(op))
         .collect();
     assert_eq!(seen, ours, "the table has ops the fixture lacks");
-    assert_eq!(Op::ALL.len() - ours.len(), 6 + PHASE_21.len());
+    assert_eq!(Op::ALL.len() - ours.len(), 7 + PHASE_21.len());
     assert_eq!(fixture.tools.len(), 51);
     assert_eq!(fixture.invoke.len(), 5);
 }

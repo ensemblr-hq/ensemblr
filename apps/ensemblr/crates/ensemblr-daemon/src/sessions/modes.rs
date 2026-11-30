@@ -101,6 +101,14 @@ impl Modes {
         lock(&self.sessions).remove(&session);
     }
 
+    /// The count of Sessions with a turn or background work active on this Machine.
+    pub(crate) fn running_turns(&self) -> usize {
+        lock(&self.sessions)
+            .values()
+            .filter(|facts| facts.running)
+            .count()
+    }
+
     /// Whether running work should hold the sleep inhibitor under
     /// `caffeinate` or AFK (phase 11 Q16 and ADR 0210).
     pub(crate) fn inhibits(&self, caffeinate: bool) -> bool {

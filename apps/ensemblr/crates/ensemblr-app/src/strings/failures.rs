@@ -59,6 +59,8 @@ pub(crate) fn refused(failure: &Failure) -> String {
         Failure::Refused => tr("failures-refused").to_owned(),
         Failure::BackgroundRunGone => tr("failures-background-run-gone").to_owned(),
         Failure::GoalClearTimedOut => tr("failures-goal-clear-timed-out").to_owned(),
+        Failure::UpdateInProgress => tr("failures-update-in-progress").to_owned(),
+        Failure::PromptNotSaved => tr("failures-internal").to_owned(),
         Failure::Dictation { problem } => {
             crate::strings::dictation::trouble(crate::model::dictation::Trouble::Daemon(*problem))
                 .to_owned()

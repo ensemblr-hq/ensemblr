@@ -378,6 +378,7 @@ Ensemblr's own rules are in its ADRs, from 0102 on, and its plan's
   in `rust-doctor.toml` with the reason. The rust-doctor skill
   (`.agents/skills/rust-doctor/`) explains its findings and how to fix them.
 - Errors: libraries return typed errors; never panic on bad input or I/O.
+- `EVENT_FORMAT` and the stores' migration and projection versions decide whether a daemon update can roll back.
 - Platform code lives in `#[cfg(target_os = "linux")]` and
   `#[cfg(target_os = "macos")]` modules behind one shared API, with
   platform-only dependencies under `[target.'cfg(...)'.dependencies]`. The

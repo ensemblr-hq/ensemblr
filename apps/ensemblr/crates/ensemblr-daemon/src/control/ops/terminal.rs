@@ -128,7 +128,8 @@ fn poll_once<F: Future>(future: std::pin::Pin<&mut F>) -> Option<F::Output> {
     }
 }
 
-/// `start_terminal`: the setup script, a run script or a shell.
+/// Starts the setup script, a run script or a shell for `origin` using `args`.
+/// Shells open in the caller's worktree. Only the Root receives a control token.
 async fn start_terminal(shared: &Arc<Shared>, origin: &Origin, args: StartTerminal) -> Reply {
     if args.kind == StartKind::Spawn && matches!(origin.kind, OriginKind::Concierge { .. }) {
         return Err(Envelope::new(
@@ -139,7 +140,6 @@ async fn start_terminal(shared: &Arc<Shared>, origin: &Origin, args: StartTermin
     }
     let workspace = acting(shared, origin, args.workspace_id.as_deref())?;
     let restart = args.restart.unwrap_or(false);
-    // A shell opens where the Session that asks works (ADR 0205).
     let worktree = super::worktree::callers_worktree(shared, origin);
     let start = match args.kind {
         StartKind::Spawn => Start::Shell,
@@ -149,13 +149,14 @@ async fn start_terminal(shared: &Arc<Shared>, origin: &Origin, args: StartTermin
         },
         StartKind::Setup => {
             if restart {
+                if !shared.updates.before_turn(|| {}) {
+                    return Err(refused(&Failure::Unsupported, origin.spelling));
+                }
                 stop_running_setup(shared, workspace, worktree).await?;
             }
             Start::Setup
         }
     };
-    // A sub-agent's shell holds no control token: one typed into it from
-    // the tree would act as the Workspace's Root (ADR 0177).
     let tokenless = origin.role() != Role::Root;
     let info = match terminals::start_as(shared, workspace, worktree, start, !tokenless).await {
         Ok(info) => info,

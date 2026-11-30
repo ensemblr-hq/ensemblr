@@ -11,7 +11,6 @@ use crate::config::{Available, Staged, Step};
 use crate::download::{self, DownloadError, MAX_ARTIFACT_BYTES, Progress};
 use crate::error::UpdateError;
 use crate::fetch::{FetchError, MAX_SIGNATURE_BYTES};
-use crate::marker;
 use crate::target::{App, Platform};
 use crate::transaction;
 use crate::verify::{self, VerifyError};
@@ -54,9 +53,9 @@ impl Updater {
         }
         download::prepare_staging(&self.config.staging_dir, &self.config.install_path)?;
         let download_parent = self.layout.download_dir();
-        let (_download_lock, download_dir) = {
+        let (download_lock, download_dir) = {
             let lock = self.layout.lock()?;
-            self.require_unreserved(&lock)?;
+            Self::require_unreserved(&lock)?;
             let download_lock = self
                 .layout
                 .try_download_lock()
@@ -64,14 +63,13 @@ impl Updater {
                     TryLockError::WouldBlock => UpdateError::DownloadPending,
                     TryLockError::Error(error) => error.into(),
                 })?;
-            crate::swap::remove_any(&download_parent)?;
-            self.clear_staging(&lock)?;
-            fs::create_dir_all(&download_parent)?;
-            (download_lock, tempfile::tempdir_in(&download_parent)?)
+            lock.directory.remove_tree(Path::new("download"))?;
+            Self::clear_staging(&lock)?;
+            lock.directory.child(Path::new("download/transfer"), true)?;
+            (download_lock, download_parent.join("transfer"))
         };
-        let result = self.transfer(feed, download_dir.path(), on_step);
-        drop(download_dir);
-        let _ = fs::remove_dir(download_parent);
+        let result = self.transfer(feed, &download_dir, on_step);
+        let _ = download_lock.directory.remove_tree(Path::new("download"));
         result
     }
 
@@ -96,10 +94,12 @@ impl Updater {
             .artifact_name(&feed.name, self.config.target);
         let signature = self.signature(&artifact_name, &feed.name)?;
         let artifact = folder.join(&artifact_name);
-        download::download(
+        let directory = self.layout.private_parent(&artifact, false)?;
+        download::download_in(
             &self.client,
             &feed.url,
-            &artifact,
+            &directory,
+            artifact_name.as_ref(),
             MAX_ARTIFACT_BYTES,
             &mut |progress| on_step(Step::Downloading(progress)),
         )
@@ -107,8 +107,13 @@ impl Updater {
             DownloadError::Cancelled => UpdateError::Cancelled,
             other => other.into(),
         })?;
-        verify::verify_file(
-            &artifact,
+        let artifact_file = directory.file(
+            artifact_name.as_ref(),
+            rustix::fs::OFlags::RDONLY,
+            MAX_ARTIFACT_BYTES,
+        )?;
+        verify::verify_reader(
+            artifact_file,
             &signature,
             &self.config.public_key,
             &artifact_name,
@@ -130,18 +135,22 @@ impl Updater {
         version: &str,
     ) -> Result<Staged, UpdateError> {
         let lock = self.layout.lock()?;
-        self.require_unreserved(&lock)?;
-        self.clear_staging(&lock)?;
+        Self::require_unreserved(&lock)?;
+        Self::clear_staging(&lock)?;
         let result = self.unpack(artifact, signature, version).and_then(|path| {
             let staged = Staged {
                 version: version.to_owned(),
                 path,
             };
-            marker::write_atomic(&self.layout.staged_file(), &serde_json::to_vec(&staged)?)?;
+            lock.directory.write(
+                "staged.json".as_ref(),
+                &serde_json::to_vec(&staged)?,
+                crate::layout::STATE_LIMIT,
+            )?;
             Ok(staged)
         });
         if result.is_err() {
-            self.clear_staging(&lock)?;
+            Self::clear_staging(&lock)?;
         }
         result
     }
@@ -166,7 +175,7 @@ impl Updater {
             .map_err(|error| VerifyError::SignatureMalformed(error.to_string()).into())
     }
 
-    /// Turns a verified artifact into what [`Updater::begin_install`] swaps in:
+    /// Turns a verified artifact into what the daemon swaps in:
     /// the unpacked and checked bundle on macOS, the executable AppImage with
     /// its signature beside it on Linux.
     pub(super) fn unpack(
@@ -178,10 +187,25 @@ impl Updater {
         match self.config.target.platform() {
             Platform::Linux => {
                 let destination = self.staged_location(version);
-                fs::create_dir_all(self.layout.ready_dir())?;
-                fs::set_permissions(artifact, fs::Permissions::from_mode(0o755))?;
-                fs::write(signature_beside(&destination), signature)?;
-                fs::rename(artifact, &destination)?;
+                let from = self.layout.private_parent(artifact, false)?;
+                let into = self.layout.private_parent(&destination, true)?;
+                let source = artifact
+                    .file_name()
+                    .ok_or(std::io::ErrorKind::InvalidInput)
+                    .map_err(std::io::Error::from)?;
+                let name = destination
+                    .file_name()
+                    .ok_or(std::io::ErrorKind::InvalidInput)
+                    .map_err(std::io::Error::from)?;
+                let sig = signature_beside(&destination);
+                let sig = sig
+                    .file_name()
+                    .ok_or(std::io::ErrorKind::InvalidInput)
+                    .map_err(std::io::Error::from)?;
+                from.file(source, rustix::fs::OFlags::RDONLY, MAX_ARTIFACT_BYTES)?
+                    .set_permissions(fs::Permissions::from_mode(0o700))?;
+                into.write(sig, signature.as_bytes(), MAX_SIGNATURE_BYTES)?;
+                from.move_file(source, &into, name, MAX_ARTIFACT_BYTES)?;
                 Ok(destination)
             }
             Platform::Darwin => self.unpack_bundle(artifact, version),
@@ -192,7 +216,7 @@ impl Updater {
     #[cfg(target_os = "macos")]
     fn unpack_bundle(&self, artifact: &Path, version: &str) -> Result<PathBuf, UpdateError> {
         let folder = self.layout.unpacked_dir().join(version);
-        fs::create_dir_all(&folder)?;
+        self.layout.private_parent(&folder.join("bundle"), true)?;
         crate::mac::unzip(artifact, &folder)?;
         let bundle = crate::mac::find_bundle(&folder, &self.config.app.bundle_name())?;
         self.check_bundle(&bundle, version)?;
@@ -229,7 +253,14 @@ impl Updater {
     pub(super) fn applies(&self, staged: &Staged) -> bool {
         let newer = version::parse(&staged.version)
             .is_ok_and(|candidate| version::is_newer(&candidate, &self.current));
-        newer && staged.path == self.staged_location(&staged.version) && self.confined(&staged.path)
+        newer && self.staged_location_matches(staged)
+    }
+
+    /// Checks that the staged path is the private artifact for a strict version.
+    pub(super) fn staged_location_matches(&self, staged: &Staged) -> bool {
+        version::parse(&staged.version).is_ok()
+            && staged.path == self.staged_location(&staged.version)
+            && self.confined(&staged.path)
     }
 
     /// Whether `path` exists, is not itself a symlink, and resolves to a place
@@ -243,7 +274,7 @@ impl Updater {
         ) else {
             return false;
         };
-        real.starts_with(root)
+        real.starts_with(root) && self.layout.private_parent(path, false).is_ok()
     }
 
     /// Checks the staged copy again before it goes in. On Linux the AppImage
@@ -256,16 +287,29 @@ impl Updater {
                     .config
                     .app
                     .artifact_name(&staged.version, self.config.target);
-                let signature = fs::read_to_string(signature_beside(&staged.path))?;
-                verify::verify_file(
-                    &staged.path,
+                let parent = self.layout.private_parent(&staged.path, false)?;
+                let signature = signature_beside(&staged.path);
+                let leaf = signature
+                    .file_name()
+                    .ok_or(std::io::ErrorKind::InvalidInput)
+                    .map_err(std::io::Error::from)?;
+                let signature = String::from_utf8(parent.read(leaf, MAX_SIGNATURE_BYTES)?)
+                    .map_err(|error| VerifyError::SignatureMalformed(error.to_string()))?;
+                let leaf = staged
+                    .path
+                    .file_name()
+                    .ok_or(std::io::ErrorKind::InvalidInput)
+                    .map_err(std::io::Error::from)?;
+                let mut artifact = parent.copy_file(leaf, MAX_ARTIFACT_BYTES)?;
+                verify::verify_reader(
+                    &mut artifact,
                     &signature,
                     &self.config.public_key,
                     &name,
                     &mut || ControlFlow::Continue(()),
                 )
                 .map_err(lift_verify)?;
-                let executable = fs::metadata(&staged.path)?.permissions().mode() & 0o111 != 0;
+                let executable = artifact.metadata()?.permissions().mode() & 0o111 != 0;
                 if executable {
                     Ok(())
                 } else {

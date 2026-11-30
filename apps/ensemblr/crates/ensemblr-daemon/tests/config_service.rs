@@ -344,3 +344,18 @@ async fn finishing_onboarding_writes_the_daemons_now() {
     assert!(at.len() == 20 && at.ends_with('Z'), "{at}");
     daemon.shutdown().await;
 }
+
+#[tokio::test]
+async fn the_update_feed_observes_a_local_preference_change_and_external_edit() {
+    let (_directory, daemon, client, config) = daemon(None).await;
+    let mut feed = client.subscribe_updates().await.unwrap();
+    assert!(feed.snapshot().automatic_updates);
+    client.set_automatic_updates(false).await.unwrap();
+    let off = timeout(PATIENCE, feed.next()).await.unwrap().unwrap();
+    assert!(!off.automatic_updates);
+
+    fs::write(&config, r#"{"app":{"general":{"automaticUpdates":true}}}"#).unwrap();
+    let on = timeout(PATIENCE, feed.next()).await.unwrap().unwrap();
+    assert!(on.automatic_updates);
+    daemon.shutdown().await;
+}

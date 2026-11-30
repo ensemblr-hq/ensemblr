@@ -7,6 +7,8 @@ use std::io;
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use ensemblr_update::daemon::Updates;
+
 use crate::config::Config;
 use crate::files::index::Indexes;
 use crate::live::Live;
@@ -22,6 +24,8 @@ use crate::terminals::Terminals;
 /// The daemon's state, shared by every connection and task.
 #[derive(Debug)]
 pub(crate) struct Shared {
+    pub(crate) updates: Arc<Updates>,
+    pub(crate) update_hints: tokio::sync::Mutex<crate::updates::Hints>,
     /// What it runs with.
     pub(crate) config: Config,
     /// Projects and Workspaces, the store and the locks.
@@ -64,30 +68,107 @@ pub(crate) struct Shared {
 }
 
 impl Shared {
-    /// Opens fixture state for `config` without a daemon's socket and data locks.
+    /// Opens the shared state for a fixture and starts its lifecycle services.
     pub(crate) fn open(config: Config) -> Result<Arc<Self>, StartError> {
-        Self::open_with_locks(config, None)
+        let updates = Updates::new(
+            ensemblr_update::App::Ensemblr,
+            env!("CARGO_PKG_VERSION"),
+            false,
+        );
+        let state = State::open(&config, None)?;
+        let fleet = Self::load_fleet(&config, &state)?;
+        let live = Live::start(&config)?;
+        let shared = Self::assemble(config, updates, state, fleet, live);
+        ops::started(&shared);
+        Ok(shared)
     }
 
-    /// Opens `config`'s store with its optional data and socket locks, then
-    /// starts the watcher and lifecycle. Call it inside a tokio runtime.
-    pub(crate) fn open_with_locks(
+    /// Recovers updates for `config` under both instance `locks`, opens the store
+    /// and confirms on a listening socket before the prepared watcher routes events.
+    ///
+    /// # Errors
+    ///
+    /// Returns a relaunch request or a startup error from recovery or open.
+    pub(crate) fn open_for_start(
         config: Config,
-        locks: Option<(Lock, Lock)>,
-    ) -> Result<Arc<Self>, StartError> {
-        let state = State::open(&config, locks)?;
-        let fleet = crate::fleet::Fleet::load(&state).map_err(|error| StartError::Store {
+        stopping: &tokio::sync::watch::Receiver<bool>,
+        locks: (Lock, Lock),
+    ) -> Result<(Arc<Self>, tokio::net::UnixListener), StartError> {
+        let updates = Updates::new_for_instance(
+            ensemblr_update::App::Ensemblr,
+            env!("CARGO_PKG_VERSION"),
+            false,
+            &config.places.data_dir,
+            &config.places.socket,
+            (
+                config.places.config_file(),
+                crate::user_config::startup_updates_enabled,
+            ),
+        );
+        updates.set_enabled(crate::user_config::startup_updates_enabled(
+            &config.places.config_file(),
+        ));
+        if let Some(relaunch) = updates.prepare_start(|| !*stopping.borrow())? {
+            return Err(StartError::UpdateRestart(Box::new(relaunch)));
+        }
+        let state = State::open(&config, Some(locks))?;
+        let (fleet, live, listener) = Self::listen_and_confirm(&config, &state, || {
+            updates.confirm_started(*stopping.borrow());
+        })?;
+        Ok((
+            Self::assemble(config, updates, state, fleet, live),
+            listener,
+        ))
+    }
+
+    /// Reads the Fleet from `state`, prepares the watcher and listens on `config`'s
+    /// socket before calling `confirm`. Starts event routing once it returns.
+    ///
+    /// # Errors
+    ///
+    /// Returns a Fleet, watcher or listener error without confirming.
+    pub(crate) fn listen_and_confirm(
+        config: &Config,
+        state: &State,
+        confirm: impl FnOnce(),
+    ) -> Result<(crate::fleet::Fleet, Live, tokio::net::UnixListener), StartError> {
+        let fleet = Self::load_fleet(config, state)?;
+        let (live, start) = Live::prepare(config)?;
+        let listener = crate::socket::listen(&config.places.socket)?;
+        confirm();
+        let _started = start.send(());
+        Ok((fleet, live, listener))
+    }
+
+    /// Loads the Fleet from `state` and uses `config` to report a store error.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the Fleet's saved records cannot be read.
+    fn load_fleet(config: &Config, state: &State) -> Result<crate::fleet::Fleet, StartError> {
+        crate::fleet::Fleet::load(state).map_err(|error| StartError::Store {
             path: config.places.database(),
             source: Box::new(error),
-        })?;
-        let live = Live::start(&config)?;
+        })
+    }
+
+    /// Brings the initialized state and services together for the running daemon.
+    fn assemble(
+        config: Config,
+        updates: Arc<Updates>,
+        state: State,
+        fleet: crate::fleet::Fleet,
+        live: Live,
+    ) -> Arc<Self> {
         let sessions = Sessions::new(&config);
         let terminals = Terminals::new(&config);
         let review = Review::new(&config);
         let settings = Services::new(&config);
         let integrations = crate::integrations::Integrations::new(&config);
         let dictation = Arc::new(crate::dictation::Dictations::new(&config.places.data_dir));
-        let shared = Arc::new(Self {
+        Arc::new(Self {
+            update_hints: tokio::sync::Mutex::default(),
+            updates,
             config,
             state,
             live,
@@ -105,9 +186,7 @@ impl Shared {
             fleet,
             cutover: tokio::sync::Mutex::new(()),
             cutover_claim: std::sync::Mutex::default(),
-        });
-        ops::started(&shared);
-        Ok(shared)
+        })
     }
 
     /// Stops the in-process fixture's work and watcher while the caller keeps its state.
@@ -128,6 +207,12 @@ impl Shared {
 /// Why the daemon couldn't start.
 #[derive(Debug, thiserror::Error)]
 pub enum StartError {
+    /// The update's startup recovery or confirmation failed.
+    #[error("couldn't settle the application update before serving clients")]
+    UpdateStartup(#[from] ensemblr_update::UpdateError),
+    /// An update requires relaunch before serving clients.
+    #[error("the daemon is restarting after an application update")]
+    UpdateRestart(Box<ensemblr_update::daemon::Relaunch>),
     /// An installed app owns one of the daemon's places (ADR 0218).
     #[error("protected place: {}", path.display())]
     Forbidden {

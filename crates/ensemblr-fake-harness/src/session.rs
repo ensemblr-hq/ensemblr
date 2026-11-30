@@ -148,6 +148,14 @@ impl FakeSession {
         }
     }
 
+    /// Checks whether the fixture should report an exit for the next delivery.
+    fn delivery_exited(&self) -> bool {
+        self.config
+            .journal
+            .as_ref()
+            .is_some_and(crate::FakeJournal::take_delivery_exit)
+    }
+
     /// When the next thing happens: the next item, or a permission request
     /// timing out. `None` while no turn plays.
     fn deadline(&mut self) -> Option<Instant> {
@@ -263,6 +271,7 @@ impl Session for FakeSession {
         }
     }
 
+    /// Records `text` and starts a fixture turn unless delivery reports an exit.
     fn send_user_message(
         &mut self,
         text: &str,
@@ -271,10 +280,9 @@ impl Session for FakeSession {
             session: self.id,
             text: text.to_owned(),
         });
-        let sent = if self.exit.is_some() {
+        let sent = if self.exit.is_some() || self.delivery_exited() {
             Err(SessionError::Exited)
         } else {
-            // A fake turn writes nothing back to a process.
             let _nothing_to_write = self.user_message(text);
             Ok(())
         };
@@ -289,7 +297,7 @@ impl Session for FakeSession {
             session: self.id,
             text: text.to_owned(),
         });
-        let steered = if self.exit.is_some() {
+        let steered = if self.exit.is_some() || self.delivery_exited() {
             Err(SessionError::Exited)
         } else if self.is_idle() {
             let _nothing_to_write = self.user_message(text);

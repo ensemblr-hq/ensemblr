@@ -143,7 +143,7 @@ pub struct Staged {
     /// The version it holds.
     pub version: String,
     /// The new `.app` bundle on macOS, or the new AppImage on Linux, in the
-    /// staging folder. [`Updater::begin_install`](crate::Updater::begin_install)
+    /// staging folder. The daemon
     /// refuses any path but the one the version calls for.
     #[serde(with = "crate::marker::unix_path")]
     pub path: PathBuf,
