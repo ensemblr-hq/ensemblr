@@ -201,7 +201,8 @@ impl Actor {
 /// The gate's verdict on `request` from a Session with `facts` working in
 /// `worktree` (with the `root` worktree when that is a Child worktree), with
 /// the compute queue `served` or not. A Session the snapshot doesn't hold is
-/// refused: the gate couldn't judge it.
+/// refused: the gate couldn't judge it. An explicit `mode` overrides the
+/// snapshot's permission mode.
 fn verdict(
     facts: Option<&Facts>,
     served: bool,

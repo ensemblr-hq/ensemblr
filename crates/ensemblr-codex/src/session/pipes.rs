@@ -153,8 +153,9 @@ impl CodexSession {
         }
     }
 
-    /// Handles a frame for the session, terminating its process if the
-    /// thread now reports a reviewer that cannot send approvals to the caller.
+    /// Translates an `incoming` frame and returns its outputs. A reviewer
+    /// that cannot send approvals to the caller retires the process and
+    /// publishes the failure directly.
     async fn received(&mut self, incoming: Incoming) -> Vec<Output> {
         if let Incoming::Notification { method, params } = &incoming
             && method == "thread/settings/updated"

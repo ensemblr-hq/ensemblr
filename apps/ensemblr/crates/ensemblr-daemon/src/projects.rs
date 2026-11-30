@@ -34,7 +34,7 @@ fn origin_of(path: &Path) -> (Option<String>, Option<String>) {
     (key, url)
 }
 
-/// The fetch URL of `repo`'s origin, if it has one.
+/// Returns the fetch URL of `repo`'s origin, if it has one.
 fn origin_url(repo: &gix::Repository) -> Option<String> {
     let remote = repo.find_remote("origin").ok()?;
     let url = remote.url(gix::remote::Direction::Fetch)?;
@@ -101,7 +101,12 @@ pub(crate) async fn add_cutover(
     .await
 }
 
-/// Checks the checkout at `path` and registers it with the requested discovery path.
+/// Finds the checkout at `path` using `reviewed` discovery if supplied.
+/// Returns the existing Project or registers it in the daemon's `shared` state.
+///
+/// # Errors
+///
+/// Refuses invalid or forbidden paths and propagates discovery and registration failures.
 async fn add_inner(
     shared: &Arc<Shared>,
     path: PathBuf,

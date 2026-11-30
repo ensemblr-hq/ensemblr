@@ -68,7 +68,7 @@ async fn a_hook_call_arrives_as_a_tool_gate_and_an_allow_lets_it_run() {
     assert!(output.stdout.is_empty(), "{output:?}");
 }
 
-/// Constructs the hook input for an MCP call with the supplied normalized name.
+/// Builds a Codex pre-tool hook payload for the MCP tool `name`.
 fn mcp_call(name: &str) -> serde_json::Value {
     json!({
         "session_id": "thr_1",
