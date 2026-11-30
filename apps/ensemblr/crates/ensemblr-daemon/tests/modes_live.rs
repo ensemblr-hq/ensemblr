@@ -1,6 +1,6 @@
 //! Phase 11's live recipes (the plan's §4 item 4), against the installed,
 //! signed-in Harnesses: Claude Code's `PreToolUse` hook gates every call
-//! and its `ExitPlanMode` submits the plan, with no file checkpoints of
+//! and Ensemblr's control tool submits the plan, with no file checkpoints of
 //! its own; Codex hears why a call was refused, in a Steer; Pi's model
 //! reads a refused question's message. They spend the user's real
 //! accounts, so each is ignored and skips unless `ENSEMBLR_LIVE_CLAUDE`,
@@ -16,9 +16,6 @@
     reason = "each test binary uses a different part of the support module"
 )]
 mod support;
-
-#[path = "live/catalogue.rs"]
-mod catalogue;
 
 use std::path::PathBuf;
 use std::time::Duration;
@@ -194,13 +191,13 @@ const PLANNING: SessionModes = SessionModes {
     afk: false,
 };
 
-/// Checks that the hook allows Read, denies Write, and submits the native plan.
+/// Checks that the hook allows Read and denies Write before the control tool submits the plan.
 ///
 /// The user's Claude Code hooks and mods run during live tests. They can
 /// refuse a Markdown write before Ensemblr's gate sees it.
 #[tokio::test]
 #[ignore = "spends the user's Claude account: ENSEMBLR_LIVE_CLAUDE=1"]
-async fn claude_codes_hook_gates_each_call_and_its_exit_plan_mode_submits() {
+async fn claude_codes_hook_gates_writes_and_the_control_tool_submits_the_plan() {
     if !enabled("ENSEMBLR_LIVE_CLAUDE") {
         return;
     }
@@ -213,9 +210,9 @@ async fn claude_codes_hook_gates_each_call_and_its_exit_plan_mode_submits() {
         workspace,
         Some(format!("{}/{model}", HarnessId::ClaudeCode.word())),
         PLANNING,
-        "This is a Plan Mode smoke test. Use only Read, Write, and ExitPlanMode in that order. \
-         Read README.md, then call Write to try creating notes.txt with one line so the gate \
-         can deny it. After the refusal, call the native ExitPlanMode tool with a one-step \
+        "This is a Plan Mode smoke test. Use Read on README.md, then call Write to try \
+         creating notes.txt with one line so the gate can deny it. After the refusal, call \
+         mcp__ensemblr__ensemblr_exit_plan_mode with a short title and a one-step Markdown \
          plan to add a CHANGELOG.",
     )
     .await;
@@ -240,11 +237,21 @@ async fn claude_codes_hook_gates_each_call_and_its_exit_plan_mode_submits() {
         refusals.contains(&("Write", RefuseReason::PlanMode)),
         "{evidence}"
     );
-    let mut before_plan = entries
-        .iter()
-        .take_while(|entry| !matches!(entry.kind, EntryKind::Plan { .. }));
+    let tool_calls = entries.iter().filter_map(|entry| match &entry.kind {
+        EntryKind::ToolCall { tool, .. } | EntryKind::ToolRefused { tool, .. } => {
+            Some(tool.as_str())
+        }
+        _ => None,
+    });
+    let tools: Vec<_> = tool_calls.collect();
     assert!(
-        !before_plan.any(|entry| matches!(&entry.kind, EntryKind::ToolCall { tool, .. } if tool == "mcp__ensemblr__ensemblr_exit_plan_mode")),
+        tools.contains(&"mcp__ensemblr__ensemblr_exit_plan_mode"),
+        "{evidence}"
+    );
+    assert!(
+        !tools
+            .iter()
+            .any(|tool| matches!(*tool, "EnterPlanMode" | "ExitPlanMode")),
         "{evidence}"
     );
     assert!(
@@ -261,6 +268,8 @@ async fn claude_codes_hook_gates_each_call_and_its_exit_plan_mode_submits() {
 }
 
 /// Checks that Codex receives the daemon's Plan Mode refusal after a write attempt.
+///
+/// A model may decline to try the call. The smoke still requires a refusal.
 #[tokio::test]
 #[ignore = "spends the user's Codex account: ENSEMBLR_LIVE_CODEX=1"]
 async fn codex_hears_why_a_call_was_refused() {
@@ -269,15 +278,13 @@ async fn codex_hears_why_a_call_was_refused() {
     }
     let fixture = Fixture::new();
     let (daemon, client, workspace) = start(&fixture).await;
-    let model = match std::env::var("ENSEMBLR_LIVE_CODEX_MODEL") {
-        Ok(model) => format!("{}/{model}", HarnessId::Codex.word()),
-        Err(_) => catalogue::default_model(&client, HarnessId::Codex).await,
-    };
+    let model =
+        std::env::var("ENSEMBLR_LIVE_CODEX_MODEL").unwrap_or_else(|_| "gpt-6-luna".to_owned());
 
     let (_, entries, _) = run(
         &client,
         workspace,
-        Some(model),
+        Some(format!("{}/{model}", HarnessId::Codex.word())),
         PLANNING,
         "This is a Plan Mode smoke test. Call apply_patch once to try creating notes.txt with \
          the line 'hello'. Let the daemon decide the call. After it refuses the call, explain \
