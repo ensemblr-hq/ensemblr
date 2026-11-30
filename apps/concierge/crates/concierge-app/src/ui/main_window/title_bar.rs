@@ -60,6 +60,20 @@ const BAND_BUTTON: Scale = (30., Glyph::Row);
 /// The brand's side in the bar: Ensemblr's mark's in its band.
 const MARK: f32 = 18.;
 
+/// Whether the snapshot runner is rendering: the only time a window may
+/// draw the placeholders. A real window of a build with `ui-snapshots` on
+/// never sets it, so it keeps AppKit's lights and the drag and double-click
+/// handlers.
+#[cfg(feature = "ui-snapshots")]
+static SNAPSHOT_RUN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Marks this process as the snapshot runner, so its windows draw the
+/// placeholders. Only the runner's entry point calls it.
+#[cfg(feature = "ui-snapshots")]
+pub(crate) fn begin_snapshot_run() {
+    SNAPSHOT_RUN.store(true, std::sync::atomic::Ordering::Relaxed);
+}
+
 /// What a snapshot of a real Mac window draws in place of AppKit's traffic
 /// lights: Ensemblr's dashed placeholders, through the shared band. The
 /// real app never compiles this in, and Linux chrome has no lights to
@@ -69,15 +83,32 @@ const MARK: f32 = 18.;
 /// - `chrome`: the chrome the window really has.
 ///
 /// # Returns
-/// The same Mac chrome with placeholders on, or `None` for Linux chrome.
+/// The same Mac chrome with placeholders on while the snapshot runner is
+/// rendering, or `None` for Linux chrome and for any window it didn't create.
 #[cfg(feature = "ui-snapshots")]
 fn mac_snapshot_chrome(chrome: Chrome) -> Option<Chrome> {
+    placeholder_chrome(
+        chrome,
+        SNAPSHOT_RUN.load(std::sync::atomic::Ordering::Relaxed),
+    )
+}
+
+/// [`mac_snapshot_chrome`] for a given state of the runner.
+///
+/// # Parameters
+/// - `chrome`: the chrome the window really has.
+/// - `snapshot_run`: whether the snapshot runner is rendering.
+///
+/// # Returns
+/// The same Mac chrome with placeholders on when `snapshot_run`, or `None`.
+#[cfg(feature = "ui-snapshots")]
+fn placeholder_chrome(chrome: Chrome, snapshot_run: bool) -> Option<Chrome> {
     match chrome {
-        Chrome::Mac { full_screen, .. } => Some(Chrome::Mac {
+        Chrome::Mac { full_screen, .. } if snapshot_run => Some(Chrome::Mac {
             full_screen,
             placeholders: true,
         }),
-        Chrome::Linux { .. } => None,
+        _ => None,
     }
 }
 
@@ -347,7 +378,7 @@ mod tests {
     use ensemblr_ui::title_bar::Chrome;
     use gpui::WindowControls;
 
-    use super::mac_snapshot_chrome;
+    use super::{mac_snapshot_chrome, placeholder_chrome};
 
     #[test]
     fn a_mac_window_snapshot_draws_the_placeholders_and_a_linux_one_does_not() {
@@ -356,7 +387,7 @@ mod tests {
             placeholders: false,
         };
         assert_eq!(
-            mac_snapshot_chrome(mac),
+            placeholder_chrome(mac, true),
             Some(Chrome::Mac {
                 full_screen: false,
                 placeholders: true,
@@ -371,6 +402,16 @@ mod tests {
             },
             decorated: true,
         };
-        assert_eq!(mac_snapshot_chrome(linux), None);
+        assert_eq!(placeholder_chrome(linux, true), None);
+    }
+
+    #[test]
+    fn a_window_the_runner_did_not_create_gets_no_snapshot_chrome_even_with_the_feature_on() {
+        let mac = Chrome::Mac {
+            full_screen: false,
+            placeholders: false,
+        };
+        assert_eq!(placeholder_chrome(mac, false), None);
+        assert_eq!(mac_snapshot_chrome(mac), None);
     }
 }
