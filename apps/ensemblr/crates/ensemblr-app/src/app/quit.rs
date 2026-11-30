@@ -6,6 +6,8 @@
 //!
 //! Explicit Quit defers a ready update, then leaves the daemon and agents running.
 
+use std::time::Duration;
+
 use gpui::{App, Window};
 use gpui_component::button::ButtonVariant;
 
@@ -14,6 +16,8 @@ use super::{Ensemblr, running_sessions, show_main};
 use crate::strings::tray::{
     STOP_ALL_BODY, STOP_ALL_OK, quit_with_agents, still_running, stop_all_title,
 };
+
+const NOTICE_LIMIT: Duration = Duration::from_millis(250);
 
 /// The Main window closed. With no tray to bring it back the app quits;
 /// otherwise it stays, and says so the first time.
@@ -42,14 +46,47 @@ pub(super) fn quit(cx: &mut App) {
     defer_ready_update(quit_with_notice, cx);
 }
 
-/// Posts the running Sessions notice once deferral is done and exits.
+/// Posts the running Sessions notice after deferral and gives it time to reach the server.
 fn quit_with_notice(cx: &mut App) {
     let running = running_sessions(cx);
-    if running > 0 {
+    if running > 0
+        && let Some(notifier) = &cx.global::<Ensemblr>().notifier
+    {
         let (summary, body) = quit_with_agents(running);
-        post(summary, body, cx);
+        let posted = notifier.post(Notice {
+            summary,
+            body,
+            opens: None,
+        });
+        finish_quit_notice(posted, quit_now, cx);
+    } else {
+        quit_now(cx);
     }
-    quit_now(cx);
+}
+
+/// Waits for `posted` or the notification deadline before calling `exit`.
+fn finish_quit_notice(
+    posted: impl Future<Output = ()> + 'static,
+    exit: fn(&mut App),
+    cx: &mut App,
+) {
+    let deadline = cx.background_executor().timer(NOTICE_LIMIT);
+    cx.spawn(async move |cx| {
+        let mut posted = std::pin::pin!(posted);
+        let mut deadline = std::pin::pin!(deadline);
+        std::future::poll_fn(|task_cx| {
+            if posted.as_mut().poll(task_cx).is_ready()
+                || deadline.as_mut().poll(task_cx).is_ready()
+            {
+                std::task::Poll::Ready(())
+            } else {
+                std::task::Poll::Pending
+            }
+        })
+        .await;
+        cx.update(exit);
+    })
+    .detach();
 }
 
 /// Defers an update before carrying out the chosen exit.
@@ -224,6 +261,89 @@ mod tests {
         assert_eq!(fake.requests("stop"), Vec::<serde_json::Value>::new());
     }
 
+    struct QuitNotice {
+        events: std::sync::mpsc::Sender<&'static str>,
+        stalled: bool,
+    }
+
+    impl gpui::Global for QuitNotice {}
+
+    /// Quit defers first, waits for a normal notice, and bounds a stalled notice.
+    #[gpui::test]
+    fn quit_waits_briefly_for_notification_after_deferral(cx: &mut TestAppContext) {
+        for stalled in [false, true] {
+            let (sent, heard) = std::sync::mpsc::channel();
+            let wire = sent.clone();
+            let fake = FakeDaemon::start(move |request| {
+                match (request["type"].as_str(), request["action"].as_str()) {
+                    (Some("subscribe_workspaces"), _) => subscribed(&json!([]), &json!([])),
+                    (Some("updates"), Some("watch")) => {
+                        if !request["after"].is_null() {
+                            std::thread::sleep(Duration::from_millis(20));
+                        }
+                        json!({"ok": {"type":"update_snapshot", "policy":{"owner":"self_updating"},
+                            "automatic_updates":true, "state":{"state":"ready", "version":"4.0"}}})
+                    }
+                    (Some("updates"), Some("defer")) => {
+                        wire.send("defer").unwrap();
+                        json!({"ok": {"type":"update_restart", "result":"accepted"}})
+                    }
+                    _ => done(),
+                }
+            });
+            let (app, _runtime, _root) = app_fixture(&fake, cx);
+            wait_until(cx, |cx| {
+                app.read_with(cx, |app, cx| {
+                    app.updates()
+                        .and_then(|updates| updates.read(cx).available_restart())
+                        == Some("4.0")
+                })
+            });
+            cx.update(|cx| {
+                cx.set_global(QuitNotice {
+                    events: sent,
+                    stalled,
+                });
+                defer_ready_update(post_fixture_notice, cx);
+            });
+            let mut events = Vec::new();
+            wait_until(cx, |_| {
+                events.extend(heard.try_iter());
+                events.contains(&"posting")
+            });
+            if stalled {
+                assert_eq!(events, ["defer", "posting"]);
+                cx.executor().advance_clock(NOTICE_LIMIT);
+            }
+            wait_until(cx, |_| {
+                events.extend(heard.try_iter());
+                events.contains(&"quit")
+            });
+            if stalled {
+                assert_eq!(events, ["defer", "posting", "quit"]);
+            } else {
+                assert_eq!(events, ["defer", "posting", "posted", "quit"]);
+            }
+        }
+    }
+
+    /// Posts the fixture's notice for the production Quit wait.
+    fn post_fixture_notice(cx: &mut App) {
+        let QuitNotice { events, stalled } = cx.global::<QuitNotice>();
+        let (events, stalled) = (events.clone(), *stalled);
+        finish_quit_notice(
+            async move {
+                events.send("posting").unwrap();
+                if stalled {
+                    std::future::pending::<()>().await;
+                }
+                events.send("posted").unwrap();
+            },
+            |cx| cx.global::<QuitNotice>().events.send("quit").unwrap(),
+            cx,
+        );
+    }
+
     /// Stopping the daemon waits for the ready update to be deferred first.
     #[gpui::test]
     fn stop_all_defers_the_update_before_stopping_the_daemon(cx: &mut TestAppContext) {
@@ -233,7 +353,7 @@ mod tests {
                 (Some("subscribe_workspaces"), _) => subscribed(&json!([]), &json!([])),
                 (Some("updates"), Some("watch")) => {
                     if !request["after"].is_null() {
-                        std::thread::sleep(std::time::Duration::from_millis(20));
+                        std::thread::sleep(Duration::from_millis(20));
                     }
                     json!({"ok": {"type":"update_snapshot", "policy":{"owner":"self_updating"},
                         "automatic_updates":true, "state":{"state":"ready", "version":"4.0"}}})
