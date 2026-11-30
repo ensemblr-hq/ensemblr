@@ -85,21 +85,31 @@ pub(crate) async fn smoke(harness: &Harness) {
 
     let world = start(&fixture).await;
     ready(&world.client, harness.id).await;
-    let resumed = exchange(
-        &world.client,
-        session,
-        "What did you reply last time? One word.",
-    )
-    .await;
+    let code_word = uuid::Uuid::now_v7().simple().to_string();
+    let prompt = if harness.branches {
+        format!(
+            "What did you reply last time? Also repeat this code word and remember it: {code_word}."
+        )
+    } else {
+        "What did you reply last time? One word.".to_owned()
+    };
+    let resumed = exchange(&world.client, session, &prompt).await;
+    let answer = said(last_turn(&resumed)).to_lowercase();
     assert!(
-        said(last_turn(&resumed)).to_lowercase().contains("pong"),
-        "{resumed:#?}"
+        answer.contains("pong"),
+        "the resumed Session forgot its first reply"
     );
+    if harness.branches {
+        assert!(
+            answer.contains(&code_word),
+            "the resumed Session did not acknowledge the code word"
+        );
+    }
 
     approves_a_write(&world.client, &fixture, workspace, session).await;
     refuses_a_write(&world.client, &fixture, workspace, session).await;
     if harness.branches {
-        branches(&world.client, session, &resumed).await;
+        branches(&world.client, session, &resumed, &code_word).await;
     }
     world.daemon.shutdown().await;
 }
@@ -329,8 +339,9 @@ async fn refuses_a_write(
     );
 }
 
-/// Branches at the second prompt: the branch keeps the first exchange only.
-async fn branches(client: &Client, session: SessionId, resumed: &[TimelineEntry]) {
+/// Checks that the branch at the second prompt keeps the first exchange
+/// from `session` and omits the code word from `resumed`.
+async fn branches(client: &Client, session: SessionId, resumed: &[TimelineEntry], code_word: &str) {
     let second = resumed
         .iter()
         .filter(|entry| matches!(entry.kind, EntryKind::UserPrompt { .. }))
@@ -339,14 +350,40 @@ async fn branches(client: &Client, session: SessionId, resumed: &[TimelineEntry]
     let asked = std::time::Instant::now();
     let branch = client.branch_session(session, second.seq).await.unwrap();
     eprintln!("branch answered in {} ms", asked.elapsed().as_millis());
+    let history = client
+        .read_timeline(branch.id, None, 500)
+        .await
+        .unwrap()
+        .entries;
+    let expected = resumed.iter().take_while(|entry| entry.seq != second.seq);
+    assert!(
+        history
+            .iter()
+            .map(|entry| &entry.kind)
+            .eq(expected.map(|entry| &entry.kind)),
+        "the branch timeline should contain only the first exchange"
+    );
     let entries = exchange(
         client,
         branch.id,
-        "Did I ever ask you what you replied last time? Answer yes or no.",
+        "What were you first asked to reply with, and which code word were you given? Answer with both. If you were given no code word, use 'none'.",
     )
     .await;
     let answer = said(last_turn(&entries)).to_lowercase();
-    assert!(answer.contains("no"), "{answer}");
+    assert!(
+        answer.contains("pong"),
+        "the branch forgot the first prompt"
+    );
+    assert!(
+        !answer.contains(code_word),
+        "the branch knew the later code word"
+    );
+    assert!(
+        answer
+            .split(|ch: char| !ch.is_ascii_alphabetic())
+            .any(|word| word == "none"),
+        "the branch did not report that it had no code word"
+    );
 }
 
 async fn summary_of(client: &Client, workspace: WorkspaceId) -> WorkspaceSummary {
