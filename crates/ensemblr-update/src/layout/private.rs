@@ -10,6 +10,8 @@ use std::io::{self, Read as _, Write as _};
 use std::os::unix::ffi::OsStrExt as _;
 use std::os::unix::fs::MetadataExt as _;
 use std::path::{Component, Path};
+#[cfg(feature = "daemon")]
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use rustix::fs::{self, AtFlags, CWD, Mode, OFlags};
 
@@ -19,6 +21,9 @@ const NO_LINKS: OFlags = OFlags::CLOEXEC
     .union(OFlags::NONBLOCK);
 const PRIVATE_DIR: Mode = Mode::from_bits_truncate(0o700);
 const PRIVATE_FILE: Mode = Mode::from_bits_truncate(0o600);
+
+#[cfg(feature = "daemon")]
+static TEMPORARY: AtomicU64 = AtomicU64::new(0);
 
 /// An open, checked directory that can resolve its own private entries.
 #[derive(Debug)]
@@ -149,6 +154,24 @@ impl PrivateDir {
     /// Persists changes to entries in this directory.
     pub(crate) fn sync(&self) -> io::Result<()> {
         self.0.sync_all()
+    }
+
+    /// Creates an anonymous, private scratch file in this directory.
+    #[cfg(feature = "daemon")]
+    pub(crate) fn temporary(&self) -> io::Result<File> {
+        let name = format!(
+            "self-check-{}-{}-{}",
+            std::process::id(),
+            crate::marker::now_secs(),
+            TEMPORARY.fetch_add(1, Ordering::Relaxed),
+        );
+        let file = self.file(
+            name.as_ref(),
+            OFlags::RDWR | OFlags::CREATE | OFlags::EXCL,
+            0,
+        )?;
+        fs::unlinkat(&self.0, name.as_str(), AtFlags::empty())?;
+        Ok(file)
     }
 
     /// Reads the device of this verified directory.

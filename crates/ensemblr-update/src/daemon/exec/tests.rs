@@ -8,7 +8,7 @@ const ENV_FIXTURE: &str = "ENSEMBLR_IMAGE_OVERRIDE_TEST_PATH";
 
 #[test]
 fn a_subprocess_with_a_decoy_target_self_checks_the_requested_copy() {
-    let scratch = tempfile::tempdir().unwrap();
+    let scratch = crate::test_support::private_tempdir();
     let image = scratch.path().join("AppImage");
     fixture(
         &image,
@@ -44,7 +44,7 @@ fn check_fixture_child() {
 
 #[test]
 fn a_self_check_failure_or_hang_returns_an_error() {
-    let scratch = tempfile::tempdir().unwrap();
+    let scratch = crate::test_support::private_tempdir();
     let binary = scratch.path().join("daemon");
     fixture(&binary, "exit 9");
     let launch = Launch::Binary(binary.clone());

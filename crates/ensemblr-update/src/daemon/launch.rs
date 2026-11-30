@@ -152,7 +152,7 @@ impl Installation {
             return Ok(false);
         }
         self.staging_owned()?;
-        tempfile::tempfile_in(&self.config.staging_dir)?;
+        crate::layout::PrivateDir::open(&self.config.staging_dir, false)?.temporary()?;
         Ok(true)
     }
 

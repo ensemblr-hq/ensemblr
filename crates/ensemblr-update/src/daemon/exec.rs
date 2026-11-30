@@ -46,7 +46,7 @@ impl Launch {
 
     /// Captures the report, bounding execution by `limit`.
     fn self_check_for(&self, staging: &Path, limit: Duration) -> io::Result<Vec<u8>> {
-        let mut output = tempfile::tempfile_in(staging)?;
+        let mut output = crate::layout::PrivateDir::open(staging, false)?.temporary()?;
         let mut child = self
             .command(["--update-self-check".into()])
             .stdin(Stdio::null())

@@ -65,16 +65,10 @@ impl Updater {
                 })?;
             lock.directory.remove_tree(Path::new("download"))?;
             Self::clear_staging(&lock)?;
-            lock.directory.child(Path::new("download"), true)?;
-            let private = tempfile::Builder::new()
-                .permissions(fs::Permissions::from_mode(0o700))
-                .tempdir_in(&download_parent)?;
-            self.layout
-                .private_parent(&private.path().join("artifact"), false)?;
-            (download_lock, private)
+            lock.directory.child(Path::new("download/transfer"), true)?;
+            (download_lock, download_parent.join("transfer"))
         };
-        let result = self.transfer(feed, download_dir.path(), on_step);
-        drop(download_dir);
+        let result = self.transfer(feed, &download_dir, on_step);
         let _ = download_lock.directory.remove_tree(Path::new("download"));
         result
     }
