@@ -203,7 +203,9 @@ fn initial(owner: &str) -> String {
 impl Avatars {
     /// Folds in an answer for `key`: `path` is the file the daemon named and
     /// `modified` its modification time, when it named one. An empty answer
-    /// keeps the known picture.
+    /// keeps the known picture, and a file whose time couldn't be read keeps
+    /// the last time read for the same path, so a replacement after the failed
+    /// read still shows; a new path starts with the time it came with.
     ///
     /// # Returns
     /// Which decoded picture to drop and whether to draw again; an
@@ -228,8 +230,12 @@ impl Avatars {
         } else {
             None
         };
+        owner.modified = if owner.path.as_ref() == Some(&path) {
+            modified.or(owner.modified)
+        } else {
+            modified
+        };
         owner.path = Some(path);
-        owner.modified = modified;
         Settled {
             redraw: appeared || stale.is_some(),
             stale,
@@ -387,8 +393,8 @@ mod tests {
     use serde_json::{Value, json};
 
     use super::{
-        Avatars, RECHECK_AFTER, REFRESH_AFTER, avatar_file, initial, owner_avatar, project_avatar,
-        tint,
+        Avatars, RECHECK_AFTER, REFRESH_AFTER, Settled, avatar_file, initial, owner_avatar,
+        project_avatar, tint,
     };
     use crate::model::workspaces::testing::project_id;
     use crate::state::fake_daemon::{FakeDaemon, wait_until};
@@ -457,6 +463,39 @@ mod tests {
             .map(|id| tint(*id, false).0.h.to_bits())
             .collect();
         assert!(hues.len() > 1, "two dozen Projects took one tint");
+    }
+
+    #[test]
+    fn a_failed_read_between_two_times_still_evicts_the_replaced_picture() {
+        let mut avatars = Avatars::default();
+        let path = PathBuf::from("/cache/you");
+        let old = SystemTime::UNIX_EPOCH + Duration::from_secs(10);
+        let new = old + Duration::from_secs(10);
+        avatars.settle("you", Some(path.clone()), Some(old));
+        assert_eq!(
+            avatars.settle("you", Some(path.clone()), None),
+            Settled::default()
+        );
+        assert_eq!(
+            avatars.settle("you", Some(path.clone()), Some(new)),
+            Settled {
+                stale: Some(path),
+                redraw: true
+            }
+        );
+    }
+
+    #[test]
+    fn the_time_of_a_replaced_path_does_not_carry_over_to_the_new_one() {
+        let mut avatars = Avatars::default();
+        let old = SystemTime::UNIX_EPOCH + Duration::from_secs(10);
+        let new = old + Duration::from_secs(10);
+        avatars.settle("you", Some(PathBuf::from("/cache/one")), Some(old));
+        avatars.settle("you", Some(PathBuf::from("/cache/two")), None);
+        assert_eq!(
+            avatars.settle("you", Some(PathBuf::from("/cache/two")), Some(new)),
+            Settled::default()
+        );
     }
 
     #[test]
