@@ -72,7 +72,7 @@ pub struct HarnessCheck {
     pub program: Option<PathBuf>,
     /// What `--version` said, or `None` when it said nothing usable.
     pub version: Option<String>,
-    /// The oldest version Concierge supports (`0.163.0` for Codex).
+    /// The oldest version Concierge supports.
     pub oldest_supported: String,
     /// Whether `version` is older than `oldest_supported`.
     pub outdated: bool,

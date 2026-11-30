@@ -107,7 +107,6 @@ async fn a_possible_control_server_call_leaves_no_gate_request() {
     let mut relay = Relay::open().unwrap();
     for name in [
         "mcp__ensemblr__ensemblr_get_workspace",
-        "mcp__ensemblr__a_tool_from_ensemblr_",
         "mcp__ensemblr_a6b5c4d3e2f1__ensemblr_get_workspace",
     ] {
         let hook = run_hook(&relay, &mcp_call(name)).await;
@@ -117,6 +116,28 @@ async fn a_possible_control_server_call_leaves_no_gate_request() {
         };
         assert!(output.status.success(), "{output:?}");
         assert!(output.stdout.is_empty(), "{output:?}");
+    }
+}
+
+#[tokio::test]
+async fn a_server_or_tool_that_only_starts_like_the_control_server_reaches_the_gate() {
+    let mut relay = Relay::open().unwrap();
+    for name in [
+        "mcp__ensemblr__evil__write",
+        "mcp__ensemblr__ensemblr_evil__write",
+        "mcp__ensemblr__write",
+        "mcp__ensemblr_a6b5c4d3e2f1__write",
+        "mcp__ensemblr_a6b5c4d3e2f1__ensemblr_evil__write",
+    ] {
+        let hook = run_hook(&relay, &mcp_call(name)).await;
+        let request = next_request(&mut relay).await;
+        assert_eq!(request.tool_name, "Codex MCP tool", "{name}");
+        assert!(relay.answer(&request.id, &PermissionDecision::deny("No.")));
+        let output = timeout(WAIT, hook.wait_with_output())
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(!output.stdout.is_empty(), "{name}: {output:?}");
     }
 }
 

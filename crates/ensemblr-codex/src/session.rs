@@ -28,7 +28,7 @@ use tokio::sync::{mpsc, oneshot};
 use tokio::task::JoinHandle;
 use tokio::time;
 
-use crate::codex::{Codex, OLDEST_SUPPORTED};
+use crate::codex::Codex;
 use crate::gate::{self, Relay};
 use crate::translate::Translator;
 use crate::wire::{self, Incoming};
@@ -522,9 +522,7 @@ async fn user_config(session: &mut CodexSession, settings: &SpawnSettings) -> Re
 }
 
 /// Verifies that Codex reports the hook of a gated `session`, with our
-/// matcher, as enabled and trusted. Returns a startup error if it doesn't,
-/// as before [`OLDEST_SUPPORTED`], where `hooks/list` leaves out a thread's
-/// own hooks (ADR 0224).
+/// matcher, as enabled and trusted. Returns a startup error if it doesn't.
 async fn check_gate(session: &mut CodexSession) -> Result<(), Step> {
     if session.gate.is_none() {
         return Ok(());
@@ -536,10 +534,7 @@ async fn check_gate(session: &mut CodexSession) -> Result<(), Step> {
     }
     tracing::warn!("Codex didn't report the expected gate hook as enabled and trusted");
     Err(Step::Failed(StartError::Handshake(SessionError::Refused(
-        format!(
-            "Codex didn't take Ensemblr's gate hook, so its tool calls can't be checked. \
-             Ensemblr needs Codex {OLDEST_SUPPORTED} or newer."
-        ),
+        gate::untrusted(),
     ))))
 }
 

@@ -55,6 +55,8 @@ use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 use tokio::time::{self, Instant};
 
+use crate::codex::OLDEST_SUPPORTED;
+
 /// The FIFO the script posts each call's directory to.
 const QUEUE: &str = "q";
 /// Each call's FIFO for the answer, in its own directory.
@@ -234,10 +236,13 @@ fn request(id: PermissionRequestId, mut input: Value) -> PermissionRequest {
     }
 }
 
-/// Whether the hook name in `input` could name the control server.
-/// Codex emits `mcp__ensemblr__` on 0.163 through 0.172. When model
-/// namespaces collide it can add an underscore and twelve hex digits.
-/// Either spelling leaves the decision to the approval path.
+/// Whether the hook name in `input` could be one of the control server's
+/// tools, whose names all start with `ensemblr_` and have no `__`.
+/// Codex emits `mcp__ensemblr__<tool>` on 0.163 through 0.172. When model
+/// namespaces collide it can add an underscore and twelve hex digits to the
+/// server's part. Either spelling leaves the decision to the approval path.
+/// Any other name goes to the gate, such as one from a server called
+/// `ensemblr__other`, whose hook name has the same start.
 fn possible_control_server(input: &Value) -> bool {
     let Some(suffix) = input
         .get("tool_name")
@@ -246,13 +251,20 @@ fn possible_control_server(input: &Value) -> bool {
     else {
         return false;
     };
-    suffix.starts_with("__")
-        || suffix
-            .strip_prefix('_')
-            .and_then(|suffix| suffix.split_once("__"))
-            .is_some_and(|(hash, _)| {
-                hash.len() == 12 && hash.bytes().all(|byte| byte.is_ascii_hexdigit())
-            })
+    let tool = suffix.strip_prefix("__").or_else(|| {
+        let (hash, tool) = suffix.strip_prefix('_')?.split_once("__")?;
+        (hash.len() == 12 && hash.bytes().all(|byte| byte.is_ascii_hexdigit())).then_some(tool)
+    });
+    tool.is_some_and(|tool| tool.starts_with("ensemblr_") && !tool.contains("__"))
+}
+
+/// The error for a start whose hook Codex doesn't report as enabled and
+/// trusted, which names the versions that never report it.
+pub(crate) fn untrusted() -> String {
+    format!(
+        "Codex didn't report Ensemblr's gate hook as enabled and trusted, so its tool calls \
+         can't be checked. Codex before {OLDEST_SUPPORTED} never reports it."
+    )
 }
 
 /// What the script with `token` reads for `decision`. The hook can't
