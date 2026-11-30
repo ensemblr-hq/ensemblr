@@ -349,6 +349,7 @@ async fn duplicate_harness_ids_are_deduplicated_or_reported_as_collisions() {
 #[tokio::test]
 async fn apply_checks_the_exact_rescan_and_a_repeat_is_idempotent() {
     let fixture = LegacyRoot::build(ConfigCase::Valid).unwrap();
+    fs::create_dir(fixture.places.root.join("worktrees")).unwrap();
     let daemon = InProcess::open(config(&fixture, UpdatePolicy::SelfUpdating)).unwrap();
     let reviewed = dry_run(&daemon).await;
     fs::write(
@@ -401,15 +402,6 @@ async fn apply_checks_the_exact_rescan_and_a_repeat_is_idempotent() {
             .unwrap()
             .to_owned(),
     ];
-    allowed.push(
-        fixture
-            .places
-            .root
-            .join("worktrees")
-            .strip_prefix(fixture.top())
-            .unwrap()
-            .to_owned(),
-    );
     if cfg!(target_os = "macos") {
         allowed.push(
             config(&fixture, UpdatePolicy::SelfUpdating)
@@ -582,7 +574,7 @@ exec git "$@"
 
     let swapping = async {
         timeout(Duration::from_secs(20), async {
-            while ready.exists() {
+            while !ready.exists() {
                 sleep(Duration::from_millis(10)).await;
             }
         })
