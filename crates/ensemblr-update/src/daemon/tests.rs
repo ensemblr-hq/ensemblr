@@ -25,16 +25,98 @@ use crate::{Arch, Config, Platform, Progress, Staged, Target, layout::Layout};
 const CURRENT: &str = "0.2.6";
 const CANDIDATE: &str = "0.3.0";
 
-/// An incoming hint reopens only a currently connected desktop.
+/// Only a local desktop makes an otherwise idle peer defer.
 #[test]
-fn a_hint_reopens_only_a_connected_desktop() {
-    let (_folder, worker, _) = fixture(true);
-    assert!(!worker.should_reopen(false));
-    let connection = worker.desktop_connected();
-    assert!(worker.should_reopen(false));
-    drop(connection);
-    assert!(!worker.should_reopen(false));
-    assert!(worker.should_reopen(true));
+fn a_hint_treats_only_a_local_desktop_as_busy() {
+    for (client, local, deferred) in [
+        (None, true, false),
+        (Some("ensemblr 0.3.0"), true, false),
+        (Some("ensemblr-app 0.3.0"), false, false),
+        (Some("ensemblr-app 0.3.0"), true, true),
+    ] {
+        let (_folder, worker, _) = fixture(true);
+        worker.set_state(UpdateState::Ready {
+            version: CANDIDATE.into(),
+        });
+        let _desktop = client.and_then(|name| worker.register_client(App::Ensemblr, name, local));
+        let (_, live) = worker
+            .reserve(CANDIDATE, InstallAction::Hint, |approved| {
+                assert_eq!(approved, 0);
+                Ok(())
+            })
+            .unwrap();
+        assert_eq!(live.is_none(), deferred, "{client:?} {local}");
+    }
+}
+
+/// A desktop arriving while local admission is checked still defers the hint.
+#[tokio::test]
+async fn a_desktop_arriving_before_reservation_defers_the_hint_once() {
+    let (_folder, worker, staged) = fixture(true);
+    let ready = UpdateState::Ready {
+        version: CANDIDATE.into(),
+    };
+    worker.set_state(ready.clone());
+    let join = Arc::clone(&worker);
+    assert_eq!(
+        worker.receive_restart_hint(CANDIDATE.into()).as_deref(),
+        Some(CANDIDATE)
+    );
+    let answer = worker
+        .install(
+            CANDIDATE.into(),
+            InstallAction::Hint,
+            move |_| {
+                let desktop = join
+                    .register_client(App::Ensemblr, "ensemblr-app 0.3.0", true)
+                    .unwrap();
+                Ok(move |_| drop(desktop))
+            },
+            async { panic!("a received hint must not be sent or swapped") },
+        )
+        .await;
+    assert_eq!(answer, UpdateRestart::Accepted);
+    assert_eq!(worker.receive_restart_hint(CANDIDATE.into()), None);
+    assert_eq!(worker.snapshot().state, ready);
+    let updater = worker.installation.as_ref().unwrap().updater().unwrap();
+    assert_eq!(updater.deferred_install().unwrap(), Some(staged));
+    assert_eq!(
+        fs::read_to_string(updater.layout.install_path()).unwrap(),
+        "old"
+    );
+}
+
+/// Restart checks the current count against the approval after checking the version.
+#[test]
+fn restart_approval_uses_the_count_at_reservation() {
+    for (approved, count, eligible) in [(1, 2, false), (2, 1, true), (0, 1, false), (0, 0, true)] {
+        let (_folder, worker, _) = fixture(true);
+        worker.state.send_modify(|snapshot| {
+            snapshot.state = UpdateState::Ready {
+                version: CANDIDATE.into(),
+            };
+            snapshot.last_install_error = Some("previous failure".into());
+        });
+        let old = worker.snapshot();
+        let restart = InstallAction::Restart { approved };
+        assert!(matches!(
+            worker.reserve::<fn(bool)>(CURRENT, restart, |_| panic!("stale")),
+            Err(UpdateRestart::Stale)
+        ));
+        assert_eq!(worker.snapshot(), old);
+        let result = worker.reserve(CANDIDATE, restart, |limit| {
+            check_approval(limit, count)?;
+            Ok(())
+        });
+        if eligible {
+            assert!(matches!(result, Ok((_, Some(())))));
+        } else {
+            assert!(
+                matches!(result, Err(UpdateRestart::TurnsRunning { count: actual }) if actual == count)
+            );
+            assert_eq!(worker.snapshot(), old);
+        }
+    }
 }
 
 /// A local admission wait must let either runtime worker stop or disable the updater.
@@ -49,7 +131,7 @@ async fn a_stop_or_preference_change_can_run_during_local_admission() {
         let (resume, release) = std::sync::mpsc::channel();
         let install = Arc::clone(&worker);
         let result = tokio::task::spawn_blocking(move || {
-            install.reserve(CANDIDATE, false, || {
+            install.reserve(CANDIDATE, InstallAction::Restart { approved: 0 }, |_| {
                 entered.send(()).unwrap();
                 release.recv_timeout(Duration::from_secs(2)).unwrap();
                 Ok(())
@@ -77,7 +159,13 @@ async fn an_install_waits_for_in_flight_prompt_admission() {
     });
     let prompt = worker.admit_prompt().unwrap();
     let release = Arc::clone(&worker);
-    let waiting = tokio::task::spawn_blocking(move || release.reserve(CANDIDATE, false, || Ok(())));
+    let waiting = tokio::task::spawn_blocking(move || {
+        release.reserve(
+            CANDIDATE,
+            InstallAction::Restart { approved: 0 },
+            |_| Ok(()),
+        )
+    });
     let mut state = worker.subscribe();
     state
         .wait_for(|state| state.state == UpdateState::Installing)
@@ -149,9 +237,8 @@ async fn developer_and_managed_builds_start_no_worker_or_install() {
             worker
                 .install(
                     CANDIDATE.into(),
-                    false,
-                    false,
-                    || -> Result<fn(bool), _> { panic!("the install must not reach admission") },
+                    InstallAction::Restart { approved: 0 },
+                    |_| -> Result<fn(bool), _> { panic!("the install must not reach admission") },
                     async {}
                 )
                 .await,
@@ -201,9 +288,8 @@ async fn busy_refusal_does_not_defer_and_an_idle_quit_installs_only_at_startup()
     let busy = worker
         .install(
             CANDIDATE.into(),
-            false,
-            false,
-            || -> Result<fn(bool), _> { Err(UpdateRestart::TurnsRunning { count: 2 }) },
+            InstallAction::Restart { approved: 0 },
+            |_| -> Result<fn(bool), _> { Err(UpdateRestart::TurnsRunning { count: 2 }) },
             async {},
         )
         .await;
@@ -217,9 +303,8 @@ async fn busy_refusal_does_not_defer_and_an_idle_quit_installs_only_at_startup()
     let deferred = worker
         .install(
             CANDIDATE.into(),
-            true,
-            false,
-            || -> Result<fn(bool), _> { panic!("deferral must not check turn admission") },
+            InstallAction::Defer,
+            |_| -> Result<fn(bool), _> { panic!("deferral must not check turn admission") },
             async {},
         )
         .await;
@@ -355,9 +440,8 @@ async fn stopping_cancels_a_restart_waiting_behind_a_blocked_check() {
     let _checking = worker.operation.lock().await;
     let request = worker.install(
         CANDIDATE.into(),
-        false,
-        false,
-        || -> Result<fn(bool), _> { panic!("a stopped worker must not reserve admission") },
+        InstallAction::Restart { approved: 0 },
+        |_| -> Result<fn(bool), _> { panic!("a stopped worker must not reserve admission") },
         async { panic!("a stopped worker must not publish a hint") },
     );
     tokio::pin!(request);
@@ -421,14 +505,13 @@ async fn an_extracted_appimage_with_only_appdir_checks_without_staging() {
             "https://github.com/ensemblr-hq/ensemblr/releases/download/v0.3.0/Ensemblr-0.3.0-x86_64.AppImage"
         )
     );
-    for defer in [false, true] {
+    for action in [InstallAction::Restart { approved: 0 }, InstallAction::Defer] {
         assert_eq!(
             worker
                 .install(
                     CANDIDATE.into(),
-                    defer,
-                    false,
-                    || -> Result<fn(bool), _> {
+                    action,
+                    |_| -> Result<fn(bool), _> {
                         panic!("extracted copies cannot reserve admission")
                     },
                     async { panic!("extracted copies cannot send a restart hint") },

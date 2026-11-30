@@ -151,7 +151,7 @@ async fn two_machines_join_and_the_app_reaches_both_over_the_fleets_connection()
         Err(ClientError::Daemon(Failure::Unsupported))
     ));
     assert!(matches!(
-        over.restart_update("99.0.0".to_owned(), true).await,
+        over.restart_update("99.0.0".to_owned(), 1).await,
         Err(ClientError::Daemon(Failure::Unsupported))
     ));
     b.client.patch_config(vec![switch]).await.unwrap();

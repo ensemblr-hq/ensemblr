@@ -12,6 +12,9 @@
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
+use concierge_protocol::UpdateRestart;
+use ensemblr_update::daemon::check_approval;
+
 /// How long an update gives admitted work to finish recording.
 const UPDATE_WAIT: Duration = Duration::from_secs(10);
 /// Rechecks the updater's independent cancellation signal while work is draining.
@@ -116,14 +119,14 @@ impl Admissions {
         true
     }
 
-    /// Reserves admission while an install is checked and swapped. Returns the
-    /// number of busy or admitted turns when confirmation is required.
+    /// Reserves admission while an install is checked and swapped. The current
+    /// `busy` count must fit `approved`, and `cancelled` stops the recording wait.
     pub(crate) fn reserve_update(
         &self,
-        force: bool,
+        approved: u32,
         busy: impl FnOnce() -> usize,
         cancelled: impl Fn() -> bool,
-    ) -> Result<UpdateReservation, usize> {
+    ) -> Result<UpdateReservation, UpdateRestart> {
         let mut state = lock(&self.state);
         state.update_reserved = true;
         let deadline = Instant::now() + UPDATE_WAIT;
@@ -137,14 +140,18 @@ impl Admissions {
                 .wait_timeout(state, left.min(UPDATE_POLL))
                 .unwrap_or_else(PoisonError::into_inner);
         }
-        if state.closed || cancelled() {
+        let allowed = if state.closed || cancelled() {
+            Err(UpdateRestart::Unavailable)
+        } else if state.in_flight > 0 && approved > 0 {
+            Err(UpdateRestart::Failed {
+                reason: "A prompt did not finish recording before the update deadline.".into(),
+            })
+        } else {
+            check_approval(approved, state.in_flight.max(busy()))
+        };
+        if let Err(error) = allowed {
             state.update_reserved = false;
-            return Err(0);
-        }
-        let count = state.in_flight.max(if force { 0 } else { busy() });
-        if count > 0 {
-            state.update_reserved = false;
-            return Err(count);
+            return Err(error);
         }
         Ok(UpdateReservation(Arc::clone(&self.state)))
     }
@@ -175,15 +182,37 @@ fn lock(mutex: &Mutex<State>) -> MutexGuard<'_, State> {
 
 #[cfg(test)]
 mod tests {
-    use super::Admissions;
+    use super::{Admissions, UpdateRestart};
+
+    /// The count after recording may exceed or fall below what the user approved.
+    #[test]
+    fn restart_reserves_only_the_current_approved_work() {
+        for (approved, count, eligible) in
+            [(1, 2, false), (2, 1, true), (0, 1, false), (0, 0, true)]
+        {
+            let admissions = Admissions::default();
+            let result = admissions.reserve_update(approved, || count, || false);
+            if eligible {
+                assert!(matches!(
+                    admissions.try_admit(|| true),
+                    Err(super::Refusal::Updating)
+                ));
+                result.unwrap().finish(false);
+            } else {
+                assert!(
+                    matches!(result, Err(UpdateRestart::TurnsRunning { count: actual }) if actual == count)
+                );
+            }
+            assert!(admissions.try_admit(|| true).is_ok());
+        }
+    }
 
     #[test]
     fn a_forced_update_waits_for_work_still_being_recorded() {
         let admissions = std::sync::Arc::new(Admissions::default());
         let prompt = admissions.admit(|| true).unwrap();
         let waiting = std::sync::Arc::clone(&admissions);
-        let update =
-            std::thread::spawn(move || waiting.reserve_update(true, || 1, || false).unwrap());
+        let update = std::thread::spawn(move || waiting.reserve_update(1, || 1, || false).unwrap());
         while !super::lock(&admissions.state).update_reserved {
             std::thread::yield_now();
         }
@@ -195,7 +224,7 @@ mod tests {
     #[test]
     fn an_update_refuses_work_until_the_reservation_is_released() {
         let admissions = Admissions::default();
-        let reservation = admissions.reserve_update(false, || 0, || false).unwrap();
+        let reservation = admissions.reserve_update(0, || 0, || false).unwrap();
 
         assert!(matches!(
             admissions.try_admit(|| true),
@@ -205,7 +234,7 @@ mod tests {
         reservation.finish(false);
         assert!(admissions.try_admit(|| true).is_ok());
 
-        let reservation = admissions.reserve_update(false, || 0, || false).unwrap();
+        let reservation = admissions.reserve_update(0, || 0, || false).unwrap();
         reservation.finish(true);
         assert!(matches!(
             admissions.try_admit(|| true),
@@ -233,12 +262,15 @@ mod tests {
             });
             start.wait();
             let reservation = admissions.reserve_update(
-                false,
+                0,
                 || usize::from(acknowledged.load(Ordering::Relaxed)),
                 || false,
             );
             if sender.join().unwrap() {
-                assert!(matches!(reservation, Err(1)));
+                assert!(matches!(
+                    reservation,
+                    Err(UpdateRestart::TurnsRunning { count: 1 })
+                ));
             } else {
                 reservation.unwrap().finish(false);
             }

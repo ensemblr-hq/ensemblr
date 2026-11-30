@@ -601,7 +601,7 @@ mod tests {
         let reservation = registry
             .shared
             .admissions
-            .reserve_update(false, || 0, || false)
+            .reserve_update(0, || 0, || false)
             .unwrap();
 
         assert!(matches!(

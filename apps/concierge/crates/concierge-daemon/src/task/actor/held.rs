@@ -331,9 +331,12 @@ mod tests {
                     assert!(attachment.exists());
                 }
                 assert_eq!(shared.busy_tasks(), 1);
-                match shared.admissions.reserve_update(false, || busy, || false) {
+                match shared.admissions.reserve_update(0, || busy, || false) {
                     Ok(reservation) => reservation.finish(false),
-                    Err(count) => assert_eq!(count, 1),
+                    Err(error) => assert_eq!(
+                        error,
+                        concierge_protocol::UpdateRestart::TurnsRunning { count: 1 }
+                    ),
                 }
                 worker.set_state_for_test(outcome);
                 actor.retry_after_update().await;

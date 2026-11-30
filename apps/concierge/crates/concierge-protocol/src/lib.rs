@@ -137,12 +137,16 @@ mod update_wire_tests {
     fn restart_confirmation_round_trips() {
         let request = Request::Updates(UpdateRequest::Restart {
             version: "0.3.1".into(),
-            force: true,
+            approved: 2,
         });
         let json = serde_json::to_string(&request).unwrap();
+        assert!(
+            serde_json::from_str::<Request>(&json.replace(r#""approved":2"#, r#""force":true"#))
+                .is_err()
+        );
         assert!(matches!(
             serde_json::from_str::<Request>(&json).unwrap(),
-            Request::Updates(UpdateRequest::Restart { version, force: true }) if version == "0.3.1"
+            Request::Updates(UpdateRequest::Restart { version, approved: 2 }) if version == "0.3.1"
         ));
         let response = Response::UpdateRestart(UpdateRestart::TurnsRunning { count: 2 });
         let json = serde_json::to_string(&response).unwrap();

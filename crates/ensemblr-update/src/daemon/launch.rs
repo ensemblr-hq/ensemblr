@@ -208,9 +208,15 @@ impl Installation {
         &self,
         updater: &Updater,
         installed: &Installed,
+        live_reopen: Option<bool>,
         permit_swap: impl FnOnce() -> bool,
     ) -> Result<(), UpdateError> {
-        updater.finish_install(installed, |path| self.inspect(path), permit_swap)
+        updater.finish_install(
+            installed,
+            live_reopen,
+            |path| self.inspect(path),
+            permit_swap,
+        )
     }
 
     /// Runs the same bounded, scrubbed self-check on each inspected copy.

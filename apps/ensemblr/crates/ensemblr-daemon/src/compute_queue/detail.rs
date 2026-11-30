@@ -273,22 +273,18 @@ mod platform {
 
 #[cfg(target_os = "linux")]
 mod platform {
-    use rustix::process::{Pid, getpgid};
-
     use super::{Duration, Process};
 
-    /// Enumerates process group `leader`, then reads counters only for its members.
+    /// Reads the counters of every process in the group of `leader`, or
+    /// `None` when `/proc` can't be read. The group comes from each stat
+    /// line and never from rustix's `getpgid`, which asserts that a group
+    /// is above zero, while a kernel thread's is zero.
     pub(super) fn processes(leader: u32) -> Option<Vec<Process>> {
-        let group = Pid::from_raw(i32::try_from(leader).ok()?)?;
         let entries = std::fs::read_dir("/proc").ok()?;
         Some(
             entries
                 .filter_map(Result::ok)
-                .filter_map(|entry| {
-                    let pid = Pid::from_raw(entry.file_name().to_str()?.parse().ok()?)?;
-                    (getpgid(Some(pid)).ok()? == group).then_some(())?;
-                    process(u32::try_from(pid.as_raw_pid()).ok()?, leader)
-                })
+                .filter_map(|entry| process(entry.file_name().to_str()?.parse().ok()?, leader))
                 .collect(),
         )
     }

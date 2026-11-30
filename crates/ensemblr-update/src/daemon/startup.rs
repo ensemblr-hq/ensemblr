@@ -250,7 +250,7 @@ impl Updates {
         if !self.preference_allows_swap() || !self.snapshot().automatic_updates {
             return Ok(None);
         }
-        let result = installation.finish_install(updater, installed, || {
+        let result = installation.finish_install(updater, installed, None, || {
             self.preference_allows_swap() && permit_swap()
         });
         match result {

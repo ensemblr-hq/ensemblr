@@ -3,9 +3,10 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use concierge_protocol::{UpdatePolicy, UpdateRestart};
+use concierge_protocol::UpdatePolicy;
 use ensemblr_bridge::ops::EXCHANGE_UPDATES;
 use ensemblr_bridge::updates::ExchangeUpdates;
+use ensemblr_update::daemon::InstallAction;
 use tokio::sync::watch;
 
 use super::client;
@@ -60,12 +61,7 @@ fn receive(registry: &Arc<Registry>, hints: ExchangeUpdates) {
     {
         let registry = Arc::clone(registry);
         tokio::spawn(async move {
-            if let UpdateRestart::TurnsRunning { .. } =
-                crate::updates::install(&registry, version.clone(), false, false, false).await
-            {
-                let _deferred =
-                    crate::updates::install(&registry, version, false, true, false).await;
-            }
+            let _answer = crate::updates::install(&registry, version, InstallAction::Hint).await;
         });
     }
 }

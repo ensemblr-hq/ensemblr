@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # Runs a Linux check in a private ~/ensemblr-ci/run-* directory on the host.
 # The host holds one lock across the copy, check and cleanup. KEEP retains
-# the sources after the check, but target/ always goes.
+# the sources after the check, but target/ always goes. The host also runs
+# the household's services on the same disk, so a check builds without debug
+# info, needs 120 GB free to start and stops once less than 60 GB is left.
 #
 # Usage: scripts/linux-remote.sh preflight | check | clean
 set -euo pipefail
@@ -61,6 +63,18 @@ check_root .
 flock -o -w 10800 .lock bash --noprofile --norc -s -- "$@" 3<&0 <<'LOCKED'
 set -euo pipefail
 action=$1 keep=$2 sandbox=$3 sshd=$4
+readonly start_gb=120 floor_gb=60
+
+# Ends this run unless the current directory's file system has GB gigabytes
+# free. A size it cannot read counts as too little.
+require_space() {
+    local free
+    free=$(df -B1G --output=avail . | tail -n 1) || free=
+    if [[ ! $free =~ ^[[:space:]]*([0-9]+)[[:space:]]*$ ]] || (( BASH_REMATCH[1] < $1 )); then
+        echo "linux-remote: stopping: less than $1 GB free on the host" >&2
+        exit 125
+    fi
+}
 
 # Waits for the client to authorize work, or returns failure on disconnect.
 await_ready() {
@@ -131,6 +145,7 @@ if [[ $action == clean ]]; then
     exit "$status"
 fi
 
+require_space "$start_gb"
 dir=$(mktemp -d run-XXXXXXXX)
 scope=
 scope_ready=
@@ -196,6 +211,7 @@ await_ready
 check_mounts "$(pwd -P)/$dir" || exit 125
 flock -o "$dir/.copy.lock" rm -f -- "$dir/.copy-receive" "$dir/.copy.lock"
 
+export CARGO_INCREMENTAL=0 CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0
 if [[ -n $sandbox ]]; then export CONCIERGE_REQUIRE_SANDBOX=1; fi
 if [[ -n $sshd ]]; then export ENSEMBLR_REQUIRE_SSHD=1; fi
 scope=ensemblr-ci-$dir.scope
@@ -219,6 +235,7 @@ trap 'exit 130' HUP INT TERM
 await_scope
 while launcher_running; do
     IFS= read -r -t 65 message <&3 && [[ $message == pulse ]] || exit 130
+    require_space "$floor_gb"
 done
 status=0
 wait "$check_pid" || status=$?

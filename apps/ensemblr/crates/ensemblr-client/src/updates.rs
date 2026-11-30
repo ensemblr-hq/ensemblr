@@ -59,7 +59,7 @@ impl Client {
         })
     }
 
-    /// Installs `version` now if idle or if the user confirmed through `force`.
+    /// Installs `version` when at most `approved` work items would be interrupted.
     ///
     /// # Errors
     ///
@@ -67,9 +67,9 @@ impl Client {
     pub async fn restart_update(
         &self,
         version: String,
-        force: bool,
+        approved: u32,
     ) -> Result<UpdateRestart, ClientError> {
-        self.update_disposition(UpdateRequest::Restart { version, force })
+        self.update_disposition(UpdateRequest::Restart { version, approved })
             .await
     }
 
