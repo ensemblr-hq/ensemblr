@@ -3,6 +3,26 @@
 use super::*;
 
 #[test]
+fn the_swap_refuses_an_installed_copy_that_changed_after_discovery() {
+    let rig = Rig::new("0.2.6");
+    let staged = rig.staged();
+    let installed = rig.install_path();
+    let running = marker::identity(&installed).expect("running identity");
+    let original = installed.with_extension("original");
+    fs::rename(&installed, &original).expect("move the original copy");
+    fs::write(&installed, "newer installed copy").expect("replace the installed copy");
+
+    assert!(matches!(
+        rig.updater.require_running_copy(Some(running)),
+        Err(UpdateError::RunningCopyChanged)
+    ));
+    assert_eq!(text(&installed), "newer installed copy");
+    assert_eq!(text(&original), "old");
+    assert!(!rig.updater.layout.marker().exists());
+    assert!(staged.path.exists());
+}
+
+#[test]
 fn a_staged_update_whose_record_points_elsewhere_is_not_installed() {
     let rig = Rig::new("0.2.6");
     let staged = rig.staged();

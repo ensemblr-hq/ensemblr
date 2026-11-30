@@ -38,7 +38,7 @@ use records::{
 /// [`apply`] changes what it makes of an event, so [`rebuild_if_stale`]
 /// rebuilds databases folded the old way, and a Machine that upgrades picks
 /// up the events it couldn't read before (ADR 0011).
-const FOLD_VERSION: i64 = 25;
+pub const FOLD_VERSION: u32 = 25;
 
 /// What the log's `payload` says, if this version can read it: the event as
 /// the projections fold it, and as the domain has it. That is not so for

@@ -2,6 +2,7 @@
 
 mod instance;
 mod launch;
+mod self_check;
 mod startup;
 
 use std::collections::HashSet;
@@ -22,6 +23,7 @@ use crate::{App, Blocked, CheckOutcome, Step, Updater};
 
 pub use instance::record_instance;
 pub use launch::{Relaunch, watchdog_entry};
+pub use self_check::{StoreFormats, permits_rollback, self_check_entry, self_check_json};
 
 const CHECK_INTERVAL: Duration = Duration::from_hours(4);
 const WATCH_TIMEOUT: Duration = Duration::from_secs(1);

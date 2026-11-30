@@ -89,6 +89,21 @@ impl Updater {
         preflight::check(&self.config.install_path, &self.config.staging_dir)
     }
 
+    /// Requires `running` to identify the copy still present at the install path.
+    ///
+    /// # Errors
+    ///
+    /// [`UpdateError::RunningCopyChanged`] if there is no verified match.
+    pub fn require_running_copy(&self, running: Option<(u64, u64)>) -> Result<(), UpdateError> {
+        if running.is_some_and(|expected| {
+            marker::identity(self.layout.install_path()).ok() == Some(expected)
+        }) {
+            Ok(())
+        } else {
+            Err(UpdateError::RunningCopyChanged)
+        }
+    }
+
     /// Asks GitHub for the newest published release and, when it is newer
     /// than the running version, reads and checks its feed document. `etag` is
     /// the list's `ETag` from an earlier check.

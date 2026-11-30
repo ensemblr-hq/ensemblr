@@ -95,6 +95,12 @@ enum MainError {
 /// Validates the daemon's places and starts it in its own process group
 /// so it survives the client's terminal closing, or prints its version.
 fn main() -> ExitCode {
+    if let Some(status) = ensemblr_update::daemon::self_check_entry(
+        env!("CARGO_PKG_VERSION"),
+        ensemblr_daemon::STORE_FORMATS,
+    ) {
+        return status;
+    }
     if let Some(status) = ensemblr_update::daemon::watchdog_entry() {
         return status;
     }

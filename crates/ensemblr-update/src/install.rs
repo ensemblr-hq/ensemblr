@@ -41,7 +41,12 @@ pub struct Installed {
 
 impl PendingInstall {
     /// A pending install with its marker armed.
-    pub(crate) fn new(layout: Layout, marker: Marker, watchdog: WatchdogArgs) -> Self {
+    pub(crate) fn new(
+        layout: Layout,
+        marker: Marker,
+        watchdog: WatchdogArgs,
+        deferred: Option<Vec<u8>>,
+    ) -> Self {
         Self {
             layout,
             marker,

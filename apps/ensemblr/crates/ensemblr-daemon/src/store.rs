@@ -331,6 +331,13 @@ const MIGRATIONS: [&str; 20] = [
     crate::compute_queue::history::MIGRATION,
 ];
 
+/// The schema written as SQLite's `user_version` after applying all migrations.
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "the migration list is a small static array"
+)]
+pub(crate) const SCHEMA_VERSION: u32 = MIGRATIONS.len() as u32;
+
 /// How many events the startup fold reads at once, so the daemon never
 /// holds a whole history.
 const PAGE: usize = 512;

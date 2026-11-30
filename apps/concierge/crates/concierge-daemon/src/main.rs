@@ -102,6 +102,12 @@ enum MainError {
 
 /// Dispatches daemon modes and reports startup or service errors.
 fn main() -> ExitCode {
+    if let Some(status) = ensemblr_update::daemon::self_check_entry(
+        env!("CARGO_PKG_VERSION"),
+        concierge_daemon::STORE_FORMATS,
+    ) {
+        return status;
+    }
     if let Some(status) = ensemblr_update::daemon::watchdog_entry() {
         return status;
     }

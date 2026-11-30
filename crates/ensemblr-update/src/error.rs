@@ -82,6 +82,11 @@ pub enum UpdateError {
     /// or a later install replaced it. Nothing was swapped.
     #[error("the install was settled by someone else before it was committed")]
     InstallSuperseded,
+    /// The installed copy is different from the daemon's verified running copy.
+    #[error(
+        "this daemon cannot verify it is still the installed copy; restart the app before updating"
+    )]
+    RunningCopyChanged,
     /// The install path has no file name, so there is nothing to keep a
     /// backup of.
     #[error("the install path has no file name")]

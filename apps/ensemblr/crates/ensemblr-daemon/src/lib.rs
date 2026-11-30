@@ -118,3 +118,14 @@ pub use daemon::Daemon;
 pub use fake::{FakeEnvError, fake_from_env, fake_from_env_for};
 pub use integrations::{IntegrationsConfig, StoreChoice};
 pub use shared::StartError;
+
+/// Bump when startup recovery can write an event or row the previous release
+/// cannot read, or when what the release persists makes rollback unsafe.
+const EVENT_FORMAT: u32 = 1;
+
+/// Every format Ensemblr's daemon can write when opening and running its store.
+pub const STORE_FORMATS: ensemblr_update::daemon::StoreFormats =
+    ensemblr_update::daemon::StoreFormats::new(&[
+        ("history_schema", store::SCHEMA_VERSION),
+        ("events", EVENT_FORMAT),
+    ]);

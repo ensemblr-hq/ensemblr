@@ -61,10 +61,12 @@ pub use files::{ProjectFileEntry, ScratchEntry, SessionParts};
 pub use hashes::KnownHash;
 pub use keys::{Outgoing, PendingEvent, SealedKey, TaskKey};
 pub use places::FolderPlace;
+pub use projection::FOLD_VERSION;
 pub use query::{
     Cursor, DeletedTask, HistoryPage, MAX_PAGE, RecordedOutput, RunSummary, SearchHit, SkillEntry,
     SnippetPart, TaskSummary,
 };
 pub use reader::Reader;
+pub use schema::SCHEMA_VERSION;
 pub use sharing::{SharedWith, SharingAccount, TaskSharing};
 pub use store::{Ingested, Moved, SharedEvent, Store, TakenOver, Thing};

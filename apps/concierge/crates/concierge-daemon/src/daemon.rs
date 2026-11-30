@@ -426,7 +426,7 @@ struct Startup {
 }
 
 impl Startup {
-    /// Takes the instance lock, recovers updates and confirms before admitting service work.
+    /// Takes the socket and history locks, recovers updates and confirms before admitting work.
     fn open(config: &Config, stopping: &watch::Receiver<bool>) -> Result<Self, StartError> {
         let data = fs::canonicalize(&config.data).map_err(|source| StartError::Data {
             path: config.data.clone(),
@@ -436,6 +436,7 @@ impl Startup {
             .with_claude_config(config.cli.as_ref().and_then(Cli::config_directory))
             .with_trash(config.trash.clone());
         let startup_lock = socket::lock(&config.socket)?;
+        let data_lock = socket::lock_data(layout.data())?;
         let local_updates = crate::updates::LocalUpdates::load_for_socket(
             config
                 .sandbox_settings
@@ -450,7 +451,7 @@ impl Startup {
         }
         let listener = socket::listen_locked(&config.socket, startup_lock)?;
         let socket_lock = listener.held_lock(&config.socket)?;
-        let (store, store_thread) = open_store(&layout, &local_updates.worker)?;
+        let (store, store_thread) = open_store(&layout, &local_updates.worker, data_lock)?;
         let socket_directory = socket_directory(&config.socket);
         let computer_use_socket = socket_directory.join(computer_use::listener::SOCKET_NAME);
         let computer_use_listener = computer_use::listener::listen(&computer_use_socket)?;
@@ -480,7 +481,7 @@ impl Startup {
 
 /// Opens the history store for `layout`, confirming via `updates` before
 /// a pending schema or legacy Account migration (ADR 0097). Returns the
-/// store handle and writer thread.
+/// store handle and writer thread, which holds `data_lock` until the store closes.
 ///
 /// # Errors
 ///
@@ -488,6 +489,7 @@ impl Startup {
 fn open_store(
     layout: &Layout,
     updates: &ensemblr_update::daemon::Updates,
+    data_lock: fs::File,
 ) -> Result<(StoreHandle, thread::JoinHandle<()>), StartError> {
     let database = layout.database();
     let store_error = |source| StartError::Store {
@@ -499,7 +501,7 @@ fn open_store(
     })
     .map_err(store_error)?;
     crate::account::migrate(layout, &mut store, || updates.confirm_before_migration())?;
-    StoreHandle::from_store(store).map_err(store_error)
+    StoreHandle::from_store(store, Some(data_lock)).map_err(store_error)
 }
 
 /// The directory of the daemon's `socket`, where its other sockets and
@@ -515,6 +517,73 @@ mod tests {
     use std::os::unix::net::UnixListener;
 
     use super::*;
+
+    #[test]
+    fn self_check_reports_the_fresh_store_schema_projection_and_event_format() {
+        let scratch = tempfile::tempdir().unwrap();
+        let database = scratch.path().join("concierge.db");
+        drop(Store::open(&database).unwrap());
+        let db = rusqlite::Connection::open(&database).unwrap();
+        let schema: u32 = db
+            .pragma_query_value(None, "user_version", |row| row.get(0))
+            .unwrap();
+        let fold: String = db
+            .query_row(
+                "SELECT value FROM meta WHERE key = 'projections'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        let report =
+            ensemblr_update::daemon::self_check_json("0.3.0", crate::STORE_FORMATS).unwrap();
+        let report: serde_json::Value = serde_json::from_slice(&report).unwrap();
+        assert_eq!(
+            report["store_formats"],
+            serde_json::json!({
+                "history_schema": schema,
+                "history_projection": fold.parse::<u32>().unwrap(),
+                "events": crate::EVENT_FORMAT,
+            }),
+        );
+    }
+
+    #[tokio::test]
+    async fn a_second_socket_cannot_open_the_same_history_store() {
+        let scratch = tempfile::tempdir().unwrap();
+        let data = scratch.path().join("data");
+        fs::create_dir(&data).unwrap();
+        let config = |name: &str| {
+            Config::new(
+                scratch.path().join(name).join("daemon.sock"),
+                data.clone(),
+                scratch.path().to_owned(),
+                None,
+            )
+        };
+        let stopping = watch::channel(false).1;
+        let first = Startup::open(&config("first"), &stopping).unwrap();
+        let second = config("second");
+        assert!(matches!(
+            Startup::open(&second, &stopping),
+            Err(StartError::Socket(SocketError::DataInUse(path))) if path == data.canonicalize().unwrap()
+        ));
+        assert!(!second.socket.exists());
+
+        let Startup {
+            store,
+            store_thread,
+            ..
+        } = first;
+        drop(store);
+        store_thread.join().unwrap();
+        let Startup {
+            store,
+            store_thread,
+            ..
+        } = Startup::open(&second, &stopping).unwrap();
+        drop(store);
+        store_thread.join().unwrap();
+    }
 
     #[test]
     fn stale_sandbox_sessions_are_removed_and_the_rest_stays() {

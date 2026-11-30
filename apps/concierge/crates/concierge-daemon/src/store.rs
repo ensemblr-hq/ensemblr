@@ -89,11 +89,12 @@ impl StoreHandle {
     /// Opens the database at `path` and starts its writer for a fixture.
     #[cfg(test)]
     pub(crate) fn open(path: &Path) -> Result<(Self, thread::JoinHandle<()>), StoreError> {
-        Self::from_store(Store::open(path)?)
+        Self::from_store(Store::open(path)?, None)
     }
 
     /// Starts the writer for an open `store` and returns its handle and
-    /// thread. The thread ends when the last handle is dropped.
+    /// thread. The thread ends when the last handle is dropped. It keeps
+    /// `data_lock` even if shutdown stops waiting for it, until the store closes.
     ///
     /// Before it starts, the Runs a crashed or stopped daemon left without
     /// an outcome are marked interrupted, and the turns a crashed one left
@@ -105,6 +106,7 @@ impl StoreHandle {
     /// Returns the store recovery, reader or thread setup error.
     pub(crate) fn from_store(
         mut store: Store,
+        data_lock: Option<std::fs::File>,
     ) -> Result<(Self, thread::JoinHandle<()>), StoreError> {
         automation::recover_runs(&mut store)?;
         cut_off::recover_turns(&mut store)?;
@@ -117,7 +119,10 @@ impl StoreHandle {
             .name("concierge-store".to_owned())
             .spawn({
                 let written = Arc::clone(&written);
-                move || write(store, received, &written)
+                move || {
+                    write(store, received, &written);
+                    drop(data_lock);
+                }
             })
             .map_err(|error| StoreError::Unwritable {
                 reason: format!("couldn't start the store's thread: {error}"),
