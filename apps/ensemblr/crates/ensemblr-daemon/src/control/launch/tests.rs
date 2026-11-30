@@ -320,12 +320,12 @@ async fn native_plan_mode_tools_depend_on_the_wired_plan_tool() {
     assert!(!decorate(&shared, workspace(), Some(root), settings()).native_plan_mode);
     let failed = super::decorate_with_token(&shared, workspace(), Some(root), settings(), |_| None);
     assert!(failed.native_plan_mode);
-    assert!(failed.mcp_configs.is_empty());
+    assert_eq!(failed.mcp_configs, [] as [String; 0]);
     let mut leaf = root;
     leaf.lineage.depth = 2;
     let restricted = decorate(&shared, workspace(), Some(leaf), settings());
     assert!(restricted.native_plan_mode);
-    assert!(!restricted.mcp_configs.is_empty());
+    assert_eq!(restricted.mcp_configs.len(), 1);
     server::stopping(&shared);
     assert!(decorate(&shared, workspace(), Some(root), settings()).native_plan_mode);
     shared.close();

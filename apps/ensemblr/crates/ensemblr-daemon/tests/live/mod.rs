@@ -227,7 +227,7 @@ pub(crate) async fn wait_for_turn(
                     }
                 }
                 SessionEvent::Resync(current) | SessionEvent::Resubscribed(current) => {
-                    view = *current
+                    view = *current;
                 }
                 SessionEvent::Disconnected => {}
             }
@@ -235,28 +235,31 @@ pub(crate) async fn wait_for_turn(
     })
     .await;
     if result.is_err() {
-        let state = match view.summary.state {
-            SessionState::Starting => "Starting",
-            SessionState::Running => "Running",
-            SessionState::AwaitingApproval => "AwaitingApproval",
-            SessionState::AwaitingAnswer => "AwaitingAnswer",
-            SessionState::AwaitingPlanReview => "AwaitingPlanReview",
-            SessionState::Idle => "Idle",
-            SessionState::Failed { .. } => "Failed",
-            SessionState::Closed => "Closed",
-        };
-        let kinds: Vec<_> = view
-            .entries
-            .iter()
-            .rev()
-            .take(6)
-            .map(|entry| entry.kind.code())
-            .collect();
-        panic!(
-            "{step} timed out. Session state {state}. Recent entry kinds, newest first {kinds:?}"
-        );
+        turn_timeout(step, &view);
     }
     answered.len()
+}
+
+/// Reports a timed-out step using only the state and recent entry kinds.
+fn turn_timeout(step: &str, view: &ensemblr_client::SessionView) -> ! {
+    let state = match view.summary.state {
+        SessionState::Starting => "Starting",
+        SessionState::Running => "Running",
+        SessionState::AwaitingApproval => "AwaitingApproval",
+        SessionState::AwaitingAnswer => "AwaitingAnswer",
+        SessionState::AwaitingPlanReview => "AwaitingPlanReview",
+        SessionState::Idle => "Idle",
+        SessionState::Failed { .. } => "Failed",
+        SessionState::Closed => "Closed",
+    };
+    let kinds: Vec<_> = view
+        .entries
+        .iter()
+        .rev()
+        .take(6)
+        .map(|entry| entry.kind.code())
+        .collect();
+    panic!("{step} timed out. Session state {state}. Recent entry kinds, newest first {kinds:?}");
 }
 
 /// Reads the timeline for `session` after its turn ends.

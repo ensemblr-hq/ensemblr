@@ -163,13 +163,7 @@ pub(crate) fn arguments(
     if let Some(skills) = &settings.skills {
         arguments.push(flag("--plugin-dir", skills.as_os_str()));
     }
-    let disallowed = match (settings.native_subagents, settings.native_plan_mode) {
-        (true, true) => None,
-        (false, true) => Some("Agent,Task"),
-        (true, false) => Some("EnterPlanMode,ExitPlanMode"),
-        (false, false) => Some("Agent,Task,EnterPlanMode,ExitPlanMode"),
-    };
-    if let Some(tools) = disallowed {
+    if let Some(tools) = disallowed_tools(settings) {
         arguments.push(flag("--disallowed-tools", tools.as_ref()));
     }
     // One of the two whenever `claude` has them, so the user's own Chrome
@@ -195,6 +189,16 @@ fn flag(name: &str, value: &OsStr) -> OsString {
     argument.push("=");
     argument.push(value);
     argument
+}
+
+/// Returns the one disallowed-tools list for the requested native tool settings.
+fn disallowed_tools(settings: &SpawnSettings) -> Option<&'static str> {
+    match (settings.native_subagents, settings.native_plan_mode) {
+        (true, true) => None,
+        (false, true) => Some("Agent,Task"),
+        (true, false) => Some("EnterPlanMode,ExitPlanMode"),
+        (false, false) => Some("Agent,Task,EnterPlanMode,ExitPlanMode"),
+    }
 }
 
 #[cfg(test)]
