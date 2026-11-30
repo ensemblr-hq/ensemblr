@@ -129,6 +129,148 @@ async fn wait_for_actor(commands: &tokio::sync::mpsc::Sender<Command>) {
     answered.await.unwrap().unwrap();
 }
 
+/// After restart, the committed prompt is visible only in the timeline and cannot be edited.
+#[tokio::test]
+async fn recovering_a_prepared_prompt_removes_its_queue_row_before_edits() {
+    use ensemblr_core::timeline::{TimelineEntry, TimelineSeq};
+
+    let (fixture, feed, journal) = session().await;
+    let session = feed.id();
+    let id = PromptId::from_uuid(uuid::Uuid::now_v7());
+    let next = PromptId::from_uuid(uuid::Uuid::now_v7());
+    let text = Message::text("recorded before the crash");
+    followup::push(&fixture.shared, session, &text, Some(id)).unwrap();
+    followup::push(&fixture.shared, session, &Message::text("next"), Some(next)).unwrap();
+    let entry = TimelineEntry {
+        seq: TimelineSeq(1),
+        turn: 1,
+        at: 0,
+        parent_call: None,
+        kind: super::user_prompt(
+            text,
+            false,
+            super::Started {
+                linked: Vec::new(),
+                checkpoint: None,
+                prompt_id: Some(id),
+                continued_by: None,
+            },
+        ),
+    };
+    let row = crate::store::TimelineRow::new(session, &entry).unwrap();
+    fixture.shared.state.store().append_prompt(&row).unwrap();
+    let config = fixture.shared.config.clone();
+    fixture.shared.close();
+    drop(feed);
+    let shared = crate::shared::Shared::open(config).unwrap();
+    let feed = shared.live.hub.session(session).unwrap();
+    let queue = feed.detail().queue;
+    assert_eq!(
+        queue.iter().map(|row| row.prompt_id).collect::<Vec<_>>(),
+        [Some(next)]
+    );
+    assert!(followup::recorded(&shared, session, id).unwrap());
+    assert!(
+        followup::queued_message(&shared, session, id, false)
+            .unwrap()
+            .is_none()
+    );
+    assert!(
+        followup::edit(
+            &shared,
+            session,
+            (&[Message::text("edit")], &[Some(id)]),
+            Some(&[id])
+        )
+        .is_err()
+    );
+    assert_eq!(feed.detail().queue, queue);
+    followup::resume(&shared, session).await.unwrap();
+    wait_for_actor(&shared.sessions.commands(session).unwrap()).await;
+    assert!(followup::recorded(&shared, session, next).unwrap());
+    let sent: Vec<_> = journal
+        .calls()
+        .into_iter()
+        .filter_map(|call| match call {
+            FakeCall::Send { text, .. } => Some(text),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(sent.len(), 1);
+    assert!(sent[0].ends_with("next"));
+    shared.close();
+}
+
+/// A Steer or Send Now already in the actor inbox must recheck the pending plan.
+#[tokio::test]
+async fn a_plan_submitted_before_a_steer_reaches_the_actor_refuses_delivery() {
+    use ensemblr_core::followup::SendHow;
+    use ensemblr_protocol::{AgentFailure, Failure};
+    use std::pin::pin;
+    use std::task::{Context, Waker};
+
+    for queued in [false, true] {
+        let (fixture, feed, journal) = session_with_script(
+            r#"{"step":"pause","ms":60000}"#,
+            SessionModes {
+                plan: true,
+                ..SessionModes::OFF
+            },
+        )
+        .await;
+        let shared = &fixture.shared;
+        let session = feed.id();
+        open::send(
+            shared,
+            session,
+            Message::text("plan first"),
+            (SendHow::Auto, None),
+        )
+        .await
+        .unwrap();
+        let id = PromptId::from_uuid(uuid::Uuid::now_v7());
+        let message = Message::text("steer later");
+        if queued {
+            followup::push(shared, session, &message, Some(id)).unwrap();
+            followup::publish(shared, &feed);
+        }
+        let commands = shared.sessions.commands(session).unwrap();
+        let before = commands.capacity();
+        let mut send = pin!(async {
+            if queued {
+                followup::send_now(shared, session, id).await
+            } else {
+                open::send(shared, session, message, (SendHow::Steer, Some(id))).await
+            }
+        });
+        assert!(
+            send.as_mut()
+                .poll(&mut Context::from_waker(Waker::noop()))
+                .is_pending()
+        );
+        assert_eq!(commands.capacity() + 1, before);
+        crate::plans::submit(shared, session, "test", None, "Review this plan")
+            .await
+            .unwrap();
+        assert!(matches!(
+            send.await,
+            Err(Failure::Agent(AgentFailure::PlanReviewPending { .. }))
+        ));
+        assert_eq!(
+            feed.detail().queue.first().and_then(|row| row.prompt_id),
+            queued.then_some(id)
+        );
+        assert!(!followup::recorded(shared, session, id).unwrap());
+        assert!(
+            !journal
+                .calls()
+                .iter()
+                .any(|call| matches!(call, FakeCall::Steer { .. }))
+        );
+        shared.close();
+    }
+}
+
 /// An insertion failure cannot erase the prepared Steer.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_failed_steer_queue_insert_keeps_the_prepared_record() {

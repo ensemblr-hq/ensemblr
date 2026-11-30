@@ -270,40 +270,54 @@ impl Actor {
         if capability == GoalCapability::None {
             return Err(Failure::Unsupported);
         }
-        if checks_mode(&change) {
+        self.check_goal_change(&change)?;
+        match capability {
+            GoalCapability::None => Err(Failure::Unsupported),
+            GoalCapability::SlashCommand => self.slash_goal(change, prompt_id, admission).await,
+            GoalCapability::Native => self.native_goal(change, None).await,
+        }
+    }
+
+    /// Validates `change` before sending it or preparing a composer entry.
+    fn check_goal_change(&self, change: &GoalChange) -> Result<(), Failure> {
+        if checks_mode(change) {
             modes::check_send(&self.out.shared, self.out.id)?;
             self.out.shared.state.refuse_if_held(self.out.workspace)?;
         }
         if let GoalChange::Set {
             objective,
             token_budget,
-        } = &change
+        } = change
             && (objective.trim().is_empty() || *token_budget == Some(0))
         {
             return Err(Failure::InvalidRequest {
                 field: "goal".to_owned(),
             });
         }
-        match capability {
-            GoalCapability::None => Err(Failure::Unsupported),
-            GoalCapability::SlashCommand => self.slash_goal(change, prompt_id, admission).await,
-            GoalCapability::Native => {
-                let result = self.session.change_goal(change).await;
-                let caps = self.session.capabilities();
-                let changed = self.activity.view.capabilities != caps;
-                self.activity.view.capabilities = caps;
-                let outcome = match result {
-                    Ok(()) => Ok(Disposition::Start),
-                    Err(error) => {
-                        self.activity_failure(&error, caps.goal == GoalCapability::Native)
-                    }
-                };
-                if changed || self.activity.view.stale {
-                    self.publish_activity();
-                }
-                outcome
-            }
+        Ok(())
+    }
+
+    /// Applies a native `change` and settles its optional prepared composer entry.
+    async fn native_goal(
+        &mut self,
+        change: GoalChange,
+        pending: Option<(ensemblr_core::timeline::TimelineEntry, usize)>,
+    ) -> Result<Disposition, Failure> {
+        let result = self.session.change_goal(change).await;
+        self.out
+            .settle_prompt(pending, result.as_ref().err())
+            .await?;
+        let caps = self.session.capabilities();
+        let changed = self.activity.view.capabilities != caps;
+        self.activity.view.capabilities = caps;
+        let outcome = match result {
+            Ok(()) => Ok(Disposition::Start),
+            Err(error) => self.activity_failure(&error, caps.goal == GoalCapability::Native),
+        };
+        if changed || self.activity.view.stale {
+            self.publish_activity();
         }
+        outcome
     }
 
     /// Sends a Claude goal `change` through the normal turn path.
@@ -323,8 +337,7 @@ impl Actor {
                     .await
             }
             GoalChange::Clear => {
-                self.start_turn(Message::text("/goal clear"), prompt_id, None, admission)
-                    .await?;
+                self.start_clear(prompt_id, admission).await?;
                 Ok(Disposition::Start)
             }
             _ => Err(Failure::Unsupported),
@@ -371,8 +384,7 @@ impl Actor {
         });
         let message = Message::text("/goal clear");
         let result = if self.session.capabilities().goal == GoalCapability::SlashCommand {
-            self.start_turn(message.clone(), prompt_id, None, admission)
-                .await
+            self.start_clear(prompt_id, admission).await
         } else {
             Err(Failure::Unsupported)
         };
@@ -427,19 +439,23 @@ impl Actor {
                 if self.session.capabilities().goal != GoalCapability::Native {
                     return Some(Err(Failure::Unsupported));
                 }
-                if !bypasses_send_check(self.out.harness, message)
-                    && let Err(error) = modes::check_send(&self.out.shared, self.out.id)
-                {
-                    return Some(Err(error));
+                if !args.is_empty() {
+                    let change = native_change(args);
+                    if let Err(error) = self.check_goal_change(&change) {
+                        return Some(Err(error));
+                    }
+                    let pending = match self
+                        .out
+                        .prepare_command_prompt(message.clone(), prompt_id)
+                        .await
+                    {
+                        Ok(pending) => pending,
+                        Err(error) => return Some(Err(error)),
+                    };
+                    return Some(self.native_goal(change, Some(pending)).await);
                 }
                 if let Err(error) = self.out.command_prompt(message.clone(), prompt_id).await {
                     return Some(Err(error));
-                }
-                if !args.is_empty() {
-                    return Some(
-                        self.change_goal(native_change(args), prompt_id, Some(admission))
-                            .await,
-                    );
                 }
                 let markdown = goal_output(self.activity.view.goal.as_ref());
                 self.out

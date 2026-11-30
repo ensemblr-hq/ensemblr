@@ -21,7 +21,7 @@ use serde::{Deserialize, Serialize};
 use super::actor::Command;
 use crate::hub::sessions::SessionFeed;
 use crate::shared::Shared;
-use crate::store::StoreError;
+use crate::store::{Store, StoreError};
 use crate::workspaces;
 
 /// `session`'s queue, in order.
@@ -198,6 +198,21 @@ pub(super) fn set_parked(
         .map_err(|error| workspaces::internal(&error))
 }
 
+/// Parks the queues and removes prompts already recorded before the last stop.
+pub(crate) fn recover_queues(store: &mut Store) -> Result<(), StoreError> {
+    store.local(|sql| {
+        sql.execute(
+            "DELETE FROM queued_messages AS queued WHERE EXISTS (
+             SELECT 1 FROM timeline WHERE session = queued.session AND kind = 'user_prompt'
+             AND CASE WHEN json_valid(body) THEN json_extract(body, '$.kind.prompt_id') END
+                 = CASE WHEN json_valid(queued.message) THEN json_extract(queued.message, '$.prompt_id') END)",
+            [],
+        )?;
+        sql.execute("UPDATE queued_messages SET parked = 1", [])?;
+        Ok(())
+    })
+}
+
 /// Drops `session`'s queue; how many messages went with it.
 pub(super) fn clear(shared: &Shared, session: SessionId) -> Result<u32, Failure> {
     let mut dropped = 0;
@@ -217,8 +232,7 @@ pub(super) fn clear(shared: &Shared, session: SessionId) -> Result<u32, Failure>
 
 /// `EditQueue`: `queue` replaces the Session's, held as it was, but only
 /// with what is still queued. A message the client names by `prompt_ids`
-/// and the queue no longer has already started, so it is dropped, not
-/// queued again; one it names and the queue has is an edit, which keeps the
+/// and the timeline already records is refused. One it names and the queue has is an edit, which keeps the
 /// id. A message with no id is new, or the first one equal to it in order
 /// keeps its own, so a reordered queue still pairs with the prompts its
 /// client shows. With `base`, the ids of the queue the client edited, a
@@ -247,12 +261,24 @@ pub(super) fn edit(
     if *claimed {
         return Err(Failure::TurnRunning);
     }
-    shared
+    let replaced = shared
         .state
         .store()
         .local(|sql| {
             let id = session.to_string();
             let before = read(sql, session)?;
+            let kept = edited(before, (queue, prompt_ids), base);
+            let ids = base
+                .into_iter()
+                .flatten()
+                .copied()
+                .chain(prompt_ids.iter().flatten().copied())
+                .chain(kept.iter().filter_map(|(_, id)| *id));
+            for prompt_id in ids {
+                if recorded_row(sql, &id, prompt_id)? {
+                    return Ok(false);
+                }
+            }
             let parked: i64 = sql.query_row(
                 "SELECT COALESCE(MAX(parked), 0) FROM queued_messages WHERE session = ?1",
                 [&id],
@@ -263,7 +289,6 @@ pub(super) fn edit(
                 "INSERT INTO queued_messages (session, position, text, message, parked)
                  VALUES (?1, ?2, ?3, ?4, ?5)",
             )?;
-            let kept = edited(before, (queue, prompt_ids), base);
             for (position, (message, prompt_id)) in (1_i64..).zip(&kept) {
                 let json = serde_json::to_string(&Stored {
                     message: message.clone(),
@@ -272,9 +297,14 @@ pub(super) fn edit(
                 .map_err(|error| StoreError::Encode(error.to_string()))?;
                 insert.execute(params![id, position, message.text, json, parked])?;
             }
-            Ok(())
+            Ok(true)
         })
         .map_err(|error| workspaces::internal(&error))?;
+    if !replaced {
+        return Err(Failure::InvalidRequest {
+            field: "prompt_ids".into(),
+        });
+    }
     drop(claimed);
     publish(shared, &feed);
     Ok(Response::Done)
@@ -348,7 +378,7 @@ pub(super) async fn send_now(
     super::open::send_queued(shared, session, message, prompt_id).await
 }
 
-/// Reads the queued message named by `prompt_id`, optionally consuming that row.
+/// Blocks edits to this Session's queue until its sender releases the claim.
 pub(super) struct QueueClaim(Arc<SessionFeed>);
 
 impl Drop for QueueClaim {
@@ -426,15 +456,17 @@ pub(super) fn recorded(
     shared
         .state
         .store()
-        .read(|sql| {
-            Ok(sql.query_row(
-                "SELECT EXISTS(SELECT 1 FROM timeline WHERE session = ?1 AND kind = 'user_prompt'
-             AND json_valid(body) AND json_extract(body, '$.kind.prompt_id') = ?2)",
-                params![session.to_string(), prompt_id.to_string()],
-                |row| row.get(0),
-            )?)
-        })
+        .read(|sql| Ok(recorded_row(sql, &session.to_string(), prompt_id)?))
         .map_err(|error| workspaces::internal(&error))
+}
+
+/// Checks for the durable `prompt_id` in `session` using the caller's transaction.
+fn recorded_row(sql: &Connection, session: &str, prompt_id: PromptId) -> rusqlite::Result<bool> {
+    sql.prepare_cached(
+        "SELECT EXISTS(SELECT 1 FROM timeline WHERE session = ?1 AND kind = 'user_prompt'
+         AND CASE WHEN json_valid(body) THEN json_extract(body, '$.kind.prompt_id') END = ?2)",
+    )?
+    .query_row(params![session, prompt_id.to_string()], |row| row.get(0))
 }
 
 /// `ResumeQueue`: lets the queue go, and starts its first message if no
