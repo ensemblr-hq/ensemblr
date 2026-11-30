@@ -122,6 +122,70 @@ async fn a_plan_submitted_between_the_request_check_and_the_actor_holds_prompts(
     }
 }
 
+/// A plan that arrives after a turn is reserved still prevents delivery.
+#[tokio::test]
+async fn a_plan_submitted_during_turn_preparation_holds_the_prompt() {
+    use ensemblr_core::followup::SendHow;
+    use ensemblr_protocol::{AgentFailure, Failure};
+
+    for queued in [false, true] {
+        let (fixture, feed, journal) = session_with_script(
+            r#"{"step":"text","literal":"Hello."}"#,
+            SessionModes {
+                plan: true,
+                ..SessionModes::OFF
+            },
+        )
+        .await;
+        let shared = &fixture.shared;
+        let session = feed.id();
+        let id = PromptId::from_uuid(uuid::Uuid::now_v7());
+        let message = Message::text("prepare me");
+        if queued {
+            followup::push(shared, session, &message, Some(id)).unwrap();
+            followup::publish(shared, &feed);
+        }
+        let send = async {
+            if queued {
+                followup::send_now(shared, session, id).await
+            } else {
+                open::send(shared, session, message, (SendHow::Auto, Some(id))).await
+            }
+        };
+        let submit = async {
+            while shared.agent.modes.running_turns() == 0 {
+                tokio::task::yield_now().await;
+            }
+            crate::plans::submit(shared, session, "late", None, "Review this plan")
+                .await
+                .unwrap();
+        };
+        let (result, ()) = timeout(Duration::from_secs(5), async { tokio::join!(send, submit) })
+            .await
+            .unwrap();
+        assert!(
+            matches!(
+                result,
+                Err(Failure::Agent(AgentFailure::PlanReviewPending { .. }))
+            ),
+            "{result:?}"
+        );
+        assert_eq!(shared.agent.modes.running_turns(), 0);
+        assert!(!followup::recorded(shared, session, id).unwrap());
+        assert_eq!(
+            feed.detail().queue.first().and_then(|row| row.prompt_id),
+            queued.then_some(id)
+        );
+        assert!(
+            !journal
+                .calls()
+                .iter()
+                .any(|call| matches!(call, FakeCall::Send { .. }))
+        );
+        shared.close();
+    }
+}
+
 /// Waits for the actor to handle the messages already in `commands`.
 async fn wait_for_actor(commands: &tokio::sync::mpsc::Sender<Command>) {
     let (done, answered) = oneshot::channel();
@@ -159,6 +223,15 @@ async fn recovering_a_prepared_prompt_removes_its_queue_row_before_edits() {
     };
     let row = crate::store::TimelineRow::new(session, &entry).unwrap();
     fixture.shared.state.store().append_prompt(&row).unwrap();
+    assert!(
+        followup::edit(
+            &fixture.shared,
+            session,
+            (&[Message::text("edit")], &[Some(id)]),
+            Some(&[id]),
+        )
+        .is_err()
+    );
     let config = fixture.shared.config.clone();
     fixture.shared.close();
     drop(feed);
@@ -175,15 +248,13 @@ async fn recovering_a_prepared_prompt_removes_its_queue_row_before_edits() {
             .unwrap()
             .is_none()
     );
-    assert!(
-        followup::edit(
-            &shared,
-            session,
-            (&[Message::text("edit")], &[Some(id)]),
-            Some(&[id])
-        )
-        .is_err()
-    );
+    followup::edit(
+        &shared,
+        session,
+        (&[Message::text("edit")], &[Some(id)]),
+        Some(&[id]),
+    )
+    .unwrap();
     assert_eq!(feed.detail().queue, queue);
     followup::resume(&shared, session).await.unwrap();
     wait_for_actor(&shared.sessions.commands(session).unwrap()).await;
@@ -198,6 +269,68 @@ async fn recovering_a_prepared_prompt_removes_its_queue_row_before_edits() {
         .collect();
     assert_eq!(sent.len(), 1);
     assert!(sent[0].ends_with("next"));
+    shared.close();
+}
+
+/// A stale edit can change, reorder or remove B after normally sending A.
+#[tokio::test]
+async fn a_stale_edit_applies_to_the_remaining_queue() {
+    let (fixture, feed, _) = session().await;
+    let shared = &fixture.shared;
+    let session = feed.id();
+    let [a, b, c] = std::array::from_fn(|_| PromptId::from_uuid(uuid::Uuid::now_v7()));
+    let base = [a, b, c];
+    let [first, second, third] = ["A", "B", "C"].map(Message::text);
+    for (id, message) in base.into_iter().zip([&first, &second, &third]) {
+        followup::push(shared, session, message, Some(id)).unwrap();
+    }
+    followup::publish(shared, &feed);
+    followup::send_now(shared, session, a).await.unwrap();
+    assert!(followup::recorded(shared, session, a).unwrap());
+
+    let changed = Message::text("edited B");
+    let queue = || {
+        feed.detail()
+            .queue
+            .into_iter()
+            .map(|row| (row.prompt_id.unwrap(), row.message.text))
+            .collect::<Vec<_>>()
+    };
+    followup::edit(
+        shared,
+        session,
+        (
+            &[first.clone(), changed.clone(), third.clone()],
+            &base.map(Some),
+        ),
+        Some(&base),
+    )
+    .unwrap();
+    assert_eq!(
+        queue(),
+        [(b, changed.text.clone()), (c, third.text.clone())]
+    );
+
+    followup::edit(
+        shared,
+        session,
+        (
+            &[first.clone(), third.clone(), changed.clone()],
+            &[Some(a), Some(c), Some(b)],
+        ),
+        Some(&base),
+    )
+    .unwrap();
+    assert_eq!(queue(), [(c, third.text.clone()), (b, changed.text)]);
+
+    followup::edit(
+        shared,
+        session,
+        (&[first, third.clone()], &[Some(a), Some(c)]),
+        Some(&base),
+    )
+    .unwrap();
+    assert_eq!(queue(), [(c, third.text)]);
     shared.close();
 }
 

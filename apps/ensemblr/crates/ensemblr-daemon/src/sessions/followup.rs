@@ -267,18 +267,12 @@ pub(super) fn edit(
         .local(|sql| {
             let id = session.to_string();
             let before = read(sql, session)?;
-            let kept = edited(before, (queue, prompt_ids), base);
-            let ids = base
-                .into_iter()
-                .flatten()
-                .copied()
-                .chain(prompt_ids.iter().flatten().copied())
-                .chain(kept.iter().filter_map(|(_, id)| *id));
-            for prompt_id in ids {
+            for prompt_id in before.iter().filter_map(|row| row.prompt_id) {
                 if recorded_row(sql, &id, prompt_id)? {
                     return Ok(false);
                 }
             }
+            let kept = edited(before, (queue, prompt_ids), base);
             let parked: i64 = sql.query_row(
                 "SELECT COALESCE(MAX(parked), 0) FROM queued_messages WHERE session = ?1",
                 [&id],
