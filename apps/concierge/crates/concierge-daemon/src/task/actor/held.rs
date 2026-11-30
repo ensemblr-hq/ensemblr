@@ -3,6 +3,9 @@
 //!
 //! They live only in the daemon's memory. Stopping the Task, deleting it or
 //! stopping the daemon drops them, and the Task's history says so.
+//! An update counts a Task with these messages, including Bridge messages,
+//! as running work until delivery or a notice. Forced updates use the
+//! normal shutdown notices.
 
 use std::mem;
 use std::path::PathBuf;
@@ -80,6 +83,7 @@ impl Actor {
 
     /// Holds a message for the turn of `machine`.
     pub(super) fn hold(&mut self, message: Outgoing, machine: String) {
+        self.shared.set_held_work(self.task.id(), true);
         self.held_remote.push(Held::of(message, machine));
         self.held_changed();
         self.settle_status();
@@ -126,6 +130,7 @@ impl Actor {
             self.send(message.into_message()).await;
         }
         self.settle_status();
+        self.refresh_held_work();
     }
 
     /// The time to ask again for the turn the held messages wait for has
@@ -161,6 +166,7 @@ impl Actor {
         }
         self.held_changed();
         self.settle_status();
+        self.refresh_held_work();
     }
 
     /// Drops the messages that wait without saying so: the Task is gone,
@@ -175,6 +181,13 @@ impl Actor {
             task_attachments::remove(&message.attachments).await;
         }
         self.held_changed();
+        self.refresh_held_work();
+    }
+
+    /// Updates the count after a held delivery or its notice has settled.
+    pub(super) fn refresh_held_work(&self) {
+        let held = !self.held_remote.is_empty() || !self.held_bridge.is_empty();
+        self.shared.set_held_work(self.task.id(), held);
     }
 }
 

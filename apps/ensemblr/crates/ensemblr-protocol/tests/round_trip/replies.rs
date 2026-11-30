@@ -335,6 +335,7 @@ tag_fn! {
         Failure::Refused => "refused",
         Failure::BackgroundRunGone => "background_run_gone",
         Failure::GoalClearTimedOut => "goal_clear_timed_out",
+        Failure::PromptNotSaved => "prompt_not_saved",
         Failure::Internal => "internal",
         Failure::Cutover(_) => "cutover",
         Failure::Dictation { .. } => "dictation",
@@ -420,6 +421,7 @@ fn every_failure_reads_back_as_it_was_written() {
             Failure::Refused,
             Failure::BackgroundRunGone,
             Failure::GoalClearTimedOut,
+            Failure::PromptNotSaved,
             Failure::Dictation {
                 problem: ensemblr_protocol::DictationProblem::Network,
             },

@@ -98,6 +98,8 @@ pub(crate) struct Shared {
     /// those at work on another Machine. A Task not in it is idle, or at work
     /// elsewhere; see [`Shared::status`].
     statuses: Mutex<HashMap<TaskId, TaskStatus>>,
+    /// Tasks with acknowledged messages waiting in memory (ADR 0077).
+    held_work: Mutex<HashSet<TaskId>>,
     /// Whether the daemon still takes new turns and Runs, and those it is
     /// taking in now. Closed once it starts stopping.
     pub(crate) admissions: Admissions,

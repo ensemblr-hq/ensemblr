@@ -9,12 +9,13 @@ use ensemblr_core::checkpoint::TurnId;
 use ensemblr_core::failure::ContinueBy;
 use ensemblr_core::followup::{Disposition, SendHow, on_message};
 use ensemblr_core::message::{Message, PromptId};
-use ensemblr_core::timeline::{EntryKind, SessionNotice};
+use ensemblr_core::timeline::{EntryKind, SessionNotice, TimelineEntry, TimelineSeq};
 use ensemblr_harness::{Session, SessionError};
 use ensemblr_protocol::{Failure, SessionState};
 
 use super::super::modes;
-use super::{Actor, Started, conversation, followup};
+use super::{Actor, Publisher, Started, conversation, followup};
+use crate::store::TimelineRow;
 
 impl Actor {
     /// Delivers `message` with its prompt id and optional reset provenance,
@@ -32,8 +33,12 @@ impl Actor {
             .updates
             .admit_prompt()
             .ok_or(Failure::Unsupported)?;
+        if let Some(prompt_id) = prompt_id
+            && followup::recorded(&self.out.shared, self.out.id, prompt_id)?
+        {
+            return Ok(Disposition::Start);
+        }
         if let Some(result) = self.composer_goal(&message, prompt_id).await {
-            self.flush_prompt().await?;
             return result;
         }
         let how = if self.slash_message(&message).is_some() {
@@ -41,9 +46,7 @@ impl Actor {
         } else {
             how
         };
-        let result = self.follow_up(message, how, prompt_id, continued_by).await;
-        self.flush_prompt().await?;
-        result
+        self.follow_up(message, how, prompt_id, continued_by).await
     }
 
     /// Sends `message` with its prompt id and reset provenance through
@@ -91,14 +94,14 @@ impl Actor {
         }
         self.out.disarm_reset();
         if let Some(result) = self.composer_goal(&message, Some(prompt_id)).await {
-            return self.finish_queued(prompt_id, result).await;
+            return self.finish_queued(prompt_id, result);
         }
         if self.out.turn_open {
             if self.slash_message(&message).is_some() {
                 return Ok(Disposition::Queue);
             }
             let result = self.steer(message, Some(prompt_id), true).await;
-            return self.finish_queued(prompt_id, result).await;
+            return self.finish_queued(prompt_id, result);
         }
         if !self.reserve_turn() {
             return Err(Failure::Unsupported);
@@ -108,24 +111,15 @@ impl Actor {
             .start_admitted_turn(message, Some(prompt_id), None)
             .await
             .map(|()| Disposition::Start);
-        self.finish_queued(prompt_id, result).await
+        self.finish_queued(prompt_id, result)
     }
 
-    /// Flushes any recorded prompt before the caller releases update admission.
-    async fn flush_prompt(&self) -> Result<(), Failure> {
-        let shared = Arc::clone(&self.out.shared);
-        tokio::task::spawn_blocking(move || shared.sessions.writer.flush(&shared))
-            .await
-            .map_err(|error| crate::workspaces::internal(&error))
-    }
-
-    /// Removes `prompt_id` from the queue once its timeline row survived the flush.
-    async fn finish_queued(
+    /// Removes `prompt_id` from the queue once its timeline row is durable.
+    fn finish_queued(
         &self,
         prompt_id: PromptId,
         result: Result<Disposition, Failure>,
     ) -> Result<Disposition, Failure> {
-        self.flush_prompt().await?;
         if followup::recorded(&self.out.shared, self.out.id, prompt_id)? {
             let _ = self.consume_queued(prompt_id)?;
         }
@@ -157,11 +151,8 @@ impl Actor {
             return Err(Failure::Unsupported);
         }
         crate::power::update(&self.out.shared);
-        let result = self
-            .start_admitted_turn(message, prompt_id, continued_by)
-            .await;
-        self.flush_prompt().await?;
-        result
+        self.start_admitted_turn(message, prompt_id, continued_by)
+            .await
     }
 
     /// Records `message` as the prompt of an admitted turn, then sends the
@@ -179,9 +170,7 @@ impl Actor {
         continued_by: Option<ContinueBy>,
     ) -> Result<(), Failure> {
         self.out.disarm_reset();
-        self.out.turn += 1;
-        self.out.turn_open = true;
-        conversation::turn(&self.out.shared, self.out.id, true);
+        let turn_number = self.out.turn + 1;
         let turn = TurnId::from_uuid(uuid::Uuid::now_v7());
         let (shared, workspace, id) = (
             Arc::clone(&self.out.shared),
@@ -189,14 +178,28 @@ impl Actor {
             self.out.id,
         );
         let checkpoint = crate::checkpoints::capture(&shared, workspace, id, turn).await;
+        let started = Started {
+            linked: crate::links::dirs(&shared, id),
+            checkpoint: checkpoint.as_ref().ok().copied().flatten(),
+            prompt_id,
+            continued_by,
+        };
+        let prompt = message.compose();
         let slash = self.slash_message(&message);
+        if let Err(error) = self.out.prompt(message, false, turn_number, started).await {
+            conversation::turn(&shared, id, false);
+            self.update_power();
+            return Err(error);
+        }
+        self.out.turn = turn_number;
+        self.out.turn_open = true;
+        conversation::turn(&shared, id, true);
         let preamble = if slash.is_some() {
             let _ = modes::starting_turn(&shared, id);
             None
         } else {
             modes::preamble(&shared, id)
         };
-        let prompt = message.compose();
         let text = if slash.is_some() {
             prompt
         } else {
@@ -208,13 +211,6 @@ impl Actor {
         {
             self.activity.clear_sent = clear;
         }
-        let started = Started {
-            linked: crate::links::dirs(&shared, id),
-            checkpoint: checkpoint.as_ref().ok().copied().flatten(),
-            prompt_id,
-            continued_by,
-        };
-        self.out.prompt(message, false, started).await;
         if let Err(problem) = checkpoint {
             let notice = SessionNotice::CheckpointFailed { problem };
             self.out
@@ -252,19 +248,36 @@ impl Actor {
         prompt_id: Option<PromptId>,
         queued: bool,
     ) -> Result<Disposition, Failure> {
-        match self.session.steer(&message.compose()).await {
+        let text = message.compose();
+        let started = Started {
+            linked: crate::links::dirs(&self.out.shared, self.out.id),
+            checkpoint: None,
+            prompt_id,
+            continued_by: None,
+        };
+        let kind = user_prompt(message.clone(), true, started);
+        let (entry, bytes) = self.out.persist_prompt(kind, self.out.turn).await?;
+        match self.session.steer(&text).await {
             Ok(()) => {
-                let started = Started {
-                    linked: crate::links::dirs(&self.out.shared, self.out.id),
-                    checkpoint: None,
-                    prompt_id,
-                    continued_by: None,
-                };
-                self.out.prompt(message, true, started).await;
+                self.out.publish_prompt(entry, bytes);
+                self.out.unkept.push(self.out.seq);
                 conversation::steered(&self.out.shared, self.out.id);
                 Ok(Disposition::Steer)
             }
             Err(SessionError::Refused(reason)) => {
+                let shared = Arc::clone(&self.out.shared);
+                let id = self.out.id;
+                let seq = entry.seq.0;
+                if let Err(error) = tokio::task::spawn_blocking(move || {
+                    shared.state.store().forget_refused_steer(id, seq)
+                })
+                .await
+                .map_err(|error| prompt_write_failed(&error))
+                .and_then(|result| result.map_err(|error| prompt_write_failed(&error)))
+                {
+                    self.out.publish_prompt(entry, bytes);
+                    return Err(error);
+                }
                 tracing::info!(session = %self.out.id, %reason, "a Steer went into the queue");
                 if !queued {
                     self.out.enqueue(&message, prompt_id)?;
@@ -282,6 +295,7 @@ impl Actor {
                 Ok(Disposition::Queue)
             }
             Err(error) => {
+                self.out.publish_prompt(entry, bytes);
                 tracing::warn!(session = %self.out.id, %error, "couldn't steer a Session");
                 Err(self.live_request_failed(&error))
             }
@@ -328,9 +342,8 @@ impl Actor {
 
     /// Starts the next queued message, if no turn runs, the queue isn't
     /// held and no plan waits for the user, who answers it first, as a
-    /// message sent now would be refused. The update gate reserves the
-    /// turn before SQLite takes the row. An empty or failed take restores
-    /// the running status from the turn and its background activity.
+    /// message sent now would be refused. A legacy row gets an id before
+    /// going through the same admission and delivery as other prompts.
     pub(super) async fn drain(&mut self) {
         self.drain_on_update = false;
         let waiting = self
@@ -346,42 +359,35 @@ impl Actor {
         {
             return;
         }
-        let shared = &self.out.shared;
-        let id = self.out.id;
-        if let Some(prompt) = self
-            .out
+        let Some(_admitted) = self.out.shared.updates.admit_prompt() else {
+            self.drain_on_update = true;
+            return;
+        };
+        let mut prompt = self.first_queued_id();
+        if prompt.is_none() {
+            if let Err(error) = followup::name_legacy(&self.out.shared, self.out.id) {
+                tracing::warn!(session = %self.out.id, %error, "couldn't name the queued prompt");
+                return;
+            }
+            self.out.publish_queue();
+            prompt = self.first_queued_id();
+        }
+        if let Some(prompt) = prompt
+            && matches!(self.queued_message(prompt).await, Err(Failure::Unsupported))
+        {
+            self.drain_on_update = true;
+        }
+    }
+
+    /// Returns the first unparked row's id, once its id has been saved.
+    fn first_queued_id(&self) -> Option<PromptId> {
+        self.out
             .feed
             .detail()
             .queue
             .first()
+            .filter(|queued| !queued.parked)
             .and_then(|queued| queued.prompt_id)
-        {
-            if matches!(self.queued_message(prompt).await, Err(Failure::Unsupported)) {
-                self.drain_on_update = true;
-            }
-            return;
-        }
-        let Some(_admitted) = shared.updates.admit_prompt() else {
-            self.drain_on_update = true;
-            return;
-        };
-        if !self.reserve_turn() {
-            self.drain_on_update = true;
-            return;
-        }
-        match followup::take_next(shared, id) {
-            Ok(Some((message, prompt_id))) => {
-                crate::power::update(shared);
-                self.out.publish_queue();
-                let _failed = self.start_admitted_turn(message, prompt_id, None).await;
-                let _ = self.flush_prompt().await;
-            }
-            Ok(None) => self.update_power(),
-            Err(failure) => {
-                self.update_power();
-                tracing::warn!(session = %self.out.id, ?failure, "couldn't read a Session's queue");
-            }
-        }
     }
 
     /// Marks this Session as running under update admission and returns whether it was reserved.
@@ -410,5 +416,112 @@ impl Actor {
                 modes.change(id, |facts| facts.running = true);
             }
         })
+    }
+}
+
+impl Publisher {
+    /// Records the user's prompt in the turn that runs now: as they wrote
+    /// it, with its attachments, never the composed prompt. A blank one
+    /// isn't recorded: a turn Approve starts (phase 11) shows its decision
+    /// instead.
+    async fn prompt(
+        &mut self,
+        message: Message,
+        steered: bool,
+        turn: u32,
+        started: Started,
+    ) -> Result<(), Failure> {
+        if message.is_blank() {
+            return Ok(());
+        }
+        let kind = user_prompt(message, steered, started);
+        self.commit_prompt(kind, turn).await?;
+        self.unkept.push(self.seq);
+        Ok(())
+    }
+
+    /// Records a locally handled composer command and its prompt id without
+    /// adding it to the Harness's branch points.
+    pub(super) async fn command_prompt(
+        &mut self,
+        message: Message,
+        prompt_id: Option<PromptId>,
+    ) -> Result<(), Failure> {
+        self.commit_prompt(
+            EntryKind::UserPrompt {
+                text: message.text,
+                tokens: message.tokens,
+                tray: message.tray,
+                steered: false,
+                linked: Vec::new(),
+                checkpoint: None,
+                prompt_id,
+                continued_by: None,
+            },
+            self.turn,
+        )
+        .await
+    }
+
+    /// Commits the prompt `kind` in `turn` before publishing it or sending it to a Harness.
+    async fn commit_prompt(&mut self, kind: EntryKind, turn: u32) -> Result<(), Failure> {
+        let (entry, bytes) = self.persist_prompt(kind, turn).await?;
+        self.publish_prompt(entry, bytes);
+        Ok(())
+    }
+
+    /// Writes the prompt in `turn` and returns its entry and size for later publication.
+    async fn persist_prompt(
+        &self,
+        kind: EntryKind,
+        turn: u32,
+    ) -> Result<(TimelineEntry, usize), Failure> {
+        let seq = self.seq + 1;
+        let entry = TimelineEntry {
+            seq: TimelineSeq(seq),
+            turn,
+            at: chrono::Utc::now().timestamp_millis(),
+            parent_call: None,
+            kind: self.redact_entry_detail(kind),
+        };
+        let row = TimelineRow::new(self.id, &entry).map_err(|error| prompt_write_failed(&error))?;
+        let bytes = row.bytes();
+        let shared = Arc::clone(&self.shared);
+        tokio::task::spawn_blocking(move || {
+            shared.sessions.writer.flush(&shared);
+            shared.state.store().append_prompt(&row)
+        })
+        .await
+        .map_err(|error| prompt_write_failed(&error))?
+        .map_err(|error| prompt_write_failed(&error))?;
+        Ok((entry, bytes))
+    }
+
+    /// Publishes a committed prompt `entry` with its encoded size.
+    fn publish_prompt(&mut self, entry: TimelineEntry, bytes: usize) {
+        self.seq = entry.seq.0;
+        crate::review::entry_seen(&self.shared, self.workspace, &entry.kind);
+        self.feed.entry(&self.shared.live.hub, entry, None, bytes);
+    }
+}
+
+/// Records the detail of a failed prompt commit and returns its wire error.
+fn prompt_write_failed(error: &impl std::fmt::Display) -> Failure {
+    tracing::warn!(%error, "couldn't save the prompt");
+    Failure::PromptNotSaved
+}
+
+/// Builds the timeline kind for a user's `message` with its delivery metadata.
+fn user_prompt(message: Message, steered: bool, started: Started) -> EntryKind {
+    let Message { text, tokens, tray } = message;
+    EntryKind::UserPrompt {
+        text,
+        steered,
+        tokens,
+        tray,
+        linked: started.linked,
+        checkpoint: started.checkpoint,
+        prompt_id: started.prompt_id,
+        continued_by: started.continued_by,
     }
 }

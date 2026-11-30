@@ -44,14 +44,18 @@ pub(crate) enum ActivityCommand {
 /// A Clear waiting for the interrupted turn to end and the command to be sent.
 pub(in crate::sessions::actor) enum ClearReply {
     Goal(Reply<()>),
-    Prompt(Option<PromptId>, Reply<Disposition>),
+    Prompt(
+        Option<PromptId>,
+        Reply<Disposition>,
+        ensemblr_update::daemon::PromptAdmission,
+    ),
 }
 
 impl ClearReply {
     /// Returns the prompt id for a composer request, when the client supplied one.
     fn prompt_id(&self) -> Option<PromptId> {
         match self {
-            Self::Prompt(id, _) => *id,
+            Self::Prompt(id, _, _) => *id,
             Self::Goal(_) => None,
         }
     }
@@ -62,7 +66,7 @@ impl ClearReply {
             Self::Goal(done) => {
                 let _gone = done.send(result);
             }
-            Self::Prompt(_, done) => {
+            Self::Prompt(_, done, _admitted) => {
                 let _gone = done.send(result.map(|()| Disposition::Start));
             }
         }
@@ -365,16 +369,19 @@ impl Actor {
         } else {
             Err(Failure::Unsupported)
         };
-        if result.is_ok() {
-            let mut recorded: std::collections::HashSet<_> = prompt_id.into_iter().collect();
-            for id in pending.iter().filter_map(ClearReply::prompt_id) {
-                if recorded.insert(id) {
-                    self.out.command_prompt(message.clone(), Some(id)).await;
-                }
-            }
-        }
+        let mut recorded: std::collections::HashSet<_> = prompt_id.into_iter().collect();
         for reply in pending {
-            reply.finish(result.clone());
+            let outcome = match (&result, reply.prompt_id()) {
+                (Ok(()), Some(id)) if !recorded.contains(&id) => {
+                    let saved = self.out.command_prompt(message.clone(), Some(id)).await;
+                    if saved.is_ok() {
+                        recorded.insert(id);
+                    }
+                    saved
+                }
+                _ => result.clone(),
+            };
+            reply.finish(outcome);
         }
         result.is_ok()
     }
@@ -408,16 +415,18 @@ impl Actor {
         let args = goal_args(message)?;
         match self.out.harness {
             HarnessId::Codex => {
+                if self.session.capabilities().goal != GoalCapability::Native {
+                    return Some(Err(Failure::Unsupported));
+                }
+                if let Err(error) = self.out.command_prompt(message.clone(), prompt_id).await {
+                    return Some(Err(error));
+                }
                 let result = if args.is_empty() {
-                    if self.session.capabilities().goal != GoalCapability::Native {
-                        return Some(Err(Failure::Unsupported));
-                    }
                     Ok(Disposition::Start)
                 } else {
                     self.change_goal(native_change(args), prompt_id).await
                 };
                 if result.is_ok() {
-                    self.out.command_prompt(message.clone(), prompt_id).await;
                     if args.is_empty() {
                         let markdown = goal_output(self.activity.view.goal.as_ref());
                         self.out

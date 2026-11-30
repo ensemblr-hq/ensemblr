@@ -15,7 +15,7 @@ use std::sync::Arc;
 use ensemblr_core::SessionId;
 use ensemblr_core::message::{Message, PromptId};
 use ensemblr_protocol::{Failure, QueuedMessage, Response};
-use rusqlite::{Connection, OptionalExtension, params};
+use rusqlite::{Connection, params};
 use serde::{Deserialize, Serialize};
 
 use super::actor::Command;
@@ -116,36 +116,42 @@ pub(super) fn push(
         .map_err(|error| workspaces::internal(&error))
 }
 
-/// Takes the first message of `session`'s queue and its prompt id,
-/// unless the queue is held.
-pub(super) fn take_next(
-    shared: &Shared,
-    session: SessionId,
-) -> Result<Option<(Message, Option<PromptId>)>, Failure> {
-    let mut taken = None;
-    shared
-        .state
-        .store()
+/// Gives the legacy rows of `session` stable ids before they can be sent.
+pub(super) fn name_legacy(shared: &Shared, session: SessionId) -> Result<(), Failure> {
+    let mut store = shared.state.store();
+    let rows = store
+        .read(|sql| {
+            let mut select = sql.prepare_cached(
+                "SELECT position, text, message FROM queued_messages WHERE session = ?1",
+            )?;
+            let rows = select.query_map([session.to_string()], |row| {
+                let (message, id) = message_of(row.get(1)?, row.get(2)?);
+                Ok((row.get::<_, i64>(0)?, message, id))
+            })?;
+            Ok(rows.collect::<Result<Vec<_>, _>>()?)
+        })
+        .map_err(|error| workspaces::internal(&error))?;
+    let unnamed = rows
+        .into_iter()
+        .filter(|(_, _, id)| id.is_none())
+        .map(|(position, message, _)| {
+            json_of(&message, Some(named(None))).map(|json| (position, json))
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    if unnamed.is_empty() {
+        return Ok(());
+    }
+    store
         .local(|sql| {
-            let first: Option<(i64, String, Option<String>)> = sql
-                .query_row(
-                    "SELECT position, text, message FROM queued_messages
-                     WHERE session = ?1 AND parked = 0 ORDER BY position LIMIT 1",
-                    [session.to_string()],
-                    |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
-                )
-                .optional()?;
-            if let Some((position, text, json)) = first {
+            for (position, json) in unnamed {
                 sql.execute(
-                    "DELETE FROM queued_messages WHERE session = ?1 AND position = ?2",
-                    params![session.to_string(), position],
+                    "UPDATE queued_messages SET message = ?3 WHERE session = ?1 AND position = ?2",
+                    params![session.to_string(), position, json],
                 )?;
-                taken = Some(message_of(text, json));
             }
             Ok(())
         })
-        .map_err(|error| workspaces::internal(&error))?;
-    Ok(taken)
+        .map_err(|error| workspaces::internal(&error))
 }
 
 /// Holds or lets go `session`'s queue, or with `None` every Session's.

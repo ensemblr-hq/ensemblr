@@ -43,6 +43,7 @@ impl Shared {
             login_path: None,
             list: Mutex::default(),
             statuses: Mutex::default(),
+            held_work: Mutex::default(),
             admissions: Admissions::default(),
             restart: Restart::new(),
             offered,
@@ -122,6 +123,7 @@ impl Shared {
     /// Tells the Task list's subscribers that `task` was deleted.
     pub(crate) fn publish_deleted(&self, task: TaskId) {
         lock(&self.statuses).remove(&task);
+        self.set_held_work(task, false);
         lock(&self.list).retain(|subscriber| subscriber.send(Update::TaskDeleted { task }));
     }
 
@@ -137,13 +139,25 @@ impl Shared {
         }
     }
 
-    /// How many Tasks are working or waiting for the user's answer: what a
-    /// restart that waits waits for.
+    /// Records whether `task` has acknowledged messages waiting in memory.
+    pub(crate) fn set_held_work(&self, task: TaskId, held: bool) {
+        let mut work = lock(&self.held_work);
+        if held {
+            work.insert(task);
+        } else {
+            work.remove(&task);
+        }
+    }
+
+    /// Counts Tasks with a running turn, a user's answer due, or a held message.
     pub(crate) fn busy_tasks(&self) -> usize {
-        lock(&self.statuses)
-            .values()
-            .filter(|status| status.is_busy())
-            .count()
+        let statuses = lock(&self.statuses);
+        let held = lock(&self.held_work);
+        held.len()
+            + statuses
+                .iter()
+                .filter(|(task, status)| status.is_busy() && !held.contains(task))
+                .count()
     }
 
     /// What `task` is doing: what its actor says, or else, when another

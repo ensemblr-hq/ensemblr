@@ -452,7 +452,11 @@ impl Actor {
         }
         self.out.disarm_reset();
         if activity::goal_args(&message) == Some("clear") && self.should_defer_clear() {
-            self.defer_clear(activity::ClearReply::Prompt(prompt_id, done))
+            let Some(admitted) = self.out.shared.updates.admit_prompt() else {
+                let _gone = done.send(Err(Failure::Unsupported));
+                return;
+            };
+            self.defer_clear(activity::ClearReply::Prompt(prompt_id, done, admitted))
                 .await;
         } else {
             let _gone = done.send(self.message(message, how, prompt_id, None).await);
@@ -651,48 +655,6 @@ impl Publisher {
             .get(&self.workspace)
             .map(|entry| super::mode_of(&self.shared, &records, entry))
             .unwrap_or_default()
-    }
-
-    /// Records the user's prompt in the turn that runs now: as they wrote
-    /// it, with its attachments, never the composed prompt. A blank one
-    /// isn't recorded: a turn Approve starts (phase 11) shows its decision
-    /// instead.
-    async fn prompt(&mut self, message: Message, steered: bool, started: Started) {
-        if message.is_blank() {
-            return;
-        }
-        let Message { text, tokens, tray } = message;
-        let kind = EntryKind::UserPrompt {
-            text,
-            steered,
-            tokens,
-            tray,
-            linked: started.linked,
-            checkpoint: started.checkpoint,
-            prompt_id: started.prompt_id,
-            continued_by: started.continued_by,
-        };
-        self.record(kind, None).await;
-        self.unkept.push(self.seq);
-    }
-
-    /// Records a locally handled composer command and its prompt id without
-    /// adding it to the Harness's branch points.
-    async fn command_prompt(&mut self, message: Message, prompt_id: Option<PromptId>) {
-        self.record(
-            EntryKind::UserPrompt {
-                text: message.text,
-                tokens: message.tokens,
-                tray: message.tray,
-                steered: false,
-                linked: Vec::new(),
-                checkpoint: None,
-                prompt_id,
-                continued_by: None,
-            },
-            None,
-        )
-        .await;
     }
 
     /// An entry of the turn that runs, ending live block `completes`.

@@ -2,8 +2,6 @@
 //! now and Edit for each queued message, and Resume for a held queue. A
 //! message that leaves the queue unsent takes its echo with it.
 
-use ensemblr_core::SessionId;
-use ensemblr_core::followup::SendHow;
 use ensemblr_core::message::{Message, PromptId};
 use gpui::Context;
 
@@ -85,7 +83,7 @@ impl ComposerState {
             return;
         };
         let Some(prompt_id) = self.queued_prompt_id(index, cx) else {
-            self.send_unkeyed_now(session, index, cx);
+            self.say(words::BLOCKED, cx);
             return;
         };
         let echo = self.app.read(cx).chat().echo_sent_as(self.tab, prompt_id);
@@ -126,33 +124,6 @@ impl ComposerState {
                     this.say(failures::of(error), cx);
                 }
                 cx.notify();
-            });
-        })
-        .detach();
-    }
-
-    /// [`Self::send_queued_now`] for a row stored before every queued
-    /// message had a prompt id: out of the queue first, then steered in.
-    fn send_unkeyed_now(&mut self, session: SessionId, index: usize, cx: &mut Context<'_, Self>) {
-        let mut rest = self.queue(cx);
-        let base = self.base(cx);
-        let (message, _) = rest.remove(index);
-        let (rest, ids): (Vec<_>, Vec<_>) = rest.into_iter().unzip();
-        let Some(unqueued) = self.client_run(cx, move |client| async move {
-            client.edit_queue_from(session, rest, ids, base).await
-        }) else {
-            self.say(words::NOT_CONNECTED, cx);
-            return;
-        };
-        self.sending = true;
-        cx.spawn(async move |this, cx| {
-            let unqueued = unqueued.await;
-            let _closed = this.update(cx, |this, cx| {
-                this.sending = false;
-                match unqueued {
-                    Ok(()) => this.send_to(session, message, (SendHow::Steer, None), cx),
-                    Err(error) => this.say(failures::of(&error), cx),
-                }
             });
         })
         .detach();

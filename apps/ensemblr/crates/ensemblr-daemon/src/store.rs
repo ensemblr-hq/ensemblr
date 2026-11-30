@@ -674,6 +674,55 @@ impl Store {
         })
     }
 
+    /// Commits one prompt row, retrying SQLite lock errors within five seconds.
+    pub(crate) fn append_prompt(&mut self, row: &TimelineRow) -> Result<(), StoreError> {
+        use std::time::{Duration, Instant};
+
+        const LIMIT: Duration = Duration::from_secs(5);
+        const POLL: Duration = Duration::from_millis(25);
+        let deadline = Instant::now() + LIMIT;
+        self.log.connection().busy_timeout(Duration::ZERO)?;
+        let result = loop {
+            let result = self.append_timeline(std::slice::from_ref(row));
+            let busy = match &result {
+                Err(StoreError::Sql(error) | StoreError::Log(LogError::Database(error))) => {
+                    matches!(
+                        error.sqlite_error_code(),
+                        Some(
+                            rusqlite::ErrorCode::DatabaseBusy | rusqlite::ErrorCode::DatabaseLocked
+                        )
+                    )
+                }
+                _ => false,
+            };
+            let left = deadline.saturating_duration_since(Instant::now());
+            if !busy || left.is_zero() {
+                break result;
+            }
+            std::thread::sleep(left.min(POLL));
+        };
+        if let Err(error) = self.log.connection().busy_timeout(LIMIT) {
+            tracing::error!(%error, "couldn't restore the timeline writer's busy timeout");
+        }
+        result
+    }
+
+    /// Removes a prepared Steer in `session` at `seq` after the Harness explicitly refuses it.
+    pub(crate) fn forget_refused_steer(
+        &mut self,
+        session: SessionId,
+        seq: u64,
+    ) -> Result<(), StoreError> {
+        let seq = i64::try_from(seq).map_err(|error| StoreError::Encode(error.to_string()))?;
+        self.local(|sql| {
+            sql.execute(
+                "DELETE FROM timeline WHERE session = ?1 AND seq = ?2 AND kind = 'user_prompt'",
+                params![session.to_string(), seq],
+            )?;
+            Ok(())
+        })
+    }
+
     /// Runs `read` on the local tables (phase 6: each part keeps its own
     /// queries beside its code, as `sessions::timeline`'s pages do).
     pub(crate) fn read<T>(
