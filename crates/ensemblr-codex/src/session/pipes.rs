@@ -103,7 +103,7 @@ pub(super) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 impl CodexSession {
     /// Returns the next event, retiring Codex if turn confirmation expires.
     /// Returns `None` once the event stream ends.
-    /// The deadline wins over queued frames, which belong to the expired turn.
+    /// At the deadline only the already queued frames can save an unconfirmed turn.
     pub(super) async fn poll_event(&mut self) -> Option<Event> {
         loop {
             if let Some(event) = self.ready.pop_front() {
@@ -113,23 +113,30 @@ impl CodexSession {
                 return None;
             }
             let start_deadline = self.translator.turn_start_deadline();
-            let start_expired = || start_deadline.is_some_and(|at| at <= time::Instant::now());
+            let expired_start = || start_deadline.filter(|at| *at <= time::Instant::now());
+            if let Some(deadline) = expired_start() {
+                self.settle_turn_start(deadline, None).await;
+                continue;
+            }
             let deadline = self.translator.final_error_deadline();
-            let outputs = if start_expired() {
-                self.expire_turn_start().await
-            } else if deadline.is_some_and(|deadline| deadline <= time::Instant::now()) {
+            let outputs = if deadline.is_some_and(|deadline| deadline <= time::Instant::now()) {
                 self.finish_received_before_grace().await
             } else {
                 tokio::select! {
                     () = activity::wait_until(start_deadline) => continue,
                     event = activity::gate_event(&mut self.gate) => {
-                        if start_expired() {
+                        if let Some(deadline) = expired_start() {
+                            self.settle_turn_start(deadline, None).await;
+                            if !self.retired {
+                                self.ready.push_back(event);
+                            }
                             continue;
                         }
                         return Some(event);
                     }
                     received = self.incoming.recv() => {
-                        if start_expired() {
+                        if let Some(deadline) = expired_start() {
+                            self.settle_turn_start(deadline, received).await;
                             continue;
                         }
                         if let Some(incoming) = received {
@@ -151,6 +158,26 @@ impl CodexSession {
             };
             self.publish_outputs(outputs);
         }
+    }
+
+    /// Translates `first` if polling already removed a frame, then checks only
+    /// the queued frames for confirmation of the turn with `deadline`.
+    /// Retires the process if that turn still awaits confirmation.
+    async fn settle_turn_start(&mut self, deadline: time::Instant, first: Option<Incoming>) {
+        let queued = self.incoming.len();
+        let mut first = first;
+        for _ in 0..queued + usize::from(first.is_some()) {
+            let Some(frame) = first.take().or_else(|| self.incoming.try_recv().ok()) else {
+                break;
+            };
+            let outputs = self.received(frame).await;
+            self.publish_outputs(outputs);
+            if self.retired || self.translator.turn_start_deadline() != Some(deadline) {
+                return;
+            }
+        }
+        let outputs = self.expire_turn_start().await;
+        self.publish_outputs(outputs);
     }
 
     /// Translates an `incoming` frame and returns its outputs. A reviewer

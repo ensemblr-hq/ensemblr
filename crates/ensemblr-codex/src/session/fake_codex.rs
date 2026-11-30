@@ -501,18 +501,6 @@ async fn stalled_turn_start_retires_the_process() {
     session.incoming = incoming;
     tokio::time::pause();
     tokio::time::advance(Duration::from_secs(121)).await;
-    for frame in [
-        json!({"id":request["id"],"result":{"turn":{"id":"t2"}}}),
-        json!({"method":"turn/started","params":{"threadId":THREAD,"turn":{"id":"t2"}}}),
-        json!({"method":"item/agentMessage/delta","params":{"threadId":THREAD,
-            "turnId":"t2","itemId":"i1","delta":"late text"}}),
-        json!({"method":"turn/completed","params":{"threadId":THREAD,
-            "turn":{"id":"t2","status":"completed"}}}),
-    ] {
-        frames
-            .send(crate::wire::parse(&frame.to_string()).unwrap())
-            .unwrap();
-    }
 
     assert!(
         matches!(session.next_event().await, Some(Event::User(message))
@@ -525,6 +513,18 @@ async fn stalled_turn_start_retires_the_process() {
     );
     assert!(matches!(session.next_event().await, Some(Event::Result(result)) if result.is_error));
     assert!(session.next_event().await.is_none());
+    for frame in [
+        json!({"id":request["id"],"result":{"turn":{"id":"t2"}}}),
+        json!({"method":"turn/started","params":{"threadId":THREAD,"turn":{"id":"t2"}}}),
+        json!({"method":"item/agentMessage/delta","params":{"threadId":THREAD,
+            "turnId":"t2","itemId":"i1","delta":"late text"}}),
+        json!({"method":"turn/completed","params":{"threadId":THREAD,
+            "turn":{"id":"t2","status":"completed"}}}),
+    ] {
+        let result = frames.send(crate::wire::parse(&frame.to_string()).unwrap());
+        assert!(result.is_err());
+    }
+    assert!(session.next_event().await.is_none());
     assert!(matches!(
         session.send_user_message("retry").await,
         Err(SessionError::Exited)
@@ -534,9 +534,9 @@ async fn stalled_turn_start_retires_the_process() {
     session.stop().await.unwrap();
 }
 
-/// Checks that a slow confirmation still keeps the prompt, with or without a pending Stop.
+/// Checks that a queued confirmation keeps the prompt after the deadline, even with a pending Stop.
 #[tokio::test]
-async fn slow_turn_start_confirms_before_the_deadline() {
+async fn queued_turn_start_confirms_when_polled_after_the_deadline() {
     for stopping in [false, true] {
         let directory = tempfile::tempdir().unwrap();
         fs::write(directory.path().join("no-turn-start"), "").unwrap();
@@ -558,6 +558,10 @@ async fn slow_turn_start_confirms_before_the_deadline() {
 
         fs::write(directory.path().join("confirm-turn-start"), "").unwrap();
         session.request_mcp_status().unwrap().await.unwrap();
+        session.request_mcp_status().unwrap().await.unwrap();
+        tokio::time::pause();
+        tokio::time::advance(Duration::from_secs(11)).await;
+        tokio::time::resume();
         let replay = next_replay(&mut session).await;
         assert!(replay.was_kept());
         assert_eq!(text(&replay), Some("slow prompt"));
