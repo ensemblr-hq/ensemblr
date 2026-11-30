@@ -124,13 +124,11 @@ pub(crate) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 
 impl State {
     /// Opens the store under `config`'s data directory and folds it, and
-    /// reads `config.json`. Confirms the candidate through `updates` before
-    /// any pending migration.
+    /// reads `config.json`. Recovers durable follow-up queues before publication.
     ///
     /// # Errors
     ///
-    /// Returns an error if the store, config directory or migration
-    /// confirmation fails.
+    /// Returns an error if the store, config directory or queue recovery fails.
     pub(crate) fn open(config: &Config, locks: Option<(Lock, Lock)>) -> Result<Self, StartError> {
         let config_dir = &config.places.config_dir;
         std::fs::create_dir_all(config_dir).map_err(|source| StartError::Directory {
@@ -138,7 +136,11 @@ impl State {
             source,
         })?;
         let path = config.places.database();
-        let store = Store::open(&path).map_err(|source| StartError::Store {
+        let mut store = Store::open(&path).map_err(|source| StartError::Store {
+            path: path.clone(),
+            source: Box::new(source),
+        })?;
+        crate::sessions::recover_queues(&mut store).map_err(|source| StartError::Store {
             path: path.clone(),
             source: Box::new(source),
         })?;

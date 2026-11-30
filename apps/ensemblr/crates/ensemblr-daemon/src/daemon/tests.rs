@@ -36,6 +36,21 @@ async fn a_fleet_load_failure_leaves_the_update_attempt_unconfirmed() {
     assert!(!config.places.socket.exists());
 }
 
+/// Watcher preparation must succeed before startup can confirm the attempt.
+#[tokio::test]
+async fn a_watcher_initialization_failure_leaves_the_update_attempt_unconfirmed() {
+    let top = tempfile::tempdir().unwrap();
+    let config = config(&top);
+    let state = crate::state::State::open(&config, None).unwrap();
+    std::fs::remove_dir_all(&config.places.config_dir).unwrap();
+    std::fs::write(&config.places.config_dir, "not a directory").unwrap();
+    let attempt = std::cell::Cell::new(true);
+    let result = Shared::listen_and_confirm(&config, &state, || attempt.set(false));
+    assert!(matches!(result, Err(crate::StartError::Directory { .. })));
+    assert!(attempt.get());
+    assert!(!config.places.socket.exists());
+}
+
 fn session() -> SessionId {
     "0192f2a0-7c1e-7d3a-9b4e-1f2a3b4c5d01".parse().unwrap()
 }

@@ -25,14 +25,32 @@ pub(crate) struct CheckSetup(pub(crate) io::Error);
 
 /// Classifies setup failures separately from a copy's own failed report.
 pub(crate) fn backup_check_error(error: io::Error) -> crate::UpdateError {
-    if error
-        .get_ref()
-        .is_some_and(<dyn std::error::Error + Send + Sync>::is::<CheckSetup>)
-    {
+    if check_setup_failed(&error) {
         crate::UpdateError::Io(error)
     } else {
         crate::UpdateError::InstalledSelfCheck(error)
     }
+}
+
+/// Whether `error` came from local self-check preparation or report collection.
+pub(crate) fn check_setup_failed(error: &io::Error) -> bool {
+    error
+        .get_ref()
+        .is_some_and(<dyn std::error::Error + Send + Sync>::is::<CheckSetup>)
+}
+
+/// Whether `error` from spawning an executable proves its format cannot run here.
+#[cfg(any(feature = "daemon", test))]
+pub(crate) fn bad_executable(error: &io::Error) -> bool {
+    let raw = error.raw_os_error();
+    #[cfg(target_os = "macos")]
+    if matches!(
+        raw,
+        Some(libc::EBADEXEC | libc::EBADARCH | libc::ESHLIBVERS | libc::EBADMACHO)
+    ) {
+        return true;
+    }
+    raw == Some(rustix::io::Errno::NOEXEC.raw_os_error())
 }
 
 /// The file examined by self-check and its enclosing bundle, if applicable.
@@ -139,12 +157,42 @@ fn preserve_bundle_executables(old: &Path, new: &Path) -> io::Result<()> {
     Ok(())
 }
 
-/// Gives `new` the owner's access and the other access already granted by `old`.
+/// Gives `new` the owner's access and preserves the group and access of `old`.
 #[cfg(any(feature = "daemon", test))]
 fn preserve_permissions(old: &File, new: &File) -> io::Result<()> {
-    let mode = 0o700 | (old.metadata()?.mode() & 0o077);
-    if new.metadata()?.mode() & 0o7777 != mode {
+    let original = old.metadata()?;
+    apply_permissions(
+        new,
+        original.gid(),
+        0o700 | (original.mode() & 0o077),
+        |file, group| {
+            Ok(rustix::fs::fchown(
+                file,
+                None,
+                Some(rustix::process::Gid::from_raw(group)),
+            )?)
+        },
+    )
+}
+
+/// Applies `group` to `new` through `assign_group` before exposing `mode` to that group.
+#[cfg(any(feature = "daemon", test))]
+fn apply_permissions(
+    new: &File,
+    group: u32,
+    mode: u32,
+    assign_group: impl FnOnce(&File, u32) -> io::Result<()>,
+) -> io::Result<()> {
+    let current = new.metadata()?;
+    let group_changed = current.gid() != group;
+    let mode_changed = current.mode() & 0o7777 != mode;
+    if group_changed {
+        assign_group(new, group)?;
+    }
+    if mode_changed {
         new.set_permissions(fs::Permissions::from_mode(mode))?;
+    }
+    if group_changed || mode_changed {
         new.sync_all()?;
     }
     Ok(())
@@ -236,4 +284,24 @@ fn bundle_binary(bundle: &Path, name: &str) -> io::Result<PathBuf> {
         }
     }
     Ok(macos.join(name))
+}
+
+#[cfg(test)]
+mod permissions_tests {
+    use super::*;
+
+    /// A refused group change leaves the candidate's private mode intact.
+    #[test]
+    fn refusing_the_group_does_not_copy_access_bits() {
+        let file = tempfile::tempfile().unwrap();
+        file.set_permissions(fs::Permissions::from_mode(0o700))
+            .unwrap();
+        let different = file.metadata().unwrap().gid().wrapping_add(1);
+        let result = apply_permissions(&file, different, 0o775, |_, requested| {
+            assert_eq!(requested, different);
+            Err(io::ErrorKind::PermissionDenied.into())
+        });
+        assert_eq!(result.unwrap_err().kind(), io::ErrorKind::PermissionDenied);
+        assert_eq!(file.metadata().unwrap().mode() & 0o7777, 0o700);
+    }
 }

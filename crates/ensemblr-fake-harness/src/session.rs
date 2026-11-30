@@ -271,6 +271,7 @@ impl Session for FakeSession {
         }
     }
 
+    /// Records `text` and starts a fixture turn unless delivery reports an exit.
     fn send_user_message(
         &mut self,
         text: &str,
@@ -282,7 +283,6 @@ impl Session for FakeSession {
         let sent = if self.exit.is_some() || self.delivery_exited() {
             Err(SessionError::Exited)
         } else {
-            // A fake turn writes nothing back to a process.
             let _nothing_to_write = self.user_message(text);
             Ok(())
         };

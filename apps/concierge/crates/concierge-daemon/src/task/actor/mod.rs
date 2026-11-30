@@ -169,7 +169,8 @@ pub(crate) fn spawn(shared: Arc<Shared>, initial: Initial) -> TaskHandle {
     TaskHandle { commands, gone }
 }
 
-/// Builds the actor for `initial` with its shared state, command sender and deletion flag.
+/// Builds the actor for `initial` with `shared`, its command sender `me` and deletion flag.
+/// A warm spare retains its launch options (ADR 0040). The initial status reflects another Machine's turn.
 fn prepare_actor(
     shared: Arc<Shared>,
     initial: Initial,
@@ -183,8 +184,6 @@ fn prepare_actor(
             &shared.offered_by(initial.task.harness()).models(),
         )
     });
-    // A warm spare runs on what it was started with, which is what a new
-    // Chat starts with (ADR 0040), not what its handshake would fit now.
     let (session, working_directory, unused_until, launched_model, effort, connectors) =
         match initial.warm {
             Some(warm) => (
@@ -198,7 +197,6 @@ fn prepare_actor(
             None => (Slot::Stopped, None, None, None, None, Launched::default()),
         };
     let offered = shared.offered_by(initial.task.harness()).watch();
-    // Another Machine may run a turn in the Task already.
     let status = shared
         .elsewhere(initial.task.id())
         .unwrap_or(TaskStatus::Idle);
@@ -626,13 +624,13 @@ struct Actor {
     marked: bool,
 }
 impl Actor {
+    /// Runs this Task until it stops or `commands` closes. Dropping the receiver
+    /// drops any remaining commands, whose outstanding replies report `Gone`.
     async fn run(mut self, mut commands: mpsc::UnboundedReceiver<Command>) {
         let mut updates = self.shared.updates.worker.subscribe();
         loop {
             tokio::select! {
                 command = commands.recv() => match command {
-                    // What's still queued is dropped with the receiver, and
-                    // fails as `Gone` says.
                     Some(command) => {
                         if self.handle(command).await.is_break() {
                             self.mark_work().await;

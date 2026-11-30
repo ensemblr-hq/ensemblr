@@ -55,7 +55,13 @@ impl Launch {
             .stdout(output.try_clone().map_err(setup_error)?)
             .stderr(Stdio::null())
             .spawn()
-            .map_err(setup_error)?;
+            .map_err(|error| {
+                if crate::inspect::bad_executable(&error) {
+                    error
+                } else {
+                    setup_error(error)
+                }
+            })?;
         let start = Instant::now();
         let status = loop {
             match child.try_wait() {

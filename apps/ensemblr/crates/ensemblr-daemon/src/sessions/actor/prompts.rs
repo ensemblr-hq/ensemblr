@@ -11,7 +11,7 @@ use ensemblr_core::followup::{Disposition, SendHow, on_message};
 use ensemblr_core::message::{Message, PromptId};
 use ensemblr_core::timeline::{EntryKind, SessionNotice, TimelineEntry, TimelineSeq, TurnFailure};
 use ensemblr_harness::{Session, SessionError};
-use ensemblr_protocol::{Failure, SessionState};
+use ensemblr_protocol::{AgentFailure, Failure, SessionState};
 use ensemblr_update::daemon::PromptAdmission;
 
 use super::super::modes;
@@ -53,6 +53,7 @@ impl Actor {
 
     /// Sends `message` with its prompt id and reset provenance through
     /// the disposition selected by `how` and the configured follow-up behaviour.
+    /// An explicit Queue that reached the actor late still waits for plan review.
     pub(super) async fn follow_up(
         &mut self,
         message: Message,
@@ -63,6 +64,13 @@ impl Actor {
     ) -> Result<Disposition, Failure> {
         let mode = self.out.shared.state.user_config().follow_up;
         match on_message(self.out.turn_open, mode, how) {
+            Disposition::Start
+                if how == SendHow::Queue
+                    && modes::check_send(&self.out.shared, self.out.id).is_err() =>
+            {
+                self.out.enqueue(&message, prompt_id)?;
+                Ok(Disposition::Queue)
+            }
             Disposition::Start => {
                 self.start_turn(message, prompt_id, continued_by, admission)
                     .await?;
@@ -115,6 +123,15 @@ impl Actor {
             .composer_goal(&message, Some(prompt_id), admission)
             .await
         {
+            if result.as_ref().is_err_and(|error| {
+                !matches!(
+                    error,
+                    Failure::PromptNotSaved
+                        | Failure::Agent(AgentFailure::PlanReviewPending { .. })
+                )
+            }) {
+                self.out.park();
+            }
             return self.finish_queued(prompt_id, result);
         }
         if self.out.turn_open {
@@ -124,12 +141,8 @@ impl Actor {
             let result = self.steer(message, Some(prompt_id), true).await;
             return self.finish_queued(prompt_id, result);
         }
-        if !self.reserve_turn(admission) {
-            return Err(Failure::UpdateInProgress);
-        }
-        crate::power::update(&shared);
         let result = self
-            .start_admitted_turn(message, Some(prompt_id), None)
+            .start_turn(message, Some(prompt_id), None, Some(admission))
             .await
             .map(|()| Disposition::Start);
         self.finish_queued(prompt_id, result)
@@ -158,8 +171,31 @@ impl Actor {
     }
 
     /// Starts a turn for `message` using its optional prompt and continuation IDs.
-    /// Refuses the request while update admission is closed.
+    /// Refuses before writing the prompt if a plan awaits review or update admission is closed.
     pub(super) async fn start_turn(
+        &mut self,
+        message: Message,
+        prompt_id: Option<PromptId>,
+        continued_by: Option<ContinueBy>,
+        admission: Option<&PromptAdmission>,
+    ) -> Result<(), Failure> {
+        modes::check_send(&self.out.shared, self.out.id)?;
+        self.start_ready_turn(message, prompt_id, continued_by, admission)
+            .await
+    }
+
+    /// Sends Claude's goal Clear under `admission`, also during plan review.
+    pub(super) async fn start_clear(
+        &mut self,
+        prompt_id: Option<PromptId>,
+        admission: Option<&PromptAdmission>,
+    ) -> Result<(), Failure> {
+        self.start_ready_turn(Message::text("/goal clear"), prompt_id, None, admission)
+            .await
+    }
+
+    /// Reserves an eligible `message` with its prompt and continuation IDs under `admission`.
+    async fn start_ready_turn(
         &mut self,
         message: Message,
         prompt_id: Option<PromptId>,
@@ -295,6 +331,7 @@ impl Actor {
         prompt_id: Option<PromptId>,
         queued: bool,
     ) -> Result<Disposition, Failure> {
+        modes::check_send(&self.out.shared, self.out.id)?;
         let text = message.compose();
         let started = Started {
             linked: crate::links::dirs(&self.out.shared, self.out.id),
@@ -304,6 +341,10 @@ impl Actor {
         };
         let kind = user_prompt(message.clone(), true, started);
         let pending = self.out.persist_prompt(kind, self.out.turn).await?;
+        if let Err(error) = modes::check_send(&self.out.shared, self.out.id) {
+            self.out.discard_prepared(pending).await?;
+            return Err(error);
+        }
         let sent = self.session.steer(&text).await;
         if let Err(SessionError::Refused(reason)) = &sent {
             tracing::info!(session = %self.out.id, %reason, "a Steer went into the queue");
@@ -495,7 +536,7 @@ impl Publisher {
     /// Publishes a pending entry and returns true, or removes it after a definite
     /// delivery failure and returns false. An uncertain delivery keeps the row
     /// and records a visible failure. A cleanup error leaves a visible record.
-    async fn settle_prompt(
+    pub(super) async fn settle_prompt(
         &mut self,
         pending: Option<(TimelineEntry, usize)>,
         error: Option<&SessionError>,
@@ -504,31 +545,8 @@ impl Publisher {
             return Ok(false);
         };
         if error.is_some_and(undelivered) {
-            let shared = Arc::clone(&self.shared);
-            let session = self.id;
-            let seq = entry.seq.0;
-            let removed = tokio::task::spawn_blocking(move || {
-                shared
-                    .state
-                    .store()
-                    .forget_unsent_prompt(session, seq, |_| Ok(()))
-            })
-            .await
-            .map_err(|error| prompt_write_failed(&error))
-            .and_then(|result| result.map_err(|error| prompt_write_failed(&error)));
-            if removed.is_ok() {
-                return Ok(false);
-            }
-            self.publish_prompt(entry, bytes);
-            self.record(
-                EntryKind::Failure {
-                    failure: TurnFailure::Other,
-                    detail: None,
-                },
-                None,
-            )
-            .await;
-            return removed.map(|()| true);
+            self.discard_prepared((entry, bytes)).await?;
+            return Ok(false);
         }
         self.publish_prompt(entry, bytes);
         if error.is_some() {
@@ -544,6 +562,38 @@ impl Publisher {
         Ok(true)
     }
 
+    /// Removes `pending` before publication, or shows it with a failure if removal fails.
+    pub(super) async fn discard_prepared(
+        &mut self,
+        (entry, bytes): (TimelineEntry, usize),
+    ) -> Result<(), Failure> {
+        let shared = Arc::clone(&self.shared);
+        let session = self.id;
+        let seq = entry.seq.0;
+        let removed = tokio::task::spawn_blocking(move || {
+            shared
+                .state
+                .store()
+                .forget_unsent_prompt(session, seq, |_| Ok(()))
+        })
+        .await
+        .map_err(|error| prompt_write_failed(&error))
+        .and_then(|result| result.map_err(|error| prompt_write_failed(&error)));
+        if let Err(error) = removed {
+            self.publish_prompt(entry, bytes);
+            self.record(
+                EntryKind::Failure {
+                    failure: TurnFailure::Other,
+                    detail: None,
+                },
+                None,
+            )
+            .await;
+            return Err(error);
+        }
+        Ok(())
+    }
+
     /// Records a locally handled composer command and its prompt id without
     /// adding it to the Harness's branch points.
     pub(super) async fn command_prompt(
@@ -551,7 +601,18 @@ impl Publisher {
         message: Message,
         prompt_id: Option<PromptId>,
     ) -> Result<(), Failure> {
-        self.commit_prompt(
+        let (entry, bytes) = self.prepare_command_prompt(message, prompt_id).await?;
+        self.publish_prompt(entry, bytes);
+        Ok(())
+    }
+
+    /// Writes `message` with its `prompt_id` without publishing it yet.
+    pub(super) async fn prepare_command_prompt(
+        &self,
+        message: Message,
+        prompt_id: Option<PromptId>,
+    ) -> Result<(TimelineEntry, usize), Failure> {
+        self.persist_prompt(
             EntryKind::UserPrompt {
                 text: message.text,
                 tokens: message.tokens,
@@ -565,13 +626,6 @@ impl Publisher {
             self.turn,
         )
         .await
-    }
-
-    /// Commits the prompt `kind` in `turn` before publishing it or sending it to a Harness.
-    async fn commit_prompt(&mut self, kind: EntryKind, turn: u32) -> Result<(), Failure> {
-        let (entry, bytes) = self.persist_prompt(kind, turn).await?;
-        self.publish_prompt(entry, bytes);
-        Ok(())
     }
 
     /// Writes the prompt in `turn` and returns its entry and size for later publication.

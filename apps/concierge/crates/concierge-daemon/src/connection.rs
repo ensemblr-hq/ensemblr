@@ -145,14 +145,15 @@ impl Subscriber {
 /// request is queued with its Task in the order it arrived, and its answer
 /// is waited for and sent from a task of its own. A message's Attachments
 /// are copied from that task too, and the requests after it for the same
-/// Task wait for it there.
+/// Task wait for it there. For `connection` from `stream`, socket credentials
+/// gate UI-only requests, and partial frames survive requests in `registry`
+/// until the client hangs up or `shutdown` is set.
 pub(crate) async fn serve(
     stream: UnixStream,
     registry: Arc<Registry>,
     connection: ConnectionId,
     mut shutdown: watch::Receiver<bool>,
 ) {
-    // Who is on the other end, for the requests only a UI may make.
     let peer = stream
         .peer_cred()
         .ok()
@@ -192,7 +193,6 @@ pub(crate) async fn serve(
         line: Line::default(),
         peer,
     };
-    // Kept across turns of the loop: a frame half read stays half read.
     let mut read = pin!(read_frame(reader));
     loop {
         tokio::select! {

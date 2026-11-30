@@ -84,7 +84,7 @@ impl Shared {
     }
 
     /// Recovers updates for `config` under both instance `locks`, opens the store
-    /// and confirms on a listening socket before starting the watcher.
+    /// and confirms on a listening socket before the prepared watcher routes events.
     ///
     /// # Errors
     ///
@@ -112,39 +112,32 @@ impl Shared {
             return Err(StartError::UpdateRestart(Box::new(relaunch)));
         }
         let state = State::open(&config, Some(locks))?;
-        let (fleet, listener) = Self::listen_and_confirm(&config, &state, || {
+        let (fleet, live, listener) = Self::listen_and_confirm(&config, &state, || {
             updates.confirm_started(*stopping.borrow());
         })?;
-        match Live::start(&config) {
-            Ok(live) => Ok((
-                Self::assemble(config, updates, state, fleet, live),
-                listener,
-            )),
-            Err(error) => {
-                drop(listener);
-                if let Err(source) = std::fs::remove_file(&config.places.socket) {
-                    tracing::warn!(%source, path = %config.places.socket.display(), "couldn't remove the startup socket");
-                }
-                Err(error)
-            }
-        }
+        Ok((
+            Self::assemble(config, updates, state, fleet, live),
+            listener,
+        ))
     }
 
-    /// Reads the Fleet from `state` and listens on `config`'s socket
-    /// before calling `confirm`.
+    /// Reads the Fleet from `state`, prepares the watcher and listens on `config`'s
+    /// socket before calling `confirm`. Starts event routing once it returns.
     ///
     /// # Errors
     ///
-    /// Returns a Fleet read or listener error without confirming.
+    /// Returns a Fleet, watcher or listener error without confirming.
     pub(crate) fn listen_and_confirm(
         config: &Config,
         state: &State,
         confirm: impl FnOnce(),
-    ) -> Result<(crate::fleet::Fleet, tokio::net::UnixListener), StartError> {
+    ) -> Result<(crate::fleet::Fleet, Live, tokio::net::UnixListener), StartError> {
         let fleet = Self::load_fleet(config, state)?;
+        let (live, start) = Live::prepare(config)?;
         let listener = crate::socket::listen(&config.places.socket)?;
         confirm();
-        Ok((fleet, listener))
+        let _started = start.send(());
+        Ok((fleet, live, listener))
     }
 
     /// Loads the Fleet from `state` and uses `config` to report a store error.

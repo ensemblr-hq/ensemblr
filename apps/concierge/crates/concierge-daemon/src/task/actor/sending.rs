@@ -140,7 +140,8 @@ impl Actor {
     }
 
     /// Checks the message and lets it in: the Task isn't archived, it says
-    /// something, and the daemon still takes work.
+    /// something, and the daemon still takes work. `message` holds admission
+    /// until the Task works so an idle restart cannot overtake it (ADR 0025).
     pub(super) fn admit(&self, message: &mut Outgoing) -> Result<(), Failure> {
         self.refuse_closed()?;
         self.refuse_missing_harness()?;
@@ -151,8 +152,6 @@ impl Actor {
                 "A message can't be empty.",
             ));
         }
-        // Held until the status says the Task works, so a restart that waits
-        // for idle Tasks can't stop in between (ADR 0025).
         if message.admitted.is_none() {
             message.admitted = Some(Arc::new(self.shared.admit()?));
         }

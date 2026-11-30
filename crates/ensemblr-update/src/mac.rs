@@ -62,9 +62,36 @@ pub enum MacError {
         /// What it is.
         found: String,
     },
-    /// The bundle is unsigned, altered, or doesn't meet the requirement.
+    /// Security.framework could not verify the bundle against the requirement.
     #[error("the bundle does not meet the requirement: {0}")]
-    Rejected(String),
+    Rejected(#[source] security_framework::base::Error),
+}
+
+impl MacError {
+    /// Whether this is a definite problem with the candidate's identity, code or signature.
+    ///
+    /// The Security.framework statuses in `CSCommon.h` identify unsigned code,
+    /// invalid or unsupported signatures, sealed resource failures, requirement
+    /// mismatches, bad code or bundle format, and invalid nested code. Other
+    /// statuses may be local failures and leave the update retryable.
+    #[cfg(any(feature = "daemon", test))]
+    pub(crate) fn rejects_candidate(&self) -> bool {
+        match self {
+            Self::Identity { .. } => true,
+            Self::Rejected(error) => matches!(
+                error.code(),
+                -67_062..=-67_061
+                    | -67_059..=-67_053
+                    | -67_050..=-67_049
+                    | -67_045
+                    | -67_030
+                    | -67_028
+                    | -67_023..=-67_021
+                    | -67_010
+            ),
+            _ => false,
+        }
+    }
 }
 
 /// Unpacks `zip` into the empty folder `into` with `ditto -x -k`.
@@ -192,20 +219,38 @@ pub fn check_requirement(bundle: &Path, requirement: &str) -> Result<(), MacErro
             .map_err(|error: security_framework::base::Error| {
                 MacError::BadRequirement(error.to_string())
             })?;
-    let url = CFURL::from_path(bundle, true)
-        .ok_or_else(|| MacError::Rejected(format!("{} is not a usable path", bundle.display())))?;
-    let code = SecStaticCode::from_path(&url, Flags::NONE)
-        .map_err(|error| MacError::Rejected(error.to_string()))?;
+    let url = CFURL::from_path(bundle, true).ok_or_else(|| {
+        std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            format!("{} is not a usable path", bundle.display()),
+        )
+    })?;
+    let code = SecStaticCode::from_path(&url, Flags::NONE).map_err(MacError::Rejected)?;
     code.check_validity(
         Flags::CHECK_ALL_ARCHITECTURES | Flags::CHECK_NESTED_CODE | Flags::STRICT_VALIDATE,
         &requirement,
     )
-    .map_err(|error| MacError::Rejected(error.to_string()))
+    .map_err(MacError::Rejected)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// An unreadable signature keeps the forward marker retryable.
+    #[test]
+    fn only_definite_signature_failures_count_against_the_candidate() {
+        for (status, candidate) in [
+            (-67_061, true),
+            (-67_050, true),
+            (-67_060, false),
+            (-67_048, false),
+            (-36, false),
+        ] {
+            let error = MacError::Rejected(security_framework::base::Error::from_code(status));
+            assert_eq!(error.rejects_candidate(), candidate, "{error}");
+        }
+    }
 
     /// 0.2.6's designated requirement, which only a Developer ID build from
     /// team `MSU5X4VMMP` meets.
