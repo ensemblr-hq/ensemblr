@@ -531,6 +531,7 @@ async fn stalled_turn_start_retires_the_process() {
     ));
     assert_eq!(sent(directory.path(), "turn/start").len(), 1);
     tokio::time::resume();
+    session.stop().await.unwrap();
 }
 
 /// Checks that a slow confirmation still keeps the prompt, with or without a pending Stop.
