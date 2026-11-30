@@ -6,10 +6,9 @@ use serde_json::{Value, json};
 
 use super::super::super::calls::{Output, Status, call};
 
-/// Checks each public operation has a glyph and a distinct English verb in each applicable state.
+/// Every public operation has a glyph and a distinct verb in each applicable state.
 #[test]
 fn every_control_tool_has_running_done_and_failed_words_even_without_facts() {
-    let _language = ensemblr_lang::serial();
     let mut tools: Vec<_> = Op::ALL.into_iter().filter_map(Op::tool).collect();
     tools.sort_unstable();
     let mut presented = super::Op::TOOLS.to_vec();
