@@ -24,7 +24,8 @@ use ensemblr_ui::title_bar::Chrome;
 use gpui::{
     AnyView, AnyWindowHandle, App, AppContext as _, Context, Entity, HeadlessAppContext,
     InputEvent as _, IntoElement, Modifiers, MouseButton, MouseDownEvent, MouseMoveEvent,
-    MouseUpEvent, PlatformInput, Render, Window, WindowControls, px, size,
+    MouseUpEvent, PlatformInput, Point, Render, ScrollDelta, ScrollEvent, TouchPhase, Window,
+    WindowControls, px, size,
 };
 use gpui_component::ThemeMode;
 use tokio::runtime::{Builder, Handle};
@@ -463,17 +464,71 @@ fn build(
     main_window(scene, chrome, runtime, window, cx).0.into()
 }
 
-/// Clicks the middle of the Bridge Task picker's trigger, found by its
-/// probe, as a person opens it; panics when the trigger isn't drawn or the
-/// click opens nothing.
-fn open_picker(cx: &mut HeadlessAppContext, window: AnyWindowHandle) {
-    let Some(trigger) = ensemblr_ui::probe::bounds(BRIDGE_PICKER_PROBE) else {
+/// The most scrolls [`scroll_trigger_into_view`] makes before it gives up.
+const MOST_SCROLLS: u32 = 8;
+
+/// How much of the window's bottom edge the trigger must clear: its own
+/// height again, so the click lands on the control and not on its rim.
+const CLEARANCE: f32 = 24.;
+
+/// Where the Bridge Task picker's trigger was last laid out; panics naming
+/// the probes drawn when it isn't drawn at all.
+fn trigger_bounds() -> gpui::Bounds<gpui::Pixels> {
+    ensemblr_ui::probe::bounds(BRIDGE_PICKER_PROBE).unwrap_or_else(|| {
         panic!(
             "connectors-ensemblr-picker: no Bridge Task picker drawn; probed: {:?}",
             ensemblr_ui::probe::names()
-        );
-    };
-    let position = trigger.center();
+        )
+    })
+}
+
+/// Scrolls the Settings page, as a person turns the wheel over it, until
+/// the trigger's middle is on screen: at the window's least size the Bridge
+/// Task picker lies below the fold. Panics when it still isn't within the
+/// window after [`MOST_SCROLLS`] scrolls, which would mean a person can't
+/// reach it either.
+fn scroll_trigger_into_view(cx: &mut HeadlessAppContext, window: AnyWindowHandle) {
+    let height = cx
+        .update_window(window, |_, window, _| {
+            f32::from(window.viewport_size().height)
+        })
+        .unwrap();
+    for _ in 0..MOST_SCROLLS {
+        let centre = trigger_bounds().center();
+        let below = f32::from(centre.y) - (height - CLEARANCE);
+        if below <= 0. {
+            return;
+        }
+        let scroll = ScrollEvent {
+            position: Point::new(centre.x, px(height / 2.)),
+            delta: ScrollDelta::Pixels(Point::new(px(0.), px(-below))),
+            touch_phase: TouchPhase::Moved,
+            ..ScrollEvent::default()
+        };
+        cx.update_window(window, |_, window, cx| {
+            window.dispatch_event(scroll.to_platform_input(), cx);
+        })
+        .unwrap();
+        cx.update(App::refresh_windows);
+        cx.run_until_parked();
+        cx.capture_screenshot(window).unwrap();
+    }
+    let centre = trigger_bounds().center();
+    assert!(
+        f32::from(centre.y) <= height - CLEARANCE,
+        "connectors-ensemblr-picker: the Bridge Task picker stays at y {} of a {height} px \
+         window after {MOST_SCROLLS} scrolls; can a person reach it?",
+        f32::from(centre.y)
+    );
+}
+
+/// Scrolls the Bridge Task picker's trigger into view if it lies below the
+/// fold, then clicks its middle, found by its probe, as a person opens it;
+/// panics when the trigger isn't drawn or reachable or the click opens
+/// nothing.
+fn open_picker(cx: &mut HeadlessAppContext, window: AnyWindowHandle) {
+    scroll_trigger_into_view(cx, window);
+    let position = trigger_bounds().center();
     let (x, y) = (f32::from(position.x), f32::from(position.y));
     let dispatch = |cx: &mut HeadlessAppContext, event: PlatformInput| {
         cx.update_window(window, |_, window, cx| {
