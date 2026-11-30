@@ -24,6 +24,7 @@ use ensemblr_protocol::{CutoverFailure, CutoverResource, CutoverScanProblem, Fai
 
 use crate::config::Config;
 use crate::projects;
+use crate::root::ConfirmedRoot;
 use crate::shared::Shared;
 
 use super::{evidence, settings::Transfer};
@@ -62,6 +63,7 @@ struct ScanBasis {
     config_bytes: Vec<u8>,
     transfer: Transfer,
     places: CutoverPlaces,
+    confirmed: ConfirmedRoot,
 }
 
 type ProjectScan = (Vec<CutoverProject>, BTreeMap<PathBuf, Option<ProjectId>>);
@@ -111,13 +113,17 @@ impl EntryBudget {
 }
 
 /// Builds a canonical, read-only cutover plan from this daemon’s source and state.
-pub(super) fn plan(shared: &Shared, root: &Path) -> Result<(CutoverPlan, Transfer), Failure> {
+pub(super) fn plan(
+    shared: &Shared,
+    root: &Path,
+) -> Result<(CutoverPlan, Transfer, ConfirmedRoot), Failure> {
     let ScanBasis {
         repos,
         worktree_root,
         config_bytes,
         transfer,
         places,
+        confirmed,
     } = scan_basis(shared, root)?;
     let mut skips = Vec::new();
     let mut budget = EntryBudget::default();
@@ -153,24 +159,26 @@ pub(super) fn plan(shared: &Shared, root: &Path) -> Result<(CutoverPlan, Transfe
         .collect(),
     };
     CutoverPlan::from_facts(facts)
-        .map(|plan| (plan, transfer))
+        .map(|plan| (plan, transfer, confirmed))
         .map_err(|error| {
             tracing::error!(%error, "couldn't fingerprint the cutover scan");
             Failure::Internal
         })
 }
 
-/// Resolves the confirmed root and reads the legacy config under the caller's Settings lock.
+/// Captures the confirmed root and reads the config for the scan.
 fn scan_basis(shared: &Shared, root: &Path) -> Result<ScanBasis, Failure> {
     let config = &shared.config;
     let source_root = container(root, None)?;
+    let confirmed = ConfirmedRoot::capture(root)?;
+    confirmed.verify(&source_root)?;
     let source_config = evidence::config_dir(config);
     let repos = optional_container(&source_root.join("repos"), Some(&source_root))?;
     let worktree_root = optional_container(&source_root.join("workspaces"), Some(&source_root))?;
     for dir in [ManagedDir::Worktrees, ManagedDir::ArchivedContexts] {
         optional_container(&source_root.join(dir.name()), Some(&source_root))?;
     }
-    crate::root::validate(&source_root, &config.isolation)?;
+    crate::root::validate(&source_root, &config.isolation, true)?;
     let places = cutover_places(config, &source_root, &source_config)?;
     let config_bytes = evidence::config_bytes(config)?;
     let transfer = Transfer::plan(config, &config_bytes)?;
@@ -180,6 +188,7 @@ fn scan_basis(shared: &Shared, root: &Path) -> Result<ScanBasis, Failure> {
         config_bytes,
         transfer,
         places,
+        confirmed,
     })
 }
 
@@ -621,27 +630,41 @@ fn git_facts(config: &Config, candidate: &Path) -> Result<Option<GitFacts>, Fail
     }))
 }
 
-pub(super) fn project_still_matches(
+/// Rediscovers the reviewed Project within the scan's Git deadlines.
+pub(crate) fn discover_project(
     config: &Config,
     project: &CutoverProject,
-) -> Result<bool, Failure> {
+) -> Result<(crate::git::cli::Discovered, Option<String>), Failure> {
     let source = Path::new(project.source.as_str());
-    if project.source != project.destination || !real_directory(source) {
-        return Ok(false);
-    }
-    let Some(current) = git_facts(config, source)? else {
-        return Ok(false);
+    let changed = || Failure::NotARepository {
+        path: source.to_owned(),
     };
-    Ok(current
-        == GitFacts {
-            top: source.to_owned(),
-            common: PathBuf::from(project.common_dir.as_str()),
-            branch: project.branch.clone(),
-            head: project.head.clone().unwrap_or_default(),
-            remote: project.remote.clone(),
-        })
+    if project.source != project.destination || !real_directory(source) {
+        return Err(changed());
+    }
+    let current = git_facts(config, source)?.ok_or_else(changed)?;
+    if current.top != source
+        || current.common != Path::new(project.common_dir.as_str())
+        || current.branch != project.branch
+        || Some(current.head.as_str()) != project.head.as_deref()
+        || current.remote != project.remote
+    {
+        return Err(changed());
+    }
+    let git_dir = git_path(config, source, &["rev-parse", "--absolute-git-dir"])?
+        .filter(|_| real_directory(source))
+        .ok_or_else(changed)?;
+    Ok((
+        crate::git::cli::Discovered {
+            toplevel: Some(current.top),
+            git_dir: canonical(&git_dir),
+            common_dir: current.common,
+        },
+        current.remote,
+    ))
 }
 
+/// Compares the Workspace at its reviewed path with its reviewed Git facts.
 pub(super) fn workspace_still_matches(
     config: &Config,
     workspace: &CutoverWorkspace,

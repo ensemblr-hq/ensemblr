@@ -6,19 +6,22 @@ mod running;
 mod scan;
 mod settings;
 
+use std::os::unix::fs::MetadataExt as _;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use ensemblr_core::cutover::{CutoverFingerprint, CutoverPath, CutoverPathProblem, CutoverPlan};
+use ensemblr_core::cutover::{CutoverPath, CutoverPathProblem, CutoverPlan};
 use ensemblr_core::root::RootSource;
 use ensemblr_protocol::settings::SettingsFailure;
 use ensemblr_protocol::{CutoverClaim, CutoverOffer};
 use ensemblr_protocol::{CutoverFailure, CutoverRequest, CutoverResponse, Failure, Response};
 
 use crate::outbox::ConnectionId;
+use crate::root::ConfirmedRoot;
 use crate::shared::Shared;
 
 pub(crate) use evidence::preserve_config;
+pub(crate) use scan::discover_project;
 
 /// The latest automatic offer claim, including its token after disconnect.
 #[derive(Debug, Default)]
@@ -27,13 +30,34 @@ pub(crate) enum Claim {
     Available,
     Held {
         owner: Option<ConnectionId>,
-        root: PathBuf,
+        root: ClaimRoot,
         token: String,
     },
     Opened {
-        root: PathBuf,
+        root: ClaimRoot,
         token: String,
     },
+}
+
+/// The offered root's location and directory entry at claim time.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct ClaimRoot {
+    path: PathBuf,
+    entry: Option<(u64, u64)>,
+}
+
+impl ClaimRoot {
+    /// Identifies the selected `path`, including a missing default root.
+    fn at(path: &Path) -> Self {
+        let path: PathBuf = path.components().collect();
+        Self {
+            path: evidence::identity(&path),
+            entry: path
+                .symlink_metadata()
+                .ok()
+                .map(|entry| (entry.dev(), entry.ino())),
+        }
+    }
 }
 
 /// The offer for the selected root before any connection claims it.
@@ -61,19 +85,26 @@ pub(crate) fn claim(
             } if *current == token => root.clone(),
             _ => return Err(Failure::Cutover(CutoverFailure::ClaimRefused)),
         };
+        if root != ClaimRoot::at(&crate::root::current(shared)) {
+            return Err(Failure::Cutover(CutoverFailure::ClaimRefused));
+        }
         *state = Claim::Opened { root, token };
         return Ok(Response::Done);
     }
     let offer = offer(shared).filter(|offer| match &*state {
         Claim::Available | Claim::Held { owner: None, .. } => true,
-        Claim::Held { owner: Some(_), .. } => false,
-        Claim::Opened { root, .. } => *root != evidence::identity(&offer.suggested_root),
+        Claim::Held {
+            owner: Some(_),
+            root,
+            ..
+        }
+        | Claim::Opened { root, .. } => *root != ClaimRoot::at(&offer.suggested_root),
     });
     let claim = offer.map(|offer| {
         let token = uuid::Uuid::now_v7().to_string();
         *state = Claim::Held {
             owner: Some(connection),
-            root: evidence::identity(&offer.suggested_root),
+            root: ClaimRoot::at(&offer.suggested_root),
             token: token.clone(),
         };
         CutoverClaim { offer, token }
@@ -101,8 +132,21 @@ pub(crate) async fn handle(
             channel: shared.config.product.channel,
         }));
     }
-    let _cutover = shared.cutover.lock().await;
-    let _writing = shared.settings.config.writing.lock().await;
+    if request == CutoverRequest::Decline {
+        let recording = Arc::clone(shared);
+        blocking(move || finish_claims(&recording, || evidence::decline(&recording.config)))
+            .await?;
+        return Ok(Response::Done);
+    }
+    let applying = matches!(&request, CutoverRequest::ApplyReview { .. });
+    let (_cutover, _writing) = if applying {
+        (
+            Some(shared.cutover.lock().await),
+            Some(shared.settings.config.writing.lock().await),
+        )
+    } else {
+        (None, None)
+    };
     let selected = shared.settings.config.root();
     let (root, fingerprint) = match request {
         CutoverRequest::Review {
@@ -115,16 +159,12 @@ pub(crate) async fn handle(
         CutoverRequest::Review {
             confirmed_root: None,
         } => return Ok(choose(selected.path.clone())),
-        CutoverRequest::Decline => {
-            let recording = Arc::clone(shared);
-            blocking(move || evidence::decline(&recording.config)).await?;
-            return Ok(Response::Done);
-        }
-        CutoverRequest::Claim | CutoverRequest::Acknowledge { .. } => {
+        CutoverRequest::Decline | CutoverRequest::Claim | CutoverRequest::Acknowledge { .. } => {
             return Err(Failure::Unsupported);
         }
     };
     inspect_root(shared, &root)?;
+    let root: PathBuf = root.components().collect();
     if selected.source == RootSource::Environment
         && evidence::identity(&selected.path) != evidence::identity(&root)
     {
@@ -137,7 +177,7 @@ pub(crate) async fn handle(
         return Ok(choose(root));
     }
     let scanning = Arc::clone(shared);
-    let (plan, transfer) = blocking(move || {
+    let (plan, transfer, confirmed) = blocking(move || {
         if running::legacy(&evidence::config_dir(&scanning.config)) {
             return Err(Failure::Cutover(CutoverFailure::LegacyRunning));
         }
@@ -153,7 +193,7 @@ pub(crate) async fn handle(
             actual: plan.fingerprint,
         }));
     }
-    apply_reviewed(shared, plan, transfer, fingerprint, selected.source).await
+    apply_reviewed(shared, plan, transfer, confirmed, selected.source).await
 }
 
 /// Applies the verified plan under the Settings write lock, publishing the receipt last.
@@ -161,7 +201,7 @@ async fn apply_reviewed(
     shared: &Arc<Shared>,
     plan: CutoverPlan,
     transfer: settings::Transfer,
-    fingerprint: CutoverFingerprint,
+    confirmed: ConfirmedRoot,
     source: RootSource,
 ) -> Result<Response, Failure> {
     let destination = shared.config.places.config_file();
@@ -173,22 +213,45 @@ async fn apply_reviewed(
     .await?;
     let root = plan.facts.places.destination_root.clone();
     let path = PathBuf::from(root.as_str());
+    let confirmed = Arc::new(confirmed);
+    confirmed.verify(&path)?;
     if source == RootSource::Default
         || (source == RootSource::Stored && crate::root::current(shared) != path)
     {
-        crate::root::set(shared, path).await?;
+        crate::root::set_confirmed(shared, path.clone(), Arc::clone(&confirmed)).await?;
     }
     let copying = Arc::clone(shared);
+    let checking = Arc::clone(&confirmed);
+    let destination_root = path.clone();
     blocking(move || {
+        checking.verify(&destination_root)?;
         transfer.install(&destination)?;
         crate::user_config::reload(&copying);
         Ok(())
     })
     .await?;
+    let fingerprint = plan.fingerprint;
     let applied = apply::plan(shared, plan).await?;
     let recording = Arc::clone(shared);
-    blocking(move || evidence::record_apply(&recording.config, root, fingerprint)).await?;
+    blocking(move || {
+        finish_claims(&recording, || {
+            confirmed.verify(&path)?;
+            evidence::record_apply(&recording.config, root, fingerprint)
+        })
+    })
+    .await?;
     Ok(Response::Cutover(applied))
+}
+
+/// Publishes a cutover decision atomically with respect to claim and acknowledgement.
+fn finish_claims(
+    shared: &Shared,
+    record: impl FnOnce() -> Result<(), Failure>,
+) -> Result<(), Failure> {
+    let mut state = crate::state::lock(&shared.cutover_claim);
+    record()?;
+    *state = Claim::Available;
+    Ok(())
 }
 
 /// Answers with the root the user needs to confirm or replace.
@@ -220,4 +283,51 @@ async fn blocking<T: Send + 'static>(
         tracing::error!(%error, "the cutover task failed");
         Failure::Internal
     })?
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+    use std::os::unix::fs::symlink;
+
+    use ensemblr_core::paths::Places;
+
+    use super::{CutoverFailure, Failure, RootSource, Shared, apply_reviewed, scan};
+
+    /// A replacement root is refused after a successful rescan, even with no records.
+    #[tokio::test]
+    async fn empty_apply_refuses_root_swaps_after_rescan() {
+        for replace_with_link in [false, true] {
+            let fixture = tempfile::tempdir().unwrap();
+            let mut config = crate::Config::new(Places::under(fixture.path()));
+            config.harnesses = false;
+            config.harness_homes.home = fixture.path().join("home");
+            config.harness_homes.codex = fixture.path().join("codex");
+            config.harness_homes.pi = fixture.path().join("pi");
+            let root = fixture.path().join("legacy");
+            fs::create_dir(&root).unwrap();
+            let data = config.places.data_dir.clone();
+            let shared = Shared::open(config).unwrap();
+            let _writing = shared.settings.config.writing.lock().await;
+            let (plan, transfer, confirmed) = scan::plan(&shared, &root).unwrap();
+            assert!(plan.facts.projects.is_empty());
+            assert!(plan.facts.workspaces.is_empty());
+
+            let moved = fixture.path().join("moved");
+            fs::rename(&root, &moved).unwrap();
+            if replace_with_link {
+                symlink(&moved, &root).unwrap();
+            } else {
+                fs::create_dir(&root).unwrap();
+            }
+            assert_eq!(
+                apply_reviewed(&shared, plan, transfer, confirmed, RootSource::Default).await,
+                Err(Failure::Cutover(CutoverFailure::RootChanged))
+            );
+            assert_eq!(fs::read_dir(&root).unwrap().count(), 0);
+            assert_eq!(crate::root::current(&shared), shared.config.places.root);
+            assert!(!data.join("cutover-applied").exists());
+            shared.close();
+        }
+    }
 }

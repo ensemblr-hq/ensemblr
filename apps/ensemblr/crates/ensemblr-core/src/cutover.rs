@@ -315,6 +315,9 @@ pub struct CutoverNotMigrated {
 /// The disposition of legacy config keys, identified by JSON Pointer.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CutoverConfig {
+    /// Both apps use the same config file, so its settings already apply.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub shared: bool,
     /// Keys copied into the destination.
     pub imported: Vec<CutoverConfigImport>,
     /// Keys already set in the destination.
@@ -649,6 +652,10 @@ mod tests {
 
         let mut changed = facts();
         changed.config.destination_digest = Some(ConfigDigest::of(b"existing Rust settings"));
+        assert_ne!(fingerprint(changed), original);
+
+        let mut changed = facts();
+        changed.config.shared = true;
         assert_ne!(fingerprint(changed), original);
 
         let mut changed = facts();

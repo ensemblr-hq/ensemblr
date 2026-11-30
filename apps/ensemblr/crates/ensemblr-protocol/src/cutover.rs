@@ -170,6 +170,9 @@ pub enum CutoverFailure {
     /// No current offer matches the acknowledgement token.
     #[error("the cutover review claim is no longer valid")]
     ClaimRefused,
+    /// The confirmed directory was replaced during apply.
+    #[error("the cutover root was replaced during apply")]
+    RootChanged,
     /// The source changed after the user reviewed the dry run.
     #[error("the cutover plan changed after review")]
     StalePlan {

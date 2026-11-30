@@ -536,6 +536,30 @@ impl GitBarrier {
         .unwrap();
         fs::write(&self.armed, b"\n").unwrap();
     }
+
+    /// Pauses Git when project registration queries the checkout's Git directory.
+    fn arm_for_discovery(&self) {
+        fs::write(&self.block_at, "discovery\n").unwrap();
+        fs::write(&self.armed, b"\n").unwrap();
+    }
+
+    /// Pauses the first Git command in the next scan.
+    fn arm_for_review(&self) {
+        fs::write(&self.counter, "0\n").unwrap();
+        fs::write(&self.block_at, "1\n").unwrap();
+        fs::write(&self.armed, b"\n").unwrap();
+    }
+
+    /// Waits for the armed Git command to pause.
+    async fn wait(&self) {
+        timeout(Duration::from_secs(20), async {
+            while !self.ready.exists() {
+                sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .unwrap();
+    }
 }
 
 /// Stages the pause script in the given directory and returns the configured daemon and signal paths.
@@ -550,13 +574,22 @@ fn git_barrier(directory: &std::path::Path, mut config: Config) -> (Config, GitB
         &git,
         r#"#!/bin/sh
 set -eu
+case "${1:-}" in --version|config) exec git "$@" ;; esac
 count=0
 if [ -f "$CUTOVER_GIT_COUNT" ]; then count=$(cat "$CUTOVER_GIT_COUNT"); fi
 count=$((count + 1))
 printf '%s\n' "$count" > "$CUTOVER_GIT_COUNT"
-if [ -f "$CUTOVER_GIT_ARMED" ] && [ "$count" -eq "$(cat "$CUTOVER_GIT_BLOCK_AT")" ]; then
-  : > "$CUTOVER_GIT_READY"
-  while [ ! -f "$CUTOVER_GIT_RELEASE" ]; do sleep 0.01; done
+if [ -f "$CUTOVER_GIT_ARMED" ]; then
+  target=$(cat "$CUTOVER_GIT_BLOCK_AT")
+  if [ "$target" = discovery ]; then
+    for arg do
+      case "$arg" in --git-dir|--absolute-git-dir) target=$count ;; esac
+    done
+  fi
+  if [ "$count" = "$target" ]; then
+    : > "$CUTOVER_GIT_READY"
+    while [ ! -f "$CUTOVER_GIT_RELEASE" ]; do sleep 0.01; done
+  fi
 fi
 exec git "$@"
 "#,
@@ -583,6 +616,85 @@ exec git "$@"
             release,
         },
     )
+}
+
+/// Lets a Settings save and decline complete even while the review is waiting on Git.
+#[tokio::test]
+async fn review_scan_does_not_block_settings_or_decline() {
+    let fixture = LegacyRoot::build(ConfigCase::Valid).unwrap();
+    let barrier = tempfile::tempdir().unwrap();
+    let (config, signal) =
+        git_barrier(barrier.path(), config(&fixture, UpdatePolicy::SelfUpdating));
+    let daemon = InProcess::open(config).unwrap();
+    signal.arm_for_review();
+    let concurrent = async {
+        signal.wait().await;
+        let completed = timeout(Duration::from_secs(2), async {
+            let saved = daemon.request(language_patch()).await;
+            let declined = daemon
+                .request(Request::Cutover(CutoverRequest::Decline))
+                .await;
+            (saved, declined)
+        })
+        .await;
+        fs::write(&signal.release, b"\n").unwrap();
+        let (saved, declined) = completed.unwrap();
+        assert!(saved.is_ok());
+        assert_eq!(declined, Ok(Response::Done));
+    };
+    let (plan, ()) = tokio::join!(review_selected(&daemon), concurrent);
+    assert!(matches!(
+        plan,
+        Ok(Response::Cutover(CutoverResponse::Plan { .. }))
+    ));
+    daemon.close();
+}
+
+/// A stalled Project registration releases the Settings lock without a receipt.
+#[tokio::test]
+async fn project_discovery_timeout_releases_settings() {
+    let fixture = LegacyRoot::build(ConfigCase::Valid).unwrap();
+    let barrier = tempfile::tempdir().unwrap();
+    let (config, signal) =
+        git_barrier(barrier.path(), config(&fixture, UpdatePolicy::SelfUpdating));
+    let receipt = config.places.data_dir.join("cutover-applied");
+    let daemon = InProcess::open(config).unwrap();
+    let plan = dry_run(&daemon).await;
+    signal.arm_for_discovery();
+    let result = timeout(
+        Duration::from_secs(15),
+        daemon.request(Request::Cutover(CutoverRequest::ApplyReview {
+            confirmed_root: fixture.places.root.clone(),
+            fingerprint: plan.fingerprint,
+        })),
+    )
+    .await;
+    fs::write(&signal.release, b"\n").unwrap();
+    assert!(signal.ready.exists());
+    assert_eq!(
+        result.unwrap(),
+        Err(Failure::Cutover(CutoverFailure::Apply {
+            detail: CutoverApplyProblem::Project
+        }))
+    );
+    assert!(!receipt.exists());
+    assert!(
+        timeout(Duration::from_secs(2), daemon.request(language_patch()))
+            .await
+            .unwrap()
+            .is_ok()
+    );
+    daemon.close();
+}
+
+/// Builds a valid Settings write for the fixture.
+fn language_patch() -> Request {
+    Request::Settings(ensemblr_protocol::settings::SettingsRequest::PatchConfig {
+        changes: vec![ConfigChange {
+            id: SettingId::Language,
+            value: Some(serde_json::json!("fr")),
+        }],
+    })
 }
 
 /// Installs config before record adoption and holds the Settings lock while revalidating records.
@@ -800,6 +912,9 @@ async fn settings_write_keeps_the_reviewed_legacy_input() {
         .unwrap();
     let original = fs::read(&fixture.config).unwrap();
     let reviewed = review_plan(&client, fixture.places.root.clone()).await;
+    assert!(reviewed.facts.config.shared);
+    assert!(reviewed.facts.config.imported.is_empty());
+    assert!(!config.places.data_dir.join("electron-config.json").exists());
     for value in ["fr", "de"] {
         client
             .patch_config(vec![ConfigChange {
@@ -1152,6 +1267,38 @@ async fn large_snapshot_does_not_block_settings() {
     daemon.shutdown().await;
 }
 
+/// Applies the default legacy root and leaves its Concierge folder alone after restart.
+#[tokio::test]
+async fn default_cutover_root_survives_restart() {
+    let fixture = LegacyRoot::build(ConfigCase::Valid).unwrap();
+    let mut config = config(&fixture, UpdatePolicy::SelfUpdating);
+    config.places.socket = fixture.top().join("d.sock");
+    let root = fixture.places.root.canonicalize().unwrap();
+    let daemon = Daemon::start(config.clone()).await.unwrap();
+    let client = Client::connect(daemon.socket(), "cutover").await.unwrap();
+    assert!(matches!(
+        client.check_root(root.clone()).await.unwrap(),
+        ensemblr_core::root::RootVerdict::Shared { .. }
+    ));
+    let plan = review_plan(&client, root.clone()).await;
+    assert!(!plan.facts.workspaces.is_empty());
+    client
+        .apply_cutover_review(root.clone(), plan.fingerprint)
+        .await
+        .unwrap();
+    daemon.shutdown().await;
+
+    let daemon = Daemon::start(config).await.unwrap();
+    let client = Client::connect(daemon.socket(), "cutover").await.unwrap();
+    assert_eq!(client.status().await.unwrap().places.root, root);
+    assert!(client.claim_cutover_review().await.unwrap().is_none());
+    assert_eq!(
+        fs::read(root.join("concierge/keep.txt")).unwrap(),
+        b"Concierge data\n"
+    );
+    daemon.shutdown().await;
+}
+
 /// A confirmed root survives restart and owns the next Workspace.
 #[tokio::test]
 async fn confirmed_cutover_root_survives_restart() {
@@ -1165,6 +1312,8 @@ async fn confirmed_cutover_root_survives_restart() {
     config.places.root = fixture.top().join("old-root");
     config.places.socket = fixture.top().join("d.sock");
     let root = fixture.places.root.canonicalize().unwrap();
+    let extra = root.join("keep.txt");
+    fs::write(&extra, b"unmanaged user file").unwrap();
     let daemon = Daemon::start(config.clone()).await.unwrap();
     let client = Client::connect(daemon.socket(), "cutover").await.unwrap();
     let plan = review_plan(&client, root.clone()).await;
@@ -1225,6 +1374,11 @@ async fn confirmed_cutover_root_survives_restart() {
     .await
     .unwrap();
     assert_eq!(PathBuf::from(reported), root);
+    assert_eq!(fs::read(extra).unwrap(), b"unmanaged user file");
+    assert_eq!(
+        fs::read(root.join("concierge/keep.txt")).unwrap(),
+        b"Concierge data\n"
+    );
     daemon.shutdown().await;
 }
 
@@ -1490,6 +1644,66 @@ async fn cutover_acknowledgement_respects_the_claim_token_after_disconnect() {
     daemon.shutdown().await;
 }
 
+/// Both committed decisions invalidate tokens held by another desktop connection.
+#[tokio::test]
+async fn cutover_decisions_invalidate_claims() {
+    for decline in [false, true] {
+        let fixture = LegacyRoot::build(ConfigCase::Valid).unwrap();
+        let mut config = config(&fixture, UpdatePolicy::SelfUpdating);
+        config.places.socket = fixture.top().join("d.sock");
+        let daemon = Daemon::start(config).await.unwrap();
+        let desktop = Client::connect(daemon.socket(), "desktop").await.unwrap();
+        let other = Client::connect(daemon.socket(), "other client")
+            .await
+            .unwrap();
+        let claim = desktop.claim_cutover_review().await.unwrap().unwrap();
+        if decline {
+            other.decline_cutover_review().await.unwrap();
+        } else {
+            let root = claim.offer.suggested_root;
+            let plan = review_plan(&other, root.clone()).await;
+            other
+                .apply_cutover_review(root, plan.fingerprint)
+                .await
+                .unwrap();
+        }
+        assert_claim_refused(&desktop, claim.token).await;
+        assert!(other.claim_cutover_review().await.unwrap().is_none());
+        daemon.shutdown().await;
+    }
+}
+
+/// A replacement directory at the same root path cannot acknowledge the old claim.
+#[tokio::test]
+async fn replaced_root_refuses_acknowledgement() {
+    let fixture = LegacyRoot::build(ConfigCase::Valid).unwrap();
+    let mut config = config(&fixture, UpdatePolicy::SelfUpdating);
+    config.places.socket = fixture.top().join("d.sock");
+    let daemon = Daemon::start(config).await.unwrap();
+    let desktop = Client::connect(daemon.socket(), "desktop").await.unwrap();
+    let claim = desktop.claim_cutover_review().await.unwrap().unwrap();
+    let root = claim.offer.suggested_root;
+    fs::rename(&root, fixture.top().join("other-root")).unwrap();
+    fs::create_dir(&root).unwrap();
+    assert_claim_refused(&desktop, claim.token).await;
+    let replacement = desktop.claim_cutover_review().await.unwrap().unwrap();
+    desktop
+        .acknowledge_cutover_review(replacement.token)
+        .await
+        .unwrap();
+    daemon.shutdown().await;
+}
+
+/// Checks the public client's typed refusal for an invalidated token.
+async fn assert_claim_refused(client: &Client, token: String) {
+    assert!(matches!(
+        client.acknowledge_cutover_review(token).await,
+        Err(ensemblr_client::ClientError::Daemon(Failure::Cutover(
+            CutoverFailure::ClaimRefused
+        )))
+    ));
+}
+
 /// The public client can distinguish a missing suggested root from an empty confirmed root.
 #[tokio::test]
 async fn public_cutover_review_requires_root_confirmation_even_when_empty() {
@@ -1544,12 +1758,13 @@ async fn environment_root_cutover_fixture() {
     let fixture = LegacyRoot::build(ConfigCase::Valid).unwrap();
     let mut config = config(&fixture, UpdatePolicy::SelfUpdating);
     config.places.socket = fixture.top().join("d.sock");
-    let fixed = config.places.root.clone();
+    let fixed = config.places.root.canonicalize().unwrap();
+    config.places.root.clone_from(&fixed);
     let other = fixture.top().join("another-root");
     fs::create_dir(&other).unwrap();
     let daemon = Daemon::start(config.clone()).await.unwrap();
     let client = Client::connect(daemon.socket(), "cutover").await.unwrap();
-    let review = review_plan(&client, fixed).await;
+    let review = review_plan(&client, fixed.clone()).await;
     let refusal =
         Failure::Settings(ensemblr_protocol::settings::SettingsFailure::RootFromEnvironment);
     for response in [
@@ -1562,5 +1777,19 @@ async fn environment_root_cutover_fixture() {
     }
     assert_eq!(client.list_projects().await.unwrap().as_slice(), &[]);
     assert!(!config.places.data_dir.join("cutover-applied").exists());
+    client
+        .apply_cutover_review(fixed.clone(), review.fingerprint)
+        .await
+        .unwrap();
+    daemon.shutdown().await;
+
+    let daemon = Daemon::start(config).await.unwrap();
+    let client = Client::connect(daemon.socket(), "cutover").await.unwrap();
+    assert_eq!(client.status().await.unwrap().places.root, fixed);
+    assert!(client.claim_cutover_review().await.unwrap().is_none());
+    assert_eq!(
+        fs::read(fixed.join("concierge/keep.txt")).unwrap(),
+        b"Concierge data\n"
+    );
     daemon.shutdown().await;
 }

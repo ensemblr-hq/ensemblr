@@ -29,7 +29,16 @@ pub(super) struct Transfer {
 impl Transfer {
     /// Plans missing, schema-valid keys from `source` for `config`'s destination.
     pub(super) fn plan(config: &Config, source: &[u8]) -> Result<Self, Failure> {
-        if evidence::shared_config(config) || source.is_empty() {
+        if evidence::shared_config(config) {
+            return Ok(Self {
+                keys: CutoverConfig {
+                    shared: true,
+                    ..CutoverConfig::default()
+                },
+                ..Self::default()
+            });
+        }
+        if source.is_empty() {
             return Ok(Self::default());
         }
         let before = read(&config.places.config_file()).map_err(config_error)?;
@@ -103,6 +112,7 @@ fn prepare(
         .collect();
     Merge {
         protected: &protected,
+        block_repository_layers: repository_choices(&destination.raw, &resolved),
         locks: destination.raw.pointer("/managed/locked"),
         invalid: source_diagnostics,
         report: &mut report,
@@ -110,6 +120,31 @@ fn prepare(
     .merge(source_keys, next_keys, "", "$", true);
     let after = candidate(&destination, &next, &report)?;
     Ok((after, report))
+}
+
+/// Whether a higher-priority repository import could replace an explicit Rust choice.
+fn repository_choices(raw: &Value, resolved: &[resolve::Resolved]) -> bool {
+    raw.get("repositoryDefaults").is_some()
+        || raw.get("repositoryRules").is_some()
+        || resolved.iter().any(|setting| {
+            matches!(
+                setting.id,
+                SettingId::Environment
+                    | SettingId::PermissionMode
+                    | SettingId::BranchPrefixSource
+                    | SettingId::BranchPrefixCustom
+                    | SettingId::DeleteLocalBranchOnArchive
+                    | SettingId::ArchiveAfterMerge
+                    | SettingId::UpdateBaseAfterMerge
+                    | SettingId::SetUpstreamOnPush
+            ) && (setting.locked
+                || setting.source != Source::BuiltIn
+                || setting
+                    .id
+                    .segments()
+                    .try_fold(raw, |value, key| value.get(key))
+                    .is_some())
+        })
 }
 
 /// Reads source diagnostics even when the source's version marker cannot be imported.
@@ -133,6 +168,7 @@ fn source_diagnostics(source: &Loaded) -> Result<BTreeSet<String>, Failure> {
 /// Merges source entries using an index of the schema diagnostics and protected Settings.
 struct Merge<'a> {
     protected: &'a BTreeSet<String>,
+    block_repository_layers: bool,
     locks: Option<&'a Value>,
     invalid: BTreeSet<String>,
     report: &'a mut CutoverConfig,
@@ -154,6 +190,12 @@ impl Merge<'_> {
             let key = ensemblr_core::diagnostic_child_path(diagnostic_path, name);
             if key == "$.managed" {
                 self.skip_managed(value, pointer);
+                continue;
+            }
+            if self.block_repository_layers
+                && matches!(key.as_str(), "$.repositoryDefaults" | "$.repositoryRules")
+            {
+                self.skip(pointer, CutoverConfigSkipReason::Conflict);
                 continue;
             }
             if let Some(existing) = destination.get_mut(name) {
@@ -193,6 +235,11 @@ impl Merge<'_> {
         key: &str,
         parent: &str,
     ) -> Option<Value> {
+        if key == "$.repositoryRules"
+            && let Some(rules) = value.as_array()
+        {
+            return self.rules(rules, pointer, key);
+        }
         if self.invalid_value(name, value, key, parent) {
             self.skip(pointer.to_owned(), CutoverConfigSkipReason::Invalid);
         } else if self.protected.contains(parent)
@@ -210,6 +257,40 @@ impl Merge<'_> {
             return Some(value.clone());
         }
         None
+    }
+
+    /// Filters each rule at its original index and returns the exact array to write.
+    fn rules(&mut self, rules: &[Value], pointer: &str, key: &str) -> Option<Value> {
+        let mut filtered = Vec::new();
+        for (index, rule) in rules.iter().enumerate() {
+            let path = format!("{key}[{index}]");
+            let pointer = format!("{pointer}/{index}");
+            let Some(fields) = rule.as_object() else {
+                self.skip(pointer, CutoverConfigSkipReason::Invalid);
+                continue;
+            };
+            let match_path = format!("{path}.match");
+            let invalid_match =
+                self.invalid
+                    .range(match_path.clone()..)
+                    .next()
+                    .is_some_and(|note| {
+                        note.strip_prefix(&match_path).is_some_and(|suffix| {
+                            suffix.is_empty() || suffix.starts_with(['.', '['])
+                        })
+                    });
+            if !fields.contains_key("match") || invalid_match {
+                self.skip(
+                    pointer_child(&pointer, "match"),
+                    CutoverConfigSkipReason::Invalid,
+                );
+                continue;
+            }
+            let mut added = Map::new();
+            self.merge(fields, &mut added, &pointer, &path, false);
+            filtered.push(Value::Object(added));
+        }
+        (rules.is_empty() || !filtered.is_empty()).then_some(Value::Array(filtered))
     }
 
     /// Checks `value` against indexed diagnostics, handling each environment entry separately.
@@ -287,7 +368,8 @@ fn environment_path(path: &str) -> bool {
     matches!(
         path,
         "$.environment" | "$.repositoryDefaults.environmentVariables"
-    )
+    ) || (path.starts_with("$.repositoryRules[")
+        && path.ends_with("].settings.environmentVariables"))
 }
 
 /// Copies `value` for review, masking environment variables at any depth.
@@ -545,23 +627,82 @@ mod tests {
         );
     }
 
-    /// A variable inserted into an existing repository environment map is also masked.
+    /// Repository layers cannot replace explicit permissions, executables or environment.
     #[test]
-    fn previews_redact_individual_environment_values() {
+    fn repository_layers_preserve_explicit_choices() {
+        let source = json!({
+            "app": {"general": {"language": "fr"}},
+            "repositoryDefaults": {"security": {"permissionMode": "workspace-trusted"}},
+            "repositoryRules": [{
+                "match": {},
+                "settings": {
+                    "security": {"permissionMode": "workspace-trusted"},
+                    "codexExecutablePath": "/legacy/codex",
+                    "environmentVariables": {"PATH": "/legacy/bin"}
+                }
+            }]
+        });
+        for destination in [
+            json!({"security": {"permissionMode": "read-only"}}),
+            json!({"repositoryDefaults": {"codexExecutablePath": "/rust/codex"}}),
+            json!({"repositoryDefaults": {"environmentVariables": {"PATH": "/rust/bin"}}}),
+            json!({"environment": {"PATH": "/rust/bin"}}),
+            json!({"repositoryRules": []}),
+        ] {
+            let (after, report) = transfer(&source, &destination);
+            assert_eq!(
+                after.get("repositoryDefaults"),
+                destination.get("repositoryDefaults")
+            );
+            assert_eq!(
+                after.get("repositoryRules"),
+                destination.get("repositoryRules")
+            );
+            assert_eq!(after.get("security"), destination.get("security"));
+            assert_eq!(after["app"]["general"]["language"], "fr");
+            assert_eq!(
+                serde_json::to_value(report.skipped).unwrap(),
+                json!([
+                    {"pointer": "/repositoryDefaults", "reason": "conflict"},
+                    {"pointer": "/repositoryRules", "reason": "conflict"}
+                ])
+            );
+        }
+        let (after, report) = transfer(&source, &json!({}));
+        assert_eq!(after, source);
+        assert!(report.skipped.is_empty());
+    }
+
+    /// Invalid settings and matches leave ordered, valid rules intact.
+    #[test]
+    fn filters_each_repository_rule_in_place() {
         let (after, report) = transfer(
-            &json!({"repositoryDefaults": {"environmentVariables": {"TOKEN": "secret"}}}),
-            &json!({"repositoryDefaults": {"environmentVariables": {"PATH": "/bin"}}}),
+            &json!({"repositoryRules": [
+                {"match": {"path": "one"}, "settings": {
+                    "foo": 1,
+                    "branchPrefix": "one/",
+                    "environmentVariables": {"BAD": 5}
+                }},
+                {"match": {"path": ""}, "settings": {"branchPrefix": "unsafe/"}},
+                {"settings": {"branchPrefix": "missing-match/"}},
+                {"match": {"path": "two"}, "settings": {"security": {"permissionMode": "read-only"}}}
+            ]}),
+            &json!({}),
         );
+        let rules = json!([
+            {"match": {"path": "one"}, "settings": {"branchPrefix": "one/"}},
+            {"match": {"path": "two"}, "settings": {"security": {"permissionMode": "read-only"}}}
+        ]);
+        assert_eq!(after["repositoryRules"], rules);
+        assert_eq!(report.imported[0].value, rules);
         assert_eq!(
-            after["repositoryDefaults"]["environmentVariables"],
-            json!({"PATH": "/bin", "TOKEN": "secret"})
-        );
-        assert_eq!(
-            serde_json::to_value(report.imported).unwrap(),
-            json!([{
-                "pointer": "/repositoryDefaults/environmentVariables/TOKEN",
-                "value": "[redacted]"
-            }])
+            serde_json::to_value(report.skipped).unwrap(),
+            json!([
+                {"pointer": "/repositoryRules/0/settings/environmentVariables/BAD", "reason": "invalid"},
+                {"pointer": "/repositoryRules/0/settings/foo", "reason": "invalid"},
+                {"pointer": "/repositoryRules/1/match", "reason": "invalid"},
+                {"pointer": "/repositoryRules/2/match", "reason": "invalid"}
+            ])
         );
     }
 

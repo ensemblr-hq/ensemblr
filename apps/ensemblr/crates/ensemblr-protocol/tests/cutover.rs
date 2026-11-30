@@ -71,6 +71,7 @@ fn round_trips_reviewed_cutover_and_product_status() {
         }),
     }));
     round_trip(&Failure::Cutover(CutoverFailure::ClaimRefused));
+    round_trip(&Failure::Cutover(CutoverFailure::RootChanged));
     for action in ["dry_run", "apply"] {
         assert!(
             serde_json::from_value::<CutoverRequest>(

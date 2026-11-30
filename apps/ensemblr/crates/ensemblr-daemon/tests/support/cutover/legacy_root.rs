@@ -110,6 +110,7 @@ impl LegacyRoot {
         ] {
             fs::create_dir_all(directory)?;
         }
+        write(&places.root.join("concierge/keep.txt"), b"Concierge data\n")?;
         let command_environment = command_environment(&places);
         let outside_guard = top.join("outside/keep.txt");
         write(&outside_guard, b"outside must stay byte-identical\n")?;

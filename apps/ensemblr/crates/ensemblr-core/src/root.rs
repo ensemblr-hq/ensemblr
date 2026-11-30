@@ -77,7 +77,7 @@ pub enum RootProblem {
     /// The daemon can't write there.
     NotWritable,
     /// It holds things the daemon doesn't manage: anything but a
-    /// [`ManagedDir`] and `.DS_Store`.
+    /// [`ManagedDir`], `.DS_Store` and legacy `concierge/`.
     UnmanagedContent {
         /// How many.
         entries: u32,
@@ -129,7 +129,7 @@ pub struct RootInfo {
 }
 
 /// What may sit at a root's top level besides the managed folders.
-const ALSO_ALLOWED: &str = ".DS_Store";
+const ALSO_ALLOWED: &[&str] = &[".DS_Store", "concierge"];
 
 /// `listing`'s verdict. `home` is the user's home, which the forbidden
 /// places are under, and `isolation` says which of them this run keeps off. The first problem wins, in this order: a relative
@@ -154,7 +154,7 @@ pub fn verdict(listing: &RootListing, home: &Path, isolation: &Isolation) -> Roo
         .entries
         .iter()
         .filter(|name| {
-            name.as_str() != ALSO_ALLOWED
+            !ALSO_ALLOWED.contains(&name.as_str())
                 && !ManagedDir::ALL
                     .iter()
                     .any(|dir| dir.name() == name.as_str())

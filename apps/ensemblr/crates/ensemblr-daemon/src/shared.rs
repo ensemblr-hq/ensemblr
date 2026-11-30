@@ -56,7 +56,7 @@ pub(crate) struct Shared {
     pub(crate) dictation: Arc<crate::dictation::Dictations>,
     /// This Machine's key, its Fleet's list and where it listens (ADR 0192).
     pub(crate) fleet: crate::fleet::Fleet,
-    /// Serializes each cutover scan and the writes made from its exact
+    /// Serializes each apply rescan and the writes made from its exact
     /// fingerprint, so two clients cannot apply one reviewed plan twice.
     pub(crate) cutover: tokio::sync::Mutex<()>,
     /// The one desktop connection that has claimed the cutover review.

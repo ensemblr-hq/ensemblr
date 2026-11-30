@@ -201,7 +201,9 @@ fn cutover(failure: &CutoverFailure) -> &'static str {
         CutoverFailure::WrongChannel { .. } => tr("failures-cutover-wrong-channel"),
         CutoverFailure::UnsupportedPlatform => tr("failures-cutover-unsupported-platform"),
         CutoverFailure::LegacyRunning => tr("failures-cutover-legacy-running"),
-        CutoverFailure::StalePlan { .. } => tr("failures-cutover-stale-plan"),
+        CutoverFailure::RootChanged | CutoverFailure::StalePlan { .. } => {
+            tr("failures-cutover-stale-plan")
+        }
         CutoverFailure::UnsafeSource { .. } => tr("failures-cutover-unsafe-source"),
         CutoverFailure::Scan { .. } => tr("failures-cutover-scan"),
         CutoverFailure::Apply { .. } => tr("failures-cutover-apply"),

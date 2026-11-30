@@ -164,6 +164,9 @@ fn report(plan: &CutoverPlan) -> String {
 
 /// Appends the imported values, kept pointers and skip reasons to the report.
 fn report_config(report: &mut String, config: &CutoverConfig) {
+    if config.shared {
+        report.push_str("Your existing settings already apply through the shared config file.\n");
+    }
     for entry in &config.imported {
         let _ = writeln!(
             report,

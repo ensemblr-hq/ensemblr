@@ -11,6 +11,7 @@
 //! there.
 
 use std::fs;
+use std::os::unix::fs::MetadataExt as _;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -104,6 +105,47 @@ pub(crate) fn check(shared: &Arc<Shared>, path: &Path) -> Result<Response, Failu
     }))
 }
 
+/// The identity of the confirmed directory at its original path.
+#[derive(Debug)]
+pub(crate) struct ConfirmedRoot {
+    path: PathBuf,
+    identity: (u64, u64),
+}
+
+impl ConfirmedRoot {
+    /// Captures the directory at `path`, refusing a missing or symlinked root.
+    pub(crate) fn capture(path: &Path) -> Result<Self, Failure> {
+        Ok(Self {
+            path: path.to_owned(),
+            identity: directory_identity(path).ok_or_else(root_changed)?,
+        })
+    }
+
+    /// Checks that `path` still reaches the captured directory.
+    ///
+    /// A same-user replacement between this check and the next write is outside cutover's scope.
+    pub(crate) fn verify(&self, destination: &Path) -> Result<(), Failure> {
+        if directory_identity(&self.path) == Some(self.identity)
+            && directory_identity(destination) == Some(self.identity)
+        {
+            Ok(())
+        } else {
+            Err(root_changed())
+        }
+    }
+}
+
+/// Reads the device and inode of a directory, refusing a symlink at `path`.
+fn directory_identity(path: &Path) -> Option<(u64, u64)> {
+    let metadata = fs::symlink_metadata(path).ok()?;
+    metadata.is_dir().then(|| (metadata.dev(), metadata.ino()))
+}
+
+/// Builds the refusal for a root replaced during apply.
+fn root_changed() -> Failure {
+    Failure::Cutover(ensemblr_protocol::CutoverFailure::RootChanged)
+}
+
 /// Makes `path` the root → `RootChanged`, with a notice for clones under
 /// its `repos/` no Project names, and checks it again for Diagnostics.
 ///
@@ -112,6 +154,24 @@ pub(crate) fn check(shared: &Arc<Shared>, path: &Path) -> Result<Response, Failu
 /// `root_refused` with the verdict's problem, `root_from_environment`,
 /// `write_failed` when a managed folder can't be made.
 pub(crate) async fn set(shared: &Arc<Shared>, path: PathBuf) -> Result<Response, Failure> {
+    set_inner(shared, path, None).await
+}
+
+/// Saves a root confirmed through cutover after verifying its captured directory identity.
+pub(crate) async fn set_confirmed(
+    shared: &Arc<Shared>,
+    path: PathBuf,
+    confirmed: Arc<ConfirmedRoot>,
+) -> Result<Response, Failure> {
+    set_inner(shared, path, Some(confirmed)).await
+}
+
+/// Prepares and stores `path`, allowing extra content only for a confirmed cutover root.
+async fn set_inner(
+    shared: &Arc<Shared>,
+    path: PathBuf,
+    confirmed: Option<Arc<ConfirmedRoot>>,
+) -> Result<Response, Failure> {
     if environment_sets_root(shared.config.product.channel) {
         return Err(Failure::Settings(SettingsFailure::RootFromEnvironment));
     }
@@ -124,10 +184,16 @@ pub(crate) async fn set(shared: &Arc<Shared>, path: PathBuf) -> Result<Response,
         .collect();
     let prepared = path.clone();
     let isolation = shared.config.isolation.clone();
-    let unregistered = tokio::task::spawn_blocking(move || prepare(&prepared, &known, &isolation))
-        .await
-        .map_err(|_| Failure::Internal)??;
+    let checking = confirmed.clone();
+    let unregistered = tokio::task::spawn_blocking(move || {
+        prepare(&prepared, &known, &isolation, checking.as_deref())
+    })
+    .await
+    .map_err(|_| Failure::Internal)??;
     let text = store::text(&path).map_err(|error| workspaces::internal(&error))?;
+    if let Some(confirmed) = confirmed {
+        confirmed.verify(&path)?;
+    }
     shared
         .state
         .store()
@@ -158,8 +224,16 @@ pub(crate) async fn set(shared: &Arc<Shared>, path: PathBuf) -> Result<Response,
 
 /// Judges `path`, makes its managed folders, and counts the clones in its
 /// `repos/` that aren't one of `known`.
-fn prepare(path: &Path, known: &[PathBuf], isolation: &Isolation) -> Result<u32, Failure> {
-    validate(path, isolation)?;
+fn prepare(
+    path: &Path,
+    known: &[PathBuf],
+    isolation: &Isolation,
+    confirmed: Option<&ConfirmedRoot>,
+) -> Result<u32, Failure> {
+    validate(path, isolation, confirmed.is_some())?;
+    if let Some(confirmed) = confirmed {
+        confirmed.verify(path)?;
+    }
     for dir in ManagedDir::ALL {
         let folder = path.join(dir.name());
         fs::create_dir_all(&folder).map_err(|error| {
@@ -185,9 +259,15 @@ fn prepare(path: &Path, known: &[PathBuf], isolation: &Isolation) -> Result<u32,
     Ok(u32::try_from(clones).unwrap_or(u32::MAX))
 }
 
-/// Refuses a proposed root that fails Settings' disk checks in `isolation`.
-pub(crate) fn validate(path: &Path, isolation: &Isolation) -> Result<(), Failure> {
-    if let RootVerdict::Refused { problem } = disk_verdict(path, isolation) {
+/// Refuses a root that fails the disk checks, allowing extra content when confirmed for cutover.
+pub(crate) fn validate(
+    path: &Path,
+    isolation: &Isolation,
+    allow_unmanaged: bool,
+) -> Result<(), Failure> {
+    if let RootVerdict::Refused { problem } = disk_verdict(path, isolation)
+        && !(allow_unmanaged && matches!(problem, RootProblem::UnmanagedContent { .. }))
+    {
         return Err(Failure::Settings(SettingsFailure::RootRefused { problem }));
     }
     Ok(())
