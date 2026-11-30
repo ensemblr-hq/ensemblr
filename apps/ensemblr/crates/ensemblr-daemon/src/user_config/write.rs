@@ -47,40 +47,73 @@ pub(super) fn patch(
 ) -> Result<Option<Vec<u8>>, Failure> {
     for _ in 0..ATTEMPTS {
         let before = read(path)?;
-        let raw = match &before {
-            None => json!({ "$schema": SCHEMA, "schemaVersion": 1 }),
-            Some(bytes) => serde_json::from_slice::<Value>(bytes).map_err(|_| {
-                Failure::SettingsUnparseable {
-                    path: path.to_owned(),
-                }
-            })?,
-        };
-        let next = apply(&raw, changes, &|id| locked(&raw, id)).map_err(refused)?;
-        if before.is_some() && next == raw {
+        let Some(bytes) = patched(path, before.as_deref(), changes)? else {
             return Ok(None);
-        }
-        let indent = before.as_deref().map_or(INDENT.to_owned(), indent_of);
-        let bytes = serialize(&next, &indent)?;
+        };
         if read(path)? != before {
             continue;
         }
         let snapshot = before_write(before.as_deref())?;
-        match files::write_atomic_if(path, &bytes, || Ok(read_bytes(path)? == before)) {
-            Ok(true) => {}
-            Ok(false) => {
-                discard_snapshot(snapshot)?;
-                continue;
-            }
-            Err(error) => {
-                if snapshot.is_some() && read(path).is_ok_and(|current| current == before) {
-                    discard_snapshot(snapshot)?;
-                }
-                return Err(write_failed(path, &error, "write config.json"));
-            }
+        if replace(path, &bytes, before.as_ref(), snapshot)? {
+            return Ok(Some(bytes));
         }
-        return Ok(Some(bytes));
     }
     Err(Failure::Settings(SettingsFailure::ConfigChangedOnDisk))
+}
+
+/// What the file at `path`, holding `before`, becomes with `changes`: its
+/// new bytes, or `None` when an existing file already says the same.
+///
+/// # Errors
+///
+/// A file that doesn't parse, a rejected patch, or a failure to serialize.
+fn patched(
+    path: &Path,
+    before: Option<&[u8]>,
+    changes: &[ConfigChange],
+) -> Result<Option<Vec<u8>>, Failure> {
+    let raw = match before {
+        None => json!({ "$schema": SCHEMA, "schemaVersion": 1 }),
+        Some(bytes) => {
+            serde_json::from_slice::<Value>(bytes).map_err(|_| Failure::SettingsUnparseable {
+                path: path.to_owned(),
+            })?
+        }
+    };
+    let next = apply(&raw, changes, &|id| locked(&raw, id)).map_err(refused)?;
+    if before.is_some() && next == raw {
+        return Ok(None);
+    }
+    let indent = before.map_or(INDENT.to_owned(), indent_of);
+    serialize(&next, &indent).map(Some)
+}
+
+/// Writes `bytes` over the file at `path` while it still holds `before`.
+/// Returns whether it did. The attempt's `snapshot` is discarded when
+/// the original file is still in place or another writer changed it first.
+///
+/// # Errors
+///
+/// A failure to write the file or to discard the snapshot.
+fn replace(
+    path: &Path,
+    bytes: &[u8],
+    before: Option<&Vec<u8>>,
+    snapshot: Option<PathBuf>,
+) -> Result<bool, Failure> {
+    match files::write_atomic_if(path, bytes, || Ok(read_bytes(path)?.as_ref() == before)) {
+        Ok(true) => Ok(true),
+        Ok(false) => {
+            discard_snapshot(snapshot)?;
+            Ok(false)
+        }
+        Err(error) => {
+            if snapshot.is_some() && read(path).is_ok_and(|current| current.as_ref() == before) {
+                discard_snapshot(snapshot)?;
+            }
+            Err(write_failed(path, &error, "write config.json"))
+        }
+    }
 }
 
 /// Removes an attempt's newly published `snapshot` before a Settings retry.
