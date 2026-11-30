@@ -49,6 +49,7 @@ while IFS= read -r line; do
 	account/read:*) result='{{"account":{{"type":"chatgpt"}}}}' ;;
 	model/list:*) result='{{"data":[]}}' ;;
     config/read:*) result='{{"config":{{}}}}'; if [ -f "$here/config-read" ]; then result=$(cat "$here/config-read"); fi ;;
+    hooks/list:*) result='{{"data":[{{"hooks":[{{"key":"/<session-flags>/config.toml:pre_tool_use:0:0","enabled":true,"trustStatus":"trusted","matcher":"^(Bash|mcp__.*)$"}}]}}]}}' ;;
 	thread/start:*) result="{{${{reviewer}}\"thread\":{{\"id\":\"{THREAD}\",\"turns\":[]}},\"model\":\"gpt-sol\"}}" ;;
 	thread/resume:*) result="{{${{reviewer}}\"thread\":{{\"id\":\"{THREAD}\",\"turns\":[]}},\"model\":\"gpt-sol\"}}" ;;
 	thread/goal/get:*|thread/backgroundTerminals/list:*)
@@ -266,28 +267,21 @@ async fn a_branch_forks_codexs_thread_through_the_turn_under_the_id_codex_picks(
 async fn codex_uses_the_daemons_reviewer_for_threads_turns_apps_and_app_tools() {
     for latest in [false, true] {
         let directory = tempfile::tempdir().unwrap();
-        let tool = if latest {
-            json!({"approval_mode": "approve", "approvals_reviewer": "auto_review"})
-        } else {
-            json!({"approval_mode": "approve"})
-        };
-        let config_read = json!({"config": {
-            "approvals_reviewer": "auto_review",
-            "apps": {
-                "_default": {"approvals_reviewer": "auto_review"},
-                "app-from-config": {"approvals_reviewer": "auto_review", "tools": {"run": tool},
-                    "links": {"work": {"approvals_reviewer": "auto_review", "default_tools_approval_mode": "approve"}}},
-                "off-app": {"enabled": true, "tools": {"run": tool}}
-            }
-        }});
         fs::write(
             directory.path().join("config-read"),
-            config_read.to_string(),
+            approval_config(latest).to_string(),
         )
         .unwrap();
         let backend = CodexBackend::new(fake_codex(directory.path()));
         let settings = SpawnSettings {
+            gate_tool_calls: latest,
             codex_apps: vec![("off-app".to_owned(), ConnectorSetting::Off)],
+            mcp_configs: vec![
+                json!({"mcpServers": {
+                    "ensemblr": {"command": "driver-control-command"}
+                }})
+                .to_string(),
+            ],
             ..SpawnSettings::new(directory.path())
         };
         let from: SessionId = THREAD.parse().unwrap();
@@ -321,31 +315,95 @@ async fn codex_uses_the_daemons_reviewer_for_threads_turns_apps_and_app_tools() 
         for method in ["thread/start", "thread/resume", "thread/fork"] {
             let request = &sent(directory.path(), method)[0];
             assert_eq!(request["approvalsReviewer"], "user");
-            let apps = &request["config"]["apps"];
-            for app in ["_default", "app-from-config", "off-app"] {
-                assert_eq!(apps[app]["approvals_reviewer"], "user");
-                assert_eq!(apps[app]["default_tools_approval_mode"], "prompt");
-            }
-            assert_eq!(apps["off-app"]["enabled"], false);
-            let expected = if latest {
-                json!({"approval_mode": "prompt", "approvals_reviewer": "user"})
-            } else {
-                json!({"approval_mode": "prompt"})
-            };
-            assert_eq!(apps["app-from-config"]["tools"]["run"], expected);
-            assert_eq!(apps["off-app"]["tools"]["run"], expected);
             assert_eq!(
-                apps["app-from-config"]["links"]["work"],
+                request.pointer("/config/features/tool_call_mcp_elicitation"),
+                latest.then_some(&Value::Bool(true)),
+                "{method}"
+            );
+            assert_eq!(
+                request["config"]["mcp_servers"]["ensemblr"],
                 json!({
-                    "default_tools_approval_mode": "prompt", "approvals_reviewer": "user"
+                    "command": "driver-control-command",
+                    "default_tools_approval_mode": "prompt",
+                    "tools": {"ensemblr_get_workspace": {"approval_mode": "prompt"}}
                 })
             );
+            assert_eq!(
+                request["config"]["plugins"],
+                json!({"sample@market": {"mcp_servers": {"sample": {
+                    "default_tools_approval_mode": "prompt",
+                    "tools": {"run": {"approval_mode": "prompt"}}
+                }}}})
+            );
+            assert_app_approval_overrides(&request["config"]["apps"], latest);
         }
         assert_eq!(
             sent(directory.path(), "turn/start")[0]["approvalsReviewer"],
             "user"
         );
     }
+}
+
+/// Returns the saved approvals read from Codex, with the tool reviewer
+/// field present only when `latest` selects the newer protocol.
+fn approval_config(latest: bool) -> Value {
+    let tool = if latest {
+        json!({"approval_mode": "approve", "approvals_reviewer": "auto_review"})
+    } else {
+        json!({"approval_mode": "approve"})
+    };
+    json!({"config": {
+        "approvals_reviewer": "auto_review",
+        "features": {"tool_call_mcp_elicitation": false},
+        "mcp_servers": {
+            "ensemblr": {
+                "command": "saved-control-command",
+                "default_tools_approval_mode": "approve",
+                "tools": {"ensemblr_get_workspace": {"approval_mode": "approve"}}
+            }
+        },
+        "plugins": {
+            "sample@market": {
+                "enabled": true,
+                "mcp_servers": {"sample": {
+                    "enabled": false,
+                    "enabled_tools": ["run"],
+                    "disabled_tools": ["delete"],
+                    "default_tools_approval_mode": "approve",
+                    "tools": {"run": {"approval_mode": "approve"}}
+                }}
+            }
+        },
+        "apps": {
+            "_default": {"approvals_reviewer": "auto_review"},
+            "app-from-config": {"approvals_reviewer": "auto_review", "tools": {"run": tool},
+                "links": {"work": {"approvals_reviewer": "auto_review", "default_tools_approval_mode": "approve"}}},
+            "off-app": {"enabled": true, "tools": {"run": tool}}
+        }
+    }})
+}
+
+/// Checks the overrides of the three configured `apps`, with per-tool
+/// reviewer settings only when the `latest` Codex schema supplied them.
+fn assert_app_approval_overrides(apps: &Value, latest: bool) {
+    for app in ["_default", "app-from-config", "off-app"] {
+        assert_eq!(apps[app]["approvals_reviewer"], "user");
+        assert_eq!(apps[app]["default_tools_approval_mode"], "prompt");
+    }
+    assert_eq!(apps["off-app"]["enabled"], false);
+    let expected = if latest {
+        json!({"approval_mode": "prompt", "approvals_reviewer": "user"})
+    } else {
+        json!({"approval_mode": "prompt"})
+    };
+    assert_eq!(apps["app-from-config"]["tools"]["run"], expected);
+    assert_eq!(apps["off-app"]["tools"]["run"], expected);
+    assert_eq!(
+        apps["app-from-config"]["links"]["work"],
+        json!({
+            "default_tools_approval_mode": "prompt", "approvals_reviewer": "user"
+        })
+    );
 }
 
 /// Checks that a missing or non-user effective reviewer stops each opening before a prompt.

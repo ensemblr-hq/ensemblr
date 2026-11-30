@@ -14,13 +14,13 @@
 //! - `project_doc_fallback_filenames`: `CLAUDE.md`, so a Task in a Project
 //!   reads the Project's Instructions where no `AGENTS.md` is (ADR 0090).
 //! - `mcp_servers`: the servers of each `--mcp-config` the settings name,
-//!   such as Computer use's (ADR 0022). Codex 0.163 adds them to the
-//!   user's own `[mcp_servers]`, which stay (checked live). Every server,
-//!   the user's own too, asks about every call
-//!   (`default_tools_approval_mode = "prompt"`, ADR 0169): left to Codex,
-//!   a tool that calls itself read-only runs unasked.
-//! - `hooks`: the gate's `PreToolUse` hook when the caller gates tool
-//!   calls ([`crate::gate`], ADR 0169).
+//!   such as Computer use's (ADR 0022). Codex merges them with the user's
+//!   own servers. The driver sets configured servers and tools to
+//!   `prompt` (ADR 0169).
+//! - `plugins`: the same approval overlay for plugin servers and tools in
+//!   the effective config (ADR 0224).
+//! - `hooks`: the gate's `PreToolUse` hook and MCP approval elicitations
+//!   when the caller gates tool calls ([`crate::gate`], ADRs 0169 and 0224).
 //!
 //! The settings only Claude Code reads are left out: its settings JSON, its
 //! permission mode, `--add-dir`, `--chrome`.
@@ -53,10 +53,10 @@ pub(crate) fn sandbox_policy(settings: &SpawnSettings) -> Value {
 /// across a resume. The app overrides come from `effective`, the response
 /// to `config/read` for this working directory. The thread uses
 /// `untrusted`, which the app-server accepts even though Codex 0.167
-/// retired it in `config.toml`. The gate hook checks commands Codex
-/// rules allow. A turn replaces the thread's sandbox with `sandbox_policy`.
+/// retired it in `config.toml`. The gate hook checks shell and ordinary
+/// model MCP calls. A turn replaces the thread's sandbox with `sandbox_policy`.
 /// Disable both native subagent features when the caller delegates, and
-/// load hooks when supplied regardless of the user's feature setting.
+/// load hooks and use MCP approval elicitations when the caller gates tools.
 /// Projects without `AGENTS.md` can use Concierge's Instructions.
 pub(crate) fn thread_params(
     settings: &SpawnSettings,
@@ -65,6 +65,7 @@ pub(crate) fn thread_params(
     effective: &Value,
     hooks: Option<&Value>,
 ) -> Value {
+    let plugins = ask_on_plugin_servers(effective);
     let mut params = Map::new();
     params.insert(
         "cwd".to_owned(),
@@ -90,6 +91,7 @@ pub(crate) fn thread_params(
     if let Some(hooks) = hooks {
         if let Some(features) = features.as_object_mut() {
             features.insert("hooks".to_owned(), true.into());
+            features.insert("tool_call_mcp_elicitation".to_owned(), true.into());
         }
         config.insert("hooks".to_owned(), hooks.clone());
     }
@@ -103,6 +105,9 @@ pub(crate) fn thread_params(
         json!([ensemblr_base::INSTRUCTIONS_FILE_NAME]),
     );
     config.insert("mcp_servers".to_owned(), Value::Object(mcp_servers));
+    if !plugins.is_empty() {
+        config.insert("plugins".to_owned(), Value::Object(plugins));
+    }
     params.insert("config".to_owned(), Value::Object(config));
     if let SessionStart::Resume(id) = start {
         params.insert("threadId".to_owned(), id.to_string().into());
@@ -188,14 +193,32 @@ const ASK_EVERY_CALL: &str = "prompt";
 /// `merge_toml_values`). Only servers the config names get one: an entry
 /// for any other would be a server with no command.
 pub(crate) fn ask_on_users_servers(config: &Value) -> Map<String, Value> {
-    let Some(servers) = config
-        .pointer("/config/mcp_servers")
+    prompt_server_entries(config.pointer("/config/mcp_servers"))
+}
+
+/// The thread's approval overlay for plugin servers explicitly named in
+/// `config/read`. The plugin's manifest still owns its transport and
+/// the thread inherits enablement and tool filters from the merged config.
+fn ask_on_plugin_servers(config: &Value) -> Map<String, Value> {
+    config
+        .pointer("/config/plugins")
         .and_then(Value::as_object)
-    else {
-        return Map::new();
-    };
+        .into_iter()
+        .flatten()
+        .filter_map(|(name, plugin)| {
+            let servers = prompt_server_entries(plugin.get("mcp_servers"));
+            (!servers.is_empty()).then(|| (name.clone(), json!({"mcp_servers": servers})))
+        })
+        .collect()
+}
+
+/// Builds the `prompt` overlay for each configured server and tool in
+/// `servers`, which may be absent.
+fn prompt_server_entries(servers: Option<&Value>) -> Map<String, Value> {
     servers
-        .iter()
+        .and_then(Value::as_object)
+        .into_iter()
+        .flatten()
         .map(|(name, server)| {
             let tools: Map<String, Value> = server
                 .get("tools")

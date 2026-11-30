@@ -1,6 +1,6 @@
-//! Codex's `PreToolUse` hook, which asks the caller about every command
-//! before Codex's own rules decide it ([`SpawnSettings::gate_tool_calls`],
-//! ADR 0169).
+//! Codex's `PreToolUse` hook for shell and ordinary model MCP calls
+//! ([`ensemblr_harness::SpawnSettings::gate_tool_calls`], ADRs 0169 and 0224). Codex's rules
+//! and approval flow still apply after the hook lets a call continue.
 //!
 //! Codex asks over the app-server only about commands its rules leave
 //! open: one the user's `~/.codex/rules` allow runs unasked. Its hooks run
@@ -13,7 +13,8 @@
 //!    directory's FIFO `q`, which the session reads.
 //! 2. The session hands the call on as [`Event::ToolGate`] and writes its
 //!    answer to `a`: `allow <token>`, or the token and the hook's deny as
-//!    one line of JSON.
+//!    one line of JSON. A possible control server call continues without
+//!    emitting an event so Codex can present the raw names for approval.
 //! 3. The script prints a deny and exits 0, exits 0 on `allow <token>`,
 //!    and exits 2, which blocks the call, on anything else, and when no
 //!    answer comes by [`SCRIPT_DEADLINE`].
@@ -64,9 +65,12 @@ const REQUEST: &str = "r";
 const CALL_PREFIX: &str = "c.";
 /// The answer that lets a call go on to Codex's own rules.
 const ALLOW: &str = "allow";
-/// The tools the hook asks about: shell commands, the only calls a user's
-/// Codex rules can let through unasked.
-const MATCHER: &str = "Bash";
+/// The matcher for shell commands and every model-facing MCP tool.
+const MATCHER: &str = "^(Bash|mcp__.*)$";
+/// Codex's hook name for a shell command.
+const BASH: &str = "Bash";
+/// A policy name with no trusted, Connector or control-tool identity.
+const UNKNOWN_MCP: &str = "Codex MCP tool";
 /// The largest hook input read; a bigger one is refused.
 const MAX_REQUEST: u64 = 16 * 1024 * 1024;
 /// How long an answer waits for the script to open its FIFO.
@@ -87,8 +91,9 @@ const TOKEN_LEN: usize = 32;
 /// shell, fish's too, in single quotes. `printf`, as `dash`'s `echo` would
 /// expand the JSON's escapes. The timer kills the `cat` reading `a` by its
 /// pid at the deadline, so it ends even with `a` gone while it waits to
-/// open it; its trap stops its `sleep` once answered.
-const SCRIPT: &str = r#"d="$1"; c=$(mktemp -d "$d/c.XXXXXX") || exit 2; t=$(od -An -N16 -tx1 /dev/urandom | tr -dc 0-9a-f); [ ${#t} -eq 32 ] || exit 2; mkfifo "$c/a" && cat > "$c/r" && printf "%s %s\n" "$c" "$t" > "$d/q" || exit 2; a=$(cat "$c/a" & p=$!; (sleep "$2" & s=$!; trap "kill $s; exit" TERM; wait $s; kill $p) > /dev/null 2>&1 & k=$!; wait $p; kill $k 2> /dev/null); case "$a" in "allow $t") exit 0 ;; "$t{"*) printf "%s\n" "${a#"$t"}"; exit 0 ;; esac; echo "Ensemblr could not judge this call." >&2; exit 2"#;
+/// open it. Its trap stops its `sleep` once answered. The script's
+/// `fail` function writes the blocking reason Codex expects on stderr.
+const SCRIPT: &str = r#"fail() { echo "Ensemblr could not judge this call." >&2; exit 2; }; d="$1"; c=$(mktemp -d "$d/c.XXXXXX") || fail; t=$(od -An -N16 -tx1 /dev/urandom | tr -dc 0-9a-f); [ ${#t} -eq 32 ] || fail; mkfifo "$c/a" && cat > "$c/r" && printf "%s %s\n" "$c" "$t" > "$d/q" || fail; a=$(cat "$c/a" & p=$!; (sleep "$2" & s=$!; trap "kill $s; exit" TERM; wait $s; kill $p) > /dev/null 2>&1 & k=$!; wait $p; kill $k 2> /dev/null); case "$a" in "allow $t") exit 0 ;; "$t{"*) printf "%s\n" "${a#"$t"}"; exit 0 ;; esac; fail"#;
 
 /// One session's end of the hook.
 #[derive(Debug)]
@@ -163,6 +168,7 @@ impl Relay {
         self.command_with(SCRIPT_DEADLINE)
     }
 
+    /// Builds the hook command with the supplied answer deadline.
     fn command_with(&self, deadline: Duration) -> String {
         format!(
             "/bin/sh -c '{SCRIPT}' ensemblr-gate '{}' {}",
@@ -171,22 +177,20 @@ impl Relay {
         )
     }
 
-    /// The next call, as the event the caller answers. Cancel safe.
+    /// Returns the next call as a gate event. This wait is cancel safe.
     pub(crate) async fn next_event(&mut self) -> Event {
         let Some(mut call) = self.calls.recv().await else {
-            // The reader ended; calls then fail in the script, never here.
             return std::future::pending().await;
         };
         self.next_id += 1;
         let id = PermissionRequestId::new(format!("gate-{}", self.next_id));
-        // The answer needs only the directory and the token.
         let event = Event::ToolGate(request(id.clone(), call.input.take()));
         self.open.insert(id, call);
         event
     }
 
-    /// Answers `id` when it is one of the hook's calls; `false` when it
-    /// isn't, so it goes to Codex.
+    /// Sends `decision` when `id` names a pending hook call and reports
+    /// whether it took the answer.
     pub(crate) fn answer(
         &mut self,
         id: &PermissionRequestId,
@@ -206,13 +210,19 @@ impl Drop for Relay {
     }
 }
 
-/// The permission request for a call's hook input.
+/// Turns hook `input` into the permission request identified by `id`.
+/// For MCP calls the policy sees an unvouched tool, regardless of its name.
 fn request(id: PermissionRequestId, mut input: Value) -> PermissionRequest {
     let tool_input = input.get_mut("tool_input").map_or(Value::Null, Value::take);
     let text = |key: &str| input.get(key).and_then(Value::as_str).map(str::to_owned);
+    let tool_name = if input.get("tool_name").and_then(Value::as_str) == Some(BASH) {
+        BASH
+    } else {
+        UNKNOWN_MCP
+    };
     PermissionRequest {
         id,
-        tool_name: text("tool_name").unwrap_or_else(|| MATCHER.to_owned()),
+        tool_name: tool_name.to_owned(),
         input: tool_input,
         tool_use_id: text("tool_use_id"),
         display_name: None,
@@ -222,6 +232,27 @@ fn request(id: PermissionRequestId, mut input: Value) -> PermissionRequest {
         agent_id: None,
         extra: Map::new(),
     }
+}
+
+/// Whether the hook name in `input` could name the control server.
+/// Codex emits `mcp__ensemblr__` on 0.163 through 0.172. When model
+/// namespaces collide it can add an underscore and twelve hex digits.
+/// Either spelling leaves the decision to the approval path.
+fn possible_control_server(input: &Value) -> bool {
+    let Some(suffix) = input
+        .get("tool_name")
+        .and_then(Value::as_str)
+        .and_then(|name| name.strip_prefix("mcp__ensemblr"))
+    else {
+        return false;
+    };
+    suffix.starts_with("__")
+        || suffix
+            .strip_prefix('_')
+            .and_then(|suffix| suffix.split_once("__"))
+            .is_some_and(|(hash, _)| {
+                hash.len() == 12 && hash.bytes().all(|byte| byte.is_ascii_hexdigit())
+            })
 }
 
 /// What the script with `token` reads for `decision`. The hook can't
@@ -256,7 +287,7 @@ fn trust_hash(handler: &Value) -> String {
         })
 }
 
-/// Whether `hooks/list`'s answer has the hook enabled and trusted.
+/// Whether the `hooks/list` answer shows the expected matcher enabled and trusted.
 pub(crate) fn is_trusted(answer: &Value) -> bool {
     answer
         .get("data")
@@ -267,19 +298,22 @@ pub(crate) fn is_trusted(answer: &Value) -> bool {
         .flatten()
         .any(|hook| {
             hook.get("key").and_then(Value::as_str) == Some(HOOK_KEY)
+                && hook.get("matcher").and_then(Value::as_str) == Some(MATCHER)
                 && hook.get("enabled").and_then(Value::as_bool) == Some(true)
                 && hook.get("trustStatus").and_then(Value::as_str) == Some("trusted")
         })
 }
 
-/// Reads the queue for as long as the session lasts.
+/// Reads the queue for as long as the session lasts. The `receiver`
+/// reads bounded lines naming calls in `directory`, and `_keep_open`
+/// keeps it live between calls. Ordinary calls go to `calls`. If the
+/// queue closes, remove the directory so the script refuses new calls.
 async fn read_queue(
     receiver: pipe::Receiver,
     _keep_open: pipe::Sender,
     directory: PathBuf,
     calls: mpsc::UnboundedSender<Call>,
 ) {
-    // Bounded: the agent's commands can write to the queue too.
     let mut lines = Lines::new(receiver);
     while let Some(line) = lines.next_line().await {
         let Some((call, token)) = call_line(&directory, &line) else {
@@ -287,6 +321,10 @@ async fn read_queue(
             continue;
         };
         match read_request(&call).await {
+            Ok(input) if possible_control_server(&input) => {
+                let pass = answer_line(&PermissionDecision::allow(), &token);
+                tokio::spawn(reply(call, pass));
+            }
             Ok(input) => {
                 let call = Call {
                     directory: call,
@@ -304,8 +342,6 @@ async fn read_queue(
             }
         }
     }
-    // With nobody reading the queue, a call would wait on it until Codex's
-    // timeout lets it through; without the directory the script exits 2.
     if let Err(error) = tokio::fs::remove_dir_all(&directory).await {
         tracing::debug!(%error, "couldn't remove the gate's directory");
     }

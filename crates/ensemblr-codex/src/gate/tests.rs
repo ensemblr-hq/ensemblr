@@ -68,6 +68,58 @@ async fn a_hook_call_arrives_as_a_tool_gate_and_an_allow_lets_it_run() {
     assert!(output.stdout.is_empty(), "{output:?}");
 }
 
+/// Constructs the hook input for an MCP call with the supplied normalized name.
+fn mcp_call(name: &str) -> serde_json::Value {
+    json!({
+        "session_id": "thr_1",
+        "turn_id": "t2",
+        "hook_event_name": "PreToolUse",
+        "tool_name": name,
+        "tool_use_id": "call_7",
+        "tool_input": {"number": 42},
+    })
+}
+
+#[tokio::test]
+async fn an_mcp_hook_reports_an_unvouched_tool_without_using_its_name() {
+    let mut relay = Relay::open().unwrap();
+    for name in [
+        "mcp__codex_apps__github__get_issue",
+        "mcp__short_a6b5c4d3e2f1",
+        "mcp__unknown",
+    ] {
+        let hook = run_hook(&relay, &mcp_call(name)).await;
+        let request = next_request(&mut relay).await;
+        assert_eq!(request.tool_name, "Codex MCP tool");
+        assert_eq!(request.tool_use_id.as_deref(), Some("call_7"));
+        assert!(relay.answer(&request.id, &PermissionDecision::deny("Unvouched")));
+        let output = timeout(WAIT, hook.wait_with_output())
+            .await
+            .unwrap()
+            .unwrap();
+        let decision: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(decision["hookSpecificOutput"]["permissionDecision"], "deny");
+    }
+}
+
+#[tokio::test]
+async fn a_possible_control_server_call_leaves_no_gate_request() {
+    let mut relay = Relay::open().unwrap();
+    for name in [
+        "mcp__ensemblr__ensemblr_get_workspace",
+        "mcp__ensemblr__a_tool_from_ensemblr_",
+        "mcp__ensemblr_a6b5c4d3e2f1__ensemblr_get_workspace",
+    ] {
+        let hook = run_hook(&relay, &mcp_call(name)).await;
+        let output = tokio::select! {
+            output = timeout(WAIT, hook.wait_with_output()) => output.unwrap().unwrap(),
+            event = relay.next_event() => panic!("the hook should defer this name: {event:?}"),
+        };
+        assert!(output.status.success(), "{output:?}");
+        assert!(output.stdout.is_empty(), "{output:?}");
+    }
+}
+
 #[tokio::test]
 async fn a_denied_hook_call_prints_codexs_deny_with_the_message() {
     let mut relay = Relay::open().unwrap();
@@ -177,8 +229,10 @@ async fn a_hook_call_with_no_session_to_judge_it_is_blocked() {
     .await
     .unwrap()
     .unwrap();
-    // Exit 2 is Codex's block.
     assert_eq!(output.status.code(), Some(2), "{output:?}");
+    assert!(
+        String::from_utf8_lossy(&output.stderr).contains("Ensemblr could not judge this call.")
+    );
 }
 
 #[tokio::test]
@@ -233,7 +287,6 @@ async fn the_hook_is_enabled_and_trusted_under_codexs_own_hash() {
     let relay = Relay::open().unwrap();
     let config = relay.thread_config();
     let handler = &config["PreToolUse"][0]["hooks"][0];
-    assert_eq!(config["PreToolUse"][0]["matcher"], "Bash");
     assert_eq!(handler["timeout"], 86_400);
     assert_eq!(
         config["state"][HOOK_KEY],
@@ -244,24 +297,27 @@ async fn the_hook_is_enabled_and_trusted_under_codexs_own_hash() {
         json!({"async": false, "command": "/usr/bin/true", "timeout": 86_400, "type": "command"});
     assert_eq!(
         trust_hash(&known),
-        "sha256:105242ed92ff2440607ff381ea089fdab4c8de13b430ec1931bdb8a5098d328d"
+        "sha256:0cb2993aa36464651cdc2132ed98c4f32a8afb50313a0a008f55c9fb2bf00305"
     );
 }
 
 #[test]
 fn only_an_enabled_trusted_hook_under_its_key_counts() {
-    let listed = |key: &str, enabled: bool, trust: &str| {
+    let listed = |key: &str, enabled: bool, trust: &str, matcher: &str| {
         json!({"data": [{"cwd": "/w", "hooks": [
-            {"key": key, "enabled": enabled, "trustStatus": trust},
+            {"key": key, "enabled": enabled, "trustStatus": trust, "matcher": matcher},
         ]}]})
     };
-    assert!(is_trusted(&listed(HOOK_KEY, true, "trusted")));
-    assert!(!is_trusted(&listed(HOOK_KEY, true, "untrusted")));
-    assert!(!is_trusted(&listed(HOOK_KEY, false, "trusted")));
+    let matcher = "^(Bash|mcp__.*)$";
+    assert!(!is_trusted(&listed(HOOK_KEY, true, "trusted", "Bash")));
+    assert!(is_trusted(&listed(HOOK_KEY, true, "trusted", matcher)));
+    assert!(!is_trusted(&listed(HOOK_KEY, true, "untrusted", matcher)));
+    assert!(!is_trusted(&listed(HOOK_KEY, false, "trusted", matcher)));
     assert!(!is_trusted(&listed(
         "/u/.codex/hooks.json:pre_tool_use:0:0",
         true,
-        "trusted"
+        "trusted",
+        matcher
     )));
     assert!(!is_trusted(&json!({"data": []})));
 }

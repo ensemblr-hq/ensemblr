@@ -84,12 +84,12 @@ pub enum Event {
     /// Claude wants to use a tool and needs the user's answer first. Answer
     /// it with [`Session::answer_permission`](crate::Session::answer_permission).
     PermissionRequest(PermissionRequest),
-    /// A tool call about to run, before Claude Code's own permission flow,
+    /// A tool call about to run, before the Harness's own permission flow,
     /// from the `PreToolUse` hook [`SpawnSettings::gate_tool_calls`](crate::SpawnSettings::gate_tool_calls)
     /// registers. Answer it with
     /// [`Session::answer_permission`](crate::Session::answer_permission):
-    /// an allow lets the call go on to Claude Code's own rules (which may
-    /// still ask with [`Event::PermissionRequest`]), a deny refuses it with
+    /// an allow lets the call continue to the Harness's permission rules
+    /// (which may still ask with [`Event::PermissionRequest`]), a deny refuses it with
     /// its message, and with `interrupt` ends the turn. A session that
     /// can't hand one on answers it deny itself. Only a session started
     /// with the setting sends it.
