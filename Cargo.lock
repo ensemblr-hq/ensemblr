@@ -2395,6 +2395,7 @@ dependencies = [
  "objc2-foundation 0.3.2",
  "objc2-user-notifications",
  "rustix",
+ "semver",
  "serde",
  "serde_json",
  "sha2 0.10.9",
@@ -2963,6 +2964,8 @@ dependencies = [
  "ensemblr-base",
  "ensemblr-chart",
  "ensemblr-lang",
+ "ensemblr-runtime",
+ "ensemblr-update-client",
  "gpui-component",
  "gpui-kit",
  "image",
@@ -3041,6 +3044,17 @@ dependencies = [
  "tracing",
  "ureq",
  "url",
+]
+
+[[package]]
+name = "ensemblr-update-client"
+version = "0.3.0"
+dependencies = [
+ "ensemblr-base",
+ "ensemblr-runtime",
+ "gpui-kit",
+ "tokio",
+ "tracing",
 ]
 
 [[package]]

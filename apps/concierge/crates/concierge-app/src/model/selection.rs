@@ -9,12 +9,16 @@ use crate::words::{msg, tr};
 /// Opening something else (or nothing), or closing the Main window, held
 /// back while the editor has unsaved edits and the user is asked what
 /// becomes of them.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Switch {
     /// Opening `Selection`, or nothing.
     Open(Option<Selection>),
     /// Closing the Main window, which takes the editor with it.
     CloseWindow,
+    /// Quitting the app after handling the editor's changes.
+    Quit,
+    /// Restarting to install the version the user saw in this window.
+    Restart(String, gpui::AnyWindowHandle),
 }
 
 /// What the user opened from the sidebar.

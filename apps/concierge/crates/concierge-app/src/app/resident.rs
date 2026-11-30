@@ -13,14 +13,13 @@ use super::{Concierge, close_quick_panel};
 use crate::model::status::dock_icon;
 use crate::state::app::AppState;
 
-/// What Quit's shortcut, and on macOS the app menu's Close All Windows, do.
+/// Keeps macOS's Close All Windows resident, deferring an update only on Linux Quit.
+/// The deferred macOS callback avoids borrowing a window that is dispatching a key.
 pub(super) fn quit(cx: &mut App) {
     if cfg!(target_os = "macos") {
-        // GPUI holds the window the key went to while it dispatches, and
-        // closing it needs it.
         cx.defer(close_windows);
     } else {
-        cx.quit();
+        super::quit_explicit(cx);
     }
 }
 

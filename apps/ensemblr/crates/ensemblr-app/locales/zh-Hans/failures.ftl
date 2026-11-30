@@ -38,13 +38,13 @@ failures-folder-not-a-folder = 这不是文件夹。
 failures-folder-denied = Ensemblr 无法读取此文件夹。
 
 # Why the one-time move from Ensemblr 0.2 was refused.
-failures-cutover-wrong-channel = 只有已安装的正式版才能接管 Ensemblr 0.2 的工作区。
-failures-cutover-unsupported-platform = 当前操作系统不支持迁移 Ensemblr 0.2。
-failures-cutover-legacy-running = 请退出 Ensemblr 0.2 并停止其守护进程，再重新检查。
-failures-cutover-stale-plan = 审查后 Ensemblr 0.2 的文件发生了变化。请重新检查，再执行迁移。
-failures-cutover-unsafe-source = Ensemblr 0.2 的文件夹中有不安全的路径，未迁移任何内容。
+failures-cutover-wrong-channel = 只有已安装的 Ensemblr 才能执行此操作。
+failures-cutover-unsupported-platform = 此操作系统无法添加 Ensemblr 0.2 中的内容。
+failures-cutover-legacy-running = 请退出 Ensemblr 0.2，然后重新检查。
+failures-cutover-stale-plan = 核对后，Ensemblr 0.2 的文件已发生变化。请在应用前重新检查。
+failures-cutover-unsafe-source = Ensemblr 0.2 的文件夹路径不安全。请选择其他文件夹。
 failures-cutover-scan = Ensemblr 无法检查 0.2 版安装。请查看守护进程日志。
-failures-cutover-apply = Ensemblr 未能完成迁移。0.2 版的文件仍在原处，请查看守护进程日志。
+failures-cutover-apply = Ensemblr 未能完成添加。0.2 的文件仍在原处。守护进程日志中有详细信息。
 
 # Toast: a request the daemon couldn't take.
 failures-request-invalid = Ensemblr 守护进程未接受该请求。请同时更新应用和守护进程。
@@ -110,7 +110,7 @@ failures-branch-unsupported = { $harness } 无法创建会话分支。
 failures-branch-point-missing = 此处没有可用于创建分支的提示词。
 failures-harness-timed-out = 等待 { $harness } 响应超时，请重试。
 failures-no-reset-waiting = 此速率限制的重置时间未知。
-failures-update-in-progress = Ensemblr 正在安装更新。请在重启后重新发送消息。
+failures-update-in-progress = Ensemblr 正在安装更新。请稍后重新发送消息。
 failures-turn-running = 请等待智能体完成本轮。
 failures-unknown-prompt = 该问题已回答。
 failures-invalid-reply = 这些答案与问题不匹配。

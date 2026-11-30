@@ -66,11 +66,11 @@ fn every_id() -> Vec<CommandId> {
     ids.extend(super::terminals::TerminalCommand::ALL.map(CommandId::Terminal));
     ids.extend(ReviewCommand::ALL.map(CommandId::Review));
     ids.extend(super::settings::every_id());
-    // Phase 8's table has no `ALL`; `command::chat`'s own test counts it.
     ids.extend(super::chat::COMMANDS.iter().map(|command| command.id));
     ids.extend(AgentCommand::ALL.map(CommandId::Agent));
     ids.extend(super::integrations::IntegrationsCommand::ALL.map(CommandId::Integrations));
     ids.extend(super::cutover::CutoverCommand::ALL.map(CommandId::Cutover));
+    ids.extend(super::updates::COMMANDS.iter().map(|command| command.id));
     ids.extend(super::environments::EnvironmentCommand::ALL.map(CommandId::Environment));
     ids.extend(super::fixes::FixCommand::ALL.map(CommandId::Fixes));
     ids.extend(super::worktrees::WorktreeCommand::ALL.map(CommandId::Worktree));
@@ -142,6 +142,7 @@ const fn exhaustive(id: CommandId) {
         | CommandId::Agent(_)
         | CommandId::Integrations(_)
         | CommandId::Cutover(_)
+        | CommandId::RestartToUpdate
         | CommandId::Environment(_)
         | CommandId::Fixes(_)
         | CommandId::Activity(_)
@@ -151,9 +152,11 @@ const fn exhaustive(id: CommandId) {
 }
 
 /// The fixture contexts: no window, disconnected, the Board, a Workspace
-/// selected, nothing selected.
+/// selected, nothing selected, and an update ready on this Machine.
 pub(crate) fn contexts() -> Vec<(&'static str, Ctx)> {
     let base = Ctx {
+        update_ready: false,
+        update_busy: false,
         window_open: true,
         connected: true,
         selected: None,
@@ -209,6 +212,13 @@ pub(crate) fn contexts() -> Vec<(&'static str, Ctx)> {
             Ctx {
                 needs_you: 0,
                 sessions_running: 0,
+                ..base.clone()
+            },
+        ),
+        (
+            "update ready",
+            Ctx {
+                update_ready: true,
                 ..base
             },
         ),

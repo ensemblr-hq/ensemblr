@@ -45,6 +45,15 @@ impl FakeDaemon {
     /// Starts answering. `respond` gets each request (the frame's
     /// `request` object) and returns the outcome; see [`done`].
     pub(crate) fn start(respond: impl Fn(&Value) -> Value + Send + Sync + 'static) -> Self {
+        Self::start_with_offer(false, respond)
+    }
+
+    /// Welcomes desktop clients with a cutover offer when `pending` is true.
+    /// Returns the fake daemon using `respond` for its requests.
+    pub(crate) fn start_with_offer(
+        pending: bool,
+        respond: impl Fn(&Value) -> Value + Send + Sync + 'static,
+    ) -> Self {
         let socket = std::env::temp_dir().join(format!(
             "ensemblr-app-test-{}-{}.sock",
             std::process::id(),
@@ -82,7 +91,9 @@ impl FakeDaemon {
                             Arc::clone(&streams),
                             Arc::clone(&respond),
                         );
-                        thread::spawn(move || serve(stream, &requests, &streams, &*respond));
+                        thread::spawn(move || {
+                            serve(stream, &requests, &streams, &*respond, pending);
+                        });
                     }
                     Err(error) if error.kind() == io::ErrorKind::WouldBlock => thread::sleep(POLL),
                     Err(_) => return,
@@ -166,17 +177,23 @@ pub(crate) fn subscribed(projects: &Value, workspaces: &Value) -> Value {
     }})
 }
 
-/// Welcomes one client, then answers its requests until it goes.
+/// Welcomes the client on `stream` using `pending` and answers through `respond`.
+/// Records request frames in `requests` and serializes response writes with
+/// the push side through the `streams` lock so frames never interleave.
 fn serve(
     mut stream: UnixStream,
     requests: &Mutex<Vec<Value>>,
     streams: &Mutex<Vec<UnixStream>>,
     respond: &Responder,
+    pending: bool,
 ) {
-    if read_frame(&mut stream).is_none() {
+    let Some(hello) = read_frame(&mut stream) else {
         return;
-    }
-    let welcome = json!({"outcome": "welcome", "protocol": PROTOCOL_VERSION, "daemon": "fake"});
+    };
+    let welcome = json!({
+        "outcome": "welcome", "protocol": PROTOCOL_VERSION, "daemon": "fake",
+        "cutover_review_pending": pending && hello["offer_cutover_review"] == true,
+    });
     let Ok(mut writer) = stream.try_clone() else {
         return;
     };
@@ -190,7 +207,6 @@ fn serve(
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .push(frame);
-        // Writes share the pushing side's lock so frames never interleave.
         let _held = streams.lock().unwrap_or_else(PoisonError::into_inner);
         if write_frame(&mut writer, &response).is_err() {
             return;

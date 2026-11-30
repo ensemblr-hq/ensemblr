@@ -202,7 +202,7 @@ commands-reason-not-on-board = Disponible sur le tableau.
 commands-reason-no-sidebar = Cette vue n'a pas de barre latérale.
 
 # Why the command is disabled, for its tooltip and the palette.
-commands-reason-wrong-channel = Seule une version Release peut déplacer Ensemblr 0.2.
+commands-reason-wrong-channel = Seule une copie installée d’Ensemblr peut effectuer cette opération.
 
 # Why the command is disabled, for its tooltip and the palette.
 commands-reason-all-connected = Tous les environnements sont connectés.

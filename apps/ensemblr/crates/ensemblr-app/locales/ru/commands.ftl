@@ -194,7 +194,7 @@ commands-reason-not-on-board = Работает на доске.
 commands-reason-no-sidebar = В этом виде нет боковой панели.
 
 # Why the command is disabled, for its tooltip and the palette.
-commands-reason-wrong-channel = Только релизная сборка может перенести Ensemblr 0.2.
+commands-reason-wrong-channel = Это можно сделать только в установленной копии Ensemblr.
 
 # Why the command is disabled, for its tooltip and the palette.
 commands-reason-all-connected = Все окружения подключены.

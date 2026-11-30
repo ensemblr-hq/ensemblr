@@ -13,7 +13,7 @@ shell-view-history = 기록
 # Same as English.
 shell-view-linear = Linear
 # What the breadcrumb calls a view that isn't one Workspace. Case: cutover.
-shell-view-cutover = 전환
+shell-view-cutover = 검토
 # What the breadcrumb calls a view that isn't one Workspace. Case: settings.
 shell-view-settings = 설정
 # What the breadcrumb calls a view that isn't one Workspace. Case: onboarding.

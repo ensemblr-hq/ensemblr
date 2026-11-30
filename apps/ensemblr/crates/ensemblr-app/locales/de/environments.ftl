@@ -119,8 +119,6 @@ environments-other-title = ssh fragt
 environments-other-placeholder = Antwort
 # The mismatch screen's title.
 environments-mismatch-title = Versionen passen nicht zusammen
-# Its action.
-environments-mismatch-retry = Erneut prüfen
 # The switcher's tooltip; its label is the Environment's name.
 environments-switch-tip = Computer für diese Einstellungen wählen
 # A greyed switcher entry's tip.

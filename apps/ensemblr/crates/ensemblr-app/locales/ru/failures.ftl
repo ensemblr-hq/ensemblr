@@ -38,13 +38,13 @@ failures-folder-not-a-folder = Это не папка.
 failures-folder-denied = Ensemblr не может прочитать эту папку.
 
 # Why the one-time move from Ensemblr 0.2 was refused.
-failures-cutover-wrong-channel = Только установленная релизная сборка может перенять рабочие пространства Ensemblr 0.2.
-failures-cutover-unsupported-platform = Эта операционная система не может перенести установку Ensemblr 0.2.
-failures-cutover-legacy-running = Завершите Ensemblr 0.2, остановите его демон и проверьте снова.
-failures-cutover-stale-plan = Файлы Ensemblr 0.2 изменились после проверки. Проверьте их снова, прежде чем выполнять переход.
-failures-cutover-unsafe-source = В папке Ensemblr 0.2 есть небезопасный путь, поэтому ничего не перенесено.
+failures-cutover-wrong-channel = Это можно сделать только в установленной копии Ensemblr.
+failures-cutover-unsupported-platform = Эта операционная система не поддерживает добавление элементов из Ensemblr 0.2.
+failures-cutover-legacy-running = Закройте Ensemblr 0.2 и повторите проверку.
+failures-cutover-stale-plan = Файлы Ensemblr 0.2 изменились после проверки. Проверьте их снова перед применением плана.
+failures-cutover-unsafe-source = Путь к папке Ensemblr 0.2 небезопасен. Выберите другую папку.
 failures-cutover-scan = Ensemblr не смог проверить установку 0.2. Причина указана в логе демона.
-failures-cutover-apply = Ensemblr не смог завершить переход. Файлы 0.2 остались на месте, причина указана в логе демона.
+failures-cutover-apply = Ensemblr не удалось завершить добавление. Файлы версии 0.2 остались на месте. Подробности есть в журнале демона.
 
 # Toast: a request the daemon couldn't take.
 failures-request-invalid = Демон Ensemblr не принял этот запрос. Обновите приложение и демон вместе.
@@ -115,7 +115,7 @@ failures-branch-unsupported = { $harness } не умеет ветвить чат
 failures-branch-point-missing = Там нет промпта, от которого можно ответвиться.
 failures-harness-timed-out = { $harness } не ответил вовремя. Повторите попытку.
 failures-no-reset-waiting = Для этого лимита запросов неизвестно время сброса, которого можно ждать.
-failures-update-in-progress = Ensemblr устанавливает обновление. Отправьте сообщение снова после перезапуска.
+failures-update-in-progress = Ensemblr устанавливает обновление. Попробуйте отправить сообщение чуть позже.
 failures-turn-running = Дождитесь, пока агент завершит свой ход.
 failures-unknown-prompt = На этот вопрос уже ответили.
 failures-invalid-reply = Эти ответы не подходят к вопросам.

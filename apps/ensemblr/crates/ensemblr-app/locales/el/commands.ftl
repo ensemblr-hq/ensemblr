@@ -194,7 +194,7 @@ commands-reason-not-on-board = Λειτουργεί στον πίνακα εργ
 commands-reason-no-sidebar = Αυτή η προβολή δεν έχει πλαϊνή στήλη.
 
 # Why the command is disabled, for its tooltip and the palette.
-commands-reason-wrong-channel = Μόνο μια έκδοση Release μπορεί να μεταφέρει το Ensemblr 0.2.
+commands-reason-wrong-channel = Αυτό μπορεί να γίνει μόνο από εγκατεστημένο αντίγραφο του Ensemblr.
 
 # Why the command is disabled, for its tooltip and the palette.
 commands-reason-all-connected = Όλα τα περιβάλλοντα είναι συνδεδεμένα.

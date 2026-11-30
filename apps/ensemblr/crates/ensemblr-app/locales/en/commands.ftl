@@ -194,7 +194,7 @@ commands-reason-not-on-board = Works on the Board.
 commands-reason-no-sidebar = This view has no sidebar.
 
 # Why the command is disabled, for its tooltip and the palette.
-commands-reason-wrong-channel = Only a Release build can move Ensemblr 0.2.
+commands-reason-wrong-channel = Only an installed copy of Ensemblr can do this.
 
 # Why the command is disabled, for its tooltip and the palette.
 commands-reason-all-connected = Every Environment is connected.

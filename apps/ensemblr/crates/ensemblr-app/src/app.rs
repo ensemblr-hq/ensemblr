@@ -313,6 +313,8 @@ fn start(
         quitting: false,
     });
     cx.observe(&app, |_, cx| on_app_changed(cx)).detach();
+    #[cfg(target_os = "macos")]
+    cx.on_app_quit(quit::dock_quit).detach();
     cx.on_window_closed(|cx, closed| {
         let ensemblr = cx.global_mut::<Ensemblr>();
         if ensemblr.main.is_some_and(|main| main.window_id() == closed) {

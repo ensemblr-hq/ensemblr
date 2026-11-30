@@ -9,12 +9,33 @@ use gpui::{Context, Window};
 use super::{AppState, failed};
 use crate::desktop::{self, Action, Parent};
 use crate::model::file_menu::TaskPlace;
+use crate::model::status::{Connection, Notice, claude_failure_notice, hotkey_notice, notices};
 use crate::words::{msg, tr, tr_with};
 
 /// What the notice says when a place the daemon keeps is gone.
 const NOT_IN_A_PROJECT: Msg = msg("app-this-task-isnt-in-a-project-any");
 
 impl AppState {
+    /// The banners the Main window shows.
+    pub(crate) fn notices(&self) -> Vec<Notice> {
+        let mut shown = notices(
+            &self.connection,
+            self.supervisor.as_ref().map(|_| &self.service_start),
+            self.claude.as_ref(),
+            &self.harnesses,
+            &self.tray,
+            self.can_return(),
+        );
+        if self.connection == Connection::Ready {
+            shown.extend(self.claude_failure.as_deref().map(claude_failure_notice));
+            shown.extend(self.skew_notice());
+        }
+        if !self.hotkey_notice_hidden {
+            shown.extend(hotkey_notice(&self.hotkey));
+        }
+        shown
+    }
+
     /// Does `action` in the system's apps, its dialogs belonging to
     /// `window`.
     pub(crate) fn open_on_desktop(

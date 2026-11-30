@@ -25,6 +25,7 @@ pub(crate) fn of(error: &ClientError) -> String {
     match error {
         ClientError::Unreachable { .. }
         | ClientError::Disconnected
+        | ClientError::NotSent
         | ClientError::Handshake(_)
         | ClientError::Protocol(_)
         | ClientError::Unexpected => tr("failures-lost-daemon").to_owned(),

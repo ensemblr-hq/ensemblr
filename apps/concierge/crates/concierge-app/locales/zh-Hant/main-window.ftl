@@ -376,8 +376,6 @@ main-window-project-in-account = 位於 { $account }
 
 ## Notices about an app and a background service of different versions.
 
-# The notice's title when the background service is newer than the app.
-main-window-skew-newer-title = 請結束並重新開啟 Concierge 以完成更新。
 # Under that title. $app is the app's version, $daemon the service's.
 main-window-skew-newer-detail = 此應用程式的版本為 { $app }，背景服務的版本為 { $daemon }。
 # The notice's title when the app was updated under a running background service.
@@ -394,10 +392,6 @@ main-window-skew-restarting = 正在重新啟動背景服務…
 main-window-skew-failed = Concierge 無法要求背景服務重新啟動。
 # The notice's title while the restart waits for working Tasks. $busy is how many.
 main-window-skew-waiting-title = 將在 { $busy } 個任務結束後重新啟動…
-# The notice's title when the app is older than a service that speaks another protocol.
-main-window-skew-incompatible-newer-title = 請更新 Concierge 以繼續使用。
-# Under that title. $app and $daemon are the two protocol versions.
-main-window-skew-incompatible-newer-detail = 更新後再重新開啟。此應用程式比背景服務舊（{ $app } 與 { $daemon }）。
 # The notice's title when the service speaks an older protocol than the app.
 main-window-skew-incompatible-older-title = 請重新啟動服務以完成更新。
 # Under that title.

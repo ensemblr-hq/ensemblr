@@ -40,7 +40,7 @@ If `config.json` doesn't parse, a notice names the line and column and says whic
 | Compute queue | **Also heavy** | Command patterns, one a line | Empty |
 | Compute queue | **Never heavy** | Command patterns, one a line | Empty |
 | Power | **Keep the computer awake while agents work** | On or off | Off |
-| Updates | **Install updates automatically** | Shown as **Not available yet** in this version | n/a |
+| Updates | **Automatic updates** | On or off for self-updating copies | On |
 | Storage | **Root folder** | Choose with **Change** | See below |
 | Startup | **Open at login** | On or off | Off |
 
@@ -63,6 +63,18 @@ If an environment variable sets the root, the row is locked and names the variab
 **Keep the computer awake while agents work** asks the system not to go to sleep from idleness while any Session runs a turn. While AFK is on for a Session, Ensemblr makes the same request for that Session's running turn, even with this setting off. A system that can't grant the request may still sleep. See [Agent modes](agent-modes.md).
 
 **Open at login** starts Ensemblr in the tray when you log in. Where your system or a Nix configuration decides this, the row says so and is off.
+
+### Updates on this Machine
+
+Under **General**, **Updates** shows what Ensemblr is doing and names the version when it is ready. Choose **Restart to update** there or in the Main window notice. The Ensemblr menu and command palette call it **Restart to Update**. Ensemblr shows how many turns would be interrupted and asks again if that number grows. Send is paused while the app waits for the restart request.
+
+If Ensemblr couldn't send the restart request or couldn't confirm it, it keeps the window open and tells you what happened. If an installation fails and the same version is still ready, **Updates** shows that you can try again.
+
+**Dismiss** hides the notice for that version until you quit. Settings still shows the update. If Ensemblr can't replace its copy, the notice says how to proceed and links to a download when one is available. On macOS it may ask you to move the app to Applications and reopen it.
+
+Turning **Automatic updates** off stops checks, downloads and installs on this Machine. Copies managed by Nix or Homebrew name their package manager, and developer builds explain that they cannot update themselves.
+
+If you quit with an update ready, Ensemblr asks its daemon to save it for the daemon's next start. That includes **Stop All Agents and Quit** and closing the last window when there is no tray icon. Closing to the tray leaves the update ready. On macOS, Quit from the Dock gives the app up to 200 ms to finish the deferral.
 
 ![The General pane of Settings with the Composer, Timeline, Agents and Language groups](images/settings-general.png)
 

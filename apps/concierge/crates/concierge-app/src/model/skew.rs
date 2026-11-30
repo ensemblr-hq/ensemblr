@@ -80,7 +80,7 @@ pub(crate) fn skew_notice(
         Skew::Matching => None,
         Skew::DaemonNewer => Some(Notice::new(
             Severity::Info,
-            tr("main-window-skew-newer-title"),
+            ensemblr_ui::updates::reopen_label(),
             Some(tr_with(
                 "main-window-skew-newer-detail",
                 &[("app", app.into()), ("daemon", daemon.into())],
@@ -140,9 +140,9 @@ pub(crate) fn incompatible_notice(daemon: u32, reason: &str) -> Notice {
     match daemon.cmp(&PROTOCOL_VERSION) {
         Ordering::Greater => Notice::new(
             Severity::Error,
-            tr("main-window-skew-incompatible-newer-title"),
+            ensemblr_ui::updates::reopen_label(),
             Some(tr_with(
-                "main-window-skew-incompatible-newer-detail",
+                "main-window-skew-newer-detail",
                 &[("app", PROTOCOL_VERSION.into()), ("daemon", daemon.into())],
             )),
             Some(Remedy::Reconnect),
@@ -242,7 +242,10 @@ mod tests {
     fn a_daemon_updated_under_its_app_says_to_update_the_app() {
         let notice = skew_notice("0.1.0", Some("0.2.0"), &Restart::None, 0).unwrap();
 
-        assert_eq!(notice.title, "Quit and open Concierge to update it.");
+        assert_eq!(
+            notice.title,
+            "Quit and reopen the app to use the new version."
+        );
         assert_eq!(notice.severity, Severity::Info);
         assert_eq!(notice.remedy, None);
     }
@@ -251,7 +254,10 @@ mod tests {
     fn a_newer_daemon_protocol_says_to_update_the_app() {
         let notice = incompatible_notice(PROTOCOL_VERSION + 1, "reason");
 
-        assert_eq!(notice.title, "Update Concierge to keep working.");
+        assert_eq!(
+            notice.title,
+            "Quit and reopen the app to use the new version."
+        );
         assert_eq!(notice.remedy, Some(Remedy::Reconnect));
         assert_eq!(notice.also, None);
     }

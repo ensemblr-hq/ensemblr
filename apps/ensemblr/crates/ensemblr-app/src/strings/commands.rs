@@ -144,6 +144,7 @@ pub(crate) fn label(id: CommandId) -> &'static str {
         CommandId::Agent(id) => super::agent::label(id),
         CommandId::Integrations(id) => super::integrations::label(id),
         CommandId::Cutover(id) => crate::command::cutover::label(id),
+        CommandId::RestartToUpdate => ensemblr_ui::updates::restart_label(),
         CommandId::Environment(id) => crate::command::environments::label(id),
         CommandId::Fixes(id) => crate::command::fixes::label(id),
         CommandId::Activity(id) => activity_label(id),
@@ -279,6 +280,8 @@ fn tab_reason(plain: DisabledReason) -> &'static str {
     match plain {
         DisabledReason::NotInSettings => tr("commands-reason-not-in-settings"),
         DisabledReason::NotInIntegrations => tr("commands-reason-not-in-integrations"),
+        DisabledReason::UpdateUnavailable => ensemblr_ui::updates::unavailable_label(),
+        DisabledReason::UpdateBusy => ensemblr_ui::updates::busy_label(),
         DisabledReason::NothingWaits => tr("commands-reason-nothing-waits"),
         DisabledReason::Connected => tr("commands-reason-connected"),
         DisabledReason::ActivityUnavailable => tr("commands-reason-activity-unavailable"),

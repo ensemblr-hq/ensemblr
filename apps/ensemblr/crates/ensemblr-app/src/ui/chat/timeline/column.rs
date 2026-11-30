@@ -58,6 +58,12 @@ pub(super) fn column(
         })),
         restore: Some(on(timeline, restore)),
         recover: Some(recover(timeline, view)),
+        recovery_paused: Some(Rc::new(|_, choice, cx| {
+            matches!(
+                choice.and_then(Recovery::of_id),
+                Some(Recovery::Retry | Recovery::Continue)
+            ) && row::app(cx).is_some_and(|app| app.read(cx).update_restart_pending(cx))
+        })),
         act: Some(open_connectors(view)),
         file: Some(file(timeline)),
         open_tab: Some(Rc::new(move |_, path, shown, window, cx| {

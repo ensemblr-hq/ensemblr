@@ -397,8 +397,6 @@ main-window-project-in-account = В аккаунте { $account }
 # Same as English.
 main-window-waiting-comma = { $rest }, { $next }
 
-# The notice's title when the background service is newer than the app.
-main-window-skew-newer-title = Чтобы обновить Concierge, выйдите из приложения и снова откройте его.
 
 # Under that title. $app is the app's version, $daemon the service's.
 main-window-skew-newer-detail = Версия приложения — { $app }, фоновой службы — { $daemon }.
@@ -424,11 +422,7 @@ main-window-skew-failed = Concierge не удалось отправить фо�
 # The notice's title while the restart waits for working Tasks. $busy is how many.
 main-window-skew-waiting-title = Перезапуск после завершения задач. Осталось: { $busy }…
 
-# The notice's title when the app is older than a service that speaks another protocol.
-main-window-skew-incompatible-newer-title = Чтобы продолжить работу, обновите Concierge.
 
-# Under that title. $app and $daemon are the two protocol versions.
-main-window-skew-incompatible-newer-detail = Затем снова откройте приложение. Его версия ({ $app }) старше версии фоновой службы ({ $daemon }).
 
 # The notice's title when the service speaks an older protocol than the app.
 main-window-skew-incompatible-older-title = Чтобы завершить обновление, перезапустите службу.

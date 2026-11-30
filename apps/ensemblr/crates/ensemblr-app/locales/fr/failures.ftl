@@ -38,13 +38,13 @@ failures-folder-not-a-folder = Ce n'est pas un dossier.
 failures-folder-denied = Ensemblr ne peut pas lire ce dossier.
 
 # Why the one-time move from Ensemblr 0.2 was refused.
-failures-cutover-wrong-channel = Seule une version officielle installée peut reprendre les espaces de travail d’Ensemblr 0.2.
-failures-cutover-unsupported-platform = Ce système d'exploitation ne peut pas migrer une installation d'Ensemblr 0.2.
-failures-cutover-legacy-running = Quittez Ensemblr 0.2 et arrêtez son daemon, puis vérifiez à nouveau.
-failures-cutover-stale-plan = Les fichiers d'Ensemblr 0.2 ont changé après la revue. Vérifiez-les à nouveau avant de lancer la bascule.
-failures-cutover-unsafe-source = Le dossier d'Ensemblr 0.2 contient un chemin non sûr, rien n'a donc été migré.
+failures-cutover-wrong-channel = Seule une copie installée d’Ensemblr peut effectuer cette opération.
+failures-cutover-unsupported-platform = Ce système d’exploitation ne permet pas d’ajouter des éléments d’Ensemblr 0.2.
+failures-cutover-legacy-running = Quittez Ensemblr 0.2, puis relancez la vérification.
+failures-cutover-stale-plan = Les fichiers d’Ensemblr 0.2 ont changé depuis la vérification. Vérifiez-les à nouveau avant d’appliquer le plan.
+failures-cutover-unsafe-source = Le chemin du dossier d’Ensemblr 0.2 présente un risque. Choisissez un autre dossier.
 failures-cutover-scan = Ensemblr n'a pas pu vérifier l'installation 0.2. Le journal de son daemon en donne la raison.
-failures-cutover-apply = Ensemblr n'a pas pu terminer la bascule. Les fichiers 0.2 restent en place, et le journal du daemon en donne la raison.
+failures-cutover-apply = Ensemblr n’a pas pu terminer l’ajout. Les fichiers de la version 0.2 restent en place. Le journal du démon contient plus de détails.
 
 # Toast: a request the daemon couldn't take.
 failures-request-invalid = Le daemon d'Ensemblr n'a pas accepté cette requête. Mettez à jour l'app et le daemon ensemble.
@@ -113,7 +113,7 @@ failures-branch-unsupported = { $harness } ne peut pas créer de branche d'une d
 failures-branch-point-missing = Il n'y a aucun prompt à cet endroit pour créer une branche.
 failures-harness-timed-out = { $harness } n'a pas répondu à temps. Réessayez.
 failures-no-reset-waiting = L'heure de réinitialisation de cette limite de débit est inconnue.
-failures-update-in-progress = Ensemblr installe une mise à jour. Réessayez d’envoyer le message après son redémarrage.
+failures-update-in-progress = Ensemblr installe une mise à jour. Réessayez d’envoyer le message dans un instant.
 failures-turn-running = Attendez que l'agent termine son tour.
 failures-unknown-prompt = Il a déjà été répondu à cette question.
 failures-invalid-reply = Ces réponses ne correspondent pas aux questions.

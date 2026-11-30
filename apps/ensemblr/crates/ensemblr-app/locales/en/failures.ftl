@@ -38,13 +38,13 @@ failures-folder-not-a-folder = That isn't a folder.
 failures-folder-denied = Ensemblr can't read that folder.
 
 # Why the one-time move from Ensemblr 0.2 was refused.
-failures-cutover-wrong-channel = Only an installed release build can adopt Ensemblr 0.2 Workspaces.
-failures-cutover-unsupported-platform = This operating system can't move an Ensemblr 0.2 installation.
-failures-cutover-legacy-running = Quit Ensemblr 0.2 and stop its daemon, then check again.
-failures-cutover-stale-plan = The Ensemblr 0.2 files changed after review. Check them again before running cutover.
-failures-cutover-unsafe-source = The Ensemblr 0.2 folder has an unsafe path, so nothing was moved.
+failures-cutover-wrong-channel = Only an installed copy of Ensemblr can do this.
+failures-cutover-unsupported-platform = This operating system can't add items from Ensemblr 0.2.
+failures-cutover-legacy-running = Quit Ensemblr 0.2, then check again.
+failures-cutover-stale-plan = The Ensemblr 0.2 files changed after review. Check them again before applying.
+failures-cutover-unsafe-source = The Ensemblr 0.2 folder has an unsafe path. Choose another folder.
 failures-cutover-scan = Ensemblr couldn't check the 0.2 installation. Its daemon log says why.
-failures-cutover-apply = Ensemblr couldn't finish cutover. The 0.2 files remain in place, and the daemon log says why.
+failures-cutover-apply = Ensemblr couldn't finish adding items. The 0.2 files remain in place. The daemon log has more information.
 
 # Toast: a request the daemon couldn't take.
 failures-request-invalid = Ensemblr's daemon didn't take that request. Update the app and the daemon together.
@@ -113,7 +113,7 @@ failures-branch-unsupported = { $harness } can't branch a chat.
 failures-branch-point-missing = There's no prompt there to branch at.
 failures-harness-timed-out = { $harness } didn't answer in time. Try again.
 failures-no-reset-waiting = That rate limit has no known reset to wait for.
-failures-update-in-progress = Ensemblr is installing an update. Try sending again after it restarts.
+failures-update-in-progress = Ensemblr is installing an update. Try sending again in a moment.
 failures-turn-running = Wait for the agent to finish its turn.
 failures-unknown-prompt = That question was answered already.
 failures-invalid-reply = Those answers don't fit the questions.

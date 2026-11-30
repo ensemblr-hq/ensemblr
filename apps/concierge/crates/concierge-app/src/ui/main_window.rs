@@ -691,11 +691,11 @@ impl MainWindow {
         )
     }
 
+    /// Stacks daemon and update notices above the panel, avoiding a duplicate offline notice
+    /// when the empty pane already provides its own reconnect action.
     fn notices(&self, cx: &Context<'_, Self>) -> impl IntoElement {
         let app = self.app.read(cx);
         let mut notices = app.notices();
-        // With nothing open the pane itself says the daemon is gone and
-        // offers Try again; the banner would say it a second time.
         let pane_says_offline = self.settings.is_none()
             && self.automation.is_none()
             && self.project.is_none()
@@ -716,12 +716,16 @@ impl MainWindow {
         });
         let dismissable = notices.len();
         notices.extend(failed_request);
-        v_flex().children(
-            notices
-                .into_iter()
-                .enumerate()
-                .map(|(index, notice)| notice_banner(index, notice, index >= dismissable, cx)),
-        )
+        v_flex()
+            .children(
+                notices
+                    .into_iter()
+                    .enumerate()
+                    .map(|(index, notice)| notice_banner(index, notice, index >= dismissable, cx)),
+            )
+            .children(app.updates().and_then(|controls| {
+                ensemblr_ui::updates::notice_with(controls, cx, chrome::update_banner)
+            }))
     }
 
     /// The open Task, Project or Automation, or the welcome, on the panel.

@@ -398,14 +398,15 @@ If there is no log file yet, `daemon logs` points you to the system journal (`jo
 
 ## Adopting an Ensemblr 0.2 install
 
-The cutover runs only on Linux and only in a Release build. On macOS the daemon refuses it, and a build made from a checkout refuses it on any platform. Run `ensemblr --version` to see your build's Channel.
+The command is available on macOS and Linux with an installed copy of Ensemblr.
 
 `ensemblr cutover` scans the legacy Release installation and offers to adopt its Projects, Workspaces and Sessions. See [Environments](environments.md) for what moves and what does not.
 
 | Command | What it does |
 | --- | --- |
-| `ensemblr cutover --dry-run` | Print the plan and change nothing. |
-| `ensemblr cutover` | Print the plan, then ask `Apply this plan? Type yes to continue:`. Only `yes` applies it. It then reports how many Projects, Workspaces and Sessions it adopted. Anything else cancels. |
+| `ensemblr cutover --dry-run` | Print the plan without applying it. |
+| `ensemblr cutover --dry-run --root PATH` | Review an existing folder in place of the suggested root. |
+| `ensemblr cutover` | Print the plan and ask you to confirm the root. Type `yes` to apply it. The CLI reports how many Projects, Workspaces and Sessions it adopted. |
 
 The plan lists the places involved, a verdict per Project, Workspace and Session (adopt, already present or skip with a reason), and what is not migrated. The plan has a fingerprint, and applying it applies exactly the plan you reviewed.
 

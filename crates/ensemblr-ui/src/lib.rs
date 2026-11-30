@@ -75,5 +75,6 @@ pub mod timeline;
 pub mod title_bar;
 pub mod tooltip;
 pub mod type_ramp;
+pub mod updates;
 pub mod window_frame;
 mod words;

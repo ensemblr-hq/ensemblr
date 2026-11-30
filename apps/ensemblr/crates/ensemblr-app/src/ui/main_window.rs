@@ -150,6 +150,9 @@ pub(crate) struct MainWindow {
 impl MainWindow {
     /// The window for `app`, laid out as `layout` says, in `chrome`: the
     /// window's own on a real window, the snapshot's in a snapshot.
+    /// Uses `cx` to construct the view and subscribe to Window and layout
+    /// changes. Activation refreshes GitHub, and lost focus returns to the
+    /// review or Main window.
     pub(crate) fn new(
         app: Entity<AppState>,
         layout: Entity<Layout>,
@@ -167,15 +170,12 @@ impl MainWindow {
         let review = cx.new(|cx| ReviewState::new(app.clone(), cx).laid_out_by(layout.clone(), cx));
         let right_panel = cx.new(|cx| RightPanel::new(review.clone(), chat.clone(), cx));
         chat.update(cx, |chat, cx| chat.follow_review(review.clone(), cx));
-        // `ssh`'s questions for the Environments this window reaches.
         crate::ui::environments::askpass::serve(&app, window, cx);
         let focus = cx.focus_handle();
         focus.focus(window, cx);
         let subscriptions = vec![
             cx.observe(&app, |_, _, cx| cx.notify()),
             cx.observe(&layout, |_, _, cx| cx.notify()),
-            // Checks shown or left: the right panel's width may follow. The
-            // pull request changed: the title band's PR band follows.
             cx.observe(&review, {
                 let mut seen = None;
                 move |_, review, cx| {
@@ -190,10 +190,12 @@ impl MainWindow {
                 }
             }),
             cx.observe_window_bounds(window, |this, window, cx| this.keep_bounds(window, cx)),
-            // A view that held the keyboard went away: the window takes it
-            // back, so its menu items and keys stay live.
-            cx.on_focus_lost(window, |this, window, cx| this.focus.focus(window, cx)),
-            // The window came forward: the daemon may want to ask GitHub.
+            cx.on_focus_lost(window, Self::restore_focus),
+            cx.on_focus_in(&focus, window, |this, _, cx| {
+                if this.app.read(cx).cutover_needs_frame() {
+                    cx.notify();
+                }
+            }),
             cx.observe_window_activation(window, |this, window, cx| {
                 if window.is_window_active() {
                     this.review.update(cx, |review, cx| review.app_focused(cx));
@@ -330,9 +332,23 @@ impl MainWindow {
             })
     }
 
-    /// Moves the keyboard `step` regions on, round the shown ones, back to
-    /// what had it last in that region.
+    /// Restores focus to the review or Main when a control disappears from `window`.
+    fn restore_focus(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        if super::cutover::dialog_open(window, cx) {
+            return;
+        }
+        self.cutover_focus(cx)
+            .unwrap_or_else(|| self.focus.clone())
+            .focus(window, cx);
+    }
+
+    /// Cycles focus forward or backward in `window`, keeping it in a visible review.
+    /// The Main regions restore their last focused control when it is still present.
     fn cycle(&mut self, forward: bool, window: &mut Window, cx: &mut Context<'_, Self>) {
+        if self.app.read(cx).view() == View::Cutover {
+            self.restore_focus(window, cx);
+            return;
+        }
         let shown = self.shown(window, cx);
         let here = shown
             .iter()
@@ -347,7 +363,6 @@ impl MainWindow {
             (None, true) => 0,
             (None, false) => count.saturating_sub(1),
         };
-        // The centre always shows, so `shown` is never empty.
         let Some(&next) = shown.get(next % count.max(1)) else {
             return;
         };
@@ -479,21 +494,35 @@ impl MainWindow {
     }
 }
 
+impl MainWindow {
+    /// Gives the app a chance to present an offer after this Main window draws.
+    fn check_cutover(&self, window: &Window, cx: &gpui::App) {
+        if self.app.read(cx).cutover_needs_frame() {
+            let app = self.app.clone();
+            window.on_next_frame(move |window, cx| {
+                let dialog_open = super::cutover::dialog_open(window, cx);
+                crate::state::cutover::main_ready(&app, dialog_open, cx);
+            });
+        }
+    }
+}
+
 impl Render for MainWindow {
+    /// Draws the Main `window` using `cx` and returns its full element tree.
+    ///
+    /// The window context lets focused controls and overlays handle their
+    /// own keys first. Regions that contain long text opt into reading size.
     fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         if self.follows_window {
             self.chrome = Chrome::of(window);
         }
+        self.check_cutover(window, cx);
         let (regions, workspace) = self.regions(window, cx);
         let ctx = Ctx::of(self.app.read(cx), self.layout.read(cx).saved(), true, cx);
-        // Escape and the other window chords are bound in this context, so a
-        // field's, a menu's and a dialog's own keys win inside them.
         let root = v_flex()
             .size_full()
             .key_context(WINDOW_CONTEXT)
             .track_focus(&self.focus)
-            // Rows, controls and nav read at the body step. Text read at length
-            // (the transcript, the composer, an issue) opts into reading.
             .text_body()
             .text_color(cx.theme().foreground);
         let root = handlers::attach(root, &ctx, &self.app, &self.layout);
@@ -503,6 +532,7 @@ impl Render for MainWindow {
         let root = agent_handlers::attach(root, &ctx, &self.app, &self.chat);
         let root = integrations_handlers::attach(root, &ctx, &self.app);
         let root = cutover_handlers::attach(root, &ctx, &self.app);
+        let root = crate::command::updates::attach(root, &ctx, &self.app);
         let root = environment_handlers::attach(root, &ctx, &self.app);
         let root = crate::command::fixes::attach(root, &ctx);
         let root =
@@ -525,10 +555,27 @@ impl Render for MainWindow {
             &ctx,
             cx.listener(|this, _: &Dismiss, window, cx| this.dismiss(window, cx)),
         );
+        let root = root
+            .child(self.title_band(&ctx, window, cx))
+            .when(self.app.read(cx).local_daemon_newer(), |root| {
+                root.child(
+                    div()
+                        .px_4()
+                        .py_2()
+                        .text_small()
+                        .child(ensemblr_ui::updates::reopen_label()),
+                )
+            })
+            .children(
+                self.app
+                    .read(cx)
+                    .updates()
+                    .and_then(|controls| ensemblr_ui::updates::notice(controls, cx)),
+            );
         if let Some(body) = self.overlay(window, cx) {
-            return root.child(self.title_band(&ctx, window, cx)).child(body);
+            return root.child(body);
         }
-        root.child(self.title_band(&ctx, window, cx)).child(
+        root.child(
             h_flex()
                 .flex_1()
                 .min_h_0()

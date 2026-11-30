@@ -1,7 +1,9 @@
 //! Words for the one-time Release cutover review.
 
 use ensemblr_core::HarnessId;
-use ensemblr_core::cutover::{CutoverSkipReason, CutoverVerdict, NotMigratedKind};
+use ensemblr_core::cutover::{
+    CutoverConfigSkipReason, CutoverSkipReason, CutoverVerdict, NotMigratedKind,
+};
 use ensemblr_lang::{Language, Msg};
 
 use crate::strings::{catalogue, msg, tr, tr_with};
@@ -27,9 +29,6 @@ pub(crate) const TRY_AGAIN: Msg = msg("cutover-try-again");
 /// Why a ready plan can't run yet, beside its button.
 pub(crate) const ONLY_RELEASE: Msg = msg("cutover-only-release");
 pub(crate) const NOT_CONNECTED: Msg = msg("cutover-not-connected");
-pub(crate) const ROLLBACK: Msg = msg("cutover-rollback");
-pub(crate) const SOURCE: Msg = msg("cutover-source");
-pub(crate) const DESTINATION: Msg = msg("cutover-destination");
 pub(crate) const PROJECTS: Msg = msg("cutover-projects");
 pub(crate) const WORKSPACES: Msg = msg("cutover-workspaces");
 pub(crate) const SESSIONS: Msg = msg("cutover-sessions");
@@ -39,49 +38,80 @@ pub(crate) const ADOPT: Msg = msg("cutover-adopt");
 /// A row's verdict once cutover ran.
 pub(crate) const ADOPTED: Msg = msg("cutover-adopted");
 pub(crate) const ALREADY_PRESENT: Msg = msg("cutover-already-present");
-/// The summary's labels, read after their number: "3 will move".
-pub(crate) const ALREADY_PRESENT_COUNT: Msg = msg("cutover-already-present-count");
-pub(crate) const SKIPPED_COUNT: Msg = msg("cutover-skipped-count");
-/// The summary's two rows: what the scan found, and what happens to it.
-pub(crate) const FOUND: Msg = msg("cutover-found");
-pub(crate) const OUTCOME: Msg = msg("cutover-outcome");
-pub(crate) const NOT_MIGRATED_COUNT: Msg = msg("cutover-not-migrated-count");
+pub(crate) const ROOT_TITLE: Msg = msg("cutover-root-title");
+pub(crate) const ROOT_DETAIL: Msg = msg("cutover-root-detail");
+pub(crate) const ENVIRONMENT_ROOT: Msg = msg("cutover-environment-root");
+pub(crate) const BEFORE_APPLY: Msg = msg("cutover-before-apply");
+pub(crate) const ROOT_AFTER_APPLY: Msg = msg("cutover-root-after-apply");
+pub(crate) const ROOT_INTERRUPTED: Msg = msg("cutover-root-interrupted");
+pub(crate) const FIXED_ROOT_RECOVERY: Msg = msg("cutover-fixed-root-recovery");
+pub(crate) const CONFIRM_ROOT: Msg = msg("cutover-confirm-root");
+pub(crate) const CHANGE_ROOT: Msg = msg("cutover-change-root");
+pub(crate) const REVIEW_ROOT: Msg = msg("cutover-review-root");
+pub(crate) const ROOT_MISSING: Msg = msg("cutover-root-missing");
+pub(crate) const ROOT_CHANGED: Msg = msg("cutover-root-changed");
+pub(crate) const EVIDENCE: Msg = msg("cutover-evidence");
+pub(crate) const REVIEW_AGAIN: Msg = msg("cutover-review-again");
+pub(crate) const DECLINE: Msg = msg("cutover-decline");
+pub(crate) const DECLINE_TITLE: Msg = msg("cutover-decline-title");
+pub(crate) const DECLINE_DETAIL: Msg = msg("cutover-decline-detail");
+pub(crate) const DECLINE_CONFIRM: Msg = msg("cutover-decline-confirm");
+pub(crate) const CANCEL: Msg = msg("cutover-cancel");
+pub(crate) const SETTINGS: Msg = msg("cutover-settings");
+pub(crate) const SETTINGS_SOURCE: Msg = msg("cutover-settings-source");
+pub(crate) const SETTINGS_DESTINATION: Msg = msg("cutover-settings-destination");
+pub(crate) const SETTINGS_SHARED: Msg = msg("cutover-settings-shared");
+pub(crate) const SETTINGS_RUN_LATER: Msg = msg("cutover-settings-run-later");
+pub(crate) const SETTINGS_IMPORTED: Msg = msg("cutover-settings-imported");
+pub(crate) const SETTINGS_IMPORTED_DONE: Msg = msg("cutover-settings-imported-done");
+pub(crate) const SETTINGS_SKIPPED_DONE: Msg = msg("cutover-settings-skipped-done");
+pub(crate) const SETTINGS_KEPT: Msg = msg("cutover-settings-kept");
+pub(crate) const SETTINGS_SKIPPED: Msg = msg("cutover-settings-skipped");
 
-/// The summary's label for the items cutover moves, in the plan's tense
-/// before a run and the result's after it.
-pub(crate) fn adopt_count(moved: bool) -> &'static str {
-    if moved {
-        tr("cutover-adopt-count-moved")
-    } else {
-        tr("cutover-adopt-count-will")
+/// The localized explanation for leaving a settings entry with this `reason`.
+pub(crate) fn config_skip(reason: CutoverConfigSkipReason) -> &'static str {
+    config_skip_msg(reason).get()
+}
+
+/// The settings skip message for `reason`, before language selection.
+fn config_skip_msg(reason: CutoverConfigSkipReason) -> Msg {
+    match reason {
+        CutoverConfigSkipReason::Managed => msg("cutover-settings-managed"),
+        CutoverConfigSkipReason::Invalid => msg("cutover-settings-invalid"),
+        CutoverConfigSkipReason::Conflict => msg("cutover-settings-conflict"),
     }
 }
 
-/// The noun after a number of Projects in the summary.
-pub(crate) fn project_count(count: usize) -> &'static str {
-    if count == 1 {
-        tr("cutover-project-one")
-    } else {
-        tr("cutover-project-other")
-    }
+/// The English explanation of a settings skip `reason` for the copied report.
+pub(crate) fn config_skip_english(reason: CutoverConfigSkipReason) -> &'static str {
+    english(config_skip_msg(reason))
 }
 
-/// The noun after a number of Workspaces in the summary.
-pub(crate) fn workspace_count(count: usize) -> &'static str {
-    if count == 1 {
-        tr("cutover-workspace-one")
-    } else {
-        tr("cutover-workspace-other")
-    }
+/// The review's localized totals for the Projects, Workspaces and Sessions found.
+pub(crate) fn found(counts: crate::model::cutover::CutoverCounts) -> String {
+    tr_with(
+        "cutover-found-summary",
+        &[
+            ("projects", counts.projects.into()),
+            ("workspaces", counts.workspaces.into()),
+            ("sessions", counts.sessions.into()),
+        ],
+    )
 }
 
-/// The noun after a number of resumable Sessions in the summary.
-pub(crate) fn session_count(count: usize) -> &'static str {
-    if count == 1 {
-        tr("cutover-session-one")
-    } else {
-        tr("cutover-session-other")
-    }
+/// The localized counts for the reviewed or applied outcomes.
+pub(crate) fn outcome(counts: crate::model::cutover::CutoverCounts, moved: bool) -> String {
+    tr_with(
+        "cutover-outcome-summary",
+        &[
+            ("tense", if moved { "applied" } else { "review" }.into()),
+            ("adopt", counts.adopt.into()),
+            ("present", counts.already_present.into()),
+            ("skipped", counts.skipped.into()),
+            ("omitted", counts.not_migrated_known.into()),
+            ("unknown", counts.not_migrated_uncounted.into()),
+        ],
+    )
 }
 
 /// The result sentence after a run, with each count's noun in its number.
@@ -108,16 +138,6 @@ fn not_migrated_msg(kind: NotMigratedKind) -> Msg {
         NotMigratedKind::Pins => msg("cutover-not-migrated-pins"),
         NotMigratedKind::ChatTabs => msg("cutover-not-migrated-chat-tabs"),
         NotMigratedKind::UiPreferences => msg("cutover-not-migrated-ui-preferences"),
-    }
-}
-
-/// The label for kinds of data that aren't moved and that Ensemblr 0.2 kept
-/// no count of: how many kinds, never how many items.
-pub(crate) fn not_counted_label(categories: usize) -> &'static str {
-    if categories == 1 {
-        tr("cutover-not-counted-one")
-    } else {
-        tr("cutover-not-counted-other")
     }
 }
 
@@ -229,44 +249,48 @@ pub(crate) const UNREADABLE_ITEM: Msg = msg("cutover-unreadable-item");
 
 #[cfg(test)]
 mod tests {
+    use super::{CutoverVerdict, Language, observed_count_english, verdict_english};
+    use crate::strings::catalogue;
+
+    /// The English summary inflects every type of adopted item.
     #[test]
     fn applied_counts_agree_with_their_nouns() {
+        let rendered = |projects: u32, workspaces: u32, sessions: u32| {
+            catalogue()
+                .text_with_in(
+                    Language::English,
+                    "cutover-applied-summary",
+                    &[
+                        ("projects", projects.into()),
+                        ("workspaces", workspaces.into()),
+                        ("sessions", sessions.into()),
+                    ],
+                )
+                .unwrap()
+        };
         assert_eq!(
-            super::applied(1, 1, 1),
-            "Moved 1 Project, 1 Workspace and 1 resumable Session."
+            rendered(1, 1, 1),
+            "Added 1 Project, 1 Workspace and 1 resumable Session."
         );
         assert_eq!(
-            super::applied(2, 3, 4),
-            "Moved 2 Projects, 3 Workspaces and 4 resumable Sessions."
+            rendered(2, 3, 4),
+            "Added 2 Projects, 3 Workspaces and 4 resumable Sessions."
         );
     }
 
+    /// The copied report keeps known and unknown counts and actual decisions distinct.
     #[test]
-    fn summary_counts_agree_with_their_nouns() {
-        assert_eq!(super::project_count(1), "Project");
-        assert_eq!(super::project_count(2), "Projects");
-        assert_eq!(super::workspace_count(1), "Workspace");
-        assert_eq!(super::workspace_count(2), "Workspaces");
-        assert_eq!(super::session_count(1), "resumable Session");
-        assert_eq!(super::session_count(2), "resumable Sessions");
-    }
-
-    #[test]
-    fn verdicts_use_the_result_tense_once_cutover_ran() {
-        use ensemblr_core::cutover::CutoverVerdict;
-        assert_eq!(super::verdict(&CutoverVerdict::Adopt, false), "Will move");
-        assert_eq!(super::verdict(&CutoverVerdict::Adopt, true), "Moved");
+    fn report_words_distinguish_verdicts_and_unknown_counts() {
         assert_eq!(
-            super::verdict(&CutoverVerdict::AlreadyPresent, true),
+            verdict_english(&CutoverVerdict::Adopt, false),
+            "Will be added"
+        );
+        assert_eq!(verdict_english(&CutoverVerdict::Adopt, true), "Added");
+        assert_eq!(
+            verdict_english(&CutoverVerdict::AlreadyPresent, true),
             "Already present"
         );
-        assert_eq!(super::adopt_count(false), "will move");
-        assert_eq!(super::adopt_count(true), "moved");
-    }
-
-    #[test]
-    fn an_unknown_legacy_count_never_reads_as_zero() {
-        assert_eq!(super::observed_count(None), "Not counted in Ensemblr 0.2");
-        assert_eq!(super::observed_count(Some(0)), "0 found in Ensemblr 0.2");
+        assert_eq!(observed_count_english(None), "Not counted in Ensemblr 0.2");
+        assert_eq!(observed_count_english(Some(0)), "0 found in Ensemblr 0.2");
     }
 }

@@ -361,7 +361,7 @@ impl SettingsView {
             Some(_) => {}
             None => {
                 let model = cx.new(|cx| OpenAtLoginModel::new(crate::open_at_login::system(), cx));
-                let pane = cx.new(|cx| GeneralPane::new(model.clone(), cx));
+                let pane = cx.new(|cx| GeneralPane::new(model.clone(), self.app.clone(), cx));
                 self.general = Some((model, pane));
             }
         }

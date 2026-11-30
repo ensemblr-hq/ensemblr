@@ -194,7 +194,7 @@ commands-reason-not-on-board = ボードで使えます。
 commands-reason-no-sidebar = この画面にサイドバーはありません。
 
 # Why the command is disabled, for its tooltip and the palette.
-commands-reason-wrong-channel = Ensemblr 0.2 から移行できるのは Release ビルドだけです。
+commands-reason-wrong-channel = この操作は、インストール済みの Ensemblr でのみ行えます。
 
 # Why the command is disabled, for its tooltip and the palette.
 commands-reason-all-connected = すべての環境が接続されています。

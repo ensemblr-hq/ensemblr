@@ -11,6 +11,7 @@ use ensemblr_core::setup::SettingsPane;
 use ensemblr_core::timeline::EntryKind;
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::status_mark::{Shape, Tone, mark};
+use ensemblr_ui::tooltip::Tipped as _;
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
@@ -19,7 +20,7 @@ use gpui::{
     Window, div, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
-use gpui_component::{ActiveTheme as _, h_flex, v_flex};
+use gpui_component::{ActiveTheme as _, Disableable as _, h_flex, v_flex};
 
 use super::composer::{ABOVE, SIDE};
 use crate::command::chat::Recover;
@@ -279,6 +280,8 @@ impl StartProblem {
         cx: &mut Context<'_, Self>,
     ) -> AnyElement {
         let starting = matches!(summary.state, SessionState::Starting);
+        let paused = super::timeline::row::app(cx)
+            .is_some_and(|app| app.read(cx).update_restart_pending(cx));
         let recoveries = start_recoveries(kind)
             .iter()
             .copied()
@@ -302,7 +305,7 @@ impl StartProblem {
                 Some(controls) => controls,
                 None => div()
                     .when(offset, gpui::Styled::pt_0p5)
-                    .child(self.button(recovery, primary, starting, summary, prompt))
+                    .child(self.button(recovery, primary, starting, paused, summary, prompt))
                     .into_any_element(),
             });
         }
@@ -315,6 +318,7 @@ impl StartProblem {
         recovery: Recovery,
         primary: bool,
         starting: bool,
+        paused: bool,
         summary: &SessionSummary,
         prompt: Option<&(u64, Message)>,
     ) -> AnyElement {
@@ -329,6 +333,11 @@ impl StartProblem {
         if recovery == Recovery::Retry {
             let busy = starting.then(|| SharedString::from(words::STARTING));
             return ensemblr_ui::parts::retry(id, label, busy, primary)
+                .when(paused, |button| {
+                    button
+                        .disabled(true)
+                        .tip(ensemblr_ui::updates::send_paused_label())
+                })
                 .on_click(move |_, window, cx| act(window, cx))
                 .into_any_element();
         }

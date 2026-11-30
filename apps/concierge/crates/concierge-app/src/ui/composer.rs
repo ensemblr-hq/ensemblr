@@ -538,6 +538,7 @@ impl Composer {
         let held_back = task.outside_session(cx);
         let composer = self.state.read(cx);
         let can_send = composer.can_send(cx);
+        let restart_pending = composer.update_restart_pending(cx);
         // A message on its way keeps Send and its spinner up.
         let draft =
             sending || !composer.text().trim().is_empty() || !composer.attachments().is_empty();
@@ -614,12 +615,14 @@ impl Composer {
                             })
                     } else {
                         Button::new("send")
-                            .primary_action(can_send || sending, cx)
+                            .primary_action(!restart_pending && (can_send || sending), cx)
                             .icon(IconName::ArrowUp)
                             .accessibility_label(tr("composer-send"))
                             .tip({
-                                let style = shortcuts::key_style(cx);
-                                {
+                                if restart_pending {
+                                    ensemblr_ui::updates::send_paused_label().to_owned()
+                                } else {
+                                    let style = shortcuts::key_style(cx);
                                     let hint = format!("{}.", key.hint_in(style));
                                     ensemblr_lang::join_sentences(&[&hint, key.detail_in(style)])
                                 }

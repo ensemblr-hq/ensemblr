@@ -116,8 +116,6 @@ environments-other-title = ssh 입력 요청
 environments-other-placeholder = 응답
 # The mismatch screen's title.
 environments-mismatch-title = 버전이 일치하지 않아요
-# Its action.
-environments-mismatch-retry = 다시 확인
 # The switcher's tooltip; its label is the Environment's name.
 environments-switch-tip = 설정을 표시할 기기 선택
 # A greyed switcher entry's tip.

@@ -19,7 +19,7 @@ use std::sync::Arc;
 
 use ensemblr_client::{
     Client, ClientError, DaemonStatus, Dial, Notice, WorkspaceSummary, WorkspacesEvent,
-    connect_or_start, daemon_program,
+    connect_or_start_for_desktop, daemon_program,
 };
 use ensemblr_core::paths::Places;
 use ensemblr_core::{ProjectId, WorkspaceId};
@@ -134,6 +134,7 @@ pub(crate) struct AppState {
     /// What the last change did, for the views that splice their rows.
     changed: Option<Changed>,
     pub(super) io: Option<Io>,
+    pub(super) updates: Option<Entity<crate::state::updates::LocalUpdates>>,
     pub(super) places: Option<Places>,
     recent: Recent,
     pub(super) models: BTreeMap<WsKey, Entity<WorkspaceModel>>,
@@ -162,6 +163,13 @@ pub(crate) struct AppState {
     pub(crate) trackers: crate::state::trackers::Trackers,
     /// The one-time Release cutover review (phase 17).
     pub(super) cutover: CutoverModel,
+    /// Automatic offers and presentation state shared by Main windows.
+    pub(super) cutover_offer: super::cutover::OfferFlow,
+    /// Changes when the local daemon subscription becomes ready.
+    pub(super) cutover_connection: u64,
+    /// The cutover snapshot has no live client.
+    #[cfg(feature = "ui-snapshots")]
+    pub(super) cutover_preview: bool,
     /// The Projects a new Workspace is being made in, each until its
     /// request is answered and [`create::CREATE_SPACING`] has passed: a double
     /// click on `+` makes one Workspace.
@@ -517,6 +525,7 @@ impl AppState {
         if let Some(previous) = previous.filter(|previous| *previous != key) {
             self.close(previous.id, cx);
         }
+        self.cutover_view_change(View::Workspace, cx);
         self.view = View::Workspace;
         self.under = View::Workspace;
         self.cursor = Some(key);
@@ -577,6 +586,7 @@ impl AppState {
             return;
         }
         self.environments.own.connection = Connection::Connecting;
+        self.disconnect_updates(cx);
         cx.notify();
         self.follow(cx);
     }
@@ -716,6 +726,7 @@ async fn follow(
     }
 }
 
+/// Connects to `route` and returns the client, optional daemon status, and Workspace subscription.
 async fn subscribe(
     route: &Route,
 ) -> Result<
@@ -727,7 +738,9 @@ async fn subscribe(
     ClientError,
 > {
     let client = match route {
-        Route::Own(places) => connect_or_start(places, CLIENT_NAME, &daemon_program()).await?,
+        Route::Own(places) => {
+            connect_or_start_for_desktop(places, CLIENT_NAME, &daemon_program()).await?
+        }
         Route::Dialed(dial) => Client::dial(Arc::clone(dial), CLIENT_NAME).await?,
     };
     let status = client.status().await.ok();

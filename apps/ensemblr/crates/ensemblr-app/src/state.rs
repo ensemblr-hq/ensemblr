@@ -41,3 +41,5 @@ pub(crate) mod terminal;
 pub(crate) mod toast;
 pub(crate) mod trackers;
 pub(crate) mod workspace;
+
+pub(crate) mod updates;

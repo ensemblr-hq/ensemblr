@@ -1,48 +1,40 @@
-//! The Release cutover review: one ledger over the whole Main window.
+//! The first-launch and manual review of an Ensemblr 0.2 installation.
 
+mod ledger;
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
-use ensemblr_core::cutover::{CutoverPlan, CutoverVerdict};
 use ensemblr_core::product::Product;
 use ensemblr_ui::chrome;
+use ensemblr_ui::commands::command_chip;
 use ensemblr_ui::parts::Dense as _;
-use ensemblr_ui::parts::PrimaryAction as _;
-use ensemblr_ui::settings_parts::label_column;
-use ensemblr_ui::tooltip::{Tip, Tipped as _};
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, App, Context, Entity, FontWeight, InteractiveElement as _, IntoElement,
-    ParentElement as _, Render, ScrollHandle, SharedString, StatefulInteractiveElement as _,
-    Styled as _, Subscription, Window, div, px,
+    AnyElement, App, Context, Entity, InteractiveElement as _, IntoElement, ParentElement as _,
+    Render, ScrollHandle, StatefulInteractiveElement as _, Styled as _, Subscription, Window, div,
+    px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
-use gpui_component::{
-    ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _, h_flex, v_flex,
-};
+use gpui_component::{ActiveTheme as _, Disableable as _, WindowExt as _, h_flex, v_flex};
 
-use crate::model::Connection;
-use crate::model::cutover::{CutoverCounts, CutoverModel, CutoverStage, HeldBack};
-use crate::state::app::AppState;
+use crate::model::cutover::{CutoverModel, CutoverStage, HeldBack};
+use crate::state::{app::AppState, cutover};
 use crate::strings::cutover as words;
 
 const COLUMN: f32 = 920.;
-const PADDING: f32 = 24.;
-/// How tall the band is that fades the ledger into the footer.
-const LEDGER_FADE: f32 = 24.;
 
-/// The full-window review. It is cached for one visit so the scroll offset
-/// survives streamed app notifications.
+/// The review owns keyboard focus and one vertical scroll region.
 pub(crate) struct CutoverView {
     app: Entity<AppState>,
     scroll: ScrollHandle,
-    /// The review takes the keyboard when it opens, so Esc closes it.
     focus: gpui::FocusHandle,
+    position: Option<(u64, CutoverStage, bool)>,
     _subscription: Subscription,
 }
 
 impl CutoverView {
+    /// Builds a review of `app` in `window`, taking focus and observing its state.
     pub(crate) fn new(
         app: Entity<AppState>,
         window: &mut Window,
@@ -50,472 +42,375 @@ impl CutoverView {
     ) -> Self {
         let subscription = cx.observe(&app, |_, _, cx| cx.notify());
         let focus = cx.focus_handle();
-        window.focus(&focus, cx);
+        if !dialog_open(window, cx) {
+            window.focus(&focus, cx);
+        }
         Self {
             app,
             scroll: ScrollHandle::new(),
             focus,
+            position: None,
             _subscription: subscription,
         }
     }
 
-    /// The title, and Close in every state, so the way out never moves.
-    fn header(&self) -> AnyElement {
-        let app = self.app.clone();
-        h_flex()
-            .w_full()
-            .justify_between()
-            .items_center()
-            .gap_4()
-            .child(div().text_title().child(words::TITLE))
-            .child(
-                div().debug_selector(|| "cutover-close".to_owned()).child(
-                    Button::new("cutover-close")
-                        .outline()
-                        .dense()
-                        .label(words::CLOSE)
-                        .on_click(move |_, _, cx| {
-                            app.update(cx, AppState::back);
-                        }),
-                ),
-            )
-            .into_any_element()
+    /// The focus handle scoped to this review, for Main window shortcuts.
+    pub(super) const fn focus(&self) -> &gpui::FocusHandle {
+        &self.focus
     }
 
-    /// What the stage says: its icon, title, line and colour.
-    fn stage_words(
-        model: &CutoverModel,
-        cx: &App,
-    ) -> (IconName, ensemblr_lang::Msg, Option<String>, gpui::Hsla) {
-        let hues = ensemblr_ui::theme::hues(cx);
-        match model.stage() {
-            CutoverStage::Idle | CutoverStage::Scanning => (
-                IconName::RefreshCw,
-                words::SCANNING,
-                None,
-                cx.theme().muted_foreground,
-            ),
-            CutoverStage::Applying => (
-                IconName::RefreshCw,
-                words::APPLYING,
-                Some(words::READY_DETAIL.get().to_owned()),
-                cx.theme().muted_foreground,
-            ),
-            // Waiting on the user, not a failure: attention yellow.
-            CutoverStage::BlockedRunning => (
-                IconName::CircleAlert,
-                words::BLOCKED,
-                Some(words::BLOCKED_DETAIL.get().to_owned()),
-                hues.attention,
-            ),
-            CutoverStage::Failed => (
-                IconName::CircleX,
-                words::FAILED,
-                model.failure().map(str::to_owned),
-                hues.failed,
-            ),
-            CutoverStage::Applied => {
-                let detail = model.applied().map_or_else(
-                    || words::ROLLBACK.get().to_owned(),
-                    |(projects, workspaces, sessions)| {
-                        format!(
-                            "{} {}",
-                            words::applied(projects, workspaces, sessions),
-                            words::ROLLBACK
-                        )
-                    },
-                );
-                (IconName::Check, words::APPLIED, Some(detail), hues.finished)
-            }
-            CutoverStage::Repeated => (
-                IconName::Check,
-                words::REPEATED,
-                Some(words::ROLLBACK.get().to_owned()),
-                hues.finished,
-            ),
-            CutoverStage::Ready if model.empty() => (
-                IconName::Check,
-                words::EMPTY,
-                Some(words::EMPTY_DETAIL.get().to_owned()),
-                cx.theme().muted_foreground,
-            ),
-            CutoverStage::Ready => (
-                IconName::Check,
-                words::READY,
-                Some(words::READY_DETAIL.get().to_owned()),
-                hues.finished,
-            ),
+    /// Acknowledges the pending offer after the frame drawn in `window`.
+    fn acknowledge(&self, window: &Window, cx: &App) {
+        if let Some(token) = self.app.read(cx).cutover_acknowledgement() {
+            let app = self.app.clone();
+            let token = token.to_owned();
+            window.on_next_frame(move |_, cx| cutover::acknowledge(&app, token, cx));
         }
     }
 
-    /// The stage over the plan: its icon, title and line.
-    fn verdict(model: &CutoverModel, cx: &App) -> AnyElement {
-        let (icon, title, detail, color) = Self::stage_words(model, cx);
-        h_flex()
-            .items_start()
-            .gap_3()
-            .child(
-                div()
-                    .pt(px(2.))
-                    .child(Icon::new(icon).small().text_color(color)),
-            )
-            .child(
-                v_flex()
-                    .min_w_0()
-                    .gap_1()
-                    .child(div().text_heading().child(title))
-                    .children(detail.map(|detail| {
-                        div()
-                            .text_body()
-                            .text_color(cx.theme().muted_foreground)
-                            .child(detail)
-                    })),
-            )
-            .into_any_element()
-    }
-
-    fn places(plan: &CutoverPlan, cx: &App) -> AnyElement {
-        let places = &plan.facts.places;
-        h_flex()
-            .w_full()
-            .items_center()
-            .gap_4()
-            .child(place(words::SOURCE.get(), places.source_root.as_str(), cx))
-            .child(
-                Icon::new(IconName::ArrowRight)
-                    .small()
-                    .flex_none()
-                    .text_color(cx.theme().muted_foreground),
-            )
-            .child(place(
-                words::DESTINATION.get(),
-                places.destination_root.as_str(),
-                cx,
-            ))
-            .into_any_element()
-    }
-
-    /// Two rows, each flowing on its own: what was found, then what
-    /// happens to it.
-    fn counts(counts: CutoverCounts, moved: bool, window: &Window, cx: &App) -> AnyElement {
-        let width = count_label_width(window);
-        let found = [
-            count(
-                words::project_count(counts.projects),
-                counts.projects.to_string(),
-                cx,
-            ),
-            count(
-                words::workspace_count(counts.workspaces),
-                counts.workspaces.to_string(),
-                cx,
-            ),
-            count(
-                words::session_count(counts.sessions),
-                counts.sessions.to_string(),
-                cx,
-            ),
-        ];
-        let outcome = [
-            count(words::adopt_count(moved), counts.adopt.to_string(), cx),
-            count(
-                words::ALREADY_PRESENT_COUNT.get(),
-                counts.already_present.to_string(),
-                cx,
-            ),
-            count(words::SKIPPED_COUNT.get(), counts.skipped.to_string(), cx),
-            count(
-                words::NOT_MIGRATED_COUNT.get(),
-                counts.not_migrated_known.to_string(),
-                cx,
-            ),
-        ];
-        let uncounted = (counts.not_migrated_uncounted > 0).then(|| {
-            count(
-                words::not_counted_label(counts.not_migrated_uncounted),
-                counts.not_migrated_uncounted.to_string(),
-                cx,
-            )
-        });
+    /// Returns the scrollable content for the review or its decline confirmation.
+    fn body(model: &CutoverModel, cx: &App) -> AnyElement {
+        if model.confirming_decline() {
+            return v_flex()
+                .gap_3()
+                .child(div().text_heading().child(words::DECLINE_TITLE))
+                .child(div().child(words::DECLINE_DETAIL))
+                .children(model.decline_failure().map(|line| error_line(line, cx)))
+                .into_any_element();
+        }
+        let (title, detail) = presentation(model);
         v_flex()
+            .gap_3()
             .w_full()
+            .child(div().text_heading().child(title))
+            .children(detail.map(|detail| div().child(detail)))
+            .children(model.failure().map(|line| error_line(line, cx)))
+            .when(model.interrupted(), |body| {
+                body.child(if model.stage() == CutoverStage::ChooseRoot {
+                    words::ROOT_INTERRUPTED
+                } else {
+                    words::REVIEW_AGAIN
+                })
+            })
+            .when(
+                model.stage() == CutoverStage::ChooseRoot
+                    || (model.stage() == CutoverStage::Failed && !model.has_confirmed_root()),
+                |body| body.children(Self::proposed_root(model, cx)),
+            )
+            .when(
+                !model.interrupted()
+                    && matches!(
+                        model.stage(),
+                        CutoverStage::ChooseRoot | CutoverStage::Ready
+                    ),
+                |body| body.child(words::BEFORE_APPLY),
+            )
+            .when(model.stage() == CutoverStage::Ready, |body| {
+                body.child(words::ROOT_AFTER_APPLY)
+            })
+            .when_some(
+                model.plan().and_then(|_| model.root()),
+                |body, (root, _)| {
+                    body.child(
+                        div()
+                            .text_small()
+                            .child(crate::strings::settings_rows::ROOT),
+                    )
+                    .child(command_chip(
+                        "cutover-reviewed-root",
+                        root.display().to_string(),
+                        cx,
+                    ))
+                },
+            )
+            .children(model.plan().map(|plan| ledger::plan(model, plan, cx)))
+            .into_any_element()
+    }
+
+    /// The folder to confirm or recover, with the source when it is known.
+    fn proposed_root(model: &CutoverModel, cx: &App) -> Option<gpui::Div> {
+        let (root, fixed) = model.root()?;
+        let confirming = model.stage() == CutoverStage::ChooseRoot;
+        Some(
+            v_flex()
+                .gap_2()
+                .when(confirming && !fixed, |body| body.child(words::ROOT_DETAIL))
+                .child(
+                    div()
+                        .debug_selector(|| "cutover-root-path".to_owned())
+                        .child(command_chip(
+                            "cutover-root-path",
+                            root.display().to_string(),
+                            cx,
+                        )),
+                )
+                .when(confirming && fixed, |body| {
+                    body.child(words::ENVIRONMENT_ROOT)
+                }),
+        )
+    }
+
+    /// Returns the fixed footer, wrapping the actions together at narrow widths.
+    fn footer(&self, model: &CutoverModel, cx: &App) -> AnyElement {
+        let (product, connected) = self.app.read(cx).cutover_controls();
+        let held = model.held_back(product, connected);
+        let token = self
+            .app
+            .read(cx)
+            .cutover_acknowledgement()
+            .map(str::to_owned);
+        let app = self.app.clone();
+        let not_now = Button::new("cutover-close")
+            .outline()
+            .dense()
+            .label(if model.ran() {
+                words::DONE
+            } else {
+                words::CLOSE
+            })
+            .on_click(move |_, _, cx| {
+                if let Some(token) = token.clone() {
+                    cutover::acknowledge(&app, token, cx);
+                }
+                cutover::close(&app, cx);
+            })
+            .disabled(model.stage() == CutoverStage::Applying);
+        v_flex()
             .gap_2()
-            .child(count_row(
-                words::FOUND.get(),
-                width,
-                found.into_iter().collect(),
-                cx,
-            ))
-            .child(count_row(
-                words::OUTCOME.get(),
-                width,
-                outcome.into_iter().chain(uncounted).collect(),
-                cx,
-            ))
-            .into_any_element()
-    }
-
-    fn ledger(plan: &CutoverPlan, moved: bool, cx: &App) -> AnyElement {
-        let projects = plan.facts.projects.iter().enumerate().map(|(index, item)| {
-            path_row(
-                format!("cutover-project-{index}"),
-                &item.name,
-                item.source.as_str(),
-                Some(item.destination.as_str()),
-                words::verdict(&item.verdict, moved),
-                matches!(item.verdict, CutoverVerdict::Skip { .. }),
-                cx,
-            )
-        });
-        let workspaces = plan
-            .facts
-            .workspaces
-            .iter()
-            .enumerate()
-            .map(|(index, item)| {
-                path_row(
-                    format!("cutover-workspace-{index}"),
-                    &format!("{} / {}", item.project, item.name),
-                    item.source.as_str(),
-                    Some(item.destination.as_str()),
-                    words::verdict(&item.verdict, moved),
-                    matches!(item.verdict, CutoverVerdict::Skip { .. }),
-                    cx,
-                )
-            });
-        let sessions = plan.facts.sessions.iter().enumerate().map(|(index, item)| {
-            path_row(
-                format!("cutover-session-{index}"),
-                &format!("{} / {}", item.project, item.workspace),
-                &format!(
-                    "{} · {}",
-                    words::harness(item.harness),
-                    item.harness_session
-                ),
-                None,
-                words::verdict(&item.verdict, moved),
-                matches!(item.verdict, CutoverVerdict::Skip { .. }),
-                cx,
-            )
-        });
-        let skipped = plan.facts.skips.iter().enumerate().map(|(index, item)| {
-            path_row(
-                format!("cutover-skip-{index}"),
-                item.item.as_deref().unwrap_or(words::UNREADABLE_ITEM.get()),
-                words::skip(&item.reason),
-                None,
-                words::SKIPPED.get(),
-                true,
-                cx,
-            )
-        });
-        let omitted = plan
-            .facts
-            .not_migrated
-            .iter()
-            .enumerate()
-            .map(|(index, item)| {
-                path_row(
-                    format!("cutover-not-migrated-{index}"),
-                    words::not_migrated(item.kind),
-                    &words::observed_count(item.count),
-                    None,
-                    words::NOT_MIGRATED.get(),
-                    false,
-                    cx,
-                )
-            });
-        v_flex()
-            .w_full()
-            .gap_6()
-            .children(section(words::PROJECTS.get(), projects.collect(), cx))
-            .children(section(words::WORKSPACES.get(), workspaces.collect(), cx))
-            .children(section(words::SESSIONS.get(), sessions.collect(), cx))
-            .children(section(words::SKIPPED.get(), skipped.collect(), cx))
-            .children(section(words::NOT_MIGRATED.get(), omitted.collect(), cx))
-            .into_any_element()
-    }
-
-    /// A stage with no plan to show (scanning, blocked, failed): its icon,
-    /// title and line centred in the window, and Check again under them
-    /// when checking again can help.
-    fn state_block(&self, model: &CutoverModel, cx: &App) -> AnyElement {
-        let (icon, title, detail, color) = Self::stage_words(model, cx);
-        let retryable = matches!(
-            model.stage(),
-            CutoverStage::BlockedRunning | CutoverStage::Failed
-        );
-        let retry = self.app.clone();
-        v_flex()
-            .debug_selector(|| "cutover-state".to_owned())
-            .flex_1()
-            .w_full()
-            .items_center()
-            .justify_center()
-            .gap_3()
-            .child(Icon::new(icon).size(px(STATE_ICON)).text_color(color))
-            .child(
-                v_flex()
+            .children(held.map(|why| {
+                div().text_small().child(match why {
+                    HeldBack::NotRelease => words::ONLY_RELEASE,
+                    HeldBack::NotConnected => words::NOT_CONNECTED,
+                })
+            }))
+            .child(if model.confirming_decline() {
+                self.decline_actions(model, connected)
+            } else {
+                h_flex()
+                    .w_full()
                     .items_center()
-                    .gap_1()
-                    .max_w(px(STATE_WIDTH))
-                    .child(div().text_heading().text_center().child(title))
-                    .children(detail.map(|detail| {
-                        div()
-                            .text_body()
-                            .text_center()
-                            .text_color(cx.theme().muted_foreground)
-                            .child(detail)
-                    })),
-            )
-            .when(retryable, |block| {
-                block.child(
-                    div().pt_1().child(
-                        Button::new("cutover-retry")
-                            .outline()
+                    .justify_between()
+                    .flex_wrap()
+                    .gap_2()
+                    .child(self.extras(model))
+                    .child(
+                        h_flex()
+                            .debug_selector(|| "cutover-actions".to_owned())
+                            .flex_wrap()
+                            .gap_2()
+                            .child(
+                                div()
+                                    .debug_selector(|| "cutover-close".to_owned())
+                                    .child(not_now),
+                            )
+                            .children(self.primary(model, product, connected)),
+                    )
+                    .into_any_element()
+            })
+            .into_any_element()
+    }
+
+    /// Returns optional copy and decline actions for the current review state.
+    fn extras(&self, model: &CutoverModel) -> gpui::Div {
+        let busy = matches!(
+            model.stage(),
+            CutoverStage::Idle | CutoverStage::Scanning | CutoverStage::Applying
+        );
+        let report_app = self.app.clone();
+        h_flex()
+            .flex_wrap()
+            .gap_2()
+            .when(model.plan().is_some(), |actions| {
+                actions.child(
+                    Button::new("cutover-copy")
+                        .outline()
+                        .dense()
+                        .label(words::COPY_REPORT)
+                        .on_click(move |_, window, cx| {
+                            if let Some(report) = report_app.read(cx).cutover().report() {
+                                crate::state::toast::copy(window.window_handle(), report, cx);
+                            }
+                        }),
+                )
+            })
+            .when(!model.ran() && !busy, |actions| {
+                let app = self.app.clone();
+                actions.child(
+                    div().debug_selector(|| "cutover-decline".to_owned()).child(
+                        Button::new("cutover-decline")
+                            .ghost()
                             .dense()
-                            .label(words::TRY_AGAIN)
-                            .on_click(move |_, _, cx| {
-                                crate::state::cutover::open(&retry, cx);
-                            }),
+                            .label(words::DECLINE)
+                            .on_click(move |_, _, cx| cutover::confirm_decline(&app, true, cx)),
                     ),
                 )
             })
-            .into_any_element()
     }
 
-    /// The plan's verdict, places, counts and ledger. After a run the rows
-    /// and counts say what happened, not the plan.
-    ///
-    /// `model` is the cutover, `window` measures the counts' labels, `cx`
-    /// is the app. Returns the body.
-    fn body(model: &CutoverModel, window: &Window, cx: &App) -> AnyElement {
-        let moved = model.ran();
-        v_flex()
-            .w_full()
-            .gap_6()
-            .child(Self::verdict(model, cx))
-            .when_some(model.plan(), |body, plan| {
-                body.child(Self::places(plan, cx))
-                    .child(Self::counts(model.counts(), moved, window, cx))
-                    .when(
-                        !model.empty() || !plan.facts.not_migrated.is_empty(),
-                        |body| body.child(Self::ledger(plan, moved, cx)),
-                    )
-            })
-            .into_any_element()
+    /// Returns the action appropriate to the currently displayed stage.
+    fn primary(&self, model: &CutoverModel, product: Product, connected: bool) -> Vec<AnyElement> {
+        match model.stage() {
+            CutoverStage::ChooseRoot => self.root_actions(model, connected),
+            CutoverStage::Ready | CutoverStage::Applying => {
+                self.apply_actions(model, product, connected)
+            }
+            CutoverStage::BlockedRunning | CutoverStage::Failed => {
+                self.retry_actions(model, connected)
+            }
+            _ => Vec::new(),
+        }
     }
 
-    fn footer(&self, model: &CutoverModel, cx: &App) -> AnyElement {
-        let app = self.app.clone();
-        let report = model.report();
-        let can_apply = model.can_apply(
-            Product::built(),
-            self.app.read(cx).connection() == Connection::Ready,
-        );
-        let held = model.held_back(
-            Product::built(),
-            self.app.read(cx).connection() == Connection::Ready,
-        );
-        let busy = matches!(
-            model.stage(),
-            CutoverStage::Scanning | CutoverStage::Applying
-        );
-        // Nothing left to run: the one way on is out, not a dead Run.
-        let done = finished(model);
-        // An apply that failed keeps its plan on screen, so the state
-        // block's Check again doesn't show: the footer offers it instead.
-        let retry = model.plan().is_some()
-            && matches!(
-                model.stage(),
-                CutoverStage::BlockedRunning | CutoverStage::Failed
+    /// Returns a retry for the confirmed folder, plus a separate picker where permitted.
+    fn retry_actions(&self, model: &CutoverModel, connected: bool) -> Vec<AnyElement> {
+        let retry = if model.has_confirmed_root() {
+            cutover::review
+        } else {
+            cutover::load_root
+        };
+        self.choose_folder(model)
+            .into_iter()
+            .chain([div()
+                .debug_selector(|| "cutover-check-again".to_owned())
+                .child(
+                    self.action("cutover-check-again", words::TRY_AGAIN, retry)
+                        .primary()
+                        .disabled(!connected),
+                )
+                .into_any_element()])
+            .collect()
+    }
+
+    /// Returns the folder picker while `model` has an editable root.
+    fn choose_folder(&self, model: &CutoverModel) -> Option<AnyElement> {
+        model.root().is_some_and(|(_, fixed)| !fixed).then(|| {
+            div()
+                .debug_selector(|| "cutover-change-root".to_owned())
+                .child(self.action("cutover-change-root", words::CHANGE_ROOT, cutover::pick))
+                .into_any_element()
+        })
+    }
+
+    /// Returns the confirm control and the picker if the folder can be changed.
+    fn root_actions(&self, model: &CutoverModel, connected: bool) -> Vec<AnyElement> {
+        let confirm = self
+            .action("cutover-confirm-root", words::CONFIRM_ROOT, cutover::review)
+            .primary()
+            .disabled(!connected);
+        self.choose_folder(model)
+            .into_iter()
+            .chain([div()
+                .debug_selector(|| "cutover-confirm-root".to_owned())
+                .child(confirm)
+                .into_any_element()])
+            .collect()
+    }
+
+    /// Returns the actions for a reviewed plan, locked while Apply is pending.
+    fn apply_actions(
+        &self,
+        model: &CutoverModel,
+        product: Product,
+        connected: bool,
+    ) -> Vec<AnyElement> {
+        let applying = model.stage() == CutoverStage::Applying;
+        let apply = self
+            .action("cutover-run", words::RUN, cutover::apply)
+            .primary()
+            .loading(applying)
+            .disabled(!model.can_apply(product, connected));
+        let mut actions = Vec::new();
+        if !applying && model.root().is_some_and(|(_, fixed)| !fixed) {
+            actions.push(
+                self.action("cutover-review-root", words::REVIEW_ROOT, cutover::pick)
+                    .into_any_element(),
             );
-        let leave = self.app.clone();
+        }
+        actions.push(
+            div()
+                .debug_selector(|| "cutover-run".to_owned())
+                .child(apply)
+                .into_any_element(),
+        );
+        actions
+    }
+
+    /// Returns the cancel and permanent decline controls.
+    fn decline_actions(&self, model: &CutoverModel, connected: bool) -> AnyElement {
         h_flex()
-            .w_full()
-            .justify_between()
-            .items_center()
-            .gap_3()
+            .debug_selector(|| "cutover-actions".to_owned())
+            .justify_end()
+            .flex_wrap()
+            .gap_2()
             .child(
-                Button::new("cutover-copy")
-                    .outline()
-                    .dense()
-                    .icon(IconName::Copy)
-                    .label(words::COPY_REPORT)
-                    .disabled(report.is_none())
-                    .on_click(move |_, window, cx| {
-                        if let Some(report) = report.clone() {
-                            crate::state::toast::copy(window.window_handle(), report, cx);
-                        }
-                    }),
+                self.action("cutover-keep-offers", words::CANCEL, cutover::close)
+                    .disabled(model.declining()),
             )
             .child(
-                h_flex()
-                    .debug_selector(|| "cutover-actions".to_owned())
-                    .gap_2()
-                    .when_some(held, |row, held| {
-                        row.child(
-                            div()
-                                .text_body()
-                                .text_color(cx.theme().muted_foreground)
-                                .child(match held {
-                                    HeldBack::NotRelease => words::ONLY_RELEASE,
-                                    HeldBack::NotConnected => words::NOT_CONNECTED,
-                                }),
+                div()
+                    .debug_selector(|| "cutover-confirm-decline".to_owned())
+                    .child(
+                        self.action(
+                            "cutover-confirm-decline",
+                            words::DECLINE_CONFIRM,
+                            cutover::decline,
                         )
-                    })
-                    .child(if done {
-                        Button::new("cutover-done")
-                            .primary()
-                            .label(words::DONE)
-                            .on_click(move |_, _, cx| leave.update(cx, AppState::back))
-                            .into_any_element()
-                    } else if retry {
-                        div()
-                            .debug_selector(|| "cutover-check-again".to_owned())
-                            .child(
-                                Button::new("cutover-check-again")
-                                    .primary()
-                                    .label(words::TRY_AGAIN)
-                                    .on_click(move |_, _, cx| {
-                                        crate::state::cutover::open(&app, cx);
-                                    }),
-                            )
-                            .into_any_element()
-                    } else {
-                        Button::new("cutover-run")
-                            .primary_action(can_apply && !busy, cx)
-                            .label(words::RUN)
-                            .loading(model.stage() == CutoverStage::Applying)
-                            .on_click(move |_, _, cx| {
-                                crate::state::cutover::apply(&app, cx);
-                            })
-                            .into_any_element()
-                    }),
+                        .danger()
+                        .loading(model.declining())
+                        .disabled(!connected || model.declining()),
+                    ),
             )
             .into_any_element()
     }
-}
 
-impl Render for CutoverView {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
-        let shown = self.app.read(cx);
-        let model = shown.cutover();
-        // No plan to show yet: the stage alone, centred.
-        let stateful = model.plan().is_none()
-            && matches!(
-                model.stage(),
-                CutoverStage::Idle
-                    | CutoverStage::Scanning
-                    | CutoverStage::BlockedRunning
-                    | CutoverStage::Failed
-            );
-        let background = cx.theme().background;
-        let content = v_flex()
-            .size_full()
+    /// Creates a button bound to a review action on this app.
+    fn action(
+        &self,
+        id: &'static str,
+        label: ensemblr_lang::Msg,
+        run: fn(&Entity<AppState>, &mut App),
+    ) -> Button {
+        let app = self.app.clone();
+        Button::new(id)
+            .outline()
+            .dense()
+            .label(label)
+            .on_click(move |_, _, cx| run(&app, cx))
+    }
+
+    /// Scrolls the review ledger when the focused user presses a navigation key.
+    fn scroll_by_key(
+        &mut self,
+        event: &gpui::KeyDownEvent,
+        _: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        if event.keystroke.modifiers.modified() {
+            return;
+        }
+        let page = self.scroll.bounds().size.height * 0.9;
+        let offset = self.scroll.offset().y;
+        let end = -self.scroll.max_offset().y;
+        let next = match event.keystroke.key.as_str() {
+            "pageup" => offset + page,
+            "pagedown" => offset - page,
+            "home" => px(0.),
+            "end" => end,
+            _ => return,
+        };
+        self.scroll
+            .set_offset(gpui::point(px(0.), next.max(end).min(px(0.))));
+        cx.stop_propagation();
+        cx.notify();
+    }
+
+    /// Wraps the review content in the window's independently scrolling region.
+    fn scrolling_body(&self, model: &CutoverModel, cx: &App) -> gpui::Div {
+        div()
+            .relative()
+            .flex_1()
             .min_h_0()
             .child(
-                div().relative().flex_1().min_h_0().child(
                 div()
                     .id("cutover-ledger-scroll")
                     .size_full()
@@ -524,271 +419,110 @@ impl Render for CutoverView {
                     .child(
                         h_flex()
                             .w_full()
-                            // The column takes the window's height, so the
-                            // header stays on top and the stage centres under it.
-                            .when(stateful, |row| row.min_h_full().items_stretch())
                             .justify_center()
-                            .child(
-                            v_flex()
-                                .w_full()
-                                .max_w(px(COLUMN + 2. * PADDING))
-                                .px(px(PADDING))
-                                .pt(px(28.))
-                                .pb(px(LEDGER_FADE + 8.))
-                                .gap(px(28.))
-                                .child(self.header())
-                                .child(if stateful {
-                                    self.state_block(model, cx)
-                                } else {
-                                    Self::body(model, window, cx)
-                                }),
-                        ),
+                            .items_start()
+                            .child(column().py_5().child(Self::body(model, cx))),
                     ),
-                )
-                // Rows fade out into the footer's rule instead of being cut
-                // by it. At the end the column's bottom padding, taller than
-                // the band, sits under it, so the last row reads whole.
-                .child(
-                    div()
-                        .absolute()
-                        .left_0()
-                        .right_0()
-                        .bottom_0()
-                        .h(px(LEDGER_FADE))
-                        .bg(gpui::linear_gradient(
-                            180.,
-                            gpui::linear_color_stop(background.opacity(0.), 0.),
-                            gpui::linear_color_stop(background, 1.),
-                        )),
-                )
-                .child(ensemblr_ui::scrollbars::pane_edge(&self.scroll)),
             )
+            .child(ensemblr_ui::scrollbars::pane_edge(&self.scroll))
+    }
+}
+
+impl Render for CutoverView {
+    /// Draws the review with one scrolling body and an always-visible footer.
+    fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
+        self.acknowledge(window, cx);
+        let model = self.app.read(cx).cutover();
+        let position = (model.request(), model.stage(), model.confirming_decline());
+        let previous = self.position.replace(position);
+        if previous != Some(position) {
+            self.scroll.set_offset(gpui::point(px(0.), px(0.)));
+        }
+        if previous.is_some_and(|old| (old.1, old.2) != (position.1, position.2))
+            && (window.focused(cx).is_none() || self.focus.contains_focused(window, cx))
+            && !dialog_open(window, cx)
+        {
+            window.focus(&self.focus, cx);
+        }
+        let model = self.app.read(cx).cutover();
+        let leave = self.app.clone();
+        let panel = v_flex()
+            .size_full()
+            .min_h_0()
             .child(
-                div()
-                    .debug_selector(|| "cutover-footer".to_owned())
-                    .w_full()
-                    .border_t_1()
+                h_flex()
+                    .justify_center()
+                    .border_b_1()
                     .border_color(cx.theme().border)
                     .child(
-                        h_flex().w_full().justify_center().child(
-                            div()
-                                .w_full()
-                                .max_w(px(COLUMN + 2. * PADDING))
-                                .px(px(PADDING))
-                                .py_3()
-                                .child(self.footer(model, cx)),
-                        ),
+                        column()
+                            .py_3()
+                            .child(div().text_title().child(words::TITLE)),
                     ),
+            )
+            .child(self.scrolling_body(model, cx))
+            .child(
+                h_flex()
+                    .debug_selector(|| "cutover-footer".to_owned())
+                    .justify_center()
+                    .border_t_1()
+                    .border_color(cx.theme().border)
+                    .child(column().py_3().child(self.footer(model, cx))),
             );
-        let leaving = self.app.clone();
         h_flex()
             .debug_selector(|| "cutover-root".to_owned())
             .track_focus(&self.focus)
-            // Esc closes the review as Close does; never in the middle of a move.
-            .on_action(move |_: &crate::command::Dismiss, _, cx| {
-                let moving = leaving.read(cx).cutover().stage() == CutoverStage::Applying;
-                if !moving {
-                    leaving.update(cx, AppState::back);
+            .on_key_down(cx.listener(Self::scroll_by_key))
+            .on_action(move |_: &crate::command::Dismiss, window, cx| {
+                if dialog_open(window, cx) {
+                    window.close_dialog(cx);
+                } else {
+                    cutover::close(&leave, cx);
                 }
+                cx.stop_propagation();
             })
             .flex_1()
             .min_h_0()
             .size_full()
-            .child(chrome::panel(true, content.into_any_element(), cx))
+            .child(chrome::panel(true, panel.into_any_element(), cx))
             .into_any_element()
     }
 }
 
-/// Whether the review has nothing left to run: moved, already in place,
-/// or nothing found.
-fn finished(model: &CutoverModel) -> bool {
-    match model.stage() {
-        CutoverStage::Applied | CutoverStage::Repeated => true,
-        CutoverStage::Ready => model.empty(),
-        _ => false,
-    }
+/// Whether a component dialog owns the window, including in fixtures without a Root.
+pub(super) fn dialog_open(window: &mut Window, cx: &mut App) -> bool {
+    window.root::<gpui::base::Root>().flatten().is_some() && window.has_active_dialog(cx)
 }
 
-fn place(label: &'static str, path: &str, cx: &App) -> AnyElement {
-    v_flex()
-        .flex_1()
-        .min_w_0()
-        .gap_1()
-        .child(
-            div()
-                .text_small()
-                .text_color(cx.theme().muted_foreground)
-                .child(label),
-        )
-        .child(
-            div()
-                .id(label)
-                .min_w_0()
-                .truncate()
-                .tip(Tip::code(path.to_owned()))
-                .text_lg()
-                .font_family(cx.theme().mono_font_family.clone())
-                .font_weight(FontWeight::MEDIUM)
-                .child(path.to_owned()),
-        )
-        .into_any_element()
+/// The review's shared content width and horizontal insets.
+fn column() -> gpui::Div {
+    div().w_full().min_w_0().max_w(px(COLUMN)).px_5()
 }
 
-/// A stage's icon when it stands alone.
-const STATE_ICON: f32 = 20.;
-/// How wide a stage's words run when they stand alone.
-const STATE_WIDTH: f32 = 480.;
-/// The rows' own labels' column.
-const COUNT_LABEL: f32 = 72.;
-/// The gap between a count row's label and its counts.
-const LABEL_GAP: f32 = 8.;
-
-/// The width of the counts' label column, its gap included: the widest of
-/// Found and Outcome in the language on screen, at least `COUNT_LABEL`, so
-/// both rows' counts start at one edge. `window` measures the labels.
-fn count_label_width(window: &Window) -> f32 {
-    let labels = [
-        SharedString::from(words::FOUND.get()),
-        SharedString::from(words::OUTCOME.get()),
-    ];
-    label_column(
-        &labels,
-        COUNT_LABEL - LABEL_GAP,
-        ensemblr_ui::type_ramp::SMALL.size,
-        FontWeight::SEMIBOLD,
-        window,
-    ) + LABEL_GAP
-}
-
-/// One row of counts behind its label, in a column `width` wide, so every
-/// row's counts start at one edge; it wraps only in a narrow window.
-/// `cells` are the counts and `cx` is the app. Returns the row.
-fn count_row(label: &'static str, width: f32, cells: Vec<AnyElement>, cx: &App) -> AnyElement {
-    h_flex()
-        .w_full()
-        .items_start()
-        .child(
-            div()
-                .flex_none()
-                .w(px(width))
-                .pr_2()
-                .whitespace_nowrap()
-                .text_small()
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(cx.theme().muted_foreground)
-                .pt(px(2.))
-                .child(label),
-        )
-        .child(
-            h_flex()
-                .flex_1()
-                .min_w_0()
-                .flex_wrap()
-                .gap_x_6()
-                .gap_y_1()
-                .children(cells),
-        )
-        .into_any_element()
-}
-
-fn count(label: &'static str, value: String, cx: &App) -> AnyElement {
-    h_flex()
-        .flex_none()
-        .whitespace_nowrap()
-        .gap_2()
-        .text_body()
-        .child(div().font_weight(FontWeight::SEMIBOLD).child(value))
-        .child(div().text_color(cx.theme().muted_foreground).child(label))
-        .into_any_element()
-}
-
-fn section(label: &'static str, rows: Vec<AnyElement>, cx: &App) -> Option<AnyElement> {
-    (!rows.is_empty()).then(|| {
-        v_flex()
-            .w_full()
-            .gap_2()
-            .child(
-                div()
-                    .text_small()
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(cx.theme().muted_foreground)
-                    .child(label),
-            )
-            .child(
-                v_flex()
-                    .w_full()
-                    .border_t_1()
-                    .border_color(cx.theme().border)
-                    .children(rows),
-            )
-            .into_any_element()
-    })
-}
-
-fn path_row(
-    id: String,
-    name: &str,
-    source: &str,
-    destination: Option<&str>,
-    verdict: &'static str,
-    held: bool,
-    cx: &App,
-) -> AnyElement {
-    let key = id.clone();
-    // Left in Ensemblr 0.2 wants a look, but nothing failed: attention.
-    let verdict_color = if held {
-        ensemblr_ui::theme::hues(cx).attention_text
-    } else {
-        cx.theme().muted_foreground
+/// The title and supporting copy for `model`'s current stage.
+fn presentation(model: &CutoverModel) -> (ensemblr_lang::Msg, Option<String>) {
+    let (title, detail) = match model.stage() {
+        CutoverStage::Idle | CutoverStage::Scanning => (words::SCANNING, None),
+        CutoverStage::ChooseRoot => (words::ROOT_TITLE, None),
+        CutoverStage::Applying => (words::APPLYING, None),
+        CutoverStage::BlockedRunning => (words::BLOCKED, Some(words::BLOCKED_DETAIL)),
+        CutoverStage::Failed => (words::FAILED, None),
+        CutoverStage::Applied => {
+            return (
+                words::APPLIED,
+                model.applied().map(|(projects, workspaces, sessions)| {
+                    words::applied(projects, workspaces, sessions)
+                }),
+            );
+        }
+        CutoverStage::Repeated => (words::APPLIED, Some(words::REPEATED)),
+        CutoverStage::Ready if model.empty() => (words::EMPTY, Some(words::EMPTY_DETAIL)),
+        CutoverStage::Ready => (words::READY, Some(words::READY_DETAIL)),
     };
-    h_flex()
-        .id(id)
-        .w_full()
-        .items_center()
-        .gap_3()
-        .py_2()
-        .border_b_1()
-        .border_color(cx.theme().border)
-        .child(
-            v_flex().w_1_4().min_w_0().child(
-                div()
-                    .truncate()
-                    .text_body()
-                    .font_weight(FontWeight::MEDIUM)
-                    .child(name.to_owned()),
-            ),
-        )
-        .child(
-            v_flex()
-                .flex_1()
-                .min_w_0()
-                .gap_1()
-                .font_family(cx.theme().mono_font_family.clone())
-                .text_small()
-                .text_color(cx.theme().muted_foreground)
-                // A path cut at the edge reads whole in its tooltip.
-                .child(
-                    div()
-                        .id(SharedString::from(format!("{key}-from")))
-                        .truncate()
-                        .tip(Tip::code(source.to_owned()))
-                        .child(source.to_owned()),
-                )
-                .children(destination.map(|destination| {
-                    div()
-                        .id(SharedString::from(format!("{key}-to")))
-                        .truncate()
-                        .tip(Tip::code(destination.to_owned()))
-                        .child(destination.to_owned())
-                })),
-        )
-        .child(
-            div()
-                .flex_none()
-                .text_small()
-                .font_weight(FontWeight::MEDIUM)
-                .text_color(verdict_color)
-                .child(verdict),
-        )
-        .into_any_element()
+    (title, detail.map(|text| text.get().to_owned()))
+}
+
+/// A failure explanation in the theme's error color.
+fn error_line(line: &str, cx: &App) -> gpui::Div {
+    div().text_color(cx.theme().danger).child(line.to_owned())
 }

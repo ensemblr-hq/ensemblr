@@ -118,8 +118,6 @@ environments-other-title = Richiesta di ssh
 environments-other-placeholder = Risposta
 # The mismatch screen's title.
 environments-mismatch-title = Versioni non compatibili
-# Its action.
-environments-mismatch-retry = Verifica di nuovo
 # The switcher's tooltip; its label is the Environment's name.
 environments-switch-tip = Scegli il computer di cui vedere le impostazioni
 # A greyed switcher entry's tip.
