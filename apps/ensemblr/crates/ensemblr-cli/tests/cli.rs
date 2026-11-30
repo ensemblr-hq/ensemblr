@@ -180,7 +180,7 @@ async fn cutover_previews_the_suggested_root_and_applies_only_the_confirmed_root
     let suggested = suggested_root.to_str().unwrap();
     assert!(instruction.contains(suggested), "{instruction}");
     assert!(instruction.contains("--root PATH"), "{instruction}");
-    assert!(missing.stdout.is_empty());
+    assert_eq!(missing.stdout.as_slice(), b"");
     assert!(!suggested_root.exists());
 
     std::fs::create_dir(&suggested_root).unwrap();

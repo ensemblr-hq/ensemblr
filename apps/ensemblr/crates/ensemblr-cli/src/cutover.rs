@@ -7,8 +7,8 @@ use std::path::{Path, PathBuf};
 use clap::Args;
 use ensemblr_client::{Client, CutoverResponse};
 use ensemblr_core::cutover::{
-    CutoverConfigSkipReason, CutoverNotMigrated, CutoverPlan, CutoverSkipReason, CutoverVerdict,
-    NotMigratedKind,
+    CutoverConfig, CutoverConfigSkipReason, CutoverNotMigrated, CutoverPlan, CutoverSkipReason,
+    CutoverVerdict, NotMigratedKind,
 };
 
 use crate::render::visible;
@@ -80,29 +80,7 @@ fn choose_root(missing: &Path) -> CliError {
 /// Formats the cutover `plan` as a terminal-safe report.
 fn report(plan: &CutoverPlan) -> String {
     let mut report = format!("Cutover plan {}\n", plan.fingerprint);
-    for entry in &plan.facts.config.imported {
-        let _ = writeln!(
-            report,
-            "Config import: {} = {}",
-            visible(&entry.pointer),
-            visible(&entry.value.to_string()),
-        );
-    }
-    for pointer in &plan.facts.config.kept {
-        let _ = writeln!(report, "Config keep: {}", visible(pointer));
-    }
-    for entry in &plan.facts.config.skipped {
-        let reason = match entry.reason {
-            CutoverConfigSkipReason::Managed => "managed setting",
-            CutoverConfigSkipReason::Invalid => "invalid value",
-            CutoverConfigSkipReason::Conflict => "conflicts with the destination",
-        };
-        let _ = writeln!(
-            report,
-            "Config skip: {} ({reason})",
-            visible(&entry.pointer)
-        );
-    }
+    report_config(&mut report, &plan.facts.config);
     let _ = writeln!(
         report,
         "Places: source_root={}; source_config={}; destination_root={}; destination_config={}; destination_data={}",
@@ -182,6 +160,33 @@ fn report(plan: &CutoverPlan) -> String {
         report.push_str(&not_migrated(item));
     }
     report
+}
+
+/// Appends the imported values, kept pointers and skip reasons to the report.
+fn report_config(report: &mut String, config: &CutoverConfig) {
+    for entry in &config.imported {
+        let _ = writeln!(
+            report,
+            "Config import: {} = {}",
+            visible(&entry.pointer),
+            visible(&entry.value.to_string()),
+        );
+    }
+    for pointer in &config.kept {
+        let _ = writeln!(report, "Config keep: {}", visible(pointer));
+    }
+    for entry in &config.skipped {
+        let reason = match entry.reason {
+            CutoverConfigSkipReason::Managed => "managed setting",
+            CutoverConfigSkipReason::Invalid => "invalid value",
+            CutoverConfigSkipReason::Conflict => "conflicts with the destination",
+        };
+        let _ = writeln!(
+            report,
+            "Config skip: {} ({reason})",
+            visible(&entry.pointer)
+        );
+    }
 }
 
 fn verdict(verdict: &CutoverVerdict) -> String {

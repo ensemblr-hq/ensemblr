@@ -88,7 +88,7 @@ tag_fn! {
         Request::LogTail { .. } => "log_tail",
     }
 }
-/// Each request variant, including cutover review, round-trips on the wire.
+/// Each request variant, including a cutover claim, round-trips on the wire.
 #[test]
 fn every_request_reads_back_as_it_was_written() {
     let new = |source| {
@@ -104,9 +104,7 @@ fn every_request_reads_back_as_it_was_written() {
     check_all(
         &[
             Request::Status,
-            Request::Cutover(CutoverRequest::Review {
-                confirmed_root: None,
-            }),
+            Request::Cutover(CutoverRequest::Claim),
             Request::Stop,
             Request::ListProjects,
             Request::AddProject { path: path() },

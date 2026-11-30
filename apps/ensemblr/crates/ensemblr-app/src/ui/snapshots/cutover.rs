@@ -132,7 +132,6 @@ fn places() -> CutoverPlaces {
 }
 
 /// Builds the cutover model after the supplied scan result.
-
 fn scanned(result: Result<CutoverPlan, CutoverProblem>) -> CutoverModel {
     let mut model = CutoverModel::default();
     let request = model.begin_scan(places().source_root.as_str().into());
@@ -141,7 +140,6 @@ fn scanned(result: Result<CutoverPlan, CutoverProblem>) -> CutoverModel {
 }
 
 /// Builds the cutover model after applying the fixture plan with the supplied adoption counts.
-
 fn applied_model(counts: (u32, u32, u32)) -> CutoverModel {
     let reviewed = plan();
     let mut model = scanned(Ok(reviewed.clone()));

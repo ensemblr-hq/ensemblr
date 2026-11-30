@@ -51,6 +51,9 @@ fn round_trips_reviewed_cutover_and_product_status() {
     let plan = plan();
     let root = Path::new(plan.facts.places.source_root.as_str());
     let token = "cutover-test-token".to_owned();
+    round_trip(&Request::Cutover(CutoverRequest::Review {
+        confirmed_root: Some(root.to_owned()),
+    }));
     round_trip(&Request::Cutover(CutoverRequest::ApplyReview {
         confirmed_root: root.to_owned(),
         fingerprint: plan.fingerprint,

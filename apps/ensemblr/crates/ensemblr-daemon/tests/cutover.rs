@@ -511,18 +511,38 @@ async fn apply_refuses_a_path_swap_before_any_daemon_write() {
     daemon.close();
 }
 
-/// Installs config before record adoption and holds the Settings lock while revalidating records.
-#[tokio::test]
-async fn apply_revalidates_a_path_swap_after_the_fingerprint_rescan() {
-    let fixture = LegacyRoot::build(ConfigCase::Valid).unwrap();
-    let barrier = tempfile::tempdir().unwrap();
-    let counter = barrier.path().join("count");
-    let armed = barrier.path().join("armed");
-    let block_at = barrier.path().join("block-at");
-    let ready = barrier.path().join("ready");
-    let release = barrier.path().join("release");
-    let git = barrier.path().join("git-barrier");
-    fs::write(
+/// Files that pause the fixture Git process on a chosen invocation.
+struct GitBarrier {
+    counter: PathBuf,
+    armed: PathBuf,
+    block_at: PathBuf,
+    ready: PathBuf,
+    release: PathBuf,
+}
+
+impl GitBarrier {
+    /// Pauses the next run at its first Git invocation after the initial scan.
+    fn arm_after_scan(&self) {
+        let scan_calls = fs::read_to_string(&self.counter)
+            .unwrap()
+            .trim()
+            .parse::<u64>()
+            .unwrap();
+        fs::write(&self.counter, "0\n").unwrap();
+        fs::write(&self.block_at, format!("{}\n", scan_calls.saturating_add(1))).unwrap();
+        fs::write(&self.armed, b"\n").unwrap();
+    }
+}
+
+/// Stages the pause script in the given directory and returns the configured daemon and signal paths.
+fn git_barrier(directory: &std::path::Path, mut config: Config) -> (Config, GitBarrier) {
+    let counter = directory.join("count");
+    let armed = directory.join("armed");
+    let block_at = directory.join("block-at");
+    let ready = directory.join("ready");
+    let release = directory.join("release");
+    let git = directory.join("git-barrier");
+    write_executable(
         &git,
         r#"#!/bin/sh
 set -eu
@@ -536,15 +556,10 @@ if [ -f "$CUTOVER_GIT_ARMED" ] && [ "$count" -eq "$(cat "$CUTOVER_GIT_BLOCK_AT")
 fi
 exec git "$@"
 "#,
-    )
-    .unwrap();
-    fs::set_permissions(&git, fs::Permissions::from_mode(0o755)).unwrap();
+    );
     fs::write(&counter, "0\n").unwrap();
-    let mut daemon_config = config(&fixture, UpdatePolicy::SelfUpdating);
-    daemon_config.git = git;
-    daemon_config.places.config_dir = fixture.top().join("rust-config");
-    let installed_config = daemon_config.places.config_file();
-    daemon_config.git_env.extend([
+    config.git = git;
+    config.git_env.extend([
         ("CUTOVER_GIT_COUNT".into(), counter.as_os_str().to_owned()),
         ("CUTOVER_GIT_ARMED".into(), armed.as_os_str().to_owned()),
         (
@@ -554,16 +569,30 @@ exec git "$@"
         ("CUTOVER_GIT_READY".into(), ready.as_os_str().to_owned()),
         ("CUTOVER_GIT_RELEASE".into(), release.as_os_str().to_owned()),
     ]);
+    (
+        config,
+        GitBarrier {
+            counter,
+            armed,
+            block_at,
+            ready,
+            release,
+        },
+    )
+}
+
+/// Installs config before record adoption and holds the Settings lock while revalidating records.
+#[tokio::test]
+async fn apply_revalidates_a_path_swap_after_the_fingerprint_rescan() {
+    let fixture = LegacyRoot::build(ConfigCase::Valid).unwrap();
+    let barrier = tempfile::tempdir().unwrap();
+    let mut daemon_config = config(&fixture, UpdatePolicy::SelfUpdating);
+    daemon_config.places.config_dir = fixture.top().join("rust-config");
+    let installed_config = daemon_config.places.config_file();
+    let (daemon_config, signal) = git_barrier(barrier.path(), daemon_config);
     let daemon = InProcess::open(daemon_config).unwrap();
     let plan = dry_run(&daemon).await;
-    let scan_calls = fs::read_to_string(&counter)
-        .unwrap()
-        .trim()
-        .parse::<u64>()
-        .unwrap();
-    fs::write(&counter, "0\n").unwrap();
-    fs::write(&block_at, format!("{}\n", scan_calls.saturating_add(1))).unwrap();
-    fs::write(&armed, b"\n").unwrap();
+    signal.arm_after_scan();
     let request = Request::Cutover(CutoverRequest::ApplyReview {
         confirmed_root: fixture.places.root.clone(),
         fingerprint: plan.fingerprint,
@@ -574,7 +603,7 @@ exec git "$@"
 
     let swapping = async {
         timeout(Duration::from_secs(20), async {
-            while !ready.exists() {
+            while !signal.ready.exists() {
                 sleep(Duration::from_millis(10)).await;
             }
         })
@@ -605,7 +634,7 @@ exec git "$@"
             fixture.command_environment(),
         )
         .unwrap();
-        fs::write(&release, b"\n").unwrap();
+        fs::write(&signal.release, b"\n").unwrap();
         data_before
     };
     let (answer, data_before) = tokio::join!(daemon.request(request), swapping);
@@ -627,7 +656,7 @@ exec git "$@"
     assert!(!fixture.places.data_dir.join("cutover-applied").exists());
     fs::remove_file(&source).unwrap();
     fs::rename(&moved, &source).unwrap();
-    fs::remove_file(&armed).unwrap();
+    fs::remove_file(&signal.armed).unwrap();
     let retry = dry_run(&daemon).await;
     assert!(matches!(
         daemon
@@ -1294,7 +1323,7 @@ async fn cutover_config_write_failure_keeps_all_records_pending() {
         client.status().await.unwrap().places.root,
         config.places.root
     );
-    assert!(client.list_projects().await.unwrap().is_empty());
+    assert_eq!(client.list_projects().await.unwrap().as_slice(), &[]);
     fs::remove_file(config.places.config_file()).unwrap();
     fs::set_permissions(&config.places.config_dir, fs::Permissions::from_mode(0o500)).unwrap();
     let apply = client
@@ -1311,7 +1340,7 @@ async fn cutover_config_write_failure_keeps_all_records_pending() {
     ));
     assert!(!config.places.config_file().exists());
     assert!(!config.places.data_dir.join("cutover-applied").exists());
-    assert!(client.list_projects().await.unwrap().is_empty());
+    assert_eq!(client.list_projects().await.unwrap().as_slice(), &[]);
     assert_eq!(
         client.subscribe_config().await.unwrap().current().root.path,
         root
@@ -1479,7 +1508,7 @@ async fn public_cutover_review_requires_root_confirmation_even_when_empty() {
     assert_eq!(client.review_cutover(None).await.unwrap(), choice);
     assert!(!config.places.data_dir.join("cutover-applied").exists());
     let plan = review_plan(&client, root.clone()).await;
-    assert!(plan.facts.workspaces.is_empty());
+    assert_eq!(plan.facts.workspaces.as_slice(), &[]);
     client
         .apply_cutover_review(root, plan.fingerprint)
         .await
@@ -1527,7 +1556,7 @@ async fn environment_root_cutover_fixture() {
             matches!(response, Err(ensemblr_client::ClientError::Daemon(error)) if error == refusal)
         );
     }
-    assert!(client.list_projects().await.unwrap().is_empty());
+    assert_eq!(client.list_projects().await.unwrap().as_slice(), &[]);
     assert!(!config.places.data_dir.join("cutover-applied").exists());
     daemon.shutdown().await;
 }

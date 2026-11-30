@@ -444,10 +444,10 @@ mod tests {
     }
 
     /// Reviews two fixture configs and returns the written JSON and pointer-ordered report.
-    fn transfer(source: Value, destination: Value) -> (Value, CutoverConfig) {
+    fn transfer(source: &Value, destination: &Value) -> (Value, CutoverConfig) {
         let (after, mut report) = prepare(
-            &serde_json::to_vec(&source).unwrap(),
-            Some(&serde_json::to_vec(&destination).unwrap()),
+            &serde_json::to_vec(source).unwrap(),
+            Some(&serde_json::to_vec(destination).unwrap()),
         )
         .unwrap();
         report
@@ -461,7 +461,7 @@ mod tests {
     #[test]
     fn protects_legacy_theme_and_locked_settings() {
         let (after, report) = transfer(
-            json!({
+            &json!({
                 "managed": {"locked": {"general": true}, "values": {"general": {"language": 7}}},
                 "app": {
                     "general": {"language": "fr"},
@@ -470,7 +470,7 @@ mod tests {
                 },
                 "repositoryDefaults": {"branchPrefix": "legacy/"}
             }),
-            json!({
+            &json!({
                 "ui": {"theme": "dark"},
                 "managed": {"locked": {"general": true, "agentControl": true}}
             }),
@@ -499,14 +499,14 @@ mod tests {
     fn managed_language_is_skipped_without_losing_unrelated_imports() {
         for value in [json!("fr"), json!(7)] {
             let (after, report) = transfer(
-                json!({
+                &json!({
                     "app": {"general": {"language": "en"}, "appearance": {"theme": "dark"}},
                     "managed": {
                         "locked": {"general": {"language": true}},
                         "values": {"general": {"language": value}}
                     }
                 }),
-                json!({"app": {"general": {"language": "de"}}}),
+                &json!({"app": {"general": {"language": "de"}}}),
             );
             assert_eq!(
                 after,
@@ -527,11 +527,11 @@ mod tests {
     #[test]
     fn invalid_entries_do_not_discard_unrelated_imports() {
         let (after, report) = transfer(
-            json!({
+            &json!({
                 "app": {"appearance": {"theme": "dark", "terminalFontSize": 999}},
                 "environment": {"AAA": false, "BBB": 1, "GOOD": "real"}
             }),
-            json!({}),
+            &json!({}),
         );
         assert_eq!(after["app"], json!({"appearance": {"theme": "dark"}}));
         assert_eq!(after["environment"], json!({"GOOD": "real"}));
@@ -549,8 +549,8 @@ mod tests {
     #[test]
     fn previews_redact_individual_environment_values() {
         let (after, report) = transfer(
-            json!({"repositoryDefaults": {"environmentVariables": {"TOKEN": "secret"}}}),
-            json!({"repositoryDefaults": {"environmentVariables": {"PATH": "/bin"}}}),
+            &json!({"repositoryDefaults": {"environmentVariables": {"TOKEN": "secret"}}}),
+            &json!({"repositoryDefaults": {"environmentVariables": {"PATH": "/bin"}}}),
         );
         assert_eq!(
             after["repositoryDefaults"]["environmentVariables"],
@@ -579,12 +579,12 @@ mod tests {
             }
         }]);
         let (after, report) = transfer(
-            json!({
+            &json!({
                 "repositoryRules": rules,
                 "repositoryDefaults": {"environmentVariables": {"FOO": "real"}, "branchPrefix": "new/"},
                 "environment": {"KEY": "real"}
             }),
-            json!({}),
+            &json!({}),
         );
         assert_eq!(after["repositoryRules"], rules);
         assert_eq!(
