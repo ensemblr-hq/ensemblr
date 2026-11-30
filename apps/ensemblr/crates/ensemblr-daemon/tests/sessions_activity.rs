@@ -49,6 +49,8 @@ while IFS= read -r line; do
 done
 "#;
 
+/// A fake `claude`. Its main loop and its background shell share stdout, so
+/// each frame goes out whole in one `printf`. Otherwise two can mix on a line.
 const CLAUDE: &str = r#"#!/bin/sh
 case "$1" in
   --version) echo '2.1.332'; exit 0 ;;
@@ -113,8 +115,9 @@ while IFS= read -r line; do
             if [ -f "$here/activity-test" ]; then
                 (
                     while [ ! -f "$here/activity-events" ]; do sleep 0.02; done
-                    cat "$here/activity-events"
-                    printf '\n'
+                    while IFS= read -r event || [ -n "$event" ]; do
+                        printf '%s\n' "$event"
+                    done <"$here/activity-events"
                 ) &
             fi
             continue ;;
