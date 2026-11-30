@@ -120,7 +120,7 @@ fn developer_socket_is_stable_across_shells() {
     }
 }
 
-/// Scratch places protect both Linux runtime directories when XDG_RUNTIME_DIR is set.
+/// Scratch places protect both Linux runtime directories when `XDG_RUNTIME_DIR` is set.
 #[cfg(target_os = "linux")]
 #[test]
 fn scratch_protects_both_linux_runtime_directories() {
