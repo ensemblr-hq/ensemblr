@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use concierge_protocol::{Failure, FailureKind, Response, UpdateRequest, UpdateRestart};
 use ensemblr_update::App;
-use ensemblr_update::daemon::{InstallAction, Updates};
+use ensemblr_update::daemon::{DesktopProcess, InstallAction, Updates};
 use tokio::sync::{Mutex, watch};
 use tokio::task::JoinHandle;
 
@@ -201,10 +201,11 @@ fn write_preference(path: &Path, enabled: bool) -> io::Result<()> {
     Ok(())
 }
 
-/// Answers a local client request about update state or installation.
+/// Answers `request` from a local client, with the requesting `desktop` if known.
 pub(crate) async fn answer(
     registry: &Arc<Registry>,
     request: UpdateRequest,
+    desktop: Option<DesktopProcess>,
 ) -> Result<Response, Failure> {
     let local = &registry.shared.updates;
     Ok(match request {
@@ -217,7 +218,12 @@ pub(crate) async fn answer(
             Response::Done
         }
         UpdateRequest::Restart { version, approved } => Response::UpdateRestart(
-            install(registry, version, InstallAction::Restart { approved }).await,
+            install(
+                registry,
+                version,
+                InstallAction::Restart { approved, desktop },
+            )
+            .await,
         ),
         UpdateRequest::Defer { version } => {
             Response::UpdateRestart(install(registry, version, InstallAction::Defer).await)

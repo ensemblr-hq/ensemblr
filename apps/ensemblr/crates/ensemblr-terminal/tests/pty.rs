@@ -246,6 +246,7 @@ fn a_paste_over_the_limit_is_refused_whole() {
     );
 }
 
+/// Names the foreground program and distinguishes it from an idle shell.
 #[test]
 fn a_shell_names_the_program_it_runs_in_its_foreground() {
     let temp = tempfile::tempdir().unwrap();
@@ -254,6 +255,7 @@ fn a_shell_names_the_program_it_runs_in_its_foreground() {
     };
     let terminal = Terminal::spawn(spec(temp.path(), shell, false), quiet()).unwrap();
     assert_eq!(terminal.status().command, None);
+    assert!(!terminal.has_foreground_job());
 
     terminal
         .input(Input::Text("sleep 30\r".to_owned()))
@@ -261,10 +263,12 @@ fn a_shell_names_the_program_it_runs_in_its_foreground() {
     eventually("the shell's tab names sleep", || {
         terminal.status().command.as_deref() == Some("sleep")
     });
+    assert!(terminal.has_foreground_job());
     terminal.input(Input::Text("\u{3}".to_owned())).unwrap();
     eventually("the shell is back in front", || {
         terminal.status().command.is_none()
     });
+    assert!(!terminal.has_foreground_job());
 
     terminal.stop(StopHow::Hangup);
     assert!(terminal.wait(PATIENCE));

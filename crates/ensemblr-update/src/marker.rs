@@ -29,6 +29,30 @@ pub(crate) struct Owner {
     pub(crate) socket: PathBuf,
 }
 
+/// The exact desktop process that asked the daemon to restart the application.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DesktopProcess {
+    pub(crate) pid: i32,
+    pub(crate) started: u64,
+}
+
+/// Whether to reopen after confirmation, and which desktop to wait for first.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Reopen {
+    pub(crate) requested: bool,
+    pub(crate) desktop: Option<DesktopProcess>,
+}
+
+impl From<bool> for Reopen {
+    /// Builds a reopen choice without an identified desktop.
+    fn from(requested: bool) -> Self {
+        Self {
+            requested,
+            desktop: None,
+        }
+    }
+}
+
 /// What the marker file holds.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Marker {
@@ -87,6 +111,9 @@ pub struct Marker {
     /// Whether confirmation should reopen the application's window.
     #[serde(default)]
     pub(crate) reopen: bool,
+    /// The requesting desktop, when its process identity was available.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) desktop: Option<DesktopProcess>,
     /// A rollback was authorized before exchange. Recovery can finish its history.
     #[serde(default)]
     pub(crate) rolling_back: bool,
@@ -150,6 +177,7 @@ impl Marker {
             owner: None,
             attempt: None,
             reopen: false,
+            desktop: None,
             rolling_back: false,
         })
     }

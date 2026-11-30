@@ -4,7 +4,7 @@ use std::ops::ControlFlow;
 
 use ensemblr_base::update::{UpdateBlocked, UpdateProgress, UpdateState};
 
-use super::{Updates, blocked_reason, failed, launch};
+use super::{Updates, blocked_reason, failed, launch, staging_refusal};
 use crate::{Available, CheckOutcome, Step, UpdateError, Updater};
 
 impl Updates {
@@ -164,22 +164,7 @@ impl Updates {
             gate.seen.insert(version.clone());
             gate.available = Some(version.clone());
         }
-        let blocked = if installation.extracted() {
-            Some(UpdateBlocked::ExtractedAppImage)
-        } else {
-            updater
-                .preflight()
-                .err()
-                .as_ref()
-                .map(blocked_reason)
-                .or_else(|| {
-                    installation
-                        .staging_writable()
-                        .err()
-                        .map(|_| UpdateBlocked::NotWritable)
-                })
-        };
-        if let Some(blocked) = blocked {
+        if let Some(blocked) = stage_block(installation, updater)? {
             self.publish(generation, installation.blocked(blocked, version));
             return Ok(None);
         }
@@ -231,5 +216,26 @@ impl Updates {
             ),
             _ => self.enabled_generation() == Some(generation),
         }
+    }
+}
+
+/// Checks where `updater` can stage for `installation`. Returns a block
+/// reason for an access or trust refusal and preserves other I/O failures.
+fn stage_block(
+    installation: &launch::Installation,
+    updater: &Updater,
+) -> Result<Option<UpdateBlocked>, UpdateError> {
+    if installation.extracted() {
+        return Ok(Some(UpdateBlocked::ExtractedAppImage));
+    }
+    match updater.preflight() {
+        Ok(()) => {}
+        Err(UpdateError::Blocked(reason)) => return Ok(Some(blocked_reason(&reason))),
+        Err(error) => return Err(error),
+    }
+    match installation.staging_writable() {
+        Ok(_) => Ok(None),
+        Err(error) if staging_refusal(&error) => Ok(Some(UpdateBlocked::NotWritable)),
+        Err(error) => Err(error.into()),
     }
 }

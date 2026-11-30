@@ -174,7 +174,7 @@ pub(crate) async fn answer(shared: &Arc<Shared>, request: Request) -> Result<Res
         Request::Integrations(request) => {
             Box::pin(crate::integrations::handle(shared, request)).await
         }
-        Request::Updates(request) => crate::updates::answer(shared, request).await,
+        Request::Updates(request) => crate::updates::answer(shared, request, None).await,
         Request::Cutover(request) => crate::cutover::handle(shared, request).await,
         Request::Media(request) => crate::media::handle(shared, request).await,
         Request::Dictation(request) => crate::dictation::handle(shared, request).await,

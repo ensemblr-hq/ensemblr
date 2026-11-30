@@ -3,6 +3,7 @@
 use std::io;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
 
 use ensemblr_base::update::{UpdateBlocked, UpdateState};
 
@@ -10,11 +11,16 @@ use super::exec::Launch;
 use super::self_check::inspect_report;
 use crate::install::Installed;
 use crate::layout::{Layout, PrivateDir, STATE_LIMIT};
-use crate::marker::Owner;
+use crate::marker::{DesktopProcess, Owner, Reopen};
 use crate::{App, Config, Platform, Staged, Target, UpdateError, Updater};
 
 #[cfg(test)]
 mod tests;
+
+/// Maximum time allowed for the requesting desktop to quit after acceptance.
+const DESKTOP_QUIT_LIMIT: Duration = Duration::from_secs(10);
+/// Spacing between checks of the requesting desktop's process identity.
+const DESKTOP_POLL: Duration = Duration::from_millis(100);
 
 /// This process's packaged installation and instance.
 #[derive(Debug)]
@@ -72,9 +78,7 @@ impl Relaunch {
             .restore_command
             .ok_or_else(|| io::Error::other("missing backup command"))?;
         let verified = installed
-            .verify_backup(&lock, |_| {
-                inspect_report(&backup.self_check(&lock.directory)?)
-            })
+            .verify_backup(&lock, |_| inspect_report(&backup.self_check()?))
             .map_err(io::Error::other)?;
         installed
             .rollback(&lock, &verified)
@@ -190,7 +194,7 @@ impl Installation {
         &self,
         updater: &Updater,
         staged: &Staged,
-        reopen: bool,
+        reopen: impl Into<Reopen>,
         permit_swap: impl FnOnce() -> bool,
     ) -> Result<Installed, UpdateError> {
         let owner = self.owner.clone().ok_or(UpdateError::RunningCopyChanged)?;
@@ -208,7 +212,7 @@ impl Installation {
         &self,
         updater: &Updater,
         installed: &Installed,
-        live_reopen: Option<bool>,
+        live_reopen: Option<Reopen>,
         permit_swap: impl FnOnce() -> bool,
     ) -> Result<(), UpdateError> {
         updater.finish_install(
@@ -221,8 +225,7 @@ impl Installation {
 
     /// Runs the same bounded, scrubbed self-check on each inspected copy.
     pub(super) fn inspect(&self, path: &Path) -> io::Result<crate::inspect::CopyReport> {
-        let staging = self.staging_owned().map_err(super::exec::setup_error)?;
-        let report = self.launch(path).self_check(&staging)?;
+        let report = self.launch(path).self_check()?;
         inspect_report(&report)
     }
 
@@ -277,8 +280,8 @@ impl Installation {
         }
     }
 
-    /// Reopens the app from its installed path after a successful confirmation.
-    pub(super) fn open_app(&self) {
+    /// Reopens the installed app after confirmation and the requesting `desktop`'s quit.
+    pub(super) fn open_app(&self, desktop: Option<DesktopProcess>) {
         let path = &self.config.install_path;
         let mut command = if self.config.target.platform() == Platform::Darwin {
             let mut command = Command::new("/usr/bin/open");
@@ -300,18 +303,105 @@ impl Installation {
             Command::new(path)
         };
         ensemblr_base::appimage::scrub(&mut command);
-        match command
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn()
-        {
-            Ok(child) => {
-                std::thread::spawn(move || reap_launcher(child));
-            }
-            Err(error) => tracing::warn!(%error, "couldn't reopen the updated application"),
+        let launch = std::thread::Builder::new()
+            .name("update-reopen".into())
+            .spawn(move || {
+                if let Some(desktop) = desktop {
+                    let start = Instant::now();
+                    desktop.wait_until_exit(
+                        DESKTOP_QUIT_LIMIT,
+                        process_started,
+                        || start.elapsed(),
+                        std::thread::sleep,
+                    );
+                }
+                match command
+                    .stdin(Stdio::null())
+                    .stdout(Stdio::null())
+                    .stderr(Stdio::null())
+                    .spawn()
+                {
+                    Ok(child) => reap_launcher(child),
+                    Err(error) => tracing::warn!(%error, "couldn't reopen the updated application"),
+                }
+            });
+        if let Err(error) = launch {
+            tracing::warn!(%error, "couldn't start the application reopen task");
         }
     }
+}
+
+impl DesktopProcess {
+    /// Captures the start identity of the local desktop with the kernel-supplied `pid`.
+    #[must_use]
+    pub fn capture(pid: i32) -> Option<Self> {
+        Some(Self {
+            pid,
+            started: process_started(pid)?,
+        })
+    }
+
+    /// Waits for this identity to disappear or for `elapsed` to reach `limit`.
+    /// `started` probes a PID and `pause` waits between probes.
+    fn wait_until_exit(
+        self,
+        limit: Duration,
+        started: impl Fn(i32) -> Option<u64>,
+        elapsed: impl Fn() -> Duration,
+        mut pause: impl FnMut(Duration),
+    ) {
+        while started(self.pid) == Some(self.started) {
+            let left = limit.saturating_sub(elapsed());
+            if left.is_zero() {
+                break;
+            }
+            pause(left.min(DESKTOP_POLL));
+        }
+    }
+}
+
+/// Reads the Linux process `pid`'s start ticks if it has not exited.
+#[cfg(target_os = "linux")]
+fn process_started(pid: i32) -> Option<u64> {
+    let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
+    let mut fields = stat.rsplit_once(')')?.1.split_whitespace();
+    if matches!(fields.next()?, "Z" | "X") {
+        return None;
+    }
+    fields.nth(18)?.parse().ok()
+}
+
+/// Reads a macOS process `pid`'s start time in microseconds if it has not exited.
+#[cfg(target_os = "macos")]
+#[expect(
+    unsafe_code,
+    reason = "libproc exposes a microsecond process start time"
+)]
+fn process_started(pid: i32) -> Option<u64> {
+    use std::mem::{MaybeUninit, size_of};
+    let size = i32::try_from(size_of::<libc::proc_bsdinfo>()).ok()?;
+    let mut info = MaybeUninit::<libc::proc_bsdinfo>::uninit();
+    // SAFETY: libproc receives a writable BSD info buffer of the supplied size.
+    let written = unsafe {
+        libc::proc_pidinfo(
+            pid,
+            libc::PROC_PIDTBSDINFO,
+            0,
+            info.as_mut_ptr().cast(),
+            size,
+        )
+    };
+    if written != size {
+        return None;
+    }
+    // SAFETY: libproc reported that it initialized the entire BSD info buffer.
+    let info = unsafe { info.assume_init() };
+    if info.pbi_status == libc::SZOMB {
+        return None;
+    }
+    info.pbi_start_tvsec
+        .checked_mul(1_000_000)?
+        .checked_add(info.pbi_start_tvusec)
 }
 
 /// Waits for the app launcher and logs an unsuccessful exit.

@@ -6,6 +6,8 @@ mod launch;
 mod self_check;
 mod startup;
 
+pub use crate::marker::DesktopProcess;
+
 use std::cell::Cell;
 use std::collections::HashSet;
 use std::future::Future;
@@ -74,7 +76,10 @@ struct Gate {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum InstallAction {
     /// Installs now if the current work fits the user's approval.
-    Restart { approved: u32 },
+    Restart {
+        approved: u32,
+        desktop: Option<DesktopProcess>,
+    },
     /// Installs only while idle and without a desktop, otherwise defers.
     Hint,
     /// Records the install for the next startup.
@@ -541,7 +546,7 @@ impl Updates {
         if action == InstallAction::Defer || (action == InstallAction::Hint && gate.desktops != 0) {
             return Ok((generation, None));
         }
-        let approved = if let InstallAction::Restart { approved } = action {
+        let approved = if let InstallAction::Restart { approved, .. } = action {
             approved
         } else {
             0
@@ -702,7 +707,13 @@ impl Updates {
         if self.enabled_generation() != Some(generation) {
             return Err(crate::UpdateError::Cancelled);
         }
-        let reopen = matches!(action, InstallAction::Restart { .. });
+        let reopen = match action {
+            InstallAction::Restart { desktop, .. } => crate::marker::Reopen {
+                requested: true,
+                desktop,
+            },
+            _ => false.into(),
+        };
         if let Some(installed) = installation.pending_forward(&updater)?
             && installed.marker.version == version
         {
@@ -768,7 +779,7 @@ impl Updates {
         }
     }
 
-    /// Publishes a retryable Ready state only when the same staged artifact still verifies.
+    /// Publishes retryable Ready for the same verified artifact or a still-owned forward install.
     fn install_failed(
         &self,
         installation: &launch::Installation,
@@ -783,17 +794,26 @@ impl Updates {
             _ => None,
         };
         let retryable = blocked.is_none()
-            && !matches!(
-                error,
-                crate::UpdateError::SelfCheck(_)
-                    | crate::UpdateError::InstalledSelfCheck(_)
-                    | crate::UpdateError::RunningCopyChanged
-                    | crate::UpdateError::NotNewer { .. }
-            )
+            && match error {
+                crate::UpdateError::SelfCheck(error)
+                | crate::UpdateError::InstalledSelfCheck(error) => {
+                    crate::inspect::check_setup_failed(error)
+                }
+                crate::UpdateError::RunningCopyChanged | crate::UpdateError::NotNewer { .. } => {
+                    false
+                }
+                _ => true,
+            }
             && self.enabled_generation() == Some(generation)
             && installation
                 .updater()
-                .and_then(|updater| updater.verified_staged(&version))
+                .and_then(|updater| {
+                    if let Some(installed) = installation.pending_forward(&updater)? {
+                        Ok(installed.marker.version == version)
+                    } else {
+                        updater.verified_staged(&version)
+                    }
+                })
                 .unwrap_or(false);
         let gate = self.gate();
         if gate.stopped {
@@ -822,13 +842,24 @@ fn install_failure_reason(
     version: &str,
     error: &crate::UpdateError,
 ) -> String {
-    if matches!(error, crate::UpdateError::InstalledSelfCheck(_)) {
+    if matches!(error, crate::UpdateError::InstalledSelfCheck(error)
+        if !crate::inspect::check_setup_failed(error))
+    {
         return format!(
             "The installed daemon could not report its version. Download the update at {}",
             installation.release_url(version)
         );
     }
     install_error_text(error)
+}
+
+/// Whether staging rejected access or trust, rather than hitting a local I/O failure.
+fn staging_refusal(error: &std::io::Error) -> bool {
+    use std::io::ErrorKind::{InvalidData, NotADirectory, PermissionDenied, ReadOnlyFilesystem};
+    matches!(
+        error.kind(),
+        InvalidData | NotADirectory | PermissionDenied | ReadOnlyFilesystem
+    ) || error.raw_os_error() == Some(rustix::io::Errno::LOOP.raw_os_error())
 }
 
 /// Converts a preflight error to the UI's path-free reason.
@@ -843,6 +874,11 @@ const fn blocked_reason(blocked: &Blocked) -> UpdateBlocked {
 /// Gives a path-free install error the client can act on.
 fn install_error_text(error: &crate::UpdateError) -> String {
     match error {
+        crate::UpdateError::SelfCheck(error) | crate::UpdateError::InstalledSelfCheck(error)
+            if crate::inspect::check_setup_failed(error) =>
+        {
+            INSTALL_ERROR.into()
+        }
         crate::UpdateError::RunningCopyChanged
         | crate::UpdateError::SelfCheck(_)
         | crate::UpdateError::InstalledSelfCheck(_) => error.to_string(),

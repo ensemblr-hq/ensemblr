@@ -136,7 +136,11 @@ impl AppState {
     #[cfg(any(test, feature = "ui-snapshots"))]
     pub(crate) fn preview_updates(&mut self, snapshot: UpdateSnapshot, cx: &mut Context<'_, Self>) {
         self.updates = Some(cx.new(|_| {
-            Updates::fixture(snapshot, RunningWork::Turns, ensemblr_ui::updates::confirm)
+            Updates::fixture(
+                snapshot,
+                RunningWork::TurnsScriptsAndJobs,
+                ensemblr_ui::updates::confirm,
+            )
         }));
     }
 }
@@ -144,7 +148,7 @@ impl AppState {
 /// Makes the local controller, whose accepted restart exits this app for the daemon to reopen.
 fn controller() -> LocalUpdates {
     Updates::new(
-        RunningWork::Turns,
+        RunningWork::TurnsScriptsAndJobs,
         crate::app::quit::quit_now,
         ensemblr_ui::updates::confirm,
     )

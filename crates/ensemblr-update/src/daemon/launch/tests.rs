@@ -3,6 +3,55 @@ use std::fs;
 use std::os::unix::fs::PermissionsExt as _;
 
 use super::*;
+
+/// The platform probe recognizes this process and its stable start identity.
+#[test]
+fn the_process_start_identity_is_stable() {
+    let pid = i32::try_from(std::process::id()).unwrap();
+    let desktop = DesktopProcess::capture(pid).unwrap();
+    assert_eq!(DesktopProcess::capture(pid), Some(desktop));
+}
+
+/// Reopens after a slow quit, immediately after an early quit or PID reuse,
+/// and at the deadline if the same process is still running.
+#[test]
+fn desktop_wait_tracks_exactly_the_requesting_process() {
+    use std::cell::Cell;
+    use std::time::Duration;
+
+    let desktop = DesktopProcess {
+        pid: 42,
+        started: 7,
+    };
+    for (replies, expected, limit_ms) in [
+        (&[Some(7), Some(7), None][..], 2, 10_000),
+        (&[None][..], 0, 10_000),
+        (&[Some(8)][..], 0, 10_000),
+        (&[Some(7)][..], 2, 150),
+    ] {
+        let elapsed = Cell::new(Duration::ZERO);
+        let checks = Cell::new(0);
+        desktop.wait_until_exit(
+            Duration::from_millis(limit_ms),
+            |pid| {
+                assert_eq!(pid, 42);
+                let check = checks.get();
+                checks.set(check + 1);
+                replies[check.min(replies.len() - 1)]
+            },
+            || elapsed.get(),
+            |pause| elapsed.set(elapsed.get() + pause),
+        );
+        assert_eq!(checks.get(), expected + 1);
+        assert_eq!(
+            elapsed.get(),
+            match limit_ms {
+                150 => Duration::from_millis(150),
+                _ => DESKTOP_POLL * u32::try_from(expected).unwrap(),
+            }
+        );
+    }
+}
 use crate::layout::Layout;
 use crate::marker;
 
@@ -121,7 +170,7 @@ fn the_real_exec_runs_the_new_copy_then_the_restored_copy() {
             let lock = installed.layout.lock().unwrap();
             let verified = installed
                 .verify_backup(&lock, |path| {
-                    inspect_report(&Launch::Binary(path.to_owned()).self_check(&lock.directory)?)
+                    inspect_report(&Launch::Binary(path.to_owned()).self_check()?)
                 })
                 .unwrap();
             installed.rollback(&lock, &verified).unwrap();

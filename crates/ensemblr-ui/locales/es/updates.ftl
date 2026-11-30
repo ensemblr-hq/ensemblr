@@ -46,11 +46,11 @@ ui-updates-can-retry = No se pudo instalar la versión { $version }. Puedes volv
 ui-updates-request-failed = No se pudo enviar la solicitud de actualización. { $message }
 ui-updates-restart-unconfirmed = No se pudo confirmar el reinicio.
 
-ui-updates-busy-turns =
+ui-updates-busy-work =
     { $count ->
-        [one] El reinicio interrumpirá { $count } turno.
-        [many] El reinicio interrumpirá { $count } turnos.
-        *[other] El reinicio interrumpirá { $count } turnos.
+        [one] El reinicio detendrá { $count } tarea. El recuento incluye turnos, scripts y trabajos de cómputo.
+        [many] El reinicio detendrá { $count } tareas. El recuento incluye turnos, scripts y trabajos de cómputo.
+        *[other] El reinicio detendrá { $count } tareas. El recuento incluye turnos, scripts y trabajos de cómputo.
     }
 
 ui-updates-reopen = Cierra y vuelve a abrir la aplicación para usar la versión nueva.

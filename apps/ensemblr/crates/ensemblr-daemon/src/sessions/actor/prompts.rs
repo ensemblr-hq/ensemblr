@@ -180,7 +180,7 @@ impl Actor {
         admission: Option<&PromptAdmission>,
     ) -> Result<(), Failure> {
         modes::check_send(&self.out.shared, self.out.id)?;
-        self.start_ready_turn(message, prompt_id, continued_by, admission)
+        self.start_ready_turn(message, prompt_id, continued_by, admission, true)
             .await
     }
 
@@ -190,17 +190,25 @@ impl Actor {
         prompt_id: Option<PromptId>,
         admission: Option<&PromptAdmission>,
     ) -> Result<(), Failure> {
-        self.start_ready_turn(Message::text("/goal clear"), prompt_id, None, admission)
-            .await
+        self.start_ready_turn(
+            Message::text("/goal clear"),
+            prompt_id,
+            None,
+            admission,
+            false,
+        )
+        .await
     }
 
-    /// Reserves an eligible `message` with its prompt and continuation IDs under `admission`.
+    /// Reserves `message` with its prompt and continuation IDs under `admission`.
+    /// Only goal Clear disables `check_plan` before delivery.
     async fn start_ready_turn(
         &mut self,
         message: Message,
         prompt_id: Option<PromptId>,
         continued_by: Option<ContinueBy>,
         admission: Option<&PromptAdmission>,
+        check_plan: bool,
     ) -> Result<(), Failure> {
         let owned;
         let admission = if let Some(admission) = admission {
@@ -218,13 +226,14 @@ impl Actor {
             return Err(Failure::UpdateInProgress);
         }
         crate::power::update(&self.out.shared);
-        self.start_admitted_turn(message, prompt_id, continued_by)
+        self.start_admitted_turn(message, prompt_id, continued_by, check_plan)
             .await
     }
 
     /// Records `message` as the prompt of an admitted turn, then sends the
-    /// Harness its prompt, attachments in place. A send that fails holds
-    /// the queue.
+    /// Harness its prompt, attachments in place. If `check_plan` is set,
+    /// a plan submitted during preparation keeps the prompt unsent.
+    /// A send that fails holds the queue.
     ///
     /// Phase 11: the turn's checkpoint is taken first, so the agent's first
     /// edit can't race it (a failed one never holds the turn back: a
@@ -235,6 +244,7 @@ impl Actor {
         message: Message,
         prompt_id: Option<PromptId>,
         continued_by: Option<ContinueBy>,
+        check_plan: bool,
     ) -> Result<(), Failure> {
         self.out.disarm_reset();
         let turn_number = self.out.turn + 1;
@@ -253,19 +263,9 @@ impl Actor {
         };
         let prompt = message.compose();
         let slash = self.slash_message(&message);
-        let pending = if message.is_blank() {
-            None
-        } else {
-            let kind = user_prompt(message, false, started);
-            match self.out.persist_prompt(kind, turn_number).await {
-                Ok(entry) => Some(entry),
-                Err(error) => {
-                    conversation::turn(&shared, id, false);
-                    self.update_power();
-                    return Err(error);
-                }
-            }
-        };
+        let pending = self
+            .prepare_turn_prompt(message, started, turn_number, check_plan)
+            .await?;
         self.out.turn = turn_number;
         self.out.turn_open = true;
         conversation::turn(&shared, id, true);
@@ -323,6 +323,42 @@ impl Actor {
         Ok(())
     }
 
+    /// Persists `message` with its `started` facts and `turn_number`.
+    /// Returns the unpublished record and, with `check_plan`, discards it
+    /// if a plan awaits review. On refusal, releases the turn reservation.
+    async fn prepare_turn_prompt(
+        &mut self,
+        message: Message,
+        started: Started,
+        turn_number: u32,
+        check_plan: bool,
+    ) -> Result<Option<(TimelineEntry, usize)>, Failure> {
+        let pending = if message.is_blank() {
+            None
+        } else {
+            let kind = user_prompt(message, false, started);
+            match self.out.persist_prompt(kind, turn_number).await {
+                Ok(entry) => Some(entry),
+                Err(error) => {
+                    conversation::turn(&self.out.shared, self.out.id, false);
+                    self.update_power();
+                    return Err(error);
+                }
+            }
+        };
+        if check_plan && let Err(error) = modes::check_send(&self.out.shared, self.out.id) {
+            conversation::turn(&self.out.shared, self.out.id, false);
+            self.update_power();
+            if let Some(pending) = pending {
+                self.out.discard_prepared(pending).await?;
+            }
+            return Err(error);
+        }
+        Ok(pending)
+    }
+}
+
+impl Actor {
     /// Steers `message` with its optional prompt ID. A temporary refusal
     /// queues it for another turn or leaves it in place if already `queued`.
     async fn steer(

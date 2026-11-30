@@ -47,10 +47,10 @@ ui-updates-can-retry = Version { $version } konnte nicht installiert werden. Sie
 ui-updates-request-failed = Die Update-Anfrage konnte nicht gesendet werden. { $message }
 ui-updates-restart-unconfirmed = Der Neustart konnte nicht bestätigt werden.
 
-ui-updates-busy-turns =
+ui-updates-busy-work =
     { $count ->
-        [one] Beim Neustart wird { $count } Turn unterbrochen.
-        *[other] Beim Neustart werden { $count } Turns unterbrochen.
+        [one] Beim Neustart wird { $count } Vorgang unterbrochen. Dazu zählen Turns, Skripte und Rechenaufträge.
+        *[other] Beim Neustart werden { $count } Vorgänge unterbrochen. Dazu zählen Turns, Skripte und Rechenaufträge.
     }
 
 ui-updates-reopen = Beenden und öffnen Sie die App erneut, um die neue Version zu verwenden.

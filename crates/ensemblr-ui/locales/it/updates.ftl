@@ -46,10 +46,11 @@ ui-updates-can-retry = Impossibile installare la versione { $version }. Puoi rip
 ui-updates-request-failed = Impossibile inviare la richiesta di aggiornamento. { $message }
 ui-updates-restart-unconfirmed = Impossibile confermare il riavvio.
 
-ui-updates-busy-turns =
+ui-updates-busy-work =
     { $count ->
-        [one] Il riavvio interromperà { $count } turno.
-        *[other] Il riavvio interromperà { $count } turni.
+        [one] Il riavvio interromperà { $count } attività. Il conteggio include turni, script e processi di calcolo.
+        [many] Il riavvio interromperà { $count } attività. Il conteggio include turni, script e processi di calcolo.
+        *[other] Il riavvio interromperà { $count } attività. Il conteggio include turni, script e processi di calcolo.
     }
 
 ui-updates-reopen = Chiudi e riapri l'app per usare la nuova versione.

@@ -68,7 +68,7 @@ pub trait UpdateEndpoint: Clone + Send + 'static {
 /// What this app's daemon includes in its interruption count.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RunningWork {
-    Turns,
+    TurnsScriptsAndJobs,
     TurnsAndWaitingMessages,
 }
 

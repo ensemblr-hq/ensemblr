@@ -46,10 +46,10 @@ ui-updates-can-retry = Version { $version } couldn't be installed. You can try i
 ui-updates-request-failed = Couldn't send the update request. { $message }
 ui-updates-restart-unconfirmed = The restart couldn't be confirmed.
 
-ui-updates-busy-turns =
+ui-updates-busy-work =
     { $count ->
-        [one] Restarting will interrupt { $count } turn.
-        *[other] Restarting will interrupt { $count } turns.
+        [one] Restarting will stop { $count } item. The count includes turns, scripts and compute jobs.
+        *[other] Restarting will stop { $count } items. The count includes turns, scripts and compute jobs.
     }
 
 ui-updates-reopen = Quit and reopen the app to use the new version.

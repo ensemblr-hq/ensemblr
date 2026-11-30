@@ -46,10 +46,11 @@ ui-updates-can-retry = La version { $version } n'a pas pu être installée. Vous
 ui-updates-request-failed = Impossible d'envoyer la demande de mise à jour. { $message }
 ui-updates-restart-unconfirmed = Le redémarrage n'a pas pu être confirmé.
 
-ui-updates-busy-turns =
+ui-updates-busy-work =
     { $count ->
-        [one] Le redémarrage interrompra { $count } tour.
-        *[other] Le redémarrage interrompra { $count } tours.
+        [one] Le redémarrage interrompra { $count } activité. Le total comprend les tours, les scripts et les tâches de calcul.
+        [many] Le redémarrage interrompra { $count } activités. Le total comprend les tours, les scripts et les tâches de calcul.
+        *[other] Le redémarrage interrompra { $count } activités. Le total comprend les tours, les scripts et les tâches de calcul.
     }
 
 ui-updates-reopen = Quittez puis rouvrez l'application pour utiliser la nouvelle version.

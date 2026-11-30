@@ -314,6 +314,14 @@ impl Terminal {
         lock(&self.inner.status).clone()
     }
 
+    /// Whether a program other than the login shell owns this PTY's foreground now.
+    #[must_use]
+    pub fn has_foreground_job(&self) -> bool {
+        lock(&self.inner.master)
+            .process_group_leader()
+            .is_some_and(|leader| Some(leader) != self.inner.group)
+    }
+
     /// A watcher for a client that shows it at `size`, whose first frame is
     /// full. The terminal takes `size` (the last resize wins among
     /// clients); `on_dirty` hears of every change after. Dropping the

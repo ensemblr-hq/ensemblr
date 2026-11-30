@@ -278,8 +278,8 @@ async fn release_store(shared: Arc<Shared>) {
     }
 }
 
-/// Accepts clients until shutdown, then waits for their connections to
-/// close.
+/// Accepts local clients from `listener` for `server` until shutdown, then waits
+/// for their connections to close. Backs off on errors such as descriptor exhaustion.
 async fn accept(listener: UnixListener, server: Server) {
     let mut stopping = server.stopping.clone();
     let mut connections = JoinSet::new();
@@ -293,18 +293,18 @@ async fn accept(listener: UnixListener, server: Server) {
                         continue;
                     }
                     next += 1;
+                    let pid = stream.peer_cred().ok().and_then(|credentials| credentials.pid());
                     let (reader, writer) = stream.into_split();
                     connections.spawn(connection::serve(
                         reader,
                         writer,
                         server.clone(),
                         ConnectionId(next),
-                        Peer::Local,
+                        (Peer::Local, pid),
                     ));
                 }
                 Err(error) => {
                     tracing::warn!(%error, "couldn't accept a connection");
-                    // Out of file descriptors, say: don't spin.
                     sleep(Duration::from_millis(100)).await;
                 }
             },

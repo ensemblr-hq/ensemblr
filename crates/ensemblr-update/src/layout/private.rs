@@ -171,6 +171,19 @@ impl PrivateDir {
         }
     }
 
+    /// Checks whether the entry `name` is absent, without following links.
+    #[cfg(any(feature = "daemon", test))]
+    pub(crate) fn entry_missing(&self, name: &OsStr) -> io::Result<bool> {
+        if Path::new(name).file_name() != Some(name) {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
+        match fs::statat(&self.0, name, AtFlags::SYMLINK_NOFOLLOW) {
+            Ok(_) => Ok(false),
+            Err(rustix::io::Errno::NOENT) => Ok(true),
+            Err(error) => Err(error.into()),
+        }
+    }
+
     /// Persists changes to entries in this directory.
     pub(crate) fn sync(&self) -> io::Result<()> {
         self.0.sync_all()

@@ -6,7 +6,7 @@ use std::time::Duration;
 use ensemblr_bridge::updates::ExchangeUpdates;
 use ensemblr_core::config::{patch::ConfigChange, spec::SettingId};
 use ensemblr_protocol::{Failure, Response, UpdateRequest, UpdateRestart};
-use ensemblr_update::daemon::{InstallAction, check_approval};
+use ensemblr_update::daemon::{DesktopProcess, InstallAction, check_approval};
 use tokio::sync::{Mutex, oneshot};
 use tokio::time::Instant;
 
@@ -32,10 +32,11 @@ impl Hints {
     }
 }
 
-/// Answers a machine-local update request.
+/// Answers a machine-local update request from the identified `desktop`, if any.
 pub(crate) async fn answer(
     shared: &Arc<Shared>,
     request: UpdateRequest,
+    desktop: Option<DesktopProcess>,
 ) -> Result<Response, Failure> {
     Ok(match request {
         UpdateRequest::Watch { after } => {
@@ -53,7 +54,12 @@ pub(crate) async fn answer(
             Response::Done
         }
         UpdateRequest::Restart { version, approved } => Response::UpdateRestart(
-            install(shared, version, InstallAction::Restart { approved }).await,
+            install(
+                shared,
+                version,
+                InstallAction::Restart { approved, desktop },
+            )
+            .await,
         ),
         UpdateRequest::Defer { version } => {
             Response::UpdateRestart(install(shared, version, InstallAction::Defer).await)
@@ -72,7 +78,10 @@ async fn install(shared: &Arc<Shared>, version: String, action: InstallAction) -
             version,
             action,
             move |approved| {
-                check_approval(approved, state.agent.modes.running_turns())?;
+                let count = state.agent.modes.running_turns()
+                    + crate::terminals::interrupted_by_restart(&state)
+                    + crate::compute_queue::interrupted_by_restart(&state);
+                check_approval(approved, count)?;
                 Ok(|_| {})
             },
             async move {
