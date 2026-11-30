@@ -2,6 +2,88 @@
 
 use super::*;
 
+/// The exchanged AppImage retains both the old mode and its supplementary group.
+#[test]
+fn a_shared_appimage_keeps_its_group_on_exchange() {
+    use std::os::unix::fs::MetadataExt as _;
+    let rig = Rig::new("0.2.6");
+    let candidate = rig.staged();
+    let original = rig.install_path();
+    let staged_group = fs::metadata(&candidate.path).unwrap().gid();
+    let Some(group) = rustix::process::getgroups()
+        .unwrap()
+        .into_iter()
+        .find(|group| {
+            group.as_raw() != staged_group
+                && std::os::unix::fs::chown(&original, None, Some(group.as_raw())).is_ok()
+        })
+    else {
+        return;
+    };
+    fs::set_permissions(&original, fs::Permissions::from_mode(0o775)).unwrap();
+    install_fixture(&rig.updater, &candidate).unwrap();
+    let installed = fs::metadata(&original).unwrap();
+    assert_eq!(installed.gid(), group.as_raw());
+    assert_eq!(installed.mode() & 0o7777, 0o775);
+}
+
+/// Both entry points retain a good release on a local failure and retire a bad one.
+#[test]
+fn only_candidate_failures_retire_a_release() {
+    for finishing in [false, true] {
+        for own_failure in [false, true] {
+            let rig = Rig::new("0.2.6");
+            let staged = rig.staged();
+            let good = |path: &Path| {
+                Ok(if path == staged.path {
+                    report("0.3.0", 2)
+                } else {
+                    report("0.2.6", 1)
+                })
+            };
+            let check = |path: &Path| {
+                if path != staged.path {
+                    return good(path);
+                }
+                Err(if own_failure {
+                    io::Error::from(rustix::io::Errno::NOEXEC)
+                } else {
+                    io::Error::other(crate::inspect::CheckSetup(rustix::io::Errno::AGAIN.into()))
+                })
+            };
+            let pending = if finishing {
+                let installed = rig
+                    .updater
+                    .install_for(&staged, fixture_owner(&rig.updater), false, good, || true)
+                    .unwrap();
+                installed
+                    .exchange(&installed.layout.lock().unwrap())
+                    .unwrap();
+                assert!(
+                    rig.updater
+                        .finish_install(&installed, None, check, || true)
+                        .is_err()
+                );
+                Some(installed.marker)
+            } else {
+                assert!(
+                    rig.updater
+                        .install_for(&staged, fixture_owner(&rig.updater), false, check, || true)
+                        .is_err()
+                );
+                None
+            };
+            assert_eq!(
+                rig.updater.was_rolled_back(&staged.version).unwrap(),
+                own_failure
+            );
+            let lock = rig.updater.layout.lock().unwrap();
+            assert_eq!(lock.marker().unwrap(), pending.filter(|_| !own_failure));
+            assert_eq!(text(&rig.install_path()), "old");
+        }
+    }
+}
+
 /// Exercises the staged name through an install and rollback with shared access.
 #[test]
 fn shared_appimage_permissions_survive_install_recovery_and_rollback() {

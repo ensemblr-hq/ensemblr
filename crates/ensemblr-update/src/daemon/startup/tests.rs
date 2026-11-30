@@ -590,7 +590,7 @@ fn recovery_uses_the_durable_state_and_not_the_update_preference_for_probation()
                 let (_scratch, installed, owner, _) = fixture(compatible);
                 owner.set_enabled(preference.unwrap_or(false));
                 let (new, exec, marked, attempted, failed) =
-                    recover_at(&owner, &installed, point, compatible, preference);
+                    recover_at(&owner, &installed, point, compatible);
                 let ctx = (compatible, preference, point);
                 assert_eq!(installed.matches_candidate(), new, "{ctx:?}");
                 assert_eq!(exec.0, exec.1, "{ctx:?}");
@@ -612,12 +612,13 @@ fn recovery_uses_the_durable_state_and_not_the_update_preference_for_probation()
 }
 
 /// Recreates a durable crash boundary and returns its observed and expected outcomes.
+/// The missing signature in this fixture is local I/O, so an armed forward
+/// marker survives a refused finish.
 fn recover_at(
     owner: &Updates,
     installed: &Installed,
     point: RecoveryPoint,
     compatible: bool,
-    preference: Option<bool>,
 ) -> (bool, (bool, bool), bool, bool, bool) {
     use RecoveryPoint::{
         BeforeExchange, Confirm, FirstStart, ManualReinstall, MissingBackup, NewBoot, Restored,
@@ -635,8 +636,14 @@ fn recover_at(
         }
         drop(lock);
         let exec = start(owner, "boot-a").is_some();
-        let failed = matches!(point, Restored) || (!compatible && preference == Some(true));
-        return (false, (exec, false), !failed && !compatible, false, failed);
+        let restored = matches!(point, Restored);
+        return (
+            false,
+            (exec, false),
+            !restored && !compatible,
+            false,
+            restored,
+        );
     }
     if matches!(point, ManualReinstall) {
         let path = installed.layout.install_path();

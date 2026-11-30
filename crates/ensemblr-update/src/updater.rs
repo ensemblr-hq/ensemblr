@@ -230,11 +230,15 @@ impl Updater {
             self.layout.install_path(),
             &staged.path,
             old_stamp.is_bundle(),
-        )?;
+        )
+        .map_err(|error| {
+            tracing::warn!(%error, "couldn't preserve access to the installed application");
+            Blocked::NotWritable(self.layout.install_path().to_owned())
+        })?;
         let (new_stamp, new) = match self.inspect_candidate(staged, &inspect) {
             Ok(checked) => checked,
             Err(error) => {
-                transaction::record_rolled_back(&lock, &record)?;
+                Self::record_bad_candidate(&lock, &record, &error)?;
                 return Err(error);
             }
         };
@@ -326,18 +330,54 @@ impl Updater {
         Ok(())
     }
 
-    /// Records a failed forward recovery before clearing the marker.
+    /// Retires a bad `record` under `lock`. Local `error`s leave the marker in place.
     #[cfg(any(feature = "daemon", test))]
     fn reject_forward(
         lock: &LockGuard,
         record: &Marker,
         error: UpdateError,
     ) -> Result<(), UpdateError> {
-        transaction::record_rolled_back(lock, record)?;
-        if let Err(clear) = lock.clear() {
+        if Self::record_bad_candidate(lock, record, &error)?
+            && let Err(clear) = lock.clear()
+        {
             tracing::warn!(%clear, "couldn't clear the failed update marker");
         }
         Err(error)
+    }
+
+    /// Records a candidate's own `error` against `record` under `lock`.
+    #[cfg(any(feature = "daemon", test))]
+    fn record_bad_candidate(
+        lock: &LockGuard,
+        record: &Marker,
+        error: &UpdateError,
+    ) -> Result<bool, UpdateError> {
+        use crate::verify::VerifyError;
+        let bad = match error {
+            UpdateError::SelfCheck(error) => {
+                !crate::inspect::check_setup_failed(error)
+                    && (crate::inspect::bad_executable(error)
+                        || (error.raw_os_error().is_none()
+                            && matches!(
+                                error.kind(),
+                                io::ErrorKind::Other
+                                    | io::ErrorKind::InvalidData
+                                    | io::ErrorKind::TimedOut
+                            )))
+            }
+            UpdateError::Verify(
+                VerifyError::SignatureMalformed(_)
+                | VerifyError::Mismatch(_)
+                | VerifyError::WrongFile { .. },
+            ) => true,
+            #[cfg(target_os = "macos")]
+            UpdateError::Mac(error) => error.rejects_candidate(),
+            _ => false,
+        };
+        if bad {
+            transaction::record_rolled_back(lock, record)?;
+        }
+        Ok(bad)
     }
 
     /// Verifies and inspects the copy that will become the backup.
@@ -424,7 +464,8 @@ impl Updater {
     }
 
     /// Identifies, verifies and syncs the candidate reserved under `lock`.
-    fn verify_candidate(&self, staged: &Staged, _lock: &LockGuard) -> Result<Marker, UpdateError> {
+    #[cfg(any(feature = "daemon", test))]
+    fn verify_candidate(&self, staged: &Staged, lock: &LockGuard) -> Result<Marker, UpdateError> {
         if !self.staged_location_matches(staged) {
             return Err(UpdateError::NothingStaged);
         }
@@ -434,7 +475,10 @@ impl Updater {
             });
         }
         let marker = Marker::new(&staged.version, &staged.path)?;
-        self.verify_staged(staged)?;
+        if let Err(error) = self.verify_staged(staged) {
+            Self::record_bad_candidate(lock, &marker, &error)?;
+            return Err(error);
+        }
         swap::sync_candidate(
             &marker.incoming,
             &std::path::absolute(self.layout.staging())?,

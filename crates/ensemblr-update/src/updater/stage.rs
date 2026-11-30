@@ -294,7 +294,7 @@ impl Updater {
                     .ok_or(std::io::ErrorKind::InvalidInput)
                     .map_err(std::io::Error::from)?;
                 let signature = String::from_utf8(parent.read(leaf, MAX_SIGNATURE_BYTES)?)
-                    .map_err(std::io::Error::other)?;
+                    .map_err(|error| VerifyError::SignatureMalformed(error.to_string()))?;
                 let leaf = staged
                     .path
                     .file_name()

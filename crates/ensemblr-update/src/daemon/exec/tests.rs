@@ -80,7 +80,7 @@ fn a_self_check_failure_or_hang_returns_an_error() {
     fixture(&binary, "exit 9");
     let launch = Launch::Binary(binary.clone());
     assert!(launch.self_check(&staging).is_err());
-    fixture(&binary, "exec /bin/sleep 5");
+    fixture(&binary, "exec sleep 5");
     let error = launch
         .self_check_for(&staging, Duration::from_millis(60))
         .unwrap_err();
