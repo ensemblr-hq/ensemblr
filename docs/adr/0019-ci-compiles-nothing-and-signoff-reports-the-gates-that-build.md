@@ -1,5 +1,7 @@
 # CI compiles nothing; `just signoff` reports the gates that build
 
+Amended by ADR 0221: CI still compiles nothing for a pull request or a push to `master`, but the release workflow builds on a `v<version>` tag.
+
 Until phase 7, CI ran `nix develop -c just check` in one job on every pull request and every push to `master`, and it took about two minutes. GPUI changed that. The phase 7 pull request run took 13 minutes, 10 of them compiling: Clippy's build of the workspace, then the `test` profile. The next two runs failed on a full disk. GitHub's 2-core Ubuntu runner had 26 MB left when the Cargo cache tried to save after the phase 7 merge, and the phase 6 pull request ran out of space building its doctests after all 550 tests had passed. The Cargo cache hadn't saved since phase 7 changed `Cargo.lock`, so every run compiled GPUI from scratch.
 
 The same `just check` already runs before every pull request on the machine that wrote the change. AGENTS.md makes it the condition for calling work done, and Ensemblr's agents run it through the compute queue. That machine has more cores, a warm `target/` and a disk that doesn't fill up, so CI was repeating the build on worse hardware.

@@ -19,9 +19,9 @@ main() {
     codesign --verify --deep --strict "$ENSEMBLR_APP" ||
         fail "$ENSEMBLR_APP is not signed; run just ensemblr-bundle again"
     ensemblr_packaging_require_app_staple
-    local archive=$ENSEMBLR_PACKAGING_OUT/$ENSEMBLR_ARTIFACT_BASE.zip
+    local archive=$ENSEMBLR_PACKAGING_OUT/$ENSEMBLR_ARTIFACT_NAME-$ENSEMBLR_VERSION-darwin-$ENSEMBLR_ARTIFACT_ARCH.zip
     rm -f "$archive"
-    ditto -c -k --sequesterRsrc --keepParent "$ENSEMBLR_APP" "$archive"
+    ditto -c -k --keepParent "$ENSEMBLR_APP" "$archive"
     /usr/bin/unzip -tq "$archive" >/dev/null
     echo "ensemblr-zip: built $archive"
 }

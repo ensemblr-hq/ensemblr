@@ -56,14 +56,16 @@ Start with the [Concierge guide](docs/guide/concierge/README.md).
 
 ## Install
 
-Both apps run on macOS 15 or later and on Linux. Each release on the [Releases page](https://github.com/ensemblr-hq/ensemblr/releases) carries signed and notarized DMGs of both apps for macOS and an AppImage of Concierge for Linux, with one `SHA256SUMS` file.
+Both apps run on macOS 14 or later and on Linux. Each [release](https://github.com/ensemblr-hq/ensemblr/releases) includes signed and notarized DMGs for Apple silicon (arm64) and Intel (x64), plus `Ensemblr-<version>-x86_64.AppImage` and `Concierge-<version>-x86_64.AppImage` for Linux. Check downloads against `SHA256SUMS`.
 
 | App | Linux | macOS |
 | --- | --- | --- |
-| Ensemblr | Nix package and Home Manager module | DMG |
-| Concierge | Nix package, Home Manager module, or AppImage | DMG |
+| Ensemblr | Nix package, Home Manager module, or `Ensemblr-<version>-x86_64.AppImage` | DMG or Homebrew |
+| Concierge | Nix package, Home Manager module, or AppImage | DMG or Homebrew |
 
-On a Mac, Homebrew installs either app. The apps update themselves afterwards, and `brew upgrade` upgrades one only when it is older than the tap's version:
+On Nix, `github:ensemblr-hq/ensemblr/release` follows the last release and `github:ensemblr-hq/ensemblr` follows `master`.
+
+On a Mac, install either app from the Homebrew tap:
 
 ```sh
 brew install --cask ensemblr-hq/tap/ensemblr

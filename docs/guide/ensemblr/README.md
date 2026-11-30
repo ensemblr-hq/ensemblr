@@ -21,12 +21,18 @@ Concierge, a separate app in the same repository, gives agents work outside code
 
 ### Linux
 
-Ensemblr ships for Linux as a Nix package. There is no AppImage yet. To try it without changing your profile:
+Ensemblr ships for Linux as an AppImage and as a Nix package.
+
+The AppImage will be on GitHub Releases from 0.3.0; [Installing on Linux](../../linux-install.md) says how to build it before then. Download `Ensemblr-<version>-x86_64.AppImage`, run `chmod +x` on it and start it. It needs an x86_64 distribution with glibc 2.39 or newer (Ubuntu 24.04, Fedora 40) and a Vulkan driver. It starts its own daemon, and `Ensemblr-<version>-x86_64.AppImage cli` runs the `ensemblr` command. [Installing on Linux](../../linux-install.md) has the details.
+
+To try the Nix package without changing your profile:
 
 ```sh
-nix build github:ensemblr-hq/ensemblr/master#ensemblr
+nix build github:ensemblr-hq/ensemblr/release#ensemblr
 ./result/bin/ensemblr --version
 ```
+
+`github:ensemblr-hq/ensemblr/release` is the last release. `github:ensemblr-hq/ensemblr` is `master`, which is ahead of it.
 
 The package contains the daemon, the `ensemblr` command-line client and the app, `ensemblr-app`, with its desktop entry and icons. Nix owns updates: the app does not check for new versions or replace itself.
 
@@ -38,7 +44,7 @@ To install it with Home Manager, add the repository as a flake input and import 
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
     home-manager.url = "github:nix-community/home-manager";
     home-manager.inputs.nixpkgs.follows = "nixpkgs";
-    ensemblr.url = "github:ensemblr-hq/ensemblr/master";
+    ensemblr.url = "github:ensemblr-hq/ensemblr/release";
   };
 
   outputs = { nixpkgs, home-manager, ensemblr, ... }: {
@@ -59,7 +65,7 @@ On NixOS, other Machines reach this one only when its firewall lets the Fleet po
 
 ### macOS
 
-On a Mac, Ensemblr is one app, `Ensemblr.app`, shipped as a signed and notarized disk image. Each release on the repository's GitHub Releases page carries `Ensemblr-<version>-<arch>.dmg` for the architecture the release was built on, with a `SHA256SUMS` file beside it. The minimum macOS version is 15.
+On a Mac, Ensemblr ships as a signed and notarized `Ensemblr-<version>-<arch>.dmg` for macOS 14 or later. Choose `arm64` for Apple silicon or `x64` for Intel.
 
 1. Download the DMG and check it against `SHA256SUMS`.
 2. Open the DMG and drag Ensemblr onto Applications.

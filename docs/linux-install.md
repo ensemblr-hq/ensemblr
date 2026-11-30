@@ -8,17 +8,23 @@ However it is installed, the app starts the daemon with `systemctl --user start 
 
 ## Nix flake
 
-The flake builds Concierge from source at the revision you point it at. It has no release channel: following `master` gets you whatever `master` is, and `nix flake update concierge` moves you forward. The first build compiles the whole workspace and takes a while; later builds only rebuild when the source changed.
+The flake builds Concierge from source at the revision you point it at. It has two channels, which are branches of the repository:
 
-The repository is private, so the flake input has three forms, depending on how Nix reaches it:
+| Input | Follows |
+| --- | --- |
+| `github:ensemblr-hq/ensemblr/release` | The last release. Each published release moves the `release` branch to its tag. |
+| `github:ensemblr-hq/ensemblr` | `master`, whatever is merged. |
+
+`nix flake update concierge` moves either one forward. The first build compiles the whole workspace and takes a while; later builds only rebuild when the source changed.
+
+Both GitHub inputs above work without credentials. You can also use a local checkout or fetch over SSH:
 
 | Input | When to use it |
 | --- | --- |
-| `git+file:///path/to/concierge` | A checkout on this machine. Nix reads it as a Git repository, so it needs no token, and `nix flake update concierge` picks up new commits. |
-| `git+ssh://git@github.com/ensemblr-hq/ensemblr` | Fetches over SSH with your GitHub key, the way `git clone` does. |
-| `github:ensemblr-hq/ensemblr` | Fetches GitHub's tarball. Nix needs a GitHub token for it in its `access-tokens` setting (`access-tokens = github.com=<token>` in `nix.conf`). |
+| `git+file:///path/to/concierge` | A checkout on this machine. `nix flake update concierge` picks up new commits. |
+| `git+ssh://git@github.com/ensemblr-hq/ensemblr?ref=release` | Fetches the latest release branch over SSH with your GitHub key. |
 
-The examples below use `github:`; any of the three works in their place.
+The examples below follow `master`. Add `/release` after the repository name to follow the last release.
 
 The flake has these packages for `x86_64-linux` and `aarch64-linux`:
 
