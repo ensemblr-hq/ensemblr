@@ -30,7 +30,8 @@
 //! Shapes were checked against codex-cli 0.163.0 in live recordings
 //! (`tests/fixtures/`, redacted) and `codex app-server
 //! generate-json-schema`. The approval reviewer fixtures also use the
-//! generated schemas from 0.167.0 and 0.172.0. The daemon warns outside
+//! generated schemas from 0.167.0 and 0.172.0. The driver and daemon smoke
+//! tests passed on 0.172.0. The daemon warns outside
 //! [`TESTED_VERSIONS`]. A live smoke test runs against the installed `codex` with
 //! `CONCIERGE_LIVE_CODEX=1`; see `tests/live.rs`.
 
