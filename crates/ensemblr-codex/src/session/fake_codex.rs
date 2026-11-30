@@ -378,7 +378,7 @@ async fn codex_refuses_a_thread_without_the_user_reviewer() {
                 Err(StartError::Handshake(SessionError::Refused(_)))
             ));
         }
-        assert!(sent(directory.path(), "turn/start").is_empty());
+        assert_eq!(sent(directory.path(), "turn/start"), [] as [Value; 0]);
     }
 }
 

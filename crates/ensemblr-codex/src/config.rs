@@ -34,6 +34,9 @@ use crate::apps;
 /// The app-server client receives approval requests addressed to this reviewer.
 pub(crate) const USER_REVIEWER: &str = "user";
 
+/// Shown when the reported Codex reviewer cannot send approvals to the caller.
+pub(crate) const REVIEWER_REFUSAL: &str = "Codex is set to review approvals itself, so its tool calls can't be checked here. Your organization's Codex settings may require this. Ask its administrator to allow `approvals_reviewer = \"user\"`.";
+
 /// The `sandboxPolicy` each turn runs with. Below Full access the daemon's
 /// OS sandbox already holds Codex, and Codex's own couldn't nest inside
 /// it, so Codex is told an external one bounds it (ADR 0004).

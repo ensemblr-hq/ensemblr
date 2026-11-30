@@ -13,7 +13,7 @@ use std::collections::BTreeMap;
 
 use ensemblr_base::{CODEX_APP_PREFIX, ConnectorSetting};
 use ensemblr_harness::{McpServerConfig, McpServerState, McpServerStatus, mcp_tool_prefix};
-use serde_json::{Map, Value, json};
+use serde_json::{Map, Value};
 
 use crate::{config::USER_REVIEWER, options};
 
@@ -114,53 +114,57 @@ pub(crate) fn split(server: &Value, status: McpServerStatus) -> Vec<McpServerSta
 /// and the user's effective app configuration. Codex's managed requirements
 /// can take precedence over our overrides.
 pub(crate) fn thread_config(settings: &[(String, ConnectorSetting)], effective: &Value) -> Value {
-    let user_apps = &effective["config"]["apps"];
-    let mut table = Map::from_iter([("_default".to_owned(), app_approval())]);
-    for (id, app) in user_apps.as_object().into_iter().flatten() {
+    let user_apps = effective.pointer("/config/apps").and_then(Value::as_object);
+    let mut table = Map::from_iter([("_default".to_owned(), Value::Object(app_approval()))]);
+    for (id, app) in user_apps.into_iter().flatten() {
         if id != "_default" {
-            table.insert(id.clone(), app_config(app));
+            table.insert(id.clone(), Value::Object(app_config(app)));
         }
     }
     for (id, setting) in settings {
-        let mut app = app_config(&user_apps[id]);
+        let existing = user_apps
+            .and_then(|apps| apps.get(id))
+            .unwrap_or(&Value::Null);
+        let mut app = app_config(existing);
         if *setting == ConnectorSetting::Off {
-            app["enabled"] = false.into();
+            app.insert("enabled".to_owned(), false.into());
         }
-        table.insert(id.clone(), app);
+        table.insert(id.clone(), Value::Object(app));
     }
     Value::Object(table)
 }
 
 /// Returns the app or linked account approval settings used by the daemon.
-fn app_approval() -> Value {
-    json!({"default_tools_approval_mode": ASK_EVERY_CALL, "approvals_reviewer": USER_REVIEWER})
+fn app_approval() -> Map<String, Value> {
+    Map::from_iter([
+        (
+            "default_tools_approval_mode".to_owned(),
+            ASK_EVERY_CALL.into(),
+        ),
+        ("approvals_reviewer".to_owned(), USER_REVIEWER.into()),
+    ])
 }
 
 /// Overrides the configured tools and links of one app while preserving
 /// fields that Codex merges from the user's config.
-fn app_config(app: &Value) -> Value {
+fn app_config(app: &Value) -> Map<String, Value> {
     let mut entry = app_approval();
     if let Some(tools) = app.get("tools").and_then(Value::as_object) {
-        entry["tools"] = Value::Object(
-            tools
-                .iter()
-                .map(|(name, tool)| {
-                    let mut approval = json!({"approval_mode": ASK_EVERY_CALL});
-                    if tool.get("approvals_reviewer").is_some() {
-                        approval["approvals_reviewer"] = USER_REVIEWER.into();
-                    }
-                    (name.clone(), approval)
-                })
-                .collect(),
-        );
+        let tools = tools.iter().map(|(name, tool)| {
+            let mut approval =
+                Map::from_iter([("approval_mode".to_owned(), ASK_EVERY_CALL.into())]);
+            if tool.get("approvals_reviewer").is_some() {
+                approval.insert("approvals_reviewer".to_owned(), USER_REVIEWER.into());
+            }
+            (name.clone(), Value::Object(approval))
+        });
+        entry.insert("tools".to_owned(), Value::Object(tools.collect()));
     }
     if let Some(links) = app.get("links").and_then(Value::as_object) {
-        entry["links"] = Value::Object(
-            links
-                .keys()
-                .map(|name| (name.clone(), app_approval()))
-                .collect(),
-        );
+        let links = links
+            .keys()
+            .map(|name| (name.clone(), Value::Object(app_approval())));
+        entry.insert("links".to_owned(), Value::Object(links.collect()));
     }
     entry
 }

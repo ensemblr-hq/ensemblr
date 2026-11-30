@@ -221,9 +221,6 @@ impl Backend for CodexBackend {
     }
 }
 
-/// Shown when the reported Codex reviewer cannot send approvals to the caller.
-const REVIEWER_REFUSAL: &str = "Codex is set to review approvals itself, so its tool calls can't be checked here. Your organization's Codex settings may require this. Ask its administrator to allow `approvals_reviewer = \"user\"`.";
-
 /// The thread a new process holds.
 enum Opening {
     /// A new thread, or one to resume.
@@ -482,7 +479,7 @@ async fn open_thread(
         Err(error) => return Err(thread_refused(opening.reopens(), error)),
     };
     if answer.get("approvalsReviewer").and_then(Value::as_str) != Some(config::USER_REVIEWER) {
-        return Err(SessionError::Refused(REVIEWER_REFUSAL.to_owned()).into());
+        return Err(SessionError::Refused(config::REVIEWER_REFUSAL.to_owned()).into());
     }
     let thread = answer
         .pointer("/thread/id")
@@ -520,7 +517,7 @@ async fn user_config(session: &mut CodexSession, settings: &SpawnSettings) -> Re
     if answer.get("config").is_some_and(Value::is_object) {
         Ok(answer)
     } else {
-        Err(SessionError::Refused(REVIEWER_REFUSAL.to_owned()).into())
+        Err(SessionError::Refused(config::REVIEWER_REFUSAL.to_owned()).into())
     }
 }
 

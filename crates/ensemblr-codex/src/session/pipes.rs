@@ -9,10 +9,10 @@ use serde_json::{Value, json};
 use tokio::process::ChildStdout;
 use tokio::sync::{mpsc, oneshot};
 
-use crate::config::USER_REVIEWER;
+use crate::config::{REVIEWER_REFUSAL, USER_REVIEWER};
 use crate::wire::{self, Incoming, RpcError};
 
-use super::{CodexSession, REVIEWER_REFUSAL};
+use super::CodexSession;
 
 /// The session's own requests that wait for their answers, by id, shared
 /// with the stdout reader; `None` once stdout has ended and nothing gets
