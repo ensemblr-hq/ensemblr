@@ -443,13 +443,17 @@ mod tests {
         assert_eq!(std::fs::read(&path).unwrap(), edited);
     }
 
-    /// Reviews a transfer between two fixture configs and returns the written JSON and report.
+    /// Reviews two fixture configs and returns the written JSON and pointer-ordered report.
     fn transfer(source: Value, destination: Value) -> (Value, CutoverConfig) {
-        let (after, report) = prepare(
+        let (after, mut report) = prepare(
             &serde_json::to_vec(&source).unwrap(),
             Some(&serde_json::to_vec(&destination).unwrap()),
         )
         .unwrap();
+        report
+            .imported
+            .sort_unstable_by(|a, b| a.pointer.cmp(&b.pointer));
+        report.skipped.sort_unstable();
         (serde_json::from_slice(&after.unwrap()).unwrap(), report)
     }
 

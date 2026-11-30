@@ -425,6 +425,9 @@ impl CutoverPlan {
     /// [`CutoverPlanError::Encoding`] if the serializable facts cannot be
     /// encoded.
     pub fn from_facts(mut facts: CutoverFacts) -> Result<Self, CutoverPlanError> {
+        for entry in &mut facts.config.imported {
+            entry.value.sort_all_objects();
+        }
         facts
             .config
             .imported
@@ -604,9 +607,6 @@ mod tests {
     fn imported_objects_have_canonical_key_order() {
         let fingerprint = |json| {
             let mut facts = facts();
-            for entry in &mut facts.config.imported {
-                entry.value.sort_all_objects();
-            }
             facts.config.imported.push(super::CutoverConfigImport {
                 pointer: "/repositoryRules".to_owned(),
                 value: serde_json::from_str(json).unwrap(),
