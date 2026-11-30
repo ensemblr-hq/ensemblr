@@ -29,8 +29,6 @@ pub(crate) const TRY_AGAIN: Msg = msg("cutover-try-again");
 /// Why a ready plan can't run yet, beside its button.
 pub(crate) const ONLY_RELEASE: Msg = msg("cutover-only-release");
 pub(crate) const NOT_CONNECTED: Msg = msg("cutover-not-connected");
-pub(crate) const SOURCE: Msg = msg("cutover-source");
-pub(crate) const DESTINATION: Msg = msg("cutover-destination");
 pub(crate) const PROJECTS: Msg = msg("cutover-projects");
 pub(crate) const WORKSPACES: Msg = msg("cutover-workspaces");
 pub(crate) const SESSIONS: Msg = msg("cutover-sessions");
@@ -268,19 +266,22 @@ mod tests {
         };
         assert_eq!(
             rendered(1, 1, 1),
-            "Moved 1 Project, 1 Workspace and 1 resumable Session."
+            "Added 1 Project, 1 Workspace and 1 resumable Session."
         );
         assert_eq!(
             rendered(2, 3, 4),
-            "Moved 2 Projects, 3 Workspaces and 4 resumable Sessions."
+            "Added 2 Projects, 3 Workspaces and 4 resumable Sessions."
         );
     }
 
     /// The copied report keeps known and unknown counts and actual decisions distinct.
     #[test]
     fn report_words_distinguish_verdicts_and_unknown_counts() {
-        assert_eq!(verdict_english(&CutoverVerdict::Adopt, false), "Will move");
-        assert_eq!(verdict_english(&CutoverVerdict::Adopt, true), "Moved");
+        assert_eq!(
+            verdict_english(&CutoverVerdict::Adopt, false),
+            "Will be added"
+        );
+        assert_eq!(verdict_english(&CutoverVerdict::Adopt, true), "Added");
         assert_eq!(
             verdict_english(&CutoverVerdict::AlreadyPresent, true),
             "Already present"

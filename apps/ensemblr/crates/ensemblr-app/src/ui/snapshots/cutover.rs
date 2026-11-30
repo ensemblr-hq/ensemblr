@@ -74,7 +74,7 @@ fn plan() -> CutoverPlan {
             CutoverProject {
                 name: "concierge".to_owned(),
                 source: path("/home/p/Ensemblr/repos/concierge"),
-                destination: path("/home/p/Ensemblr-release/repos/concierge"),
+                destination: path("/home/p/Ensemblr/repos/concierge"),
                 remote: Some("ensemblr-hq/ensemblr".to_owned()),
                 branch: Some("master".to_owned()),
                 head: Some("01234567".to_owned()),
@@ -84,7 +84,7 @@ fn plan() -> CutoverPlan {
             CutoverProject {
                 name: "website".to_owned(),
                 source: path("/home/p/Ensemblr/repos/website"),
-                destination: path("/home/p/Ensemblr-release/repos/website"),
+                destination: path("/home/p/Ensemblr/repos/website"),
                 remote: Some("psoldunov/website".to_owned()),
                 branch: Some("main".to_owned()),
                 head: Some("89abcdef".to_owned()),
@@ -96,7 +96,7 @@ fn plan() -> CutoverPlan {
             project: "concierge".to_owned(),
             name: "new-york".to_owned(),
             source: path("/home/p/Ensemblr/workspaces/concierge/new-york"),
-            destination: path("/home/p/Ensemblr-release/workspaces/concierge/new-york"),
+            destination: path("/home/p/Ensemblr/workspaces/concierge/new-york"),
             branch: "psoldunov/tsc-312".to_owned(),
             head: "fedcba98".to_owned(),
             common_dir: path("/home/p/Ensemblr/repos/concierge/.git"),
@@ -145,8 +145,8 @@ fn places() -> CutoverPlaces {
     CutoverPlaces {
         source_root: path("/home/p/Ensemblr"),
         source_config: path("/home/p/.config/ensemblr"),
-        destination_root: path("/home/p/Ensemblr-release"),
-        destination_config: path("/home/p/.config/ensemblr-release"),
+        destination_root: path("/home/p/Ensemblr"),
+        destination_config: path("/home/p/.config/ensemblr"),
         destination_data: path("/home/p/.local/share/ensemblr"),
     }
 }
@@ -154,7 +154,11 @@ fn places() -> CutoverPlaces {
 /// Builds the cutover model after the supplied scan result.
 fn scanned(result: Result<CutoverPlan, CutoverProblem>) -> CutoverModel {
     let mut model = CutoverModel::default();
-    let request = model.begin_scan(places().source_root.as_str().into());
+    let root = result.as_ref().map_or_else(
+        |_| places().source_root.as_str().into(),
+        |plan| plan.facts.places.source_root.as_str().into(),
+    );
+    let request = model.begin_scan(root);
     assert!(model.finish_scan(request, result));
     model
 }
@@ -263,6 +267,13 @@ fn settings(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
         ..CutoverConfig::default()
     };
     let mut facts = empty_plan().facts;
+    facts.places = CutoverPlaces {
+        source_root: path("/Users/p/Ensemblr"),
+        source_config: path("/Users/p/.config/ensemblr"),
+        destination_root: path("/Users/p/Ensemblr"),
+        destination_config: path("/Users/p/Library/Application Support/Ensemblr"),
+        destination_data: path("/Users/p/Library/Application Support/Ensemblr"),
+    };
     facts.config = config;
     main(
         scanned(Ok(CutoverPlan::from_facts(facts).unwrap())),

@@ -38,13 +38,13 @@ failures-folder-not-a-folder = Η διαδρομή δεν αντιστοιχεί
 failures-folder-denied = Το Ensemblr δεν μπορεί να διαβάσει αυτόν τον φάκελο.
 
 # Why the one-time move from Ensemblr 0.2 was refused.
-failures-cutover-wrong-channel = Μόνο μια εγκατεστημένη επίσημη έκδοση μπορεί να υιοθετήσει τους χώρους εργασίας του Ensemblr 0.2.
-failures-cutover-unsupported-platform = Αυτό το λειτουργικό σύστημα δεν μπορεί να μεταφέρει μια εγκατάσταση του Ensemblr 0.2.
-failures-cutover-legacy-running = Κλείστε το Ensemblr 0.2 και σταματήστε το daemon του, και μετά ελέγξτε ξανά.
-failures-cutover-stale-plan = Τα αρχεία του Ensemblr 0.2 άλλαξαν μετά τον έλεγχο. Ελέγξτε τα ξανά πριν εκτελέσετε τη μετάβαση.
-failures-cutover-unsafe-source = Ο φάκελος του Ensemblr 0.2 έχει μη ασφαλή διαδρομή, γι' αυτό δεν μεταφέρθηκε τίποτα.
+failures-cutover-wrong-channel = Αυτό μπορεί να γίνει μόνο από εγκατεστημένο αντίγραφο του Ensemblr.
+failures-cutover-unsupported-platform = Αυτό το λειτουργικό σύστημα δεν υποστηρίζει την προσθήκη στοιχείων από το Ensemblr 0.2.
+failures-cutover-legacy-running = Κλείστε το Ensemblr 0.2 και ελέγξτε ξανά.
+failures-cutover-stale-plan = Τα αρχεία του Ensemblr 0.2 άλλαξαν μετά τον έλεγχο. Ελέγξτε τα ξανά πριν την εφαρμογή.
+failures-cutover-unsafe-source = Ο φάκελος του Ensemblr 0.2 έχει μη ασφαλή διαδρομή. Επιλέξτε άλλον φάκελο.
 failures-cutover-scan = Το Ensemblr δεν μπόρεσε να ελέγξει την εγκατάσταση 0.2. Η καταγραφή του daemon εξηγεί γιατί.
-failures-cutover-apply = Το Ensemblr δεν μπόρεσε να ολοκληρώσει τη μετάβαση. Τα αρχεία του 0.2 μένουν στη θέση τους και η καταγραφή του daemon εξηγεί γιατί.
+failures-cutover-apply = Το Ensemblr δεν μπόρεσε να ολοκληρώσει την προσθήκη. Τα αρχεία της έκδοσης 0.2 παραμένουν στη θέση τους. Περισσότερες πληροφορίες υπάρχουν στο αρχείο καταγραφής του δαίμονα.
 
 # Toast: a request the daemon couldn't take.
 failures-request-invalid = Το daemon του Ensemblr δεν δέχτηκε αυτό το αίτημα. Ενημερώστε μαζί την εφαρμογή και το daemon.

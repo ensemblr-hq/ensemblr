@@ -65,7 +65,6 @@ fn adopted_rows(plan: &CutoverPlan, moved: bool, cx: &App) -> Div {
                     &item.name,
                     "project",
                     item.source.as_str(),
-                    item.destination.as_str(),
                     &item.verdict,
                     moved,
                     cx,
@@ -81,7 +80,6 @@ fn adopted_rows(plan: &CutoverPlan, moved: bool, cx: &App) -> Div {
                     &name,
                     "workspace",
                     item.source.as_str(),
-                    item.destination.as_str(),
                     &item.verdict,
                     moved,
                     cx,
@@ -108,31 +106,20 @@ fn adopted_rows(plan: &CutoverPlan, moved: bool, cx: &App) -> Div {
         ))
 }
 
-/// The complete source and destination for one Project or Workspace.
+/// The verdict and existing path for one Project or Workspace.
 fn path_row(
     name: &str,
     kind: &'static str,
-    source: &str,
-    destination: &str,
+    path: &str,
     verdict: &CutoverVerdict,
     moved: bool,
     cx: &App,
 ) -> Div {
-    row(name.to_owned(), words::verdict(verdict, moved), cx)
-        .child(div().text_small().child(words::SOURCE))
-        .child(command_chip(
-            gpui::SharedString::from(format!("{kind}:from:{source}")),
-            source.to_owned(),
-            cx,
-        ))
-        .when(source != destination, |row| {
-            row.child(div().text_small().child(words::DESTINATION))
-                .child(command_chip(
-                    gpui::SharedString::from(format!("{kind}:to:{source}")),
-                    destination.to_owned(),
-                    cx,
-                ))
-        })
+    row(name.to_owned(), words::verdict(verdict, moved), cx).child(command_chip(
+        gpui::SharedString::from(format!("{kind}:{path}")),
+        path.to_owned(),
+        cx,
+    ))
 }
 
 /// The settings `config` preview, preserving the daemon's exact redacted JSON.

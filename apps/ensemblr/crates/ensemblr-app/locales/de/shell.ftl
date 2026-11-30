@@ -15,7 +15,7 @@ shell-view-history = Verlauf
 # Same as English.
 shell-view-linear = Linear
 # What the breadcrumb calls a view that isn't one Workspace. Case: cutover.
-shell-view-cutover = Umstieg
+shell-view-cutover = Prüfung
 # What the breadcrumb calls a view that isn't one Workspace. Case: settings.
 shell-view-settings = Einstellungen
 # What the breadcrumb calls a view that isn't one Workspace. Case: onboarding.

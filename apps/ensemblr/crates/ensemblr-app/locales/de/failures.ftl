@@ -31,13 +31,13 @@ failures-folder-not-found = Diesen Ordner gibt es nicht.
 failures-folder-not-a-folder = Das ist kein Ordner.
 failures-folder-denied = Ensemblr kann diesen Ordner nicht lesen.
 # Why the one-time move from Ensemblr 0.2 was refused.
-failures-cutover-wrong-channel = Nur eine installierte Release-Version kann die Workspaces aus Ensemblr 0.2 übernehmen.
-failures-cutover-unsupported-platform = Dieses Betriebssystem kann eine Ensemblr-0.2-Installation nicht umziehen.
-failures-cutover-legacy-running = Beenden Sie Ensemblr 0.2 und stoppen Sie seinen Daemon, und prüfen Sie dann erneut.
-failures-cutover-stale-plan = Die Dateien von Ensemblr 0.2 haben sich nach der Prüfung geändert. Prüfen Sie sie erneut, bevor Sie den Umzug starten.
-failures-cutover-unsafe-source = Der Ordner von Ensemblr 0.2 hat einen unsicheren Pfad, daher wurde nichts verschoben.
+failures-cutover-wrong-channel = Das geht nur mit einer installierten Version von Ensemblr.
+failures-cutover-unsupported-platform = Auf diesem Betriebssystem lassen sich keine Elemente aus Ensemblr 0.2 hinzufügen.
+failures-cutover-legacy-running = Beenden Sie Ensemblr 0.2. Prüfen Sie dann erneut.
+failures-cutover-stale-plan = Die Dateien von Ensemblr 0.2 haben sich seit der Prüfung geändert. Prüfen Sie sie vor dem Anwenden erneut.
+failures-cutover-unsafe-source = Der Ordner von Ensemblr 0.2 hat einen unsicheren Pfad. Wählen Sie einen anderen Ordner.
 failures-cutover-scan = Ensemblr konnte die 0.2-Installation nicht prüfen. Das Daemon-Protokoll nennt den Grund.
-failures-cutover-apply = Ensemblr konnte den Umzug nicht abschließen. Die 0.2-Dateien bleiben an ihrem Platz, und das Daemon-Protokoll nennt den Grund.
+failures-cutover-apply = Ensemblr konnte das Hinzufügen nicht abschließen. Die Dateien von 0.2 bleiben an ihrem Platz. Weitere Informationen stehen im Daemon-Protokoll.
 # Toast: a request the daemon couldn't take.
 failures-request-invalid = Der Daemon von Ensemblr hat diese Anfrage nicht angenommen. Aktualisieren Sie App und Daemon gemeinsam.
 failures-internal = Im Daemon ist etwas schiefgelaufen. Sein Protokoll sagt, was.

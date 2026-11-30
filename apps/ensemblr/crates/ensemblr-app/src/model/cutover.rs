@@ -395,10 +395,9 @@ impl CutoverModel {
         let ran = self.ran();
         let mut report = String::new();
         let places = &plan.facts.places;
-        let _ = writeln!(report, "Ensemblr 0.2 cutover plan");
+        let _ = writeln!(report, "Ensemblr 0.2 review plan");
         let _ = writeln!(report, "Fingerprint: {}", plan.fingerprint);
-        let _ = writeln!(report, "Source: {}", places.source_root.as_str());
-        let _ = writeln!(report, "Destination: {}", places.destination_root.as_str());
+        let _ = writeln!(report, "Root folder: {}", places.source_root.as_str());
         report_adoptions(&mut report, plan, ran);
         for skipped in &plan.facts.skips {
             let _ = writeln!(
@@ -411,7 +410,7 @@ impl CutoverModel {
         for item in &plan.facts.not_migrated {
             let _ = writeln!(
                 report,
-                "Not moved: {} | {}",
+                "Not carried over: {} | {}",
                 words::not_migrated_english(item.kind),
                 words::observed_count_english(item.count)
             );
@@ -426,22 +425,20 @@ fn report_adoptions(report: &mut String, plan: &CutoverPlan, ran: bool) {
     for project in &plan.facts.projects {
         let _ = writeln!(
             report,
-            "Project: {} | {} | {} -> {}",
+            "Project: {} | {} | {}",
             project.name,
             words::verdict_english(&project.verdict, ran),
-            project.source.as_str(),
-            project.destination.as_str()
+            project.source.as_str()
         );
     }
     for workspace in &plan.facts.workspaces {
         let _ = writeln!(
             report,
-            "Workspace: {}/{} | {} | {} -> {}",
+            "Workspace: {}/{} | {} | {}",
             workspace.project,
             workspace.name,
             words::verdict_english(&workspace.verdict, ran),
-            workspace.source.as_str(),
-            workspace.destination.as_str()
+            workspace.source.as_str()
         );
     }
     for session in &plan.facts.sessions {
@@ -497,8 +494,8 @@ mod tests {
             places: CutoverPlaces {
                 source_root: path("/home/p/Ensemblr"),
                 source_config: path("/home/p/.config/ensemblr"),
-                destination_root: path("/home/p/Ensemblr-release"),
-                destination_config: path("/home/p/.config/ensemblr-release"),
+                destination_root: path("/home/p/Ensemblr"),
+                destination_config: path("/home/p/.config/ensemblr"),
                 destination_data: path("/home/p/.local/share/ensemblr"),
             },
             root_identity: ensemblr_core::cutover::CutoverRootIdentity::default(),
@@ -507,7 +504,7 @@ mod tests {
             projects: vec![CutoverProject {
                 name: "concierge".to_owned(),
                 source: path("/home/p/Ensemblr/repos/concierge"),
-                destination: path("/home/p/Ensemblr-release/repos/concierge"),
+                destination: path("/home/p/Ensemblr/repos/concierge"),
                 remote: Some("ensemblr-hq/ensemblr".to_owned()),
                 branch: Some("master".to_owned()),
                 head: Some("01234567".to_owned()),
@@ -518,7 +515,7 @@ mod tests {
                 project: "concierge".to_owned(),
                 name: "new-york".to_owned(),
                 source: path("/home/p/Ensemblr/workspaces/concierge/new-york"),
-                destination: path("/home/p/Ensemblr-release/workspaces/concierge/new-york"),
+                destination: path("/home/p/Ensemblr/workspaces/concierge/new-york"),
                 branch: "psoldunov/the-new-ensemblr".to_owned(),
                 head: "89abcdef".to_owned(),
                 common_dir: path("/home/p/Ensemblr/repos/concierge/.git"),

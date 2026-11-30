@@ -194,7 +194,7 @@ commands-reason-not-on-board = 보드에서 사용할 수 있어요.
 commands-reason-no-sidebar = 이 화면에는 사이드바가 없어요.
 
 # Why the command is disabled, for its tooltip and the palette.
-commands-reason-wrong-channel = 릴리스 빌드에서만 Ensemblr 0.2의 데이터를 옮길 수 있어요.
+commands-reason-wrong-channel = 설치된 Ensemblr에서만 이 작업을 할 수 있습니다.
 
 # Why the command is disabled, for its tooltip and the palette.
 commands-reason-all-connected = 모든 환경이 연결되어 있어요.

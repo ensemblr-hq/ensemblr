@@ -113,8 +113,8 @@ fn reviewed_nothing() -> CutoverModel {
         places: CutoverPlaces {
             source_root: path("/home/p/Ensemblr"),
             source_config: path("/home/p/.config/ensemblr"),
-            destination_root: path("/home/p/Ensemblr-release"),
-            destination_config: path("/home/p/.config/ensemblr-release"),
+            destination_root: path("/home/p/Ensemblr"),
+            destination_config: path("/home/p/.config/ensemblr"),
             destination_data: path("/home/p/.local/share/ensemblr"),
         },
         root_identity: ensemblr_core::cutover::CutoverRootIdentity::default(),

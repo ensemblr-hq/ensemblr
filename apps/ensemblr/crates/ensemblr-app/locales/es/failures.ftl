@@ -38,13 +38,13 @@ failures-folder-not-a-folder = La ruta no corresponde a una carpeta.
 failures-folder-denied = Ensemblr no puede leer la carpeta.
 
 # Why the one-time move from Ensemblr 0.2 was refused.
-failures-cutover-wrong-channel = Solo una versión oficial instalada puede adoptar los espacios de trabajo de Ensemblr 0.2.
-failures-cutover-unsupported-platform = Este sistema operativo no permite trasladar una instalación de Ensemblr 0.2.
-failures-cutover-legacy-running = Cierra Ensemblr 0.2, detén su servicio en segundo plano y vuelve a comprobar.
-failures-cutover-stale-plan = Los archivos de Ensemblr 0.2 cambiaron después de la revisión. Compruébalos de nuevo antes de ejecutar la transición.
-failures-cutover-unsafe-source = La carpeta de Ensemblr 0.2 contiene una ruta no segura. No se trasladó nada.
+failures-cutover-wrong-channel = Solo una copia instalada de Ensemblr puede hacerlo.
+failures-cutover-unsupported-platform = Este sistema operativo no admite añadir elementos de Ensemblr 0.2.
+failures-cutover-legacy-running = Cierra Ensemblr 0.2 y vuelve a comprobarlo.
+failures-cutover-stale-plan = Los archivos de Ensemblr 0.2 cambiaron después de la revisión. Compruébalos de nuevo antes de aplicar el plan.
+failures-cutover-unsafe-source = La ruta de la carpeta de Ensemblr 0.2 no es segura. Elige otra carpeta.
 failures-cutover-scan = Ensemblr no pudo comprobar la instalación de la versión 0.2. Consulta el motivo en el registro del servicio en segundo plano.
-failures-cutover-apply = Ensemblr no pudo terminar la transición. Los archivos de la versión 0.2 siguen en su lugar. Consulta el motivo en el registro del servicio en segundo plano.
+failures-cutover-apply = Ensemblr no pudo terminar de añadir los elementos. Los archivos de 0.2 siguen en su sitio. El registro del demonio contiene más información.
 
 # Toast: a request the daemon couldn't take.
 failures-request-invalid = El servicio en segundo plano de Ensemblr no aceptó la solicitud. Actualiza la aplicación y el servicio juntos.

@@ -398,7 +398,7 @@ If there is no log file yet, `daemon logs` points you to the system journal (`jo
 
 ## Adopting an Ensemblr 0.2 install
 
-Cutover runs on macOS and Linux in Release builds. Run `ensemblr --version` to see your build's Channel.
+The command is available on macOS and Linux with an installed copy of Ensemblr.
 
 `ensemblr cutover` scans the legacy Release installation and offers to adopt its Projects, Workspaces and Sessions. See [Environments](environments.md) for what moves and what does not.
 

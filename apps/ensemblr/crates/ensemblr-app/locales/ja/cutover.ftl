@@ -19,10 +19,10 @@ cutover-done = 完了
 cutover-scanning = 既存のインストールを確認中…
 
 # Shown while the plan runs.
-cutover-applying = 確認済みの項目を移行中…
+cutover-applying = 追加中…
 
 # Headline when the plan is ready.
-cutover-ready = 移行の準備ができました
+cutover-ready = 追加の準備ができました
 
 # Explains the ready plan.
 cutover-ready-detail = 適用する前に以下のプランを確認してください。変更があった場合は、新しいプランを確認してください。
@@ -31,10 +31,10 @@ cutover-ready-detail = 適用する前に以下のプランを確認してくだ
 cutover-blocked = Ensemblr 0.2 はまだ実行中です
 
 # Explains the blocked state.
-cutover-blocked-detail = Ensemblr 0.2 を終了してデーモンを停止し、もう一度確認してください。
+cutover-blocked-detail = Ensemblr 0.2 を終了してから、もう一度確認してください。
 
 # Headline when there is nothing to move.
-cutover-empty = 移行するものはありません
+cutover-empty = 追加する項目はありません
 
 # Explains the empty state.
 cutover-empty-detail = このプランを適用して、このフォルダーの確認を完了できます。
@@ -43,7 +43,7 @@ cutover-empty-detail = このプランを適用して、このフォルダーの
 cutover-failed = Ensemblr は確認を完了できませんでした
 
 # Headline after the plan ran.
-cutover-applied = 移行が完了しました
+cutover-applied = 確認完了
 
 # Headline when everything was already moved.
 cutover-repeated = 新たに引き継いだプロジェクト、ワークスペース、セッションはありません。
@@ -52,18 +52,10 @@ cutover-repeated = 新たに引き継いだプロジェクト、ワークスペ�
 cutover-try-again = もう一度確認
 
 # Why a ready plan can't run yet, beside its button.
-cutover-only-release = 移行を実行できるのは Release ビルドだけです。
+cutover-only-release = この操作は、インストール済みの Ensemblr でのみ行えます。
 
 # Why the plan can't run: the daemon isn't connected yet, beside its button.
 cutover-not-connected = Ensemblr のデーモンを待っています。
-
-# The place items move from; a product name.
-# Same as English.
-cutover-source = Ensemblr 0.2
-
-# The place items move to: this Release build; a channel name.
-# Same as English.
-cutover-destination = Release
 
 # Summary row label.
 cutover-projects = プロジェクト
@@ -78,19 +70,19 @@ cutover-sessions = 再開できるセッション
 cutover-skipped = Ensemblr 0.2 に残す
 
 # Summary row label: kinds of data that are not moved.
-cutover-not-migrated = 移行しない
+cutover-not-migrated = 引き継がない項目
 
 # A row's verdict before a run: the item will be moved.
-cutover-adopt = 移行する
+cutover-adopt = 追加予定
 
 # A row's verdict once cutover ran.
-cutover-adopted = 移行済み
+cutover-adopted = 追加済み
 
 # A row's verdict: the item is already here.
 cutover-already-present = すでにあります
 
 # The result after a run. Each count is followed by its noun in its number.
-cutover-applied-summary = プロジェクト { $projects }件、ワークスペース { $workspaces }件、再開できるセッション { $sessions }件を移行しました。
+cutover-applied-summary = プロジェクト { $projects }件、ワークスペース { $workspaces }件、再開できるセッション { $sessions }件を追加しました。
 
 # A kind of data cutover doesn't move.
 cutover-not-migrated-board = ボードの列と並び順
@@ -126,58 +118,85 @@ cutover-harness-fake = テスト用エージェント
 # A skipped item 0.2's files don't name.
 cutover-unreadable-item = 読み取れない項目
 
-cutover-root-title = ワークスペースのフォルダーを確認
+# Heading for confirming the suggested root folder.
+cutover-root-title = ルートフォルダを確認
 
+# Why the folder needs confirmation.
 cutover-root-detail = Ensemblr 0.2 が使うフォルダーを確認してください。別のフォルダーを選んでも、0.2 は元の場所を使い続けます。
 
+# Explains why the folder picker is unavailable.
 cutover-environment-root = このフォルダーは環境変数で指定されています。
 
-cutover-before-apply = 「適用」を選ぶまで変更は行われません。0.2 のデータベースとワークスペースのファイルは変更されません。続ける前に 0.2 を終了し、デーモンを停止してください。
+# What Apply changes and what to close before continuing.
+cutover-before-apply = 「適用」を選ぶまで変更は行われません。0.2 のデータベースとワークスペースのファイルは変更されません。続ける前に Ensemblr 0.2 を終了してください。
 
+# Explains the shared settings file on Linux.
 cutover-linux-settings = Linux では、両方のバージョンの Ensemblr が同じ設定ファイルを使います。
 
+# Confirms the proposed folder and checks it.
 cutover-confirm-root = フォルダーを確認
 
+# Opens the folder picker.
 cutover-change-root = 別のフォルダーを選択
 
+# Returns to the root selection step.
 cutover-review-root = フォルダーを変更
 
+# The proposed folder does not exist.
 cutover-root-missing = このフォルダーが見つかりません。確認する前にフォルダーを復元してください。
 
+# The confirmed folder was replaced during Apply.
 cutover-root-changed = 適用中にフォルダーが置き換えられました。フォルダーを再確認し、新しいプランを確認してください。
 
+# Some evidence about the old installation could not be read.
 cutover-evidence = 0.2 のインストールの一部を確認できませんでした。フォルダーを確認して、引き継げる項目を調べてください。
 
+# Recovery when some of the requested changes may already be in place.
 cutover-review-again = 一部の変更はすでに反映されている可能性があります。再確認して新しいプランを安全に確認できます。
 
+# Opens the confirmation for turning off future offers.
 cutover-decline = 今後は案内しない
 
+# Heading of the permanent decline confirmation.
 cutover-decline-title = この確認を今後は案内しないようにしますか？
 
+# Explains how to open the review manually after declining.
 cutover-decline-detail = アプリメニューやコマンドパレットの「Ensemblr 0.2 から移行…」から引き続き開けます。
 
+# Turns off future offers.
 cutover-decline-confirm = 今後は案内しない
 
+# Closes the permanent decline confirmation.
 cutover-cancel = キャンセル
 
+# Heading of the settings section.
 cutover-settings = 設定
 
+# The same settings file is already in use.
 cutover-settings-shared = 既存の設定がすでに適用されています。
 
+# Explains why imported executable settings need review.
 cutover-settings-run-later = 取り込んだスクリプト、コマンド、実行ファイルのパスは後で実行に使われることがあります。適用する前に値を確認してください。
 
+# Heading for settings that will be imported.
 cutover-settings-imported = 取り込む設定
 
+# Heading for settings already set in the destination.
 cutover-settings-kept = 設定済みの項目
 
+# Heading for settings the plan will skip.
 cutover-settings-skipped = 取り込まない設定
 
+# A managed setting needs separate setup.
 cutover-settings-managed = 管理対象の設定です。このバージョンで個別に設定してください。
 
+# This version cannot use the value.
 cutover-settings-invalid = このバージョンではこの値を使えません。
 
+# An existing setting conflicts with the proposed value.
 cutover-settings-conflict = 使用中の設定と競合します。
 
+# Counts of Projects, Workspaces and resumable Sessions found.
 cutover-found-summary = { $projects } { $projects ->
         [one] 件のプロジェクト
        *[other] 件のプロジェクト
@@ -189,15 +208,18 @@ cutover-found-summary = { $projects } { $projects ->
        *[other] 件の再開できるセッション
     }
 
+# Counts by outcome before or after Apply.
 cutover-outcome-summary = { $adopt } { $tense ->
-        [applied] 件を移行しました
-       *[review] 件を移行します
-    } · { $present } 件はすでにあります · { $skipped } 件は 0.2 に残します · { $omitted } 件は移行しません{ $unknown ->
+        [applied] 件を追加しました
+       *[review] 件を追加します
+    } · { $present } 件はすでにあります · { $skipped } 件は 0.2 に残します · { $omitted } 件は引き継ぎません{ $unknown ->
         [0] { "" }
-        [one] { " · " }{ $unknown } 種類のデータは移行しません（件数不明）
-       *[other] { " · " }{ $unknown } 種類のデータは移行しません（件数不明）
+        [one] { " · " }{ $unknown } 種類のデータは引き継ぎません（件数不明）
+       *[other] { " · " }{ $unknown } 種類のデータは引き継ぎません（件数不明）
     }
 
+# Heading for settings imported by Apply.
 cutover-settings-imported-done = 取り込んだ設定
 
+# Heading for settings skipped by Apply.
 cutover-settings-skipped-done = 取り込まなかった設定

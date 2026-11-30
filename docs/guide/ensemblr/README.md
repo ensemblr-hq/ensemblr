@@ -83,7 +83,7 @@ The app starts its bundled daemon on demand. To update by hand, download a newer
 
 ### From Ensemblr 0.2
 
-If you used Ensemblr 0.2, a Release build can adopt its Projects, Workspaces and resumable Sessions on macOS and Linux. Close 0.2 and stop its daemon before applying the review. If you dismissed the first-launch offer, open **Move from Ensemblr 0.2…** from the app menu or command palette. See [Environments](environments.md).
+If you used Ensemblr 0.2, an installed copy can add its Projects, Workspaces and resumable Sessions on macOS and Linux. Quit 0.2 before applying the review. If you dismissed the first-launch offer, open **Move from Ensemblr 0.2…** from the app menu or command palette. See [Environments](environments.md).
 
 ## Before you start
 

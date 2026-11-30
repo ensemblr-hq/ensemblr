@@ -19,10 +19,10 @@ cutover-done = Listo
 cutover-scanning = Comprobando la instalación existente…
 
 # Shown while the plan runs.
-cutover-applying = Trasladando los elementos revisados…
+cutover-applying = Añadiendo…
 
 # Headline when the plan is ready.
-cutover-ready = Listo para el traslado
+cutover-ready = Listo para añadir
 
 # Explains the ready plan.
 cutover-ready-detail = Revisa el plan antes de aplicarlo. Si algo cambia, revisa el nuevo plan antes de continuar.
@@ -31,10 +31,10 @@ cutover-ready-detail = Revisa el plan antes de aplicarlo. Si algo cambia, revisa
 cutover-blocked = Ensemblr 0.2 sigue abierto
 
 # Explains the blocked state.
-cutover-blocked-detail = Cierra Ensemblr 0.2 y detén su demonio. Luego vuelve a comprobarlo.
+cutover-blocked-detail = Cierra Ensemblr 0.2 y vuelve a comprobarlo.
 
 # Headline when there is nothing to move.
-cutover-empty = No hay nada que trasladar
+cutover-empty = No hay nada que añadir
 
 # Explains the empty state.
 cutover-empty-detail = Puedes aplicar este plan para finalizar la revisión de esta carpeta.
@@ -43,7 +43,7 @@ cutover-empty-detail = Puedes aplicar este plan para finalizar la revisión de e
 cutover-failed = Ensemblr no pudo completar la revisión
 
 # Headline after the plan ran.
-cutover-applied = Transición completada
+cutover-applied = Revisión completada
 
 # Headline when everything was already moved.
 cutover-repeated = No se adoptaron proyectos, espacios de trabajo ni sesiones nuevos.
@@ -52,18 +52,10 @@ cutover-repeated = No se adoptaron proyectos, espacios de trabajo ni sesiones nu
 cutover-try-again = Volver a comprobar
 
 # Why a ready plan can't run yet, beside its button.
-cutover-only-release = Solo la versión Release permite ejecutar la transición.
+cutover-only-release = Solo una copia instalada de Ensemblr puede hacerlo.
 
 # Why the plan can't run: the daemon isn't connected yet, beside its button.
 cutover-not-connected = Esperando al servicio en segundo plano de Ensemblr.
-
-# The place items move from; a product name.
-# Same as English.
-cutover-source = Ensemblr 0.2
-
-# The place items move to: this Release build; a channel name.
-# Same as English.
-cutover-destination = Release
 
 # Summary row label.
 cutover-projects = Proyectos
@@ -78,19 +70,19 @@ cutover-sessions = Sesiones que se pueden reanudar
 cutover-skipped = Se conserva en Ensemblr 0.2
 
 # Summary row label: kinds of data that are not moved.
-cutover-not-migrated = Sin trasladar
+cutover-not-migrated = No se incorpora
 
 # A row's verdict before a run: the item will be moved.
-cutover-adopt = Se trasladará
+cutover-adopt = Se añadirá
 
 # A row's verdict once cutover ran.
-cutover-adopted = Trasladado
+cutover-adopted = Añadido
 
 # A row's verdict: the item is already here.
 cutover-already-present = Ya presente
 
 # The result after a run. Each count is followed by its noun in its number.
-cutover-applied-summary = Traslado completado: { $projects } { $projects ->
+cutover-applied-summary = Se añadieron { $projects } { $projects ->
     [one] proyecto
     *[other] proyectos
     }, { $workspaces } { $workspaces ->
@@ -138,58 +130,85 @@ cutover-harness-fake = Agente de prueba
 # A skipped item 0.2's files don't name.
 cutover-unreadable-item = Elemento ilegible
 
-cutover-root-title = Confirma la carpeta de espacios de trabajo
+# Heading for confirming the suggested root folder.
+cutover-root-title = Confirma la carpeta raíz
 
+# Why the folder needs confirmation.
 cutover-root-detail = Confirma la carpeta que usa Ensemblr 0.2. Si eliges otra, 0.2 seguirá usando la ubicación anterior.
 
+# Explains why the folder picker is unavailable.
 cutover-environment-root = Una variable de entorno define esta carpeta.
 
-cutover-before-apply = Los cambios empiezan al seleccionar Aplicar. Ensemblr deja intactos la base de datos de 0.2 y los archivos de tus espacios de trabajo. Cierra 0.2 y detén su demonio antes de continuar.
+# What Apply changes and what to close before continuing.
+cutover-before-apply = Los cambios empiezan al seleccionar Aplicar. Ensemblr deja intactos la base de datos de 0.2 y los archivos de tus espacios de trabajo. Cierra Ensemblr 0.2 antes de continuar.
 
+# Explains the shared settings file on Linux.
 cutover-linux-settings = En Linux, ambas versiones de Ensemblr usan el mismo archivo de configuración.
 
+# Confirms the proposed folder and checks it.
 cutover-confirm-root = Confirmar carpeta
 
+# Opens the folder picker.
 cutover-change-root = Elegir otra carpeta
 
+# Returns to the root selection step.
 cutover-review-root = Cambiar carpeta
 
+# The proposed folder does not exist.
 cutover-root-missing = Ensemblr no encontró esta carpeta. Restáurala antes de confirmarla.
 
+# The confirmed folder was replaced during Apply.
 cutover-root-changed = Esta carpeta se sustituyó durante la aplicación. Confírmala de nuevo y revisa el nuevo plan.
 
+# Some evidence about the old installation could not be read.
 cutover-evidence = Ensemblr no pudo comprobar parte de la instalación de 0.2. Confirma la carpeta para ver qué se puede adoptar.
 
+# Recovery when some of the requested changes may already be in place.
 cutover-review-again = Es posible que ya se hayan aplicado algunos cambios. Puedes volver a comprobarlo y revisar un nuevo plan con seguridad.
 
+# Opens the confirmation for turning off future offers.
 cutover-decline = No volver a ofrecer
 
+# Heading of the permanent decline confirmation.
 cutover-decline-title = ¿Dejar de ofrecer esta revisión?
 
+# Explains how to open the review manually after declining.
 cutover-decline-detail = Puedes abrirla desde el menú de la aplicación o la paleta de comandos con «Trasladar desde Ensemblr 0.2…».
 
+# Turns off future offers.
 cutover-decline-confirm = No volver a ofrecer
 
+# Closes the permanent decline confirmation.
 cutover-cancel = Cancelar
 
+# Heading of the settings section.
 cutover-settings = Configuración
 
+# The same settings file is already in use.
 cutover-settings-shared = Tu configuración actual ya se aplica.
 
+# Explains why imported executable settings need review.
 cutover-settings-run-later = Los scripts, comandos y rutas de ejecutables que importes se pueden ejecutar más adelante. Comprueba sus valores antes de aplicar el plan.
 
+# Heading for settings that will be imported.
 cutover-settings-imported = Configuración que se importará
 
+# Heading for settings already set in the destination.
 cutover-settings-kept = Configuración ya establecida
 
+# Heading for settings the plan will skip.
 cutover-settings-skipped = Configuración que se omitirá
 
+# A managed setting needs separate setup.
 cutover-settings-managed = Ajuste administrado. Configúralo por separado en esta versión.
 
+# This version cannot use the value.
 cutover-settings-invalid = Esta versión no admite este valor.
 
+# An existing setting conflicts with the proposed value.
 cutover-settings-conflict = Entra en conflicto con un ajuste en uso.
 
+# Counts of Projects, Workspaces and resumable Sessions found.
 cutover-found-summary = { $projects } { $projects ->
         [one] Proyecto
        *[other] Proyectos
@@ -201,18 +220,21 @@ cutover-found-summary = { $projects } { $projects ->
        *[other] sesiones que se pueden reanudar
     }
 
+# Counts by outcome before or after Apply.
 cutover-outcome-summary = { $adopt } { $tense ->
         [applied] { $adopt ->
-            [one] trasladado
-           *[other] trasladados
+            [one] añadido
+           *[other] añadidos
         }
-       *[review] por trasladar
-    } · { $present } ya en destino · { $skipped } en 0.2 · { $omitted } sin trasladar{ $unknown ->
+       *[review] por añadir
+    } · { $present } ya presentes · { $skipped } en 0.2 · { $omitted } sin incorporar{ $unknown ->
         [0] { "" }
-        [one] { " · " }{ $unknown } tipo adicional sin trasladar, cantidad desconocida
-       *[other] { " · " }{ $unknown } tipos adicionales sin trasladar, cantidades desconocidas
+        [one] { " · " }{ $unknown } tipo adicional sin incorporar, cantidad desconocida
+       *[other] { " · " }{ $unknown } tipos adicionales sin incorporar, cantidades desconocidas
     }
 
+# Heading for settings imported by Apply.
 cutover-settings-imported-done = Configuración importada
 
+# Heading for settings skipped by Apply.
 cutover-settings-skipped-done = Configuración omitida

@@ -203,14 +203,14 @@ A Workspace that depends on a gitignored file such as `.env` needs that file on 
 
 ## Move from Ensemblr 0.2
 
-A Release build of Ensemblr can adopt Projects, Workspaces and resumable Sessions from Ensemblr 0.2 on macOS and Linux. It leaves the 0.2 database and Workspace files intact. On Linux, both versions use the same settings file.
+An installed copy of Ensemblr can add Projects, Workspaces and resumable Sessions from Ensemblr 0.2 on macOS and Linux. Projects and Workspaces stay where they are on disk.
 
 The first launch after an update from 0.2 offers the review when it detects the old installation. Choose **Not now** to close it. Ensemblr can offer it again after its daemon restarts. **Don't offer this again** asks before turning off future offers. You can open the review at any time with **Move from Ensemblr 0.2…** in the app menu or command palette.
 
 ### Review and apply
 
-1. Quit Ensemblr 0.2 and stop its daemon.
-2. Confirm the suggested Workspaces folder, or choose another folder and confirm it. Ensemblr 0.2 keeps using its old location. If an environment variable sets the folder, confirm that folder.
+1. Quit Ensemblr 0.2.
+2. Confirm the suggested **Root folder**, or choose another folder and confirm it. Ensemblr 0.2 keeps using its old location. If an environment variable sets the folder, confirm that folder.
 3. Read the plan. It lists what Ensemblr will adopt, what it already has, and what it will leave in 0.2. It also shows settings it will import, keep or skip. Check the values of scripts, commands and executable paths before applying. They can run later.
 4. Choose **Apply**. If Ensemblr detects a change, check the plan again and review it before applying. If Apply fails partway through, check again to see what remains.
 5. Read what Ensemblr adopted, then choose **Done**. If the plan is empty, you can still choose **Apply** to finish the review for the confirmed folder.
@@ -223,7 +223,9 @@ Board columns and ordering, pinned Workspaces, open chat tabs and interface pref
 
 ### Go back to Ensemblr 0.2
 
-Ensemblr 0.2's files stay where they were. To go back, quit Ensemblr and open 0.2 again.
+Quit Ensemblr and reinstall [Ensemblr 0.2.6](https://github.com/ensemblr-hq/ensemblr-electron/releases/tag/v0.2.6). Ensemblr never changes 0.2's database.
+
+On Linux, both versions use the same settings file. Before the new app changes it for the first time, it saves a copy as `electron-config.json` in its data folder, normally `~/.local/share/ensemblr`.
 
 ## See also
 

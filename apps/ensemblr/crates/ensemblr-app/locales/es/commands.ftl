@@ -194,7 +194,7 @@ commands-reason-not-on-board = Disponible en el tablero.
 commands-reason-no-sidebar = Esta vista no tiene barra lateral.
 
 # Why the command is disabled, for its tooltip and the palette.
-commands-reason-wrong-channel = Solo la versión Release puede trasladar los datos de Ensemblr 0.2.
+commands-reason-wrong-channel = Solo una copia instalada de Ensemblr puede hacerlo.
 
 # Why the command is disabled, for its tooltip and the palette.
 commands-reason-all-connected = Todos los entornos están conectados.
