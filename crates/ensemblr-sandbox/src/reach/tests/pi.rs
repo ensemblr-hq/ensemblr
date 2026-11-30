@@ -118,6 +118,21 @@ fn a_pi_task_without_a_session_or_a_login_yet_can_make_only_pis_locks() {
     assert_eq!(home.shown(&reach, ".pi/agent/sessions"), Show::Omit);
 }
 
+/// Checks that Pi can lock its trust store for reading without editing it.
+#[test]
+fn a_pi_task_can_lock_its_read_only_trust_store() {
+    let home = Fixture::new(&PI_FILES);
+    let reach = Fixture::reach_in(AccessLevel::Sandboxed, &home.pi_places());
+
+    assert_eq!(home.shown(&reach, ".pi/agent/trust.json"), Show::Read);
+    assert_eq!(home.shown(&reach, ".pi/agent/trust.json.lock"), Show::Write);
+    assert!(
+        !reach
+            .editable()
+            .get(&home.home.join(".pi/agent/trust.json.lock"))
+    );
+}
+
 #[test]
 fn a_pi_session_that_is_a_link_or_outside_pis_sessions_is_ignored() {
     let home = Fixture::new(&PI_FILES);

@@ -66,10 +66,10 @@ impl Builder {
     /// Pi's home is read-only: its login, settings, models, MCP servers,
     /// instructions, extensions, skills, prompts, themes, packages and
     /// caches, so a Task can't plant anything the next Pi loads or runs
-    /// outside the sandbox. Only the locks Pi takes to read its login and
-    /// settings, and the Task's own session directory, are writable; every
-    /// other session stays out of reach. A token Pi refreshes in the sandbox
-    /// can't be kept. Claude Code's state is out of reach, at Home
+    /// outside the sandbox. Pi can write the locks for its sign-in,
+    /// settings and project trust stores and the Task's session directory.
+    /// Every other session stays out of reach. Any token Pi refreshes in the
+    /// sandbox is discarded. Claude Code's state is out of reach at Home
     /// access too (ADR 0089).
     pub(super) fn pi_state(&mut self, places: &Places) {
         self.relative(CLAUDE_STATE, Show::Omit);
