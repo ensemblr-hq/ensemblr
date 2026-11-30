@@ -222,7 +222,11 @@ impl Drop for CloneClaim<'_> {
 
 /// Opens `repository` as a Project at `destination/<repo>` or under the
 /// root's `repos/`. A matching checkout is opened in place. Otherwise
-/// `gh repo clone` runs and streams its progress to `log`.
+/// `gh repo clone` runs and streams its progress to `log`. Returns the Project
+/// opened or registered in `shared`.
+///
+/// The claim folds ASCII case to protect one destination on case-insensitive
+/// disks. On case-sensitive disks, case variants can still be cloned sequentially.
 ///
 /// # Errors
 ///
@@ -270,7 +274,10 @@ pub(crate) async fn clone(
             tracing::warn!(%error, "couldn't prepare the Project destination");
             Failure::Internal
         })?;
-    let Some(_claim) = shared.clone_claims.claim(canonical_parent.join(name)) else {
+    let Some(_claim) = shared
+        .clone_claims
+        .claim(canonical_parent.join(name.to_ascii_lowercase()))
+    else {
         return Err(Failure::CloneDestinationExists { path: destination });
     };
     if destination.symlink_metadata().is_ok() {

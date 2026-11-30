@@ -625,6 +625,7 @@ async fn clone_cannot_adopt_an_incomplete_checkout_and_releases_a_failed_claim()
         &config.gh,
         r#"#!/bin/sh
 set -eu
+case "$4" in */Demo) exit 2 ;; esac
 git init -q "$4"
 git -C "$4" remote add origin https://github.com/octocat/demo
 touch "$4/origin-ready"
@@ -636,8 +637,8 @@ exit 1
     fs::set_permissions(&config.gh, fs::Permissions::from_mode(0o700)).unwrap();
     let daemon = ensemblr_daemon::testing::InProcess::open(config).unwrap();
     let destination = fixture.places.repos().join("demo");
-    let request = || Request::CloneProject {
-        repository: "octocat/demo".to_owned(),
+    let request = |repository: &str| Request::CloneProject {
+        repository: repository.to_owned(),
         destination: None,
     };
     let compete = async {
@@ -649,19 +650,27 @@ exit 1
         })
         .await
         .unwrap();
-        let second = daemon.request(request()).await;
+        let same_case = daemon.request(request("octocat/demo")).await;
+        let different_case = daemon.request(request("octocat/Demo")).await;
         fs::write(destination.join("release"), "").unwrap();
-        second
+        (same_case, different_case)
     };
-    let (first, second) = tokio::join!(daemon.request(request()), compete);
+    let (first, (same_case, different_case)) =
+        tokio::join!(daemon.request(request("octocat/demo")), compete);
     assert!(matches!(first, Err(Failure::GhFailed { .. })), "{first:?}");
     assert_eq!(
-        second,
+        same_case,
         Err(Failure::CloneDestinationExists {
             path: destination.clone()
         })
     );
-    let retry = daemon.request(request()).await;
+    assert_eq!(
+        different_case,
+        Err(Failure::CloneDestinationExists {
+            path: fixture.places.repos().join("Demo")
+        })
+    );
+    let retry = daemon.request(request("octocat/demo")).await;
     assert!(matches!(retry, Ok(Response::Project { .. })), "{retry:?}");
     daemon.close();
 }
