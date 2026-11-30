@@ -767,6 +767,7 @@ async fn apply_revalidates_a_path_swap_after_the_fingerprint_rescan() {
 
     let swapping = async {
         signal.wait().await;
+        assert!(installed_config.is_file());
         assert!(
             timeout(Duration::from_millis(100), daemon.request(language_patch()))
                 .await
