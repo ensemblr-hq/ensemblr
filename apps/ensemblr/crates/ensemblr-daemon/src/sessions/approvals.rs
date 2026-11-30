@@ -502,13 +502,13 @@ impl Actor {
                 reason: RefuseReason::Unanswered,
             };
             self.out.record(kind, shown.parent_call).await;
-            self.tell_model(&shown.tool, UNANSWERED).await;
+            self.tell_model(Some(&shown.tool), UNANSWERED).await;
         }
         self.publish_gate();
     }
 
-    /// Questions: held for the user, but refused with what to do instead
-    /// while AFK is on (D10: every Harness hands the refusal on).
+    /// Publishes `request` for the user, or sends the model the AFK refusal
+    /// when the user is away (D10).
     pub(super) async fn question(&mut self, request: QuestionRequest) {
         if self.gate.afk() {
             let refused = request.refuse(reason::AFK_QUESTION);
@@ -519,7 +519,7 @@ impl Actor {
                 reason: RefuseReason::Afk,
             };
             self.out.record(kind, None).await;
-            self.tell_model(QUESTIONS, reason::AFK_QUESTION).await;
+            self.tell_model(Some(QUESTIONS), reason::AFK_QUESTION).await;
             return;
         }
         let questions: Vec<QuestionItem> = request.questions.iter().map(item).collect();

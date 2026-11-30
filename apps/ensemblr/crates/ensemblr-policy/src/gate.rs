@@ -255,6 +255,16 @@ const NEVER_TRUSTED: &[&str] = &["bash", "edit", "write", "powershell", "mcp", "
 /// nothing.
 #[must_use]
 pub fn gate(moment: &Moment<'_>, call: &Call<'_>) -> Gate {
+    gate_with_display_name(moment, call, None)
+}
+
+/// Judges `call` in `moment`, using `display_name` only in Codex's refusal text.
+#[must_use]
+pub fn gate_with_display_name(
+    moment: &Moment<'_>,
+    call: &Call<'_>,
+    display_name: Option<&str>,
+) -> Gate {
     let kind = match kind(call.tool, call.input) {
         ToolKind::Control if tool::control(call.tool) || moment.spelling == Spelling::Bare => {
             return Gate::Pass;
@@ -280,7 +290,7 @@ pub fn gate(moment: &Moment<'_>, call: &Call<'_>) -> Gate {
         _ => {}
     }
     if moment.classifying()
-        && let Some(refusal) = classify(moment, call, kind)
+        && let Some(refusal) = classify(moment, call, kind, display_name)
     {
         return Gate::Refuse(refusal);
     }
@@ -335,8 +345,14 @@ fn plan_exit(
     }
 }
 
-/// While classifying: the refusal of a call that may not only read.
-fn classify(moment: &Moment<'_>, call: &Call<'_>, kind: ToolKind<'_>) -> Option<Refusal> {
+/// Returns a refusal if `kind` may write in `moment`, using `call` for policy
+/// and `display_name` only for Codex's unvouched-tool message.
+fn classify(
+    moment: &Moment<'_>,
+    call: &Call<'_>,
+    kind: ToolKind<'_>,
+    display_name: Option<&str>,
+) -> Option<Refusal> {
     let code = if moment.plan {
         RefuseReason::PlanMode
     } else {
@@ -382,17 +398,30 @@ fn classify(moment: &Moment<'_>, call: &Call<'_>, kind: ToolKind<'_>) -> Option<
             ),
         )),
         ToolKind::Mcp { name } | ToolKind::Unknown { name } => (!trusted(moment, name)).then(|| {
-            held(
-                moment,
-                call,
-                RefuseReason::Unvouched,
+            let cause = if moment.harness == HarnessId::Codex {
+                let name = codex_tool_label(display_name.unwrap_or(name));
+                format!("Ensemblr can't vouch for `{name}` as read-only.")
+            } else {
                 format!(
                     "Ensemblr can't vouch for `{name}` as read-only; if it only reads, the user \
                      can trust it in Ensemblr's settings."
-                ),
-            )
+                )
+            };
+            held(moment, call, RefuseReason::Unvouched, cause)
         }),
     }
+}
+
+/// The most characters of a Codex tool name to quote in a refusal.
+const MAX_CODEX_TOOL_LABEL: usize = 256;
+
+/// Returns a bounded label for an external `name`, omitting control characters
+/// and backticks that could break the quoted name in the refusal.
+fn codex_tool_label(name: &str) -> String {
+    name.chars()
+        .take(MAX_CODEX_TOOL_LABEL)
+        .filter(|character| !character.is_control() && *character != '`')
+        .collect()
 }
 
 /// Whether the trust list clears `name` on the caller's Harness.
@@ -565,7 +594,7 @@ mod tests {
     use ensemblr_core::permission::{PermissionMode, RefuseReason};
     use serde_json::json;
 
-    use super::{Call, Gate, Moment, Role, Spelling, gate, merge_named};
+    use super::{Call, Gate, Moment, Role, Spelling, gate, gate_with_display_name, merge_named};
 
     fn moment(plan: bool, mode: PermissionMode) -> Moment<'static> {
         Moment {
@@ -613,6 +642,58 @@ mod tests {
             assert_eq!(refusal.code, code);
             assert!(refusal.message.starts_with("`Write` writes `a.rs`."));
         }
+    }
+
+    #[test]
+    fn codex_unvouched_refusal_does_not_offer_tool_trust() {
+        let tool = "mcp__plugin__get_issue";
+        let call = Call {
+            tool,
+            input: &json!({}),
+            sub_agent: false,
+        };
+        for (plan, mode) in [
+            (true, PermissionMode::WorkspaceTrusted),
+            (false, PermissionMode::ReadOnly),
+        ] {
+            let moment = Moment {
+                harness: HarnessId::Codex,
+                ..moment(plan, mode)
+            };
+            let Gate::Refuse(refusal) = gate(&moment, &call) else {
+                panic!("an unvouched Codex tool passed");
+            };
+            assert_eq!(refusal.code, RefuseReason::Unvouched);
+            assert!(refusal.message.contains(tool));
+            assert!(!refusal.message.contains("settings"), "{}", refusal.message);
+        }
+    }
+
+    #[test]
+    fn codex_hook_display_names_do_not_change_the_policy_identity() {
+        let display = "mcp__ensemblr__ensemblr_get_workspace";
+        let untrusted = format!("{display}`\n{}", "a".repeat(300));
+        let call = Call {
+            tool: "Codex MCP tool",
+            input: &json!({}),
+            sub_agent: false,
+        };
+        let moment = Moment {
+            harness: HarnessId::Codex,
+            ..moment(true, PermissionMode::WorkspaceTrusted)
+        };
+        let Gate::Refuse(refusal) = gate_with_display_name(&moment, &call, Some(&untrusted)) else {
+            panic!("a display name bypassed the gate");
+        };
+        assert_eq!(refusal.code, RefuseReason::Unvouched);
+        assert!(
+            refusal
+                .message
+                .starts_with(&format!("Ensemblr can't vouch for `{display}"))
+        );
+        let quoted = refusal.message.split('`').nth(1).unwrap();
+        assert_eq!(quoted.len(), 254);
+        assert!(!quoted.contains('\n'));
     }
 
     #[test]

@@ -37,5 +37,7 @@ pub mod shell;
 mod tool;
 
 pub use ensemblr_core::permission::RefuseReason;
-pub use gate::{Call, Gate, Moment, Refusal, Role, Spelling, gate, in_other_worktree};
+pub use gate::{
+    Call, Gate, Moment, Refusal, Role, Spelling, gate, gate_with_display_name, in_other_worktree,
+};
 pub use tool::{ToolKind, kind};

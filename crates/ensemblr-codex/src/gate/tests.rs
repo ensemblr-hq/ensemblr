@@ -81,7 +81,7 @@ fn mcp_call(name: &str) -> serde_json::Value {
 }
 
 #[tokio::test]
-async fn an_mcp_hook_reports_an_unvouched_tool_without_using_its_name() {
+async fn an_mcp_hook_passes_the_name_only_for_display() {
     let mut relay = Relay::open().unwrap();
     for name in [
         "mcp__codex_apps__github__get_issue",
@@ -91,6 +91,7 @@ async fn an_mcp_hook_reports_an_unvouched_tool_without_using_its_name() {
         let hook = run_hook(&relay, &mcp_call(name)).await;
         let request = next_request(&mut relay).await;
         assert_eq!(request.tool_name, "Codex MCP tool");
+        assert_eq!(request.display_name.as_deref(), Some(name));
         assert_eq!(request.tool_use_id.as_deref(), Some("call_7"));
         assert!(relay.answer(&request.id, &PermissionDecision::deny("Unvouched")));
         let output = timeout(WAIT, hook.wait_with_output())
