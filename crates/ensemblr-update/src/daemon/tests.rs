@@ -170,6 +170,7 @@ fn a_restart_hint_requires_the_exact_locally_ready_version_once() {
         version: CANDIDATE.into(),
     });
 
+    assert_eq!(worker.receive_restart_hint("0.2.5".into()), None);
     assert_eq!(worker.receive_restart_hint("0.3.2".into()), None);
     assert_eq!(
         worker.receive_restart_hint(CANDIDATE.into()).as_deref(),
