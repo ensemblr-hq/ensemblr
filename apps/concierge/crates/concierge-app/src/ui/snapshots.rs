@@ -149,6 +149,7 @@ const SCENES: [(&str, fn()); 32] = [
 /// When a renderer failed or rendered differently the second time, or the
 /// first pass's directory can't be read or written.
 pub(crate) fn render_all() {
+    #[cfg(feature = "ui-snapshots")]
     crate::ui::main_window::begin_snapshot_run();
     let _ = runner::language();
     if runner::fan_out() {
