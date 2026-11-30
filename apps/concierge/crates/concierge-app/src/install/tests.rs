@@ -98,7 +98,7 @@ fn an_appimage_path_the_files_couldnt_hold_is_refused() {
     }
 }
 
-/// Preserves extract mode even when AppRun left only APPDIR.
+/// Preserves extract mode even when `AppRun` left only `APPDIR`.
 #[test]
 fn an_unpacked_appimage_installs_a_unit_that_unpacks_again() {
     let image = AppImage::from_vars(

@@ -89,7 +89,13 @@ impl Updates {
             self.block_staging(&error);
             return Ok(None);
         }
-        let updater = installation.updater()?;
+        let updater = match installation.updater() {
+            Ok(updater) => updater,
+            Err(error) => {
+                self.set_state(failed(&error));
+                return Ok(None);
+            }
+        };
         if let Some(relaunch) =
             self.prepare_owned(installation, &updater, &permit_swap, boot_id, START_LIMIT)?
         {
@@ -151,14 +157,22 @@ impl Updates {
             return Ok(None);
         };
         if installed.matches_backup(layout.install_path()) {
-            if Self::settle_original(&installed, &lock)? {
+            if let Err(error) = installed.verify_original_at_install_path() {
+                self.set_state(failed(&error));
+                return Ok(None);
+            }
+            if self.settle_original(&installed, &lock)? {
                 return Ok(None);
             }
             drop(lock);
             return self.finish_exchange(installation, updater, &installed, permit_swap);
         }
         if !installed.matches_candidate() {
-            lock.clear()?;
+            self.clear_inactive(&lock);
+            return Ok(None);
+        }
+        if let Err(error) = installed.verify_installed() {
+            self.set_state(failed(&error));
             return Ok(None);
         }
         if installed.marker.version != installation.config.current_version {
@@ -184,18 +198,28 @@ impl Updates {
     ///
     /// Returns an error if recovery metadata or the restored copy cannot be synced.
     fn settle_original(
+        &self,
         installed: &Installed,
         lock: &crate::layout::LockGuard,
     ) -> Result<bool, UpdateError> {
         if installed.marker.rolling_back {
             installed.sync_copies()?;
             crate::transaction::record_rolled_back(lock, &installed.marker)?;
+            lock.clear()?;
+            return Ok(true);
         }
         if !installed.marker.rollback {
             return Ok(false);
         }
-        lock.clear()?;
+        self.clear_inactive(lock);
         Ok(true)
+    }
+
+    /// Clears an inactive marker when possible and otherwise reports the staging block.
+    fn clear_inactive(&self, lock: &crate::layout::LockGuard) {
+        if let Err(error) = lock.clear() {
+            self.block_staging(&error);
+        }
     }
 
     /// Returns a handoff when this `installation` is running the old version
@@ -211,7 +235,6 @@ impl Updates {
         if installed.marker.old_version != installation.config.current_version {
             return Ok(None);
         }
-        installed.verify_installed()?;
         installed.sync_copies()?;
         Ok(Some(installation.relaunch(None)))
     }

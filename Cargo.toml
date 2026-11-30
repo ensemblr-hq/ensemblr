@@ -179,6 +179,7 @@ clap = { version = "4.6.7", default-features = false, features = [
 # Local time for a schedule's next run. `clock` reads the time zone; croner takes
 # chrono's `DateTime`.
 chrono = { version = "0.4.45", default-features = false, features = ["clock", "std"] }
+close_fds = "0.3.2"
 # Parses the cron expression of an Automation's schedule, describes it and finds
 # its next run, in `concierge-core` (ADR 0044).
 croner = "4.0.1"

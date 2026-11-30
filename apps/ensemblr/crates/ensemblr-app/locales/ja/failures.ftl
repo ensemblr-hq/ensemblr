@@ -112,6 +112,7 @@ failures-branch-unsupported = { $harness } ではチャットを分岐できま�
 failures-branch-point-missing = 分岐できるプロンプトがそこにありません。
 failures-harness-timed-out = { $harness } が時間内に応答しませんでした。もう一度お試しください。
 failures-no-reset-waiting = そのレート制限はリセット時刻が不明なため、待機できません。
+failures-update-in-progress = Ensemblr はアップデートをインストールしています。再起動後にもう一度送信してください。
 failures-turn-running = エージェントがターンを終えるまでお待ちください。
 failures-unknown-prompt = その質問はすでに回答済みです。
 failures-invalid-reply = その回答は質問に合っていません。

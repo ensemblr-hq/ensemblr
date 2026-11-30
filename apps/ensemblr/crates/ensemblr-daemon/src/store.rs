@@ -707,11 +707,12 @@ impl Store {
         result
     }
 
-    /// Removes a prepared Steer in `session` at `seq` after the Harness explicitly refuses it.
-    pub(crate) fn forget_refused_steer(
+    /// Removes a prepared prompt in `session` at `seq` after a definite delivery failure.
+    pub(crate) fn forget_unsent_prompt(
         &mut self,
         session: SessionId,
         seq: u64,
+        after: impl FnOnce(&Transaction<'_>) -> Result<(), StoreError>,
     ) -> Result<(), StoreError> {
         let seq = i64::try_from(seq).map_err(|error| StoreError::Encode(error.to_string()))?;
         self.local(|sql| {
@@ -719,7 +720,7 @@ impl Store {
                 "DELETE FROM timeline WHERE session = ?1 AND seq = ?2 AND kind = 'user_prompt'",
                 params![session.to_string(), seq],
             )?;
-            Ok(())
+            after(sql)
         })
     }
 

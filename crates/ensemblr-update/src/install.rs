@@ -60,13 +60,12 @@ impl Installed {
 
     /// Checks that `path` holds this transaction's original copy.
     pub(crate) fn matches_backup(&self, path: &Path) -> bool {
-        marker::identity(path).is_ok_and(|(device, inode)| {
-            Some(device) == self.marker.old_dev && Some(inode) == self.marker.old_ino
-        }) && self
-            .marker
-            .old_stamp
-            .as_ref()
-            .is_none_or(|stamp| stamp.matches_after_exchange(path))
+        marker::identity(path).is_ok_and(|(_, inode)| Some(inode) == self.marker.old_ino)
+            && self
+                .marker
+                .old_stamp
+                .as_ref()
+                .is_none_or(|stamp| stamp.matches_after_exchange(path))
     }
 
     /// Syncs the install and staged names recovered from a previous exchange.
@@ -117,7 +116,7 @@ impl Installed {
         }
         let current = stamp.read_again(path)?;
         self.verify_backup_contents(path, relative, &directory)?;
-        let report = inspect(path).map_err(UpdateError::InstalledSelfCheck)?;
+        let report = inspect(path).map_err(crate::inspect::backup_check_error)?;
         if report.version.to_string() != self.marker.old_version {
             return Err(UpdateError::InstalledSelfCheck(io::Error::other(
                 "backup reported a different version",
@@ -143,28 +142,24 @@ impl Installed {
     ) -> Result<(), UpdateError> {
         if let Some(digest) = self.marker.backup_digest {
             let leaf = relative.file_name().ok_or(UpdateError::BadInstallPath)?;
-            let mut file = directory.file(
-                leaf,
-                rustix::fs::OFlags::RDONLY,
-                crate::download::MAX_ARTIFACT_BYTES,
-            )?;
+            let mut file = directory.copy_file(leaf, crate::download::MAX_ARTIFACT_BYTES)?;
             if crate::inspect::appimage_hash(&mut file)? != digest {
                 return Err(UpdateError::InstallSuperseded);
             }
         } else {
-            self.verify_requirement(path)?;
+            Self::verify_requirement(path, self.marker.backup_requirement.as_deref())?;
         }
         Ok(())
     }
 
     /// Checks a signed bundle at `path` against the requirement recorded at install.
-    fn verify_requirement(&self, path: &Path) -> Result<(), UpdateError> {
+    fn verify_requirement(path: &Path, requirement: Option<&str>) -> Result<(), UpdateError> {
         #[cfg(target_os = "macos")]
-        if let Some(requirement) = &self.marker.backup_requirement {
+        if let Some(requirement) = requirement {
             crate::mac::check_requirement(path, requirement)?;
             return Ok(());
         }
-        let _ = path;
+        let _ = (path, requirement);
         Err(UpdateError::InstallSuperseded)
     }
 
@@ -185,7 +180,7 @@ impl Installed {
                 return Err(UpdateError::InstallSuperseded);
             }
         } else {
-            self.verify_requirement(path)?;
+            Self::verify_requirement(path, self.marker.backup_requirement.as_deref())?;
         }
         if stamp.read_again(path)? != current {
             return Err(UpdateError::InstallSuperseded);
@@ -204,7 +199,7 @@ impl Installed {
                 return Err(UpdateError::InstallSuperseded);
             }
         } else {
-            self.verify_requirement(path)?;
+            Self::verify_requirement(path, self.marker.backup_requirement.as_deref())?;
         }
         Ok(())
     }
@@ -240,6 +235,16 @@ impl Installed {
 
     /// Exchanges the installed name and staged name through their directory handles.
     pub(crate) fn exchange(&self, lock: &LockGuard) -> Result<(), UpdateError> {
+        self.exchange_with_sync(lock, std::convert::identity)
+    }
+
+    /// Exchanges under `lock` and passes each directory sync through `check_sync`.
+    /// Returns a durability error if either directory's sync fails.
+    pub(crate) fn exchange_with_sync(
+        &self,
+        lock: &LockGuard,
+        mut check_sync: impl FnMut(io::Result<()>) -> io::Result<()>,
+    ) -> Result<(), UpdateError> {
         if !lock.directory.still_at(self.layout.staging())? {
             return Err(UpdateError::InstallSuperseded);
         }
@@ -270,11 +275,11 @@ impl Installed {
                     .incoming
                     .parent()
                     .ok_or(UpdateError::BadInstallPath)?,
-                staged.sync(),
+                check_sync(staged.sync()),
             ),
             (
                 installed.parent().ok_or(UpdateError::BadInstallPath)?,
-                install_parent.sync_all(),
+                check_sync(install_parent.sync_all()),
             ),
         ])?;
         Ok(())

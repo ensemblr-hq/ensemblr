@@ -90,6 +90,7 @@ zbus.workspace = true
 libc.workspace = true
 
 [dev-dependencies]
+ensemblr-update = { workspace = true, features = ["test-support"] }
 # A fake Ensemblr control server on loopback for the Bridge's tests.
 axum.workspace = true
 concierge-client.workspace = true

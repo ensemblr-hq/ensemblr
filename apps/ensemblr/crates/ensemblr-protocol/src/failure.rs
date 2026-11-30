@@ -152,6 +152,9 @@ pub enum Failure {
     /// The prompt's timeline entry could not be committed.
     #[error("couldn't save the prompt")]
     PromptNotSaved,
+    /// The daemon temporarily stopped taking prompts while it installs an update.
+    #[error("the daemon is installing an update; try sending the prompt again")]
+    UpdateInProgress,
     /// A phase 17 cutover code.
     #[error(transparent)]
     Cutover(CutoverFailure),

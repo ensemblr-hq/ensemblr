@@ -154,8 +154,8 @@ pub(crate) async fn serve(
         .ok()
         .and_then(|credentials| credentials.pid());
     let (mut reader, mut writer) = stream.into_split();
-    match timeout(HANDSHAKE_TIMEOUT, handshake(&mut reader, &mut writer)).await {
-        Ok(Ok(client)) => tracing::debug!(%connection, %client, "client connected"),
+    let client_name = match timeout(HANDSHAKE_TIMEOUT, handshake(&mut reader, &mut writer)).await {
+        Ok(Ok(client)) => client,
         Ok(Err(reason)) => {
             tracing::info!(%connection, %reason, "turned a client away");
             return;
@@ -164,7 +164,11 @@ pub(crate) async fn serve(
             tracing::info!(%connection, "a client didn't finish the handshake in time");
             return;
         }
-    }
+    };
+    tracing::debug!(%connection, client = %client_name, "client connected");
+    let _desktop = client_name
+        .starts_with("concierge-app ")
+        .then(|| registry.shared.updates.worker.desktop_connected());
 
     let (frames, outgoing) = mpsc::channel(OUTBOX_CAPACITY);
     let overflow = Arc::new(Notify::new());

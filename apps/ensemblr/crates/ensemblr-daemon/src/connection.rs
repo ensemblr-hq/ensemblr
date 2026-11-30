@@ -153,9 +153,11 @@ pub(crate) async fn serve<R, W>(
         stop,
         mut stopping,
     } = server;
-    if !greet(&mut reader, &mut writer, &shared, connection, peer).await {
+    let Some(client) = greet(&mut reader, &mut writer, &shared, connection, peer).await else {
         return;
-    }
+    };
+    let _desktop = (peer == Peer::Local && client.starts_with("ensemblr-app "))
+        .then(|| shared.updates.desktop_connected());
     let mut gone = Gone {
         shared: Arc::clone(&shared),
         connection,
@@ -264,19 +266,19 @@ async fn greet<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
     shared: &Shared,
     connection: ConnectionId,
     peer: Peer,
-) -> bool {
+) -> Option<String> {
     match timeout(peer.hello_wait(), handshake(reader, writer, shared, peer)).await {
         Ok(Ok(client)) => {
             tracing::debug!(%connection, %peer, %client, "client connected");
-            true
+            Some(client)
         }
         Ok(Err(reason)) => {
             tracing::info!(%connection, %peer, %reason, "turned a client away");
-            false
+            None
         }
         Err(_) => {
             tracing::info!(%connection, %peer, "a client didn't finish the handshake in time");
-            false
+            None
         }
     }
 }

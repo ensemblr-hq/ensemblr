@@ -2,6 +2,142 @@
 
 use super::*;
 
+/// Exercises the staged name through an install and rollback with shared access.
+#[test]
+fn shared_appimage_permissions_survive_install_recovery_and_rollback() {
+    for mode in [0o775, 0o755] {
+        let rig = Rig::new("0.2.6");
+        let staged = rig.staged();
+        fs::set_permissions(rig.install_path(), fs::Permissions::from_mode(mode)).unwrap();
+        let installed = rig
+            .updater
+            .install_for(
+                &staged,
+                fixture_owner(&rig.updater),
+                false,
+                |path| {
+                    Ok(report(
+                        if path == staged.path {
+                            "0.3.0"
+                        } else {
+                            "0.2.6"
+                        },
+                        1,
+                    ))
+                },
+                || true,
+            )
+            .unwrap();
+        assert_eq!(
+            fs::metadata(rig.install_path())
+                .unwrap()
+                .permissions()
+                .mode()
+                & 0o7777,
+            mode
+        );
+        let lock = installed.layout.lock().unwrap();
+        let backup = installed
+            .verify_backup(&lock, |_| Ok(report("0.2.6", 1)))
+            .unwrap();
+        installed.rollback(&lock, &backup).unwrap();
+        assert_eq!(
+            fs::metadata(rig.install_path())
+                .unwrap()
+                .permissions()
+                .mode()
+                & 0o7777,
+            mode
+        );
+        assert_eq!(text(&rig.install_path()), "old");
+        assert!(!installed.layout.marker().exists());
+    }
+}
+
+/// Refuses an installed link before writing a marker or inspecting its target.
+#[test]
+fn an_installed_symlink_blocks_the_exchange() {
+    let rig = Rig::new("0.2.6");
+    let staged = rig.staged();
+    let original = rig.install_path();
+    let target = original.with_extension("real");
+    fs::rename(&original, &target).unwrap();
+    symlink(&target, &original).unwrap();
+    let error = rig
+        .updater
+        .install_for(
+            &staged,
+            fixture_owner(&rig.updater),
+            false,
+            |_| panic!("a linked install must never run"),
+            || true,
+        )
+        .unwrap_err();
+    assert!(matches!(
+        error,
+        UpdateError::Blocked(Blocked::NotWritable(_))
+    ));
+    assert_eq!(fs::read_link(&original).unwrap(), target);
+    assert!(!rig.updater.layout.marker().exists());
+}
+
+/// Refuses foreign ownership before inspecting or arming the original.
+#[test]
+fn a_foreign_original_blocks_the_exchange_when_the_fixture_can_chown() {
+    if !rustix::process::geteuid().is_root() {
+        return;
+    }
+    let rig = Rig::new("0.2.6");
+    let staged = rig.staged();
+    let original = rig.install_path();
+    std::os::unix::fs::chown(&original, Some(1), None).unwrap();
+    let error = rig
+        .updater
+        .install_for(
+            &staged,
+            fixture_owner(&rig.updater),
+            false,
+            |_| panic!("a foreign copy must never run"),
+            || true,
+        )
+        .unwrap_err();
+    assert!(matches!(
+        error,
+        UpdateError::Blocked(Blocked::NotWritable(_))
+    ));
+    assert!(!rig.updater.layout.marker().exists());
+}
+
+/// Injects each directory sync failure after the production exchange.
+#[test]
+fn a_failed_exchange_sync_retains_both_copies_and_the_marker() {
+    for at in [1, 2] {
+        let rig = Rig::new("0.2.6");
+        let staged = rig.staged();
+        let installed = install_fixture(&rig.updater, &staged).unwrap();
+        let lock = installed.layout.lock().unwrap();
+        let mut count = 0;
+        let error = installed
+            .exchange_with_sync(&lock, |result| {
+                count += 1;
+                if count == at {
+                    Err(io::Error::other("interrupted sync"))
+                } else {
+                    result
+                }
+            })
+            .unwrap_err();
+        assert!(matches!(
+            error,
+            UpdateError::Swap(swap::SwapError::Durability { .. })
+        ));
+        assert_eq!(count, 2);
+        assert!(installed.matches_backup(&rig.install_path()));
+        assert!(installed.marker.is_new_copy(&staged.path));
+        assert!(lock.marker().unwrap().is_some());
+    }
+}
+
 #[test]
 fn the_installed_report_supplies_the_version_floor_and_formats() {
     for (version, formats, swaps, rolls_back) in [
@@ -253,13 +389,22 @@ fn a_format_changing_install_can_finish_after_the_exchange_names_revert() {
             report("0.2.6", 1)
         })
     };
-    let installed = rig
+    let mut installed = rig
         .updater
         .install_for(&staged, fixture_owner(&rig.updater), false, inspect, || {
             true
         })
         .unwrap();
-    swap::exchange_installed(&rig.install_path(), &staged.path).unwrap();
+    installed
+        .exchange(&installed.layout.lock().unwrap())
+        .unwrap();
+    crate::test_support::change_recorded_device(&mut installed.marker);
+    installed
+        .layout
+        .lock()
+        .unwrap()
+        .arm(&installed.marker)
+        .unwrap();
 
     assert!(matches!(
         rig.updater.finish_install(&installed, inspect, || false),

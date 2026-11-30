@@ -104,16 +104,37 @@ pub(super) fn push(
     shared
         .state
         .store()
-        .local(|sql| {
-            sql.execute(
-                "INSERT INTO queued_messages (session, position, text, message, parked)
-                 SELECT ?1, COALESCE(MAX(position), 0) + 1, ?2, ?3, COALESCE(MAX(parked), 0)
-                 FROM queued_messages WHERE session = ?1",
-                params![session.to_string(), message.text, json],
-            )?;
-            Ok(())
+        .local(|sql| insert(sql, session, &message.text, &json))
+        .map_err(|error| workspaces::internal(&error))
+}
+
+/// Moves the prepared Steer at `seq` into `session`'s queue with its text and ID.
+pub(super) fn queue_refused_steer(
+    shared: &Shared,
+    session: SessionId,
+    seq: u64,
+    message: &Message,
+    prompt_id: Option<PromptId>,
+) -> Result<(), Failure> {
+    let json = json_of(message, Some(named(prompt_id)))?;
+    shared
+        .state
+        .store()
+        .forget_unsent_prompt(session, seq, |sql| {
+            insert(sql, session, &message.text, &json)
         })
         .map_err(|error| workspaces::internal(&error))
+}
+
+/// Appends an encoded message to the end of `session`'s queue in this transaction.
+fn insert(sql: &Connection, session: SessionId, text: &str, json: &str) -> Result<(), StoreError> {
+    sql.execute(
+        "INSERT INTO queued_messages (session, position, text, message, parked)
+         SELECT ?1, COALESCE(MAX(position), 0) + 1, ?2, ?3, COALESCE(MAX(parked), 0)
+         FROM queued_messages WHERE session = ?1",
+        params![session.to_string(), text, json],
+    )?;
+    Ok(())
 }
 
 /// Gives the legacy rows of `session` stable ids before they can be sent.
@@ -219,6 +240,13 @@ pub(super) fn edit(
         });
     }
     let feed = super::open_feed(shared, session)?;
+    let claimed = feed
+        .queue_claimed
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    if *claimed {
+        return Err(Failure::TurnRunning);
+    }
     shared
         .state
         .store()
@@ -247,6 +275,7 @@ pub(super) fn edit(
             Ok(())
         })
         .map_err(|error| workspaces::internal(&error))?;
+    drop(claimed);
     publish(shared, &feed);
     Ok(Response::Done)
 }
@@ -317,6 +346,40 @@ pub(super) async fn send_now(
         return Ok(Response::Done);
     };
     super::open::send_queued(shared, session, message, prompt_id).await
+}
+
+/// Reads the queued message named by `prompt_id`, optionally consuming that row.
+pub(super) struct QueueClaim(Arc<SessionFeed>);
+
+impl Drop for QueueClaim {
+    /// Releases the claimed prompt so the next edit can proceed.
+    fn drop(&mut self) {
+        *self
+            .0
+            .queue_claimed
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = false;
+    }
+}
+
+/// Claims the current text of `prompt_id` in `feed` until its sender drops the claim.
+pub(super) fn claim(
+    shared: &Shared,
+    feed: &Arc<SessionFeed>,
+    prompt_id: PromptId,
+) -> Result<Option<(Message, QueueClaim)>, Failure> {
+    let mut claimed = feed
+        .queue_claimed
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    if *claimed {
+        return Err(Failure::TurnRunning);
+    }
+    let Some(message) = queued_message(shared, feed.id(), prompt_id, false)? else {
+        return Ok(None);
+    };
+    *claimed = true;
+    Ok(Some((message, QueueClaim(Arc::clone(feed)))))
 }
 
 /// Reads the queued message named by `prompt_id`, optionally consuming that row.

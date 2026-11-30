@@ -16,12 +16,13 @@ path = "src/bin/ensemblr-feed.rs"
 # Lets another crate's tests point the updater at a local server and a test
 # key. Never on in a product build: it unlocks the trust anchors.
 test-support = []
-daemon = ["dep:ensemblr-base", "dep:tokio"]
+daemon = ["dep:close_fds", "dep:ensemblr-base", "dep:tokio"]
 
 [dependencies]
 ensemblr-base = { workspace = true, optional = true }
 tokio = { workspace = true, optional = true, features = ["rt", "macros", "sync", "time"] }
 chrono.workspace = true
+close_fds = { workspace = true, optional = true }
 clap.workspace = true
 minisign-verify.workspace = true
 rustix = { workspace = true, features = ["fs"] }

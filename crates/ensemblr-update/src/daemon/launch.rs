@@ -215,7 +215,8 @@ impl Installation {
 
     /// Runs the same bounded, scrubbed self-check on each inspected copy.
     pub(super) fn inspect(&self, path: &Path) -> io::Result<crate::inspect::CopyReport> {
-        let report = self.launch(path).self_check(&self.staging_owned()?)?;
+        let staging = self.staging_owned().map_err(super::exec::setup_error)?;
+        let report = self.launch(path).self_check(&staging)?;
         inspect_report(&report)
     }
 
@@ -293,14 +294,26 @@ impl Installation {
             Command::new(path)
         };
         ensemblr_base::appimage::scrub(&mut command);
-        if let Err(error) = command
+        match command
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null())
             .spawn()
         {
-            tracing::warn!(%error, "couldn't reopen the updated application");
+            Ok(child) => {
+                std::thread::spawn(move || reap_launcher(child));
+            }
+            Err(error) => tracing::warn!(%error, "couldn't reopen the updated application"),
         }
+    }
+}
+
+/// Waits for the app launcher and logs an unsuccessful exit.
+fn reap_launcher(mut child: std::process::Child) {
+    match child.wait() {
+        Ok(status) if status.success() => {}
+        Ok(status) => tracing::warn!(%status, "the application launcher failed"),
+        Err(error) => tracing::warn!(%error, "couldn't wait for the application launcher"),
     }
 }
 
@@ -327,9 +340,7 @@ fn discover_copy() -> Option<(PathBuf, bool)> {
     if ensemblr_base::appimage::is_extracted(appdir.as_deref()) {
         return Some((PathBuf::from(appdir?), true));
     }
-    let path = PathBuf::from(std::env::var_os("APPIMAGE")?)
-        .canonicalize()
-        .ok()?;
+    let path = std::path::absolute(PathBuf::from(std::env::var_os("APPIMAGE")?)).ok()?;
     Some((path, false))
 }
 

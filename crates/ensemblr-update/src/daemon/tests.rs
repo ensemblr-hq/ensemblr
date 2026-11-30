@@ -8,10 +8,66 @@ use ensemblr_base::build::PackageManager;
 use ensemblr_base::update::UpdateProgress;
 
 use super::*;
+
+/// An install can close the gate to new prompts while an admitted prompt reserves its turn.
+#[test]
+fn an_existing_admission_can_start_its_turn_while_install_waits() {
+    let (_folder, worker, _) = fixture(true);
+    let admitted = worker.admit_prompt().unwrap();
+    worker.set_installing_for_test(true);
+    assert!(worker.admit_prompt().is_none());
+    assert!(admitted.before_turn(|| {}));
+    worker.stop();
+    assert!(!admitted.before_turn(|| panic!("stopped")));
+}
 use crate::{Arch, Config, Platform, Progress, Staged, Target, layout::Layout};
 
 const CURRENT: &str = "0.2.6";
 const CANDIDATE: &str = "0.3.0";
+
+/// An incoming hint reopens only a currently connected desktop.
+#[test]
+fn a_hint_reopens_only_a_connected_desktop() {
+    let (_folder, worker, _) = fixture(true);
+    assert!(!worker.should_reopen(false));
+    let connection = worker.desktop_connected();
+    assert!(worker.should_reopen(false));
+    drop(connection);
+    assert!(!worker.should_reopen(false));
+    assert!(worker.should_reopen(true));
+}
+
+/// A local admission wait must let either runtime worker stop or disable the updater.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_stop_or_preference_change_can_run_during_local_admission() {
+    for stop in [false, true] {
+        let (_folder, worker, _) = fixture(true);
+        worker.set_state(UpdateState::Ready {
+            version: CANDIDATE.into(),
+        });
+        let (entered, waiting) = tokio::sync::oneshot::channel();
+        let (resume, release) = std::sync::mpsc::channel();
+        let install = Arc::clone(&worker);
+        let result = tokio::task::spawn_blocking(move || {
+            install.reserve(CANDIDATE, false, || {
+                entered.send(()).unwrap();
+                release.recv_timeout(Duration::from_secs(2)).unwrap();
+                Ok(())
+            })
+        });
+        waiting.await.unwrap();
+        if stop {
+            worker.stop();
+        } else {
+            worker.set_enabled(false);
+        }
+        resume.send(()).unwrap();
+        assert!(matches!(
+            result.await.unwrap(),
+            Err(UpdateRestart::Unavailable)
+        ));
+    }
+}
 
 #[tokio::test]
 async fn an_install_waits_for_in_flight_prompt_admission() {
@@ -94,6 +150,7 @@ async fn developer_and_managed_builds_start_no_worker_or_install() {
                 .install(
                     CANDIDATE.into(),
                     false,
+                    false,
                     || -> Result<fn(bool), _> { panic!("the install must not reach admission") },
                     async {}
                 )
@@ -145,6 +202,7 @@ async fn busy_refusal_does_not_defer_and_an_idle_quit_installs_only_at_startup()
         .install(
             CANDIDATE.into(),
             false,
+            false,
             || -> Result<fn(bool), _> { Err(UpdateRestart::TurnsRunning { count: 2 }) },
             async {},
         )
@@ -160,6 +218,7 @@ async fn busy_refusal_does_not_defer_and_an_idle_quit_installs_only_at_startup()
         .install(
             CANDIDATE.into(),
             true,
+            false,
             || -> Result<fn(bool), _> { panic!("deferral must not check turn admission") },
             async {},
         )
@@ -297,6 +356,7 @@ async fn stopping_cancels_a_restart_waiting_behind_a_blocked_check() {
     let request = worker.install(
         CANDIDATE.into(),
         false,
+        false,
         || -> Result<fn(bool), _> { panic!("a stopped worker must not reserve admission") },
         async { panic!("a stopped worker must not publish a hint") },
     );
@@ -367,6 +427,7 @@ async fn an_extracted_appimage_with_only_appdir_checks_without_staging() {
                 .install(
                     CANDIDATE.into(),
                     defer,
+                    false,
                     || -> Result<fn(bool), _> {
                         panic!("extracted copies cannot reserve admission")
                     },

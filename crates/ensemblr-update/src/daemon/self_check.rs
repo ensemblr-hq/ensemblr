@@ -63,33 +63,6 @@ pub fn self_check_entry(version: &str, formats: StoreFormats) -> Option<ExitCode
     })
 }
 
-/// Verifies the staged daemon's reported `version`. Returns whether `output`
-/// proves the same readable store formats as `running`.
-///
-/// # Errors
-///
-/// The staged version was missing or was different from `version`.
-pub fn permits_rollback(output: &[u8], version: &str, running: StoreFormats) -> io::Result<bool> {
-    let report: Report<'_> = serde_json::from_slice(output).map_err(io::Error::other)?;
-    if report.version != version {
-        return Err(io::Error::other(format!(
-            "expected staged daemon version {version}, got {}",
-            report.version
-        )));
-    }
-    let reported = report
-        .store_formats
-        .and_then(|formats| serde_json::from_value::<BTreeMap<String, u32>>(formats).ok());
-    Ok(report.schema == SCHEMA
-        && reported.is_some_and(|formats| {
-            formats.len() == running.0.len()
-                && running
-                    .0
-                    .iter()
-                    .all(|(name, version)| formats.get(*name) == Some(version))
-        }))
-}
-
 /// Reads the version and optional formats reported by one inspected copy.
 pub(super) fn inspect_report(output: &[u8]) -> io::Result<crate::inspect::CopyReport> {
     let report: Report<'_> = serde_json::from_slice(output).map_err(io::Error::other)?;

@@ -68,6 +68,12 @@ fn device_of_nearest(path: &Path) -> Option<u64> {
 /// [`Blocked::Translocated`], [`Blocked::OtherVolume`] or
 /// [`Blocked::NotWritable`], the folder or bundle named in the last.
 pub fn check(install_path: &Path, staging_dir: &Path) -> Result<(), Blocked> {
+    if fs::symlink_metadata(install_path).is_ok_and(|metadata| {
+        (!metadata.is_dir() && !metadata.is_file())
+            || metadata.uid() != rustix::process::geteuid().as_raw()
+    }) {
+        return Err(Blocked::NotWritable(install_path.to_owned()));
+    }
     let resolved = fs::canonicalize(install_path).unwrap_or_else(|_| install_path.to_owned());
     if is_translocated(&resolved) {
         return Err(Blocked::Translocated(resolved));

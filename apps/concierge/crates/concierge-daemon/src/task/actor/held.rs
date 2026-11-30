@@ -9,12 +9,14 @@
 
 use std::mem;
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use concierge_protocol::{HeldMessage, Update};
 use tokio::time::Instant;
 
 use super::sending::Outgoing;
-use super::{Actor, Command};
+use super::{Actor, Command, HeldDelivery};
+use crate::admission::{Admitted, Refusal};
 use crate::task::{Sent, attachments as task_attachments};
 
 /// How much of a message the notice about it quotes.
@@ -124,13 +126,44 @@ impl Actor {
     /// sent as messages written during it. If another Machine took the turn
     /// meanwhile, they wait again.
     pub(super) async fn release_held(&mut self) {
+        let Some(admission) = self.admit_held() else {
+            return;
+        };
         let held = mem::take(&mut self.held_remote);
         self.held_changed();
         for message in held {
-            self.send(message.into_message()).await;
+            let mut outgoing = message.into_message();
+            outgoing.admitted = Some(Arc::clone(&admission));
+            self.send(outgoing).await;
         }
         self.settle_status();
         self.refresh_held_work();
+    }
+
+    /// Reserves the delivery before anything is removed from a waiting queue.
+    pub(super) fn admit_held(&mut self) -> Option<Arc<Admitted>> {
+        match self.shared.try_admit() {
+            Ok(admission) => Some(Arc::new(admission)),
+            Err(refusal) => {
+                if refusal == Refusal::Updating {
+                    self.held_delivery = HeldDelivery::WaitingForUpdate;
+                }
+                None
+            }
+        }
+    }
+
+    /// Retries waiting remote and Bridge messages once an install releases admission.
+    pub(super) async fn retry_after_update(&mut self) {
+        if self.shared.updates.worker.snapshot().state
+            == concierge_protocol::UpdateState::Installing
+        {
+            return;
+        }
+        self.held_delivery = HeldDelivery::Idle;
+        self.turns_changed().await;
+        self.held_changed();
+        self.ensemblr_free();
     }
 
     /// The time to ask again for the turn the held messages wait for has
@@ -251,6 +284,112 @@ pub(super) fn quoted(text: &str, attachments: usize) -> String {
 #[cfg(test)]
 mod tests {
     use super::{Held, QUOTED, dropped_notice, quoted, unsent_notice};
+
+    /// Refused, cancelled and failed installs leave each queue untouched until admission reopens.
+    #[tokio::test]
+    async fn a_waiting_delivery_does_not_dequeue_when_an_install_closes_admission() {
+        use concierge_protocol::UpdateState;
+        for bridge in [false, true] {
+            for (busy, outcome) in [
+                (
+                    1,
+                    UpdateState::Ready {
+                        version: "1.0.0".into(),
+                    },
+                ),
+                (0, UpdateState::Idle),
+                (
+                    0,
+                    UpdateState::Failed {
+                        reason: "fixture".into(),
+                    },
+                ),
+            ] {
+                let (folder, mut actor) = waiting_actor().await;
+                let attachment = folder.path().join("attachment");
+                if bridge {
+                    actor.held_bridge.push_back("Bridge message".into());
+                } else {
+                    std::fs::write(&attachment, "fixture").unwrap();
+                    let mut row = held("Remote message", "Laptop");
+                    row.attachments.push(attachment.clone());
+                    actor.held_remote.push(row);
+                }
+                actor.refresh_held_work();
+                let shared = std::sync::Arc::clone(&actor.shared);
+                let worker = &shared.updates.worker;
+                worker.set_installing_for_test(true);
+                if bridge {
+                    actor.release_bridge().await;
+                    assert_eq!(actor.held_bridge.front().unwrap(), "Bridge message");
+                } else {
+                    actor.release_held().await;
+                    assert_eq!(
+                        actor.held_remote[0].attachments.as_slice(),
+                        std::slice::from_ref(&attachment)
+                    );
+                    assert!(attachment.exists());
+                }
+                assert_eq!(shared.busy_tasks(), 1);
+                match shared.admissions.reserve_update(false, || busy, || false) {
+                    Ok(reservation) => reservation.finish(false),
+                    Err(count) => assert_eq!(count, 1),
+                }
+                worker.set_state_for_test(outcome);
+                actor.retry_after_update().await;
+                if bridge {
+                    actor.release_bridge().await;
+                }
+                assert!(actor.held_bridge.is_empty() && actor.held_remote.is_empty());
+            }
+        }
+    }
+
+    /// Opens a temporary Task with the same actor initializer as a live Task.
+    async fn waiting_actor() -> (tempfile::TempDir, super::Actor) {
+        use std::sync::Arc;
+        let directory = tempfile::tempdir().unwrap();
+        let (store, _) =
+            crate::store::StoreHandle::open(&directory.path().join("history.db")).unwrap();
+        let path = directory.path().to_owned();
+        let shared = crate::registry::Shared::new(
+            store,
+            None,
+            crate::layout::Layout::new(path.clone(), path.clone()),
+            Arc::new(crate::notify::SilentNotifier),
+            crate::task::Sandboxing {
+                sandbox: Err(ensemblr_sandbox::Unavailable {
+                    reason: "fixture".into(),
+                    fix: String::new(),
+                }),
+                settings: None,
+                socket_directory: path,
+            },
+            0,
+            Arc::new(crate::automation::SystemClock),
+        );
+        let registry = crate::registry::Registry::new(shared);
+        let task = registry
+            .create(concierge_protocol::NewTask::default())
+            .await
+            .unwrap()
+            .id;
+        let initial = registry
+            .shared
+            .store
+            .read(move |reader| crate::registry::load(reader, task))
+            .await
+            .unwrap()
+            .unwrap();
+        let (commands, _received) = tokio::sync::mpsc::unbounded_channel();
+        let actor = super::super::prepare_actor(
+            Arc::clone(&registry.shared),
+            initial,
+            commands.downgrade(),
+            Arc::default(),
+        );
+        (directory, actor)
+    }
 
     fn held(text: &str, machine: &str) -> Held {
         Held {

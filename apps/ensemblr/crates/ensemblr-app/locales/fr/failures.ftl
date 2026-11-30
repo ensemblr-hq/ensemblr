@@ -113,6 +113,7 @@ failures-branch-unsupported = { $harness } ne peut pas créer de branche d'une d
 failures-branch-point-missing = Il n'y a aucun prompt à cet endroit pour créer une branche.
 failures-harness-timed-out = { $harness } n'a pas répondu à temps. Réessayez.
 failures-no-reset-waiting = L'heure de réinitialisation de cette limite de débit est inconnue.
+failures-update-in-progress = Ensemblr installe une mise à jour. Réessayez d’envoyer le message après son redémarrage.
 failures-turn-running = Attendez que l'agent termine son tour.
 failures-unknown-prompt = Il a déjà été répondu à cette question.
 failures-invalid-reply = Ces réponses ne correspondent pas aux questions.

@@ -15,19 +15,228 @@ use crate::control::ops::workspace::tests::fixture::Fixture;
 use crate::sessions::actor::Command;
 use crate::sessions::{Opened, followup, open};
 
+/// An insertion failure cannot erase the prepared Steer.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_failed_steer_queue_insert_keeps_the_prepared_record() {
+    let (fixture, feed, _) = session().await;
+    let shared = &fixture.shared;
+    let session = feed.id();
+    let id = PromptId::from_uuid(uuid::Uuid::now_v7());
+    let message = Message::text("steer");
+    open::send(
+        shared,
+        session,
+        message.clone(),
+        (ensemblr_core::followup::SendHow::Queue, Some(id)),
+    )
+    .await
+    .unwrap();
+    let seq: i64 = shared
+        .state
+        .store()
+        .read(|sql| {
+            Ok(sql.query_row(
+                "SELECT seq FROM timeline WHERE session = ?1 AND kind = 'user_prompt'",
+                [session.to_string()],
+                |row| row.get(0),
+            )?)
+        })
+        .unwrap();
+    shared
+        .state
+        .store()
+        .local(|sql| {
+            sql.execute_batch(
+                "CREATE TRIGGER refuse_queue BEFORE INSERT ON queued_messages
+            BEGIN SELECT RAISE(ABORT, 'fixture refuses queue'); END",
+            )?;
+            Ok(())
+        })
+        .unwrap();
+    assert!(
+        followup::queue_refused_steer(
+            shared,
+            session,
+            u64::try_from(seq).unwrap(),
+            &message,
+            Some(id)
+        )
+        .is_err()
+    );
+    assert!(followup::recorded(shared, session, id).unwrap());
+    assert!(
+        followup::queued_message(shared, session, id, false)
+            .unwrap()
+            .is_none()
+    );
+    shared.close();
+}
+
+/// A recovered row with a committed record is never replayed and never stalls the queue.
+#[tokio::test(flavor = "multi_thread")]
+async fn draining_skips_a_prompt_recorded_before_a_restart() {
+    use ensemblr_core::followup::SendHow;
+    use ensemblr_protocol::SessionState;
+    let (fixture, feed, journal) = session().await;
+    let shared = &fixture.shared;
+    let session = feed.id();
+    let id = PromptId::from_uuid(uuid::Uuid::now_v7());
+    let first = Message::text("recorded");
+    open::send(shared, session, first.clone(), (SendHow::Queue, Some(id)))
+        .await
+        .unwrap();
+    timeout(Duration::from_secs(3), async {
+        while feed.summary().state != SessionState::Idle {
+            sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+    followup::push(shared, session, &first, Some(id)).unwrap();
+    followup::push(shared, session, &Message::text("next"), None).unwrap();
+    followup::resume(shared, session).await.unwrap();
+    timeout(Duration::from_secs(3), async {
+        while !journal
+            .calls()
+            .iter()
+            .any(|call| matches!(call, FakeCall::Send { text, .. } if text.ends_with("next")))
+        {
+            sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+    let sends = journal
+        .calls()
+        .into_iter()
+        .filter(|call| matches!(call, FakeCall::Send { .. }))
+        .count();
+    assert_eq!(sends, 2);
+    shared.close();
+}
+
+/// A queue edit cannot replace text while a sender is waiting to commit it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_claimed_queue_row_refuses_edits_until_delivery_resolves() {
+    let (fixture, feed, _) = session().await;
+    let shared = &fixture.shared;
+    let id = PromptId::from_uuid(uuid::Uuid::now_v7());
+    followup::push(shared, feed.id(), &Message::text("old"), Some(id)).unwrap();
+    let (text, claim) = followup::claim(shared, &feed, id).unwrap().unwrap();
+    let edit = || {
+        followup::edit(
+            shared,
+            feed.id(),
+            (&[Message::text("new")], &[Some(id)]),
+            Some(&[id]),
+        )
+    };
+    assert_eq!(text.text, "old");
+    assert!(edit().is_err());
+    drop(claim);
+    edit().unwrap();
+    let (text, _) = followup::claim(shared, &feed, id).unwrap().unwrap();
+    assert_eq!(text.text, "new");
+}
+
+/// A known process exit keeps the same ID retryable for a start or Steer,
+/// and retains a queued row in place until the retry succeeds.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_exited_delivery_keeps_direct_and_queued_prompts_retryable() {
+    use ensemblr_core::followup::SendHow;
+    use ensemblr_protocol::Failure;
+    for (queued, steer) in [(false, false), (true, false), (false, true), (true, true)] {
+        let (fixture, feed, journal) = session_with_script(
+            "{\"step\":\"pause\",\"ms\":1000}\n{\"step\":\"text\",\"literal\":\"Hello.\"}",
+        )
+        .await;
+        let shared = &fixture.shared;
+        let session = feed.id();
+        if steer {
+            open::send(
+                shared,
+                session,
+                Message::text("initial"),
+                (SendHow::Queue, None),
+            )
+            .await
+            .unwrap();
+        }
+        let id = PromptId::from_uuid(uuid::Uuid::now_v7());
+        let text = Message::text("retry me");
+        if queued {
+            followup::push(shared, session, &text, Some(id)).unwrap();
+            followup::publish(shared, &feed);
+        }
+        journal.exit_next_delivery();
+        let result = if queued {
+            followup::send_now(shared, session, id).await
+        } else {
+            open::send(
+                shared,
+                session,
+                text.clone(),
+                (
+                    if steer {
+                        SendHow::Steer
+                    } else {
+                        SendHow::Queue
+                    },
+                    Some(id),
+                ),
+            )
+            .await
+        };
+        assert!(
+            matches!(result, Err(Failure::SessionNotRunning { .. })),
+            "{result:?}"
+        );
+        assert!(!followup::recorded(shared, session, id).unwrap());
+        if queued {
+            assert_eq!(feed.detail().queue[0].prompt_id, Some(id));
+            followup::send_now(shared, session, id).await.unwrap();
+        } else {
+            open::send(
+                shared,
+                session,
+                text,
+                (
+                    if steer {
+                        SendHow::Steer
+                    } else {
+                        SendHow::Queue
+                    },
+                    Some(id),
+                ),
+            )
+            .await
+            .unwrap();
+        }
+        assert!(followup::recorded(shared, session, id).unwrap());
+        shared.close();
+    }
+}
+
 /// Opens a Session on a fake Harness and returns its fixture, feed and send journal.
 async fn session() -> (
     Fixture,
     std::sync::Arc<crate::hub::sessions::SessionFeed>,
     FakeJournal,
 ) {
+    session_with_script(r#"{"step":"text","literal":"Hello."}"#).await
+}
+
+/// Opens a fake Session using the supplied Harness script.
+async fn session_with_script(
+    source: &str,
+) -> (
+    Fixture,
+    std::sync::Arc<crate::hub::sessions::SessionFeed>,
+    FakeJournal,
+) {
     let journal = FakeJournal::default();
     let fixture = Fixture::with_config(|config| {
-        let script = Script::parse(
-            Path::new("hello.jsonl"),
-            r#"{"step":"text","literal":"Hello."}"#,
-        )
-        .unwrap();
+        let script = Script::parse(Path::new("hello.jsonl"), source).unwrap();
         config.fake = Some(FakeConfig {
             journal: Some(journal.clone()),
             ..FakeConfig::new(BTreeMap::from([("hello".to_owned(), script)]))

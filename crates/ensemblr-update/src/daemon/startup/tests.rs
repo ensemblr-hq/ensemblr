@@ -11,17 +11,29 @@ use crate::{App, Arch, Config, Platform, Target};
 
 /// Makes an exchanged transaction for the owning and a foreign daemon instance.
 fn fixture(rollback: bool) -> (tempfile::TempDir, Installed, Arc<Updates>, Arc<Updates>) {
+    fixture_at_mode(rollback, 0o700)
+}
+
+/// Exchanges scratch copies with an original set to `mode`.
+fn fixture_at_mode(
+    rollback: bool,
+    mode: u32,
+) -> (tempfile::TempDir, Installed, Arc<Updates>, Arc<Updates>) {
     let scratch = tempfile::tempdir().unwrap();
     let stage = scratch.path().join("stage");
     let path = scratch.path().join("App");
     crate::layout::PrivateDir::open(&stage, true).unwrap();
-    let candidate = stage.join("candidate");
+    crate::layout::PrivateDir::open(&stage, false)
+        .unwrap()
+        .child(std::path::Path::new("ready"), true)
+        .unwrap();
+    let candidate = stage.join("ready/candidate.AppImage");
     fs::write(
         &path,
         "#!/bin/sh\nprintf '%s' '{\"schema\":1,\"version\":\"1.0.0\"}'\n",
     )
     .unwrap();
-    fs::set_permissions(&path, fs::Permissions::from_mode(0o700)).unwrap();
+    fs::set_permissions(&path, fs::Permissions::from_mode(mode)).unwrap();
     fs::write(&candidate, "candidate").unwrap();
     let target = Target::new(Platform::Linux, Arch::X64).unwrap();
     let updater = Updater::new(Config::new(App::Ensemblr, "2.0.0", target, &path, &stage)).unwrap();
@@ -67,7 +79,7 @@ fn start(worker: &Updates, boot: &str) -> Option<Relaunch> {
 #[test]
 fn a_real_candidate_crash_or_hang_rolls_back_on_its_next_start() {
     for mode in ["crash", "hang"] {
-        let (scratch, installed, _, _) = fixture(true);
+        let (scratch, installed, _, _) = fixture_at_mode(true, 0o775);
         let run = || {
             std::process::Command::new(std::env::current_exe().unwrap())
                 .args([
@@ -220,7 +232,9 @@ fn startup_serves_without_touching_untrusted_staging_records() {
             let (scratch, installed, owner, _) = fixture(true);
             let entry = installed.layout.staging().join(name);
             if name == "ready" {
-                fs::create_dir(&entry).unwrap();
+                if !entry.exists() {
+                    fs::create_dir(&entry).unwrap();
+                }
             } else if !entry.exists() {
                 fs::write(&entry, "").unwrap();
             }
@@ -300,6 +314,55 @@ fn startup_ignores_a_nonempty_staging_lock() {
     }
 }
 
+/// A reboot can assign a different device number without changing either copy.
+#[test]
+fn an_attempt_can_roll_back_after_the_device_number_changes() {
+    let (_scratch, mut installed, owner, _) = fixture(true);
+    crate::test_support::change_recorded_device(&mut installed.marker);
+    installed
+        .layout
+        .lock()
+        .unwrap()
+        .arm(&installed.marker)
+        .unwrap();
+    assert!(start(&owner, "new boot").is_none());
+    drop(owner.gate().probation.take());
+    assert!(start(&owner, "new boot").is_some());
+    assert!(installed.matches_backup(installed.layout.install_path()));
+    assert!(!installed.layout.marker().exists());
+}
+
+/// Both kinds of inactive marker can be left for a later writable startup.
+#[test]
+fn an_inactive_marker_that_cannot_be_cleared_does_not_block_startup() {
+    if rustix::process::geteuid().is_root() {
+        return;
+    }
+    for manual in [true, false] {
+        let (_scratch, installed, owner, _) = fixture(true);
+        let lock = installed.layout.lock().unwrap();
+        if manual {
+            let path = installed.layout.install_path();
+            fs::rename(path, path.with_extension("other")).unwrap();
+            fs::write(path, "manual install").unwrap();
+        } else {
+            installed.exchange(&lock).unwrap();
+        }
+        drop(lock);
+        let staging = installed.layout.staging();
+        fs::set_permissions(staging, fs::Permissions::from_mode(0o500)).unwrap();
+        assert!(owner.prepare_start(|| true).unwrap().is_none());
+        assert!(matches!(
+            owner.snapshot().state,
+            UpdateState::Blocked { .. }
+        ));
+        fs::set_permissions(staging, fs::Permissions::from_mode(0o700)).unwrap();
+        assert!(installed.layout.marker().exists());
+        assert!(owner.prepare_start(|| true).unwrap().is_none());
+        assert!(!installed.layout.marker().exists());
+    }
+}
+
 #[test]
 fn an_incomplete_marker_never_records_an_attempt() {
     for field in ["old_stamp", "new_stamp", "changed"] {
@@ -337,6 +400,24 @@ fn an_incomplete_marker_cannot_be_armed() {
 
 #[test]
 fn a_backup_that_cannot_prove_its_version_is_never_restored() {
+    let (_scratch, mut installed, owner, _) = fixture(true);
+    installed.marker.old_version = "1.0.1".into();
+    installed
+        .layout
+        .lock()
+        .unwrap()
+        .arm(&installed.marker)
+        .unwrap();
+    assert!(start(&owner, "boot-a").is_none());
+    drop(owner.gate().probation.take());
+    assert!(start(&owner, "boot-a").is_none());
+    assert!(installed.matches_candidate());
+    assert!(!installed.layout.marker().exists());
+}
+
+/// A failure to launch a check leaves probation and the backup available.
+#[test]
+fn a_backup_check_setup_failure_keeps_the_due_rollback() {
     let (_scratch, installed, owner, _) = fixture(true);
     assert!(start(&owner, "boot-a").is_none());
     drop(owner.gate().probation.take());
@@ -345,9 +426,27 @@ fn a_backup_that_cannot_prove_its_version_is_never_restored() {
         fs::Permissions::from_mode(0o600),
     )
     .unwrap();
-    assert!(start(&owner, "boot-a").is_none());
+    let installation = owner.installation.as_ref().unwrap();
+    let updater = installation.updater().unwrap();
+    assert!(
+        owner
+            .prepare_owned(
+                installation,
+                &updater,
+                &|| true,
+                || "boot-a".into(),
+                START_LIMIT
+            )
+            .is_err()
+    );
+    assert!(installed.layout.marker().exists());
     assert!(installed.matches_candidate());
-    assert!(!installed.layout.marker().exists());
+    fs::set_permissions(
+        &installed.marker.incoming,
+        fs::Permissions::from_mode(0o700),
+    )
+    .unwrap();
+    assert!(start(&owner, "boot-a").is_some());
 }
 
 #[test]
@@ -435,7 +534,14 @@ fn a_stale_original_hands_over_once_and_a_manual_reinstall_is_left_in_place() {
     candidate.confirm_started(false);
     assert!(start(&candidate, "boot").is_none());
 
-    let (_scratch, installed_again, owner, _) = fixture(true);
+    let (_scratch, mut installed_again, owner, _) = fixture(true);
+    crate::test_support::change_recorded_device(&mut installed_again.marker);
+    installed_again
+        .layout
+        .lock()
+        .unwrap()
+        .arm(&installed_again.marker)
+        .unwrap();
     let path = installed_again.layout.install_path();
     fs::remove_file(path).unwrap();
     fs::write(path, "manual copy").unwrap();

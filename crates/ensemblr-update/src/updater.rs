@@ -226,6 +226,11 @@ impl Updater {
         let mut record = self.verify_candidate(staged, &lock)?;
         let (old_stamp, old) = self.inspect_installed(&inspect)?;
         Self::require_newer(staged, &old.version)?;
+        crate::inspect::preserve_access(
+            self.layout.install_path(),
+            &staged.path,
+            old_stamp.is_bundle(),
+        )?;
         let (new_stamp, new) = match self.inspect_candidate(staged, &inspect) {
             Ok(checked) => checked,
             Err(error) => {
@@ -306,11 +311,7 @@ impl Updater {
                 .incoming
                 .file_name()
                 .ok_or(UpdateError::BadInstallPath)?;
-            let mut file = from.file(
-                leaf,
-                rustix::fs::OFlags::RDONLY,
-                crate::download::MAX_ARTIFACT_BYTES,
-            )?;
+            let mut file = from.copy_file(leaf, crate::download::MAX_ARTIFACT_BYTES)?;
             record.candidate_digest = Some(crate::inspect::appimage_hash(&mut file)?);
         }
         #[cfg(target_os = "macos")]
@@ -349,7 +350,7 @@ impl Updater {
         let path = self.layout.install_path();
         let stamp = self
             .copy_stamp(path)
-            .map_err(|error| UpdateError::InstalledSelfCheck(io::Error::other(error)))?;
+            .map_err(|_| Blocked::NotWritable(path.to_owned()))?;
         #[cfg(target_os = "macos")]
         if self.config.target.platform() == crate::Platform::Darwin {
             let requirement = match &self.config.requirement {
@@ -546,30 +547,10 @@ impl Updater {
     }
 }
 
-/// Resolves the install target, including a symlinked AppImage. An absent
-/// copy can still be recovered if its parent exists.
+/// Resolves an install's parent without following the copy's own name.
 fn resolve_install_path(path: &std::path::Path) -> Result<std::path::PathBuf, UpdateError> {
-    let mut path = std::path::absolute(path)?;
-    for _ in 0..40 {
-        let name = path.file_name().ok_or(UpdateError::BadInstallPath)?;
-        match fs::canonicalize(&path) {
-            Ok(resolved) => return Ok(resolved),
-            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
-            Err(error) => return Err(error.into()),
-        }
-        let parent = fs::canonicalize(path.parent().ok_or(UpdateError::BadInstallPath)?)?;
-        match fs::read_link(&path) {
-            Ok(target) => path = parent.join(target),
-            Err(error)
-                if matches!(
-                    error.kind(),
-                    io::ErrorKind::InvalidInput | io::ErrorKind::NotFound
-                ) =>
-            {
-                return Ok(parent.join(name));
-            }
-            Err(error) => return Err(error.into()),
-        }
-    }
-    Err(UpdateError::BadInstallPath)
+    let path = std::path::absolute(path)?;
+    let name = path.file_name().ok_or(UpdateError::BadInstallPath)?;
+    let parent = fs::canonicalize(path.parent().ok_or(UpdateError::BadInstallPath)?)?;
+    Ok(parent.join(name))
 }
