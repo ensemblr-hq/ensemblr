@@ -142,8 +142,8 @@ pub use terminals::{TerminalEvent, TerminalSubscription};
 pub use worktree::{WorktreeCut, WorktreeMerged};
 
 mod updates;
+pub use ensemblr_protocol::{CutoverClaim, CutoverEvidenceProblem, CutoverOffer};
 pub use updates::{
     PackageManager, UpdateBlocked, UpdateFeed, UpdatePolicy, UpdateProgress, UpdateRestart,
     UpdateSnapshot, UpdateState,
 };
-pub use ensemblr_protocol::{CutoverClaim, CutoverEvidenceProblem, CutoverOffer};
