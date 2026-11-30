@@ -400,6 +400,63 @@ fn inaccessible_staging_does_not_prevent_serving() {
     }
 }
 
+#[test]
+fn a_blocked_install_checks_the_feed_then_links_to_the_new_release() {
+    use crate::test_support::{Reply, Stub};
+
+    for (folder_name, staging_link, reason) in [
+        ("AppTranslocation", false, UpdateBlocked::Translocated),
+        ("read-only", false, UpdateBlocked::NotWritable),
+        ("ordinary", true, UpdateBlocked::NotWritable),
+    ] {
+        if folder_name == "read-only" && rustix::process::geteuid().is_root() {
+            continue;
+        }
+        let scratch = tempfile::tempdir().unwrap();
+        let folder = scratch.path().join(folder_name);
+        fs::create_dir(&folder).unwrap();
+        let image = folder.join("Ensemblr.AppImage");
+        fs::write(&image, "original").unwrap();
+        let stage = folder.join("stage");
+        if staging_link {
+            std::os::unix::fs::symlink(scratch.path().join("foreign"), &stage).unwrap();
+        }
+        let server = Stub::start();
+        let source = crate::Source::custom(&server.base, &server.base, "o/r");
+        let target = Target::new(Platform::Linux, Arch::X64).unwrap();
+        let document =
+            crate::FeedDocument::for_release(&source, App::Ensemblr, CANDIDATE, target, "", None)
+                .unwrap();
+        server.route("/repos/o/r/releases?per_page=30", Reply::ok(
+            r#"[{"tag_name":"v0.3.0","draft":false,"prerelease":false,"assets":[{"name":"update-linux-x64.json"}]}]"#,
+        ));
+        server.route(
+            "/o/r/releases/download/v0.3.0/update-linux-x64.json",
+            Reply::ok(document.to_json()),
+        );
+        let config =
+            Config::new(App::Ensemblr, CURRENT, target, &image, &stage).with_source(source);
+        let worker = Updates::with_installation(
+            Some(launch::Installation::new(config, false)),
+            true,
+            UpdatePolicy::SelfUpdating,
+        );
+        if folder_name == "read-only" {
+            fs::set_permissions(&folder, fs::Permissions::from_mode(0o500)).unwrap();
+        }
+        worker.check(worker.enabled_generation().unwrap(), None);
+        fs::set_permissions(&folder, fs::Permissions::from_mode(0o700)).unwrap();
+        assert_eq!(server.seen().len(), 2);
+        assert!(matches!(
+            worker.snapshot().state,
+            UpdateState::Blocked { reason: found, version: Some(version), release_url: Some(link) }
+                if found == reason && version == CANDIDATE && link.ends_with("Ensemblr-0.3.0-x86_64.AppImage")
+        ));
+        assert_eq!(stage.is_symlink(), staging_link);
+        assert!(!stage.join("update.lock").exists());
+    }
+}
+
 /// A preference change on disk supersedes the worker's cached preference before a swap.
 #[test]
 fn swap_reads_the_latest_preference() {
@@ -414,6 +471,22 @@ fn swap_reads_the_latest_preference() {
     assert!(!worker.permit_swap(generation));
     assert!(staged.path.exists());
     assert_eq!(*worker.swap.borrow(), Swap::Idle);
+}
+
+#[test]
+fn a_failed_deferred_install_does_not_repeat_at_every_start() {
+    let (_folder, worker, staged) = fixture(true);
+    let installation = worker.installation.as_ref().unwrap();
+    let updater = installation.updater().unwrap();
+    updater.defer_install(&staged).unwrap();
+    assert!(updater.deferred_install().unwrap().is_some());
+    assert!(worker.prepare_start(|| true).unwrap().is_none());
+    assert!(matches!(
+        worker.snapshot().state,
+        UpdateState::Failed { .. }
+    ));
+    assert!(updater.deferred_install().unwrap().is_none());
+    assert!(staged.path.exists());
 }
 
 /// An unchanged feed must not leave a revalidated staged update hidden behind Failed.

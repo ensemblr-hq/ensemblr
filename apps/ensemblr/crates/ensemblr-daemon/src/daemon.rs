@@ -255,16 +255,7 @@ fn open_and_confirm(
     stopping: &watch::Receiver<bool>,
     locks: (socket::Lock, socket::Lock),
 ) -> Result<(Arc<Shared>, UnixListener), StartError> {
-    let socket = config.places.socket.clone();
-    let shared = Shared::open_for_start(config, stopping, locks)?;
-    let listener = match socket::listen(&socket) {
-        Ok(listener) => listener,
-        Err(error) => {
-            shared.close_owned();
-            return Err(error);
-        }
-    };
-    shared.updates.confirm_started(*stopping.borrow());
+    let (shared, listener) = Shared::open_for_start(config, stopping, locks)?;
     crate::ops::started(&shared);
     Ok((shared, listener))
 }

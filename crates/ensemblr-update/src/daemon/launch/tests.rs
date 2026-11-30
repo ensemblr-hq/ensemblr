@@ -78,6 +78,26 @@ fn failed_exec_only_restores_an_unclaimed_compatible_copy() {
 }
 
 #[test]
+fn failed_exec_leaves_recovery_to_the_daemon_that_took_either_instance_lock() {
+    let (_folder, installed) = fixture(true);
+    let calls = Cell::new(0);
+    let result = handoff(installed.clone()).run_with(
+        |_, _| Err::<(), _>(io::ErrorKind::WouldBlock.into()),
+        |_| {
+            calls.set(calls.get() + 1);
+            io::Error::other("fixture exec failure")
+        },
+    );
+    assert_eq!(result.unwrap_err().kind(), io::ErrorKind::WouldBlock);
+    assert_eq!(calls.get(), 1);
+    assert!(installed.matches_candidate());
+    assert_eq!(
+        marker::read(&installed.layout.marker()).unwrap(),
+        Some(installed.marker)
+    );
+}
+
+#[test]
 fn the_real_exec_runs_the_new_copy_then_the_restored_copy() {
     let (_folder, installed) = fixture(true);
     for result in ["candidate", "original"] {

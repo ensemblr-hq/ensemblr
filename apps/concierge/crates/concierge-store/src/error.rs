@@ -10,8 +10,6 @@ use ensemblr_log::LogError;
 #[derive(Debug)]
 #[non_exhaustive]
 pub enum StoreError {
-    /// The caller refused a pending schema migration or projection rebuild.
-    BeforeMigration(Box<dyn Error + Send + Sync>),
     /// SQLite failed: the file can't be opened, the disk is full, another
     /// process holds the write lock, and so on.
     Database(DatabaseError),
@@ -61,7 +59,6 @@ pub enum StoreError {
 impl fmt::Display for StoreError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::BeforeMigration(_) => f.write_str("couldn't proceed with the database upgrade"),
             Self::Database(_) => f.write_str("the history database failed"),
             Self::Corrupt { reason } => write!(f, "the history database is damaged: {reason}"),
             Self::NewerSchema { found, supported } => write!(
@@ -87,7 +84,6 @@ impl fmt::Display for StoreError {
 impl Error for StoreError {
     fn source(&self) -> Option<&(dyn Error + 'static)> {
         match self {
-            Self::BeforeMigration(error) => Some(error.as_ref()),
             Self::Database(error) => Some(error),
             _ => None,
         }
@@ -122,7 +118,6 @@ impl From<rusqlite::Error> for StoreError {
 impl From<LogError> for StoreError {
     fn from(error: LogError) -> Self {
         match error {
-            LogError::BeforeMigration(error) => Self::BeforeMigration(error),
             LogError::Database(error) => Self::Database(DatabaseError(error)),
             LogError::Corrupt { reason } => Self::Corrupt { reason },
             LogError::NewerSchema { found, supported } => Self::NewerSchema { found, supported },

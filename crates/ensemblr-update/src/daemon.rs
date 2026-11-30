@@ -27,11 +27,14 @@ const ADMISSION_LIMIT: Duration = Duration::from_secs(10);
 const WATCH_TIMEOUT: Duration = Duration::from_secs(1);
 const INSTALL_ERROR: &str = "The application update failed. See the daemon log for details.";
 
+/// The saved update switch and the reader for the app that owns it.
+type Preference = (std::path::PathBuf, fn(&Path) -> bool);
+
 /// One daemon's update state. The worker and install requests share one operation lane.
 #[derive(Debug)]
 pub struct Updates {
     installation: Option<launch::Installation>,
-    preference: Option<(std::path::PathBuf, fn(&Path) -> bool)>,
+    preference: Option<Preference>,
     state: watch::Sender<UpdateSnapshot>,
     gate: Mutex<Gate>,
     admitted: Condvar,
@@ -90,7 +93,7 @@ impl Updates {
         enabled: bool,
         data: &Path,
         socket: &Path,
-        preference: (std::path::PathBuf, fn(&Path) -> bool),
+        preference: Preference,
     ) -> Arc<Self> {
         let policy = UpdatePolicy::built();
         let installation = (policy == UpdatePolicy::SelfUpdating)

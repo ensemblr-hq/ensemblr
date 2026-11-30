@@ -55,7 +55,7 @@ impl Updater {
         let download_parent = self.layout.download_dir();
         let (download_lock, download_dir) = {
             let lock = self.layout.lock()?;
-            self.require_unreserved(&lock)?;
+            Self::require_unreserved(&lock)?;
             let download_lock = self
                 .layout
                 .try_download_lock()
@@ -64,7 +64,7 @@ impl Updater {
                     TryLockError::Error(error) => error.into(),
                 })?;
             lock.directory.remove_tree(Path::new("download"))?;
-            self.clear_staging(&lock)?;
+            Self::clear_staging(&lock)?;
             lock.directory.child(Path::new("download"), true)?;
             let private = tempfile::Builder::new()
                 .permissions(fs::Permissions::from_mode(0o700))
@@ -134,8 +134,8 @@ impl Updater {
         version: &str,
     ) -> Result<Staged, UpdateError> {
         let lock = self.layout.lock()?;
-        self.require_unreserved(&lock)?;
-        self.clear_staging(&lock)?;
+        Self::require_unreserved(&lock)?;
+        Self::clear_staging(&lock)?;
         let result = self.unpack(artifact, signature, version).and_then(|path| {
             let staged = Staged {
                 version: version.to_owned(),
@@ -149,7 +149,7 @@ impl Updater {
             Ok(staged)
         });
         if result.is_err() {
-            self.clear_staging(&lock)?;
+            Self::clear_staging(&lock)?;
         }
         result
     }

@@ -55,11 +55,11 @@ pub(super) struct Probation {
 
 impl Probation {
     /// Starts a deadline for a rollback-capable candidate with a durable attempt.
-    fn new(installed: Installed) -> Self {
+    fn new(installed: Installed, limit: Duration) -> Self {
         let timer = installed.marker.rollback.then(|| {
             let (cancel, deadline) = mpsc::channel();
             std::thread::spawn(move || {
-                if deadline.recv_timeout(START_LIMIT) == Err(mpsc::RecvTimeoutError::Timeout) {
+                if deadline.recv_timeout(limit) == Err(mpsc::RecvTimeoutError::Timeout) {
                     std::process::exit(1);
                 }
             });
@@ -95,7 +95,9 @@ impl Updates {
             return Ok(None);
         }
         let updater = installation.updater()?;
-        if let Some(relaunch) = self.prepare_owned(installation, &updater, &permit_swap, boot_id)? {
+        if let Some(relaunch) =
+            self.prepare_owned(installation, &updater, &permit_swap, boot_id, START_LIMIT)?
+        {
             return Ok(Some(relaunch));
         }
         if self.gate().probation.is_some() {
@@ -126,6 +128,7 @@ impl Updates {
         updater: &Updater,
         permit_swap: &impl Fn() -> bool,
         boot_id: impl FnOnce() -> String,
+        limit: Duration,
     ) -> Result<Option<Relaunch>, UpdateError> {
         let Some(owner) = &installation.owner else {
             return Ok(None);
@@ -160,7 +163,7 @@ impl Updates {
             if !installed.marker.rollback {
                 drop(lock);
                 if self.preference_allows_swap() && self.snapshot().automatic_updates {
-                    return self.finish_exchange(installation, updater, installed, || {
+                    return self.finish_exchange(installation, updater, &installed, || {
                         self.preference_allows_swap() && permit_swap()
                     });
                 }
@@ -190,7 +193,7 @@ impl Updates {
             lock.arm(&installed.marker)?;
         }
         installed.sync_copies()?;
-        self.gate().probation = Some(Probation::new(installed));
+        self.gate().probation = Some(Probation::new(installed, limit));
         Ok(None)
     }
 
@@ -199,10 +202,10 @@ impl Updates {
         &self,
         installation: &launch::Installation,
         updater: &Updater,
-        installed: Installed,
+        installed: &Installed,
         permit_swap: impl FnOnce() -> bool,
     ) -> Result<Option<Relaunch>, UpdateError> {
-        match installation.finish_install(updater, &installed, permit_swap) {
+        match installation.finish_install(updater, installed, permit_swap) {
             Ok(()) => Ok(Some(installation.relaunch(None))),
             Err(error @ UpdateError::Swap(crate::swap::SwapError::Durability { .. })) => Err(error),
             Err(error) => {
@@ -239,19 +242,26 @@ impl Updates {
         updater: &Updater,
         permit_swap: impl FnOnce() -> bool,
     ) -> Result<Option<Relaunch>, UpdateError> {
-        let result = updater.deferred_install().and_then(|staged| {
-            staged
-                .map(|staged| {
-                    installation.install(updater, &staged, false, || {
-                        self.preference_allows_swap() && permit_swap()
-                    })
-                })
-                .transpose()
+        let staged = match updater.deferred_install() {
+            Ok(Some(staged)) => staged,
+            Ok(None) => return Ok(None),
+            Err(error) => {
+                self.set_state(failed(&error));
+                return Ok(None);
+            }
+        };
+        let result = installation.install(updater, &staged, false, || {
+            self.preference_allows_swap() && permit_swap()
         });
         match result {
-            Ok(installed) => Ok(installed.map(|installed| installation.relaunch(Some(installed)))),
+            Ok(installed) => Ok(Some(installation.relaunch(Some(installed)))),
             Err(error) if updater.other_candidate_installed().unwrap_or(false) => Err(error),
             Err(error) => {
+                if !matches!(error, UpdateError::Cancelled)
+                    && let Err(cleanup) = updater.forget_deferred(&staged.version)
+                {
+                    tracing::warn!(%cleanup, "couldn't clear the failed deferred update");
+                }
                 self.set_state(failed(&error));
                 Ok(None)
             }
@@ -364,7 +374,7 @@ fn boot_id_from_os() -> Option<String> {
                 return Some(id);
             }
             Ok(None) if start.elapsed() < Duration::from_secs(1) => {
-                std::thread::sleep(Duration::from_millis(10))
+                std::thread::sleep(Duration::from_millis(10));
             }
             _ => {
                 let _ = child.kill();

@@ -266,7 +266,7 @@ fn empty(directory: &File) -> io::Result<()> {
                 empty(&File::from(open))?;
                 fs::unlinkat(directory, name, AtFlags::REMOVEDIR)?;
             }
-            Err(error) if matches!(error, rustix::io::Errno::NOTDIR | rustix::io::Errno::LOOP) => {
+            Err(rustix::io::Errno::NOTDIR | rustix::io::Errno::LOOP) => {
                 fs::unlinkat(directory, name, AtFlags::empty())?;
             }
             Err(error) => return Err(error.into()),

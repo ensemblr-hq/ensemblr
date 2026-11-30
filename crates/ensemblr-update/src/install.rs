@@ -247,17 +247,19 @@ impl Installed {
         ) {
             return Err(swap::exchange_error(&self.marker.incoming, error).into());
         }
-        let first = staged.sync();
-        let second = install_parent.sync_all();
-        for (path, result) in [(self.marker.incoming.as_path(), first), (installed, second)] {
-            if let Err(source) = result {
-                return Err(swap::SwapError::Durability {
-                    path: path.to_owned(),
-                    source,
-                }
-                .into());
-            }
-        }
+        swap::sync_pair([
+            (
+                self.marker
+                    .incoming
+                    .parent()
+                    .ok_or(UpdateError::BadInstallPath)?,
+                staged.sync(),
+            ),
+            (
+                installed.parent().ok_or(UpdateError::BadInstallPath)?,
+                install_parent.sync_all(),
+            ),
+        ])?;
         Ok(())
     }
 

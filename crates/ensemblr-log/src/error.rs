@@ -6,9 +6,6 @@ use ensemblr_event::EventId;
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
 pub enum LogError {
-    /// The caller refused to allow a pending schema migration.
-    #[error("couldn't proceed with the database migration")]
-    BeforeMigration(#[source] Box<dyn std::error::Error + Send + Sync>),
     /// SQLite failed: the file can't be opened, the disk is full, another
     /// process holds the write lock, and so on.
     #[error("the log's database failed")]

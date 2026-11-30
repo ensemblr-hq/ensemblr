@@ -8,7 +8,7 @@ use rusqlite::{Connection, Transaction};
 
 use crate::error::LogError;
 use crate::rows::{is_new, last_sequence, latest};
-use crate::schema::{machine_id, migrate_before_writing};
+use crate::schema::{machine_id, migrate};
 use crate::table::{Continuity, Entry, Inserted, Subjects, Table};
 
 /// The log in one SQLite database, which it owns, with the app's own tables
@@ -44,24 +44,8 @@ impl Log {
         subjects: Subjects,
         clock: impl Clock + Send + 'static,
     ) -> Result<Self, LogError> {
-        Self::open_before_migration(path, migrations, subjects, clock, || Ok(()))
-    }
-
-    /// Opens `path` with `subjects` and `clock`, calling `before_migration`
-    /// before applying any pending entries in `migrations`.
-    ///
-    /// # Errors
-    ///
-    /// As [`Self::open`] and [`migrate_before_writing`].
-    pub fn open_before_migration(
-        path: impl AsRef<Path>,
-        migrations: &[&str],
-        subjects: Subjects,
-        clock: impl Clock + Send + 'static,
-        before_migration: impl FnOnce() -> Result<(), Box<dyn std::error::Error + Send + Sync>>,
-    ) -> Result<Self, LogError> {
         let mut connection = Connection::open(path)?;
-        migrate_before_writing(&mut connection, migrations, before_migration)?;
+        migrate(&mut connection, migrations)?;
         let machine = machine_id(&connection)?;
         let next = last_sequence(&connection, machine)?
             .checked_add(1)

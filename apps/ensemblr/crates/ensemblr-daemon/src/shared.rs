@@ -75,13 +75,15 @@ impl Shared {
             env!("CARGO_PKG_VERSION"),
             false,
         );
-        let shared = Self::open_state(config, updates, None)?;
+        let state = State::open(&config, None)?;
+        let (fleet, live) = Self::open_services(&config, &state)?;
+        let shared = Self::assemble(config, updates, state, fleet, live);
         ops::started(&shared);
         Ok(shared)
     }
 
-    /// Reads the update switch, recovers or installs a deferred update, then
-    /// opens the shared state for `config`. The caller holds the instance lock.
+    /// Recovers updates for `config` under both instance `locks`, opens the store
+    /// and confirms on a listening socket before starting the watcher.
     ///
     /// # Errors
     ///
@@ -90,7 +92,7 @@ impl Shared {
         config: Config,
         stopping: &tokio::sync::watch::Receiver<bool>,
         locks: (Lock, Lock),
-    ) -> Result<Arc<Self>, StartError> {
+    ) -> Result<(Arc<Self>, tokio::net::UnixListener), StartError> {
         let updates = Updates::new_for_instance(
             ensemblr_update::App::Ensemblr,
             env!("CARGO_PKG_VERSION"),
@@ -108,33 +110,56 @@ impl Shared {
         if let Some(relaunch) = updates.prepare_start(|| !*stopping.borrow())? {
             return Err(StartError::UpdateRestart(Box::new(relaunch)));
         }
-        Self::open_state(config, updates, Some(locks))
+        let state = State::open(&config, Some(locks))?;
+        let socket = config.places.socket.clone();
+        let listener = crate::socket::listen(&socket)?;
+        updates.confirm_started(*stopping.borrow());
+        match Self::open_services(&config, &state) {
+            Ok((fleet, live)) => Ok((
+                Self::assemble(config, updates, state, fleet, live),
+                listener,
+            )),
+            Err(error) => {
+                drop(listener);
+                if let Err(source) = std::fs::remove_file(&socket) {
+                    tracing::warn!(%source, path = %socket.display(), "couldn't remove the startup socket");
+                }
+                Err(error)
+            }
+        }
     }
 
-    /// Opens the state for `config`, guarding migrations with `updates`.
-    /// Returns the shared state with its watcher ready for lifecycle startup.
+    /// Loads the Fleet and starts the watcher for `config` and its open `state`.
     ///
     /// # Errors
     ///
-    /// Returns any store, Fleet or watcher initialization error.
-    fn open_state(
-        config: Config,
-        updates: Arc<Updates>,
-        locks: Option<(Lock, Lock)>,
-    ) -> Result<Arc<Self>, StartError> {
-        let state = State::open(&config, locks)?;
-        let fleet = crate::fleet::Fleet::load(&state).map_err(|error| StartError::Store {
+    /// Returns a Fleet or watcher initialization error.
+    fn open_services(
+        config: &Config,
+        state: &State,
+    ) -> Result<(crate::fleet::Fleet, Live), StartError> {
+        let fleet = crate::fleet::Fleet::load(state).map_err(|error| StartError::Store {
             path: config.places.database(),
             source: Box::new(error),
         })?;
-        let live = Live::start(&config)?;
+        Ok((fleet, Live::start(config)?))
+    }
+
+    /// Brings the initialized state and services together for the running daemon.
+    fn assemble(
+        config: Config,
+        updates: Arc<Updates>,
+        state: State,
+        fleet: crate::fleet::Fleet,
+        live: Live,
+    ) -> Arc<Self> {
         let sessions = Sessions::new(&config);
         let terminals = Terminals::new(&config);
         let review = Review::new(&config);
         let settings = Services::new(&config);
         let integrations = crate::integrations::Integrations::new(&config);
         let dictation = Arc::new(crate::dictation::Dictations::new(&config.places.data_dir));
-        let shared = Arc::new(Self {
+        Arc::new(Self {
             update_hints: tokio::sync::Mutex::default(),
             updates,
             config,
@@ -154,8 +179,7 @@ impl Shared {
             fleet,
             cutover: tokio::sync::Mutex::new(()),
             cutover_claim: std::sync::Mutex::default(),
-        });
-        Ok(shared)
+        })
     }
 
     /// Stops the in-process fixture's work and watcher while the caller keeps its state.

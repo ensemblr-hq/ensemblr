@@ -31,6 +31,6 @@ pub use compact::{Compacted, compact};
 pub use error::LogError;
 pub use log::{Log, Write};
 pub use rows::{holds, is_new, last_sequence, latest};
-pub use schema::{LOG_V1, machine_id, migrate, migrate_before_writing};
+pub use schema::{LOG_V1, machine_id, migrate};
 pub use scopes::{Projection, Rebuilds, Rebuilt, ScopeKey, fold_local, is_late, rebuild, record};
 pub use table::{Continuity, Entry, Inserted, Subjects, Table};

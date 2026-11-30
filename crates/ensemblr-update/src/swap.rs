@@ -98,17 +98,22 @@ fn is_unsupported(error: &io::Error) -> bool {
 
 /// Syncs each directory containing an entry in `paths`, returning a
 /// durability error if any of them cannot be synced.
-fn sync_parents(mover: &dyn Mover, paths: &[&Path]) -> Result<(), SwapError> {
-    let mut result = Ok(());
-    for folder in paths.iter().filter_map(|path| path.parent()) {
-        if let Err(source) = mover.sync(folder) {
-            result = Err(SwapError::Durability {
-                path: folder.to_owned(),
-                source,
-            });
-        }
+fn sync_parents(mover: &dyn Mover, paths: &[&Path; 2]) -> Result<(), SwapError> {
+    sync_pair(paths.map(|path| {
+        let folder = path.parent().unwrap_or_else(|| Path::new("."));
+        (folder, mover.sync(folder))
+    }))
+}
+
+/// Accepts a swap only after both directory syncs have succeeded.
+pub(crate) fn sync_pair(syncs: [(&Path, io::Result<()>); 2]) -> Result<(), SwapError> {
+    for (path, result) in syncs {
+        result.map_err(|source| SwapError::Durability {
+            path: path.to_owned(),
+            source,
+        })?;
     }
-    result
+    Ok(())
 }
 
 /// Syncs directories for an exchange that may have been interrupted.

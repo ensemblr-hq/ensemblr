@@ -15,7 +15,7 @@ use ensemblr_base::MachineId;
 use ensemblr_event::{Clock, EventId, Hlc, Recorded, Subject, SubjectKind};
 use ensemblr_log::{
     Continuity, Inserted, LOG_V1, Log, LogError, Subjects, holds, last_sequence, latest,
-    machine_id, migrate, migrate_before_writing,
+    machine_id, migrate,
 };
 use rusqlite::Connection;
 use tempfile::TempDir;
@@ -25,36 +25,25 @@ const NOTE: SubjectKind = SubjectKind::new("test/note");
 const BOOK: SubjectKind = SubjectKind::new("test/book");
 const OWNER: SubjectKind = SubjectKind::new("test/owner");
 
-/// A candidate must settle its rollback before applying a newer on-disk schema.
 #[test]
-fn a_newer_candidate_confirms_before_migrating_an_existing_store() {
+fn an_older_daemon_refuses_a_newer_schema_and_keeps_its_rows() {
     let mut connection = Connection::open_in_memory().unwrap();
-    migrate(&mut connection, &[LOG_V1]).unwrap();
     let candidate = &[
         LOG_V1,
         "CREATE TABLE candidate_only (value INTEGER) STRICT;",
     ];
-
-    let refused = migrate_before_writing(&mut connection, candidate, || {
-        Err(std::io::Error::other("confirmation failed").into())
-    });
-    assert!(matches!(refused, Err(LogError::BeforeMigration(_))));
-    migrate(&mut connection, &[LOG_V1]).unwrap();
-
-    let confirmed = std::cell::Cell::new(false);
-    migrate_before_writing(&mut connection, candidate, || {
-        confirmed.set(true);
-        Ok(())
-    })
-    .unwrap();
-    assert!(confirmed.get());
+    migrate(&mut connection, candidate).unwrap();
     connection
         .execute("INSERT INTO candidate_only VALUES (42)", [])
         .unwrap();
-    migrate_before_writing(&mut connection, candidate, || {
-        panic!("a current schema should not ask for early confirmation");
-    })
-    .unwrap();
+    assert!(matches!(
+        migrate(&mut connection, &[LOG_V1]),
+        Err(LogError::NewerSchema { .. })
+    ));
+    let value: i64 = connection
+        .query_row("SELECT value FROM candidate_only", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(value, 42);
 }
 
 /// An app whose events table keeps one kind of subject in `owner`.

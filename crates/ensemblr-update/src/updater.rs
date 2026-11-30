@@ -153,7 +153,7 @@ impl Updater {
     /// The staged update no longer verifies or the request could not be written.
     pub fn defer_install(&self, staged: &Staged) -> Result<(), UpdateError> {
         let lock = self.layout.lock()?;
-        self.require_unreserved(&lock)?;
+        Self::require_unreserved(&lock)?;
         if self.read_staged(&lock)?.as_ref() != Some(staged) {
             return Err(UpdateError::NothingStaged);
         }
@@ -190,6 +190,24 @@ impl Updater {
             .filter(|staged| staged.version.as_bytes() == requested))
     }
 
+    /// Clears only the deferred request for `version` after a real install failure.
+    #[cfg(feature = "daemon")]
+    pub(crate) fn forget_deferred(&self, version: &str) -> Result<(), UpdateError> {
+        let lock = self.layout.lock()?;
+        if lock.marker()?.is_some() {
+            return Ok(());
+        }
+        let name = "install-at-startup".as_ref();
+        if lock
+            .directory
+            .read(name, crate::layout::STATE_LIMIT)
+            .is_ok_and(|request| request == version.as_bytes())
+        {
+            lock.directory.remove(name, crate::layout::STATE_LIMIT)?;
+        }
+        Ok(())
+    }
+
     /// Inspects both copies under the install lock and exchanges a verified newer release.
     #[cfg(any(feature = "daemon", test))]
     pub(crate) fn install_for(
@@ -201,11 +219,11 @@ impl Updater {
         permit_swap: impl FnOnce() -> bool,
     ) -> Result<Installed, UpdateError> {
         let lock = self.layout.lock()?;
-        self.require_unreserved(&lock)?;
+        Self::require_unreserved(&lock)?;
         self.preflight()?;
         let mut record = self.verify_candidate(staged, &lock)?;
         let (old_stamp, old) = self.inspect_installed(&inspect)?;
-        self.require_newer(staged, &old.version)?;
+        Self::require_newer(staged, &old.version)?;
         let (new_stamp, new) = match self.inspect_candidate(staged, &inspect) {
             Ok(checked) => checked,
             Err(error) => {
@@ -222,10 +240,10 @@ impl Updater {
         self.seal_backup(&mut record)?;
         record.owner = Some(owner);
         record.reopen = reopen;
+        self.require_stamps(staged, &old_stamp, &new_stamp)?;
         if !permit_swap() {
             return Err(UpdateError::Cancelled);
         }
-        self.require_stamps(staged, &old_stamp, &new_stamp)?;
         Installed::swap(&self.layout, record, &lock)
     }
 
@@ -245,6 +263,9 @@ impl Updater {
         {
             return Err(UpdateError::InstallSuperseded);
         }
+        if let Err(error) = self.preflight() {
+            return Self::reject_forward(&lock, record, error.into());
+        }
         installed.verify_original_at_install_path()?;
         let (old_stamp, old) = self.inspect_installed(&inspect)?;
         if old.version.to_string() != record.old_version {
@@ -254,7 +275,7 @@ impl Updater {
             version: record.version.clone(),
             path: record.incoming.clone(),
         };
-        self.require_newer(&staged, &old.version)?;
+        Self::require_newer(&staged, &old.version)?;
         if !self.staged_location_matches(&staged) || !record.is_new_copy(&staged.path) {
             return Self::reject_forward(&lock, record, UpdateError::NothingStaged);
         }
@@ -262,10 +283,10 @@ impl Updater {
             Ok((stamp, _)) => stamp,
             Err(error) => return Self::reject_forward(&lock, record, error),
         };
+        self.require_stamps(&staged, &old_stamp, &new_stamp)?;
         if !permit_swap() {
             return Err(UpdateError::Cancelled);
         }
-        self.require_stamps(&staged, &old_stamp, &new_stamp)?;
         installed.exchange(&lock)?;
         installed.verify_installed()?;
         Ok(())
@@ -373,11 +394,7 @@ impl Updater {
 
     /// Refuses updates at or below the release actually installed.
     #[cfg(any(feature = "daemon", test))]
-    fn require_newer(
-        &self,
-        staged: &Staged,
-        installed: &semver::Version,
-    ) -> Result<(), UpdateError> {
+    fn require_newer(staged: &Staged, installed: &semver::Version) -> Result<(), UpdateError> {
         if version::is_newer(&version::parse(&staged.version)?, installed) {
             return Ok(());
         }
@@ -440,7 +457,7 @@ impl Updater {
     #[cfg(feature = "daemon")]
     pub(crate) fn verified_staged(&self, version: &str) -> Result<bool, UpdateError> {
         let lock = self.layout.lock()?;
-        self.require_unreserved(&lock)?;
+        Self::require_unreserved(&lock)?;
         let Some(staged) = self
             .read_staged(&lock)?
             .filter(|staged| staged.version == version)
@@ -472,13 +489,13 @@ impl Updater {
                 Err(fs::TryLockError::WouldBlock) => {}
                 Err(fs::TryLockError::Error(error)) => return Err(error.into()),
             }
-            self.clear_staging(lock)?;
+            Self::clear_staging(lock)?;
         }
         Ok(())
     }
 
     /// Checks that the holder of `lock` can modify the staging area.
-    fn require_unreserved(&self, lock: &LockGuard) -> Result<(), UpdateError> {
+    fn require_unreserved(lock: &LockGuard) -> Result<(), UpdateError> {
         if lock.marker()?.is_some() {
             return Err(UpdateError::InstallPending);
         }
@@ -486,7 +503,7 @@ impl Updater {
     }
 
     /// Deletes inactive staging files under `lock` after syncing marker removal.
-    fn clear_staging(&self, lock: &LockGuard) -> Result<(), UpdateError> {
+    fn clear_staging(lock: &LockGuard) -> Result<(), UpdateError> {
         for name in ["unpacked", "ready", "backup", "failed"] {
             lock.directory.remove_tree(std::path::Path::new(name))?;
         }
