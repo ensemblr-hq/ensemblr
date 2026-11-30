@@ -786,55 +786,9 @@ impl Session for CodexSession {
         self.session_id
     }
 
-    /// Returns the next event, retiring Codex if turn confirmation expires.
-    /// The deadline wins over queued frames, which belong to the expired turn.
+    /// Returns the next translated event, or `None` once the stream ends.
     async fn next_event(&mut self) -> Option<Event> {
-        loop {
-            if let Some(event) = self.ready.pop_front() {
-                return Some(event);
-            }
-            if self.retired {
-                return None;
-            }
-            let start_deadline = self.translator.turn_start_deadline();
-            let start_expired = || start_deadline.is_some_and(|at| at <= time::Instant::now());
-            let deadline = self.translator.final_error_deadline();
-            let outputs = if start_expired() {
-                self.expire_turn_start().await
-            } else if deadline.is_some_and(|deadline| deadline <= time::Instant::now()) {
-                self.finish_received_before_grace().await
-            } else {
-                tokio::select! {
-                    () = activity::wait_until(start_deadline) => continue,
-                    event = activity::gate_event(&mut self.gate) => {
-                        if start_expired() {
-                            continue;
-                        }
-                        return Some(event);
-                    }
-                    received = self.incoming.recv() => {
-                        if start_expired() {
-                            continue;
-                        }
-                        if let Some(incoming) = received {
-                            self.received(incoming).await
-                        } else {
-                            let outputs = self.translator.ended();
-                            if outputs.is_empty() {
-                                return None;
-                            }
-                            outputs
-                        }
-                    }
-                    () = activity::wait_until(deadline) => continue,
-                    () = activity::wait_until(self.activity.deadline()) => {
-                        self.refresh_due();
-                        continue;
-                    }
-                }
-            };
-            self.publish_outputs(outputs);
-        }
+        self.poll_event().await
     }
 
     /// Starts a turn on the message, or keeps it for the next one while a
