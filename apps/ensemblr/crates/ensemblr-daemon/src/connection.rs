@@ -162,10 +162,8 @@ pub(crate) async fn serve<R, W>(
     let Ok(desktop) = greet(&mut reader, &mut writer, &shared, connection, peer).await else {
         return;
     };
-    let requester = desktop
-        .as_ref()
-        .and(peer_pid)
-        .and_then(DesktopProcess::capture);
+    let desktop_pid = desktop.as_ref().and(peer_pid);
+    let requester = desktop_pid.and_then(DesktopProcess::capture);
     let mut gone = Gone {
         shared: Arc::clone(&shared),
         connection,
