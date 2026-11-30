@@ -205,15 +205,15 @@ A Workspace that depends on a gitignored file such as `.env` needs that file on 
 
 An installed copy of Ensemblr can add Projects, Workspaces and resumable Sessions from Ensemblr 0.2 on macOS and Linux. Projects and Workspaces stay where they are on disk.
 
-The first launch after an update from 0.2 offers the review when it detects the old installation. Choose **Not now** to close it. Ensemblr can offer it again after its daemon restarts. **Don't offer this again** asks before turning off future offers. You can open the review at any time with **Move from Ensemblr 0.2…** in the app menu or command palette.
+When Ensemblr detects a 0.2 installation on first launch, it offers the review before the setup wizard. If the review imports a completed setup, the wizard stays closed. Choose **Not now** to close it. Ensemblr can offer it again after its daemon restarts. **Don't offer this again** asks before turning off future offers. You can open the review at any time with **Move from Ensemblr 0.2…** in the app menu or command palette.
 
 ### Review and apply
 
 1. Quit Ensemblr 0.2.
 2. Confirm the suggested **Root folder**, or choose another folder and confirm it. Ensemblr 0.2 keeps using its old location. If an environment variable sets the folder, confirm that folder.
-3. Read the plan. It lists what Ensemblr will adopt, what it already has, and what it will leave in 0.2. It also shows settings it will import, keep or skip. Check the values of scripts, commands and executable paths before applying. They can run later.
-4. Choose **Apply**. If Ensemblr detects a change, check the plan again and review it before applying. If Apply fails partway through, check again to see what remains.
-5. Read what Ensemblr adopted, then choose **Done**. If the plan is empty, you can still choose **Apply** to finish the review for the confirmed folder.
+3. Read the plan. It lists what Ensemblr will adopt, what it already has, and what it will leave in 0.2. It also shows settings it will import, keep or skip. When there are settings to import, it shows both settings file paths. Check the values of scripts, commands and executable paths before applying. They can run later.
+4. Choose **Apply** to use the confirmed folder as Ensemblr’s root. If Ensemblr detects a change, check the plan again before applying. If Apply fails partway through, check again to see what remains.
+5. Read what Ensemblr adopted, then choose **Done**. An empty plan still needs **Apply** to finish the review for the confirmed folder.
 
 Board columns and ordering, pinned Workspaces, open chat tabs and interface preferences stay in 0.2. **Copy report** copies the plan as text.
 
