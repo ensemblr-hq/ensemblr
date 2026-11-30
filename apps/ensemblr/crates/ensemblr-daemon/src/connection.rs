@@ -138,7 +138,8 @@ impl Drop for Owned {
 /// `writer` are its two halves: a Unix socket's, or a Fleet connection's
 /// once its Noise handshake has passed. Nothing is read from them before
 /// the client's `Hello`. The read future retains partial frames across loop
-/// turns, and the hub may still hold the outbox when the writer is closed.
+/// turns. On closing `connection`, the writer stops taking frames and drains
+/// those already queued even if the hub still holds the outbox.
 pub(crate) async fn serve<R, W>(
     mut reader: R,
     mut writer: W,
@@ -241,8 +242,6 @@ pub(crate) async fn serve<R, W>(
     }
     gone.now();
     drop(outbox);
-    // The hub may still hold the outbox for a moment; the writer stops
-    // taking frames now and sends what is already queued.
     let _gone = closing.send(());
     if let Err(error) = (&mut sender.0).await {
         tracing::error!(%connection, %error, "a connection's writer failed");
