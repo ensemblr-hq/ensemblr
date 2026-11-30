@@ -319,6 +319,22 @@ fn an_incomplete_marker_never_records_an_attempt() {
     }
 }
 
+/// An incomplete record cannot be armed even at the exchange entry point.
+#[test]
+fn an_incomplete_marker_cannot_be_armed() {
+    let (_scratch, installed, _, _) = fixture(true);
+    let lock = installed.layout.lock().unwrap();
+    lock.clear().unwrap();
+    let mut record = Marker::new("3.0.0", &installed.marker.incoming).unwrap();
+    record.old_version = "2.0.0".into();
+    let (device, inode) = marker::identity(installed.layout.install_path()).unwrap();
+    record.old_dev = Some(device);
+    record.old_ino = Some(inode);
+    assert!(Installed::swap(&installed.layout, record, &lock).is_err());
+    assert!(lock.marker().unwrap().is_none());
+    assert!(installed.matches_candidate());
+}
+
 #[test]
 fn a_backup_that_cannot_prove_its_version_is_never_restored() {
     let (_scratch, installed, owner, _) = fixture(true);

@@ -1,5 +1,6 @@
 //! The staging folder, and downloading an artifact into it.
 
+use std::ffi::OsStr;
 use std::fs::{self, File};
 use std::io::{Read, Write};
 use std::ops::ControlFlow;
@@ -7,7 +8,7 @@ use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 
 use crate::fetch::{Client, FetchError};
-use crate::layout::PrivateDir;
+use crate::layout::{Layout, PrivateDir};
 
 /// The most an artifact may be: a zipped app or an AppImage is a few hundred
 /// megabytes.
@@ -76,7 +77,9 @@ pub struct Progress {
 /// [`DownloadError::Io`] when the folder can't be made or `target` can't be
 /// read.
 pub fn prepare_staging(staging: &Path, target: &Path) -> Result<(), DownloadError> {
-    let directory = PrivateDir::open(staging, true)?;
+    let directory = Layout::new(staging, target)
+        .ok_or_else(|| std::io::Error::from(std::io::ErrorKind::InvalidInput))?
+        .private(true)?;
     if directory.device()? != fs::metadata(target)?.dev() {
         return Err(DownloadError::OtherVolume {
             staging: staging.to_owned(),
@@ -103,11 +106,6 @@ pub fn download(
     max_bytes: u64,
     progress: &mut dyn FnMut(Progress) -> ControlFlow<()>,
 ) -> Result<u64, DownloadError> {
-    report(progress, 0, None)?;
-    let mut stream = client.stream(url)?;
-    if stream.length.is_some_and(|length| length > max_bytes) {
-        return Err(DownloadError::TooLarge { limit: max_bytes });
-    }
     let parent = destination
         .parent()
         .ok_or(std::io::ErrorKind::InvalidInput)
@@ -117,6 +115,25 @@ pub fn download(
         .file_name()
         .ok_or(std::io::ErrorKind::InvalidInput)
         .map_err(std::io::Error::from)?;
+    download_in(client, url, &directory, name, max_bytes, progress)
+}
+
+/// Downloads `url` into the already verified `directory`, publishing `name`
+/// only after the transfer completes within `max_bytes`. Reports progress
+/// and returns the number of bytes written.
+pub(crate) fn download_in(
+    client: &Client,
+    url: &str,
+    directory: &PrivateDir,
+    name: &OsStr,
+    max_bytes: u64,
+    progress: &mut dyn FnMut(Progress) -> ControlFlow<()>,
+) -> Result<u64, DownloadError> {
+    report(progress, 0, None)?;
+    let mut stream = client.stream(url)?;
+    if stream.length.is_some_and(|length| length > max_bytes) {
+        return Err(DownloadError::TooLarge { limit: max_bytes });
+    }
     let partial = partial_path(Path::new(name));
     let partial = partial.as_os_str();
     directory.check_optional(name, max_bytes)?;

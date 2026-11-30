@@ -121,9 +121,7 @@ fn the_real_exec_runs_the_new_copy_then_the_restored_copy() {
             let lock = installed.layout.lock().unwrap();
             let verified = installed
                 .verify_backup(&lock, |path| {
-                    inspect_report(
-                        &Launch::Binary(path.to_owned()).self_check(path.parent().unwrap())?,
-                    )
+                    inspect_report(&Launch::Binary(path.to_owned()).self_check(&lock.directory)?)
                 })
                 .unwrap();
             installed.rollback(&lock, &verified).unwrap();

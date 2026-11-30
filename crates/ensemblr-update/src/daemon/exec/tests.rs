@@ -1,6 +1,7 @@
 use std::ffi::OsStr;
 use std::fs;
 use std::os::unix::fs::PermissionsExt as _;
+use std::path::Path;
 
 use super::*;
 
@@ -33,10 +34,9 @@ fn a_subprocess_with_a_decoy_target_self_checks_the_requested_copy() {
 fn check_fixture_child() {
     if let Some(path) = std::env::var_os(ENV_FIXTURE) {
         let path = PathBuf::from(path);
+        let staging = PrivateDir::open(path.parent().unwrap(), false).unwrap();
         assert_eq!(
-            Launch::Image(path.clone())
-                .self_check(path.parent().unwrap())
-                .unwrap(),
+            Launch::Image(path).self_check(&staging).unwrap(),
             b"installed"
         );
     }
@@ -45,13 +45,14 @@ fn check_fixture_child() {
 #[test]
 fn a_self_check_failure_or_hang_returns_an_error() {
     let scratch = crate::test_support::private_tempdir();
+    let staging = PrivateDir::open(scratch.path(), false).unwrap();
     let binary = scratch.path().join("daemon");
     fixture(&binary, "exit 9");
     let launch = Launch::Binary(binary.clone());
-    assert!(launch.self_check(scratch.path()).is_err());
+    assert!(launch.self_check(&staging).is_err());
     fixture(&binary, "exec /bin/sleep 5");
     let error = launch
-        .self_check_for(scratch.path(), Duration::from_millis(60))
+        .self_check_for(&staging, Duration::from_millis(60))
         .unwrap_err();
     assert_eq!(error.kind(), io::ErrorKind::TimedOut);
 }

@@ -9,6 +9,7 @@ use ensemblr_base::update::{UpdateBlocked, UpdateState};
 use super::exec::Launch;
 use super::self_check::inspect_report;
 use crate::install::Installed;
+use crate::layout::{Layout, PrivateDir, STATE_LIMIT};
 use crate::marker::Owner;
 use crate::{App, Config, Platform, Staged, Target, UpdateError, Updater};
 
@@ -71,10 +72,8 @@ impl Relaunch {
             .restore_command
             .ok_or_else(|| io::Error::other("missing backup command"))?;
         let verified = installed
-            .verify_backup(&lock, |path| {
-                inspect_report(
-                    &backup.self_check(path.parent().ok_or(io::ErrorKind::InvalidInput)?)?,
-                )
+            .verify_backup(&lock, |_| {
+                inspect_report(&backup.self_check(&lock.directory)?)
             })
             .map_err(io::Error::other)?;
         installed
@@ -128,22 +127,20 @@ impl Installation {
         self.extracted
     }
 
-    /// Requires an existing staging directory owned by this user.
-    pub(super) fn staging_owned(&self) -> io::Result<()> {
-        let directory =
-            crate::layout::Layout::new(&self.config.staging_dir, &self.config.install_path)
-                .ok_or(io::ErrorKind::InvalidInput)?
-                .private(false)?;
-        let marker = crate::marker::decode(
-            directory.read("pending-install".as_ref(), crate::layout::STATE_LIMIT),
-        )?;
+    /// Opens a trusted staging directory and checks that any marker is complete.
+    pub(super) fn staging_owned(&self) -> io::Result<PrivateDir> {
+        let directory = Layout::new(&self.config.staging_dir, &self.config.install_path)
+            .ok_or(io::ErrorKind::InvalidInput)?
+            .private(false)?;
+        let marker =
+            crate::marker::decode(directory.read("pending-install".as_ref(), STATE_LIMIT))?;
         if marker.is_some_and(|marker| !marker.has_copy_evidence()) {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidData,
                 "incomplete update marker",
             ));
         }
-        Ok(())
+        Ok(directory)
     }
 
     /// Checks the user's ability to create files in existing staging.
@@ -151,8 +148,7 @@ impl Installation {
         if !self.staging_exists() {
             return Ok(false);
         }
-        self.staging_owned()?;
-        crate::layout::PrivateDir::open(&self.config.staging_dir, false)?.temporary()?;
+        self.staging_owned()?.temporary()?;
         Ok(true)
     }
 
@@ -219,7 +215,7 @@ impl Installation {
 
     /// Runs the same bounded, scrubbed self-check on each inspected copy.
     pub(super) fn inspect(&self, path: &Path) -> io::Result<crate::inspect::CopyReport> {
-        let report = self.launch(path).self_check(&self.config.staging_dir)?;
+        let report = self.launch(path).self_check(&self.staging_owned()?)?;
         inspect_report(&report)
     }
 

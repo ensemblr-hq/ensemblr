@@ -94,10 +94,12 @@ impl Updater {
             .artifact_name(&feed.name, self.config.target);
         let signature = self.signature(&artifact_name, &feed.name)?;
         let artifact = folder.join(&artifact_name);
-        download::download(
+        let directory = self.layout.private_parent(&artifact, false)?;
+        download::download_in(
             &self.client,
             &feed.url,
-            &artifact,
+            &directory,
+            artifact_name.as_ref(),
             MAX_ARTIFACT_BYTES,
             &mut |progress| on_step(Step::Downloading(progress)),
         )
@@ -105,7 +107,6 @@ impl Updater {
             DownloadError::Cancelled => UpdateError::Cancelled,
             other => other.into(),
         })?;
-        let directory = self.layout.private_parent(&artifact, false)?;
         let artifact_file = directory.file(
             artifact_name.as_ref(),
             rustix::fs::OFlags::RDONLY,

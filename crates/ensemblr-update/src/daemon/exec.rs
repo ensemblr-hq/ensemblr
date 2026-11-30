@@ -3,9 +3,11 @@
 use std::ffi::OsString;
 use std::io::{self, Read as _, Seek as _};
 use std::os::unix::process::CommandExt as _;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
+
+use crate::layout::PrivateDir;
 
 #[cfg(test)]
 mod tests;
@@ -40,13 +42,13 @@ impl Launch {
 
     /// Runs the check with private output in `staging` and returns its report.
     /// On timeout, kills and reaps the child created by this call.
-    pub(super) fn self_check(&self, staging: &Path) -> io::Result<Vec<u8>> {
+    pub(super) fn self_check(&self, staging: &PrivateDir) -> io::Result<Vec<u8>> {
         self.self_check_for(staging, SELF_CHECK_TIMEOUT)
     }
 
     /// Captures the report, bounding execution by `limit`.
-    fn self_check_for(&self, staging: &Path, limit: Duration) -> io::Result<Vec<u8>> {
-        let mut output = crate::layout::PrivateDir::open(staging, false)?.temporary()?;
+    fn self_check_for(&self, staging: &PrivateDir, limit: Duration) -> io::Result<Vec<u8>> {
+        let mut output = staging.temporary()?;
         let mut child = self
             .command(["--update-self-check".into()])
             .stdin(Stdio::null())

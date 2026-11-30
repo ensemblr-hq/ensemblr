@@ -25,7 +25,8 @@ impl Installed {
         marker: Marker,
         lock: &LockGuard,
     ) -> Result<Self, UpdateError> {
-        if lock.marker()?.is_some()
+        if !marker.has_copy_evidence()
+            || lock.marker()?.is_some()
             || marker
                 .old_stamp
                 .as_ref()
