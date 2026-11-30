@@ -14,7 +14,7 @@ use sha2::{Digest as _, Sha256};
 use crate::HarnessId;
 
 /// Separates this fingerprint from every other SHA-256 use.
-const FINGERPRINT_DOMAIN: &[u8] = b"ensemblr-cutover-plan-v1\0";
+const FINGERPRINT_DOMAIN: &[u8] = b"ensemblr-cutover-plan-v4\0";
 
 /// A UTF-8 absolute path with no lexical parent traversal.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize)]
@@ -312,13 +312,72 @@ pub struct CutoverNotMigrated {
     pub count: Option<u64>,
 }
 
+/// The disposition of legacy config keys, identified by JSON Pointer.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CutoverConfig {
+    /// Both apps use the same config file, so its settings already apply.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub shared: bool,
+    /// Keys copied into the destination.
+    pub imported: Vec<CutoverConfigImport>,
+    /// Keys already set in the destination.
+    pub kept: Vec<String>,
+    /// Keys excluded from the transfer, with their reasons.
+    pub skipped: Vec<CutoverConfigSkip>,
+    /// Destination bytes at review time, when the files differ.
+    pub destination_digest: Option<ConfigDigest>,
+}
+
+/// One imported value shown during review.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CutoverConfigImport {
+    /// JSON Pointer to the inserted value.
+    pub pointer: String,
+    /// Exact JSON to insert, with secrets redacted for review.
+    pub value: serde_json::Value,
+}
+
+/// One source entry excluded from the transfer.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+pub struct CutoverConfigSkip {
+    /// JSON Pointer to the excluded entry.
+    pub pointer: String,
+    /// Why the entry was excluded.
+    pub reason: CutoverConfigSkipReason,
+}
+
+/// Why cutover skips a config entry.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CutoverConfigSkipReason {
+    /// Managed values and locks require separate setup in Release.
+    Managed,
+    /// The current config schema rejects the entry.
+    Invalid,
+    /// The entry would change an explicit or locked destination setting.
+    Conflict,
+}
+
+/// The device and inode of the reviewed directory.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CutoverRootIdentity {
+    /// Filesystem device number.
+    pub device: u64,
+    /// Directory inode on that device.
+    pub inode: u64,
+}
+
 /// Everything observed during one scan, before apply performs any writes.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CutoverFacts {
     /// Source and destination roots.
     pub places: CutoverPlaces,
+    /// Identity captured before scanning the confirmed root.
+    pub root_identity: CutoverRootIdentity,
     /// Digest of the source config bytes.
     pub config_digest: ConfigDigest,
+    /// The reviewed changes to config.json.
+    pub config: CutoverConfig,
     /// Discovered Projects.
     pub projects: Vec<CutoverProject>,
     /// Discovered Workspaces.
@@ -380,6 +439,15 @@ impl CutoverPlan {
     /// [`CutoverPlanError::Encoding`] if the serializable facts cannot be
     /// encoded.
     pub fn from_facts(mut facts: CutoverFacts) -> Result<Self, CutoverPlanError> {
+        for entry in &mut facts.config.imported {
+            entry.value.sort_all_objects();
+        }
+        facts
+            .config
+            .imported
+            .sort_unstable_by(|a, b| a.pointer.cmp(&b.pointer));
+        facts.config.kept.sort_unstable();
+        facts.config.skipped.sort_unstable();
         facts.projects.sort_unstable();
         facts.workspaces.sort_unstable();
         facts.sessions.sort_unstable();
@@ -420,7 +488,9 @@ mod tests {
                 destination_config: path("/etc/ensemblr"),
                 destination_data: path("/var/lib/ensemblr"),
             },
+            root_identity: super::CutoverRootIdentity::default(),
             config_digest: ConfigDigest::of(b"{}"),
+            config: super::CutoverConfig::default(),
             projects: vec![
                 CutoverProject {
                     name: "zeta".to_owned(),
@@ -528,6 +598,7 @@ mod tests {
         }
     }
 
+    /// The canonical v4 fingerprint is stable across scan ordering.
     #[test]
     fn fingerprint_is_stable_independent_of_enumeration_order() {
         let one = CutoverPlan::from_facts(facts()).unwrap();
@@ -542,10 +613,28 @@ mod tests {
         assert_eq!(one, two);
         assert_eq!(
             one.fingerprint.to_string(),
-            "f04285d9cc19f32c7d8a6997014e69459a45b7c12750be8af187d0226b1d5b67"
+            "786182be2a355fb49512fc14b75f4fc89fa498b2af8d10956ee202499df35505"
         );
     }
 
+    /// Config object key order cannot change the fingerprint across builds.
+    #[test]
+    fn imported_objects_have_canonical_key_order() {
+        let fingerprint = |json| {
+            let mut facts = facts();
+            facts.config.imported.push(super::CutoverConfigImport {
+                pointer: "/repositoryRules".to_owned(),
+                value: serde_json::from_str(json).unwrap(),
+            });
+            CutoverPlan::from_facts(facts).unwrap().fingerprint
+        };
+        assert_eq!(
+            fingerprint(r#"[{"match":{"remote":"origin","name":"example"},"settings":{}}]"#),
+            fingerprint(r#"[{"settings":{},"match":{"name":"example","remote":"origin"}}]"#),
+        );
+    }
+
+    /// A reviewed root, config decision or Git fact changes the fingerprint.
     #[test]
     fn every_cutover_fact_category_changes_the_fingerprint() {
         let original = CutoverPlan::from_facts(facts()).unwrap().fingerprint;
@@ -553,6 +642,36 @@ mod tests {
 
         let mut changed = facts();
         changed.config_digest = ConfigDigest::of(b"changed");
+        assert_ne!(fingerprint(changed), original);
+
+        let mut changed = facts();
+        changed.config.imported.push(super::CutoverConfigImport {
+            pointer: "/app/general/language".to_owned(),
+            value: serde_json::json!("en"),
+        });
+        assert_ne!(fingerprint(changed), original);
+
+        let mut changed = facts();
+        changed.config.kept.push("/app/general/language".to_owned());
+        assert_ne!(fingerprint(changed), original);
+
+        let mut changed = facts();
+        changed.config.skipped.push(super::CutoverConfigSkip {
+            pointer: "/app/general/language".to_owned(),
+            reason: super::CutoverConfigSkipReason::Invalid,
+        });
+        assert_ne!(fingerprint(changed), original);
+
+        let mut changed = facts();
+        changed.config.destination_digest = Some(ConfigDigest::of(b"existing Rust settings"));
+        assert_ne!(fingerprint(changed), original);
+
+        let mut changed = facts();
+        changed.config.shared = true;
+        assert_ne!(fingerprint(changed), original);
+
+        let mut changed = facts();
+        changed.places.source_root = path("/different/confirmed/root");
         assert_ne!(fingerprint(changed), original);
 
         let mut changed = facts();

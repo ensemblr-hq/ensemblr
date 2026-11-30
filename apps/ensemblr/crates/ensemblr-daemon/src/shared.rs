@@ -60,10 +60,11 @@ pub(crate) struct Shared {
     pub(crate) dictation: Arc<crate::dictation::Dictations>,
     /// This Machine's key, its Fleet's list and where it listens (ADR 0192).
     pub(crate) fleet: crate::fleet::Fleet,
-    /// Serializes each cutover scan and the writes made from its exact
+    /// Serializes each apply rescan and the writes made from its exact
     /// fingerprint, so two clients cannot apply one reviewed plan twice.
-    #[cfg(target_os = "linux")]
     pub(crate) cutover: tokio::sync::Mutex<()>,
+    /// The one desktop connection that has claimed the cutover review.
+    pub(crate) cutover_claim: std::sync::Mutex<crate::cutover::Claim>,
 }
 
 impl Shared {
@@ -151,8 +152,8 @@ impl Shared {
             media: crate::media::Fetches::default(),
             dictation,
             fleet,
-            #[cfg(target_os = "linux")]
             cutover: tokio::sync::Mutex::new(()),
+            cutover_claim: std::sync::Mutex::default(),
         });
         Ok(shared)
     }

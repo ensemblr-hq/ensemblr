@@ -51,8 +51,8 @@ const RETRY: Duration = Duration::from_millis(150);
 pub(crate) struct Service {
     path: PathBuf,
     now: Mutex<Now>,
-    /// Held across a whole patch: read, check, apply, write, publish.
-    writing: tokio::sync::Mutex<()>,
+    /// Held across a patch and while cutover reads the legacy input.
+    pub(crate) writing: tokio::sync::Mutex<()>,
 }
 
 /// What the service knows now.
@@ -201,7 +201,8 @@ pub(crate) fn disconnected(shared: &Arc<Shared>, connection: ConnectionId) {
         .retain(|follower| follower.subscriber.connection() != connection);
 }
 
-/// Applies `changes` from the user, all or none: the new revision.
+/// Applies `changes` from the user, all or none: the new revision. Reloads
+/// from disk so a more recent editor save wins.
 ///
 /// # Errors
 ///
@@ -215,12 +216,15 @@ pub(crate) async fn patch(
     let service = &shared.settings.config;
     let _writing = service.writing.lock().await;
     let path = service.path.clone();
-    let written = tokio::task::spawn_blocking(move || write::patch(&path, &changes))
-        .await
-        .map_err(|_| Failure::Internal)??;
+    let writing = Arc::clone(shared);
+    let written = tokio::task::spawn_blocking(move || {
+        write::patch(&path, &changes, |before| {
+            crate::cutover::preserve_config(&writing.config, before)
+        })
+    })
+    .await
+    .map_err(|_| Failure::Internal)??;
     match written {
-        // What is on disk now, read under the lock reloads take: an editor's
-        // save that landed after the rename, and was taken already, wins.
         Some(_) => {
             let shared = Arc::clone(shared);
             tokio::task::spawn_blocking(move || reload(&shared))

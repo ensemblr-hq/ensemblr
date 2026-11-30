@@ -75,6 +75,34 @@ pub async fn connect_or_start(
     name: &str,
     daemon: &Path,
 ) -> Result<Client, ClientError> {
+    connect_local(places, name, daemon, false).await
+}
+
+/// Connects the local desktop client `name` at `places`, launching `daemon`
+/// when needed, and opts in to the one-time legacy cutover offer.
+/// Read the offer with [`Client::take_cutover_review_pending`].
+///
+/// # Errors
+///
+/// The same connection and launch errors as [`connect_or_start`].
+pub async fn connect_or_start_for_desktop(
+    places: &Places,
+    name: &str,
+    daemon: &Path,
+) -> Result<Client, ClientError> {
+    connect_local(places, name, daemon, true).await
+}
+
+/// Connects client `name` at `places`, starting `daemon` as needed and
+/// retaining its cutover opt-in. Returns the client or the launch or dial failure.
+async fn connect_local(
+    places: &Places,
+    name: &str,
+    daemon: &Path,
+    offer_cutover_review: bool,
+) -> Result<Client, ClientError> {
+    let connect =
+        || Client::connect_local(places.socket.clone(), name.to_owned(), offer_cutover_review);
     if !Product::built().is_release_build() {
         local_places::check(
             places,
@@ -82,7 +110,7 @@ pub async fn connect_or_start(
             &[&places.log_file(), &places.refusal_file()],
         )?;
     }
-    match Client::connect(&places.socket, name).await {
+    match connect().await {
         Err(ClientError::Unreachable { source, .. }) if is_absent(&source) => {}
         connected => return connected,
     }
@@ -96,7 +124,7 @@ pub async fn connect_or_start(
     };
     loop {
         sleep(START_RETRY).await;
-        match Client::connect(&places.socket, name).await {
+        match connect().await {
             Err(ClientError::Unreachable { source, .. }) if is_absent(&source) => {}
             connected => return connected,
         }

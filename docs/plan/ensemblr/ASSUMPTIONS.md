@@ -26,18 +26,18 @@ Newest first.
 - **How to undo:** bring back a shared transaction in `crates/ensemblr-update/src/daemon/` and its Bridge exchange; several days, and it needs an answer to each of those failures.
 - **ADR:** 0220.
 
-### 2026-11-30 · An update confirms before it migrates a database
+### 2026-11-30 · The daemon updates itself with exec, and rolls back only when no database format changes
 - **Phase:** 25 (TSC-407), ADR 0220.
-- **Decision:** if the new daemon has to migrate a database, it confirms the update first. After that, a failed release can't roll itself back.
-- **Why:** rolling back after a migration would start the old app on a database it can't read. Copying large databases before every update could take longer than the minute the new daemon has to start.
-- **How to undo:** copy the databases before migrating, and restore the copies on a rollback; a few days.
+- **Decision:** before a swap, the daemon runs a self-check of both copies. Then it replaces itself with the new copy through `exec`. If the new copy doesn't start serving within 60 seconds, it ends itself, and its next start puts the old copy back. An update that changes a database format never rolls back, and an unfinished one is finished at the next start.
+- **Why:** an earlier build used a watchdog process. Its restarts, signals and lock checks depended on launchd, systemd and `lsof`, and couldn't work on macOS. Confirming before a migration left gaps when several users or instances share one install. This changes a default the user confirmed: the old copy now comes back at the next start after a minute, not right after that minute.
+- **How to undo:** bring back a watchdog and the confirmation before migrations; about a week, and both come with those problems.
 - **ADR:** 0220.
 
 ### 2026-11-30 · An unpacked AppImage doesn't update itself
 - **Phase:** 25 (TSC-407), ADR 0220.
 - **Decision:** an AppImage that runs unpacked, because the machine has no FUSE, shows the new version with a link to its download. At login, Ensemblr runs unpacked only if it did when Open at login was set.
 - **Why:** relaunching an unpacked copy safely needs private folders, cleanup and launch variables that must reach the updater but not agents. Few machines lack FUSE.
-- **How to undo:** pass the launch mode to the watchdog and the relaunch, and give each launch its own folder; two or three days.
+- **How to undo:** pass the launch mode to the new daemon's `exec` and to reopening the app, and give each launch its own folder; two or three days.
 - **ADR:** 0220.
 
 ### 2026-11-29 · The path guard asks the daemon what it runs, and `Channel` keeps one variant

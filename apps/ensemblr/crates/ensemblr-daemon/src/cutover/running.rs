@@ -10,18 +10,92 @@ use std::os::unix::ffi::OsStringExt as _;
 use std::os::unix::fs::MetadataExt as _;
 use std::path::Path;
 
+/// Whether a live 0.2 process uses this legacy Linux config directory.
 #[cfg(target_os = "linux")]
 pub(super) fn legacy(config_dir: &Path) -> bool {
     let electron = config_dir.join("electron");
-    singleton_pid(&electron.join("SingletonLock"))
-        .is_some_and(|pid| process_is_legacy(pid, &electron))
+    singleton_pid(&electron.join("SingletonLock")).is_some_and(singleton_running)
         || proc_has_legacy(&electron)
 }
 
-#[cfg(not(target_os = "linux"))]
-#[expect(dead_code, reason = "the caller rejects unsupported platforms first")]
+/// Whether Launch Services sees a live 0.2 app in this macOS login session.
+/// Packaged Canary and Dev can use the same files as Release. The legacy
+/// config path is only needed by the Linux probe.
+#[cfg(target_os = "macos")]
 pub(super) fn legacy(_config_dir: &Path) -> bool {
-    false
+    use objc2_app_kit::NSRunningApplication;
+    use objc2_foundation::ns_string;
+
+    [
+        ns_string!("dev.ensemblr.app"),
+        ns_string!("dev.ensemblr.app.canary"),
+        ns_string!("dev.ensemblr.app.dev"),
+    ]
+    .into_iter()
+    .any(|bundle| {
+        NSRunningApplication::runningApplicationsWithBundleIdentifier(bundle)
+            .to_vec()
+            .into_iter()
+            .any(|app| {
+                let executable = app.executableURL().and_then(|url| url.lastPathComponent());
+                !app.isTerminated() && legacy_executable(executable.as_deref())
+            })
+    })
+}
+
+/// Classifies the executable name Launch Services reports for a live app
+/// with the shared bundle ID. An unknown executable blocks cutover.
+#[cfg(target_os = "macos")]
+fn legacy_executable(name: Option<&objc2_foundation::NSString>) -> bool {
+    name != Some(objc2_foundation::ns_string!("ensemblr-app"))
+        && name != Some(objc2_foundation::ns_string!("ensemblr-daemon"))
+}
+
+#[cfg(all(test, target_os = "macos"))]
+mod macos_tests {
+    use objc2_foundation::ns_string;
+
+    /// A Rust app installed by Squirrel shares the bundle ID and path.
+    #[test]
+    fn the_rust_executable_at_the_electron_bundle_is_not_legacy() {
+        assert!(!super::legacy_executable(Some(ns_string!("ensemblr-app"))));
+        assert!(!super::legacy_executable(Some(ns_string!(
+            "ensemblr-daemon"
+        ))));
+        assert!(super::legacy_executable(Some(ns_string!("Ensemblr"))));
+        assert!(super::legacy_executable(None));
+    }
+}
+
+/// Checks the executable for the live PID named by the Electron profile's
+/// singleton lock. Unidentifiable owners still block cutover.
+#[cfg(target_os = "linux")]
+fn singleton_running(pid: u32) -> bool {
+    if pid == std::process::id() {
+        return false;
+    }
+    let process = Path::new("/proc").join(pid.to_string());
+    match process.symlink_metadata() {
+        Err(error) => error.kind() != std::io::ErrorKind::NotFound,
+        Ok(metadata) if metadata.uid() != rustix::process::getuid().as_raw() => false,
+        Ok(_) => match fs::read_link(process.join("exe")) {
+            Ok(exe)
+                if exe.file_name().is_some_and(|name| {
+                    matches!(name.to_str(), Some("ensemblr-app" | "ensemblr-daemon"))
+                }) =>
+            {
+                false
+            }
+            Ok(exe) => exe
+                .file_name()
+                .and_then(|name| name.to_str())
+                .is_none_or(|name| {
+                    let name = name.to_ascii_lowercase();
+                    name.starts_with("ensemblr") || name == "electron"
+                }),
+            Err(error) => error.kind() != std::io::ErrorKind::NotFound || process.exists(),
+        },
+    }
 }
 
 #[cfg(target_os = "linux")]

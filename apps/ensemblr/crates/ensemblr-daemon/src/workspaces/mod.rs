@@ -34,7 +34,6 @@ use rusqlite::Transaction;
 
 pub(crate) use archive::{archive, archive_for_move, delete, delete_untouched};
 pub(crate) use board::set_column;
-#[cfg(target_os = "linux")]
 pub(crate) use create::adopt;
 pub(crate) use create::create;
 pub(crate) use create::{Allocated, allocate, arrived};

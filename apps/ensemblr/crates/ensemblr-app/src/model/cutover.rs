@@ -1,6 +1,7 @@
 //! Plain data for reviewing and applying one Release cutover.
 
 use std::fmt::Write as _;
+use std::path::PathBuf;
 
 use ensemblr_core::cutover::{CutoverFingerprint, CutoverPlan, CutoverVerdict};
 use ensemblr_core::product::Product;
@@ -63,6 +64,7 @@ pub(crate) struct AppliedCutover {
 pub(crate) struct CutoverModel {
     stage: CutoverStage,
     plan: Option<CutoverPlan>,
+    confirmed_root: Option<PathBuf>,
     failure: Option<String>,
     request: u64,
     applied: Option<(u32, u32, u32)>,
@@ -101,9 +103,18 @@ impl CutoverModel {
         }
     }
 
-    /// Only a connected release build can apply a non-empty reviewed plan.
+    /// Whether the connected Release daemon can apply the plan shown by this overlay.
+    ///
+    /// The overlay currently shows Workspace facts only. A plan with imports
+    /// needs a review that shows their values before the app can apply it.
     pub(crate) fn can_apply(&self, product: Product, connected: bool) -> bool {
-        product.is_release_build() && connected && self.actionable() && !self.empty()
+        product.is_release_build()
+            && connected
+            && self.actionable()
+            && !self.empty()
+            && self
+                .plan()
+                .is_some_and(|plan| plan.facts.config.imported.is_empty())
     }
 
     pub(crate) fn failure(&self) -> Option<&str> {
@@ -163,8 +174,9 @@ impl CutoverModel {
         counts
     }
 
-    /// Starts a dry run and returns the generation its answer must carry.
-    pub(crate) fn begin_scan(&mut self) -> u64 {
+    /// Scans the explicitly selected `root` and returns the request generation.
+    pub(crate) fn begin_scan(&mut self, root: PathBuf) -> u64 {
+        self.confirmed_root = Some(root);
         self.request = self.request.wrapping_add(1);
         self.stage = CutoverStage::Scanning;
         self.plan = None;
@@ -199,13 +211,14 @@ impl CutoverModel {
         true
     }
 
-    /// Begins apply only for the plan on screen.
-    pub(crate) fn begin_apply(&mut self) -> Option<(u64, CutoverFingerprint)> {
+    /// Returns the apply request generation, the selected root and the fingerprint on screen.
+    pub(crate) fn begin_apply(&mut self) -> Option<(u64, PathBuf, CutoverFingerprint)> {
         let fingerprint = self.reviewed_fingerprint()?;
+        let root = self.confirmed_root.clone()?;
         self.request = self.request.wrapping_add(1);
         self.stage = CutoverStage::Applying;
         self.failure = None;
-        Some((self.request, fingerprint))
+        Some((self.request, root, fingerprint))
     }
 
     /// Applies an answer only when it belongs to the latest request.
@@ -308,7 +321,7 @@ impl CutoverModel {
 
 #[cfg(test)]
 mod tests {
-    use std::path::Path;
+    use std::path::{Path, PathBuf};
 
     use ensemblr_core::HarnessId;
     use ensemblr_core::cutover::{
@@ -333,7 +346,9 @@ mod tests {
                 destination_config: path("/home/p/.config/ensemblr-release"),
                 destination_data: path("/home/p/.local/share/ensemblr"),
             },
+            root_identity: ensemblr_core::cutover::CutoverRootIdentity::default(),
             config_digest: ConfigDigest::of(b"{}"),
+            config: ensemblr_core::cutover::CutoverConfig::default(),
             projects: vec![CutoverProject {
                 name: "concierge".to_owned(),
                 source: path("/home/p/Ensemblr/repos/concierge"),
@@ -384,7 +399,7 @@ mod tests {
     #[test]
     fn a_review_counts_every_outcome_from_the_plan() {
         let mut model = CutoverModel::default();
-        let request = model.begin_scan();
+        let request = model.begin_scan(PathBuf::from("/home/p/Ensemblr"));
         assert!(model.finish_scan(request, Ok(plan())));
 
         assert_eq!(model.stage(), CutoverStage::Ready);
@@ -401,8 +416,8 @@ mod tests {
     #[test]
     fn stale_answers_cannot_replace_the_reviewed_plan() {
         let mut model = CutoverModel::default();
-        let stale = model.begin_scan();
-        let current = model.begin_scan();
+        let stale = model.begin_scan(PathBuf::from("/home/p/Ensemblr"));
+        let current = model.begin_scan(PathBuf::from("/home/p/Ensemblr"));
 
         assert!(!model.finish_scan(stale, Ok(plan())));
         assert!(model.plan().is_none());
@@ -411,12 +426,14 @@ mod tests {
     }
 
     #[test]
-    fn a_zero_adoption_apply_is_a_safe_repeat() {
+    fn apply_binds_the_confirmed_root_and_fingerprint_even_for_a_safe_repeat() {
         let mut model = CutoverModel::default();
-        let scan = model.begin_scan();
+        let confirmed_root = PathBuf::from("/home/p/Custom Root");
+        let scan = model.begin_scan(confirmed_root.clone());
         let reviewed = plan();
         model.finish_scan(scan, Ok(reviewed.clone()));
-        let (request, fingerprint) = model.begin_apply().unwrap();
+        let (request, root, fingerprint) = model.begin_apply().unwrap();
+        assert_eq!(root, confirmed_root);
         assert_eq!(fingerprint, reviewed.fingerprint);
         model.finish_apply(
             request,
@@ -435,7 +452,7 @@ mod tests {
     #[test]
     fn the_report_names_the_fingerprint_and_every_omitted_category() {
         let mut model = CutoverModel::default();
-        let request = model.begin_scan();
+        let request = model.begin_scan(PathBuf::from("/home/p/Ensemblr"));
         let reviewed = plan();
         let fingerprint = reviewed.fingerprint.to_string();
         model.finish_scan(request, Ok(reviewed));
@@ -456,12 +473,33 @@ mod tests {
         let report_in = |language| {
             ensemblr_lang::set(language);
             let mut model = CutoverModel::default();
-            let request = model.begin_scan();
+            let request = model.begin_scan(PathBuf::from("/home/p/Ensemblr"));
             model.finish_scan(request, Ok(plan()));
             model.report().unwrap()
         };
         let english = report_in(ensemblr_lang::Language::English);
         assert_eq!(report_in(ensemblr_lang::Language::German), english);
+    }
+
+    /// Until the overlay renders imported values, it cannot approve them.
+    #[test]
+    fn apply_waits_for_an_overlay_that_shows_imported_config() {
+        let release = Product {
+            channel: ensemblr_core::product::Channel::Release,
+            update_policy: UpdatePolicy::ManagedExternally(PackageManager::Nix),
+        };
+        let mut facts = plan().facts;
+        facts
+            .config
+            .imported
+            .push(ensemblr_core::cutover::CutoverConfigImport {
+                pointer: "/repositoryDefaults/scripts/setup".to_owned(),
+                value: serde_json::json!("setup"),
+            });
+        let mut model = CutoverModel::default();
+        let request = model.begin_scan(PathBuf::from("/home/p/Ensemblr"));
+        assert!(model.finish_scan(request, Ok(CutoverPlan::from_facts(facts).unwrap())));
+        assert!(!model.can_apply(release, true));
     }
 
     #[test]
@@ -472,7 +510,7 @@ mod tests {
             update_policy: UpdatePolicy::ManagedExternally(PackageManager::Nix),
         };
         assert!(!model.can_apply(release, true));
-        let request = model.begin_scan();
+        let request = model.begin_scan(PathBuf::from("/home/p/Ensemblr"));
         assert!(model.finish_scan(request, Ok(plan())));
         assert!(model.can_apply(release, true));
         assert!(!model.can_apply(release, false));

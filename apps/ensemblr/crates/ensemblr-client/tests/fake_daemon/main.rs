@@ -67,6 +67,7 @@ impl FakeDaemon {
         let welcome = HelloReply::Welcome {
             protocol: hello.protocol,
             daemon: "fake".to_owned(),
+            cutover_review_pending: false,
         };
         write_message(&mut stream, &welcome).await.unwrap();
         Peer { stream }

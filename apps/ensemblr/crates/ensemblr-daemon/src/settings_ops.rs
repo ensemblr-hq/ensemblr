@@ -130,7 +130,10 @@ async fn config_requests(
             .await
             .map(|()| Response::Done),
         SettingsRequest::CheckRoot { path } => root::check(shared, &path),
-        SettingsRequest::SetRoot { path } => root::set(shared, path).await,
+        SettingsRequest::SetRoot { path } => {
+            let _writing = shared.settings.config.writing.lock().await;
+            root::set(shared, path).await
+        }
         SettingsRequest::ReadRepoSettings { project, workspace } => {
             repo_settings::read(shared, project, workspace).await
         }
