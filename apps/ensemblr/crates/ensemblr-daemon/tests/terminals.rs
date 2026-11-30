@@ -70,8 +70,9 @@ async fn a_terminal_gets_the_workspace_variables_and_none_of_the_daemons_own() {
         assert_eq!(var(absent), None, "{absent} reached the terminal");
     }
     assert_eq!(var("TERM").as_deref(), Some("xterm-256color"));
-    let path = fixture.config().path.into_string().unwrap();
-    assert_eq!(var("PATH"), Some(path));
+    let config = fixture.config();
+    let path = ensemblr_harness::with_local_bin(&config.path, &config.harness_homes.home);
+    assert_eq!(var("PATH"), Some(path.into_string().unwrap()));
     daemon.close();
 }
 
