@@ -206,12 +206,31 @@ pub(super) fn update_banner(
         .flex_wrap()
         .child(Icon::new(icon).small().text_color(color))
         .child(
-            v_flex().flex_1().min_w_0().gap_1()
-                .child(div().text_body().font_weight(FontWeight::SEMIBOLD).child(title))
-                .children(detail.map(|text| div().text_body().text_color(cx.theme().muted_foreground).child(text))),
+            v_flex()
+                .flex_1()
+                .min_w_0()
+                .gap_1()
+                .child(
+                    div()
+                        .text_body()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .child(title),
+                )
+                .children(detail.map(|text| {
+                    div()
+                        .text_body()
+                        .text_color(cx.theme().muted_foreground)
+                        .child(text)
+                })),
         )
-        .child(h_flex().gap_2().children(action).child(dismiss.icon(IconName::Close)
-            .accessibility_label(tr("main-window-dismiss")).tip(tr("main-window-dismiss"))))
+        .child(
+            h_flex().gap_2().children(action).child(
+                dismiss
+                    .icon(IconName::Close)
+                    .accessibility_label(tr("main-window-dismiss"))
+                    .tip(tr("main-window-dismiss")),
+            ),
+        )
         .into_any_element()
 }
 

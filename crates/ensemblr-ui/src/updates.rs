@@ -6,7 +6,9 @@ pub mod fixtures;
 mod view;
 
 pub use copy::{busy_label, reopen_label, restart_label, send_paused_label, unavailable_label};
-pub use ensemblr_update_client::{RunningWork, UpdateEndpoint, UpdateSubscription, Updates};
+pub use ensemblr_update_client::{
+    RequestFailure, RunningWork, UpdateEndpoint, UpdateSubscription, Updates,
+};
 pub use view::{confirm, notice, notice_with, settings, settings_with};
 
 #[cfg(test)]

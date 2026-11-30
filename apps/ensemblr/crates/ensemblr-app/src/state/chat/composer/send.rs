@@ -38,7 +38,7 @@ impl ComposerState {
         content: &InputContent,
         cx: &mut Context<'_, Self>,
     ) {
-        if self.sending {
+        if self.sending || self.update_restart_pending(cx) {
             return;
         }
         if let Some(busy) = self.app.read(cx).standing(self.workspace).busy() {

@@ -47,7 +47,7 @@ pub(crate) use availability::{Availability, DisabledReason};
 use std::collections::BTreeMap;
 
 use ensemblr_core::{BoardColumn, WorkspaceId};
-use gpui::{Action, App, actions};
+use gpui::{Action, actions};
 
 use crate::model::agent::AgentCtx;
 use crate::model::chat::ChatCtx;
@@ -806,26 +806,6 @@ pub(crate) struct Ctx {
 }
 
 impl Ctx {
-    /// The context `app` and `layout` make, with the Main window open or
-    /// not.
-    pub(crate) fn of(app: &AppState, layout: &SavedLayout, window_open: bool, cx: &App) -> Self {
-        let setup_runs = crate::state::prefs::Prefs::get(cx)
-            .is_some_and(|prefs| prefs.setup.read(cx).any_run_active());
-        Self {
-            setup_runs,
-            activity: app.focused_activity(cx),
-            failures: app.focused_failures(cx),
-            update_ready: app
-                .updates()
-                .is_some_and(|controls| controls.read(cx).available_restart().is_some()),
-            update_busy: app.updates().is_some_and(|controls| {
-                let model = controls.read(cx).model();
-                model.ready().is_some() && model.busy()
-            }),
-            ..Self::with_integrations(app, layout, window_open, IntegrationsCtx::of(app, cx))
-        }
-    }
-
     /// A context for pure model tests that have no GPUI entity graph.
     #[cfg(test)]
     pub(crate) fn for_model_test(app: &AppState, layout: &SavedLayout, window_open: bool) -> Self {

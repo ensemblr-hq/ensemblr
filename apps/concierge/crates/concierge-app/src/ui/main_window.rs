@@ -723,10 +723,9 @@ impl MainWindow {
                     .enumerate()
                     .map(|(index, notice)| notice_banner(index, notice, index >= dismissable, cx)),
             )
-            .children(
-                app.updates()
-                    .and_then(|controls| ensemblr_ui::updates::notice_with(controls, cx, chrome::update_banner)),
-            )
+            .children(app.updates().and_then(|controls| {
+                ensemblr_ui::updates::notice_with(controls, cx, chrome::update_banner)
+            }))
     }
 
     /// The open Task, Project or Automation, or the welcome, on the panel.

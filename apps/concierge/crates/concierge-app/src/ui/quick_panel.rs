@@ -633,6 +633,10 @@ impl Render for QuickPanel {
                     .children(attachments)
                     .children(turned_away.map(|problem| problem_line(problem, cx)))
                     .children(idle_error.map(|error| problem_line(error, cx)))
+                    .when(self.state.read(cx).update_restart_pending(cx), |above| {
+                        above.child(div().text_small().text_color(cx.theme().muted_foreground)
+                            .child(ensemblr_ui::updates::send_paused_label()))
+                    })
                     .when(needs_setup, |above| above.child(setup_line(cx))),
             )
             .when(expanded, |panel| {

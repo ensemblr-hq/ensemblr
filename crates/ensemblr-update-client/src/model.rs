@@ -16,6 +16,7 @@ pub enum NoticeKey {
 pub struct Approval {
     pub(super) id: u64,
     pub(super) count: usize,
+    question: u64,
 }
 
 impl Approval {
@@ -30,11 +31,18 @@ impl Approval {
     pub const fn count(self) -> usize {
         self.count
     }
+
+    /// Identifies the dialog, including when more work changes its approval.
+    #[must_use]
+    pub const fn question(self) -> u64 {
+        self.question
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Action {
     Request(u64),
+    Restart(u64),
     Confirm { id: u64, version: String },
 }
 
@@ -43,7 +51,7 @@ enum Action {
 pub enum Feedback {
     Changed,
     Unavailable,
-    InstallFailed,
+    InstallFailed { version: String },
     RequestFailed(String),
     PreferenceFailed(String),
 }
@@ -55,6 +63,7 @@ pub struct Model {
     pub(super) disconnected: bool,
     pub(super) feedback: Option<Feedback>,
     restart_result: Option<(u64, Feedback)>,
+    question: Option<(String, Approval)>,
     action: Option<Action>,
     sequence: u64,
     dismissed: Vec<NoticeKey>,
@@ -93,22 +102,29 @@ impl Model {
         }
         self.snapshot = Some(snapshot);
         self.disconnected = false;
-        if let Some(Action::Confirm { version, .. }) = &self.action
+        if let Some((version, approval)) = &self.question
             && self.ready() != Some(version)
         {
-            self.action = None;
+            self.cancel(*approval);
         }
     }
 
     /// Clears the displayed state and requests belonging to the previous connection.
     pub fn disconnect(&mut self) {
-        self.snapshot = None;
-        self.disconnected = true;
+        self.forget_snapshot();
         self.feedback = None;
         self.action = None;
+        self.question = None;
+    }
+
+    /// Hides an unavailable snapshot before applying any reply already received.
+    pub(super) fn forget_snapshot(&mut self) {
+        self.snapshot = None;
+        self.disconnected = true;
     }
 
     /// Returns the daemon's policy, or the policy compiled into this app before it answers.
+    #[must_use]
     pub fn policy(&self) -> UpdatePolicy {
         self.snapshot
             .as_ref()
@@ -116,6 +132,7 @@ impl Model {
     }
 
     /// Returns the switch value if this snapshot supports it.
+    #[must_use]
     pub fn automatic(&self) -> Option<bool> {
         let snapshot = self.snapshot.as_ref()?;
         (snapshot.policy == UpdatePolicy::SelfUpdating
@@ -124,6 +141,7 @@ impl Model {
     }
 
     /// Returns the exact staged release that can be requested from the current connection.
+    #[must_use]
     pub fn ready(&self) -> Option<&str> {
         if self.automatic() == Some(true)
             && let UpdateState::Ready { version } = &self.snapshot.as_ref()?.state
@@ -134,6 +152,7 @@ impl Model {
     }
 
     /// Returns only the daemon's link for a blocked copy that needs a download.
+    #[must_use]
     pub fn download(&self) -> Option<&str> {
         if self.automatic() == Some(true)
             && let UpdateState::Blocked {
@@ -149,6 +168,7 @@ impl Model {
     }
 
     /// Returns the active result or update notice and its independent dismissal key.
+    #[must_use]
     pub fn notice(&self) -> Option<(Option<&UpdateState>, NoticeKey)> {
         if let Some((id, _)) = &self.restart_result {
             return Some((
@@ -192,11 +212,13 @@ impl Model {
     }
 
     /// Returns the last restart result until the user dismisses it.
+    #[must_use]
     pub fn restart_feedback(&self) -> Option<&Feedback> {
         self.restart_result.as_ref().map(|(_, feedback)| feedback)
     }
 
     /// Whether a request, confirmation or explicit quit already owns the controls.
+    #[must_use]
     pub const fn busy(&self) -> bool {
         self.action.is_some() || self.quitting
     }
@@ -208,7 +230,7 @@ impl Model {
         {
             return None;
         }
-        Some(self.next_request())
+        Some(self.next_request(Action::Request))
     }
 
     /// Starts a restart for `version`. An approval id only works for its live question.
@@ -222,20 +244,31 @@ impl Model {
                 if *id == approved && asked == version => {}
             _ => return None,
         }
-        Some(self.next_request())
+        Some(self.next_request(Action::Restart))
     }
 
     /// Reserves the next action id and clears feedback superseded by the new request.
-    fn next_request(&mut self) -> u64 {
+    fn next_request(&mut self, action: impl FnOnce(u64) -> Action) -> u64 {
         self.sequence = self.sequence.wrapping_add(1);
-        self.action = Some(Action::Request(self.sequence));
+        self.action = Some(action(self.sequence));
         self.feedback = None;
         self.sequence
     }
 
     /// Whether the pending request still belongs to `id`.
     pub(super) fn owns(&self, id: u64) -> bool {
-        self.action == Some(Action::Request(id))
+        self.action == Some(Action::Request(id)) || self.action == Some(Action::Restart(id))
+    }
+
+    /// Whether this app has asked its daemon to restart and is still awaiting the reply.
+    #[must_use]
+    pub const fn restart_pending(&self) -> bool {
+        matches!(self.action, Some(Action::Restart(_)))
+    }
+
+    /// Marks a non-accepted restart reply before the refresh reads the newest status.
+    pub(super) fn restart_replied(&mut self, id: u64) {
+        self.action = Some(Action::Request(id));
     }
 
     /// Applies the preference request's result if `id` still owns the controls.
@@ -263,7 +296,17 @@ impl Model {
                     id,
                     version: version.to_owned(),
                 });
-                return Some(Approval { id, count });
+                let question = self
+                    .question
+                    .as_ref()
+                    .map_or(id, |(_, prior)| prior.question);
+                let approval = Approval {
+                    id,
+                    count,
+                    question,
+                };
+                self.question = Some((version.to_owned(), approval));
+                return Some(approval);
             }
             Ok(UpdateRestart::Stale | UpdateRestart::TurnsRunning { .. }) => {
                 Some(Feedback::Changed)
@@ -271,30 +314,47 @@ impl Model {
             Ok(UpdateRestart::Unavailable) => Some(Feedback::Unavailable),
             Ok(UpdateRestart::Failed { reason }) => {
                 tracing::warn!(%reason, "application update install failed");
-                Some(Feedback::InstallFailed)
+                Some(Feedback::InstallFailed {
+                    version: version.to_owned(),
+                })
             }
             Err(message) => Some(Feedback::RequestFailed(message)),
             Ok(UpdateRestart::Accepted) => None,
         };
+        self.question = None;
         self.restart_result = feedback.map(|feedback| (id, feedback));
         None
     }
 
     /// Whether the current snapshot still authorizes answering question `id` for `version`.
+    #[must_use]
     pub fn approves(&self, version: &str, id: u64) -> bool {
         self.ready() == Some(version)
             && matches!(&self.action, Some(Action::Confirm { id: current, version: named }) if *current == id && named == version)
     }
 
-    /// Releases the controls if `id` still owns the open question.
-    pub(super) fn cancel(&mut self, id: u64) {
-        if matches!(self.action, Some(Action::Confirm { id: current, .. }) if current == id) {
-            self.action = None;
+    /// The approval shown by `question` and whether its buttons can act.
+    #[must_use]
+    pub fn question(&self, question: u64) -> Option<(Approval, bool)> {
+        let (version, approval) = self.question.as_ref()?;
+        (approval.question == question).then_some((*approval, self.approves(version, approval.id)))
+    }
+
+    /// Closes the indicated question without cancelling any request already sent.
+    pub(super) fn cancel(&mut self, shown: Approval) {
+        if let Some((_, approval)) = &self.question
+            && approval.question == shown.question
+        {
+            if matches!(self.action, Some(Action::Confirm { id, .. }) if approval.id == id) {
+                self.action = None;
+            }
+            self.question = None;
         }
     }
 
     /// Marks explicit Quit once, independently of any open notice or dialog.
     pub(super) fn begin_quit(&mut self) -> bool {
+        self.question = None;
         !std::mem::replace(&mut self.quitting, true)
     }
 }

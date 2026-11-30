@@ -385,8 +385,6 @@ main-window-account-syncs-through = { $name }
 main-window-project-in-account = { $account } 内
 
 
-# The notice's title when the background service is newer than the app.
-main-window-skew-newer-title = 更新するには、Concierge を終了して開き直してください。
 
 # Under that title. $app is the app's version, $daemon the service's.
 main-window-skew-newer-detail = アプリのバージョンは { $app }、バックグラウンドサービスは { $daemon } です。
@@ -412,11 +410,7 @@ main-window-skew-failed = バックグラウンドサービスに再起動を要
 # The notice's title while the restart waits for working Tasks. $busy is how many.
 main-window-skew-waiting-title = 実行中のタスク{ $busy }件が終わり次第、再起動します…
 
-# The notice's title when the app is older than a service that speaks another protocol.
-main-window-skew-incompatible-newer-title = 作業を続けるには、Concierge を更新してください。
 
-# Under that title. $app and $daemon are the two protocol versions.
-main-window-skew-incompatible-newer-detail = 更新後に開き直してください。アプリのプロトコル（{ $app }）はバックグラウンドサービスのプロトコル（{ $daemon }）より古いバージョンです。
 
 # The notice's title when the service speaks an older protocol than the app.
 main-window-skew-incompatible-older-title = サービスを再起動して更新を完了してください。

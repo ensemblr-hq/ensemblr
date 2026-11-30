@@ -1,7 +1,7 @@
 //! Wording shared by Settings, notices, and the restart confirmation.
 
 use ensemblr_base::build::{PackageManager, UpdatePolicy};
-use ensemblr_base::update::{UpdateBlocked, UpdateProgress, UpdateState};
+use ensemblr_base::update::{UpdateBlocked, UpdateProgress, UpdateSnapshot, UpdateState};
 
 use crate::words::{tr, tr_with};
 use ensemblr_update_client::{Feedback, Model};
@@ -27,6 +27,11 @@ pub(super) fn status(model: &Model) -> String {
     if !snapshot.automatic_updates && snapshot.state != UpdateState::Unsupported {
         return tr("ui-updates-off").into();
     }
+    snapshot_status(model, snapshot)
+}
+
+/// Describes the latest self-updating snapshot after checking the preference.
+fn snapshot_status(model: &Model, snapshot: &UpdateSnapshot) -> String {
     if snapshot.last_install_error.is_some()
         && let Some(version) = model.ready()
     {
@@ -41,7 +46,10 @@ pub(super) fn status(model: &Model) -> String {
         }
         UpdateState::Installing => tr("ui-updates-installing").into(),
         UpdateState::Failed { .. }
-            if matches!(model.restart_feedback(), Some(Feedback::InstallFailed)) =>
+            if matches!(
+                model.restart_feedback(),
+                Some(Feedback::InstallFailed { .. })
+            ) =>
         {
             tr("ui-updates-install-failed").into()
         }
@@ -64,15 +72,33 @@ pub(super) fn feedback(model: &Model) -> Option<String> {
             "ui-updates-preference-failed",
             &[("reason", reason.as_str().into())],
         )),
-        Feedback::InstallFailed if model.ready().is_some() => {
-            Some(tr("ui-updates-can-retry").into())
-        }
-        Feedback::InstallFailed => Some(tr("ui-updates-cannot-retry").into()),
+        Feedback::InstallFailed { version } => install_feedback(model, version),
         Feedback::RequestFailed(message) => Some(tr_with(
             "ui-updates-request-failed",
             &[("message", message.as_str().into())],
         )),
     }
+}
+
+/// Describes the failed restart for `version` alongside the latest status.
+fn install_feedback(model: &Model, version: &str) -> Option<String> {
+    let can_retry = model.ready() == Some(version);
+    let snapshot = model.snapshot();
+    if can_retry && snapshot.is_some_and(|snapshot| snapshot.last_install_error.is_some()) {
+        return None;
+    }
+    let retry = if can_retry {
+        tr("ui-updates-can-retry")
+    } else {
+        tr("ui-updates-cannot-retry")
+    };
+    if snapshot.is_some_and(|snapshot| matches!(snapshot.state, UpdateState::Failed { .. }))
+        && model.automatic() == Some(true)
+    {
+        return Some(retry.into());
+    }
+    let failed = tr("ui-updates-install-failed");
+    Some(format!("{failed} {retry}"))
 }
 
 /// Gives the specific recovery step for `reason`, offering a download only with `has_link`.

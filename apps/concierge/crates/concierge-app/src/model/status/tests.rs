@@ -100,7 +100,10 @@ fn a_version_mismatch_isnt_retried_and_says_which_side_is_older() {
 
     assert!(!connection.retries());
     let shown = notices(&connection, None, None, &[], &Tray::Shown, true);
-    assert_eq!(shown[0].title, "Update Concierge to keep working.");
+    assert_eq!(
+        shown[0].title,
+        "Quit and reopen the app to use the new version."
+    );
 }
 
 fn check(status: ClaudeStatus) -> ClaudeCheck {

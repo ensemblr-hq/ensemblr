@@ -1,14 +1,29 @@
 //! The local daemon's connection to the shared update controls.
 
 use concierge_client::{Client, ClientError, UpdateFeed, UpdateRestart, UpdateSnapshot};
-use ensemblr_ui::updates::{RunningWork, UpdateEndpoint, UpdateSubscription, Updates};
+use ensemblr_ui::updates::{
+    RequestFailure, RunningWork, UpdateEndpoint, UpdateSubscription, Updates,
+};
 use gpui::{App, AppContext as _, Context, Entity};
+use std::sync::Arc;
+use tokio::sync::OnceCell;
 
+use crate::model::selection::Switch;
 use crate::state::app::AppState;
 
 /// A desktop update endpoint always built from this Machine's client.
 #[derive(Clone)]
-pub(crate) struct Local(Client);
+pub(crate) struct Local(Client, Arc<OnceCell<Client>>);
+
+impl Local {
+    /// Returns this desktop update session's pinned connection.
+    async fn client(&self) -> Result<&Client, RequestFailure> {
+        self.1
+            .get_or_try_init(|| self.0.pin_update_connection())
+            .await
+            .map_err(|error| update_error(&error))
+    }
+}
 
 struct LocalFeed(UpdateFeed);
 
@@ -19,60 +34,104 @@ impl UpdateSubscription for LocalFeed {
     }
 
     /// Waits for the local daemon's next snapshot.
-    async fn next(&mut self) -> Result<UpdateSnapshot, String> {
-        self.0.next().await.map_err(update_error)
+    async fn next(&mut self) -> Result<UpdateSnapshot, RequestFailure> {
+        self.0.next().await.map_err(|error| update_error(&error))
     }
 }
 
 impl UpdateEndpoint for Local {
     /// Opens the local daemon's update feed.
-    async fn subscribe(&self) -> Result<impl UpdateSubscription, String> {
-        self.0
+    async fn subscribe(&self) -> Result<impl UpdateSubscription, RequestFailure> {
+        self.client()
+            .await?
             .subscribe_updates()
             .await
             .map(LocalFeed)
-            .map_err(update_error)
+            .map_err(|error| update_error(&error))
     }
 
     /// Asks the local daemon to save the preference and reports any refusal.
-    async fn set_automatic(&self, enabled: bool) -> Result<(), String> {
-        self.0
+    async fn set_automatic(&self, enabled: bool) -> Result<(), RequestFailure> {
+        self.client()
+            .await?
             .set_automatic_updates(enabled)
             .await
-            .map_err(update_error)
+            .map_err(|error| update_error(&error))
     }
 
     /// Asks the local daemon to install the shown version and returns its disposition.
-    async fn restart(&self, version: String, force: bool) -> Result<UpdateRestart, String> {
-        self.0
-            .restart_update(version, force)
+    async fn restart(
+        &self,
+        version: String,
+        approved: u32,
+    ) -> Result<UpdateRestart, RequestFailure> {
+        self.client()
+            .await?
+            .restart_update(version, approved)
             .await
-            .map_err(update_error)
+            .map_err(|error| update_error(&error))
     }
 
     /// Asks the local daemon to record the shown version for its next start.
-    async fn defer(&self, version: String) -> Result<UpdateRestart, String> {
-        self.0
+    async fn defer(&self, version: String) -> Result<UpdateRestart, RequestFailure> {
+        self.client()
+            .await?
             .defer_update(version)
             .await
-            .map_err(update_error)
+            .map_err(|error| update_error(&error))
     }
 }
 
 /// Logs a local update error and uses the existing connection message when disconnected.
-fn update_error(error: ClientError) -> String {
+fn update_error(error: &ClientError) -> RequestFailure {
     tracing::debug!(%error, "local update request failed");
-    if error.is_transient() {
+    if matches!(error, ClientError::Disconnected) {
+        return RequestFailure::Disconnected;
+    }
+    let message = if error.is_transient() {
         super::NOT_CONNECTED.to_string()
     } else {
         String::new()
-    }
+    };
+    RequestFailure::Failed(message)
 }
 
 /// This application's controller, shared by Main, Settings, and Quit.
 pub(crate) type LocalUpdates = Updates<Local>;
 
 impl AppState {
+    /// Starts or queues the update restart through the unsaved Automation edits guard.
+    pub(crate) fn restart_after_edits(
+        &mut self,
+        version: String,
+        window: gpui::AnyWindowHandle,
+        cx: &mut Context<'_, Self>,
+    ) {
+        if self.before_leaving(Switch::Restart(version.clone(), window), cx) {
+            self.continue_update_restart(version, window, cx);
+        }
+    }
+
+    /// Starts the daemon request after the user resolved any unsaved edits.
+    pub(super) fn continue_update_restart(
+        &self,
+        version: String,
+        window: gpui::AnyWindowHandle,
+        cx: &mut Context<'_, Self>,
+    ) {
+        if let Some(controls) = self.updates() {
+            controls.update(cx, |updates, cx| {
+                updates.request_restart(version, window, None, cx);
+            });
+        }
+    }
+
+    /// Whether this app's local restart request is waiting for an answer.
+    pub(crate) fn update_restart_pending(&self, cx: &App) -> bool {
+        self.updates()
+            .is_some_and(|updates| updates.read(cx).model().restart_pending())
+    }
+
     /// The update controller, if the daemon has connected or a fixture seeded it.
     pub(crate) const fn updates(&self) -> Option<&Entity<LocalUpdates>> {
         self.updates.as_ref()
@@ -85,7 +144,9 @@ impl AppState {
         };
         let io = self.io.clone();
         let controls = self.updates.get_or_insert_with(|| cx.new(|_| controller()));
-        controls.update(cx, |updates, cx| updates.connect(Local(client), io, cx));
+        controls.update(cx, |updates, cx| {
+            updates.connect(Local(client, Arc::default()), io, cx);
+        });
     }
 
     /// Invalidates the update controls on loss of the local connection.
@@ -115,6 +176,7 @@ fn controller() -> LocalUpdates {
         |cx| cx.quit(),
         ensemblr_ui::updates::confirm,
     )
+    .with_restart_guard(crate::app::guard_update_restart)
 }
 
 #[cfg(test)]
@@ -131,6 +193,51 @@ mod tests {
 
     use crate::state::app::{ListFeed, tests::connected};
     use crate::state::fake_daemon::{FakeDaemon, done, wait_until};
+
+    /// Choosing to keep editing sends no restart and leaves the Automation open.
+    #[gpui::test]
+    fn keeping_automation_edits_cancels_an_update_restart(cx: &mut TestAppContext) {
+        let fake = FakeDaemon::start_concurrent(|request| match request["action"].as_str() {
+            Some("watch") => {
+                if !request["after"].is_null() {
+                    std::thread::sleep(Duration::from_millis(20));
+                }
+                json!({"ok":{"type":"update_snapshot", "policy":{"owner":"self_updating"},
+                        "automatic_updates":true, "state":{"state":"ready", "version":"4.0.1"}}})
+            }
+            Some("restart") => json!({"ok":{"type":"update_restart", "result":"unavailable"}}),
+            _ => done(),
+        });
+        let (app, _runtime) = connected(&fake, cx);
+        wait_until(cx, |cx| {
+            app.read_with(cx, |app, cx| {
+                app.updates()
+                    .is_some_and(|controls| controls.read(cx).available_restart() == Some("4.0.1"))
+            })
+        });
+        let window = cx
+            .add_empty_window()
+            .update(|window, _| window.window_handle());
+        app.update(cx, |app, cx| {
+            app.start_new_automation(cx);
+            app.set_unsaved_edits(true, cx);
+            app.restart_after_edits("4.0.1".to_owned(), window, cx);
+            assert!(app.is_asking_to_discard());
+            app.keep_editing(cx);
+            assert!(!app.is_asking_to_discard());
+            assert_eq!(
+                app.selection(),
+                Some(crate::model::selection::Selection::NewAutomation(None))
+            );
+        });
+        cx.run_until_parked();
+        assert!(
+            !fake
+                .requests("updates")
+                .iter()
+                .any(|request| request["action"] == "restart")
+        );
+    }
 
     /// A Task-list reconnect clears the old ready version before the next update snapshot.
     #[gpui::test]

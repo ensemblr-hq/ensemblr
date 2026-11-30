@@ -17,23 +17,50 @@ pub trait UpdateSubscription: Send {
     /// Returns the initial snapshot received from the daemon.
     fn snapshot(&self) -> &UpdateSnapshot;
     /// Waits for the next snapshot or a terminal failure.
-    fn next(&mut self) -> impl Future<Output = Result<UpdateSnapshot, String>> + Send;
+    fn next(&mut self) -> impl Future<Output = Result<UpdateSnapshot, RequestFailure>> + Send;
+}
+
+/// The failure of a request, with optional app-localized detail.
+#[derive(Debug)]
+pub enum RequestFailure {
+    /// The pinned daemon connection closed.
+    Disconnected,
+    /// A live daemon refused or the request could not be sent.
+    Failed(String),
+}
+
+impl RequestFailure {
+    /// Any localized detail the app supplied.
+    pub(super) fn message(self) -> String {
+        match self {
+            Self::Disconnected => String::new(),
+            Self::Failed(message) => message,
+        }
+    }
 }
 
 /// Provides the local daemon's snapshots and operations to the update controls.
 pub trait UpdateEndpoint: Clone + Send + 'static {
     /// Reads the initial snapshot and opens a subscription for changes.
-    fn subscribe(&self) -> impl Future<Output = Result<impl UpdateSubscription, String>> + Send;
+    fn subscribe(
+        &self,
+    ) -> impl Future<Output = Result<impl UpdateSubscription, RequestFailure>> + Send;
     /// Saves the chosen preference on this Machine.
-    fn set_automatic(&self, enabled: bool) -> impl Future<Output = Result<(), String>> + Send;
-    /// Requests an install of the shown version. Only the confirmed dialog sets `force`.
+    fn set_automatic(
+        &self,
+        enabled: bool,
+    ) -> impl Future<Output = Result<(), RequestFailure>> + Send;
+    /// Installs the shown version when at most `approved` items would be interrupted.
     fn restart(
         &self,
         version: String,
-        force: bool,
-    ) -> impl Future<Output = Result<UpdateRestart, String>> + Send;
+        approved: u32,
+    ) -> impl Future<Output = Result<UpdateRestart, RequestFailure>> + Send;
     /// Requests that the daemon install `version` on its next start.
-    fn defer(&self, version: String) -> impl Future<Output = Result<UpdateRestart, String>> + Send;
+    fn defer(
+        &self,
+        version: String,
+    ) -> impl Future<Output = Result<UpdateRestart, RequestFailure>> + Send;
 }
 
 /// What this app's daemon includes in its interruption count.
@@ -59,6 +86,7 @@ enum AfterRefresh {
 /// One update controller per app process, shared by all windows and entry points.
 type Present<C> =
     fn(&WeakEntity<Updates<C>>, AnyWindowHandle, String, Approval, RunningWork, &mut App);
+type BeforeRestart = fn(String, AnyWindowHandle, &mut App);
 
 #[derive(Debug)]
 pub struct Updates<C> {
@@ -69,6 +97,7 @@ pub struct Updates<C> {
     confirmation_window: Option<gpui::Subscription>,
     exit: fn(&mut App),
     present: Present<C>,
+    before_restart: Option<BeforeRestart>,
 }
 
 impl<C: UpdateEndpoint> Updates<C> {
@@ -83,7 +112,15 @@ impl<C: UpdateEndpoint> Updates<C> {
             confirmation_window: None,
             exit,
             present,
+            before_restart: None,
         }
+    }
+
+    /// Runs the app's unsaved-edit guard before requesting a visible restart.
+    #[must_use]
+    pub const fn with_restart_guard(mut self, guard: BeforeRestart) -> Self {
+        self.before_restart = Some(guard);
+        self
     }
 
     /// The last snapshot and actions for a view to render.
@@ -100,7 +137,8 @@ impl<C: UpdateEndpoint> Updates<C> {
 
     /// Connects to the local daemon through `client` and installs a fresh snapshot before enabling actions.
     pub fn connect(&mut self, client: C, io: Io, cx: &mut Context<'_, Self>) {
-        self.disconnect(cx);
+        self.model.disconnect();
+        self.confirmation_window = None;
         self.link = Some((client, io));
         self.model.disconnected = false;
         self.follow(None, cx);
@@ -108,6 +146,9 @@ impl<C: UpdateEndpoint> Updates<C> {
 
     /// Drops the previous daemon's watcher, state and pending approvals.
     pub fn disconnect(&mut self, cx: &mut Context<'_, Self>) {
+        if self.model.restart_pending() {
+            self.release(cx);
+        }
         self.link = None;
         self.watch = None;
         self.model.disconnect();
@@ -154,19 +195,21 @@ impl<C: UpdateEndpoint> Updates<C> {
     /// Publishes the latest daemon answer, then resolves a request waiting for it.
     fn observed(
         &mut self,
-        result: Result<UpdateSnapshot, String>,
+        result: Result<UpdateSnapshot, RequestFailure>,
         after: Option<AfterRefresh>,
         cx: &mut Context<'_, Self>,
     ) {
-        match result {
+        let failure = match result {
             Ok(snapshot) => {
                 self.model.replace(snapshot);
+                None
             }
             Err(error) => {
-                tracing::debug!(%error, "couldn't watch application updates");
-                self.model.disconnect();
+                tracing::debug!(?error, "couldn't watch application updates");
+                self.model.forget_snapshot();
+                Some(error)
             }
-        }
+        };
         match after {
             Some(AfterRefresh::Preference { id, answer }) => self.model.set_answer(id, answer),
             Some(AfterRefresh::Restart {
@@ -181,6 +224,13 @@ impl<C: UpdateEndpoint> Updates<C> {
             }
             None => {}
         }
+        if let Some(failure) = failure {
+            if matches!(failure, RequestFailure::Disconnected) {
+                self.disconnect(cx);
+            } else {
+                self.model.disconnect();
+            }
+        }
         cx.notify();
     }
 
@@ -192,6 +242,9 @@ impl<C: UpdateEndpoint> Updates<C> {
         approval: Approval,
         cx: &mut Context<'_, Self>,
     ) {
+        if approval.id() != approval.question() {
+            return;
+        }
         let this = cx.weak_entity();
         let closing = this.clone();
         self.confirmation_window = Some(cx.on_window_closed(move |cx, closed| {
@@ -232,7 +285,10 @@ impl<C: UpdateEndpoint> Updates<C> {
         };
         let answer = io.run(async move { client.set_automatic(enabled).await });
         cx.spawn(async move |this, cx| {
-            let answer = answer.await.unwrap_or_else(worker_unavailable);
+            let answer = answer
+                .await
+                .unwrap_or_else(worker_unavailable)
+                .map_err(RequestFailure::message);
             let _gone = this.update(cx, |this, cx| {
                 if this.model.owns(id) {
                     this.follow(Some(AfterRefresh::Preference { id, answer }), cx);
@@ -243,14 +299,21 @@ impl<C: UpdateEndpoint> Updates<C> {
         cx.notify();
     }
 
-    /// Requests `version` from a visible update surface without forcing it.
+    /// Requests `version` from a visible update surface with an approval of zero.
     pub fn restart(
         &mut self,
         version: String,
         window: AnyWindowHandle,
         cx: &mut Context<'_, Self>,
     ) {
-        self.request_restart(version, window, None, cx);
+        if self.available_restart() != Some(version.as_str()) {
+            return;
+        }
+        if let Some(guard) = self.before_restart {
+            cx.defer(move |cx| guard(version, window, cx));
+        } else {
+            self.request_restart(version, window, None, cx);
+        }
     }
 
     /// Sends a restart if its `version` and optional approval still own the controls.
@@ -270,22 +333,27 @@ impl<C: UpdateEndpoint> Updates<C> {
         else {
             return;
         };
-        self.confirmation_window = None;
         let requested = version.clone();
-        let answer = io.run(async move { client.restart(requested, approval.is_some()).await });
+        let approved = approval.map_or(0, |approval| {
+            u32::try_from(approval.count()).unwrap_or(u32::MAX)
+        });
+        let answer = io.run(async move { client.restart(requested, approved).await });
         cx.spawn(async move |this, cx| {
             let answer = answer.await.unwrap_or_else(worker_unavailable);
             let _gone = this.update(cx, |this, cx| {
-                if answer == Ok(UpdateRestart::Accepted) {
-                    if this.model.begin_quit() {
-                        cx.defer(this.exit);
-                    }
+                if matches!(answer, Ok(UpdateRestart::Accepted)) {
+                    this.release(cx);
                 } else if this.model.owns(id) {
+                    if matches!(answer, Err(RequestFailure::Disconnected)) {
+                        this.disconnect(cx);
+                        return;
+                    }
+                    this.model.restart_replied(id);
                     this.follow(
                         Some(AfterRefresh::Restart {
                             id,
                             version,
-                            answer,
+                            answer: answer.map_err(RequestFailure::message),
                             window,
                         }),
                         cx,
@@ -297,46 +365,66 @@ impl<C: UpdateEndpoint> Updates<C> {
         cx.notify();
     }
 
+    /// Releases the old instance once for a restart it requested.
+    fn release(&mut self, cx: &mut Context<'_, Self>) {
+        if self.model.begin_quit() {
+            cx.notify();
+            cx.defer(self.exit);
+        }
+    }
+
     /// Drops the specified confirmation when its dialog is cancelled or its window is gone.
     pub fn cancel(this: &WeakEntity<Self>, approval: Approval, cx: &mut App) {
         let _gone = this.update(cx, |this, cx| {
-            this.model.cancel(approval.id);
+            this.model.cancel(approval);
             cx.notify();
         });
     }
 
     /// For an explicit Quit, defers the ready update for at most half a second, then calls `exit`.
     pub fn quit(controls: Option<&Entity<Self>>, exit: fn(&mut App), cx: &mut App) {
-        let Some(controls) = controls else {
-            exit(cx);
+        let Some(deferral) = Self::defer_for_quit(controls, cx) else {
             return;
         };
-        let (start, ready) = controls.update(cx, |this, cx| {
-            let start = this.model.begin_quit();
-            let ready = this.link.clone().zip(this.model.ready().map(str::to_owned));
-            cx.notify();
-            (start, ready)
-        });
-        if !start {
-            return;
-        }
-        let Some(((client, io), version)) = ready else {
-            exit(cx);
-            return;
-        };
-        let deferred = io.run(defer(client, version));
         cx.spawn(async move |cx| {
-            deferred.await;
+            deferral.await;
             cx.update(exit);
         })
         .detach();
+    }
+
+    /// Reserves Quit once and starts its bounded update deferral, if a local release is ready.
+    pub fn defer_for_quit(
+        controls: Option<&Entity<Self>>,
+        cx: &mut App,
+    ) -> Option<impl Future<Output = ()> + use<C>> {
+        let ready = if let Some(controls) = controls {
+            controls.update(cx, |this, cx| {
+                if !this.model.begin_quit() {
+                    return None;
+                }
+                cx.notify();
+                let version = (!this.model.restart_pending())
+                    .then(|| this.model.ready().map(str::to_owned))
+                    .flatten();
+                Some(this.link.clone().zip(version))
+            })?
+        } else {
+            None
+        };
+        let deferred = ready.map(|((client, io), version)| io.run(defer(client, version)));
+        Some(async move {
+            if let Some(deferred) = deferred {
+                deferred.await;
+            }
+        })
     }
 }
 
 /// Sends the initial snapshot and subsequent changes until the receiver closes or a read fails.
 async fn forward_snapshots<C: UpdateEndpoint>(
     client: C,
-    send: UnboundedSender<Result<UpdateSnapshot, String>>,
+    send: UnboundedSender<Result<UpdateSnapshot, RequestFailure>>,
 ) {
     let mut feed = match client.subscribe().await {
         Ok(feed) => feed,
@@ -365,6 +453,6 @@ async fn defer<C: UpdateEndpoint>(client: C, version: String) {
 }
 
 /// Reports a closed application runtime as an unavailable request.
-fn worker_unavailable<T>() -> Result<T, String> {
-    Err(String::new())
+fn worker_unavailable<T>() -> Result<T, RequestFailure> {
+    Err(RequestFailure::Failed(String::new()))
 }

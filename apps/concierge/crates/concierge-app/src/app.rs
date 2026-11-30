@@ -272,6 +272,8 @@ fn start(io: &Io, startup: Startup, commands: Option<UnboundedReceiver<Received>
         quick_panel: None,
         share_picker: None,
     });
+    #[cfg(target_os = "macos")]
+    cx.on_app_quit(dock_quit).detach();
 
     // A Share that couldn't go where it was sent comes back to the picker.
     let shares = cx.global::<Concierge>().app.clone();
@@ -354,16 +356,47 @@ fn window_closed(cx: &mut App, closed: WindowId) {
     resident::follow_dock(cx);
     let app = cx.global::<Concierge>().app.clone();
     if cx.windows().is_empty() && !app.read(cx).can_return() {
-        cx.quit();
+        quit_after_edits(cx);
     }
 }
 
-/// Defers a ready update on explicit Quit before releasing this instance.
+/// Runs the unsaved edits check before explicit Quit.
 pub(crate) fn quit_explicit(cx: &mut App) {
+    let app = cx.global::<Concierge>().app.clone();
+    if app.update(cx, |app, cx| {
+        app.before_leaving(crate::model::selection::Switch::Quit, cx)
+    }) {
+        quit_after_edits(cx);
+    } else {
+        show_main_window(cx);
+    }
+}
+
+/// Defers a ready update once the app can quit.
+pub(crate) fn quit_after_edits(cx: &mut App) {
     let controls = cx.global::<Concierge>().app.read(cx).updates().cloned();
     crate::state::app::updates::LocalUpdates::quit(controls.as_ref(), |cx| cx.quit(), cx);
 }
 
+/// Runs the unsaved Automation check for a restart from any update surface.
+pub(crate) fn guard_update_restart(version: String, window: AnyWindowHandle, cx: &mut App) {
+    let app = cx.global::<Concierge>().app.clone();
+    app.update(cx, |app, cx| app.restart_after_edits(version, window, cx));
+}
+
+/// Defers on native macOS Quit, within GPUI's shutdown deadline.
+#[cfg(target_os = "macos")]
+fn dock_quit(cx: &mut App) -> impl Future<Output = ()> + use<> {
+    let controls = cx.global::<Concierge>().app.read(cx).updates().cloned();
+    let deferred = crate::state::app::updates::LocalUpdates::defer_for_quit(controls.as_ref(), cx);
+    async move {
+        if let Some(deferred) = deferred {
+            deferred.await;
+        }
+    }
+}
+
+/// Handles each tray event in `cx`. On macOS it keeps the Dock icon in step with tray availability.
 fn on_tray(event: TrayEvent, cx: &mut App) {
     let app = cx.global::<Concierge>().app.clone();
     match event {
@@ -375,8 +408,6 @@ fn on_tray(event: TrayEvent, cx: &mut App) {
         TrayEvent::Command(command) => on_command(Received::now(command, Source::Tray), cx),
         TrayEvent::Quit => quit_explicit(cx),
     }
-    // Concierge lives in the menu bar with no Dock icon only while the icon
-    // is there.
     #[cfg(target_os = "macos")]
     resident::follow_dock(cx);
 }

@@ -1,14 +1,28 @@
 //! The local daemon's connection to the shared update controls.
 
 use ensemblr_client::{Client, ClientError, UpdateFeed, UpdateRestart, UpdateSnapshot};
-use ensemblr_ui::updates::{RunningWork, UpdateEndpoint, UpdateSubscription, Updates};
+use ensemblr_ui::updates::{
+    RequestFailure, RunningWork, UpdateEndpoint, UpdateSubscription, Updates,
+};
 use gpui::{App, AppContext as _, Context, Entity};
+use std::sync::Arc;
+use tokio::sync::OnceCell;
 
 use crate::state::app::AppState;
 
 /// A desktop update endpoint always built from this Machine's client.
 #[derive(Clone)]
-pub(crate) struct Local(Client);
+pub(crate) struct Local(Client, Arc<OnceCell<Client>>);
+
+impl Local {
+    /// Returns this desktop update session's pinned connection.
+    async fn client(&self) -> Result<&Client, RequestFailure> {
+        self.1
+            .get_or_try_init(|| self.0.pin_update_connection())
+            .await
+            .map_err(|error| update_error(&error))
+    }
+}
 
 struct LocalFeed(UpdateFeed);
 
@@ -19,60 +33,81 @@ impl UpdateSubscription for LocalFeed {
     }
 
     /// Waits for the local daemon's next snapshot.
-    async fn next(&mut self) -> Result<UpdateSnapshot, String> {
-        self.0.next().await.map_err(update_error)
+    async fn next(&mut self) -> Result<UpdateSnapshot, RequestFailure> {
+        self.0.next().await.map_err(|error| update_error(&error))
     }
 }
 
 impl UpdateEndpoint for Local {
     /// Opens the local daemon's update feed.
-    async fn subscribe(&self) -> Result<impl UpdateSubscription, String> {
-        self.0
+    async fn subscribe(&self) -> Result<impl UpdateSubscription, RequestFailure> {
+        self.client()
+            .await?
             .subscribe_updates()
             .await
             .map(LocalFeed)
-            .map_err(update_error)
+            .map_err(|error| update_error(&error))
     }
 
     /// Asks the local daemon to save the preference and reports any refusal.
-    async fn set_automatic(&self, enabled: bool) -> Result<(), String> {
-        self.0
+    async fn set_automatic(&self, enabled: bool) -> Result<(), RequestFailure> {
+        self.client()
+            .await?
             .set_automatic_updates(enabled)
             .await
-            .map_err(update_error)
+            .map_err(|error| update_error(&error))
     }
 
     /// Asks the local daemon to install the shown version and returns its disposition.
-    async fn restart(&self, version: String, force: bool) -> Result<UpdateRestart, String> {
-        self.0
-            .restart_update(version, force)
+    async fn restart(
+        &self,
+        version: String,
+        approved: u32,
+    ) -> Result<UpdateRestart, RequestFailure> {
+        self.client()
+            .await?
+            .restart_update(version, approved)
             .await
-            .map_err(update_error)
+            .map_err(|error| update_error(&error))
     }
 
     /// Asks the local daemon to record the shown version for its next start.
-    async fn defer(&self, version: String) -> Result<UpdateRestart, String> {
-        self.0
+    async fn defer(&self, version: String) -> Result<UpdateRestart, RequestFailure> {
+        self.client()
+            .await?
             .defer_update(version)
             .await
-            .map_err(update_error)
+            .map_err(|error| update_error(&error))
     }
 }
 
 /// Logs the raw update error and returns only supported user-facing client copy.
-fn update_error(error: ClientError) -> String {
+fn update_error(error: &ClientError) -> RequestFailure {
     tracing::debug!(%error, "local update request failed");
-    if matches!(error, ClientError::AppImageCache { .. } | ClientError::Daemon(_)) {
+    if matches!(error, ClientError::Disconnected) {
+        return RequestFailure::Disconnected;
+    }
+    let message = if matches!(
+        error,
+        ClientError::AppImageCache { .. } | ClientError::Daemon(_)
+    ) {
         String::new()
     } else {
-        crate::strings::failures::of(&error)
-    }
+        crate::strings::failures::of(error)
+    };
+    RequestFailure::Failed(message)
 }
 
 /// This application's controller, shared by Main, Settings, and Quit.
 pub(crate) type LocalUpdates = Updates<Local>;
 
 impl AppState {
+    /// Whether this app's local restart request is waiting for an answer.
+    pub(crate) fn update_restart_pending(&self, cx: &App) -> bool {
+        self.updates()
+            .is_some_and(|updates| updates.read(cx).model().restart_pending())
+    }
+
     /// The update controller, if the daemon has connected or a fixture seeded it.
     pub(crate) const fn updates(&self) -> Option<&Entity<LocalUpdates>> {
         self.updates.as_ref()
@@ -85,7 +120,9 @@ impl AppState {
         };
         let Some(io) = self.io.clone() else { return };
         let controls = self.updates.get_or_insert_with(|| cx.new(|_| controller()));
-        controls.update(cx, |updates, cx| updates.connect(Local(client), io, cx));
+        controls.update(cx, |updates, cx| {
+            updates.connect(Local(client, Arc::default()), io, cx);
+        });
     }
 
     /// Invalidates the update controls on loss of the local connection.
@@ -126,6 +163,35 @@ mod tests {
     use crate::runtime::{self, Io};
     use crate::state::app::tests::places;
     use crate::state::fake_daemon::{FakeDaemon, done, subscribed, wait_until};
+
+    /// An approval from a closed socket cannot reach the daemon on its new connection.
+    #[test]
+    fn update_approval_cannot_cross_a_redial() {
+        let fake = FakeDaemon::start(|request| {
+            if request["action"] == "restart" {
+                return json!({"ok": {"type":"update_restart", "result":"turns_running", "count":3}});
+            }
+            done()
+        });
+        let runtime = runtime::start().unwrap();
+        runtime.block_on(async {
+            let client = Client::connect(fake.socket(), "update fixture")
+                .await
+                .unwrap();
+            let pinned = client.pin_update_connection().await.unwrap();
+            assert_eq!(
+                pinned.restart_update("4.0".to_owned(), 0).await.unwrap(),
+                UpdateRestart::TurnsRunning { count: 3 }
+            );
+            fake.drop_connections();
+            let result = pinned.restart_update("4.0".to_owned(), 3).await;
+            assert!(matches!(result, Err(ClientError::Disconnected)));
+            let _fresh = client.pin_update_connection().await.unwrap();
+            let calls = fake.requests("updates");
+            assert_eq!(calls.len(), 1);
+            assert_eq!(calls[0]["approved"], 0);
+        });
+    }
 
     /// Adding a remote Environment never starts an update subscription on it.
     #[gpui::test]

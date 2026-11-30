@@ -609,7 +609,11 @@ impl AppState {
 
     /// Whether the connected local daemon is already newer than this app.
     pub(crate) fn local_daemon_newer(&self) -> bool {
-        let daemon = self.environments.own.status.as_ref()
+        let daemon = self
+            .environments
+            .own
+            .status
+            .as_ref()
             .and_then(|status| semver::Version::parse(&status.version).ok());
         matches!((daemon, semver::Version::parse(env!("CARGO_PKG_VERSION"))),
             (Some(daemon), Ok(app)) if daemon > app)

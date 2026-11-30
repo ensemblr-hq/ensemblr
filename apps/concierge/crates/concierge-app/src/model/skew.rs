@@ -242,7 +242,10 @@ mod tests {
     fn a_daemon_updated_under_its_app_says_to_update_the_app() {
         let notice = skew_notice("0.1.0", Some("0.2.0"), &Restart::None, 0).unwrap();
 
-        assert_eq!(notice.title, "Quit and reopen the app to use the new version.");
+        assert_eq!(
+            notice.title,
+            "Quit and reopen the app to use the new version."
+        );
         assert_eq!(notice.severity, Severity::Info);
         assert_eq!(notice.remedy, None);
     }
@@ -251,7 +254,10 @@ mod tests {
     fn a_newer_daemon_protocol_says_to_update_the_app() {
         let notice = incompatible_notice(PROTOCOL_VERSION + 1, "reason");
 
-        assert_eq!(notice.title, "Quit and reopen the app to use the new version.");
+        assert_eq!(
+            notice.title,
+            "Quit and reopen the app to use the new version."
+        );
         assert_eq!(notice.remedy, Some(Remedy::Reconnect));
         assert_eq!(notice.also, None);
     }

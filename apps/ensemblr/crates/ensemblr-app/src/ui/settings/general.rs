@@ -74,15 +74,27 @@ impl Render for GeneralPane {
 impl GeneralPane {
     /// Shows the local updater in the normal configuration row, preserving its managed lock.
     fn updates(&self, cx: &App) -> AnyElement {
-        let managed = self.form.row(ensemblr_core::config::spec::SettingId::AutomaticUpdates, cx)
+        let managed = self
+            .form
+            .row(ensemblr_core::config::spec::SettingId::AutomaticUpdates, cx)
             .is_some_and(|row| row.locked);
         let state = if managed {
-            RowState { badge: Some(Badge::Locked), off: Some(Off::Locked), ..RowState::default() }
+            RowState {
+                badge: Some(Badge::Locked),
+                off: Some(Off::Locked),
+                ..RowState::default()
+            }
         } else {
             RowState::default()
         };
-        ensemblr_ui::updates::settings_with(self.app.read(cx).updates(), managed, cx,
-            |label, line, control, below, _, cx| setting_row_over(label, line, control, &state, below, cx))
+        ensemblr_ui::updates::settings_with(
+            self.app.read(cx).updates(),
+            managed,
+            cx,
+            |label, line, control, below, _, cx| {
+                setting_row_over(label, line, control, &state, below, cx)
+            },
+        )
     }
 }
 

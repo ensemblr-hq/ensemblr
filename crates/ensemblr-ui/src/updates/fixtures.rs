@@ -67,8 +67,9 @@ impl Case {
             policy,
             automatic_updates: !matches!(self, Self::Off),
             state,
-            last_install_error: matches!(self, Self::Retry)
-                .then(|| "The application update failed. See the daemon log for details.".to_owned()),
+            last_install_error: matches!(self, Self::Retry).then(|| {
+                "The application update failed. See the daemon log for details.".to_owned()
+            }),
         }
     }
 }

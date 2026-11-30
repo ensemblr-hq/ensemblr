@@ -170,6 +170,11 @@ impl std::fmt::Debug for ComposerState {
 impl EventEmitter<ComposerEvent> for ComposerState {}
 
 impl ComposerState {
+    /// Whether Send is paused while this app waits on its local restart request.
+    pub(crate) fn update_restart_pending(&self, cx: &App) -> bool {
+        self.app.read(cx).update_restart_pending(cx)
+    }
+
     /// The composer of `workspace`'s tab `tab`, with its draft from `app`.
     pub(crate) fn new(
         app: Entity<AppState>,

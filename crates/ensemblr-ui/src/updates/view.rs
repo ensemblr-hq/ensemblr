@@ -1,6 +1,9 @@
 //! The General Settings group, Main window notice, and busy restart dialog.
 
-use std::{cell::RefCell, rc::Rc};
+use std::{
+    cell::{Cell, RefCell},
+    rc::Rc,
+};
 
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
@@ -8,10 +11,9 @@ use gpui::{
     IntoElement as _, ParentElement as _, Styled as _, WeakEntity, Window, div,
 };
 use gpui_component::button::{Button, ButtonVariant, ButtonVariants as _};
+use gpui_component::dialog::DialogEntrance;
 use gpui_component::switch::Switch;
-use gpui_component::{
-    ActiveTheme as _, Disableable as _, StyledExt as _, WindowExt as _, h_flex, v_flex,
-};
+use gpui_component::{ActiveTheme as _, Disableable as _, WindowExt as _, h_flex, v_flex};
 
 use crate::dialog::{Size, open_alert};
 use crate::parts::Dense as _;
@@ -114,9 +116,10 @@ pub fn notice<C: UpdateEndpoint>(controls: &Entity<Updates<C>>, cx: &App) -> Opt
                     .min_w_0()
                     .text_small()
                     .child(title)
-                    .children(detail.map(|text| {
-                        div().text_color(cx.theme().muted_foreground).child(text)
-                    })),
+                    .children(
+                        detail
+                            .map(|text| div().text_color(cx.theme().muted_foreground).child(text)),
+                    ),
             )
             .child(
                 h_flex()
@@ -144,8 +147,10 @@ pub fn notice_with<C: UpdateEndpoint>(
         (Some(_), None) => Some(status.clone()),
         (None, feedback) => feedback,
     };
-    let attention = matches!(state, Some(ensemblr_base::update::UpdateState::Blocked { .. }))
-        || model.restart_feedback().is_some();
+    let attention = matches!(
+        state,
+        Some(ensemblr_base::update::UpdateState::Blocked { .. })
+    ) || model.restart_feedback().is_some();
     let dismiss = controls.clone();
     let dismiss = Button::new("updates-dismiss")
         .ghost()
@@ -153,7 +158,14 @@ pub fn notice_with<C: UpdateEndpoint>(
         .on_click(move |_, _, cx| {
             dismiss.update(cx, |updates, cx| updates.dismiss(key.clone(), cx));
         });
-    Some(banner(title.unwrap_or(status), detail, attention, action("updates-notice", controls, cx), dismiss, cx))
+    Some(banner(
+        title.unwrap_or(status),
+        detail,
+        attention,
+        action("updates-notice", controls, cx),
+        dismiss,
+        cx,
+    ))
 }
 
 /// Builds the restart control or the exact validated link from the latest snapshot.
@@ -222,18 +234,27 @@ pub fn confirm<C: UpdateEndpoint>(
     let dialog = controls.clone();
     if window
         .update(cx, |_, native, cx| {
-            let cancel_focus = cx.focus_handle();
+            let cancel_focus = cx.focus_handle().tab_stop(true);
             let first = cancel_focus.clone();
-            let restart = cx.focus_handle();
+            let restart = cx.focus_handle().tab_stop(true);
             let owner = Rc::new(RefCell::new(None));
             let drawn = owner.clone();
+            let visible = Cell::new(approval.id());
             open_alert(Size::Small, native, cx, move |alert, window, cx| {
-                if !dialog.upgrade().is_some_and(|controls| {
-                    controls.read(cx).model().approves(&version, approval.id())
-                }) && let Some(owner) = drawn.borrow().clone()
+                let state = dialog
+                    .upgrade()
+                    .and_then(|controls| controls.read(cx).model().question(approval.question()));
+                if state.is_none()
+                    && let Some(owner) = drawn.borrow().clone()
                 {
                     close_expired_question(owner, window, cx);
                 }
+                let (shown, enabled) = state.unwrap_or((approval, false));
+                let count_changed = enabled && visible.replace(shown.id()) != shown.id();
+                if count_changed && let Some(owner) = drawn.borrow().clone() {
+                    focus_new_question(owner, first.clone(), window, cx);
+                }
+                let enabled = enabled && !count_changed;
                 let cancel = dialog.clone();
                 let keyboard = dialog.clone();
                 let focus = restart.clone();
@@ -241,6 +262,7 @@ pub fn confirm<C: UpdateEndpoint>(
                 let version = version.clone();
                 alert
                     .confirm()
+                    .entrance(DialogEntrance::None)
                     .title(tr_with(
                         "ui-updates-confirm",
                         &[("version", version.as_str().into())],
@@ -248,7 +270,7 @@ pub fn confirm<C: UpdateEndpoint>(
                     .description(
                         v_flex()
                             .gap_2()
-                            .child(busy(approval.count(), work))
+                            .child(busy(shown.count(), work))
                             .when(work == RunningWork::TurnsAndWaitingMessages, |text| {
                                 text.child(tr("ui-updates-waiting-messages"))
                             }),
@@ -258,15 +280,16 @@ pub fn confirm<C: UpdateEndpoint>(
                         &restart,
                         dialog.clone(),
                         version,
-                        approval,
+                        shown,
+                        enabled,
                     ))
                     .on_ok(move |_, window, cx| {
-                        if !focus.is_focused(window) {
-                            return false;
+                        if enabled && focus.is_focused(window) {
+                            submit_approval(&keyboard, &chosen, shown, window, cx);
                         }
-                        submit_approval(&keyboard, &chosen, approval, window, cx);
-                        true
+                        false
                     })
+                    .on_cancel(move |_, _, _| enabled)
                     .on_close(move |_, _, cx| Updates::cancel(&cancel, approval, cx))
             });
             *owner.borrow_mut() = native.focused(cx);
@@ -276,6 +299,15 @@ pub fn confirm<C: UpdateEndpoint>(
     {
         Updates::cancel(controls, approval, cx);
     }
+}
+
+/// Restores Cancel's focus when a new count appears in the existing dialog.
+fn focus_new_question(owner: FocusHandle, cancel: FocusHandle, window: &mut Window, cx: &mut App) {
+    window.defer(cx, move |window, cx| {
+        if owner.contains_focused(window, cx) {
+            cancel.focus(window, cx);
+        }
+    });
 }
 
 /// Closes the expired question on the next update when its own dialog has focus.
@@ -296,15 +328,16 @@ fn restart_footer<C: UpdateEndpoint>(
     controls: WeakEntity<Updates<C>>,
     version: String,
     approval: Approval,
+    enabled: bool,
 ) -> AnyElement {
     let cancel = controls.clone();
     let confirm = Button::new("update-confirm-restart")
         .with_variant(ButtonVariant::Danger)
         .track_focus(restart_focus)
         .label(tr("ui-updates-restart"))
+        .disabled(!enabled)
         .on_click(move |_, window: &mut Window, cx| {
             submit_approval(&controls, &version, approval, window, cx);
-            window.close_dialog(cx);
         });
     h_flex()
         .justify_end()
@@ -314,6 +347,7 @@ fn restart_footer<C: UpdateEndpoint>(
                 .outline()
                 .track_focus(cancel_focus)
                 .label(tr("ui-dialog-cancel"))
+                .disabled(!enabled)
                 .on_click(move |_, window, cx| {
                     Updates::cancel(&cancel, approval, cx);
                     window.close_dialog(cx);
@@ -321,7 +355,7 @@ fn restart_footer<C: UpdateEndpoint>(
         )
         .child(
             div()
-                .debug_selector(|| "update-confirm-button".to_owned())
+                .debug_selector(|| format!("update-confirm-button-{}", approval.count()))
                 .child(confirm),
         )
         .into_any_element()

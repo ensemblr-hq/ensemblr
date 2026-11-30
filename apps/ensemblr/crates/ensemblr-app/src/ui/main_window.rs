@@ -555,15 +555,23 @@ impl Render for MainWindow {
             &ctx,
             cx.listener(|this, _: &Dismiss, window, cx| this.dismiss(window, cx)),
         );
-        let root = root.child(self.title_band(&ctx, window, cx)).when(
-            self.app.read(cx).local_daemon_newer(),
-            |root| root.child(div().px_4().py_2().text_small().child(ensemblr_ui::updates::reopen_label())),
-        ).children(
-            self.app
-                .read(cx)
-                .updates()
-                .and_then(|controls| ensemblr_ui::updates::notice(controls, cx)),
-        );
+        let root = root
+            .child(self.title_band(&ctx, window, cx))
+            .when(self.app.read(cx).local_daemon_newer(), |root| {
+                root.child(
+                    div()
+                        .px_4()
+                        .py_2()
+                        .text_small()
+                        .child(ensemblr_ui::updates::reopen_label()),
+                )
+            })
+            .children(
+                self.app
+                    .read(cx)
+                    .updates()
+                    .and_then(|controls| ensemblr_ui::updates::notice(controls, cx)),
+            );
         if let Some(body) = self.overlay(window, cx) {
             return root.child(body);
         }

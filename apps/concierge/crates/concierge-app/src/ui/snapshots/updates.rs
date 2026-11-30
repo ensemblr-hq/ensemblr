@@ -3,9 +3,10 @@
 use std::path::Path;
 
 use ensemblr_ui::updates::fixtures::Case;
+use gpui::{InputEvent as _, Point, ScrollDelta, ScrollEvent, TouchPhase, px};
 use gpui_component::ThemeMode;
 
-use super::{render_scenes, surfaces::open_main};
+use super::{render_scenes, surfaces::open_main_size};
 use crate::model::selection::SettingsSection;
 
 /// What to render from a local update snapshot.
@@ -19,48 +20,70 @@ enum Surface {
 /// Renders each update state, notice and restart question in light and dark.
 pub(super) fn render_updates() {
     use Surface::{Confirmation, Notice, Settings};
-    render_scenes(
-        &[
-            ((Case::Idle, Settings), "updates-settings-idle"),
-            ((Case::Off, Settings), "updates-settings-off"),
-            ((Case::Checking, Settings), "updates-settings-checking"),
-            (
-                (Case::Downloading, Settings),
-                "updates-settings-downloading",
-            ),
-            ((Case::Ready, Settings), "updates-settings-ready"),
-            ((Case::Installing, Settings), "updates-settings-installing"),
-            ((Case::Failed, Settings), "updates-settings-failed"),
-            ((Case::Retry, Settings), "updates-settings-retry"),
-            ((Case::Blocked, Settings), "updates-settings-blocked"),
-            (
-                (Case::Translocated, Settings),
-                "updates-settings-translocated",
-            ),
-            ((Case::RolledBack, Settings), "updates-settings-rolled-back"),
-            (
-                (Case::Unsupported, Settings),
-                "updates-settings-unsupported",
-            ),
-            ((Case::Developer, Settings), "updates-settings-developer"),
-            ((Case::Nix, Settings), "updates-settings-nix"),
-            ((Case::Homebrew, Settings), "updates-settings-homebrew"),
-            ((Case::Ready, Notice), "updates-notice-ready"),
-            ((Case::Blocked, Notice), "updates-notice-blocked"),
-            ((Case::Ready, Confirmation), "updates-busy"),
-        ],
-        render,
-    );
+    let scenes = [
+        ((Case::Idle, Settings), "updates-settings-idle"),
+        ((Case::Off, Settings), "updates-settings-off"),
+        ((Case::Checking, Settings), "updates-settings-checking"),
+        (
+            (Case::Downloading, Settings),
+            "updates-settings-downloading",
+        ),
+        ((Case::Ready, Settings), "updates-settings-ready"),
+        ((Case::Installing, Settings), "updates-settings-installing"),
+        ((Case::Failed, Settings), "updates-settings-failed"),
+        ((Case::Retry, Settings), "updates-settings-retry"),
+        ((Case::Blocked, Settings), "updates-settings-blocked"),
+        (
+            (Case::Translocated, Settings),
+            "updates-settings-translocated",
+        ),
+        ((Case::RolledBack, Settings), "updates-settings-rolled-back"),
+        (
+            (Case::Unsupported, Settings),
+            "updates-settings-unsupported",
+        ),
+        ((Case::Developer, Settings), "updates-settings-developer"),
+        ((Case::Nix, Settings), "updates-settings-nix"),
+        ((Case::Homebrew, Settings), "updates-settings-homebrew"),
+        ((Case::Ready, Notice), "updates-notice-ready"),
+        ((Case::Blocked, Notice), "updates-notice-blocked"),
+        ((Case::Ready, Confirmation), "updates-busy"),
+    ];
+    for (name, size) in [("min", crate::app::MIN_SIZE), ("large", (1440., 900.))] {
+        let names = scenes.map(|(_, scene)| format!("{scene}-{name}"));
+        let sized = scenes
+            .iter()
+            .zip(&names)
+            .map(|(&(case, _), name)| (case, name.as_str()))
+            .collect::<Vec<_>>();
+        render_scenes(&sized, |case, mode, path| render(case, mode, path, size));
+    }
 }
 
 /// Seeds the requested `case` and captures its `surface` in `mode` at `path`.
-fn render((case, surface): (Case, Surface), mode: ThemeMode, path: &Path) {
-    let mut opened = open_main(mode, |app, cx| {
+fn render((case, surface): (Case, Surface), mode: ThemeMode, path: &Path, size: (f32, f32)) {
+    let mut opened = open_main_size(mode, size, |app, cx| {
         app.preview_updates(case.snapshot(), cx);
         if matches!(surface, Surface::Settings) {
             app.show_settings_section(SettingsSection::General, cx);
         }
     });
+    if matches!(surface, Surface::Settings) {
+        let (width, height) = size;
+        let scroll = ScrollEvent {
+            position: Point::new(px(width - 100.), px(height * 0.6)),
+            delta: ScrollDelta::Pixels(Point::new(px(0.), px(-height * 2.))),
+            touch_phase: TouchPhase::Moved,
+            ..ScrollEvent::default()
+        };
+        opened
+            .cx
+            .update_window(opened.window, |_, window, cx| {
+                window.dispatch_event(scroll.to_platform_input(), cx);
+            })
+            .unwrap();
+        opened.redraw();
+    }
     if matches!(surface, Surface::Confirmation) {
         let window = opened.window;
         let app = opened.app.clone();

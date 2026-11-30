@@ -4,7 +4,8 @@
 
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::{
-    AnyElement, App, IntoElement as _, ParentElement as _, Styled as _, div, px,
+    AnyElement, App, InteractiveElement as _, IntoElement as _, ParentElement as _, Styled as _,
+    div, px,
 };
 use gpui_component::{ActiveTheme as _, Icon, IconName, v_flex};
 

@@ -22,9 +22,8 @@ pub(super) fn window_closed(cx: &mut App) {
     if ensemblr.quitting {
         return;
     }
-    // The bench has no tray, and neither has GNOME without its extension.
     if ensemblr.tray_state.is_none() || ensemblr.tray_shown == Some(false) {
-        quit_now(cx);
+        quit(cx);
         return;
     }
     let layout = ensemblr.layout.clone();
@@ -38,37 +37,37 @@ pub(super) fn window_closed(cx: &mut App) {
     });
 }
 
-/// Quit Ensemblr: the app quits, the daemon and its agents don't. While
-/// Sessions run, a notification says how many keep going, and the app
-/// quits once it is raised.
+/// Defers any ready update before quitting Ensemblr and leaving its daemon running.
 pub(super) fn quit(cx: &mut App) {
-    let running = running_sessions(cx);
-    let Some(notifier) = cx
-        .global::<Ensemblr>()
-        .notifier
-        .as_ref()
-        .filter(|_| running > 0)
-    else {
-        defer_ready_update(cx);
-        return;
-    };
-    let (summary, body) = quit_with_agents(running);
-    let posted = notifier.post(Notice {
-        summary,
-        body,
-        opens: None,
-    });
-    cx.spawn(async move |cx| {
-        posted.await;
-        cx.update(defer_ready_update);
-    })
-    .detach();
+    defer_ready_update(quit_with_notice, cx);
 }
 
-/// Defers an update on explicit Quit before releasing the running app.
-fn defer_ready_update(cx: &mut App) {
+/// Posts the running Sessions notice once deferral is done and exits.
+fn quit_with_notice(cx: &mut App) {
+    let running = running_sessions(cx);
+    if running > 0 {
+        let (summary, body) = quit_with_agents(running);
+        post(summary, body, cx);
+    }
+    quit_now(cx);
+}
+
+/// Defers an update before carrying out the chosen exit.
+fn defer_ready_update(exit: fn(&mut App), cx: &mut App) {
     let controls = cx.global::<Ensemblr>().app.read(cx).updates().cloned();
-    crate::state::updates::LocalUpdates::quit(controls.as_ref(), quit_now, cx);
+    crate::state::updates::LocalUpdates::quit(controls.as_ref(), exit, cx);
+}
+
+/// Defers on native macOS Quit, within GPUI's shutdown deadline.
+#[cfg(target_os = "macos")]
+pub(super) fn dock_quit(cx: &mut App) -> impl Future<Output = ()> + use<> {
+    let controls = cx.global::<Ensemblr>().app.read(cx).updates().cloned();
+    let deferred = crate::state::updates::LocalUpdates::defer_for_quit(controls.as_ref(), cx);
+    async move {
+        if let Some(deferred) = deferred {
+            deferred.await;
+        }
+    }
 }
 
 /// Quits, so the windows closing on the way say nothing.
@@ -124,6 +123,11 @@ pub(crate) fn confirm_stop_all(running: u32, window: &mut Window, cx: &mut App) 
 /// Stops the daemon and every agent, then quits, whatever the daemon
 /// answered.
 fn stop_all_and_quit(cx: &mut App) {
+    defer_ready_update(stop_daemon_and_quit, cx);
+}
+
+/// Stops the daemon after deferral and exits even if its stop request fails.
+fn stop_daemon_and_quit(cx: &mut App) {
     let ensemblr = cx.global::<Ensemblr>();
     let Some(client) = ensemblr.app.read(cx).client().cloned() else {
         tracing::warn!("the daemon went away before it could be stopped");
@@ -168,7 +172,14 @@ mod tests {
     use crate::state::layout::Layout;
 
     /// Connects the app to `fake` and returns the runtime and temporary places it uses.
-    fn app_fixture(fake: &FakeDaemon, cx: &mut TestAppContext) -> (gpui::Entity<AppState>, tokio::runtime::Runtime, tempfile::TempDir) {
+    fn app_fixture(
+        fake: &FakeDaemon,
+        cx: &mut TestAppContext,
+    ) -> (
+        gpui::Entity<AppState>,
+        tokio::runtime::Runtime,
+        tempfile::TempDir,
+    ) {
         FakeDaemon::allow(cx);
         let runtime = runtime::start().unwrap();
         let io = Io::new(runtime.handle().clone());
@@ -239,7 +250,13 @@ mod tests {
             }
         });
         let (app, _runtime, _root) = app_fixture(&fake, cx);
-        wait_until(cx, |cx| app.read_with(cx, |app,cx| app.updates().and_then(|updates| updates.read(cx).available_restart()) == Some("4.0")));
+        wait_until(cx, |cx| {
+            app.read_with(cx, |app, cx| {
+                app.updates()
+                    .and_then(|updates| updates.read(cx).available_restart())
+                    == Some("4.0")
+            })
+        });
         cx.update(stop_all_and_quit);
         wait_until(cx, |_| !fake.requests("stop").is_empty());
         assert_eq!(heard.try_iter().collect::<Vec<_>>(), ["defer", "stop"]);

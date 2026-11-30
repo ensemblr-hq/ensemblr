@@ -43,6 +43,15 @@ pub(super) fn open_main_at(
     height: f32,
     prepare: impl FnOnce(&mut AppState, &mut gpui::Context<'_, AppState>),
 ) -> Opened {
+    open_main_size(mode, (1280., height), prepare)
+}
+
+/// Opens the prepared Main window in `mode` at the requested width and height.
+pub(super) fn open_main_size(
+    mode: ThemeMode,
+    (width, height): (f32, f32),
+    prepare: impl FnOnce(&mut AppState, &mut gpui::Context<'_, AppState>),
+) -> Opened {
     let (mut cx, app, runtime) = headless_app();
     cx.update(|cx| {
         app.update(cx, |app, cx| {
@@ -53,7 +62,7 @@ pub(super) fn open_main_at(
     });
     let mut main = None;
     let window: AnyWindowHandle = cx
-        .open_window(size(px(1280.), px(height)), |window, cx| {
+        .open_window(size(px(width), px(height)), |window, cx| {
             let view = cx.new(|cx| MainWindow::new(app.clone(), window, cx));
             main = Some(view.clone());
             cx.new(|cx| gpui::base::Root::new(view, window, cx))

@@ -34,7 +34,7 @@ impl UpdateFeed {
             let current = match self.client.watch_update(Some(&self.snapshot)).await {
                 Ok(current) if current == self.snapshot => continue,
                 Ok(current) => current,
-                Err(error) if error.is_transient() => {
+                Err(error) if !self.client.updates_pinned() && error.is_transient() => {
                     reopen(|| self.client.watch_update(None)).await?
                 }
                 Err(error) => return Err(error),

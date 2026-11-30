@@ -67,8 +67,12 @@ fn refused_restart_result_survives_a_dismissed_offer_and_snapshot_change() {
     assert!(!status(&model).contains("self-check"));
     model.replace(release(UpdateState::Checking));
     assert!(model.notice().is_some());
+    assert!(status(&model).contains("Checking for updates"));
+    assert!(feedback(&model).unwrap().contains("couldn't be finished"));
+    model.replace(ready("4.1"));
+    assert!(feedback(&model).unwrap().contains("can't be retried"));
     model.dismiss(result);
-    assert!(model.notice().is_none());
+    assert_eq!(model.notice().unwrap().1, NoticeKey::Version("4.1".into()));
 }
 
 /// An unfinished restart is single-flight and only a matching question can force it.
@@ -258,30 +262,39 @@ fn an_install_failure_preserves_a_retryable_version() {
 #[derive(Debug, PartialEq, Eq)]
 enum Call {
     Mode(bool),
-    Install(String, bool),
+    Install(String, u32),
     Defer(String),
 }
 
 /// A local endpoint with its own fresh snapshot and fixture dispositions.
 #[derive(Debug, Clone)]
 struct Fake {
-    snapshot: std::sync::Arc<std::sync::Mutex<UpdateSnapshot>>,
+    snapshot: tokio::sync::watch::Sender<UpdateSnapshot>,
     calls: std::sync::mpsc::Sender<Call>,
     defer_waits: bool,
     delayed_install: Option<std::sync::Arc<tokio::sync::Notify>>,
+    running: std::sync::Arc<std::sync::atomic::AtomicU32>,
+    refused: Option<UpdateRestart>,
 }
 
-struct FakeSubscription(UpdateSnapshot);
+struct FakeSubscription {
+    initial: UpdateSnapshot,
+    changes: tokio::sync::watch::Receiver<UpdateSnapshot>,
+}
 
 impl super::UpdateSubscription for FakeSubscription {
     /// Returns the snapshot recorded at subscription time.
     fn snapshot(&self) -> &UpdateSnapshot {
-        &self.0
+        &self.initial
     }
 
-    /// Leaves this fixture subscribed until the controller closes it.
-    fn next(&mut self) -> impl Future<Output = Result<UpdateSnapshot, String>> + Send {
-        std::future::pending()
+    /// Waits for the next update snapshot on this fixture connection.
+    async fn next(&mut self) -> Result<UpdateSnapshot, super::RequestFailure> {
+        self.changes
+            .changed()
+            .await
+            .map_err(|_| super::RequestFailure::Disconnected)?;
+        Ok(self.changes.borrow_and_update().clone())
     }
 }
 
@@ -289,32 +302,49 @@ impl super::UpdateEndpoint for Fake {
     /// Opens a fixture feed seeded with the current snapshot.
     fn subscribe(
         &self,
-    ) -> impl Future<Output = Result<impl super::UpdateSubscription, String>> + Send {
-        std::future::ready(Ok(FakeSubscription(self.snapshot.lock().unwrap().clone())))
+    ) -> impl Future<Output = Result<impl super::UpdateSubscription, super::RequestFailure>> + Send
+    {
+        std::future::ready(Ok(FakeSubscription {
+            initial: self.snapshot.borrow().clone(),
+            changes: self.snapshot.subscribe(),
+        }))
     }
 
     /// Records and saves the fixture's preference.
-    fn set_automatic(&self, enabled: bool) -> impl Future<Output = Result<(), String>> {
+    fn set_automatic(
+        &self,
+        enabled: bool,
+    ) -> impl Future<Output = Result<(), super::RequestFailure>> {
         self.calls.send(Call::Mode(enabled)).unwrap();
-        self.snapshot.lock().unwrap().automatic_updates = enabled;
+        self.snapshot
+            .send_modify(|snapshot| snapshot.automatic_updates = enabled);
         std::future::ready(Ok(()))
     }
 
     /// Records a request, requiring explicit approval on the second call.
-    async fn restart(&self, version: String, force: bool) -> Result<UpdateRestart, String> {
-        self.calls.send(Call::Install(version, force)).unwrap();
+    async fn restart(
+        &self,
+        version: String,
+        approved: u32,
+    ) -> Result<UpdateRestart, super::RequestFailure> {
+        self.calls.send(Call::Install(version, approved)).unwrap();
+        let count = self.running.load(std::sync::atomic::Ordering::Relaxed);
         if let Some(allow) = &self.delayed_install {
             allow.notified().await;
             Ok(UpdateRestart::Accepted)
-        } else if force {
+        } else if let Some(refused) = &self.refused {
+            Ok(refused.clone())
+        } else if approved >= count {
             Ok(UpdateRestart::Accepted)
         } else {
-            Ok(UpdateRestart::TurnsRunning { count: 3 })
+            Ok(UpdateRestart::TurnsRunning {
+                count: usize::try_from(count).unwrap(),
+            })
         }
     }
 
     /// Records a deferral and optionally leaves the answer pending.
-    async fn defer(&self, version: String) -> Result<UpdateRestart, String> {
+    async fn defer(&self, version: String) -> Result<UpdateRestart, super::RequestFailure> {
         self.calls.send(Call::Defer(version)).unwrap();
         if self.defer_waits {
             std::future::pending().await
@@ -340,6 +370,7 @@ fn connected(
     gpui::Entity<super::Updates<Fake>>,
     std::sync::mpsc::Receiver<Call>,
     tokio::runtime::Runtime,
+    Fake,
 ) {
     use gpui::AppContext as _;
     let runtime = tokio::runtime::Builder::new_multi_thread()
@@ -350,10 +381,12 @@ fn connected(
     let io = ensemblr_runtime::Io::new(runtime.handle().clone());
     let (calls, seen) = std::sync::mpsc::channel();
     let endpoint = Fake {
-        snapshot: std::sync::Arc::new(std::sync::Mutex::new(ready("4.0"))),
+        snapshot: tokio::sync::watch::Sender::new(ready("4.0")),
         calls,
         defer_waits,
         delayed_install: None,
+        running: std::sync::atomic::AtomicU32::new(3).into(),
+        refused: None,
     };
     cx.executor().allow_parking();
     cx.update(|cx| {
@@ -362,11 +395,11 @@ fn connected(
     });
     let model =
         cx.new(|_| super::Updates::new(super::RunningWork::Turns, record_exit, super::confirm));
-    model.update(cx, |updates, cx| updates.connect(endpoint, io, cx));
+    model.update(cx, |updates, cx| updates.connect(endpoint.clone(), io, cx));
     wait(cx, |cx| {
         model.read_with(cx, |model, _| model.available_restart() == Some("4.0"))
     });
-    (model, seen, runtime)
+    (model, seen, runtime, endpoint)
 }
 
 /// Gives the fake's executor a bounded wait to satisfy `done`.
@@ -390,7 +423,7 @@ fn wait(cx: &mut gpui::TestAppContext, mut done: impl FnMut(&mut gpui::TestAppCo
 #[gpui::test]
 fn quit_waits_for_deferral_and_exits_after_its_deadline(cx: &mut gpui::TestAppContext) {
     for slow in [false, true] {
-        let (model, seen, _runtime) = connected(slow, cx);
+        let (model, seen, _runtime, _endpoint) = connected(slow, cx);
         let started = std::time::Instant::now();
         cx.update(|cx| {
             super::Updates::quit(Some(&model), record_exit, cx);
@@ -433,7 +466,7 @@ impl gpui::Render for Settings {
 #[gpui::test]
 fn the_settings_switch_waits_for_the_daemons_saved_value(cx: &mut gpui::TestAppContext) {
     use gpui::AppContext as _;
-    let (model, seen, _runtime) = connected(false, cx);
+    let (model, seen, _runtime, _endpoint) = connected(false, cx);
     let view = model.clone();
     let (_, window) = cx.add_window_view(|window, cx| {
         let body = cx.new(|_| Settings(view));
@@ -458,7 +491,7 @@ fn the_settings_switch_waits_for_the_daemons_saved_value(cx: &mut gpui::TestAppC
 #[gpui::test]
 fn the_notice_only_forces_restart_from_its_confirmation(cx: &mut gpui::TestAppContext) {
     use gpui::AppContext as _;
-    let (model, seen, _runtime) = connected(false, cx);
+    let (model, seen, _runtime, _endpoint) = connected(false, cx);
     let (_, window) = cx.add_window_view(|window, cx| {
         let body = cx.new(|_| Settings(model.clone()));
         gpui::base::Root::new(body, window, cx)
@@ -473,7 +506,7 @@ fn the_notice_only_forces_restart_from_its_confirmation(cx: &mut gpui::TestAppCo
     assert_eq!(
         seen.recv_timeout(std::time::Duration::from_secs(1))
             .unwrap(),
-        Call::Install("4.0".into(), false)
+        Call::Install("4.0".into(), 0)
     );
     wait_for_confirmation(window);
     window.update(|window, cx| window.draw(cx).clear(cx));
@@ -484,14 +517,14 @@ fn the_notice_only_forces_restart_from_its_confirmation(cx: &mut gpui::TestAppCo
             .is_err()
     );
     let confirm = window
-        .debug_bounds("update-confirm-button")
+        .debug_bounds("update-confirm-button-3")
         .unwrap()
         .center();
     window.simulate_click(confirm, gpui::Modifiers::none());
     assert_eq!(
         seen.recv_timeout(std::time::Duration::from_secs(1))
             .unwrap(),
-        Call::Install("4.0".into(), true)
+        Call::Install("4.0".into(), 3)
     );
     wait(window, |cx| cx.read(|cx| cx.global::<ExitCount>().0 == 1));
 }
@@ -501,7 +534,7 @@ fn the_notice_only_forces_restart_from_its_confirmation(cx: &mut gpui::TestAppCo
 fn disconnect_closes_the_counted_question(cx: &mut gpui::TestAppContext) {
     use gpui::AppContext as _;
     use gpui_component::WindowExt;
-    let (model, seen, _runtime) = connected(false, cx);
+    let (model, seen, _runtime, _endpoint) = connected(false, cx);
     let (_, window) = cx.add_window_view(|window, cx| {
         let body = cx.new(|_| Settings(model.clone()));
         gpui::base::Root::new(body, window, cx)
@@ -515,7 +548,7 @@ fn disconnect_closes_the_counted_question(cx: &mut gpui::TestAppContext) {
     assert_eq!(
         seen.recv_timeout(std::time::Duration::from_secs(1))
             .unwrap(),
-        Call::Install("4.0".into(), false)
+        Call::Install("4.0".into(), 0)
     );
     wait_for_confirmation(window);
     window.update(|window, cx| window.draw(cx).clear(cx));
@@ -543,15 +576,17 @@ fn accepted_restart_releases_the_old_instance_after_the_connection_drops(
     cx: &mut gpui::TestAppContext,
 ) {
     use gpui::AppContext as _;
-    let (model, _ignored, runtime) = connected(false, cx);
+    let (model, _ignored, runtime, _endpoint) = connected(false, cx);
     let io = ensemblr_runtime::Io::new(runtime.handle().clone());
     let (calls, seen) = std::sync::mpsc::channel();
     let allow = std::sync::Arc::new(tokio::sync::Notify::new());
     let client = Fake {
-        snapshot: std::sync::Arc::new(std::sync::Mutex::new(ready("4.1"))),
+        snapshot: tokio::sync::watch::Sender::new(ready("4.1")),
         calls,
         defer_waits: false,
         delayed_install: Some(allow.clone()),
+        running: std::sync::atomic::AtomicU32::new(0).into(),
+        refused: None,
     };
     model.update(cx, |updates, cx| updates.connect(client, io, cx));
     wait(cx, |cx| {
@@ -570,7 +605,7 @@ fn accepted_restart_releases_the_old_instance_after_the_connection_drops(
     assert_eq!(
         seen.recv_timeout(std::time::Duration::from_secs(1))
             .unwrap(),
-        Call::Install("4.1".into(), false)
+        Call::Install("4.1".into(), 0)
     );
     model.update(window, super::Updates::disconnect);
     assert_eq!(
@@ -584,4 +619,165 @@ fn accepted_restart_releases_the_old_instance_after_the_connection_drops(
     window.run_until_parked();
     assert_eq!(window.read(|cx| cx.global::<ExitCount>().0), 1);
     assert!(seen.try_recv().is_err());
+}
+
+/// Opens the real notice and sends an initial restart request for the visible release.
+fn ask_to_install(
+    window: &mut gpui::VisualTestContext,
+    calls: &std::sync::mpsc::Receiver<Call>,
+    version: &str,
+) {
+    window.update(|window, cx| window.draw(cx).clear(cx));
+    let trigger = window
+        .debug_bounds("updates-notice-restart")
+        .unwrap()
+        .center();
+    window.simulate_click(trigger, gpui::Modifiers::none());
+    assert_eq!(
+        calls
+            .recv_timeout(std::time::Duration::from_secs(1))
+            .unwrap(),
+        Call::Install(version.into(), 0)
+    );
+}
+
+/// Clicks Restart in the visible counted question identified by its `button`.
+fn approve(window: &mut gpui::VisualTestContext, button: &'static str) {
+    wait_for_confirmation(window);
+    window.update(|window, cx| window.draw(cx).clear(cx));
+    window
+        .executor()
+        .advance_clock(std::time::Duration::from_secs(1));
+    window.run_until_parked();
+    window.update(|window, cx| window.draw(cx).clear(cx));
+    let trigger = window.debug_bounds(button).unwrap().center();
+    window.simulate_click(trigger, gpui::Modifiers::none());
+}
+
+/// Reaches Restart through the dialog's Tab trap and activates it with Enter.
+fn approve_with_keyboard(window: &mut gpui::VisualTestContext) {
+    let keystroke = gpui::Keystroke::parse("enter").unwrap();
+    window.update(|window, cx| window.draw(cx).clear(cx));
+    window.simulate_keystrokes("tab");
+    window.update(|window, cx| window.draw(cx).clear(cx));
+    window.simulate_event(gpui::KeyDownEvent {
+        keystroke: keystroke.clone(),
+        is_held: false,
+        prefer_character_input: false,
+    });
+    window.simulate_event(gpui::KeyUpEvent { keystroke });
+}
+
+/// The app asks again when the count grows and sends only the last count clicked.
+#[gpui::test]
+fn more_work_requires_a_new_explicit_approval(cx: &mut gpui::TestAppContext) {
+    use gpui::AppContext as _;
+    let (model, calls, _runtime, endpoint) = connected(false, cx);
+    let (_, window) = cx.add_window_view(|window, cx| {
+        let body = cx.new(|_| Settings(model.clone()));
+        gpui::base::Root::new(body, window, cx)
+    });
+    ask_to_install(window, &calls, "4.0");
+    wait_for_confirmation(window);
+    endpoint
+        .running
+        .store(5, std::sync::atomic::Ordering::Relaxed);
+    approve_with_keyboard(window);
+    assert_eq!(
+        calls
+            .recv_timeout(std::time::Duration::from_secs(1))
+            .unwrap(),
+        Call::Install("4.0".into(), 3)
+    );
+    wait(window, |cx| {
+        model.read_with(cx, |model, _| model.model().approves("4.0", 2))
+    });
+    window.update(|window, cx| window.draw(cx).clear(cx));
+    window.run_until_parked();
+    window.simulate_keystrokes("enter");
+    assert!(
+        calls
+            .recv_timeout(std::time::Duration::from_millis(100))
+            .is_err()
+    );
+    approve(window, "update-confirm-button-5");
+    assert_eq!(
+        calls
+            .recv_timeout(std::time::Duration::from_secs(1))
+            .unwrap(),
+        Call::Install("4.0".into(), 5)
+    );
+    wait(window, |cx| cx.read(|cx| cx.global::<ExitCount>().0 == 1));
+}
+
+/// A new release invalidates the visible question before either a click or a redial can reuse it.
+#[gpui::test]
+fn a_new_snapshot_closes_the_old_release_question(cx: &mut gpui::TestAppContext) {
+    use gpui::AppContext as _;
+    use gpui_component::WindowExt;
+    let (model, calls, _runtime, endpoint) = connected(false, cx);
+    let (_, window) = cx.add_window_view(|window, cx| {
+        let body = cx.new(|_| Settings(model.clone()));
+        gpui::base::Root::new(body, window, cx)
+    });
+    ask_to_install(window, &calls, "4.0");
+    wait_for_confirmation(window);
+    endpoint.snapshot.send_replace(ready("4.1"));
+    wait(window, |cx| {
+        model.read_with(cx, |model, _| model.available_restart() == Some("4.1"))
+    });
+    window.update(|window, cx| window.draw(cx).clear(cx));
+    window.run_until_parked();
+    assert!(!window.update(WindowExt::has_active_dialog));
+    assert!(calls.try_recv().is_err());
+}
+
+/// Neither a daemon refusal nor a failed install on its live connection releases this app.
+#[gpui::test]
+fn refused_or_failed_installs_keep_the_app_open(cx: &mut gpui::TestAppContext) {
+    use gpui::AppContext as _;
+    for refused in [
+        UpdateRestart::Unavailable,
+        UpdateRestart::Failed {
+            reason: "staged daemon self-check failed: retired build".into(),
+        },
+    ] {
+        let (model, calls, runtime, mut endpoint) = connected(false, cx);
+        endpoint.refused = Some(refused);
+        let io = ensemblr_runtime::Io::new(runtime.handle().clone());
+        model.update(cx, |updates, cx| updates.connect(endpoint, io, cx));
+        wait(cx, |cx| {
+            model.read_with(cx, |model, _| model.available_restart() == Some("4.0"))
+        });
+        let (_, window) = cx.add_window_view(|window, cx| {
+            let body = cx.new(|_| Settings(model.clone()));
+            gpui::base::Root::new(body, window, cx)
+        });
+        ask_to_install(window, &calls, "4.0");
+        wait(window, |cx| {
+            model.read_with(cx, |model, _| model.model().restart_feedback().is_some())
+        });
+        assert_eq!(window.read(|cx| cx.global::<ExitCount>().0), 0);
+    }
+}
+
+/// Installing on a connection where this app made no restart request cannot make it quit.
+#[gpui::test]
+fn a_restart_from_elsewhere_keeps_this_instance(cx: &mut gpui::TestAppContext) {
+    let (model, calls, _runtime, endpoint) = connected(false, cx);
+    endpoint
+        .snapshot
+        .send_replace(release(UpdateState::Installing));
+    wait(cx, |cx| {
+        model.read_with(cx, |model, _| {
+            model
+                .model()
+                .snapshot()
+                .is_some_and(|snapshot| snapshot.state == UpdateState::Installing)
+        })
+    });
+    model.update(cx, super::Updates::disconnect);
+    cx.run_until_parked();
+    assert_eq!(cx.read(|cx| cx.global::<ExitCount>().0), 0);
+    assert!(calls.try_recv().is_err());
 }

@@ -159,7 +159,8 @@ impl ComposerView {
         let empty = self.input.read(cx).value().trim().is_empty() && state.tray().is_empty();
         let locked = state.plan_waits(cx);
         let storing = state.any_storing();
-        let can_send = !empty && !locked && !state.is_sending() && !storing;
+        let restart_pending = state.update_restart_pending(cx);
+        let can_send = !empty && !locked && !state.is_sending() && !storing && !restart_pending;
         let disposition = self
             .facts
             .disposition
@@ -170,7 +171,9 @@ impl ComposerView {
             .accessibility_label(words::SEND)
             // The keys live here and not in the toolbar's own line.
             .tip(
-                Tip::new(if locked {
+                Tip::new(if restart_pending {
+                    ensemblr_ui::updates::send_paused_label().to_owned()
+                } else if locked {
                     crate::strings::agent::modes::LOCKED.to_string()
                 } else if storing {
                     words::STILL_STORING.to_string()

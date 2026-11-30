@@ -1,9 +1,12 @@
 //! Whether a command can run now, and why not: what the command table's
 //! availability answers with.
 
-use super::{Ctx, integrations, review, terminals};
+use gpui::App;
+
+use super::{Ctx, IntegrationsCtx, SavedLayout, integrations, review, terminals};
 use crate::model::View;
 use crate::model::work_state::Busy;
+use crate::state::app::AppState;
 
 /// Whether a command can run now.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -107,5 +110,27 @@ pub(super) fn in_focused_session(
         Availability::Live
     } else {
         Availability::Disabled(otherwise)
+    }
+}
+
+impl Ctx {
+    /// The context `app` and `layout` make, with the Main window open or
+    /// not.
+    pub(crate) fn of(app: &AppState, layout: &SavedLayout, window_open: bool, cx: &App) -> Self {
+        let setup_runs = crate::state::prefs::Prefs::get(cx)
+            .is_some_and(|prefs| prefs.setup.read(cx).any_run_active());
+        Self {
+            setup_runs,
+            activity: app.focused_activity(cx),
+            failures: app.focused_failures(cx),
+            update_ready: app
+                .updates()
+                .is_some_and(|controls| controls.read(cx).available_restart().is_some()),
+            update_busy: app.updates().is_some_and(|controls| {
+                let model = controls.read(cx).model();
+                model.ready().is_some() && model.busy()
+            }),
+            ..Self::with_integrations(app, layout, window_open, IntegrationsCtx::of(app, cx))
+        }
     }
 }

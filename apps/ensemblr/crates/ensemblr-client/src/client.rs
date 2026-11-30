@@ -22,6 +22,7 @@ use crate::subscription::{Live, Summaries, WorkspaceSubscription, WorkspacesSubs
 #[derive(Clone)]
 pub struct Client {
     inner: Arc<Inner>,
+    pinned: Option<Arc<Connection>>,
 }
 
 struct Inner {
@@ -139,6 +140,7 @@ impl Client {
             connection: tokio::sync::Mutex::default(),
         };
         let client = Self {
+            pinned: None,
             inner: Arc::new(inner),
         };
         let _open = client.connection().await?;
@@ -622,8 +624,28 @@ impl Client {
         Ok((live, start))
     }
 
+    /// Pins update requests to the same daemon connection as their first snapshot.
+    ///
+    /// # Errors
+    ///
+    /// The current connection could not be opened.
+    pub async fn pin_update_connection(&self) -> Result<Self, ClientError> {
+        Ok(Self {
+            inner: self.inner.clone(),
+            pinned: Some(self.connection().await?),
+        })
+    }
+
+    /// Whether closing this connection also ends its update subscription.
+    pub(crate) const fn updates_pinned(&self) -> bool {
+        self.pinned.is_some()
+    }
+
     /// Returns the open connection, or checks and dials the socket again.
     pub(crate) async fn connection(&self) -> Result<Arc<Connection>, ClientError> {
+        if let Some(connection) = &self.pinned {
+            return Ok(connection.clone());
+        }
         let mut slot = self.inner.connection.lock().await;
         if let Some(open) = slot.as_ref().filter(|connection| !connection.is_closed()) {
             return Ok(Arc::clone(open));
