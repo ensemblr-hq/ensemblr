@@ -1,3 +1,8 @@
+# A run reports every failure, not only the first: on another host it takes
+# half an hour.
+[profile.default]
+fail-fast = false
+
 # macOS restarts its recursive FSEvents stream when a Workspace watch opens or
 # closes. Run those tests alone so unrelated I/O-heavy tests cannot consume
 # their real-time delivery budgets.
