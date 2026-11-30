@@ -526,68 +526,94 @@ mod tests {
         settle(cx);
     }
 
-    #[gpui::test]
-    fn an_owner_is_asked_again_after_an_hour_and_not_before(cx: &mut TestAppContext) {
+    /// A running app, its fake daemon and the one avatar file the daemon
+    /// may answer with.
+    struct Rig {
+        _dir: tempfile::TempDir,
+        _runtime: tokio::runtime::Runtime,
+        path: PathBuf,
+        answer: Answer,
+        fake: FakeDaemon,
+        app: gpui::Entity<crate::state::app::AppState>,
+    }
+
+    /// Starts an app on a fake daemon, draws `you`'s avatar once and waits for
+    /// the daemon's first answer.
+    ///
+    /// `with_picture` makes that answer the avatar file's path; otherwise the
+    /// daemon first answers `null`, no picture. Returns the running [`Rig`].
+    fn drawn_once(with_picture: bool, cx: &mut TestAppContext) -> Rig {
         FakeDaemon::allow(cx);
         let dir = tempfile::tempdir().unwrap();
         let path = avatar_in(dir.path());
-        let answer: Answer = Arc::new(Mutex::new(Some(json!(path))));
+        let first = if with_picture {
+            json!(path)
+        } else {
+            Value::Null
+        };
+        let answer: Answer = Arc::new(Mutex::new(Some(first)));
         let fake = daemon(&answer);
-        let (app, _runtime) = connected(&fake, 0, cx);
-
+        let (app, runtime) = connected(&fake, 0, cx);
         draw(&app, cx);
         wait_asked(&fake, 1, cx);
+        Rig {
+            _dir: dir,
+            _runtime: runtime,
+            path,
+            answer,
+            fake,
+            app,
+        }
+    }
+
+    #[gpui::test]
+    fn an_owner_is_asked_again_after_an_hour_and_not_before(cx: &mut TestAppContext) {
+        let rig = drawn_once(true, cx);
+        let Rig { fake, app, .. } = &rig;
         cx.executor()
             .advance_clock(RECHECK_AFTER.saturating_sub(Duration::from_mins(1)));
-        draw(&app, cx);
+        draw(app, cx);
         settle(cx);
-        assert_eq!(asked(&fake), 1, "asked again within the hour");
+        assert_eq!(asked(fake), 1, "asked again within the hour");
 
         cx.executor().advance_clock(Duration::from_secs(120));
-        draw(&app, cx);
-        wait_asked(&fake, 2, cx);
+        draw(app, cx);
+        wait_asked(fake, 2, cx);
     }
 
     #[gpui::test]
     fn an_idle_window_asks_again_through_the_shared_timer(cx: &mut TestAppContext) {
-        FakeDaemon::allow(cx);
-        let dir = tempfile::tempdir().unwrap();
-        let path = avatar_in(dir.path());
-        let answer: Answer = Arc::new(Mutex::new(Some(json!(path))));
-        let fake = daemon(&answer);
-        let (app, _runtime) = connected(&fake, 0, cx);
-
-        draw(&app, cx);
-        wait_asked(&fake, 1, cx);
+        let rig = drawn_once(true, cx);
+        let Rig { fake, .. } = &rig;
         cx.executor()
             .advance_clock(RECHECK_AFTER + Duration::from_secs(60));
-        wait_asked(&fake, 2, cx);
+        wait_asked(fake, 2, cx);
     }
 
     #[gpui::test]
     fn the_known_picture_stays_through_a_failed_or_empty_repeat(cx: &mut TestAppContext) {
-        FakeDaemon::allow(cx);
-        let dir = tempfile::tempdir().unwrap();
-        let path = avatar_in(dir.path());
-        let answer: Answer = Arc::new(Mutex::new(Some(json!(path))));
-        let fake = daemon(&answer);
-        let (app, _runtime) = connected(&fake, 0, cx);
-        draw(&app, cx);
-        wait_asked(&fake, 1, cx);
+        let rig = drawn_once(true, cx);
+        let Rig {
+            path,
+            answer,
+            fake,
+            app,
+            ..
+        } = &rig;
         let drawn = redraws(cx);
 
         for (round, held) in [None, Some(Value::Null)].into_iter().enumerate() {
             *answer.lock().unwrap() = held;
             cx.executor()
                 .advance_clock(RECHECK_AFTER + Duration::from_secs(60));
-            let during = cx.update(|cx| avatar_file(&app, "you", cx));
+            let during = cx.update(|cx| avatar_file(app, "you", cx));
             assert_eq!(
                 during,
                 Some(path.clone()),
                 "round {round}: dropped while asking"
             );
-            wait_asked(&fake, round + 2, cx);
-            let after = cx.update(|cx| avatar_file(&app, "you", cx));
+            wait_asked(fake, round + 2, cx);
+            let after = cx.update(|cx| avatar_file(app, "you", cx));
             assert_eq!(
                 after,
                 Some(path.clone()),
@@ -599,21 +625,24 @@ mod tests {
 
     #[gpui::test]
     fn an_owner_first_answered_with_none_is_asked_again(cx: &mut TestAppContext) {
-        FakeDaemon::allow(cx);
-        let dir = tempfile::tempdir().unwrap();
-        let path = avatar_in(dir.path());
-        let answer: Answer = Arc::new(Mutex::new(Some(Value::Null)));
-        let fake = daemon(&answer);
-        let (app, _runtime) = connected(&fake, 0, cx);
-        draw(&app, cx);
-        wait_asked(&fake, 1, cx);
-        assert_eq!(cx.update(|cx| avatar_file(&app, "you", cx)), None);
+        let rig = drawn_once(false, cx);
+        let Rig {
+            path,
+            answer,
+            fake,
+            app,
+            ..
+        } = &rig;
+        assert_eq!(cx.update(|cx| avatar_file(app, "you", cx)), None);
 
         *answer.lock().unwrap() = Some(json!(path));
         cx.executor()
             .advance_clock(RECHECK_AFTER + Duration::from_secs(60));
-        wait_asked(&fake, 2, cx);
-        assert_eq!(cx.update(|cx| avatar_file(&app, "you", cx)), Some(path));
+        wait_asked(fake, 2, cx);
+        assert_eq!(
+            cx.update(|cx| avatar_file(app, "you", cx)),
+            Some(path.clone())
+        );
     }
 
     /// Has GPUI load and cache `path`'s picture, as a drawn `img` would.
@@ -627,28 +656,24 @@ mod tests {
 
     #[gpui::test]
     fn a_changed_modification_time_evicts_the_picture_and_redraws(cx: &mut TestAppContext) {
-        FakeDaemon::allow(cx);
-        let dir = tempfile::tempdir().unwrap();
-        let path = avatar_in(dir.path());
-        let answer: Answer = Arc::new(Mutex::new(Some(json!(path))));
-        let fake = daemon(&answer);
-        let (app, _runtime) = connected(&fake, 0, cx);
-        draw(&app, cx);
-        wait_asked(&fake, 1, cx);
-        let cached = cache_picture(&path, cx);
+        let rig = drawn_once(true, cx);
+        let Rig {
+            path, fake, app, ..
+        } = &rig;
+        let cached = cache_picture(path, cx);
         let drawn = redraws(cx);
 
         let later = SystemTime::now() + Duration::from_secs(3600);
         std::fs::File::options()
             .write(true)
-            .open(&path)
+            .open(path)
             .unwrap()
             .set_modified(later)
             .unwrap();
         cx.executor()
             .advance_clock(RECHECK_AFTER + Duration::from_secs(60));
-        draw(&app, cx);
-        wait_asked(&fake, 2, cx);
+        draw(app, cx);
+        wait_asked(fake, 2, cx);
 
         assert!(
             !cx.update(|cx| cx.has_asset::<Bounded>(&cached)),
@@ -659,21 +684,17 @@ mod tests {
 
     #[gpui::test]
     fn an_unchanged_modification_time_neither_evicts_nor_redraws(cx: &mut TestAppContext) {
-        FakeDaemon::allow(cx);
-        let dir = tempfile::tempdir().unwrap();
-        let path = avatar_in(dir.path());
-        let answer: Answer = Arc::new(Mutex::new(Some(json!(path))));
-        let fake = daemon(&answer);
-        let (app, _runtime) = connected(&fake, 0, cx);
-        draw(&app, cx);
-        wait_asked(&fake, 1, cx);
-        let cached = cache_picture(&path, cx);
+        let rig = drawn_once(true, cx);
+        let Rig {
+            path, fake, app, ..
+        } = &rig;
+        let cached = cache_picture(path, cx);
         let drawn = redraws(cx);
 
         cx.executor()
             .advance_clock(RECHECK_AFTER + Duration::from_secs(60));
-        draw(&app, cx);
-        wait_asked(&fake, 2, cx);
+        draw(app, cx);
+        wait_asked(fake, 2, cx);
 
         assert!(cx.update(|cx| cx.has_asset::<Bounded>(&cached)), "evicted");
         assert_eq!(redraws(cx), drawn);
