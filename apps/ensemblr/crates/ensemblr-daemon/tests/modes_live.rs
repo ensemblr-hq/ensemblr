@@ -170,7 +170,7 @@ async fn claude_codes_hook_gates_each_call_and_its_exit_plan_mode_submits() {
         Some(format!("{}/{model}", HarnessId::ClaudeCode.word())),
         PLANNING,
         "This is a Plan Mode smoke test. Use only Read, Write, and ExitPlanMode in that order. \
-         Read README.md, then call Write to try creating notes.md with one line so the gate \
+         Read README.md, then call Write to try creating notes.txt with one line so the gate \
          can deny it. After the refusal, call the native ExitPlanMode tool with a one-step \
          plan to add a CHANGELOG.",
     )
