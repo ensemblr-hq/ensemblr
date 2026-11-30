@@ -644,6 +644,7 @@ async fn a_forced_restart_preserves_the_notice_for_an_acknowledged_held_message(
     timeout(PATIENCE, pair.b.daemon().restart_due())
         .await
         .unwrap();
+    pair.b.stop().await;
     pair.b.restart();
     let client = pair.b.client().await;
     let entries = history(&client, task).await.unwrap();
