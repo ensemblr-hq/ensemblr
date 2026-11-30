@@ -21,6 +21,9 @@ pub type FocusChatTab = Rc<dyn Fn(&SharedString, &mut Window, &mut App)>;
 /// An action on one of a line's choices: an approval's answer, a recovery.
 pub type OnChoice = Rc<dyn Fn(&Id, &SharedString, &mut Window, &mut App)>;
 
+/// Whether an outgoing recovery choice or notice action is paused.
+pub type RecoveryPaused = Rc<dyn Fn(&Id, Option<&str>, &App) -> bool>;
+
 /// An action on a file a line shows.
 pub type OnFile = Rc<dyn Fn(&Id, &Path, FileAction, &mut Window, &mut App)>;
 
@@ -154,6 +157,8 @@ pub struct Actions {
     pub act: Option<OnLine>,
     /// Takes a recovery: a failure's, or a refused prompt's.
     pub recover: Option<OnChoice>,
+    /// Pauses a recovery button. A notice's action has no choice id.
+    pub recovery_paused: Option<RecoveryPaused>,
     /// Answers an approval card with one of its choices.
     pub answer: Option<OnChoice>,
     /// Acts on a file a line shows.

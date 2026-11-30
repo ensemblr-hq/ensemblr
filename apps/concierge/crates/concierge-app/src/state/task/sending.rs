@@ -70,7 +70,8 @@ impl TaskModel {
         how: (Refused, bool),
         cx: &mut Context<'_, Self>,
     ) -> bool {
-        if !can_send(&text, attachments.len(), self.sending)
+        if self.app.read(cx).update_restart_pending(cx)
+            || !can_send(&text, attachments.len(), self.sending)
             || self.is_changing_setup()
             || !self.can_write()
             || self.refuse_held_back(self.outside_session(cx), cx)
@@ -108,8 +109,10 @@ impl TaskModel {
         refused.is_some_and(|id| self.resend_without_unmapped(id, cx))
     }
 
+    /// Resends the refused echo `id`, optionally without unmapped folders.
     fn resend_with(&mut self, id: u64, without_unmapped: bool, cx: &mut Context<'_, Self>) -> bool {
-        if self.sending
+        if self.app.read(cx).update_restart_pending(cx)
+            || self.sending
             || self.is_changing_setup()
             || !self.can_write()
             || self.refuse_held_back(self.outside_session(cx), cx)

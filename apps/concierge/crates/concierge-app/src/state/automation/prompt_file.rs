@@ -129,7 +129,7 @@ impl AutomationModel {
     /// one it held becomes the draft's. While a save is on its way the form
     /// takes no edits, so the file is looked at again after it.
     fn prompt_file_changed(&mut self, text: &str, stamp: Stamp, cx: &mut Context<'_, Self>) {
-        if !self.is_editable() {
+        if !self.is_editable(cx) {
             return;
         }
         let Some(file) = &mut self.prompt_file else {

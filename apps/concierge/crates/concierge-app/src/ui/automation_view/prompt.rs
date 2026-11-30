@@ -235,7 +235,7 @@ impl AutomationView {
         self.reading = false;
         let text = self.prompt.read(cx).value().to_string();
         let (line, character) = edit_point(&text, share);
-        let typed = typed.filter(|_| self.model.read(cx).is_editable());
+        let typed = typed.filter(|_| self.model.read(cx).is_editable(cx));
         self.prompt.update(cx, |editor, cx| {
             editor.set_cursor_position(Position::new(line, character), window, cx);
             if let Some(typed) = typed {

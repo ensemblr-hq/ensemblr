@@ -175,11 +175,31 @@ fn a_queued_message_dropped_on_another_takes_its_place(cx: &mut TestAppContext) 
 /// A prompt refused during installation stays visible and retries with the same prompt id.
 #[gpui::test]
 fn update_admission_refusal_keeps_the_prompt_for_retry(cx: &mut TestAppContext) {
+    use std::sync::Arc;
     use std::sync::atomic::{AtomicBool, Ordering};
+    use std::time::Duration;
 
     FakeDaemon::allow(cx);
     let refused = AtomicBool::new(false);
+    let answered = Arc::new(AtomicBool::new(false));
+    let waits = answered.clone();
     let fake = fake(vec![session(5, SessionState::Idle, 0)], move |request| {
+        if request["type"] == "updates" {
+            if request["action"] == "restart" {
+                let limit = std::time::Instant::now() + Duration::from_secs(3);
+                while !waits.load(Ordering::Relaxed) && std::time::Instant::now() < limit {
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+                return Some(json!({"ok":{"type":"update_restart","result":"unavailable"}}));
+            }
+            if request["action"] == "watch" {
+                std::thread::sleep(Duration::from_millis(20));
+                return Some(
+                    json!({"ok":{"type":"update_snapshot","policy":{"owner":"self_updating"},
+                    "automatic_updates":true,"state":{"state":"ready","version":"4.0"}}}),
+                );
+            }
+        }
         (request["type"] == "send_message").then(|| {
             if refused.swap(true, Ordering::Relaxed) {
                 json!({"ok":{"type":"sent","disposition":"start"}})
@@ -202,6 +222,29 @@ fn update_admission_refusal_keeps_the_prompt_for_retry(cx: &mut TestAppContext) 
     assert_eq!(last_pending(&chat, cx).as_deref(), Some("hold this prompt"));
     let echo = cx.update(|_, cx| app.read(cx).chat().next_echo);
     let composer = cx.update(|_, cx| chat.read(cx).composer().unwrap().read(cx).state().clone());
+    settle(cx, |cx| {
+        cx.update(|_, cx| {
+            app.read(cx)
+                .updates()
+                .is_some_and(|controls| controls.read(cx).available_restart() == Some("4.0"))
+        })
+    });
+    cx.update(|window, cx| {
+        let controls = app.read(cx).updates().unwrap().clone();
+        controls.update(cx, |updates, cx| {
+            updates.restart("4.0".into(), window.window_handle(), cx);
+        });
+        composer.update(cx, |composer, cx| {
+            composer.recover_echo(Recovery::Retry, echo, cx);
+            composer.recover(Recovery::Continue, 1, cx);
+        });
+    });
+    assert_eq!(echoes(&app, &chat, cx).len(), 1);
+    answered.store(true, Ordering::Relaxed);
+    settle(cx, |cx| {
+        cx.update(|_, cx| !app.read(cx).update_restart_pending(cx))
+    });
+    assert_eq!(fake.requests("send_message").len(), 1);
     cx.update(|_, cx| {
         composer.update(cx, |composer, cx| {
             composer.recover_echo(Recovery::Retry, echo, cx);

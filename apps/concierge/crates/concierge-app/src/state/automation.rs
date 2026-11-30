@@ -287,7 +287,7 @@ impl AutomationModel {
     /// is on its way, and no Computer use session holds it back. Ctrl+S
     /// does nothing when Save is greyed out.
     pub(crate) fn can_save(&self, cx: &App) -> bool {
-        self.is_dirty() && self.pending.is_none() && !self.held_back(cx)
+        self.is_dirty() && self.pending.is_none() && !self.held_back(cx) && !self.restart_paused(cx)
     }
 
     /// The dot `tab` carries: a red one for a field on it Save would
@@ -317,11 +317,14 @@ impl AutomationModel {
             .update(cx, |app, cx| app.set_unsaved_edits(unsaved, cx));
     }
 
-    /// Whether the form takes edits. It doesn't while a save is on its way:
-    /// the daemon's answer replaces the draft, and anything typed meanwhile
-    /// would be lost with it.
-    pub(crate) fn is_editable(&self) -> bool {
-        self.pending != Some(Pending::Saving)
+    /// Whether the form takes edits, accounting for a save or an update restart.
+    pub(crate) fn is_editable(&self, cx: &App) -> bool {
+        self.pending != Some(Pending::Saving) && !self.restart_paused(cx)
+    }
+
+    /// Whether an update restart or its question is holding this editor.
+    pub(crate) fn restart_paused(&self, cx: &App) -> bool {
+        self.app.read(cx).update_restart_locked(cx)
     }
 
     /// The error `field` shows under it now, if any.
@@ -358,7 +361,7 @@ impl AutomationModel {
         change: impl FnOnce(&mut AutomationDraft),
         cx: &mut Context<'_, Self>,
     ) {
-        if !self.is_editable() {
+        if !self.is_editable(cx) {
             return;
         }
         let project = self.draft.project;
@@ -383,6 +386,9 @@ impl AutomationModel {
     /// the open one. What the form lacks, or the daemon refuses, shows next
     /// to it, and the draft stays as it is.
     pub(crate) fn save(&mut self, cx: &mut Context<'_, Self>) {
+        if self.restart_paused(cx) {
+            return;
+        }
         if let Some(pending) = self.pending {
             // A save on its way does what the user asked; anything else
             // means this one doesn't happen.
@@ -547,7 +553,10 @@ impl AutomationModel {
         done: impl FnOnce(&mut Self, T, &mut Context<'_, Self>) + 'static,
         cx: &mut Context<'_, Self>,
     ) {
-        let Some(id) = self.id.filter(|_| self.pending.is_none()) else {
+        let Some(id) = self
+            .id
+            .filter(|_| self.pending.is_none() && !self.restart_paused(cx))
+        else {
             return;
         };
         let asked = self.app.update(cx, |app, cx| request(app, id, cx));

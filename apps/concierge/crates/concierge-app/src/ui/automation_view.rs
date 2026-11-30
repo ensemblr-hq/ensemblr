@@ -372,7 +372,7 @@ impl AutomationView {
 
     /// What the tab that shows holds.
     fn tab_content(&self, cx: &Context<'_, Self>) -> AnyElement {
-        let editable = self.model.read(cx).is_editable();
+        let editable = self.model.read(cx).is_editable(cx);
         let draft: AutomationDraft = self.model.read(cx).draft().clone();
         let saved = self.model.read(cx).id().is_some();
         match self.tab {
@@ -403,6 +403,7 @@ impl AutomationView {
 }
 
 impl Render for AutomationView {
+    /// Draws the current Automation tab and explains when its editing is paused.
     fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         v_flex()
             .id("automation")
@@ -424,6 +425,14 @@ impl Render for AutomationView {
             .size_full()
             .text_color(cx.theme().foreground)
             .child(self.header(window, cx))
+            .when(self.model.read(cx).restart_paused(cx), |body| {
+                body.child(div().px(px(INSET)).pb_2().child(alert(
+                    IconName::Info,
+                    cx.theme().muted_foreground,
+                    ensemblr_ui::updates::edit_paused_label(),
+                    cx,
+                )))
+            })
             .child(self.tab_bar(cx))
             .child(
                 div()
@@ -450,7 +459,10 @@ where
     cx.subscribe_in(
         input,
         window,
-        move |this, input, event: &InputEvent, _, cx| match event {
+        move |this, input, event: &InputEvent, window, cx| match event {
+            InputEvent::Change if this.model.read(cx).restart_paused(cx) => {
+                this.show_draft(window, cx);
+            }
             InputEvent::Change => {
                 let value = input.read(cx).text();
                 this.model

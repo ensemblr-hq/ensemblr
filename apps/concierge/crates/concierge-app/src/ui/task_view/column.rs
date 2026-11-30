@@ -79,6 +79,7 @@ pub(super) fn history(
             }
         })),
         recover: Some(recover(view.clone())),
+        recovery_paused: Some(recovery_paused(view.clone())),
         file: Some(file(view.clone())),
         files: Some(files(view.clone())),
         wrap_file: Some(wrap_file(view.clone())),
@@ -88,6 +89,34 @@ pub(super) fn history(
         ..Actions::default()
     };
     Column::new(Preset::concierge(), actions)
+}
+
+/// Pauses Retry, Send without it, and Continue while this app is asking to restart.
+fn recovery_paused(view: WeakEntity<TaskView>) -> ensemblr_ui::timeline::actions::RecoveryPaused {
+    Rc::new(move |id, choice, cx| {
+        let Some(view) = view.upgrade() else {
+            return false;
+        };
+        let view = view.read(cx);
+        let model = view.model.read(cx);
+        if !model.app().read(cx).update_restart_pending(cx) {
+            return false;
+        }
+        match choice {
+            Some(RETRY | WITHOUT_UNMAPPED) => true,
+            None => match view.shown.get(id.source) {
+                Some(Row::Item { item, .. }) => matches!(
+                    model.timeline().items().get(*item),
+                    Some(Item::Notice {
+                        remedy: Some(NoticeRemedy::Continue),
+                        ..
+                    })
+                ),
+                _ => false,
+            },
+            _ => false,
+        }
+    })
 }
 
 /// Opens or folds what the row shows.

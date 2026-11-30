@@ -132,6 +132,12 @@ impl AppState {
             .is_some_and(|updates| updates.read(cx).model().restart_pending())
     }
 
+    /// Whether a restart request or its confirmation is holding the Automation editor.
+    pub(crate) fn update_restart_locked(&self, cx: &App) -> bool {
+        self.updates()
+            .is_some_and(|updates| updates.read(cx).model().restart_locked())
+    }
+
     /// The update controller, if the daemon has connected or a fixture seeded it.
     pub(crate) const fn updates(&self) -> Option<&Entity<LocalUpdates>> {
         self.updates.as_ref()

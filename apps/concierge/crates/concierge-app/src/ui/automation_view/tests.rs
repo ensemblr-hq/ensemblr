@@ -129,6 +129,46 @@ fn the_form_shows_the_draft_whoever_changed_it(cx: &mut TestAppContext) {
     assert_eq!(texts(cx).2, "*/5 * * * *");
 }
 
+/// The same Automation accepts edits again after its restart question closes.
+#[gpui::test]
+fn a_restart_question_pauses_automation_edits(cx: &mut TestAppContext) {
+    use concierge_client::{UpdatePolicy, UpdateSnapshot, UpdateState};
+    let (_, model, app, window, _runtime) =
+        editor(Some(receipts("Receipts", "Sort them")), |_, _| {}, cx);
+    window.update(|window, cx| {
+        let snapshot = UpdateSnapshot {
+            policy: UpdatePolicy::SelfUpdating,
+            automatic_updates: true,
+            state: UpdateState::Ready {
+                version: "4.0".into(),
+            },
+            last_install_error: None,
+        };
+        app.update(cx, |app, cx| app.preview_updates(snapshot, cx));
+        let controls = app.read(cx).updates().unwrap().clone();
+        controls.update(cx, |controls, cx| {
+            controls.preview_confirmation(2, window.window_handle(), cx);
+        });
+    });
+    window.run_until_parked();
+    model.update(window, |model, cx| {
+        model.edit(|draft| draft.name = "Too late".into(), cx);
+    });
+    assert_eq!(
+        model.read_with(window, |model, _| model.draft().name.clone()),
+        "Receipts"
+    );
+    window.simulate_keystrokes("escape");
+    window.run_until_parked();
+    model.update(window, |model, cx| {
+        model.edit(|draft| draft.name = "My receipts".into(), cx);
+    });
+    assert_eq!(
+        model.read_with(window, |model, _| model.draft().name.clone()),
+        "My receipts"
+    );
+}
+
 #[gpui::test]
 fn a_new_automation_opens_on_its_prompt_with_the_keyboard_in_its_name(cx: &mut TestAppContext) {
     let (view, _model, _app, cx, _runtime) = editor(None, |_, _| {}, cx);

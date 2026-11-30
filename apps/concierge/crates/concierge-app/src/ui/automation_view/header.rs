@@ -84,7 +84,7 @@ impl AutomationView {
             .max_w(px(NAME_WIDTH))
             .child(
                 Input::new(&self.name)
-                    .disabled(!model.is_editable())
+                    .disabled(!model.is_editable(cx))
                     .text_title()
                     .when(!focused && !invalid, |input| {
                         input
@@ -176,7 +176,7 @@ impl AutomationView {
             .label(tr("automations-header-enabled"))
             .checked(enabled)
             // Turning one off stays possible.
-            .disabled(!connected || busy || (held_back && !enabled))
+            .disabled(!connected || busy || (held_back && !enabled) || model.restart_paused(cx))
             .on_click(move |enabled, _, cx| {
                 let enabled = *enabled;
                 switch.update(cx, |model, cx| model.set_enabled(enabled, cx));
@@ -190,6 +190,7 @@ impl AutomationView {
         ))
     }
 
+    /// Shows whether the saved Automation can start a Run from this editor.
     fn run_now_button(&self, cx: &Context<'_, Self>) -> Button {
         let model = self.model.read(cx);
         let held_back = model.held_back(cx);
@@ -212,10 +213,17 @@ impl AutomationView {
                 run_now_tooltip(model.is_dirty(), elsewhere.as_deref())
             })
             .loading(pending == Some(Pending::Starting))
-            .disabled(model.id().is_none() || !connected || pending.is_some() || held_back)
+            .disabled(
+                model.id().is_none()
+                    || !connected
+                    || pending.is_some()
+                    || held_back
+                    || model.restart_paused(cx),
+            )
             .on_click(move |_, _, cx| run.update(cx, AutomationModel::run_now))
     }
 
+    /// Shows Save with the draft's current eligibility and shortcut.
     fn save_button(&self, cx: &Context<'_, Self>) -> Button {
         let model = self.model.read(cx);
         let held_back = model.held_back(cx);
@@ -255,7 +263,7 @@ impl AutomationView {
                 .text_color(cx.theme().muted_foreground)
                 .tip(msg("automations-header-delete-tip"))
                 .loading(pending == Some(Pending::Deleting))
-                .disabled(pending.is_some())
+                .disabled(pending.is_some() || model.restart_paused(cx))
                 .on_click(move |_, window, cx| {
                     let delete = delete.clone();
                     confirm_delete(

@@ -15,11 +15,12 @@ enum Surface {
     Settings,
     Notice,
     Confirmation,
+    AutomationPaused,
 }
 
 /// Renders each update state, notice and restart question in light and dark.
 pub(super) fn render_updates() {
-    use Surface::{Confirmation, Notice, Settings};
+    use Surface::{AutomationPaused, Confirmation, Notice, Settings};
     let scenes = [
         ((Case::Idle, Settings), "updates-settings-idle"),
         ((Case::Off, Settings), "updates-settings-off"),
@@ -48,13 +49,21 @@ pub(super) fn render_updates() {
         ((Case::Ready, Notice), "updates-notice-ready"),
         ((Case::Blocked, Notice), "updates-notice-blocked"),
         ((Case::Ready, Confirmation), "updates-busy"),
+        ((Case::Ready, AutomationPaused), "updates-automation-paused"),
     ];
+    let only = std::env::var(ensemblr_ui::snapshots::runner::ONLY).unwrap_or_default();
+    let selected = only
+        .split(',')
+        .filter(|name| name.starts_with("updates-"))
+        .collect::<Vec<_>>();
     for (name, size) in [("min", crate::app::MIN_SIZE), ("large", (1440., 900.))] {
         let names = scenes.map(|(_, scene)| format!("{scene}-{name}"));
         let sized = scenes
             .iter()
             .zip(&names)
-            .map(|(&(case, _), name)| (case, name.as_str()))
+            .filter_map(|(&(case, scene), name)| {
+                (selected.is_empty() || selected.contains(&scene)).then_some((case, name.as_str()))
+            })
             .collect::<Vec<_>>();
         render_scenes(&sized, |case, mode, path| render(case, mode, path, size));
     }
@@ -64,8 +73,16 @@ pub(super) fn render_updates() {
 fn render((case, surface): (Case, Surface), mode: ThemeMode, path: &Path, size: (f32, f32)) {
     let mut opened = open_main_size(mode, size, |app, cx| {
         app.preview_updates(case.snapshot(), cx);
+        if matches!(case, Case::Retry)
+            && let Some(updates) = app.updates().cloned()
+        {
+            updates.update(cx, ensemblr_ui::updates::Updates::preview_install_failure);
+        }
         if matches!(surface, Surface::Settings) {
             app.show_settings_section(SettingsSection::General, cx);
+        }
+        if matches!(surface, Surface::AutomationPaused) {
+            app.start_new_automation(cx);
         }
     });
     if matches!(surface, Surface::Settings) {
@@ -92,6 +109,15 @@ fn render((case, surface): (Case, Surface), mode: ThemeMode, path: &Path, size: 
                 updates.update(cx, |updates, cx| {
                     updates.preview_confirmation(3, window, cx);
                 });
+            }
+        });
+        opened.redraw();
+    }
+    if matches!(surface, Surface::AutomationPaused) {
+        let app = opened.app.clone();
+        opened.cx.update(|cx| {
+            if let Some(updates) = app.read(cx).updates().cloned() {
+                updates.update(cx, ensemblr_ui::updates::Updates::preview_restart_pending);
             }
         });
         opened.redraw();

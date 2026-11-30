@@ -102,6 +102,7 @@ pub(super) fn notice(column: &Column, id: &Id, notice: &Notice, cx: &App) -> Any
         let key = id.key.clone();
         let act = column.actions.act.clone();
         let id = id.clone();
+        let paused = recovery_paused(column, &id, None, cx);
         div()
             .debug_selector(move || format!("notice-remedy-{key}"))
             .child(
@@ -109,6 +110,10 @@ pub(super) fn notice(column: &Column, id: &Id, notice: &Notice, cx: &App) -> Any
                     .outline()
                     .dense()
                     .label(label)
+                    .disabled(paused)
+                    .when(paused, |button| {
+                        button.tip(crate::updates::send_paused_label())
+                    })
                     .when_some(act, |button, act| {
                         button.on_click(move |_, window, cx| act(&id, window, cx))
                     }),
@@ -432,19 +437,25 @@ fn recoveries(column: &Column, id: &Id, recoveries: &[Recovery], cx: &mut App) -
             {
                 return slot(id, cx);
             }
+            let paused = recovery_paused(column, id, Some(recovery.id.as_ref()), cx);
             let button = Button::new(SharedString::from(format!(
                 "recover-{}-{}",
                 id.key, recovery.id
             )))
             .dense()
             .label(recovery.label.clone())
-            .disabled(recovery.disabled);
+            .disabled(recovery.disabled || paused);
             let button = match recovery.style {
                 ChoiceStyle::Primary => button.primary(),
                 ChoiceStyle::Outline => button.outline(),
                 ChoiceStyle::Ghost => button.ghost(),
             };
-            let button = match recovery.tooltip.clone() {
+            let tooltip = if paused {
+                Some(crate::updates::send_paused_label().into())
+            } else {
+                recovery.tooltip.clone()
+            };
+            let button = match tooltip {
                 Some(tooltip) => button.tip(tooltip),
                 None => button,
             };
@@ -462,6 +473,15 @@ fn recoveries(column: &Column, id: &Id, recoveries: &[Recovery], cx: &mut App) -
                 None => button.into_any_element(),
             }
         }))
+}
+
+/// Checks whether this notice action or recovery choice can currently send.
+fn recovery_paused(column: &Column, id: &Id, choice: Option<&str>, cx: &App) -> bool {
+    column
+        .actions
+        .recovery_paused
+        .as_ref()
+        .is_some_and(|paused| paused(id, choice, cx))
 }
 
 /// `button`, which opens `choices` as a menu, the one in force checked,
