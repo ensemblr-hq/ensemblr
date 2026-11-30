@@ -15,7 +15,7 @@ use std::path::{Path, PathBuf};
 use super::PROTOCOL_VERSION;
 
 /// The version, and the fingerprint of the code it was recorded with.
-const RECORDED: (u32, u64) = (50, 0xcccf_dd81_19ab_4d0c);
+const RECORDED: (u32, u64) = (50, 0x3cc6_92cb_0332_c023);
 
 /// This file, which the fingerprint leaves out.
 const ITSELF: &str = "handshake/fingerprint.rs";

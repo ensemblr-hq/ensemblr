@@ -216,7 +216,7 @@ impl Updates {
         let Some(installation) = &self.installation else {
             return Ok(None);
         };
-        if !installation.config.staging_dir.try_exists()? {
+        if installation.extracted() || !installation.config.staging_dir.try_exists()? {
             return Ok(None);
         }
         self.prepare(installation, |updater, staged| {
@@ -295,6 +295,9 @@ impl Updates {
         let Some(installation) = &self.installation else {
             return Ok(false);
         };
+        if installation.extracted() {
+            return Ok(false);
+        }
         let pending = self.gate().pending_confirmation;
         if !pending && !installation.config.staging_dir.try_exists()? {
             return Ok(false);
@@ -440,7 +443,8 @@ impl Updates {
             return etag;
         }
         let result = installation.updater().and_then(|updater| {
-            if let Some(staged) = updater.deferred_install()?
+            if !installation.extracted()
+                && let Some(staged) = updater.deferred_install()?
                 && updater.verified_staged(&staged.version).unwrap_or(false)
             {
                 self.publish(
@@ -452,6 +456,7 @@ impl Updates {
                 return Ok(None);
             }
             if previous == UpdateState::Idle
+                && !installation.extracted()
                 && installation.staging_exists()
                 && updater.preflight().is_ok()
                 && let Some(staged) = updater.staged()?
@@ -484,7 +489,9 @@ impl Updates {
             Err(error) => {
                 let failed = failed(&error);
                 let state = match self.snapshot().state {
-                    ready @ UpdateState::Ready { .. } => ready,
+                    ready @ UpdateState::Ready { .. } if installation.verify_origin().is_ok() => {
+                        ready
+                    }
                     _ => failed,
                 };
                 self.publish(generation, state);
@@ -534,11 +541,14 @@ impl Updates {
                     gate.seen.insert(version.clone());
                     gate.available = Some(version.clone());
                 }
-                if let Err(blocked) = updater.preflight() {
-                    self.publish(
-                        generation,
-                        installation.blocked(blocked_reason(&blocked), version),
-                    );
+                let blocked = if installation.extracted() {
+                    Some(UpdateBlocked::ExtractedAppImage)
+                } else {
+                    installation.verify_origin()?;
+                    updater.preflight().err().as_ref().map(blocked_reason)
+                };
+                if let Some(blocked) = blocked {
+                    self.publish(generation, installation.blocked(blocked, version));
                     return Ok(None);
                 }
                 let ready = previous
@@ -587,7 +597,12 @@ impl Updates {
         admit: impl FnOnce() -> Result<G, UpdateRestart> + Send + 'static,
         hint: impl Future<Output = ()> + Send + 'static,
     ) -> UpdateRestart {
-        if self.installation.is_none() || self.enabled_generation().is_none() {
+        if self
+            .installation
+            .as_ref()
+            .is_none_or(launch::Installation::extracted)
+            || self.enabled_generation().is_none()
+        {
             return UpdateRestart::Unavailable;
         }
         let mut cancelled = self.cancel.subscribe();
@@ -668,6 +683,7 @@ impl Updates {
                 return Err(crate::UpdateError::Cancelled);
             }
             if defer {
+                installation.verify_origin()?;
                 updater.defer_install(&staged)
             } else {
                 hint();

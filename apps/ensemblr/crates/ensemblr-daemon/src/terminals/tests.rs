@@ -48,8 +48,6 @@ fn a_terminal_gets_the_reserved_variables_and_none_of_the_daemons_own() {
 
     assert_eq!(value(&env, "PATH"), Some(OsStr::new("/login/bin")));
     assert!(removed(&env, "NO_COLOR"));
-    assert!(removed(&env, "APPIMAGE_EXTRACT_AND_RUN"));
-    assert!(removed(&env, "NO_CLEANUP"));
     assert!(removed(&env, "GIT_TERMINAL_PROMPT"));
     assert_eq!(value(&env, "TERM"), Some(OsStr::new("xterm-256color")));
     assert_eq!(value(&env, WORKSPACE_NAME), Some(OsStr::new("spruce")));

@@ -291,18 +291,12 @@ fn run_takes_the_hidden_subcommands_arguments() {
 #[test]
 fn the_systemd_unit_is_of_type_exec_and_carries_the_program_after_a_double_dash() {
     let world = world(Duration::from_secs(60));
-    let command = systemd_run_command(
-        Path::new("/opt/app/ensemblr"),
-        &["__watchdog"],
-        &world.args,
-        Some(OsStr::new("1")),
-    );
+    let command = systemd_run_command(Path::new("/opt/app/ensemblr"), &["__watchdog"], &world.args);
     let args: Vec<_> = command
         .get_args()
         .map(|a| a.to_string_lossy().into_owned())
         .collect();
     assert!(args.contains(&"--property=Type=exec".to_owned()));
-    assert!(args.contains(&"--setenv=APPIMAGE_EXTRACT_AND_RUN=1".to_owned()));
     let dashes = args.iter().position(|a| a == "--").expect("separator");
     assert_eq!(args[dashes + 1], "/opt/app/ensemblr");
     assert_eq!(args[dashes + 2], "__watchdog");

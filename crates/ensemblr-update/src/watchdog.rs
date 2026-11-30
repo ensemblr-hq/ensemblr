@@ -309,30 +309,10 @@ pub fn spawn<S: AsRef<OsStr>>(
     leading: &[S],
     args: &WatchdogArgs,
 ) -> Result<(), WatchdogError> {
-    spawn_with_appimage_mode(program, leading, args, None)
-}
-
-/// Starts the watchdog with the optional Linux AppImage extraction flag.
-///
-/// # Errors
-///
-/// As in [`spawn`]. Under systemd the flag must be representable as UTF-8.
-pub(crate) fn spawn_with_appimage_mode<S: AsRef<OsStr>>(
-    program: &Path,
-    leading: &[S],
-    args: &WatchdogArgs,
-    extract_and_run: Option<&OsStr>,
-) -> Result<(), WatchdogError> {
     let program = original_program(program, args)?;
     #[cfg(target_os = "linux")]
-    if under_systemd() && extract_and_run.is_some_and(|mode| mode.to_str().is_none()) {
-        return Err(WatchdogError::NonUtf8SystemdArgument);
-    }
-    #[cfg(target_os = "linux")]
-    if extract_and_run.is_none_or(|mode| mode.to_str().is_some())
-        && systemd_route(&program, leading, args, under_systemd())?
-    {
-        let started = systemd_run_command(&program, leading, args, extract_and_run)
+    if systemd_route(&program, leading, args, under_systemd())? {
+        let started = systemd_run_command(&program, leading, args)
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::piped())
@@ -352,7 +332,7 @@ pub(crate) fn spawn_with_appimage_mode<S: AsRef<OsStr>>(
             Ok(_) | Err(_) => {}
         }
     }
-    Ok(spawn_direct(&program, leading, args, extract_and_run)?)
+    Ok(spawn_direct(&program, leading, args)?)
 }
 
 /// Resolves `program` and checks it belongs to the original installed copy.
@@ -415,7 +395,6 @@ fn systemd_run_command<S: AsRef<OsStr>>(
     program: &Path,
     leading: &[S],
     args: &WatchdogArgs,
-    extract_and_run: Option<&OsStr>,
 ) -> Command {
     let mut command = Command::new("systemd-run");
     command
@@ -423,16 +402,7 @@ fn systemd_run_command<S: AsRef<OsStr>>(
         .arg(format!(
             "--unit=ensemblr-update-watchdog-{}",
             unit_suffix(&args.id)
-        ));
-    if let Some(mode) = extract_and_run {
-        let mut setting = OsString::from("--setenv=APPIMAGE_EXTRACT_AND_RUN=");
-        setting.push(mode);
-        command.arg(setting);
-        if preserves_extraction() {
-            command.arg("--setenv=NO_CLEANUP=1");
-        }
-    }
-    command
+        ))
         .arg("--")
         .arg(program)
         .args(leading)
@@ -454,27 +424,14 @@ fn unit_suffix(id: &str) -> String {
         .collect()
 }
 
-/// Whether the packaged launcher asked to keep the extraction directory.
-fn preserves_extraction() -> bool {
-    std::env::var_os("NO_CLEANUP").is_some_and(|flag| flag == "1")
-}
-
 /// Starts the watchdog in its own process group, with no input or output.
 fn spawn_direct<S: AsRef<OsStr>>(
     program: &Path,
     leading: &[S],
     args: &WatchdogArgs,
-    extract_and_run: Option<&OsStr>,
 ) -> io::Result<()> {
     use std::os::unix::process::CommandExt;
-    let mut command = Command::new(program);
-    if let Some(mode) = extract_and_run {
-        command.env("APPIMAGE_EXTRACT_AND_RUN", mode);
-        if preserves_extraction() {
-            command.env("NO_CLEANUP", "1");
-        }
-    }
-    command
+    Command::new(program)
         .args(leading)
         .args(args.to_args())
         .stdin(Stdio::null())

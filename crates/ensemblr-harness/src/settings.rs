@@ -181,9 +181,6 @@ pub fn apply_environment(
     command: &mut tokio::process::Command,
     environment: &[(OsString, Option<OsString>)],
 ) {
-    for name in ensemblr_base::build::APPIMAGE_LAUNCH_MODE {
-        command.env_remove(name);
-    }
     command.env_remove("ENSEMBLR_UPDATE_SUPERVISED");
     for (name, value) in environment {
         match value {
@@ -328,20 +325,9 @@ mod tests {
     use ensemblr_base::SessionId;
     use uuid::Uuid;
 
-    use super::{SessionStart, SpawnSettings, Wrapper, apply_environment};
+    use super::{SessionStart, SpawnSettings, Wrapper};
 
     const SECRET: &str = "debug-must-never-show-this-secret";
-
-    #[test]
-    fn a_harness_does_not_inherit_the_daemons_appimage_mode() {
-        let mut command = tokio::process::Command::new("fixture");
-        command.env("APPIMAGE_EXTRACT_AND_RUN", "1");
-        command.env("NO_CLEANUP", "1");
-        apply_environment(&mut command, &[]);
-        let env: Vec<_> = command.as_std().get_envs().collect();
-        assert!(env.contains(&("APPIMAGE_EXTRACT_AND_RUN".as_ref(), None)));
-        assert!(env.contains(&("NO_CLEANUP".as_ref(), None)));
-    }
 
     #[test]
     fn new_settings_change_nothing_but_the_working_directory() {

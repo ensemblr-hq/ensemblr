@@ -10,9 +10,11 @@ use std::sync::mpsc;
 use ensemblr_base::update::{UpdateBlocked, UpdateState};
 
 use crate::{
-    App, Config, Installed, Staged, Target, UpdateError, Updater, layout::Layout, marker, watchdog,
+    App, Config, Installed, Platform, Staged, Target, UpdateError, Updater, layout::Layout, marker,
+    watchdog,
 };
 
+mod appimage;
 mod holder;
 mod host;
 mod start;
@@ -37,7 +39,14 @@ const RESTORE_START: u32 = 0;
 #[derive(Debug)]
 pub(super) struct Installation {
     pub(super) config: Config,
+    appimage: Option<ImageMode>,
     socket: Option<PathBuf>,
+}
+
+#[derive(Debug)]
+enum ImageMode {
+    Extracted,
+    Fuse(appimage::AppImageOrigin),
 }
 
 /// The relaunch request the old daemon hands the armed watchdog.
@@ -236,6 +245,7 @@ impl Installation {
     pub(super) fn new(config: Config) -> Self {
         Self {
             config,
+            appimage: None,
             socket: None,
         }
     }
@@ -247,10 +257,38 @@ impl Installation {
         self
     }
 
-    /// Finds this build's enclosing bundle or outer AppImage, never the mounted binary on Linux.
+    /// Finds this build's enclosing bundle or its AppImage launch mode.
     pub(super) fn discover(app: App, version: &str) -> Option<Self> {
         let target = Target::current()?;
-        let install_path = running_install()?;
+        if target.platform() == Platform::Linux {
+            let appdir = std::env::var_os("APPDIR").map(PathBuf::from);
+            let launcher = std::env::var_os("APPIMAGE").map(PathBuf::from);
+            return Self::from_appimage(app, version, target, appdir.as_deref(), launcher);
+        }
+        Self::from_path(app, version, target, &running_bundle()?)
+    }
+
+    /// Uses `appdir` for extraction detection or validates the original FUSE `launcher`.
+    pub(super) fn from_appimage(
+        app: App,
+        version: &str,
+        target: Target,
+        appdir: Option<&Path>,
+        launcher: Option<PathBuf>,
+    ) -> Option<Self> {
+        if appimage::is_extracted_appimage(appdir) {
+            let mut installation = Self::from_path(app, version, target, appdir?)?;
+            installation.appimage = Some(ImageMode::Extracted);
+            return Some(installation);
+        }
+        let origin = appimage::AppImageOrigin::open(launcher?).ok()?;
+        let mut installation = Self::from_path(app, version, target, &origin.install)?;
+        installation.appimage = Some(ImageMode::Fuse(origin));
+        Some(installation)
+    }
+
+    /// Stores the install and staging paths for `app` and `target`.
+    fn from_path(app: App, version: &str, target: Target, install_path: &Path) -> Option<Self> {
         let mut staging_name = OsString::from(".");
         staging_name.push(install_path.file_name()?);
         staging_name.push(".updates");
@@ -259,9 +297,22 @@ impl Installation {
             app,
             version,
             target,
-            &install_path,
+            install_path,
             &staging,
         )))
+    }
+
+    /// Whether this copy can check the feed but cannot update itself.
+    pub(super) const fn extracted(&self) -> bool {
+        matches!(self.appimage, Some(ImageMode::Extracted))
+    }
+
+    /// Checks the original FUSE launcher before using any staging or install path.
+    pub(super) fn verify_origin(&self) -> io::Result<()> {
+        if let Some(ImageMode::Fuse(origin)) = &self.appimage {
+            origin.verify()?;
+        }
+        Ok(())
     }
 
     /// Whether this installation has a staging directory to recover.
@@ -271,13 +322,14 @@ impl Installation {
 
     /// Opens an updater for this installation.
     pub(super) fn updater(&self) -> Result<Updater, UpdateError> {
+        self.verify_origin()?;
         Updater::new(self.config.clone())
     }
 
     /// Presents the preflight or swap block with an official release asset link.
     pub(super) fn blocked(&self, reason: UpdateBlocked, version: String) -> UpdateState {
         let config = &self.config;
-        let asset = if cfg!(target_os = "macos") {
+        let asset = if config.target.platform() == Platform::Darwin {
             config.app.dmg_name(&version, config.target)
         } else {
             config.app.artifact_name(&version, config.target)
@@ -309,9 +361,15 @@ impl Installation {
         staged: &Staged,
         permit_swap: impl FnOnce() -> bool,
     ) -> Result<Installed, UpdateError> {
+        self.verify_origin()?;
         let config = &self.config;
         let host = System;
-        let (program, mut leading) = watchdog_program(config.app, &config.install_path);
+        let launcher = match &self.appimage {
+            Some(ImageMode::Extracted) => return Err(UpdateError::NothingStaged),
+            Some(ImageMode::Fuse(origin)) => origin.verify()?,
+            None => &config.install_path,
+        };
+        let (program, mut leading) = watchdog_program(config.app, launcher);
         leading.extend([
             OsString::from(config.app.as_str()),
             OsString::from(if self.service(&host).is_some() {
@@ -326,23 +384,16 @@ impl Installation {
             OsString::from(&config.current_version),
         ]);
         let pending = updater.begin_install(staged, Vec::new())?;
-        let extract = if cfg!(target_os = "linux") {
-            host.var("APPIMAGE_EXTRACT_AND_RUN")
-        } else {
-            None
-        };
-        if let Err(error) = watchdog::spawn_with_appimage_mode(
-            &program,
-            &leading,
-            pending.watchdog_args(),
-            extract.as_deref(),
-        ) {
+        let started = self.verify_origin().and_then(|()| {
+            watchdog::spawn(&program, &leading, pending.watchdog_args()).map_err(io::Error::other)
+        });
+        if let Err(error) = started {
             if let Err(abort) = pending.abort() {
                 tracing::warn!(%abort, "couldn't disarm the update watchdog");
             }
-            return Err(io::Error::other(error).into());
+            return Err(error.into());
         }
-        pending.commit_if(permit_swap)
+        pending.commit_if(|| self.verify_origin().is_ok() && permit_swap())
     }
 
     /// Builds managed and standalone restart commands for the current install.
@@ -372,6 +423,10 @@ impl Installation {
 
     /// Reopens the installed UI after the new daemon confirms.
     pub(super) fn open_app(&self) {
+        if let Err(error) = self.verify_origin() {
+            tracing::warn!(%error, "couldn't reopen the original AppImage");
+            return;
+        }
         let path = self.config.install_path.as_os_str().to_owned();
         let opened = if cfg!(target_os = "macos") {
             detached(&OsString::from("/usr/bin/open"), &[path])
@@ -487,18 +542,15 @@ fn launch_request(staging: &Path, id: &str) -> io::Result<PathBuf> {
     Ok(staging.join(format!("restart-{id}")))
 }
 
-/// Returns the physical path of the AppImage file the runtime mounted.
-#[cfg(target_os = "linux")]
-fn running_install() -> Option<PathBuf> {
-    let path = PathBuf::from(std::env::var_os("APPIMAGE")?);
-    path.is_absolute()
-        .then(|| path.canonicalize().ok())
-        .flatten()
+/// Linux apps have no macOS bundle.
+#[cfg(not(target_os = "macos"))]
+const fn running_bundle() -> Option<PathBuf> {
+    None
 }
 
 /// Returns the bundle containing the daemon executable.
 #[cfg(target_os = "macos")]
-fn running_install() -> Option<PathBuf> {
+fn running_bundle() -> Option<PathBuf> {
     let executable = std::env::current_exe().ok()?;
     let macos = executable.parent()?;
     let contents = macos.parent()?;

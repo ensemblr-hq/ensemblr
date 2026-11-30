@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use super::holder::{self, is_candidate, lock_path};
 use super::host::{Host, LockIdentity, parse_lock_identity, parse_pids, proc_holders};
-use super::start::{self, Service, Started, appimage_mode, job_runs, unit_in_cgroup};
+use super::start::{self, Service, Started, job_runs, unit_in_cgroup};
 use super::supervise::Supervisor;
 use super::*;
 
@@ -303,11 +303,8 @@ fn a_claimed_launch_can_finish_after_the_pickup_deadline() {
 }
 
 #[test]
-fn a_candidate_under_systemd_starts_in_a_unit_of_its_own_with_the_appimage_mode() {
-    let fake = Fake::new()
-        .with_var("INVOCATION_ID", "abc")
-        .with_var("APPIMAGE_EXTRACT_AND_RUN", "1")
-        .with_var("NO_CLEANUP", "1");
+fn a_candidate_under_systemd_starts_in_a_unit_of_its_own() {
+    let fake = Fake::new().with_var("INVOCATION_ID", "abc");
     let started = relaunch(None).start(&fake, true, 2).unwrap();
     assert!(
         matches!(&started, Started::Unit(name) if name == "ensemblr-update-ensemblr-daemon-77-2")
@@ -317,7 +314,6 @@ fn a_candidate_under_systemd_starts_in_a_unit_of_its_own_with_the_appimage_mode(
         [format!(
             "systemd-run --user --collect --quiet --property=Type=exec \
              --unit=ensemblr-update-ensemblr-daemon-77-2 \
-             --setenv=APPIMAGE_EXTRACT_AND_RUN=1 --setenv=NO_CLEANUP=1 \
              --setenv=ENSEMBLR_UPDATE_SUPERVISED=1 --setenv=ENSEMBLR_SOCKET={SOCKET} -- {IMAGE} daemon"
         )]
     );
@@ -347,16 +343,6 @@ fn a_unit_that_systemd_refuses_is_an_error_not_a_child_that_dies_with_the_watchd
         .with_var("INVOCATION_ID", "abc")
         .failing("systemd-run");
     assert!(relaunch(None).start(&fake, true, 1).is_err());
-}
-
-#[test]
-fn the_keep_extracted_flag_travels_only_with_the_extraction_flag() {
-    let alone = Fake::new().with_var("NO_CLEANUP", "1");
-    assert!(appimage_mode(&alone).is_empty());
-    let both = Fake::new()
-        .with_var("APPIMAGE_EXTRACT_AND_RUN", "1")
-        .with_var("NO_CLEANUP", "1");
-    assert_eq!(appimage_mode(&both).len(), 2);
 }
 
 #[test]
@@ -728,7 +714,6 @@ fn a_failed_start_is_retried_a_limited_number_of_times() {
 fn the_reopened_app_gets_a_unit_of_its_own_under_systemd() {
     let fake = Fake::new()
         .with_var("INVOCATION_ID", "abc")
-        .with_var("APPIMAGE_EXTRACT_AND_RUN", "1")
         .with_var("DISPLAY", ":0")
         .with_var("WAYLAND_DISPLAY", "wayland-0");
     let opened =
@@ -738,7 +723,7 @@ fn the_reopened_app_gets_a_unit_of_its_own_under_systemd() {
         fake.calls(),
         [format!(
             "systemd-run --user --collect --quiet --property=Type=exec \
-             --unit=ensemblr-update-open --setenv=APPIMAGE_EXTRACT_AND_RUN=1 \
+             --unit=ensemblr-update-open \
              --setenv=DISPLAY=:0 --setenv=WAYLAND_DISPLAY=wayland-0 -- {IMAGE}"
         )]
     );

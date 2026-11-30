@@ -9,9 +9,6 @@
 /// The one value `ENSEMBLR_BUILD_CHANNEL` may hold.
 const RELEASE_CHANNEL: &str = "release";
 
-/// Variables the AppImage launcher uses for extracted installs.
-pub const APPIMAGE_LAUNCH_MODE: [&str; 2] = ["APPIMAGE_EXTRACT_AND_RUN", "NO_CLEANUP"];
-
 /// The package manager that owns updates for a packaged build.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]

@@ -127,6 +127,13 @@ mod update_wire_tests {
     use ensemblr_base::update::{UpdateRequest, UpdateRestart, UpdateSnapshot, UpdateState};
 
     #[test]
+    fn an_extracted_appimage_has_a_distinct_manual_download_reason() {
+        let json =
+            serde_json::to_value(ensemblr_base::update::UpdateBlocked::ExtractedAppImage).unwrap();
+        assert_eq!(json, serde_json::json!("extracted_app_image"));
+    }
+
+    #[test]
     fn restart_confirmation_round_trips() {
         let request = Request::Updates(UpdateRequest::Restart {
             version: "0.3.1".into(),

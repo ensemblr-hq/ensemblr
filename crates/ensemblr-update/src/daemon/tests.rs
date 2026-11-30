@@ -295,3 +295,95 @@ async fn stopping_cancels_a_restart_waiting_behind_a_blocked_check() {
     assert_eq!(request.await, UpdateRestart::Unavailable);
     assert!(!worker.publish(generation, UpdateState::Checking));
 }
+
+#[tokio::test]
+async fn an_extracted_appimage_with_only_appdir_checks_without_staging() {
+    use crate::test_support::{Reply, Stub};
+
+    let server = Stub::start();
+    let source = crate::Source::custom(&server.base, &server.base, "o/r");
+    let target = Target::new(Platform::Linux, Arch::X64).unwrap();
+    let folder = tempfile::tempdir().unwrap();
+    let appdir = folder.path().join("appimage_extracted_fixture");
+    fs::create_dir(&appdir).unwrap();
+    let mut installation =
+        launch::Installation::from_appimage(App::Ensemblr, CURRENT, target, Some(&appdir), None)
+            .unwrap();
+    let staging = installation.config.staging_dir.clone();
+    installation.config = installation.config.with_source(source.clone());
+    let worker = Updates::with_installation(Some(installation), true, UpdatePolicy::SelfUpdating);
+    let document =
+        crate::FeedDocument::for_release(&source, App::Ensemblr, CANDIDATE, target, "", None)
+            .unwrap();
+    server.route("/repos/o/r/releases?per_page=30", Reply::ok(
+        r#"[{"tag_name":"v0.3.0","draft":false,"prerelease":false,"assets":[{"name":"update-linux-x64.json"}]}]"#,
+    ));
+    server.route(
+        "/o/r/releases/download/v0.3.0/update-linux-x64.json",
+        Reply::ok(document.to_json()),
+    );
+
+    assert!(
+        worker
+            .prepare_start(|| panic!("extracted copies cannot swap"))
+            .unwrap()
+            .is_none()
+    );
+    worker.check(worker.enabled_generation().unwrap(), None);
+    let UpdateState::Blocked {
+        reason,
+        version,
+        release_url,
+    } = worker.snapshot().state
+    else {
+        panic!("the release must be offered as a manual download");
+    };
+    assert_eq!(reason, UpdateBlocked::ExtractedAppImage);
+    assert_eq!(version.as_deref(), Some(CANDIDATE));
+    assert_eq!(
+        release_url.as_deref(),
+        Some(
+            "https://github.com/ensemblr-hq/ensemblr/releases/download/v0.3.0/Ensemblr-0.3.0-x86_64.AppImage"
+        )
+    );
+    for defer in [false, true] {
+        assert_eq!(
+            worker
+                .install(
+                    CANDIDATE.into(),
+                    defer,
+                    || -> Result<fn(bool), _> {
+                        panic!("extracted copies cannot reserve admission")
+                    },
+                    async { panic!("extracted copies cannot send a restart hint") },
+                )
+                .await,
+            UpdateRestart::Unavailable,
+        );
+    }
+    assert!(!staging.exists());
+    assert_eq!(server.seen().len(), 2);
+}
+
+#[test]
+fn a_normal_fuse_mount_requires_the_existing_original_appimage() {
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join("Ensemblr.AppImage");
+    let appdir = std::path::Path::new("/tmp/.mount_EnsembUG3U");
+    let target = Target::new(Platform::Linux, Arch::X64).unwrap();
+    fs::write(&path, b"original").unwrap();
+    let installation = launch::Installation::from_appimage(
+        App::Ensemblr,
+        CURRENT,
+        target,
+        Some(appdir),
+        Some(path.clone()),
+    )
+    .unwrap();
+    assert!(!installation.extracted());
+    assert!(installation.verify_origin().is_ok());
+
+    fs::rename(&path, path.with_extension("moved")).unwrap();
+    assert!(installation.updater().is_err());
+    assert!(!installation.config.staging_dir.exists());
+}

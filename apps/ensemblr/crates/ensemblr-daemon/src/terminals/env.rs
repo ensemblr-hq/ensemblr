@@ -127,9 +127,7 @@ pub(super) fn build(
         .map(|(name, _)| (name, None));
     let daemon_only = spawn::QUIET
         .iter()
-        .map(|(name, _)| *name)
-        .chain(ensemblr_base::build::APPIMAGE_LAUNCH_MODE)
-        .map(|name| (OsString::from(name), None));
+        .map(|(name, _)| (OsString::from(name), None));
     let layered = variables
         .iter()
         .filter(|(name, _)| !is_inherited_ensemblr(OsStr::new(name.as_str())))

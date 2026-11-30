@@ -12,12 +12,6 @@ use crate::App;
 use super::holder::{POLL, lock_path};
 use super::host::{Host, joined, words};
 
-/// The AppImage launch mode the packaged unit sets where FUSE is missing.
-const EXTRACT_AND_RUN: &str = "APPIMAGE_EXTRACT_AND_RUN";
-
-/// Keeps the extracted AppImage; packaging sets it with [`EXTRACT_AND_RUN`].
-const NO_CLEANUP: &str = "NO_CLEANUP";
-
 /// The display variables a reopened window needs, passed on by value.
 const DISPLAY_VARS: [&str; 3] = ["DISPLAY", "WAYLAND_DISPLAY", "XAUTHORITY"];
 
@@ -212,19 +206,6 @@ fn stop_child(host: &dyn Host, child: &mut Child) -> io::Result<()> {
     child.wait().map(drop)
 }
 
-/// The AppImage launch mode this process runs under, for the daemon and the
-/// watchdog: the extraction flag, and the keep-extracted flag only with it.
-pub(super) fn appimage_mode(host: &dyn Host) -> Vec<(OsString, OsString)> {
-    let Some(extract) = host.var(EXTRACT_AND_RUN) else {
-        return Vec::new();
-    };
-    let mut mode = vec![(OsString::from(EXTRACT_AND_RUN), extract)];
-    if let Some(keep) = host.var(NO_CLEANUP) {
-        mode.push((OsString::from(NO_CLEANUP), keep));
-    }
-    mode
-}
-
 /// The display variables this process has, so a window opened outside its
 /// unit still reaches the screen.
 fn display_env(host: &dyn Host) -> Vec<(OsString, OsString)> {
@@ -277,9 +258,7 @@ pub(super) fn open_in_unit(host: &dyn Host, unit: &str, program: &OsString) -> i
     if !under_systemd(host) {
         return Ok(false);
     }
-    let mut env = appimage_mode(host);
-    env.extend(display_env(host));
-    transient(host, unit, program, &[], &env).map(|()| true)
+    transient(host, unit, program, &[], &display_env(host)).map(|()| true)
 }
 
 /// Starts the standalone daemon `program args` for the watchdog or a relaunch.
@@ -297,8 +276,7 @@ pub(super) fn start_daemon(
     args: &[OsString],
     socket: Option<(App, &Path)>,
 ) -> io::Result<Started> {
-    let mut env = appimage_mode(host);
-    env.push(("ENSEMBLR_UPDATE_SUPERVISED".into(), "1".into()));
+    let mut env = vec![("ENSEMBLR_UPDATE_SUPERVISED".into(), "1".into())];
     if let Some((app, path)) = socket {
         let name = match app {
             App::Ensemblr => "ENSEMBLR_SOCKET",

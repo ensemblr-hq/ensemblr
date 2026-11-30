@@ -31,6 +31,8 @@ pub enum UpdateBlocked {
     NotWritable,
     OtherVolume,
     SwapUnsupported,
+    /// The running AppImage was unpacked instead of mounted.
+    ExtractedAppImage,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
