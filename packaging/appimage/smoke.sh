@@ -177,6 +177,8 @@ check_ensemblr_daemon() {
     check_environment "daemon" "$pid"
     check_environment "app" "$app_pid"
     check_files daemon "$pid"
+    [ -f "${XDG_DATA_HOME:-$HOME/.local/share}/dev.ensemblr.app/store.sqlite3" ] ||
+        fail "the daemon did not open its store under dev.ensemblr.app"
     probe "$image" "$socket" "$@"
     if [ "${NO_CLEANUP:-}" = 1 ]; then check_files app "$app_pid"; fi
     kill "$app_pid"

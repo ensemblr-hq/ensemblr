@@ -14,6 +14,8 @@ Ensemblr needs stable, canary and developer builds on the same Machine without s
 
 **Package managers own packaged updates.** Nix and Homebrew builds report `ManagedExternally` with their package manager and do not offer a self-update path. Developer builds report `Developer`. There is no runtime environment override for this policy.
 
+On Linux, Release stores its database and cutover records in `$XDG_DATA_HOME/dev.ensemblr.app` (default `~/.local/share/dev.ensemblr.app`).
+
 **Only Release can cut over Ensemblr 0.2.** A dry run derives a serializable plan from `config.json`, the filesystem, Git's branch, HEAD and common-directory facts, and the Harnesses' own Session records. It never reads the legacy SQLite database. Paths that cannot be represented safely, including non-UTF-8 paths, become typed skips rather than lossy names. Board position, pins, chat-tab layout and UI preferences are listed as not migrated.
 
 **Apply is bound to the reviewed facts.** The plan is sorted into a canonical order and hashed with SHA-256 under a cutover-specific domain separator. Apply rescans the source and compares the fresh fingerprint with the one the user reviewed. A mismatch returns `stale_plan` and writes nothing. Repeating an applied plan is safe and reports no new adoptions.

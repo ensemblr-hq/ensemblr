@@ -150,7 +150,7 @@ fn scratch_protects_both_linux_runtime_directories() {
     }
 }
 
-/// An installed app's custom XDG config, data and runtime dirs stay protected.
+/// Custom XDG config, data and runtime dirs and the 0.2 installer dir stay protected.
 #[test]
 fn scratch_protects_custom_xdg_places() {
     let env = Env {
@@ -161,7 +161,12 @@ fn scratch_protects_custom_xdg_places() {
         ..Env::default()
     };
     let installed = resolve(&env, Platform::Linux, Channel::Release).unwrap();
-    for path in [installed.config_dir, installed.data_dir, installed.socket] {
+    for path in [
+        installed.config_dir,
+        installed.socket,
+        "/data/dev.ensemblr.app".into(),
+        "/data/ensemblr".into(),
+    ] {
         let places = Places {
             socket: path.clone(),
             ..Places::under(Path::new("/scratch"))

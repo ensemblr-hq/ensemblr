@@ -225,7 +225,7 @@ Board columns and ordering, pinned Workspaces, open chat tabs and interface pref
 
 Quit Ensemblr and reinstall [Ensemblr 0.2.6](https://github.com/ensemblr-hq/ensemblr-electron/releases/tag/v0.2.6). Ensemblr never changes 0.2's database.
 
-On Linux, both versions use the same settings file. Before the new app changes it for the first time, it saves a copy as `electron-config.json` in its data folder, normally `~/.local/share/ensemblr`.
+On Linux, both versions use the same settings file. Before the new app changes it for the first time, it saves a copy as `electron-config.json` in its data folder, normally `~/.local/share/dev.ensemblr.app`.
 
 ## See also
 

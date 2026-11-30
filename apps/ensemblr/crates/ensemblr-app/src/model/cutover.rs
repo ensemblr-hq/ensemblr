@@ -531,7 +531,7 @@ mod tests {
                 source_config: path("/home/p/.config/ensemblr"),
                 destination_root: path("/home/p/Ensemblr"),
                 destination_config: path("/home/p/.config/ensemblr"),
-                destination_data: path("/home/p/.local/share/ensemblr"),
+                destination_data: path("/home/p/.local/share/dev.ensemblr.app"),
             },
             root_identity: ensemblr_core::cutover::CutoverRootIdentity::default(),
             config_digest: ConfigDigest::of(b"{}"),

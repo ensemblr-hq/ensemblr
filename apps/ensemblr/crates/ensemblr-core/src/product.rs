@@ -122,8 +122,10 @@ pub struct ChannelSpec {
     pub app_id: &'static str,
     /// Default directory directly under the home directory.
     pub root_dir: &'static str,
-    /// XDG config, data and runtime directory name.
+    /// XDG config and runtime directory name.
     pub xdg_dir: &'static str,
+    /// XDG data directory name, separate from the 0.2 installer directory.
+    pub xdg_data_dir: &'static str,
     /// macOS Application Support directory name.
     pub mac_support_dir: &'static str,
     /// Prefix used by the runtime variables.
@@ -151,6 +153,7 @@ impl Channel {
                 app_id: "dev.ensemblr.app",
                 root_dir: "Ensemblr",
                 xdg_dir: "ensemblr",
+                xdg_data_dir: "dev.ensemblr.app",
                 mac_support_dir: "Ensemblr",
                 env_prefix: "ENSEMBLR_",
                 service_name: "ensemblr",
@@ -282,12 +285,14 @@ mod tests {
         );
     }
 
+    /// Checks the names and paths used by the sole installed channel.
     #[test]
     fn the_product_has_one_identity() {
         let release = Channel::Release.spec();
         assert_eq!(release.app_id, "dev.ensemblr.app");
         assert_eq!(release.root_dir, "Ensemblr");
         assert_eq!(release.xdg_dir, "ensemblr");
+        assert_eq!(release.xdg_data_dir, "dev.ensemblr.app");
         assert_eq!(release.mac_support_dir, "Ensemblr");
         assert_eq!(release.env_prefix, "ENSEMBLR_");
         assert_eq!(release.service_name, "ensemblr");

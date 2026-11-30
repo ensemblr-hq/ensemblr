@@ -22,6 +22,8 @@ Ensemblr 0.2 users have files the app reads and writes, some of them committed t
 | Names committed in repos | The 57 run-script icon names and the code theme names |
 | Control layer | Tool names `ensemblr_<op>`, their arguments and results, and the `ENSEMBLR_CONTROL_*` variables (ADR 0111) |
 
+On Linux, both versions use the same `config.json`. Before its first change to the shared file, the release build saves a copy as `electron-config.json` in `$XDG_DATA_HOME/dev.ensemblr.app` (default `~/.local/share/dev.ensemblr.app`).
+
 **The schemas and two real files are the tests' fixtures.** `config.schema.json` and `settings.schema.json` are copied from Ensemblr 0.2's `apps/desktop/schemas/` into Ensemblr's test fixtures, along with the `.ensemblr/settings.toml` files of the ensemblr and concierge repositories. Reading each file, and rewriting `[scripts]` without losing anything else, are tests.
 
 **A contract changes only with a new ADR.** Adding a key is fine. Removing one, or changing what one means, needs an ADR that says how existing files are read.
