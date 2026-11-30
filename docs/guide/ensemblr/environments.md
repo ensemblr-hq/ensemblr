@@ -203,34 +203,19 @@ A Workspace that depends on a gitignored file such as `.env` needs that file on 
 
 ## Move from Ensemblr 0.2
 
-The cutover brings the Projects, Workspaces and resumable Sessions of an Ensemblr 0.2 installation into Release. It is a one-time step. It reads 0.2's files and does not change them.
+A Release build of Ensemblr can adopt Projects, Workspaces and resumable Sessions from Ensemblr 0.2 on macOS and Linux. It leaves the 0.2 database and Workspace files intact. On Linux, both versions use the same settings file.
 
-The cutover is available only in a Release build, and the daemon performs it on Linux only. On macOS the menu command opens the review, and the scan then fails with "This operating system can't move an Ensemblr 0.2 installation."
+The first launch after an update from 0.2 offers the review when it detects the old installation. Choose **Not now** to close it. Ensemblr can offer it again after its daemon restarts. **Don't offer this again** asks before turning off future offers. You can open the review at any time with **Move from Ensemblr 0.2…** in the app menu or command palette.
 
-### What it reads and moves
+### Review and apply
 
-It reads the `repos/` and `workspaces/` folders in your Release root (`~/Ensemblr`), 0.2's `config.json`, the git metadata of each repository and worktree, and each Harness's own session folders. It does not open 0.2's database, run any repository script, or delete anything.
+1. Quit Ensemblr 0.2 and stop its daemon.
+2. Confirm the suggested Workspaces folder, or choose another folder and confirm it. Ensemblr 0.2 keeps using its old location. If an environment variable sets the folder, confirm that folder.
+3. Read the plan. It lists what Ensemblr will adopt, what it already has, and what it will leave in 0.2. It also shows settings it will import, keep or skip. Check the values of scripts, commands and executable paths before applying. They can run later.
+4. Choose **Apply**. If Ensemblr detects a change, check the plan again and review it before applying. If Apply fails partway through, check again to see what remains.
+5. Read what Ensemblr adopted, then choose **Done**. If the plan is empty, you can still choose **Apply** to finish the review for the confirmed folder.
 
-| Moves | Stays in 0.2 |
-| --- | --- |
-| Projects | Board columns and ordering |
-| Workspaces | Pinned Workspaces |
-| Resumable Sessions | Open chat tabs and their order |
-| | Window and interface preferences |
-
-The review also lists items it left behind, each with a reason: an unsafe path, a path that no longer exists, a folder that is not a git repository, a broken worktree, a branch or Session already used by another Workspace, or a config that could not be read safely.
-
-### Run it from the app
-
-![The Move from Ensemblr 0.2 review listing Projects, Workspaces and Resumable Sessions as Will move or Already present](images/environments-cutover-ready.png)
-
-1. Quit Ensemblr 0.2 and stop its daemon. While 0.2 runs, the review says **Quit Ensemblr 0.2 before continuing** and checks again when it stops.
-2. Choose **Move from Ensemblr 0.2…** in the app menu, the first menu in the menu bar, or in the command palette. The review scans the installation.
-3. Read the plan under **Ready to move**. It counts Projects, Workspaces and **Resumable Sessions** and lists each item as **Will move** or **Already present**. **Copy report** copies it as text.
-4. Choose **Run cutover**. Ensemblr rescans first and stops before writing if the files changed since you reviewed them. Choose **Check again** and review the new plan.
-5. When it ends, the review says **Cutover complete** with what moved. Choose **Done**.
-
-Running it again moves nothing twice. The review then says **Everything was already in place**. When there is nothing to move, it says **Nothing to move**.
+Board columns and ordering, pinned Workspaces, open chat tabs and interface preferences stay in 0.2. **Copy report** copies the plan as text.
 
 ### Run it from the CLI
 

@@ -83,7 +83,7 @@ The app starts its bundled daemon on demand. To update by hand, download a newer
 
 ### From Ensemblr 0.2
 
-If you used the Electron-based Ensemblr 0.2, Ensemblr can adopt its Projects, Workspaces and resumable Sessions. This works on Linux only, and only in the Release build. On macOS the scan reports that this operating system can't move an Ensemblr 0.2 installation. On Linux, close Ensemblr 0.2 first, then run `ensemblr cutover --dry-run` to see the plan and `ensemblr cutover` to apply it. The app also offers **Move from Ensemblr 0.2…** in its menus. See [Environments](environments.md).
+If you used Ensemblr 0.2, a Release build can adopt its Projects, Workspaces and resumable Sessions on macOS and Linux. Close 0.2 and stop its daemon before applying the review. If you dismissed the first-launch offer, open **Move from Ensemblr 0.2…** from the app menu or command palette. See [Environments](environments.md).
 
 ## Before you start
 
