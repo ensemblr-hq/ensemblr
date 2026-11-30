@@ -244,7 +244,7 @@ impl Installed {
     pub(crate) fn finish_forward(
         &self,
         lock: &LockGuard,
-        reopen: Option<crate::marker::Reopen>,
+        reopen: Option<marker::Reopen>,
     ) -> Result<(), UpdateError> {
         if let Some(reopen) = reopen.filter(|reopen| {
             reopen.requested != self.marker.reopen || reopen.desktop != self.marker.desktop

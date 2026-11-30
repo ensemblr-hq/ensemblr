@@ -303,31 +303,37 @@ impl Installation {
             Command::new(path)
         };
         ensemblr_base::appimage::scrub(&mut command);
-        std::thread::spawn(move || {
-            if let Some(desktop) = desktop {
-                let start = Instant::now();
-                desktop.wait_until_exit(
-                    DESKTOP_QUIT_LIMIT,
-                    process_started,
-                    || start.elapsed(),
-                    std::thread::sleep,
-                );
-            }
-            match command
-                .stdin(Stdio::null())
-                .stdout(Stdio::null())
-                .stderr(Stdio::null())
-                .spawn()
-            {
-                Ok(child) => reap_launcher(child),
-                Err(error) => tracing::warn!(%error, "couldn't reopen the updated application"),
-            }
-        });
+        let launch = std::thread::Builder::new()
+            .name("update-reopen".into())
+            .spawn(move || {
+                if let Some(desktop) = desktop {
+                    let start = Instant::now();
+                    desktop.wait_until_exit(
+                        DESKTOP_QUIT_LIMIT,
+                        process_started,
+                        || start.elapsed(),
+                        std::thread::sleep,
+                    );
+                }
+                match command
+                    .stdin(Stdio::null())
+                    .stdout(Stdio::null())
+                    .stderr(Stdio::null())
+                    .spawn()
+                {
+                    Ok(child) => reap_launcher(child),
+                    Err(error) => tracing::warn!(%error, "couldn't reopen the updated application"),
+                }
+            });
+        if let Err(error) = launch {
+            tracing::warn!(%error, "couldn't start the application reopen task");
+        }
     }
 }
 
 impl DesktopProcess {
     /// Captures the start identity of the local desktop with the kernel-supplied `pid`.
+    #[must_use]
     pub fn capture(pid: i32) -> Option<Self> {
         Some(Self {
             pid,
