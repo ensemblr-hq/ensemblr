@@ -15,7 +15,7 @@ use concierge_protocol::{HeldMessage, Update};
 use tokio::time::Instant;
 
 use super::sending::Outgoing;
-use super::{Actor, Command};
+use super::{Actor, Command, HeldDelivery};
 use crate::admission::{Admitted, Refusal};
 use crate::task::{Sent, attachments as task_attachments};
 
@@ -145,7 +145,9 @@ impl Actor {
         match self.shared.try_admit() {
             Ok(admission) => Some(Arc::new(admission)),
             Err(refusal) => {
-                self.held_blocked |= refusal == Refusal::Updating;
+                if refusal == Refusal::Updating {
+                    self.held_delivery = HeldDelivery::WaitingForUpdate;
+                }
                 None
             }
         }
@@ -158,7 +160,7 @@ impl Actor {
         {
             return;
         }
-        self.held_blocked = false;
+        self.held_delivery = HeldDelivery::Idle;
         self.turns_changed().await;
         self.held_changed();
         self.ensemblr_free();

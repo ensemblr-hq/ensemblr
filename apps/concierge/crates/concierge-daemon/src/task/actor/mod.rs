@@ -217,7 +217,7 @@ fn prepare_actor(
         ensemblr_link: shared.ensemblr.subscribe(),
         ensemblr: None,
         held_retry: None,
-        held_blocked: false,
+        held_delivery: HeldDelivery::Idle,
         reload_due: None,
         finishing: Vec::new(),
         uploads: Arc::default(),
@@ -278,6 +278,13 @@ enum Slot {
     /// One runs. Boxed: a session is large and a Task spends most of its
     /// life without one.
     Running(Box<HarnessSession>),
+}
+
+/// Whether an acknowledged delivery needs another try when admission reopens.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum HeldDelivery {
+    Idle,
+    WaitingForUpdate,
 }
 
 /// A `claude` that is starting in the background.
@@ -518,8 +525,7 @@ struct Actor {
     /// When the held messages ask the server again whether the turn they
     /// wait for is over.
     held_retry: Option<Instant>,
-    /// A waiting message needs another try when update admission reopens.
-    held_blocked: bool,
+    held_delivery: HeldDelivery,
     /// Other Machines changed the Task, and the actor reads it again once
     /// no turn runs here.
     reload_due: Option<Reload>,
@@ -636,7 +642,9 @@ impl Actor {
                     None => break,
                 },
                 () = alarm(self.held_retry) => self.retry_held().await,
-                Ok(()) = updates.changed(), if self.held_blocked => self.retry_after_update().await,
+                Ok(()) = updates.changed(), if self.held_delivery == HeldDelivery::WaitingForUpdate => {
+                    self.retry_after_update().await;
+                }
                 () = alarm(self.company.typing_expires()) => self.typing_expired(),
                 prepared = next_prepared(&mut self.preparing) => self.prepared(prepared).await,
                 () = alarm(self.unused_until) => self.release_unused().await,
