@@ -438,12 +438,12 @@ pub(crate) fn stopped() -> AppState {
     let mut app = AppState::offline();
     app.fold(Feed::Failed(ClientError::DaemonFailed {
         status: Some(1),
-        log: PathBuf::from("/home/me/.local/share/ensemblr/daemon.log"),
+        log: PathBuf::from("/home/me/.local/share/dev.ensemblr.app/daemon.log"),
     }));
     app.set_daemon_log_tail(vec![
         "2026-11-07T09:14:02.118Z  INFO ensemblr_daemon: starting version=0.9.5".to_owned(),
         "2026-11-07T09:14:02.140Z ERROR ensemblr_daemon: the daemon stopped error=couldn't \
-         open the store at /home/me/.local/share/ensemblr/store.sqlite3: database disk \
+         open the store at /home/me/.local/share/dev.ensemblr.app/store.sqlite3: database disk \
          image is malformed"
             .to_owned(),
     ]);

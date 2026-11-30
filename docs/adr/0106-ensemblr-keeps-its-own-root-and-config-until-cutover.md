@@ -23,6 +23,8 @@ On macOS the config and data go under `~/Library/Application Support/Ensemblr Ne
 
 **Nothing trusts an inherited `ENSEMBLR_*` variable.** Ensemblr 0.2 puts its own variables into every terminal and agent it starts: `ENSEMBLR_ROOT_PATH`, `ENSEMBLR_WORKSPACE_PATH`, `ENSEMBLR_PORT`, and `ENSEMBLR_CONTROL_URL` and `ENSEMBLR_CONTROL_TOKEN` for its live control server. The build runs inside those terminals. The new daemon, its tests and `just bench` clear every inherited `ENSEMBLR_*` variable before they start anything. The new code reads `ENSEMBLR_CONTROL_*` only in the processes it started itself and gave its own values. A test that reached Ensemblr 0.2's control server would be driving the app that runs the build.
 
+On Linux, release builds keep their data in `$XDG_DATA_HOME/dev.ensemblr.app` (default `~/.local/share/dev.ensemblr.app`). The 0.2 AppImage installer owns the sibling `ensemblr` folder and its uninstaller removes that folder.
+
 **Cutover happens in phase 17.** The release build switches to `~/Ensemblr` and `~/.config/ensemblr`, and adopts the workspaces Ensemblr 0.2 created there. It follows Ensemblr 0.2 ADR 0011: the two apps share files and git state, never each other's database. The new app builds its own records from the worktrees, branches and `.context/` folders it finds. Development builds keep the `-next` places after cutover, so a dev build never touches the user's real workspaces.
 
 ## Considered options

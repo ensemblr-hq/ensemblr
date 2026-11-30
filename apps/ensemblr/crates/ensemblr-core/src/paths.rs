@@ -290,7 +290,7 @@ pub enum PlacesError {
 /// | --- | --- | --- |
 /// | root | `~/Ensemblr` | `~/Ensemblr` |
 /// | config | `$XDG_CONFIG_HOME/ensemblr`, or `~/.config/ensemblr` | `~/Library/Application Support/Ensemblr` |
-/// | data | `$XDG_DATA_HOME/ensemblr`, or `~/.local/share/ensemblr` | the same as config |
+/// | data | `$XDG_DATA_HOME/dev.ensemblr.app`, or `~/.local/share/dev.ensemblr.app` | the same as config |
 /// | socket | `$XDG_RUNTIME_DIR/ensemblr/daemon.sock` | `daemon.sock` in the data directory |
 ///
 /// An empty variable counts as unset. An `XDG_*` variable that isn't an
@@ -417,6 +417,10 @@ fn default_config_dir(
     }
 }
 
+/// Resolves the installed data directory for the given environment, platform and channel.
+///
+/// # Errors
+/// Returns a places error if no absolute data home or home directory is available.
 fn default_data_dir(
     env: &Env,
     platform: Platform,
@@ -425,7 +429,7 @@ fn default_data_dir(
     let spec = channel.spec();
     match platform {
         Platform::Linux => {
-            Ok(xdg_or(env, env.xdg_data_home.as_ref(), ".local/share")?.join(spec.xdg_dir))
+            Ok(xdg_or(env, env.xdg_data_home.as_ref(), ".local/share")?.join(spec.xdg_data_dir))
         }
         Platform::Macos => application_support(env, channel),
     }
@@ -527,7 +531,8 @@ impl Isolation {
 /// this process off. Always Concierge's: `~/.config/concierge`,
 /// `~/.local/share/concierge` and `~/Library/Application Support/Concierge`.
 /// Under [`Isolation::Scratch`] also the installed app's defaults:
-/// `~/Ensemblr`, `~/.config/ensemblr`, `~/.local/share/ensemblr`,
+/// `~/Ensemblr`, `~/.config/ensemblr`, the release and 0.2 installer
+/// directories under the default and configured XDG data homes,
 /// `~/Library/Application Support/Ensemblr` and, on Linux, both
 /// `$XDG_RUNTIME_DIR/ensemblr` and `/run/user/<uid>/ensemblr`.
 /// Compared by component, so `~/Ensemblr-old` is not flagged, ignoring ASCII
@@ -588,6 +593,8 @@ pub fn forbidden_paths<'a>(
 
 /// The namespaces `isolation` protects, by their written names under `home`.
 fn protected(home: &Path, isolation: &Isolation) -> Vec<PathBuf> {
+    /// The Linux folder the 0.2 installer owns.
+    const LEGACY_LINUX_INSTALL_DIR: &str = "ensemblr";
     let mut protected = vec![
         home.join(".config/concierge"),
         home.join(".local/share/concierge"),
@@ -603,18 +610,25 @@ fn protected(home: &Path, isolation: &Isolation) -> Vec<PathBuf> {
         protected.extend([
             home.join(spec.root_dir),
             home.join(".config").join(spec.xdg_dir),
-            home.join(".local/share").join(spec.xdg_dir),
+            home.join(".local/share").join(LEGACY_LINUX_INSTALL_DIR),
+            home.join(".local/share").join(spec.xdg_data_dir),
             home.join("Library/Application Support")
                 .join(spec.mac_support_dir),
         ]);
         #[cfg(target_os = "linux")]
         protected.push(runtime_dir_for_user().join(spec.xdg_dir));
         protected.extend(
-            [config_home, data_home, runtime_dir]
+            [config_home, runtime_dir]
                 .into_iter()
                 .flatten()
                 .map(|dir| dir.join(spec.xdg_dir)),
         );
+        if let Some(data_home) = data_home {
+            protected.extend([
+                data_home.join(LEGACY_LINUX_INSTALL_DIR),
+                data_home.join(spec.xdg_data_dir),
+            ]);
+        }
     }
     protected
 }
@@ -680,6 +694,7 @@ mod tests {
         })
     }
 
+    /// Checks all installed Linux places against the default XDG layout.
     #[test]
     fn linux_defaults_follow_xdg() {
         let places = resolve(&env(LINUX), Platform::Linux, Channel::Release).unwrap();
@@ -689,12 +704,29 @@ mod tests {
             Places {
                 root: "/h/Ensemblr".into(),
                 config_dir: "/h/.config/ensemblr".into(),
-                data_dir: "/h/.local/share/ensemblr".into(),
+                data_dir: "/h/.local/share/dev.ensemblr.app".into(),
                 socket: "/run/user/1000/ensemblr/daemon.sock".into(),
             }
         );
     }
 
+    /// Verifies Release uses its own data folder under either Linux data home.
+    #[test]
+    fn linux_release_data_is_outside_the_electron_install_directory() {
+        for (data_home, expected) in [
+            (None, "/h/.local/share/dev.ensemblr.app"),
+            (Some("/xdg/data"), "/xdg/data/dev.ensemblr.app"),
+        ] {
+            let env = Env {
+                xdg_data_home: data_home.map(OsString::from),
+                ..env(LINUX)
+            };
+            let places = resolve(&env, Platform::Linux, Channel::Release).unwrap();
+            assert_eq!(places.data_dir, Path::new(expected));
+        }
+    }
+
+    /// Checks absolute overrides against their corresponding Linux places.
     #[test]
     fn linux_path_overrides_are_absolute_and_independent() {
         let cases = [
@@ -708,7 +740,7 @@ mod tests {
                 Places {
                     root: "/h/Ensemblr".into(),
                     config_dir: "/xdg/config/ensemblr".into(),
-                    data_dir: "/xdg/data/ensemblr".into(),
+                    data_dir: "/xdg/data/dev.ensemblr.app".into(),
                     socket: "/run/user/1000/ensemblr/daemon.sock".into(),
                 },
             ),
@@ -721,7 +753,7 @@ mod tests {
                 Places {
                     root: "/h/Ensemblr".into(),
                     config_dir: "/h/.config/ensemblr".into(),
-                    data_dir: "/h/.local/share/ensemblr".into(),
+                    data_dir: "/h/.local/share/dev.ensemblr.app".into(),
                     socket: "/run/user/1000/ensemblr/daemon.sock".into(),
                 },
             ),
@@ -864,6 +896,7 @@ mod tests {
         }
     }
 
+    /// Checks that only installed builds can use the installed namespaces.
     #[test]
     fn the_installed_apps_places_are_forbidden_only_to_a_scratch_run() {
         let home = Path::new("/h");
@@ -872,6 +905,7 @@ mod tests {
             "/h/Ensemblr/repos",
             "/h/.config/ensemblr",
             "/h/.local/share/ensemblr/x",
+            "/h/.local/share/dev.ensemblr.app/x",
             "/h/Library/Application Support/Ensemblr",
             "/h/x/../Ensemblr",
         ] {

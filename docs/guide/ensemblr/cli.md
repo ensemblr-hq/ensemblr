@@ -88,7 +88,7 @@ Defaults, with no variable set:
 | --- | --- |
 | Root | `~/Ensemblr` |
 | Config, Linux | `$XDG_CONFIG_HOME/ensemblr`, or `~/.config/ensemblr` |
-| Data, Linux | `$XDG_DATA_HOME/ensemblr`, or `~/.local/share/ensemblr` |
+| Data, Linux | `$XDG_DATA_HOME/dev.ensemblr.app`, or `~/.local/share/dev.ensemblr.app` |
 | Socket, Linux | `$XDG_RUNTIME_DIR/ensemblr/daemon.sock` |
 | Config and data, macOS | `~/Library/Application Support/Ensemblr` |
 | Socket, macOS | `daemon.sock` in that folder |

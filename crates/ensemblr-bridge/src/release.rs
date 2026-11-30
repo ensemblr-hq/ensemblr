@@ -10,9 +10,11 @@ use std::path::{Path, PathBuf};
 
 use crate::file::FILE_NAME;
 
-/// Release's directory under `XDG_DATA_HOME` and `XDG_RUNTIME_DIR` on
-/// Linux.
+/// Release's directory under `XDG_RUNTIME_DIR` on Linux.
 pub const XDG_DIR: &str = "ensemblr";
+
+/// Release's directory under `XDG_DATA_HOME` on Linux.
+const XDG_DATA_DIR: &str = "dev.ensemblr.app";
 
 /// Release's directory under `~/Library/Application Support` on macOS: its
 /// data, its config and its socket.
@@ -54,15 +56,15 @@ pub fn control_file(os: Os, home: &Path, xdg_runtime_dir: Option<&OsStr>) -> Opt
     }
 }
 
-/// Release's data directory: `$XDG_DATA_HOME/ensemblr`, or
-/// `~/.local/share/ensemblr`, on Linux, and
+/// Release's data directory: `$XDG_DATA_HOME/dev.ensemblr.app`, or
+/// `~/.local/share/dev.ensemblr.app`, on Linux, and
 /// `~/Library/Application Support/Ensemblr` on macOS.
 #[must_use]
 pub fn data_dir(os: Os, home: &Path, xdg_data_home: Option<&OsStr>) -> PathBuf {
     match os {
         Os::Linux => xdg(xdg_data_home)
             .unwrap_or_else(|| home.join(".local/share"))
-            .join(XDG_DIR),
+            .join(XDG_DATA_DIR),
         Os::Macos => application_support(home),
     }
 }
@@ -95,6 +97,7 @@ mod tests {
 
     const HOME: &str = "/home/ada";
 
+    /// Checks the distinct runtime and data paths used on Linux.
     #[test]
     fn on_linux_the_control_file_is_in_the_runtime_directory_and_the_data_in_xdg_data() {
         let home = Path::new(HOME);
@@ -110,15 +113,15 @@ mod tests {
         );
         assert_eq!(
             data_dir(Os::Linux, home, None),
-            PathBuf::from("/home/ada/.local/share/ensemblr")
+            PathBuf::from("/home/ada/.local/share/dev.ensemblr.app")
         );
         assert_eq!(
             data_dir(Os::Linux, home, Some(OsStr::new("/data"))),
-            PathBuf::from("/data/ensemblr")
+            PathBuf::from("/data/dev.ensemblr.app")
         );
         assert_eq!(
             data_dir(Os::Linux, home, Some(OsStr::new("data"))),
-            PathBuf::from("/home/ada/.local/share/ensemblr")
+            PathBuf::from("/home/ada/.local/share/dev.ensemblr.app")
         );
     }
 

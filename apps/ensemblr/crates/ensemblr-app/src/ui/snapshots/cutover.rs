@@ -153,7 +153,7 @@ fn places() -> CutoverPlaces {
         source_config: path("/home/p/.config/ensemblr"),
         destination_root: path("/home/p/Ensemblr"),
         destination_config: path("/home/p/.config/ensemblr"),
-        destination_data: path("/home/p/.local/share/ensemblr"),
+        destination_data: path("/home/p/.local/share/dev.ensemblr.app"),
     }
 }
 

@@ -515,11 +515,12 @@ mod tests {
     use super::{Root, daemon_command, guard, scrub};
     use crate::Options;
 
+    /// Returns a fixture environment with overrides a bench child must discard.
     fn inherited() -> Vec<(OsString, OsString)> {
         [
             ("ENSEMBLR_CONTROL_TOKEN", "secret"),
             ("ENSEMBLR_CONTROL_URL", "http://127.0.0.1:1"),
-            ("ENSEMBLR_DIRS", "/home/u/.local/share/ensemblr"),
+            ("ENSEMBLR_DIRS", "/home/u/.local/share/dev.ensemblr.app"),
             ("ENSEMBLR_FAKE_STALL_MS", "100"),
             ("JOURNAL_STREAM", "8:1234"),
             ("PATH", "/usr/bin"),

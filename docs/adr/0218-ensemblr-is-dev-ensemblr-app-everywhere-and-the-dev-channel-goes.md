@@ -10,9 +10,11 @@ The Dev channel (ADR 0106, ADR 0127) kept a build of the new app away from `~/En
 
 **Ensemblr's one id is `dev.ensemblr.app`.** It replaces `dev.ensemblr.ensemblr` everywhere ADR 0216 put it: the Mac bundle id, the Linux app id (the Wayland app id, the X11 WM class, the desktop entry and its icons), the D-Bus names, and the launchd and systemd labels built from it. Concierge keeps `dev.ensemblr.concierge`.
 
-**The Dev channel goes.** No build uses `dev.ensemblr.ensemblr-next`, `~/Ensemblr-next`, the XDG name `ensemblr-next` or the `ENSEMBLR_NEXT_` prefix again. Installed builds keep these defaults: `~/Ensemblr`, the XDG name `ensemblr`, `~/Library/Application Support/Ensemblr`, the `ENSEMBLR_` prefix and the keyring service `ensemblr`. `ENSEMBLR_BUILD_CHANNEL` accepts only `release`.
+**The Dev channel goes.** No build uses `dev.ensemblr.ensemblr-next`, `~/Ensemblr-next`, the XDG name `ensemblr-next` or the `ENSEMBLR_NEXT_` prefix again. Installed builds keep these defaults: `~/Ensemblr`, the XDG config and runtime name `ensemblr`, the XDG data name `dev.ensemblr.app`, `~/Library/Application Support/Ensemblr`, the `ENSEMBLR_` prefix and the keyring service `ensemblr`. `ENSEMBLR_BUILD_CHANNEL` accepts only `release`.
 
 **A local build never updates itself and uses a scratch root outside `~/Ensemblr`.** Without the compile-time release marker, `UpdatePolicy::Developer` applies (ADR 0127). Root, config and data are under `~/Library/Caches/dev.ensemblr.app.local/<checkout-hash>/` on macOS and `${XDG_STATE_HOME:-~/.local/state}/ensemblr-local/<checkout-hash>/` on Linux. The socket is at `/tmp/ensemblr-local-<uid>-<checkout-hash>/daemon.sock` on both platforms, in a private directory owned by the user. Shell environment changes leave this socket path stable. The daemon locks its data directory before opening the store, even when its socket is overridden. The local recipes use these defaults. Developer overrides may choose other scratch places or keyring services. The installed app's places and keyring service are protected. Tests and `just bench` use temporary places and keep secrets in memory.
+
+On Linux, developer builds protect both the installed data folder, `${XDG_DATA_HOME:-~/.local/share}/dev.ensemblr.app`, and the 0.2 installer folder, `${XDG_DATA_HOME:-~/.local/share}/ensemblr`.
 
 **Developer builds listen on Fleet TCP port 7363 by default.** Installed builds default to 7362.
 

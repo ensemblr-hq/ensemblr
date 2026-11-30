@@ -64,7 +64,7 @@ pub(in crate::ui::snapshots) fn status(
         product: Product::built(),
         version: version.to_owned(),
         pid: 4242,
-        places: Places::under(Path::new("/home/you/.local/share/ensemblr")),
+        places: Places::under(Path::new("/home/you/.local/share/dev.ensemblr.app")),
         environment: id,
         machine: machine.to_owned(),
         home: PathBuf::from("/home/you"),

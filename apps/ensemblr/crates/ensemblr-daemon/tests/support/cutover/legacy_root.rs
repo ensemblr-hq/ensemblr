@@ -89,6 +89,7 @@ pub(crate) struct LegacyRoot {
 }
 
 impl LegacyRoot {
+    /// Builds an isolated legacy root and release destination for the given config fixture.
     pub(crate) fn build(config_case: ConfigCase) -> io::Result<Self> {
         let temp = tempfile::tempdir()?;
         let top = temp.path();
@@ -96,7 +97,11 @@ impl LegacyRoot {
             home: top.join("home"),
             root: top.join("home/Ensemblr"),
             config_dir: top.join("home/.config/ensemblr"),
-            data_dir: top.join("daemon/data"),
+            data_dir: if cfg!(target_os = "linux") {
+                top.join("home/.local/share/dev.ensemblr.app")
+            } else {
+                top.join("daemon/data")
+            },
             runtime_dir: top.join("runtime/ensemblr"),
             daemon_dirs: top.join("daemon"),
         };
