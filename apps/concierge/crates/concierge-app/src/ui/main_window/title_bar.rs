@@ -15,6 +15,7 @@
 
 // The band's geometry, shared with Ensemblr (ADR 0119).
 use ensemblr_ui::icon_size::Row as _;
+use ensemblr_ui::probe::Probe as _;
 use ensemblr_ui::state::Fill;
 #[cfg(target_os = "macos")]
 pub(crate) use ensemblr_ui::title_bar::TRAFFIC_LIGHTS;
@@ -267,7 +268,7 @@ fn double_click(window: &Window) {
 
 /// A title bar control that runs `press`, square with the corners the app's
 /// buttons have, drawn at `scale`. Close turns red under the pointer; the
-/// others only light up.
+/// others only light up. `id` also probes it, for the snapshot scenes that hover or press it.
 fn control(
     id: &'static str,
     icon: impl Into<Icon>,
@@ -284,7 +285,9 @@ fn control(
         (Fill::Selected.color(cx), theme.foreground)
     };
     div()
-        .id(id).reachable()
+        .probe(id)
+        .id(id)
+        .reachable()
         .size(px(side))
         .flex()
         .items_center()
