@@ -228,6 +228,19 @@ impl Updates {
         self.set_state(state);
     }
 
+    /// Runs real install admission for `version` without staging or exchanging files.
+    /// Returns true for an admitted live `action`, false for deferral, or the refusal from `admit`.
+    #[cfg(feature = "test-support")]
+    pub fn reserve_for_test<G>(
+        &self,
+        version: &str,
+        action: InstallAction,
+        admit: impl FnOnce(u32) -> Result<G, UpdateRestart>,
+    ) -> Result<bool, UpdateRestart> {
+        self.reserve(version, action, admit)
+            .map(|(_, reservation)| reservation.is_some())
+    }
+
     /// Subscribes to status changes, including admission reopening after a failed swap.
     #[must_use]
     pub fn subscribe(&self) -> watch::Receiver<UpdateSnapshot> {

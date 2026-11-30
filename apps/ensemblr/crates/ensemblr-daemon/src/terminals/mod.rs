@@ -234,13 +234,13 @@ pub(crate) fn started(shared: &Arc<Shared>) {
     shared.state.keep_task(task.abort_handle());
 }
 
-/// Counts scripts and foreground Dock commands on this Machine that a restart stops.
+/// Counts scripts and Dock jobs on this Machine, including lines waiting for the shell.
 pub(crate) fn interrupted_by_restart(shared: &Shared) -> usize {
     lock(&shared.terminals.registry)
         .values()
         .filter(|entry| {
             !entry.terminal.settled()
-                && (entry.kind.is_script() || entry.terminal.has_foreground_job())
+                && (entry.kind.is_script() || entry.terminal.has_restart_work())
         })
         .count()
 }
