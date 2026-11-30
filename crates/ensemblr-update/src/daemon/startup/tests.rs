@@ -508,12 +508,23 @@ fn a_backup_check_setup_failure_keeps_the_due_rollback() {
     assert_eq!(fs::read(backup).unwrap(), original);
     assert!(matches!(owner.snapshot().state, UpdateState::Failed { .. }));
 
-    assert!(start(&owner, "boot-b").is_none());
-    assert!(owner.gate().probation.is_some());
-    owner.confirm_started(false);
+    let installation = owner.installation.as_ref().unwrap();
+    let identity = installation.owner.as_ref().unwrap();
+    let restarted = Updates::with_installation(
+        Some(
+            launch::Installation::new(installation.config.clone(), false)
+                .with_instance(&identity.data, &identity.socket),
+        ),
+        true,
+        UpdatePolicy::SelfUpdating,
+    );
+    drop(owner);
+    assert!(start(&restarted, "boot-b").is_none());
+    assert!(restarted.gate().probation.is_some());
+    restarted.confirm_started(false);
     assert!(installed.matches_candidate().unwrap());
     assert!(!installed.layout.marker().exists());
-    assert_eq!(owner.snapshot().state, UpdateState::Idle);
+    assert_eq!(restarted.snapshot().state, UpdateState::Idle);
 }
 
 #[test]

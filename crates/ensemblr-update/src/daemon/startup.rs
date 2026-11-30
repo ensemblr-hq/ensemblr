@@ -37,7 +37,7 @@ use std::time::Duration;
 
 use ensemblr_base::update::{UpdateBlocked, UpdateState};
 
-use super::{Relaunch, Updates, failed, launch, temporary_stage_error};
+use super::{Relaunch, Updates, checking::temporary_stage_error, failed, launch};
 use crate::install::Installed;
 use crate::marker::Marker;
 use crate::{UpdateError, Updater};
@@ -71,6 +71,8 @@ impl Probation {
 
 impl Updates {
     /// Recovers the owned marker and installs deferred work before any store opens.
+    /// Calls `permit_swap` before exchanging copies. Returns a relaunch when
+    /// startup must continue in a different copy.
     ///
     /// # Errors
     ///
@@ -352,7 +354,6 @@ impl Updates {
                 installed.recheck(lock)?;
                 tracing::warn!(%error, "the backup cannot be verified, so the update cannot roll back");
                 lock.clear()?;
-                self.clear_resolved_rollback(&installed.layout);
                 return Ok(None);
             }
             Err(error) => {
@@ -367,7 +368,6 @@ impl Updates {
             }
         };
         installed.rollback(lock, &backup)?;
-        self.clear_resolved_rollback(&installed.layout);
         Ok(Some(installation.relaunch(None)))
     }
 
@@ -437,7 +437,8 @@ impl Updates {
         self.confirm_started_with(stopping, launch::Installation::open_app);
     }
 
-    /// Settles probation and uses `reopen` for the confirmed desktop restart, if requested.
+    /// Clears the probation attempt when `stopping` is true. Otherwise confirms
+    /// the update and calls `reopen` if a desktop restart was requested.
     pub(super) fn confirm_started_with(
         &self,
         stopping: bool,
@@ -453,9 +454,6 @@ impl Updates {
             confirm(installed)
         };
         drop(probation.timer);
-        if !stopping && result.is_ok() {
-            self.clear_resolved_rollback(&installed.layout);
-        }
         if let Err(error) = &result {
             tracing::warn!(%error, "couldn't settle application update confirmation");
             if !stopping && let Err(error) = clear_attempt(installed) {

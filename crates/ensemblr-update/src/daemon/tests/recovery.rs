@@ -39,9 +39,10 @@ fn unfinished_forward() -> (tempfile::TempDir, Arc<Updates>, Staged, Installed) 
     (folder, worker, staged, installed)
 }
 
-/// Exchanges the signed `staged` fixture using reports for this `installation` and `reopen` choice.
+/// Uses `updater` to exchange the signed `staged` fixture and returns the
+/// installed transaction for `installation` with the supplied `reopen` choice.
 fn arm_fixture(
-    updater: &crate::Updater,
+    updater: &Updater,
     installation: &launch::Installation,
     staged: &Staged,
     reopen: Reopen,
@@ -146,6 +147,7 @@ async fn a_local_reverification_failure_keeps_the_offer_retryable() {
         generation,
         CANDIDATE.into(),
         &crate::UpdateError::Io(rustix::io::Errno::MFILE.into()),
+        Updater::verified_staged,
     );
     setrlimit(resource, original).unwrap();
     assert_eq!(

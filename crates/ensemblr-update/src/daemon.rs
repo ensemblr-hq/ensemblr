@@ -20,7 +20,7 @@ use ensemblr_base::update::{UpdateBlocked, UpdateRestart, UpdateSnapshot, Update
 use tokio::sync::{Notify, watch};
 use tokio::task::JoinHandle;
 
-use crate::{App, Blocked};
+use crate::{App, Blocked, Updater};
 
 pub use launch::Relaunch;
 pub use self_check::{StoreFormats, self_check_entry, self_check_json};
@@ -680,7 +680,9 @@ impl Updates {
         });
     }
 
-    /// Saves the deferral or swaps the staged candidate under an exclusive operation lane.
+    /// Installs or defers `version` for `action` under the operation lock.
+    /// Uses `admit` for live restart admission and `hint` to signal the accepted action.
+    /// Returns the restart outcome.
     fn install_held<G: FnOnce(bool)>(
         &self,
         version: String,
@@ -722,7 +724,13 @@ impl Updates {
                     });
                 }
                 let reason = install_failure_reason(installation, &version, &error);
-                self.install_failed(installation, generation, version, &error);
+                self.install_failed(
+                    installation,
+                    generation,
+                    version,
+                    &error,
+                    Updater::verified_staged,
+                );
                 UpdateRestart::Failed { reason }
             }
         }
@@ -814,6 +822,7 @@ impl Updates {
     }
 
     /// Publishes the failure of `version` for `installation` and the active `generation`.
+    /// Uses `verify_staged` to recheck the staged copy before offering a retry.
     /// Wakes the check worker once a retired forward install can be downloaded again.
     fn install_failed(
         &self,
@@ -821,6 +830,7 @@ impl Updates {
         generation: u64,
         version: String,
         error: &crate::UpdateError,
+        verify_staged: impl FnOnce(&Updater, &str) -> Result<bool, crate::UpdateError>,
     ) {
         tracing::warn!(%error, "application update failed");
         let blocked = match error {
@@ -831,7 +841,7 @@ impl Updates {
         let retryable = blocked.is_none()
             && install_error_allows_retry(error)
             && self.enabled_generation() == Some(generation)
-            && staged_retryable(installation, &version);
+            && staged_retryable(installation, &version, verify_staged);
         let gate = self.gate();
         if gate.stopped {
             return;
@@ -873,53 +883,26 @@ fn install_error_allows_retry(error: &crate::UpdateError) -> bool {
 
 /// Checks whether `version` can still be offered for `installation`.
 /// A local read failure leaves the offer pending until the next attempt can verify the copy.
-fn staged_retryable(installation: &launch::Installation, version: &str) -> bool {
+/// Uses `verify_staged` to recheck copies that have yet to be installed.
+fn staged_retryable(
+    installation: &launch::Installation,
+    version: &str,
+    verify_staged: impl FnOnce(&Updater, &str) -> Result<bool, crate::UpdateError>,
+) -> bool {
     let result = installation.updater().and_then(|updater| {
         if let Some(installed) = installation.pending_forward(&updater)? {
             Ok(installed.marker.version == version)
         } else {
-            updater.verified_staged(version)
+            verify_staged(&updater, version)
         }
     });
     match result {
         Ok(verified) => verified,
-        Err(error) => temporary_stage_error(&error),
-    }
-}
-
-/// Whether `error` carries a transient local I/O failure that can clear on retry.
-fn temporary_stage_error(error: &crate::UpdateError) -> bool {
-    use rustix::io::Errno;
-
-    io_cause(error).is_some_and(|error| {
-        let cause = error
-            .get_ref()
-            .and_then(|source| source.downcast_ref::<crate::inspect::CheckSetup>())
-            .map_or(error, |setup| &setup.0);
-        [
-            Errno::MFILE,
-            Errno::NFILE,
-            Errno::AGAIN,
-            Errno::INTR,
-            Errno::NOMEM,
-        ]
-        .into_iter()
-        .any(|errno| cause.raw_os_error() == Some(errno.raw_os_error()))
-    })
-}
-
-/// Returns the underlying I/O error when `error` wraps a local stage or install failure.
-fn io_cause(error: &crate::UpdateError) -> Option<&std::io::Error> {
-    use crate::UpdateError;
-    match error {
-        UpdateError::Io(error)
-        | UpdateError::Verify(crate::verify::VerifyError::Io(error))
-        | UpdateError::SelfCheck(error)
-        | UpdateError::InstalledSelfCheck(error)
-        | UpdateError::Swap(crate::swap::SwapError::Aside { source: error, .. }) => Some(error),
         #[cfg(target_os = "macos")]
-        UpdateError::Mac(crate::mac::MacError::Io(error)) => Some(error),
-        _ => None,
+        Err(crate::UpdateError::Mac(error @ crate::mac::MacError::Rejected(_))) => {
+            !error.rejects_candidate()
+        }
+        Err(error) => checking::temporary_stage_error(&error),
     }
 }
 

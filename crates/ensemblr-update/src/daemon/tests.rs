@@ -526,6 +526,7 @@ fn a_cancelled_swap_leaves_the_verified_stage_ready_with_the_error() {
         worker.enabled_generation().unwrap(),
         version.clone(),
         &crate::UpdateError::Cancelled,
+        Updater::verified_staged,
     );
     assert_eq!(worker.snapshot().state, UpdateState::Ready { version });
     assert_eq!(
@@ -553,6 +554,7 @@ fn local_install_failures_keep_a_verified_update_ready() {
             worker.enabled_generation().unwrap(),
             staged.version.clone(),
             &error,
+            Updater::verified_staged,
         );
         let state = worker.snapshot();
         assert_eq!(
@@ -793,15 +795,64 @@ fn deferred_install_survives_descriptor_exhaustion_but_not_io_failure() {
     let installation = worker.installation.as_ref().unwrap();
     let updater = installation.updater().unwrap();
     updater.defer_install(&staged).unwrap();
-    for (errno, retained) in [(Errno::MFILE, true), (Errno::IO, false)] {
+    for (error, retained) in [
+        (crate::UpdateError::SelfCheck(Errno::MFILE.into()), true),
+        #[cfg(target_os = "macos")]
+        (security_status(100_024), true),
+        (crate::UpdateError::SelfCheck(Errno::IO.into()), false),
+    ] {
         let relaunch = worker
             .prepare_deferred(installation, &updater, |candidate| {
                 assert_eq!(candidate, &staged);
-                Err(crate::UpdateError::SelfCheck(errno.into()))
+                Err(error)
             })
             .unwrap();
         assert!(relaunch.is_none());
         assert_eq!(updater.deferred_install().unwrap().is_some(), retained);
+    }
+}
+
+/// Constructs a Security.framework rejection with the supplied `OSStatus`.
+#[cfg(target_os = "macos")]
+fn security_status(status: i32) -> crate::UpdateError {
+    crate::mac::MacError::Rejected(security_framework::base::Error::from_code(status)).into()
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn wrapped_descriptor_exhaustion_is_a_check_error_and_missing_code_is_unusable() {
+    assert!(checking::usable_stage::<bool>(Err(security_status(100_024))).is_err());
+    assert!(checking::usable_stage::<bool>(Err(security_status(100_012))).is_err());
+    assert!(!checking::usable_stage::<bool>(Err(security_status(-67_048))).unwrap());
+    assert!(!checking::usable_stage::<bool>(Err(security_status(-67_068))).unwrap());
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn wrapped_descriptor_exhaustion_and_inconclusive_rejections_keep_the_offer() {
+    let (_folder, worker, staged) = fixture(true);
+    let installation = worker.installation.as_ref().unwrap();
+    let generation = worker.enabled_generation().unwrap();
+    let ready = UpdateState::Ready {
+        version: staged.version.clone(),
+    };
+    for status in [100_024, -67_048] {
+        worker.set_state(ready.clone());
+        worker.install_failed(
+            installation,
+            generation,
+            staged.version.clone(),
+            &security_status(status),
+            |_, version| {
+                assert_eq!(version, staged.version);
+                Err(security_status(status))
+            },
+        );
+        assert_eq!(worker.snapshot().state, ready, "{status}");
+        assert_eq!(
+            worker.snapshot().last_install_error.as_deref(),
+            Some(INSTALL_ERROR)
+        );
     }
 }
 

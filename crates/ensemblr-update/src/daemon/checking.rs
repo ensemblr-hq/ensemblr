@@ -4,7 +4,7 @@ use std::ops::ControlFlow;
 
 use ensemblr_base::update::{UpdateBlocked, UpdateProgress, UpdateState};
 
-use super::{Updates, blocked_reason, failed, launch, staging_refusal, temporary_stage_error};
+use super::{Updates, blocked_reason, failed, launch, staging_refusal};
 use crate::{Available, CheckOutcome, Step, UpdateError, Updater};
 
 impl Updates {
@@ -285,6 +285,49 @@ fn staging_accessible(installation: &launch::Installation) -> Result<bool, Updat
     match installation.staging_writable() {
         Err(error) if staging_refusal(&error) => Ok(false),
         result => Ok(result?),
+    }
+}
+
+/// Whether `error` carries a transient local I/O failure that can clear on retry.
+/// Security.framework encodes Unix errors as 100,000 plus the errno.
+pub(super) fn temporary_stage_error(error: &UpdateError) -> bool {
+    use rustix::io::Errno;
+
+    let code = match error {
+        #[cfg(target_os = "macos")]
+        UpdateError::Mac(crate::mac::MacError::Rejected(error)) => {
+            error.code().checked_sub(100_000)
+        }
+        _ => io_cause(error).and_then(|error| {
+            error
+                .get_ref()
+                .and_then(|source| source.downcast_ref::<crate::inspect::CheckSetup>())
+                .map_or(error, |setup| &setup.0)
+                .raw_os_error()
+        }),
+    };
+    [
+        Errno::MFILE,
+        Errno::NFILE,
+        Errno::AGAIN,
+        Errno::INTR,
+        Errno::NOMEM,
+    ]
+    .into_iter()
+    .any(|errno| code == Some(errno.raw_os_error()))
+}
+
+/// Returns the underlying I/O error when `error` wraps a local stage or install failure.
+fn io_cause(error: &UpdateError) -> Option<&std::io::Error> {
+    match error {
+        UpdateError::Io(error)
+        | UpdateError::Verify(crate::verify::VerifyError::Io(error))
+        | UpdateError::SelfCheck(error)
+        | UpdateError::InstalledSelfCheck(error)
+        | UpdateError::Swap(crate::swap::SwapError::Aside { source: error, .. }) => Some(error),
+        #[cfg(target_os = "macos")]
+        UpdateError::Mac(crate::mac::MacError::Io(error)) => Some(error),
+        _ => None,
     }
 }
 
