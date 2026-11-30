@@ -335,13 +335,11 @@ mod tests {
 
     use super::{Plan, Program};
 
-    /// Parses the given name for a connector fixture.
-    pub(super) fn name(text: &str) -> ConnectorName {
+    fn name(text: &str) -> ConnectorName {
         ConnectorName::new(text).unwrap()
     }
 
-    /// Returns a connected catalogue entry for the given name and transport.
-    pub(super) fn entry(text: &str, transport: CatalogTransport) -> CatalogEntry {
+    fn entry(text: &str, transport: CatalogTransport) -> CatalogEntry {
         CatalogEntry {
             name: name(text),
             transport,
@@ -363,8 +361,7 @@ mod tests {
         }
     }
 
-    /// Returns the standard set of connector catalogue fixtures.
-    pub(super) fn catalog() -> Vec<CatalogEntry> {
+    fn catalog() -> Vec<CatalogEntry> {
         vec![
             entry("linear", url("https://mcp.linear.app/mcp?account=secret")),
             entry("plugin:hm:mailspring", url("http://127.0.0.1:2587/mcp")),
@@ -385,8 +382,7 @@ mod tests {
         ]
     }
 
-    /// Returns the choices with the given connector set to the requested setting.
-    pub(super) fn set(
+    fn set(
         choices: ConnectorChoices,
         connector: &str,
         setting: ConnectorSetting,
@@ -757,6 +753,84 @@ mod tests {
         }
     }
 
+    fn app(text: &str, ids: &[&str]) -> CatalogEntry {
+        CatalogEntry {
+            scope: None,
+            source: Some("codex".to_owned()),
+            ..entry(
+                &format!("Codex {text}"),
+                CatalogTransport::CodexApp {
+                    ids: ids.iter().map(|id| (*id).to_owned()).collect(),
+                    tool_prefixes: vec![format!("mcp__codex_apps__{}.", text.to_lowercase())],
+                },
+            )
+        }
+    }
+
+    #[test]
+    fn a_codex_tasks_plan_gives_each_app_id_its_effective_setting() {
+        let mut catalog = catalog();
+        catalog.push(app("GitHub", &["connector_1", "connector_2"]));
+        catalog.push(app("Linear", &["connector_3"]));
+        catalog.push(app("Figma", &["connector_4"]));
+        let defaults = set(
+            ConnectorChoices::new(),
+            "Codex GitHub",
+            ConnectorSetting::AskFirst,
+        );
+        let task = set(
+            ConnectorChoices::new(),
+            "Codex Linear",
+            ConnectorSetting::Off,
+        );
+
+        let plan = Plan::new(
+            &catalog,
+            &[&task, &defaults],
+            AccessLevel::Sandboxed,
+            Path::new("/work"),
+            Harness::Codex,
+        );
+
+        assert_eq!(
+            plan.codex_apps,
+            [
+                ("connector_4".to_owned(), ConnectorSetting::Allowed),
+                ("connector_1".to_owned(), ConnectorSetting::AskFirst),
+                ("connector_2".to_owned(), ConnectorSetting::AskFirst),
+                ("connector_3".to_owned(), ConnectorSetting::Off),
+            ]
+        );
+        assert_eq!(plan.denied, [name("Codex Linear")]);
+        assert_eq!(
+            plan.ask_prefixes(),
+            [("mcp__codex_apps__github.".to_owned(), name("Codex GitHub"))]
+        );
+        // What else it gets is what it got before.
+        assert_eq!(plan.decided.len(), 7);
+        assert_eq!(plan.ports, [2587]);
+    }
+
+    #[test]
+    fn a_claude_code_tasks_plan_has_no_codex_app_in_what_applies() {
+        let mut catalog = catalog();
+        catalog.push(app("GitHub", &["connector_1"]));
+
+        for harness in [Harness::ClaudeCode, Harness::Pi] {
+            let plan = Plan::new(
+                &catalog,
+                &[],
+                AccessLevel::FullAccess,
+                Path::new("/work"),
+                harness,
+            );
+
+            assert_eq!(plan.decided.len(), 4, "{harness:?}");
+            assert!(!plan.decided.contains(&name("Codex GitHub")));
+            assert!(plan.codex_apps.is_empty() && plan.app_prefixes.is_empty());
+        }
+    }
+
     #[test]
     fn only_a_layer_naming_ensemblr_turns_it_on_and_then_its_settings_tool_always_asks() {
         let everything = ConnectorChoices::new().changed(&ConnectorChange {
@@ -798,96 +872,5 @@ mod tests {
                 name("ensemblr")
             )]
         );
-    }
-}
-
-#[cfg(test)]
-mod codex_app_tests {
-    use std::path::Path;
-
-    use concierge_core::{AccessLevel, ConnectorChoices, ConnectorSetting, Harness};
-    use concierge_store::{CatalogEntry, CatalogTransport};
-
-    use super::Plan;
-    use super::tests::{catalog, entry, name, set};
-
-    /// Builds a Codex app catalogue entry for the given name and connector ids.
-    fn app(text: &str, ids: &[&str]) -> CatalogEntry {
-        CatalogEntry {
-            scope: None,
-            source: Some("codex".to_owned()),
-            ..entry(
-                &format!("Codex {text}"),
-                CatalogTransport::CodexApp {
-                    ids: ids.iter().map(|id| (*id).to_owned()).collect(),
-                    tool_prefixes: vec![format!("mcp__codex_apps__{}.", text.to_lowercase())],
-                },
-            )
-        }
-    }
-
-    /// Checks the Codex plan applies the setting for each app connector id.
-    #[test]
-    fn a_codex_tasks_plan_gives_each_app_id_its_effective_setting() {
-        let mut catalog = catalog();
-        catalog.push(app("GitHub", &["connector_1", "connector_2"]));
-        catalog.push(app("Linear", &["connector_3"]));
-        catalog.push(app("Figma", &["connector_4"]));
-        let defaults = set(
-            ConnectorChoices::new(),
-            "Codex GitHub",
-            ConnectorSetting::AskFirst,
-        );
-        let task = set(
-            ConnectorChoices::new(),
-            "Codex Linear",
-            ConnectorSetting::Off,
-        );
-
-        let plan = Plan::new(
-            &catalog,
-            &[&task, &defaults],
-            AccessLevel::Sandboxed,
-            Path::new("/work"),
-            Harness::Codex,
-        );
-
-        assert_eq!(
-            plan.codex_apps,
-            [
-                ("connector_4".to_owned(), ConnectorSetting::Allowed),
-                ("connector_1".to_owned(), ConnectorSetting::AskFirst),
-                ("connector_2".to_owned(), ConnectorSetting::AskFirst),
-                ("connector_3".to_owned(), ConnectorSetting::Off),
-            ]
-        );
-        assert_eq!(plan.denied, [name("Codex Linear")]);
-        assert_eq!(
-            plan.ask_prefixes(),
-            [("mcp__codex_apps__github.".to_owned(), name("Codex GitHub"))]
-        );
-        assert_eq!(plan.decided.len(), 7);
-        assert_eq!(plan.ports, [2587]);
-    }
-
-    /// Checks that Claude Code and Pi plans omit Codex apps.
-    #[test]
-    fn a_claude_code_tasks_plan_has_no_codex_app_in_what_applies() {
-        let mut catalog = catalog();
-        catalog.push(app("GitHub", &["connector_1"]));
-
-        for harness in [Harness::ClaudeCode, Harness::Pi] {
-            let plan = Plan::new(
-                &catalog,
-                &[],
-                AccessLevel::FullAccess,
-                Path::new("/work"),
-                harness,
-            );
-
-            assert_eq!(plan.decided.len(), 4, "{harness:?}");
-            assert!(!plan.decided.contains(&name("Codex GitHub")));
-            assert!(plan.codex_apps.is_empty() && plan.app_prefixes.is_empty());
-        }
     }
 }
