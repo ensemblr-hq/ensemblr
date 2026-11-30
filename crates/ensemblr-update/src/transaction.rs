@@ -1,12 +1,12 @@
 //! Failed versions and the identities of the copies that failed.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::{fs, io};
+use std::io;
 
 use serde::Deserialize;
 
-use crate::layout::Layout;
-use crate::marker::{self, Marker};
+use crate::layout::{Layout, LockGuard, PrivateDir, STATE_LIMIT};
+use crate::marker::Marker;
 
 /// Failed versions, including the single-entry record written by older builds.
 #[derive(Debug, Deserialize)]
@@ -18,8 +18,8 @@ enum RollbackHistory {
 }
 
 /// Reads the rollback history, returning an empty set for a first install.
-fn rollback_history(layout: &Layout) -> io::Result<BTreeMap<String, Option<(u64, u64)>>> {
-    match fs::read(layout.rolled_back_file()) {
+fn rollback_history(dir: &PrivateDir) -> io::Result<BTreeMap<String, Option<(u64, u64)>>> {
+    match dir.read("rolled-back.json".as_ref(), STATE_LIMIT) {
         Ok(bytes) => match serde_json::from_slice(&bytes) {
             Ok(RollbackHistory::Copies(copies)) => Ok(copies),
             Ok(RollbackHistory::Versions(versions)) => Ok(versions
@@ -39,16 +39,21 @@ fn rollback_history(layout: &Layout) -> io::Result<BTreeMap<String, Option<(u64,
 
 /// Whether `version` is in the rollback history.
 pub(crate) fn was_rolled_back(layout: &Layout, version: &str) -> io::Result<bool> {
-    Ok(rollback_history(layout)?.contains_key(version))
+    match layout.private(false) {
+        Ok(directory) => Ok(rollback_history(&directory)?.contains_key(version)),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(false),
+        Err(error) => Err(error),
+    }
 }
 
 /// Persists the failure of `version` after restoring the original copy.
-pub(crate) fn record_rolled_back(layout: &Layout, marker: &Marker) -> io::Result<()> {
-    let mut history = rollback_history(layout)?;
+pub(crate) fn record_rolled_back(lock: &LockGuard, marker: &Marker) -> io::Result<()> {
+    let mut history = rollback_history(&lock.directory)?;
     history.insert(
         marker.version.clone(),
         Some((marker.new_dev, marker.new_ino)),
     );
     let bytes = serde_json::to_vec(&history).map_err(io::Error::other)?;
-    marker::write_atomic(&layout.rolled_back_file(), &bytes)
+    lock.directory
+        .write("rolled-back.json".as_ref(), &bytes, STATE_LIMIT)
 }

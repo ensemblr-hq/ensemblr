@@ -3,10 +3,11 @@
 use std::fs::{self, File};
 use std::io::{Read, Write};
 use std::ops::ControlFlow;
-use std::os::unix::fs::{MetadataExt, PermissionsExt};
+use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 
 use crate::fetch::{Client, FetchError};
+use crate::layout::PrivateDir;
 
 /// The most an artifact may be: a zipped app or an AppImage is a few hundred
 /// megabytes.
@@ -75,9 +76,8 @@ pub struct Progress {
 /// [`DownloadError::Io`] when the folder can't be made or `target` can't be
 /// read.
 pub fn prepare_staging(staging: &Path, target: &Path) -> Result<(), DownloadError> {
-    fs::create_dir_all(staging)?;
-    fs::set_permissions(staging, fs::Permissions::from_mode(0o700))?;
-    if fs::metadata(staging)?.dev() != fs::metadata(target)?.dev() {
+    let directory = PrivateDir::open(staging, true)?;
+    if directory.device()? != fs::metadata(target)?.dev() {
         return Err(DownloadError::OtherVolume {
             staging: staging.to_owned(),
             target: target.to_owned(),
@@ -108,21 +108,31 @@ pub fn download(
     if stream.length.is_some_and(|length| length > max_bytes) {
         return Err(DownloadError::TooLarge { limit: max_bytes });
     }
-    let partial = partial_path(destination);
-    let result = write_body(
-        &mut stream.reader,
-        stream.length,
-        &partial,
+    let parent = destination
+        .parent()
+        .ok_or(std::io::ErrorKind::InvalidInput)
+        .map_err(std::io::Error::from)?;
+    let directory = PrivateDir::open(parent, false)?;
+    let name = destination
+        .file_name()
+        .ok_or(std::io::ErrorKind::InvalidInput)
+        .map_err(std::io::Error::from)?;
+    let partial = partial_path(Path::new(name));
+    let partial = partial.as_os_str();
+    directory.check_optional(name, max_bytes)?;
+    let file = directory.file(
+        partial,
+        rustix::fs::OFlags::CREATE | rustix::fs::OFlags::EXCL | rustix::fs::OFlags::WRONLY,
         max_bytes,
-        progress,
-    );
+    )?;
+    let result = write_body(&mut stream.reader, stream.length, file, max_bytes, progress);
     match result {
         Ok(received) => {
-            fs::rename(&partial, destination)?;
+            directory.rename_file(partial, name, max_bytes)?;
             Ok(received)
         }
         Err(error) => {
-            let _ = fs::remove_file(&partial);
+            let _ = directory.remove(partial, max_bytes);
             Err(error)
         }
     }
@@ -138,11 +148,10 @@ fn partial_path(destination: &Path) -> PathBuf {
 fn write_body(
     reader: &mut dyn Read,
     expected: Option<u64>,
-    partial: &Path,
+    mut file: File,
     max_bytes: u64,
     progress: &mut dyn FnMut(Progress) -> ControlFlow<()>,
 ) -> Result<u64, DownloadError> {
-    let mut file = File::create(partial)?;
     let mut buffer = vec![0; CHUNK];
     let mut received: u64 = 0;
     loop {
@@ -190,13 +199,14 @@ fn read_error(error: std::io::Error) -> DownloadError {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::os::unix::fs::PermissionsExt as _;
 
     #[test]
     fn staging_on_the_apps_volume_is_made_private() {
-        let folder = tempfile::tempdir().expect("scratch folder");
+        let folder = crate::test_support::private_tempdir();
         let app = folder.path().join("App");
         fs::write(&app, b"x").expect("app");
-        let staging = folder.path().join("deep/staging");
+        let staging = folder.path().join("staging");
         prepare_staging(&staging, &app).expect("same volume");
         let mode = fs::metadata(&staging).expect("exists").permissions().mode();
         assert_eq!(mode & 0o777, 0o700);
@@ -204,14 +214,14 @@ mod tests {
 
     #[test]
     fn a_body_is_written_whole_and_reported() {
-        let folder = tempfile::tempdir().expect("scratch folder");
+        let folder = crate::test_support::private_tempdir();
         let partial = folder.path().join("a.part");
         let body = vec![7u8; 600 * 1024];
         let mut reports = Vec::new();
         let received = write_body(
             &mut body.as_slice(),
             Some(body.len() as u64),
-            &partial,
+            File::create(&partial).unwrap(),
             MAX_ARTIFACT_BYTES,
             &mut |p| {
                 reports.push(p);
@@ -227,12 +237,16 @@ mod tests {
 
     #[test]
     fn a_body_over_the_limit_or_short_of_its_length_is_refused() {
-        let folder = tempfile::tempdir().expect("scratch folder");
+        let folder = crate::test_support::private_tempdir();
         let partial = folder.path().join("a.part");
         let body = [1u8; 1000];
-        let too_big = write_body(&mut body.as_slice(), None, &partial, 999, &mut |_| {
-            ControlFlow::Continue(())
-        });
+        let too_big = write_body(
+            &mut body.as_slice(),
+            None,
+            File::create(&partial).unwrap(),
+            999,
+            &mut |_| ControlFlow::Continue(()),
+        );
         assert!(matches!(
             too_big,
             Err(DownloadError::TooLarge { limit: 999 })
@@ -240,7 +254,7 @@ mod tests {
         let short = write_body(
             &mut body.as_slice(),
             Some(2000),
-            &partial,
+            File::create(&partial).unwrap(),
             5000,
             &mut |_| ControlFlow::Continue(()),
         );
@@ -255,13 +269,13 @@ mod tests {
 
     #[test]
     fn a_callback_that_breaks_cancels_the_write() {
-        let folder = tempfile::tempdir().expect("scratch folder");
+        let folder = crate::test_support::private_tempdir();
         let partial = folder.path().join("a.part");
         let body = vec![7u8; 600 * 1024];
         let result = write_body(
             &mut body.as_slice(),
             None,
-            &partial,
+            File::create(&partial).unwrap(),
             MAX_ARTIFACT_BYTES,
             &mut |_| ControlFlow::Break(()),
         );
@@ -278,7 +292,7 @@ mod tests {
         let client = Client::new(&crate::source::Source::custom(
             &stub.base, &stub.base, "o/r",
         ));
-        let folder = tempfile::tempdir().expect("scratch folder");
+        let folder = crate::test_support::private_tempdir();
         let destination = folder.path().join("artifact");
         let result = download(
             &client,
@@ -320,7 +334,7 @@ mod tests {
 
         let source = crate::Source::custom(&base, &base, "o/r");
         let client = Client::with_read_idle(&source, Duration::from_millis(100));
-        let folder = tempfile::tempdir().expect("scratch folder");
+        let folder = crate::test_support::private_tempdir();
         let destination = folder.path().join("artifact");
         let result = download(
             &client,

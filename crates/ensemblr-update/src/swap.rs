@@ -11,6 +11,7 @@ use std::fs::{self, File};
 use std::io;
 use std::path::{Path, PathBuf};
 
+#[cfg(test)]
 use rustix::fs::{CWD, RenameFlags, renameat_with};
 use rustix::io::Errno;
 
@@ -42,6 +43,7 @@ pub enum SwapError {
 /// The exchange and directory sync, injectable at the filesystem boundary.
 pub(crate) trait Mover {
     /// Exchanges the two existing entries atomically.
+    #[cfg(test)]
     fn exchange(&self, first: &Path, second: &Path) -> io::Result<()>;
 
     /// Persists the directory entries in `folder`.
@@ -54,29 +56,37 @@ struct Real;
 
 impl Mover for Real {
     /// Exchanges the existing entries at `first` and `second`.
+    #[cfg(test)]
     fn exchange(&self, first: &Path, second: &Path) -> io::Result<()> {
         renameat_with(CWD, first, CWD, second, RenameFlags::EXCHANGE).map_err(io::Error::from)
     }
 }
 
 /// Exchanges `current` and `other` and syncs both parent directories.
+#[cfg(test)]
 pub(crate) fn exchange_installed(current: &Path, other: &Path) -> Result<(), SwapError> {
     exchange_with(&Real, current, other)
 }
 
 /// Exchanges and syncs the copies through `mover`.
+#[cfg(test)]
 fn exchange_with(mover: &dyn Mover, current: &Path, other: &Path) -> Result<(), SwapError> {
-    mover.exchange(current, other).map_err(|source| {
-        if is_unsupported(&source) {
-            SwapError::Unsupported
-        } else {
-            SwapError::Aside {
-                path: other.to_owned(),
-                source,
-            }
-        }
-    })?;
+    mover
+        .exchange(current, other)
+        .map_err(|source| exchange_error(other, source))?;
     sync_parents(mover, &[current, other])
+}
+
+/// Classifies an exchange failure for the `other` copy.
+pub(crate) fn exchange_error(other: &Path, source: io::Error) -> SwapError {
+    if is_unsupported(&source) {
+        SwapError::Unsupported
+    } else {
+        SwapError::Aside {
+            path: other.to_owned(),
+            source,
+        }
+    }
 }
 
 /// Whether `error` means the file system or kernel lacks atomic exchange.
@@ -134,6 +144,7 @@ fn sync_tree(path: &Path) -> io::Result<()> {
 }
 
 /// Deletes the file or folder at `path` if there is one.
+#[cfg(all(test, feature = "daemon"))]
 pub(crate) fn remove_any(path: &Path) -> io::Result<()> {
     match path.symlink_metadata() {
         Ok(meta) if meta.is_dir() => fs::remove_dir_all(path),

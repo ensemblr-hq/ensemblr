@@ -133,9 +133,11 @@ fn a_staged_update_swapped_for_a_symlink_is_not_installed() {
     symlink(&elsewhere, &staged.path).expect("symlink");
     assert!(matches!(
         install_fixture(&rig.updater, &staged),
-        Err(UpdateError::NothingStaged)
+        Err(UpdateError::Io(_))
     ));
-    assert_eq!(rig.updater.staged().expect("read"), None);
+    assert!(rig.updater.staged().is_err());
+    assert!(staged.path.is_symlink());
+    assert_eq!(text(&elsewhere), "not the update");
 }
 
 #[test]
@@ -193,10 +195,42 @@ fn the_marker_describes_both_copies_after_exchange_and_rollback() {
     assert!(installed.matches_candidate());
     assert!(installed.matches_backup(&installed.marker.incoming));
     let lock = installed.layout.lock().unwrap();
-    installed.rollback(&lock).unwrap();
+    let verified = installed
+        .verify_backup(&lock, |_| Ok(report("0.2.6", 1)))
+        .unwrap();
+    installed.rollback(&lock, &verified).unwrap();
     assert_eq!(text(&rig.install_path()), "old");
     assert!(marker::read(&installed.layout.marker()).unwrap().is_none());
     assert!(transaction::was_rolled_back(&installed.layout, "0.3.0").unwrap());
+}
+
+#[test]
+fn restore_refuses_a_modified_backup_or_the_wrong_reported_version() {
+    for changed in ["bytes", "inode", "version"] {
+        let rig = Rig::new("0.2.6");
+        let installed = install_fixture(&rig.updater, &rig.staged()).unwrap();
+        let backup = &installed.marker.incoming;
+        if changed == "bytes" {
+            fs::write(backup, "bad").unwrap();
+        } else if changed == "inode" {
+            fs::rename(backup, rig.folder.path().join("moved")).unwrap();
+            fs::write(backup, "old").unwrap();
+        }
+        let lock = installed.layout.lock().unwrap();
+        let result = installed.verify_backup(&lock, |_| {
+            Ok(report(
+                if changed == "version" {
+                    "0.2.5"
+                } else {
+                    "0.2.6"
+                },
+                1,
+            ))
+        });
+        assert!(result.is_err(), "{changed}");
+        assert!(installed.matches_candidate(), "{changed}");
+        assert!(installed.layout.marker().exists(), "{changed}");
+    }
 }
 
 #[test]

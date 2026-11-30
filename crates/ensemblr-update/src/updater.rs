@@ -133,8 +133,11 @@ impl Updater {
     }
 
     /// Reads the staging record under `lock` and checks that it still applies.
-    fn read_staged(&self, _lock: &LockGuard) -> io::Result<Option<Staged>> {
-        match fs::read(self.layout.staged_file()) {
+    fn read_staged(&self, lock: &LockGuard) -> io::Result<Option<Staged>> {
+        match lock
+            .directory
+            .read("staged.json".as_ref(), crate::layout::STATE_LIMIT)
+        {
             Ok(bytes) => Ok(serde_json::from_slice::<Staged>(&bytes)
                 .ok()
                 .filter(|staged| self.applies(staged))),
@@ -155,7 +158,11 @@ impl Updater {
             return Err(UpdateError::NothingStaged);
         }
         self.verify_staged(staged)?;
-        marker::write_atomic(&self.layout.deferred_file(), staged.version.as_bytes())?;
+        lock.directory.write(
+            "install-at-startup".as_ref(),
+            staged.version.as_bytes(),
+            crate::layout::STATE_LIMIT,
+        )?;
         Ok(())
     }
 
@@ -167,10 +174,13 @@ impl Updater {
     /// The staging lock or request could not be read.
     pub fn deferred_install(&self) -> Result<Option<Staged>, UpdateError> {
         let lock = self.layout.lock()?;
-        if marker::read(&self.layout.marker())?.is_some() {
+        if lock.marker()?.is_some() {
             return Ok(None);
         }
-        let requested = match fs::read(self.layout.deferred_file()) {
+        let requested = match lock
+            .directory
+            .read("install-at-startup".as_ref(), crate::layout::STATE_LIMIT)
+        {
             Ok(bytes) => bytes,
             Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
             Err(error) => return Err(error.into()),
@@ -192,7 +202,6 @@ impl Updater {
     ) -> Result<Installed, UpdateError> {
         let lock = self.layout.lock()?;
         self.require_unreserved(&lock)?;
-        self.require_private_staging()?;
         self.preflight()?;
         let mut record = self.verify_candidate(staged, &lock)?;
         let (old_stamp, old) = self.inspect_installed(&inspect)?;
@@ -200,7 +209,7 @@ impl Updater {
         let (new_stamp, new) = match self.inspect_candidate(staged, &inspect) {
             Ok(checked) => checked,
             Err(error) => {
-                transaction::record_rolled_back(&self.layout, &record)?;
+                transaction::record_rolled_back(&lock, &record)?;
                 return Err(error);
             }
         };
@@ -210,6 +219,7 @@ impl Updater {
         record.old_version = old.version.to_string();
         record.old_stamp = Some(old_stamp.clone());
         record.new_stamp = Some(new_stamp.clone());
+        self.seal_backup(&mut record)?;
         record.owner = Some(owner);
         record.reopen = reopen;
         if !permit_swap() {
@@ -227,15 +237,15 @@ impl Updater {
         inspect: impl Fn(&std::path::Path) -> io::Result<crate::inspect::CopyReport>,
         permit_swap: impl FnOnce() -> bool,
     ) -> Result<(), UpdateError> {
-        let _lock = self.layout.lock()?;
-        self.require_private_staging()?;
+        let lock = self.layout.lock()?;
         let record = &installed.marker;
         if record.rollback
-            || marker::read(&self.layout.marker())?.as_ref() != Some(record)
+            || lock.marker()?.as_ref() != Some(record)
             || !installed.matches_backup(self.layout.install_path())
         {
             return Err(UpdateError::InstallSuperseded);
         }
+        installed.verify_original_at_install_path()?;
         let (old_stamp, old) = self.inspect_installed(&inspect)?;
         if old.version.to_string() != record.old_version {
             return Err(UpdateError::InstallSuperseded);
@@ -246,40 +256,62 @@ impl Updater {
         };
         self.require_newer(&staged, &old.version)?;
         if !self.staged_location_matches(&staged) || !record.is_new_copy(&staged.path) {
-            return self.reject_forward(record, UpdateError::NothingStaged);
+            return Self::reject_forward(&lock, record, UpdateError::NothingStaged);
         }
         let new_stamp = match self.inspect_candidate(&staged, &inspect) {
             Ok((stamp, _)) => stamp,
-            Err(error) => return self.reject_forward(record, error),
+            Err(error) => return Self::reject_forward(&lock, record, error),
         };
         if !permit_swap() {
             return Err(UpdateError::Cancelled);
         }
         self.require_stamps(&staged, &old_stamp, &new_stamp)?;
-        swap::exchange_installed(self.layout.install_path(), &record.incoming)?;
+        installed.exchange(&lock)?;
+        installed.verify_installed()?;
         Ok(())
     }
 
-    /// Accepts staged executables only in the current user's private directory.
+    /// Records the original installed file's digest or bundle requirement in `record`.
     #[cfg(any(feature = "daemon", test))]
-    fn require_private_staging(&self) -> Result<(), UpdateError> {
-        use std::os::unix::fs::MetadataExt as _;
-        let root = self.layout.staging();
-        let metadata = fs::symlink_metadata(root)?;
-        if !metadata.is_dir()
-            || metadata.uid() != rustix::process::geteuid().as_raw()
-            || metadata.mode() & 0o777 != 0o700
-        {
-            return Err(Blocked::NotWritable(root.to_owned()).into());
+    fn seal_backup(&self, record: &mut Marker) -> Result<(), UpdateError> {
+        let path = self.layout.install_path();
+        if self.config.target.platform() == crate::Platform::Linux {
+            let mut file = crate::inspect::open_image(path)?;
+            record.backup_digest = Some(crate::inspect::appimage_hash(&mut file)?);
+            let from = self.layout.private_parent(&record.incoming, false)?;
+            let leaf = record
+                .incoming
+                .file_name()
+                .ok_or(UpdateError::BadInstallPath)?;
+            let mut file = from.file(
+                leaf,
+                rustix::fs::OFlags::RDONLY,
+                crate::download::MAX_ARTIFACT_BYTES,
+            )?;
+            record.candidate_digest = Some(crate::inspect::appimage_hash(&mut file)?);
+        }
+        #[cfg(target_os = "macos")]
+        if self.config.target.platform() == crate::Platform::Darwin {
+            let requirement = self
+                .config
+                .requirement
+                .clone()
+                .map_or_else(|| crate::mac::designated_requirement(path), Ok)?;
+            crate::mac::check_requirement(path, &requirement)?;
+            record.backup_requirement = Some(requirement);
         }
         Ok(())
     }
 
     /// Records a failed forward recovery before clearing the marker.
     #[cfg(any(feature = "daemon", test))]
-    fn reject_forward(&self, record: &Marker, error: UpdateError) -> Result<(), UpdateError> {
-        transaction::record_rolled_back(&self.layout, record)?;
-        if let Err(clear) = marker::clear(&self.layout.marker()) {
+    fn reject_forward(
+        lock: &LockGuard,
+        record: &Marker,
+        error: UpdateError,
+    ) -> Result<(), UpdateError> {
+        transaction::record_rolled_back(lock, record)?;
+        if let Err(clear) = lock.clear() {
             tracing::warn!(%clear, "couldn't clear the failed update marker");
         }
         Err(error)
@@ -397,8 +429,8 @@ impl Updater {
     /// Checks whether this transaction's candidate reached the install path.
     #[cfg(feature = "daemon")]
     pub(crate) fn other_candidate_installed(&self) -> Result<bool, UpdateError> {
-        let _lock = self.layout.lock()?;
-        Ok(marker::read(&self.layout.marker())?.is_some_and(|marker| {
+        let lock = self.layout.lock()?;
+        Ok(lock.marker()?.is_some_and(|marker| {
             marker.version != self.config.current_version
                 && marker.is_new_copy(self.layout.install_path())
         }))
@@ -432,9 +464,11 @@ impl Updater {
 
     /// Cleans the staging area under `lock` only when no transaction owns it.
     fn discard_unreserved(&self, lock: &LockGuard) -> Result<(), UpdateError> {
-        if marker::read(&self.layout.marker())?.is_none() {
+        if lock.marker()?.is_none() {
             match self.layout.try_download_lock() {
-                Ok(_download) => swap::remove_any(&self.layout.download_dir())?,
+                Ok(_download) => lock
+                    .directory
+                    .remove_tree(std::path::Path::new("download"))?,
                 Err(fs::TryLockError::WouldBlock) => {}
                 Err(fs::TryLockError::Error(error)) => return Err(error.into()),
             }
@@ -444,25 +478,21 @@ impl Updater {
     }
 
     /// Checks that the holder of `lock` can modify the staging area.
-    fn require_unreserved(&self, _lock: &LockGuard) -> Result<(), UpdateError> {
-        if marker::read(&self.layout.marker())?.is_some() {
+    fn require_unreserved(&self, lock: &LockGuard) -> Result<(), UpdateError> {
+        if lock.marker()?.is_some() {
             return Err(UpdateError::InstallPending);
         }
         Ok(())
     }
 
     /// Deletes inactive staging files under `lock` after syncing marker removal.
-    fn clear_staging(&self, _lock: &LockGuard) -> Result<(), UpdateError> {
-        marker::sync_parent(&self.layout.marker())?;
-        for path in [
-            self.layout.unpacked_dir(),
-            self.layout.ready_dir(),
-            self.layout.staged_file(),
-            self.layout.deferred_file(),
-            self.layout.backup(),
-            self.layout.failed(),
-        ] {
-            swap::remove_any(&path)?;
+    fn clear_staging(&self, lock: &LockGuard) -> Result<(), UpdateError> {
+        for name in ["unpacked", "ready", "backup", "failed"] {
+            lock.directory.remove_tree(std::path::Path::new(name))?;
+        }
+        for name in ["staged.json", "install-at-startup"] {
+            lock.directory
+                .remove(name.as_ref(), crate::layout::STATE_LIMIT)?;
         }
         Ok(())
     }

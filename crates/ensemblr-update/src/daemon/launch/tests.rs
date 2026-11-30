@@ -13,10 +13,13 @@ fn fixture(rollback: bool) -> (tempfile::TempDir, Installed) {
     let folder = tempfile::tempdir().unwrap();
     let app = folder.path().join("App");
     let staging = folder.path().join("stage");
-    fs::create_dir(&staging).unwrap();
+    crate::layout::PrivateDir::open(&staging, true).unwrap();
     let candidate = staging.join("incoming");
-    for (path, label) in [(&app, "original"), (&candidate, "candidate")] {
-        fs::write(path, format!("#!/bin/sh\nprintf '{label}\\n'\n")).unwrap();
+    for (path, label, version) in [
+        (&app, "original", "1.0.0"),
+        (&candidate, "candidate", "2.0.0"),
+    ] {
+        fs::write(path, format!("#!/bin/sh\ncase \"$*\" in *--update-self-check*) printf '%s' '{{\"schema\":1,\"version\":\"{version}\"}}';; *) printf '{label}\\n';; esac\n")).unwrap();
         fs::set_permissions(path, fs::Permissions::from_mode(0o700)).unwrap();
     }
     let layout = Layout::new(&staging, &app).unwrap();
@@ -25,6 +28,7 @@ fn fixture(rollback: bool) -> (tempfile::TempDir, Installed) {
     marker.old_dev = Some(device);
     marker.old_ino = Some(inode);
     marker.old_version = "1.0.0".into();
+    crate::test_support::stamp_images(&mut marker, &app, &candidate);
     marker.owner = Some(Owner {
         uid: 0,
         data: folder.path().to_owned(),
@@ -40,6 +44,7 @@ fn fixture(rollback: bool) -> (tempfile::TempDir, Installed) {
 fn handoff(installed: Installed) -> Relaunch {
     Relaunch {
         command: Launch::Binary(installed.layout.install_path().to_owned()),
+        restore_command: Some(Launch::Binary(installed.marker.incoming.clone())),
         installed: Some(installed),
         durability_failed: false,
     }
@@ -94,7 +99,14 @@ fn the_real_exec_runs_the_new_copy_then_the_restored_copy() {
         );
         if result == "candidate" {
             let lock = installed.layout.lock().unwrap();
-            installed.rollback(&lock).unwrap();
+            let verified = installed
+                .verify_backup(&lock, |path| {
+                    inspect_report(
+                        &Launch::Binary(path.to_owned()).self_check(path.parent().unwrap())?,
+                    )
+                })
+                .unwrap();
+            installed.rollback(&lock, &verified).unwrap();
         }
     }
 }

@@ -8,6 +8,32 @@ use std::net::{TcpListener, TcpStream};
 use std::sync::{Arc, Mutex};
 use std::thread;
 
+/// Creates a temporary directory with the same mode as production staging.
+pub(crate) fn private_tempdir() -> tempfile::TempDir {
+    use std::os::unix::fs::PermissionsExt as _;
+    tempfile::Builder::new()
+        .permissions(std::fs::Permissions::from_mode(0o700))
+        .tempdir()
+        .unwrap()
+}
+
+/// Adds verified AppImage stamps and hashes to a scratch transaction.
+#[cfg(feature = "daemon")]
+pub(crate) fn stamp_images(
+    marker: &mut crate::marker::Marker,
+    original: &std::path::Path,
+    candidate: &std::path::Path,
+) {
+    let stamp = |path| crate::inspect::CopyStamp::read(path, None).unwrap();
+    let digest = |path| {
+        crate::inspect::appimage_hash(&mut crate::inspect::open_image(path).unwrap()).unwrap()
+    };
+    marker.old_stamp = Some(stamp(original));
+    marker.new_stamp = Some(stamp(candidate));
+    marker.backup_digest = Some(digest(original));
+    marker.candidate_digest = Some(digest(candidate));
+}
+
 /// What the stub answers one address with.
 #[derive(Debug, Clone)]
 pub(crate) struct Reply {

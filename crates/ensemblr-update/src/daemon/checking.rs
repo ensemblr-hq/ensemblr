@@ -154,13 +154,23 @@ impl Updates {
                         .staged()?
                         .is_some_and(|staged| staged.version == version);
                 if !ready && !updater.verified_staged(&version).unwrap_or(false) {
-                    updater.download(&available, &mut |step| {
+                    let download = updater.download(&available, &mut |step| {
                         if self.download_step(generation, step) {
                             ControlFlow::Continue(())
                         } else {
                             ControlFlow::Break(())
                         }
-                    })?;
+                    });
+                    if matches!(&download, Err(crate::UpdateError::Io(error))
+                        if error.kind() == std::io::ErrorKind::PermissionDenied)
+                    {
+                        self.publish(
+                            generation,
+                            installation.blocked(UpdateBlocked::NotWritable, version),
+                        );
+                        return Ok(None);
+                    }
+                    download?;
                 }
                 self.publish(generation, UpdateState::Ready { version });
                 Ok(available.etag)

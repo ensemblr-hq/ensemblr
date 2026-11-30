@@ -39,7 +39,7 @@ use ensemblr_base::update::{UpdateBlocked, UpdateState};
 
 use super::{Relaunch, Updates, failed, launch};
 use crate::install::Installed;
-use crate::marker;
+use crate::marker::Marker;
 use crate::{UpdateError, Updater};
 
 #[cfg(test)]
@@ -101,6 +101,9 @@ impl Updates {
         if self.gate().probation.is_some() {
             return Ok(None);
         }
+        if matches!(self.snapshot().state, UpdateState::Blocked { .. }) {
+            return Ok(None);
+        }
         if let Err(error) = installation.staging_writable() {
             tracing::warn!(%error, "update staging is not writable");
             self.set_state(UpdateState::Blocked {
@@ -127,18 +130,23 @@ impl Updates {
         let Some(owner) = &installation.owner else {
             return Ok(None);
         };
-        let layout = &updater.layout;
-        let lock = match layout.lock() {
+        let lock = match updater.layout.lock() {
             Ok(lock) => lock,
             Err(error) => {
                 self.set_state(failed(&error.into()));
                 return Ok(None);
             }
         };
+        let layout = &updater.layout;
         let Some(mut installed) = (match Installed::owned(layout.clone(), owner, &lock) {
             Ok(installed) => installed,
             Err(error) => {
-                self.set_state(failed(&error.into()));
+                tracing::warn!(%error, "update recovery evidence is untrusted");
+                self.set_state(UpdateState::Blocked {
+                    reason: UpdateBlocked::NotWritable,
+                    version: None,
+                    release_url: None,
+                });
                 return Ok(None);
             }
         }) else {
@@ -147,7 +155,7 @@ impl Updates {
         if installed.matches_backup(layout.install_path()) {
             if installed.marker.rolling_back {
                 installed.sync_copies()?;
-                crate::transaction::record_rolled_back(layout, &installed.marker)?;
+                crate::transaction::record_rolled_back(&lock, &installed.marker)?;
             }
             if !installed.marker.rollback {
                 drop(lock);
@@ -158,18 +166,20 @@ impl Updates {
                 }
                 return Ok(None);
             }
-            marker::clear(&layout.marker())?;
+            lock.clear()?;
             return Ok(None);
         }
         if !installed.matches_candidate() {
-            marker::clear(&layout.marker())?;
+            lock.clear()?;
             return Ok(None);
         }
         if installed.marker.version != installation.config.current_version {
-            return Ok(
-                (installed.marker.old_version == installation.config.current_version)
-                    .then(|| installation.relaunch(None)),
-            );
+            if installed.marker.old_version == installation.config.current_version {
+                installed.verify_installed()?;
+                installed.sync_copies()?;
+                return Ok(Some(installation.relaunch(None)));
+            }
+            return Ok(None);
         }
         if installed.marker.rollback {
             let boot = boot_id();
@@ -177,7 +187,7 @@ impl Updates {
                 return Self::restore(installation, &installed, &lock);
             }
             installed.marker.attempt = Some(boot);
-            marker::arm(&layout.marker(), &installed.marker)?;
+            lock.arm(&installed.marker)?;
         }
         installed.sync_copies()?;
         self.gate().probation = Some(Probation::new(installed));
@@ -208,13 +218,17 @@ impl Updates {
         installed: &Installed,
         lock: &crate::layout::LockGuard,
     ) -> Result<Option<Relaunch>, UpdateError> {
-        if !installed.marker.incoming.try_exists()? {
-            tracing::warn!("the backup is missing, so the update cannot roll back");
-            installed.recheck(lock)?;
-            marker::clear(&installed.layout.marker())?;
-            return Ok(None);
-        }
-        installed.rollback(lock)?;
+        installed.recheck(lock)?;
+        let backup = match installed.verify_backup(lock, |path| installation.inspect(path)) {
+            Ok(backup) => backup,
+            Err(error) if missing_backup(&error) => {
+                tracing::warn!(%error, "the backup cannot be verified, so the update cannot roll back");
+                lock.clear()?;
+                return Ok(None);
+            }
+            Err(error) => return Err(error),
+        };
+        installed.rollback(lock, &backup)?;
         Ok(Some(installation.relaunch(None)))
     }
 
@@ -273,17 +287,22 @@ impl Updates {
     }
 }
 
+/// Whether the rollback can be retired because the backup is absent or cannot report its version.
+fn missing_backup(error: &UpdateError) -> bool {
+    matches!(error, UpdateError::InstalledSelfCheck(_))
+        || matches!(error, UpdateError::Io(error) if error.kind() == std::io::ErrorKind::NotFound)
+}
+
 /// Removes the marker durably before deleting the old copy in the background.
 fn confirm(installed: &Installed) -> Result<(), UpdateError> {
     let lock = installed.layout.lock()?;
     installed.recheck(&lock)?;
     installed.sync_copies()?;
-    marker::clear(&installed.layout.marker())?;
+    lock.clear()?;
     let installed = installed.clone();
     std::thread::spawn(move || {
-        if let Ok(_lock) = installed.layout.lock()
-            && installed.matches_backup(&installed.marker.incoming)
-            && let Err(error) = crate::swap::remove_any(&installed.marker.incoming)
+        if let Ok(lock) = installed.layout.lock()
+            && let Err(error) = installed.remove_backup(&lock)
         {
             tracing::warn!(%error, "couldn't remove the old application copy");
         }
@@ -298,11 +317,11 @@ fn clear_attempt(installed: &Installed) -> Result<(), UpdateError> {
     }
     let lock = installed.layout.lock()?;
     installed.recheck(&lock)?;
-    let cleared = marker::Marker {
+    let cleared = Marker {
         attempt: None,
         ..installed.marker.clone()
     };
-    marker::arm(&installed.layout.marker(), &cleared)?;
+    lock.arm(&cleared)?;
     Ok(())
 }
 

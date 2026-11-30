@@ -47,7 +47,11 @@ fn fixture(enabled: bool) -> (tempfile::TempDir, Arc<Updates>, Staged) {
     let config = Config::new(App::Ensemblr, CURRENT, target, &image, &staging).with_public_key(key);
     let layout = Layout::new(&staging, &image).unwrap();
     let ready = layout.ready_dir();
-    fs::create_dir_all(&ready).unwrap();
+    layout
+        .private(true)
+        .unwrap()
+        .child(Path::new("ready"), true)
+        .unwrap();
     let path = ready.join(App::Ensemblr.artifact_name(CANDIDATE, target));
     fs::write(
         &path,

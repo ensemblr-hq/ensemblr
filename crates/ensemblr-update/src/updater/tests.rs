@@ -331,7 +331,7 @@ fn a_signed_download_is_staged_executable_with_its_signature_beside_it() {
         .expect("meta")
         .permissions()
         .mode();
-    assert_eq!(mode & 0o111, 0o111);
+    assert_eq!(mode & 0o777, 0o700);
     assert_eq!(
         text(&staged.path.with_added_extension("minisig")),
         SIGNATURE
@@ -509,12 +509,22 @@ fn a_second_download_cannot_delete_an_active_transfer() {
 fn a_leftover_download_is_removed_before_transfer_and_on_discard() {
     let rig = Rig::new("0.2.6");
     let leftover = rig.updater.layout.download_dir().join("interrupted");
-    fs::create_dir_all(&leftover).expect("interrupted transfer");
+    rig.updater
+        .layout
+        .private(true)
+        .unwrap()
+        .child(Path::new("download/interrupted"), true)
+        .unwrap();
     fs::write(leftover.join("artifact.part"), "partial").expect("partial artifact");
     let staged = rig.staged();
     assert_eq!(fs::read(staged.path).expect("verified artifact"), PAYLOAD);
     assert!(!leftover.exists());
-    fs::create_dir_all(&leftover).expect("another interruption");
+    rig.updater
+        .layout
+        .private(true)
+        .unwrap()
+        .child(Path::new("download/interrupted"), true)
+        .unwrap();
     rig.updater.discard_staged().expect("discarded");
     assert!(!leftover.exists());
 }

@@ -27,6 +27,7 @@ pub(super) struct Installation {
 pub struct Relaunch {
     command: Launch,
     installed: Option<Installed>,
+    restore_command: Option<Launch>,
     durability_failed: bool,
 }
 
@@ -66,7 +67,19 @@ impl Relaunch {
         if installed.marker.attempt.is_some() {
             return Err(failure);
         }
-        installed.rollback(&lock).map_err(io::Error::other)?;
+        let backup = self
+            .restore_command
+            .ok_or_else(|| io::Error::other("missing backup command"))?;
+        let verified = installed
+            .verify_backup(&lock, |path| {
+                inspect_report(
+                    &backup.self_check(path.parent().ok_or(io::ErrorKind::InvalidInput)?)?,
+                )
+            })
+            .map_err(io::Error::other)?;
+        installed
+            .rollback(&lock, &verified)
+            .map_err(io::Error::other)?;
         drop((lock, locks));
         Err(exec(&self.command))
     }
@@ -117,14 +130,18 @@ impl Installation {
 
     /// Requires an existing staging directory owned by this user.
     pub(super) fn staging_owned(&self) -> io::Result<()> {
-        use std::os::unix::fs::MetadataExt as _;
-        let staging = &self.config.staging_dir;
-        let metadata = match std::fs::symlink_metadata(staging) {
-            Ok(metadata) => metadata,
-            Err(error) => return Err(error),
-        };
-        if !metadata.is_dir() || metadata.uid() != rustix::process::geteuid().as_raw() {
-            return Err(io::ErrorKind::PermissionDenied.into());
+        let directory =
+            crate::layout::Layout::new(&self.config.staging_dir, &self.config.install_path)
+                .ok_or(io::ErrorKind::InvalidInput)?
+                .private(false)?;
+        let marker = crate::marker::decode(
+            directory.read("pending-install".as_ref(), crate::layout::STATE_LIMIT),
+        )?;
+        if marker.is_some_and(|marker| !marker.has_copy_evidence()) {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "incomplete update marker",
+            ));
         }
         Ok(())
     }
@@ -141,7 +158,10 @@ impl Installation {
 
     /// Whether this installation already has a staging folder.
     pub(super) fn staging_exists(&self) -> bool {
-        self.config.staging_dir.exists()
+        self.config
+            .staging_dir
+            .symlink_metadata()
+            .map_or_else(|error| error.kind() != io::ErrorKind::NotFound, |_| true)
     }
 
     /// Builds the updater for the discovered installation.
@@ -198,7 +218,7 @@ impl Installation {
     }
 
     /// Runs the same bounded, scrubbed self-check on each inspected copy.
-    fn inspect(&self, path: &Path) -> io::Result<crate::inspect::CopyReport> {
+    pub(super) fn inspect(&self, path: &Path) -> io::Result<crate::inspect::CopyReport> {
         let report = self.launch(path).self_check(&self.config.staging_dir)?;
         inspect_report(&report)
     }
@@ -226,9 +246,13 @@ impl Installation {
 
     /// Returns an in-place handoff, optionally with an unclaimed install to recover.
     pub(super) fn relaunch(&self, installed: Option<Installed>) -> Relaunch {
+        let restore_command = installed
+            .as_ref()
+            .map(|installed| self.launch(&installed.marker.incoming));
         Relaunch {
             command: self.launch(&self.config.install_path),
             installed,
+            restore_command,
             durability_failed: false,
         }
     }
