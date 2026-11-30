@@ -35,7 +35,7 @@ Newest first.
 
 ### 2026-11-30 · Each app installs its own update, and the Bridge only carries hints
 - **Phase:** 25 (TSC-407), ADR 0220.
-- **Decision:** Concierge and Ensemblr each check, install, confirm and roll back on their own. While both run the same version, the Bridge carries two hints: a version one app has seen, and a version its user is installing. A hint never forces an install. A busy app installs at its next daemon start.
+- **Decision:** Concierge and Ensemblr each check, install, confirm and roll back on their own. While both run the same version, the Bridge carries two hints: a version one app has seen, and a version its user is installing. A hint never forces an install. A busy app that already has that version ready installs it at its next daemon start, if its updates are still on. A hint opens the other app's window again only if that app was open.
 - **Why:** decision 7 says both apps install an update together, but not what happens when one fails. The first build made both commit or both roll back. The council found that two apps on different versions waited for each other forever, and that one app's failure rolled back the other's working update. One click on Restart still usually updates both.
 - **How to undo:** bring back a shared transaction in `crates/ensemblr-update/src/daemon/` and its Bridge exchange; several days, and it needs an answer to each of those failures.
 - **ADR:** 0220.
