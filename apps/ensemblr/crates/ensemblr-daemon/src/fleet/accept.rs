@@ -20,7 +20,7 @@ use tokio::time::sleep;
 
 use super::Fleet;
 use super::sources::SourceSlot;
-use crate::connection::{self, Peer};
+use crate::connection::{self, Peer, Server};
 use crate::outbox::ConnectionId;
 use crate::shared::Shared;
 use crate::state::lock;
@@ -113,8 +113,13 @@ async fn handshake(
 /// removal can end it.
 fn register(shared: &Arc<Shared>, stream: FleetStream<TcpStream>) {
     let fleet = &shared.fleet;
-    let Some(server) = fleet.server.get().cloned() else {
+    let Some((stop, stopping)) = fleet.server_signals.get().cloned() else {
         return;
+    };
+    let server = Server {
+        shared: Arc::clone(shared),
+        stop,
+        stopping,
     };
     let peer = stream.peer();
     let (reader, writer) = stream.into_split();

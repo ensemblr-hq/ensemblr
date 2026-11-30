@@ -36,7 +36,7 @@ use std::time::Duration;
 use ensemblr_core::fleet::{FleetList, ListenSetting, MachineKey};
 use ensemblr_fleet::MachineSecret;
 use ensemblr_protocol::{Failure, FleetRequest, Response};
-use tokio::sync::Semaphore;
+use tokio::sync::{Semaphore, watch};
 use tokio::task::JoinHandle;
 use tokio::time::timeout;
 
@@ -80,9 +80,9 @@ pub(crate) struct Fleet {
     sources: sources::Sources,
     /// The list's changes waiting to be passed on.
     gossip: gossip::Gossip,
-    /// What a connection reaches beyond its stream, set once the daemon
-    /// serves.
-    server: OnceLock<Server>,
+    /// Stop and shutdown signals for new Fleet connections. The connections
+    /// take their own store reference so the Fleet cannot keep its store alive.
+    server_signals: OnceLock<(Arc<watch::Sender<bool>>, watch::Receiver<bool>)>,
     /// The background tasks: passing on, upkeep and the tunnel socket.
     tasks: Mutex<Vec<JoinHandle<()>>>,
     /// The next connection's id.
@@ -104,7 +104,7 @@ impl Fleet {
             handshakes: Arc::new(Semaphore::new(HANDSHAKES_AT_ONCE)),
             sources: sources::Sources::default(),
             gossip: gossip::Gossip::default(),
-            server: OnceLock::new(),
+            server_signals: OnceLock::new(),
             tasks: Mutex::default(),
             next: AtomicU64::new(FIRST_CONNECTION),
         })
@@ -154,7 +154,11 @@ pub(crate) async fn handle(
 /// listener. `server` is what every Fleet connection is served with.
 pub(crate) async fn start(shared: &Arc<Shared>, server: Server) {
     let fleet = &shared.fleet;
-    if fleet.server.set(server).is_err() {
+    if fleet
+        .server_signals
+        .set((server.stop, server.stopping))
+        .is_err()
+    {
         tracing::warn!("the Fleet was started twice");
         return;
     }
