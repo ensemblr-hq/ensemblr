@@ -35,6 +35,19 @@ fn open(top: &Path) -> Arc<Shared> {
     .unwrap()
 }
 
+/// Waits until a job run in `worktree` writes `ready`, which it does once its
+/// `TERM` trap is set. A fixed wait isn't enough on a busy machine, where a
+/// low-priority job can start late.
+async fn trap_set(worktree: &Path) {
+    timeout(PATIENCE, async {
+        while !worktree.join("ready").exists() {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .unwrap();
+}
+
 /// Queues `command` for `session` in `workspace`, run in `worktree`.
 fn queue(
     shared: &Shared,
@@ -268,10 +281,15 @@ async fn a_job_whose_workspace_began_archiving_meanwhile_is_refused_and_not_queu
 async fn a_closing_workspace_waits_until_its_running_job_is_gone() {
     let top = tempfile::tempdir().unwrap();
     let shared = open(top.path());
-    let stubborn = queue(&shared, top.path(), 1, None, "trap '' TERM; sleep 30");
+    let stubborn = queue(
+        &shared,
+        top.path(),
+        1,
+        None,
+        "trap '' TERM; echo > ready; sleep 30",
+    );
     pump(&shared);
-    // The trap is set once the shell has run a moment.
-    tokio::time::sleep(Duration::from_millis(300)).await;
+    trap_set(top.path()).await;
 
     workspace_closed(&shared, WorkspaceId::from_uuid(uuid::Uuid::from_u128(1))).await;
 
@@ -369,11 +387,16 @@ async fn a_sessions_end_cancels_its_jobs_and_stops_the_one_running() {
 async fn a_cancelled_job_keeps_its_slot_until_its_process_is_gone() {
     let top = tempfile::tempdir().unwrap();
     let shared = open(top.path());
-    let stubborn = queue(&shared, top.path(), 1, None, "trap '' TERM; sleep 30");
+    let stubborn = queue(
+        &shared,
+        top.path(),
+        1,
+        None,
+        "trap '' TERM; echo > ready; sleep 30",
+    );
     let next = queue(&shared, top.path(), 2, None, "true");
     pump(&shared);
-    // The trap is set once the shell has run a moment.
-    tokio::time::sleep(Duration::from_millis(300)).await;
+    trap_set(top.path()).await;
 
     let asked = tokio::time::Instant::now();
     cancel(&shared, stubborn).unwrap();
@@ -400,7 +423,7 @@ async fn a_cancelled_job_keeps_its_slot_until_its_process_is_gone() {
 async fn a_cancelled_jobs_group_is_killed_when_a_member_outlives_its_leader() {
     let top = tempfile::tempdir().unwrap();
     let shared = open(top.path());
-    let script = "(trap '' TERM; exec sleep 60) & echo $! > member; wait";
+    let script = "(trap '' TERM; echo > ready; exec sleep 60) & echo $! > member; wait";
     let stubborn = queue(&shared, top.path(), 1, None, script);
     let next = queue(&shared, top.path(), 2, None, "true");
     pump(&shared);
@@ -415,8 +438,7 @@ async fn a_cancelled_jobs_group_is_killed_when_a_member_outlives_its_leader() {
     })
     .await
     .unwrap();
-    // The trap is set once the subshell has run a moment.
-    tokio::time::sleep(Duration::from_millis(300)).await;
+    trap_set(top.path()).await;
 
     let asked = tokio::time::Instant::now();
     cancel(&shared, stubborn).unwrap();
@@ -434,7 +456,6 @@ async fn a_cancelled_jobs_group_is_killed_when_a_member_outlives_its_leader() {
         "{:?}",
         asked.elapsed()
     );
-    // Killed by now; init reaps it a moment later.
     let gone = timeout(Duration::from_secs(2), async {
         while rustix::process::test_kill_process(member).is_ok() {
             tokio::time::sleep(Duration::from_millis(20)).await;
