@@ -322,7 +322,7 @@ impl Client {
 
     /// Opens `repository` under `destination` or the root's `repos/` when
     /// `None`. Reuses a matching checkout or clones it, passing progress
-    /// from `gh` and git to `log`.
+    /// from `gh` and git to `log`. Returns the Project.
     ///
     /// # Errors
     ///

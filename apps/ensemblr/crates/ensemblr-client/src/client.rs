@@ -222,7 +222,7 @@ impl Client {
     }
 
     /// Opens `repository`, a GitHub `owner/repo` or a URL, under the root's
-    /// `repos/`. Reuses a matching checkout or clones it with `gh`.
+    /// `repos/` and returns the Project. Reuses a matching checkout or clones it with `gh`.
     ///
     /// # Errors
     ///

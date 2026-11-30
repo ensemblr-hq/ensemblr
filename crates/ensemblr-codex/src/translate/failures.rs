@@ -30,7 +30,7 @@ impl Translator {
         })
     }
 
-    /// Ends the stream with the reviewer refusal, discarding queued prompts
+    /// Ends the stream with the refusal `message`, discarding queued prompts
     /// and producing both the structured failure and the final Result.
     pub(crate) fn reviewer_revoked(&mut self, message: &str) -> Vec<Output> {
         self.waiting.clear();

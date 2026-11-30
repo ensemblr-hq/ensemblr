@@ -144,6 +144,7 @@ impl HarnessProcess {
 
     /// Closes stdin, which ends a Harness that reads it, and reaps the
     /// process, killing its group if it hasn't exited within a short grace.
+    /// Returns the exit status and stderr tail, using the saved exit on repeat calls.
     ///
     /// # Errors
     ///
@@ -161,7 +162,8 @@ impl HarnessProcess {
     /// sandbox or a wrapper the process is not the Harness itself. If the
     /// process hasn't exited once the grace is over, the group is killed;
     /// if it has, what it left running is told to end, as after
-    /// [`HarnessProcess::stop`].
+    /// [`HarnessProcess::stop`]. Returns the exit status and stderr tail,
+    /// using the saved exit on repeat calls.
     ///
     /// # Errors
     ///

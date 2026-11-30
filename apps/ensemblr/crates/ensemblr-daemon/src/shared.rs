@@ -154,7 +154,9 @@ impl Shared {
         })
     }
 
-    /// Brings the initialized state and services together for the running daemon.
+    /// Builds the daemon's shared state and services from `config`, the open
+    /// store `state`, the loaded `fleet`, the update worker `updates`, and the
+    /// live watcher `live`. Returns the shared state in an `Arc`.
     fn assemble(
         config: Config,
         updates: Arc<Updates>,

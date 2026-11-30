@@ -509,8 +509,8 @@ async fn open_thread(
     Ok(())
 }
 
-/// Reads the effective configuration for the working directory so the
-/// thread can set the user's apps and MCP servers to ask the caller.
+/// Returns Codex's configuration reply from `session` for the working directory
+/// in `settings`, so the thread can set the user's apps and MCP servers to ask.
 ///
 /// # Errors
 ///

@@ -213,7 +213,6 @@ impl Drop for Relay {
 }
 
 /// Turns hook `input` into the permission request identified by `id`.
-/// Builds the request for hook `id` from its `input`.
 /// An MCP hook name is display text only. Its policy name stays unvouched.
 fn request(id: PermissionRequestId, mut input: Value) -> PermissionRequest {
     let tool_input = input.get_mut("tool_input").map_or(Value::Null, Value::take);

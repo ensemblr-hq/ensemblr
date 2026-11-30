@@ -210,7 +210,7 @@ impl CodexSession {
         }
     }
 
-    /// Delivers the translated outputs and logs an error if Codex cannot receive a reply.
+    /// Delivers the translated `outputs` and logs an error if Codex cannot receive a reply.
     fn publish_outputs(&mut self, outputs: Vec<Output>) {
         if let Err(error) = self.deliver(outputs) {
             tracing::debug!(%error, "couldn't answer codex");
