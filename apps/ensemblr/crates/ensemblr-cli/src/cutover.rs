@@ -268,6 +268,7 @@ mod tests {
                 destination_config: path("/destination-config"),
                 destination_data: path("/destination-data"),
             },
+            root_identity: ensemblr_core::cutover::CutoverRootIdentity::default(),
             config_digest: ConfigDigest::of(b"{}"),
             config: CutoverConfig {
                 imported: vec![CutoverConfigImport {

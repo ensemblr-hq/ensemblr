@@ -346,6 +346,7 @@ mod tests {
                 destination_config: path("/home/p/.config/ensemblr-release"),
                 destination_data: path("/home/p/.local/share/ensemblr"),
             },
+            root_identity: ensemblr_core::cutover::CutoverRootIdentity::default(),
             config_digest: ConfigDigest::of(b"{}"),
             config: ensemblr_core::cutover::CutoverConfig::default(),
             projects: vec![CutoverProject {

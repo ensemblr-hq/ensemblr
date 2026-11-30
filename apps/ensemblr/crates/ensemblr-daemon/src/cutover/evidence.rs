@@ -4,7 +4,7 @@ use std::fs::{self, File};
 use std::io::{self, Write as _};
 use std::path::{Path, PathBuf};
 
-use ensemblr_core::cutover::{CutoverFingerprint, CutoverPath};
+use ensemblr_core::cutover::{CutoverFingerprint, CutoverPath, CutoverRootIdentity};
 use ensemblr_protocol::CutoverEvidenceProblem;
 use ensemblr_protocol::places::physical;
 use ensemblr_protocol::settings::IoKind;
@@ -96,7 +96,7 @@ fn installation(config: &Config) -> (bool, Option<CutoverEvidenceProblem>) {
 pub(super) fn offer(config: &Config, root: &Path) -> Option<ensemblr_protocol::CutoverOffer> {
     if !config.product.is_release_build()
         || regular_file(&config.places.data_dir.join("cutover-declined"))
-        || applied_root(config).is_some_and(|applied| Path::new(applied.as_str()) == identity(root))
+        || is_applied_root(config, root)
     {
         return None;
     }
@@ -105,6 +105,11 @@ pub(super) fn offer(config: &Config, root: &Path) -> Option<ensemblr_protocol::C
         suggested_root: root.to_owned(),
         evidence_problem,
     })
+}
+
+/// Whether the receipt covers `root` by path, including a restored directory.
+pub(crate) fn is_applied_root(config: &Config, root: &Path) -> bool {
+    applied_root(config).is_some_and(|applied| Path::new(applied.as_str()) == identity(root))
 }
 
 /// Reads the canonical root recorded by the last successful apply.
@@ -126,6 +131,8 @@ fn applied_root(config: &Config) -> Option<CutoverPath> {
 struct Receipt {
     root: CutoverPath,
     fingerprint: CutoverFingerprint,
+    #[serde(default)]
+    root_identity: Option<CutoverRootIdentity>,
 }
 
 /// Accepts objects allowed by 0.2's schema version rule, where omission
@@ -187,9 +194,15 @@ pub(super) fn record_apply(
     config: &Config,
     root: CutoverPath,
     fingerprint: CutoverFingerprint,
+    root_identity: CutoverRootIdentity,
 ) -> Result<(), Failure> {
     let path = config.places.data_dir.join(RECEIPT);
-    let bytes = serde_json::to_vec(&Receipt { root, fingerprint }).map_err(receipt_error)?;
+    let bytes = serde_json::to_vec(&Receipt {
+        root,
+        fingerprint,
+        root_identity: Some(root_identity),
+    })
+    .map_err(receipt_error)?;
     crate::files::write_atomic(&path, &bytes)
         .inspect_err(|_| {
             if crate::files::read_small(&path, crate::files::SMALL_FILE_MAX)

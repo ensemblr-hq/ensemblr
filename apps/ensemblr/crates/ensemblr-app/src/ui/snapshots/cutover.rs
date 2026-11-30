@@ -49,6 +49,7 @@ fn path(value: &str) -> CutoverPath {
 fn plan() -> CutoverPlan {
     CutoverPlan::from_facts(CutoverFacts {
         places: places(),
+        root_identity: ensemblr_core::cutover::CutoverRootIdentity::default(),
         config_digest: ConfigDigest::of(b"cutover snapshot"),
         config: ensemblr_core::cutover::CutoverConfig::default(),
         projects: vec![
@@ -110,6 +111,7 @@ fn plan() -> CutoverPlan {
 fn empty_plan() -> CutoverPlan {
     CutoverPlan::from_facts(CutoverFacts {
         places: places(),
+        root_identity: ensemblr_core::cutover::CutoverRootIdentity::default(),
         config_digest: ConfigDigest::of(b"empty cutover snapshot"),
         config: ensemblr_core::cutover::CutoverConfig::default(),
         projects: Vec::new(),

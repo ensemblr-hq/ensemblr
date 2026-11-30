@@ -114,7 +114,7 @@ fn prepare(
         protected: &protected,
         block_repository_layers: repository_choices(&destination.raw, &resolved),
         locks: destination.raw.pointer("/managed/locked"),
-        invalid: source_diagnostics,
+        invalid: &source_diagnostics,
         report: &mut report,
     }
     .merge(source_keys, next_keys, "", "$", true);
@@ -170,7 +170,7 @@ struct Merge<'a> {
     protected: &'a BTreeSet<String>,
     block_repository_layers: bool,
     locks: Option<&'a Value>,
-    invalid: BTreeSet<String>,
+    invalid: &'a BTreeSet<String>,
     report: &'a mut CutoverConfig,
 }
 
@@ -195,7 +195,7 @@ impl Merge<'_> {
             if self.block_repository_layers
                 && matches!(key.as_str(), "$.repositoryDefaults" | "$.repositoryRules")
             {
-                self.skip(pointer, CutoverConfigSkipReason::Conflict);
+                self.report_repository_layer(name, value, destination.get(name), pointer, &key);
                 continue;
             }
             if let Some(existing) = destination.get_mut(name) {
@@ -223,6 +223,35 @@ impl Merge<'_> {
                 }
                 destination.insert(name.clone(), added);
             }
+        }
+    }
+
+    /// Compares the filtered source layer to the destination without importing it.
+    fn report_repository_layer(
+        &mut self,
+        name: &str,
+        value: &Value,
+        existing: Option<&Value>,
+        pointer: String,
+        key: &str,
+    ) {
+        let mut filtered = CutoverConfig::default();
+        let would_import = Merge {
+            protected: &BTreeSet::new(),
+            block_repository_layers: false,
+            locks: None,
+            invalid: self.invalid,
+            report: &mut filtered,
+        }
+        .add(name, value, &pointer, key, "$");
+        if would_import
+            .as_ref()
+            .is_some_and(|value| Some(value) == existing)
+        {
+            self.report.kept.push(pointer);
+            self.report.skipped.extend(filtered.skipped);
+        } else {
+            self.skip(pointer, CutoverConfigSkipReason::Conflict);
         }
     }
 
@@ -270,16 +299,15 @@ impl Merge<'_> {
                 continue;
             };
             let match_path = format!("{path}.match");
-            let invalid_match =
-                self.invalid
-                    .range(match_path.clone()..)
-                    .next()
-                    .is_some_and(|note| {
-                        note.strip_prefix(&match_path).is_some_and(|suffix| {
-                            suffix.is_empty() || suffix.starts_with(['.', '['])
-                        })
-                    });
-            if !fields.contains_key("match") || invalid_match {
+            if self.invalid.contains(&match_path)
+                || ['.', '['].into_iter().any(|separator| {
+                    let prefix = format!("{match_path}{separator}");
+                    self.invalid
+                        .range(prefix.clone()..)
+                        .next()
+                        .is_some_and(|note| note.starts_with(&prefix))
+                })
+            {
                 self.skip(
                     pointer_child(&pointer, "match"),
                     CutoverConfigSkipReason::Invalid,
@@ -480,7 +508,7 @@ mod tests {
         }))
         .unwrap();
         let destination = serde_json::to_vec(&json!({
-            "repositoryDefaults": {"scripts": {"archive": text}}
+            "app": {"models": {"titleInstructions": text}}
         }))
         .unwrap();
         assert!(source.len() as u64 <= crate::files::SMALL_FILE_MAX);
@@ -673,7 +701,7 @@ mod tests {
         assert!(report.skipped.is_empty());
     }
 
-    /// Invalid settings and matches leave ordered, valid rules intact.
+    /// Invalid fields are removed while valid rules, including matchless rules, keep their order.
     #[test]
     fn filters_each_repository_rule_in_place() {
         let (after, report) = transfer(
@@ -683,14 +711,17 @@ mod tests {
                     "branchPrefix": "one/",
                     "environmentVariables": {"BAD": 5}
                 }},
-                {"match": {"path": ""}, "settings": {"branchPrefix": "unsafe/"}},
+                {"match": {"path": ""}, "match-mode": 1, "settings": {"branchPrefix": "unsafe/"}},
                 {"settings": {"branchPrefix": "missing-match/"}},
+                {"settings": {"security": {"permissionMode": "read-only"}}},
                 {"match": {"path": "two"}, "settings": {"security": {"permissionMode": "read-only"}}}
             ]}),
             &json!({}),
         );
         let rules = json!([
             {"match": {"path": "one"}, "settings": {"branchPrefix": "one/"}},
+            {"settings": {"branchPrefix": "missing-match/"}},
+            {"settings": {"security": {"permissionMode": "read-only"}}},
             {"match": {"path": "two"}, "settings": {"security": {"permissionMode": "read-only"}}}
         ]);
         assert_eq!(after["repositoryRules"], rules);
@@ -700,8 +731,7 @@ mod tests {
             json!([
                 {"pointer": "/repositoryRules/0/settings/environmentVariables/BAD", "reason": "invalid"},
                 {"pointer": "/repositoryRules/0/settings/foo", "reason": "invalid"},
-                {"pointer": "/repositoryRules/1/match", "reason": "invalid"},
-                {"pointer": "/repositoryRules/2/match", "reason": "invalid"}
+                {"pointer": "/repositoryRules/1/match", "reason": "invalid"}
             ])
         );
     }

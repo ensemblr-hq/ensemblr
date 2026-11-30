@@ -13,6 +13,7 @@ use std::os::unix::fs::symlink;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
+use ensemblr_client::settings::Followed;
 use ensemblr_client::{Client, connect_or_start_for_desktop};
 use ensemblr_core::HarnessId;
 use ensemblr_core::config::patch::ConfigChange;
@@ -20,6 +21,8 @@ use ensemblr_core::config::spec::SettingId;
 use ensemblr_core::cutover::{CutoverPathProblem, CutoverSkipReason, CutoverVerdict};
 use ensemblr_core::paths::Places;
 use ensemblr_core::product::{Channel, Product, UpdatePolicy};
+use ensemblr_core::root::{RootProblem, RootVerdict};
+use ensemblr_core::setup::{CheckId, CheckState};
 use ensemblr_daemon::{Config, Daemon, testing::InProcess};
 use ensemblr_protocol::{
     CutoverApplyProblem, CutoverFailure, CutoverRequest, CutoverResource, CutoverResponse,
@@ -697,10 +700,55 @@ fn language_patch() -> Request {
     })
 }
 
+/// A managed container made into a symlink during the scan is refused before any apply write.
+#[tokio::test]
+async fn apply_refuses_a_managed_folder_swapped_during_scan() {
+    let fixture = LegacyRoot::build(ConfigCase::Valid).unwrap();
+    let workspaces = fixture.places.root.join("workspaces");
+    fs::rename(&workspaces, fixture.top().join("original-workspaces")).unwrap();
+    fs::create_dir(&workspaces).unwrap();
+    let barrier = tempfile::tempdir().unwrap();
+    let (config, signal) =
+        git_barrier(barrier.path(), config(&fixture, UpdatePolicy::SelfUpdating));
+    let receipt = config.places.data_dir.join("cutover-applied");
+    let daemon = InProcess::open(config).unwrap();
+    let plan = dry_run(&daemon).await;
+    assert!(plan.facts.workspaces.is_empty());
+    signal.arm_for_review();
+    let swapping = async {
+        signal.wait().await;
+        let moved = fixture.top().join("empty-workspaces");
+        fs::rename(&workspaces, &moved).unwrap();
+        symlink(&moved, &workspaces).unwrap();
+        fs::write(&signal.release, b"\n").unwrap();
+    };
+    let request = Request::Cutover(CutoverRequest::ApplyReview {
+        confirmed_root: fixture.places.root.clone(),
+        fingerprint: plan.fingerprint,
+    });
+    let (answer, ()) = tokio::join!(daemon.request(request), swapping);
+    assert_eq!(
+        answer,
+        Err(Failure::Cutover(CutoverFailure::UnsafeSource {
+            path_problem: CutoverPathProblem::Symlink
+        }))
+    );
+    assert!(!receipt.exists());
+    daemon.close();
+}
+
 /// Installs config before record adoption and holds the Settings lock while revalidating records.
 #[tokio::test]
 async fn apply_revalidates_a_path_swap_after_the_fingerprint_rescan() {
     let fixture = LegacyRoot::build(ConfigCase::Valid).unwrap();
+    fs::write(
+        &fixture.config,
+        br#"{
+        "repositoryDefaults":{"scripts":{"setup":"fixture"}},
+        "repositoryRules":[{"settings":{"unknownField":false,"branchPrefix":"old/"}}]
+    }"#,
+    )
+    .unwrap();
     let barrier = tempfile::tempdir().unwrap();
     let mut daemon_config = config(&fixture, UpdatePolicy::SelfUpdating);
     daemon_config.places.config_dir = fixture.top().join("rust-config");
@@ -774,6 +822,20 @@ async fn apply_revalidates_a_path_swap_after_the_fingerprint_rescan() {
     fs::rename(&moved, &source).unwrap();
     fs::remove_file(&signal.armed).unwrap();
     let retry = dry_run(&daemon).await;
+    assert_eq!(
+        retry.facts.config.kept,
+        ["/repositoryDefaults", "/repositoryRules"]
+    );
+    assert!(retry.facts.config.imported.is_empty());
+    assert_eq!(retry.facts.config.skipped.len(), 1);
+    assert_eq!(
+        retry.facts.config.skipped[0].pointer,
+        "/repositoryRules/0/settings/unknownField"
+    );
+    assert_eq!(
+        retry.facts.config.skipped[0].reason,
+        ensemblr_core::cutover::CutoverConfigSkipReason::Invalid
+    );
     assert!(matches!(
         daemon
             .request(Request::Cutover(CutoverRequest::ApplyReview {
@@ -1704,6 +1766,107 @@ async fn assert_claim_refused(client: &Client, token: String) {
     ));
 }
 
+/// Recreating a missing path preserves its one-time offer before or after acknowledgement.
+#[tokio::test]
+async fn creating_a_missing_root_does_not_reopen_its_offer() {
+    for create_before_ack in [true, false] {
+        let fixture = LegacyRoot::build(ConfigCase::Valid).unwrap();
+        let mut config = config(&fixture, UpdatePolicy::SelfUpdating);
+        config.places.root = fixture.top().join("missing-root");
+        config.places.socket = fixture.top().join("d.sock");
+        let daemon = Daemon::start(config).await.unwrap();
+        let client = Client::connect(daemon.socket(), "desktop").await.unwrap();
+        let claim = client.claim_cutover_review().await.unwrap().unwrap();
+        let root = claim.offer.suggested_root;
+        assert!(!root.exists());
+        if create_before_ack {
+            fs::create_dir(&root).unwrap();
+        }
+        client
+            .acknowledge_cutover_review(claim.token.clone())
+            .await
+            .unwrap();
+        if !create_before_ack {
+            fs::create_dir(&root).unwrap();
+        }
+        assert!(client.claim_cutover_review().await.unwrap().is_none());
+        fs::rename(&root, fixture.top().join("saved-root")).unwrap();
+        fs::create_dir(&root).unwrap();
+        assert_claim_refused(&client, claim.token).await;
+        daemon.shutdown().await;
+    }
+}
+
+/// Waits for the daemon's root setup check to pass for `root`.
+async fn assert_root_setup_passes(client: &Client, root: &std::path::Path) {
+    use ensemblr_core::setup::Fact;
+
+    let mut setup = client.subscribe_setup().await.unwrap();
+    let passed = |report: &ensemblr_core::setup::SetupReport| {
+        report.checks.iter().any(|check| {
+            check.id == CheckId::Root
+                && check.state == CheckState::Passed
+                && check.facts.contains(&Fact::Path(root.to_owned()))
+        })
+    };
+    let mut report = setup.current().clone();
+    timeout(Duration::from_secs(10), async {
+        while !passed(&report) {
+            if let Followed::Changed(now) | Followed::Resubscribed(now) =
+                setup.next().await.unwrap()
+            {
+                report = now;
+            }
+        }
+    })
+    .await
+    .unwrap_or_else(|_| panic!("the migrated root never passed setup: {report:?}"));
+}
+
+/// Refuses a replacement directory at the same path even when both plans are empty.
+#[tokio::test]
+async fn apply_refuses_a_root_replaced_since_review() {
+    let fixture = LegacyRoot::build(ConfigCase::Valid).unwrap();
+    let mut config = config(&fixture, UpdatePolicy::SelfUpdating);
+    config.places.socket = fixture.top().join("d.sock");
+    let root = fixture.top().join("confirmed");
+    fs::create_dir(&root).unwrap();
+    let daemon = Daemon::start(config.clone()).await.unwrap();
+    let client = Client::connect(daemon.socket(), "cutover").await.unwrap();
+    let reviewed = review_plan(&client, root.clone()).await;
+    fs::rename(&root, fixture.top().join("first-dir")).unwrap();
+    fs::create_dir(&root).unwrap();
+    assert!(matches!(
+        client
+            .apply_cutover_review(root.clone(), reviewed.fingerprint)
+            .await,
+        Err(ensemblr_client::ClientError::Daemon(Failure::Cutover(
+            CutoverFailure::StalePlan { .. }
+        )))
+    ));
+    assert!(!config.places.data_dir.join("cutover-applied").exists());
+    let replacement = review_plan(&client, root.clone()).await;
+    assert_ne!(
+        reviewed.facts.root_identity,
+        replacement.facts.root_identity
+    );
+    client
+        .apply_cutover_review(root.clone(), replacement.fingerprint)
+        .await
+        .unwrap();
+    let receipt: serde_json::Value =
+        serde_json::from_slice(&fs::read(config.places.data_dir.join("cutover-applied")).unwrap())
+            .unwrap();
+    assert_eq!(
+        receipt["root_identity"],
+        serde_json::to_value(replacement.facts.root_identity).unwrap()
+    );
+    fs::rename(&root, fixture.top().join("second-dir")).unwrap();
+    fs::create_dir(&root).unwrap();
+    assert!(client.claim_cutover_review().await.unwrap().is_none());
+    daemon.shutdown().await;
+}
+
 /// The public client can distinguish a missing suggested root from an empty confirmed root.
 #[tokio::test]
 async fn public_cutover_review_requires_root_confirmation_even_when_empty() {
@@ -1723,15 +1886,31 @@ async fn public_cutover_review_requires_root_confirmation_even_when_empty() {
         choice
     );
     fs::create_dir(&root).unwrap();
+    let root = root.canonicalize().unwrap();
+    fs::write(root.join("keep.txt"), b"user file").unwrap();
+    assert!(matches!(
+        client.check_root(root.clone()).await.unwrap(),
+        RootVerdict::Refused {
+            problem: RootProblem::UnmanagedContent { .. }
+        }
+    ));
     assert_eq!(client.review_cutover(None).await.unwrap(), choice);
     assert!(!config.places.data_dir.join("cutover-applied").exists());
     let plan = review_plan(&client, root.clone()).await;
     assert_eq!(plan.facts.workspaces.as_slice(), &[]);
     client
-        .apply_cutover_review(root, plan.fingerprint)
+        .apply_cutover_review(root.clone(), plan.fingerprint)
         .await
         .unwrap();
     assert!(config.places.data_dir.join("cutover-applied").is_file());
+    assert_root_setup_passes(&client, &root).await;
+    assert!(client.set_root(root.clone()).await.is_err());
+    daemon.shutdown().await;
+    let daemon = Daemon::start(config).await.unwrap();
+    let client = Client::connect(daemon.socket(), "cutover restart")
+        .await
+        .unwrap();
+    assert_root_setup_passes(&client, &root).await;
     daemon.shutdown().await;
 }
 
@@ -1760,6 +1939,7 @@ async fn environment_root_cutover_fixture() {
     config.places.socket = fixture.top().join("d.sock");
     let fixed = config.places.root.canonicalize().unwrap();
     config.places.root.clone_from(&fixed);
+    fs::write(fixed.join("keep.txt"), b"user file").unwrap();
     let other = fixture.top().join("another-root");
     fs::create_dir(&other).unwrap();
     let daemon = Daemon::start(config.clone()).await.unwrap();
@@ -1781,6 +1961,7 @@ async fn environment_root_cutover_fixture() {
         .apply_cutover_review(fixed.clone(), review.fingerprint)
         .await
         .unwrap();
+    assert_root_setup_passes(&client, &fixed).await;
     daemon.shutdown().await;
 
     let daemon = Daemon::start(config).await.unwrap();
@@ -1791,5 +1972,6 @@ async fn environment_root_cutover_fixture() {
         fs::read(fixed.join("concierge/keep.txt")).unwrap(),
         b"Concierge data\n"
     );
+    assert_root_setup_passes(&client, &fixed).await;
     daemon.shutdown().await;
 }

@@ -142,6 +142,7 @@ pub(super) fn plan(
     let sessions = sessions(shared, &shared.config.harness_homes.home, &workspaces)?;
     let facts = CutoverFacts {
         places,
+        root_identity: confirmed.identity(),
         config_digest: ConfigDigest::of(&config_bytes),
         config: transfer.keys.clone(),
         projects,
@@ -190,6 +191,14 @@ fn scan_basis(shared: &Shared, root: &Path) -> Result<ScanBasis, Failure> {
         places,
         confirmed,
     })
+}
+
+/// Refuses any existing managed container under `root` that is not a real directory.
+pub(crate) fn validate_managed(root: &Path) -> Result<(), Failure> {
+    for dir in ManagedDir::ALL {
+        optional_container(&root.join(dir.name()), Some(root))?;
+    }
+    Ok(())
 }
 
 /// Reads bounded bytes from the regular file reached by `config_file`.

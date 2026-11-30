@@ -12,6 +12,7 @@ use std::sync::Arc;
 
 use ensemblr_core::cutover::{CutoverPath, CutoverPathProblem, CutoverPlan};
 use ensemblr_core::root::RootSource;
+use ensemblr_core::setup::CheckId;
 use ensemblr_protocol::settings::SettingsFailure;
 use ensemblr_protocol::{CutoverClaim, CutoverOffer};
 use ensemblr_protocol::{CutoverFailure, CutoverRequest, CutoverResponse, Failure, Response};
@@ -20,8 +21,8 @@ use crate::outbox::ConnectionId;
 use crate::root::ConfirmedRoot;
 use crate::shared::Shared;
 
-pub(crate) use evidence::preserve_config;
-pub(crate) use scan::discover_project;
+pub(crate) use evidence::{is_applied_root, preserve_config};
+pub(crate) use scan::{discover_project, validate_managed};
 
 /// The latest automatic offer claim, including its token after disconnect.
 #[derive(Debug, Default)]
@@ -58,6 +59,17 @@ impl ClaimRoot {
                 .map(|entry| (entry.dev(), entry.ino())),
         }
     }
+
+    /// Recognizes the same path and remembers the first directory created there.
+    fn accepts(&mut self, current: &Self) -> bool {
+        if self.path != current.path {
+            return false;
+        }
+        if self.entry.is_none() {
+            self.entry = current.entry;
+        }
+        self.entry == current.entry
+    }
 }
 
 /// The offer for the selected root before any connection claims it.
@@ -73,7 +85,7 @@ pub(crate) fn claim(
 ) -> Result<Response, Failure> {
     let mut state = crate::state::lock(&shared.cutover_claim);
     if let CutoverRequest::Acknowledge { token } = action {
-        let root = match &*state {
+        let mut root = match &*state {
             Claim::Held {
                 root,
                 token: current,
@@ -85,29 +97,34 @@ pub(crate) fn claim(
             } if *current == token => root.clone(),
             _ => return Err(Failure::Cutover(CutoverFailure::ClaimRefused)),
         };
-        if root != ClaimRoot::at(&crate::root::current(shared)) {
+        if !root.accepts(&ClaimRoot::at(&crate::root::current(shared))) {
             return Err(Failure::Cutover(CutoverFailure::ClaimRefused));
         }
         *state = Claim::Opened { root, token };
         return Ok(Response::Done);
     }
-    let offer = offer(shared).filter(|offer| match &*state {
-        Claim::Available | Claim::Held { owner: None, .. } => true,
-        Claim::Held {
-            owner: Some(_),
-            root,
-            ..
+    let claim = offer(shared).and_then(|offer| {
+        let current = ClaimRoot::at(&offer.suggested_root);
+        match &mut *state {
+            Claim::Held {
+                owner: Some(_),
+                root,
+                ..
+            }
+            | Claim::Opened { root, .. } => {
+                if root.accepts(&current) {
+                    return None;
+                }
+            }
+            Claim::Available | Claim::Held { owner: None, .. } => {}
         }
-        | Claim::Opened { root, .. } => *root != ClaimRoot::at(&offer.suggested_root),
-    });
-    let claim = offer.map(|offer| {
         let token = uuid::Uuid::now_v7().to_string();
         *state = Claim::Held {
             owner: Some(connection),
-            root: ClaimRoot::at(&offer.suggested_root),
+            root: current,
             token: token.clone(),
         };
-        CutoverClaim { offer, token }
+        Some(CutoverClaim { offer, token })
     });
     Ok(Response::Cutover(CutoverResponse::Offer { claim }))
 }
@@ -215,6 +232,7 @@ async fn apply_reviewed(
     let path = PathBuf::from(root.as_str());
     let confirmed = Arc::new(confirmed);
     confirmed.verify(&path)?;
+    validate_managed(&path)?;
     if source == RootSource::Default
         || (source == RootSource::Stored && crate::root::current(shared) != path)
     {
@@ -236,10 +254,14 @@ async fn apply_reviewed(
     blocking(move || {
         finish_claims(&recording, || {
             confirmed.verify(&path)?;
-            evidence::record_apply(&recording.config, root, fingerprint)
+            validate_managed(&path)?;
+            evidence::record_apply(&recording.config, root, fingerprint, confirmed.identity())
         })
     })
     .await?;
+    if let Err(failure) = crate::setup::recheck(shared, Some(vec![CheckId::Root])) {
+        tracing::debug!(%failure, "couldn't check the migrated root");
+    }
     Ok(Response::Cutover(applied))
 }
 

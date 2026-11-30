@@ -14,7 +14,7 @@ use sha2::{Digest as _, Sha256};
 use crate::HarnessId;
 
 /// Separates this fingerprint from every other SHA-256 use.
-const FINGERPRINT_DOMAIN: &[u8] = b"ensemblr-cutover-plan-v3\0";
+const FINGERPRINT_DOMAIN: &[u8] = b"ensemblr-cutover-plan-v4\0";
 
 /// A UTF-8 absolute path with no lexical parent traversal.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize)]
@@ -358,11 +358,22 @@ pub enum CutoverConfigSkipReason {
     Conflict,
 }
 
+/// The device and inode of the reviewed directory.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CutoverRootIdentity {
+    /// Filesystem device number.
+    pub device: u64,
+    /// Directory inode on that device.
+    pub inode: u64,
+}
+
 /// Everything observed during one scan, before apply performs any writes.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CutoverFacts {
     /// Source and destination roots.
     pub places: CutoverPlaces,
+    /// Identity captured before scanning the confirmed root.
+    pub root_identity: CutoverRootIdentity,
     /// Digest of the source config bytes.
     pub config_digest: ConfigDigest,
     /// The reviewed changes to config.json.
@@ -477,6 +488,7 @@ mod tests {
                 destination_config: path("/etc/ensemblr"),
                 destination_data: path("/var/lib/ensemblr"),
             },
+            root_identity: super::CutoverRootIdentity::default(),
             config_digest: ConfigDigest::of(b"{}"),
             config: super::CutoverConfig::default(),
             projects: vec![
@@ -586,7 +598,7 @@ mod tests {
         }
     }
 
-    /// The canonical v3 fingerprint is stable across scan ordering.
+    /// The canonical v4 fingerprint is stable across scan ordering.
     #[test]
     fn fingerprint_is_stable_independent_of_enumeration_order() {
         let one = CutoverPlan::from_facts(facts()).unwrap();
@@ -601,7 +613,7 @@ mod tests {
         assert_eq!(one, two);
         assert_eq!(
             one.fingerprint.to_string(),
-            "91af577dc149755c1ba6220cb814bd468bb43d6a1c004601a8285e5a63b03189"
+            "786182be2a355fb49512fc14b75f4fc89fa498b2af8d10956ee202499df35505"
         );
     }
 

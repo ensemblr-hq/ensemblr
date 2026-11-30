@@ -16,6 +16,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use ensemblr_core::Lifecycle;
+use ensemblr_core::cutover::CutoverRootIdentity;
 use ensemblr_core::paths::Isolation;
 use ensemblr_core::paths::Places;
 use ensemblr_core::product::Channel;
@@ -109,7 +110,7 @@ pub(crate) fn check(shared: &Arc<Shared>, path: &Path) -> Result<Response, Failu
 #[derive(Debug)]
 pub(crate) struct ConfirmedRoot {
     path: PathBuf,
-    identity: (u64, u64),
+    identity: CutoverRootIdentity,
 }
 
 impl ConfirmedRoot {
@@ -119,6 +120,11 @@ impl ConfirmedRoot {
             path: path.to_owned(),
             identity: directory_identity(path).ok_or_else(root_changed)?,
         })
+    }
+
+    /// Returns the captured device and inode for the plan and receipt.
+    pub(crate) fn identity(&self) -> CutoverRootIdentity {
+        self.identity
     }
 
     /// Checks that `path` still reaches the captured directory.
@@ -136,9 +142,12 @@ impl ConfirmedRoot {
 }
 
 /// Reads the device and inode of a directory, refusing a symlink at `path`.
-fn directory_identity(path: &Path) -> Option<(u64, u64)> {
+fn directory_identity(path: &Path) -> Option<CutoverRootIdentity> {
     let metadata = fs::symlink_metadata(path).ok()?;
-    metadata.is_dir().then(|| (metadata.dev(), metadata.ino()))
+    metadata.is_dir().then(|| CutoverRootIdentity {
+        device: metadata.dev(),
+        inode: metadata.ino(),
+    })
 }
 
 /// Builds the refusal for a root replaced during apply.
@@ -233,6 +242,7 @@ fn prepare(
     validate(path, isolation, confirmed.is_some())?;
     if let Some(confirmed) = confirmed {
         confirmed.verify(path)?;
+        crate::cutover::validate_managed(path)?;
     }
     for dir in ManagedDir::ALL {
         let folder = path.join(dir.name());
@@ -275,7 +285,7 @@ pub(crate) fn validate(
 
 /// Judges a proposed absolute root against `isolation` before reading it,
 /// including the location reached through symlinked ancestors.
-fn disk_verdict(path: &Path, isolation: &Isolation) -> RootVerdict {
+pub(crate) fn disk_verdict(path: &Path, isolation: &Isolation) -> RootVerdict {
     if !path.is_absolute() {
         return RootVerdict::Refused {
             problem: RootProblem::Relative,
