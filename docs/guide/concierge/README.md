@@ -121,13 +121,13 @@ Open **Settings** from the gear, from the shortcut, or from the tray or menu-bar
 
 #### Updates on this Machine
 
-Under **General**, **Updates** shows what Concierge is doing and names the version when it is ready. Choose **Restart to update** there or in the Main window notice. If work would be interrupted, Concierge shows the count and asks first. Messages waiting to be delivered may not go through.
+Under **General**, **Updates** shows what Concierge is doing and names the version when it is ready. Choose **Restart to update** there or in the Main window notice. Concierge asks what to do with unsaved Automation edits first. If work would be interrupted, it shows the count and asks again if that number grows. Messages waiting to be delivered may not go through. Send is paused while the app waits for the restart request.
 
 **Dismiss** hides the notice for that version until you quit. Settings still shows the update. If Concierge can't replace its copy, the notice says how to proceed and links to a download when one is available. On macOS it may ask you to move the app to Applications and reopen it.
 
 Turning **Automatic updates** off stops checks, downloads and installs on this Machine. Copies managed by Nix or Homebrew name their package manager, and developer builds explain that they cannot update themselves.
 
-If you quit with an update ready, Concierge asks its daemon to save it for the daemon's next start. Closing the window to the tray leaves the update ready.
+If you quit with an update ready, Concierge asks its daemon to save it for the daemon's next start. Closing to the tray leaves the update ready. On macOS, Quit from the Dock gives the app up to 200 ms to finish the deferral.
 
 On macOS the menu bar has six menus:
 

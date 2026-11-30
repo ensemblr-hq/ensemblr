@@ -66,13 +66,13 @@ If an environment variable sets the root, the row is locked and names the variab
 
 ### Updates on this Machine
 
-Under **General**, **Updates** shows what Ensemblr is doing and names the version when it is ready. Choose **Restart to update** there or in the Main window notice. The Ensemblr menu and command palette call it **Restart to Update**. If any turns would be interrupted, Ensemblr shows how many and asks first.
+Under **General**, **Updates** shows what Ensemblr is doing and names the version when it is ready. Choose **Restart to update** there or in the Main window notice. The Ensemblr menu and command palette call it **Restart to Update**. Ensemblr shows how many turns would be interrupted and asks again if that number grows. Send is paused while the app waits for the restart request.
 
 **Dismiss** hides the notice for that version until you quit. Settings still shows the update. If Ensemblr can't replace its copy, the notice says how to proceed and links to a download when one is available. On macOS it may ask you to move the app to Applications and reopen it.
 
 Turning **Automatic updates** off stops checks, downloads and installs on this Machine. Copies managed by Nix or Homebrew name their package manager, and developer builds explain that they cannot update themselves.
 
-If you quit with an update ready, Ensemblr asks its daemon to save it for the daemon's next start. Closing the window to the tray leaves the update ready.
+If you quit with an update ready, Ensemblr asks its daemon to save it for the daemon's next start. That includes **Stop All Agents and Quit** and closing the last window when there is no tray icon. Closing to the tray leaves the update ready. On macOS, Quit from the Dock gives the app up to 200 ms to finish the deferral.
 
 ![The General pane of Settings with the Composer, Timeline, Agents and Language groups](images/settings-general.png)
 
