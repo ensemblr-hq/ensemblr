@@ -309,3 +309,24 @@ async fn every_session_is_told_how_a_chart_block_draws_a_chart() {
         );
     }
 }
+
+/// Checks that only launches offering the control plan tool hide the native tools.
+#[tokio::test]
+async fn native_plan_mode_tools_depend_on_the_wired_plan_tool() {
+    let top = tempfile::tempdir().unwrap();
+    let shared = open(top.path());
+    let root = caller(HarnessId::ClaudeCode, Lineage::ROOT);
+    let settings = || SpawnSettings::new(top.path());
+    assert!(!decorate(&shared, workspace(), Some(root), settings()).native_plan_mode);
+    let failed = super::decorate_with_token(&shared, workspace(), Some(root), settings(), |_| None);
+    assert!(failed.native_plan_mode);
+    assert!(failed.mcp_configs.is_empty());
+    let mut leaf = root;
+    leaf.lineage.depth = 2;
+    let restricted = decorate(&shared, workspace(), Some(leaf), settings());
+    assert!(restricted.native_plan_mode);
+    assert!(!restricted.mcp_configs.is_empty());
+    server::stopping(&shared);
+    assert!(decorate(&shared, workspace(), Some(root), settings()).native_plan_mode);
+    shared.close();
+}
