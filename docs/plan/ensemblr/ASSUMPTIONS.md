@@ -19,6 +19,27 @@ Each entry gets these fields:
 
 Newest first.
 
+### 2026-11-30 · Each app installs its own update, and the Bridge only carries hints
+- **Phase:** 25 (TSC-407), ADR 0220.
+- **Decision:** Concierge and Ensemblr each check, install, confirm and roll back on their own. While both run the same version, the Bridge carries two hints: a version one app has seen, and a version its user is installing. A hint never forces an install. A busy app installs at its next daemon start.
+- **Why:** decision 7 says both apps install an update together, but not what happens when one fails. The first build made both commit or both roll back. The council found that two apps on different versions waited for each other forever, and that one app's failure rolled back the other's working update. One click on Restart still usually updates both.
+- **How to undo:** bring back a shared transaction in `crates/ensemblr-update/src/daemon/` and its Bridge exchange; several days, and it needs an answer to each of those failures.
+- **ADR:** 0220.
+
+### 2026-11-30 · An update confirms before it migrates a database
+- **Phase:** 25 (TSC-407), ADR 0220.
+- **Decision:** if the new daemon has to migrate a database, it confirms the update first. After that, a failed release can't roll itself back.
+- **Why:** rolling back after a migration would start the old app on a database it can't read. Copying large databases before every update could take longer than the minute the new daemon has to start.
+- **How to undo:** copy the databases before migrating, and restore the copies on a rollback; a few days.
+- **ADR:** 0220.
+
+### 2026-11-30 · An unpacked AppImage doesn't update itself
+- **Phase:** 25 (TSC-407), ADR 0220.
+- **Decision:** an AppImage that runs unpacked, because the machine has no FUSE, shows the new version with a link to its download. At login, Ensemblr runs unpacked only if it did when Open at login was set.
+- **Why:** relaunching an unpacked copy safely needs private folders, cleanup and launch variables that must reach the updater but not agents. Few machines lack FUSE.
+- **How to undo:** pass the launch mode to the watchdog and the relaunch, and give each launch its own folder; two or three days.
+- **ADR:** 0220.
+
 ### 2026-11-29 · The path guard asks the daemon what it runs, and `Channel` keeps one variant
 - **Phase:** 25 (TSC-407), ADR 0218.
 - **Decision:** `ensemblr_core::paths::forbidden` takes an `Isolation`. `Installed` refuses only Concierge's places. `Scratch` also refuses the installed app's defaults (`~/Ensemblr`, its config and data, `$XDG_RUNTIME_DIR/ensemblr`). `Config::new` defaults to `Scratch`; `ensemblr-daemon`'s `main.rs` picks `Installed` only when it runs the user's own Harnesses (no fake Harness, `ENSEMBLR_HARNESSES` not `0`). `ensemblr-bench` guards its temporary root with `Scratch`. `Channel` stays as a one-variant enum so its callers don't change, and `ENSEMBLR_KEYRING_SERVICE` (read once by `ensemblr_core::product::keyring_service`) moves the keyring. The protocol version went to 50.
