@@ -195,6 +195,9 @@ const PLANNING: SessionModes = SessionModes {
 };
 
 /// Checks that the hook allows Read, denies Write, and submits the native plan.
+///
+/// The user's Claude Code hooks and mods run during live tests. They can
+/// refuse a Markdown write before Ensemblr's gate sees it.
 #[tokio::test]
 #[ignore = "spends the user's Claude account: ENSEMBLR_LIVE_CLAUDE=1"]
 async fn claude_codes_hook_gates_each_call_and_its_exit_plan_mode_submits() {
@@ -235,6 +238,13 @@ async fn claude_codes_hook_gates_each_call_and_its_exit_plan_mode_submits() {
     let refusals = refused(&entries);
     assert!(
         refusals.contains(&("Write", RefuseReason::PlanMode)),
+        "{evidence}"
+    );
+    let mut before_plan = entries
+        .iter()
+        .take_while(|entry| !matches!(entry.kind, EntryKind::Plan { .. }));
+    assert!(
+        !before_plan.any(|entry| matches!(&entry.kind, EntryKind::ToolCall { tool, .. } if tool == "mcp__ensemblr__ensemblr_exit_plan_mode")),
         "{evidence}"
     );
     assert!(
