@@ -30,6 +30,12 @@ impl Updates {
             if let Err(error) = Self::retry_rollback_history(installation, &updater) {
                 tracing::warn!(%error, "couldn't settle pending rollback history");
             }
+            let resolved = self.clear_resolved_rollback(&updater.layout);
+            let previous = if resolved.as_ref() == Some(&previous) {
+                UpdateState::Idle
+            } else {
+                previous
+            };
             let mut result = updater.check_feed(etag.as_deref());
             if self.publish_pending(generation, installation, &updater)? {
                 return Ok(None);

@@ -67,9 +67,30 @@ struct Gate {
     seen: HashSet<String>,
     restart_hints: HashSet<String>,
     probation: Option<startup::Probation>,
+    rollback_failure: Option<(String, UpdateState)>,
     installed: Option<crate::install::Installed>,
     prompts: usize,
     desktops: usize,
+}
+
+impl Gate {
+    /// Returns the visible check `state` while a rollback error is unresolved.
+    /// Ready and Blocked offers take precedence so the user can act on them.
+    /// Download and install progress still report work in progress.
+    fn check_state(&self, state: UpdateState) -> UpdateState {
+        if let Some((_, failure)) = &self.rollback_failure
+            && matches!(
+                state,
+                UpdateState::Idle
+                    | UpdateState::Checking
+                    | UpdateState::Failed { .. }
+                    | UpdateState::RolledBack { .. }
+            )
+        {
+            return failure.clone();
+        }
+        state
+    }
 }
 
 /// What requested this install, including the user's limit on interrupted work.
@@ -302,7 +323,7 @@ impl Updates {
                         }
                 )
             {
-                snapshot.state = UpdateState::Idle;
+                snapshot.state = gate.check_state(UpdateState::Idle);
                 snapshot.last_install_error = None;
             }
         });
@@ -338,7 +359,7 @@ impl Updates {
         let active =
             !gate.stopped && gate.generation == generation && self.snapshot().automatic_updates;
         if active {
-            self.set_state(state);
+            self.set_state(gate.check_state(state));
         }
         active
     }

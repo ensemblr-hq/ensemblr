@@ -351,6 +351,7 @@ impl Updates {
                 installed.recheck(lock)?;
                 tracing::warn!(%error, "the backup cannot be verified, so the update cannot roll back");
                 lock.clear()?;
+                self.clear_resolved_rollback(&installed.layout);
                 return Ok(None);
             }
             Err(error) => {
@@ -365,12 +366,32 @@ impl Updates {
                     tracing::warn!(%write_error, "couldn't keep rollback due across a reboot");
                 }
                 tracing::warn!(%error, "serving the verified update because the backup is unusable");
-                self.set_state(failed(&error));
+                let failure = failed(&error);
+                let mut gate = self.gate();
+                gate.rollback_failure = Some((installed.marker.id.clone(), failure.clone()));
+                self.set_state(failure);
                 return Ok(None);
             }
         };
         installed.rollback(lock, &backup)?;
+        self.clear_resolved_rollback(&installed.layout);
         Ok(Some(installation.relaunch(None)))
+    }
+
+    /// Clears and returns the tracked rollback failure when `layout` no longer
+    /// contains that transaction. A marker read failure leaves it visible.
+    pub(super) fn clear_resolved_rollback(&self, layout: &crate::layout::Layout) -> Option<UpdateState> {
+        let mut gate = self.gate();
+        let (id, failure) = gate.rollback_failure.as_ref()?;
+        if !crate::marker::read(&layout.marker())
+            .is_ok_and(|marker| marker.is_none_or(|marker| marker.id != *id))
+        {
+            return None;
+        }
+        if self.snapshot().state == *failure {
+            self.set_state(UpdateState::Idle);
+        }
+        gate.rollback_failure.take().map(|(_, failure)| failure)
     }
 
     /// Uses `install` on the deferred copy found by `updater` and returns
@@ -436,6 +457,9 @@ impl Updates {
             confirm(installed)
         };
         drop(probation.timer);
+        if !stopping && result.is_ok() {
+            self.clear_resolved_rollback(&installed.layout);
+        }
         if let Err(error) = &result {
             tracing::warn!(%error, "couldn't settle application update confirmation");
             if !stopping && let Err(error) = clear_attempt(installed) {
