@@ -55,6 +55,14 @@ mod tests {
     use super::*;
 
     /// A file's answer with `text`, `truncated` and `lines` as given.
+    ///
+    /// # Parameters
+    /// - `text`: the file's text, or `None` for a file with none.
+    /// - `truncated`: whether the daemon marked it cut.
+    /// - `lines`: how many lines it has in all.
+    ///
+    /// # Returns
+    /// The answer, 2 MiB big with a fixed hash.
     fn answer(text: Option<&str>, truncated: bool, lines: u32) -> TextAnswer {
         TextAnswer {
             hash: ContentHash::from_bytes([0x42; 20]),

@@ -144,6 +144,14 @@ const SCENES: [(&str, fn()); 32] = [
 /// adds rendering once (no first pass), shards, which split the renderers,
 /// and a list of the renderers that failed, the rest rendered regardless.
 ///
+/// Each process compares its own first pass, kept in a directory named for
+/// its process id, which no other one removes: a shard, or another run in
+/// this checkout, never touches it. A shard leaves the run's one summary line
+/// to the process that started it.
+///
+/// Takes no parameters: the scenes and passes come from `CONCIERGE_SCENES`
+/// and the runner's environment. Returns nothing.
+///
 /// # Panics
 ///
 /// When a renderer failed or rendered differently the second time, or the
@@ -160,8 +168,6 @@ pub(crate) fn render_all() {
     let wanted = |name: &str| only.is_empty() || only.split(',').any(|pick| pick == name);
     let root = directory();
     let once = runner::once();
-    // Each process, a shard or another run in this checkout, compares its
-    // own first pass, which no other one removes.
     let first = root.join(format!("first-pass-{}", std::process::id()));
     if !once {
         let _ = fs::remove_dir_all(&first);
@@ -180,7 +186,6 @@ pub(crate) fn render_all() {
         );
     }
     if once {
-        // A shard leaves the run's one line to the process that started it.
         if runner::shard().is_none() {
             println!(
                 "Concierge snapshots, each rendered once, in {}",
