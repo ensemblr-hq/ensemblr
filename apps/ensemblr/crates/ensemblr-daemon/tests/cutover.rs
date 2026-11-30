@@ -10,7 +10,7 @@ use std::ffi::OsString;
 use std::fs;
 use std::os::unix::fs::PermissionsExt as _;
 use std::os::unix::fs::symlink;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use ensemblr_client::settings::Followed;
@@ -28,7 +28,7 @@ use ensemblr_protocol::{
     CutoverApplyProblem, CutoverFailure, CutoverRequest, CutoverResource, CutoverResponse,
     CutoverScanProblem, Failure, Request, Response,
 };
-use support::legacy_root::{ConfigCase, LegacyRoot};
+use support::legacy_root::{ConfigCase, LegacyRoot, git_text};
 use support::manifest::Manifest;
 use tokio::time::{sleep, timeout};
 
@@ -303,6 +303,149 @@ async fn scanner_bounds_hostile_git_deadlines_and_output() {
     oversized.close();
 }
 
+/// Runs Git in a fixture checkout and fails the test if it exits unsuccessfully.
+fn fixture_git(fixture: &LegacyRoot, cwd: &Path, args: &[&str]) {
+    git_text(cwd, args, fixture.command_environment()).unwrap();
+}
+
+/// Only the primary checkout is eligible, regardless of the names under `repos/`.
+#[tokio::test]
+async fn linked_checkouts_under_repos_cannot_become_projects() {
+    for main_name in ["a-main", "z-main", "external-main"] {
+        let fixture = LegacyRoot::build(ConfigCase::Valid).unwrap();
+        let root = fixture.top().join("confirmed");
+        let repos = root.join("repos");
+        fs::create_dir_all(&repos).unwrap();
+        let main = if main_name == "external-main" {
+            fixture.top().join(main_name)
+        } else {
+            repos.join(main_name)
+        };
+        let linked = repos.join("linked");
+        fixture_git(
+            &fixture,
+            &root,
+            &[
+                "clone",
+                "--quiet",
+                fixture.repositories[0].to_str().unwrap(),
+                main.to_str().unwrap(),
+            ],
+        );
+        fixture_git(
+            &fixture,
+            &main,
+            &[
+                "worktree",
+                "add",
+                "--quiet",
+                "-b",
+                "linked",
+                linked.to_str().unwrap(),
+            ],
+        );
+
+        let mut config = config(&fixture, UpdatePolicy::SelfUpdating);
+        config.places.root = root.clone();
+        let daemon = InProcess::open(config).unwrap();
+        let plan = dry_run(&daemon).await;
+        assert!(plan.facts.skips.iter().any(|skip| {
+            skip.item.as_deref() == Some("repos/linked")
+                && skip.reason == CutoverSkipReason::NotRepository
+        }));
+        let names = plan
+            .facts
+            .projects
+            .iter()
+            .map(|project| project.name.as_str())
+            .collect::<Vec<_>>();
+        if main_name == "external-main" {
+            assert_eq!(names.as_slice(), &[] as &[&str]);
+        } else {
+            assert_eq!(names, [main_name]);
+        }
+        daemon
+            .request(Request::Cutover(CutoverRequest::ApplyReview {
+                confirmed_root: root,
+                fingerprint: plan.fingerprint,
+            }))
+            .await
+            .unwrap();
+        daemon.close();
+    }
+}
+
+/// An exact branch name survives a tag collision, while detached checkouts retain their verdicts.
+#[tokio::test]
+async fn scan_reads_branch_names_from_full_refs() {
+    let fixture = LegacyRoot::build(ConfigCase::Valid).unwrap();
+    let alpha = fixture.places.root.join("repos/alpha");
+    let beta = fixture.places.root.join("repos/beta");
+    let detached = fixture
+        .workspaces
+        .iter()
+        .find(|workspace| workspace.label == "chopin")
+        .unwrap();
+    fixture_git(&fixture, &alpha, &["tag", "main"]);
+    fixture_git(&fixture, &alpha, &["tag", "psoldunov/the-new-thing"]);
+    fixture_git(
+        &fixture,
+        &beta,
+        &["checkout", "--quiet", "--detach", "HEAD"],
+    );
+    fixture_git(
+        &fixture,
+        &detached.path,
+        &["checkout", "--quiet", "--detach", "HEAD"],
+    );
+
+    let daemon = InProcess::open(config(&fixture, UpdatePolicy::SelfUpdating)).unwrap();
+    let plan = dry_run(&daemon).await;
+    let branch = |name| {
+        plan.facts
+            .projects
+            .iter()
+            .find(|project| project.name == name)
+            .unwrap()
+            .branch
+            .as_deref()
+    };
+    assert_eq!(branch("alpha"), Some("main"));
+    assert_eq!(branch("beta"), None);
+    assert!(
+        plan.facts
+            .workspaces
+            .iter()
+            .any(|workspace| workspace.branch == "psoldunov/the-new-thing")
+    );
+    assert!(plan.facts.skips.iter().any(|skip| {
+        skip.item
+            .as_deref()
+            .is_some_and(|item| item.ends_with("/chopin"))
+            && skip.reason == CutoverSkipReason::BrokenWorktree
+    }));
+    daemon.close();
+}
+
+/// The default fixture homes and the resolved Codex and Pi overrides find the same Sessions.
+#[tokio::test]
+async fn scan_uses_the_daemons_resolved_harness_homes() {
+    let fixture = LegacyRoot::build(ConfigCase::Valid).unwrap();
+    let mut config = config(&fixture, UpdatePolicy::SelfUpdating);
+    let defaults = InProcess::open(config.clone()).unwrap();
+    let sessions = dry_run(&defaults).await.facts.sessions;
+    assert_eq!(sessions.len(), 3);
+    defaults.close();
+
+    config.harness_homes.codex = fixture.top().join("codex-override");
+    config.harness_homes.pi = fixture.top().join("pi-override");
+    fs::rename(&fixture.harness.codex_home, &config.harness_homes.codex).unwrap();
+    fs::rename(&fixture.harness.pi_home, &config.harness_homes.pi).unwrap();
+    let overridden = InProcess::open(config).unwrap();
+    assert_eq!(dry_run(&overridden).await.facts.sessions, sessions);
+    overridden.close();
+}
+
 #[tokio::test]
 async fn duplicate_harness_ids_are_deduplicated_or_reported_as_collisions() {
     let same_fixture = LegacyRoot::build(ConfigCase::Valid).unwrap();
@@ -540,12 +683,6 @@ impl GitBarrier {
         fs::write(&self.armed, b"\n").unwrap();
     }
 
-    /// Pauses Git when project registration queries the checkout's Git directory.
-    fn arm_for_discovery(&self) {
-        fs::write(&self.block_at, "discovery\n").unwrap();
-        fs::write(&self.armed, b"\n").unwrap();
-    }
-
     /// Pauses the first Git command in the next scan.
     fn arm_for_review(&self) {
         fs::write(&self.counter, "0\n").unwrap();
@@ -566,7 +703,7 @@ impl GitBarrier {
 }
 
 /// Stages the pause script in the given directory and returns the configured daemon and signal paths.
-fn git_barrier(directory: &std::path::Path, mut config: Config) -> (Config, GitBarrier) {
+fn git_barrier(directory: &Path, mut config: Config) -> (Config, GitBarrier) {
     let counter = directory.join("count");
     let armed = directory.join("armed");
     let block_at = directory.join("block-at");
@@ -584,11 +721,6 @@ count=$((count + 1))
 printf '%s\n' "$count" > "$CUTOVER_GIT_COUNT"
 if [ -f "$CUTOVER_GIT_ARMED" ]; then
   target=$(cat "$CUTOVER_GIT_BLOCK_AT")
-  if [ "$target" = discovery ]; then
-    for arg do
-      case "$arg" in --git-dir|--absolute-git-dir) target=$count ;; esac
-    done
-  fi
   if [ "$count" = "$target" ]; then
     : > "$CUTOVER_GIT_READY"
     while [ ! -f "$CUTOVER_GIT_RELEASE" ]; do sleep 0.01; done
@@ -663,7 +795,7 @@ async fn project_discovery_timeout_releases_settings() {
     let receipt = config.places.data_dir.join("cutover-applied");
     let daemon = InProcess::open(config).unwrap();
     let plan = dry_run(&daemon).await;
-    signal.arm_for_discovery();
+    signal.arm_after_scan();
     let result = timeout(
         Duration::from_secs(15),
         daemon.request(Request::Cutover(CutoverRequest::ApplyReview {
@@ -838,7 +970,7 @@ async fn apply_revalidates_a_path_swap_after_the_fingerprint_rescan() {
     daemon.close();
 }
 
-fn write_executable(path: &std::path::Path, script: &str) {
+fn write_executable(path: &Path, script: &str) {
     fs::write(path, script).unwrap();
     fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
 }
@@ -858,13 +990,8 @@ async fn review_is_offered_once_per_run_until_an_empty_plan_is_applied() {
         .await
         .unwrap();
     assert!(cli.take_cutover_review_pending().await.unwrap().is_none());
-    let connect = || {
-        connect_or_start_for_desktop(
-            &config.places,
-            "cutover test UI",
-            std::path::Path::new("/unused"),
-        )
-    };
+    let connect =
+        || connect_or_start_for_desktop(&config.places, "cutover test UI", Path::new("/unused"));
     let (first, second) = tokio::join!(connect(), connect());
     let first = first.unwrap();
     let second = second.unwrap();
@@ -946,6 +1073,7 @@ async fn review_is_offered_once_per_run_until_an_empty_plan_is_applied() {
 #[tokio::test]
 async fn settings_write_keeps_the_reviewed_legacy_input() {
     let fixture = LegacyRoot::build(ConfigCase::Valid).unwrap();
+    let target = link_legacy_config_directory(&fixture);
     let mut config = config(&fixture, UpdatePolicy::SelfUpdating);
     config
         .places
@@ -959,6 +1087,14 @@ async fn settings_write_keeps_the_reviewed_legacy_input() {
     let original = fs::read(&fixture.config).unwrap();
     let reviewed = review_plan(&client, fixture.places.root.clone()).await;
     assert!(reviewed.facts.config.shared);
+    assert_eq!(
+        Path::new(reviewed.facts.places.source_config.as_str()),
+        target.canonicalize().unwrap()
+    );
+    assert_eq!(
+        reviewed.facts.places.source_config,
+        reviewed.facts.places.destination_config
+    );
     assert_eq!(reviewed.facts.config.imported.as_slice(), &[]);
     assert!(!config.places.data_dir.join("electron-config.json").exists());
     for value in ["fr", "de"] {
@@ -969,7 +1105,8 @@ async fn settings_write_keeps_the_reviewed_legacy_input() {
             }])
             .await
             .unwrap();
-        assert_ne!(fs::read(&fixture.config).unwrap(), original);
+        assert_ne!(fs::read(target.join("config.json")).unwrap(), original);
+        assert_eq!(fs::read_link(&fixture.places.config_dir).unwrap(), target);
         assert_eq!(
             review_plan(&client, fixture.places.root.clone()).await,
             reviewed
@@ -992,6 +1129,56 @@ async fn settings_write_keeps_the_reviewed_legacy_input() {
     daemon.shutdown().await;
 }
 
+/// Moves the fixture's legacy config directory and puts a symlink at its original path.
+fn link_legacy_config_directory(fixture: &LegacyRoot) -> PathBuf {
+    let target = fixture.top().join("legacy-config-target");
+    fs::rename(&fixture.places.config_dir, &target).unwrap();
+    symlink(&target, &fixture.places.config_dir).unwrap();
+    target
+}
+
+/// A separate config can use a linked legacy directory, and a dangling link is empty.
+#[tokio::test]
+async fn review_follows_the_legacy_config_directory_alias() {
+    for dangling in [false, true] {
+        let fixture = LegacyRoot::build(ConfigCase::Valid).unwrap();
+        let target = link_legacy_config_directory(&fixture);
+        let real_target = target.canonicalize().unwrap();
+        let original = fs::read(target.join("config.json")).unwrap();
+        let mut config = config(&fixture, UpdatePolicy::SelfUpdating);
+        config.places.config_dir = fixture.top().join("rust-config");
+        if dangling {
+            fs::rename(&target, fixture.top().join("saved-config")).unwrap();
+        }
+        let daemon = InProcess::open(config).unwrap();
+        let plan = dry_run(&daemon).await;
+        assert_eq!(
+            Path::new(plan.facts.places.source_config.as_str()),
+            real_target
+        );
+        assert_eq!(plan.facts.config.imported.is_empty(), dangling);
+        let bytes = if dangling { &[][..] } else { &original };
+        assert_eq!(
+            plan.facts.config_digest,
+            ensemblr_core::cutover::ConfigDigest::of(bytes)
+        );
+        daemon
+            .request(Request::Cutover(CutoverRequest::ApplyReview {
+                confirmed_root: fixture.places.root.clone(),
+                fingerprint: plan.fingerprint,
+            }))
+            .await
+            .unwrap();
+        assert_eq!(fs::read_link(&fixture.places.config_dir).unwrap(), target);
+        if dangling {
+            assert!(!target.exists());
+        } else {
+            assert_eq!(fs::read(target.join("config.json")).unwrap(), original);
+        }
+        daemon.close();
+    }
+}
+
 /// A valid config alone does not prompt, but Settings preserves it for manual review.
 #[tokio::test]
 async fn ordinary_settings_are_not_electron_evidence() {
@@ -1009,13 +1196,10 @@ async fn ordinary_settings_are_not_electron_evidence() {
     fs::write(config.places.config_file(), br#"{"schemaVersion":1}"#).unwrap();
 
     let daemon = Daemon::start(config.clone()).await.unwrap();
-    let client = connect_or_start_for_desktop(
-        &config.places,
-        "cutover test UI",
-        std::path::Path::new("/unused"),
-    )
-    .await
-    .unwrap();
+    let client =
+        connect_or_start_for_desktop(&config.places, "cutover test UI", Path::new("/unused"))
+            .await
+            .unwrap();
     assert!(
         client
             .take_cutover_review_pending()
@@ -1159,16 +1343,12 @@ async fn lost_claim_can_be_reclaimed_and_decline_survives_restart() {
     let mut config = config(&fixture, UpdatePolicy::SelfUpdating);
     config.places.socket = fixture.top().join("d.sock");
     let daemon = Daemon::start(config.clone()).await.unwrap();
-    let unread = connect_or_start_for_desktop(
-        &config.places,
-        "unread desktop offer",
-        std::path::Path::new("/unused"),
-    )
-    .await
-    .unwrap();
+    let unread =
+        connect_or_start_for_desktop(&config.places, "unread desktop offer", Path::new("/unused"))
+            .await
+            .unwrap();
     drop(unread);
-    let desktop =
-        |name| connect_or_start_for_desktop(&config.places, name, std::path::Path::new("/unused"));
+    let desktop = |name| connect_or_start_for_desktop(&config.places, name, Path::new("/unused"));
     let first = desktop("first desktop").await.unwrap();
     assert!(first.take_cutover_review_pending().await.unwrap().is_some());
     let second = desktop("second desktop").await.unwrap();
@@ -1782,7 +1962,7 @@ async fn creating_a_missing_root_does_not_reopen_its_offer() {
 }
 
 /// Waits for the daemon's root setup check to pass for `root`.
-async fn assert_root_setup_passes(client: &Client, root: &std::path::Path) {
+async fn assert_root_setup_passes(client: &Client, root: &Path) {
     use ensemblr_core::setup::Fact;
 
     let mut setup = client.subscribe_setup().await.unwrap();

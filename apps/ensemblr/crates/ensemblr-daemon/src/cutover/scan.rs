@@ -42,6 +42,7 @@ const GIT_POLL_INTERVAL: Duration = Duration::from_millis(5);
 struct GitFacts {
     top: PathBuf,
     common: PathBuf,
+    git_dir: PathBuf,
     branch: Option<String>,
     head: String,
     remote: Option<String>,
@@ -139,7 +140,7 @@ pub(super) fn plan(
     assign_projects(&repositories, &mut discovered_workspaces, &mut skips);
     let (projects, project_ids) = projects(shared, repositories)?;
     let workspaces = workspaces(shared, discovered_workspaces, &project_ids, &mut skips)?;
-    let sessions = sessions(shared, &shared.config.harness_homes.home, &workspaces)?;
+    let sessions = sessions(shared, &workspaces)?;
     let facts = CutoverFacts {
         places,
         root_identity: confirmed.identity(),
@@ -227,23 +228,25 @@ pub(super) fn legacy_config(config_file: &Path) -> Result<Option<Vec<u8>>, Failu
 }
 
 /// Describes the legacy root and config, and the daemon places that receive the result.
+///
+/// The config paths may be aliases. Managed Workspace containers use the stricter scan checks.
 fn cutover_places(
     config: &Config,
     source_root: &Path,
     source_config: &Path,
 ) -> Result<CutoverPlaces, Failure> {
+    let source_config = ensemblr_protocol::places::physical(source_config);
+    let destination_config = ensemblr_protocol::places::physical(&config.places.config_dir);
     Ok(CutoverPlaces {
         source_root: path(source_root)?,
-        source_config: path(
-            &optional_container(source_config, None)?
-                .unwrap_or_else(|| ensemblr_protocol::places::physical(source_config)),
-        )?,
+        source_config: path(&optional_container(&source_config, None)?.unwrap_or(source_config))?,
         destination_root: path(source_root)?,
-        destination_config: path(&container(&config.places.config_dir, None)?)?,
+        destination_config: path(&container(&destination_config, None)?)?,
         destination_data: path(&container(&config.places.data_dir, None)?)?,
     })
 }
 
+/// Scans root clones directly under `repos`, recording unsupported entries in `skips`.
 fn repositories(
     config: &Config,
     repos: &Path,
@@ -266,7 +269,11 @@ fn repositories(
         }
         let candidate = container(&entry.path(), Some(repos))?;
         match git_facts(config, &candidate)? {
-            Some(facts) if facts.top == candidate && candidate.parent() == Some(repos) => {
+            Some(facts)
+                if facts.git_dir == facts.common
+                    && facts.top == candidate
+                    && candidate.parent() == Some(repos) =>
+            {
                 found.insert(facts.common.clone(), (name, facts));
             }
             _ => skips.push(CutoverSkip {
@@ -346,6 +353,7 @@ fn workspace_facts(
     Ok(found)
 }
 
+/// Adds main checkouts identified by the scanned Workspaces when `repositories` lacks them.
 fn infer_external_projects(
     config: &Config,
     repositories: &mut BTreeMap<PathBuf, (String, GitFacts)>,
@@ -359,6 +367,7 @@ fn infer_external_projects(
             continue;
         };
         if let Some(facts) = git_facts(config, candidate)?
+            && facts.git_dir == facts.common
             && facts.common == workspace.common
             && same_file(&facts.top, candidate)
         {
@@ -473,11 +482,10 @@ fn workspaces(
     Ok(result)
 }
 
-/// Finds Harness Sessions under `home` for the reviewed `workspaces`,
-/// consulting this daemon's existing Session claims.
+/// Discovers bounded Harness Session metadata in the daemon's configured homes,
+/// consulting its existing Session claims for the reviewed `workspaces`.
 fn sessions(
     shared: &Shared,
-    home: &Path,
     workspaces: &[CutoverWorkspace],
 ) -> Result<Vec<CutoverSession>, Failure> {
     let limits = DiscoveryLimits {
@@ -485,15 +493,16 @@ fn sessions(
         bytes: HARNESS_BYTES_MAX,
     };
     let mut budget = DiscoveryBudget::new(limits);
-    let claude_home = home.join(".claude");
-    let codex_home = home.join(".codex");
-    let pi_home = home.join(".pi/agent");
+    let homes = &shared.config.harness_homes;
+    let claude_home = homes.home.join(".claude");
+    let codex_home = &homes.codex;
+    let pi_home = &homes.pi;
     let claude = ensemblr_claude::transcripts_by_cwd(&claude_home, &mut budget)
         .map_err(|error| discovery_error(&claude_home, &error))?;
-    let codex = ensemblr_codex::rollouts_by_cwd(&codex_home, &mut budget)
-        .map_err(|error| discovery_error(&codex_home, &error))?;
-    let pi = ensemblr_pi::sessions_by_cwd(&pi_home, &mut budget)
-        .map_err(|error| discovery_error(&pi_home, &error))?;
+    let codex = ensemblr_codex::rollouts_by_cwd(codex_home, &mut budget)
+        .map_err(|error| discovery_error(codex_home, &error))?;
+    let pi = ensemblr_pi::sessions_by_cwd(pi_home, &mut budget)
+        .map_err(|error| discovery_error(pi_home, &error))?;
     let result_count = index_count(&claude)
         .and_then(|count| count.checked_add(index_count(&codex)?))
         .and_then(|count| count.checked_add(index_count(&pi)?))
@@ -612,6 +621,7 @@ fn entries(path: &Path, budget: &mut EntryBudget) -> Result<Vec<fs::DirEntry>, F
     Ok(entries)
 }
 
+/// Reads the checkout and branch facts at `candidate` within the scan's Git limits.
 fn git_facts(config: &Config, candidate: &Path) -> Result<Option<GitFacts>, Failure> {
     let Some(top) = git_path(config, candidate, &["rev-parse", "--show-toplevel"])? else {
         return Ok(None);
@@ -624,15 +634,20 @@ fn git_facts(config: &Config, candidate: &Path) -> Result<Option<GitFacts>, Fail
     else {
         return Ok(None);
     };
+    let Some(git_dir) = git_path(config, candidate, &["rev-parse", "--absolute-git-dir"])? else {
+        return Ok(None);
+    };
     let Some(head) = git_line(config, candidate, &["rev-parse", "HEAD"])? else {
         return Ok(None);
     };
-    let branch = git_line(config, candidate, &["symbolic-ref", "--short", "HEAD"])?;
+    let branch = git_line(config, candidate, &["symbolic-ref", "HEAD"])?
+        .and_then(|reference| reference.strip_prefix("refs/heads/").map(str::to_owned));
     let remote = git_line(config, candidate, &["remote", "get-url", "origin"])?
         .and_then(|url| projects::github_repository(&url));
     Ok(Some(GitFacts {
         top: canonical(&top),
         common: canonical(&common),
+        git_dir: canonical(&git_dir),
         branch,
         head,
         remote,
@@ -657,16 +672,14 @@ pub(crate) fn discover_project(
         || current.branch != project.branch
         || Some(current.head.as_str()) != project.head.as_deref()
         || current.remote != project.remote
+        || !real_directory(source)
     {
         return Err(changed());
     }
-    let git_dir = git_path(config, source, &["rev-parse", "--absolute-git-dir"])?
-        .filter(|_| real_directory(source))
-        .ok_or_else(changed)?;
     Ok((
         crate::git::cli::Discovered {
             toplevel: Some(current.top),
-            git_dir: canonical(&git_dir),
+            git_dir: current.git_dir,
             common_dir: current.common,
         },
         current.remote,

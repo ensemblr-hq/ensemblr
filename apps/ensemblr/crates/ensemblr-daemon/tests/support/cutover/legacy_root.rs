@@ -730,7 +730,8 @@ fn fact<'a>(facts: &'a [WorkspaceFact], label: &str) -> io::Result<&'a Path> {
         .ok_or_else(|| io::Error::other(format!("missing fixture fact {label}")))
 }
 
-fn git_text(
+/// Runs Git in `cwd` with string arguments and the supplied fixture environment.
+pub(crate) fn git_text(
     cwd: &Path,
     args: &[&str],
     environment: &BTreeMap<OsString, OsString>,

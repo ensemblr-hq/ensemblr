@@ -228,7 +228,7 @@ fn store(database: &Path) -> Outcome {
 }
 
 /// The root in use, the one the user chose if they did, judged as a new one
-/// would be by Builder A's `root::check`. A root that holds Ensemblr's own
+/// would be by `root::disk_verdict`. A root that holds Ensemblr's own
 /// Projects is in use, not shared. A cutover receipt permits extra content
 /// at its root. Until the disk check answers, the outcome stays pending.
 async fn root(shared: &Arc<Shared>) -> Outcome {
