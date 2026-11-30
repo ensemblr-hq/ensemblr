@@ -8,7 +8,8 @@ use super::{Updates, blocked_reason, failed, launch, staging_refusal};
 use crate::{Available, CheckOutcome, Step, UpdateError, Updater};
 
 impl Updates {
-    /// Checks and stages one update, retaining the `ETag` only after a complete check.
+    /// Retries rollback history, then checks and stages one update for `generation`.
+    /// Keeps the supplied `etag` only after a complete check.
     pub(super) fn check(&self, generation: u64, etag: Option<String>) -> Option<String> {
         let installation = self.installation.as_ref()?;
         let mut previous = self.snapshot().state;
@@ -23,6 +24,9 @@ impl Updates {
             };
             if !self.publish(generation, checking) {
                 return Ok(None);
+            }
+            if let Err(error) = Self::retry_rollback_history(installation, &updater) {
+                tracing::warn!(%error, "couldn't settle pending rollback history");
             }
             let result = updater.check_feed(etag.as_deref());
             if self.publish_pending(generation, installation, &updater)? {

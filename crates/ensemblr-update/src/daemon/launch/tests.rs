@@ -120,7 +120,7 @@ fn failed_exec_only_restores_an_unclaimed_compatible_copy() {
         );
         assert!(result.is_err());
         let restored = rollback && !claim;
-        assert_eq!(installed.matches_candidate(), !restored);
+        assert_eq!(installed.matches_candidate().unwrap(), !restored);
         assert_eq!(installed.layout.marker().exists(), !restored);
         assert_eq!(calls.get(), if restored { 2 } else { 1 });
     }
@@ -139,7 +139,7 @@ fn failed_exec_leaves_recovery_to_the_daemon_that_took_either_instance_lock() {
     );
     assert_eq!(result.unwrap_err().kind(), io::ErrorKind::WouldBlock);
     assert_eq!(calls.get(), 1);
-    assert!(installed.matches_candidate());
+    assert!(installed.matches_candidate().unwrap());
     assert_eq!(
         marker::read(&installed.layout.marker()).unwrap(),
         Some(installed.marker)

@@ -242,12 +242,14 @@ impl Installation {
         }
         self.staging_owned()?;
         let lock = updater.layout.lock()?;
-        Ok(
-            Installed::owned(updater.layout.clone(), owner, &lock)?.filter(|installed| {
-                !installed.marker.rollback
-                    && installed.matches_backup(updater.layout.install_path())
-            }),
-        )
+        let Some(installed) = Installed::owned(updater.layout.clone(), owner, &lock)?
+            .filter(|installed| !installed.marker.rollback)
+        else {
+            return Ok(None);
+        };
+        Ok(installed
+            .matches_backup(updater.layout.install_path())?
+            .then_some(installed))
     }
 
     /// Returns an in-place handoff, optionally with an unclaimed install to recover.

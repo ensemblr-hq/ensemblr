@@ -272,7 +272,7 @@ impl Updater {
         let record = &installed.marker;
         if record.rollback
             || lock.marker()?.as_ref() != Some(record)
-            || !installed.matches_backup(self.layout.install_path())
+            || !installed.matches_backup(self.layout.install_path())?
         {
             return Err(UpdateError::InstallSuperseded);
         }
@@ -292,7 +292,7 @@ impl Updater {
         if self.retire_missing_forward(&lock, record, &staged)? {
             return Err(UpdateError::NothingStaged);
         }
-        if !self.staged_location_matches(&staged) || !record.is_new_copy(&staged.path) {
+        if !self.staged_location_matches(&staged) || !record.is_new_copy(&staged.path)? {
             return Self::reject_forward(&lock, record, UpdateError::NothingStaged);
         }
         let new_stamp = match self.inspect_candidate(&staged, &inspect) {
@@ -498,10 +498,13 @@ impl Updater {
     #[cfg(feature = "daemon")]
     pub(crate) fn other_candidate_installed(&self) -> Result<bool, UpdateError> {
         let lock = self.layout.lock()?;
-        Ok(lock.marker()?.is_some_and(|marker| {
-            marker.version != self.config.current_version
-                && marker.is_new_copy(self.layout.install_path())
-        }))
+        let Some(marker) = lock
+            .marker()?
+            .filter(|marker| marker.version != self.config.current_version)
+        else {
+            return Ok(false);
+        };
+        Ok(marker.is_new_copy(self.layout.install_path())?)
     }
 
     /// Revalidates a retryable staged version using the ordinary install checks.

@@ -244,21 +244,24 @@ impl CopyStamp {
     /// Matches `entry` across a rename and reboot, ignoring ctime and device numbers.
     /// Recovery also checks the bytes or bundle signature before using a fresh
     /// stamp to compare exact identities within this boot.
-    pub(crate) fn matches_after_exchange(&self, entry: &Path) -> bool {
-        Self::read(entry, self.daemon.as_deref()).is_ok_and(|now| {
-            now.entry.1 == self.entry.1
-                && now.file.1 == self.file.1
-                && now.bytes == self.bytes
-                && now.modified == self.modified
-                && now
+    ///
+    /// # Errors
+    ///
+    /// Returns the file system error when a fresh stamp cannot be read.
+    pub(crate) fn matches_after_exchange(&self, entry: &Path) -> io::Result<bool> {
+        let now = self.read_again(entry)?;
+        Ok(now.entry.1 == self.entry.1
+            && now.file.1 == self.file.1
+            && now.bytes == self.bytes
+            && now.modified == self.modified
+            && now
+                .bundle
+                .as_ref()
+                .map(|bundle| (bundle.bytes, bundle.modified))
+                == self
                     .bundle
                     .as_ref()
-                    .map(|bundle| (bundle.bytes, bundle.modified))
-                    == self
-                        .bundle
-                        .as_ref()
-                        .map(|bundle| (bundle.bytes, bundle.modified))
-        })
+                    .map(|bundle| (bundle.bytes, bundle.modified)))
     }
 
     /// Matches `entry` before moving it, including ctime.

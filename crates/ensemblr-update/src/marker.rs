@@ -192,13 +192,17 @@ impl Marker {
     }
 
     /// Whether `path` is the staged copy, wherever the swap left it.
-    #[must_use]
-    pub fn is_new_copy(&self, path: &Path) -> bool {
-        fs::symlink_metadata(path).is_ok_and(|metadata| self.matches_candidate(&metadata))
-            && self
-                .new_stamp
-                .as_ref()
-                .is_none_or(|stamp| stamp.matches_after_exchange(path))
+    ///
+    /// # Errors
+    ///
+    /// Returns the error if the path or its stamp cannot be read.
+    pub fn is_new_copy(&self, path: &Path) -> io::Result<bool> {
+        if !self.matches_candidate(&fs::symlink_metadata(path)?) {
+            return Ok(false);
+        }
+        self.new_stamp
+            .as_ref()
+            .map_or(Ok(true), |stamp| stamp.matches_after_exchange(path))
     }
 
     /// Matches an inode across reboots and checks the recorded file metadata
@@ -388,9 +392,9 @@ mod tests {
         let marker = Marker::new("0.3.1", &staged).expect("marker");
         let elsewhere = folder.path().join("elsewhere");
         fs::rename(&staged, &elsewhere).expect("renamed");
-        assert!(marker.is_new_copy(&elsewhere));
+        assert!(marker.is_new_copy(&elsewhere).unwrap());
         fs::write(&staged, "other").expect("another file at the old path");
-        assert!(!marker.is_new_copy(&staged));
+        assert!(!marker.is_new_copy(&staged).unwrap());
     }
 
     #[test]
@@ -398,7 +402,7 @@ mod tests {
         let (_folder, path) = staged();
         let mut marker = Marker::new("0.3.1", &path).expect("marker");
         marker.new_dev ^= 1;
-        assert!(marker.is_new_copy(&path));
+        assert!(marker.is_new_copy(&path).unwrap());
         assert!(!marker.candidate_unchanged().expect("metadata"));
     }
 
@@ -407,7 +411,7 @@ mod tests {
         let (_folder, path) = staged();
         let mut marker = Marker::new("0.3.1", &path).expect("marker");
         marker.new_size += 1;
-        assert!(!marker.is_new_copy(&path));
+        assert!(!marker.is_new_copy(&path).unwrap());
     }
 
     #[test]

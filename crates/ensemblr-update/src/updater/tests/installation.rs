@@ -134,6 +134,7 @@ fn a_proven_missing_forward_candidate_can_be_downloaded_and_installed_again() {
             install_fixture(&rig.updater, &retried)
                 .unwrap()
                 .matches_candidate()
+                .unwrap()
         );
     }
 }
@@ -308,8 +309,8 @@ fn a_failed_exchange_sync_retains_both_copies_and_the_marker() {
             UpdateError::Swap(swap::SwapError::Durability { .. })
         ));
         assert_eq!(count, 2);
-        assert!(installed.matches_backup(&rig.install_path()));
-        assert!(installed.marker.is_new_copy(&staged.path));
+        assert!(installed.matches_backup(&rig.install_path()).unwrap());
+        assert!(installed.marker.is_new_copy(&staged.path).unwrap());
         assert!(lock.marker().unwrap().is_some());
     }
 }
@@ -504,8 +505,12 @@ fn a_staged_appimage_whose_signature_was_deleted_fails_the_check_at_install() {
 fn the_marker_describes_both_copies_after_exchange_and_rollback() {
     let rig = Rig::new("0.2.6");
     let installed = install_fixture(&rig.updater, &rig.staged()).unwrap();
-    assert!(installed.matches_candidate());
-    assert!(installed.matches_backup(&installed.marker.incoming));
+    assert!(installed.matches_candidate().unwrap());
+    assert!(
+        installed
+            .matches_backup(&installed.marker.incoming)
+            .unwrap()
+    );
     let lock = installed.layout.lock().unwrap();
     let verified = installed
         .verify_backup(&lock, |_| Ok(report("0.2.6", 1)))
@@ -530,7 +535,7 @@ fn restore_refuses_a_modified_backup_or_the_wrong_reported_version() {
                 .set_times(fs::FileTimes::new().set_modified(modified))
                 .unwrap();
             assert!(
-                installed.matches_backup(backup),
+                installed.matches_backup(backup).unwrap(),
                 "the digest must detect the change"
             );
         } else if changed == "inode" {
@@ -549,7 +554,7 @@ fn restore_refuses_a_modified_backup_or_the_wrong_reported_version() {
             ))
         });
         assert!(result.is_err(), "{changed}");
-        assert!(installed.matches_candidate(), "{changed}");
+        assert!(installed.matches_candidate().unwrap(), "{changed}");
         assert!(installed.layout.marker().exists(), "{changed}");
     }
 }
@@ -601,6 +606,6 @@ fn a_format_changing_install_can_finish_after_the_exchange_names_revert() {
             .unwrap()
             .reopen
     );
-    assert!(installed.matches_candidate());
-    assert!(installed.matches_backup(&staged.path));
+    assert!(installed.matches_candidate().unwrap());
+    assert!(installed.matches_backup(&staged.path).unwrap());
 }

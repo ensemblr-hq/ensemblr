@@ -100,7 +100,7 @@ fn a_real_candidate_crash_or_hang_rolls_back_on_its_next_start() {
             Some(if mode == "hang" { 1 } else { 2 }),
             "{first:?}"
         );
-        assert!(installed.matches_candidate());
+        assert!(installed.matches_candidate().unwrap());
         assert_eq!(
             marker::read(&installed.layout.marker())
                 .unwrap()
@@ -112,7 +112,11 @@ fn a_real_candidate_crash_or_hang_rolls_back_on_its_next_start() {
         let second = run();
         assert!(second.status.success(), "{second:?}");
         assert!(String::from_utf8_lossy(&second.stdout).contains("1.0.0"));
-        assert!(installed.matches_backup(installed.layout.install_path()));
+        assert!(
+            installed
+                .matches_backup(installed.layout.install_path())
+                .unwrap()
+        );
         assert!(!installed.layout.marker().exists());
         assert!(crate::transaction::was_rolled_back(&installed.layout, "2.0.0").unwrap());
     }
@@ -178,9 +182,13 @@ fn only_the_owner_claims_or_rolls_back_its_unconfirmed_candidate() {
     assert!(start(&owner, "boot-a").is_none());
     drop(owner.gate().probation.take());
     assert!(start(&foreign, "boot-a").is_none());
-    assert!(installed.matches_candidate());
+    assert!(installed.matches_candidate().unwrap());
     assert!(start(&owner, "boot-a").is_some());
-    assert!(installed.matches_backup(installed.layout.install_path()));
+    assert!(
+        installed
+            .matches_backup(installed.layout.install_path())
+            .unwrap()
+    );
     assert!(!installed.layout.marker().exists());
 }
 
@@ -216,7 +224,7 @@ fn different_formats_never_start_probation_or_roll_back() {
                 .attempt
                 .is_none()
         );
-        assert!(installed.matches_candidate());
+        assert!(installed.matches_candidate().unwrap());
     }
 }
 
@@ -283,7 +291,7 @@ fn startup_serves_without_touching_untrusted_staging_records() {
                 std::os::unix::fs::MetadataExt::ino(&before)
             );
             assert_eq!(fs::read_to_string(sentinel).unwrap(), "keep");
-            assert!(installed.matches_candidate());
+            assert!(installed.matches_candidate().unwrap());
         }
     }
 }
@@ -330,7 +338,11 @@ fn an_attempt_can_roll_back_after_the_device_number_changes() {
     assert!(start(&owner, "new boot").is_none());
     drop(owner.gate().probation.take());
     assert!(start(&owner, "new boot").is_some());
-    assert!(installed.matches_backup(installed.layout.install_path()));
+    assert!(
+        installed
+            .matches_backup(installed.layout.install_path())
+            .unwrap()
+    );
     assert!(!installed.layout.marker().exists());
 }
 
@@ -397,7 +409,7 @@ fn an_incomplete_marker_cannot_be_armed() {
     record.old_ino = Some(inode);
     assert!(Installed::swap(&installed.layout, record, &lock).is_err());
     assert!(lock.marker().unwrap().is_none());
-    assert!(installed.matches_candidate());
+    assert!(installed.matches_candidate().unwrap());
 }
 
 #[test]
@@ -413,7 +425,7 @@ fn a_backup_that_cannot_prove_its_version_is_never_restored() {
     assert!(start(&owner, "boot-a").is_none());
     drop(owner.gate().probation.take());
     assert!(start(&owner, "boot-a").is_none());
-    assert!(installed.matches_candidate());
+    assert!(installed.matches_candidate().unwrap());
     assert!(!installed.layout.marker().exists());
 }
 
@@ -442,7 +454,7 @@ fn a_backup_check_setup_failure_keeps_the_due_rollback() {
             .is_err()
     );
     assert!(installed.layout.marker().exists());
-    assert!(installed.matches_candidate());
+    assert!(installed.matches_candidate().unwrap());
     fs::set_permissions(
         &installed.marker.incoming,
         fs::Permissions::from_mode(0o700),
@@ -458,7 +470,7 @@ fn a_missing_backup_lets_the_installed_copy_serve() {
     drop(owner.gate().probation.take());
     fs::remove_file(&installed.marker.incoming).unwrap();
     assert!(start(&owner, "boot-a").is_none());
-    assert!(installed.matches_candidate());
+    assert!(installed.matches_candidate().unwrap());
     assert!(!installed.layout.marker().exists());
     assert!(!crate::transaction::was_rolled_back(&installed.layout, "2.0.0").unwrap());
 }
@@ -497,7 +509,7 @@ fn a_writable_marker_is_required_to_attempt_but_not_to_confirm() {
         owner.confirm_started(false);
         assert!(owner.gate().probation.is_none());
         fs::set_permissions(stage, fs::Permissions::from_mode(0o700)).unwrap();
-        assert!(installed.matches_candidate());
+        assert!(installed.matches_candidate().unwrap());
         assert_eq!(
             marker::read(&installed.layout.marker())
                 .unwrap()
@@ -550,13 +562,75 @@ fn a_stale_original_hands_over_once_and_a_manual_reinstall_is_left_in_place() {
     assert!(start(&owner, "boot").is_none());
     assert!(!installed_again.layout.marker().exists());
     assert_eq!(fs::read_to_string(path).unwrap(), "manual copy");
-    assert!(installed.matches_candidate());
+    assert!(installed.matches_candidate().unwrap());
 }
 
-/// A restored installation serves with full rollback history and retries on its next start.
+/// A failed stamp read of the candidate leaves the due rollback intact.
+#[test]
+fn unreadable_candidate_stamp_preserves_rollback() {
+    if rustix::process::geteuid().is_root() {
+        return;
+    }
+    let (_scratch, installed, owner, _) = fixture(true);
+    assert!(start(&owner, "boot").is_none());
+    drop(owner.gate().probation.take());
+    let path = installed.layout.install_path();
+    let mode = fs::metadata(path).unwrap().permissions();
+    let before = fs::read(installed.layout.marker()).unwrap();
+    fs::set_permissions(path, fs::Permissions::from_mode(0o000)).unwrap();
+    assert!(start(&owner, "boot").is_none());
+    fs::set_permissions(path, mode).unwrap();
+    assert_eq!(fs::read(installed.layout.marker()).unwrap(), before);
+    assert!(start(&owner, "boot").is_some());
+    assert!(!installed.layout.marker().exists());
+    assert!(crate::transaction::was_rolled_back(&installed.layout, "2.0.0").unwrap());
+}
+
+/// A failed stamp read of the restored original leaves rollback history pending.
+#[test]
+fn unreadable_original_stamp_preserves_rollback_history() {
+    if rustix::process::geteuid().is_root() {
+        return;
+    }
+    let (_scratch, installed, owner, _) = fixture(true);
+    let lock = installed.layout.lock().unwrap();
+    installed.exchange(&lock).unwrap();
+    lock.arm(&Marker {
+        rolling_back: true,
+        ..installed.marker.clone()
+    })
+    .unwrap();
+    drop(lock);
+    let path = installed.layout.install_path();
+    let mode = fs::metadata(path).unwrap().permissions();
+    let before = fs::read(installed.layout.marker()).unwrap();
+    fs::set_permissions(path, fs::Permissions::from_mode(0o000)).unwrap();
+    assert!(start(&owner, "boot").is_none());
+    fs::set_permissions(path, mode).unwrap();
+    assert_eq!(fs::read(installed.layout.marker()).unwrap(), before);
+    assert!(start(&owner, "boot").is_none());
+    assert!(!installed.layout.marker().exists());
+    assert!(crate::transaction::was_rolled_back(&installed.layout, "2.0.0").unwrap());
+}
+
+/// A restored installation serves with full rollback history and retries on its next check.
 #[test]
 fn a_restored_original_serves_when_rollback_history_cannot_be_written() {
-    let (_scratch, installed, owner, _) = fixture(true);
+    use crate::test_support::{Reply, Stub};
+
+    let (_scratch, installed, mut owner, _) = fixture(true);
+    let server = Stub::start();
+    server.route("/repos/o/r/releases?per_page=30", Reply::ok("[]"));
+    let installation = Arc::get_mut(&mut owner)
+        .unwrap()
+        .installation
+        .as_mut()
+        .unwrap();
+    installation.config = installation
+        .config
+        .clone()
+        .with_source(crate::Source::custom(&server.base, &server.base, "o/r"));
+    owner.set_enabled(true);
     let lock = installed.layout.lock().unwrap();
     installed.exchange(&lock).unwrap();
     lock.arm(&Marker {
@@ -572,12 +646,16 @@ fn a_restored_original_serves_when_rollback_history_cannot_be_written() {
     drop(lock);
 
     assert!(start(&owner, "boot").is_none());
-    assert!(installed.matches_backup(installed.layout.install_path()));
+    assert!(
+        installed
+            .matches_backup(installed.layout.install_path())
+            .unwrap()
+    );
     assert!(installed.layout.marker().exists());
     assert!(!crate::transaction::was_rolled_back(&installed.layout, "2.0.0").unwrap());
 
     fs::write(installed.layout.rolled_back_file(), "{}").unwrap();
-    assert!(start(&owner, "boot").is_none());
+    owner.check(owner.enabled_generation().unwrap(), None);
     assert!(!installed.layout.marker().exists());
     assert!(crate::transaction::was_rolled_back(&installed.layout, "2.0.0").unwrap());
 }
@@ -625,7 +703,7 @@ fn recovery_uses_the_durable_state_and_not_the_update_preference_for_probation()
                 let (new, exec, marked, attempted, failed) =
                     recover_at(&owner, &installed, point, compatible);
                 let ctx = (compatible, preference, point);
-                assert_eq!(installed.matches_candidate(), new, "{ctx:?}");
+                assert_eq!(installed.matches_candidate().unwrap(), new, "{ctx:?}");
                 assert_eq!(exec.0, exec.1, "{ctx:?}");
                 let recovery = marker::read(&installed.layout.marker()).unwrap();
                 assert_eq!(recovery.is_some(), marked, "{ctx:?}");
