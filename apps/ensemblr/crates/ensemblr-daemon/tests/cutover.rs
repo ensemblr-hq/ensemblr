@@ -1340,7 +1340,7 @@ async fn default_cutover_root_survives_restart() {
     let client = Client::connect(daemon.socket(), "cutover").await.unwrap();
     assert!(matches!(
         client.check_root(root.clone()).await.unwrap(),
-        ensemblr_core::root::RootVerdict::Shared { .. }
+        RootVerdict::Shared { .. }
     ));
     let plan = review_plan(&client, root.clone()).await;
     assert!(!plan.facts.workspaces.is_empty());
