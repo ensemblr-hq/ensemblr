@@ -8,6 +8,8 @@
 //! directory; each Harness still keeps its transcripts in its own home.
 
 mod branch_history;
+mod catalogue;
+use catalogue::default_model;
 
 use std::time::Duration;
 
@@ -166,23 +168,6 @@ async fn open(
         .unwrap();
     assert_eq!(summary.harness, harness.id);
     summary
-}
-
-/// The model the catalogue marks as `harness`'s default, else its first.
-async fn default_model(client: &Client, harness: HarnessId) -> String {
-    let catalogue = client.list_models().await.unwrap();
-    let models: Vec<_> = catalogue
-        .groups
-        .into_iter()
-        .flat_map(|group| group.models)
-        .filter(|entry| entry.harness == harness)
-        .collect();
-    let entry = models
-        .iter()
-        .find(|entry| entry.is_default)
-        .or_else(|| models.first())
-        .expect("a model of the Harness in the catalogue");
-    entry.id.clone()
 }
 
 /// Waits until `session`'s turn is over, then reads its timeline.

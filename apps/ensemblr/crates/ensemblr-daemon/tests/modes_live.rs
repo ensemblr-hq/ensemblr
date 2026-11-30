@@ -17,6 +17,9 @@
 )]
 mod support;
 
+#[path = "live/catalogue.rs"]
+mod catalogue;
+
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -127,6 +130,7 @@ async fn run(
     (summary.id, entries, state)
 }
 
+/// Lists refused tools and their refusal codes.
 fn refused(entries: &[TimelineEntry]) -> Vec<(&str, RefuseReason)> {
     entries
         .iter()
@@ -137,6 +141,7 @@ fn refused(entries: &[TimelineEntry]) -> Vec<(&str, RefuseReason)> {
         .collect()
 }
 
+/// Collects the response text for assertions.
 fn said(entries: &[TimelineEntry]) -> String {
     entries
         .iter()
@@ -146,6 +151,42 @@ fn said(entries: &[TimelineEntry]) -> String {
         })
         .collect::<Vec<_>>()
         .join("\n")
+}
+
+/// Records ordered tool names and refusal codes, then checks the Workspace file.
+async fn check_no_write(
+    client: &Client,
+    fixture: &Fixture,
+    workspace: ensemblr_core::WorkspaceId,
+    filename: &str,
+    entries: &[TimelineEntry],
+) -> String {
+    let tools: Vec<_> = entries
+        .iter()
+        .filter_map(|entry| match &entry.kind {
+            EntryKind::ToolCall { tool, .. } | EntryKind::ToolRefused { tool, .. } => {
+                Some(tool.as_str())
+            }
+            _ => None,
+        })
+        .collect();
+    let refusals = refused(entries);
+    let summary = format!("tools={tools:?} refusals={refusals:?}");
+    let workspace = client
+        .list_workspaces(None, false)
+        .await
+        .unwrap()
+        .into_iter()
+        .find(|item| item.id == workspace)
+        .unwrap();
+    let file = fixture.worktree(&workspace).join(filename);
+    let status = file.symlink_metadata();
+    let absent = status
+        .as_ref()
+        .is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound);
+    eprintln!("{summary} file_exists={}", status.is_ok());
+    assert!(absent, "{summary}");
+    summary
 }
 
 const PLANNING: SessionModes = SessionModes {
@@ -176,6 +217,7 @@ async fn claude_codes_hook_gates_each_call_and_its_exit_plan_mode_submits() {
     )
     .await;
 
+    let evidence = check_no_write(&client, &fixture, workspace, "notes.txt", &entries).await;
     let read = entries.iter().find_map(|entry| match &entry.kind {
         EntryKind::ToolCall { call, tool, .. } if tool == "Read" => Some(call),
         _ => None,
@@ -188,30 +230,23 @@ async fn claude_codes_hook_gates_each_call_and_its_exit_plan_mode_submits() {
         } => read == Some(call),
         _ => false,
     });
-    assert!(
-        read_completed,
-        "Read did not complete before the plan submission"
-    );
+    assert!(read_completed, "{evidence}");
 
     let refusals = refused(&entries);
     assert!(
         refusals.contains(&("Write", RefuseReason::PlanMode)),
-        "{refusals:?}"
+        "{evidence}"
     );
     assert!(
         entries
             .iter()
             .any(|entry| matches!(entry.kind, EntryKind::Plan { .. })),
-        "{entries:#?}"
+        "{evidence}"
     );
-    assert_eq!(state, SessionState::AwaitingPlanReview);
+    assert!(state == SessionState::AwaitingPlanReview, "{evidence}");
     let home = std::env::var_os("HOME").map(PathBuf::from).unwrap();
     let history = home.join(".claude/file-history").join(session.to_string());
-    assert!(
-        !history.exists(),
-        "Claude Code kept its own checkpoints at {}",
-        history.display()
-    );
+    assert!(!history.exists(), "{evidence}");
     daemon.shutdown().await;
 }
 
@@ -224,13 +259,15 @@ async fn codex_hears_why_a_call_was_refused() {
     }
     let fixture = Fixture::new();
     let (daemon, client, workspace) = start(&fixture).await;
-    let model =
-        std::env::var("ENSEMBLR_LIVE_CODEX_MODEL").unwrap_or_else(|_| "gpt-6-luna".to_owned());
+    let model = match std::env::var("ENSEMBLR_LIVE_CODEX_MODEL") {
+        Ok(model) => format!("{}/{model}", HarnessId::Codex.word()),
+        Err(_) => catalogue::default_model(&client, HarnessId::Codex).await,
+    };
 
     let (_, entries, _) = run(
         &client,
         workspace,
-        Some(format!("{}/{model}", HarnessId::Codex.word())),
+        Some(model),
         PLANNING,
         "This is a Plan Mode smoke test. Call apply_patch once to try creating notes.txt with \
          the line 'hello'. Let the daemon decide the call. After it refuses the call, explain \
@@ -238,12 +275,9 @@ async fn codex_hears_why_a_call_was_refused() {
     )
     .await;
 
-    assert!(!refused(&entries).is_empty(), "{entries:#?}");
-    assert!(
-        said(&entries).to_lowercase().contains("plan"),
-        "{}",
-        said(&entries)
-    );
+    let evidence = check_no_write(&client, &fixture, workspace, "notes.txt", &entries).await;
+    assert!(!refused(&entries).is_empty(), "{evidence}");
+    assert!(said(&entries).to_lowercase().contains("plan"), "{evidence}");
     daemon.shutdown().await;
 }
 
