@@ -20,8 +20,7 @@ use crate::{config::USER_REVIEWER, options};
 /// The name of Codex's own server for the apps of the user's account.
 pub(crate) const SERVER: &str = "codex_apps";
 
-/// What Codex's `default_tools_approval_mode` says to make it ask about
-/// every call to an app's tools, so the daemon decides each.
+/// The approval mode requested for app tools, subject to Codex's managed requirements.
 const ASK_EVERY_CALL: &str = "prompt";
 
 /// One app, as its tools describe it.

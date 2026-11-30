@@ -521,8 +521,8 @@ async fn user_config(session: &mut CodexSession, settings: &SpawnSettings) -> Re
     }
 }
 
-/// Checks that Codex runs the gate's hook: one it doesn't trust it skips,
-/// which would let every command through unasked (ADR 0169).
+/// Verifies the gated session's hook matcher is enabled and trusted.
+/// Returns a startup error if Codex would skip the hook.
 async fn check_gate(session: &mut CodexSession) -> Result<(), Step> {
     if session.gate.is_none() {
         return Ok(());
@@ -532,7 +532,7 @@ async fn check_gate(session: &mut CodexSession) -> Result<(), Step> {
     if gate::is_trusted(&answer) {
         return Ok(());
     }
-    tracing::warn!(?answer, "Codex didn't trust the gate's hook");
+    tracing::warn!("Codex didn't report the expected gate hook as enabled and trusted");
     Err(Step::Failed(StartError::Handshake(SessionError::Refused(
         "Codex didn't take Ensemblr's gate hook, so its tool calls can't be checked".to_owned(),
     ))))

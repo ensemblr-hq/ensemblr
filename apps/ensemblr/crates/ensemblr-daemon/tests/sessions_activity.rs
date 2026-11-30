@@ -11,11 +11,15 @@
 )]
 mod support;
 
+#[path = "sessions_activity/codex_mcp.rs"]
+mod codex_mcp;
+
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::time::Duration;
 
+use ensemblr_core::followup::SendHow;
 use ensemblr_core::message::{Message, PromptId};
 use ensemblr_core::timeline::{BackgroundPhase, EntryKind, TimelineEntry};
 use ensemblr_core::{SessionId, WorkspaceId};
@@ -31,7 +35,14 @@ case "$1" in
   --version) echo 'codex-cli 0.163.0'; exit 0 ;;
   login) exit 0 ;;
 esac
+here=$(dirname "$0")
 while IFS= read -r line; do
+    case "$line" in
+        *'"id":"fixture-approval"'*)
+            printf '%s\n' "$line" >"$here/mcp-answer-writing"
+            mv "$here/mcp-answer-writing" "$here/mcp-answer"
+            continue ;;
+    esac
     id=$(printf '%s' "$line" | sed -n 's/^{"id":\([0-9][0-9]*\),"method":.*/\1/p')
     [ -n "$id" ] || continue
     case "$line" in
@@ -40,13 +51,24 @@ while IFS= read -r line; do
             continue ;;
         *'"method":"account/read"'*) result='{"account":{"type":"chatgpt"}}' ;;
         *'"method":"config/read"'*) result='{"config":{}}' ;;
-        *'"method":"thread/start"'*) result='{"thread":{"id":"01a15d9e-0000-7000-8000-000000000001","turns":[]},"model":"gpt-sol","approvalsReviewer":"user"}' ;;
+        *'"method":"thread/start"'*)
+            printf '%s\n' "$line" >"$here/mcp-thread"
+            result='{"thread":{"id":"01a15d9e-0000-7000-8000-000000000001","turns":[]},"model":"gpt-sol","approvalsReviewer":"user"}' ;;
+        *'"method":"turn/start"'*) result='{"turn":{"id":"t2"}}' ;;
+        *'"method":"turn/steer"'*) result='{"turnId":"t2"}' ;;
         *'"method":"thread/goal/get"'*) result='{"goal":null}' ;;
-        *'"method":"hooks/list"'*) result='{"data":[{"hooks":[{"key":"/<session-flags>/config.toml:pre_tool_use:0:0","enabled":true,"trustStatus":"trusted"}]}]}' ;;
+        *'"method":"hooks/list"'*) result='{"data":[{"hooks":[{"key":"/<session-flags>/config.toml:pre_tool_use:0:0","enabled":true,"trustStatus":"trusted","matcher":"^(Bash|mcp__.*)$"}]}]}' ;;
         *'"method":"mcpServerStatus/list"'*) result='{"data":[{"name":"ensemblr","runtimeStatus":"connected"}]}' ;;
         *) result='{"data":[]}' ;;
     esac
     printf '{"id":%s,"result":%s}\n' "$id" "$result"
+    case "$line" in
+        *'"method":"turn/start"'*)
+            printf '%s\n' '{"method":"turn/started","params":{"threadId":"01a15d9e-0000-7000-8000-000000000001","turn":{"id":"t2"}}}'
+            touch "$here/mcp-turn" ;;
+        *'"method":"turn/steer"'*'fixture sends MCP approval'*)
+            cat "$here/mcp-approval" ;;
+    esac
 done
 "#;
 
@@ -406,7 +428,7 @@ async fn claude_clear_waits_for_result_or_harness_exit() {
                 daemon.request(Request::SendMessage {
                     session,
                     message: Message::text("/goal clear"),
-                    how: ensemblr_core::followup::SendHow::Auto,
+                    how: SendHow::Auto,
                     prompt_id: Some(id),
                 })
             };

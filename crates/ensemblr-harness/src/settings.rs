@@ -87,8 +87,8 @@ pub struct SpawnSettings {
     /// permission flow runs, each call arriving as
     /// [`Event::ToolGate`](crate::Event::ToolGate) (ADR 0104's mechanism;
     /// Ensemblr's gate, phase 11): Claude Code's `PreToolUse` hook over
-    /// stream-json, and Codex's `PreToolUse` hook for every command, which
-    /// the user's own Codex rules could otherwise run unasked (ADR 0169).
+    /// stream-json, and Codex's `PreToolUse` hook for shell and ordinary
+    /// model MCP calls (ADRs 0169 and 0224).
     /// Pi ignores it: its extension already asks about every call. `false`,
     /// the default, registers no hook.
     pub gate_tool_calls: bool,

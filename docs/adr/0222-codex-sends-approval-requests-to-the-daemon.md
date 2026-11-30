@@ -5,6 +5,8 @@ tool calls. ADR 0169 covers rule-allowed shell commands and MCP servers.
 Codex also lets its config route an approval to its own reviewer or approve
 an app tool call before asking anyone.
 
+ADR 0224 covers ordinary model MCP calls whose approval requests skip the daemon.
+
 ## Decision
 
 The driver requests the `user` reviewer on thread start, resume, fork and
