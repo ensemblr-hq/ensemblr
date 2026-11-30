@@ -257,29 +257,24 @@ pub(crate) async fn submit(shared: &Arc<Shared>, submit: Submit) -> Result<JobVi
 }
 
 /// Adds `job` to the queue → the job as it stands, started at once if a
-/// slot is free.
+/// slot is free. The control reservation ends as the job becomes visible.
+/// A Move, Archive or Delete either wins before the queue lock or sees the new job.
+/// An installing update refuses new jobs before they become visible.
 fn enqueue(shared: &Arc<Shared>, job: Job) -> Result<JobView, Failure> {
     let id = job.view.id;
-    // The control call that queued it stops holding its reservation as the
-    // job becomes visible, so admission counts it once (ADR 0111). A Move
-    // that began while the job's environment resolved holds the Workspace
-    // now: checked under the queue's lock, which its busy check reads
-    // under (ADR 0194). So is an Archive or a Delete that began meanwhile:
-    // it marks the Workspace first, then cancels its jobs under this lock,
-    // so a job is either refused here or there (ADR 0154).
     crate::control::spend::queued(shared, || {
         let mut inner = lock(&shared.agent.queue.inner);
         shared.state.refuse_if_held(job.view.workspace)?;
         workspaces::live_worktree(shared, job.view.workspace)?;
-        // Jobs cancelled before they started end no process, so no exit
-        // prunes them: each new job does.
-        prune(&mut inner);
-        inner.jobs.push(job);
+        if !shared.updates.before_turn(|| {
+            prune(&mut inner);
+            inner.jobs.push(job);
+        }) {
+            return Err(Failure::UpdateInProgress);
+        }
         Ok::<(), Failure>(())
     })?;
     pump(shared);
-    // `pump` tells the panel only when a job started; one that waits for a
-    // slot is news too.
     changed(shared);
     views(&lock(&shared.agent.queue.inner))
         .into_iter()
@@ -338,6 +333,15 @@ pub(crate) fn unfinished_of(
 /// How many of `tree`'s jobs haven't finished: the guardrail's count.
 pub(crate) fn unfinished(shared: &Shared, tree: &Tree) -> usize {
     unfinished_of(shared, tree, None).len()
+}
+
+/// Counts each unfinished job on this Machine, whether running or queued.
+pub(crate) fn interrupted_by_restart(shared: &Shared) -> usize {
+    lock(&shared.agent.queue.inner)
+        .jobs
+        .iter()
+        .filter(|job| !ended(job))
+        .count()
 }
 
 /// A slot one of the user's own heavy scripts holds until it is dropped.

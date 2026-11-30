@@ -110,6 +110,22 @@ async fn the_queues_debug_form_omits_environment_values() {
     shared.close();
 }
 
+/// Restart counts each queued or running job once and ignores completed jobs.
+#[tokio::test]
+async fn only_unfinished_jobs_count_towards_restart() {
+    let fixture = Fixture::new().await;
+    let shared = &fixture.shared;
+    assert_eq!(super::interrupted_by_restart(shared), 0);
+    let job = live_job(&fixture, "true");
+    let id = job.view.id;
+    lock(&shared.agent.queue.inner).jobs.push(job);
+    assert_eq!(super::interrupted_by_restart(shared), 1);
+    pump(shared);
+    timeout(PATIENCE, wait(shared, id)).await.unwrap().unwrap();
+    assert_eq!(super::interrupted_by_restart(shared), 0);
+    shared.close();
+}
+
 #[tokio::test]
 async fn one_slot_runs_one_job_and_the_next_starts_when_it_ends() {
     let top = tempfile::tempdir().unwrap();

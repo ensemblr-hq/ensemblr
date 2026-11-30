@@ -36,6 +36,49 @@ fn reserved() -> Vec<(&'static str, OsString)> {
     vec![(WORKSPACE_NAME, "spruce".into()), (PORT, "41007".into())]
 }
 
+/// Setup and Run each count once until their PTY has settled.
+#[tokio::test]
+async fn setup_and_run_count_towards_restart() {
+    use ensemblr_core::settings::{RunIcon, RunScript, Scripts};
+    use ensemblr_protocol::StartTerminal;
+
+    let fixture = crate::control::ops::workspace::tests::fixture::Fixture::new().await;
+    let shared = &fixture.shared;
+    let scripts = Scripts {
+        setup: Some("exec sleep 30".into()),
+        run: vec![RunScript {
+            name: "fixture".into(),
+            command: "exec sleep 30".into(),
+            icon: RunIcon::default(),
+            default: true,
+            available_in: None,
+        }],
+        ..Scripts::default()
+    };
+    crate::settings::write_scripts(shared, fixture.workspace, &scripts)
+        .await
+        .unwrap();
+    assert_eq!(super::interrupted_by_restart(shared), 0);
+    for (count, request) in [
+        StartTerminal::Setup,
+        StartTerminal::Run {
+            script: None,
+            restart: false,
+        },
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        super::start(shared, fixture.workspace, request)
+            .await
+            .unwrap();
+        assert_eq!(super::interrupted_by_restart(shared), count + 1);
+    }
+    super::stopping(shared);
+    assert_eq!(super::interrupted_by_restart(shared), 0);
+    shared.close();
+}
+
 #[test]
 fn a_terminal_gets_the_reserved_variables_and_none_of_the_daemons_own() {
     let env = build(

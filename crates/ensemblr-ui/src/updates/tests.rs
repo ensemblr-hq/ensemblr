@@ -79,6 +79,22 @@ fn refused_restart_result_survives_a_dismissed_offer_and_snapshot_change() {
     assert_eq!(model.notice().unwrap().1, NoticeKey::Version("4.1".into()));
 }
 
+/// The restart confirmation gives the count and work that this app interrupts.
+#[gpui::test]
+fn restart_confirmation_names_the_work_each_app_interrupts() {
+    use super::RunningWork;
+    use super::copy::busy;
+    assert_eq!(
+        busy(1, RunningWork::TurnsScriptsAndJobs),
+        "Restarting will stop 1 item. The count includes turns, scripts and compute jobs."
+    );
+    assert_eq!(
+        busy(3, RunningWork::TurnsScriptsAndJobs),
+        "Restarting will stop 3 items. The count includes turns, scripts and compute jobs."
+    );
+    assert!(!busy(3, RunningWork::TurnsAndWaitingMessages).contains("compute jobs"));
+}
+
 /// An unfinished restart is single-flight and only a matching question can force it.
 #[gpui::test]
 fn restart_confirmation_is_bound_to_the_version_and_request() {
@@ -453,8 +469,13 @@ fn connected(
         crate::theme::init(cx);
         cx.set_global(ExitCount(0));
     });
-    let model =
-        cx.new(|_| super::Updates::new(super::RunningWork::Turns, record_exit, super::confirm));
+    let model = cx.new(|_| {
+        super::Updates::new(
+            super::RunningWork::TurnsScriptsAndJobs,
+            record_exit,
+            super::confirm,
+        )
+    });
     model.update(cx, |updates, cx| updates.connect(endpoint.clone(), io, cx));
     wait(cx, |cx| {
         model.read_with(cx, |model, _| model.available_restart() == Some("4.0"))

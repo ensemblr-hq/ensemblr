@@ -11,7 +11,8 @@ use super::registry;
 use crate::review;
 use crate::shared::Shared;
 
-/// `TerminalOp` → `Done`, `Copied` or `Answered`.
+/// Applies `op` to `terminal` in `shared` and returns Done, Copied or Answered.
+/// Input can start a foreground program and is refused after update admission closes.
 pub(super) fn run(
     shared: &Arc<Shared>,
     terminal: TerminalId,
@@ -20,9 +21,12 @@ pub(super) fn run(
     let (workspace, handle) = registry::get(shared, terminal)?;
     let answer = match op {
         TerminalOp::Input { input } => {
-            // The command line the user runs, as the grid shows it.
             let line = runs_a_line(&input).then(|| handle.cursor_line());
-            handle.input(input).map_err(refused)?;
+            let mut written = None;
+            shared
+                .updates
+                .before_turn(|| written = Some(handle.input(input)));
+            written.ok_or(Failure::UpdateInProgress)?.map_err(refused)?;
             if let Some(line) = line {
                 review::terminal_line(shared, workspace, &line);
             }

@@ -78,7 +78,10 @@ async fn install(shared: &Arc<Shared>, version: String, action: InstallAction) -
             version,
             action,
             move |approved| {
-                check_approval(approved, state.agent.modes.running_turns())?;
+                let count = state.agent.modes.running_turns()
+                    + crate::terminals::interrupted_by_restart(&state)
+                    + crate::compute_queue::interrupted_by_restart(&state);
+                check_approval(approved, count)?;
                 Ok(|_| {})
             },
             async move {

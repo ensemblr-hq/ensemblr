@@ -145,7 +145,9 @@ pub(super) fn blocked_version(state: &UpdateState) -> Option<String> {
 pub(super) fn busy(count: usize, work: ensemblr_update_client::RunningWork) -> String {
     let count = [("count", u32::try_from(count).unwrap_or(u32::MAX).into())];
     match work {
-        ensemblr_update_client::RunningWork::Turns => tr_with("ui-updates-busy-turns", &count),
+        ensemblr_update_client::RunningWork::TurnsScriptsAndJobs => {
+            tr_with("ui-updates-busy-work", &count)
+        }
         ensemblr_update_client::RunningWork::TurnsAndWaitingMessages => {
             tr_with("ui-updates-busy", &count)
         }

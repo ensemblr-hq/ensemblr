@@ -45,9 +45,9 @@ ui-updates-can-retry = 버전 { $version } 설치에 실패했어요. 업데이�
 ui-updates-request-failed = 업데이트 요청을 보내지 못했어요. { $message }
 ui-updates-restart-unconfirmed = 다시 시작 여부를 확인하지 못했어요.
 
-ui-updates-busy-turns =
+ui-updates-busy-work =
     { $count ->
-        *[other] 다시 시작하면 진행 중인 턴 { $count }건이 중단돼요.
+        *[other] 다시 시작하면 작업 { $count }건이 중단돼요. 진행 중인 턴, 스크립트, 계산 작업이 포함돼요.
     }
 
 ui-updates-reopen = 새 버전을 사용하려면 앱을 종료한 후 다시 여세요.

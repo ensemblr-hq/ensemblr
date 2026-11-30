@@ -45,9 +45,9 @@ ui-updates-can-retry = 無法安裝版本 { $version }。可以重試安裝更�
 ui-updates-request-failed = 無法傳送更新要求。{ $message }
 ui-updates-restart-unconfirmed = 無法確認是否已重新啟動。
 
-ui-updates-busy-turns =
+ui-updates-busy-work =
     { $count ->
-        *[other] 重新啟動會中斷 { $count } 個回合。
+        *[other] 重新啟動會停止 { $count } 項工作。總數包含回合、指令碼和運算工作。
     }
 
 ui-updates-reopen = 結束並重新開啟 App，即可使用新版本。
