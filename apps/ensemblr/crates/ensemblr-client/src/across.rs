@@ -42,8 +42,8 @@ pub struct SettingsCopied {
     pub revision: u64,
 }
 
-/// The target's clone of the Project with `origin`, cloning it first and
-/// passing each line of the clone's progress to `log`.
+/// The target's Project with `origin`. If it is unregistered, asks the
+/// target to adopt or clone `origin_url`, passing clone progress to `log`.
 ///
 /// # Errors
 ///

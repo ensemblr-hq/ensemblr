@@ -25,15 +25,20 @@ const FALLBACK_SLUG: &str = "project";
 /// that address normalised (`ensemblr_core::project_key::normalize`); both
 /// `None` when it has no `origin` or isn't readable.
 fn origin_of(path: &Path) -> (Option<String>, Option<String>) {
-    let url = crate::git::read::open(path).ok().and_then(|repo| {
-        let remote = repo.find_remote("origin").ok()?;
-        let url = remote.url(gix::remote::Direction::Fetch)?;
-        Some(url.to_bstring().to_string())
-    });
+    let url = crate::git::read::open(path)
+        .ok()
+        .and_then(|repo| origin_url(&repo));
     let key = url
         .as_deref()
         .and_then(ensemblr_core::project_key::normalize);
     (key, url)
+}
+
+/// The fetch URL of `repo`'s origin, if it has one.
+fn origin_url(repo: &gix::Repository) -> Option<String> {
+    let remote = repo.find_remote("origin").ok()?;
+    let url = remote.url(gix::remote::Direction::Fetch)?;
+    Some(url.to_bstring().to_string())
 }
 
 /// `entry` as clients see it.
@@ -172,10 +177,14 @@ async fn add_inner(
     register(shared, real, false, remote)
 }
 
-/// `CloneProject`: `gh repo clone` into `<root>/repos/<repo>`, or into
-/// `destination/<repo>` (phase 15, Builder B: the wizard's Location), an
-/// absolute folder outside the places this daemon never touches. The
-/// clone's log goes to `log` as it runs.
+/// Opens `repository` as a Project at `destination/<repo>` or under the
+/// root's `repos/`. A matching checkout is opened in place. Otherwise
+/// `gh repo clone` runs and streams its progress to `log`.
+///
+/// # Errors
+///
+/// Refuses invalid requests, forbidden places and occupied destinations
+/// without a matching checkout. Returns failures from cloning or registering.
 pub(crate) async fn clone(
     shared: &Arc<Shared>,
     repository: String,
@@ -212,7 +221,9 @@ pub(crate) async fn clone(
     let repos = destination.unwrap_or_else(|| crate::root::places(shared).repos());
     let destination = repos.join(&name);
     if destination.symlink_metadata().is_ok() {
-        return Err(Failure::CloneDestinationExists { path: destination });
+        let path = matching_checkout(&destination, &repository)
+            .ok_or(Failure::CloneDestinationExists { path: destination })?;
+        return add(shared, path).await;
     }
     std::fs::create_dir_all(&repos).map_err(|error| {
         tracing::warn!(%error, "couldn't make repos/");
@@ -227,6 +238,33 @@ pub(crate) async fn clone(
         (parts.len() == 2 && !repository.contains(':')).then(|| repository.clone())
     });
     register(shared, real, true, remote)
+}
+
+/// The canonical path of the checkout at `destination` when its fetch
+/// origin matches `repository`. A GitHub `owner/repo` is also accepted.
+fn matching_checkout(destination: &Path, repository: &str) -> Option<PathBuf> {
+    use ensemblr_core::project_key::normalize;
+
+    let key = normalize(repository).or_else(|| {
+        let (owner, _) = repository.trim_end_matches('/').split_once('/')?;
+        if owner.is_empty()
+            || !owner
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_'))
+        {
+            return None;
+        }
+        let slug = github_repository_path(repository)?;
+        normalize(&format!("https://github.com/{slug}"))
+    })?;
+    let real = destination.canonicalize().ok()?;
+    let repo = crate::git::read::open(&real).ok()?;
+    let workdir = repo.workdir()?.canonicalize().ok()?;
+    if workdir != real {
+        return None;
+    }
+    let origin = normalize(&origin_url(&repo)?)?;
+    (origin == key).then_some(real)
 }
 
 /// `owner/repo` from a GitHub URL, either form.

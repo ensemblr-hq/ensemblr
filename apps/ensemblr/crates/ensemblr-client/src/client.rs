@@ -221,8 +221,8 @@ impl Client {
         self.project(request).await
     }
 
-    /// Clones `repository`, `owner/repo` or a URL, into the root's `repos/`
-    /// with `gh`, and opens it as a Project.
+    /// Opens `repository`, a GitHub `owner/repo` or a URL, under the root's
+    /// `repos/`. Reuses a matching checkout or clones it with `gh`.
     ///
     /// # Errors
     ///

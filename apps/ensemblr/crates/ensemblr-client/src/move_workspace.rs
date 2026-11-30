@@ -239,9 +239,12 @@ fn early(check: &MoveCheck) -> Result<String, MoveError> {
         .ok_or(MoveError::Refused(MoveFailure::NoRemote))
 }
 
-/// The address `workspace`'s Project was cloned from, which the target
-/// clones when it lacks the Project. The check carries the normalised
-/// `origin` only.
+/// Returns the fetch URL for `workspace`'s Project with key `origin`. The
+/// target uses the URL to adopt or clone the Project if it needs to.
+///
+/// # Errors
+///
+/// Returns a client error if `from` cannot list Workspaces or Projects.
 async fn origin_url_of(
     from: &Client,
     workspace: WorkspaceId,
