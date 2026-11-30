@@ -161,3 +161,22 @@ fn a_staged_bundle_altered_after_unpacking_fails_the_check_at_install() {
             .is_none()
     );
 }
+
+#[test]
+fn modifying_a_backup_resource_invalidates_its_signature_before_restore() {
+    let folder = tempfile::tempdir().unwrap();
+    let updater = updater(folder.path(), Some(FIXTURE_REQUIREMENT));
+    let installed = install_fixture(&updater, &unpacked(&updater, folder.path(), "two")).unwrap();
+    let path = &installed.marker.incoming;
+    fs::write(path.join("Contents/Resources/data.txt"), "tampered").unwrap();
+    assert!(installed.matches_backup(path));
+    let lock = installed.layout.lock().unwrap();
+    let result = installed.verify_backup(&lock, |_| {
+        panic!("a changed signature must fail before launch")
+    });
+    assert!(matches!(
+        result,
+        Err(UpdateError::Mac(MacError::Rejected(_)))
+    ));
+    assert!(installed.matches_candidate());
+}

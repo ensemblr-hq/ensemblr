@@ -216,7 +216,7 @@ fn startup_serves_without_touching_untrusted_staging_records() {
         "update.lock",
         "ready",
     ] {
-        for problem in ["writable", "symlink", "wrong type"] {
+        for problem in ["group writable", "world writable", "symlink", "wrong type"] {
             let (scratch, installed, owner, _) = fixture(true);
             let entry = installed.layout.staging().join(name);
             if name == "ready" {
@@ -227,8 +227,13 @@ fn startup_serves_without_touching_untrusted_staging_records() {
             let sentinel = scratch.path().join("sentinel");
             fs::write(&sentinel, "keep").unwrap();
             match problem {
-                "writable" => {
-                    fs::set_permissions(&entry, fs::Permissions::from_mode(0o722)).unwrap();
+                "group writable" | "world writable" => {
+                    let mode = if problem == "group writable" {
+                        0o720
+                    } else {
+                        0o702
+                    };
+                    fs::set_permissions(&entry, fs::Permissions::from_mode(mode)).unwrap();
                 }
                 "symlink" | "wrong type" => {
                     crate::swap::remove_any(&entry).unwrap();

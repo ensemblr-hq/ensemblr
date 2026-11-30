@@ -191,6 +191,8 @@ async fn both_daemons_supervise_a_workspace_and_deliver_an_agent_message() {
         }))
     })
     .await;
+    assert_eq!(client.restart_daemon(false).await.unwrap(), 1);
+    client.cancel_daemon_restart().await.unwrap();
     wait_for_tool_result(&ensemblr, &second_id).await;
     call(
         &mcp,

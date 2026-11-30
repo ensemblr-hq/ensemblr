@@ -211,7 +211,16 @@ fn restore_refuses_a_modified_backup_or_the_wrong_reported_version() {
         let installed = install_fixture(&rig.updater, &rig.staged()).unwrap();
         let backup = &installed.marker.incoming;
         if changed == "bytes" {
+            let modified = fs::metadata(backup).unwrap().modified().unwrap();
             fs::write(backup, "bad").unwrap();
+            fs::File::open(backup)
+                .unwrap()
+                .set_times(fs::FileTimes::new().set_modified(modified))
+                .unwrap();
+            assert!(
+                installed.matches_backup(backup),
+                "the digest must detect the change"
+            );
         } else if changed == "inode" {
             fs::rename(backup, rig.folder.path().join("moved")).unwrap();
             fs::write(backup, "old").unwrap();

@@ -547,6 +547,9 @@ async fn a_message_written_while_the_other_machine_runs_a_turn_waits_then_runs_h
     .await;
     assert!(said(&entries).contains(&"User: the slow one, from A".to_owned()));
     assert_eq!(pair.b.started().len(), 1);
+    listed_with(&pair.bc, task, |info| info.status == TaskStatus::Idle).await;
+    assert_eq!(pair.bc.restart_daemon(false).await.unwrap(), 0);
+    pair.bc.cancel_daemon_restart().await.unwrap();
     assert!(
         format!("{:?}", pair.b.stdin()).contains("mine, from B"),
         "B ran its own message"
