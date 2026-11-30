@@ -99,6 +99,7 @@ while IFS= read -r line; do
             printf '%s\n' '{"type":"system","subtype":"task_notification","task_id":"shell","run_id":"1","status":"stopped"}' ;;
         *'"/goal clear"'*)
             echo clear >>"$here/clears"
+            touch "$here/cleared"
             printf '%s\n' "$result"
             continue ;;
         *'"request_id":"fixture-plan"'*)
@@ -371,7 +372,7 @@ async fn claude_clear_works_with_a_pending_plan() {
             matches!(result, Ok(Response::Sent { .. } | Response::Done)),
             "{result:?}"
         );
-        marked(&bin.join("clears")).await;
+        marked(&bin.join("cleared")).await;
         assert_eq!(fs::read_to_string(bin.join("clears")).unwrap(), "clear\n");
         daemon.close();
     }
@@ -430,7 +431,7 @@ async fn claude_clear_waits_for_result_or_harness_exit() {
             assert_eq!(result.0, Ok(Response::Done));
             assert!(matches!(result.1, Ok(Response::Sent { .. })));
             assert!(matches!(result.2, Ok(Response::Sent { .. })));
-            marked(&bin.join("clears")).await;
+            marked(&bin.join("cleared")).await;
             assert_eq!(fs::read_to_string(bin.join("clears")).unwrap(), "clear\n");
             assert_eq!(
                 fs::read_to_string(bin.join("interrupts"))
