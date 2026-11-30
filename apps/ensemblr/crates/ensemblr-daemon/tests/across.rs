@@ -249,6 +249,59 @@ async fn ensure_project_clones_a_missing_project_with_progress() {
 }
 
 #[tokio::test]
+async fn ensure_project_adopts_a_checkout_in_the_target_environment() {
+    let first = env(false).await;
+    support::git(
+        &first.fixture.root,
+        &[
+            "remote",
+            "set-url",
+            "origin",
+            "https://github.com/octocat/demo",
+        ],
+    );
+    let projects = first.client.list_projects().await.unwrap();
+    let [source] = projects.as_slice() else {
+        panic!("{projects:?}");
+    };
+
+    let fixture = Fixture::new();
+    let destination = fixture.places.repos().join("demo");
+    std::fs::create_dir_all(destination.parent().unwrap()).unwrap();
+    std::fs::rename(&fixture.root, &destination).unwrap();
+    support::git(
+        &destination,
+        &[
+            "remote",
+            "set-url",
+            "origin",
+            "git@github.com:octocat/demo.git",
+        ],
+    );
+    let daemon = Daemon::start(config(&fixture)).await.unwrap();
+    let route = Arc::new(Forwarded {
+        socket: daemon.socket().to_owned(),
+    });
+    let target = Client::dial(route, "across adoption test").await.unwrap();
+    assert_eq!(target.list_projects().await.unwrap(), Vec::new());
+
+    let project = across::ensure_project(
+        &target,
+        source.origin.as_deref().unwrap(),
+        source.origin_url.as_deref().unwrap(),
+        |_| panic!("adoption should not run a clone"),
+    )
+    .await
+    .unwrap();
+
+    assert!(!project.cloned);
+    assert_eq!(project.path, destination.canonicalize().unwrap());
+    assert_eq!(target.list_projects().await.unwrap(), vec![project]);
+    first.daemon.shutdown().await;
+    daemon.shutdown().await;
+}
+
+#[tokio::test]
 async fn copy_settings_carries_only_what_the_user_set() {
     let (first, second) = pair().await;
     let set = |id, value| ConfigChange {

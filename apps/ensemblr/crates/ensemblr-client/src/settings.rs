@@ -320,9 +320,9 @@ impl Client {
         })
     }
 
-    /// Clones `repository` into `destination`, or the root's `repos/`
-    /// when `None`, handing each line of its log to `log` as `gh` and git
-    /// print it, and opens it as a Project.
+    /// Opens `repository` under `destination` or the root's `repos/` when
+    /// `None`. Reuses a matching checkout or clones it, passing progress
+    /// from `gh` and git to `log`.
     ///
     /// # Errors
     ///
