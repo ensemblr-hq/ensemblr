@@ -866,24 +866,30 @@ fn staged_retryable(installation: &launch::Installation, version: &str) -> bool 
     }
 }
 
-/// Identifies a local stage read error that does not establish absence or a trust refusal.
+/// Whether `error` carries a transient local I/O failure that can clear on retry.
 fn temporary_stage_error(error: &crate::UpdateError) -> bool {
-    #[cfg(target_os = "macos")]
-    if let crate::UpdateError::Mac(error @ crate::mac::MacError::Rejected(_)) = error {
-        return !error.rejects_candidate();
-    }
+    use rustix::io::Errno;
+
     io_cause(error).is_some_and(|error| {
-        error.kind() != std::io::ErrorKind::NotFound && !staging_refusal(error)
+        let cause = error
+            .get_ref()
+            .and_then(|source| source.downcast_ref::<crate::inspect::CheckSetup>())
+            .map_or(error, |setup| &setup.0);
+        [Errno::MFILE, Errno::NFILE, Errno::AGAIN, Errno::INTR, Errno::NOMEM]
+            .into_iter()
+            .any(|errno| cause.raw_os_error() == Some(errno.raw_os_error()))
     })
 }
 
-/// Returns the I/O error that stopped a stage read, if `error` carries one.
+/// Returns the underlying I/O error when `error` wraps a local stage or install failure.
 fn io_cause(error: &crate::UpdateError) -> Option<&std::io::Error> {
     use crate::UpdateError;
     match error {
-        UpdateError::Io(error) | UpdateError::Verify(crate::verify::VerifyError::Io(error)) => {
-            Some(error)
-        }
+        UpdateError::Io(error)
+        | UpdateError::Verify(crate::verify::VerifyError::Io(error))
+        | UpdateError::SelfCheck(error)
+        | UpdateError::InstalledSelfCheck(error)
+        | UpdateError::Swap(crate::swap::SwapError::Aside { source: error, .. }) => Some(error),
         #[cfg(target_os = "macos")]
         UpdateError::Mac(crate::mac::MacError::Io(error)) => Some(error),
         _ => None,

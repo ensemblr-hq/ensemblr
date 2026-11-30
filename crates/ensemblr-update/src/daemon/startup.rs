@@ -37,7 +37,7 @@ use std::time::Duration;
 
 use ensemblr_base::update::{UpdateBlocked, UpdateState};
 
-use super::{Relaunch, Updates, failed, launch};
+use super::{Relaunch, Updates, failed, launch, temporary_stage_error};
 use crate::install::Installed;
 use crate::marker::Marker;
 use crate::{UpdateError, Updater};
@@ -114,7 +114,11 @@ impl Updates {
         if !self.snapshot().automatic_updates {
             return Ok(None);
         }
-        self.prepare_deferred(installation, &updater, permit_swap)
+        self.prepare_deferred(installation, &updater, |staged| {
+            installation.install(&updater, staged, false, || {
+                self.preference_allows_swap() && permit_swap()
+            })
+        })
     }
 
     /// Reports why staging cannot be used after `error`, while allowing startup.
@@ -369,12 +373,17 @@ impl Updates {
         Ok(Some(installation.relaunch(None)))
     }
 
-    /// Attempts a deferred install and publishes any refusal without opening a store.
-    fn prepare_deferred(
+    /// Uses `install` on the deferred copy found by `updater` and returns
+    /// a relaunch for `installation` if it succeeds. Publishes any refusal.
+    ///
+    /// # Errors
+    ///
+    /// Returns an install failure after an exchange may have changed the running copy.
+    pub(super) fn prepare_deferred(
         &self,
         installation: &launch::Installation,
         updater: &Updater,
-        permit_swap: impl FnOnce() -> bool,
+        install: impl FnOnce(&crate::Staged) -> Result<Installed, UpdateError>,
     ) -> Result<Option<Relaunch>, UpdateError> {
         let staged = match updater.deferred_install() {
             Ok(Some(staged)) => staged,
@@ -384,10 +393,7 @@ impl Updates {
                 return Ok(None);
             }
         };
-        let result = installation.install(updater, &staged, false, || {
-            self.preference_allows_swap() && permit_swap()
-        });
-        match result {
+        match install(&staged) {
             Ok(installed) => Ok(Some(installation.relaunch(Some(installed)))),
             Err(error)
                 if error.after_exchange()
@@ -397,6 +403,7 @@ impl Updates {
             }
             Err(error) => {
                 if !matches!(error, UpdateError::Cancelled)
+                    && !temporary_stage_error(&error)
                     && let Err(cleanup) = updater.forget_deferred(&staged.version)
                 {
                     tracing::warn!(%cleanup, "couldn't clear the failed deferred update");

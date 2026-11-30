@@ -774,6 +774,34 @@ fn swap_reads_the_latest_preference() {
 }
 
 #[test]
+fn staged_verification_retries_descriptor_exhaustion_but_not_io_failure() {
+    use rustix::io::Errno;
+
+    assert!(checking::usable_stage::<bool>(Err(crate::UpdateError::Io(Errno::MFILE.into()))).is_err());
+    assert!(!checking::usable_stage::<bool>(Err(crate::UpdateError::Io(Errno::IO.into()))).unwrap());
+}
+
+#[test]
+fn deferred_install_survives_descriptor_exhaustion_but_not_io_failure() {
+    use rustix::io::Errno;
+
+    let (_folder, worker, staged) = fixture(true);
+    let installation = worker.installation.as_ref().unwrap();
+    let updater = installation.updater().unwrap();
+    updater.defer_install(&staged).unwrap();
+    for (errno, retained) in [(Errno::MFILE, true), (Errno::IO, false)] {
+        let relaunch = worker
+            .prepare_deferred(installation, &updater, |candidate| {
+                assert_eq!(candidate, &staged);
+                Err(crate::UpdateError::SelfCheck(errno.into()))
+            })
+            .unwrap();
+        assert!(relaunch.is_none());
+        assert_eq!(updater.deferred_install().unwrap().is_some(), retained);
+    }
+}
+
+#[test]
 fn a_failed_deferred_install_does_not_repeat_at_every_start() {
     let (_folder, worker, staged) = fixture(true);
     let installation = worker.installation.as_ref().unwrap();
@@ -794,12 +822,13 @@ fn a_failed_deferred_install_does_not_repeat_at_every_start() {
 fn checking_after_a_failure_restores_the_verified_stage() {
     use crate::test_support::{Reply, Stub};
 
-    let (_folder, mut worker, _) = fixture(true);
+    let (_folder, mut worker, staged) = fixture(true);
     let server = Stub::start();
     let etag = "\"same-release-list\"";
     server.route(
         "/repos/o/r/releases?per_page=30",
-        Reply::ok("[]").with_etag(etag),
+        Reply::ok(r#"[{"tag_name":"v0.2.6","draft":false,"prerelease":false,"assets":[]}]"#)
+            .with_etag(etag),
     );
     let installation = Arc::get_mut(&mut worker)
         .unwrap()
@@ -822,4 +851,11 @@ fn checking_after_a_failure_restores_the_verified_stage() {
             version: CANDIDATE.into()
         }
     );
+
+    fs::write(staged.path, "corrupt stage").unwrap();
+    assert_eq!(
+        worker.check(generation, Some(etag.into())).as_deref(),
+        Some(etag)
+    );
+    assert_eq!(worker.snapshot().state, UpdateState::Idle);
 }

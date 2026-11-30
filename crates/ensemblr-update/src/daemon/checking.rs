@@ -5,7 +5,7 @@ use std::ops::ControlFlow;
 use ensemblr_base::update::{UpdateBlocked, UpdateProgress, UpdateState};
 
 use super::{
-    Updates, blocked_reason, failed, io_cause, launch, staging_refusal, temporary_stage_error,
+    Updates, blocked_reason, failed, launch, staging_refusal, temporary_stage_error,
 };
 use crate::{Available, CheckOutcome, Step, UpdateError, Updater};
 
@@ -30,11 +30,20 @@ impl Updates {
             if let Err(error) = Self::retry_rollback_history(installation, &updater) {
                 tracing::warn!(%error, "couldn't settle pending rollback history");
             }
-            let result = updater.check_feed(etag.as_deref());
+            let mut result = updater.check_feed(etag.as_deref());
             if self.publish_pending(generation, installation, &updater)? {
                 return Ok(None);
             }
+            let was_ready = matches!(&previous, UpdateState::Ready { .. });
             let previous = restore_ready_offer(installation, &updater, previous)?;
+            if was_ready && previous == UpdateState::Idle {
+                if !self.publish(generation, UpdateState::Checking) {
+                    return Ok(None);
+                }
+                if matches!(result, Ok(CheckOutcome::NotModified)) {
+                    result = updater.check_feed(None);
+                }
+            }
             self.checked(generation, installation, &updater, result?, previous, etag)
         });
         match result {
@@ -83,8 +92,8 @@ impl Updates {
             _ => {}
         }
         if staging_accessible(installation)?
-            && let Some(staged) = updater.deferred_install()?
-            && verified_offer(updater, &staged.version)?
+            && let Some(staged) = usable_stage(updater.deferred_install())?
+            && usable_stage(updater.verified_staged(&staged.version))?
         {
             self.publish(
                 generation,
@@ -97,7 +106,12 @@ impl Updates {
         Ok(false)
     }
 
-    /// Applies the release check result on the current preference generation.
+    /// Publishes `result` for `generation` and returns the new `etag`, retaining
+    /// `previous` for an unchanged feed. Uses `installation` and `updater` to stage a release.
+    ///
+    /// # Errors
+    ///
+    /// Returns any failure that prevents staging an available release.
     fn checked(
         &self,
         generation: u64,
@@ -131,9 +145,9 @@ impl Updates {
         }
     }
 
-    /// Stages the available release for `generation`, or retains a verified
-    /// copy. Uses `previous` to recognize a ready offer and `installation`
-    /// to build blocked states. Returns the release `ETag` if applied.
+    /// Stages `available` for `generation` or retains a verified copy.
+    /// Uses `installation` to build blocked states and `previous` for the
+    /// already revalidated offer. Returns the release `ETag` if applied.
     ///
     /// # Errors
     ///
@@ -166,14 +180,9 @@ impl Updates {
             self.publish(generation, UpdateState::RolledBack { version });
             return Ok(available.etag);
         }
-        let ready = *previous
-            == (UpdateState::Ready {
-                version: version.clone(),
-            })
-            && updater
-                .staged()?
-                .is_some_and(|staged| staged.version == version);
-        if !ready && !verified_offer(updater, &version)? {
+        let already_verified =
+            matches!(previous, UpdateState::Ready { version: ready } if ready == &version);
+        if !already_verified && !usable_stage(updater.verified_staged(&version))? {
             let download = updater.download(&available, &mut |step| {
                 if self.download_step(generation, step) {
                     ControlFlow::Continue(())
@@ -213,7 +222,8 @@ impl Updates {
     }
 }
 
-/// Recovers a verified offer hidden by `previous` after an idle or failed check.
+/// Revalidates the ready offer or recovers one hidden by `previous`.
+/// An invalid ready offer returns to idle so the release can be checked again.
 /// Uses `installation` to check staging access, and `updater` to read and verify the offer.
 ///
 /// # Errors
@@ -224,11 +234,18 @@ fn restore_ready_offer(
     updater: &Updater,
     previous: UpdateState,
 ) -> Result<UpdateState, UpdateError> {
+    if let UpdateState::Ready { version } = &previous {
+        return Ok(if usable_stage(updater.verified_staged(version))? {
+            previous
+        } else {
+            UpdateState::Idle
+        });
+    }
     if matches!(previous, UpdateState::Idle | UpdateState::Failed { .. })
         && !installation.extracted()
         && staging_accessible(installation)?
-        && let Some(staged) = updater.staged()?
-        && verified_offer(updater, &staged.version)?
+        && let Some(staged) = usable_stage(updater.staged())?
+        && usable_stage(updater.verified_staged(&staged.version))?
     {
         return Ok(UpdateState::Ready {
             version: staged.version,
@@ -249,22 +266,15 @@ fn staging_accessible(installation: &launch::Installation) -> Result<bool, Updat
     }
 }
 
-/// Whether `updater` can offer the verified staged copy of `version`.
+/// Returns `result`, using the empty value for an unusable staged copy.
 ///
 /// # Errors
 ///
-/// Returns local failures without allowing a replacement download to discard the offer.
-fn verified_offer(updater: &Updater, version: &str) -> Result<bool, UpdateError> {
-    match updater.verified_staged(version) {
-        Ok(verified) => Ok(verified),
-        Err(error)
-            if temporary_stage_error(&error)
-                || io_cause(&error)
-                    .is_some_and(|error| error.kind() != std::io::ErrorKind::NotFound) =>
-        {
-            Err(error)
-        }
-        Err(_) => Ok(false),
+/// Returns transient failures so the next check can retry the same copy.
+pub(super) fn usable_stage<T: Default>(result: Result<T, UpdateError>) -> Result<T, UpdateError> {
+    match result {
+        Err(error) if !temporary_stage_error(&error) => Ok(T::default()),
+        result => result,
     }
 }
 
