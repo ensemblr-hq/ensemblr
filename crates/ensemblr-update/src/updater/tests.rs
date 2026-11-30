@@ -5,10 +5,6 @@ use std::fs;
 use std::ops::ControlFlow;
 use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
-use std::time::Duration;
-
-/// One virtual second, which a watchdog's wait passes in these tests.
-const TICK: Duration = Duration::from_secs(1);
 
 use super::*;
 use crate::config::{Available, Step};
@@ -17,9 +13,8 @@ use crate::fetch::FetchError;
 use crate::install::Installed;
 use crate::source::Source;
 use crate::target::{App, Arch, Platform, Target};
-use crate::test_support::{Reply, Stub, VirtualClock};
+use crate::test_support::{Reply, Stub};
 use crate::verify::VerifyError;
-use crate::watchdog;
 
 #[cfg(target_os = "macos")]
 mod darwin;
@@ -167,25 +162,44 @@ impl Rig {
         names.sort();
         names
     }
+}
 
-    /// Installs the staged update: begin, commit.
-    fn installed(&self, staged: &Staged) -> Installed {
-        let pending = self
-            .updater
-            .begin_install(staged, Vec::new())
-            .expect("begun");
-        let _watchdog = acknowledge(&pending);
-        pending.commit().expect("committed")
+/// The instance that owns this scratch updater's transaction.
+fn fixture_owner(updater: &Updater) -> marker::Owner {
+    let root = updater.layout.staging();
+    marker::Owner {
+        uid: rustix::process::geteuid().as_raw(),
+        data: root.join("data"),
+        socket: root.join("socket"),
     }
 }
 
-/// Simulates a watchdog acknowledging `pending` in tests that do not run one.
-fn acknowledge(pending: &PendingInstall) -> fs::File {
-    let args = pending.watchdog_args();
-    let layout = Layout::new(&args.staging, &args.install_path).expect("layout");
-    let liveness = watchdog::lock_liveness(&layout).expect("watchdog lock");
-    fs::write(layout.watchdog_ack(), &args.id).expect("acknowledged");
-    liveness
+/// The result of a fixture executable's self-check.
+fn report(version: &str, format: u32) -> crate::inspect::CopyReport {
+    crate::inspect::CopyReport {
+        version: version::parse(version).unwrap(),
+        formats: Some(std::collections::BTreeMap::from([(
+            "events".to_owned(),
+            format,
+        )])),
+    }
+}
+
+/// Installs a signed fixture with an injected self-check for each copy.
+fn install_fixture(updater: &Updater, staged: &Staged) -> Result<Installed, UpdateError> {
+    updater.install_for(
+        staged,
+        fixture_owner(updater),
+        false,
+        |path| {
+            Ok(if path == staged.path {
+                report(&staged.version, 1)
+            } else {
+                report(&updater.config.current_version, 1)
+            })
+        },
+        || true,
+    )
 }
 
 #[test]
@@ -506,124 +520,12 @@ fn a_leftover_download_is_removed_before_transfer_and_on_discard() {
 }
 
 #[test]
-fn a_deferred_attempt_leaves_the_staged_update_but_consumes_the_request() {
-    let rig = Rig::new("0.2.6");
-    let staged = rig.staged();
-    rig.updater.defer_install(&staged).expect("queued");
-    let pending = rig
-        .updater
-        .begin_install(&staged, Vec::new())
-        .expect("armed");
-    assert!(matches!(
-        pending.commit_with(&VirtualClock::idle(TICK), TICK),
-        Err(UpdateError::WatchdogNotReady)
-    ));
-    assert_eq!(
-        rig.updater.deferred_install().expect("request consumed"),
-        None
-    );
-    assert_eq!(rig.updater.staged().expect("still staged"), Some(staged));
-}
-
-#[test]
-fn the_watchdog_preserves_an_appimage_overwritten_in_place() {
-    let rig = Rig::new("0.2.6");
-    let pending = rig
-        .updater
-        .begin_install(&rig.staged(), Vec::new())
-        .expect("armed");
-    let args = pending.watchdog_args().clone();
-    let pending = std::cell::Cell::new(Some(pending));
-    let clock = VirtualClock::new(TICK, |wait| {
-        if wait == 1 {
-            let pending = pending.take().expect("armed");
-            pending.commit().expect("committed");
-            let path = rig.install_path();
-            let inode = marker::inode(&path).expect("candidate inode");
-            let modified = fs::metadata(&path)
-                .expect("candidate metadata")
-                .modified()
-                .expect("mtime");
-            let replacement = vec![0x42; PAYLOAD.len()];
-            fs::write(&path, &replacement).expect("overwrite without replacing inode");
-            fs::File::options()
-                .write(true)
-                .open(&path)
-                .expect("open replacement")
-                .set_times(fs::FileTimes::new().set_modified(modified + Duration::from_secs(2)))
-                .expect("distinct mtime");
-            assert_eq!(marker::inode(&path).expect("replacement inode"), inode);
-        }
-    });
-    assert_eq!(
-        watchdog::watch_with(&args, &clock).expect("watchdog outcome"),
-        Outcome::Superseded
-    );
-    assert_eq!(
-        fs::read(rig.install_path()).expect("manual install retained"),
-        vec![0x42; PAYLOAD.len()]
-    );
-}
-
-#[test]
-fn a_different_copy_at_the_install_path_cannot_confirm_the_same_version() {
-    let rig = Rig::new("0.2.6");
-    let _installed = rig.installed(&rig.staged());
-    let install = rig.install_path();
-    fs::rename(&install, install.with_extension("moved")).expect("move candidate");
-    fs::write(&install, "manual replacement").expect("replacement");
-    let new_daemon = rig.updater_at("0.3.0");
-    assert!(!new_daemon.confirm_started().expect("identity mismatch"));
-    let marker = marker::read(&rig.updater.layout.marker())
-        .expect("read")
-        .expect("armed");
-    assert_eq!(
-        new_daemon
-            .recover_at(marker.armed_at + 1000)
-            .expect("recovered"),
-        Recovery::Settled(Outcome::Superseded)
-    );
-    assert_eq!(text(&install), "manual replacement");
-    assert!(!rig.updater.layout.marker().exists());
-}
-
-#[test]
-fn a_restored_commit_is_reported_as_aborted_by_its_watchdog() {
-    let rig = Rig::new("0.2.6");
-    let pending = rig
-        .updater
-        .begin_install(&rig.staged(), Vec::new())
-        .expect("armed");
-    let args = pending.watchdog_args().clone();
-    let backup = rig.updater.layout.backup();
-    let backup_parent = backup.parent().expect("backup parent");
-    let pending = std::cell::Cell::new(Some(pending));
-    let clock = VirtualClock::new(TICK, |_| {
-        fs::set_permissions(backup_parent, fs::Permissions::from_mode(0o500)).expect("read-only");
-        let result = pending.take().expect("armed").commit();
-        fs::set_permissions(backup_parent, fs::Permissions::from_mode(0o700)).expect("writable");
-        assert!(
-            matches!(
-                result,
-                Err(UpdateError::Swap(swap::SwapError::Restored { .. }))
-            ),
-            "{result:?}"
-        );
-    });
-    assert_eq!(
-        watchdog::watch_with(&args, &clock).expect("watched"),
-        Outcome::Aborted
-    );
-    assert_eq!(text(&rig.install_path()), "old");
-}
-
-#[test]
 fn an_unwritable_copy_is_blocked_before_anything_is_armed() {
     let rig = Rig::new("0.2.6");
     let staged = rig.staged();
     let blocked_folder = rig.folder.path();
     fs::set_permissions(blocked_folder, fs::Permissions::from_mode(0o555)).expect("chmod");
-    let result = rig.updater.begin_install(&staged, Vec::new());
+    let result = install_fixture(&rig.updater, &staged);
     fs::set_permissions(blocked_folder, fs::Permissions::from_mode(0o755)).expect("chmod");
     if rustix::process::geteuid().is_root() {
         return;

@@ -9,12 +9,17 @@
 //! door only when nothing is admitted and nothing is busy, under one lock,
 //! so nothing slips in between the look and the close.
 
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
+
+/// How long an update gives admitted work to finish recording.
+const UPDATE_WAIT: Duration = Duration::from_secs(10);
 
 /// The door new work comes in by.
 #[derive(Debug, Default)]
 pub(crate) struct Admissions {
     state: Arc<Mutex<State>>,
+    settled: Arc<Condvar>,
 }
 
 #[derive(Debug, Default)]
@@ -32,12 +37,15 @@ struct State {
 #[must_use = "work counts as coming in only while this is held"]
 pub(crate) struct Admitted {
     state: Arc<Mutex<State>>,
+    settled: Arc<Condvar>,
 }
 
 impl Drop for Admitted {
+    /// Releases this prompt and wakes a waiting update.
     fn drop(&mut self) {
         let mut state = lock(&self.state);
         state.in_flight = state.in_flight.saturating_sub(1);
+        self.settled.notify_all();
     }
 }
 
@@ -77,6 +85,7 @@ impl Admissions {
         state.in_flight += 1;
         Ok(Admitted {
             state: Arc::clone(&self.state),
+            settled: Arc::clone(&self.settled),
         })
     }
 
@@ -88,6 +97,7 @@ impl Admissions {
     /// Stops taking new work, whatever is under way.
     pub(crate) fn close(&self) {
         lock(&self.state).closed = true;
+        self.settled.notify_all();
     }
 
     /// Stops taking new work if nothing is coming in and `busy` says no
@@ -112,11 +122,18 @@ impl Admissions {
         busy: impl FnOnce() -> usize,
     ) -> Result<UpdateReservation, usize> {
         let mut state = lock(&self.state);
-        let count = state.in_flight.max(busy());
-        if !force && count > 0 {
+        state.update_reserved = true;
+        let (mut state, _) = self
+            .settled
+            .wait_timeout_while(state, UPDATE_WAIT, |state| {
+                state.in_flight > 0 && !state.closed
+            })
+            .unwrap_or_else(PoisonError::into_inner);
+        let count = state.in_flight.max(if force { 0 } else { busy() });
+        if count > 0 || state.closed {
+            state.update_reserved = false;
             return Err(count);
         }
-        state.update_reserved = true;
         Ok(UpdateReservation(Arc::clone(&self.state)))
     }
 }
@@ -146,6 +163,20 @@ fn lock(mutex: &Mutex<State>) -> MutexGuard<'_, State> {
 #[cfg(test)]
 mod tests {
     use super::Admissions;
+
+    #[test]
+    fn a_forced_update_waits_for_work_still_being_recorded() {
+        let admissions = std::sync::Arc::new(Admissions::default());
+        let prompt = admissions.admit(|| true).unwrap();
+        let waiting = std::sync::Arc::clone(&admissions);
+        let update = std::thread::spawn(move || waiting.reserve_update(true, || 1).unwrap());
+        while !super::lock(&admissions.state).update_reserved {
+            std::thread::yield_now();
+        }
+        assert!(!update.is_finished());
+        drop(prompt);
+        update.join().unwrap().finish(false);
+    }
 
     #[test]
     fn an_update_refuses_work_until_the_reservation_is_released() {

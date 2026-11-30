@@ -1,6 +1,4 @@
-//! The marker file: present from the moment a swap is armed until the new
-//! daemon has started. The watchdog decides the swap's fate by what it says
-//! and by what is on disk.
+//! The daemon's durable evidence for an exchanged or pending update.
 //!
 //! The marker names the transaction (an id bound to the version being
 //! installed), where the staged copy was, and the identity of that copy's
@@ -18,6 +16,16 @@ use serde::{Deserialize, Serialize};
 
 /// Tells two markers made in one process at one instant apart.
 static COUNTER: AtomicU64 = AtomicU64::new(0);
+
+/// The instance whose socket and history locks authorize the transaction.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct Owner {
+    pub(crate) uid: u32,
+    #[serde(with = "unix_path")]
+    pub(crate) data: PathBuf,
+    #[serde(with = "unix_path")]
+    pub(crate) socket: PathBuf,
+}
 
 /// What the marker file holds.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -44,17 +52,33 @@ pub struct Marker {
     /// Inode of the original installed copy.
     #[serde(default)]
     pub old_ino: Option<u64>,
-    /// Recovery began restoring an empty install path.
-    #[serde(default)]
-    pub(crate) restoring_empty: bool,
     /// Version of the original installed copy.
     #[serde(default)]
     pub(crate) old_version: String,
-    /// Whether a startup already retried this candidate without its original watchdog.
+    /// Device of the original installed copy, paired with its inode.
     #[serde(default)]
-    pub(crate) retried_start: bool,
-    /// When the swap was armed, in seconds since the epoch.
-    pub armed_at: u64,
+    pub(crate) old_dev: Option<u64>,
+    /// The exact daemon or AppImage inspected at the install path.
+    #[serde(default)]
+    pub(crate) old_stamp: Option<crate::inspect::CopyStamp>,
+    /// The exact daemon or AppImage whose staged self-check was used.
+    #[serde(default)]
+    pub(crate) new_stamp: Option<crate::inspect::CopyStamp>,
+    /// Whether the verified candidate and the backup write the same store formats.
+    #[serde(default)]
+    pub(crate) rollback: bool,
+    /// The installation's owning daemon instance.
+    #[serde(default)]
+    pub(crate) owner: Option<Owner>,
+    /// The boot on which the owner last attempted an unconfirmed start.
+    #[serde(default)]
+    pub(crate) attempt: Option<String>,
+    /// Whether confirmation should reopen the application's window.
+    #[serde(default)]
+    pub(crate) reopen: bool,
+    /// A rollback was authorized before exchange. Recovery can finish its history.
+    #[serde(default)]
+    pub(crate) rolling_back: bool,
 }
 
 impl Marker {
@@ -83,10 +107,15 @@ impl Marker {
                 .is_file()
                 .then(|| (metadata.mtime(), metadata.mtime_nsec())),
             old_ino: None,
-            restoring_empty: false,
             old_version: String::new(),
-            retried_start: false,
-            armed_at: 0,
+            old_dev: None,
+            old_stamp: None,
+            new_stamp: None,
+            rollback: false,
+            owner: None,
+            attempt: None,
+            reopen: false,
+            rolling_back: false,
         })
     }
 
@@ -103,6 +132,10 @@ impl Marker {
     #[must_use]
     pub fn is_new_copy(&self, path: &Path) -> bool {
         fs::symlink_metadata(path).is_ok_and(|metadata| self.matches_candidate(&metadata))
+            && self
+                .new_stamp
+                .as_ref()
+                .is_none_or(|stamp| stamp.matches_after_exchange(path))
     }
 
     /// Matches an inode across reboots and checks the recorded file metadata
@@ -117,11 +150,6 @@ impl Marker {
                 !metadata.is_file() || self.new_size == 0 || metadata.len() == self.new_size
             }
     }
-}
-
-/// The inode at `path`, without following the final symlink.
-pub(crate) fn inode(path: &Path) -> io::Result<u64> {
-    fs::symlink_metadata(path).map(|metadata| metadata.ino())
 }
 
 /// The device and inode of the file or folder at `path`, not following a

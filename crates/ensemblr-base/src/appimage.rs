@@ -24,13 +24,15 @@ const EXTRACTED_PREFIX: &str = "appimage_extracted_";
 /// program take itself for part of the image, `ARGV0` makes zsh name every
 /// external command after it, and the two extract variables make any other
 /// AppImage unpack itself and leave its copy behind.
-pub const LEAKED: [&str; 6] = [
+pub const LEAKED: [&str; 8] = [
     "APPIMAGE",
     "APPDIR",
     "ARGV0",
     "OWD",
     EXTRACT_AND_RUN,
     NO_CLEANUP,
+    "TARGET_APPIMAGE",
+    "FUSERMOUNT_PROG",
 ];
 
 /// Whether `name` is one of [`LEAKED`].
@@ -119,6 +121,8 @@ mod tests {
             "OWD",
             "APPIMAGE_EXTRACT_AND_RUN",
             "NO_CLEANUP",
+            "TARGET_APPIMAGE",
+            "FUSERMOUNT_PROG",
         ] {
             assert!(envs.contains(&(OsStr::new(name), None)), "{name}");
         }

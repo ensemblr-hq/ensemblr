@@ -94,15 +94,8 @@ impl Shared {
             ensemblr_update::App::Ensemblr,
             env!("CARGO_PKG_VERSION"),
             false,
+            &config.places.data_dir,
             &config.places.socket,
-            [
-                ("ENSEMBLR_ROOT", &config.places.root),
-                ("ENSEMBLR_CONFIG_DIR", &config.places.config_dir),
-                ("ENSEMBLR_DATA_DIR", &config.places.data_dir),
-            ]
-            .into_iter()
-            .map(|(name, path)| (name.into(), path.as_os_str().to_owned()))
-            .collect(),
             (
                 config.places.config_file(),
                 crate::user_config::startup_updates_enabled,
@@ -128,7 +121,7 @@ impl Shared {
         updates: Arc<Updates>,
         locks: Option<(Lock, Lock)>,
     ) -> Result<Arc<Self>, StartError> {
-        let state = State::open(&config, &updates, locks)?;
+        let state = State::open(&config, locks)?;
         let fleet = crate::fleet::Fleet::load(&state).map_err(|error| StartError::Store {
             path: config.places.database(),
             source: Box::new(error),

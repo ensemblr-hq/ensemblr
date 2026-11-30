@@ -139,3 +139,17 @@ pub const STORE_FORMATS: ensemblr_update::daemon::StoreFormats =
         ("history_projection", concierge_store::FOLD_VERSION),
         ("events", EVENT_FORMAT),
     ]);
+
+/// Replaces the daemon using `relaunch`. Failed exec recovery takes the
+/// original socket lock first and then the data lock, without waiting.
+///
+/// # Errors
+///
+/// The daemon could not replace itself or safely recover the update.
+pub fn relaunch_update(relaunch: ensemblr_update::daemon::Relaunch) -> std::io::Result<()> {
+    relaunch.run(|socket, data| {
+        let socket = socket::lock(socket).map_err(std::io::Error::other)?;
+        let data = socket::lock_data(data).map_err(std::io::Error::other)?;
+        Ok((socket, data))
+    })
+}

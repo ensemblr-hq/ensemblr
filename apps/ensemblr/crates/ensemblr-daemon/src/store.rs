@@ -467,34 +467,19 @@ pub(crate) struct Store {
 }
 
 impl Store {
-    /// Opens the database at `path`, making its directory.
-    #[cfg(test)]
+    /// Opens the database at `path`, making its directory and applying its migrations.
     pub(crate) fn open(path: &Path) -> Result<Self, StoreError> {
-        Self::open_before_migration(path, || Ok(()))
-    }
-
-    /// Opens the database at `path`, calling `before_migration` before
-    /// applying a newer schema.
-    ///
-    /// # Errors
-    ///
-    /// Returns the filesystem, log or migration guard error.
-    pub(crate) fn open_before_migration(
-        path: &Path,
-        before_migration: impl FnOnce() -> Result<(), Box<dyn std::error::Error + Send + Sync>>,
-    ) -> Result<Self, StoreError> {
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent)
                 .map_err(|error| StoreError::Encode(error.to_string()))?;
         }
-        let log = Log::open_before_migration(
+        let log = Log::open(
             path,
             &MIGRATIONS,
             Subjects::Tagged {
                 known: &events::KINDS,
             },
             SystemClock,
-            before_migration,
         )?;
         log.connection()
             .set_prepared_statement_cache_capacity(STATEMENT_CACHE);

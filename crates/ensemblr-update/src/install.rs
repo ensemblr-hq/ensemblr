@@ -1,216 +1,119 @@
-//! The two halves of an install: [`PendingInstall`], armed but not swapped,
-//! and [`Installed`], swapped and waiting for the new daemon.
+//! The daemon's on-disk update transaction. The marker is durable before the
+//! atomic exchange. After the exchange the old copy is at the staged path,
+//! so a crash cannot strand the installation between a swap and a rename.
 
-use std::ffi::OsString;
-use std::fs::TryLockError;
 use std::io;
-use std::time::Duration;
+use std::path::Path;
 
 use crate::error::UpdateError;
-use crate::layout::Layout;
-use crate::marker::{self, Marker};
-use crate::swap::{self, SwapError};
-use crate::transaction::{self, Outcome};
-use crate::watchdog::{self, Clock, WallClock, WatchdogArgs};
+use crate::layout::{Layout, LockGuard};
+use crate::marker::{self, Marker, Owner};
+use crate::swap;
+use crate::transaction;
 
-/// How long commit waits for the watchdog to open the marker.
-const ACK_TIMEOUT: Duration = Duration::from_secs(10);
-
-/// An install that is armed: the marker is written, and nothing is swapped.
-///
-/// Start the watchdog from [`PendingInstall::watchdog_args`] first, so that a
-/// swap is never in flight without one, then [`PendingInstall::commit`]. When
-/// the watchdog won't start, [`PendingInstall::abort`].
-#[derive(Debug)]
-pub struct PendingInstall {
-    layout: Layout,
-    marker: Marker,
-    watchdog: WatchdogArgs,
-    deferred: Option<Vec<u8>>,
-}
-
-/// A swap that has happened. The new copy is at the install path and the old
-/// one in the backup, until the new daemon confirms or the watchdog rolls
-/// back.
-#[derive(Debug)]
-pub struct Installed {
-    layout: Layout,
-    marker: Marker,
-    restart: Vec<OsString>,
-}
-
-impl PendingInstall {
-    /// A pending install with its marker armed.
-    pub(crate) fn new(
-        layout: Layout,
-        marker: Marker,
-        watchdog: WatchdogArgs,
-        deferred: Option<Vec<u8>>,
-    ) -> Self {
-        Self {
-            layout,
-            marker,
-            watchdog,
-            deferred,
-        }
-    }
-
-    /// What to pass [`watchdog::spawn`].
-    #[must_use]
-    pub fn watchdog_args(&self) -> &WatchdogArgs {
-        &self.watchdog
-    }
-
-    /// Waits up to 10 seconds for this transaction's watchdog to open the
-    /// marker, then atomically swaps in the verified staged copy. On success,
-    /// the caller exits so its supervisor can start the new daemon.
-    ///
-    /// # Errors
-    ///
-    /// The watchdog failed to acknowledge, the candidate changed, the marker
-    /// was settled, or the swap failed. A possibly completed exchange keeps
-    /// its marker so the watchdog or startup can settle it.
-    pub fn commit(self) -> Result<Installed, UpdateError> {
-        self.commit_when(&WallClock::new(), ACK_TIMEOUT, || true)
-    }
-
-    /// Commits only if `permit_swap` still allows replacing the installed copy.
-    #[cfg(feature = "daemon")]
-    pub(crate) fn commit_if(
-        self,
-        permit_swap: impl FnOnce() -> bool,
-    ) -> Result<Installed, UpdateError> {
-        self.commit_when(&WallClock::new(), ACK_TIMEOUT, permit_swap)
-    }
-
-    /// Waits for readiness with a test clock, then commits.
-    #[cfg(test)]
-    pub(crate) fn commit_with(
-        self,
-        clock: &dyn Clock,
-        timeout: Duration,
-    ) -> Result<Installed, UpdateError> {
-        self.commit_when(clock, timeout, || true)
-    }
-
-    /// Waits for the live watchdog, then checks the swap permit at the replacement boundary.
-    fn commit_when(
-        self,
-        clock: &dyn Clock,
-        timeout: Duration,
-        permit_swap: impl FnOnce() -> bool,
-    ) -> Result<Installed, UpdateError> {
-        loop {
-            let lock = match self.layout.try_lock() {
-                Ok(lock) => lock,
-                Err(TryLockError::WouldBlock) if clock.elapsed() < timeout => {
-                    clock.wait();
-                    continue;
-                }
-                Err(TryLockError::WouldBlock) => return Err(UpdateError::WatchdogNotReady),
-                Err(TryLockError::Error(error)) => return Err(error.into()),
-            };
-            if marker::read(&self.layout.marker())?
-                .is_none_or(|current| current.id != self.marker.id)
-            {
-                return Err(UpdateError::InstallSuperseded);
-            }
-            if watchdog::acknowledged(&self.layout, &self.marker.id)? {
-                return self.swap(permit_swap);
-            }
-            if clock.elapsed() >= timeout {
-                marker::clear(&self.layout.marker())?;
-                return Err(UpdateError::WatchdogNotReady);
-            }
-            drop(lock);
-            clock.wait();
-        }
-    }
-
-    /// Swaps the reserved candidate into place while the caller holds the lock.
-    fn swap(self, permit_swap: impl FnOnce() -> bool) -> Result<Installed, UpdateError> {
-        if !self.marker.candidate_unchanged().unwrap_or(false) {
-            marker::clear(&self.layout.marker())?;
-            return Err(UpdateError::NothingStaged);
-        }
-        if Some(marker::inode(self.layout.install_path())?) != self.marker.old_ino {
-            marker::clear(&self.layout.marker())?;
-            return Err(UpdateError::InstallSuperseded);
-        }
-        if !permit_swap() {
-            if let Some(deferred) = &self.deferred {
-                marker::write_atomic(&self.layout.deferred_file(), deferred)?;
-            }
-            marker::clear(&self.layout.marker())?;
-            return Err(UpdateError::Cancelled);
-        }
-        match swap::replace(
-            self.layout.install_path(),
-            &self.marker.incoming,
-            &self.layout.backup(),
-        ) {
-            Ok(()) => {}
-            Err(error @ (SwapError::Stranded { .. } | SwapError::Durability { .. })) => {
-                return Err(error.into());
-            }
-            Err(error) => {
-                marker::clear(&self.layout.marker())?;
-                return Err(error.into());
-            }
-        }
-        let _ = swap::remove_any(&self.layout.staged_file());
-        Ok(Installed {
-            layout: self.layout,
-            marker: self.marker,
-            restart: self.watchdog.restart,
-        })
-    }
-
-    /// Gives the install up before the swap: clears the marker, which the
-    /// watchdog, if one is running, reads as the end of the install.
-    ///
-    /// # Errors
-    ///
-    /// The file system's error when the lock or the marker can't be used.
-    pub fn abort(self) -> io::Result<()> {
-        let _lock = self.layout.lock()?;
-        match marker::read(&self.layout.marker())? {
-            Some(current) if current.id == self.marker.id => marker::clear(&self.layout.marker()),
-            _ => Ok(()),
-        }
-    }
+#[derive(Debug, Clone)]
+pub(crate) struct Installed {
+    pub(crate) layout: Layout,
+    pub(crate) marker: Marker,
 }
 
 impl Installed {
-    /// Where the old copy is.
-    #[must_use]
-    pub fn backup(&self) -> std::path::PathBuf {
-        self.layout.backup()
-    }
-
-    /// Undoes the swap now, for a caller that can't wait for the watchdog:
-    /// puts the old copy back, records the version as rolled back and runs
-    /// the restart command. [`Outcome::Superseded`] when the marker isn't this
-    /// install's any more, because the watchdog or the new daemon settled it
-    /// first.
-    ///
-    /// # Errors
-    ///
-    /// [`UpdateError::Swap`] when the old copy can't be put back, and
-    /// [`UpdateError::Io`] when the lock or the marker can't be used.
-    pub fn roll_back(&self) -> Result<Outcome, UpdateError> {
-        let outcome = self.undo_swap()?;
-        Ok(watchdog::restarted(outcome, &self.restart))
-    }
-
-    /// Restores the running daemon's old installation without relaunching it.
-    pub(crate) fn undo_swap(&self) -> Result<Outcome, UpdateError> {
-        let lock = self.layout.lock()?;
-        match marker::read(&self.layout.marker())? {
-            Some(current) if current.id == self.marker.id => {
-                transaction::settle(&self.layout, &current, &lock)
-            }
-            _ => Ok(Outcome::Superseded),
+    /// Exchanges the verified candidate with the original named by `marker`.
+    /// The caller holds the instance locks and `lock` until the swap finishes.
+    pub(crate) fn swap(
+        layout: &Layout,
+        marker: Marker,
+        _lock: &LockGuard,
+    ) -> Result<Self, UpdateError> {
+        marker::arm(&layout.marker(), &marker)?;
+        if marker
+            .old_stamp
+            .as_ref()
+            .is_some_and(|stamp| !stamp.matches_before_exchange(layout.install_path()))
+            || marker
+                .new_stamp
+                .as_ref()
+                .is_some_and(|stamp| !stamp.matches_before_exchange(&marker.incoming))
+        {
+            marker::clear(&layout.marker())?;
+            return Err(UpdateError::RunningCopyChanged);
         }
+        if let Err(error) = swap::exchange_installed(layout.install_path(), &marker.incoming) {
+            if !matches!(error, swap::SwapError::Durability { .. }) {
+                marker::clear(&layout.marker())?;
+            }
+            return Err(error.into());
+        }
+        Ok(Self {
+            layout: layout.clone(),
+            marker,
+        })
+    }
+
+    /// Whether this transaction's candidate is still installed.
+    pub(crate) fn matches_candidate(&self) -> bool {
+        self.marker.is_new_copy(self.layout.install_path())
+    }
+
+    /// Checks that `path` holds this transaction's original copy.
+    pub(crate) fn matches_backup(&self, path: &Path) -> bool {
+        marker::identity(path).is_ok_and(|(device, inode)| {
+            Some(device) == self.marker.old_dev && Some(inode) == self.marker.old_ino
+        }) && self
+            .marker
+            .old_stamp
+            .as_ref()
+            .is_none_or(|stamp| stamp.matches_after_exchange(path))
+    }
+
+    /// Syncs the install and staged names recovered from a previous exchange.
+    pub(crate) fn sync_copies(&self) -> Result<(), UpdateError> {
+        let staged = self
+            .marker
+            .incoming
+            .parent()
+            .filter(|path| path.exists())
+            .map_or_else(|| self.layout.marker(), |_| self.marker.incoming.clone());
+        swap::sync_exchange(self.layout.install_path(), &staged)?;
+        Ok(())
+    }
+
+    /// Rechecks the complete marker under `lock` and requires the installed candidate.
+    pub(crate) fn recheck(&self, _lock: &LockGuard) -> Result<(), UpdateError> {
+        if marker::read(&self.layout.marker())?.as_ref() != Some(&self.marker)
+            || !self.matches_candidate()
+        {
+            return Err(UpdateError::InstallSuperseded);
+        }
+        Ok(())
+    }
+
+    /// Rolls back while holding the instance and install locks. A successful
+    /// exchange with an I/O failure leaves the marker for startup recovery.
+    pub(crate) fn rollback(&self, lock: &LockGuard) -> Result<(), UpdateError> {
+        self.recheck(lock)?;
+        if !self.marker.rollback || !self.matches_backup(&self.marker.incoming) {
+            return Err(UpdateError::InstallSuperseded);
+        }
+        let rolling_back = Marker {
+            rolling_back: true,
+            ..self.marker.clone()
+        };
+        marker::arm(&self.layout.marker(), &rolling_back)?;
+        swap::exchange_installed(self.layout.install_path(), &self.marker.incoming)?;
+        transaction::record_rolled_back(&self.layout, &self.marker)?;
+        marker::clear(&self.layout.marker())?;
+        Ok(())
+    }
+
+    /// Returns the marker belonging to `owner` from a staging folder already locked.
+    pub(crate) fn owned(
+        layout: Layout,
+        owner: &Owner,
+        _lock: &LockGuard,
+    ) -> io::Result<Option<Self>> {
+        Ok(marker::read(&layout.marker())?
+            .filter(|marker| marker.owner.as_ref() == Some(owner))
+            .map(|marker| Self { layout, marker }))
     }
 }

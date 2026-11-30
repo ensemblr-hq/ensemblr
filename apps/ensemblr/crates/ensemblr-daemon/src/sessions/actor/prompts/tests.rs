@@ -76,7 +76,7 @@ async fn a_queued_prompt_survives_install_and_drains_when_admission_reopens() {
             .count()
     };
     timeout(Duration::from_secs(5), async {
-        while !feed.has_prompt(prompt) || sends() == 0 {
+        while !feed.has_prompt(prompt) || sends() == 0 || !feed.detail().queue.is_empty() {
             sleep(Duration::from_millis(10)).await;
         }
     })
@@ -88,5 +88,6 @@ async fn a_queued_prompt_survives_install_and_drains_when_admission_reopens() {
         Vec::<ensemblr_protocol::QueuedMessage>::new()
     );
     assert_eq!(sends(), 1);
+    assert!(followup::recorded(shared, session, prompt).unwrap());
     shared.close();
 }

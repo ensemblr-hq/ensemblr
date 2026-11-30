@@ -89,3 +89,17 @@ pub fn permits_rollback(output: &[u8], version: &str, running: StoreFormats) -> 
                     .all(|(name, version)| formats.get(*name) == Some(version))
         }))
 }
+
+/// Reads the version and optional formats reported by one inspected copy.
+pub(super) fn inspect_report(output: &[u8]) -> io::Result<crate::inspect::CopyReport> {
+    let report: Report<'_> = serde_json::from_slice(output).map_err(io::Error::other)?;
+    let version = crate::version::parse(report.version).map_err(io::Error::other)?;
+    let formats = if report.schema == SCHEMA {
+        report
+            .store_formats
+            .and_then(|formats| serde_json::from_value(formats).ok())
+    } else {
+        None
+    };
+    Ok(crate::inspect::CopyReport { version, formats })
+}

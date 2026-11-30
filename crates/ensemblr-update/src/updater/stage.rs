@@ -166,7 +166,7 @@ impl Updater {
             .map_err(|error| VerifyError::SignatureMalformed(error.to_string()).into())
     }
 
-    /// Turns a verified artifact into what [`Updater::begin_install`] swaps in:
+    /// Turns a verified artifact into what the daemon swaps in:
     /// the unpacked and checked bundle on macOS, the executable AppImage with
     /// its signature beside it on Linux.
     pub(super) fn unpack(
@@ -229,7 +229,14 @@ impl Updater {
     pub(super) fn applies(&self, staged: &Staged) -> bool {
         let newer = version::parse(&staged.version)
             .is_ok_and(|candidate| version::is_newer(&candidate, &self.current));
-        newer && staged.path == self.staged_location(&staged.version) && self.confined(&staged.path)
+        newer && self.staged_location_matches(staged)
+    }
+
+    /// Checks that the staged path is the private artifact for a strict version.
+    pub(super) fn staged_location_matches(&self, staged: &Staged) -> bool {
+        version::parse(&staged.version).is_ok()
+            && staged.path == self.staged_location(&staged.version)
+            && self.confined(&staged.path)
     }
 
     /// Whether `path` exists, is not itself a symlink, and resolves to a place

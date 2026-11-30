@@ -1,39 +1,23 @@
 //! The updater a daemon runs: check, download and verify, install. Each step
 //! blocks, so a daemon calls it from a thread of its own.
 //!
-use std::ffi::OsString;
 use std::{fs, io};
 
 use crate::config::{CheckOutcome, Config, Staged};
 use crate::error::UpdateError;
 use crate::feed::{FeedDocument, FeedError};
 use crate::fetch::{Client, Conditional, FetchError, MAX_FEED_BYTES};
-use crate::install::PendingInstall;
+#[cfg(any(feature = "daemon", test))]
+use crate::install::Installed;
 use crate::layout::{Layout, LockGuard};
 use crate::marker::{self, Marker};
 use crate::preflight::{self, Blocked};
-use crate::transaction::{self, Outcome};
-use crate::watchdog::{DEFAULT_DEADLINE, WatchdogArgs};
+use crate::transaction;
 use crate::{release, swap, version};
 
 mod stage;
 #[cfg(test)]
 mod tests;
-
-/// How long past the watchdog's deadline an install is still taken to be in
-/// flight, in seconds.
-const IN_FLIGHT_GRACE_SECS: u64 = 30;
-
-/// What [`Updater::recover`] found at start-up.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Recovery {
-    /// No install is pending.
-    Idle,
-    /// An install is pending and its watchdog still has time.
-    InFlight,
-    /// A pending install was stale, and was settled.
-    Settled(Outcome),
-}
 
 /// Runs one app's updates.
 #[derive(Debug)]
@@ -41,15 +25,7 @@ pub struct Updater {
     config: Config,
     current: semver::Version,
     client: Client,
-    layout: Layout,
-}
-
-/// Startup's decision for a candidate already at the install path.
-#[cfg(feature = "daemon")]
-pub(crate) enum CandidateAttempt {
-    Supervised,
-    Retry(WatchdogArgs, String),
-    Relaunch,
+    pub(crate) layout: Layout,
 }
 
 impl Updater {
@@ -89,21 +65,6 @@ impl Updater {
         preflight::check(&self.config.install_path, &self.config.staging_dir)
     }
 
-    /// Requires `running` to identify the copy still present at the install path.
-    ///
-    /// # Errors
-    ///
-    /// [`UpdateError::RunningCopyChanged`] if there is no verified match.
-    pub fn require_running_copy(&self, running: Option<(u64, u64)>) -> Result<(), UpdateError> {
-        if running.is_some_and(|expected| {
-            marker::identity(self.layout.install_path()).ok() == Some(expected)
-        }) {
-            Ok(())
-        } else {
-            Err(UpdateError::RunningCopyChanged)
-        }
-    }
-
     /// Asks GitHub for the newest published release and, when it is newer
     /// than the running version, reads and checks its feed document. `etag` is
     /// the list's `ETag` from an earlier check.
@@ -115,6 +76,21 @@ impl Updater {
     /// what it says is unusable: a missing document is
     /// [`FeedError::Missing`].
     pub fn check(&self, etag: Option<&str>) -> Result<CheckOutcome, UpdateError> {
+        match self.check_feed(etag)? {
+            CheckOutcome::Available(available)
+                if self.was_rolled_back(&available.version.to_string())? =>
+            {
+                Ok(CheckOutcome::RolledBack {
+                    version: available.version,
+                    etag: available.etag,
+                })
+            }
+            result => Ok(result),
+        }
+    }
+
+    /// Checks the feed without touching staging or rollback history.
+    pub(crate) fn check_feed(&self, etag: Option<&str>) -> Result<CheckOutcome, UpdateError> {
         let (body, etag) = match self.client.releases(&self.config.source, etag)? {
             Conditional::NotModified => return Ok(CheckOutcome::NotModified),
             Conditional::Fresh { body, etag } => (body, etag),
@@ -128,14 +104,16 @@ impl Updater {
         if !version::is_newer(&version, &self.current) {
             return Ok(CheckOutcome::UpToDate { etag });
         }
-        if transaction::was_rolled_back(&self.layout, &feed.name)? {
-            return Ok(CheckOutcome::RolledBack { version, etag });
-        }
         Ok(CheckOutcome::Available(crate::config::Available {
             version,
             feed,
             etag,
         }))
+    }
+
+    /// Checks local history for a failed installation of `version`.
+    pub(crate) fn was_rolled_back(&self, version: &str) -> io::Result<bool> {
+        transaction::was_rolled_back(&self.layout, version)
     }
 
     /// The update a previous run staged and that still applies: it is where
@@ -182,8 +160,7 @@ impl Updater {
     }
 
     /// Returns the requested staged update at daemon startup, if still valid
-    /// and no install is already in flight. Run the usual watchdog-backed
-    /// install sequence before serving clients.
+    /// and no install is already in flight. Run the install sequence before serving clients.
     ///
     /// # Errors
     ///
@@ -203,66 +180,201 @@ impl Updater {
             .filter(|staged| staged.version.as_bytes() == requested))
     }
 
-    /// Starts an install: checks that the copy can be replaced, verifies the
-    /// staged update again (on Linux the AppImage against its signature, on
-    /// macOS the bundle against the requirement and the release), and arms the
-    /// marker. Nothing is swapped yet.
-    ///
-    /// Start a watchdog from the original installed copy with
-    /// [`PendingInstall::watchdog_args`], then call [`PendingInstall::commit`].
-    /// If spawn fails, call [`PendingInstall::abort`]. The watchdog runs
-    /// `restart` after rollback, with the program first.
-    ///
-    /// # Errors
-    ///
-    /// [`UpdateError::Blocked`], [`UpdateError::NothingStaged`],
-    /// [`UpdateError::Verify`] or [`UpdateError::Mac`] when the staged copy
-    /// isn't trusted any more, and [`UpdateError::InstallPending`] when
-    /// another install's marker is there.
-    pub fn begin_install(
+    /// Inspects both copies under the install lock and exchanges a verified newer release.
+    #[cfg(any(feature = "daemon", test))]
+    pub(crate) fn install_for(
         &self,
         staged: &Staged,
-        restart: Vec<OsString>,
-    ) -> Result<PendingInstall, UpdateError> {
+        owner: marker::Owner,
+        reopen: bool,
+        inspect: impl Fn(&std::path::Path) -> io::Result<crate::inspect::CopyReport>,
+        permit_swap: impl FnOnce() -> bool,
+    ) -> Result<Installed, UpdateError> {
         let lock = self.layout.lock()?;
         self.require_unreserved(&lock)?;
-        let deferred = match fs::read(self.layout.deferred_file()) {
-            Ok(bytes) => Some(bytes),
-            Err(error) if error.kind() == io::ErrorKind::NotFound => None,
-            Err(error) => return Err(error.into()),
-        };
-        marker::clear(&self.layout.deferred_file())?;
+        self.require_private_staging()?;
         self.preflight()?;
-        let mut marker = self.verify_candidate(staged, &lock)?;
-        marker.old_version.clone_from(&self.config.current_version);
-        marker.old_ino = Some(marker::inode(self.layout.install_path())?);
-        marker::sync_parent(&self.layout.marker())?;
-        swap::remove_any(&self.layout.backup())?;
-        for folder in [self.layout.backup(), self.layout.failed()] {
-            if let Some(parent) = folder.parent() {
-                fs::create_dir_all(parent)?;
+        let mut record = self.verify_candidate(staged, &lock)?;
+        let (old_stamp, old) = self.inspect_installed(&inspect)?;
+        self.require_newer(staged, &old.version)?;
+        let (new_stamp, new) = match self.inspect_candidate(staged, &inspect) {
+            Ok(checked) => checked,
+            Err(error) => {
+                transaction::record_rolled_back(&self.layout, &record)?;
+                return Err(error);
             }
-        }
-        let watchdog = WatchdogArgs {
-            staging: std::path::absolute(&self.config.staging_dir)?,
-            install_path: std::path::absolute(&self.config.install_path)?,
-            id: marker.id.clone(),
-            deadline: DEFAULT_DEADLINE,
-            restart,
         };
-        marker.armed_at = marker::now_secs();
-        marker::arm(&self.layout.marker(), &marker)?;
-        Ok(PendingInstall::new(
-            self.layout.clone(),
-            marker,
-            watchdog,
-            deferred,
-        ))
+        record.rollback = old.formats.is_some() && old.formats == new.formats;
+        record.old_dev = Some(old_stamp.entry.0);
+        record.old_ino = Some(old_stamp.entry.1);
+        record.old_version = old.version.to_string();
+        record.old_stamp = Some(old_stamp.clone());
+        record.new_stamp = Some(new_stamp.clone());
+        record.owner = Some(owner);
+        record.reopen = reopen;
+        if !permit_swap() {
+            return Err(UpdateError::Cancelled);
+        }
+        self.require_stamps(staged, &old_stamp, &new_stamp)?;
+        Installed::swap(&self.layout, record, &lock)
+    }
+
+    /// Finishes a format-changing exchange after recovery of its original names.
+    #[cfg(any(feature = "daemon", test))]
+    pub(crate) fn finish_install(
+        &self,
+        installed: &Installed,
+        inspect: impl Fn(&std::path::Path) -> io::Result<crate::inspect::CopyReport>,
+        permit_swap: impl FnOnce() -> bool,
+    ) -> Result<(), UpdateError> {
+        let _lock = self.layout.lock()?;
+        self.require_private_staging()?;
+        let record = &installed.marker;
+        if record.rollback
+            || marker::read(&self.layout.marker())?.as_ref() != Some(record)
+            || !installed.matches_backup(self.layout.install_path())
+        {
+            return Err(UpdateError::InstallSuperseded);
+        }
+        let (old_stamp, old) = self.inspect_installed(&inspect)?;
+        if old.version.to_string() != record.old_version {
+            return Err(UpdateError::InstallSuperseded);
+        }
+        let staged = Staged {
+            version: record.version.clone(),
+            path: record.incoming.clone(),
+        };
+        self.require_newer(&staged, &old.version)?;
+        if !self.staged_location_matches(&staged) || !record.is_new_copy(&staged.path) {
+            return self.reject_forward(record, UpdateError::NothingStaged);
+        }
+        let new_stamp = match self.inspect_candidate(&staged, &inspect) {
+            Ok((stamp, _)) => stamp,
+            Err(error) => return self.reject_forward(record, error),
+        };
+        if !permit_swap() {
+            return Err(UpdateError::Cancelled);
+        }
+        self.require_stamps(&staged, &old_stamp, &new_stamp)?;
+        swap::exchange_installed(self.layout.install_path(), &record.incoming)?;
+        Ok(())
+    }
+
+    /// Accepts staged executables only in the current user's private directory.
+    #[cfg(any(feature = "daemon", test))]
+    fn require_private_staging(&self) -> Result<(), UpdateError> {
+        use std::os::unix::fs::MetadataExt as _;
+        let root = self.layout.staging();
+        let metadata = fs::symlink_metadata(root)?;
+        if !metadata.is_dir()
+            || metadata.uid() != rustix::process::geteuid().as_raw()
+            || metadata.mode() & 0o777 != 0o700
+        {
+            return Err(Blocked::NotWritable(root.to_owned()).into());
+        }
+        Ok(())
+    }
+
+    /// Records a failed forward recovery before clearing the marker.
+    #[cfg(any(feature = "daemon", test))]
+    fn reject_forward(&self, record: &Marker, error: UpdateError) -> Result<(), UpdateError> {
+        transaction::record_rolled_back(&self.layout, record)?;
+        if let Err(clear) = marker::clear(&self.layout.marker()) {
+            tracing::warn!(%clear, "couldn't clear the failed update marker");
+        }
+        Err(error)
+    }
+
+    /// Verifies and inspects the copy that will become the backup.
+    #[cfg(any(feature = "daemon", test))]
+    fn inspect_installed(
+        &self,
+        inspect: &impl Fn(&std::path::Path) -> io::Result<crate::inspect::CopyReport>,
+    ) -> Result<(crate::inspect::CopyStamp, crate::inspect::CopyReport), UpdateError> {
+        let path = self.layout.install_path();
+        let stamp = self
+            .copy_stamp(path)
+            .map_err(|error| UpdateError::InstalledSelfCheck(io::Error::other(error)))?;
+        #[cfg(target_os = "macos")]
+        if self.config.target.platform() == crate::Platform::Darwin {
+            let requirement = match &self.config.requirement {
+                Some(requirement) => requirement.clone(),
+                None => crate::mac::designated_requirement(path)?,
+            };
+            crate::mac::check_requirement(path, &requirement)?;
+        }
+        let report = inspect(path).map_err(UpdateError::InstalledSelfCheck)?;
+        if self.copy_stamp(path)? != stamp {
+            return Err(UpdateError::RunningCopyChanged);
+        }
+        Ok((stamp, report))
+    }
+
+    /// Re-verifies the staged signature immediately before running the self-check.
+    #[cfg(any(feature = "daemon", test))]
+    fn inspect_candidate(
+        &self,
+        staged: &Staged,
+        inspect: &impl Fn(&std::path::Path) -> io::Result<crate::inspect::CopyReport>,
+    ) -> Result<(crate::inspect::CopyStamp, crate::inspect::CopyReport), UpdateError> {
+        let stamp = self.copy_stamp(&staged.path)?;
+        self.verify_staged(staged)?;
+        let report = inspect(&staged.path).map_err(UpdateError::SelfCheck)?;
+        if report.version.to_string() != staged.version {
+            return Err(UpdateError::SelfCheck(io::Error::other(
+                "staged daemon reported a different version",
+            )));
+        }
+        if self.copy_stamp(&staged.path)? != stamp {
+            return Err(UpdateError::NothingStaged);
+        }
+        Ok((stamp, report))
+    }
+
+    /// Reads the executable stamp used by the install's before-and-after checks.
+    #[cfg(any(feature = "daemon", test))]
+    fn copy_stamp(&self, path: &std::path::Path) -> Result<crate::inspect::CopyStamp, UpdateError> {
+        let daemon = (self.config.target.platform() == crate::Platform::Darwin)
+            .then(|| format!("{}-daemon", self.config.app.as_str()));
+        Ok(crate::inspect::CopyStamp::read(path, daemon.as_deref())?)
+    }
+
+    /// Refuses updates at or below the release actually installed.
+    #[cfg(any(feature = "daemon", test))]
+    fn require_newer(
+        &self,
+        staged: &Staged,
+        installed: &semver::Version,
+    ) -> Result<(), UpdateError> {
+        if version::is_newer(&version::parse(&staged.version)?, installed) {
+            return Ok(());
+        }
+        Err(UpdateError::NotNewer {
+            candidate: staged.version.clone(),
+            current: installed.to_string(),
+        })
+    }
+
+    /// Rechecks both inspected copies at the exchange boundary.
+    #[cfg(any(feature = "daemon", test))]
+    fn require_stamps(
+        &self,
+        staged: &Staged,
+        old: &crate::inspect::CopyStamp,
+        new: &crate::inspect::CopyStamp,
+    ) -> Result<(), UpdateError> {
+        if &self.copy_stamp(self.layout.install_path())? != old {
+            return Err(UpdateError::RunningCopyChanged);
+        }
+        if &self.copy_stamp(&staged.path)? != new {
+            return Err(UpdateError::NothingStaged);
+        }
+        Ok(())
     }
 
     /// Identifies, verifies and syncs the candidate reserved under `lock`.
     fn verify_candidate(&self, staged: &Staged, _lock: &LockGuard) -> Result<Marker, UpdateError> {
-        if !self.applies(staged) {
+        if !self.staged_location_matches(staged) {
             return Err(UpdateError::NothingStaged);
         }
         if transaction::was_rolled_back(&self.layout, &staged.version)? {
@@ -282,89 +394,14 @@ impl Updater {
         Ok(marker)
     }
 
-    /// Confirms that this version started from the installed candidate.
-    ///
-    /// # Errors
-    ///
-    /// The staging lock or marker could not be used or synced.
-    pub fn confirm_started(&self) -> Result<bool, UpdateError> {
-        transaction::confirm(&self.layout, &self.config.current_version)
-    }
-
-    /// Leaves a fresh install for its watchdog. For a stale install, confirms
-    /// the running candidate or settles the interrupted transaction.
-    /// Call again before each update check while a marker remains, so
-    /// recovery can retry any rollback history that could not be recorded.
-    ///
-    /// # Errors
-    ///
-    /// The transaction could not be read or settled.
-    pub fn recover(&self) -> Result<Recovery, UpdateError> {
-        self.recover_at(marker::now_secs())
-    }
-
-    /// Checks whether this daemon is stale and the installed candidate must take over.
+    /// Checks whether this transaction's candidate reached the install path.
     #[cfg(feature = "daemon")]
     pub(crate) fn other_candidate_installed(&self) -> Result<bool, UpdateError> {
-        Ok(self
-            .installed_candidate()?
-            .is_some_and(|version| version != self.config.current_version))
-    }
-
-    /// Returns the pending version only while its candidate actually occupies the install path.
-    #[cfg(feature = "daemon")]
-    pub(crate) fn installed_candidate(&self) -> Result<Option<String>, UpdateError> {
         let _lock = self.layout.lock()?;
-        Ok(marker::read(&self.layout.marker())?
-            .filter(|marker| marker.is_new_copy(self.layout.install_path()))
-            .map(|marker| marker.version))
-    }
-
-    /// Reserves a single retry without a live watchdog before opening any store.
-    /// If that start did not confirm, the next start restores the original copy under the lock.
-    #[cfg(feature = "daemon")]
-    pub(crate) fn candidate_attempt(&self) -> Result<CandidateAttempt, UpdateError> {
-        let lock = self.layout.lock()?;
-        let marker_path = self.layout.marker();
-        let Some(mut current) = marker::read(&marker_path)? else {
-            return Ok(CandidateAttempt::Relaunch);
-        };
-        if current.version != self.config.current_version
-            || !current.is_new_copy(self.layout.install_path())
-        {
-            return Ok(CandidateAttempt::Relaunch);
-        }
-        if current.retried_start {
-            transaction::settle(&self.layout, &current, &lock)?;
-            return Ok(CandidateAttempt::Relaunch);
-        }
-        if crate::watchdog::acknowledged(&self.layout, &current.id)? {
-            return Ok(CandidateAttempt::Supervised);
-        }
-        current.retried_start = true;
-        marker::arm(&marker_path, &current)?;
-        Ok(CandidateAttempt::Retry(
-            WatchdogArgs {
-                staging: std::path::absolute(self.layout.staging())?,
-                install_path: std::path::absolute(self.layout.install_path())?,
-                id: current.id,
-                deadline: DEFAULT_DEADLINE,
-                restart: Vec::new(),
-            },
-            current.old_version,
-        ))
-    }
-
-    /// Checks whether rollback history can be read during startup.
-    #[cfg(feature = "daemon")]
-    pub(crate) fn check_history(&self) -> io::Result<()> {
-        transaction::was_rolled_back(&self.layout, &self.config.current_version).map(drop)
-    }
-
-    /// Leaves a candidate's marker intact until the daemon has actually started.
-    #[cfg(feature = "daemon")]
-    pub(crate) fn recover_for_daemon(&self) -> Result<Recovery, UpdateError> {
-        self.recover_inner(marker::now_secs(), false)
+        Ok(marker::read(&self.layout.marker())?.is_some_and(|marker| {
+            marker.version != self.config.current_version
+                && marker.is_new_copy(self.layout.install_path())
+        }))
     }
 
     /// Revalidates a retryable staged version using the ordinary install checks.
@@ -380,36 +417,6 @@ impl Updater {
         };
         self.verify_staged(&staged)?;
         Ok(true)
-    }
-
-    /// [`Updater::recover`] with the time, in seconds since the epoch, as a
-    /// parameter.
-    pub(crate) fn recover_at(&self, now: u64) -> Result<Recovery, UpdateError> {
-        self.recover_inner(now, true)
-    }
-
-    /// Settles stale markers while optionally reserving confirmation for a listening daemon.
-    fn recover_inner(&self, now: u64, confirm: bool) -> Result<Recovery, UpdateError> {
-        let lock = self.layout.lock()?;
-        let Some(marker) = marker::read(&self.layout.marker())? else {
-            return Ok(Recovery::Idle);
-        };
-        let age = now.saturating_sub(marker.armed_at);
-        let stale = age > DEFAULT_DEADLINE.as_secs() + IN_FLIGHT_GRACE_SECS;
-        let interrupted = !confirm && !self.layout.install_path().try_exists()?;
-        if (!stale && !interrupted)
-            || crate::watchdog::acknowledged(&self.layout, &marker.id)?
-            || (!confirm && marker.is_new_copy(self.layout.install_path()))
-        {
-            return Ok(Recovery::InFlight);
-        }
-        if marker.version == self.config.current_version
-            && transaction::confirm_locked(&self.layout, &marker, &lock)?
-        {
-            return Ok(Recovery::Settled(Outcome::Confirmed));
-        }
-        let outcome = transaction::settle(&self.layout, &marker, &lock)?;
-        Ok(Recovery::Settled(outcome))
     }
 
     /// Discards staged files and inactive backups. A live transaction owns

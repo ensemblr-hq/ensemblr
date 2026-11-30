@@ -1,174 +1,357 @@
-//! Startup recovery and confirmation before admitting work.
+//! Startup probation and confirmation before the daemon admits work.
+//!
+//! Both instance locks serialize attempts with the writer and failed exec
+//! recovery. The install lock serializes marker and identity checks with
+//! exchanges. After releasing the instance locks, a racing start can claim
+//! or confirm the candidate. Failed exec recovery reacquires those locks
+//! and compares the entire unclaimed marker, so it cannot undo that start.
+//! A crash before claiming changes neither the marker nor the backup.
+//! After rollback both racing starts address the restored copy and the
+//! instance locks exclude a second writer.
+//!
+//! Only matching store formats allow rollback. A foreign instance can
+//! migrate an older store to the same format the backup uses, even if it
+//! starts while the marker is being deleted. A different format has no
+//! probation or rollback and can require a fixed release installed by hand.
+//! A foreign instance can migrate before the exchange is durable. After a
+//! crash that restores the original names, its store can remain unreadable
+//! until the owner finishes the exchange or the release is reinstalled.
+//! A candidate failing before its own code runs after a successful staged
+//! check cannot roll itself back automatically.
+//!
+//! During probation a foreign instance can persist an event the backup
+//! cannot replay. That may hide the affected Workspace or Task until a
+//! later update. The rollback itself never touches its store. Ordinary
+//! writes still apply: Concierge Sync removals (sync/removal.rs) honor a
+//! user's deletion, stream moves and takeovers (store/copy.rs) preserve
+//! payloads in the copy atomically with tombstoning the originals, and an
+//! Ensemblr personal-setting write (store/rows.rs) replaces that setting.
+//!
+//! The copies used for the decision are privately staged and rechecked before
+//! exchange. A process of this same user replacing bytes between verification
+//! and the runtime opening the image is outside this boundary. It could also
+//! replace the user's installed application directly.
 
-use super::{Relaunch, Updates, failed, launch};
-use crate::{Outcome, Recovery, Staged, Updater};
+use std::sync::mpsc;
+use std::time::Duration;
+
 use ensemblr_base::update::{UpdateBlocked, UpdateState};
 
+use super::{Relaunch, Updates, failed, launch};
+use crate::install::Installed;
+use crate::marker;
+use crate::{UpdateError, Updater};
+
+#[cfg(test)]
+mod tests;
+
+const START_LIMIT: Duration = Duration::from_secs(60);
+
+#[derive(Debug)]
+pub(super) struct Probation {
+    installed: Installed,
+    timer: Option<mpsc::Sender<()>>,
+}
+
+impl Probation {
+    /// Starts a deadline for a rollback-capable candidate with a durable attempt.
+    fn new(installed: Installed) -> Self {
+        let timer = installed.marker.rollback.then(|| {
+            let (cancel, deadline) = mpsc::channel();
+            std::thread::spawn(move || {
+                if deadline.recv_timeout(START_LIMIT) == Err(mpsc::RecvTimeoutError::Timeout) {
+                    std::process::exit(1);
+                }
+            });
+            cancel
+        });
+        Self { installed, timer }
+    }
+}
+
 impl Updates {
-    /// Recovers interrupted swaps and applies deferred updates before the daemon serves clients.
-    /// Checks `permit_swap` just before a deferred swap, so shutdown can cancel it.
-    /// A returned relaunch must happen after releasing the instance lock.
+    /// Recovers the owned marker and installs deferred work before any store opens.
     ///
     /// # Errors
     ///
-    /// Recovery could not establish which copy is installed.
+    /// The active transaction could not record an attempt or recover safely.
     pub fn prepare_start(
         &self,
-        permit_swap: impl FnOnce() -> bool,
-    ) -> Result<Option<Relaunch>, crate::UpdateError> {
+        permit_swap: impl Fn() -> bool,
+    ) -> Result<Option<Relaunch>, UpdateError> {
         let Some(installation) = &self.installation else {
             return Ok(None);
         };
-        if installation.stale_image() {
-            return Ok(Some(installation.relaunch()));
-        }
-        if !self.startup_staging(installation) {
+        if installation.extracted() || !installation.staging_exists() {
             return Ok(None);
         }
-        match self.prepare(installation, |updater, staged| {
-            installation
-                .install(updater, staged, || {
-                    permit_swap() && self.preference_allows_swap()
-                })
-                .map(drop)
-        }) {
-            Err(error) if !installation.swap_in_progress() => {
-                self.set_state(failed(&error));
-                Ok(None)
-            }
-            result => result,
+        if let Err(error) = installation.staging_owned() {
+            tracing::warn!(%error, "update staging is unavailable");
+            self.set_state(UpdateState::Blocked {
+                reason: UpdateBlocked::NotWritable,
+                version: None,
+                release_url: None,
+            });
+            return Ok(None);
         }
+        let updater = installation.updater()?;
+        if let Some(relaunch) = self.prepare_owned(installation, &updater, &permit_swap, boot_id)? {
+            return Ok(Some(relaunch));
+        }
+        if self.gate().probation.is_some() {
+            return Ok(None);
+        }
+        if let Err(error) = installation.staging_writable() {
+            tracing::warn!(%error, "update staging is not writable");
+            self.set_state(UpdateState::Blocked {
+                reason: UpdateBlocked::NotWritable,
+                version: None,
+                release_url: None,
+            });
+            return Ok(None);
+        }
+        if !self.snapshot().automatic_updates {
+            return Ok(None);
+        }
+        self.prepare_deferred(installation, &updater, permit_swap)
     }
 
-    /// Settles a prior swap, then installs any applicable deferred update under the current preference.
-    pub(super) fn prepare(
+    /// Handles the owned transaction under the install lock or leaves other instances alone.
+    fn prepare_owned(
         &self,
         installation: &launch::Installation,
-        install: impl FnOnce(&Updater, &Staged) -> Result<(), crate::UpdateError>,
-    ) -> Result<Option<Relaunch>, crate::UpdateError> {
-        let updater = installation.updater()?;
-        if let Some(candidate) = updater.installed_candidate()? {
-            if candidate != installation.config.current_version {
-                return Ok(Some(installation.relaunch()));
+        updater: &Updater,
+        permit_swap: &impl Fn() -> bool,
+        boot_id: impl FnOnce() -> String,
+    ) -> Result<Option<Relaunch>, UpdateError> {
+        let Some(owner) = &installation.owner else {
+            return Ok(None);
+        };
+        let layout = &updater.layout;
+        let lock = match layout.lock() {
+            Ok(lock) => lock,
+            Err(error) => {
+                self.set_state(failed(&error.into()));
+                return Ok(None);
             }
-            match updater.candidate_attempt()? {
-                crate::updater::CandidateAttempt::Relaunch => {
-                    return Ok(Some(installation.relaunch()));
-                }
-                crate::updater::CandidateAttempt::Supervised => {}
-                crate::updater::CandidateAttempt::Retry(args, old) => {
-                    if let Err(error) = installation.spawn_watchdog(&args, &candidate, &old) {
-                        tracing::warn!(%error, "couldn't restart the update watchdog");
-                    }
-                }
+        };
+        let Some(mut installed) = (match Installed::owned(layout.clone(), owner, &lock) {
+            Ok(installed) => installed,
+            Err(error) => {
+                self.set_state(failed(&error.into()));
+                return Ok(None);
             }
-            self.gate().pending_confirmation = true;
+        }) else {
+            return Ok(None);
+        };
+        if installed.matches_backup(layout.install_path()) {
+            if installed.marker.rolling_back {
+                installed.sync_copies()?;
+                crate::transaction::record_rolled_back(layout, &installed.marker)?;
+            }
+            if !installed.marker.rollback {
+                drop(lock);
+                if self.preference_allows_swap() && self.snapshot().automatic_updates {
+                    return self.finish_exchange(installation, updater, installed, || {
+                        self.preference_allows_swap() && permit_swap()
+                    });
+                }
+                return Ok(None);
+            }
+            marker::clear(&layout.marker())?;
             return Ok(None);
         }
-        match updater.recover_for_daemon()? {
-            Recovery::Settled(Outcome::RolledBack { .. }) => {
-                return Ok(Some(installation.relaunch()));
-            }
-            Recovery::InFlight if !installation.config.install_path.try_exists()? => {
-                return Err(crate::UpdateError::InstallPending);
-            }
-            _ => {}
-        }
-        if let Err(error) = updater.check_history() {
-            self.set_state(failed(&error.into()));
+        if !installed.matches_candidate() {
+            marker::clear(&layout.marker())?;
             return Ok(None);
         }
-        if self.snapshot().automatic_updates
-            && let Some(staged) = updater.deferred_install()?
-        {
-            match install(&updater, &staged) {
-                Ok(()) => return Ok(Some(installation.relaunch())),
-                Err(error) => {
-                    self.set_state(failed(&error));
-                    if updater.other_candidate_installed()? {
-                        return Ok(Some(installation.relaunch()));
-                    }
-                }
-            }
+        if installed.marker.version != installation.config.current_version {
+            return Ok(
+                (installed.marker.old_version == installation.config.current_version)
+                    .then(|| installation.relaunch(None)),
+            );
         }
+        if installed.marker.rollback {
+            let boot = boot_id();
+            if installed.marker.rolling_back || installed.marker.attempt.as_ref() == Some(&boot) {
+                return Self::restore(installation, &installed, &lock);
+            }
+            installed.marker.attempt = Some(boot);
+            marker::arm(&layout.marker(), &installed.marker)?;
+        }
+        installed.sync_copies()?;
+        self.gate().probation = Some(Probation::new(installed));
         Ok(None)
     }
 
-    /// Leaves updater I/O out of startup when staging belongs to another user or is read-only.
-    fn startup_staging(&self, installation: &launch::Installation) -> bool {
-        if installation.extracted() {
-            return false;
-        }
-        match installation.staging_writable() {
-            Ok(writable) => writable,
+    /// Finishes the original owner's format-changing install after recovery.
+    fn finish_exchange(
+        &self,
+        installation: &launch::Installation,
+        updater: &Updater,
+        installed: Installed,
+        permit_swap: impl FnOnce() -> bool,
+    ) -> Result<Option<Relaunch>, UpdateError> {
+        match installation.finish_install(updater, &installed, permit_swap) {
+            Ok(()) => Ok(Some(installation.relaunch(None))),
+            Err(error @ UpdateError::Swap(crate::swap::SwapError::Durability { .. })) => Err(error),
             Err(error) => {
-                tracing::warn!(%error, "update staging is not writable");
-                self.set_state(UpdateState::Blocked {
-                    reason: UpdateBlocked::NotWritable,
-                    version: None,
-                    release_url: None,
-                });
-                false
+                self.set_state(failed(&error));
+                Ok(None)
             }
         }
     }
 
-    /// Confirms an installed candidate before a store upgrades, preserving the right to open the UI.
-    ///
-    /// An update that fails its database migration after confirmation cannot roll itself back.
-    ///
-    /// # Errors
-    ///
-    /// The candidate's confirmation could not be made durable.
-    pub fn confirm_before_migration(&self) -> Result<(), crate::UpdateError> {
-        if self.confirm_candidate()? {
-            self.gate().reopen_after_migration = true;
+    /// Restores the verified backup or clears the marker when that file is absent.
+    fn restore(
+        installation: &launch::Installation,
+        installed: &Installed,
+        lock: &crate::layout::LockGuard,
+    ) -> Result<Option<Relaunch>, UpdateError> {
+        if !installed.marker.incoming.try_exists()? {
+            tracing::warn!("the backup is missing, so the update cannot roll back");
+            installed.recheck(lock)?;
+            marker::clear(&installed.layout.marker())?;
+            return Ok(None);
         }
-        Ok(())
+        installed.rollback(lock)?;
+        Ok(Some(installation.relaunch(None)))
     }
 
-    /// Confirms this daemon's own candidate before admitting work and reopens its application.
-    ///
-    /// # Errors
-    ///
-    /// The candidate's confirmation could not be made durable.
-    pub fn confirm_started(&self) -> Result<(), crate::UpdateError> {
-        let confirmed = self.confirm_candidate()?;
-        let reopen = std::mem::take(&mut self.gate().reopen_after_migration);
-        if let Some(installation) = &self.installation
-            && (confirmed || reopen)
+    /// Attempts a deferred install and publishes any refusal without opening a store.
+    fn prepare_deferred(
+        &self,
+        installation: &launch::Installation,
+        updater: &Updater,
+        permit_swap: impl FnOnce() -> bool,
+    ) -> Result<Option<Relaunch>, UpdateError> {
+        let result = updater.deferred_install().and_then(|staged| {
+            staged
+                .map(|staged| {
+                    installation.install(updater, &staged, false, || {
+                        self.preference_allows_swap() && permit_swap()
+                    })
+                })
+                .transpose()
+        });
+        match result {
+            Ok(installed) => Ok(installed.map(|installed| installation.relaunch(Some(installed)))),
+            Err(error) if updater.other_candidate_installed().unwrap_or(false) => Err(error),
+            Err(error) => {
+                self.set_state(failed(&error));
+                Ok(None)
+            }
+        }
+    }
+
+    /// Confirms once the socket is ready, or clears probation on a clean stop.
+    /// A confirmation failure never stops service for a compatible store.
+    pub fn confirm_started(&self, stopping: bool) {
+        let Some(probation) = self.gate().probation.take() else {
+            return;
+        };
+        let installed = &probation.installed;
+        let result = if stopping {
+            clear_attempt(installed)
+        } else {
+            confirm(installed)
+        };
+        drop(probation.timer);
+        if let Err(error) = &result {
+            tracing::warn!(%error, "couldn't settle application update confirmation");
+            if !stopping && let Err(error) = clear_attempt(installed) {
+                tracing::warn!(%error, "couldn't clear the update attempt after confirmation failed");
+            }
+        }
+        if !stopping
+            && result.is_ok()
+            && installed.marker.reopen
+            && let Some(installation) = &self.installation
         {
             installation.open_app();
         }
-        Ok(())
     }
+}
 
-    /// Confirms the current installation's candidate, returning whether it owned the marker.
-    fn confirm_candidate(&self) -> Result<bool, crate::UpdateError> {
-        let Some(installation) = &self.installation else {
-            return Ok(false);
-        };
-        if !self.startup_staging(installation) {
-            return Ok(false);
-        }
-        let pending = self.gate().pending_confirmation;
-        let confirmed = match installation
-            .updater()
-            .and_then(|updater| updater.confirm_started())
+/// Removes the marker durably before deleting the old copy in the background.
+fn confirm(installed: &Installed) -> Result<(), UpdateError> {
+    let lock = installed.layout.lock()?;
+    installed.recheck(&lock)?;
+    installed.sync_copies()?;
+    marker::clear(&installed.layout.marker())?;
+    let installed = installed.clone();
+    std::thread::spawn(move || {
+        if let Ok(_lock) = installed.layout.lock()
+            && installed.matches_backup(&installed.marker.incoming)
+            && let Err(error) = crate::swap::remove_any(&installed.marker.incoming)
         {
-            Ok(confirmed) => confirmed,
-            Err(error) if pending || installation.swap_in_progress() => return Err(error),
-            Err(error) => {
-                self.set_state(failed(&error));
-                return Ok(false);
+            tracing::warn!(%error, "couldn't remove the old application copy");
+        }
+    });
+    Ok(())
+}
+
+/// Deletes only this probation's attempt under the install lock.
+fn clear_attempt(installed: &Installed) -> Result<(), UpdateError> {
+    if installed.marker.attempt.is_none() {
+        return Ok(());
+    }
+    let lock = installed.layout.lock()?;
+    installed.recheck(&lock)?;
+    let cleared = marker::Marker {
+        attempt: None,
+        ..installed.marker.clone()
+    };
+    marker::arm(&installed.layout.marker(), &cleared)?;
+    Ok(())
+}
+
+/// Returns the boot identity, falling back to a stable unknown value.
+fn boot_id() -> String {
+    boot_id_from_os()
+        .filter(|id| !id.trim().is_empty())
+        .map_or_else(|| "unknown".to_owned(), |id| id.trim().to_owned())
+}
+
+#[cfg(target_os = "linux")]
+/// Reads this boot's kernel identifier.
+fn boot_id_from_os() -> Option<String> {
+    std::fs::read_to_string("/proc/sys/kernel/random/boot_id").ok()
+}
+
+#[cfg(target_os = "macos")]
+/// Reads this boot's kernel identifier with a short command deadline.
+fn boot_id_from_os() -> Option<String> {
+    use std::io::Read as _;
+    use std::process::{Command, Stdio};
+    use std::time::Instant;
+    let start = Instant::now();
+    let mut child = Command::new("/usr/sbin/sysctl")
+        .args(["-n", "kern.bootsessionuuid"])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .ok()?;
+    loop {
+        match child.try_wait() {
+            Ok(Some(status)) if status.success() => {
+                let mut id = String::new();
+                child
+                    .stdout
+                    .take()?
+                    .take(128)
+                    .read_to_string(&mut id)
+                    .ok()?;
+                return Some(id);
             }
-        };
-        if pending && !confirmed {
-            return Err(crate::UpdateError::InstallSuperseded);
+            Ok(None) if start.elapsed() < Duration::from_secs(1) => {
+                std::thread::sleep(Duration::from_millis(10))
+            }
+            _ => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return None;
+            }
         }
-        if confirmed {
-            self.gate().pending_confirmation = false;
-        }
-        Ok(confirmed)
     }
 }

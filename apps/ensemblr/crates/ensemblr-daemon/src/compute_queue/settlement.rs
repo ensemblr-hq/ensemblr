@@ -135,7 +135,9 @@ async fn register(shared: &Weak<Shared>, leader: Option<u32>) -> Option<Registra
 /// cancelled. Once `cancelling` turns its group gets `SIGTERM`, then
 /// `SIGKILL` if anything is left in it after [`CANCEL_GRACE`]. Only this
 /// owns the child: before the reap its pid is the group's, and after it
-/// the group is signalled only right after a look found a member.
+/// a member outliving the leader gets the rest of the grace. While that
+/// member runs the group ID cannot be reused, so the final signal follows
+/// a check that found it.
 /// If the cancellation sender closes, waits for the child without cancelling it.
 async fn run_out(
     mut child: tokio::process::Child,
@@ -163,9 +165,6 @@ async fn run_out(
         }
         child.wait().await
     };
-    // A member that outlives the leader gets the rest of the grace. While
-    // it runs the group's id can't be reused, and the kill follows a look
-    // that found it.
     let group = leader
         .and_then(|leader| i32::try_from(leader).ok())
         .and_then(rustix::process::Pid::from_raw);

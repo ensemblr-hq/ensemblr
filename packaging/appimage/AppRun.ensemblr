@@ -21,7 +21,7 @@ dir=${APPDIR:-$(dirname "$(readlink -f "$0")")}
 # starts: zsh renames every external command after ARGV0, and the two
 # extract variables make any other AppImage unpack itself. APPIMAGE and
 # APPDIR stay, which the app and the daemon read.
-unset ARGV0 OWD APPIMAGE_EXTRACT_AND_RUN NO_CLEANUP
+unset ARGV0 OWD APPIMAGE_EXTRACT_AND_RUN NO_CLEANUP TARGET_APPIMAGE FUSERMOUNT_PROG
 tmpdir_was_unset=${ENSEMBLR_TMPDIR_WAS_UNSET-}
 original_tmpdir_set=${ENSEMBLR_ORIGINAL_TMPDIR+x}
 original_tmpdir=${ENSEMBLR_ORIGINAL_TMPDIR-}
@@ -29,6 +29,7 @@ unset ENSEMBLR_ORIGINAL_TMPDIR ENSEMBLR_TMPDIR_WAS_UNSET
 case "${1-}" in
 daemon)
     shift
+    if [ "${1-}" = -- ]; then shift; fi
     if [ -n "$tmpdir_was_unset" ]; then
         unset TMPDIR
     elif [ -n "$original_tmpdir_set" ]; then

@@ -1,6 +1,6 @@
 [package]
 name = "ensemblr-update"
-description = "What both apps' daemons use to update themselves: the feed, the release pick, minisign and designated-requirement checks, the swap, its rollback and the watchdog (ADR 0220)"
+description = "What both apps' daemons use to update themselves: the feed, the release pick, minisign and designated-requirement checks, the swap, and its rollback (ADR 0220)"
 license = "Apache-2.0"
 version.workspace = true
 edition.workspace = true

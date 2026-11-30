@@ -1,16 +1,37 @@
 //! Worker tests with disk fixtures and an injected startup installer. No server, service or swap.
 
-use std::cell::Cell;
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 
+use crate::Step;
 use ensemblr_base::build::PackageManager;
+use ensemblr_base::update::UpdateProgress;
 
 use super::*;
 use crate::{Arch, Config, Platform, Progress, Staged, Target, layout::Layout};
 
 const CURRENT: &str = "0.2.6";
 const CANDIDATE: &str = "0.3.0";
+
+#[tokio::test]
+async fn an_install_waits_for_in_flight_prompt_admission() {
+    let (_folder, worker, _) = fixture(true);
+    worker.set_state(UpdateState::Ready {
+        version: CANDIDATE.into(),
+    });
+    let prompt = worker.admit_prompt().unwrap();
+    let release = Arc::clone(&worker);
+    let waiting = tokio::task::spawn_blocking(move || release.reserve(CANDIDATE, false, || Ok(())));
+    let mut state = worker.subscribe();
+    state
+        .wait_for(|state| state.state == UpdateState::Installing)
+        .await
+        .unwrap();
+    assert!(!waiting.is_finished());
+    assert!(worker.admit_prompt().is_none());
+    drop(prompt);
+    assert!(waiting.await.unwrap().is_ok());
+}
 
 /// Creates a self-updating worker with an isolated Linux staging layout on either host.
 fn fixture(enabled: bool) -> (tempfile::TempDir, Arc<Updates>, Staged) {
@@ -45,7 +66,7 @@ fn fixture(enabled: bool) -> (tempfile::TempDir, Arc<Updates>, Staged) {
     };
     fs::write(layout.staged_file(), serde_json::to_vec(&staged).unwrap()).unwrap();
     let worker = Updates::with_installation(
-        Some(launch::Installation::new(config)),
+        Some(launch::Installation::new(config, false)),
         enabled,
         UpdatePolicy::SelfUpdating,
     );
@@ -140,27 +161,17 @@ async fn busy_refusal_does_not_defer_and_an_idle_quit_installs_only_at_startup()
         )
         .await;
     assert_eq!(deferred, UpdateRestart::Accepted);
-    let called = Cell::new(false);
+    assert_eq!(
+        installation.updater().unwrap().deferred_install().unwrap(),
+        Some(staged)
+    );
     worker.set_enabled(false);
-    let ignored = worker
-        .prepare(installation, |_, _| {
-            called.set(true);
-            Ok(())
-        })
-        .unwrap();
-    assert!(ignored.is_none());
-    assert!(!called.get());
-
-    worker.set_enabled(true);
-    let restart = worker
-        .prepare(installation, |_, candidate| {
-            assert_eq!(candidate, &staged);
-            called.set(true);
-            Ok(())
-        })
-        .unwrap();
-    assert!(restart.is_some());
-    assert!(called.get());
+    assert!(
+        worker
+            .prepare_start(|| panic!("updates are off"))
+            .unwrap()
+            .is_none()
+    );
 }
 
 #[test]
@@ -229,7 +240,7 @@ async fn a_hint_for_a_version_absent_from_the_feed_does_not_stage_an_update() {
     )
     .with_source(crate::Source::custom(&server.base, &server.base, "o/r"));
     let worker = Updates::with_installation(
-        Some(launch::Installation::new(config)),
+        Some(launch::Installation::new(config, false)),
         true,
         UpdatePolicy::SelfUpdating,
     );
@@ -257,7 +268,7 @@ async fn a_hint_for_a_version_absent_from_the_feed_does_not_stage_an_update() {
 }
 
 #[test]
-fn a_watchdog_failure_leaves_the_verified_stage_ready_with_the_error() {
+fn a_cancelled_swap_leaves_the_verified_stage_ready_with_the_error() {
     let (_folder, worker, staged) = fixture(true);
     let version = staged.version;
     worker.set_state(UpdateState::Installing);
@@ -265,7 +276,7 @@ fn a_watchdog_failure_leaves_the_verified_stage_ready_with_the_error() {
         worker.installation.as_ref().unwrap(),
         worker.enabled_generation().unwrap(),
         version.clone(),
-        &crate::UpdateError::WatchdogNotReady,
+        &crate::UpdateError::Cancelled,
     );
     assert_eq!(worker.snapshot().state, UpdateState::Ready { version });
     assert_eq!(
@@ -307,11 +318,10 @@ async fn an_extracted_appimage_with_only_appdir_checks_without_staging() {
     let folder = tempfile::tempdir().unwrap();
     let appdir = folder.path().join("appimage_extracted_fixture");
     fs::create_dir(&appdir).unwrap();
-    let mut installation =
-        launch::Installation::from_appimage(App::Ensemblr, CURRENT, target, Some(&appdir), None)
-            .unwrap();
-    let staging = installation.config.staging_dir.clone();
-    installation.config = installation.config.with_source(source.clone());
+    let staging = folder.path().join("stage");
+    let config =
+        Config::new(App::Ensemblr, CURRENT, target, &appdir, &staging).with_source(source.clone());
+    let installation = launch::Installation::new(config, true);
     let worker = Updates::with_installation(Some(installation), true, UpdatePolicy::SelfUpdating);
     let document =
         crate::FeedDocument::for_release(&source, App::Ensemblr, CANDIDATE, target, "", None)
@@ -366,29 +376,6 @@ async fn an_extracted_appimage_with_only_appdir_checks_without_staging() {
     assert_eq!(server.seen().len(), 2);
 }
 
-#[test]
-fn a_normal_fuse_mount_requires_the_existing_original_appimage() {
-    let folder = tempfile::tempdir().unwrap();
-    let path = folder.path().join("Ensemblr.AppImage");
-    let appdir = Path::new("/tmp/.mount_EnsembUG3U");
-    let target = Target::new(Platform::Linux, Arch::X64).unwrap();
-    fs::write(&path, b"original").unwrap();
-    let installation = launch::Installation::from_appimage(
-        App::Ensemblr,
-        CURRENT,
-        target,
-        Some(appdir),
-        Some(path.clone()),
-    )
-    .unwrap();
-    assert!(!installation.extracted());
-    assert!(installation.verify_origin().is_ok());
-
-    fs::rename(&path, path.with_extension("moved")).unwrap();
-    assert!(installation.updater().is_err());
-    assert!(!installation.config.staging_dir.exists());
-}
-
 /// Startup and confirmation tolerate a staging directory blocked for either preference.
 #[test]
 fn inaccessible_staging_does_not_prevent_serving() {
@@ -397,12 +384,11 @@ fn inaccessible_staging_does_not_prevent_serving() {
         let staging = &worker.installation.as_ref().unwrap().config.staging_dir;
         fs::set_permissions(staging, fs::Permissions::from_mode(0o500)).unwrap();
         assert!(worker.prepare_start(|| true).unwrap().is_none());
-        worker.confirm_before_migration().unwrap();
-        worker.confirm_started().unwrap();
+        worker.confirm_started(false);
         assert!(matches!(
             worker.snapshot().state,
             UpdateState::Blocked {
-                reason: ensemblr_base::update::UpdateBlocked::NotWritable,
+                reason: UpdateBlocked::NotWritable,
                 ..
             }
         ));
@@ -420,23 +406,9 @@ fn swap_reads_the_latest_preference() {
         fs::read_to_string(path).is_ok_and(|value| value == "on")
     }));
     let generation = worker.enabled_generation().unwrap();
-    let installation = worker.installation.as_ref().unwrap();
-    let pending = installation
-        .updater()
-        .unwrap()
-        .begin_install(&staged, Vec::new())
-        .unwrap();
-    let watchdog = pending.watchdog_args();
-    let layout = Layout::new(&watchdog.staging, &watchdog.install_path).unwrap();
-    let _alive = crate::watchdog::lock_liveness(&layout).unwrap();
-    fs::write(layout.watchdog_ack(), &watchdog.id).unwrap();
-
     fs::write(&path, "off").unwrap();
-    assert!(matches!(
-        pending.commit_if(|| worker.permit_swap(generation)),
-        Err(crate::UpdateError::Cancelled)
-    ));
-    assert_eq!(fs::read_to_string(layout.install_path()).unwrap(), "old");
+    assert!(!worker.permit_swap(generation));
+    assert!(staged.path.exists());
     assert_eq!(*worker.swap.borrow(), Swap::Idle);
 }
 
@@ -461,7 +433,7 @@ fn checking_after_a_failure_restores_the_verified_stage() {
         .config
         .clone()
         .with_source(crate::Source::custom(&server.base, &server.base, "o/r"));
-    worker.set_state(failed(&crate::UpdateError::WatchdogNotReady));
+    worker.set_state(failed(&crate::UpdateError::Cancelled));
     let generation = worker.enabled_generation().unwrap();
     assert_eq!(
         worker.check(generation, Some(etag.into())).as_deref(),

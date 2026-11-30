@@ -8,65 +8,51 @@ use std::path::Path;
 
 use concierge_core::{AccountChoice, AccountId, MachineId};
 use concierge_store::{Store, StoreError};
-use ensemblr_update::UpdateError;
 
 use super::saved::{self, Legacy};
 use crate::layout::Layout;
 use crate::sync::{CURSOR_KEY, DIVERGED_KEY, account_key};
 
 /// Moves the Account for `layout` into `accounts.json` using the open
-/// `store`. Runs `before_migration` before changing legacy Account state.
-/// A move cut short is finished at the next start.
-///
-/// # Errors
-///
-/// Returns the update confirmation error from `before_migration`.
-/// Other migration failures are logged and retried at the next start.
-pub(crate) fn migrate(
-    layout: &Layout,
-    store: &mut Store,
-    before_migration: impl FnOnce() -> Result<(), UpdateError>,
-) -> Result<(), UpdateError> {
+/// `store`. A move cut short is finished at the next start. Failures are logged.
+pub(crate) fn migrate(layout: &Layout, store: &mut Store) {
     let legacy_file = layout.account();
     let legacy = match saved::read_legacy(&legacy_file) {
         Ok(Some(legacy)) => legacy,
-        Ok(None) => return Ok(()),
+        Ok(None) => return,
         Err(error) => {
             tracing::warn!(%error, file = %legacy_file.display(), "couldn't read the Account a daemon from before several Accounts kept");
-            return Ok(());
+            return;
         }
     };
     let file = layout.accounts();
     match saved::read(&file) {
         Ok(accounts) if accounts.is_empty() => {}
         Ok(_) => {
-            before_migration()?;
             remove_legacy(&legacy_file);
-            return Ok(());
+            return;
         }
         Err(error) => {
             tracing::warn!(%error, file = %file.display(), "couldn't read the Accounts, so the old Account stays where it is");
-            return Ok(());
+            return;
         }
     }
     let Some(account) = legacy.account_id() else {
-        return Ok(());
+        return;
     };
-    before_migration()?;
     let stream = match adopt(store, account) {
         Ok(stream) => stream,
         Err(error) => {
             tracing::error!(%error, "couldn't give the Account the store's stream");
-            return Ok(());
+            return;
         }
     };
     if let Err(error) = write(&file, legacy, stream) {
         tracing::error!(%error, file = %file.display(), "couldn't save the Account in its new file");
-        return Ok(());
+        return;
     }
     tracing::info!(%account, %stream, "moved the Account into accounts.json");
     remove_legacy(&legacy_file);
-    Ok(())
 }
 
 /// Gives `account` the `store`'s stream of This Machine only, unless a move cut short
@@ -141,16 +127,8 @@ mod tests {
         std::fs::write(layout.account(), serde_json::to_vec(&legacy).unwrap()).unwrap();
 
         let mut store = Store::open(&database).unwrap();
-        let result = migrate(&layout, &mut store, || {
-            Err(ensemblr_update::UpdateError::Cancelled)
-        });
-        assert!(result.is_err());
-        assert!(layout.account().exists());
-        assert!(!layout.accounts().exists());
-        assert_eq!(store.machine(), machine);
-
-        migrate(&layout, &mut store, || Ok(())).unwrap();
-        migrate(&layout, &mut store, || panic!("no legacy Account remains")).unwrap();
+        migrate(&layout, &mut store);
+        migrate(&layout, &mut store);
         assert!(!layout.account().exists());
         let accounts = saved::read(&layout.accounts()).unwrap();
         assert_eq!(accounts, [legacy.with_stream(machine)]);

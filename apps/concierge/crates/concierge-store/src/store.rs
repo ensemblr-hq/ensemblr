@@ -81,40 +81,11 @@ impl Store {
         path: impl AsRef<Path>,
         clock: impl Clock + Send + 'static,
     ) -> Result<Self, StoreError> {
-        Self::open_with_migration_guard(path, clock, || Ok(()))
-    }
-
-    /// Opens `path` using the system clock. Calls `before_migration` before
-    /// applying pending migrations or rebuilding stale projections.
-    ///
-    /// # Errors
-    ///
-    /// As [`Self::open`], or [`StoreError::BeforeMigration`] if the guard fails.
-    pub fn open_before_migration(
-        path: impl AsRef<Path>,
-        before_migration: impl FnOnce() -> Result<(), Box<dyn std::error::Error + Send + Sync>>,
-    ) -> Result<Self, StoreError> {
-        Self::open_with_migration_guard(path, SystemClock, before_migration)
-    }
-
-    /// Opens a history store at `path` using `clock` and checks
-    /// `before_migration` once before migrations or rebuilding stale projections.
-    ///
-    /// # Errors
-    ///
-    /// As [`Self::open_before_migration`].
-    fn open_with_migration_guard(
-        path: impl AsRef<Path>,
-        clock: impl Clock + Send + 'static,
-        before_migration: impl FnOnce() -> Result<(), Box<dyn std::error::Error + Send + Sync>>,
-    ) -> Result<Self, StoreError> {
         let path = path.as_ref().to_owned();
         let mut connection = Connection::open(&path)?;
-        let mut guard = Some(before_migration);
-        let mut guard_once = || guard.take().map_or(Ok(()), |guard| guard());
-        schema::prepare(&mut connection, &mut guard_once)?;
+        schema::prepare(&mut connection)?;
         streams::ensure_local(&connection, ensemblr_log::machine_id(&connection)?)?;
-        projection::rebuild_if_stale(&mut connection, guard_once)?;
+        projection::rebuild_if_stale(&mut connection)?;
         let last = ensemblr_log::latest(&connection)?;
         let streams = streams::load(&connection)?;
         Ok(Self {

@@ -101,9 +101,6 @@ fn main() -> ExitCode {
     ) {
         return status;
     }
-    if let Some(status) = ensemblr_update::daemon::watchdog_entry() {
-        return status;
-    }
     let product = Product::built();
     if env::args_os()
         .nth(1)
@@ -133,8 +130,7 @@ fn main() -> ExitCode {
     ) {
         return places_failed(&error);
     }
-    let detached =
-        env::var_os("ENSEMBLR_UPDATE_SUPERVISED").is_some() || rustix::process::setsid().is_ok();
+    let detached = rustix::process::setsid().is_ok();
     init_logging(log.as_deref(), &default_log, product);
     match run(config, detached) {
         Ok(()) => ExitCode::SUCCESS,
@@ -267,22 +263,29 @@ async fn serve(base: Config, detached: bool) -> Result<(), MainError> {
             return Ok(());
         }
         Err(StartError::UpdateRestart(relaunch)) => {
-            return relaunch.run().map_err(MainError::UpdateRelaunch);
+            if *stopping.borrow() {
+                return Ok(());
+            }
+            return ensemblr_daemon::relaunch_update(*relaunch).map_err(MainError::UpdateRelaunch);
         }
         Err(error) => return Err(error.into()),
     };
     if let Err(error) = clear_refusal(&refusal_file) {
         tracing::warn!(%error, file = %refusal_file.display(), "couldn't clear an old refusal");
     }
-    tokio::select! {
-        _ = stopping.wait_for(|stopped| *stopped) => {}
-        () = daemon.stopped() => {}
-        () = daemon.update_restart_due() => {}
-    }
+    let updating = tokio::select! {
+        biased;
+        _ = stopping.wait_for(|stopped| *stopped) => false,
+        () = daemon.stopped() => false,
+        () = daemon.update_restart_due() => true,
+    };
     let relaunch = daemon.finish_update_on_shutdown().await;
     daemon.shutdown().await;
+    if !updating || *stopping.borrow() {
+        return Ok(());
+    }
     relaunch.map_or(Ok(()), |relaunch| {
-        relaunch.run().map_err(MainError::UpdateRelaunch)
+        ensemblr_daemon::relaunch_update(relaunch).map_err(MainError::UpdateRelaunch)
     })
 }
 

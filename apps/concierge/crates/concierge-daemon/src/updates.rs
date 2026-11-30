@@ -85,14 +85,8 @@ impl LocalUpdates {
                     App::Concierge,
                     env!("CARGO_PKG_VERSION"),
                     enabled,
+                    data,
                     socket,
-                    vec![
-                        (
-                            "CONCIERGE_CONFIG_DIR".into(),
-                            directory.as_os_str().to_owned(),
-                        ),
-                        ("CONCIERGE_DATA_DIR".into(), data.as_os_str().to_owned()),
-                    ],
                     (preference.clone(), |path| {
                         read_preference(path).unwrap_or_else(|error| {
                         tracing::warn!(%error, "couldn't read the automatic updates preference");
@@ -254,7 +248,19 @@ pub(crate) async fn install(
                 let reservation = shared
                     .admissions
                     .reserve_update(force, || shared.busy_tasks())
-                    .map_err(|count| UpdateRestart::TurnsRunning { count })?;
+                    .map_err(|count| {
+                        if count == 0 {
+                            UpdateRestart::Unavailable
+                        } else if force {
+                            UpdateRestart::Failed {
+                                reason:
+                                    "A prompt did not finish recording before the update deadline."
+                                        .into(),
+                            }
+                        } else {
+                            UpdateRestart::TurnsRunning { count }
+                        }
+                    })?;
                 Ok(move |installed| reservation.finish(installed))
             },
             async move {

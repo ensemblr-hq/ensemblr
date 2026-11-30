@@ -1,0 +1,114 @@
+use std::ffi::OsStr;
+use std::fs;
+use std::os::unix::fs::PermissionsExt as _;
+
+use super::*;
+
+const ENV_FIXTURE: &str = "ENSEMBLR_IMAGE_OVERRIDE_TEST_PATH";
+
+#[test]
+fn a_subprocess_with_a_decoy_target_self_checks_the_requested_copy() {
+    let scratch = tempfile::tempdir().unwrap();
+    let image = scratch.path().join("AppImage");
+    fixture(
+        &image,
+        "if [ -n \"${TARGET_APPIMAGE-}\" ]; then exec \"$TARGET_APPIMAGE\"; fi\nprintf installed",
+    );
+    let decoy = scratch.path().join("decoy");
+    fixture(&decoy, "printf decoy");
+    let output = Command::new(std::env::current_exe().unwrap())
+        .args([
+            "--exact",
+            "daemon::exec::tests::check_fixture_child",
+            "--nocapture",
+        ])
+        .env(ENV_FIXTURE, &image)
+        .env("TARGET_APPIMAGE", &decoy)
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+}
+
+#[test]
+fn check_fixture_child() {
+    if let Some(path) = std::env::var_os(ENV_FIXTURE) {
+        let path = PathBuf::from(path);
+        assert_eq!(
+            Launch::Image(path.clone())
+                .self_check(path.parent().unwrap())
+                .unwrap(),
+            b"installed"
+        );
+    }
+}
+
+#[test]
+fn a_self_check_failure_or_hang_returns_an_error() {
+    let scratch = tempfile::tempdir().unwrap();
+    let binary = scratch.path().join("daemon");
+    fixture(&binary, "exit 9");
+    let launch = Launch::Binary(binary.clone());
+    assert!(launch.self_check(scratch.path()).is_err());
+    fixture(&binary, "exec /bin/sleep 5");
+    let error = launch
+        .self_check_for(scratch.path(), Duration::from_millis(60))
+        .unwrap_err();
+    assert_eq!(error.kind(), io::ErrorKind::TimedOut);
+}
+
+/// Writes executable fixture code at `path` without touching a real app.
+fn fixture(path: &Path, source: &str) {
+    fs::write(path, format!("#!/bin/sh\n{source}\n")).unwrap();
+    fs::set_permissions(path, fs::Permissions::from_mode(0o700)).unwrap();
+}
+
+#[test]
+fn an_appimage_uses_its_launcher_and_daemon_mode_with_original_arguments() {
+    let path = Path::new("/apps/Ensemblr.AppImage");
+    let arguments = [
+        OsString::from("--example"),
+        OsString::from("value with spaces"),
+    ];
+    let command = Launch::Image(path.to_owned()).command(arguments.clone());
+    assert_eq!(command.get_program(), path);
+    assert_eq!(
+        command.get_args().collect::<Vec<_>>(),
+        [
+            OsStr::new("daemon"),
+            OsStr::new("--"),
+            &arguments[0],
+            &arguments[1]
+        ],
+    );
+    for name in ensemblr_base::appimage::LEAKED {
+        assert!(
+            command
+                .get_envs()
+                .any(|(key, value)| key == name && value.is_none())
+        );
+    }
+}
+
+#[test]
+fn an_appimage_cannot_interpret_a_forwarded_flag_as_a_runtime_mode() {
+    let command =
+        Launch::Image("/apps/Ensemblr.AppImage".into()).command(["--appimage-mount".into()]);
+    let first_long_option = command
+        .get_args()
+        .find(|arg| arg.as_encoded_bytes().starts_with(b"--"));
+    assert_eq!(first_long_option, Some(OsStr::new("--")));
+    assert!(
+        command
+            .get_envs()
+            .any(|(name, value)| name == "TARGET_APPIMAGE" && value.is_none())
+    );
+}
+
+#[test]
+fn a_bundle_execs_its_daemon_without_launcher_arguments() {
+    let path = Path::new("/Applications/Concierge.app/Contents/MacOS/concierge-daemon");
+    let command = Launch::Binary(path.to_owned()).command([OsString::from("--example")]);
+    assert_eq!(command.get_program(), path);
+    assert_eq!(command.get_args().collect::<Vec<_>>(), ["--example"]);
+    assert_eq!(command.get_envs().count(), 0);
+}

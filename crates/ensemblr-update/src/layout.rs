@@ -4,11 +4,10 @@
 use std::ffi::OsString;
 use std::fs::{self, File, OpenOptions, TryLockError};
 use std::io;
+use std::os::unix::fs::{DirBuilderExt as _, OpenOptionsExt as _};
 use std::path::{Path, PathBuf};
 
-/// The paths the updater and the watchdog share. The watchdog is a separate
-/// process, so both build theirs from the same two inputs: the staging folder
-/// and the install path.
+/// The paths for one installation's staged updates and recovery evidence.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Layout {
     staging: PathBuf,
@@ -82,17 +81,6 @@ impl Layout {
         self.staging.join("pending-install")
     }
 
-    /// Where the watchdog writes the ID of the transaction it opened.
-    #[must_use]
-    pub(crate) fn watchdog_ack(&self) -> PathBuf {
-        self.staging.join("watchdog-ack")
-    }
-
-    /// The process-lifetime lock held by the watchdog while it watches.
-    pub(crate) fn watchdog_liveness(&self) -> PathBuf {
-        self.staging.join("watchdog-live")
-    }
-
     /// The version requested for installation at the next start.
     #[must_use]
     pub(crate) fn deferred_file(&self) -> PathBuf {
@@ -124,13 +112,6 @@ impl Layout {
         Ok(LockGuard { _file: file })
     }
 
-    /// Tries to hold the staging lock without waiting for a different holder.
-    pub(crate) fn try_lock(&self) -> Result<LockGuard, TryLockError> {
-        let file = self.open_lock().map_err(TryLockError::Error)?;
-        file.try_lock()?;
-        Ok(LockGuard { _file: file })
-    }
-
     /// Reserves the download directory for a transfer or cleanup.
     pub(crate) fn try_download_lock(&self) -> Result<LockGuard, TryLockError> {
         let file = OpenOptions::new()
@@ -145,11 +126,15 @@ impl Layout {
 
     /// Opens the stable lock file for this staging folder.
     fn open_lock(&self) -> io::Result<File> {
-        fs::create_dir_all(&self.staging)?;
+        fs::DirBuilder::new()
+            .mode(0o700)
+            .recursive(true)
+            .create(&self.staging)?;
         OpenOptions::new()
             .create(true)
             .truncate(false)
             .write(true)
+            .mode(0o600)
             .open(self.staging.join("update.lock"))
     }
 }

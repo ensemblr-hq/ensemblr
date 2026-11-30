@@ -57,11 +57,7 @@ pub(crate) fn lock(socket: &Path) -> Result<Lock, StartError> {
         source,
     };
     match lock_file(&path) {
-        Ok(lock) => {
-            ensemblr_update::daemon::record_instance(&lock.0, env!("CARGO_PKG_VERSION"))
-                .map_err(failed)?;
-            Ok(lock)
-        }
+        Ok(lock) => Ok(lock),
         Err(error) if error.kind() == ErrorKind::WouldBlock => Err(StartError::InUse {
             socket: socket.to_owned(),
         }),

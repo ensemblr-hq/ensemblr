@@ -41,9 +41,12 @@ pub enum UpdateError {
     /// The install volume cannot exchange the two copies atomically.
     #[error("the install volume does not support an atomic exchange")]
     SwapUnsupported,
-    /// The watchdog did not open the transaction before the commit deadline.
-    #[error("the watchdog did not acknowledge the install")]
-    WatchdogNotReady,
+    /// The installed daemon cannot report its version and formats.
+    #[error("installed daemon self-check failed: {0}")]
+    InstalledSelfCheck(#[source] std::io::Error),
+    /// The staged daemon could not start or report the requested version.
+    #[error("staged daemon self-check failed: {0}")]
+    SelfCheck(#[source] std::io::Error),
     /// The unpacked bundle isn't the running app's to install.
     #[cfg(target_os = "macos")]
     #[error(transparent)]
@@ -75,17 +78,14 @@ pub enum UpdateError {
     #[error("another update download is running")]
     DownloadPending,
     /// An earlier install's marker is still in the staging folder: that swap
-    /// is in flight, or its watchdog never settled it.
+    /// is in flight.
     #[error("another install is pending")]
     InstallPending,
-    /// The marker isn't this install's any more: the watchdog gave up on it
-    /// or a later install replaced it. Nothing was swapped.
+    /// The marker no longer belongs to this install. Nothing was swapped.
     #[error("the install was settled by someone else before it was committed")]
     InstallSuperseded,
-    /// The installed copy is different from the daemon's verified running copy.
-    #[error(
-        "this daemon cannot verify it is still the installed copy; restart the app before updating"
-    )]
+    /// The installed copy changed while it was being examined.
+    #[error("the installed copy changed during the update check; restart the app before updating")]
     RunningCopyChanged,
     /// The install path has no file name, so there is nothing to keep a
     /// backup of.

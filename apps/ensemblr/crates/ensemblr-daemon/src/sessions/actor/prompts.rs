@@ -26,7 +26,14 @@ impl Actor {
         prompt_id: Option<PromptId>,
         continued_by: Option<ContinueBy>,
     ) -> Result<Disposition, Failure> {
+        let _admitted = self
+            .out
+            .shared
+            .updates
+            .admit_prompt()
+            .ok_or(Failure::Unsupported)?;
         if let Some(result) = self.composer_goal(&message, prompt_id).await {
+            self.flush_prompt().await?;
             return result;
         }
         let how = if self.slash_message(&message).is_some() {
@@ -34,7 +41,9 @@ impl Actor {
         } else {
             how
         };
-        self.follow_up(message, how, prompt_id, continued_by).await
+        let result = self.follow_up(message, how, prompt_id, continued_by).await;
+        self.flush_prompt().await?;
+        result
     }
 
     /// Sends `message` with its prompt id and reset provenance through
@@ -61,8 +70,8 @@ impl Actor {
         }
     }
 
-    /// Delivers `prompt_id` once from the durable queue. Admission precedes removal
-    /// for a new turn; a Steer is removed only after its prompt is recorded.
+    /// Delivers `prompt_id` once from the durable queue and removes the row
+    /// after the timeline records the same prompt durably.
     pub(super) async fn queued_message(
         &mut self,
         prompt_id: PromptId,
@@ -75,41 +84,52 @@ impl Actor {
         let Some(message) = followup::queued_message(&shared, id, prompt_id, false)? else {
             return Ok(Disposition::Queue);
         };
-        if !shared.updates.before_turn(|| {}) {
-            return Err(Failure::Unsupported);
+        let _admitted = shared.updates.admit_prompt().ok_or(Failure::Unsupported)?;
+        if followup::recorded(&shared, id, prompt_id)? {
+            let _ = self.consume_queued(prompt_id)?;
+            return Ok(Disposition::Start);
         }
         self.out.disarm_reset();
         if let Some(result) = self.composer_goal(&message, Some(prompt_id)).await {
-            if result.is_ok() {
-                let _ = self.consume_queued(prompt_id)?;
-            }
-            return result;
+            return self.finish_queued(prompt_id, result).await;
         }
         if self.out.turn_open {
             if self.slash_message(&message).is_some() {
                 return Ok(Disposition::Queue);
             }
-            let disposition = self.steer(message, Some(prompt_id), true).await?;
-            if disposition == Disposition::Steer {
-                let _ = self.consume_queued(prompt_id)?;
-            }
-            return Ok(disposition);
+            let result = self.steer(message, Some(prompt_id), true).await;
+            return self.finish_queued(prompt_id, result).await;
         }
         if !self.reserve_turn() {
             return Err(Failure::Unsupported);
         }
-        match self.consume_queued(prompt_id) {
-            Ok(Some(message)) => {
-                crate::power::update(&shared);
-                self.start_admitted_turn(message, Some(prompt_id), None)
-                    .await?;
-                Ok(Disposition::Start)
-            }
-            other => {
-                self.update_power();
-                other.map(|_| Disposition::Queue)
-            }
+        crate::power::update(&shared);
+        let result = self
+            .start_admitted_turn(message, Some(prompt_id), None)
+            .await
+            .map(|()| Disposition::Start);
+        self.finish_queued(prompt_id, result).await
+    }
+
+    /// Flushes any recorded prompt before the caller releases update admission.
+    async fn flush_prompt(&self) -> Result<(), Failure> {
+        let shared = Arc::clone(&self.out.shared);
+        tokio::task::spawn_blocking(move || shared.sessions.writer.flush(&shared))
+            .await
+            .map_err(|error| crate::workspaces::internal(&error))
+    }
+
+    /// Removes `prompt_id` from the queue once its timeline row survived the flush.
+    async fn finish_queued(
+        &self,
+        prompt_id: PromptId,
+        result: Result<Disposition, Failure>,
+    ) -> Result<Disposition, Failure> {
+        self.flush_prompt().await?;
+        if followup::recorded(&self.out.shared, self.out.id, prompt_id)? {
+            let _ = self.consume_queued(prompt_id)?;
         }
+        result
     }
 
     /// Consumes this actor's queued `prompt_id` and publishes the new queue.
@@ -127,12 +147,21 @@ impl Actor {
         prompt_id: Option<PromptId>,
         continued_by: Option<ContinueBy>,
     ) -> Result<(), Failure> {
+        let _admitted = self
+            .out
+            .shared
+            .updates
+            .admit_prompt()
+            .ok_or(Failure::Unsupported)?;
         if !self.reserve_turn() {
             return Err(Failure::Unsupported);
         }
         crate::power::update(&self.out.shared);
-        self.start_admitted_turn(message, prompt_id, continued_by)
-            .await
+        let result = self
+            .start_admitted_turn(message, prompt_id, continued_by)
+            .await;
+        self.flush_prompt().await?;
+        result
     }
 
     /// Records `message` as the prompt of an admitted turn, then sends the
@@ -319,6 +348,23 @@ impl Actor {
         }
         let shared = &self.out.shared;
         let id = self.out.id;
+        if let Some(prompt) = self
+            .out
+            .feed
+            .detail()
+            .queue
+            .first()
+            .and_then(|queued| queued.prompt_id)
+        {
+            if matches!(self.queued_message(prompt).await, Err(Failure::Unsupported)) {
+                self.drain_on_update = true;
+            }
+            return;
+        }
+        let Some(_admitted) = shared.updates.admit_prompt() else {
+            self.drain_on_update = true;
+            return;
+        };
         if !self.reserve_turn() {
             self.drain_on_update = true;
             return;
@@ -328,6 +374,7 @@ impl Actor {
                 crate::power::update(shared);
                 self.out.publish_queue();
                 let _failed = self.start_admitted_turn(message, prompt_id, None).await;
+                let _ = self.flush_prompt().await;
             }
             Ok(None) => self.update_power(),
             Err(failure) => {

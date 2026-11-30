@@ -348,6 +348,26 @@ pub(super) fn queued_message(
     Ok(message)
 }
 
+/// Reads whether the prompt named by `prompt_id` is already durable in `session`.
+pub(super) fn recorded(
+    shared: &Shared,
+    session: SessionId,
+    prompt_id: PromptId,
+) -> Result<bool, Failure> {
+    shared
+        .state
+        .store()
+        .read(|sql| {
+            Ok(sql.query_row(
+                "SELECT EXISTS(SELECT 1 FROM timeline WHERE session = ?1 AND kind = 'user_prompt'
+             AND json_valid(body) AND json_extract(body, '$.kind.prompt_id') = ?2)",
+                params![session.to_string(), prompt_id.to_string()],
+                |row| row.get(0),
+            )?)
+        })
+        .map_err(|error| workspaces::internal(&error))
+}
+
 /// `ResumeQueue`: lets the queue go, and starts its first message if no
 /// turn runs, starting the Session's Harness again if it must.
 pub(super) async fn resume(shared: &Arc<Shared>, session: SessionId) -> Result<Response, Failure> {

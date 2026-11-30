@@ -108,9 +108,6 @@ fn main() -> ExitCode {
     ) {
         return status;
     }
-    if let Some(status) = ensemblr_update::daemon::watchdog_entry() {
-        return status;
-    }
     if env::args_os()
         .nth(1)
         .is_some_and(|argument| argument == "--version")
@@ -220,7 +217,10 @@ async fn run(log: LogSink) -> Result<ExitCode, MainError> {
     let daemon = match Daemon::start_with_shutdown(config, &stopping) {
         Ok(daemon) => daemon,
         Err(StartError::UpdateRestart(relaunch)) => {
-            relaunch.run().map_err(MainError::UpdateRelaunch)?;
+            if *stopping.borrow() {
+                return Ok(ExitCode::SUCCESS);
+            }
+            concierge_daemon::relaunch_update(*relaunch).map_err(MainError::UpdateRelaunch)?;
             return Ok(ExitCode::SUCCESS);
         }
         Err(error) => return Err(error.into()),
@@ -231,20 +231,24 @@ async fn run(log: LogSink) -> Result<ExitCode, MainError> {
         tokio::spawn(async move { check_claude(&cli).await });
     }
     others.check();
-    let status = tokio::select! {
-        _ = stopping.wait_for(|stopped| *stopped) => ExitCode::SUCCESS,
-        () = daemon.update_restart_due() => ExitCode::SUCCESS,
+    let (status, updating) = tokio::select! {
+        biased;
+        _ = stopping.wait_for(|stopped| *stopped) => (ExitCode::SUCCESS, false),
+        () = daemon.update_restart_due() => (ExitCode::SUCCESS, true),
         // A client asked for a restart and the Tasks allow it. The distinct
         // status makes the service manager start the upgraded binary.
         () = daemon.restart_due() => {
             tracing::info!("restarting at a client's request");
-            ExitCode::from(RESTART_EXIT_STATUS)
+            (ExitCode::from(RESTART_EXIT_STATUS), false)
         }
     };
     let relaunch = daemon.finish_update_on_shutdown().await;
     daemon.shutdown().await;
-    if let Some(relaunch) = relaunch {
-        relaunch.run().map_err(MainError::UpdateRelaunch)?;
+    if updating
+        && !*stopping.borrow()
+        && let Some(relaunch) = relaunch
+    {
+        concierge_daemon::relaunch_update(relaunch).map_err(MainError::UpdateRelaunch)?;
         return Ok(ExitCode::SUCCESS);
     }
     Ok(status)

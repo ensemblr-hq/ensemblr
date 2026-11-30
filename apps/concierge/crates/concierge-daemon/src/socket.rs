@@ -129,11 +129,7 @@ pub(crate) fn lock(socket: &Path) -> Result<File, SocketError> {
         .open(&path)
         .map_err(failed)?;
     match file.try_lock() {
-        Ok(()) => {
-            ensemblr_update::daemon::record_instance(&file, env!("CARGO_PKG_VERSION"))
-                .map_err(failed)?;
-            Ok(file)
-        }
+        Ok(()) => Ok(file),
         Err(TryLockError::WouldBlock) => Err(SocketError::InUse(socket.to_owned())),
         Err(TryLockError::Error(source)) => Err(failed(source)),
     }

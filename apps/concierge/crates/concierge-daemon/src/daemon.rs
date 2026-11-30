@@ -451,20 +451,12 @@ impl Startup {
         }
         let listener = socket::listen_locked(&config.socket, startup_lock)?;
         let socket_lock = listener.held_lock(&config.socket)?;
-        let (store, store_thread) = open_store(&layout, &local_updates.worker, data_lock)?;
+        let (store, store_thread) = open_store(&layout, data_lock)?;
         let socket_directory = socket_directory(&config.socket);
         let computer_use_socket = socket_directory.join(computer_use::listener::SOCKET_NAME);
         let computer_use_listener = computer_use::listener::listen(&computer_use_socket)?;
         let computer_use_lock = computer_use_listener.held_lock(&computer_use_socket)?;
-        if let Err(error) = local_updates.worker.confirm_started() {
-            drop((listener, computer_use_listener));
-            for socket in [&config.socket, &computer_use_socket] {
-                if let Err(error) = fs::remove_file(socket) {
-                    tracing::warn!(%error, path = %socket.display(), "couldn't remove a socket after failed update confirmation");
-                }
-            }
-            return Err(error.into());
-        }
+        local_updates.worker.confirm_started(*stopping.borrow());
         Ok(Self {
             layout,
             local_updates,
@@ -479,16 +471,14 @@ impl Startup {
     }
 }
 
-/// Opens the history store for `layout`, confirming via `updates` before
-/// a pending schema or legacy Account migration (ADR 0097). Returns the
-/// store handle and writer thread, which holds `data_lock` until the store closes.
+/// Opens and migrates the history store for `layout`. Returns its handle
+/// and writer thread, which holds `data_lock` until the store closes.
 ///
 /// # Errors
 ///
-/// Returns an update confirmation or history store error.
+/// Returns a history store error.
 fn open_store(
     layout: &Layout,
-    updates: &ensemblr_update::daemon::Updates,
     data_lock: fs::File,
 ) -> Result<(StoreHandle, thread::JoinHandle<()>), StartError> {
     let database = layout.database();
@@ -496,11 +486,8 @@ fn open_store(
         path: database.clone(),
         source,
     };
-    let mut store = Store::open_before_migration(&database, || {
-        updates.confirm_before_migration().map_err(Into::into)
-    })
-    .map_err(store_error)?;
-    crate::account::migrate(layout, &mut store, || updates.confirm_before_migration())?;
+    let mut store = Store::open(&database).map_err(store_error)?;
+    crate::account::migrate(layout, &mut store);
     StoreHandle::from_store(store, Some(data_lock)).map_err(store_error)
 }
 

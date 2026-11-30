@@ -264,14 +264,7 @@ fn open_and_confirm(
             return Err(error);
         }
     };
-    if let Err(error) = shared.updates.confirm_started() {
-        drop(listener);
-        if let Err(error) = fs::remove_file(&socket) {
-            tracing::warn!(%error, "couldn't remove the daemon socket after failed update confirmation");
-        }
-        shared.close_owned();
-        return Err(error.into());
-    }
+    shared.updates.confirm_started(*stopping.borrow());
     crate::ops::started(&shared);
     Ok((shared, listener))
 }

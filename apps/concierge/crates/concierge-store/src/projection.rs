@@ -61,12 +61,8 @@ pub(crate) fn strays(decoded: &Event, claimed: Option<Uuid>) -> bool {
 }
 
 /// Rebuilds the projections when a different [`FOLD_VERSION`] built them,
-/// or when nothing has recorded one yet. Calls the one-time guard before
-/// rebuilding projections and search, including on a current schema.
-pub(crate) fn rebuild_if_stale(
-    connection: &mut Connection,
-    before_rebuild: impl FnOnce() -> Result<(), Box<dyn std::error::Error + Send + Sync>>,
-) -> Result<(), StoreError> {
+/// or when nothing has recorded one yet.
+pub(crate) fn rebuild_if_stale(connection: &mut Connection) -> Result<(), StoreError> {
     let built: Option<String> = connection
         .query_row(
             "SELECT value FROM meta WHERE key = 'projections'",
@@ -77,7 +73,6 @@ pub(crate) fn rebuild_if_stale(
     if built.as_deref() == Some(FOLD_VERSION.to_string().as_str()) {
         return Ok(());
     }
-    before_rebuild().map_err(StoreError::BeforeMigration)?;
     let transaction = connection.transaction()?;
     rebuild(&transaction)?;
     transaction.commit()?;
