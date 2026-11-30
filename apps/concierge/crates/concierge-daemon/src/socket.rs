@@ -128,6 +128,10 @@ pub(crate) fn lock(socket: &Path) -> Result<File, SocketError> {
         )
         .open(&path)
         .map_err(failed)?;
+    let metadata = file.metadata().map_err(failed)?;
+    if !metadata.is_file() || metadata.uid() != own_uid() || metadata.nlink() != 1 {
+        return Err(failed(io::Error::from(ErrorKind::PermissionDenied)));
+    }
     match file.try_lock() {
         Ok(()) => Ok(file),
         Err(TryLockError::WouldBlock) => Err(SocketError::InUse(socket.to_owned())),
@@ -158,7 +162,7 @@ pub(crate) fn lock_data(data: &Path) -> Result<File, SocketError> {
         .open(data.join("daemon.lock"))
         .map_err(failed)?;
     let metadata = file.metadata().map_err(failed)?;
-    if !metadata.is_file() || metadata.uid() != own_uid() {
+    if !metadata.is_file() || metadata.uid() != own_uid() || metadata.nlink() != 1 {
         return Err(failed(io::Error::from(ErrorKind::PermissionDenied)));
     }
     match file.try_lock() {

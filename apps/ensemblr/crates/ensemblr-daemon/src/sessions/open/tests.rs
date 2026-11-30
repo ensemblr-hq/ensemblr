@@ -73,6 +73,8 @@ async fn a_manual_send_waiting_for_reopen_keeps_its_prompt_during_an_update() {
     let session = fixture.session(Lineage::ROOT, SessionModes::OFF);
     let prompt = PromptId::from_uuid(uuid::Uuid::now_v7());
     let message = Message::text("queued");
+    let (workspace, record) = crate::sessions::recorded(shared, session).unwrap();
+    crate::sessions::register(shared, session, workspace, record);
     followup::push(shared, session, &message, Some(prompt)).unwrap();
     let reopening = shared.sessions.reopening(session).await;
     let mut send = pin!(followup::send_now(shared, session, prompt));

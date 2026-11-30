@@ -5,7 +5,7 @@
 
 use std::fs::{self, File, OpenOptions, Permissions};
 use std::io::{self, ErrorKind};
-use std::os::unix::fs::{FileTypeExt, OpenOptionsExt, PermissionsExt};
+use std::os::unix::fs::{FileTypeExt, MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::path::Path;
 
 use ensemblr_core::paths::socket_lock_path;
@@ -78,6 +78,10 @@ fn lock_file(path: &Path) -> io::Result<Lock> {
                 .cast_signed(),
         )
         .open(path)?;
+    let metadata = file.metadata()?;
+    if !metadata.is_file() || metadata.uid() != own_uid() || metadata.nlink() != 1 {
+        return Err(io::ErrorKind::PermissionDenied.into());
+    }
     flock(&file, FlockOperation::NonBlockingLockExclusive)?;
     Ok(Lock(file))
 }
