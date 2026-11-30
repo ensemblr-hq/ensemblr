@@ -202,18 +202,7 @@ async fn run(log: LogSink) -> Result<ExitCode, MainError> {
         .with_warm_spare(warm_spare())
         .with_catalog_probe(true)
         .with_model_probe(true);
-    // Signals are set up before the socket, so nothing can start a Task
-    // that a signal would then leave running.
-    let mut terminate = signal(SignalKind::terminate()).map_err(MainError::Signals)?;
-    let mut interrupt = signal(SignalKind::interrupt()).map_err(MainError::Signals)?;
-    let (shutdown, mut stopping) = tokio::sync::watch::channel(false);
-    tokio::spawn(async move {
-        tokio::select! {
-            _ = terminate.recv() => {}
-            _ = interrupt.recv() => {}
-        }
-        shutdown.send_replace(true);
-    });
+    let mut stopping = watch_shutdown_signals()?;
     let daemon = match Daemon::start_with_shutdown(config, &stopping) {
         Ok(daemon) => daemon,
         Err(StartError::UpdateRestart(relaunch)) => {
@@ -252,6 +241,27 @@ async fn run(log: LogSink) -> Result<ExitCode, MainError> {
         return Ok(ExitCode::SUCCESS);
     }
     Ok(status)
+}
+
+/// Starts watching process signals before Task admission opens.
+///
+/// Returns a receiver that becomes true on shutdown.
+///
+/// # Errors
+///
+/// Returns an error if the runtime cannot register either signal handler.
+fn watch_shutdown_signals() -> Result<tokio::sync::watch::Receiver<bool>, MainError> {
+    let mut terminate = signal(SignalKind::terminate()).map_err(MainError::Signals)?;
+    let mut interrupt = signal(SignalKind::interrupt()).map_err(MainError::Signals)?;
+    let (shutdown, stopping) = tokio::sync::watch::channel(false);
+    tokio::spawn(async move {
+        tokio::select! {
+            _ = terminate.recv() => {}
+            _ = interrupt.recv() => {}
+        }
+        shutdown.send_replace(true);
+    });
+    Ok(stopping)
 }
 
 /// `concierge-daemon --version`, the one argument it takes. Packaging runs

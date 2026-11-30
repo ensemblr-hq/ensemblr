@@ -421,27 +421,21 @@ impl Actor {
                 if let Err(error) = self.out.command_prompt(message.clone(), prompt_id).await {
                     return Some(Err(error));
                 }
-                let result = if args.is_empty() {
-                    Ok(Disposition::Start)
-                } else {
-                    self.change_goal(native_change(args), prompt_id).await
-                };
-                if result.is_ok() {
-                    if args.is_empty() {
-                        let markdown = goal_output(self.activity.view.goal.as_ref());
-                        self.out
-                            .record(
-                                normalize::command_output(Some("goal".to_owned()), markdown),
-                                None,
-                            )
-                            .await;
-                        if self.out.state == SessionState::Starting && !self.turn_running() {
-                            self.apply(normalize::Change::State(SessionState::Idle))
-                                .await;
-                        }
-                    }
+                if !args.is_empty() {
+                    return Some(self.change_goal(native_change(args), prompt_id).await);
                 }
-                Some(result)
+                let markdown = goal_output(self.activity.view.goal.as_ref());
+                self.out
+                    .record(
+                        normalize::command_output(Some("goal".to_owned()), markdown),
+                        None,
+                    )
+                    .await;
+                if self.out.state == SessionState::Starting && !self.turn_running() {
+                    self.apply(normalize::Change::State(SessionState::Idle))
+                        .await;
+                }
+                Some(Ok(Disposition::Start))
             }
             HarnessId::ClaudeCode if args == "clear" => {
                 Some(self.change_goal(GoalChange::Clear, prompt_id).await)
