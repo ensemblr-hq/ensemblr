@@ -500,6 +500,8 @@ impl Publisher {
     /// Publishes a committed prompt `entry` with its encoded size.
     fn publish_prompt(&mut self, entry: TimelineEntry, bytes: usize) {
         self.seq = entry.seq.0;
+        crate::metrics::add(&self.shared.metrics.entries_stored, 1);
+        crate::metrics::add(&self.shared.metrics.store_commits, 1);
         crate::review::entry_seen(&self.shared, self.workspace, &entry.kind);
         self.feed.entry(&self.shared.live.hub, entry, None, bytes);
     }
