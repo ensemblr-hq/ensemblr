@@ -187,7 +187,7 @@ impl<C: UpdateEndpoint> Updates<C> {
                 }
             }
             let _gone = this.update(cx, |this, cx| {
-                this.observed(worker_unavailable(), after, cx)
+                this.observed(worker_unavailable(), after, cx);
             });
         }));
         cx.notify();

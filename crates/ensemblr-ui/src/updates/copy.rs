@@ -75,8 +75,9 @@ pub(super) fn feedback(model: &Model) -> Option<String> {
 
 /// Describes the failed restart for `version` alongside the latest status.
 fn install_feedback(model: &Model, version: &str) -> String {
-    let message = if model.ready() == Some(version) {
-        "ui-updates-can-retry"
+    let args = [("version", version.into())];
+    if model.ready() == Some(version) {
+        tr_with("ui-updates-can-retry", &args)
     } else if model.automatic() == Some(true)
         && model.snapshot().is_some_and(|snapshot| {
             matches!(
@@ -85,11 +86,10 @@ fn install_feedback(model: &Model, version: &str) -> String {
             )
         })
     {
-        "ui-updates-cannot-retry"
+        tr_with("ui-updates-cannot-retry", &args)
     } else {
-        "ui-updates-install-failed"
-    };
-    tr_with(message, &[("version", version.into())])
+        tr_with("ui-updates-install-failed", &args)
+    }
 }
 
 /// Keeps a failed switch save beside the switch even when a restart result is also visible.
