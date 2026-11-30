@@ -14,8 +14,8 @@ use catalogue::default_model;
 use std::time::Duration;
 
 use ensemblr_client::{
-    Client, NewSession, NewWorkspace, SessionChange, SessionEvent, SessionState,
-    SessionSubscription, SessionSummary, SourceRequest, WorkspaceSummary,
+    Client, NewSession, NewWorkspace, SessionEvent, SessionState, SessionSubscription,
+    SessionSummary, SourceRequest, WorkspaceSummary,
 };
 use ensemblr_core::permission::{ApprovalAnswer, PermissionMode};
 use ensemblr_core::timeline::{EntryKind, TimelineEntry};
