@@ -91,7 +91,7 @@ check_mounts() {
         mount=${fields[4]-}
         if [[ ${#fields[@]} -lt 10 || ${fields[${#fields[@]}-4]} != - ||
             ! ${fields[0]} =~ ^[0-9]+$ || ! ${fields[1]} =~ ^[0-9]+$ ||
-            ! ${fields[2]} =~ ^[0-9]+:[0-9]+$ || ${fields[3]} != /* ||
+            ! ${fields[2]} =~ ^[0-9]+:[0-9]+$ ||
             ! $mount =~ ^/([^\\]|\\(040|011|012|134))*$ ]]; then
             echo "linux-remote: keeping $root (could not decode mountinfo)" >&2
             return 125
