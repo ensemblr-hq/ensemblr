@@ -121,7 +121,7 @@ Open **Settings** from the gear, from the shortcut, or from the tray or menu-bar
 
 #### Updates on this Machine
 
-Under **General**, **Updates** shows what Concierge is doing and names the version when it is ready. Choose **Restart to update** there or in the Main window notice. Concierge asks what to do with unsaved Automation edits first. If work would be interrupted, it shows the count and asks again if that number grows. Messages waiting to be delivered may not go through. Send is paused while the app waits for the restart request.
+Under **General**, **Updates** shows what Concierge is doing and names the version when it is ready. Choose **Restart to update** there or in the Main window notice. Concierge asks what to do with unsaved Automation edits first. If work would be interrupted, it counts running turns and messages waiting to be delivered. Concierge asks again if that count grows. Waiting messages may not go through. Send is paused while the app waits for the restart request.
 
 If Concierge couldn't send the restart request or couldn't confirm it, it keeps the window open and tells you what happened. If an installation fails and the same version is still ready, **Updates** shows that you can try again.
 
