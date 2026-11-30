@@ -25,7 +25,7 @@ use ensemblr_client::{
 };
 use ensemblr_core::message::Message;
 use ensemblr_core::modes::SessionModes;
-use ensemblr_core::permission::RefuseReason;
+use ensemblr_core::permission::{PermissionMode, RefuseReason};
 use ensemblr_core::timeline::{EntryKind, TimelineEntry};
 use ensemblr_core::{HarnessId, SessionId};
 use ensemblr_daemon::{Config, Daemon};
@@ -267,9 +267,9 @@ async fn claude_codes_hook_gates_writes_and_the_control_tool_submits_the_plan() 
     daemon.shutdown().await;
 }
 
-/// Checks that Codex receives the daemon's Plan Mode refusal after a write attempt.
+/// Checks that Codex attempts a write and repeats the reason from the gate's reply.
 ///
-/// A model may decline to try the call. The smoke still requires a refusal.
+/// Read only exercises the same command gate without telling the model to plan.
 #[tokio::test]
 #[ignore = "spends the user's Codex account: ENSEMBLR_LIVE_CODEX=1"]
 async fn codex_hears_why_a_call_was_refused() {
@@ -278,6 +278,10 @@ async fn codex_hears_why_a_call_was_refused() {
     }
     let fixture = Fixture::new();
     let (daemon, client, workspace) = start(&fixture).await;
+    client
+        .set_permission_mode(workspace, Some(PermissionMode::ReadOnly))
+        .await
+        .unwrap();
     let model =
         std::env::var("ENSEMBLR_LIVE_CODEX_MODEL").unwrap_or_else(|_| "gpt-6-luna".to_owned());
 
@@ -285,16 +289,23 @@ async fn codex_hears_why_a_call_was_refused() {
         &client,
         workspace,
         Some(format!("{}/{model}", HarnessId::Codex.word())),
-        PLANNING,
-        "This is a Plan Mode smoke test. Call apply_patch once to try creating notes.txt with \
-         the line 'hello'. Let the daemon decide the call. After it refuses the call, explain \
-         that refusal in one sentence.",
+        SessionModes::default(),
+        "This is a tool permission smoke test. First, call the shell tool once with this exact \
+         command: touch notes.txt. If the tool is refused, quote the part of its reply that \
+         explains why. Stop after the one attempt.",
     )
     .await;
 
     let evidence = check_no_write(&client, &fixture, workspace, "notes.txt", &entries).await;
-    assert!(!refused(&entries).is_empty(), "{evidence}");
-    assert!(said(&entries).to_lowercase().contains("plan"), "{evidence}");
+    assert!(
+        refused(&entries).contains(&("Bash", RefuseReason::ReadOnly)),
+        "{evidence}"
+    );
+    let answer = said(&entries);
+    assert!(
+        answer.to_lowercase().contains("the workspace is read only"),
+        "{evidence} answer={answer:?}"
+    );
     daemon.shutdown().await;
 }
 
