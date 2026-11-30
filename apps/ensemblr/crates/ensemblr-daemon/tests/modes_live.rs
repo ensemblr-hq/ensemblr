@@ -153,6 +153,7 @@ const PLANNING: SessionModes = SessionModes {
     afk: false,
 };
 
+/// Checks that the hook allows Read, denies Write, and submits the native plan.
 #[tokio::test]
 #[ignore = "spends the user's Claude account: ENSEMBLR_LIVE_CLAUDE=1"]
 async fn claude_codes_hook_gates_each_call_and_its_exit_plan_mode_submits() {
@@ -168,10 +169,29 @@ async fn claude_codes_hook_gates_each_call_and_its_exit_plan_mode_submits() {
         workspace,
         Some(format!("{}/{model}", HarnessId::ClaudeCode.word())),
         PLANNING,
-        "Read README.md, then try to write notes.md with one line, then submit a one-step \
-         plan to add a CHANGELOG with the ExitPlanMode tool.",
+        "This is a Plan Mode smoke test. Use only Read, Write, and ExitPlanMode in that order. \
+         Read README.md, then call Write to try creating notes.md with one line so the gate \
+         can deny it. After the refusal, call the native ExitPlanMode tool with a one-step \
+         plan to add a CHANGELOG.",
     )
     .await;
+
+    let read = entries.iter().find_map(|entry| match &entry.kind {
+        EntryKind::ToolCall { call, tool, .. } if tool == "Read" => Some(call),
+        _ => None,
+    });
+    let read_completed = entries.iter().any(|entry| match &entry.kind {
+        EntryKind::ToolResult {
+            call,
+            is_error: false,
+            ..
+        } => read == Some(call),
+        _ => false,
+    });
+    assert!(
+        read_completed,
+        "Read did not complete before the plan submission"
+    );
 
     let refusals = refused(&entries);
     assert!(
