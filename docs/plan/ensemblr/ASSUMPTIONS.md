@@ -19,6 +19,20 @@ Each entry gets these fields:
 
 Newest first.
 
+### 2026-11-30 · Concierge's waiting messages count as work, and stay in memory
+- **Phase:** 25 (TSC-407), ADR 0220.
+- **Decision:** messages that Concierge has accepted but not yet delivered (held messages, and the Bridge's queue) stay in memory. For an update, each Task with one counts once as running work. An update that comes from the other app's hint waits, and Restart asks first. If the user confirms, the restart treats these messages as any restart does today.
+- **Why:** an update restarts the daemon, which would drop a message that was already accepted. Counting them means an update can't drop one without asking. Storing them would change a database format, so this first update couldn't roll back.
+- **How to undo:** store them in Concierge's history and drop the count; about two days.
+- **ADR:** 0220.
+
+### 2026-11-30 · Ensemblr saves a prompt before its turn starts
+- **Phase:** 25 (TSC-407).
+- **Decision:** Ensemblr commits a prompt's row before its turn starts, and keeps a queued row until that is done. It retries a busy database for at most five seconds. If it still can't save, a queued prompt stays in the queue and a direct one is refused, and the composer keeps its text.
+- **Why:** the updater's audit found that a crash, or an update's restart, could lose a prompt after it left the queue and before it was saved. It isn't an updater bug, but updates would make it more likely.
+- **How to undo:** go back to saving the prompt after its turn starts; a few hours, but prompts can be lost again.
+- **ADR:** none.
+
 ### 2026-11-30 · Each app installs its own update, and the Bridge only carries hints
 - **Phase:** 25 (TSC-407), ADR 0220.
 - **Decision:** Concierge and Ensemblr each check, install, confirm and roll back on their own. While both run the same version, the Bridge carries two hints: a version one app has seen, and a version its user is installing. A hint never forces an install. A busy app installs at its next daemon start.
@@ -28,7 +42,7 @@ Newest first.
 
 ### 2026-11-30 · The daemon updates itself with exec, and rolls back only when no database format changes
 - **Phase:** 25 (TSC-407), ADR 0220.
-- **Decision:** before a swap, the daemon runs a self-check of both copies. Then it replaces itself with the new copy through `exec`. If the new copy doesn't start serving within 60 seconds, it ends itself, and its next start puts the old copy back. An update that changes a database format never rolls back, and an unfinished one is finished at the next start.
+- **Decision:** before a swap, the daemon runs a self-check of both copies. Then it replaces itself with the new copy through `exec`. If the new copy doesn't start serving within 60 seconds, it ends itself, and its next start puts the old copy back. An update that changes a database format never rolls back. If one is interrupted, the next start finishes it, unless updates are off or that setting can't be read.
 - **Why:** an earlier build used a watchdog process. Its restarts, signals and lock checks depended on launchd, systemd and `lsof`, and couldn't work on macOS. Confirming before a migration left gaps when several users or instances share one install. This changes a default the user confirmed: the old copy now comes back at the next start after a minute, not right after that minute.
 - **How to undo:** bring back a watchdog and the confirmation before migrations; about a week, and both come with those problems.
 - **ADR:** 0220.
