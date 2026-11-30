@@ -1,9 +1,11 @@
 # Installing and releasing Ensemblr
 
-The Nix package contains the release-channel daemon, CLI and app. Nix owns
-updates for this build, so the app does not check an update feed or replace
-itself. AppImage packaging is tracked separately in TSC-333 and starts after
-NixOS QA.
+The Nix package includes the daemon, CLI and app. Nix manages its updates.
+Use the flake's `release` branch to follow the latest published release.
+Releases also include an x86_64 AppImage for each app.
+
+Local developer builds use checkout-specific scratch directories and the
+`ensemblr-local` keyring service. Run `just ensemblr-app` to try one.
 
 ## Install from the master flake
 
@@ -128,10 +130,10 @@ just ensemblr-zip arm64
 ```
 
 The release outputs are `target/macos/Ensemblr.app`,
-`Ensemblr-<version>-arm64.dmg` and `Ensemblr-<version>-arm64.zip`. Replace
-`arm64` with `x64` for the Intel artifacts.
-`ENSEMBLR_BUILD_CHANNEL` accepts only `release`; the bundle id is
-`dev.ensemblr.app`.
+`Ensemblr-<version>-arm64.dmg` and `Ensemblr-<version>-darwin-arm64.zip`.
+Use `x64` for the Intel artifacts. Both apps require macOS 14 or later.
+Ensemblr uses `dev.ensemblr.app` and Concierge uses `dev.ensemblr.concierge`.
+The only accepted build channel is `release`.
 
 Without `APPLE_SIGNING_IDENTITY`, `just ensemblr-bundle` signs ad hoc for a
 local test. The ad hoc bundle still has the Release identity and uses the
@@ -171,9 +173,9 @@ after the app notarization. `APPLE_API_KEY_PATH`, `APPLE_API_KEY_ID` and
 `CONCIERGE_NOTARY_PROFILE` instead. `APPLE_TEAM_ID` makes the signing check
 reject a certificate from another team.
 
-These builds do not use Ensemblr 0.2's `update-darwin-arm64.json`. The new app
-has no self-update feed. Nix and Homebrew replace the builds they install;
-direct DMG and ZIP installations are replaced by another signed download.
+Published DMGs and AppImages use the release update feeds. The Ensemblr
+feeds retain the names used by Ensemblr 0.2. The Homebrew casks install the
+same self-updating DMGs. Nix manages its own builds.
 
 ## The repository
 
@@ -189,7 +191,7 @@ git remote set-url origin git@github.com:ensemblr-hq/ensemblr.git
 ## Release gate
 
 Run the gate from the exact pushed commit that will receive the
-`ensemblr-v<version>` tag:
+`v<version>` tag shared by Ensemblr and Concierge:
 
 1. `just signoff` and `just mac-signoff` pass on that commit. `just check`
    covers both applications; CI still compiles nothing.
@@ -206,7 +208,7 @@ Run the gate from the exact pushed commit that will receive the
    dry run and apply against the copy. Confirm a second apply is empty and
    that the original root has not changed.
 
-Concierge releases use `concierge-v<version>` tags. Ensemblr releases use
-`ensemblr-v<version>` tags. The developer machines build and publish the
-release artifacts after the two signoffs; GitHub Actions does not compile the
-desktop applications.
+After both signoffs pass, run `just release` to push the tag. GitHub Actions
+builds both apps and creates a draft release. Check the draft's notes and
+assets, then run `just release-publish` to verify the uploaded assets and
+publish the release.

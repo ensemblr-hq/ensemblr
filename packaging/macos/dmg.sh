@@ -26,6 +26,8 @@ main() {
     local version arch dmg
     version=$("$root/packaging/version.sh")
     arch=$(lipo -archs "$app/Contents/MacOS/concierge-app" | tr ' ' '-')
+    # The release names Intel builds x64, as Ensemblr 0.2 did.
+    arch=${arch//x86_64/x64}
     dmg="$out/Concierge-$version-$arch.dmg"
 
     staging=$(mktemp -d)

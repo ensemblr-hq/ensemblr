@@ -40,7 +40,7 @@ Each crate's place says which side it is on (ADR 0102):
 
 | Place | Holds | Names | `license` |
 | --- | --- | --- | --- |
-| `crates/` | what both apps share: Harness drivers, sandbox, event log, Concierge's sync, the UI's look | `ensemblr-*` | `Apache-2.0` |
+| `crates/` | what both apps share: Harness drivers, sandbox, event log, Concierge's sync, the UI's look, the updater | `ensemblr-*` | `Apache-2.0` |
 | `apps/ensemblr/crates/` | Ensemblr's own | `ensemblr-*` | `Apache-2.0` |
 | `apps/concierge/crates/` | Concierge's own | `concierge-*` | `Apache-2.0` |
 
@@ -117,12 +117,12 @@ matter:
 | `just setup` | Prepares a fresh checkout: allows `.envrc`, fetches crates. |
 | `just check` | Every gate. Must pass before work is done. |
 | `just signoff` | Runs `just check` on a detached worktree of a clean, pushed HEAD and posts it to GitHub as the commit status `just check (Linux)` (or `(macOS)`). Run it before asking for review. |
-| `just ci` | The gates that compile nothing: Nix and Rust formatting, the flake's evaluation, the crate boundaries, cargo-deny. The only recipe CI runs. |
+| `just ci` | The gates that compile nothing: Nix and Rust formatting, the flake's evaluation, the workflows' lint (`actionlint`), the crate boundaries, cargo-deny. The only recipe CI runs. |
 | `just boundaries` | The boundary rule and each crate's license, from `cargo metadata`; its test on fixtures runs first. Part of `check` and `ci`. |
 | `just flake-check` | `nix flake check --no-build --all-systems`: evaluates every flake output of every system the flake has, the macOS dev shell included on Linux, and checks the home-manager module. Part of `check` and `ci`. |
 | `just package` | Linux: `nix build .#concierge`, the release build Nix users get, into `./result`. |
 | `just appimage` | Linux, Ubuntu 24.04 only, outside the dev shell: builds `target/appimage/Concierge-<version>-x86_64.AppImage`. `just appimage-docker` runs it. |
-| `just appimage-docker` | Linux: runs the AppImage build in an `ubuntu:24.04` container. `just release` builds the AppImage this way. |
+| `just appimage-docker` | Linux: runs the AppImage build in an `ubuntu:24.04` container, to try the release's build without an Ubuntu machine. |
 | `just bundle` | macOS: builds `target/macos/Concierge.app` from release binaries and signs it, ad hoc unless `APPLE_SIGNING_IDENTITY` names a Developer ID certificate (ADR 0067). |
 | `just dmg` | macOS: packs that app into `target/macos/Concierge-<version>-<arch>.dmg`. |
 | `just notarize FILE` | macOS: notarizes the app or the DMG and staples the ticket. Needs Apple credentials; `packaging/macos/notarize.sh` says which. |
@@ -143,8 +143,10 @@ matter:
 | `just mac-check` | From Linux: rsyncs the checkout to a Mac, into a folder of this worktree's own, and runs `just check` there. |
 | `just mac-signoff` | From Linux: `just mac-check` on a detached worktree of a clean, pushed HEAD, in a Mac folder of that commit's own, posted to GitHub as `just check (macOS)`. |
 | `just mac-ui-capture` | From Linux: builds Ensemblr on the Mac, opens it on an empty root and captures the menu bar and the screen into `docs/plan/ensemblr/design/mac/`. Needs a logged-in GUI session on the Mac that allows screen capture over SSH. |
-| `just release` | From Linux: builds Concierge's AppImage here and both apps' signed, notarized DMGs on the Mac (Ensemblr's from its Release channel), and publishes them as one `v<version>` GitHub Release, "Concierge and Ensemblr <version>", with one `SHA256SUMS`, using `gh` (ADR 0068, 0181). Ensemblr has no AppImage yet. Builds from a detached worktree of the commit. Needs the Apple secrets, which only the `release` and `release-check` run scripts get (ADR 0171). |
-| `just release-check` | From Linux: checks that HEAD could be released, the Mac's signing and notarization for both apps included, and builds nothing. |
+| `just release` | Checks that HEAD could be released, then creates and pushes the `v<version>` tag, which runs `.github/workflows/release.yml` (ADR 0221). The checks: a clean tree, a pushed HEAD, both signoffs, release notes in `docs/releases/v<version>.md`, no `v<version>` tag or release yet, and every secret name in the GitHub environment `release` (`gh secret list --env release`). The workflow leaves a draft. |
+| `just release-check` | The same checks as `just release`, and no tag. |
+| `just release-publish` | Downloads and verifies all 23 release assets, publishes the draft as Latest, moves the flake's `release` branch to the tag by fast-forward and runs `packaging/tap.sh`. Run it again to resume channel updates for the published Latest release. |
+| `just workflow-lint` | `actionlint` over `.github/workflows`, shellcheck on the steps included. Part of `check` and `ci`. |
 | `just daemon-start` | Builds the daemon and `concierge-sandbox-init` and (re)starts this checkout's debug build as a systemd user unit on Linux, or a launchd agent on macOS. `daemon-stop` and `daemon-logs` go with it; on macOS `daemon-stop` also removes the agent, so it doesn't start at the next login. |
 | `just concierge …` | Runs the `concierge` CLI against the running daemon, e.g. `just concierge chat "hello"`. |
 | `just ensemblr …` | Runs the `ensemblr` CLI, which starts Ensemblr's daemon when no socket answers, e.g. `just ensemblr project list`. Local builds use scratch places outside `~/Ensemblr` and the `ensemblr-local` keyring service (ADR 0218). |
@@ -169,14 +171,13 @@ Ensemblr has one id, `dev.ensemblr.app`.
 
 `.ensemblr/settings.toml` wires these into Ensemblr: `just setup` runs in
 every new workspace, and the run scripts are `check` (the default), `test`,
-`signoff`, `app`, `mac-check`, `mac-signoff`, `release-check` and `release`.
-Each is
+`signoff`, `app`, `mac-check`, `mac-signoff`, `release-check`, `release` and
+`release-publish`. Each is
 `nix develop -c just <recipe>`, so the same line works on Linux and macOS
-under any login shell; `release-check` and `release` run it under
-`infisical run` (ADR 0171). The file's `[infisical]` block links the "Apple
-Developer Secrets" project too, so Ensemblr hands the Apple secrets to every
+under any login shell. The file's `[infisical]` block links the "Apple
+Developer Secrets" project, so Ensemblr hands the Apple secrets to every
 run script, terminal and agent of a Workspace whose link the user approved
-(ADR 0217). Keep platform logic in the justfile, never in `settings.toml`.
+(ADR 0217); the release recipes need none (ADR 0221). Keep platform logic in the justfile, never in `settings.toml`.
 
 CI (`.github/workflows/ci.yml`) compiles nothing (ADR 0019). It runs
 `nix develop -c just ci` on Linux for every pull request and every push to
@@ -185,19 +186,24 @@ CI (`.github/workflows/ci.yml`) compiles nothing (ADR 0019). It runs
 `just check`, and in `just ci` too if it compiles nothing; never give CI its
 own list of steps.
 
-Releases don't compile on GitHub either (ADR 0068). `just release`, from
-Linux, builds Concierge's AppImage in an `ubuntu:24.04` container here and
-both apps' DMGs on the Mac, which signs and notarizes them with the Developer
-ID, then publishes all three as one GitHub Release, `v<version>`, with one
-`SHA256SUMS` (ADR 0181). It builds the commit from a
-detached worktree, and the Mac from a folder of that commit's own, so no edit
-or other worktree reaches the build. It needs the Apple secrets, which
-Ensemblr's `release` and `release-check` run scripts get through
-`infisical run --projectId … --env dev --domain … --` (ADR 0171), and a
-Workspace's terminals through the `[infisical]` block (ADR 0217); anywhere
-else, run it under that same `infisical run`. It releases only a pushed
-commit with both signoffs: run `just signoff` and `just mac-signoff` first,
-and bump `version` in `Cargo.toml` for each release.
+Releases build on GitHub from a tag (ADR 0221). `just release` checks HEAD and
+pushes `v<version>`, which runs `.github/workflows/release.yml`. It checks the
+version and both signoffs, builds both Mac architectures and both AppImages,
+and signs and notarizes the Mac bundles on fresh runners. It checks the
+macOS 14 minimum from the binaries, smoke-tests the DMGs, update zips and
+AppImages, signs the updates with minisign, writes and verifies the feed
+documents and `SHA256SUMS`, and leaves a draft with 23 assets and the notes from
+`docs/releases/v<version>.md`. The user approves `just release-publish` after
+the draft has been checked. Re-run failed jobs to replace an incomplete draft.
+ADR 0221 covers re-tagging a fixed commit.
+
+The GitHub environment `release` admits only `v*` tags and holds the signing
+secrets copied from Infisical. Cargo builds run on separate VMs from signing.
+Admin-only GitHub rulesets protect the release tags and the `release` branch.
+A branch named `ci/release-dry-run/**` runs with read-only tokens and no secrets,
+signs ad hoc, skips notarization and skips creating the release. Every
+third-party action is pinned to a commit SHA. Bump `version` in `Cargo.toml`
+for each release.
 
 The Sync server is the exception (ADR 0070). Pushing a `server-v<version>`
 tag runs `.github/workflows/server-release.yml`, which builds
@@ -230,6 +236,7 @@ crates/                    shared ensemblr-* crates, Apache-2.0:
   ensemblr-sandbox/        OS sandbox per Access level, its proxy and init (ADR 0004, 0016-0018, 0055)
   ensemblr-dictation/      dictation: PipeWire or Core Audio capture, the model's download, whisper.cpp (ADR 0027, 0142)
   ensemblr-ui/             the look both apps share: theme and fonts, icons, window frame and blur, Claude's Markdown, small parts (ADR 0102, 0104)
+  ensemblr-update/         what each daemon runs to update its app: the feed (Ensemblr 0.2's shape, written by the `ensemblr-feed` bin), the release pick, minisign and designated-requirement checks, the swap, its rollback and the watchdog (ADR 0220)
   ensemblr-lang/           the languages both UIs speak: the one on screen, the system's, each crate's Fluent catalogue and its test (ADR 0212)
   ensemblr-fake-harness/   a Harness that plays scripts, for the bench and tests: no tokens spent (ADR 0108)
   ensemblr-desktop/        what keeps an app in reach with no window open: the tray, open at login, the single instance (ADR 0105)
