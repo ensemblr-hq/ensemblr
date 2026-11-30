@@ -35,7 +35,9 @@ pub(crate) fn finish(places: &Places) {
     }
     let result =
         extraction(places).and_then(|copy| copy.map_or(Ok(()), |copy| copy.finish(places)));
-    if let Err(error) = result {
+    if let Err(error) = result
+        && error.kind() != io::ErrorKind::NotFound
+    {
         tracing::warn!(%error, "could not remove the daemon's AppImage extraction");
     }
 }
