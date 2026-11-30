@@ -16,7 +16,8 @@ const MIN_AGE: Duration = Duration::from_hours(1);
 /// left by an old daemon can keep using its loaded files, but cannot start
 /// more programs from a removed copy. The sweep assumes other programs of
 /// this user do not replace ancestors during deletion. Recursive removal
-/// does not follow symlinks inside an extraction.
+/// does not follow symlinks inside an extraction. A one-hour grace gives
+/// AppImage runtimes that have yet to start a daemon time to unpack.
 pub(crate) fn sweep(places: &Places) {
     if let Err(error) = extraction(places)
         .and_then(|copy| copy.map_or(Ok(()), |copy| copy.sweep(SystemTime::now())))
@@ -274,8 +275,16 @@ mod tests {
         ));
         assert!(own.is_dir());
         drop(data);
+        let moved = cache.join("moved");
+        fs::rename(&root, &moved).unwrap();
+        let replacement = cache.join("replacement");
+        mkdir(&replacement, 0o700);
+        mkdir(&replacement.join("0.3.0"), 0o700);
+        mkdir(&replacement.join("0.3.0/daemon-own123"), 0o700);
+        symlink(&replacement, &root).unwrap();
         copy.finish(&places).unwrap();
         copy.finish(&places).unwrap();
-        assert!(!own.exists());
+        assert!(!moved.join("0.3.0/daemon-own123").exists());
+        assert!(own.is_dir());
     }
 }

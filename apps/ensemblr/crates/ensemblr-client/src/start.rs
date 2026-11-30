@@ -472,8 +472,10 @@ mod tests {
         assert!(base.ends_with(env!("CARGO_PKG_VERSION")));
     }
 
+    /// Concurrent starts keep separate copies under a private extraction root.
     #[test]
     fn concurrent_starts_unpack_to_different_folders_of_the_same_version() {
+        use std::os::unix::fs::PermissionsExt as _;
         let dir = tempfile::tempdir().unwrap();
         let base = dir.path().join("appimage/0.0.0");
         let first = new_unpack_dir(&base).unwrap();
@@ -481,6 +483,14 @@ mod tests {
         assert_ne!(first.path(), other.path());
         assert_eq!(first.path().parent(), Some(base.as_path()));
         assert_eq!(other.path().parent(), Some(base.as_path()));
+        let mode = base
+            .parent()
+            .unwrap()
+            .metadata()
+            .unwrap()
+            .permissions()
+            .mode();
+        assert_eq!(mode & 0o777, 0o700);
     }
 
     /// Installed defaults may use launchd only for the bundled daemon.
