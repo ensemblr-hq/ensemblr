@@ -43,31 +43,10 @@ fn extraction(places: &Places) -> io::Result<Option<Extraction>> {
 
 impl Extraction {
     /// Checks `root` and identifies the directory containing `exe`. Refuses
-    /// an unpacked launch whose copy cannot be identified for `uid`. Pin
-    /// the extraction root and secure its cache parent before opening it.
+    /// an unpacked launch whose copy cannot be identified for `uid`.
     fn open(root: &Path, exe: &Path, unpacked: bool, uid: u32) -> io::Result<Option<Self>> {
-        match root.symlink_metadata() {
-            Ok(_) => {}
-            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
-            Err(error) => return Err(error),
-        }
-        let Some(cache) = root.parent() else {
-            return Err(io::ErrorKind::InvalidInput.into());
-        };
-        let cache = match ensemblr_core::appimage::secure_cache(cache) {
-            Ok(cache) => cache,
-            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
-            Err(error) => return Err(error),
-        };
-        let handle = match rustix::fs::openat(
-            &cache,
-            "appimage",
-            OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC,
-            Mode::empty(),
-        ) {
-            Ok(fd) => File::from(fd),
-            Err(rustix::io::Errno::NOENT) => return Ok(None),
-            Err(error) => return Err(error.into()),
+        let Some(handle) = open_root(root)? else {
+            return Ok(None);
         };
         if !private_dir(&handle.metadata()?, uid) {
             return Err(io::Error::other("unsafe AppImage cache root"));
@@ -75,17 +54,7 @@ impl Extraction {
         let pinned = PathBuf::from(format!("/proc/self/fd/{}", handle.as_raw_fd()));
         let root = pinned.read_link()?;
         let exe = exe.canonicalize()?;
-        let own = exe.ancestors().find_map(|image| {
-            let daemon = image.parent()?;
-            let version = daemon.parent()?;
-            (ensemblr_base::appimage::is_extracted(Some(image.file_name()?))
-                && version.parent()? == root
-                && version.file_name()?.to_str().is_some_and(is_version)
-                && copy_name(daemon)
-                && private_dir(&version.symlink_metadata().ok()?, uid)
-                && private_dir(&daemon.symlink_metadata().ok()?, uid))
-            .then(|| daemon.to_owned())
-        });
+        let own = own_copy(&root, &exe, uid);
         if own.is_none()
             && (unpacked
                 || exe
@@ -97,7 +66,6 @@ impl Extraction {
             ));
         }
         let own = own
-            .as_deref()
             .and_then(|path| path.strip_prefix(&root).ok())
             .map(|path| pinned.join(path));
         Ok(Some(Self {
@@ -137,6 +105,55 @@ impl Extraction {
         }
         Ok(())
     }
+}
+
+/// Pins the extraction root at `root`, after securing its cache parent.
+/// Returns its handle, or `None` when either folder is missing. Follows no
+/// link at `root` itself.
+///
+/// # Errors
+///
+/// A `root` with no parent, an unsafe cache parent, or an I/O failure.
+fn open_root(root: &Path) -> io::Result<Option<File>> {
+    match root.symlink_metadata() {
+        Ok(_) => {}
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(error),
+    }
+    let Some(cache) = root.parent() else {
+        return Err(io::ErrorKind::InvalidInput.into());
+    };
+    let cache = match ensemblr_core::appimage::secure_cache(cache) {
+        Ok(cache) => cache,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(error),
+    };
+    match rustix::fs::openat(
+        &cache,
+        "appimage",
+        OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC,
+        Mode::empty(),
+    ) {
+        Ok(fd) => Ok(Some(File::from(fd))),
+        Err(rustix::io::Errno::NOENT) => Ok(None),
+        Err(error) => Err(error.into()),
+    }
+}
+
+/// The private copy under `root` that the canonical `exe` runs from, or
+/// `None` when no folder above `exe` is one that belongs to `uid`.
+fn own_copy<'a>(root: &Path, exe: &'a Path, uid: u32) -> Option<&'a Path> {
+    exe.ancestors().find_map(|image| {
+        let daemon = image.parent()?;
+        let version = daemon.parent()?;
+        (ensemblr_base::appimage::is_extracted(Some(image.file_name()?))
+            && version.parent()? == root
+            && version.file_name()?.to_str().is_some_and(is_version)
+            && copy_name(daemon)
+            && private_dir(&version.symlink_metadata().ok()?, uid)
+            && private_dir(&daemon.symlink_metadata().ok()?, uid))
+        .then_some(daemon)
+    })
 }
 
 /// Removes the verified candidate at `path` if it is still owned by `uid`.
