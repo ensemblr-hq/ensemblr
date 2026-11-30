@@ -199,6 +199,35 @@ mod tests {
         ));
     }
 
+    /// An unforced reservation cannot miss an acknowledged message coming in.
+    #[test]
+    fn a_message_racing_an_install_is_counted_or_refused() {
+        use std::sync::Barrier;
+        use std::sync::atomic::{AtomicBool, Ordering};
+
+        let admissions = Admissions::default();
+        let start = Barrier::new(2);
+        let acknowledged = AtomicBool::new(false);
+        std::thread::scope(|scope| {
+            let sender = scope.spawn(|| {
+                start.wait();
+                let Ok(_admitted) = admissions.try_admit(|| true) else {
+                    return false;
+                };
+                acknowledged.store(true, Ordering::Relaxed);
+                true
+            });
+            start.wait();
+            let reservation = admissions
+                .reserve_update(false, || usize::from(acknowledged.load(Ordering::Relaxed)));
+            if sender.join().unwrap() {
+                assert!(matches!(reservation, Err(1)));
+            } else {
+                reservation.unwrap().finish(false);
+            }
+        });
+    }
+
     #[test]
     fn work_coming_in_keeps_the_door_open_until_it_is_in() {
         let admissions = Admissions::default();

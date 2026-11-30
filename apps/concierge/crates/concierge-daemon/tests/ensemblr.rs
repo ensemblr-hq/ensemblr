@@ -713,6 +713,8 @@ async fn the_bridge_task_polls_holds_while_busy_and_releases_one_message() {
             .any(|ack| ack.id == "m1" && ack.delivered)
     })
     .await;
+    assert_eq!(client.restart_daemon(false).await.unwrap(), 1);
+    client.cancel_daemon_restart().await.unwrap();
     gate.open();
     updates_until(
         &mut subscription,
