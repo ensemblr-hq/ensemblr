@@ -299,7 +299,7 @@ fn unpacking_base(places: &Places, daemon: &Path) -> Option<PathBuf> {
 /// concurrent runtimes must always write to separate directories.
 fn new_unpack_dir(base: &Path) -> io::Result<tempfile::TempDir> {
     use std::os::unix::fs::DirBuilderExt;
-    let root = base.parent().ok_or(io::ErrorKind::InvalidInput)?;
+    let root = base.parent().ok_or(ErrorKind::InvalidInput)?;
     std::fs::DirBuilder::new()
         .recursive(true)
         .mode(0o700)

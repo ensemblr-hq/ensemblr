@@ -1,8 +1,10 @@
 //! Sweeps private extraction directories left by earlier AppImage daemon starts.
 
 use ensemblr_core::paths::Places;
-use std::fs::{self, Metadata};
+use rustix::fs::{Mode, OFlags};
+use std::fs::{self, File, Metadata};
 use std::io;
+use std::os::fd::AsRawFd as _;
 use std::os::unix::fs::MetadataExt as _;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
@@ -39,6 +41,7 @@ pub(crate) fn finish(places: &Places) {
 
 struct Extraction {
     root: PathBuf,
+    _root_handle: File,
     own: Option<PathBuf>,
     uid: u32,
 }
@@ -53,15 +56,24 @@ fn extraction(places: &Places) -> io::Result<Option<Extraction>> {
 
 impl Extraction {
     /// Checks `root` and identifies the directory containing `exe`. Refuses
-    /// an unpacked launch whose copy cannot be identified for `uid`.
+    /// an unpacked launch whose copy cannot be identified for `uid`. Pin
+    /// the extraction root because its blob-cache parent may be writable
+    /// by the group. The descriptor path refers only to this open directory.
     fn open(root: &Path, exe: &Path, unpacked: bool, uid: u32) -> io::Result<Option<Self>> {
-        match root.symlink_metadata() {
-            Ok(meta) if private_dir(&meta, uid) => {}
-            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
-            Err(error) => return Err(error),
-            Ok(_) => return Err(io::Error::other("unsafe AppImage cache root")),
+        let handle = match rustix::fs::open(
+            root,
+            OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC,
+            Mode::empty(),
+        ) {
+            Ok(fd) => File::from(fd),
+            Err(rustix::io::Errno::NOENT) => return Ok(None),
+            Err(error) => return Err(error.into()),
+        };
+        if !private_dir(&handle.metadata()?, uid) {
+            return Err(io::Error::other("unsafe AppImage cache root"));
         }
-        let root = root.canonicalize()?;
+        let pinned = PathBuf::from(format!("/proc/self/fd/{}", handle.as_raw_fd()));
+        let root = pinned.read_link()?;
         let exe = exe.canonicalize()?;
         let own = exe.ancestors().find_map(|image| {
             let daemon = image.parent()?;
@@ -84,7 +96,16 @@ impl Extraction {
                 "cannot identify this daemon's AppImage extraction",
             ));
         }
-        Ok(Some(Self { root, own, uid }))
+        let own = own
+            .as_deref()
+            .and_then(|path| path.strip_prefix(&root).ok())
+            .map(|path| pinned.join(path));
+        Ok(Some(Self {
+            root: pinned,
+            _root_handle: handle,
+            own,
+            uid,
+        }))
     }
 
     /// Deletes this copy only after both `places` locks can be taken again.
@@ -178,7 +199,7 @@ fn private_dir(metadata: &Metadata, uid: u32) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::fs::{File, FileTimes, Permissions};
+    use std::fs::{FileTimes, Permissions};
     use std::os::unix::fs::{PermissionsExt as _, symlink};
 
     /// Creates a directory at `path` with the exact fixture `mode`.
