@@ -233,8 +233,9 @@ fn with_directory_of(program: &Path, path: OsString) -> OsString {
 /// what it printed, or `None` if the shell can't run or doesn't finish
 /// within `limit`, when its whole process group is killed. Runs it
 /// interactive as well, because zsh and bash users often set `PATH`, and
-/// more, in `.zshrc` or `.bashrc`. No inherited `ENSEMBLR_*` variable
-/// reaches it.
+/// more, in `.zshrc` or `.bashrc`. No inherited `ENSEMBLR_*` variable and
+/// none of the AppImage runtime's reaches it, so none is in what it prints
+/// unless a startup file sets it.
 async fn run_login_shell(
     shell: &Path,
     cwd: Option<&Path>,
@@ -250,6 +251,7 @@ async fn run_login_shell(
         .process_group(0)
         .kill_on_drop(true);
     crate::without_inherited_ensemblr(&mut command);
+    ensemblr_base::appimage::scrub(command.as_std_mut());
     if let Some(cwd) = cwd {
         command.current_dir(cwd);
     }

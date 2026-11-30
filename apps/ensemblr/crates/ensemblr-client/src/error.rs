@@ -67,6 +67,15 @@ pub enum ClientError {
         #[source]
         source: io::Error,
     },
+    /// An unpacked daemon could not get a private extraction directory.
+    #[error("couldn't prepare a private AppImage extraction under {}: {source}", path.display())]
+    AppImageCache {
+        /// The expected extraction parent.
+        path: PathBuf,
+        /// Why the extraction directory could not be prepared.
+        #[source]
+        source: io::Error,
+    },
     /// macOS refused to start the app bundle's daemon agent.
     #[error("couldn't start the Ensemblr daemon through launchd: {reason}")]
     Launchd {

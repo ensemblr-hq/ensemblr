@@ -109,6 +109,13 @@ impl Daemon {
             stopping: stopping_receiver,
         };
         let acceptor = tokio::spawn(accept(listener, server.clone()));
+        #[cfg(target_os = "linux")]
+        {
+            let shared = Arc::clone(&shared);
+            tokio::task::spawn_blocking(move || {
+                crate::appimage_cleanup::sweep(&shared.config.places)
+            });
+        }
         crate::fleet::start(&shared, server).await;
         tracing::info!(socket = %socket.display(), "listening");
         Ok(Self {

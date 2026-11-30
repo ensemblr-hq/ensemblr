@@ -1,0 +1,47 @@
+#!/bin/sh
+# Ensemblr's AppImage entry point (ADR 0024). The AppImage runtime mounts the
+# image and sets APPDIR to it.
+#
+#   Ensemblr.AppImage [flags]        the app, ensemblr-app
+#   Ensemblr.AppImage daemon [flags] the daemon, ensemblr-daemon
+#   Ensemblr.AppImage cli [args]     the terminal client, ensemblr
+#
+# The app starts the daemon through the AppImage file (the daemon argument),
+# so it mounts or unpacks a copy of its own. An image running unpacked starts
+# it with TMPDIR set to a private folder, so no exit of the app or the CLI
+# deletes the daemon's files. ENSEMBLR_ORIGINAL_TMPDIR holds the caller's
+# TMPDIR, empty or not, and ENSEMBLR_TMPDIR_WAS_UNSET says it had none; the
+# daemon branch restores either.
+# Libraries come from each binary's RUNPATH, which linuxdeploy set. Nothing
+# here sets LD_LIBRARY_PATH: the daemon hands its environment down to the
+# agents and everything they start.
+set -e
+dir=${APPDIR:-$(dirname "$(readlink -f "$0")")}
+# What the runtime exports for itself must not reach programs this one
+# starts: zsh renames every external command after ARGV0, and the two
+# extract variables make any other AppImage unpack itself. APPIMAGE and
+# APPDIR stay, which the app and the daemon read.
+unset ARGV0 OWD APPIMAGE_EXTRACT_AND_RUN NO_CLEANUP
+tmpdir_was_unset=${ENSEMBLR_TMPDIR_WAS_UNSET-}
+original_tmpdir_set=${ENSEMBLR_ORIGINAL_TMPDIR+x}
+original_tmpdir=${ENSEMBLR_ORIGINAL_TMPDIR-}
+unset ENSEMBLR_ORIGINAL_TMPDIR ENSEMBLR_TMPDIR_WAS_UNSET
+case "${1-}" in
+daemon)
+    shift
+    if [ -n "$tmpdir_was_unset" ]; then
+        unset TMPDIR
+    elif [ -n "$original_tmpdir_set" ]; then
+        TMPDIR=$original_tmpdir
+        export TMPDIR
+    fi
+    exec "$dir/usr/bin/ensemblr-daemon" "$@"
+    ;;
+cli)
+    shift
+    exec "$dir/usr/bin/ensemblr" "$@"
+    ;;
+*)
+    exec "$dir/usr/bin/ensemblr-app" "$@"
+    ;;
+esac

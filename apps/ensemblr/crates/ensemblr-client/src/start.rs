@@ -3,13 +3,16 @@
 //! A client in the macOS app bundle starts its channel's launchd agent, so
 //! the daemon belongs to the system and survives the app or CLI. An
 //! unbundled developer build, and every other platform, spawns the daemon
-//! with no arguments and its standard streams on `/dev/null`, and with this
-//! process's environment minus every
-//! `ENSEMBLR_*` variable but the overrides `ProductEnvironment` names (ADR 0106,
-//! ADR 0218): Ensemblr 0.2
-//! sets them in every terminal, its control token among them. The daemon
-//! calls `setsid` itself, so it outlives the client. Two clients racing
-//! start two daemons; the one that loses the socket exits 0, and both
+//! with its standard streams on `/dev/null`, and with this process's
+//! environment minus every `ENSEMBLR_*` variable but the overrides `ProductEnvironment` names
+//! (ADR 0106, ADR 0218): Ensemblr 0.2 sets them in every terminal, its control token
+//! among them. A daemon program outside an AppImage's mount takes no
+//! arguments. Inside one it starts through the AppImage file with the
+//! `daemon` argument, so it mounts or unpacks a copy of its own, and an
+//! image running unpacked (as identified by `APPDIR`) unpacks it into a fresh private folder
+//! for each start. The daemon calls `setsid` itself, so it outlives the
+//! client. Two clients racing start two daemons in separate folders. The
+//! one that loses the socket exits 0, and both
 //! clients connect to the winner.
 
 use std::io::{self, ErrorKind};
@@ -296,13 +299,84 @@ fn is_absent(error: &io::Error) -> bool {
     )
 }
 
-/// Starts `daemon` with `places` and detached standard streams. It cannot
-/// inherit the parent's journald stream or use its installed keyring service
-/// in a developer build. Tokio reaps the child if it exits first.
+/// Where an unpacked AppImage's daemon is unpacked: a folder of the daemon's
+/// own, per user (the data directory is) and per version, so no app or CLI
+/// exit can delete the daemon's files and a new version never runs from an
+/// old copy.
+fn extract_base(places: &Places) -> PathBuf {
+    places
+        .app_cache_dir()
+        .join("appimage")
+        .join(env!("CARGO_PKG_VERSION"))
+}
+
+/// Creates a fresh private extraction directory in `base` for one daemon
+/// runtime. A client can die while its runtime is still extracting, so
+/// concurrent runtimes must always write to separate directories.
+fn new_unpack_dir(base: &Path) -> io::Result<tempfile::TempDir> {
+    use std::os::unix::fs::DirBuilderExt;
+    let root = base.parent().ok_or(ErrorKind::InvalidInput)?;
+    let cache = root.parent().ok_or(ErrorKind::InvalidInput)?;
+    std::fs::DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(cache)?;
+    let _cache = ensemblr_core::appimage::secure_cache(cache)?;
+    create_unpack_dir(root)?;
+    check_unpack_dir(root)?;
+    create_unpack_dir(base)?;
+    check_unpack_dir(base)?;
+    tempfile::Builder::new().prefix("daemon-").tempdir_in(base)
+}
+
+/// Creates `path` with private permissions if it does not already exist.
+fn create_unpack_dir(path: &Path) -> io::Result<()> {
+    use std::os::unix::fs::DirBuilderExt as _;
+    match std::fs::DirBuilder::new().mode(0o700).create(path) {
+        Ok(()) => Ok(()),
+        Err(error) if error.kind() == ErrorKind::AlreadyExists => Ok(()),
+        Err(error) => Err(error),
+    }
+}
+
+/// Refuses an extraction ancestor at `path` unless it is a real directory
+/// owned and writable only by this user.
+fn check_unpack_dir(path: &Path) -> io::Result<()> {
+    use std::os::unix::fs::MetadataExt as _;
+    let metadata = path.symlink_metadata()?;
+    if !metadata.is_dir()
+        || metadata.uid() != rustix::process::geteuid().as_raw()
+        || metadata.mode() & 0o022 != 0
+    {
+        return Err(io::Error::other("unsafe AppImage cache root"));
+    }
+    Ok(())
+}
+
+/// Starts `daemon`, detached from this process's standard streams. The
+/// child isn't waited for; tokio reaps it if it exits first. Its standard
+/// error isn't the journal, whatever this process's is, so `JOURNAL_STREAM`
+/// is removed.
+///
+/// For an image running unpacked, the
+/// runtime uses an image's checksum to name its extraction. Each start
+/// gets its own parent directory so the app, CLI and other daemon starts
+/// cannot touch its files. The runtime deletes the extraction when the
+/// daemon exits, and `AppRun` restores the caller's `TMPDIR` before exec.
 fn spawn(places: &Places, daemon: &Path) -> Result<Child, ClientError> {
     let product = Product::built();
     let variables = product.channel.spec().environment;
-    let mut command = Command::new(daemon);
+    let appdir = std::env::var_os("APPDIR");
+    let executable = std::env::current_exe().ok();
+    let image = ensemblr_core::appimage::launcher(
+        executable.as_deref(),
+        std::env::var_os("APPIMAGE"),
+        appdir.clone(),
+    );
+    let mut command = Command::new(image.as_deref().unwrap_or(daemon));
+    if image.is_some() {
+        command.arg("daemon");
+    }
     for (name, _) in std::env::vars_os() {
         if is_inherited_ensemblr(&name) && !is_ours(&name, product.channel) {
             command.env_remove(name);
@@ -320,10 +394,29 @@ fn spawn(places: &Places, daemon: &Path) -> Result<Child, ClientError> {
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null());
-    command.spawn().map_err(|source| ClientError::Spawn {
+    let unpack_dir = (image.is_some() && ensemblr_core::appimage::is_extracted(appdir.as_deref()))
+        .then(|| extract_base(places))
+        .map(|base| {
+            new_unpack_dir(&base)
+                .map_err(|source| ClientError::AppImageCache { path: base, source })
+        })
+        .transpose()?;
+    if let Some(dir) = &unpack_dir {
+        command
+            .env_remove(ensemblr_core::appimage::NO_CLEANUP)
+            .envs(ensemblr_core::appimage::private_extract_env(
+                dir.path(),
+                std::env::var_os("TMPDIR"),
+            ));
+    }
+    let child = command.spawn().map_err(|source| ClientError::Spawn {
         program: daemon.to_owned(),
         source,
-    })
+    })?;
+    if let Some(dir) = unpack_dir {
+        let _ = dir.keep();
+    }
+    Ok(child)
 }
 
 #[cfg(test)]
@@ -335,7 +428,7 @@ mod tests {
 
     use ensemblr_protocol::start::StartRefusal;
 
-    use super::{matches_launchd_defaults, stopped};
+    use super::{extract_base, matches_launchd_defaults, new_unpack_dir, stopped};
     use crate::ClientError;
 
     #[test]
@@ -384,6 +477,35 @@ mod tests {
             matches!(&occupied, ClientError::DaemonRefused { place: Some(socket), .. } if *socket == places.socket),
             "{occupied:?}"
         );
+    }
+
+    #[test]
+    fn an_unpacked_daemon_gets_a_folder_per_user_and_version_in_the_app_cache() {
+        let places = ensemblr_core::paths::Places::under(Path::new("/tmp/isolated"));
+        let base = extract_base(&places);
+        assert!(base.starts_with(places.app_cache_dir()));
+        assert!(base.ends_with(env!("CARGO_PKG_VERSION")));
+    }
+
+    /// Concurrent starts keep separate copies under a private extraction root.
+    #[test]
+    fn concurrent_starts_unpack_to_different_folders_of_the_same_version() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let dir = tempfile::tempdir().unwrap();
+        let base = dir.path().join("appimage/0.0.0");
+        let first = new_unpack_dir(&base).unwrap();
+        let other = new_unpack_dir(&base).unwrap();
+        assert_ne!(first.path(), other.path());
+        assert_eq!(first.path().parent(), Some(base.as_path()));
+        assert_eq!(other.path().parent(), Some(base.as_path()));
+        let mode = base
+            .parent()
+            .unwrap()
+            .metadata()
+            .unwrap()
+            .permissions()
+            .mode();
+        assert_eq!(mode & 0o777, 0o700);
     }
 
     /// Installed defaults may use launchd only for the bundled daemon.

@@ -95,8 +95,9 @@ impl Codex {
     }
 
     /// A command that runs the binary through `wrapper`, when there is one,
-    /// with the right environment and the wrapper's variables on top.
-    /// Arguments added to it go to `codex`.
+    /// with the right environment, without the AppImage runtime's
+    /// variables, and the wrapper's variables on top. Arguments added to it
+    /// go to `codex`.
     pub(crate) fn command_through(&self, wrapper: Option<&Wrapper>) -> Command {
         let mut command = match wrapper {
             Some(wrapper) => {
@@ -107,6 +108,7 @@ impl Codex {
             None => Command::new(&self.program),
         };
         command.envs(self.environment.iter().map(|(name, value)| (name, value)));
+        ensemblr_base::appimage::scrub(command.as_std_mut());
         if let Some(wrapper) = wrapper {
             command.envs(
                 wrapper
@@ -212,6 +214,21 @@ mod tests {
     use ensemblr_harness::{CliVersion, LoginStatus};
 
     use super::{Codex, TESTED_VERSIONS, parse_version};
+
+    #[test]
+    fn codex_never_gets_the_appimage_runtimes_variables() {
+        let codex = Codex {
+            program: "/usr/bin/codex".into(),
+            environment: vec![("APPIMAGE".into(), "/a/C.AppImage".into())],
+        };
+
+        let command = codex.command_through(None);
+
+        let envs: Vec<_> = command.as_std().get_envs().collect();
+        for name in ensemblr_base::appimage::LEAKED {
+            assert!(envs.contains(&(name.as_ref(), None)), "{name}");
+        }
+    }
 
     #[test]
     fn the_version_is_the_last_word_codex_prints() {

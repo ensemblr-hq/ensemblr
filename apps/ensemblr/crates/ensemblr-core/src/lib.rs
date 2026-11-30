@@ -43,6 +43,7 @@
 //! derives, because the log's events and the daemon's wire both hold them.
 
 pub mod activity;
+pub mod appimage;
 pub mod attachment;
 pub mod board;
 pub mod branch;

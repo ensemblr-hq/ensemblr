@@ -97,9 +97,9 @@ impl Pi {
     }
 
     /// A command that runs the binary through `wrapper`, when there is one,
-    /// with the login shell's environment, `extra` on top of it, and the
-    /// wrapper's variables on top of both. Arguments added to it go to
-    /// `pi`.
+    /// with the login shell's environment, without the AppImage runtime's
+    /// variables, `extra` on top of it, and the wrapper's variables on top
+    /// of both. Arguments added to it go to `pi`.
     pub(crate) fn command_through(
         &self,
         wrapper: Option<&Wrapper>,
@@ -114,6 +114,7 @@ impl Pi {
             None => Command::new(&self.program),
         };
         command.envs(self.environment.iter().map(|(name, value)| (name, value)));
+        ensemblr_base::appimage::scrub(command.as_std_mut());
         command.envs(extra.iter().map(|(name, value)| (name, value)));
         if let Some(wrapper) = wrapper {
             command.envs(
@@ -181,6 +182,21 @@ mod tests {
     use ensemblr_harness::CliVersion;
 
     use super::{Pi, TESTED_VERSIONS, parse_version};
+
+    #[test]
+    fn pi_never_gets_the_appimage_runtimes_variables() {
+        let pi = Pi {
+            program: "/usr/bin/pi".into(),
+            environment: vec![("APPIMAGE".into(), "/a/C.AppImage".into())],
+        };
+
+        let command = pi.command_through(None, &[]);
+
+        let envs: Vec<_> = command.as_std().get_envs().collect();
+        for name in ensemblr_base::appimage::LEAKED {
+            assert!(envs.contains(&(name.as_ref(), None)), "{name}");
+        }
+    }
 
     #[test]
     fn the_version_is_the_last_word_pi_prints() {

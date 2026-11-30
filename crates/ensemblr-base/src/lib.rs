@@ -6,6 +6,7 @@
 
 mod access;
 mod account;
+pub mod appimage;
 pub mod build;
 mod connector;
 mod harness;

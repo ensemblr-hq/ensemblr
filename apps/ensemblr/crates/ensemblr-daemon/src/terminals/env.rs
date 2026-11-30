@@ -23,7 +23,7 @@ use std::ffi::{OsStr, OsString};
 use std::future::Future;
 use std::path::PathBuf;
 
-use ensemblr_core::env::{DEFAULT_BRANCH, is_inherited_ensemblr};
+use ensemblr_core::env::{DEFAULT_BRANCH, is_inherited_ensemblr, is_scrubbed};
 use ensemblr_core::{WorkspaceId, WorktreeId};
 use ensemblr_protocol::Failure;
 
@@ -123,7 +123,7 @@ pub(super) fn build(
     reserved: Vec<(&'static str, OsString)>,
 ) -> Vec<Var> {
     let inherited = std::env::vars_os()
-        .filter(|(name, _)| is_inherited_ensemblr(name))
+        .filter(|(name, _)| is_scrubbed(name))
         .map(|(name, _)| (name, None));
     let daemon_only = spawn::QUIET
         .iter()

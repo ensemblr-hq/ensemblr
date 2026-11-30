@@ -59,6 +59,16 @@ pub fn is_inherited_ensemblr(name: &OsStr) -> bool {
     name.as_encoded_bytes().starts_with(b"ENSEMBLR_")
 }
 
+/// Whether the daemon removes `name`, as inherited, from every process it
+/// starts: an `ENSEMBLR_*` variable ([`is_inherited_ensemblr`]) or what the
+/// AppImage runtime leaves behind ([`crate::appimage::is_leaked`]). Only the
+/// daemon uses this one; a client starting the daemon keeps `APPIMAGE` and
+/// `APPDIR` in its environment.
+#[must_use]
+pub fn is_scrubbed(name: &OsStr) -> bool {
+    is_inherited_ensemblr(name) || crate::appimage::is_leaked(name)
+}
+
 /// Whether `name` is one of the overrides of
 /// [`crate::product::ProductEnvironment`]. Only a client starting the daemon
 /// passes these on, so the daemon finds the same places it does.
@@ -125,7 +135,7 @@ pub const fn workspace_variables() -> [&'static str; 9] {
 mod tests {
     use std::ffi::OsStr;
 
-    use super::{is_inherited_ensemblr, is_ours, workspace_variables};
+    use super::{is_inherited_ensemblr, is_ours, is_scrubbed, workspace_variables};
     use crate::product::Channel;
 
     #[test]
@@ -175,5 +185,14 @@ mod tests {
             "ENSEMBLR_ANY_FUTURE_VALUE"
         )));
         assert!(!is_inherited_ensemblr(OsStr::new("NOT_ENSEMBLR_ROOT")));
+    }
+
+    #[test]
+    fn the_daemon_scrubs_the_appimage_runtimes_variables_too() {
+        for name in ["ARGV0", "APPIMAGE", "ENSEMBLR_ROOT_PATH"] {
+            assert!(is_scrubbed(OsStr::new(name)), "{name}");
+        }
+        assert!(!is_scrubbed(OsStr::new("HOME")));
+        assert!(!is_inherited_ensemblr(OsStr::new("ARGV0")));
     }
 }
