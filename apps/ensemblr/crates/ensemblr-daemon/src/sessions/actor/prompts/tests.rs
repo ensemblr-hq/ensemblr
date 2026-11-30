@@ -158,6 +158,7 @@ async fn a_prompt_that_cannot_commit_keeps_its_queue_row() {
     shared.close();
 }
 
+/// Verifies durable identity and a single Harness send across a queued prompt retry.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_legacy_queue_id_survives_a_retry_and_a_committed_prompt_is_never_resent() {
     let (fixture, feed, journal) = session().await;
@@ -192,7 +193,10 @@ async fn a_legacy_queue_id_survives_a_retry_and_a_committed_prompt_is_never_rese
     .unwrap();
     assert!(followup::recorded(shared, session, id).unwrap());
     followup::send_now(shared, session, id).await.unwrap();
-    assert!(feed.detail().queue.is_empty());
+    assert_eq!(
+        feed.detail().queue,
+        [] as [ensemblr_protocol::QueuedMessage; 0]
+    );
     assert_eq!(
         journal
             .calls()
