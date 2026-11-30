@@ -391,9 +391,7 @@ fn a_format_changing_install_can_finish_after_the_exchange_names_revert() {
     };
     let mut installed = rig
         .updater
-        .install_for(&staged, fixture_owner(&rig.updater), false, inspect, || {
-            true
-        })
+        .install_for(&staged, fixture_owner(&rig.updater), true, inspect, || true)
         .unwrap();
     installed
         .exchange(&installed.layout.lock().unwrap())
@@ -407,14 +405,26 @@ fn a_format_changing_install_can_finish_after_the_exchange_names_revert() {
         .unwrap();
 
     assert!(matches!(
-        rig.updater.finish_install(&installed, inspect, || false),
+        rig.updater
+            .finish_install(&installed, Some(false), inspect, || false),
         Err(UpdateError::Cancelled)
     ));
     assert_eq!(text(&rig.install_path()), "old");
-    assert!(marker::read(&installed.layout.marker()).unwrap().is_some());
+    assert!(
+        marker::read(&installed.layout.marker())
+            .unwrap()
+            .unwrap()
+            .reopen
+    );
     rig.updater
-        .finish_install(&installed, inspect, || true)
+        .finish_install(&installed, Some(false), inspect, || true)
         .unwrap();
+    assert!(
+        !marker::read(&installed.layout.marker())
+            .unwrap()
+            .unwrap()
+            .reopen
+    );
     assert!(installed.matches_candidate());
     assert!(installed.matches_backup(&staged.path));
 }

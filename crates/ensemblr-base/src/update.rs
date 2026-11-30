@@ -75,7 +75,8 @@ pub enum UpdateRequest {
     },
     Restart {
         version: String,
-        force: bool,
+        /// The most running work items the user approved interrupting.
+        approved: u32,
     },
     Defer {
         version: String,

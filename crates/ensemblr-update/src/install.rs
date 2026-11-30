@@ -238,6 +238,24 @@ impl Installed {
         self.exchange_with_sync(lock, std::convert::identity)
     }
 
+    /// Swaps a verified forward install under `lock`, recording a live request's
+    /// `reopen` choice first. A startup recovery uses the original choice.
+    #[cfg(any(feature = "daemon", test))]
+    pub(crate) fn finish_forward(
+        &self,
+        lock: &LockGuard,
+        reopen: Option<bool>,
+    ) -> Result<(), UpdateError> {
+        if let Some(reopen) = reopen.filter(|&reopen| reopen != self.marker.reopen) {
+            let mut marker = self.marker.clone();
+            marker.reopen = reopen;
+            lock.arm(&marker)?;
+        }
+        self.exchange(lock)?;
+        self.verify_installed()?;
+        Ok(())
+    }
+
     /// Exchanges under `lock` and passes each directory sync through `check_sync`.
     /// Returns a durability error if either directory's sync fails.
     pub(crate) fn exchange_with_sync(

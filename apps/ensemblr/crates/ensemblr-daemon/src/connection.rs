@@ -26,6 +26,7 @@ use ensemblr_protocol::{
     ClientFrame, DaemonStatus, Failure, Outcome, PROTOCOL_VERSION, Request, RequestId, Response,
     ServerFrame, TerminalRequest, Update,
 };
+use ensemblr_update::{App, daemon::DesktopConnection};
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::sync::{mpsc, oneshot, watch};
 use tokio::task::JoinSet;
@@ -153,11 +154,9 @@ pub(crate) async fn serve<R, W>(
         stop,
         mut stopping,
     } = server;
-    let Some(client) = greet(&mut reader, &mut writer, &shared, connection, peer).await else {
+    let Ok(_desktop) = greet(&mut reader, &mut writer, &shared, connection, peer).await else {
         return;
     };
-    let _desktop = (peer == Peer::Local && client.starts_with("ensemblr-app "))
-        .then(|| shared.updates.desktop_connected());
     let mut gone = Gone {
         shared: Arc::clone(&shared),
         connection,
@@ -259,39 +258,38 @@ async fn read_frame<R: AsyncRead + Unpin>(
     (reader, frame)
 }
 
-/// Runs the first handshake for `connection` and logs whether `peer` connected.
+/// Greets `peer` on `reader` and `writer`, logs `connection`, and returns its desktop guard if any.
 async fn greet<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
     reader: &mut R,
     writer: &mut W,
     shared: &Shared,
     connection: ConnectionId,
     peer: Peer,
-) -> Option<String> {
+) -> Result<Option<DesktopConnection>, ()> {
     match timeout(peer.hello_wait(), handshake(reader, writer, shared, peer)).await {
-        Ok(Ok(client)) => {
+        Ok(Ok((client, desktop))) => {
             tracing::debug!(%connection, %peer, %client, "client connected");
-            Some(client)
+            Ok(desktop)
         }
         Ok(Err(reason)) => {
             tracing::info!(%connection, %peer, %reason, "turned a client away");
-            None
+            Err(())
         }
         Err(_) => {
             tracing::info!(%connection, %peer, "a client didn't finish the handshake in time");
-            None
+            Err(())
         }
     }
 }
 
-/// Reads and answers a hello, including this daemon's cutover review
-/// hint to an opt-in local peer. Returns the client's name or the
-/// reason the hello failed, for the log.
+/// Answers `reader`'s hello on `writer`, including the cutover hint for a local
+/// `peer` if offered. Returns the client name and its guard registered with `shared`.
 async fn handshake<R, W>(
     reader: &mut R,
     writer: &mut W,
     shared: &Shared,
     peer: Peer,
-) -> Result<String, String>
+) -> Result<(String, Option<DesktopConnection>), String>
 where
     R: AsyncRead + Unpin,
     W: AsyncWrite + Unpin,
@@ -319,10 +317,13 @@ where
             && hello.offer_cutover_review
             && crate::cutover::offer(shared).is_some(),
     };
+    let desktop = shared
+        .updates
+        .register_client(App::Ensemblr, &hello.client, peer == Peer::Local);
     write_message(writer, &welcome)
         .await
         .map_err(|error| error.to_string())?;
-    Ok(hello.client)
+    Ok((hello.client, desktop))
 }
 
 async fn reject<W: AsyncWrite + Unpin>(writer: &mut W, reason: &str) {

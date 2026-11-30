@@ -259,6 +259,7 @@ impl Updater {
     pub(crate) fn finish_install(
         &self,
         installed: &Installed,
+        live_reopen: Option<bool>,
         inspect: impl Fn(&std::path::Path) -> io::Result<crate::inspect::CopyReport>,
         permit_swap: impl FnOnce() -> bool,
     ) -> Result<(), UpdateError> {
@@ -294,9 +295,7 @@ impl Updater {
         if !permit_swap() {
             return Err(UpdateError::Cancelled);
         }
-        installed.exchange(&lock)?;
-        installed.verify_installed()?;
-        Ok(())
+        installed.finish_forward(&lock, live_reopen)
     }
 
     /// Records the original installed file's digest or bundle requirement in `record`.

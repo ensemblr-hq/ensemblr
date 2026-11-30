@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use concierge_protocol::{Failure, FailureKind, Response, UpdateRequest, UpdateRestart};
 use ensemblr_update::App;
-use ensemblr_update::daemon::Updates;
+use ensemblr_update::daemon::{InstallAction, Updates};
 use tokio::sync::{Mutex, watch};
 use tokio::task::JoinHandle;
 
@@ -216,11 +216,11 @@ pub(crate) async fn answer(
             local.set_enabled(enabled).await?;
             Response::Done
         }
-        UpdateRequest::Restart { version, force } => {
-            Response::UpdateRestart(install(registry, version, force, false, true).await)
-        }
+        UpdateRequest::Restart { version, approved } => Response::UpdateRestart(
+            install(registry, version, InstallAction::Restart { approved }).await,
+        ),
         UpdateRequest::Defer { version } => {
-            Response::UpdateRestart(install(registry, version, false, true, false).await)
+            Response::UpdateRestart(install(registry, version, InstallAction::Defer).await)
         }
     })
 }
@@ -229,9 +229,7 @@ pub(crate) async fn answer(
 pub(crate) async fn install(
     registry: &Arc<Registry>,
     version: String,
-    force: bool,
-    defer: bool,
-    tell_peer: bool,
+    action: InstallAction,
 ) -> UpdateRestart {
     registry.shared.updates.refresh_preference().await;
     let shared = Arc::clone(&registry.shared);
@@ -243,33 +241,17 @@ pub(crate) async fn install(
         .worker
         .install(
             version,
-            defer,
-            tell_peer,
-            move || {
-                let reservation = shared
-                    .admissions
-                    .reserve_update(
-                        force,
-                        || shared.busy_tasks(),
-                        || shared.updates.worker.cancelled_admission(),
-                    )
-                    .map_err(|count| {
-                        if count == 0 {
-                            UpdateRestart::Unavailable
-                        } else if force {
-                            UpdateRestart::Failed {
-                                reason:
-                                    "A prompt did not finish recording before the update deadline."
-                                        .into(),
-                            }
-                        } else {
-                            UpdateRestart::TurnsRunning { count }
-                        }
-                    })?;
+            action,
+            move |approved| {
+                let reservation = shared.admissions.reserve_update(
+                    approved,
+                    || shared.busy_tasks(),
+                    || shared.updates.worker.cancelled_admission(),
+                )?;
                 Ok(move |installed| reservation.finish(installed))
             },
             async move {
-                if tell_peer {
+                if matches!(action, InstallAction::Restart { .. }) {
                     crate::ensemblr::updates::publish(&hints, hint_version).await;
                 }
             },

@@ -6,6 +6,7 @@ use std::time::Duration;
 use ensemblr_bridge::updates::ExchangeUpdates;
 use ensemblr_core::config::{patch::ConfigChange, spec::SettingId};
 use ensemblr_protocol::{Failure, Response, UpdateRequest, UpdateRestart};
+use ensemblr_update::daemon::{InstallAction, check_approval};
 use tokio::sync::{Mutex, oneshot};
 use tokio::time::Instant;
 
@@ -51,23 +52,17 @@ pub(crate) async fn answer(
             .await?;
             Response::Done
         }
-        UpdateRequest::Restart { version, force } => {
-            Response::UpdateRestart(install(shared, version, force, false, true).await)
-        }
+        UpdateRequest::Restart { version, approved } => Response::UpdateRestart(
+            install(shared, version, InstallAction::Restart { approved }).await,
+        ),
         UpdateRequest::Defer { version } => {
-            Response::UpdateRestart(install(shared, version, false, true, false).await)
+            Response::UpdateRestart(install(shared, version, InstallAction::Defer).await)
         }
     })
 }
 
 /// Installs or defers a verified local update, optionally sharing the user's choice.
-async fn install(
-    shared: &Arc<Shared>,
-    version: String,
-    force: bool,
-    defer: bool,
-    tell_peer: bool,
-) -> UpdateRestart {
+async fn install(shared: &Arc<Shared>, version: String, action: InstallAction) -> UpdateRestart {
     let state = Arc::clone(shared);
     let hints = Arc::clone(shared);
     let hint_version = version.clone();
@@ -75,17 +70,13 @@ async fn install(
         .updates
         .install(
             version,
-            defer,
-            tell_peer,
-            move || {
-                let count = state.agent.modes.running_turns();
-                if !force && count > 0 {
-                    return Err(UpdateRestart::TurnsRunning { count });
-                }
+            action,
+            move |approved| {
+                check_approval(approved, state.agent.modes.running_turns())?;
                 Ok(|_| {})
             },
             async move {
-                if tell_peer {
+                if matches!(action, InstallAction::Restart { .. }) {
                     publish(&hints.update_hints, hint_version).await;
                 }
             },
@@ -123,11 +114,7 @@ pub(crate) async fn exchange(shared: &Arc<Shared>, hints: ExchangeUpdates) -> Ex
     {
         let shared = Arc::clone(shared);
         tokio::spawn(async move {
-            if let UpdateRestart::TurnsRunning { .. } =
-                install(&shared, version.clone(), false, false, false).await
-            {
-                let _deferred = install(&shared, version, false, true, false).await;
-            }
+            let _answer = install(&shared, version, InstallAction::Hint).await;
         });
     }
     ExchangeUpdates {

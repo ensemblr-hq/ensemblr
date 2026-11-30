@@ -17,6 +17,10 @@ use concierge_protocol::{
     ClientFrame, Failure, FailureKind, Outcome, PROTOCOL_VERSION, Request, RequestId, Response,
     ServerFrame, Update,
 };
+use ensemblr_update::{
+    App,
+    daemon::{DesktopConnection, Updates},
+};
 use tokio::net::UnixStream;
 use tokio::net::unix::{OwnedReadHalf, OwnedWriteHalf};
 use tokio::sync::{Notify, mpsc, watch};
@@ -154,7 +158,12 @@ pub(crate) async fn serve(
         .ok()
         .and_then(|credentials| credentials.pid());
     let (mut reader, mut writer) = stream.into_split();
-    let client_name = match timeout(HANDSHAKE_TIMEOUT, handshake(&mut reader, &mut writer)).await {
+    let (client_name, _desktop) = match timeout(
+        HANDSHAKE_TIMEOUT,
+        handshake(&mut reader, &mut writer, &registry.shared.updates.worker),
+    )
+    .await
+    {
         Ok(Ok(client)) => client,
         Ok(Err(reason)) => {
             tracing::info!(%connection, %reason, "turned a client away");
@@ -166,9 +175,6 @@ pub(crate) async fn serve(
         }
     };
     tracing::debug!(%connection, client = %client_name, "client connected");
-    let _desktop = client_name
-        .starts_with("concierge-app ")
-        .then(|| registry.shared.updates.worker.desktop_connected());
 
     let (frames, outgoing) = mpsc::channel(OUTBOX_CAPACITY);
     let overflow = Arc::new(Notify::new());
@@ -235,12 +241,13 @@ async fn read_frame(
     (reader, frame)
 }
 
-/// Reads the client's hello and answers it. Returns who the client says it
-/// is, or why it was turned away.
+/// Answers `reader`'s hello on `writer`. Returns the client name and its desktop
+/// guard registered with `updates`, or the reason it was turned away.
 async fn handshake(
     reader: &mut OwnedReadHalf,
     writer: &mut OwnedWriteHalf,
-) -> Result<String, String> {
+    updates: &Arc<Updates>,
+) -> Result<(String, Option<DesktopConnection>), String> {
     let hello: Hello = match read_message(reader).await {
         Ok(Some(hello)) => hello,
         Ok(None) => return Err("it hung up before saying hello".to_owned()),
@@ -264,10 +271,11 @@ async fn handshake(
         protocol: PROTOCOL_VERSION,
         daemon: env!("CARGO_PKG_VERSION").to_owned(),
     };
+    let desktop = updates.register_client(App::Concierge, &hello.client, true);
     write_message(writer, &welcome)
         .await
         .map_err(|error| error.to_string())?;
-    Ok(hello.client)
+    Ok((hello.client, desktop))
 }
 
 async fn reject(writer: &mut OwnedWriteHalf, reason: String) {
