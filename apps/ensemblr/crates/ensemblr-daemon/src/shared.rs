@@ -30,6 +30,8 @@ pub(crate) struct Shared {
     pub(crate) config: Config,
     /// Projects and Workspaces, the store and the locks.
     pub(crate) state: State,
+    /// Destinations reserved by in-flight Project clones or adoptions.
+    pub(crate) clone_claims: crate::projects::CloneClaims,
     /// Subscribers, the watcher and change stats.
     pub(crate) live: Live,
     /// The Sessions with a Harness running.
@@ -185,6 +187,7 @@ impl Shared {
             dictation,
             fleet,
             cutover: tokio::sync::Mutex::new(()),
+            clone_claims: crate::projects::CloneClaims::default(),
             cutover_claim: std::sync::Mutex::default(),
         })
     }

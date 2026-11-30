@@ -615,6 +615,58 @@ async fn a_cloned_project_goes_under_repos() {
 }
 
 #[tokio::test]
+async fn clone_cannot_adopt_an_incomplete_checkout_and_releases_a_failed_claim() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let fixture = Fixture::new();
+    let config = fixture.config();
+    fs::remove_file(&config.gh).unwrap();
+    fs::write(
+        &config.gh,
+        r#"#!/bin/sh
+set -eu
+git init -q "$4"
+git -C "$4" remote add origin https://github.com/octocat/demo
+touch "$4/origin-ready"
+while [ ! -f "$4/release" ]; do sleep 0.02; done
+exit 1
+"#,
+    )
+    .unwrap();
+    fs::set_permissions(&config.gh, fs::Permissions::from_mode(0o700)).unwrap();
+    let daemon = ensemblr_daemon::testing::InProcess::open(config).unwrap();
+    let destination = fixture.places.repos().join("demo");
+    let request = || Request::CloneProject {
+        repository: "octocat/demo".to_owned(),
+        destination: None,
+    };
+    let compete = async {
+        let marker = destination.join("origin-ready");
+        tokio::time::timeout(Duration::from_secs(10), async {
+            while !marker.exists() {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .unwrap();
+        let second = daemon.request(request()).await;
+        fs::write(destination.join("release"), "").unwrap();
+        second
+    };
+    let (first, second) = tokio::join!(daemon.request(request()), compete);
+    assert!(matches!(first, Err(Failure::GhFailed { .. })), "{first:?}");
+    assert_eq!(
+        second,
+        Err(Failure::CloneDestinationExists {
+            path: destination.clone()
+        })
+    );
+    let retry = daemon.request(request()).await;
+    assert!(matches!(retry, Ok(Response::Project { .. })), "{retry:?}");
+    daemon.close();
+}
+
+#[tokio::test]
 async fn clone_adopts_an_existing_checkout_with_the_same_origin() {
     let fixture = Fixture::new();
     let daemon = fixture.open();
@@ -633,6 +685,22 @@ async fn clone_adopts_an_existing_checkout_with_the_same_origin() {
     fs::write(destination.join("README.md"), "local edits").unwrap();
     let config = fs::read(destination.join(".git/config")).unwrap();
     let refs = git_out(&destination, &["show-ref", "--head"]);
+
+    let request = |repository: &str| Request::CloneProject {
+        repository: repository.to_owned(),
+        destination: None,
+    };
+    let (one, two) = tokio::join!(
+        daemon.request(request("https://github.com/octocat/demo")),
+        daemon.request(request("octocat/demo"))
+    );
+    assert!(matches!(one, Ok(Response::Project { .. })), "{one:?}");
+    assert_eq!(
+        two,
+        Err(Failure::CloneDestinationExists {
+            path: destination.clone()
+        })
+    );
 
     let mut id = None;
     for repository in ["https://github.com/octocat/demo", "octocat/demo"] {

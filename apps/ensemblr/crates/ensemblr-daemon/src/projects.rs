@@ -1,8 +1,9 @@
 //! Projects: open a checkout in place, clone one into `repos/`, list them,
 //! and forget one, never its files (phase 4, Builder C).
 
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 
 use ensemblr_core::events::{self, ProjectEvent, WorkspaceEvent, fold_project};
 use ensemblr_core::layers::PersonalSetting;
@@ -182,14 +183,52 @@ async fn add_inner(
     register(shared, real, false, remote)
 }
 
+/// Destinations with a clone or adoption in progress in this daemon.
+#[derive(Debug, Default)]
+pub(crate) struct CloneClaims(Mutex<HashSet<PathBuf>>);
+
+impl CloneClaims {
+    /// Reserves `path` until the returned claim drops, or returns `None` if held.
+    fn claim(&self, path: PathBuf) -> Option<CloneClaim<'_>> {
+        let claimed = self
+            .0
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(path.clone());
+        if claimed {
+            Some(CloneClaim { claims: self, path })
+        } else {
+            None
+        }
+    }
+}
+
+/// Releases the destination on registration, failure, or request cancellation.
+struct CloneClaim<'a> {
+    claims: &'a CloneClaims,
+    path: PathBuf,
+}
+
+impl Drop for CloneClaim<'_> {
+    /// Releases the reserved destination.
+    fn drop(&mut self) {
+        self.claims
+            .0
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(&self.path);
+    }
+}
+
 /// Opens `repository` as a Project at `destination/<repo>` or under the
 /// root's `repos/`. A matching checkout is opened in place. Otherwise
 /// `gh repo clone` runs and streams its progress to `log`.
 ///
 /// # Errors
 ///
-/// Refuses invalid requests, forbidden places and occupied destinations
-/// without a matching checkout. Returns failures from cloning or registering.
+/// Refuses invalid requests, forbidden places, in-flight destinations and
+/// occupied destinations without a matching checkout. Returns failures from
+/// preparing the parent directory, cloning or registering.
 pub(crate) async fn clone(
     shared: &Arc<Shared>,
     repository: String,
@@ -225,15 +264,20 @@ pub(crate) async fn clone(
         .to_owned();
     let repos = destination.unwrap_or_else(|| crate::root::places(shared).repos());
     let destination = repos.join(&name);
+    let canonical_parent = std::fs::create_dir_all(&repos)
+        .and_then(|()| repos.canonicalize())
+        .map_err(|error| {
+            tracing::warn!(%error, "couldn't prepare the Project destination");
+            Failure::Internal
+        })?;
+    let Some(_claim) = shared.clone_claims.claim(canonical_parent.join(name)) else {
+        return Err(Failure::CloneDestinationExists { path: destination });
+    };
     if destination.symlink_metadata().is_ok() {
         let path = matching_checkout(&destination, &repository)
             .ok_or(Failure::CloneDestinationExists { path: destination })?;
         return add(shared, path).await;
     }
-    std::fs::create_dir_all(&repos).map_err(|error| {
-        tracing::warn!(%error, "couldn't make repos/");
-        Failure::Internal
-    })?;
     gh::repo_clone(&shared.config, &repository, &destination, log).await?;
     let real = std::fs::canonicalize(&destination).map_err(|_| Failure::NotARepository {
         path: destination.clone(),
