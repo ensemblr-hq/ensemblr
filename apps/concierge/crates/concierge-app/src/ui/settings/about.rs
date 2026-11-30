@@ -184,7 +184,7 @@ impl Render for AboutPane {
                             .outline()
                             .label(msg("settings-about-quit"))
                             .when_some(tooltip, Button::tooltip)
-                            .on_click(|_, _, cx| cx.quit())
+                            .on_click(|_, _, cx| crate::app::quit_explicit(cx))
                     })),
             )
     }

@@ -79,7 +79,7 @@ fn state() -> AppState {
         product: Product::built(),
         version: "0.3.0".to_owned(),
         pid: 4242,
-        places: Places::under(Path::new("/home/you/.local/share/ensemblr-next")),
+        places: Places::under(Path::new("/home/you/.local/share/dev.ensemblr.app")),
         environment: env(1),
         machine: "ci-mac".to_owned(),
         home: PathBuf::from("/home/you"),

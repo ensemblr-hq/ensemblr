@@ -37,7 +37,7 @@ pub(super) const ALLOW_FOR_TASK: &str = "allow-for-task";
 /// See [`DENY`].
 pub(super) const ALLOW: &str = "allow";
 
-/// The history's column; its pictures open through `media`.
+/// Builds the history column for `view`, with pictures resolved by `media`.
 pub(super) fn history(
     view: WeakEntity<TaskView>,
     media: std::sync::Arc<dyn markdown::Resolver>,
@@ -45,7 +45,6 @@ pub(super) fn history(
     let on = |act: fn(&mut TaskView, &Row, &Id, &mut Window, &mut gpui::Context<'_, TaskView>)| {
         let view = view.clone();
         Rc::new(move |id: &Id, window: &mut Window, cx: &mut App| {
-            // The view is gone only when its window closed.
             let _gone = view.update(cx, |view, cx| {
                 if let Some(row) = view.shown.get(id.source).cloned() {
                     act(view, &row, id, window, cx);
@@ -79,6 +78,7 @@ pub(super) fn history(
             }
         })),
         recover: Some(recover(view.clone())),
+        recovery_paused: Some(recovery_paused(view.clone())),
         file: Some(file(view.clone())),
         files: Some(files(view.clone())),
         wrap_file: Some(wrap_file(view.clone())),
@@ -88,6 +88,34 @@ pub(super) fn history(
         ..Actions::default()
     };
     Column::new(Preset::concierge(), actions)
+}
+
+/// Pauses Retry, Send without it, and Continue while this app is asking to restart.
+fn recovery_paused(view: WeakEntity<TaskView>) -> ensemblr_ui::timeline::actions::RecoveryPaused {
+    Rc::new(move |id, choice, cx| {
+        let Some(view) = view.upgrade() else {
+            return false;
+        };
+        let view = view.read(cx);
+        let model = view.model.read(cx);
+        if !model.app().read(cx).update_restart_pending(cx) {
+            return false;
+        }
+        match choice {
+            Some(RETRY | WITHOUT_UNMAPPED) => true,
+            None => match view.shown.get(id.source) {
+                Some(Row::Item { item, .. }) => matches!(
+                    model.timeline().items().get(*item),
+                    Some(Item::Notice {
+                        remedy: Some(NoticeRemedy::Continue),
+                        ..
+                    })
+                ),
+                _ => false,
+            },
+            _ => false,
+        }
+    })
 }
 
 /// Opens or folds what the row shows.

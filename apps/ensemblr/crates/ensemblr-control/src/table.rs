@@ -162,7 +162,7 @@ const fn invoke(op: Op, name: &'static str) -> ToolDef {
     }
 }
 
-/// One of the Ensemblr Bridge's six ops (ADR 0124 and ADR 0126): `/invoke` only, a
+/// One of the Ensemblr Bridge's operations (ADR 0124 and ADR 0126): `/invoke` only, a
 /// read whose wait stays under the deadline, the Bridge token's alone.
 const fn bridge(op: Op, name: &'static str) -> ToolDef {
     ToolDef {
@@ -180,7 +180,7 @@ const NAT: Withheld = Withheld::NATIVE;
 const NONE: Withheld = Withheld::NONE;
 
 /// Every op's row, indexed by `Op as usize`.
-pub static TOOLS: [ToolDef; 65] = [
+pub static TOOLS: [ToolDef; 66] = [
     row(
         Op::SpawnChatTab,
         "spawnChatTab",
@@ -572,6 +572,7 @@ pub static TOOLS: [ToolDef; 65] = [
         ensemblr_bridge::ops::APPROVE_SETTINGS,
     ),
     bridge(Op::RenewConciergeToken, ensemblr_bridge::ops::RENEW),
+    bridge(Op::ExchangeUpdates, ensemblr_bridge::ops::EXCHANGE_UPDATES),
     bridge(
         Op::ListConciergeProjects,
         ensemblr_bridge::ops::LIST_PROJECTS,
@@ -679,6 +680,7 @@ mod tests {
                 "takeConciergeMessages",
                 "approveConciergeSettings",
                 "renewConciergeToken",
+                "exchangeUpdates",
                 "listConciergeProjects"
             ]
         );
@@ -753,6 +755,7 @@ mod tests {
                 ensemblr_bridge::ops::APPROVE_SETTINGS,
             ),
             (Op::RenewConciergeToken, ensemblr_bridge::ops::RENEW),
+            (Op::ExchangeUpdates, ensemblr_bridge::ops::EXCHANGE_UPDATES),
             (
                 Op::ListConciergeProjects,
                 ensemblr_bridge::ops::LIST_PROJECTS,

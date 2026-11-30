@@ -22,6 +22,8 @@ use crate::wire;
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Request {
+    /// Inspect or control local application updates.
+    Updates(ensemblr_base::update::UpdateRequest),
     /// Every Task, the most recently active first. Answered with
     /// [`Response::Tasks`](crate::Response::Tasks).
     ListTasks {

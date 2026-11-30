@@ -515,9 +515,14 @@ const MIGRATIONS: &[&str] = &[
     ",
 ];
 
-/// Sets the connection up and brings the schema to the latest version, as
-/// `ensemblr-log` does every log: WAL, every commit synced, and the
-/// migrations past `user_version` in one transaction.
+/// The schema written as SQLite's `user_version` after applying all migrations.
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "the migration list is a small static array"
+)]
+pub const SCHEMA_VERSION: u32 = MIGRATIONS.len() as u32;
+
+/// Sets up `connection` in WAL mode and applies any pending history migrations.
 pub(crate) fn prepare(connection: &mut Connection) -> Result<(), StoreError> {
     Ok(ensemblr_log::migrate(connection, MIGRATIONS)?)
 }

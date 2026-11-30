@@ -34,6 +34,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+#[cfg(test)]
 use ensemblr_core::message::PromptId;
 use ensemblr_core::timeline::{EntryKind, TimelineEntry};
 use ensemblr_core::{SessionId, SessionRecord, WorkspaceId};
@@ -74,6 +75,8 @@ const BEHIND_MAX: Duration = Duration::from_millis(256);
 pub(crate) struct SessionFeed {
     id: SessionId,
     workspace: WorkspaceId,
+    /// Serializes editing the queue with a sender's claim.
+    pub(crate) queue_claimed: Mutex<bool>,
     feed: Mutex<Feed>,
 }
 
@@ -212,6 +215,7 @@ impl SessionFeed {
         Self {
             id,
             workspace,
+            queue_claimed: Mutex::default(),
             feed: Mutex::new(Feed {
                 summary,
                 detail,
@@ -427,6 +431,7 @@ impl SessionFeed {
 
     /// Whether the timeline's tail holds the user's prompt sent as
     /// `prompt_id`: a send that failed after the actor recorded it.
+    #[cfg(test)]
     pub(crate) fn has_prompt(&self, prompt_id: PromptId) -> bool {
         lock(&self.feed).tail.iter().any(|(entry, _)| {
             matches!(&entry.kind, EntryKind::UserPrompt { prompt_id: Some(id), .. } if *id == prompt_id)

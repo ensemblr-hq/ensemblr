@@ -194,7 +194,7 @@ commands-reason-not-on-board = 僅能在看板中使用。
 commands-reason-no-sidebar = 此畫面沒有側邊欄。
 
 # Why the command is disabled, for its tooltip and the palette.
-commands-reason-wrong-channel = 只有正式發佈版可以移轉 Ensemblr 0.2。
+commands-reason-wrong-channel = 只有已安裝的 Ensemblr 才能執行此操作。
 
 # Why the command is disabled, for its tooltip and the palette.
 commands-reason-all-connected = 所有環境都已連線。

@@ -21,12 +21,18 @@ Concierge, a separate app in the same repository, gives agents work outside code
 
 ### Linux
 
-Ensemblr ships for Linux as a Nix package. There is no AppImage yet. To try it without changing your profile:
+Ensemblr ships for Linux as an AppImage and as a Nix package.
+
+Download `Ensemblr-<version>-x86_64.AppImage` from GitHub Releases, run `chmod +x` on it and start it. It needs an x86_64 distribution with glibc 2.39 or later, such as Ubuntu 24.04, Debian 13 or Fedora 40, and a Vulkan driver. The release AppImage starts its own daemon and updates itself where supported. Run `Ensemblr-<version>-x86_64.AppImage cli` to use the `ensemblr` command. See [Installing on Linux](../../linux-install.md) for details.
+
+To try the Nix package without changing your profile:
 
 ```sh
-nix build github:ensemblr-hq/ensemblr/master#ensemblr
+nix build github:ensemblr-hq/ensemblr/release#ensemblr
 ./result/bin/ensemblr --version
 ```
+
+`github:ensemblr-hq/ensemblr/release` follows the last release. `github:ensemblr-hq/ensemblr` follows `master`. If you used the default package or Home Manager module with Ensemblr 0.2, switch to `#ensemblr` or `homeManagerModules.ensemblr`. The defaults in this flake select Concierge.
 
 The package contains the daemon, the `ensemblr` command-line client and the app, `ensemblr-app`, with its desktop entry and icons. Nix owns updates: the app does not check for new versions or replace itself.
 
@@ -38,7 +44,7 @@ To install it with Home Manager, add the repository as a flake input and import 
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
     home-manager.url = "github:nix-community/home-manager";
     home-manager.inputs.nixpkgs.follows = "nixpkgs";
-    ensemblr.url = "github:ensemblr-hq/ensemblr/master";
+    ensemblr.url = "github:ensemblr-hq/ensemblr/release";
   };
 
   outputs = { nixpkgs, home-manager, ensemblr, ... }: {
@@ -59,17 +65,25 @@ On NixOS, other Machines reach this one only when its firewall lets the Fleet po
 
 ### macOS
 
-On a Mac, Ensemblr is one app, `Ensemblr.app`, shipped as a signed and notarized disk image. Each release on the repository's GitHub Releases page carries `Ensemblr-<version>-<arch>.dmg` for the architecture the release was built on, with a `SHA256SUMS` file beside it. The minimum macOS version is 15.
+On a Mac, Ensemblr ships as a signed and notarized `Ensemblr-<version>-<arch>.dmg` for macOS 14 or later. Choose `arm64` for Apple silicon or `x64` for Intel.
 
 1. Download the DMG and check it against `SHA256SUMS`.
 2. Open the DMG and drag Ensemblr onto Applications.
 3. Open Ensemblr from Applications.
 
-The app starts the daemon on demand, from inside the bundle. Like the Linux package, the macOS build has no self-update feed: to update, download a newer DMG and replace the app.
+To install with Homebrew instead:
+
+```sh
+brew install --cask ensemblr-hq/tap/ensemblr
+```
+
+The cask installs the app and the GitHub CLI, `gh`. The app updates itself, so the cask is marked `auto_updates true`: a plain `brew upgrade` skips a copy that is already current but still replaces one older than the tap's version, which is how an Ensemblr 0.2 install reaches 0.3.0. `brew upgrade --cask ensemblr` is the command that moves a 0.2.6 install to 0.3.0. `--greedy` also checks auto-updating casks, but it won't upgrade a copy whose recorded version equals the tap's.
+
+The app starts its bundled daemon on demand. To update by hand, download a newer DMG and replace the app.
 
 ### From Ensemblr 0.2
 
-If you used the Electron-based Ensemblr 0.2, Ensemblr can adopt its Projects, Workspaces and resumable Sessions. This works on Linux only, and only in the Release build. On macOS the scan reports that this operating system can't move an Ensemblr 0.2 installation. On Linux, close Ensemblr 0.2 first, then run `ensemblr cutover --dry-run` to see the plan and `ensemblr cutover` to apply it. The app also offers **Move from Ensemblr 0.2…** in its menus. See [Environments](environments.md).
+If you used Ensemblr 0.2, an installed copy can add its Projects, Workspaces and resumable Sessions on macOS and Linux. Quit 0.2 before applying the review. If you dismissed the first-launch offer, open **Move from Ensemblr 0.2…** from the app menu or command palette. See [Environments](environments.md).
 
 ## Before you start
 

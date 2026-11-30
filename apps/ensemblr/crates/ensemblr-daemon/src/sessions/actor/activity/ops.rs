@@ -44,14 +44,18 @@ pub(crate) enum ActivityCommand {
 /// A Clear waiting for the interrupted turn to end and the command to be sent.
 pub(in crate::sessions::actor) enum ClearReply {
     Goal(Reply<()>),
-    Prompt(Option<PromptId>, Reply<Disposition>),
+    Prompt(
+        Option<PromptId>,
+        Reply<Disposition>,
+        ensemblr_update::daemon::PromptAdmission,
+    ),
 }
 
 impl ClearReply {
     /// Returns the prompt id for a composer request, when the client supplied one.
     fn prompt_id(&self) -> Option<PromptId> {
         match self {
-            Self::Prompt(id, _) => *id,
+            Self::Prompt(id, _, _) => *id,
             Self::Goal(_) => None,
         }
     }
@@ -62,7 +66,7 @@ impl ClearReply {
             Self::Goal(done) => {
                 let _gone = done.send(result);
             }
-            Self::Prompt(_, done) => {
+            Self::Prompt(_, done, _admitted) => {
                 let _gone = done.send(result.map(|()| Disposition::Start));
             }
         }
@@ -137,7 +141,7 @@ impl Actor {
                 self.defer_clear(ClearReply::Goal(done)).await;
             }
             ActivityCommand::Goal { change, done } => {
-                let _gone = done.send(self.change_goal(change, None).await.map(|_| ()));
+                let _gone = done.send(self.change_goal(change, None, None).await.map(|_| ()));
             }
         }
     }
@@ -260,45 +264,64 @@ impl Actor {
         &mut self,
         change: GoalChange,
         prompt_id: Option<PromptId>,
+        admission: Option<&ensemblr_update::daemon::PromptAdmission>,
     ) -> Result<Disposition, Failure> {
-        let capability = self.session.capabilities().goal;
-        if capability == GoalCapability::None {
-            return Err(Failure::Unsupported);
+        match self.session.capabilities().goal {
+            GoalCapability::None => Err(Failure::Unsupported),
+            GoalCapability::SlashCommand => {
+                self.check_goal_change(&change)?;
+                self.slash_goal(change, prompt_id, admission).await
+            }
+            GoalCapability::Native => self.native_goal(change, None).await,
         }
-        if checks_mode(&change) {
+    }
+
+    /// Validates `change` before sending it or preparing a composer entry.
+    fn check_goal_change(&self, change: &GoalChange) -> Result<(), Failure> {
+        if checks_mode(change) {
             modes::check_send(&self.out.shared, self.out.id)?;
             self.out.shared.state.refuse_if_held(self.out.workspace)?;
         }
         if let GoalChange::Set {
             objective,
             token_budget,
-        } = &change
+        } = change
             && (objective.trim().is_empty() || *token_budget == Some(0))
         {
             return Err(Failure::InvalidRequest {
                 field: "goal".to_owned(),
             });
         }
-        match capability {
-            GoalCapability::None => Err(Failure::Unsupported),
-            GoalCapability::SlashCommand => self.slash_goal(change, prompt_id).await,
-            GoalCapability::Native => {
-                let result = self.session.change_goal(change).await;
-                let caps = self.session.capabilities();
-                let changed = self.activity.view.capabilities != caps;
-                self.activity.view.capabilities = caps;
-                let outcome = match result {
-                    Ok(()) => Ok(Disposition::Start),
-                    Err(error) => {
-                        self.activity_failure(&error, caps.goal == GoalCapability::Native)
-                    }
-                };
-                if changed || self.activity.view.stale {
-                    self.publish_activity();
-                }
-                outcome
+        Ok(())
+    }
+
+    /// Applies a native `change` and settles its optional prepared composer entry.
+    async fn native_goal(
+        &mut self,
+        change: GoalChange,
+        pending: Option<(ensemblr_core::timeline::TimelineEntry, usize)>,
+    ) -> Result<Disposition, Failure> {
+        if let Err(error) = self.check_goal_change(&change) {
+            if let Some(entry) = pending {
+                self.out.discard_prepared(entry).await?;
             }
+            return Err(error);
         }
+        let result = self.session.change_goal(change).await;
+        self.out
+            .settle_prompt(pending, result.as_ref().err())
+            .await?;
+        let caps = self.session.capabilities();
+        let changed = self.activity.view.capabilities != caps;
+        self.activity.view.capabilities = caps;
+        let outcome = match result {
+            Ok(()) => Ok(Disposition::Start),
+            Err(error) => self.activity_failure(&error, caps.goal == GoalCapability::Native),
+        };
+        if changed || self.activity.view.stale {
+            self.publish_activity();
+        }
+        outcome
     }
 
     /// Sends a Claude goal `change` through the normal turn path.
@@ -306,6 +329,7 @@ impl Actor {
         &mut self,
         change: GoalChange,
         prompt_id: Option<PromptId>,
+        admission: Option<&ensemblr_update::daemon::PromptAdmission>,
     ) -> Result<Disposition, Failure> {
         match change {
             GoalChange::Set {
@@ -313,12 +337,11 @@ impl Actor {
                 token_budget: None,
             } if objective.trim() != "clear" => {
                 let message = Message::text(format!("/goal {objective}"));
-                self.follow_up(message, SendHow::Queue, prompt_id, None)
+                self.follow_up(message, SendHow::Queue, prompt_id, None, admission)
                     .await
             }
             GoalChange::Clear => {
-                self.start_turn(Message::text("/goal clear"), prompt_id, None)
-                    .await?;
+                self.start_clear(prompt_id, admission).await?;
                 Ok(Disposition::Start)
             }
             _ => Err(Failure::Unsupported),
@@ -359,22 +382,29 @@ impl Actor {
             return false;
         }
         let prompt_id = pending.iter().find_map(ClearReply::prompt_id);
+        let admission = pending.iter().find_map(|reply| match reply {
+            ClearReply::Prompt(_, _, admitted) => Some(admitted),
+            ClearReply::Goal(_) => None,
+        });
         let message = Message::text("/goal clear");
         let result = if self.session.capabilities().goal == GoalCapability::SlashCommand {
-            self.start_turn(message.clone(), prompt_id, None).await
+            self.start_clear(prompt_id, admission).await
         } else {
             Err(Failure::Unsupported)
         };
-        if result.is_ok() {
-            let mut recorded: std::collections::HashSet<_> = prompt_id.into_iter().collect();
-            for id in pending.iter().filter_map(ClearReply::prompt_id) {
-                if recorded.insert(id) {
-                    self.out.command_prompt(message.clone(), Some(id)).await;
-                }
-            }
-        }
+        let mut recorded: std::collections::HashSet<_> = prompt_id.into_iter().collect();
         for reply in pending {
-            reply.finish(result.clone());
+            let outcome = match (&result, reply.prompt_id()) {
+                (Ok(()), Some(id)) if !recorded.contains(&id) => {
+                    let saved = self.out.command_prompt(message.clone(), Some(id)).await;
+                    if saved.is_ok() {
+                        recorded.insert(id);
+                    }
+                    saved
+                }
+                _ => result.clone(),
+            };
+            reply.finish(outcome);
         }
         result.is_ok()
     }
@@ -399,44 +429,55 @@ impl Actor {
         }
     }
 
-    /// Intercepts a composer goal command. Other `message`s use normal follow-ups.
+    /// Intercepts a composer goal `message` with its `prompt_id` and `admission`.
+    /// A goal that can start work checks plan review before recording its prompt.
     pub(in crate::sessions) async fn composer_goal(
         &mut self,
         message: &Message,
         prompt_id: Option<PromptId>,
+        admission: &ensemblr_update::daemon::PromptAdmission,
     ) -> Option<Result<Disposition, Failure>> {
         let args = goal_args(message)?;
         match self.out.harness {
             HarnessId::Codex => {
-                let result = if args.is_empty() {
-                    if self.session.capabilities().goal != GoalCapability::Native {
-                        return Some(Err(Failure::Unsupported));
-                    }
-                    Ok(Disposition::Start)
-                } else {
-                    self.change_goal(native_change(args), prompt_id).await
-                };
-                if result.is_ok() {
-                    self.out.command_prompt(message.clone(), prompt_id).await;
-                    if args.is_empty() {
-                        let markdown = goal_output(self.activity.view.goal.as_ref());
-                        self.out
-                            .record(
-                                normalize::command_output(Some("goal".to_owned()), markdown),
-                                None,
-                            )
-                            .await;
-                        if self.out.state == SessionState::Starting && !self.turn_running() {
-                            self.apply(normalize::Change::State(SessionState::Idle))
-                                .await;
-                        }
-                    }
+                if self.session.capabilities().goal != GoalCapability::Native {
+                    return Some(Err(Failure::Unsupported));
                 }
-                Some(result)
+                if !args.is_empty() {
+                    let change = native_change(args);
+                    if let Err(error) = self.check_goal_change(&change) {
+                        return Some(Err(error));
+                    }
+                    let pending = match self
+                        .out
+                        .prepare_command_prompt(message.clone(), prompt_id)
+                        .await
+                    {
+                        Ok(pending) => pending,
+                        Err(error) => return Some(Err(error)),
+                    };
+                    return Some(self.native_goal(change, Some(pending)).await);
+                }
+                if let Err(error) = self.out.command_prompt(message.clone(), prompt_id).await {
+                    return Some(Err(error));
+                }
+                let markdown = goal_output(self.activity.view.goal.as_ref());
+                self.out
+                    .record(
+                        normalize::command_output(Some("goal".to_owned()), markdown),
+                        None,
+                    )
+                    .await;
+                if self.out.state == SessionState::Starting && !self.turn_running() {
+                    self.apply(normalize::Change::State(SessionState::Idle))
+                        .await;
+                }
+                Some(Ok(Disposition::Start))
             }
-            HarnessId::ClaudeCode if args == "clear" => {
-                Some(self.change_goal(GoalChange::Clear, prompt_id).await)
-            }
+            HarnessId::ClaudeCode if args == "clear" => Some(
+                self.change_goal(GoalChange::Clear, prompt_id, Some(admission))
+                    .await,
+            ),
             _ => None,
         }
     }

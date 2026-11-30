@@ -352,12 +352,15 @@ mod tests {
         );
     }
 
+    /// A quadratic scan takes minutes. A linear one takes milliseconds, or
+    /// about 5 seconds in an unoptimized build on a host busy with other tests.
+    const LINEAR_SCAN_LIMIT: std::time::Duration = std::time::Duration::from_secs(30);
+
     #[test]
     fn a_long_unbroken_line_is_scanned_in_linear_time() {
         let csv = "1,".repeat(500_000);
         let brackets = format!("https://example.com/a{}", ")".repeat(500_000));
-        // Candidates that each fail, as in minified code.
-        let failing = [
+        let failing_candidates = [
             "a='http://'+b;".repeat(70_000),
             "(https://-".repeat(100_000),
             "www.,".repeat(200_000),
@@ -372,10 +375,9 @@ mod tests {
             links(&brackets),
             [("https://example.com/a", "https://example.com/a".to_owned())]
         );
-        for line in &failing {
+        for line in &failing_candidates {
             assert_eq!(links(line), [], "{}", &line[..12]);
         }
-        // Quadratic, either takes minutes; linear, milliseconds.
-        assert!(started.elapsed() < std::time::Duration::from_secs(5));
+        assert!(started.elapsed() < LINEAR_SCAN_LIMIT);
     }
 }

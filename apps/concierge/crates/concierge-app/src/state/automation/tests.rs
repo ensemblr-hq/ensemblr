@@ -329,8 +329,8 @@ fn edits_typed_while_a_save_is_on_its_way_are_refused(cx: &mut TestAppContext) {
         editor.edit(|draft| draft.name = "Typed too late".to_owned(), cx);
     });
 
-    editor.read_with(cx, |editor, _| {
-        assert!(!editor.is_editable());
+    editor.read_with(cx, |editor, cx| {
+        assert!(!editor.is_editable(cx));
         assert_eq!(editor.draft().name, "Receipts");
         assert!(!editor.has_unsaved_changes());
     });

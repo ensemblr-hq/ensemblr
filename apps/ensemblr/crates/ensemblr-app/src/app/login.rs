@@ -21,22 +21,21 @@ use crate::strings;
 
 /// This build's login item: an XDG autostart entry that starts it hidden on
 /// Linux, the main app's login item on macOS, unless Nix starts it.
-#[cfg_attr(
-    target_os = "macos",
-    expect(
-        clippy::unnecessary_wraps,
-        reason = "Linux may have no autostart folder to keep an entry in"
-    )
-)]
 pub(super) fn items() -> Option<Arc<dyn LoginItems>> {
+    if !Product::built().is_release_build() {
+        return None;
+    }
+    #[cfg(target_os = "macos")]
+    if !ensemblr_desktop::login::main_app::from_bundle(window::APP_ID) {
+        return None;
+    }
     #[cfg(target_os = "linux")]
     {
         use ensemblr_desktop::login::xdg::{self, XdgAutostart};
-        let program = std::env::current_exe()
-            .inspect_err(|error| tracing::warn!(%error, "no path to start at login"))
-            .ok()?;
+        let (program, arguments) = login_command()?;
+        let arguments = arguments.iter().map(String::as_str).collect::<Vec<_>>();
         let entry = xdg::directory()?.join(format!("{}.desktop", super::window::APP_ID));
-        let contents = xdg::entry(strings::tray::APP_NAME, &program, &["--hidden"])
+        let contents = xdg::entry(strings::tray::APP_NAME, &program, &arguments)
             .inspect_err(|error| tracing::warn!(%error, "no autostart entry"))
             .ok()?;
         Some(Arc::new(NixOr::new(
@@ -51,6 +50,55 @@ pub(super) fn items() -> Option<Arc<dyn LoginItems>> {
             ensemblr_desktop::login::main_app::MainAppItem::new(window::APP_ID),
         )))
     }
+}
+
+/// Returns the hidden login command for the current executable and AppImage environment.
+#[cfg(target_os = "linux")]
+fn login_command() -> Option<(std::path::PathBuf, Vec<String>)> {
+    let exe = std::env::current_exe()
+        .inspect_err(
+            |error| tracing::warn!(%error, "could not locate the app executable for login"),
+        )
+        .ok();
+    login_command_for(
+        exe,
+        std::env::var_os("APPIMAGE"),
+        std::env::var_os("APPDIR"),
+    )
+}
+
+/// Starts `exe` hidden, or starts the AppImage named by `image` if `exe` is
+/// inside `appdir` or its path could not be resolved. Preserves unpacking and keeps the shared copy only if
+/// the running image is unpacked. Returns no command for an unpacked image
+/// whose path cannot appear as an Exec argument.
+#[cfg(target_os = "linux")]
+fn login_command_for(
+    exe: Option<std::path::PathBuf>,
+    image: Option<std::ffi::OsString>,
+    appdir: Option<std::ffi::OsString>,
+) -> Option<(std::path::PathBuf, Vec<String>)> {
+    use ensemblr_core::appimage::{EXTRACT_AND_RUN, NO_CLEANUP, is_extracted, launcher};
+
+    let unpacked = is_extracted(appdir.as_deref());
+    let Some(image) = launcher(exe.as_deref(), image, appdir) else {
+        return Some((exe?, vec!["--hidden".to_owned()]));
+    };
+    if !unpacked {
+        return Some((image, vec!["--hidden".to_owned()]));
+    }
+    let image = image.to_str().or_else(|| {
+        tracing::warn!(path = %image.display(), "the AppImage's path isn't UTF-8");
+        None
+    })?;
+    Some((
+        std::path::PathBuf::from("env"),
+        vec![
+            format!("{EXTRACT_AND_RUN}=1"),
+            format!("{NO_CLEANUP}=1"),
+            image.to_owned(),
+            "--hidden".to_owned(),
+        ],
+    ))
 }
 
 /// Where this channel's Nix module would start it: `<service>-ui.service`,
@@ -127,5 +175,43 @@ fn opened(said: Result<OpenAtLogin, String>, cx: &mut App) {
         Err(error) => {
             tracing::warn!(%error, "couldn't read or change whether Ensemblr opens at login");
         }
+    }
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod tests {
+    use super::login_command_for;
+    use std::path::PathBuf;
+
+    /// Checks the command and arguments written for each AppImage mode.
+    #[test]
+    fn login_keeps_the_current_appimage_mode() {
+        let image = "/home/me/Ensemblr.AppImage";
+        assert_eq!(
+            login_command_for(
+                None,
+                Some(image.into()),
+                Some("/tmp/.mount_ensemblr".into()),
+            ),
+            Some((PathBuf::from(image), vec!["--hidden".to_owned()])),
+        );
+        assert_eq!(
+            login_command_for(
+                Some("/tmp/appimage_extracted_123/usr/bin/ensemblr-app".into()),
+                Some(image.into()),
+                Some("/tmp/appimage_extracted_123".into()),
+            ),
+            Some((
+                PathBuf::from("env"),
+                [
+                    "APPIMAGE_EXTRACT_AND_RUN=1",
+                    "NO_CLEANUP=1",
+                    image,
+                    "--hidden"
+                ]
+                .map(str::to_owned)
+                .to_vec(),
+            )),
+        );
     }
 }

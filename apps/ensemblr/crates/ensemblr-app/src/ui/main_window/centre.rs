@@ -67,17 +67,8 @@ impl MainWindow {
                 )
                 .into_any_element()
             }
-            // This app is the older side: nothing to restart, only to update.
             Connection::Incompatible if app.own_older() == Some(ensemblr_client::Older::App) => {
-                crate::ui::environments::mismatch::panel(
-                    crate::strings::environments::THIS_MACHINE.get(),
-                    Some(ensemblr_client::Older::App),
-                    {
-                        let app = self.app.clone();
-                        move |_, cx| app.update(cx, crate::state::app::AppState::retry)
-                    },
-                    cx,
-                )
+                crate::ui::environments::mismatch::local_panel(cx)
             }
             Connection::Incompatible => failure(
                 (shell::INCOMPATIBLE.into(), shell::INCOMPATIBLE_NEXT.into()),

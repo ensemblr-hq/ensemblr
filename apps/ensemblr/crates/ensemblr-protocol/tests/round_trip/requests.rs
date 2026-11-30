@@ -3,6 +3,7 @@ use super::*;
 tag_fn! {
     request_tag(request: Request) {
         Request::Status => "status",
+        Request::Updates(_) => "updates",
         Request::Cutover(_) => "cutover",
         Request::Stop => "stop",
         Request::ListProjects => "list_projects",
@@ -88,6 +89,7 @@ tag_fn! {
         Request::LogTail { .. } => "log_tail",
     }
 }
+/// Each request variant, including a cutover claim, round-trips on the wire.
 #[test]
 fn every_request_reads_back_as_it_was_written() {
     let new = |source| {
@@ -103,7 +105,8 @@ fn every_request_reads_back_as_it_was_written() {
     check_all(
         &[
             Request::Status,
-            Request::Cutover(CutoverRequest::DryRun),
+            Request::Updates(ensemblr_protocol::UpdateRequest::Watch { after: None }),
+            Request::Cutover(CutoverRequest::Claim),
             Request::Stop,
             Request::ListProjects,
             Request::AddProject { path: path() },

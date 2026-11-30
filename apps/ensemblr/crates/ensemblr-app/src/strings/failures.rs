@@ -25,12 +25,16 @@ pub(crate) fn of(error: &ClientError) -> String {
     match error {
         ClientError::Unreachable { .. }
         | ClientError::Disconnected
+        | ClientError::NotSent
         | ClientError::Handshake(_)
         | ClientError::Protocol(_)
         | ClientError::Unexpected => tr("failures-lost-daemon").to_owned(),
         ClientError::Unroutable(_) => tr("failures-unroutable").to_owned(),
         ClientError::Incompatible { .. } => tr("failures-incompatible").to_owned(),
-        ClientError::Spawn { .. }
+        ClientError::AppImageCache { .. } => error.to_string(),
+        ClientError::LocalPlaces(_)
+        | ClientError::LocalKeyring(_)
+        | ClientError::Spawn { .. }
         | ClientError::Launchd { .. }
         | ClientError::DaemonFailed { .. }
         | ClientError::DaemonRefused { .. }
@@ -56,6 +60,8 @@ pub(crate) fn refused(failure: &Failure) -> String {
         Failure::Refused => tr("failures-refused").to_owned(),
         Failure::BackgroundRunGone => tr("failures-background-run-gone").to_owned(),
         Failure::GoalClearTimedOut => tr("failures-goal-clear-timed-out").to_owned(),
+        Failure::UpdateInProgress => tr("failures-update-in-progress").to_owned(),
+        Failure::PromptNotSaved => tr("failures-internal").to_owned(),
         Failure::Dictation { problem } => {
             crate::strings::dictation::trouble(crate::model::dictation::Trouble::Daemon(*problem))
                 .to_owned()
@@ -199,10 +205,13 @@ fn cutover(failure: &CutoverFailure) -> &'static str {
         CutoverFailure::WrongChannel { .. } => tr("failures-cutover-wrong-channel"),
         CutoverFailure::UnsupportedPlatform => tr("failures-cutover-unsupported-platform"),
         CutoverFailure::LegacyRunning => tr("failures-cutover-legacy-running"),
-        CutoverFailure::StalePlan { .. } => tr("failures-cutover-stale-plan"),
+        CutoverFailure::RootChanged | CutoverFailure::StalePlan { .. } => {
+            tr("failures-cutover-stale-plan")
+        }
         CutoverFailure::UnsafeSource { .. } => tr("failures-cutover-unsafe-source"),
         CutoverFailure::Scan { .. } => tr("failures-cutover-scan"),
         CutoverFailure::Apply { .. } => tr("failures-cutover-apply"),
+        CutoverFailure::ClaimRefused => any(),
     }
 }
 

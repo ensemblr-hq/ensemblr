@@ -1,0 +1,537 @@
+# Builds a release when a `v<version>` tag is pushed and leaves a DRAFT GitHub
+# Release; `just release-publish` makes it public (ADR 0221). Both apps, both
+# Mac architectures and both AppImages build here, so after ci.yml this is the
+# one workflow that compiles for the app, apart from the Sync server's image
+# (ADR 0070).
+#
+# Pushing a branch named `ci/release-dry-run/**` runs the same jobs without a
+# secret: the apps are signed ad hoc, nothing is notarized, no release is made,
+# the tag ancestry and signoff checks are skipped, and the artifacts stay
+# on the run. The `release` environment admits only `v*` tags, so a branch
+# can't reach a secret. The secrets (the Apple certificate and key, and the minisign key) are
+# set only in fresh signing jobs that do not run cargo or its build output.
+#
+# Actions are pinned to commit SHAs; the comment after each names its tag.
+
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+    branches: ["ci/release-dry-run/**"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+  GH_REPO: ${{ github.repository }}
+  RELEASE_DRY_RUN: ${{ github.ref_type == 'tag' && '0' || '1' }}
+
+jobs:
+  gate:
+    name: Gate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      statuses: read
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: The tag is v<version>, and the notes are written
+        id: version
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          version=$(packaging/version.sh)
+          if [ -z "$version" ]; then
+            echo "::error::no version found in Cargo.toml"
+            exit 1
+          fi
+          if ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::version $version in Cargo.toml has a pre-release suffix; the updater skips pre-releases, so release only X.Y.Z"
+            exit 1
+          fi
+          if [ "$RELEASE_DRY_RUN" = 0 ] && [ "$TAG" != "v$version" ]; then
+            echo "::error::tag $TAG doesn't match Cargo.toml, which says $version"
+            exit 1
+          fi
+          packaging/release-assets.sh notes "docs/releases/v$version.md"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: The tagged commit is on master
+        if: env.RELEASE_DRY_RUN == '0'
+        env:
+          SHA: ${{ github.sha }}
+        run: packaging/release-assets.sh check-master "$SHA"
+
+      - name: The commit has both signoffs
+        if: env.RELEASE_DRY_RUN == '0'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ github.sha }}
+        run: |
+          for context in "just check (Linux)" "just check (macOS)"; do
+            state=$(gh api "repos/$GH_REPO/commits/$SHA/status" \
+              --jq "[.statuses[] | select(.context == \"$context\")][0].state // \"missing\"")
+            if [ "$state" != success ]; then
+              echo "::error::$SHA has no passing \"$context\" status (it is $state); run \`just signoff\` or \`just mac-signoff\` on it, then tag again"
+              exit 1
+            fi
+          done
+
+      - name: No published release exists for the tag
+        if: env.RELEASE_DRY_RUN == '0'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          existing=$(gh api "repos/$GH_REPO/releases" --paginate \
+            --jq ".[] | select(.tag_name == \"$TAG\" and .draft == false) | .id")
+          if [ -n "$existing" ]; then
+            echo "::error::$TAG is already published"
+            exit 1
+          fi
+
+  mac-build:
+    name: Build Mac (${{ matrix.arch }})
+    needs: gate
+    runs-on: macos-26
+    timeout-minutes: 150
+    strategy:
+      matrix:
+        include:
+          - arch: arm64
+          - arch: x64
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: nixbuild/nix-quick-install-action@9f63be77f412a248c9d9a65a4c82cf066cdf8f0c # v35
+        with:
+          nix_conf: |
+            keep-env-derivations = true
+            keep-outputs = true
+
+      # The dev shell's tools, the Rust toolchain with both Mac targets, and
+      # rust-doctor, which is built from source.
+      - uses: nix-community/cache-nix-action@7df957e333c1e5da7721f60227dbba6d06080569 # v7
+        with:
+          primary-key: nix-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('flake.nix', 'flake.lock', 'nix/**', 'rust-toolchain.toml') }}
+          restore-prefixes-first-match: nix-${{ runner.os }}-${{ runner.arch }}-
+          gc-max-store-size-macos: 3G
+          purge: true
+          purge-prefixes: nix-${{ runner.os }}-${{ runner.arch }}-
+          purge-created: 0
+          purge-primary-key: never
+
+      # The dev shell takes the Xcode that xcode-select names, and both apps
+      # need Xcode 26: Icon Composer's actool draws the app icon.
+      - name: Select Xcode 26
+        run: |
+          xcode=$(printf '%s\n' /Applications/Xcode_26*.app | sort -V | tail -n 1)
+          sudo xcode-select -s "$xcode/Contents/Developer"
+          xcodebuild -version
+
+      # Running the x64 build's programs, as the build checks they start.
+      - name: Install Rosetta
+        if: matrix.arch == 'x64'
+        run: sudo softwareupdate --install-rosetta --agree-to-license
+
+      - name: Build the dev shell
+        run: nix develop --profile "$RUNNER_TEMP/dev-shell" -c true
+
+      - name: Build both apps
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: nix develop -c packaging/macos/release.sh build "$ARCH"
+
+      - name: Archive the unsigned apps with their permissions and symlinks
+        run: tar --no-mac-metadata -cf "$RUNNER_TEMP/bundles.tar" -C target/macos Concierge.app Ensemblr.app
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: unsigned-mac-${{ matrix.arch }}
+          path: ${{ runner.temp }}/bundles.tar
+          if-no-files-found: error
+          retention-days: 7
+
+  mac-seal:
+    name: Seal Mac (${{ matrix.arch }})
+    needs: mac-build
+    runs-on: macos-26
+    timeout-minutes: 90
+    environment: ${{ github.ref_type == 'tag' && 'release' || '' }}
+    strategy:
+      matrix:
+        arch: [arm64, x64]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: unsigned-mac-${{ matrix.arch }}
+          path: ${{ runner.temp }}/unsigned
+
+      - name: Restore the unsigned apps
+        run: |
+          mkdir -p target/macos
+          python3 - "$RUNNER_TEMP/unsigned/bundles.tar" <<'PYTHON'
+          import posixpath
+          import sys
+          import tarfile
+
+          def bundle_member(member, destination):
+              """Keep safe entries within the app bundle that owns them."""
+              name = posixpath.normpath(member.name)
+              bundle = name.split("/")[0]
+              if name != member.name.rstrip("/") or bundle not in {"Concierge.app", "Ensemblr.app"}:
+                  raise ValueError(f"Archive entry is outside the app bundles: {name}")
+              if name == bundle and not member.isdir():
+                  raise ValueError(f"An app bundle root must be a directory: {name}")
+              if member.issym() or member.islnk():
+                  parent = posixpath.dirname(name) if member.issym() else ""
+                  target = posixpath.normpath(posixpath.join(parent, member.linkname))
+                  if target.split("/")[0] != bundle:
+                      raise ValueError(f"Archive link points outside its bundle: {name}")
+              return tarfile.data_filter(member, destination).replace(mode=member.mode & 0o777)
+
+          with tarfile.open(sys.argv[1]) as archive:
+              archive.extractall("target/macos", filter=bundle_member)
+          PYTHON
+          for app in Concierge Ensemblr; do
+            for program in "target/macos/$app.app/Contents/MacOS/"*; do
+              test -f "$program" && test -x "$program" || exit 1
+            done
+          done
+
+      - name: Sign, notarize and pack both apps
+        env:
+          ARCH: ${{ matrix.arch }}
+          APPLE_CERT_P12: ${{ secrets.APPLE_CERT_P12 }}
+          APPLE_CERT_PASSWORD: ${{ secrets.APPLE_CERT_PASSWORD }}
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+          APPLE_TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
+        run: packaging/macos/release.sh seal "$ARCH"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mac-${{ matrix.arch }}
+          path: |
+            target/macos/*.dmg
+            target/macos/*.zip
+          if-no-files-found: error
+          retention-days: 7
+
+  linux:
+    name: AppImages (x86_64)
+    needs: gate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Two release builds of GPUI don't fit next to the runner's preinstalled
+      # toolchains (ADR 0019 has the history).
+      - name: Free disk space
+        run: sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup
+
+      - name: Install build dependencies
+        run: packaging/appimage/build-deps.sh
+
+      # Ubuntu's own just (1.21) can't read the justfile; this is the dev
+      # shell's version.
+      - uses: taiki-e/install-action@f7e5d7c961414b23f5b25b2da9294395d08513ad # v2.87.26
+        with:
+          tool: just@1.58.0
+
+      - name: Build Ensemblr's AppImage
+        run: just ensemblr-appimage
+
+      - name: Build Concierge's AppImage
+        run: just appimage
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: linux
+          path: target/appimage/*.AppImage
+          if-no-files-found: error
+          retention-days: 7
+
+  # GitHub retired its macOS 14 runners, so the minimum is proved from the
+  # binaries (`release.sh seal` reads every program's minos and the plist's
+  # LSMinimumSystemVersion) and these jobs prove that each artifact starts:
+  # arm64 on an Apple silicon runner, x64 natively on an Intel runner and
+  # again under Rosetta.
+  smoke-mac:
+    name: Smoke (${{ matrix.label }})
+    needs: mac-seal
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    strategy:
+      matrix:
+        include:
+          - arch: arm64
+            runner: macos-15
+            label: macOS 15, arm64
+          - arch: x64
+            runner: macos-15-intel
+            label: macOS 15, x64 on Intel
+          - arch: x64
+            runner: macos-15
+            label: macOS 15, x64 under Rosetta
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: mac-${{ matrix.arch }}
+          path: dist
+
+      - name: Install Rosetta
+        if: matrix.arch == 'x64' && matrix.runner == 'macos-15'
+        run: sudo softwareupdate --install-rosetta --agree-to-license
+
+      - name: Start both apps
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: packaging/macos/smoke.sh dist "$ARCH"
+
+  smoke-linux:
+    name: Smoke (Ubuntu 24.04)
+    needs: [gate, linux]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: taiki-e/install-action@f7e5d7c961414b23f5b25b2da9294395d08513ad # v2.87.26
+        with:
+          tool: just@1.58.0
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: linux
+          path: target/appimage
+
+      # Artifacts lose the executable bit.
+      - name: Make the AppImages executable
+        run: chmod +x target/appimage/*.AppImage
+
+      - name: Start Concierge's AppImage
+        run: just appimage-smoke
+
+      - name: Start Ensemblr's AppImage
+        run: just ensemblr-appimage-smoke
+
+  tools:
+    name: Build the feed writer and verifier
+    needs: gate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Build release tools
+        run: cargo build --locked --release -p ensemblr-update --bin ensemblr-feed --bin ensemblr-verify
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: tools
+          path: |
+            target/release/ensemblr-feed
+            target/release/ensemblr-verify
+          if-no-files-found: error
+          retention-days: 7
+
+  feeds:
+    name: Write the update feeds
+    needs: [gate, tools]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      VERSION: ${{ needs.gate.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: tools
+          path: tools
+
+      - name: Write the feeds
+        run: |
+          mkdir dist
+          chmod +x tools/ensemblr-feed
+          packaging/draft.sh feeds "$VERSION" dist "$PWD/tools/ensemblr-feed" "docs/releases/v$VERSION.md"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: feeds
+          path: dist/*.json
+          if-no-files-found: error
+          retention-days: 7
+
+  sign:
+    name: Sign the updates
+    needs: [gate, mac-seal, linux, smoke-mac, smoke-linux]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: ${{ github.ref_type == 'tag' && 'release' || '' }}
+    env:
+      VERSION: ${{ needs.gate.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: '@(mac-arm64|mac-x64|linux)'
+          path: incoming
+
+      - name: Stage the smoke-tested update payloads
+        run: packaging/draft.sh stage "$VERSION" incoming dist
+
+      - name: Install minisign
+        run: sudo apt-get update && sudo apt-get install -y -q minisign
+
+      - name: Sign the zips and AppImages
+        env:
+          MINISIGN_SECRET_KEY_B64: ${{ secrets.MINISIGN_SECRET_KEY_B64 }}
+        run: packaging/draft.sh sign "$VERSION" dist
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: signatures
+          path: |
+            dist/*.minisig
+            dist/minisign.pub
+          if-no-files-found: error
+          retention-days: 7
+
+  assemble:
+    name: Assemble the release assets
+    needs: [gate, feeds, sign]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      VERSION: ${{ needs.gate.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: '@(mac-arm64|mac-x64|linux)'
+          path: incoming
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: feeds
+          path: dist
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: signatures
+          path: signatures
+
+      - name: Assemble the release and write its checksums
+        run: |
+          packaging/draft.sh stage "$VERSION" incoming dist
+          mv signatures/*.minisig dist/
+          packaging/draft.sh checksums dist
+
+      # The verifier and the draft download the same immutable artifact.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-assets
+          path: dist
+          if-no-files-found: error
+          retention-days: 7
+          overwrite: true
+
+  verify:
+    name: Verify the release assets
+    needs: [gate, assemble, tools]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      VERSION: ${{ needs.gate.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-assets
+          path: dist
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: env.RELEASE_DRY_RUN == '1'
+        with:
+          name: signatures
+          path: signatures
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: tools
+          path: tools
+
+      - name: Check the uploaded assets against the contract
+        run: |
+          chmod +x tools/ensemblr-verify
+          packaging/draft.sh verify "$VERSION" dist "$PWD/tools/ensemblr-verify" "$PWD/signatures/minisign.pub"
+
+  draft:
+    name: Draft release
+    if: github.ref_type == 'tag'
+    needs: verify
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-assets
+          path: dist
+
+      - name: Create the draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ github.sha }}
+        run: |
+          version=$(packaging/version.sh)
+          packaging/draft.sh create "$version" dist "docs/releases/v$version.md" "$SHA"

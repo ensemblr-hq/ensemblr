@@ -11,10 +11,8 @@ use std::process::{Output, Stdio};
 use std::time::Duration;
 
 use ensemblr_core::paths::Places;
-#[cfg(target_os = "linux")]
 use ensemblr_core::product::{Channel, Product, UpdatePolicy};
 use ensemblr_daemon::{Config, Daemon};
-#[cfg(target_os = "linux")]
 use tokio::io::AsyncWriteExt as _;
 use tokio::net::UnixListener;
 use tokio::process::Command;
@@ -41,7 +39,7 @@ async fn ensemblr(socket: &Path, arguments: &[&str]) -> Output {
     timeout(PATIENCE, command.output()).await.unwrap().unwrap()
 }
 
-#[cfg(target_os = "linux")]
+/// Runs the CLI at `socket` with `arguments` and sends `input` to its confirmation prompt.
 async fn ensemblr_with_input(socket: &Path, arguments: &[&str], input: &[u8]) -> Output {
     let mut command = Command::new(env!("CARGO_BIN_EXE_ensemblr"));
     command
@@ -128,7 +126,7 @@ async fn daemon_start_names_the_running_daemon_and_daemon_stop_stops_it() {
         stderr(&started)
     );
 
-    // `daemon stop` waits for the socket to go, which `shutdown` does.
+    // `daemon stop` waits for shutdown to release the socket lock.
     let stopping = tokio::spawn({
         let socket = socket.clone();
         async move { ensemblr(&socket, &["daemon", "stop"]).await }
@@ -146,51 +144,146 @@ async fn daemon_start_names_the_running_daemon_and_daemon_stop_stops_it() {
     assert!(!socket.exists());
 }
 
-#[cfg(target_os = "linux")]
+/// The CLI previews a suggested root and applies an alternate root only after confirmation.
 #[tokio::test(flavor = "multi_thread")]
-async fn cutover_dry_run_then_interactive_apply_the_reviewed_plan() {
+async fn cutover_previews_the_suggested_root_and_applies_only_the_confirmed_root() {
     let directory = tempfile::tempdir().unwrap();
-    let home = directory.path().join("home");
+    let scratch = directory.path().canonicalize().unwrap();
+    let home = scratch.join("home");
     let places = Places {
         root: home.join("Ensemblr"),
         config_dir: home.join(".config/ensemblr"),
-        data_dir: directory.path().join("data"),
-        socket: directory.path().join("run/daemon.sock"),
+        data_dir: scratch.join("data"),
+        socket: directory.path().join("d.sock"),
     };
-    std::fs::create_dir_all(places.repos()).unwrap();
-    std::fs::create_dir_all(places.workspaces()).unwrap();
     std::fs::create_dir_all(&places.config_dir).unwrap();
     std::fs::write(places.config_file(), "{\"schemaVersion\":1}\n").unwrap();
-    let daemon = Daemon::start(Config {
-        product: Product {
-            channel: Channel::Release,
-            update_policy: UpdatePolicy::Developer,
-        },
-        harnesses: false,
-        ..Config::new(places)
-    })
-    .await
-    .unwrap();
+    let suggested_root = places.root.clone();
+    let source_root = home.join("Legacy Root");
+    std::fs::create_dir_all(&source_root).unwrap();
+    let mut config = Config::new(places);
+    config.product = Product {
+        channel: Channel::Release,
+        update_policy: UpdatePolicy::SelfUpdating,
+    };
+    config.harnesses = false;
+    config.harness_homes.codex = home.join(".codex");
+    config.harness_homes.pi = home.join(".pi/agent");
+    config.harness_homes.home = home;
+    let receipt = config.places.data_dir.join("cutover-applied");
+    let daemon = Daemon::start(config).await.unwrap();
     let socket = daemon.socket().to_owned();
 
+    let missing = ensemblr(&socket, &["cutover", "--dry-run"]).await;
+    assert_eq!(missing.status.code(), Some(1));
+    let instruction = stderr(&missing);
+    let suggested = suggested_root.to_str().unwrap();
+    assert!(instruction.contains(suggested), "{instruction}");
+    assert!(instruction.contains("--root PATH"), "{instruction}");
+    assert_eq!(missing.stdout.as_slice(), b"");
+    assert!(!suggested_root.exists());
+
+    std::fs::create_dir(&suggested_root).unwrap();
     let preview = ensemblr(&socket, &["cutover", "--dry-run"]).await;
     assert!(preview.status.success(), "{}", stderr(&preview));
-    let preview_text = String::from_utf8(preview.stdout).unwrap();
-    assert!(preview_text.starts_with("Cutover plan "), "{preview_text}");
-    assert!(preview_text.contains("Projects: 0 adopt"), "{preview_text}");
+    let preview = String::from_utf8(preview.stdout).unwrap();
+    assert!(preview.starts_with("Cutover plan "), "{preview}");
     assert!(
-        preview_text.contains("Board state: not counted"),
-        "{preview_text}"
+        preview.contains(&format!("source_root={suggested};")),
+        "{preview}"
     );
+    assert!(preview.contains("Projects: 0 adopt"), "{preview}");
+    assert!(preview.contains("Board state: not counted"), "{preview}");
+    assert!(!receipt.exists());
 
-    let applied = ensemblr_with_input(&socket, &["cutover"], b"yes\n").await;
-    assert!(applied.status.success(), "{}", stderr(&applied));
-    let applied_text = String::from_utf8(applied.stdout).unwrap();
-    assert!(applied_text.contains("Cutover plan "), "{applied_text}");
+    let root = source_root.to_str().unwrap();
+    let alternate = ensemblr(&socket, &["cutover", "--dry-run", "--root", root]).await;
+    assert!(alternate.status.success(), "{}", stderr(&alternate));
+    let alternate = String::from_utf8(alternate.stdout).unwrap();
     assert!(
-        applied_text.contains("Adopted 0 Projects, 0 Workspaces and 0 Sessions."),
-        "{applied_text}"
+        alternate.contains(&format!("source_root={root};")),
+        "{alternate}"
     );
+    assert!(!receipt.exists());
+
+    let canceled = ensemblr_with_input(&socket, &["cutover"], b"no\n").await;
+    assert!(canceled.status.success(), "{}", stderr(&canceled));
+    let prompt = stderr(&canceled);
+    assert!(prompt.contains(suggested), "{prompt}");
+    assert_eq!(prompt.matches("Type yes").count(), 1, "{prompt}");
+    assert!(
+        String::from_utf8(canceled.stdout)
+            .unwrap()
+            .contains("Cutover canceled.")
+    );
+    assert!(!receipt.exists());
+
+    let applied = ensemblr_with_input(&socket, &["cutover", "--root", root], b"yes\n").await;
+    assert!(applied.status.success(), "{}", stderr(&applied));
+    let prompt = stderr(&applied);
+    assert!(prompt.contains(root), "{prompt}");
+    assert_eq!(prompt.matches("Type yes").count(), 1, "{prompt}");
+    let applied = String::from_utf8(applied.stdout).unwrap();
+    assert!(
+        applied.contains(&format!("source_root={root};")),
+        "{applied}"
+    );
+    assert!(
+        applied.contains("Adopted 0 Projects, 0 Workspaces and 0 Sessions."),
+        "{applied}"
+    );
+    let receipt: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(receipt).unwrap()).unwrap();
+    assert_eq!(receipt["root"].as_str(), Some(root));
 
     daemon.shutdown().await;
+}
+
+/// The developer CLI refuses the installed socket before dialing it.
+#[tokio::test]
+async fn a_developer_cli_refuses_the_installed_socket() {
+    use ensemblr_client::places;
+    use ensemblr_core::paths::{Env, resolve};
+    use ensemblr_core::product::Product;
+
+    let product = Product::built();
+    if product.is_release_build() {
+        return;
+    }
+    let directory = tempfile::tempdir().unwrap();
+    let home = directory.path().as_os_str().to_owned();
+    let installed = resolve(
+        &Env {
+            home: Some(home.clone()),
+            xdg_runtime_dir: Some(home.clone()),
+            ..Env::default()
+        },
+        places::platform(),
+        product.channel,
+    )
+    .unwrap();
+
+    for explicit_socket in [false, true] {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_ensemblr"));
+        command
+            .env_clear()
+            .env("HOME", &home)
+            .env("XDG_RUNTIME_DIR", &home)
+            .kill_on_drop(true);
+        if explicit_socket {
+            command.arg("--socket").arg(&installed.socket);
+        } else {
+            command.env("ENSEMBLR_SOCKET", &installed.socket);
+        }
+        let output = timeout(PATIENCE, command.args(["project", "list"]).output())
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(1));
+        assert!(
+            stderr(&output).contains("protected place"),
+            "{}",
+            stderr(&output)
+        );
+    }
 }

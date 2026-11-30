@@ -36,6 +36,9 @@ pub enum ClientError {
     /// The connection dropped while the call was in flight.
     #[error("lost the connection to the Concierge daemon")]
     Disconnected,
+    /// A restart could not be queued on the daemon connection.
+    #[error("the restart request could not be sent to the Concierge daemon")]
+    NotSent,
     /// The daemon kept the connection open but didn't answer in time. Not
     /// transient: it may still carry the request out, so sending it again
     /// could do it twice.
@@ -63,7 +66,11 @@ impl ClientError {
     pub const fn is_transient(&self) -> bool {
         matches!(
             self,
-            Self::Unreachable { .. } | Self::Handshake(_) | Self::Disconnected | Self::Protocol(_)
+            Self::Unreachable { .. }
+                | Self::Handshake(_)
+                | Self::Disconnected
+                | Self::NotSent
+                | Self::Protocol(_)
         )
     }
 }

@@ -117,6 +117,35 @@ async fn stops(pid: i32) -> bool {
 }
 
 #[tokio::test]
+async fn a_program_never_gets_the_appimage_runtimes_variables() {
+    let directory = TempDir::new().unwrap();
+    let names = ensemblr_base::appimage::LEAKED;
+    let environment = names
+        .into_iter()
+        .chain(["KEEP_ME"])
+        .map(|name| (OsString::from(name), OsString::from("set")))
+        .collect();
+    let script = names
+        .into_iter()
+        .chain(["KEEP_ME"])
+        .map(|name| format!("${{{name}-unset}}"))
+        .collect::<Vec<_>>()
+        .join(" ");
+    let hosted = HostedPrograms::start(
+        vec![program("mail", &format!("echo \"{script}\""))],
+        environment,
+        directory.path().to_owned(),
+    )
+    .await
+    .unwrap();
+
+    let mut connection = connect(&hosted, &token(&hosted, "mail")).await;
+
+    let expected = format!("{}set\n", "unset ".repeat(names.len()));
+    assert_eq!(line(&mut connection).await, expected);
+}
+
+#[tokio::test]
 async fn mcp_config_starts_the_init_as_a_pipe_with_each_programs_token() {
     let directory = TempDir::new().unwrap();
     let hosted = start(

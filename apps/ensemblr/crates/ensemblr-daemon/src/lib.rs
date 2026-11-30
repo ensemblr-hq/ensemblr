@@ -39,6 +39,9 @@
 //!   (Builder A), Linear and the Integrations feed (Builder B), the
 //!   Backlog's Tracker issues (Builder C).
 
+#[cfg(target_os = "linux")]
+mod appimage_cleanup;
+
 mod agent;
 mod attachments;
 mod avatars;
@@ -99,6 +102,7 @@ mod summaries;
 mod terminals;
 #[doc(hidden)]
 pub mod testing;
+mod updates;
 mod uploads;
 mod user_config;
 mod watch;
@@ -114,3 +118,28 @@ pub use daemon::Daemon;
 pub use fake::{FakeEnvError, fake_from_env, fake_from_env_for};
 pub use integrations::{IntegrationsConfig, StoreChoice};
 pub use shared::StartError;
+
+/// Bump when startup recovery can write an event or row the previous release
+/// cannot read, or when what the release persists makes rollback unsafe.
+const EVENT_FORMAT: u32 = 1;
+
+/// Every format Ensemblr's daemon can write when opening and running its store.
+pub const STORE_FORMATS: ensemblr_update::daemon::StoreFormats =
+    ensemblr_update::daemon::StoreFormats::new(&[
+        ("history_schema", store::SCHEMA_VERSION),
+        ("events", EVENT_FORMAT),
+    ]);
+
+/// Replaces the daemon using `relaunch`. Failed exec recovery takes the
+/// original socket lock first and then the data lock, without waiting.
+///
+/// # Errors
+///
+/// The daemon could not replace itself or safely recover the update.
+pub fn relaunch_update(relaunch: ensemblr_update::daemon::Relaunch) -> std::io::Result<()> {
+    relaunch.run(|socket, data| {
+        let socket = socket::lock(socket).map_err(std::io::Error::other)?;
+        let data = socket::lock_data(data).map_err(std::io::Error::other)?;
+        Ok((socket, data))
+    })
+}

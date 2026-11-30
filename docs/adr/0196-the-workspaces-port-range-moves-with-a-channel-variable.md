@@ -2,6 +2,8 @@
 
 Amends ADR 0107 and ADR 0114.
 
+Amended by ADR 0218, which removes the Dev channel and its port-range variable.
+
 ADR 0107 keeps Ensemblr 0.2's environment, and with it one port per Workspace from 41000 to 41999. A NixOS firewall opens ports by range, and the user wants dev servers in a range of their own choosing so other devices on the network can reach them.
 
 ## Decision

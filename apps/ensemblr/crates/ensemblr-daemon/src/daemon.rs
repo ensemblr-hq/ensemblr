@@ -1,19 +1,18 @@
 //! The daemon as a whole: its state, and the socket its clients connect
 //! to (as Concierge's `daemon.rs`).
 
-use std::fs::{self, File};
+use std::fs;
 use std::io::ErrorKind;
 use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
-use ensemblr_core::paths::{self, Places};
-use ensemblr_core::product::Channel;
+use ensemblr_core::paths::{self, Isolation, Places};
 use ensemblr_protocol::places;
 use tokio::net::UnixListener;
 use tokio::sync::watch;
 use tokio::task::{JoinHandle, JoinSet};
-use tokio::time::{sleep, timeout};
+use tokio::time::{Instant, sleep, timeout, timeout_at};
 
 use crate::config::Config;
 use crate::connection::{self, Peer, Server};
@@ -26,94 +25,83 @@ use crate::socket;
 /// past this the daemon drops it.
 const CONNECTIONS_GRACE: Duration = Duration::from_secs(2);
 
+/// Time for cancelled or winding-down tasks to drop their references to the store.
+const STORE_RELEASE_GRACE: Duration = Duration::from_secs(1);
+
 /// How long a stopping daemon waits for what it started to stop: the
 /// Sessions, their timeline entries, setup scripts and terminals, which
 /// alone may take `STOP_GRACE` and a kill.
 const CLOSE_GRACE: Duration = Duration::from_secs(10);
 
-/// How long it then waits for the store to take the timeline entries still
-/// waiting. Only a store that takes nothing for this long, a disk that
-/// stopped answering, loses them, and the daemon says how many; a normal
-/// stop never comes near it. With [`CONNECTIONS_GRACE`] and
-/// [`CLOSE_GRACE`] it stays under the 30 s
-/// the launchd agent and the systemd unit give a stop before they kill, so
-/// the daemon is still there to say what it lost.
-const STORE_GRACE: Duration = Duration::from_secs(15);
-
-/// Resolves every existing ancestor, then puts a not-yet-created suffix
-/// back. This catches a symlinked parent before the daemon creates files
-/// through it without requiring the final path to exist already.
-pub(crate) fn physical(path: &Path) -> std::path::PathBuf {
-    let Some(existing) = path.ancestors().find(|ancestor| ancestor.exists()) else {
-        return path.to_owned();
-    };
-    let Ok(real) = fs::canonicalize(existing) else {
-        return path.to_owned();
-    };
-    path.strip_prefix(existing)
-        .map_or_else(|_| path.to_owned(), |suffix| real.join(suffix))
-}
+/// Time to flush timeline entries. The two connection waits (2 s each),
+/// closing work (10 s), this flush (13 s), store release (1 s), and runtime
+/// exit (1 s) are budgeted for 29 s of the service manager's 30 s.
+const STORE_GRACE: Duration = Duration::from_secs(13);
 
 /// A forbidden place by its written name or by the existing filesystem
 /// objects that name resolves through.
 pub(crate) fn forbidden_places(
     places: &Places,
     home: &Path,
-    channel: Channel,
+    isolation: &Isolation,
 ) -> Option<std::path::PathBuf> {
-    paths::forbidden(places, home, channel)
-        .or_else(|| paths::forbidden_resolved(places, home, channel, physical))
+    paths::forbidden(places, home, isolation)
+        .or_else(|| paths::forbidden_resolved(places, home, isolation, places::physical))
 }
 
 /// A running daemon.
 #[derive(Debug)]
 pub struct Daemon {
     shared: Arc<Shared>,
-    /// The single-instance lock, held until the socket is gone.
-    lock: File,
     /// Set once a client asks the daemon to stop.
     stop: Arc<watch::Sender<bool>>,
     /// Tells the acceptor and every connection to end.
     stopping: watch::Sender<bool>,
     acceptor: JoinHandle<()>,
+    updates: Option<JoinHandle<()>>,
 }
 
 impl Daemon {
-    /// Starts the daemon on `config`: refuses a place that is Ensemblr
-    /// 0.2's or Concierge's, takes the socket's lock, opens its state, and
-    /// listens on its socket. Call it inside a tokio runtime.
+    /// Starts the daemon on `config`: refuses a place that is Concierge's, or,
+    /// under [`Isolation::Scratch`], the installed app's, then locks the socket
+    /// and the data directory before opening the store and listening. If
+    /// Harnesses are enabled, it loads the user's login shell asynchronously.
+    /// Call it inside a tokio runtime.
     ///
     /// # Errors
     ///
     /// [`StartError`]: [`StartError::InUse`] when another daemon holds the
-    /// socket.
+    /// socket, or [`StartError::DataInUse`] when it holds the data directory.
     pub async fn start(config: Config) -> Result<Self, StartError> {
+        Self::start_with_shutdown(config, watch::channel(false).1).await
+    }
+
+    /// Starts the daemon on `config`, allowing `stopping` to cancel a deferred swap.
+    ///
+    /// # Errors
+    ///
+    /// Returns the same startup errors as [`Self::start`].
+    pub async fn start_with_shutdown(
+        config: Config,
+        stopping: watch::Receiver<bool>,
+    ) -> Result<Self, StartError> {
         if let Some(home) = places::home()
-            && let Some(path) = forbidden_places(&config.places, &home, config.product.channel)
+            && let Some(path) = forbidden_places(&config.places, &home, &config.isolation)
         {
             return Err(StartError::Forbidden { path });
         }
         let socket = config.places.socket.clone();
-        // Before the state: a second daemon never opens the store.
         let lock = socket::lock(&socket)?;
         let database = config.places.database();
-        // Opening folds the whole log: off the runtime's workers.
-        let shared = tokio::task::spawn_blocking(move || Shared::open(config))
-            .await
-            .map_err(|error| StartError::Store {
-                path: database,
-                source: Box::new(error),
-            })??;
-        let listener = match socket::listen(&socket) {
-            Ok(listener) => listener,
-            Err(error) => {
-                shared.close();
-                return Err(error);
-            }
-        };
-        // The login shell's startup files are the user's: only a daemon that
-        // runs their own programs starts it. Off the start's path, as it can
-        // take seconds.
+        let (shared, listener) = tokio::task::spawn_blocking(move || {
+            let data_lock = socket::lock_data(&config.places.data_dir)?;
+            open_and_confirm(config, &stopping, (data_lock, lock))
+        })
+        .await
+        .map_err(|error| StartError::Store {
+            path: database,
+            source: Box::new(error),
+        })??;
         if shared.config.harnesses {
             let config = shared.config.clone();
             tokio::spawn(async move { crate::spawn::adopt_login_agent(&config).await });
@@ -126,14 +114,22 @@ impl Daemon {
             stopping: stopping_receiver,
         };
         let acceptor = tokio::spawn(accept(listener, server.clone()));
+        let updates = shared.updates.spawn(stopping.subscribe());
+        #[cfg(target_os = "linux")]
+        {
+            let shared = Arc::clone(&shared);
+            tokio::task::spawn_blocking(move || {
+                crate::appimage_cleanup::sweep(&shared.config.places);
+            });
+        }
         crate::fleet::start(&shared, server).await;
         tracing::info!(socket = %socket.display(), "listening");
         Ok(Self {
             shared,
-            lock,
             stop,
             stopping,
             acceptor,
+            updates,
         })
     }
 
@@ -156,6 +152,16 @@ impl Daemon {
         let _held = asked.wait_for(|asked| *asked).await;
     }
 
+    /// Waits for an installed update to be ready to relaunch.
+    pub async fn update_restart_due(&self) {
+        self.shared.updates.restart_due().await;
+    }
+
+    /// Cancels pending updates and returns a committed handoff to perform after shutdown.
+    pub async fn finish_update_on_shutdown(&self) -> Option<ensemblr_update::daemon::Relaunch> {
+        self.shared.updates.stop_and_relaunch().await
+    }
+
     /// Stops listening, ends every connection, stops what it started
     /// within [`CLOSE_GRACE`], writes the timeline entries still waiting
     /// within [`STORE_GRACE`], and removes the socket.
@@ -163,11 +169,19 @@ impl Daemon {
         let _lost = self.shutdown_within(CLOSE_GRACE, STORE_GRACE).await;
     }
 
-    /// [`Daemon::shutdown`] with its two graces → how many timeline
-    /// entries the store didn't take.
+    /// Shuts down with a grace period for closing and another for flushing
+    /// the timeline. Aborting the acceptor also drops its connections.
+    /// Releases the locks after socket cleanup and returns the number of
+    /// timeline entries the store didn't take.
     async fn shutdown_within(mut self, close_grace: Duration, store_grace: Duration) -> usize {
         tracing::info!("shutting down");
+        self.shared.updates.stop();
         self.stopping.send_replace(true);
+        if let Some(updates) = self.updates.take()
+            && let Err(error) = updates.await
+        {
+            tracing::warn!(%error, "the update worker failed");
+        }
         match timeout(CONNECTIONS_GRACE, &mut self.acceptor).await {
             Ok(Ok(())) => {}
             Ok(Err(error)) => tracing::warn!(%error, "the connection acceptor failed"),
@@ -176,14 +190,12 @@ impl Daemon {
                     grace = ?CONNECTIONS_GRACE,
                     "a connection didn't end in time; dropping it"
                 );
-                // Its connections are in its JoinSet, which aborts them as
-                // it drops.
                 self.acceptor.abort();
             }
         }
         crate::fleet::stop(&self.shared, CONNECTIONS_GRACE).await;
         let shared = Arc::clone(&self.shared);
-        let closing = tokio::task::spawn_blocking(move || shared.close());
+        let closing = tokio::task::spawn_blocking(move || shared.close_owned());
         match timeout(close_grace, closing).await {
             Ok(Ok(())) => {}
             Ok(Err(error)) => tracing::error!(%error, "stopping what the daemon started failed"),
@@ -201,15 +213,13 @@ impl Daemon {
                 tracing::warn!(%error, socket = %socket.display(), "couldn't remove the socket");
             }
         }
-        // Last, so a daemon that starts next finds the socket gone.
-        socket::unlock(&self.lock);
-        drop(self.lock);
+        release_store(self.shared).await;
         lost
     }
 
     /// Writes the timeline entries still waiting, whatever closing got to:
     /// it may have run out of time before the Sessions' entries, or a
-    /// Harness may have sent more since → how many weren't written.
+    /// Harness may have sent more since. Returns the number of entries left.
     async fn flush_timeline(&self, grace: Duration) -> usize {
         let shared = Arc::clone(&self.shared);
         let flushing =
@@ -234,8 +244,42 @@ impl Daemon {
     }
 }
 
-/// Accepts clients until shutdown, then waits for their connections to
-/// close.
+/// Prepares the update under the caller's instance lock, opens the state
+/// for `config`, then binds and confirms before starting lifecycle work.
+///
+/// # Errors
+///
+/// Returns a recovery, store, socket or update confirmation error.
+fn open_and_confirm(
+    config: Config,
+    stopping: &watch::Receiver<bool>,
+    locks: (socket::Lock, socket::Lock),
+) -> Result<(Arc<Shared>, UnixListener), StartError> {
+    let (shared, listener) = Shared::open_for_start(config, stopping, locks)?;
+    crate::ops::started(&shared);
+    Ok((shared, listener))
+}
+
+/// Waits for the store's other owners and closes it off the runtime, sharing
+/// one deadline between both steps. An outstanding owner keeps the locks.
+async fn release_store(shared: Arc<Shared>) {
+    let deadline = Instant::now() + STORE_RELEASE_GRACE;
+    let closed = tokio::task::spawn_blocking(move || {
+        while Arc::strong_count(&shared) > 1 && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        Arc::into_inner(shared).is_some_and(|shared| {
+            drop(shared);
+            true
+        })
+    });
+    if !matches!(timeout_at(deadline, closed).await, Ok(Ok(true))) {
+        tracing::warn!("the store did not close within its shutdown grace");
+    }
+}
+
+/// Accepts local clients from `listener` for `server` until shutdown, then waits
+/// for their connections to close. Backs off on errors such as descriptor exhaustion.
 async fn accept(listener: UnixListener, server: Server) {
     let mut stopping = server.stopping.clone();
     let mut connections = JoinSet::new();
@@ -249,18 +293,18 @@ async fn accept(listener: UnixListener, server: Server) {
                         continue;
                     }
                     next += 1;
+                    let pid = stream.peer_cred().ok().and_then(|credentials| credentials.pid());
                     let (reader, writer) = stream.into_split();
                     connections.spawn(connection::serve(
                         reader,
                         writer,
                         server.clone(),
                         ConnectionId(next),
-                        Peer::Local,
+                        (Peer::Local, pid),
                     ));
                 }
                 Err(error) => {
                     tracing::warn!(%error, "couldn't accept a connection");
-                    // Out of file descriptors, say: don't spin.
                     sleep(Duration::from_millis(100)).await;
                 }
             },

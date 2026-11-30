@@ -141,6 +141,8 @@ pub enum Op {
     ApproveConciergeSettings,
     /// `/invoke` only, the Bridge token's: renew a Concierge Task token.
     RenewConciergeToken,
+    /// Exchange app-update readiness with the Concierge daemon.
+    ExchangeUpdates,
     /// `/invoke` only, the Bridge token's: every Ensemblr Project, for
     /// Concierge's picker.
     ListConciergeProjects,
@@ -148,7 +150,7 @@ pub enum Op {
 
 impl Op {
     /// Every op, in table order.
-    pub const ALL: [Self; 65] = [
+    pub const ALL: [Self; 66] = [
         Self::SpawnChatTab,
         Self::StartConversation,
         Self::SendFollowUp,
@@ -213,6 +215,7 @@ impl Op {
         Self::TakeConciergeMessages,
         Self::ApproveConciergeSettings,
         Self::RenewConciergeToken,
+        Self::ExchangeUpdates,
         Self::ListConciergeProjects,
     ];
 
@@ -231,7 +234,7 @@ impl Op {
         self.def().name
     }
 
-    /// Its MCP tool, `ensemblr_send_follow_up`; `None` for the eleven ops
+    /// Its MCP tool, `ensemblr_send_follow_up`; `None` for the twelve ops
     /// served only over `/invoke`.
     #[must_use]
     pub fn tool(self) -> Option<&'static str> {

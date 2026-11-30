@@ -12,9 +12,26 @@
 # environment down to claude and everything claude starts.
 set -e
 dir=${APPDIR:-$(dirname "$(readlink -f "$0")")}
+minimum_glibc=2.39
+# shellcheck source=packaging/appimage/glibc.sh
+. "$dir/glibc.sh"
+check_glibc "$minimum_glibc" 'Use an up-to-date distribution such as Ubuntu 24.04, Debian 13 or Fedora 40.' "${1-}"
+# What the runtime exports for itself must not reach claude and everything it
+# starts: zsh renames every external command after ARGV0, and the two extract
+# variables make any other AppImage unpack itself. APPIMAGE and APPDIR stay
+# available to the app and daemon, including the daemon's updater.
+unset ARGV0 OWD APPIMAGE_EXTRACT_AND_RUN NO_CLEANUP TARGET_APPIMAGE FUSERMOUNT_PROG
+if [ -n "${ENSEMBLR_TMPDIR_WAS_UNSET-}" ]; then
+    unset TMPDIR
+elif [ "${ENSEMBLR_ORIGINAL_TMPDIR+x}" = x ]; then
+    TMPDIR=$ENSEMBLR_ORIGINAL_TMPDIR
+    export TMPDIR
+fi
+unset ENSEMBLR_ORIGINAL_TMPDIR ENSEMBLR_TMPDIR_WAS_UNSET
 case "${1-}" in
 daemon)
     shift
+    if [ "${1-}" = -- ]; then shift; fi
     exec "$dir/usr/bin/concierge-daemon" "$@"
     ;;
 cli)

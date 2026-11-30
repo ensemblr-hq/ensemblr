@@ -127,17 +127,20 @@ fn an_auto_started_daemon_passes_no_ensemblr_0_2_variable_to_what_it_starts() {
     .unwrap();
     let home = std::env::var_os("HOME").unwrap();
 
-    // The client runs in a process of its own, so this test can give it the
-    // variables an Ensemblr 0.2 terminal has.
-    let status = Command::new(std::env::current_exe().unwrap())
+    let mut command = Command::new(std::env::current_exe().unwrap());
+    for (name, _) in std::env::vars_os() {
+        if name.as_encoded_bytes().starts_with(b"ENSEMBLR_") {
+            command.env_remove(name);
+        }
+    }
+    let status = command
         .args(["the_client_that_starts_the_daemon", "--exact", "--ignored"])
         .env(DIRECTORY, directory.path())
         .env("ENSEMBLR_CONTROL_URL", "http://127.0.0.1:1")
         .env("ENSEMBLR_CONTROL_TOKEN", "x")
         .env("ENSEMBLR_ROOT_PATH", Path::new(&home).join("Ensemblr"))
-        .env("ENSEMBLR_NEXT_DIRS", directory.path().join("next"))
-        // The daemon it starts looks for none of the user's Harnesses.
-        .env("ENSEMBLR_NEXT_HARNESSES", "0")
+        .env("ENSEMBLR_DIRS", directory.path().join("next"))
+        .env("ENSEMBLR_HARNESSES", "0")
         .env("PATH", path)
         .env("FAKE_GH_ENV", directory.path().join("gh.env"))
         .env("SETUP_ENV", directory.path().join("setup.env"))
@@ -418,4 +421,97 @@ async fn a_workspace_nobody_has_open_shows_its_edits_in_its_summary() {
     fs::write(worktree.join("two.txt"), "two\n").unwrap();
     wait_for_files(&mut summaries, id, 2).await;
     daemon.shutdown().await;
+}
+
+/// The developer daemon uses scratch state under a temporary home and an isolated socket.
+#[tokio::test]
+async fn a_developer_daemon_uses_scratch_state_under_the_temporary_home() {
+    use ensemblr_core::product::Product;
+
+    if Product::built().is_release_build() {
+        return;
+    }
+    let home = tempfile::tempdir().unwrap();
+    let runtime = tempfile::tempdir_in("/tmp").unwrap();
+    let socket = runtime.path().join("daemon.sock");
+    let mut child = Command::new(env!("CARGO_BIN_EXE_ensemblr-daemon"))
+        .env_clear()
+        .env("HOME", home.path())
+        .env("XDG_RUNTIME_DIR", runtime.path())
+        .env("ENSEMBLR_SOCKET", &socket)
+        .env("ENSEMBLR_HARNESSES", "0")
+        .spawn()
+        .unwrap();
+    let mut running = Running(Pid::from_raw(i32::try_from(child.id()).unwrap()));
+
+    let client = timeout(PATIENCE, async {
+        loop {
+            assert!(child.try_wait().unwrap().is_none(), "daemon stopped");
+            if let Ok(client) = Client::connect(&socket, "identity test").await {
+                break client;
+            }
+            sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .unwrap();
+    let status = client.status().await.unwrap();
+    let state = if cfg!(target_os = "macos") {
+        home.path().join("Library/Caches/dev.ensemblr.app.local")
+    } else {
+        home.path().join(".local/state/ensemblr-local")
+    };
+    assert!(status.places.root.starts_with(&state));
+    assert!(status.places.config_dir.starts_with(&state));
+    assert!(status.places.data_dir.starts_with(&state));
+    assert!(!home.path().join("Ensemblr").exists());
+    assert!(!runtime.path().join("ensemblr").exists());
+    assert_eq!(status.places.socket, socket);
+    client.stop().await.unwrap();
+    let status = child.wait().unwrap();
+    running.0 = None;
+    assert!(status.success());
+}
+
+/// Protected overrides are refused without creating a log or refusal file.
+#[tokio::test]
+async fn protected_places_are_refused_before_the_daemon_writes() {
+    use ensemblr_client::StartRefusal;
+    use ensemblr_core::product::Product;
+
+    if Product::built().is_release_build() {
+        return;
+    }
+    let home = tempfile::tempdir().unwrap();
+    let protected = home.path().join("Ensemblr");
+    let scratch = home.path().join("scratch");
+    let alias = home.path().join("aliased.log");
+    std::os::unix::fs::symlink(protected.join("daemon.log"), &alias).unwrap();
+    for (variable, path) in [
+        ("ENSEMBLR_DATA_DIR", protected.join("data")),
+        ("ENSEMBLR_LOG_FILE", protected.join("daemon.log")),
+        ("ENSEMBLR_LOG_FILE", alias),
+    ] {
+        let output = timeout(
+            PATIENCE,
+            tokio::process::Command::new(env!("CARGO_BIN_EXE_ensemblr-daemon"))
+                .env_clear()
+                .env("HOME", home.path())
+                .env("ENSEMBLR_DIRS", &scratch)
+                .env("ENSEMBLR_HARNESSES", "0")
+                .env(variable, path)
+                .kill_on_drop(true)
+                .output(),
+        )
+        .await
+        .unwrap()
+        .unwrap();
+        assert_eq!(
+            output.status.code(),
+            Some(StartRefusal::ForbiddenPlace.code().into()),
+            "{output:?}"
+        );
+        assert!(!protected.exists(), "{variable}");
+        assert!(!scratch.exists(), "{variable}");
+    }
 }

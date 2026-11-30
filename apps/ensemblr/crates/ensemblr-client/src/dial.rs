@@ -215,6 +215,7 @@ mod tests {
         HelloReply::Welcome {
             protocol: PROTOCOL_VERSION,
             daemon: "1.2.3".to_owned(),
+            cutover_review_pending: false,
         }
     }
 

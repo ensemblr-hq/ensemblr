@@ -2,30 +2,32 @@
 //! [`resolve`]; anything that builds one from a default path of its own is
 //! a bug.
 //!
-//! Each channel owns separate defaults and exact environment variables.
-//! [`forbidden`] refuses Concierge and either other Ensemblr channel.
+//! The product owns one set of defaults and exact environment variables
+//! (ADR 0218). [`forbidden`] refuses Concierge's places to every run, and the
+//! installed app's own defaults to scratch runs ([`Isolation`]).
 //!
-//! Pure: the caller reads the environment into an [`Env`] and says which
-//! [`Platform`] it is on.
+//! Path resolution takes the environment as an [`Env`] and the
+//! [`Platform`] whose defaults apply.
 
 use std::ffi::OsString;
 use std::path::{Component, Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
+use sha2::{Digest as _, Sha256};
 
-use crate::product::Channel;
+use crate::product::{Channel, Product};
 use crate::root::ManagedDir;
 
 /// Moves every place under one directory, for tests and `just bench`.
-pub const DIRS: &str = "ENSEMBLR_NEXT_DIRS";
+pub const DIRS: &str = "ENSEMBLR_DIRS";
 /// Replaces the root.
-pub const ROOT: &str = "ENSEMBLR_NEXT_ROOT";
+pub const ROOT: &str = "ENSEMBLR_ROOT";
 /// Replaces the config directory.
-pub const CONFIG_DIR: &str = "ENSEMBLR_NEXT_CONFIG_DIR";
+pub const CONFIG_DIR: &str = "ENSEMBLR_CONFIG_DIR";
 /// Replaces the data directory.
-pub const DATA_DIR: &str = "ENSEMBLR_NEXT_DATA_DIR";
+pub const DATA_DIR: &str = "ENSEMBLR_DATA_DIR";
 /// Replaces the daemon's socket.
-pub const SOCKET: &str = "ENSEMBLR_NEXT_SOCKET";
+pub const SOCKET: &str = "ENSEMBLR_SOCKET";
 
 /// Every variable that moves a place, most specific last.
 pub const VARIABLES: [&str; 5] = [DIRS, ROOT, CONFIG_DIR, DATA_DIR, SOCKET];
@@ -48,7 +50,7 @@ pub const fn variables(channel: Channel) -> [&'static str; 5] {
 pub enum Platform {
     /// XDG directories.
     Linux,
-    /// `~/Library/Application Support/Ensemblr Next`.
+    /// `~/Library/Application Support/Ensemblr`.
     Macos,
 }
 
@@ -61,6 +63,8 @@ pub struct Env {
     pub xdg_config_home: Option<OsString>,
     /// `XDG_DATA_HOME`.
     pub xdg_data_home: Option<OsString>,
+    /// `XDG_STATE_HOME`.
+    pub xdg_state_home: Option<OsString>,
     /// `XDG_RUNTIME_DIR`.
     pub xdg_runtime_dir: Option<OsString>,
     /// [`DIRS`].
@@ -84,6 +88,7 @@ impl Env {
             home: lookup("HOME"),
             xdg_config_home: lookup("XDG_CONFIG_HOME"),
             xdg_data_home: lookup("XDG_DATA_HOME"),
+            xdg_state_home: lookup("XDG_STATE_HOME"),
             xdg_runtime_dir: lookup("XDG_RUNTIME_DIR").or_else(runtime_dir_fallback),
             dirs: lookup(environment.dirs),
             root: lookup(environment.root),
@@ -101,12 +106,20 @@ impl Env {
 #[cfg(target_os = "linux")]
 fn runtime_dir_fallback() -> Option<OsString> {
     use std::os::unix::fs::MetadataExt as _;
-    let uid = std::fs::metadata("/proc/self").ok()?.uid();
-    let dir = PathBuf::from(format!("/run/user/{uid}"));
+    let dir = runtime_dir_for_user();
     let meta = std::fs::metadata(&dir).ok()?;
-    (meta.is_dir() && meta.uid() == uid).then(|| dir.into_os_string())
+    (meta.is_dir() && meta.uid() == rustix::process::getuid().as_raw())
+        .then(|| dir.into_os_string())
 }
 
+/// The current Linux user's conventional runtime directory, even before it exists.
+#[cfg(target_os = "linux")]
+fn runtime_dir_for_user() -> PathBuf {
+    let uid = rustix::process::getuid().as_raw();
+    PathBuf::from(format!("/run/user/{uid}"))
+}
+
+/// Other platforms have no Linux runtime directory fallback.
 #[cfg(not(target_os = "linux"))]
 const fn runtime_dir_fallback() -> Option<OsString> {
     None
@@ -247,6 +260,20 @@ pub enum PlacesError {
         /// The variable.
         variable: &'static str,
     },
+    /// A scratch process tried to use an installed app's place.
+    #[error("protected place: {}", path.display())]
+    Forbidden {
+        /// The refused place.
+        path: PathBuf,
+    },
+    /// The default developer socket directory could not be made private.
+    #[error("could not prepare private socket directory {}: {reason}", path.display())]
+    SocketDirectory {
+        /// The directory.
+        path: PathBuf,
+        /// Why preparation failed.
+        reason: String,
+    },
     /// A variable a default needs isn't set, such as `HOME`, or
     /// `XDG_RUNTIME_DIR` for the socket on Linux.
     #[error("{variable} is not set")]
@@ -261,47 +288,81 @@ pub enum PlacesError {
 ///
 /// | Place | Linux | macOS |
 /// | --- | --- | --- |
-/// | root | `~/Ensemblr-next` | `~/Ensemblr-next` |
-/// | config | `$XDG_CONFIG_HOME/ensemblr-next`, or `~/.config/ensemblr-next` | `~/Library/Application Support/Ensemblr Next` |
-/// | data | `$XDG_DATA_HOME/ensemblr-next`, or `~/.local/share/ensemblr-next` | the same as config |
-/// | socket | `$XDG_RUNTIME_DIR/ensemblr-next/daemon.sock` | `daemon.sock` in the data directory |
+/// | root | `~/Ensemblr` | `~/Ensemblr` |
+/// | config | `$XDG_CONFIG_HOME/ensemblr`, or `~/.config/ensemblr` | `~/Library/Application Support/Ensemblr` |
+/// | data | `$XDG_DATA_HOME/dev.ensemblr.app`, or `~/.local/share/dev.ensemblr.app` | the same as config |
+/// | socket | `$XDG_RUNTIME_DIR/ensemblr/daemon.sock` | `daemon.sock` in the data directory |
 ///
 /// An empty variable counts as unset. An `XDG_*` variable that isn't an
 /// absolute path is ignored, as the XDG specification says; an
-/// `ENSEMBLR_NEXT_*` one, or `HOME`, is an error.
+/// `ENSEMBLR_*` one, or `HOME`, is an error.
 ///
 /// # Errors
 ///
 /// [`PlacesError::Relative`] for a relative path, [`PlacesError::Unset`]
 /// for a missing variable a default needs.
 pub fn resolve(env: &Env, platform: Platform, channel: Channel) -> Result<Places, PlacesError> {
+    resolve_with(env, platform, channel, None)
+}
+
+/// The places for `product`, using checkout-specific defaults for a developer build.
+///
+/// # Errors
+///
+/// As [`resolve`].
+pub fn resolve_for(env: &Env, platform: Platform, product: Product) -> Result<Places, PlacesError> {
+    let checkout = (!product.is_release_build()).then(checkout_hash);
+    resolve_with(env, platform, product.channel, checkout.as_deref())
+}
+
+/// A short hash of the Cargo workspace root, four levels above the crate.
+fn checkout_hash() -> String {
+    let manifest_dir = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let root = manifest_dir.ancestors().nth(4).unwrap_or(manifest_dir);
+    let digest = format!("{:x}", Sha256::digest(root.as_os_str().as_encoded_bytes()));
+    digest.get(..12).unwrap_or(&digest).to_owned()
+}
+
+/// Resolves the four places from `env`, using developer defaults when `checkout` names a checkout hash.
+fn resolve_with(
+    env: &Env,
+    platform: Platform,
+    channel: Channel,
+    checkout: Option<&str>,
+) -> Result<Places, PlacesError> {
     let spec = channel.spec();
     let variables = spec.environment;
+    let developer_dir = |name: &str| -> Option<Result<PathBuf, PlacesError>> {
+        checkout.map(|hash| developer_state(env, platform).map(|state| state.join(hash).join(name)))
+    };
     let under = own(env.dirs.as_ref(), variables.dirs)?.map(|dir| Places::under(&dir));
     let under = under.as_ref();
     let root = place(
         env.root.as_ref(),
         variables.root,
         under.map(|p| &p.root),
-        || Ok(home(env)?.join(spec.root_dir)),
+        || developer_dir("root").unwrap_or_else(|| Ok(home(env)?.join(spec.root_dir))),
     )?;
     let config_dir = place(
         env.config_dir.as_ref(),
         variables.config_dir,
         under.map(|p| &p.config_dir),
-        || default_config_dir(env, platform, channel),
+        || developer_dir("config").unwrap_or_else(|| default_config_dir(env, platform, channel)),
     )?;
     let data_dir = place(
         env.data_dir.as_ref(),
         variables.data_dir,
         under.map(|p| &p.data_dir),
-        || default_data_dir(env, platform, channel),
+        || developer_dir("data").unwrap_or_else(|| default_data_dir(env, platform, channel)),
     )?;
     let socket = place(
         env.socket.as_ref(),
         variables.socket,
         under.map(|p| &p.socket),
-        || default_socket(env, platform, channel, &data_dir),
+        || match checkout {
+            Some(hash) => Ok(developer_socket_for(hash)),
+            None => default_socket(env, platform, channel, &data_dir),
+        },
     )?;
     Ok(Places {
         root,
@@ -311,6 +372,37 @@ pub fn resolve(env: &Env, platform: Platform, channel: Channel) -> Result<Places
     })
 }
 
+/// The lock beside `socket`, with `.lock` appended to its name.
+#[must_use]
+pub fn socket_lock_path(socket: &Path) -> PathBuf {
+    let mut name = socket.file_name().unwrap_or_default().to_owned();
+    name.push(".lock");
+    socket.with_file_name(name)
+}
+
+/// The build's default developer socket on either platform, for this user.
+#[must_use]
+pub fn developer_socket() -> PathBuf {
+    developer_socket_for(&checkout_hash())
+}
+
+/// Builds the short, stable socket path for the checkout identified by `hash`.
+fn developer_socket_for(hash: &str) -> PathBuf {
+    let uid = rustix::process::getuid().as_raw();
+    PathBuf::from(format!("/tmp/ensemblr-local-{uid}-{hash}/daemon.sock"))
+}
+
+/// The base directory for developer state on `platform`, from `env`.
+fn developer_state(env: &Env, platform: Platform) -> Result<PathBuf, PlacesError> {
+    match platform {
+        Platform::Linux => {
+            Ok(xdg_or(env, env.xdg_state_home.as_ref(), ".local/state")?.join("ensemblr-local"))
+        }
+        Platform::Macos => Ok(home(env)?.join("Library/Caches/dev.ensemblr.app.local")),
+    }
+}
+
+/// The installed config directory for `channel` on `platform`, from `env`.
 fn default_config_dir(
     env: &Env,
     platform: Platform,
@@ -325,6 +417,10 @@ fn default_config_dir(
     }
 }
 
+/// Resolves the installed data directory for the given environment, platform and channel.
+///
+/// # Errors
+/// Returns a places error if no absolute data home or home directory is available.
 fn default_data_dir(
     env: &Env,
     platform: Platform,
@@ -333,7 +429,7 @@ fn default_data_dir(
     let spec = channel.spec();
     match platform {
         Platform::Linux => {
-            Ok(xdg_or(env, env.xdg_data_home.as_ref(), ".local/share")?.join(spec.xdg_dir))
+            Ok(xdg_or(env, env.xdg_data_home.as_ref(), ".local/share")?.join(spec.xdg_data_dir))
         }
         Platform::Macos => application_support(env, channel),
     }
@@ -374,14 +470,14 @@ fn xdg_or(env: &Env, value: Option<&OsString>, relative: &str) -> Result<PathBuf
     xdg(value).map_or_else(|| Ok(home(env)?.join(relative)), Ok)
 }
 
-/// `~/Library/Application Support/Ensemblr Next`.
+/// `~/Library/Application Support/Ensemblr`.
 fn application_support(env: &Env, channel: Channel) -> Result<PathBuf, PlacesError> {
     Ok(home(env)?
         .join("Library/Application Support")
         .join(channel.spec().mac_support_dir))
 }
 
-/// One of the `ENSEMBLR_NEXT_*` variables: unset or empty is `None`, a
+/// One of the `ENSEMBLR_*` variables: unset or empty is `None`, a
 /// relative path an error.
 fn own(value: Option<&OsString>, variable: &'static str) -> Result<Option<PathBuf>, PlacesError> {
     match value.filter(|value| !value.is_empty()).map(PathBuf::from) {
@@ -400,65 +496,147 @@ fn xdg(value: Option<&OsString>) -> Option<PathBuf> {
     value.map(PathBuf::from).filter(|path| path.is_absolute())
 }
 
-/// The first of `places` that is, or is under, a place Ensemblr Next must
-/// never touch: `~/Ensemblr`, `~/.config/ensemblr`,
-/// `~/.local/share/ensemblr`, `~/Library/Application Support/Ensemblr`, or
-/// any of Concierge's. Compared by component, so `~/Ensemblr-next` is not
-/// flagged, ignoring ASCII case, as macOS's file system does, and after
-/// resolving `..`. The daemon refuses to start on `Some`.
+/// Which installed apps' places a process must stay off (ADR 0218).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Isolation {
+    /// Protects Concierge's places.
+    Installed,
+    /// Also protects the installed Ensemblr places. Used by developer builds,
+    /// tests and the bench.
+    Scratch {
+        /// The installed Linux config directory's base.
+        config_home: Option<PathBuf>,
+        /// The installed Linux data directory's base.
+        data_home: Option<PathBuf>,
+        /// The installed Linux socket's runtime directory.
+        runtime_dir: Option<PathBuf>,
+    },
+}
+
+impl Isolation {
+    /// Scratch isolation for the installed places described by `env`.
+    #[must_use]
+    pub fn scratch(env: &Env) -> Self {
+        let runtime_dir = xdg(env.xdg_runtime_dir.as_ref());
+
+        Self::Scratch {
+            config_home: xdg(env.xdg_config_home.as_ref()),
+            data_home: xdg(env.xdg_data_home.as_ref()),
+            runtime_dir,
+        }
+    }
+}
+
+/// The first of `places` that is, or is under, a place `isolation` keeps
+/// this process off. Always Concierge's: `~/.config/concierge`,
+/// `~/.local/share/concierge` and `~/Library/Application Support/Concierge`.
+/// Under [`Isolation::Scratch`] also the installed app's defaults:
+/// `~/Ensemblr`, `~/.config/ensemblr`, the release and 0.2 installer
+/// directories under the default and configured XDG data homes,
+/// `~/Library/Application Support/Ensemblr` and, on Linux, both
+/// `$XDG_RUNTIME_DIR/ensemblr` and `/run/user/<uid>/ensemblr`.
+/// Compared by component, so `~/Ensemblr-old` is not flagged, ignoring ASCII
+/// case, as macOS's file system does, and after resolving `..`. The daemon
+/// refuses to start on `Some`.
 #[must_use]
-pub fn forbidden(places: &Places, home: &Path, channel: Channel) -> Option<PathBuf> {
-    forbidden_resolved(places, home, channel, lexical)
+pub fn forbidden(places: &Places, home: &Path, isolation: &Isolation) -> Option<PathBuf> {
+    forbidden_resolved(places, home, isolation, lexical)
 }
 
 /// The first forbidden place after `resolve` maps both candidates and
 /// protected namespaces to the locations they reach. The daemon supplies
-/// a filesystem-aware resolver so symlink aliases cannot cross channels;
+/// a filesystem-aware resolver so symlink aliases cannot cross namespaces;
 /// pure callers use [`forbidden`]'s lexical resolver.
 #[must_use]
 pub fn forbidden_resolved(
     places: &Places,
     home: &Path,
-    channel: Channel,
+    isolation: &Isolation,
     mut resolve: impl FnMut(&Path) -> PathBuf,
 ) -> Option<PathBuf> {
-    let home = lexical(home);
-    let mut forbidden = vec![
+    forbidden_paths(
+        [
+            &places.root,
+            &places.config_dir,
+            &places.data_dir,
+            &places.socket,
+        ]
+        .into_iter()
+        .map(PathBuf::as_path),
+        home,
+        isolation,
+        &mut resolve,
+    )
+}
+
+/// The first candidate under a protected namespace, with `resolve` applied
+/// to candidates and protected paths. Returns the candidate's written path.
+#[must_use]
+pub fn forbidden_paths<'a>(
+    candidates: impl IntoIterator<Item = &'a Path>,
+    home: &Path,
+    isolation: &Isolation,
+    mut resolve: impl FnMut(&Path) -> PathBuf,
+) -> Option<PathBuf> {
+    let forbidden: Vec<_> = protected(home, isolation)
+        .iter()
+        .map(|dir| resolve(dir))
+        .collect();
+    candidates
+        .into_iter()
+        .find(|path| {
+            let path = resolve(path);
+            forbidden.iter().any(|dir| is_within(&path, dir))
+        })
+        .map(Path::to_owned)
+}
+
+/// The namespaces `isolation` protects, by their written names under `home`.
+fn protected(home: &Path, isolation: &Isolation) -> Vec<PathBuf> {
+    /// The Linux folder the 0.2 installer owns.
+    const LEGACY_LINUX_INSTALL_DIR: &str = "ensemblr";
+    let mut protected = vec![
         home.join(".config/concierge"),
         home.join(".local/share/concierge"),
         home.join("Library/Application Support/Concierge"),
     ];
-    for other in [Channel::Release, Channel::Dev] {
-        if other == channel {
-            continue;
-        }
-        let spec = other.spec();
-        forbidden.extend([
+    if let Isolation::Scratch {
+        config_home,
+        data_home,
+        runtime_dir,
+    } = isolation
+    {
+        let spec = Channel::Release.spec();
+        protected.extend([
             home.join(spec.root_dir),
             home.join(".config").join(spec.xdg_dir),
-            home.join(".local/share").join(spec.xdg_dir),
+            home.join(".local/share").join(LEGACY_LINUX_INSTALL_DIR),
+            home.join(".local/share").join(spec.xdg_data_dir),
             home.join("Library/Application Support")
                 .join(spec.mac_support_dir),
         ]);
+        #[cfg(target_os = "linux")]
+        protected.push(runtime_dir_for_user().join(spec.xdg_dir));
+        protected.extend(
+            [config_home, runtime_dir]
+                .into_iter()
+                .flatten()
+                .map(|dir| dir.join(spec.xdg_dir)),
+        );
+        if let Some(data_home) = data_home {
+            protected.extend([
+                data_home.join(LEGACY_LINUX_INSTALL_DIR),
+                data_home.join(spec.xdg_data_dir),
+            ]);
+        }
     }
-    let forbidden: Vec<_> = forbidden.iter().map(|dir| resolve(dir)).collect();
-    [
-        &places.root,
-        &places.config_dir,
-        &places.data_dir,
-        &places.socket,
-    ]
-    .into_iter()
-    .find(|place| {
-        let place = resolve(place);
-        forbidden.iter().any(|dir| is_within(&place, dir))
-    })
-    .cloned()
+    protected
 }
 
 /// `path` with `.` and `..` resolved by name, without asking the file
 /// system.
-pub(crate) fn lexical(path: &Path) -> PathBuf {
+#[must_use]
+pub fn lexical(path: &Path) -> PathBuf {
     path.components()
         .fold(PathBuf::new(), |mut resolved, component| {
             match component {
@@ -484,326 +662,4 @@ fn is_within(path: &Path, dir: &Path) -> bool {
 }
 
 #[cfg(test)]
-mod tests {
-    use std::ffi::OsString;
-    use std::path::{Path, PathBuf};
-
-    use super::{Env, Places, PlacesError, Platform, forbidden, forbidden_resolved, resolve};
-    use crate::product::Channel;
-
-    fn env(vars: &[(&str, &str)]) -> Env {
-        env_for(Channel::Dev, vars)
-    }
-
-    fn env_for(channel: Channel, vars: &[(&str, &str)]) -> Env {
-        Env::from_vars(channel, |name| {
-            vars.iter()
-                .find(|(key, _)| *key == name)
-                .map(|(_, value)| OsString::from(value))
-        })
-    }
-
-    const LINUX: &[(&str, &str)] = &[("HOME", "/h"), ("XDG_RUNTIME_DIR", "/run/user/1000")];
-
-    #[test]
-    fn linux_defaults_follow_xdg() {
-        let places = resolve(&env(LINUX), Platform::Linux, Channel::Dev).unwrap();
-
-        assert_eq!(
-            places,
-            Places {
-                root: "/h/Ensemblr-next".into(),
-                config_dir: "/h/.config/ensemblr-next".into(),
-                data_dir: "/h/.local/share/ensemblr-next".into(),
-                socket: "/run/user/1000/ensemblr-next/daemon.sock".into(),
-            }
-        );
-    }
-
-    #[test]
-    fn linux_path_overrides_are_absolute_and_independent() {
-        let cases = [
-            (
-                vec![
-                    ("HOME", "/h"),
-                    ("XDG_RUNTIME_DIR", "/run/user/1000"),
-                    ("XDG_CONFIG_HOME", "/xdg/config"),
-                    ("XDG_DATA_HOME", "/xdg/data"),
-                ],
-                Places {
-                    root: "/h/Ensemblr-next".into(),
-                    config_dir: "/xdg/config/ensemblr-next".into(),
-                    data_dir: "/xdg/data/ensemblr-next".into(),
-                    socket: "/run/user/1000/ensemblr-next/daemon.sock".into(),
-                },
-            ),
-            (
-                vec![
-                    ("HOME", "/h"),
-                    ("XDG_RUNTIME_DIR", "/run/user/1000"),
-                    ("XDG_CONFIG_HOME", "config"),
-                ],
-                Places {
-                    root: "/h/Ensemblr-next".into(),
-                    config_dir: "/h/.config/ensemblr-next".into(),
-                    data_dir: "/h/.local/share/ensemblr-next".into(),
-                    socket: "/run/user/1000/ensemblr-next/daemon.sock".into(),
-                },
-            ),
-            (
-                vec![("HOME", "/h"), ("ENSEMBLR_NEXT_DIRS", "/tmp/e")],
-                Places::under(Path::new("/tmp/e")),
-            ),
-            (
-                vec![
-                    ("ENSEMBLR_NEXT_DIRS", "/tmp/e"),
-                    ("ENSEMBLR_NEXT_ROOT", "/r"),
-                    ("ENSEMBLR_NEXT_CONFIG_DIR", "/c"),
-                    ("ENSEMBLR_NEXT_DATA_DIR", "/d"),
-                    ("ENSEMBLR_NEXT_SOCKET", "/s.sock"),
-                ],
-                Places {
-                    root: "/r".into(),
-                    config_dir: "/c".into(),
-                    data_dir: "/d".into(),
-                    socket: "/s.sock".into(),
-                },
-            ),
-            (
-                vec![
-                    ("ENSEMBLR_NEXT_DIRS", "/tmp/e"),
-                    ("ENSEMBLR_NEXT_ROOT", "/r"),
-                ],
-                Places {
-                    root: "/r".into(),
-                    config_dir: "/tmp/e/config".into(),
-                    data_dir: "/tmp/e/data".into(),
-                    socket: "/tmp/e/run/daemon.sock".into(),
-                },
-            ),
-        ];
-
-        for (vars, expected) in cases {
-            assert_eq!(
-                resolve(&env(&vars), Platform::Linux, Channel::Dev).unwrap(),
-                expected,
-                "{vars:?}"
-            );
-        }
-    }
-
-    #[test]
-    fn a_relative_value_is_an_error() {
-        for variable in super::VARIABLES {
-            let vars = [
-                ("HOME", "/h"),
-                ("XDG_RUNTIME_DIR", "/run"),
-                (variable, "rel"),
-            ];
-
-            assert_eq!(
-                resolve(&env(&vars), Platform::Linux, Channel::Dev),
-                Err(PlacesError::Relative { variable }),
-                "{variable}"
-            );
-        }
-    }
-
-    #[test]
-    fn the_linux_socket_needs_a_runtime_directory() {
-        // Built by hand: `Env::from_vars` falls back to `/run/user/<uid>`.
-        let env = Env {
-            home: Some("/h".into()),
-            ..Env::default()
-        };
-
-        assert_eq!(
-            resolve(&env, Platform::Linux, Channel::Dev),
-            Err(PlacesError::Unset {
-                variable: "XDG_RUNTIME_DIR"
-            })
-        );
-    }
-
-    #[test]
-    fn the_defaults_need_a_home() {
-        assert_eq!(
-            resolve(
-                &env(&[("XDG_RUNTIME_DIR", "/run")]),
-                Platform::Linux,
-                Channel::Dev,
-            ),
-            Err(PlacesError::Unset { variable: "HOME" })
-        );
-    }
-
-    #[test]
-    fn macos_keeps_config_data_and_socket_in_application_support() {
-        let places = resolve(&env(&[("HOME", "/Users/u")]), Platform::Macos, Channel::Dev).unwrap();
-        let support = PathBuf::from("/Users/u/Library/Application Support/Ensemblr Next");
-
-        assert_eq!(places.root, Path::new("/Users/u/Ensemblr-next"));
-        assert_eq!(places.config_dir, support);
-        assert_eq!(places.data_dir, support);
-        assert_eq!(places.socket, support.join("daemon.sock"));
-        assert_eq!(places.control_file(), support.join("control.json"));
-    }
-
-    #[test]
-    fn the_fleet_tunnel_socket_sits_beside_the_daemons_socket() {
-        let linux = [("HOME", "/h"), ("XDG_RUNTIME_DIR", "/run/user/1000")];
-        let places = resolve(&env(&linux), Platform::Linux, Channel::Dev).unwrap();
-        assert_eq!(
-            places.fleet_tunnel_socket(),
-            Path::new("/run/user/1000/ensemblr-next/fleet.sock")
-        );
-        assert_eq!(
-            Places::under(Path::new("/tmp/e")).fleet_tunnel_socket(),
-            Path::new("/tmp/e/run/fleet.sock")
-        );
-    }
-
-    #[test]
-    fn the_control_file_sits_beside_the_socket() {
-        let linux = [("HOME", "/h"), ("XDG_RUNTIME_DIR", "/run/user/1000")];
-        let places = resolve(&env(&linux), Platform::Linux, Channel::Dev).unwrap();
-        assert_eq!(
-            places.control_file(),
-            Path::new("/run/user/1000/ensemblr-next/control.json")
-        );
-        assert_eq!(
-            Places::under(Path::new("/tmp/e")).control_file(),
-            Path::new("/tmp/e/run/control.json")
-        );
-    }
-
-    #[test]
-    fn the_defaults_touch_nothing_of_ensemblr_or_concierge() {
-        for platform in [Platform::Linux, Platform::Macos] {
-            let places = resolve(&env(LINUX), platform, Channel::Dev).unwrap();
-
-            assert_eq!(
-                forbidden(&places, Path::new("/h"), Channel::Dev),
-                None,
-                "{platform:?}"
-            );
-            for place in [
-                &places.root,
-                &places.config_dir,
-                &places.data_dir,
-                &places.socket,
-            ] {
-                assert!(!place.starts_with("/h/Ensemblr"), "{place:?}");
-                assert!(!place.starts_with("/h/.config/ensemblr"), "{place:?}");
-            }
-        }
-    }
-
-    #[test]
-    fn a_place_under_ensemblr_or_concierge_is_forbidden() {
-        let home = Path::new("/h");
-        for dir in [
-            "/h/Ensemblr",
-            "/h/Ensemblr/repos",
-            "/h/.config/ensemblr",
-            "/h/.local/share/ensemblr/x",
-            "/h/Library/Application Support/Ensemblr",
-            "/h/.config/concierge",
-            "/h/.local/share/concierge",
-            "/h/Library/Application Support/Concierge/x",
-            "/h/ensemblr",
-            "/h/x/../Ensemblr",
-        ] {
-            let places = Places {
-                data_dir: PathBuf::from(dir),
-                ..Places::under(Path::new("/tmp/e"))
-            };
-
-            assert_eq!(
-                forbidden(&places, home, Channel::Dev),
-                Some(PathBuf::from(dir)),
-                "{dir}"
-            );
-        }
-    }
-
-    #[test]
-    fn a_sibling_with_a_longer_name_is_not_forbidden() {
-        let places = Places {
-            root: "/h/Ensemblr-next".into(),
-            config_dir: "/h/.config/ensemblr-next".into(),
-            data_dir: "/h/.local/share/concierge-old".into(),
-            socket: "/h/Library/Application Support/Ensemblr Next/daemon.sock".into(),
-        };
-
-        assert_eq!(forbidden(&places, Path::new("/h"), Channel::Dev), None);
-    }
-
-    #[test]
-    fn a_resolved_protected_namespace_cannot_be_reached_by_its_physical_name() {
-        let physical = Path::new("/physical/release");
-        let places = Places {
-            root: physical.join("new"),
-            ..Places::under(Path::new("/tmp/e"))
-        };
-        let resolve = |path: &Path| {
-            if path == Path::new("/h/Ensemblr") {
-                physical.to_owned()
-            } else {
-                path.to_owned()
-            }
-        };
-
-        assert_eq!(
-            forbidden_resolved(&places, Path::new("/h"), Channel::Dev, resolve),
-            Some(physical.join("new"))
-        );
-    }
-
-    #[test]
-    fn every_channel_has_separate_defaults_and_reads_only_its_variables() {
-        let cases = [
-            (Channel::Release, "Ensemblr", "ensemblr", "ENSEMBLR_ROOT"),
-            (
-                Channel::Dev,
-                "Ensemblr-next",
-                "ensemblr-next",
-                "ENSEMBLR_NEXT_ROOT",
-            ),
-        ];
-        for (channel, root, xdg, own_root) in cases {
-            let vars = [
-                ("HOME", "/h"),
-                ("XDG_RUNTIME_DIR", "/run"),
-                (own_root, "/owned"),
-                ("ENSEMBLR_ROOT", "/release-only"),
-                ("ENSEMBLR_NEXT_ROOT", "/dev-only"),
-            ];
-            let places = resolve(&env_for(channel, &vars), Platform::Linux, channel).unwrap();
-            assert_eq!(places.root, Path::new("/owned"), "{channel:?}");
-
-            let defaults = resolve(&env_for(channel, LINUX), Platform::Linux, channel).unwrap();
-            assert_eq!(defaults.root, Path::new("/h").join(root));
-            assert_eq!(defaults.config_dir, Path::new("/h/.config").join(xdg));
-            assert_eq!(
-                defaults.socket,
-                Path::new("/run/user/1000").join(xdg).join("daemon.sock")
-            );
-            assert_eq!(forbidden(&defaults, Path::new("/h"), channel), None);
-        }
-    }
-
-    #[test]
-    fn each_channel_refuses_the_other_channel() {
-        for channel in [Channel::Release, Channel::Dev] {
-            for other in [Channel::Release, Channel::Dev] {
-                let places = Places::under(&Path::new("/h").join(other.spec().root_dir));
-                assert_eq!(
-                    forbidden(&places, Path::new("/h"), channel).is_some(),
-                    channel != other,
-                    "{channel:?} versus {other:?}"
-                );
-            }
-        }
-    }
-}
+mod tests;

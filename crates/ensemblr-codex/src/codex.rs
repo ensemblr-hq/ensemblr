@@ -20,14 +20,14 @@ pub const SIGN_IN_TIMEOUT: Duration = Duration::from_mins(15);
 /// The binary's name.
 const PROGRAM: &str = "codex";
 
-/// The oldest Codex release Concierge supports: the first it was checked
-/// against.
-pub const OLDEST_SUPPORTED: CliVersion = CliVersion::new(0, 163, 0);
+/// The oldest Codex release both apps support: the first whose `hooks/list`
+/// reports a thread's own hooks, which Ensemblr's gate needs (ADR 0224).
+pub const OLDEST_SUPPORTED: CliVersion = CliVersion::new(0, 166, 0);
 
-/// The releases app-server was checked against: codex-cli 0.163 through
-/// 0.167. Move it when the fixtures and the live smoke test move to a newer Codex.
+/// The releases app-server was checked against: codex-cli 0.166 through
+/// 0.172. Move it when the fixtures and the live smoke test move to a newer Codex.
 pub const TESTED_VERSIONS: RangeInclusive<CliVersion> =
-    OLDEST_SUPPORTED..=CliVersion::new(0, 167, u32::MAX);
+    OLDEST_SUPPORTED..=CliVersion::new(0, 172, u32::MAX);
 
 /// The user's own `codex` CLI and the environment its processes run with:
 /// the login shell's, as for `claude` (see `ensemblr-claude`'s `Cli`).
@@ -95,8 +95,9 @@ impl Codex {
     }
 
     /// A command that runs the binary through `wrapper`, when there is one,
-    /// with the right environment and the wrapper's variables on top.
-    /// Arguments added to it go to `codex`.
+    /// with the right environment, without the AppImage runtime's
+    /// variables, and the wrapper's variables on top. Arguments added to it
+    /// go to `codex`.
     pub(crate) fn command_through(&self, wrapper: Option<&Wrapper>) -> Command {
         let mut command = match wrapper {
             Some(wrapper) => {
@@ -107,6 +108,7 @@ impl Codex {
             None => Command::new(&self.program),
         };
         command.envs(self.environment.iter().map(|(name, value)| (name, value)));
+        ensemblr_base::appimage::scrub(command.as_std_mut());
         if let Some(wrapper) = wrapper {
             command.envs(
                 wrapper
@@ -214,15 +216,32 @@ mod tests {
     use super::{Codex, TESTED_VERSIONS, parse_version};
 
     #[test]
+    fn codex_never_gets_the_appimage_runtimes_variables() {
+        let codex = Codex {
+            program: "/usr/bin/codex".into(),
+            environment: vec![("APPIMAGE".into(), "/a/C.AppImage".into())],
+        };
+
+        let command = codex.command_through(None);
+
+        let envs: Vec<_> = command.as_std().get_envs().collect();
+        for name in ensemblr_base::appimage::LEAKED {
+            assert!(envs.contains(&(name.as_ref(), None)), "{name}");
+        }
+    }
+
+    /// Checks Codex's version output and both edges of the tested releases.
+    #[test]
     fn the_version_is_the_last_word_codex_prints() {
         assert_eq!(
             parse_version("codex-cli 0.163.0\n"),
             Some(CliVersion::new(0, 163, 0))
         );
         assert_eq!(parse_version("codex-cli\n"), None);
-        assert!(TESTED_VERSIONS.contains(&CliVersion::new(0, 163, 4)));
-        assert!(TESTED_VERSIONS.contains(&CliVersion::new(0, 167, 0)));
-        assert!(!TESTED_VERSIONS.contains(&CliVersion::new(0, 168, 0)));
+        assert!(!TESTED_VERSIONS.contains(&CliVersion::new(0, 165, u32::MAX)));
+        assert!(TESTED_VERSIONS.contains(&CliVersion::new(0, 166, 0)));
+        assert!(TESTED_VERSIONS.contains(&CliVersion::new(0, 172, u32::MAX)));
+        assert!(!TESTED_VERSIONS.contains(&CliVersion::new(0, 173, 0)));
     }
 
     /// A fake `codex` that answers `login status` with `code`.

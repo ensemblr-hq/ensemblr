@@ -39,6 +39,7 @@ const HISTORY_PAGE: u32 = 500;
 #[derive(Clone)]
 pub struct Client {
     inner: Arc<Inner>,
+    pinned: Option<Arc<Connection>>,
 }
 
 struct Inner {
@@ -71,6 +72,7 @@ impl Client {
         name: impl Into<String>,
     ) -> Result<Self, ClientError> {
         let client = Self {
+            pinned: None,
             inner: Arc::new(Inner {
                 socket: socket.into(),
                 name: name.into(),
@@ -149,8 +151,28 @@ impl Client {
         }
     }
 
+    /// Pins update requests to the same daemon connection as their first snapshot.
+    ///
+    /// # Errors
+    ///
+    /// The current connection could not be opened.
+    pub async fn pin_update_connection(&self) -> Result<Self, ClientError> {
+        Ok(Self {
+            inner: self.inner.clone(),
+            pinned: Some(self.connection().await?),
+        })
+    }
+
+    /// Whether closing this connection also ends its update subscription.
+    pub(crate) const fn updates_pinned(&self) -> bool {
+        self.pinned.is_some()
+    }
+
     /// The open connection, or a new one if it dropped.
     pub(crate) async fn connection(&self) -> Result<Arc<Connection>, ClientError> {
+        if let Some(connection) = &self.pinned {
+            return Ok(connection.clone());
+        }
         let mut slot = self.inner.connection.lock().await;
         if let Some(connection) = slot.as_ref()
             && !connection.is_closed()
@@ -162,7 +184,7 @@ impl Client {
         Ok(connection)
     }
 
-    async fn request(&self, request: Request) -> Result<Response, ClientError> {
+    pub(crate) async fn request(&self, request: Request) -> Result<Response, ClientError> {
         self.connection().await?.request(request).await
     }
 

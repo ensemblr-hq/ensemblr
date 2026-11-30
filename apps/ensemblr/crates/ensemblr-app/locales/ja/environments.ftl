@@ -116,8 +116,6 @@ environments-other-title = ssh からの質問
 environments-other-placeholder = 回答
 # The mismatch screen's title.
 environments-mismatch-title = バージョンが一致しません
-# Its action.
-environments-mismatch-retry = もう一度確認
 # The switcher's tooltip; its label is the Environment's name.
 environments-switch-tip = 設定を表示するコンピューターを選択
 # A greyed switcher entry's tip.

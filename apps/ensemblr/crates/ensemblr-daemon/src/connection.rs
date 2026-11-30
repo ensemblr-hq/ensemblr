@@ -14,16 +14,21 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use ensemblr_core::WorkspaceId;
+use ensemblr_core::config::spec::SettingId;
 use ensemblr_core::fleet::MachineKey;
 use ensemblr_protocol::MoveRequest;
 use ensemblr_protocol::frame::{FrameError, read_message, write_frame, write_message};
 use ensemblr_protocol::handshake::{
     HANDSHAKE_TIMEOUT, Hello, HelloReply, NOT_A_CLIENT, PROTOCOL_MISMATCH,
 };
-use ensemblr_protocol::settings::SettingsUpdate;
+use ensemblr_protocol::settings::{SettingsRequest, SettingsUpdate};
 use ensemblr_protocol::{
     ClientFrame, DaemonStatus, Failure, Outcome, PROTOCOL_VERSION, Request, RequestId, Response,
     ServerFrame, TerminalRequest, Update,
+};
+use ensemblr_update::{
+    App,
+    daemon::{DesktopConnection, DesktopProcess},
 };
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::sync::{mpsc, oneshot, watch};
@@ -77,6 +82,16 @@ pub(crate) enum Peer {
     Fleet(MachineKey),
 }
 
+impl Peer {
+    /// How long this peer's first handshake may take.
+    const fn hello_wait(self) -> Duration {
+        match self {
+            Self::Local => HANDSHAKE_TIMEOUT,
+            Self::Fleet(_) => crate::fleet::HELLO_WAIT,
+        }
+    }
+}
+
 impl fmt::Display for Peer {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
@@ -100,6 +115,7 @@ impl Gone {
         if !self.done {
             self.done = true;
             live::disconnected(&self.shared, self.connection);
+            crate::cutover::disconnected(&self.shared, self.connection);
         }
     }
 }
@@ -124,13 +140,16 @@ impl Drop for Owned {
 /// Serves one client until it hangs up or the daemon stops. `reader` and
 /// `writer` are its two halves: a Unix socket's, or a Fleet connection's
 /// once its Noise handshake has passed. Nothing is read from them before
-/// the client's `Hello`.
+/// the client's `Hello`. The read future retains partial frames across loop
+/// turns. On closing `connection`, the writer stops taking frames and drains
+/// those already queued even if the hub still holds the outbox.
+/// `peer_pid` is supplied by the local socket and is absent for Fleet peers.
 pub(crate) async fn serve<R, W>(
     mut reader: R,
     mut writer: W,
     server: Server,
     connection: ConnectionId,
-    peer: Peer,
+    (peer, peer_pid): (Peer, Option<i32>),
 ) where
     R: AsyncRead + Unpin + Send + 'static,
     W: AsyncWrite + Unpin + Send + 'static,
@@ -140,21 +159,11 @@ pub(crate) async fn serve<R, W>(
         stop,
         mut stopping,
     } = server;
-    let hello_wait = match peer {
-        Peer::Local => HANDSHAKE_TIMEOUT,
-        Peer::Fleet(_) => crate::fleet::HELLO_WAIT,
+    let Ok(desktop) = greet(&mut reader, &mut writer, &shared, connection, peer).await else {
+        return;
     };
-    match timeout(hello_wait, handshake(&mut reader, &mut writer)).await {
-        Ok(Ok(client)) => tracing::debug!(%connection, %peer, %client, "client connected"),
-        Ok(Err(reason)) => {
-            tracing::info!(%connection, %peer, %reason, "turned a client away");
-            return;
-        }
-        Err(_) => {
-            tracing::info!(%connection, %peer, "a client didn't finish the handshake in time");
-            return;
-        }
-    }
+    let desktop_pid = desktop.as_ref().and(peer_pid);
+    let requester = desktop_pid.and_then(DesktopProcess::capture);
     let mut gone = Gone {
         shared: Arc::clone(&shared),
         connection,
@@ -178,12 +187,21 @@ pub(crate) async fn serve<R, W>(
         queued,
     )));
     let mut requests = JoinSet::new();
-    // Kept across turns of the loop: a frame half read stays half read.
     let mut read = pin!(read_frame(reader));
     loop {
         tokio::select! {
             (reader, frame) = &mut read, if requests.len() < MAX_IN_FLIGHT => {
                 match frame {
+                    Ok(Some(ClientFrame { id, request: Request::Cutover(
+                        action @ (ensemblr_protocol::CutoverRequest::Claim | ensemblr_protocol::CutoverRequest::Acknowledge { .. })
+                    ) })) => {
+                        let answer = if peer == Peer::Local {
+                            crate::cutover::claim(&shared, connection, action)
+                        } else {
+                            Err(Failure::Unsupported)
+                        };
+                        outbox.respond(id, outcome(answer)).await;
+                    }
                     Ok(Some(ClientFrame { id, request })) if is_subscription(&request) => {
                         if lane.send((id, request)).await.is_err() {
                             break;
@@ -195,7 +213,7 @@ pub(crate) async fn serve<R, W>(
                             outbox.clone(),
                             Arc::clone(&stop),
                             id,
-                            note_asker(&shared, peer, request),
+                            (peer, requester, note_asker(&shared, peer, request)),
                         ));
                     }
                     Ok(None) => break,
@@ -230,8 +248,6 @@ pub(crate) async fn serve<R, W>(
     }
     gone.now();
     drop(outbox);
-    // The hub may still hold the outbox for a moment; the writer stops
-    // taking frames now and sends what is already queued.
     let _gone = closing.send(());
     if let Err(error) = (&mut sender.0).await {
         tracing::error!(%connection, %error, "a connection's writer failed");
@@ -247,9 +263,38 @@ async fn read_frame<R: AsyncRead + Unpin>(
     (reader, frame)
 }
 
-/// Reads the client's hello and answers it. Returns who the client says it
-/// is, or why it was turned away, for the log.
-async fn handshake<R, W>(reader: &mut R, writer: &mut W) -> Result<String, String>
+/// Greets `peer` on `reader` and `writer`, logs `connection`, and returns its desktop guard if any.
+async fn greet<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
+    reader: &mut R,
+    writer: &mut W,
+    shared: &Shared,
+    connection: ConnectionId,
+    peer: Peer,
+) -> Result<Option<DesktopConnection>, ()> {
+    match timeout(peer.hello_wait(), handshake(reader, writer, shared, peer)).await {
+        Ok(Ok((client, desktop))) => {
+            tracing::debug!(%connection, %peer, %client, "client connected");
+            Ok(desktop)
+        }
+        Ok(Err(reason)) => {
+            tracing::info!(%connection, %peer, %reason, "turned a client away");
+            Err(())
+        }
+        Err(_) => {
+            tracing::info!(%connection, %peer, "a client didn't finish the handshake in time");
+            Err(())
+        }
+    }
+}
+
+/// Answers `reader`'s hello on `writer`, including the cutover hint for a local
+/// `peer` if offered. Returns the client name and its guard registered with `shared`.
+async fn handshake<R, W>(
+    reader: &mut R,
+    writer: &mut W,
+    shared: &Shared,
+    peer: Peer,
+) -> Result<(String, Option<DesktopConnection>), String>
 where
     R: AsyncRead + Unpin,
     W: AsyncWrite + Unpin,
@@ -273,11 +318,17 @@ where
     let welcome = HelloReply::Welcome {
         protocol: PROTOCOL_VERSION,
         daemon: env!("CARGO_PKG_VERSION").to_owned(),
+        cutover_review_pending: peer == Peer::Local
+            && hello.offer_cutover_review
+            && crate::cutover::offer(shared).is_some(),
     };
+    let desktop = shared
+        .updates
+        .register_client(App::Ensemblr, &hello.client, peer == Peer::Local);
     write_message(writer, &welcome)
         .await
         .map_err(|error| error.to_string())?;
-    Ok(hello.client)
+    Ok((hello.client, desktop))
 }
 
 async fn reject<W: AsyncWrite + Unpin>(writer: &mut W, reason: &str) {
@@ -436,21 +487,31 @@ fn note_asker(shared: &Shared, peer: Peer, request: Request) -> Request {
 }
 /// Answers a request that isn't a subscription's. `Stop` is answered
 /// before the daemon hears of it, so the client gets its `Done`.
+/// Clone progress precedes its answer and may be dropped if the outbox fills.
+/// Update requests carry the local desktop identity, if known.
 async fn answer(
     shared: Arc<Shared>,
     outbox: Outbox,
     stop: Arc<watch::Sender<bool>>,
     id: RequestId,
-    request: Request,
+    (peer, desktop, request): (Peer, Option<DesktopProcess>, Request),
 ) {
     let stops = matches!(request, Request::Stop);
     let answered = match request {
+        Request::Updates(_) if peer != Peer::Local => Err(Failure::Unsupported),
+        Request::Updates(request) => crate::updates::answer(&shared, request, desktop).await,
+        Request::Settings(SettingsRequest::PatchConfig { changes })
+            if peer != Peer::Local
+                && changes
+                    .iter()
+                    .any(|change| change.id == SettingId::AutomaticUpdates) =>
+        {
+            Err(Failure::Unsupported)
+        }
         Request::Status => Ok(Response::Status {
             status: status(&shared),
         }),
         Request::Stop => Ok(Response::Done),
-        // Its log goes out under its own id before its answer; a line that
-        // finds the client's queue full is dropped, as the next replaces it.
         Request::CloneProject {
             repository,
             destination,
@@ -537,7 +598,7 @@ fn status(shared: &Shared) -> DaemonStatus {
         product: shared.config.product,
         version: env!("CARGO_PKG_VERSION").to_owned(),
         pid: std::process::id(),
-        places: shared.config.places.clone(),
+        places: crate::root::places(shared),
         environment: facts.environment,
         machine: facts.machine,
         home: facts.home,
@@ -731,6 +792,7 @@ mod tests {
         ));
     }
 
+    /// Aborting a connection closes its writer even if a full pipe stalls a frame.
     #[tokio::test]
     async fn an_aborted_connections_writer_stops_mid_write() {
         use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -743,12 +805,18 @@ mod tests {
             stopping,
         };
         let (reader, mut requests) = tokio::io::duplex(1 << 16);
-        // A peer that reads only what it asks for: the writer waits on a full pipe.
         let (writer, mut answers) = tokio::io::duplex(8);
-        let serving = tokio::spawn(serve(reader, writer, server, ConnectionId(1), Peer::Local));
+        let serving = tokio::spawn(serve(
+            reader,
+            writer,
+            server,
+            ConnectionId(1),
+            (Peer::Local, None),
+        ));
         let hello = Hello {
             protocol: PROTOCOL_VERSION,
             client: "test".to_owned(),
+            offer_cutover_review: false,
         };
         write_message(&mut requests, &hello).await.unwrap();
         let _welcome: HelloReply = read_message(&mut answers).await.unwrap().unwrap();
@@ -757,14 +825,11 @@ mod tests {
             request: Request::Status,
         };
         write_message(&mut requests, &status).await.unwrap();
-        // The answer's length is out and its body isn't: the writer is mid-frame.
         let mut length = [0; 4];
         answers.read_exact(&mut length).await.unwrap();
 
         serving.abort();
 
-        // A writer left running would hold its half forever; aborted, the
-        // half is dropped and a write to it fails.
         let gone = async { while answers.write_all(&[0]).await.is_ok() {} };
         assert!(timeout(Duration::from_secs(5), gone).await.is_ok());
     }

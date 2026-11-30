@@ -89,6 +89,9 @@ pub fn migrate(connection: &mut Connection, migrations: &[&str]) -> Result<(), L
     }
     let applied =
         usize::try_from(found).map_err(|_| corrupt(format!("negative schema version {found}")))?;
+    if applied == migrations.len() {
+        return Ok(());
+    }
     for migration in migrations.iter().skip(applied) {
         transaction.execute_batch(migration)?;
     }

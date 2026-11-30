@@ -118,8 +118,6 @@ environments-other-title = Το ssh ρωτά
 environments-other-placeholder = Απάντηση
 # The mismatch screen's title.
 environments-mismatch-title = Οι εκδόσεις δεν ταιριάζουν
-# Its action.
-environments-mismatch-retry = Νέος έλεγχος
 # The switcher's tooltip; its label is the Environment's name.
 environments-switch-tip = Επιλέξτε τον υπολογιστή στον οποίο ανήκουν αυτές οι ρυθμίσεις
 # A greyed switcher entry's tip.

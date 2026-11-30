@@ -36,6 +36,18 @@ pub enum SocketError {
     /// Another daemon already answers on the socket.
     #[error("another Concierge daemon is already running on {}", .0.display())]
     InUse(PathBuf),
+    /// Another socket's daemon already owns this history store.
+    #[error("another Concierge daemon is using the data directory {}", .0.display())]
+    DataInUse(PathBuf),
+    /// The data lock could not be opened or taken.
+    #[error("couldn't lock the data directory {}", path.display())]
+    DataLock {
+        /// The canonical data directory.
+        path: PathBuf,
+        /// What went wrong.
+        #[source]
+        source: io::Error,
+    },
     /// Something that isn't a socket is in the way.
     #[error("{} exists and isn't a socket", .0.display())]
     Occupied(PathBuf),
@@ -81,26 +93,22 @@ impl Listening {
 /// keeps a second daemon started at the same moment from taking the
 /// socket of one that hasn't bound it yet.
 pub(crate) fn listen(path: &Path) -> Result<Listening, SocketError> {
-    let directory = path
-        .parent()
-        .filter(|directory| !directory.as_os_str().is_empty())
-        .ok_or_else(|| SocketError::NoDirectory(path.to_owned()))?;
-    prepare_directory(directory)?;
-    let lock = lock(path)?;
-    clear_stale(path)?;
-    let bind_error = |source| SocketError::Bind {
-        path: path.to_owned(),
-        source,
-    };
-    let listener = UnixListener::bind(path).map_err(bind_error)?;
-    fs::set_permissions(path, Permissions::from_mode(SOCKET_MODE)).map_err(bind_error)?;
-    Ok(Listening { listener, lock })
+    listen_locked(path, lock(path)?)
 }
 
-/// Takes the lock `<socket>.lock`, held until the file is closed. The
-/// descriptor closes on exec, so no child keeps it, and the private
-/// directory keeps anyone else from putting a link in its place.
-fn lock(socket: &Path) -> Result<File, SocketError> {
+/// Makes the directory of `socket` private and takes its instance lock.
+/// The descriptor closes on exec, and the private directory keeps anyone
+/// else from putting a link in its place.
+///
+/// # Errors
+///
+/// A directory or lock error, or another daemon already holds the lock.
+pub(crate) fn lock(socket: &Path) -> Result<File, SocketError> {
+    let directory = socket
+        .parent()
+        .filter(|directory| !directory.as_os_str().is_empty())
+        .ok_or_else(|| SocketError::NoDirectory(socket.to_owned()))?;
+    prepare_directory(directory)?;
     let mut name = socket.as_os_str().to_owned();
     name.push(".lock");
     let path = PathBuf::from(name);
@@ -113,13 +121,71 @@ fn lock(socket: &Path) -> Result<File, SocketError> {
         .create(true)
         .truncate(false)
         .mode(SOCKET_MODE)
+        .custom_flags(
+            (rustix::fs::OFlags::NOFOLLOW | rustix::fs::OFlags::NONBLOCK)
+                .bits()
+                .cast_signed(),
+        )
         .open(&path)
         .map_err(failed)?;
+    let metadata = file.metadata().map_err(failed)?;
+    if !metadata.is_file() || metadata.uid() != own_uid() || metadata.nlink() != 1 {
+        return Err(failed(io::Error::from(ErrorKind::PermissionDenied)));
+    }
     match file.try_lock() {
         Ok(()) => Ok(file),
         Err(TryLockError::WouldBlock) => Err(SocketError::InUse(socket.to_owned())),
         Err(TryLockError::Error(source)) => Err(failed(source)),
     }
+}
+
+/// Takes the history writer's lock in canonical `data` without waiting.
+///
+/// # Errors
+///
+/// Returns an error if the lock file is untrusted, inaccessible or already held.
+pub(crate) fn lock_data(data: &Path) -> Result<File, SocketError> {
+    let failed = |source| SocketError::DataLock {
+        path: data.to_owned(),
+        source,
+    };
+    let file = OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .mode(SOCKET_MODE)
+        .custom_flags(
+            (rustix::fs::OFlags::NOFOLLOW | rustix::fs::OFlags::NONBLOCK)
+                .bits()
+                .cast_signed(),
+        )
+        .open(data.join("daemon.lock"))
+        .map_err(failed)?;
+    let metadata = file.metadata().map_err(failed)?;
+    if !metadata.is_file() || metadata.uid() != own_uid() || metadata.nlink() != 1 {
+        return Err(failed(io::Error::from(ErrorKind::PermissionDenied)));
+    }
+    match file.try_lock() {
+        Ok(()) => Ok(file),
+        Err(TryLockError::WouldBlock) => Err(SocketError::DataInUse(data.to_owned())),
+        Err(TryLockError::Error(source)) => Err(failed(source)),
+    }
+}
+
+/// Listens on `path` after acquiring its instance `lock`.
+///
+/// # Errors
+///
+/// A live or occupied path or an error binding or protecting the socket.
+pub(crate) fn listen_locked(path: &Path, lock: File) -> Result<Listening, SocketError> {
+    clear_stale(path)?;
+    let bind_error = |source| SocketError::Bind {
+        path: path.to_owned(),
+        source,
+    };
+    let listener = UnixListener::bind(path).map_err(bind_error)?;
+    fs::set_permissions(path, Permissions::from_mode(SOCKET_MODE)).map_err(bind_error)?;
+    Ok(Listening { listener, lock })
 }
 
 /// Creates `directory` with mode 0700, or checks that the one there belongs

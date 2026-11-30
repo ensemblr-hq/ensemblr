@@ -49,9 +49,7 @@ use crate::model::projects::screen::ProjectTab;
 use crate::model::selection::{Selection, SettingsSection, Switch};
 use crate::model::service::ServiceStart;
 use crate::model::skew::Restart;
-use crate::model::status::{
-    Connection, Hotkey, Notice, Tray, can_return, claude_failure_notice, hotkey_notice, notices,
-};
+use crate::model::status::{Connection, Hotkey, Tray, can_return};
 use crate::model::tasks::TaskList;
 use crate::runtime::Io;
 use crate::service::Supervisor;
@@ -131,6 +129,7 @@ pub(crate) struct ShareReturned {
 )]
 pub(crate) struct AppState {
     io: Io,
+    updates: Option<Entity<updates::LocalUpdates>>,
     client: Option<Client>,
     connection: Connection,
     /// What the daemon last said about `claude`, once it has.
@@ -293,6 +292,7 @@ impl AppState {
     pub(crate) fn new(io: Io) -> Self {
         Self {
             io,
+            updates: None,
             client: None,
             connection: Connection::Connecting,
             claude: None,
@@ -401,6 +401,7 @@ impl AppState {
                 self.generation += 1;
                 self.tasks.reset(tasks);
                 self.daemon_changed(cx);
+                self.follow_updates(cx);
                 self.recheck_setup(cx);
                 self.check_grants(cx);
                 self.load_projects(cx);
@@ -444,6 +445,7 @@ impl AppState {
             ListFeed::Event(TaskListEvent::AutomationsChanged) => self.load_automations(cx),
             ListFeed::Event(TaskListEvent::Disconnected) => {
                 self.connection = Connection::Reconnecting;
+                self.disconnect_updates(cx);
             }
             ListFeed::Event(TaskListEvent::Resubscribed(tasks)) => {
                 self.connection = Connection::Ready;
@@ -456,6 +458,7 @@ impl AppState {
                 // The daemon may have restarted with another build and
                 // another `claude`.
                 self.daemon_changed(cx);
+                self.follow_updates(cx);
                 self.recheck_setup(cx);
                 self.check_grants(cx);
                 self.load_projects(cx);
@@ -469,6 +472,7 @@ impl AppState {
             ListFeed::Failed(error) => {
                 tracing::warn!(%error, "couldn't reach the daemon");
                 self.connection = Connection::failed(&error);
+                self.disconnect_updates(cx);
             }
         }
         self.tend_daemon(cx);
@@ -764,26 +768,6 @@ impl AppState {
     pub(crate) const fn connectors_revision(&self) -> u64 {
         self.connectors_revision
     }
-
-    /// The banners the Main window shows.
-    pub(crate) fn notices(&self) -> Vec<Notice> {
-        let mut shown = notices(
-            &self.connection,
-            self.supervisor.as_ref().map(|_| &self.service_start),
-            self.claude.as_ref(),
-            &self.harnesses,
-            &self.tray,
-            self.can_return(),
-        );
-        if self.connection == Connection::Ready {
-            shown.extend(self.claude_failure.as_deref().map(claude_failure_notice));
-            shown.extend(self.skew_notice());
-        }
-        if !self.hotkey_notice_hidden {
-            shown.extend(hotkey_notice(&self.hotkey));
-        }
-        shown
-    }
 }
 
 /// Sends `question` with its `attachments` to `chat`, which nobody is
@@ -872,3 +856,5 @@ async fn subscribe() -> Result<(Client, TaskListSubscription), ClientError> {
 mod sync_tests;
 #[cfg(test)]
 mod tests;
+
+pub(crate) mod updates;

@@ -83,6 +83,7 @@ fn route_of(conn: &EnvironmentConn) -> String {
     }
 }
 
+/// Builds the row for `conn` at `slot`, resolving duplicate names through `all`.
 fn row(slot: Slot, conn: &EnvironmentConn, all: &Environments) -> Row {
     let name = name_of(conn);
     let state = match (&conn.duplicate_of, conn.connection) {
@@ -96,6 +97,11 @@ fn row(slot: Slot, conn: &EnvironmentConn, all: &Environments) -> Row {
         (None, Connection::Incompatible) => RowState::Incompatible,
     };
     let message = match &state {
+        RowState::Incompatible
+            if slot == Slot::Own && conn.older == Some(ensemblr_client::Older::App) =>
+        {
+            Some(ensemblr_ui::updates::reopen_label().to_owned())
+        }
         RowState::Incompatible => Some(words::mismatch(&name, conn.older)),
         RowState::Unreachable => conn
             .failure

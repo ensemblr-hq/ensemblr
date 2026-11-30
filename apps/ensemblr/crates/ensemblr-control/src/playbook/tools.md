@@ -195,5 +195,8 @@ Submits your plan for the user's review while Plan Mode is on: a `title` (at mos
 ## renewConciergeToken
 `/invoke` only, for the Ensemblr Bridge's token. Starts the live Concierge Task `token`'s 120-second lease again: `{renewed: true}`. An expired, released or replaced token is refused with `denied-permission` and must be minted again.
 
+## exchangeUpdates
+`/invoke` only, for the Ensemblr Bridge token. Request and reply carry optional `available` and `restarting` version hints. Each daemon checks and installs updates independently.
+
 ## listConciergeProjects
 `/invoke` only, for the Ensemblr Bridge's token. Every Project Ensemblr has, for Concierge's picker of the Projects a Task links: `{projects}`, each `{projectId, name}`, by name.

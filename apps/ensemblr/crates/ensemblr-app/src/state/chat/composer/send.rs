@@ -38,7 +38,7 @@ impl ComposerState {
         content: &InputContent,
         cx: &mut Context<'_, Self>,
     ) {
-        if self.sending {
+        if self.sending || self.update_restart_pending(cx) {
             return;
         }
         if let Some(busy) = self.app.read(cx).standing(self.workspace).busy() {
@@ -171,8 +171,11 @@ impl ComposerState {
 
     /// What a prompt that wasn't sent offers: Retry sends echo `id` again,
     /// in its place; Edit prompt takes it out and puts it back in the
-    /// draft.
+    /// draft once its attachments have finished storing.
     pub(crate) fn recover_echo(&mut self, recovery: Recovery, id: u64, cx: &mut Context<'_, Self>) {
+        if recovery == Recovery::Retry && self.update_restart_pending(cx) {
+            return;
+        }
         let echo = self
             .app
             .read(cx)
@@ -191,7 +194,6 @@ impl ComposerState {
             (Recovery::Retry, TabKey::Session(session)) if !self.sending => {
                 self.send_to(session, echo.message, (SendHow::Auto, Some(id)), cx);
             }
-            // Before the echo is taken: it stays, to edit once stored.
             (Recovery::EditPrompt, _) if !self.waits_for_storing(cx) => {
                 self.app.update(cx, |app, cx| {
                     app.chat_mut().take_echo(id);
@@ -215,8 +217,13 @@ impl ComposerState {
 
     /// What a failure row asks: Continue sends the Session a message to
     /// carry on, Retry sends `turn`'s prompt again, Edit prompt puts it
-    /// back in the draft.
+    /// back in the draft. The failure row handles the Permission mode menu.
     pub(crate) fn recover(&mut self, recovery: Recovery, turn: u32, cx: &mut Context<'_, Self>) {
+        if matches!(recovery, Recovery::Retry | Recovery::Continue)
+            && self.update_restart_pending(cx)
+        {
+            return;
+        }
         let TabKey::Session(session) = self.tab else {
             return;
         };
@@ -236,8 +243,6 @@ impl ComposerState {
                 cx.emit(ComposerEvent::GiveBack(prompt));
             }
             (Recovery::Retry | Recovery::EditPrompt, None) => self.say(words::PROMPT_GONE, cx),
-            // A send on its way, as Send's guard, or an attachment being
-            // stored; the row opens the Permission mode menu itself.
             _ => {}
         }
     }

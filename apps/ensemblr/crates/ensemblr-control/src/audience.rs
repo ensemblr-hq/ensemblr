@@ -26,7 +26,7 @@ pub enum AudienceKind {
     /// Projects its token links.
     Concierge,
     /// The Concierge daemon's Bridge token (ADR 0124): no tools listed, no
-    /// playbook, and only the Bridge's six ops answer it.
+    /// playbook, and only the Bridge's operations answer it.
     Bridge,
 }
 

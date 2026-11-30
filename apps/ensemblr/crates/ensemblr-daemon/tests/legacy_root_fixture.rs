@@ -166,6 +166,7 @@ fn the_fixture_is_complete_read_only_and_isolated_from_the_process_environment()
     assert_eq!(relevant_environment(), environment_before);
 }
 
+/// Checks that the legacy files and Linux singleton fixture stay isolated.
 #[test]
 fn malformed_config_and_both_electron_running_markers_are_synthetic() {
     let environment_before = relevant_environment();
@@ -192,9 +193,11 @@ fn malformed_config_and_both_electron_running_markers_are_synthetic() {
             .windows(b"--user-data-dir=".len())
             .any(|window| window == b"--user-data-dir=")
     );
-    let process = fixture.spawn_legacy_process().unwrap();
-    assert_ne!(process.id(), 0);
-    drop(process);
+    #[cfg(target_os = "linux")]
+    {
+        let process = fixture.spawn_legacy_process().unwrap();
+        assert_ne!(process.id(), 0);
+    }
 
     assert_eq!(relevant_environment(), environment_before);
 }
@@ -219,8 +222,6 @@ fn relevant_environment() -> BTreeMap<OsString, Option<OsString>> {
         "ENSEMBLR_CONFIG_DIR",
         "ENSEMBLR_DATA_DIR",
         "ENSEMBLR_SOCKET",
-        "ENSEMBLR_NEXT_DIRS",
-        "ENSEMBLR_NEXT_ROOT",
     ]
     .into_iter()
     .map(|name| (name.into(), std::env::var_os(name)))

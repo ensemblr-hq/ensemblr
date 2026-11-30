@@ -9,6 +9,68 @@ use super::{patch_as_agent, resolved};
 use crate::config::Config;
 use crate::shared::Shared;
 
+/// A missing preference defaults on only when the file is usable or absent.
+#[test]
+fn startup_reads_the_update_preference_safely() {
+    let temp = tempfile::tempdir().unwrap();
+    let file = temp.path().join("config.json");
+    assert!(super::startup_updates_enabled(&file));
+    for (bytes, enabled) in [
+        (b"{}".as_slice(), true),
+        (br#"{"app":{"general":{"automaticUpdates":false}}}"#, false),
+        (
+            br#"{"app":{"general":{"automaticUpdates":"false"}}}"#,
+            false,
+        ),
+        (br#"{"app":{"general":false}}"#, false),
+        (br#"{"schemaVersion":2}"#, false),
+        (b"{", false),
+        (b"{\"x\":\"\xff\"}", false),
+    ] {
+        std::fs::write(&file, bytes).unwrap();
+        assert_eq!(super::startup_updates_enabled(&file), enabled, "{bytes:?}");
+    }
+    std::fs::remove_file(&file).unwrap();
+    std::fs::create_dir(&file).unwrap();
+    assert!(!super::startup_updates_enabled(&file));
+    std::fs::remove_dir(&file).unwrap();
+    std::os::unix::fs::symlink(temp.path().join("missing"), &file).unwrap();
+    assert!(!super::startup_updates_enabled(&file));
+}
+
+/// A read or parse failure disables updates until a successful reload.
+#[tokio::test]
+async fn update_preference_stays_off_until_the_file_can_be_read_again() {
+    let temp = tempfile::tempdir().unwrap();
+    let places = Places::under(temp.path());
+    let file = places.config_file();
+    let shared = Shared::open(Config {
+        harnesses: false,
+        ..Config::new(places)
+    })
+    .unwrap();
+    let enabled = || shared.updates.snapshot().automatic_updates;
+
+    std::fs::write(&file, "{}").unwrap();
+    super::reload(&shared);
+    assert!(enabled());
+    std::fs::remove_file(&file).unwrap();
+    std::fs::create_dir(&file).unwrap();
+    super::reload(&shared);
+    assert!(!enabled());
+    std::fs::remove_dir(&file).unwrap();
+    std::fs::write(&file, "{}").unwrap();
+    super::reload(&shared);
+    assert!(enabled());
+    std::fs::write(&file, "{").unwrap();
+    super::reload(&shared);
+    assert!(!enabled());
+    std::fs::remove_file(&file).unwrap();
+    super::reload(&shared);
+    assert!(enabled());
+    shared.close();
+}
+
 fn change(id: SettingId, value: serde_json::Value) -> ConfigChange {
     ConfigChange {
         id,

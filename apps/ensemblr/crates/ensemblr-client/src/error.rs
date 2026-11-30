@@ -12,6 +12,13 @@ use crate::dial::DialError;
 /// A call to the daemon that failed.
 #[derive(Debug, thiserror::Error)]
 pub enum ClientError {
+    /// A developer client was given protected local state.
+    #[error(transparent)]
+    LocalPlaces(#[from] ensemblr_core::paths::PlacesError),
+    /// A developer client was given the installed app's keyring service.
+    #[error(transparent)]
+    LocalKeyring(#[from] ensemblr_core::product::InstalledKeyring),
+
     /// Nothing answers on the socket: the daemon isn't running.
     #[error("the Ensemblr daemon isn't running: nothing answers at {}", socket.display())]
     Unreachable {
@@ -42,6 +49,9 @@ pub enum ClientError {
     /// The connection dropped while the call was in flight.
     #[error("lost the connection to the Ensemblr daemon")]
     Disconnected,
+    /// A restart could not be queued on the daemon connection.
+    #[error("the restart request could not be sent to the Ensemblr daemon")]
+    NotSent,
     /// A message couldn't be read or written.
     #[error(transparent)]
     Protocol(#[from] FrameError),
@@ -57,6 +67,15 @@ pub enum ClientError {
         /// The daemon's program.
         program: PathBuf,
         /// Why.
+        #[source]
+        source: io::Error,
+    },
+    /// An unpacked daemon could not get a private extraction directory.
+    #[error("couldn't prepare a private AppImage extraction under {}: {source}", path.display())]
+    AppImageCache {
+        /// The expected extraction parent.
+        path: PathBuf,
+        /// Why the extraction directory could not be prepared.
         #[source]
         source: io::Error,
     },
@@ -118,6 +137,7 @@ impl ClientError {
             Self::Unreachable { .. }
             | Self::Handshake(_)
             | Self::Disconnected
+            | Self::NotSent
             | Self::Protocol(_) => true,
             Self::Unroutable(error) => error.is_transient(),
             _ => false,

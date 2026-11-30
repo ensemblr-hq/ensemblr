@@ -12,27 +12,32 @@ use ensemblr_protocol::{
 use super::{handle, org};
 use crate::control::ops::workspace::tests::fixture::Fixture;
 
-/// A port nothing holds now, for the callback ports of the daemon signing in.
-fn free_port() -> u16 {
-    std::net::TcpListener::bind("127.0.0.1:0")
-        .unwrap()
-        .local_addr()
-        .unwrap()
-        .port()
+/// Different ports nothing holds now, for the callback ports of the daemon
+/// signing in. Another test can take one before the daemon binds it, so
+/// there are several: the daemon uses the first that's still free.
+fn free_ports() -> Vec<u16> {
+    let held: Vec<_> = (0..8)
+        .map(|_| std::net::TcpListener::bind("127.0.0.1:0").unwrap())
+        .collect();
+    held.iter()
+        .map(|listener| listener.local_addr().unwrap().port())
+        .collect()
 }
 
-async fn world(port: u16) -> (FakeLinear, Fixture) {
+/// A fake Linear with one organization, and a daemon fixture that signs in
+/// to it on one of [`free_ports`].
+async fn world() -> (FakeLinear, Fixture) {
     let fake = FakeLinear::start().await.unwrap();
     fake.seed(org("org-a", "Acme", "team-a", Vec::new()));
     let mut endpoints = fake.endpoints();
-    endpoints.callback_ports = vec![port];
+    endpoints.callback_ports = free_ports();
     let fixture = Fixture::with_config(|config| config.integrations.linear = Some(endpoints)).await;
     (fake, fixture)
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_relayed_sign_in_finishes_with_the_code_the_apps_callback_caught() {
-    let (fake, fixture) = world(free_port()).await;
+    let (fake, fixture) = world().await;
     let shared = &fixture.shared;
     fake.sign_in_to("org-a");
 
@@ -99,7 +104,7 @@ async fn a_relayed_sign_in_finishes_with_the_code_the_apps_callback_caught() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_relayed_sign_in_with_the_right_state_keeps_the_account() {
-    let (fake, fixture) = world(free_port()).await;
+    let (fake, fixture) = world().await;
     let shared = &fixture.shared;
     fake.sign_in_to("org-a");
     let Ok(Response::Integrations(IntegrationsResponse::LinearCallbackBound {
@@ -151,7 +156,7 @@ async fn a_relayed_sign_in_with_the_right_state_keeps_the_account() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_redirect_that_is_not_one_of_the_callback_ports_is_refused() {
-    let (_fake, fixture) = world(free_port()).await;
+    let (_fake, fixture) = world().await;
     let shared = &fixture.shared;
 
     for redirect_uri in [
@@ -178,7 +183,7 @@ async fn a_redirect_that_is_not_one_of_the_callback_ports_is_refused() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_callback_that_is_canceled_frees_its_wait() {
-    let (_fake, fixture) = world(free_port()).await;
+    let (_fake, fixture) = world().await;
     let shared = &fixture.shared;
     let Ok(Response::Integrations(IntegrationsResponse::LinearCallbackBound { callback, .. })) =
         handle(shared, R::BindLinearCallback).await

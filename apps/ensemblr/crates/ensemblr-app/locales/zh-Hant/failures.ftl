@@ -38,13 +38,13 @@ failures-folder-not-a-folder = 該項目並非資料夾。
 failures-folder-denied = Ensemblr 無法讀取該資料夾。
 
 # Why the one-time move from Ensemblr 0.2 was refused.
-failures-cutover-wrong-channel = 只有正式發佈版可以移轉 Ensemblr 0.2 的安裝內容。
-failures-cutover-unsupported-platform = 此作業系統無法移轉 Ensemblr 0.2 的安裝內容。
-failures-cutover-legacy-running = 請結束 Ensemblr 0.2 並停止其背景服務程式，再檢查一次。
-failures-cutover-stale-plan = 你檢查過後，Ensemblr 0.2 的檔案又有變更。請重新檢查後再執行移轉。
-failures-cutover-unsafe-source = Ensemblr 0.2 資料夾含有不安全的路徑，未移轉任何內容。
+failures-cutover-wrong-channel = 只有已安裝的 Ensemblr 才能執行此操作。
+failures-cutover-unsupported-platform = 此作業系統無法新增 Ensemblr 0.2 中的內容。
+failures-cutover-legacy-running = 請結束 Ensemblr 0.2，再重新檢查。
+failures-cutover-stale-plan = 核對後，Ensemblr 0.2 的檔案已變更。請在套用前重新檢查。
+failures-cutover-unsafe-source = Ensemblr 0.2 的資料夾路徑不安全。請選擇其他資料夾。
 failures-cutover-scan = Ensemblr 無法檢查 0.2 的安裝內容。請在背景服務程式記錄中查看原因。
-failures-cutover-apply = Ensemblr 無法完成移轉。0.2 的檔案仍在原處，請在背景服務程式記錄中查看原因。
+failures-cutover-apply = Ensemblr 未能完成新增。0.2 的檔案仍在原處。常駐程式記錄中有詳細資訊。
 
 # Toast: a request the daemon couldn't take.
 failures-request-invalid = Ensemblr 的背景服務程式未接受該要求。請一併更新應用程式和背景服務程式。
@@ -110,6 +110,7 @@ failures-branch-unsupported = { $harness } 無法建立聊天分支。
 failures-branch-point-missing = 該處沒有可用來建立分支的提示詞。
 failures-harness-timed-out = { $harness } 未及時回應。請重試。
 failures-no-reset-waiting = 不知道該頻率限制何時會重設。
+failures-update-in-progress = Ensemblr 正在安裝更新。請稍後再次傳送訊息。
 failures-turn-running = 請等待代理程式結束這一輪。
 failures-unknown-prompt = 該問題已回答。
 failures-invalid-reply = 這些回答與問題不符。

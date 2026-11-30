@@ -274,6 +274,9 @@ impl ConnectorsModel {
         setting: Option<ConnectorSetting>,
         cx: &mut Context<'_, Self>,
     ) {
+        if self.restart_pauses_automation(cx) {
+            return;
+        }
         if self.is_held_back(cx) {
             self.refusal = Some(HELD_BACK.to_string());
             cx.notify();
@@ -488,7 +491,15 @@ impl ConnectorsModel {
     pub(crate) fn is_locked(&self, cx: &App) -> bool {
         let offline = matches!(self.target, Target::Scope(_))
             && *self.app.read(cx).connection() != Connection::Ready;
-        offline || self.is_held_back(cx)
+        offline || self.is_held_back(cx) || self.restart_pauses_automation(cx)
+    }
+
+    /// Whether these choices belong to an Automation paused for restart.
+    fn restart_pauses_automation(&self, cx: &App) -> bool {
+        matches!(
+            self.target,
+            Target::Unsaved { .. } | Target::Scope(ConnectorScope::Automation { .. })
+        ) && self.app.read(cx).update_restart_locked(cx)
     }
 
     /// Whether a read of the Connectors is on its way.

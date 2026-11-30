@@ -4,6 +4,7 @@
 //! Ready or Skip for now, and opens it again, undoing nothing, from Settings
 //! and Help.
 
+use ensemblr_client::settings::ConfigSnapshot;
 use ensemblr_core::config::spec::SettingId;
 use ensemblr_core::setup::SetupReport;
 use gpui::{Context, Entity, Subscription};
@@ -25,6 +26,8 @@ pub(crate) struct Onboarding {
     /// The start's look at `completedAt` happened: on its own the wizard
     /// shows once a run at most.
     looked: bool,
+    /// The connection and review generation for the latest Settings request.
+    refresh_attempt: Option<(u64, u64)>,
     /// The start Ready performed, if it did one.
     performed: Option<Start>,
     _subscriptions: Vec<Subscription>,
@@ -44,7 +47,10 @@ impl Onboarding {
         cx: &mut Context<'_, Self>,
     ) -> Self {
         let subscriptions = vec![
-            cx.observe(&app, |_, _, cx| cx.notify()),
+            cx.observe(&app, |this, _, cx| {
+                this.look(cx);
+                cx.notify();
+            }),
             cx.observe(&config, |this, _, cx| this.look(cx)),
             cx.observe(&setup, |this, setup, cx| {
                 if let Some(report) = setup.read(cx).report().cloned() {
@@ -59,6 +65,7 @@ impl Onboarding {
             wizard: Wizard::default(),
             report: SetupReport::default(),
             looked: false,
+            refresh_attempt: None,
             performed: None,
             _subscriptions: subscriptions,
         }
@@ -87,24 +94,69 @@ impl Onboarding {
         cx.notify();
     }
 
-    /// At the start, once the daemon has said: shows the wizard while
-    /// `completedAt` is unset. Fixtures, which have no client, never see it
-    /// on their own.
+    /// Opens setup once `cx` observes both local Settings and the cutover decision.
     fn look(&mut self, cx: &mut Context<'_, Self>) {
-        if self.looked || self.app.read(cx).client().is_none() {
+        let app = self.app.read(cx);
+        if self.looked || app.client().is_none() {
             return;
         }
-        let Some(snapshot) = self.config.read(cx).snapshot() else {
+        match app.onboarding_after_cutover() {
+            Some(0) => {
+                if let Some(snapshot) = self.config.read(cx).snapshot() {
+                    let unset = completed_at_unset(snapshot);
+                    self.show_if_unset(unset, cx);
+                }
+            }
+            Some(visit) => self.refresh(visit, cx),
+            None => {}
+        }
+    }
+
+    /// Reads completedAt from the local daemon after review `visit` closed.
+    fn refresh(&mut self, visit: u64, cx: &mut Context<'_, Self>) {
+        let Some(connection) = self.app.read(cx).cutover_connection() else {
             return;
         };
-        self.looked = true;
-        let unset = snapshot
-            .values
-            .iter()
-            .find(|resolved| resolved.id == SettingId::OnboardingCompletedAt)
-            .is_none_or(|resolved| resolved.value.is_null());
-        if unset {
-            self.show(false, cx);
+        let attempt = (connection, visit);
+        if self.refresh_attempt == Some(attempt) {
+            return;
+        }
+        self.refresh_attempt = Some(attempt);
+        let wizard = cx.weak_entity();
+        crate::state::ask::ask_with(
+            &self.app,
+            AppState::cutover_client,
+            |client| async move {
+                let settings = client.subscribe_config().await?;
+                Ok(completed_at_unset(settings.current()))
+            },
+            cx,
+            move |answer, cx| {
+                let _ = wizard.update(cx, |this, cx| {
+                    let app = this.app.read(cx);
+                    if app.cutover_connection() != Some(connection)
+                        || app.onboarding_after_cutover() != Some(visit)
+                    {
+                        if this.refresh_attempt == Some(attempt) {
+                            this.refresh_attempt = None;
+                        }
+                    } else if let Ok(unset) = answer {
+                        this.show_if_unset(unset, cx);
+                    } else if let Err(error) = answer {
+                        tracing::debug!(%error, "couldn't read setup completion after cutover");
+                    }
+                });
+            },
+        );
+    }
+
+    /// Records the first setup decision and opens the wizard if `unset`.
+    fn show_if_unset(&mut self, unset: bool, cx: &mut Context<'_, Self>) {
+        if !self.looked {
+            self.looked = true;
+            if unset {
+                self.show(false, cx);
+            }
         }
     }
 
@@ -185,4 +237,13 @@ impl Onboarding {
         cx.notify();
         start
     }
+}
+
+/// Whether the daemon's Settings `snapshot` has no onboarding completion time.
+fn completed_at_unset(snapshot: &ConfigSnapshot) -> bool {
+    snapshot
+        .values
+        .iter()
+        .find(|resolved| resolved.id == SettingId::OnboardingCompletedAt)
+        .is_none_or(|resolved| resolved.value.is_null())
 }

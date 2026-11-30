@@ -120,12 +120,11 @@ impl AppState {
         self.unsaved_edits = unsaved;
         if !unsaved {
             let switch = self.pending_switch.take();
-            if std::mem::take(&mut self.saving_to_switch) {
-                match switch {
-                    Some(Switch::Open(to)) => self.open(to, cx),
-                    Some(Switch::CloseWindow) => self.closing_main_window = true,
-                    None => {}
-                }
+            if std::mem::take(&mut self.saving_to_switch)
+                && let Some(switch) = switch
+                && self.finish_switch(switch, cx)
+            {
+                self.closing_main_window = true;
             }
         }
         cx.notify();
@@ -169,10 +168,15 @@ impl AppState {
     /// Whether the Main window may close now. While the editor holds
     /// unsaved edits it may not: the user is asked first.
     pub(crate) fn ask_to_close(&mut self, cx: &mut Context<'_, Self>) -> bool {
+        self.before_leaving(Switch::CloseWindow, cx)
+    }
+
+    /// Returns whether `switch` may proceed or must first ask about unsaved edits.
+    pub(crate) fn before_leaving(&mut self, switch: Switch, cx: &mut Context<'_, Self>) -> bool {
         if !self.unsaved_edits {
             return true;
         }
-        self.pending_switch = Some(Switch::CloseWindow);
+        self.pending_switch = Some(switch);
         cx.notify();
         false
     }
@@ -182,17 +186,32 @@ impl AppState {
     /// the window then does.
     pub(crate) fn discard_edits(&mut self, cx: &mut Context<'_, Self>) -> bool {
         self.saving_to_switch = false;
-        match self.pending_switch.take() {
-            Some(Switch::Open(to)) => {
+        let Some(switch) = self.pending_switch.take() else {
+            return false;
+        };
+        if !matches!(switch, Switch::Restart(..)) {
+            self.unsaved_edits = false;
+        }
+        cx.notify();
+        self.finish_switch(switch, cx)
+    }
+
+    /// Continues the saved or discarded switch and reports whether to close the Main window.
+    fn finish_switch(&mut self, switch: Switch, cx: &mut Context<'_, Self>) -> bool {
+        match switch {
+            Switch::Open(to) => {
                 self.open(to, cx);
                 false
             }
-            Some(Switch::CloseWindow) => {
-                self.unsaved_edits = false;
-                cx.notify();
-                true
+            Switch::CloseWindow => true,
+            Switch::Quit => {
+                cx.defer(crate::app::quit_after_edits);
+                false
             }
-            None => false,
+            Switch::Restart(version, window) => {
+                self.continue_update_restart(version, window, cx);
+                false
+            }
         }
     }
 

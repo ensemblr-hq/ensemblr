@@ -234,6 +234,17 @@ pub(crate) fn started(shared: &Arc<Shared>) {
     shared.state.keep_task(task.abort_handle());
 }
 
+/// Counts scripts and Dock jobs on this Machine, including lines waiting for the shell.
+pub(crate) fn interrupted_by_restart(shared: &Shared) -> usize {
+    lock(&shared.terminals.registry)
+        .values()
+        .filter(|entry| {
+            !entry.terminal.settled()
+                && (entry.kind.is_script() || entry.terminal.has_restart_work())
+        })
+        .count()
+}
+
 /// Runs as the daemon stops: saves the scrollback of every Shell first, then hangs up every terminal and waits up to
 /// `ensemblr_terminal::STOP_GRACE`, and the `SIGKILL` after it.
 pub(crate) fn stopping(shared: &Shared) {

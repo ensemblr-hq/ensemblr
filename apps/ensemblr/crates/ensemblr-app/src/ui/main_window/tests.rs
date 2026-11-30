@@ -104,3 +104,93 @@ fn the_palette_opens_after_the_window_lost_the_keyboard(cx: &mut TestAppContext)
         "the palette didn't open"
     );
 }
+
+/// A Palette restart reports an install failure even after Dismiss hid its offer.
+#[gpui::test]
+fn the_palette_restart_shows_failure_after_dismiss(cx: &mut TestAppContext) {
+    use gpui::base::Root;
+
+    use super::MainWindow;
+    use crate::command::settings::ShowPalette;
+    use crate::runtime::{self, Io};
+    use crate::state::app::{AppState, tests::places};
+    use crate::state::fake_daemon::{FakeDaemon, wait_until};
+    use crate::state::layout::Layout;
+    use crate::state::prefs::Prefs;
+
+    FakeDaemon::allow(cx);
+    let fake = failed_update_daemon();
+    let runtime = runtime::start().unwrap();
+    let io = Io::new(runtime.handle().clone());
+    cx.update(ensemblr_ui::theme::init);
+    let app = cx.new(|cx| AppState::connect(&io, places(fake.socket()), cx));
+    let layout = cx.new(|_| Layout::in_memory());
+    cx.update(|cx| Prefs::offline(&app, cx));
+    wait_until(cx, |cx| {
+        app.read_with(cx, |app, cx| {
+            app.updates()
+                .is_some_and(|updates| updates.read(cx).available_restart() == Some("4.0"))
+        })
+    });
+    let (_, window) = cx.add_window_view(|window, cx| {
+        let chrome = ensemblr_ui::title_bar::Chrome::of(window);
+        let main = cx.new(|cx| MainWindow::new(app.clone(), layout.clone(), chrome, window, cx));
+        Root::new(main, window, cx)
+    });
+    window.run_until_parked();
+    window.update(|window, cx| {
+        let controls = app.read(cx).updates().unwrap().clone();
+        let key = controls.read(cx).model().notice().unwrap().1;
+        controls.update(cx, |controls, cx| controls.dismiss(key, cx));
+        window.draw(cx).clear(cx);
+    });
+    assert!(window.debug_bounds("updates-notice").is_none());
+
+    window.update(|window, cx| window.dispatch_action(Box::new(ShowPalette), cx));
+    window.run_until_parked();
+    window.simulate_input("Restart to Update");
+    window.simulate_keystrokes("enter");
+    wait_until(window, |cx| {
+        app.read_with(cx, |app, cx| {
+            app.updates()
+                .is_some_and(|updates| updates.read(cx).model().restart_feedback().is_some())
+        })
+    });
+    assert!(window.debug_bounds("updates-notice").is_some());
+    assert!(window.debug_bounds("updates-notice-restart").is_none());
+}
+
+/// Serves a ready update and records a failed installation when asked to restart.
+fn failed_update_daemon() -> crate::state::fake_daemon::FakeDaemon {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::time::Duration;
+
+    use serde_json::json;
+
+    use crate::state::fake_daemon::{FakeDaemon, done, subscribed};
+
+    const FAILURE: &str = "The application update failed. See the daemon log for details.";
+    let failed = AtomicBool::new(false);
+    FakeDaemon::start(
+        move |request| match (request["type"].as_str(), request["action"].as_str()) {
+            (Some("subscribe_workspaces"), _) => subscribed(&json!([]), &json!([])),
+            (Some("updates"), Some("watch")) => {
+                if !request["after"].is_null() {
+                    std::thread::sleep(Duration::from_millis(20));
+                }
+                let state = if failed.load(Ordering::Relaxed) {
+                    json!({"state":"failed", "reason":FAILURE})
+                } else {
+                    json!({"state":"ready", "version":"4.0"})
+                };
+                json!({"ok": {"type":"update_snapshot", "policy":{"owner":"self_updating"},
+                    "automatic_updates":true, "state":state}})
+            }
+            (Some("updates"), Some("restart")) => {
+                failed.store(true, Ordering::Relaxed);
+                json!({"ok": {"type":"update_restart", "result":"failed", "reason":FAILURE}})
+            }
+            _ => done(),
+        },
+    )
+}

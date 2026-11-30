@@ -78,7 +78,9 @@ in
 
         With no keyring on the server, run `ensemblr secrets
         use-file-store` once, so the daemon keeps secrets in a file only
-        you can read.
+        you can read. The daemon keeps its data under
+        `$XDG_DATA_HOME/dev.ensemblr.app` (default
+        `~/.local/share/dev.ensemblr.app`).
       '';
     };
 

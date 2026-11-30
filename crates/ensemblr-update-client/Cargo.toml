@@ -1,0 +1,22 @@
+[package]
+name = "ensemblr-update-client"
+description = "Desktop update subscriptions and request coordination for both apps"
+license = "Apache-2.0"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[features]
+test-support = []
+
+[dependencies]
+ensemblr-base.workspace = true
+ensemblr-runtime.workspace = true
+gpui.workspace = true
+tokio = { workspace = true, features = ["sync", "time"] }
+tracing.workspace = true
+
+[lints]
+workspace = true

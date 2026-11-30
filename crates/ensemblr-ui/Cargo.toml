@@ -11,7 +11,7 @@ license = "Apache-2.0"
 [features]
 # The headless snapshot helper; GPUI's HeadlessAppContext is test-support
 # only. It encodes each render as a PNG and records its SHA-256.
-test-support = ["gpui/test-support", "dep:sha2"]
+test-support = ["gpui/test-support", "dep:sha2", "ensemblr-update-client/test-support"]
 # Ensemblr's mono font, the JetBrains Mono Nerd Font (4.8 MB). Only Ensemblr
 # turns it on, so Concierge's binary doesn't carry glyphs it never draws;
 # without it `Look::Ensemblr` sets code in plain JetBrains Mono.
@@ -72,6 +72,7 @@ ensemblr-chart.workspace = true
 ensemblr-base.workspace = true
 # The words the shared parts draw, in each language (ADR 0212).
 ensemblr-lang.workspace = true
+ensemblr-update-client.workspace = true
 gpui.workspace = true
 gpui-component.workspace = true
 # The pictures image reads show, read with caps on their size.
@@ -84,7 +85,7 @@ raw-window-handle.workspace = true
 serde_json.workspace = true
 sha2 = { workspace = true, optional = true }
 # The channels between the code highlighter and its worker.
-tokio = { workspace = true, features = ["sync"] }
+tokio = { workspace = true, features = ["sync", "time"] }
 tracing.workspace = true
 # The pictures an SVG embeds, checked before GPUI draws it.
 usvg.workspace = true
@@ -144,6 +145,9 @@ objc2-app-kit = { workspace = true, features = [
 ] }
 
 [dev-dependencies]
+ensemblr-runtime.workspace = true
+ensemblr-update-client = { workspace = true, features = ["test-support"] }
+tokio = { workspace = true, features = ["rt-multi-thread"] }
 tempfile.workspace = true
 gpui = { workspace = true, features = ["test-support"] }
 # The code themes' tests read them with the real highlighter, as the app

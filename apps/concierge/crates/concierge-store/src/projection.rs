@@ -7,19 +7,16 @@
 //! is what lets a late event rebuild only its own (ADR 0073, [`scope`]).
 
 use std::borrow::Cow;
-use std::path::Path;
 
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
-use serde::Serialize;
-use serde::de::DeserializeOwned;
 use uuid::Uuid;
 
 use concierge_core::Harness;
 use concierge_event::codec::{
     StoredActivity, StoredAnsweredQuestion, StoredAuthor, StoredAutomation, StoredAutomationEvent,
-    StoredConnectorChoices, StoredEvent, StoredOutputChange, StoredProject, StoredProjectEvent,
-    StoredRun, StoredRunOutcome, StoredSkillEvent, StoredTask, StoredTaskEvent, attach, detach,
-    from_json, mark, to_json,
+    StoredConnectorChoices, StoredEvent, StoredProject, StoredProjectEvent, StoredRun,
+    StoredRunOutcome, StoredSkillEvent, StoredTask, StoredTaskEvent, attach, detach, from_json,
+    mark,
 };
 use concierge_event::{Event, Hlc};
 
@@ -27,15 +24,21 @@ use crate::error::StoreError;
 use crate::files;
 use crate::homes;
 use crate::places::{self, Owner};
-use crate::query::{MATCH_END, MATCH_START};
 use crate::scope::{self, Entry};
 use crate::sharing;
+
+mod records;
+
+pub(crate) use records::key;
+use records::{
+    change_project, change_task, index, json, record_output, rewrite_task, set_archived, touch,
+};
 
 /// Which way of folding events built the projections. Bump it whenever
 /// [`apply`] changes what it makes of an event, so [`rebuild_if_stale`]
 /// rebuilds databases folded the old way, and a Machine that upgrades picks
 /// up the events it couldn't read before (ADR 0011).
-const FOLD_VERSION: i64 = 25;
+pub const FOLD_VERSION: u32 = 25;
 
 /// What the log's `payload` says, if this version can read it: the event as
 /// the projections fold it, and as the domain has it. That is not so for
@@ -765,155 +768,6 @@ fn end_run(
     transaction.execute(
         "UPDATE runs SET outcome = ?2 WHERE id = ?1 AND outcome IS NULL",
         params![key(run), outcome],
-    )?;
-    Ok(())
-}
-
-/// The bytes a UUID is stored as. Byte order matches `Uuid`'s own order.
-pub(crate) fn key(id: Uuid) -> [u8; 16] {
-    id.into_bytes()
-}
-
-fn json<T: Serialize>(value: &T) -> Result<String, StoreError> {
-    Ok(to_json(value)?)
-}
-
-/// Rewrites the record in `select`'s row through `change`. An id with no
-/// row is an event about something this Machine hasn't seen created, and
-/// changes nothing.
-fn change_record<T: Serialize + DeserializeOwned>(
-    transaction: &Transaction<'_>,
-    select: &str,
-    update: &str,
-    id: Uuid,
-    change: impl FnOnce(T) -> T,
-) -> Result<Option<T>, StoreError> {
-    let record: Option<String> = transaction
-        .query_row(select, params![key(id)], |row| row.get(0))
-        .optional()?;
-    let Some(record) = record else {
-        return Ok(None);
-    };
-    let changed = change(from_json(&record)?);
-    transaction.execute(update, params![key(id), json(&changed)?])?;
-    Ok(Some(changed))
-}
-
-fn change_project(
-    transaction: &Transaction<'_>,
-    project: Uuid,
-    change: impl FnOnce(StoredProject) -> StoredProject,
-) -> Result<(), StoreError> {
-    let changed = change_record(
-        transaction,
-        "SELECT record FROM projects WHERE id = ?1",
-        "UPDATE projects SET record = ?2 WHERE id = ?1",
-        project,
-        change,
-    )?;
-    if let Some(changed) = changed {
-        transaction.execute(
-            "UPDATE projects SET name = ?2 WHERE id = ?1",
-            params![key(project), changed.name],
-        )?;
-    }
-    Ok(())
-}
-
-/// Changes `task`'s record through `change`, which is activity in it.
-fn change_task(
-    transaction: &Transaction<'_>,
-    task: Uuid,
-    at: Hlc,
-    change: impl FnOnce(StoredTask) -> StoredTask,
-) -> Result<(), StoreError> {
-    rewrite_task(transaction, task, change)?;
-    touch(transaction, task, at)
-}
-
-/// Changes `task`'s record through `change` without marking it active.
-fn rewrite_task(
-    transaction: &Transaction<'_>,
-    task: Uuid,
-    change: impl FnOnce(StoredTask) -> StoredTask,
-) -> Result<(), StoreError> {
-    change_record(
-        transaction,
-        "SELECT record FROM tasks WHERE id = ?1",
-        "UPDATE tasks SET record = ?2 WHERE id = ?1",
-        task,
-        change,
-    )?;
-    Ok(())
-}
-
-/// Marks `task` as active at `at`.
-fn touch(transaction: &Transaction<'_>, task: Uuid, at: Hlc) -> Result<(), StoreError> {
-    transaction.execute(
-        "UPDATE tasks SET last_activity = max(last_activity, ?2) WHERE id = ?1",
-        params![key(task), at.to_packed()],
-    )?;
-    Ok(())
-}
-
-fn set_archived(
-    transaction: &Transaction<'_>,
-    task: Uuid,
-    archived: bool,
-) -> Result<(), StoreError> {
-    transaction.execute(
-        "UPDATE tasks SET archived = ?2 WHERE id = ?1",
-        params![key(task), archived],
-    )?;
-    Ok(())
-}
-
-/// Puts `text` in the search index unless `task` was deleted: a message
-/// another Machine wrote offline folds after the delete and mustn't be found.
-fn index(
-    transaction: &Transaction<'_>,
-    position: i64,
-    task: Uuid,
-    text: &str,
-) -> Result<(), StoreError> {
-    // The snippet marks matches with these two characters, so text that
-    // already holds them, such as a binary file a tool printed, would split
-    // wrongly. The log keeps the original.
-    let text = text.replace([MATCH_START, MATCH_END], " ");
-    transaction.execute(
-        "INSERT INTO search (rowid, text) SELECT ?1, ?2
-         WHERE NOT EXISTS (SELECT 1 FROM deleted_tasks WHERE id = ?3)",
-        params![position, text, key(task)],
-    )?;
-    Ok(())
-}
-
-/// Records that `machine` made or changed the file at `path` in `task`. It
-/// is the Machine the file is on, until another says it changed it too.
-fn record_output(
-    transaction: &Transaction<'_>,
-    task: Uuid,
-    path: &Path,
-    change: StoredOutputChange,
-    machine: Uuid,
-) -> Result<(), StoreError> {
-    let path = path.to_str().ok_or_else(|| StoreError::Corrupt {
-        reason: format!("Output path {} isn't UTF-8", path.display()),
-    })?;
-    let earlier: Option<String> = transaction
-        .query_row(
-            "SELECT change FROM outputs WHERE task = ?1 AND path = ?2",
-            params![key(task), path],
-            |row| row.get(0),
-        )
-        .optional()?;
-    let change = match earlier {
-        Some(earlier) => StoredOutputChange::from_spelled(&earlier)?.then(change),
-        None => change,
-    };
-    transaction.execute(
-        "INSERT OR REPLACE INTO outputs (task, path, change, machine) VALUES (?1, ?2, ?3, ?4)",
-        params![key(task), path, change.spelled(), key(machine)],
     )?;
     Ok(())
 }

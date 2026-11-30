@@ -38,13 +38,13 @@ failures-folder-not-a-folder = 폴더가 아니에요.
 failures-folder-denied = Ensemblr가 해당 폴더를 읽을 수 없어요.
 
 # Why the one-time move from Ensemblr 0.2 was refused.
-failures-cutover-wrong-channel = 릴리스 빌드에서만 Ensemblr 0.2 설치 데이터를 옮길 수 있어요.
-failures-cutover-unsupported-platform = 이 운영체제에서는 Ensemblr 0.2 설치 데이터를 옮길 수 없어요.
-failures-cutover-legacy-running = Ensemblr 0.2를 종료하고 해당 데몬을 중지한 뒤 다시 확인해 주세요.
-failures-cutover-stale-plan = 검토 이후에 Ensemblr 0.2 파일이 변경됐어요. 전환을 실행하기 전에 다시 확인해 주세요.
-failures-cutover-unsafe-source = Ensemblr 0.2 폴더에 안전하지 않은 경로가 있어 아무것도 옮기지 않았어요.
-failures-cutover-scan = Ensemblr가 0.2 설치를 확인하지 못했어요. 데몬 로그에서 원인을 확인할 수 있어요.
-failures-cutover-apply = Ensemblr가 전환을 완료하지 못했어요. 0.2 파일은 그대로 남아 있어요. 데몬 로그에서 원인을 확인할 수 있어요.
+failures-cutover-wrong-channel = 설치된 Ensemblr에서만 이 작업을 할 수 있습니다.
+failures-cutover-unsupported-platform = 이 운영체제에서는 Ensemblr 0.2의 항목을 추가할 수 없습니다.
+failures-cutover-legacy-running = Ensemblr 0.2를 종료한 뒤 다시 확인하세요.
+failures-cutover-stale-plan = 검토한 뒤 Ensemblr 0.2의 파일이 변경되었습니다. 계획을 적용하기 전에 다시 확인하세요.
+failures-cutover-unsafe-source = Ensemblr 0.2 폴더의 경로가 안전하지 않습니다. 다른 폴더를 선택하세요.
+failures-cutover-scan = Ensemblr가 0.2 설치를 확인하지 못했습니다. 데몬 로그에서 원인을 확인할 수 있습니다.
+failures-cutover-apply = Ensemblr가 항목 추가를 마치지 못했습니다. 0.2 파일은 원래 위치에 있습니다. 자세한 내용은 데몬 로그를 확인하세요.
 
 # Toast: a request the daemon couldn't take.
 failures-request-invalid = Ensemblr 데몬이 요청을 받지 않았어요. 앱과 데몬을 함께 업데이트해 주세요.
@@ -110,6 +110,7 @@ failures-branch-unsupported = { $harness } 하네스는 채팅을 분기할 수 
 failures-branch-point-missing = 분기할 프롬프트가 해당 위치에 없어요.
 failures-harness-timed-out = { $harness } 하네스가 제시간에 응답하지 않았어요. 다시 시도해 주세요.
 failures-no-reset-waiting = 사용량 제한이 언제 해제될지 알 수 없어요.
+failures-update-in-progress = Ensemblr에서 업데이트를 설치하고 있어요. 잠시 후 메시지를 다시 보내세요.
 failures-turn-running = 에이전트의 턴이 끝날 때까지 기다려 주세요.
 failures-unknown-prompt = 이미 응답한 질문이에요.
 failures-invalid-reply = 답변이 질문에 맞지 않아요.

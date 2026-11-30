@@ -48,6 +48,7 @@ impl Actor {
             self.respond(message, Err(failure)).await;
             return;
         }
+        self.shared.set_held_work(self.task.id(), true);
         let Outgoing { text, reply, .. } = message;
         self.held_bridge.push_back(text);
         if let Some(reply) = reply {
@@ -72,14 +73,20 @@ impl Actor {
     /// free; it starts the Task's next turn.
     pub(super) async fn release_bridge(&mut self) {
         self.bridge_release_due = false;
-        if self.busy_for_ensemblr() {
+        if self.busy_for_ensemblr() || self.held_bridge.is_empty() {
             return;
         }
+        let Some(admission) = self.admit_held() else {
+            return;
+        };
         let Some(text) = self.held_bridge.pop_front() else {
             return;
         };
         self.held_changed();
-        self.send(Outgoing::from_ensemblr(text, None)).await;
+        let mut outgoing = Outgoing::from_ensemblr(text, None);
+        outgoing.admitted = Some(admission);
+        self.send(outgoing).await;
+        self.refresh_held_work();
     }
 
     /// Drops the held messages from Ensemblr, and the Task's history says
@@ -91,6 +98,7 @@ impl Actor {
         let held: Vec<String> = self.held_bridge.drain(..).collect();
         self.notice(dropped_notice(&held)).await;
         self.held_changed();
+        self.refresh_held_work();
     }
 
     /// Root protection narrows at once; endpoint changes wait for the turn.

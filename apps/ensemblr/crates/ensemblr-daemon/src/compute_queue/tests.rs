@@ -35,6 +35,19 @@ fn open(top: &Path) -> Arc<Shared> {
     .unwrap()
 }
 
+/// Waits until a job run in `worktree` writes `ready`, which it does once its
+/// `TERM` trap is set. A fixed wait isn't enough on a busy machine, where a
+/// low-priority job can start late.
+async fn trap_set(worktree: &Path) {
+    timeout(PATIENCE, async {
+        while !worktree.join("ready").exists() {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .unwrap();
+}
+
 /// Queues `command` for `session` in `workspace`, run in `worktree`.
 fn queue(
     shared: &Shared,
@@ -107,6 +120,88 @@ async fn the_queues_debug_form_omits_environment_values() {
     let debug = format!("{:?}", shared.agent.queue);
     assert!(debug.contains("env_entries: 1"));
     assert!(!debug.contains("queue-debug-secret-sentinel"));
+    shared.close();
+}
+
+/// Restart counts each queued or running job once and ignores completed jobs.
+#[tokio::test]
+async fn only_unfinished_jobs_count_towards_restart() {
+    let fixture = Fixture::new().await;
+    let shared = &fixture.shared;
+    assert_eq!(super::interrupted_by_restart(shared), 0);
+    let job = live_job(&fixture, "true");
+    let id = job.view.id;
+    lock(&shared.agent.queue.inner).jobs.push(job);
+    assert_eq!(super::interrupted_by_restart(shared), 1);
+    pump(shared);
+    timeout(PATIENCE, wait(shared, id)).await.unwrap().unwrap();
+    assert_eq!(super::interrupted_by_restart(shared), 0);
+    shared.close();
+}
+
+/// Explicit approval and Bridge hints use the same Machine-wide work count.
+#[tokio::test]
+async fn restart_and_hints_share_the_admission_count() {
+    use ensemblr_core::control::Lineage;
+    use ensemblr_core::modes::SessionModes;
+    use ensemblr_core::settings::Scripts;
+    use ensemblr_protocol::{StartTerminal, UpdateRestart, UpdateState};
+    use ensemblr_update::daemon::InstallAction;
+
+    let fixture = Fixture::new().await;
+    let shared = &fixture.shared;
+    let session = fixture.session(Lineage::ROOT, SessionModes::OFF);
+    let facts = crate::sessions::modes::read_facts(shared, session).unwrap();
+    shared.agent.modes.put(
+        session,
+        crate::sessions::modes::Facts {
+            running: true,
+            ..facts
+        },
+    );
+    crate::settings::write_scripts(
+        shared,
+        fixture.workspace,
+        &Scripts {
+            setup: Some("exec sleep 30".into()),
+            ..Scripts::default()
+        },
+    )
+    .await
+    .unwrap();
+    crate::terminals::start(shared, fixture.workspace, StartTerminal::Setup)
+        .await
+        .unwrap();
+    let queued = live_job(&fixture, "true");
+    lock(&shared.agent.queue.inner).jobs.push(queued);
+
+    let version = "0.3.1";
+    shared.updates.set_enabled(true);
+    let reserve = |action| {
+        shared.updates.set_state_for_test(UpdateState::Ready {
+            version: version.into(),
+        });
+        shared
+            .updates
+            .reserve_for_test(version, action, |approved| {
+                crate::updates::approve_restart(shared, approved)
+            })
+    };
+    let restart = |approved| InstallAction::Restart {
+        approved,
+        desktop: None,
+    };
+    assert_eq!(
+        reserve(restart(2)),
+        Err(UpdateRestart::TurnsRunning { count: 3 })
+    );
+    assert_eq!(reserve(restart(3)), Ok(true));
+    shared.agent.modes.forget(session);
+    assert_eq!(reserve(InstallAction::Hint), Ok(false));
+    crate::terminals::stopping(shared);
+    assert_eq!(reserve(InstallAction::Hint), Ok(false));
+    lock(&shared.agent.queue.inner).jobs.clear();
+    assert_eq!(reserve(InstallAction::Hint), Ok(true));
     shared.close();
 }
 
@@ -186,10 +281,15 @@ async fn a_job_whose_workspace_began_archiving_meanwhile_is_refused_and_not_queu
 async fn a_closing_workspace_waits_until_its_running_job_is_gone() {
     let top = tempfile::tempdir().unwrap();
     let shared = open(top.path());
-    let stubborn = queue(&shared, top.path(), 1, None, "trap '' TERM; sleep 30");
+    let stubborn = queue(
+        &shared,
+        top.path(),
+        1,
+        None,
+        "trap '' TERM; echo > ready; sleep 30",
+    );
     pump(&shared);
-    // The trap is set once the shell has run a moment.
-    tokio::time::sleep(Duration::from_millis(300)).await;
+    trap_set(top.path()).await;
 
     workspace_closed(&shared, WorkspaceId::from_uuid(uuid::Uuid::from_u128(1))).await;
 
@@ -287,11 +387,16 @@ async fn a_sessions_end_cancels_its_jobs_and_stops_the_one_running() {
 async fn a_cancelled_job_keeps_its_slot_until_its_process_is_gone() {
     let top = tempfile::tempdir().unwrap();
     let shared = open(top.path());
-    let stubborn = queue(&shared, top.path(), 1, None, "trap '' TERM; sleep 30");
+    let stubborn = queue(
+        &shared,
+        top.path(),
+        1,
+        None,
+        "trap '' TERM; echo > ready; sleep 30",
+    );
     let next = queue(&shared, top.path(), 2, None, "true");
     pump(&shared);
-    // The trap is set once the shell has run a moment.
-    tokio::time::sleep(Duration::from_millis(300)).await;
+    trap_set(top.path()).await;
 
     let asked = tokio::time::Instant::now();
     cancel(&shared, stubborn).unwrap();
@@ -318,7 +423,7 @@ async fn a_cancelled_job_keeps_its_slot_until_its_process_is_gone() {
 async fn a_cancelled_jobs_group_is_killed_when_a_member_outlives_its_leader() {
     let top = tempfile::tempdir().unwrap();
     let shared = open(top.path());
-    let script = "(trap '' TERM; exec sleep 60) & echo $! > member; wait";
+    let script = "(trap '' TERM; echo > ready; exec sleep 60) & echo $! > member; wait";
     let stubborn = queue(&shared, top.path(), 1, None, script);
     let next = queue(&shared, top.path(), 2, None, "true");
     pump(&shared);
@@ -333,8 +438,7 @@ async fn a_cancelled_jobs_group_is_killed_when_a_member_outlives_its_leader() {
     })
     .await
     .unwrap();
-    // The trap is set once the subshell has run a moment.
-    tokio::time::sleep(Duration::from_millis(300)).await;
+    trap_set(top.path()).await;
 
     let asked = tokio::time::Instant::now();
     cancel(&shared, stubborn).unwrap();
@@ -352,7 +456,6 @@ async fn a_cancelled_jobs_group_is_killed_when_a_member_outlives_its_leader() {
         "{:?}",
         asked.elapsed()
     );
-    // Killed by now; init reaps it a moment later.
     let gone = timeout(Duration::from_secs(2), async {
         while rustix::process::test_kill_process(member).is_ok() {
             tokio::time::sleep(Duration::from_millis(20)).await;

@@ -149,6 +149,12 @@ pub enum Failure {
     /// Something went wrong inside the daemon; its log says what.
     #[error("internal error")]
     Internal,
+    /// The prompt's timeline entry could not be committed.
+    #[error("couldn't save the prompt")]
+    PromptNotSaved,
+    /// The daemon temporarily stopped taking prompts while it installs an update.
+    #[error("the daemon is installing an update; try sending the prompt again")]
+    UpdateInProgress,
     /// A phase 17 cutover code.
     #[error(transparent)]
     Cutover(CutoverFailure),
@@ -344,7 +350,7 @@ pub enum Failure {
         /// The file.
         path: PathBuf,
     },
-    /// The path is one Ensemblr Next never touches (ADR 0106).
+    /// The path is one Ensemblr never touches (ADR 0106).
     #[error("{} belongs to Ensemblr 0.2 or Concierge", path.display())]
     ForbiddenPlace {
         /// The path.
@@ -363,7 +369,7 @@ pub enum Failure {
         model: String,
     },
     /// The Harness can't run here: not installed, not signed in, or the
-    /// fake without `ENSEMBLR_NEXT_FAKE_HARNESS=1`.
+    /// fake without `ENSEMBLR_FAKE_HARNESS=1`.
     #[error("{} isn't available", harness.word())]
     HarnessUnavailable {
         /// The Harness.

@@ -11,11 +11,15 @@
 )]
 mod support;
 
+#[path = "sessions_activity/codex_mcp.rs"]
+mod codex_mcp;
+
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::time::Duration;
 
+use ensemblr_core::followup::SendHow;
 use ensemblr_core::message::{Message, PromptId};
 use ensemblr_core::timeline::{BackgroundPhase, EntryKind, TimelineEntry};
 use ensemblr_core::{SessionId, WorkspaceId};
@@ -28,24 +32,48 @@ use support::{Fixture, add_project, create, new_workspace};
 
 const CODEX: &str = r#"#!/bin/sh
 case "$1" in
-  --version) echo 'codex-cli 0.163.0'; exit 0 ;;
+  --version) echo 'codex-cli 0.166.0'; exit 0 ;;
   login) exit 0 ;;
 esac
+here=$(dirname "$0")
 while IFS= read -r line; do
+    case "$line" in
+        *'"id":"fixture-approval"'*)
+            printf '%s\n' "$line" >"$here/mcp-answer-writing"
+            mv "$here/mcp-answer-writing" "$here/mcp-answer"
+            continue ;;
+    esac
     id=$(printf '%s' "$line" | sed -n 's/^{"id":\([0-9][0-9]*\),"method":.*/\1/p')
     [ -n "$id" ] || continue
     case "$line" in
+        *'"method":"thread/goal/set"'*)
+            printf '{"id":%s,"error":{"code":-32600,"message":"the goal was refused"}}\n' "$id"
+            continue ;;
         *'"method":"account/read"'*) result='{"account":{"type":"chatgpt"}}' ;;
-        *'"method":"thread/start"'*) result='{"thread":{"id":"01a15d9e-0000-7000-8000-000000000001","turns":[]},"model":"gpt-sol"}' ;;
+        *'"method":"config/read"'*) result='{"config":{}}' ;;
+        *'"method":"thread/start"'*)
+            printf '%s\n' "$line" >"$here/mcp-thread"
+            result='{"thread":{"id":"01a15d9e-0000-7000-8000-000000000001","turns":[]},"model":"gpt-sol","approvalsReviewer":"user"}' ;;
+        *'"method":"turn/start"'*) result='{"turn":{"id":"t2"}}' ;;
+        *'"method":"turn/steer"'*) result='{"turnId":"t2"}' ;;
         *'"method":"thread/goal/get"'*) result='{"goal":null}' ;;
-        *'"method":"hooks/list"'*) result='{"data":[{"hooks":[{"key":"/<session-flags>/config.toml:pre_tool_use:0:0","enabled":true,"trustStatus":"trusted"}]}]}' ;;
+        *'"method":"hooks/list"'*) result='{"data":[{"hooks":[{"key":"/<session-flags>/config.toml:pre_tool_use:0:0","enabled":true,"trustStatus":"trusted","matcher":"^(Bash|mcp__.*)$"}]}]}' ;;
         *'"method":"mcpServerStatus/list"'*) result='{"data":[{"name":"ensemblr","runtimeStatus":"connected"}]}' ;;
         *) result='{"data":[]}' ;;
     esac
     printf '{"id":%s,"result":%s}\n' "$id" "$result"
+    case "$line" in
+        *'"method":"turn/start"'*)
+            printf '%s\n' '{"method":"turn/started","params":{"threadId":"01a15d9e-0000-7000-8000-000000000001","turn":{"id":"t2"}}}'
+            touch "$here/mcp-turn" ;;
+        *'"method":"turn/steer"'*'fixture sends MCP approval'*)
+            cat "$here/mcp-approval" ;;
+    esac
 done
 "#;
 
+/// A fake `claude`. Its main loop and its background shell share stdout, so
+/// each frame goes out whole in one `printf`. Otherwise two can mix on a line.
 const CLAUDE: &str = r#"#!/bin/sh
 case "$1" in
   --version) echo '2.1.332'; exit 0 ;;
@@ -94,16 +122,26 @@ while IFS= read -r line; do
             printf '%s\n' '{"type":"system","subtype":"task_notification","task_id":"shell","run_id":"1","status":"stopped"}' ;;
         *'"/goal clear"'*)
             echo clear >>"$here/clears"
+            touch "$here/cleared"
             printf '%s\n' "$result"
+            continue ;;
+        *'"request_id":"fixture-plan"'*)
+            if [ ! -f "$here/hold-planning-turn" ]; then printf '%s\n' "$result"; fi
+            touch "$here/plan-submitted"
             continue ;;
         *'"type":"user"'*)
             printf '%s\n' '{"type":"system","subtype":"init","session_id":"s","slash_commands":["goal"]}'
+            if [ -f "$here/plan-test" ]; then
+                printf '%s\n' '{"type":"control_request","request_id":"fixture-plan","request":{"subtype":"can_use_tool","tool_name":"ExitPlanMode","input":{"plan":"Review this plan"},"tool_use_id":"fixture-plan"}}'
+                continue
+            fi
             printf '%s\n' '{"type":"system","subtype":"task_started","task_id":"shell","run_id":"1","task_type":"local_bash","description":"Shell","is_backgrounded":true}'
             if [ -f "$here/activity-test" ]; then
                 (
                     while [ ! -f "$here/activity-events" ]; do sleep 0.02; done
-                    cat "$here/activity-events"
-                    printf '\n'
+                    while IFS= read -r event || [ -n "$event" ]; do
+                        printf '%s\n' "$event"
+                    done <"$here/activity-events"
                 ) &
             fi
             continue ;;
@@ -253,6 +291,116 @@ async fn clear_goal(daemon: &InProcess, session: SessionId) -> Result<Response, 
         .await
 }
 
+/// A refused queued goal keeps its row and parks the next message.
+#[tokio::test]
+async fn a_refused_codex_goal_keeps_its_place_in_the_queue() {
+    let (_fixture, daemon, workspace) = world("codex", CODEX).await;
+    let session = start(&daemon, workspace, "codex/gpt-sol", "/goal").await.id;
+    daemon
+        .request(Request::EditQueue {
+            session,
+            queue: vec![Message::text("/goal ship"), Message::text("next")],
+            prompt_ids: Vec::new(),
+            base: None,
+        })
+        .await
+        .unwrap();
+    daemon
+        .request(Request::ResumeQueue { session })
+        .await
+        .unwrap();
+    daemon.request(Request::MarkRead { session }).await.unwrap();
+    assert!(
+        matches!(daemon.request(Request::ReopenSession { session }).await.unwrap(), Response::Session { summary } if summary.queued == 2)
+    );
+    assert!(!entries(&daemon, session).await.iter().any(|entry| matches!(
+        &entry.kind, EntryKind::UserPrompt { text, .. } if text == "/goal ship" || text == "next"
+    )));
+    daemon.close();
+}
+
+/// Composer, explicit, and deferred Claude Clear all work during plan review.
+#[tokio::test]
+async fn claude_clear_works_with_a_pending_plan() {
+    use ensemblr_core::{followup::SendHow, modes::SessionModes};
+    for (composer, running) in [(true, false), (false, false), (false, true)] {
+        let (fixture, daemon, workspace) = world("claude", CLAUDE).await;
+        let bin = fixture.temp.path().join("bin");
+        fs::write(bin.join("plan-test"), "").unwrap();
+        if running {
+            fs::write(bin.join("hold-planning-turn"), "").unwrap();
+        }
+        let response = daemon
+            .request(Request::StartSession(NewSession {
+                id: None,
+                workspace,
+                model: Some("claude-code/opus".into()),
+                thinking: None,
+                prompt: Some(Message::text("plan first")),
+                prompt_id: None,
+                modes: Some(SessionModes {
+                    plan: true,
+                    ..SessionModes::OFF
+                }),
+                linked: Vec::new(),
+                worktree: None,
+            }))
+            .await
+            .unwrap();
+        let Response::SessionStarted { summary } = response else {
+            panic!("{response:?}");
+        };
+        let session = summary.id;
+        marked(&bin.join("plan-submitted")).await;
+        if !running {
+            tokio::time::timeout(Duration::from_secs(10), async {
+                loop {
+                    let state = daemon.request(Request::ReopenSession { session }).await.unwrap();
+                    if matches!(state, Response::Session { summary } if summary.state == SessionState::AwaitingPlanReview) {
+                        break;
+                    }
+                    tokio::time::sleep(Duration::from_millis(10)).await;
+                }
+            }).await.unwrap();
+        }
+        let result = {
+            let reply = async {
+                if composer {
+                    daemon
+                        .request(Request::SendMessage {
+                            session,
+                            message: Message::text("/goal clear"),
+                            how: SendHow::Auto,
+                            prompt_id: None,
+                        })
+                        .await
+                } else {
+                    clear_goal(&daemon, session).await
+                }
+            };
+            let mut reply = std::pin::pin!(reply);
+            if running {
+                let interrupts = bin.join("interrupts");
+                tokio::select! {
+                    () = marked(&interrupts) => {},
+                    result = &mut reply => panic!("deferred clear answered before its turn stopped: {result:?}"),
+                }
+                fs::write(bin.join("release-interrupt"), "").unwrap();
+            }
+            tokio::time::timeout(Duration::from_secs(10), reply)
+                .await
+                .unwrap()
+        };
+        assert!(
+            matches!(result, Ok(Response::Sent { .. } | Response::Done)),
+            "{result:?}"
+        );
+        marked(&bin.join("cleared")).await;
+        assert_eq!(fs::read_to_string(bin.join("clears")).unwrap(), "clear\n");
+        daemon.close();
+    }
+}
+
 /// A Clear reply waits for dispatch and returns the typed failure on Harness exit.
 #[tokio::test]
 async fn claude_clear_waits_for_result_or_harness_exit() {
@@ -280,7 +428,7 @@ async fn claude_clear_waits_for_result_or_harness_exit() {
                 daemon.request(Request::SendMessage {
                     session,
                     message: Message::text("/goal clear"),
-                    how: ensemblr_core::followup::SendHow::Auto,
+                    how: SendHow::Auto,
                     prompt_id: Some(id),
                 })
             };
@@ -306,7 +454,7 @@ async fn claude_clear_waits_for_result_or_harness_exit() {
             assert_eq!(result.0, Ok(Response::Done));
             assert!(matches!(result.1, Ok(Response::Sent { .. })));
             assert!(matches!(result.2, Ok(Response::Sent { .. })));
-            marked(&bin.join("clears")).await;
+            marked(&bin.join("cleared")).await;
             assert_eq!(fs::read_to_string(bin.join("clears")).unwrap(), "clear\n");
             assert_eq!(
                 fs::read_to_string(bin.join("interrupts"))

@@ -161,6 +161,25 @@ fn no_install_command_line_contains_sudo() {
 }
 
 #[test]
+fn an_installer_never_gets_the_appimage_runtimes_variables_and_keeps_its_own() {
+    let rig = rig("exit 1", "exit 1");
+    for way in [InstallWay::Script, InstallWay::Homebrew] {
+        let command = install_command(&PLAN, way, &rig.context).unwrap();
+        let envs: Vec<_> = command.as_std().get_envs().collect();
+
+        for name in ensemblr_base::appimage::LEAKED {
+            assert!(envs.contains(&(name.as_ref(), None)), "{way:?}: {name}");
+        }
+        assert!(envs.contains(&("HOME".as_ref(), Some(rig.context.home.as_os_str()))));
+        assert!(envs.contains(&("PATH".as_ref(), Some("/usr/bin:/bin".as_ref()))));
+        assert_eq!(
+            envs.contains(&("FAKE_NON_INTERACTIVE".as_ref(), Some("1".as_ref()))),
+            way == InstallWay::Script
+        );
+    }
+}
+
+#[test]
 fn the_command_a_person_would_type_names_the_script_or_the_cask() {
     assert_eq!(
         PLAN.command_line(InstallWay::Script),
@@ -176,16 +195,13 @@ fn the_command_a_person_would_type_names_the_script_or_the_cask() {
 async fn ensemblr_variables_are_removed_from_an_installers_environment_and_others_stay() {
     let mut command = tokio::process::Command::new("/bin/sh");
     command
-        .args([
-            "-c",
-            r#"echo "${ENSEMBLR_NEXT_SECRET-unset} ${KEEP_ME-unset}""#,
-        ])
-        .env("ENSEMBLR_NEXT_SECRET", "leaked")
+        .args(["-c", r#"echo "${ENSEMBLR_SECRET-unset} ${KEEP_ME-unset}""#])
+        .env("ENSEMBLR_SECRET", "leaked")
         .env("KEEP_ME", "kept");
 
     remove_ensemblr(
         &mut command,
-        ["ENSEMBLR_NEXT_SECRET", "KEEP_ME"].map(std::ffi::OsString::from),
+        ["ENSEMBLR_SECRET", "KEEP_ME"].map(std::ffi::OsString::from),
     );
     let output = command.output().await.unwrap();
 

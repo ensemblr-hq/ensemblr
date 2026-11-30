@@ -34,7 +34,7 @@ use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, ReadBuf};
 use tokio::net::{TcpStream, UnixStream};
 use tokio::time::timeout;
 
-const CHANNEL: Channel = Channel::Dev;
+const CHANNEL: Channel = Channel::Release;
 
 struct Node {
     _daemon: Daemon,
@@ -244,6 +244,7 @@ async fn plain_protocol_bytes_on_the_fleet_port_get_nothing_back() {
     let hello = Hello {
         protocol: PROTOCOL_VERSION,
         client: "not noise".to_owned(),
+        offer_cutover_review: false,
     };
 
     write_message(&mut stream, &hello).await.unwrap();
@@ -278,6 +279,7 @@ async fn status_over(
     let hello = Hello {
         protocol: PROTOCOL_VERSION,
         client: "fleet-daemon-test".to_owned(),
+        offer_cutover_review: false,
     };
     write_message(writer, &hello).await.unwrap();
     let reply: Option<HelloReply> = read_message(reader).await.unwrap();

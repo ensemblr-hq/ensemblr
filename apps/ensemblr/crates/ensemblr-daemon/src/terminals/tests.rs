@@ -36,6 +36,112 @@ fn reserved() -> Vec<(&'static str, OsString)> {
     vec![(WORKSPACE_NAME, "spruce".into()), (PORT, "41007".into())]
 }
 
+/// Setup and Run each count once until their PTY has settled.
+#[tokio::test]
+async fn setup_and_run_count_towards_restart() {
+    use ensemblr_core::settings::{RunIcon, RunScript, Scripts};
+    use ensemblr_protocol::StartTerminal;
+
+    let fixture = crate::control::ops::workspace::tests::fixture::Fixture::new().await;
+    let shared = &fixture.shared;
+    let scripts = Scripts {
+        setup: Some("exec sleep 30".into()),
+        run: vec![RunScript {
+            name: "fixture".into(),
+            command: "exec sleep 30".into(),
+            icon: RunIcon::default(),
+            default: true,
+            available_in: None,
+        }],
+        ..Scripts::default()
+    };
+    crate::settings::write_scripts(shared, fixture.workspace, &scripts)
+        .await
+        .unwrap();
+    assert_eq!(super::interrupted_by_restart(shared), 0);
+    for (count, request) in [
+        StartTerminal::Setup,
+        StartTerminal::Run {
+            script: None,
+            restart: false,
+        },
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        super::start(shared, fixture.workspace, request)
+            .await
+            .unwrap();
+        assert_eq!(super::interrupted_by_restart(shared), count + 1);
+    }
+    super::stopping(shared);
+    assert_eq!(super::interrupted_by_restart(shared), 0);
+    shared.close();
+}
+
+/// Dock work counts after Return even while the shell still owns the foreground.
+#[tokio::test]
+async fn a_submitted_dock_line_counts_before_it_runs() {
+    use std::sync::Arc;
+    use std::time::Duration;
+
+    use ensemblr_core::terminal::{GridSize, Input, Key, Mods, Redactor, TerminalId};
+    use ensemblr_protocol::TerminalOp;
+    use ensemblr_terminal::{SpawnSpec, Terminal};
+
+    let fixture = crate::control::ops::workspace::tests::fixture::Fixture::new().await;
+    let shared = &fixture.shared;
+    let terminal = TerminalId::from_uuid(uuid::Uuid::now_v7());
+    let handle = Terminal::spawn(
+        SpawnSpec {
+            id: terminal,
+            program: Program::Script {
+                shell: "/bin/sh".into(),
+                command: "IFS= read -r line; IFS= read -r next".into(),
+            },
+            cwd: fixture.worktree.clone(),
+            env: Vec::new(),
+            size: GridSize::DEFAULT,
+            scrollback_bytes: 4096,
+            read_only: false,
+            detect_port: false,
+            history: None,
+            redactor: Redactor::none(),
+        },
+        Arc::new(|_, _| {}),
+    )
+    .unwrap();
+    super::lock(&shared.terminals.registry).insert(
+        terminal,
+        super::registry::Entry {
+            workspace: fixture.workspace,
+            worktree: None,
+            kind: TerminalKind::Shell { ordinal: 1 },
+            terminal: handle,
+            restored: false,
+            permit: None,
+        },
+    );
+    let input = |input| super::ops::run(shared, terminal, TerminalOp::Input { input }).unwrap();
+    input(Input::Text("queued command".into()));
+    assert_eq!(super::interrupted_by_restart(shared), 0);
+    input(Input::Key {
+        key: Key::Enter,
+        mods: Mods::default(),
+    });
+    assert_eq!(super::interrupted_by_restart(shared), 1);
+    tokio::time::timeout(Duration::from_secs(6), async {
+        while super::interrupted_by_restart(shared) != 0 {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    })
+    .await
+    .expect("a submitted line must expire");
+    input(Input::Text("finish\r".into()));
+    super::stopping(shared);
+    shared.close();
+}
+
 #[test]
 fn a_terminal_gets_the_reserved_variables_and_none_of_the_daemons_own() {
     let env = build(

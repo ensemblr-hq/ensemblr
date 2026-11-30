@@ -1,5 +1,7 @@
 # A build knows its channel and update owner, and Release cutover applies only a reviewed plan
 
+Amended by ADR 0218.
+
 > Amended by ADR 0181: Canary is gone, so Ensemblr ships only Release and Dev stays local, and both apps release under one `v<version>` tag instead of `ensemblr-v` and `concierge-v`.
 
 Ensemblr needs stable, canary and developer builds on the same Machine without sharing state, sockets, desktop identity or services. Packaged builds also need to leave updates to the package manager that installed them. Release must adopt Ensemblr 0.2 projects and workspaces without trusting its private database or applying a plan that changed after review.
@@ -11,6 +13,8 @@ Ensemblr needs stable, canary and developer builds on the same Machine without s
 **Each channel owns a complete namespace.** Release uses `dev.soldunov.ensemblr`, `~/Ensemblr`, the XDG name `ensemblr`, the `ENSEMBLR_` prefix and the service/keyring name `ensemblr`. Canary adds `-canary`, `-canary`, `_CANARY_` and `-canary` respectively. Dev keeps today's `dev.soldunov.ensemblr-next`, `~/Ensemblr-next`, `ensemblr-next`, `ENSEMBLR_NEXT_` and `ensemblr-next` names. A channel reads only its exact variables and refuses paths owned by either other channel or Concierge. The daemon still removes every inherited `ENSEMBLR_*` variable from child processes before adding the Workspace variables they need.
 
 **Package managers own packaged updates.** Nix and Homebrew builds report `ManagedExternally` with their package manager and do not offer a self-update path. Developer builds report `Developer`. There is no runtime environment override for this policy.
+
+On Linux, Release stores its database and cutover records in `$XDG_DATA_HOME/dev.ensemblr.app` (default `~/.local/share/dev.ensemblr.app`).
 
 **Only Release can cut over Ensemblr 0.2.** A dry run derives a serializable plan from `config.json`, the filesystem, Git's branch, HEAD and common-directory facts, and the Harnesses' own Session records. It never reads the legacy SQLite database. Paths that cannot be represented safely, including non-UTF-8 paths, become typed skips rather than lossy names. Board position, pins, chat-tab layout and UI preferences are listed as not migrated.
 

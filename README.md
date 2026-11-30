@@ -56,12 +56,21 @@ Start with the [Concierge guide](docs/guide/concierge/README.md).
 
 ## Install
 
-Both apps run on macOS 15 or later and on Linux. Each release on the [Releases page](https://github.com/ensemblr-hq/ensemblr/releases) carries signed and notarized DMGs of both apps for macOS and an AppImage of Concierge for Linux, with one `SHA256SUMS` file.
+Both apps run on macOS 14 or later and on Linux. Each [release](https://github.com/ensemblr-hq/ensemblr/releases) includes signed and notarized DMGs for Apple silicon (arm64) and Intel (x64), plus `Ensemblr-<version>-x86_64.AppImage` and `EnsemblrConcierge-<version>-x86_64.AppImage` for Linux. Check downloads against `SHA256SUMS`. Both AppImages need an x86_64 system with glibc 2.39 or later, such as Ubuntu 24.04, Debian 13 or Fedora 40.
 
 | App | Linux | macOS |
 | --- | --- | --- |
-| Ensemblr | Nix package and Home Manager module | DMG |
-| Concierge | Nix package, Home Manager module, or AppImage | DMG |
+| Ensemblr | Nix package, Home Manager module, or `Ensemblr-<version>-x86_64.AppImage` | DMG or Homebrew |
+| Concierge | Nix package, Home Manager module, or AppImage | DMG or Homebrew |
+
+The Nix packages are for Linux. Use `github:ensemblr-hq/ensemblr/release#ensemblr` for Ensemblr or `github:ensemblr-hq/ensemblr/release#concierge` for Concierge. The same package names are available on `master` at `github:ensemblr-hq/ensemblr`. If you used the default package or Home Manager module with Ensemblr 0.2, switch to `#ensemblr` or `homeManagerModules.ensemblr`. The defaults in this flake select Concierge.
+
+On a Mac, install either app from the Homebrew tap:
+
+```sh
+brew install --cask ensemblr-hq/tap/ensemblr
+brew install --cask ensemblr-hq/tap/concierge
+```
 
 The install steps for each app and platform:
 
@@ -86,7 +95,7 @@ Then, inside the shell:
 | Command | What it does |
 | --- | --- |
 | `cargo build -p ensemblr-daemon --bins` | Builds Ensemblr's daemon. The app and the CLI start the daemon they find beside themselves when none is running. |
-| `cargo run -p ensemblr-app` | Builds and opens Ensemblr. |
+| `just ensemblr-app` | Builds and opens Ensemblr with checkout-specific scratch directories and the `ensemblr-local` keyring service. |
 | `just ensemblr project list` | Runs the `ensemblr` CLI. |
 | `just daemon-start` | Builds Concierge's daemon and starts it as a user service: a systemd unit on Linux, a launchd agent on macOS. `just daemon-stop` stops it. |
 | `just app` | Builds and opens Concierge. |

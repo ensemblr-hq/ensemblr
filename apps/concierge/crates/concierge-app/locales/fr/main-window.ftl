@@ -393,8 +393,6 @@ main-window-account-syncs-through = { $name }
 # The line under the new Project's naming box. $account is the Account it will go in.
 main-window-project-in-account = Dans { $account }
 
-# The notice's title when the background service is newer than the app.
-main-window-skew-newer-title = Quittez Concierge puis rouvrez-le pour le mettre à jour.
 # Under that title. $app is the app's version, $daemon the service's.
 main-window-skew-newer-detail = Version de l’app : { $app }. Version du service d’arrière-plan : { $daemon }.
 # The notice's title when the app was updated under a running background service.
@@ -414,10 +412,6 @@ main-window-skew-waiting-title = { $busy ->
         [one] Redémarrage après la fin de la tâche en cours…
        *[other] Redémarrage après la fin des { $busy } tâches en cours…
     }
-# The notice's title when the app is older than a service that speaks another protocol.
-main-window-skew-incompatible-newer-title = Mettez Concierge à jour pour continuer.
-# Under that title. $app and $daemon are the two protocol versions.
-main-window-skew-incompatible-newer-detail = Rouvrez ensuite Concierge. L’app (protocole { $app }) est plus ancienne que son service d’arrière-plan (protocole { $daemon }).
 # The notice's title when the service speaks an older protocol than the app.
 main-window-skew-incompatible-older-title = Redémarrez le service pour terminer la mise à jour.
 # Under that title.

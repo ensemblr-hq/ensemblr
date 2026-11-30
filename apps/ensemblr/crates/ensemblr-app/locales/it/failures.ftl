@@ -38,13 +38,13 @@ failures-folder-not-a-folder = Il percorso non è una cartella.
 failures-folder-denied = Ensemblr non può leggere questa cartella.
 
 # Why the one-time move from Ensemblr 0.2 was refused.
-failures-cutover-wrong-channel = La migrazione da Ensemblr 0.2 richiede una build del canale Release.
-failures-cutover-unsupported-platform = Questo sistema operativo non supporta la migrazione da Ensemblr 0.2.
-failures-cutover-legacy-running = Chiudi Ensemblr 0.2 e ferma il suo demone, poi verifica di nuovo.
-failures-cutover-stale-plan = I file di Ensemblr 0.2 sono cambiati dopo la verifica. Controllali di nuovo prima della migrazione.
-failures-cutover-unsafe-source = La cartella di Ensemblr 0.2 ha un percorso non sicuro. Nessun elemento è stato migrato.
+failures-cutover-wrong-channel = Solo una copia installata di Ensemblr può farlo.
+failures-cutover-unsupported-platform = Questo sistema operativo non permette di aggiungere elementi da Ensemblr 0.2.
+failures-cutover-legacy-running = Chiudi Ensemblr 0.2 e ripeti il controllo.
+failures-cutover-stale-plan = I file di Ensemblr 0.2 sono cambiati dopo la revisione. Controllali di nuovo prima di applicare il piano.
+failures-cutover-unsafe-source = Il percorso della cartella di Ensemblr 0.2 non è sicuro. Scegli un’altra cartella.
 failures-cutover-scan = Ensemblr non ha potuto verificare l’installazione 0.2. Trovi il motivo nel log del demone.
-failures-cutover-apply = Ensemblr non ha potuto completare la migrazione. I file della versione 0.2 restano dove sono. Trovi il motivo nel log del demone.
+failures-cutover-apply = Ensemblr non ha potuto completare l’aggiunta. I file della versione 0.2 restano al loro posto. Per i dettagli, consulta il registro del demone.
 
 # Toast: a request the daemon couldn't take.
 failures-request-invalid = Il demone non ha accettato la richiesta. Aggiorna insieme app e demone.
@@ -113,6 +113,7 @@ failures-branch-unsupported = { $harness } non può creare un ramo della chat.
 failures-branch-point-missing = Non c’è un prompt da cui creare il ramo.
 failures-harness-timed-out = { $harness } non ha risposto in tempo. Riprova.
 failures-no-reset-waiting = Non si sa quando si ripristinerà il limite di richieste.
+failures-update-in-progress = Ensemblr sta installando un aggiornamento. Riprova a inviare il messaggio tra poco.
 failures-turn-running = Attendi che l’agente finisca il turno.
 failures-unknown-prompt = La domanda ha già ricevuto una risposta.
 failures-invalid-reply = Le risposte non corrispondono alle domande.

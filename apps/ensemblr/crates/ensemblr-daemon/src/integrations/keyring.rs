@@ -91,8 +91,8 @@ impl Cache {
 /// How the store opens, again after it didn't.
 #[derive(Debug, Clone)]
 enum Opener {
-    /// The OS keyring, for a Product channel's service.
-    Os(&'static str),
+    /// The OS keyring for the given build.
+    Os(Product),
     /// The weaker file store the user accepted.
     Weak,
     /// Each attempt takes the next of these, `None` never answering, as
@@ -106,9 +106,14 @@ enum Opener {
 type Script = Arc<Mutex<std::collections::VecDeque<Option<Result<Store, StoreError>>>>>;
 
 impl Opener {
+    /// Opens the configured store, using `weak_dir` for the file store.
     async fn open(&self, weak_dir: &Path) -> Result<Store, StoreError> {
         match self {
-            Self::Os(service) => Store::open(service).await,
+            Self::Os(product) => {
+                let service = ensemblr_core::product::keyring_service(*product)
+                    .map_err(|_| StoreError::Denied)?;
+                Store::open(service).await
+            }
             Self::Weak => Store::open_weak(weak_dir).await,
             #[cfg(test)]
             Self::Scripted(attempts) => {
@@ -168,7 +173,7 @@ impl Keyring {
             if accepted_weak(&config.places.database()) {
                 Opener::Weak
             } else {
-                Opener::Os(service(config.product))
+                Opener::Os(config.product)
             }
         });
         Self::with(config.places.data_dir.join(WEAK_DIR), opener)
@@ -540,10 +545,6 @@ impl Keyring {
     }
 }
 
-const fn service(product: Product) -> &'static str {
-    product.channel.spec().service_name
-}
-
 impl Inner {
     /// The first open finished with `store`.
     fn settle(&self, store: Result<Store, StoreError>) {
@@ -662,11 +663,10 @@ fn refused(error: StoreError) -> Failure {
 mod tests {
     use std::sync::{Arc, Mutex};
 
-    use ensemblr_core::product::{Channel, Product, UpdatePolicy};
     use ensemblr_protocol::{KeyringProblem, KeyringState};
     use ensemblr_secrets::{Key, Secret, Store, StoreError};
 
-    use super::{ATTEMPT_WAIT, Keyring, Opener, RETRY_AFTER, RETRY_LOCKED_AFTER, Script, service};
+    use super::{ATTEMPT_WAIT, Keyring, Opener, RETRY_AFTER, RETRY_LOCKED_AFTER, Script};
     use crate::state::lock;
 
     /// A keyring whose attempts to open answer `attempts`, in order.
@@ -789,15 +789,5 @@ mod tests {
         tokio::time::advance(RETRY_AFTER).await;
         assert_eq!(read(&keyring).await.as_deref(), Some("kept"));
         assert!(lock(&attempts).is_empty());
-    }
-
-    #[test]
-    fn each_channel_has_its_own_keyring_service() {
-        let product = |channel| Product {
-            channel,
-            update_policy: UpdatePolicy::Developer,
-        };
-        assert_eq!(service(product(Channel::Release)), "ensemblr");
-        assert_eq!(service(product(Channel::Dev)), "ensemblr-next");
     }
 }

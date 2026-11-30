@@ -20,7 +20,7 @@ use tokio::time::sleep;
 
 use super::Fleet;
 use super::sources::SourceSlot;
-use crate::connection::{self, Peer};
+use crate::connection::{self, Peer, Server};
 use crate::outbox::ConnectionId;
 use crate::shared::Shared;
 use crate::state::lock;
@@ -109,22 +109,25 @@ async fn handshake(
     }
 }
 
-/// Serves a connection that passed its handshake, and remembers it so a
-/// removal can end it.
+/// Serves the authenticated `stream` and registers it in `shared` so removing
+/// its Machine can end it. The table stays locked until registration so a task
+/// that ends immediately can remove itself. A per-peer limit bounds replayed
+/// handshakes, and the final membership check covers removal before registration.
 fn register(shared: &Arc<Shared>, stream: FleetStream<TcpStream>) {
     let fleet = &shared.fleet;
-    let Some(server) = fleet.server.get().cloned() else {
+    let Some((stop, stopping)) = fleet.server_signals.get().cloned() else {
         return;
+    };
+    let server = Server {
+        shared: Arc::clone(shared),
+        stop,
+        stopping,
     };
     let peer = stream.peer();
     let (reader, writer) = stream.into_split();
     let id = fleet.next_connection();
     {
-        // Held until the task is in the table, so a connection that ends at
-        // once finds itself there to be forgotten.
         let mut live = lock(&fleet.connections);
-        // A replayed first message passes `admit` every time, so a member's
-        // key alone can't be allowed to hold sockets without end.
         if live.values().filter(|held| held.peer == peer).count() >= CONNECTIONS_PER_PEER {
             tracing::debug!(peer = %peer.fingerprint(), "too many connections from one Fleet member; closed one");
             return;
@@ -132,15 +135,19 @@ fn register(shared: &Arc<Shared>, stream: FleetStream<TcpStream>) {
         let task = tokio::spawn({
             let shared = Arc::clone(shared);
             async move {
-                connection::serve(reader, writer, server, ConnectionId(id), Peer::Fleet(peer))
-                    .await;
+                connection::serve(
+                    reader,
+                    writer,
+                    server,
+                    ConnectionId(id),
+                    (Peer::Fleet(peer), None),
+                )
+                .await;
                 forget(&shared.fleet, id);
             }
         });
         live.insert(id, Live { peer, task });
     }
-    // A removal that landed between the handshake and the table has already
-    // looked for this connection and missed it: look again.
     if !fleet.admits(&peer) {
         kick(fleet, |key| *key == peer);
     }

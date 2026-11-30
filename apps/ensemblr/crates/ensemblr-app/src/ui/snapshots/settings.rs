@@ -84,13 +84,13 @@ pub(super) fn snapshot(set: &[Set]) -> ConfigSnapshot {
         .collect();
     ConfigSnapshot {
         revision: 7,
-        path: PathBuf::from("/home/you/.config/ensemblr-next/config.json"),
+        path: PathBuf::from("/home/you/.config/ensemblr/config.json"),
         file: FileState::Parsed,
         last_good_at_ms: Some(FROZEN_AT - 14 * 60_000),
         values,
         diagnostics: Vec::new(),
         root: RootInfo {
-            path: PathBuf::from("/home/you/Ensemblr-next"),
+            path: PathBuf::from("/home/you/Ensemblr"),
             source: RootSource::Default,
         },
     }

@@ -22,6 +22,7 @@ use crate::subscription::{Live, Summaries, WorkspaceSubscription, WorkspacesSubs
 #[derive(Clone)]
 pub struct Client {
     inner: Arc<Inner>,
+    pinned: Option<Arc<Connection>>,
 }
 
 struct Inner {
@@ -30,6 +31,7 @@ struct Inner {
     /// The socket, when the route is one.
     socket: Option<PathBuf>,
     name: String,
+    offer_cutover_review: bool,
     connection: tokio::sync::Mutex<Option<Arc<Connection>>>,
 }
 
@@ -82,18 +84,28 @@ impl Client {
     /// [`ClientError::Unreachable`] when the daemon isn't running,
     /// [`ClientError::Incompatible`] when it speaks another protocol
     /// version, and [`ClientError::Handshake`] when whatever answers isn't
-    /// an Ensemblr daemon.
+    /// an Ensemblr daemon. Developer clients refuse protected sockets.
     pub async fn connect(
         socket: impl Into<PathBuf>,
         name: impl Into<String>,
     ) -> Result<Self, ClientError> {
-        let socket = socket.into();
+        Self::connect_local(socket.into(), name.into(), false).await
+    }
+
+    /// Connects to a local `socket` as `name`, with an optional cutover offer.
+    /// Returns the connected client or the same errors as [`Self::connect`].
+    pub(crate) async fn connect_local(
+        socket: PathBuf,
+        name: String,
+        offer_cutover_review: bool,
+    ) -> Result<Self, ClientError> {
         Self::open(
             Arc::new(SocketDial {
                 socket: socket.clone(),
             }),
             Some(socket),
-            name.into(),
+            name,
+            offer_cutover_review,
         )
         .await
     }
@@ -109,21 +121,26 @@ impl Client {
     /// protocol version, and [`ClientError::Handshake`] when whatever
     /// answers isn't an Ensemblr daemon.
     pub async fn dial(route: Arc<dyn Dial>, name: impl Into<String>) -> Result<Self, ClientError> {
-        Self::open(route, None, name.into()).await
+        Self::open(route, None, name.into(), false).await
     }
 
+    /// Opens the named client's route, retaining the optional local socket
+    /// and cutover opt-in for reconnects, or returns the connection failure.
     async fn open(
         route: Arc<dyn Dial>,
         socket: Option<PathBuf>,
         name: String,
+        offer_cutover_review: bool,
     ) -> Result<Self, ClientError> {
         let inner = Inner {
             route,
             socket,
             name,
+            offer_cutover_review,
             connection: tokio::sync::Mutex::default(),
         };
         let client = Self {
+            pinned: None,
             inner: Arc::new(inner),
         };
         let _open = client.connection().await?;
@@ -607,13 +624,41 @@ impl Client {
         Ok((live, start))
     }
 
-    /// The open connection, or a new one if it dropped.
+    /// Pins update requests to the same daemon connection as their first snapshot.
+    ///
+    /// # Errors
+    ///
+    /// The current connection could not be opened.
+    pub async fn pin_update_connection(&self) -> Result<Self, ClientError> {
+        Ok(Self {
+            inner: self.inner.clone(),
+            pinned: Some(self.connection().await?),
+        })
+    }
+
+    /// Whether closing this connection also ends its update subscription.
+    pub(crate) const fn updates_pinned(&self) -> bool {
+        self.pinned.is_some()
+    }
+
+    /// Returns the open connection, or checks and dials the socket again.
     pub(crate) async fn connection(&self) -> Result<Arc<Connection>, ClientError> {
+        if let Some(connection) = &self.pinned {
+            return Ok(connection.clone());
+        }
         let mut slot = self.inner.connection.lock().await;
         if let Some(open) = slot.as_ref().filter(|connection| !connection.is_closed()) {
             return Ok(Arc::clone(open));
         }
-        let opened = Connection::open(self.inner.route.as_ref(), &self.inner.name).await?;
+        if let Some(socket) = self.socket() {
+            ensemblr_protocol::places::check_socket(socket)?;
+        }
+        let opened = Connection::open(
+            self.inner.route.as_ref(),
+            &self.inner.name,
+            self.inner.offer_cutover_review,
+        )
+        .await?;
         Ok(Arc::clone(slot.insert(Arc::new(opened))))
     }
 

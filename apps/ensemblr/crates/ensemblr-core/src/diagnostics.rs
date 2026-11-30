@@ -159,7 +159,8 @@ impl Diagnostic {
 
 /// The path of `key` inside `parent`: `$.git.branch_prefix`, or
 /// `$.scripts.run["my.script"]` for a key that isn't a bare word.
-pub(crate) fn child(parent: &str, key: &str) -> String {
+#[must_use]
+pub fn child(parent: &str, key: &str) -> String {
     let bare = !key.is_empty()
         && key
             .chars()

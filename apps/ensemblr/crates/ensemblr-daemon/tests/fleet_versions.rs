@@ -222,6 +222,7 @@ async fn a_real_daemon_refuses_another_protocol_over_the_fleet_and_says_its_own(
         let hello = Hello {
             protocol,
             client: "fleet-versions-test".to_owned(),
+            offer_cutover_review: false,
         };
         write_message(&mut writer, &hello).await.unwrap();
 

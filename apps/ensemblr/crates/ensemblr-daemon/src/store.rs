@@ -8,12 +8,20 @@ use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 
 use ensemblr_core::events::{self, ProjectEvent, WorkspaceEvent};
-use ensemblr_core::layers::{PersonalSetting, PersonalSettings};
+use ensemblr_core::layers::PersonalSettings;
 use ensemblr_core::timeline::TimelineEntry;
 use ensemblr_core::{Project, ProjectId, SessionId, Workspace, WorkspaceId};
 use ensemblr_event::{Recorded, Subject, SubjectKind, SystemClock};
 use ensemblr_log::{LOG_V1, Log, LogError, Subjects, Write};
 use rusqlite::{Connection, Transaction, params};
+
+mod rows;
+
+use rows::{archives, personal_settings, places, setup_marks};
+pub(crate) use rows::{
+    drop_project, drop_workspace, local_setting, put_archive, put_local_setting, put_mark,
+    put_personal, put_project_place, put_workspace_place, text,
+};
 
 /// The Machine's own tables, this Machine's own.
 const LOCAL_V1: &str = r"
@@ -323,6 +331,13 @@ const MIGRATIONS: [&str; 20] = [
     crate::compute_queue::history::MIGRATION,
 ];
 
+/// The schema written as SQLite's `user_version` after applying all migrations.
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "the migration list is a small static array"
+)]
+pub(crate) const SCHEMA_VERSION: u32 = MIGRATIONS.len() as u32;
+
 /// How many events the startup fold reads at once, so the daemon never
 /// holds a whole history.
 const PAGE: usize = 512;
@@ -452,7 +467,7 @@ pub(crate) struct Store {
 }
 
 impl Store {
-    /// Opens the database at `path`, making its directory.
+    /// Opens the database at `path`, making its directory and applying its migrations.
     pub(crate) fn open(path: &Path) -> Result<Self, StoreError> {
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent)
@@ -466,8 +481,6 @@ impl Store {
             },
             SystemClock,
         )?;
-        // rusqlite keeps 16 by default, fewer than the daemon's cached
-        // queries, so the hot ones were prepared again and again.
         log.connection()
             .set_prepared_statement_cache_capacity(STATEMENT_CACHE);
         Ok(Self { log })
@@ -661,6 +674,56 @@ impl Store {
         })
     }
 
+    /// Commits one prompt row, retrying SQLite lock errors within five seconds.
+    pub(crate) fn append_prompt(&mut self, row: &TimelineRow) -> Result<(), StoreError> {
+        use std::time::{Duration, Instant};
+
+        const LIMIT: Duration = Duration::from_secs(5);
+        const POLL: Duration = Duration::from_millis(25);
+        let deadline = Instant::now() + LIMIT;
+        self.log.connection().busy_timeout(Duration::ZERO)?;
+        let result = loop {
+            let result = self.append_timeline(std::slice::from_ref(row));
+            let busy = match &result {
+                Err(StoreError::Sql(error) | StoreError::Log(LogError::Database(error))) => {
+                    matches!(
+                        error.sqlite_error_code(),
+                        Some(
+                            rusqlite::ErrorCode::DatabaseBusy | rusqlite::ErrorCode::DatabaseLocked
+                        )
+                    )
+                }
+                _ => false,
+            };
+            let left = deadline.saturating_duration_since(Instant::now());
+            if !busy || left.is_zero() {
+                break result;
+            }
+            std::thread::sleep(left.min(POLL));
+        };
+        if let Err(error) = self.log.connection().busy_timeout(LIMIT) {
+            tracing::error!(%error, "couldn't restore the timeline writer's busy timeout");
+        }
+        result
+    }
+
+    /// Removes a prepared prompt in `session` at `seq` after a definite delivery failure.
+    pub(crate) fn forget_unsent_prompt(
+        &mut self,
+        session: SessionId,
+        seq: u64,
+        after: impl FnOnce(&Transaction<'_>) -> Result<(), StoreError>,
+    ) -> Result<(), StoreError> {
+        let seq = i64::try_from(seq).map_err(|error| StoreError::Encode(error.to_string()))?;
+        self.local(|sql| {
+            sql.execute(
+                "DELETE FROM timeline WHERE session = ?1 AND seq = ?2 AND kind = 'user_prompt'",
+                params![session.to_string(), seq],
+            )?;
+            after(sql)
+        })
+    }
+
     /// Runs `read` on the local tables (phase 6: each part keeps its own
     /// queries beside its code, as `sessions::timeline`'s pages do).
     pub(crate) fn read<T>(
@@ -677,309 +740,6 @@ impl Store {
     ) -> Result<T, StoreError> {
         self.log.write(|write| work(write.sql()))
     }
-}
-
-/// `path` as the text a local table keeps.
-pub(crate) fn text(path: &Path) -> Result<&str, StoreError> {
-    path.to_str()
-        .ok_or_else(|| StoreError::Encode(format!("{} as UTF-8", path.display())))
-}
-
-/// Inserts `place` for `project`.
-pub(crate) fn put_project_place(
-    sql: &Transaction<'_>,
-    project: ProjectId,
-    place: &ProjectPlace,
-) -> Result<(), StoreError> {
-    sql.execute(
-        "INSERT INTO project_places (project, path, slug, cloned) VALUES (?1, ?2, ?3, ?4)",
-        params![
-            project.to_string(),
-            text(&place.path)?,
-            place.slug,
-            place.cloned
-        ],
-    )?;
-    Ok(())
-}
-
-/// Forgets `project`'s place and personal overrides.
-pub(crate) fn drop_project(sql: &Transaction<'_>, project: ProjectId) -> Result<(), StoreError> {
-    forget(
-        sql,
-        ("project", &project.to_string()),
-        &["project_places", "personal_settings"],
-    )
-}
-
-/// Inserts `place` for `workspace`.
-pub(crate) fn put_workspace_place(
-    sql: &Transaction<'_>,
-    workspace: WorkspaceId,
-    place: &WorkspacePlace,
-) -> Result<(), StoreError> {
-    sql.execute(
-        "INSERT INTO workspace_places (workspace, path, slug, port) VALUES (?1, ?2, ?3, ?4)",
-        params![
-            workspace.to_string(),
-            text(&place.path)?,
-            place.slug,
-            place.port
-        ],
-    )?;
-    Ok(())
-}
-
-/// Forgets this Machine's local rows for `workspace` in transaction `sql`.
-///
-/// # Errors
-///
-/// Returns a store error if any deletion fails.
-pub(crate) fn drop_workspace(
-    sql: &Transaction<'_>,
-    workspace: WorkspaceId,
-) -> Result<(), StoreError> {
-    forget(
-        sql,
-        ("workspace", &workspace.to_string()),
-        &[
-            "workspace_places",
-            "setup_marks",
-            "archives",
-            "compute_runs",
-            // Phase 10's: comments' places, the pull request, its threads.
-            "comment_positions",
-            "pr_snapshots",
-            "github_threads",
-        ],
-    )
-}
-
-/// Deletes the rows of `tables` whose `column` is `id`.
-fn forget(
-    sql: &Transaction<'_>,
-    (column, id): (&str, &str),
-    tables: &[&str],
-) -> Result<(), StoreError> {
-    for table in tables {
-        sql.execute(
-            &format!("DELETE FROM {table} WHERE {column} = ?1"),
-            params![id],
-        )?;
-    }
-    Ok(())
-}
-
-/// Sets `workspace`'s setup mark, or clears it with `None`.
-pub(crate) fn put_mark(
-    sql: &Transaction<'_>,
-    workspace: WorkspaceId,
-    mark: Option<&SetupMark>,
-) -> Result<(), StoreError> {
-    let id = workspace.to_string();
-    match mark {
-        Some(mark) => sql.execute(
-            "INSERT OR REPLACE INTO setup_marks (workspace, command, fingerprint, completed_at)
-             VALUES (?1, ?2, ?3, ?4)",
-            params![
-                id,
-                mark.command,
-                mark.fingerprint.as_slice(),
-                mark.completed_at
-            ],
-        )?,
-        None => sql.execute("DELETE FROM setup_marks WHERE workspace = ?1", params![id])?,
-    };
-    Ok(())
-}
-
-/// Sets `workspace`'s archive row.
-pub(crate) fn put_archive(
-    sql: &Transaction<'_>,
-    workspace: WorkspaceId,
-    row: &ArchiveRow,
-) -> Result<(), StoreError> {
-    let files = row.files_dir.as_deref().map(text).transpose()?;
-    let bytes = i64::try_from(row.bytes_reclaimed).unwrap_or(i64::MAX);
-    sql.execute(
-        "INSERT OR REPLACE INTO archives
-         (workspace, directory, snapshot_ref, branch_deleted, files_dir, bytes_reclaimed, archived_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-        params![
-            workspace.to_string(),
-            text(&row.directory)?,
-            row.snapshot_ref,
-            row.branch_deleted,
-            files,
-            bytes,
-            row.archived_at
-        ],
-    )?;
-    Ok(())
-}
-
-/// One of `local_settings`' values (phase 15).
-pub(crate) fn local_setting(
-    connection: &Connection,
-    key: &str,
-) -> Result<Option<String>, StoreError> {
-    let mut statement = connection.prepare("SELECT value FROM local_settings WHERE key = ?1")?;
-    let mut rows = statement.query(params![key])?;
-    Ok(match rows.next()? {
-        Some(row) => Some(row.get(0)?),
-        None => None,
-    })
-}
-
-/// Sets one of `local_settings`' values, or with `None` removes it (phase
-/// 15).
-pub(crate) fn put_local_setting(
-    sql: &Transaction<'_>,
-    key: &str,
-    value: Option<&str>,
-) -> Result<(), StoreError> {
-    match value {
-        Some(value) => sql.execute(
-            "INSERT OR REPLACE INTO local_settings (key, value) VALUES (?1, ?2)",
-            params![key, value],
-        )?,
-        None => sql.execute("DELETE FROM local_settings WHERE key = ?1", params![key])?,
-    };
-    Ok(())
-}
-
-/// Sets one personal override of `project`, or clears it.
-pub(crate) fn put_personal(
-    sql: &Transaction<'_>,
-    project: ProjectId,
-    setting: &PersonalSetting,
-) -> Result<(), StoreError> {
-    let encoded =
-        serde_json::to_value(setting).map_err(|error| StoreError::Encode(error.to_string()))?;
-    let key = encoded
-        .get("key")
-        .and_then(serde_json::Value::as_str)
-        .ok_or_else(|| StoreError::Encode("a personal setting's key".to_owned()))?;
-    let value = encoded.get("value").unwrap_or(&serde_json::Value::Null);
-    if value.is_null() {
-        sql.execute(
-            "DELETE FROM personal_settings WHERE project = ?1 AND key = ?2",
-            params![project.to_string(), key],
-        )?;
-    } else {
-        sql.execute(
-            "INSERT OR REPLACE INTO personal_settings (project, key, value) VALUES (?1, ?2, ?3)",
-            params![project.to_string(), key, value.to_string()],
-        )?;
-    }
-    Ok(())
-}
-
-/// `(id, path, slug, number)` of every row `sql` selects from a place
-/// table, a project's `cloned` or a workspace's `port` being the number.
-fn places(
-    connection: &Connection,
-    sql: &str,
-) -> Result<Vec<(String, PathBuf, String, i64)>, StoreError> {
-    let mut statement = connection.prepare(sql)?;
-    let rows = statement.query_map([], |row| {
-        Ok((
-            row.get(0)?,
-            PathBuf::from(row.get::<_, String>(1)?),
-            row.get(2)?,
-            row.get(3)?,
-        ))
-    })?;
-    Ok(rows.collect::<Result<_, _>>()?)
-}
-
-fn setup_marks(connection: &Connection) -> Result<HashMap<WorkspaceId, SetupMark>, StoreError> {
-    let mut statement = connection
-        .prepare("SELECT workspace, command, fingerprint, completed_at FROM setup_marks")?;
-    let rows = statement.query_map([], |row| {
-        Ok((
-            row.get::<_, String>(0)?,
-            row.get::<_, String>(1)?,
-            row.get::<_, Vec<u8>>(2)?,
-            row.get::<_, String>(3)?,
-        ))
-    })?;
-    let mut marks = HashMap::new();
-    for row in rows {
-        let (id, command, fingerprint, completed_at) = row?;
-        if let (Ok(id), Ok(fingerprint)) = (id.parse(), <[u8; 32]>::try_from(fingerprint)) {
-            marks.insert(
-                id,
-                SetupMark {
-                    command,
-                    fingerprint,
-                    completed_at,
-                },
-            );
-        }
-    }
-    Ok(marks)
-}
-
-fn archives(connection: &Connection) -> Result<HashMap<WorkspaceId, ArchiveRow>, StoreError> {
-    let mut statement = connection.prepare(
-        "SELECT workspace, directory, snapshot_ref, branch_deleted, files_dir, bytes_reclaimed, archived_at
-         FROM archives",
-    )?;
-    let rows = statement.query_map([], |row| {
-        Ok((
-            row.get::<_, String>(0)?,
-            ArchiveRow {
-                directory: PathBuf::from(row.get::<_, String>(1)?),
-                snapshot_ref: row.get(2)?,
-                branch_deleted: row.get(3)?,
-                files_dir: row.get::<_, Option<String>>(4)?.map(PathBuf::from),
-                bytes_reclaimed: u64::try_from(row.get::<_, i64>(5)?).unwrap_or(0),
-                archived_at: row.get(6)?,
-            },
-        ))
-    })?;
-    let mut archives = HashMap::new();
-    for row in rows {
-        let (id, archive) = row?;
-        if let Ok(id) = id.parse() {
-            archives.insert(id, archive);
-        }
-    }
-    Ok(archives)
-}
-
-fn personal_settings(
-    connection: &Connection,
-) -> Result<HashMap<ProjectId, PersonalSettings>, StoreError> {
-    let mut statement = connection.prepare("SELECT project, key, value FROM personal_settings")?;
-    let rows = statement.query_map([], |row| {
-        Ok((
-            row.get::<_, String>(0)?,
-            row.get::<_, String>(1)?,
-            row.get::<_, String>(2)?,
-        ))
-    })?;
-    let mut settings: HashMap<ProjectId, PersonalSettings> = HashMap::new();
-    for row in rows {
-        let (id, key, value) = row?;
-        let Ok(id) = id.parse() else { continue };
-        let read = serde_json::from_str::<serde_json::Value>(&value).and_then(|value| {
-            serde_json::from_value::<PersonalSetting>(
-                serde_json::json!({ "key": key, "value": value }),
-            )
-        });
-        match read {
-            Ok(setting) => {
-                let entry = settings.entry(id).or_default();
-                *entry = entry.with(setting);
-            }
-            Err(error) => {
-                tracing::warn!(%error, %id, key, "skipping an unreadable personal setting");
-            }
-        }
-    }
-    Ok(settings)
 }
 
 #[cfg(test)]

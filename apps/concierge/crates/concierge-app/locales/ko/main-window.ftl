@@ -376,8 +376,6 @@ main-window-project-in-account = { $account } 계정에 속함
 
 ## Notices about an app and a background service of different versions.
 
-# The notice's title when the background service is newer than the app.
-main-window-skew-newer-title = Concierge를 종료했다가 다시 열어 업데이트하세요.
 # Under that title. $app is the app's version, $daemon the service's.
 main-window-skew-newer-detail = 이 앱은 { $app } 버전이고 백그라운드 서비스는 { $daemon } 버전이에요.
 # The notice's title when the app was updated under a running background service.
@@ -394,10 +392,6 @@ main-window-skew-restarting = 백그라운드 서비스를 다시 시작하는 �
 main-window-skew-failed = Concierge에서 백그라운드 서비스에 다시 시작을 요청하지 못했어요.
 # The notice's title while the restart waits for working Tasks. $busy is how many.
 main-window-skew-waiting-title = 작업 { $busy }개가 끝나면 다시 시작해요…
-# The notice's title when the app is older than a service that speaks another protocol.
-main-window-skew-incompatible-newer-title = 계속 사용하려면 Concierge를 업데이트하세요.
-# Under that title. $app and $daemon are the two protocol versions.
-main-window-skew-incompatible-newer-detail = 업데이트한 뒤 다시 여세요. 이 앱이 백그라운드 서비스보다 이전 버전이에요({ $app }, { $daemon }).
 # The notice's title when the service speaks an older protocol than the app.
 main-window-skew-incompatible-older-title = 업데이트를 마치려면 서비스를 다시 시작하세요.
 # Under that title.

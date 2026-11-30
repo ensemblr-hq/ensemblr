@@ -10,8 +10,8 @@ Concierge doesn't hold Claude, Codex or Pi credentials. It drives the Claude Cod
 
 Pick the page for your system and follow it:
 
-- [Installing Concierge on Linux](../../linux-install.md): the Nix flake, with or without home-manager, or the AppImage for x86_64 distributions with glibc 2.39 or newer.
-- [Installing Concierge on macOS](../../macos-install.md): drag `Concierge.app` from the DMG onto Applications. It needs macOS 15 or later on Apple silicon.
+- [Installing Concierge on Linux](../../linux-install.md): the Nix flake, with or without home-manager, or the AppImage for x86_64 distributions with glibc 2.39 or later, such as Ubuntu 24.04, Debian 13 or Fedora 40.
+- Drag `Concierge.app` from the DMG into Applications, or run `brew install --cask ensemblr-hq/tap/concierge`. Concierge needs macOS 14 or later on Apple silicon or Intel. [Installing Concierge on macOS](../../macos-install.md)
 
 The AppImage, the home-manager module and the macOS app set the background service to start at login, and Concierge then starts with no window open. Open the app from the launcher, from Applications, or from the tray or menu-bar icon. Closing the window doesn't stop the service.
 
@@ -118,6 +118,18 @@ Open **Settings** from the gear, from the shortcut, or from the tray or menu-bar
 - **Account** is covered in [Accounts and Machines](machines.md).
 - **Diagnostics** shows the state of each Harness with the same Install and Sign in fixes as the Setup screen, and the daemon, sandbox, storage and where the logs are. **Restart service** waits for working Tasks to finish. **Copy diagnostics** copies the report for a bug report, with secrets and environment values other than `PATH` left out.
 - **About** shows the version, build, install, app id and background service. **Copy version info** copies them. Where no tray icon is shown, it also has **Quit Concierge**.
+
+#### Updates on this Machine
+
+Under **General**, **Updates** shows what Concierge is doing and names the version when it is ready. Choose **Restart to update** there or in the Main window notice. Concierge asks what to do with unsaved Automation edits first. It counts each Task with a running turn or a message waiting to be delivered. Concierge asks again if that count grows. Waiting messages may not go through. Send is paused while the app waits for the restart request.
+
+If Concierge couldn't send the restart request or couldn't confirm it, it keeps the window open and tells you what happened. If an installation fails and the same version is still ready, **Updates** shows that you can try again.
+
+**Dismiss** hides the notice for that version until you quit. Settings still shows the update. If Concierge can't replace its copy, the notice says how to proceed and links to a download when one is available. On macOS it may ask you to move the app to Applications and reopen it.
+
+Turning **Automatic updates** off stops checks, downloads and installs on this Machine. Copies managed by Nix or Homebrew name their package manager, and developer builds explain that they cannot update themselves.
+
+If you quit with an update ready, Concierge asks its daemon to save it for the daemon's next start. Closing to the tray leaves the update ready. On macOS, Quit from the Dock gives the app up to 200 ms to finish the deferral.
 
 On macOS the menu bar has six menus:
 

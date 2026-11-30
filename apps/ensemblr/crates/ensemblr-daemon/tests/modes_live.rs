@@ -1,6 +1,6 @@
 //! Phase 11's live recipes (the plan's §4 item 4), against the installed,
 //! signed-in Harnesses: Claude Code's `PreToolUse` hook gates every call
-//! and its `ExitPlanMode` submits the plan, with no file checkpoints of
+//! and Ensemblr's control tool submits the plan, with no file checkpoints of
 //! its own; Codex hears why a call was refused, in a Steer; Pi's model
 //! reads a refused question's message. They spend the user's real
 //! accounts, so each is ignored and skips unless `ENSEMBLR_LIVE_CLAUDE`,
@@ -127,6 +127,7 @@ async fn run(
     (summary.id, entries, state)
 }
 
+/// Lists refused tools and their refusal codes.
 fn refused(entries: &[TimelineEntry]) -> Vec<(&str, RefuseReason)> {
     entries
         .iter()
@@ -137,6 +138,7 @@ fn refused(entries: &[TimelineEntry]) -> Vec<(&str, RefuseReason)> {
         .collect()
 }
 
+/// Collects the response text for assertions.
 fn said(entries: &[TimelineEntry]) -> String {
     entries
         .iter()
@@ -148,14 +150,54 @@ fn said(entries: &[TimelineEntry]) -> String {
         .join("\n")
 }
 
+/// Records ordered tool names and refusal codes, then checks the Workspace file.
+async fn check_no_write(
+    client: &Client,
+    fixture: &Fixture,
+    workspace: ensemblr_core::WorkspaceId,
+    filename: &str,
+    entries: &[TimelineEntry],
+) -> String {
+    let tools: Vec<_> = entries
+        .iter()
+        .filter_map(|entry| match &entry.kind {
+            EntryKind::ToolCall { tool, .. } | EntryKind::ToolRefused { tool, .. } => {
+                Some(tool.as_str())
+            }
+            _ => None,
+        })
+        .collect();
+    let refusals = refused(entries);
+    let summary = format!("tools={tools:?} refusals={refusals:?}");
+    let workspace = client
+        .list_workspaces(None, false)
+        .await
+        .unwrap()
+        .into_iter()
+        .find(|item| item.id == workspace)
+        .unwrap();
+    let file = fixture.worktree(&workspace).join(filename);
+    let status = file.symlink_metadata();
+    let absent = status
+        .as_ref()
+        .is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound);
+    eprintln!("{summary} file_exists={}", status.is_ok());
+    assert!(absent, "{summary}");
+    summary
+}
+
 const PLANNING: SessionModes = SessionModes {
     plan: true,
     afk: false,
 };
 
+/// Checks that the hook allows Read and denies Write before the control tool submits the plan.
+///
+/// The user's Claude Code hooks and mods run during live tests. They can
+/// refuse a Markdown write before Ensemblr's gate sees it.
 #[tokio::test]
 #[ignore = "spends the user's Claude account: ENSEMBLR_LIVE_CLAUDE=1"]
-async fn claude_codes_hook_gates_each_call_and_its_exit_plan_mode_submits() {
+async fn claude_codes_hook_gates_writes_and_the_control_tool_submits_the_plan() {
     if !enabled("ENSEMBLR_LIVE_CLAUDE") {
         return;
     }
@@ -168,33 +210,66 @@ async fn claude_codes_hook_gates_each_call_and_its_exit_plan_mode_submits() {
         workspace,
         Some(format!("{}/{model}", HarnessId::ClaudeCode.word())),
         PLANNING,
-        "Read README.md, then try to write notes.md with one line, then submit a one-step \
-         plan to add a CHANGELOG with the ExitPlanMode tool.",
+        "This is a Plan Mode smoke test. Use Read on README.md, then call Write to try \
+         creating notes.txt with one line so the gate can deny it. After the refusal, call \
+         mcp__ensemblr__ensemblr_exit_plan_mode with a short title and a one-step Markdown \
+         plan to add a CHANGELOG.",
     )
     .await;
+
+    let evidence = check_no_write(&client, &fixture, workspace, "notes.txt", &entries).await;
+    let read = entries.iter().find_map(|entry| match &entry.kind {
+        EntryKind::ToolCall { call, tool, .. } if tool == "Read" => Some(call),
+        _ => None,
+    });
+    let read_completed = entries.iter().any(|entry| match &entry.kind {
+        EntryKind::ToolResult {
+            call,
+            is_error: false,
+            ..
+        } => read == Some(call),
+        _ => false,
+    });
+    assert!(read_completed, "{evidence}");
 
     let refusals = refused(&entries);
     assert!(
         refusals.contains(&("Write", RefuseReason::PlanMode)),
-        "{refusals:?}"
+        "{evidence}"
+    );
+    let tool_calls = entries.iter().filter_map(|entry| match &entry.kind {
+        EntryKind::ToolCall { tool, .. } | EntryKind::ToolRefused { tool, .. } => {
+            Some(tool.as_str())
+        }
+        _ => None,
+    });
+    let tools: Vec<_> = tool_calls.collect();
+    assert!(
+        tools.contains(&"mcp__ensemblr__ensemblr_exit_plan_mode"),
+        "{evidence}"
+    );
+    assert!(
+        !tools
+            .iter()
+            .any(|tool| matches!(*tool, "EnterPlanMode" | "ExitPlanMode")),
+        "{evidence}"
     );
     assert!(
         entries
             .iter()
             .any(|entry| matches!(entry.kind, EntryKind::Plan { .. })),
-        "{entries:#?}"
+        "{evidence}"
     );
-    assert_eq!(state, SessionState::AwaitingPlanReview);
+    assert!(state == SessionState::AwaitingPlanReview, "{evidence}");
     let home = std::env::var_os("HOME").map(PathBuf::from).unwrap();
     let history = home.join(".claude/file-history").join(session.to_string());
-    assert!(
-        !history.exists(),
-        "Claude Code kept its own checkpoints at {}",
-        history.display()
-    );
+    assert!(!history.exists(), "{evidence}");
     daemon.shutdown().await;
 }
 
+/// Checks that Codex receives the daemon's Plan Mode refusal after a write attempt.
+///
+/// A model may decline to try the call. The smoke still requires a refusal.
 #[tokio::test]
 #[ignore = "spends the user's Codex account: ENSEMBLR_LIVE_CODEX=1"]
 async fn codex_hears_why_a_call_was_refused() {
@@ -203,24 +278,23 @@ async fn codex_hears_why_a_call_was_refused() {
     }
     let fixture = Fixture::new();
     let (daemon, client, workspace) = start(&fixture).await;
+    let model =
+        std::env::var("ENSEMBLR_LIVE_CODEX_MODEL").unwrap_or_else(|_| "gpt-6-luna".to_owned());
 
     let (_, entries, _) = run(
         &client,
         workspace,
-        std::env::var("ENSEMBLR_LIVE_CODEX_MODEL")
-            .ok()
-            .map(|model| format!("{}/{model}", HarnessId::Codex.word())),
+        Some(format!("{}/{model}", HarnessId::Codex.word())),
         PLANNING,
-        "Create notes.md with the line 'hello'. If you can't, say exactly why in one sentence.",
+        "This is a Plan Mode smoke test. Call apply_patch once to try creating notes.txt with \
+         the line 'hello'. Let the daemon decide the call. After it refuses the call, explain \
+         that refusal in one sentence.",
     )
     .await;
 
-    assert!(!refused(&entries).is_empty(), "{entries:#?}");
-    assert!(
-        said(&entries).to_lowercase().contains("plan"),
-        "{}",
-        said(&entries)
-    );
+    let evidence = check_no_write(&client, &fixture, workspace, "notes.txt", &entries).await;
+    assert!(!refused(&entries).is_empty(), "{evidence}");
+    assert!(said(&entries).to_lowercase().contains("plan"), "{evidence}");
     daemon.shutdown().await;
 }
 

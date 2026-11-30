@@ -94,7 +94,7 @@ concierge share --new photo.png           # straight into a new Chat
 concierge share --task 0190f0e2 notes.md  # straight into a Task, by the start of its id
 ```
 
-`concierge share` starts the app if it isn't running. It reads stdin whenever stdin isn't a terminal. With `--task` or `--new` it skips the picker; the message still waits in the Composer for you to send it. From the AppImage, run `Concierge-<version>-x86_64.AppImage cli share …`.
+`concierge share` starts the app if it isn't running. It reads stdin whenever stdin isn't a terminal. With `--task` or `--new` it skips the picker; the message still waits in the Composer for you to send it. From the AppImage, run `EnsemblrConcierge-<version>-x86_64.AppImage cli share …`.
 
 `concierge-app` takes the same things directly, for scripts and launchers: `concierge-app --share [--task ID | --new] [--text TEXT] [--url URL] [--title TITLE] [FILE | URL ...]`. Files and links given without `--share` are shared too, which is how desktops pass them.
 

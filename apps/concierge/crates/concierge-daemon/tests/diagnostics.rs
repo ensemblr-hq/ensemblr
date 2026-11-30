@@ -238,7 +238,7 @@ async fn codex_reports_its_program_version_and_whether_it_is_signed_in() {
         codex.program,
         Some(harness.directory.path().join("codex-program"))
     );
-    assert_eq!(codex.version.as_deref(), Some("0.163.0"));
+    assert_eq!(codex.version.as_deref(), Some("0.166.0"));
     assert!(!codex.outdated);
     assert_eq!(codex.status, HarnessStatus::Ready);
 

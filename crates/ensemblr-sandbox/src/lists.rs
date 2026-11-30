@@ -239,13 +239,11 @@ pub(crate) const PI_ROOT: &str = ".pi";
 /// directory ([`Places::pi_session`](crate::Places::pi_session)).
 pub(crate) const PI_SESSIONS: &str = "sessions";
 
-/// The locks Pi takes before it reads its login or its settings: a
-/// directory beside each file, made and removed each time
-/// (`proper-lockfile`). Pi can't read a provider's key, or ignores its
-/// settings, without its lock, so they're writable, there or not. The files
-/// themselves aren't: an API key written as `!command` in `auth.json` is a
-/// command every later Pi runs.
-pub(crate) const PI_LOCKS: &[&str] = &["auth.json.lock", "settings.json.lock"];
+/// The directories Pi creates to lock its sign-in, settings and project
+/// trust stores for reading with `proper-lockfile`. Pi can create and
+/// remove the locks. The stores stay read-only because later sessions
+/// use their contents to decide what to trust and run.
+pub(crate) const PI_LOCKS: &[&str] = &["auth.json.lock", "settings.json.lock", "trust.json.lock"];
 
 /// What [`PROJECT_CONFIGURATION`] is for Pi: the directory it reads a
 /// project's settings, extensions, skills and prompts from. Protected for a

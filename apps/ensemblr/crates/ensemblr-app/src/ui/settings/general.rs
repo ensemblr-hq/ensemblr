@@ -14,7 +14,7 @@ use ensemblr_ui::tooltip::Tipped as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     Action as _, AnyElement, AnyView, App, Context, Entity, IntoElement, ParentElement as _,
-    Render, Styled as _, Window, div,
+    Render, Styled as _, Subscription, Window, div,
 };
 use gpui_component::button::Button;
 use gpui_component::switch::Switch;
@@ -23,7 +23,7 @@ use gpui_component::{ActiveTheme as _, Disableable as _, h_flex};
 use super::confirm_root;
 use super::pane::PaneContext;
 use super::row::form::{Form, pane_view, stack};
-use super::row::{RowState, badge_pill, setting_row};
+use super::row::{Badge, Off, RowState, badge_pill, setting_row, setting_row_over};
 use crate::command::OpenAtLogin;
 use crate::model::settings::panes::GroupId;
 use crate::model::settings::{Pane, root};
@@ -33,14 +33,19 @@ use crate::strings::settings_rows as words;
 
 /// The pane.
 pub(super) fn pane(context: &PaneContext, window: &mut Window, cx: &mut App) -> AnyView {
+    let app = context.app.clone();
     pane_view(context, window, cx, |config, window, cx| GeneralPane {
         form: Form::new(Pane::General, config, window, cx),
+        _app_changes: cx.observe(&app, |_, _, cx| cx.notify()),
+        app,
     })
 }
 
 /// General, while it shows.
 struct GeneralPane {
     form: Form,
+    app: Entity<crate::state::app::AppState>,
+    _app_changes: Subscription,
 }
 
 impl std::fmt::Debug for GeneralPane {
@@ -50,16 +55,46 @@ impl std::fmt::Debug for GeneralPane {
 }
 
 impl Render for GeneralPane {
+    /// Draws General for this Environment, with local-only update and startup controls.
     fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
-        let skip = [GroupId::Storage, GroupId::Startup];
+        let skip = [GroupId::Updates, GroupId::Storage, GroupId::Startup];
         let mut sections = self.form.groups(&skip, window, cx);
         let elsewhere = self.form.config().read(cx).is_elsewhere();
+        if !elsewhere {
+            sections.push(self.updates(cx));
+        }
         sections.push(storage(self.form.config(), cx));
-        // Open at login is this app's own, not a value in the config.
         if !elsewhere {
             sections.push(startup(cx));
         }
         stack(sections)
+    }
+}
+
+impl GeneralPane {
+    /// Shows the local updater in the normal configuration row, preserving its managed lock.
+    fn updates(&self, cx: &App) -> AnyElement {
+        let managed = self
+            .form
+            .row(ensemblr_core::config::spec::SettingId::AutomaticUpdates, cx)
+            .is_some_and(|row| row.locked);
+        let state = if managed {
+            RowState {
+                badge: Some(Badge::Locked),
+                off: Some(Off::Locked),
+                ..RowState::default()
+            }
+        } else {
+            RowState::default()
+        };
+        ensemblr_ui::updates::settings_with(
+            self.app.read(cx).updates(),
+            managed,
+            cx,
+            |label, line, control, below, _, cx| {
+                setting_row_over(label, line, control, &state, below, cx)
+            },
+        )
     }
 }
 

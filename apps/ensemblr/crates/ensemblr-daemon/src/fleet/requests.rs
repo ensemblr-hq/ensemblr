@@ -344,7 +344,7 @@ fn install(shared: &Shared, next: &FleetList, me: MachineKey) -> Result<(), Fail
 /// the list as it was for another try.
 pub(super) async fn leave(shared: &Arc<Shared>) {
     let fleet = &shared.fleet;
-    listen::stop(fleet).await;
+    listen::stop(fleet, false).await;
     accept::kick_all(fleet);
     fleet.gossip.clear();
     *lock(&fleet.secret) = None;

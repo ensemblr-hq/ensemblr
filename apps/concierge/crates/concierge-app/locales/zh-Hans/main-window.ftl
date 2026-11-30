@@ -374,8 +374,6 @@ main-window-account-syncs-through = { $name }
 # The line under the new Project's naming box. $account is the Account it will go in.
 main-window-project-in-account = 位于 { $account }
 
-# The notice's title when the background service is newer than the app.
-main-window-skew-newer-title = 退出并重新打开 Concierge 即可更新。
 
 # Under that title. $app is the app's version, $daemon the service's.
 main-window-skew-newer-detail = 此应用的版本为 { $app }，其后台服务的版本为 { $daemon }。
@@ -401,11 +399,7 @@ main-window-skew-failed = Concierge 无法请求后台服务重启。
 # The notice's title while the restart waits for working Tasks. $busy is how many.
 main-window-skew-waiting-title = 等待 { $busy } 个任务完成后重启…
 
-# The notice's title when the app is older than a service that speaks another protocol.
-main-window-skew-incompatible-newer-title = 请更新 Concierge 以继续使用。
 
-# Under that title. $app and $daemon are the two protocol versions.
-main-window-skew-incompatible-newer-detail = 更新后重新打开。此应用的版本早于其后台服务（{ $app } 和 { $daemon }）。
 
 # The notice's title when the service speaks an older protocol than the app.
 main-window-skew-incompatible-older-title = 请重启服务以完成更新。

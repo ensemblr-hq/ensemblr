@@ -7,8 +7,8 @@
 //!   rewritten atomically on each revision, so a failed write keeps the
 //!   last; then `ModeEvent::PlanSubmitted`, a timeline `Plan` entry built
 //!   from the argument, and the Session `AwaitingPlanReview`. Once per
-//!   tool call. Claude Code's `ExitPlanMode` reaches it through the gate,
-//!   phase 12's `exit_plan_mode` directly.
+//!   tool call. The control tool `exit_plan_mode` submits directly. The gate
+//!   can also submit a native call that still arrives.
 //! - [`answer`]: Approve (Plan Mode off, then a turn whose preamble names
 //!   the plan, with the user's draft as its text), Refine (the composer
 //!   unlocks), Hand off (a new Session in the Workspace with the plan

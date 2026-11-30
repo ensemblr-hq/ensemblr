@@ -598,15 +598,17 @@ impl Turns for Translator {
         &mut self.waiting
     }
 
+    /// Enqueues the turn for `text` in `out` with the current model,
+    /// thinking level and approval and sandbox settings.
     fn start_turn(&mut self, text: String, out: &mut Vec<Output>) {
         let mut params = json!({
             "threadId": self.thread,
             "input": self.input(&text),
             "approvalPolicy": "untrusted",
+            "approvalsReviewer": crate::config::USER_REVIEWER,
             "sandboxPolicy": self.sandbox,
         });
         if let Some(params) = params.as_object_mut() {
-            // Each overrides the thread's own from this turn on.
             if !self.model.is_empty() {
                 params.insert("model".to_owned(), self.model.clone().into());
             }

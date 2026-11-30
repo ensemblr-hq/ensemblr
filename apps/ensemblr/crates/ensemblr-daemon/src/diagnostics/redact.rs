@@ -110,14 +110,14 @@ mod tests {
                 ("alice-gh".to_owned(), "<github-login>"),
             ],
         };
-        let text = "token tok-123456 in /home/alice/Ensemblr-next; user alice, \
+        let text = "token tok-123456 in /home/alice/Ensemblr; user alice, \
                     login alice-gh, malice stays, alice_x stays, key sk-live-42";
 
         let redacted = redaction.apply(text);
 
         assert_eq!(
             redacted,
-            "token <redacted> in ~/Ensemblr-next; user <user>, login <github-login>, \
+            "token <redacted> in ~/Ensemblr; user <user>, login <github-login>, \
              malice stays, alice_x stays, key [redacted:API_KEY]"
         );
     }

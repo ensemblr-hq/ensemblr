@@ -191,6 +191,8 @@ async fn both_daemons_supervise_a_workspace_and_deliver_an_agent_message() {
         }))
     })
     .await;
+    assert_eq!(client.restart_daemon(false).await.unwrap(), 1);
+    client.cancel_daemon_restart().await.unwrap();
     wait_for_tool_result(&ensemblr, &second_id).await;
     call(
         &mcp,
@@ -465,9 +467,9 @@ fn clean_command(program: impl AsRef<OsStr>, home: &Path) -> Command {
 
 fn ensemblr_environment(command: &mut Command, dirs: &Path, scripts: &Path) {
     command
-        .env("ENSEMBLR_NEXT_DIRS", dirs)
-        .env("ENSEMBLR_NEXT_FAKE_HARNESS", "1")
-        .env("ENSEMBLR_NEXT_FAKE_SCRIPTS", scripts);
+        .env("ENSEMBLR_DIRS", dirs)
+        .env("ENSEMBLR_FAKE_HARNESS", "1")
+        .env("ENSEMBLR_FAKE_SCRIPTS", scripts);
 }
 
 fn binaries() -> Binaries {

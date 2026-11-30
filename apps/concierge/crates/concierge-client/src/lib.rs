@@ -59,3 +59,9 @@ pub use subscription::{
     ComputerUseEvent, ComputerUseSubscription, TaskEvent, TaskListEvent, TaskListSubscription,
     TaskSubscription,
 };
+
+mod updates;
+pub use updates::{
+    PackageManager, UpdateBlocked, UpdateFeed, UpdatePolicy, UpdateProgress, UpdateRestart,
+    UpdateSnapshot, UpdateState,
+};

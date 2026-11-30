@@ -13,11 +13,9 @@ use super::saved::{self, Legacy};
 use crate::layout::Layout;
 use crate::sync::{CURSOR_KEY, DIVERGED_KEY, account_key};
 
-/// Moves `account.json` into `accounts.json`, giving its Account the
-/// store's stream, before the daemon opens the store for good. Nothing to
-/// move, or a move that fails, is logged and leaves things as they are; a
-/// move cut short is finished at the next start.
-pub(crate) fn migrate(layout: &Layout, database: &Path) {
+/// Moves the Account for `layout` into `accounts.json` using the open
+/// `store`. A move cut short is finished at the next start. Failures are logged.
+pub(crate) fn migrate(layout: &Layout, store: &mut Store) {
     let legacy_file = layout.account();
     let legacy = match saved::read_legacy(&legacy_file) {
         Ok(Some(legacy)) => legacy,
@@ -30,8 +28,10 @@ pub(crate) fn migrate(layout: &Layout, database: &Path) {
     let file = layout.accounts();
     match saved::read(&file) {
         Ok(accounts) if accounts.is_empty() => {}
-        // Moved already; only the old file was left.
-        Ok(_) => return remove_legacy(&legacy_file),
+        Ok(_) => {
+            remove_legacy(&legacy_file);
+            return;
+        }
         Err(error) => {
             tracing::warn!(%error, file = %file.display(), "couldn't read the Accounts, so the old Account stays where it is");
             return;
@@ -40,7 +40,7 @@ pub(crate) fn migrate(layout: &Layout, database: &Path) {
     let Some(account) = legacy.account_id() else {
         return;
     };
-    let stream = match adopt(database, account) {
+    let stream = match adopt(store, account) {
         Ok(stream) => stream,
         Err(error) => {
             tracing::error!(%error, "couldn't give the Account the store's stream");
@@ -55,11 +55,14 @@ pub(crate) fn migrate(layout: &Layout, database: &Path) {
     remove_legacy(&legacy_file);
 }
 
-/// Gives `account` the stream of This Machine only, unless a move cut short
+/// Gives `account` the `store`'s stream of This Machine only, unless a move cut short
 /// did already, and moves the sync's notes about the server to the
 /// Account's own keys. Returns the Account's stream.
-fn adopt(database: &Path, account: AccountId) -> Result<MachineId, StoreError> {
-    let mut store = Store::open(database)?;
+///
+/// # Errors
+///
+/// Returns the store error if adopting the stream or moving the notes fails.
+fn adopt(store: &mut Store, account: AccountId) -> Result<MachineId, StoreError> {
     let stream = if let Some(stream) = store.stream_for(AccountChoice::Account(account)) {
         stream
     } else {
@@ -123,14 +126,12 @@ mod tests {
         };
         std::fs::write(layout.account(), serde_json::to_vec(&legacy).unwrap()).unwrap();
 
-        migrate(&layout, &database);
-        // A second start finds nothing more to do.
-        migrate(&layout, &database);
-
+        let mut store = Store::open(&database).unwrap();
+        migrate(&layout, &mut store);
+        migrate(&layout, &mut store);
         assert!(!layout.account().exists());
         let accounts = saved::read(&layout.accounts()).unwrap();
         assert_eq!(accounts, [legacy.with_stream(machine)]);
-        let store = Store::open(&database).unwrap();
         let account: AccountId = ACCOUNT.parse().unwrap();
         assert_eq!(
             store.stream_for(AccountChoice::Account(account)),

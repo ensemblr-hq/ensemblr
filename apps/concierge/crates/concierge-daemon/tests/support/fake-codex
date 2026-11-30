@@ -3,7 +3,7 @@
 # `codex app-server` for a Task to start a thread, run a turn that answers
 # with FAKE_CODEX_REPLY ("hi" by default), and resume the thread later.
 #
-# `--version` says codex-cli 0.163.0 and `login status` exits 0, or 1
+# `--version` says codex-cli 0.166.0 and `login status` exits 0, or 1
 # while the file FAKE_CODEX_LOGGED_OUT names exists. Under
 # `app-server` it reads JSON-RPC lines from stdin, appends each to
 # FAKE_CODEX_STDIN, and answers the requests the daemon sends:
@@ -28,7 +28,7 @@
 
 case "$1" in
 --version)
-	echo 'codex-cli 0.163.0'
+	echo 'codex-cli 0.166.0'
 	exit 0
 	;;
 login)
@@ -46,6 +46,10 @@ reply=${FAKE_CODEX_REPLY:-hi}
 threads=${FAKE_CODEX_THREADS:-/dev/null}
 thread=
 turns=0
+reviewer=user
+if [ -n "$FAKE_CODEX_THREADS" ] && [ -e "$(dirname "$FAKE_CODEX_THREADS")/codex-managed-reviewer" ]; then
+    reviewer=auto_review
+fi
 
 answer() {
 	printf '{"id":%s,"result":%s}\n' "$1" "$2"
@@ -66,6 +70,9 @@ while IFS= read -r line; do
 			answer "$id" '{"account":{"type":"chatgpt","email":"user@example.com"}}'
 		fi
 		;;
+	config/read)
+		answer "$id" '{"config":{}}'
+		;;
 	model/list)
 		answer "$id" '{"data":[]}'
 		;;
@@ -80,13 +87,13 @@ while IFS= read -r line; do
 		count=$(grep -c . "$threads" 2>/dev/null || true)
 		thread=$(printf '0190f0e2-6c1e-7b1a-9f00-%012d' $((${count:-0} + 1)))
 		echo "$thread" >>"$threads"
-		answer "$id" "{\"thread\":{\"id\":\"$thread\"},\"model\":\"gpt-fake\"}"
+		answer "$id" "{\"thread\":{\"id\":\"$thread\"},\"model\":\"gpt-fake\",\"approvalsReviewer\":\"$reviewer\"}"
 		;;
 	thread/resume)
 		asked=$(printf '%s' "$line" | sed -n 's/.*"threadId":"\([^"]*\)".*/\1/p')
 		if grep -qx "$asked" "$threads" 2>/dev/null; then
 			thread=$asked
-			answer "$id" "{\"thread\":{\"id\":\"$thread\"},\"model\":\"gpt-fake\"}"
+			answer "$id" "{\"thread\":{\"id\":\"$thread\"},\"model\":\"gpt-fake\",\"approvalsReviewer\":\"$reviewer\"}"
 		else
 			printf '{"id":%s,"error":{"code":-32600,"message":"no rollout found for thread id %s"}}\n' "$id" "$asked"
 		fi

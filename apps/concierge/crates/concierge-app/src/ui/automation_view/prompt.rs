@@ -224,7 +224,8 @@ impl AutomationView {
 
     /// Turns the tab to the editor with the keyboard in it, the cursor at
     /// `share` of the way down the prompt (the end for `None`), and types
-    /// `typed` there.
+    /// `typed` there when editing is allowed. Programmatic insertion skips
+    /// the input's change event, so this method also updates the draft.
     pub(crate) fn edit_prompt(
         &mut self,
         share: Option<f32>,
@@ -235,14 +236,13 @@ impl AutomationView {
         self.reading = false;
         let text = self.prompt.read(cx).value().to_string();
         let (line, character) = edit_point(&text, share);
-        let typed = typed.filter(|_| self.model.read(cx).is_editable());
+        let typed = typed.filter(|_| self.model.read(cx).is_editable(cx));
         self.prompt.update(cx, |editor, cx| {
             editor.set_cursor_position(Position::new(line, character), window, cx);
             if let Some(typed) = typed {
                 editor.insert(typed.to_owned(), window, cx);
             }
         });
-        // `insert` types without telling the field's followers.
         if typed.is_some() {
             let prompt = self.prompt.read(cx).value().to_string();
             self.model.update(cx, |model, cx| {

@@ -187,6 +187,7 @@ impl QuickPanelState {
         if (text.is_empty() && self.attachments.files().is_empty())
             || self.is_busy(cx)
             || self.looking_up > 0
+            || self.update_restart_pending(cx)
         {
             return;
         }
@@ -222,6 +223,11 @@ impl QuickPanelState {
         }
         self.save_when_busy_changes(cx);
         cx.notify();
+    }
+
+    /// Whether asking from the Quick panel is paused for this app's restart.
+    pub(crate) fn update_restart_pending(&self, cx: &gpui::App) -> bool {
+        self.app.read(cx).update_restart_pending(cx)
     }
 
     /// Takes in the Chat the first question created, then sends it.

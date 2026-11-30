@@ -195,6 +195,7 @@ pub(crate) enum CliError {
     Failed(String),
 }
 
+/// Parses the command and returns its exit status.
 fn main() -> ExitCode {
     let mut raw = std::env::args_os().skip(1);
     if raw
@@ -205,6 +206,10 @@ fn main() -> ExitCode {
         return print_version();
     }
     let arguments = Arguments::parse();
+    if let Err(error) = ensemblr_core::product::keyring_service(Product::built()) {
+        eprintln!("ensemblr: {error}");
+        return ExitCode::FAILURE;
+    }
     let runtime = match tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()

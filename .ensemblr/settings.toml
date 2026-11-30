@@ -38,24 +38,37 @@ icon = "upload"
 command = "nix develop -c just mac-signoff"
 icon = "badge-check"
 
-# The two release scripts below are the only commands that get the Apple
-# signing and notarization secrets, from the "Apple Developer Secrets"
-# Infisical project through the logged-in `infisical` CLI. This file has no
-# [infisical] block on purpose: that would hand them to every run script,
-# terminal and build script (ADR 0171). Each first checks, without them, that
-# the tree is HEAD and pushed, so an uncommitted edit to the dev shell or the
-# justfile never runs with them.
+# macOS only: runs `just check` on BigTasty over SSH (ENSEMBLR_LINUX_HOST), in
+# its own ~/ensemblr-ci/run-XXXXXXXX/, removed afterwards unless KEEP=1.
+[scripts.run.linux-check]
+command = "nix develop -c just linux-check"
+icon = "upload"
 
-# Linux only: checks that HEAD could be released, building nothing.
+# macOS only: `just linux-check` on the pushed HEAD, posted as Linux's signoff
+# only when the remote check ran to its own end.
+[scripts.run.linux-signoff]
+command = "nix develop -c just linux-signoff"
+icon = "badge-check"
+
+# A release builds on GitHub from a tag (ADR 0221): these three only check,
+# tag and publish, so none of them needs a secret from Infisical. The Apple and
+# minisign secrets live in the GitHub environment `release`; the block at the
+# end links Infisical, where they are kept, for the Workspace (ADR 0217).
+
+# Checks that HEAD could be released, and tags nothing.
 [scripts.run.release-check]
-command = "nix develop -c just require-pushed && infisical run --projectId a79a0de4-2054-4c44-8814-742f5ae80894 --env dev --domain https://infisical.theswisscheese.com -- nix develop -c just release-check"
+command = "nix develop -c just release-check"
 icon = "list-checks"
 
-# Linux only: builds the AppImage here and the notarized DMG on the Mac, and
-# publishes both as v<version> (ADR 0068).
+# Checks HEAD, then pushes the v<version> tag, which builds the draft release.
 [scripts.run.release]
-command = "nix develop -c just require-pushed && infisical run --projectId a79a0de4-2054-4c44-8814-742f5ae80894 --env dev --domain https://infisical.theswisscheese.com -- nix develop -c just release"
+command = "nix develop -c just release"
 icon = "rocket"
+
+# Publishes the checked draft, moves the flake's release branch and bumps the casks.
+[scripts.run.release-publish]
+command = "nix develop -c just release-publish"
+icon = "send"
 
 [infisical]
 project_id = "a79a0de4-2054-4c44-8814-742f5ae80894"

@@ -123,7 +123,7 @@ pub enum OriginKind {
         projects: Vec<ProjectId>,
     },
     /// The Concierge daemon, by the token `control.json` holds: one per
-    /// daemon run, which may call only the Bridge's six ops (ADR 0124 and
+    /// daemon run, which may call only the Bridge's operations (ADR 0124 and
     /// ADR 0126).
     Bridge,
 }

@@ -87,8 +87,8 @@ pub struct SpawnSettings {
     /// permission flow runs, each call arriving as
     /// [`Event::ToolGate`](crate::Event::ToolGate) (ADR 0104's mechanism;
     /// Ensemblr's gate, phase 11): Claude Code's `PreToolUse` hook over
-    /// stream-json, and Codex's `PreToolUse` hook for every command, which
-    /// the user's own Codex rules could otherwise run unasked (ADR 0169).
+    /// stream-json, and Codex's `PreToolUse` hook for shell and ordinary
+    /// model MCP calls (ADRs 0169 and 0224).
     /// Pi ignores it: its extension already asks about every call. `false`,
     /// the default, registers no hook.
     pub gate_tool_calls: bool,
@@ -98,6 +98,9 @@ pub struct SpawnSettings {
     /// only through its caller's tools (Ensemblr's control layer, phase
     /// 12). Pi has none.
     pub native_subagents: bool,
+    /// Claude Code keeps its native plan tools unless the caller supplies
+    /// its own plan submission tool. Defaults to keeping both tools.
+    pub native_plan_mode: bool,
     /// Extensions loaded beside the driver's own, one `-e` each (Ensemblr's
     /// control extension, phase 12). Only Pi reads it; empty, the default,
     /// loads none.
@@ -130,6 +133,7 @@ impl fmt::Debug for SpawnSettings {
             .field("setting_sources", &self.setting_sources)
             .field("gate_tool_calls", &self.gate_tool_calls)
             .field("native_subagents", &self.native_subagents)
+            .field("native_plan_mode", &self.native_plan_mode)
             .field("extensions", &self.extensions)
             .finish()
     }
@@ -181,6 +185,8 @@ pub fn apply_environment(
     command: &mut tokio::process::Command,
     environment: &[(OsString, Option<OsString>)],
 ) {
+    command.env_remove("ENSEMBLR_UPDATE_SUPERVISED");
+    command.env_remove("ENSEMBLR_UPDATE_IMAGE_INODE");
     for (name, value) in environment {
         match value {
             Some(value) => command.env(name, value),
@@ -213,6 +219,7 @@ impl SpawnSettings {
             setting_sources: None,
             gate_tool_calls: false,
             native_subagents: true,
+            native_plan_mode: true,
             extensions: Vec::new(),
         }
     }

@@ -385,6 +385,16 @@ fn a_first_prompt_shows_at_once_and_a_refused_one_says_why_with_edit(cx: &mut Te
     assert_eq!(last_pending(&chat, cx), None);
 }
 
+/// Whether the app told `fake` that Session `number` was read, at least once.
+/// It can say so again before the fake's unread count changes, which does no
+/// harm, so these tests never count the requests.
+fn reads(fake: &FakeDaemon, number: u128) -> bool {
+    let session = json!(session_id(number));
+    fake.requests("mark_read")
+        .iter()
+        .any(|read| read["session"] == session)
+}
+
 #[gpui::test]
 fn unread_clears_only_when_the_tab_is_seen(cx: &mut TestAppContext) {
     FakeDaemon::allow(cx);
@@ -406,19 +416,11 @@ fn unread_clears_only_when_the_tab_is_seen(cx: &mut TestAppContext) {
     );
 
     cx.update(|window, _| window.activate_window());
-    settle(cx, |_| fake.requests("mark_read").len() == 1);
-    assert_eq!(
-        fake.requests("mark_read")[0]["session"],
-        json!(session_id(5))
-    );
+    settle(cx, |_| reads(&fake, 5));
+    assert!(!reads(&fake, 6), "read before its tab was the open one");
 
-    // The other tab is read once it is the open one.
     run(&chat, ChatTabCommand::NextTab, cx);
-    settle(cx, |_| fake.requests("mark_read").len() == 2);
-    assert_eq!(
-        fake.requests("mark_read")[1]["session"],
-        json!(session_id(6))
-    );
+    settle(cx, |_| reads(&fake, 6));
 }
 
 #[gpui::test]
@@ -467,7 +469,7 @@ fn the_board_covers_the_tabs_so_nothing_is_read_behind_it(cx: &mut TestAppContex
     assert!(cx.update(|_, cx| open.read(cx).is_suspended()));
 
     cx.update(|_, cx| app.update(cx, |app, cx| app.show(View::Workspace, cx)));
-    settle(cx, |_| fake.requests("mark_read").len() == 1);
+    settle(cx, |_| reads(&fake, 5));
     assert!(!cx.update(|_, cx| open.read(cx).is_suspended()));
 }
 

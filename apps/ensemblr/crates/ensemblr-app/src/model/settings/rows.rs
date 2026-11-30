@@ -24,7 +24,7 @@ pub(crate) enum Badge {
     UserDefault,
     /// A `.worktreeinclude`.
     WorktreeInclude,
-    /// `ENSEMBLR_NEXT_ROOT` or `ENSEMBLR_NEXT_DIRS`.
+    /// `ENSEMBLR_ROOT` or `ENSEMBLR_DIRS`.
     Environment,
 }
 
@@ -222,7 +222,7 @@ mod tests {
             values,
             diagnostics: Vec::new(),
             root: RootInfo {
-                path: PathBuf::from("/home/me/Ensemblr-next"),
+                path: PathBuf::from("/home/me/Ensemblr"),
                 source: RootSource::Default,
             },
         }
@@ -291,9 +291,7 @@ mod tests {
             .filter(|id| row(**id, &facts(&snapshot)).off == Some(Off::Inert))
             .copied()
             .collect();
-        // The list is the honest one: each of these has no consumer yet.
         assert_eq!(inert, INERT);
-        assert_eq!(inert, [SettingId::AutomaticUpdates]);
     }
 
     #[test]

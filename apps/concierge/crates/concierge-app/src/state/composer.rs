@@ -562,7 +562,7 @@ impl ComposerState {
     /// history at once and leaves the composer; one the daemon refuses
     /// stays there to send again or take back (ADR 0052).
     pub(crate) fn send(&mut self, text: String, cx: &mut Context<'_, Self>) {
-        if self.looking_up > 0 {
+        if self.looking_up > 0 || self.update_restart_pending(cx) {
             return;
         }
         let attachments = self.attachments.files().to_vec();
@@ -579,7 +579,7 @@ impl ComposerState {
     /// With nothing in the box, the message the daemon refused for them goes
     /// again instead.
     pub(crate) fn send_without_unmapped(&mut self, text: String, cx: &mut Context<'_, Self>) {
-        if self.looking_up > 0 {
+        if self.looking_up > 0 || self.update_restart_pending(cx) {
             return;
         }
         let attachments = self.attachments.files().to_vec();
@@ -645,6 +645,7 @@ impl ComposerState {
     pub(crate) fn can_send(&self, cx: &App) -> bool {
         let task = self.task.read(cx);
         self.looking_up == 0
+            && !self.update_restart_pending(cx)
             && can_send(
                 &self.text,
                 self.attachments.files().len(),
@@ -653,6 +654,11 @@ impl ComposerState {
             && !task.is_changing_setup()
             && task.can_write()
             && !task.outside_session(cx)
+    }
+
+    /// Whether Send is paused while this app waits on its local restart request.
+    pub(crate) fn update_restart_pending(&self, cx: &App) -> bool {
+        self.task.read(cx).app().read(cx).update_restart_pending(cx)
     }
 
     pub(crate) fn attachments(&self) -> &[PathBuf] {

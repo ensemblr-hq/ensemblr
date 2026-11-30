@@ -78,21 +78,30 @@ impl From<CallError<Failure>> for ClientError {
 pub(crate) struct Connection {
     /// The daemon's own version, from its welcome.
     daemon: String,
+    cutover_review_pending: bool,
     socket: ensemblr_socket::Connection<Wire>,
 }
 
 impl Connection {
     /// Dials `route` and runs the handshake, introducing this client as
-    /// `client`.
-    pub(crate) async fn open(route: &dyn Dial, client: &str) -> Result<Self, ClientError> {
+    /// `client` and asking for the cutover prompt if `offer_cutover_review` is set.
+    ///
+    /// # Errors
+    ///
+    /// The route failed, or the daemon refused or timed out.
+    pub(crate) async fn open(
+        route: &dyn Dial,
+        client: &str,
+        offer_cutover_review: bool,
+    ) -> Result<Self, ClientError> {
         let (mut reader, mut writer) = route.dial().await.map_err(|error| match error {
             // What `connect_or_start` matches on to start the daemon.
             DialError::Socket { socket, source } => ClientError::Unreachable { socket, source },
             other => ClientError::Unroutable(other),
         })?;
-        let daemon = timeout(
+        let (daemon, cutover_review_pending) = timeout(
             HANDSHAKE_TIMEOUT,
-            handshake(&mut reader, &mut writer, client),
+            handshake(&mut reader, &mut writer, client, offer_cutover_review),
         )
         .await
         .map_err(|_| {
@@ -100,6 +109,7 @@ impl Connection {
         })??;
         Ok(Self {
             daemon,
+            cutover_review_pending,
             socket: ensemblr_socket::Connection::start(reader, writer),
         })
     }
@@ -107,6 +117,11 @@ impl Connection {
     /// The version of the daemon on the other end, as it said in its welcome.
     pub(crate) fn daemon_version(&self) -> &str {
         &self.daemon
+    }
+
+    /// The advisory cutover hint this connection received in its welcome.
+    pub(crate) const fn cutover_review_pending(&self) -> bool {
+        self.cutover_review_pending
     }
 
     /// Whether the connection has dropped.
@@ -122,6 +137,15 @@ impl Connection {
     /// Sends `request` and waits for its response.
     pub(crate) async fn request(&self, request: Request) -> Result<Response, ClientError> {
         Ok(self.socket.request(request).await?)
+    }
+
+    /// Sends the restart `request`, distinguishing dispatch rejection from a lost reply.
+    pub(crate) async fn request_restart(&self, request: Request) -> Result<Response, ClientError> {
+        let reply = self
+            .socket
+            .try_request(request)
+            .map_err(|_| ClientError::NotSent)?;
+        Ok(reply.await?)
     }
 
     /// Sends a request that opens a subscription, and waits for its
@@ -154,14 +178,25 @@ impl Connection {
     }
 }
 
+/// Sends the named client's hello and returns the daemon version and cutover
+/// offer from its welcome, or the handshake failure.
 async fn handshake(
     reader: &mut Reader,
     writer: &mut Writer,
     client: &str,
-) -> Result<String, ClientError> {
-    write_message(writer, &Hello::new(client)).await?;
+    offer_cutover_review: bool,
+) -> Result<(String, bool), ClientError> {
+    let hello = Hello {
+        offer_cutover_review,
+        ..Hello::new(client)
+    };
+    write_message(writer, &hello).await?;
     match read_message(reader).await {
-        Ok(Some(HelloReply::Welcome { daemon, .. })) => Ok(daemon),
+        Ok(Some(HelloReply::Welcome {
+            daemon,
+            cutover_review_pending,
+            ..
+        })) => Ok((daemon, cutover_review_pending)),
         Ok(Some(HelloReply::Rejected { protocol, reason })) => Err(ClientError::Incompatible {
             daemon: protocol,
             reason,
@@ -213,7 +248,7 @@ mod tests {
             reason: "protocol_mismatch".to_owned(),
         }));
 
-        let error = Connection::open(&SocketDial { socket }, "test")
+        let error = Connection::open(&SocketDial { socket }, "test", false)
             .await
             .unwrap_err();
 
@@ -230,9 +265,10 @@ mod tests {
         let (_directory, socket) = fake_daemon(Some(HelloReply::Welcome {
             protocol: ensemblr_protocol::PROTOCOL_VERSION,
             daemon: "9.8.7".to_owned(),
+            cutover_review_pending: false,
         }));
 
-        let connection = Connection::open(&SocketDial { socket }, "test")
+        let connection = Connection::open(&SocketDial { socket }, "test", false)
             .await
             .unwrap();
 
@@ -243,7 +279,7 @@ mod tests {
     async fn a_daemon_that_never_answers_the_handshake_is_given_up_on() {
         let (_directory, socket) = fake_daemon(None);
 
-        let error = Connection::open(&SocketDial { socket }, "test")
+        let error = Connection::open(&SocketDial { socket }, "test", false)
             .await
             .unwrap_err();
 
@@ -259,6 +295,7 @@ mod tests {
                 socket: directory.path().join("daemon.sock"),
             },
             "test",
+            false,
         )
         .await
         .unwrap_err();

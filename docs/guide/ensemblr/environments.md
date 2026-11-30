@@ -8,9 +8,9 @@ A **Machine** is one of your computers. An **Environment** is one Ensemblr daemo
 
 The app on your desktop always has an Environment of its own, listed as **This Mac** on macOS and **This computer** on Linux. Other Environments are the ones you add. Each one keeps its own Projects, Workspaces, Sessions, terminals, settings and sign-ins.
 
-A **Channel** is one independently installable Ensemblr. Ensemblr ships one Channel, Release. A second Channel, Dev, exists for builds made from a checkout of the repository. A Dev build has its own app id, its own folders (`~/Ensemblr-next` instead of `~/Ensemblr`) and its own Fleet port, so it can run beside Release without sharing anything. Run `ensemblr --version` to see which Channel a build belongs to.
+A **Channel** is one independently installable Ensemblr. Ensemblr ships one Channel, Release. A build made from a checkout of the repository runs in its own folder and never updates itself. Run `ensemblr --version` to see which Channel a build belongs to.
 
-Channels never reach each other. An app connects only to Environments of its own Channel. If you point a Release app at a Machine that runs a Dev build, the connection fails and says which Channel each side runs.
+An app connects only to Environments of its own Channel. If the Machine runs a different Channel, the connection fails and says which Channel each side runs.
 
 If you use Concierge on the same computer, its Ensemblr Connector reaches only the Environment on that computer. See [Integrations](integrations.md).
 
@@ -143,7 +143,7 @@ The **Fleet** section sits under the Environments list. **Fleet…** in the app 
 
 - **This Machine.** Shows **Not in a Fleet** or **In the Fleet**, with your key's fingerprint.
 - **Listening.** Choose **Every interface**, **Chosen addresses** or **Off**. With **Chosen addresses**, tick at least one address or nothing listens. With **Off**, nothing connects to this Machine, and it can still reach the others. **Listening on** shows what is bound now.
-- **Port and hostnames.** The port is empty by default, and the Channel picks one: 7362 for Release and 7363 for Dev. A port is a number from 1 to 65535. **Hostnames** are names other Machines can try when an address changes, such as a name from DNS or a tailnet. Type one and choose **Add**.
+- **Port and hostnames.** The port is empty by default, and the Channel picks one: 7362 for Release. A port is a number from 1 to 65535. **Hostnames** are names other Machines can try when an address changes, such as a name from DNS or a tailnet. Type one and choose **Add**.
 - **Members.** Each member shows **Reachable**, **Not reachable** or **Checking**, **Added by** the Machine that added it, and its addresses behind a disclosure. Your own row has the **This Machine** badge.
 
 On NixOS, a Machine's firewall must also allow the Fleet's port. See [Installing and releasing Ensemblr](../../../apps/ensemblr/docs/release.md) for the module option.
@@ -203,34 +203,19 @@ A Workspace that depends on a gitignored file such as `.env` needs that file on 
 
 ## Move from Ensemblr 0.2
 
-The cutover brings the Projects, Workspaces and resumable Sessions of an Ensemblr 0.2 installation into Release. It is a one-time step. It reads 0.2's files and does not change them.
+An installed copy of Ensemblr can add Projects, Workspaces and resumable Sessions from Ensemblr 0.2 on macOS and Linux. Projects and Workspaces stay where they are on disk.
 
-The cutover is available only in a Release build, and the daemon performs it on Linux only. On macOS the menu command opens the review, and the scan then fails with "This operating system can't move an Ensemblr 0.2 installation."
+When Ensemblr detects a 0.2 installation on first launch, it offers the review before the setup wizard. If the review imports a completed setup, the wizard stays closed. Choose **Not now** to close it. Ensemblr can offer it again when you relaunch after its daemon has restarted. **Don't offer this again** asks before turning off future offers. You can open the review at any time with **Move from Ensemblr 0.2…** in the app menu or command palette. If you open Settings during the review, closing Settings takes you back to it.
 
-### What it reads and moves
+### Review and apply
 
-It reads the `repos/` and `workspaces/` folders in your Release root (`~/Ensemblr`), 0.2's `config.json`, the git metadata of each repository and worktree, and each Harness's own session folders. It does not open 0.2's database, run any repository script, or delete anything.
+1. Quit Ensemblr 0.2.
+2. Confirm the suggested **Root folder**, or choose another folder and confirm it. Ensemblr 0.2 keeps using its old location. If an environment variable sets the folder, confirm that folder.
+3. Read the plan. It lists what Ensemblr will adopt, what it already has, and what it will leave in 0.2. It also shows settings it will import, keep or skip. When there are settings to import, it shows both settings file paths. Check the values of scripts, commands and executable paths before applying. They can run later.
+4. Choose **Apply** to use the confirmed folder as Ensemblr’s root. If Ensemblr detects a change, check the plan again before applying. If Apply fails partway through, check again to see what remains.
+5. Read what Ensemblr adopted, then choose **Done**. An empty plan still needs **Apply** to finish the review for the confirmed folder.
 
-| Moves | Stays in 0.2 |
-| --- | --- |
-| Projects | Board columns and ordering |
-| Workspaces | Pinned Workspaces |
-| Resumable Sessions | Open chat tabs and their order |
-| | Window and interface preferences |
-
-The review also lists items it left behind, each with a reason: an unsafe path, a path that no longer exists, a folder that is not a git repository, a broken worktree, a branch or Session already used by another Workspace, or a config that could not be read safely.
-
-### Run it from the app
-
-![The Move from Ensemblr 0.2 review listing Projects, Workspaces and Resumable Sessions as Will move or Already present](images/environments-cutover-ready.png)
-
-1. Quit Ensemblr 0.2 and stop its daemon. While 0.2 runs, the review says **Quit Ensemblr 0.2 before continuing** and checks again when it stops.
-2. Choose **Move from Ensemblr 0.2…** in the app menu, the first menu in the menu bar, or in the command palette. The review scans the installation.
-3. Read the plan under **Ready to move**. It counts Projects, Workspaces and **Resumable Sessions** and lists each item as **Will move** or **Already present**. **Copy report** copies it as text.
-4. Choose **Run cutover**. Ensemblr rescans first and stops before writing if the files changed since you reviewed them. Choose **Check again** and review the new plan.
-5. When it ends, the review says **Cutover complete** with what moved. Choose **Done**.
-
-Running it again moves nothing twice. The review then says **Everything was already in place**. When there is nothing to move, it says **Nothing to move**.
+Board columns and ordering, pinned Workspaces, open chat tabs and interface preferences stay in 0.2. **Copy report** copies the plan as text.
 
 ### Run it from the CLI
 
@@ -238,7 +223,9 @@ Running it again moves nothing twice. The review then says **Everything was alre
 
 ### Go back to Ensemblr 0.2
 
-Ensemblr 0.2's files stay where they were. To go back, quit Ensemblr and open 0.2 again.
+Quit Ensemblr and reinstall [Ensemblr 0.2.6](https://github.com/ensemblr-hq/ensemblr-electron/releases/tag/v0.2.6). Ensemblr never changes 0.2's database.
+
+On Linux, both versions use the same settings file. Before the new app changes it for the first time, it saves a copy as `electron-config.json` in its data folder, normally `~/.local/share/dev.ensemblr.app`.
 
 ## See also
 

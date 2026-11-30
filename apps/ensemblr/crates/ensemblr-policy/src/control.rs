@@ -37,7 +37,7 @@ pub const PLAN_DESCENDANT_BLOCKED: &[&str] = &["exitPlanMode", "askUserQuestion"
 pub const PLAN_CONDITIONAL: &[&str] = &["sendFollowUp", "startConversation"];
 
 /// Every other op of phase 12's catalogue (§2.2, §2.3) and the Ensemblr
-/// Bridge's six (phase 13): allowed while planning, by the Permission
+/// Bridge's operations: allowed while planning, by the Permission
 /// mode's own rules.
 pub const PLAN_ALLOWED: &[&str] = &[
     "spawnChatTab",
@@ -90,6 +90,7 @@ pub const PLAN_ALLOWED: &[&str] = &[
     "takeConciergeMessages",
     "approveConciergeSettings",
     "renewConciergeToken",
+    "exchangeUpdates",
     "listConciergeProjects",
 ];
 
@@ -150,11 +151,7 @@ pub fn plan_denial(op: &str, role: Role, facts: &OpFacts, spelling: Spelling) ->
         if role == Role::Root {
             Refusal {
                 code: RefuseReason::PlanMode,
-                message: format!(
-                    "{cause} {}",
-                    reason::ESCAPE_HATCH
-                        .replace("{exit}", &format!("`{}`", spelling.tool("exit_plan_mode")))
-                ),
+                message: format!("{cause} {}", crate::gate::escape_hatch(spelling)),
             }
         } else {
             descendant(cause)

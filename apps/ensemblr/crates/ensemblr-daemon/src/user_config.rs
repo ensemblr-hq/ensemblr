@@ -22,7 +22,7 @@ use std::sync::{Arc, Mutex, MutexGuard, Weak};
 use std::time::Duration;
 
 use ensemblr_core::config::patch::ConfigChange;
-use ensemblr_core::config::resolve::{Resolved, resolve, setting_at, value_at};
+use ensemblr_core::config::resolve::{Resolved, Source, resolve, setting_at, value_at};
 use ensemblr_core::config::spec::{AgentAccess, SettingId};
 use ensemblr_core::config::{self, Loaded, UserConfig};
 use ensemblr_core::root::RootInfo;
@@ -51,8 +51,8 @@ const RETRY: Duration = Duration::from_millis(150);
 pub(crate) struct Service {
     path: PathBuf,
     now: Mutex<Now>,
-    /// Held across a whole patch: read, check, apply, write, publish.
-    writing: tokio::sync::Mutex<()>,
+    /// Held across a patch and while cutover reads the legacy input.
+    pub(crate) writing: tokio::sync::Mutex<()>,
 }
 
 /// What the service knows now.
@@ -114,6 +114,40 @@ impl Service {
     }
 }
 
+/// Returns the effective update preference in `loaded`. An unreadable
+/// schema or an invalid preference with no usable override leaves it off.
+fn update_preference(loaded: &Loaded) -> bool {
+    if loaded.diagnostics.iter().any(|note| {
+        matches!(
+            note.path.as_str(),
+            "$" | "$.schemaVersion" | "$.app" | "$.app.general"
+        )
+    }) {
+        return false;
+    }
+    let Some(setting) = resolve(loaded)
+        .into_iter()
+        .find(|setting| setting.id == SettingId::AutomaticUpdates)
+    else {
+        return false;
+    };
+    if setting.source == Source::BuiltIn {
+        let raw = &loaded.raw;
+        return raw.pointer("/app/general/automaticUpdates").is_none()
+            && (!setting.locked
+                || raw
+                    .pointer("/managed/values/general/automaticUpdates")
+                    .is_none());
+    }
+    setting.value == Value::Bool(true)
+}
+
+/// Reads the automatic update preference at `path` before startup
+/// recovery. Only a usable config or an absent file may enable updates.
+pub(crate) fn startup_updates_enabled(path: &Path) -> bool {
+    read_loaded(path).is_some_and(|loaded| update_preference(&loaded))
+}
+
 /// Every setting as the last good copy resolves it.
 pub(crate) fn resolved(shared: &Shared) -> Vec<Resolved> {
     resolve(&lock(&shared.settings.config.now).good)
@@ -167,7 +201,8 @@ pub(crate) fn disconnected(shared: &Arc<Shared>, connection: ConnectionId) {
         .retain(|follower| follower.subscriber.connection() != connection);
 }
 
-/// Applies `changes` from the user, all or none: the new revision.
+/// Applies `changes` from the user, all or none: the new revision. Reloads
+/// from disk so a more recent editor save wins.
 ///
 /// # Errors
 ///
@@ -181,12 +216,15 @@ pub(crate) async fn patch(
     let service = &shared.settings.config;
     let _writing = service.writing.lock().await;
     let path = service.path.clone();
-    let written = tokio::task::spawn_blocking(move || write::patch(&path, &changes))
-        .await
-        .map_err(|_| Failure::Internal)??;
+    let writing = Arc::clone(shared);
+    let written = tokio::task::spawn_blocking(move || {
+        write::patch(&path, &changes, |before| {
+            crate::cutover::preserve_config(&writing.config, before)
+        })
+    })
+    .await
+    .map_err(|_| Failure::Internal)??;
     match written {
-        // What is on disk now, read under the lock reloads take: an editor's
-        // save that landed after the rename, and was taken already, wins.
         Some(_) => {
             let shared = Arc::clone(shared);
             tokio::task::spawn_blocking(move || reload(&shared))
@@ -245,20 +283,45 @@ pub(crate) async fn finish_onboarding(shared: &Arc<Shared>) -> Result<(), Failur
 /// The config at `path`: the defaults when there is no file, `None` when it
 /// can't be read or doesn't parse, so the caller keeps what it had.
 pub(crate) fn read(path: &Path) -> Option<UserConfig> {
-    let text = match std::fs::read_to_string(path) {
-        Ok(text) => text,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return Some(UserConfig::default()),
+    read_loaded(path).map(|loaded| loaded.config)
+}
+
+/// Parses the file at `path`, yielding defaults for an absent file or
+/// `None` if the read or parse failed.
+fn read_loaded(path: &Path) -> Option<Loaded> {
+    let text = match read_file(path) {
+        Ok(Some(text)) => text,
+        Ok(None) => return Some(defaults()),
         Err(error) => {
             tracing::warn!(%error, path = %path.display(), "couldn't read config.json; keeping the last good copy");
             return None;
         }
     };
     match config::parse(&text) {
-        Ok(loaded) => Some(loaded.config),
+        Ok(loaded) => Some(loaded),
         Err(error) => {
             tracing::warn!(%error, path = %path.display(), "keeping the last good config.json");
             None
         }
+    }
+}
+
+/// Reads the text at `path`. Returns `None` only when the directory entry
+/// is absent, so a dangling symlink leaves updates disabled.
+///
+/// # Errors
+///
+/// Returns any read error for a path whose absence wasn't confirmed.
+fn read_file(path: &Path) -> io::Result<Option<String>> {
+    match std::fs::read_to_string(path) {
+        Ok(text) => Ok(Some(text)),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {
+            match std::fs::symlink_metadata(path) {
+                Err(missing) if missing.kind() == io::ErrorKind::NotFound => Ok(None),
+                _ => Err(error),
+            }
+        }
+        Err(error) => Err(error),
     }
 }
 
@@ -290,36 +353,35 @@ pub(crate) fn follow(shared: &Arc<Shared>) {
 
 /// Reads the file and takes it in, if it changed: the watcher's ticks,
 /// "Check again" on Settings' banner for a file that doesn't parse, and
-/// each patch once written. The revision now.
+/// each patch once written. Reads under the config lock so a concurrent
+/// read can't publish stale bytes. Returns the revision.
 pub(crate) fn reload(shared: &Arc<Shared>) -> u64 {
     let service = &shared.settings.config;
     let path = &service.path;
-    // Read under the lock taking holds: bytes read before another read can't
-    // be taken after it, and would otherwise stay, the watcher having seen
-    // the newer bytes already.
     let now = lock(&service.now);
-    match std::fs::read(path) {
-        Ok(bytes) => take_held(shared, now, Some(&bytes)),
-        Err(error) if error.kind() == io::ErrorKind::NotFound => take_held(shared, now, None),
+    match read_file(path) {
+        Ok(text) => take_held(shared, now, text.as_deref()),
         Err(error) => {
             tracing::warn!(%error, path = %path.display(), "couldn't read config.json; keeping what it was");
+            shared.updates.set_enabled(false);
             now.revision
         }
     }
 }
 
-/// Takes in the file's `bytes` (`None`: there is none), with the lock on
+/// Takes in the file's `text` (`None`: there is none), with the lock on
 /// what is now held: a change is parsed, kept, handed to the daemon's
 /// readers and published; the same bytes again, such as the echo of the
 /// daemon's own write, are dropped. The revision now.
-fn take_held(shared: &Arc<Shared>, mut now: MutexGuard<'_, Now>, bytes: Option<&[u8]>) -> u64 {
+fn take_held(shared: &Arc<Shared>, mut now: MutexGuard<'_, Now>, text: Option<&str>) -> u64 {
     let service = &shared.settings.config;
-    let seen = bytes.map_or(Seen::Missing, |bytes| Seen::Bytes(hash(bytes)));
+    let seen = text.map_or(Seen::Missing, |text| Seen::Bytes(hash(text.as_bytes())));
     if now.seen == Some(seen) {
+        shared.updates.set_enabled(updates_enabled(&now));
         return now.revision;
     }
     now.seen = Some(seen);
-    match bytes.map(|bytes| config::parse(&String::from_utf8_lossy(bytes))) {
+    match text.map(config::parse) {
         None => {
             now.good = defaults();
             now.file = FileState::Missing;
@@ -340,9 +402,15 @@ fn take_held(shared: &Arc<Shared>, mut now: MutexGuard<'_, Now>, bytes: Option<&
             };
         }
     }
+    shared.updates.set_enabled(updates_enabled(&now));
     shared.state.set_user_config(now.good.config.clone());
     crate::terminals::config_changed(shared);
     publish(shared, &mut now)
+}
+
+/// Whether the current read in `now` allows automatic updates.
+fn updates_enabled(now: &Now) -> bool {
+    matches!(now.file, FileState::Parsed | FileState::Missing) && update_preference(&now.good)
 }
 
 /// The root changed: subscribers hear of it with the config.

@@ -19,6 +19,69 @@ Each entry gets these fields:
 
 Newest first.
 
+### 2026-11-30 · Codex's approvals go to the daemon, and its hook refuses ordinary MCP calls in Plan Mode and Read only
+- **Phase:** 25 (TSC-407), ADRs 0222 and 0224.
+- **Decision:** both apps set Codex's approval reviewer to `user`, and Codex doesn't start if it reports another one. In Ensemblr, Codex's `PreToolUse` hook now sees every ordinary MCP call as well as every command. In Plan Mode and Read only, it refuses each MCP call except one whose name could be a control tool's. Those go on to the approval request, which has the real server and tool names. The hook never approves an MCP call. The oldest supported Codex is now 0.166.0, because Ensemblr can't check its hook on 0.163 to 0.165. ADR 0224 lists the calls it still can't cover. For example, the gate doesn't see a call if its server's name looks like ours to the hook (such as `ensemblr_`), its tool's name starts with `ensemblr_`, and Codex approves it without asking.
+- **Why:** Codex can approve a plugin's tool, or an app tool an administrator allowed, without asking the daemon. The gate then never saw the call, even in Plan Mode (ADR 0121). Both reviewers in the last council round called this a blocker. The hook gets a shortened name that can't prove which server a tool belongs to, so it only refuses. Matching Connectors or trusted tools in the hook would need the real name, and Ensemblr has neither for Codex. Three limits are accepted for 0.3.0: the name clash above, the calls that go ahead when Codex can't start the hook or times it out (ADR 0169 already accepts this for commands), and Approval required, which can't ask about a call Codex doesn't ask about.
+- **How to undo:** go back to the `Bash` matcher in `crates/ensemblr-codex/src/gate.rs` and remove the plugin and feature settings from `crates/ensemblr-codex/src/config.rs`; about an hour, but the gap comes back. Closing the rest needs Codex to give its hook the real server and tool names.
+- **ADR:** 0222, 0224.
+
+### 2026-11-30 · The AppImages need glibc 2.39, and older systems get a warning
+- **Phase:** 25 (TSC-407), ADR 0024.
+- **Decision:** the AppImages are still built on Ubuntu 24.04, so they need glibc 2.39. AppRun checks the version before it starts anything. On an older system, it says what it found and what to do, and Ensemblr's links to 0.2.6. The release notes give the minimum beside the macOS one. The build fails if a bundled file needs a newer glibc than AppRun allows.
+- **Why:** 0.2.6 ran on glibc 2.36, and its updater can't filter by glibc. On Debian 12, for example, it can replace a working copy with one that won't start. The user's data isn't touched, and reinstalling 0.2.6 with its automatic updates off brings the old app back. The user made the same choice for macOS 13: warn, and keep 0.2.6 available. Nothing in 0.2's docs says that it shows the release notes before **Restart**, so AppRun's message may be the first warning. The final council's reviewers disagreed: Claude accepted this, and Codex wanted a safer hand-off. The user settled it on 2026-11-30: older systems don't need to work.
+- **How to undo:** build on an older system, such as Debian 12, and test the AppImages again. The user decided against this for 0.3.0.
+- **ADR:** 0024.
+
+### 2026-11-30 · Concierge's downloads are called `EnsemblrConcierge`, and Linux data has a folder of its own
+- **Phase:** 25 (TSC-407), ADRs 0218 and 0221.
+- **Decision:** Concierge's release files start with `EnsemblrConcierge-`. The app is still called Concierge, and its feed documents and package names don't change. On Linux, Ensemblr's data is in `${XDG_DATA_HOME:-~/.local/share}/dev.ensemblr.app`, and nothing is migrated, because no Rust release has shipped. `just release-publish` refuses a draft in which GitHub lists a Concierge file before Ensemblr's file of the same kind.
+- **Why:** 0.2's Linux installer takes the first AppImage in the newest release, and the website's downloads also take the first match. GitHub lists files by name, so `Concierge-` would have come first. The installer's uninstall command deletes the whole of `~/.local/share/ensemblr`, where the new app would have kept its database. The website is changed separately.
+- **How to undo:** rename the files once the installer and the website match Ensemblr's exact name. Moving the data folder after the release would need a migration.
+- **ADR:** 0218, 0221.
+
+### 2026-11-30 · Concierge's waiting messages count as work, and stay in memory
+- **Phase:** 25 (TSC-407), ADR 0220.
+- **Decision:** messages that Concierge has accepted but not yet delivered (held messages, and the Bridge's queue) stay in memory. For an update, each Task with one counts once as running work. An update that comes from the other app's hint waits, and Restart asks first. If the user confirms, the restart treats these messages as any restart does today.
+- **Why:** an update restarts the daemon, which would drop a message that was already accepted. Counting them means an update can't drop one without asking. Storing them would change a database format, so this first update couldn't roll back.
+- **How to undo:** store them in Concierge's history and drop the count; about two days.
+- **ADR:** 0220.
+
+### 2026-11-30 · Ensemblr saves a prompt before its turn starts
+- **Phase:** 25 (TSC-407).
+- **Decision:** Ensemblr commits a prompt's row before its turn starts, and keeps a queued row until that is done. It retries a busy database for at most five seconds. If it still can't save, a queued prompt stays in the queue and a direct one is refused, and the composer keeps its text.
+- **Why:** the updater's audit found that a crash, or an update's restart, could lose a prompt after it left the queue and before it was saved. It isn't an updater bug, but updates would make it more likely.
+- **How to undo:** go back to saving the prompt after its turn starts; a few hours, but prompts can be lost again.
+- **ADR:** none.
+
+### 2026-11-30 · Each app installs its own update, and the Bridge only carries hints
+- **Phase:** 25 (TSC-407), ADR 0220.
+- **Decision:** Concierge and Ensemblr each check, install, confirm and roll back on their own. While both run the same version, the Bridge carries two hints: a version one app has seen, and a version its user is installing. A hint never forces an install and never closes an app. If work is running, or a desktop app is connected to the daemon (an app in the tray or menu bar counts), it installs at the next daemon start, if that version is ready and updates are still on. An open app shows its own Restart notice.
+- **Why:** decision 7 says both apps install an update together, but not what happens when one fails. The first build made both commit or both roll back. The council found that two apps on different versions waited for each other forever, and that one app's failure rolled back the other's working update. One click on Restart usually updates both when the other app isn't running, not even in the tray. If it is running, an install there would close it without being asked and could lose text that wasn't sent.
+- **How to undo:** bring back a shared transaction in `crates/ensemblr-update/src/daemon/` and its Bridge exchange; several days, and it needs an answer to each of those failures.
+- **ADR:** 0220.
+
+### 2026-11-30 · The daemon updates itself with exec, and rolls back only when no database format changes
+- **Phase:** 25 (TSC-407), ADR 0220.
+- **Decision:** before a swap, the daemon runs a self-check of both copies. Then it replaces itself with the new copy through `exec`. If an update can be rolled back and the new copy doesn't start serving within 60 seconds, it ends itself, and its next start puts the old copy back. An update that changes a database format never rolls back. If one is interrupted, the next start finishes it, unless updates are off or that setting can't be read.
+- **Why:** an earlier build used a watchdog process. Its restarts, signals and lock checks depended on launchd, systemd and `lsof`, and couldn't work on macOS. Confirming before a migration left gaps when several users or instances share one install. This changes a default the user confirmed: the old copy now comes back at the next start after a minute, not right after that minute.
+- **How to undo:** bring back a watchdog and the confirmation before migrations; about a week, and both come with those problems.
+- **ADR:** 0220.
+
+### 2026-11-30 · An unpacked AppImage doesn't update itself
+- **Phase:** 25 (TSC-407), ADR 0220.
+- **Decision:** an AppImage that runs unpacked, because the machine has no FUSE, shows the new version with a link to its download. At login, Ensemblr runs unpacked only if it did when Open at login was set.
+- **Why:** relaunching an unpacked copy safely needs private folders, cleanup and launch variables that must reach the updater but not agents. Few machines lack FUSE.
+- **How to undo:** pass the launch mode to the new daemon's `exec` and to reopening the app, and give each launch its own folder; two or three days.
+- **ADR:** 0220.
+
+### 2026-11-29 · The path guard asks the daemon what it runs, and `Channel` keeps one variant
+- **Phase:** 25 (TSC-407), ADR 0218.
+- **Decision:** `ensemblr_core::paths::forbidden` takes an `Isolation`. `Installed` refuses only Concierge's places. `Scratch` also refuses the installed app's defaults (`~/Ensemblr`, its config and data, `$XDG_RUNTIME_DIR/ensemblr`). `Config::new` defaults to `Scratch`; `ensemblr-daemon`'s `main.rs` picks `Installed` only when it runs the user's own Harnesses (no fake Harness, `ENSEMBLR_HARNESSES` not `0`). `ensemblr-bench` guards its temporary root with `Scratch`. `Channel` stays as a one-variant enum so its callers don't change, and `ENSEMBLR_KEYRING_SERVICE` (read once by `ensemblr_core::product::keyring_service`) moves the keyring. The protocol version went to 50.
+- **Why:** with one namespace nothing tells a test from the installed app except what the daemon runs, and a test that forgets its temporary directories must still fail. Dropping `Channel` would have touched about forty files for no behaviour.
+- **How to undo:** make `Isolation` a flag the entry point sets by hand, or delete `Channel`; an afternoon either way.
+- **ADR:** 0218.
+
 ### 2026-11-26 · `Rules::iter` allows dead code off macOS
 
 - **Phase:** none; master failed `cargo clippy --workspace --all-targets -D warnings` on Linux, and the user asked for that to be fixed along with the Continue bug.
@@ -1162,13 +1225,13 @@ Newest first.
 - **ADR:** none.
 
 ### 2026-10-26 08:30 · Phase 11 (TSC-323)
-- **Decision:** Ensemblr doesn't use Claude Code's native plan permission mode. The daemon's gate runs Plan Mode on every Harness: `ExitPlanMode` submits the plan, and `EnterPlanMode` is refused.
+- **Decision:** Ensemblr doesn't use Claude Code's native plan permission mode. The daemon's gate runs Plan Mode on every Harness: `ExitPlanMode` submits the plan, and `EnterPlanMode` is refused. ADR 0223 supersedes the submission guidance.
 - **Why:** the plan's Q1, answered at step 0. One gate in the daemon judges every agent tool call, whichever Harness makes it.
 - **How to undo:** `ensemblr-policy` (`gate.rs`, `tool.rs`) and `ensemblr-daemon`'s `sessions/gate.rs`.
 - **ADR:** 0121. It is 0121 because 0120 went to the app's jemalloc ADR first.
 
 ### 2026-10-26 08:30 · Phase 11 (TSC-323)
-- **Decision:** Codex and Pi can't submit a plan until phase 12's `exit_plan_mode`, and Codex's `collaborationMode: plan` is unused. The plan block can't tell which Harness reads it, so it names both `ExitPlanMode` and `exit_plan_mode`, "whichever you have", and otherwise asks for the whole plan as the turn's final message. The gate's refusals name the exact tool.
+- **Decision:** Codex and Pi can't submit a plan until phase 12's `exit_plan_mode`, and Codex's `collaborationMode: plan` is unused. The plan block can't tell which Harness reads it, so it names both `ExitPlanMode` and `exit_plan_mode`, "whichever you have", and otherwise asks for the whole plan as the turn's final message. The gate's refusals name the exact tool. ADR 0223 supersedes the submission guidance.
 - **Why:** the plan's Q2, answered at step 0.
 - **How to undo:** `ensemblr-policy`'s `brief/plan.md` and `reason.rs`.
 - **ADR:** none.

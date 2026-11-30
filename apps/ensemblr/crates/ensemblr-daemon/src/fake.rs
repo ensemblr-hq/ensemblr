@@ -1,5 +1,5 @@
 //! The fake Harness's switches (phase 5): the daemon offers it only when
-//! `ENSEMBLR_NEXT_FAKE_HARNESS=1`, so a release build's default config
+//! `ENSEMBLR_FAKE_HARNESS=1`, so a release build's default config
 //! never does. The variables are `ensemblr_core::env::FAKE_*`.
 
 use std::ffi::{OsStr, OsString};
@@ -17,14 +17,14 @@ use ensemblr_fake_harness::{FakeConfig, ScriptError, load_dir};
 /// Harness would: the bench's control load runs on it. `0` plays the
 /// scripts' results instead.
 #[cfg(test)]
-pub(crate) const FAKE_CONTROL: &str = "ENSEMBLR_NEXT_FAKE_CONTROL";
+pub(crate) const FAKE_CONTROL: &str = "ENSEMBLR_FAKE_CONTROL";
 
 /// Why the fake's variables can't be used. The daemon doesn't start on
 /// one: a benchmark that silently ran without its fake would measure
 /// nothing.
 #[derive(Debug, thiserror::Error)]
 pub enum FakeEnvError {
-    /// `ENSEMBLR_NEXT_FAKE_SCRIPTS` is unset, or not an absolute path.
+    /// `ENSEMBLR_FAKE_SCRIPTS` is unset, or not an absolute path.
     #[error("{variable} must name the scripts' directory, absolute")]
     Scripts {
         /// The active channel's scripts variable.
@@ -44,7 +44,7 @@ pub enum FakeEnvError {
 }
 
 /// The fake's config from the variables `var` reads, or `None` unless
-/// `ENSEMBLR_NEXT_FAKE_HARNESS` is `1`. `main.rs` passes
+/// `ENSEMBLR_FAKE_HARNESS` is `1`. `main.rs` passes
 /// `std::env::var_os`; tests pass their own.
 ///
 /// # Errors
@@ -53,7 +53,7 @@ pub enum FakeEnvError {
 pub fn fake_from_env(
     var: impl Fn(&str) -> Option<OsString>,
 ) -> Result<Option<FakeConfig>, FakeEnvError> {
-    fake_from_env_for(Channel::Dev, var)
+    fake_from_env_for(Channel::Release, var)
 }
 
 /// The fake's config using only `channel`'s exact variables.

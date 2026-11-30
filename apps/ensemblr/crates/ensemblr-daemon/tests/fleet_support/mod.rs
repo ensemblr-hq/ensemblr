@@ -33,7 +33,7 @@ use tokio::net::UnixStream;
 use tokio::time::{Instant, sleep, timeout};
 
 /// The Channel every test daemon runs as.
-pub(crate) const CHANNEL: Channel = Channel::Dev;
+pub(crate) const CHANNEL: Channel = Channel::Release;
 
 /// How long a change may take to reach the other Machines.
 pub(crate) const CONVERGE: Duration = Duration::from_secs(5);
@@ -179,6 +179,7 @@ pub(crate) async fn status_over(
     let hello = Hello {
         protocol: PROTOCOL_VERSION,
         client: "fleet-test".to_owned(),
+        offer_cutover_review: false,
     };
     write_message(writer, &hello).await.unwrap();
     let reply: Option<HelloReply> = read_message(reader).await.unwrap();

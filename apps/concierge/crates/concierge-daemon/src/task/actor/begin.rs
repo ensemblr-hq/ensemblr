@@ -55,6 +55,11 @@ pub(super) struct Preparing {
 }
 
 impl Preparing {
+    /// Whether an already acknowledged message is still waiting for this turn's lease.
+    pub(super) fn has_acknowledged_message(&self) -> bool {
+        self.messages.iter().any(Outgoing::acknowledged)
+    }
+
     /// Adds a message written while the turn is prepared. It goes behind the
     /// others.
     pub(super) fn add(&mut self, message: Outgoing) {
@@ -213,6 +218,7 @@ impl Actor {
                 tokio::spawn(async move { lease.release().await });
             }
             self.not_started(messages, failure).await;
+            self.refresh_held_work();
             return;
         }
         match prepared.outcome {
@@ -224,6 +230,7 @@ impl Actor {
             }
             Ok(claim) => self.started_here(messages, claim, prepared.notices).await,
         }
+        self.refresh_held_work();
     }
 
     /// The turn can't start: the first message fails, and the ones written
@@ -285,5 +292,6 @@ impl Actor {
         for message in mem::take(&mut preparing.messages) {
             self.respond(message, Err(failure.clone())).await;
         }
+        self.refresh_held_work();
     }
 }

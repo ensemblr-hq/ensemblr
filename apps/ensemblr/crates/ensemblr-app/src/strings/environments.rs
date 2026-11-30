@@ -221,8 +221,6 @@ pub(crate) fn dial_problem(machine: &str, error: &DialError) -> String {
 
 /// The mismatch screen's title.
 pub(crate) const MISMATCH_TITLE: Msg = msg("environments-mismatch-title");
-/// Its action.
-pub(crate) const MISMATCH_RETRY: Msg = msg("environments-mismatch-retry");
 
 // Settings' header.
 

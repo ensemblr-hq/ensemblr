@@ -9,7 +9,7 @@ use ensemblr_harness::{
     Event, FailureKind, HarnessFailure, HarnessWarning, HarnessWarningSource, LimitKind, Retry,
     collect,
 };
-use serde_json::Value;
+use serde_json::{Value, json};
 use tokio::time::Instant;
 
 use super::{Output, Translator, build, limits, text};
@@ -27,6 +27,16 @@ impl Translator {
             } else {
                 self.close_open("Codex stopped before this call finished.", out);
             }
+        })
+    }
+
+    /// Ends the stream with the reviewer refusal, discarding queued prompts
+    /// and producing both the structured failure and the final Result.
+    pub(crate) fn reviewer_revoked(&mut self, message: &str) -> Vec<Output> {
+        self.waiting.clear();
+        collect(|out| {
+            self.flush(out);
+            self.emit_turn_result("failed", &json!({"error": {"message": message}}), out);
         })
     }
 

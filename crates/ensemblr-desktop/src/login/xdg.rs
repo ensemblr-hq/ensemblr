@@ -46,13 +46,19 @@ pub fn switched_off(text: &str) -> bool {
 ///
 /// # Errors
 ///
-/// When `program` isn't UTF-8 or holds a control character, which an
-/// entry's `Exec` can't carry.
+/// When `program` isn't UTF-8, or the program or an argument contains a
+/// control character that an entry's `Exec` can't carry.
 pub fn entry(name: &str, program: &Path, args: &[&str]) -> Result<String, String> {
     let program = program
         .to_str()
         .filter(|program| !program.contains(char::is_control))
         .ok_or_else(|| format!("{} can't go in an autostart entry", program.display()))?;
+    if let Some(argument) = args
+        .iter()
+        .find(|argument| argument.contains(char::is_control))
+    {
+        return Err(format!("{argument:?} can't go in an autostart entry"));
+    }
     let exec = std::iter::once(program)
         .chain(args.iter().copied())
         .map(exec_argument)
@@ -169,6 +175,13 @@ mod tests {
     }
 
     #[test]
+    fn an_argument_with_a_control_character_is_refused() {
+        let refused = entry("App", Path::new("/usr/bin/env"), &["/home/a/E\n.AppImage"]);
+        assert!(refused.is_err());
+        assert!(entry("App", Path::new("/usr/bin/env"), &["/home/a/E.AppImage"]).is_ok());
+    }
+
+    #[test]
     fn exec_quotes_what_the_specification_reserves() {
         let plain = entry(
             "Ensemblr",
@@ -193,9 +206,7 @@ mod tests {
     #[test]
     fn the_switch_writes_and_removes_its_entry() {
         let folder = tempfile::tempdir().unwrap();
-        let path = folder
-            .path()
-            .join("autostart/dev.ensemblr.ensemblr-next.desktop");
+        let path = folder.path().join("autostart/dev.ensemblr.app.desktop");
         let contents = entry("Ensemblr", Path::new("/bin/ensemblr-app"), &["--hidden"]).unwrap();
         let items = XdgAutostart::new(path.clone(), contents.clone());
 

@@ -194,7 +194,7 @@ commands-reason-not-on-board = Disponible en el tablero.
 commands-reason-no-sidebar = Esta vista no tiene barra lateral.
 
 # Why the command is disabled, for its tooltip and the palette.
-commands-reason-wrong-channel = Solo la versión Release puede trasladar los datos de Ensemblr 0.2.
+commands-reason-wrong-channel = Solo una copia instalada de Ensemblr puede hacerlo.
 
 # Why the command is disabled, for its tooltip and the palette.
 commands-reason-all-connected = Todos los entornos están conectados.
@@ -263,7 +263,7 @@ commands-activity-resume = Reanudar objetivo
 commands-label-stop-setup-runs = Detener instalación e inicio de sesión
 
 # The label of the command that opens the move from Ensemblr 0.2.
-commands-label-cutover = Trasladar desde Ensemblr 0.2…
+commands-label-cutover = Pasar desde Ensemblr 0.2…
 
 # The label of a child worktree command.
 commands-label-worktree-new-chat = Nuevo chat en árbol de trabajo secundario…

@@ -1,17 +1,19 @@
 //! A [`CodexSession`](super::CodexSession) against a fake `codex
 //! app-server`: a shell script that answers the requests a session makes
 //! as Codex 0.163.0's JSON schema says, writes down what it was sent, and
-//! starts a turn `t2` on every `turn/start`.
+//! starts a turn `t2` on every `turn/start`. The approval reviewer fixtures
+//! use the generated schemas from Codex 0.167.0 and 0.172.0.
 
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::time::Duration;
 
-use ensemblr_base::SessionId;
+use ensemblr_base::{ConnectorSetting, SessionId};
 use ensemblr_harness::{
     Backend, Background, BackgroundOutcome, BranchPoint, Event, GoalCapability, GoalChange,
-    GoalStatus, Outbox, Session, SessionError, SessionStart, SpawnSettings, UserMessage, Wrapper,
+    GoalStatus, Outbox, Session, SessionError, SessionStart, SpawnSettings, StartError,
+    UserMessage, Wrapper,
 };
 use serde_json::{Value, json};
 
@@ -34,6 +36,8 @@ fn fake_codex(directory: &Path) -> Codex {
 here=$(dirname "$0")
 printf '%s|%s\n' "${{ENSEMBLR_CONTROL_TOKEN-unset}}" "${{CODEX_PROBE-unset}}" >"$here/env"
 thread={THREAD}
+reviewer='"approvalsReviewer":"user",'
+if [ -f "$here/reviewer" ]; then reviewer=$(cat "$here/reviewer"); fi
 listed=0
 stopping=0
 while IFS= read -r line; do
@@ -44,8 +48,10 @@ while IFS= read -r line; do
 	case "$method:$line" in
 	account/read:*) result='{{"account":{{"type":"chatgpt"}}}}' ;;
 	model/list:*) result='{{"data":[]}}' ;;
-	thread/start:*) result='{{"thread":{{"id":"{THREAD}","turns":[]}},"model":"gpt-sol"}}' ;;
-	thread/resume:*) result='{{"thread":{{"id":"{THREAD}","turns":[]}},"model":"gpt-sol"}}' ;;
+    config/read:*) result='{{"config":{{}}}}'; if [ -f "$here/config-read" ]; then result=$(cat "$here/config-read"); fi ;;
+    hooks/list:*) result='{{"data":[{{"hooks":[{{"key":"/<session-flags>/config.toml:pre_tool_use:0:0","enabled":true,"trustStatus":"trusted","matcher":"^(Bash|mcp__.*)$"}}]}}]}}' ;;
+	thread/start:*) result="{{${{reviewer}}\"thread\":{{\"id\":\"{THREAD}\",\"turns\":[]}},\"model\":\"gpt-sol\"}}" ;;
+	thread/resume:*) result="{{${{reviewer}}\"thread\":{{\"id\":\"{THREAD}\",\"turns\":[]}},\"model\":\"gpt-sol\"}}" ;;
 	thread/goal/get:*|thread/backgroundTerminals/list:*)
         if [ -f "$here/legacy" ]; then
             printf '{{"id":%s,"error":{{"code":-32601,"message":"Unknown RPC"}}}}\n' "$id"
@@ -82,7 +88,7 @@ while IFS= read -r line; do
         goal=$(printf '{{"objective":"ship","status":"%s","tokensUsed":3,"tokenBudget":42,"timeUsedSeconds":1}}' "$goal_status")
         result=$(printf '{{"goal":%s}}' "$goal") ;;
     thread/goal/clear:*) result='{{"cleared":true}}' ;;
-	thread/fork:*) thread={FORK}; result='{{"thread":{{"id":"{FORK}","turns":[{{"id":"t0"}},{{"id":"t1"}}]}},"model":"gpt-sol"}}' ;;
+	thread/fork:*) thread={FORK}; result="{{${{reviewer}}\"thread\":{{\"id\":\"{FORK}\",\"turns\":[{{\"id\":\"t0\"}},{{\"id\":\"t1\"}}]}},\"model\":\"gpt-sol\"}}" ;;
 	turn/start:*) result='{{"turn":{{"id":"t2"}}}}' ;;
 	turn/steer:*refuse*)
 		printf '{{"id":%s,"error":{{"code":-32600,"message":"the active turn can not be steered","data":{{"codexErrorInfo":{{"activeTurnNotSteerable":{{"turnKind":"review"}}}}}}}}}}\n' "$id"
@@ -93,6 +99,9 @@ while IFS= read -r line; do
 	printf '{{"id":%s,"result":%s}}\n' "$id" "$result"
 	case "$method" in
     turn/start)
+        if [ -f "$here/reviewer-update" ]; then
+            printf '{{"method":"thread/settings/updated","params":{{"threadId":"%s","threadSettings":{{"approvalsReviewer":"auto_review"}}}}}}\n' "$thread"
+        fi
 		printf '{{"method":"turn/started","params":{{"threadId":"%s","turn":{{"id":"t2"}}}}}}\n' "$thread"
         if [ -f "$here/final-error" ]; then
             printf '{{"method":"error","params":{{"threadId":"%s","turnId":"t2","willRetry":false,"error":{{"message":"request failed","codexErrorInfo":"badRequest"}}}}}}\n' "$thread"
@@ -251,6 +260,215 @@ async fn a_branch_forks_codexs_thread_through_the_turn_under_the_id_codex_picks(
     let replay = next_replay(&mut session).await;
     assert_eq!(replay.branch_point(), Some("t1"));
     session.stop().await.unwrap();
+}
+
+/// Checks the approval overrides on every way the backend opens a thread and starts a turn.
+#[tokio::test]
+async fn codex_uses_the_daemons_reviewer_for_threads_turns_apps_and_app_tools() {
+    for latest in [false, true] {
+        let directory = tempfile::tempdir().unwrap();
+        fs::write(
+            directory.path().join("config-read"),
+            approval_config(latest).to_string(),
+        )
+        .unwrap();
+        let backend = CodexBackend::new(fake_codex(directory.path()));
+        let settings = SpawnSettings {
+            gate_tool_calls: latest,
+            codex_apps: vec![("off-app".to_owned(), ConnectorSetting::Off)],
+            mcp_configs: vec![
+                json!({"mcpServers": {
+                    "ensemblr": {"command": "driver-control-command"}
+                }})
+                .to_string(),
+            ],
+            ..SpawnSettings::new(directory.path())
+        };
+        let from: SessionId = THREAD.parse().unwrap();
+        let mut started = backend
+            .start(&settings, SessionStart::new_session())
+            .await
+            .unwrap();
+        started.send_user_message("hello").await.unwrap();
+        next_replay(&mut started).await;
+        started.stop().await.unwrap();
+        backend
+            .start(&settings, SessionStart::Resume(from))
+            .await
+            .unwrap()
+            .stop()
+            .await
+            .unwrap();
+        backend
+            .branch(
+                &settings,
+                from,
+                BranchPoint("t1".to_owned()),
+                SessionStart::new_session().session_id(),
+            )
+            .await
+            .unwrap()
+            .stop()
+            .await
+            .unwrap();
+
+        for method in ["thread/start", "thread/resume", "thread/fork"] {
+            let request = &sent(directory.path(), method)[0];
+            assert_eq!(request["approvalsReviewer"], "user");
+            assert_eq!(
+                request.pointer("/config/features/tool_call_mcp_elicitation"),
+                latest.then_some(&Value::Bool(true)),
+                "{method}"
+            );
+            assert_eq!(
+                request["config"]["mcp_servers"]["ensemblr"],
+                json!({
+                    "command": "driver-control-command",
+                    "default_tools_approval_mode": "prompt",
+                    "tools": {"ensemblr_get_workspace": {"approval_mode": "prompt"}}
+                })
+            );
+            assert_eq!(
+                request["config"]["plugins"],
+                json!({"sample@market": {"mcp_servers": {"sample": {
+                    "default_tools_approval_mode": "prompt",
+                    "tools": {"run": {"approval_mode": "prompt"}}
+                }}}})
+            );
+            assert_app_approval_overrides(&request["config"]["apps"], latest);
+        }
+        assert_eq!(
+            sent(directory.path(), "turn/start")[0]["approvalsReviewer"],
+            "user"
+        );
+    }
+}
+
+/// Returns the saved approvals read from Codex, with the tool reviewer
+/// field present only when `latest` selects the newer protocol.
+fn approval_config(latest: bool) -> Value {
+    let tool = if latest {
+        json!({"approval_mode": "approve", "approvals_reviewer": "auto_review"})
+    } else {
+        json!({"approval_mode": "approve"})
+    };
+    json!({"config": {
+        "approvals_reviewer": "auto_review",
+        "features": {"tool_call_mcp_elicitation": false},
+        "mcp_servers": {
+            "ensemblr": {
+                "command": "saved-control-command",
+                "default_tools_approval_mode": "approve",
+                "tools": {"ensemblr_get_workspace": {"approval_mode": "approve"}}
+            }
+        },
+        "plugins": {
+            "sample@market": {
+                "enabled": true,
+                "mcp_servers": {"sample": {
+                    "enabled": false,
+                    "enabled_tools": ["run"],
+                    "disabled_tools": ["delete"],
+                    "default_tools_approval_mode": "approve",
+                    "tools": {"run": {"approval_mode": "approve"}}
+                }}
+            }
+        },
+        "apps": {
+            "_default": {"approvals_reviewer": "auto_review"},
+            "app-from-config": {"approvals_reviewer": "auto_review", "tools": {"run": tool},
+                "links": {"work": {"approvals_reviewer": "auto_review", "default_tools_approval_mode": "approve"}}},
+            "off-app": {"enabled": true, "tools": {"run": tool}}
+        }
+    }})
+}
+
+/// Checks the overrides of the three configured `apps`, with per-tool
+/// reviewer settings only when the `latest` Codex schema supplied them.
+fn assert_app_approval_overrides(apps: &Value, latest: bool) {
+    for app in ["_default", "app-from-config", "off-app"] {
+        assert_eq!(apps[app]["approvals_reviewer"], "user");
+        assert_eq!(apps[app]["default_tools_approval_mode"], "prompt");
+    }
+    assert_eq!(apps["off-app"]["enabled"], false);
+    let expected = if latest {
+        json!({"approval_mode": "prompt", "approvals_reviewer": "user"})
+    } else {
+        json!({"approval_mode": "prompt"})
+    };
+    assert_eq!(apps["app-from-config"]["tools"]["run"], expected);
+    assert_eq!(apps["off-app"]["tools"]["run"], expected);
+    assert_eq!(
+        apps["app-from-config"]["links"]["work"],
+        json!({
+            "default_tools_approval_mode": "prompt", "approvals_reviewer": "user"
+        })
+    );
+}
+
+/// Checks that a missing or non-user effective reviewer stops each opening before a prompt.
+#[tokio::test]
+async fn codex_refuses_a_thread_without_the_user_reviewer() {
+    for reviewer in [
+        "",
+        r#""approvalsReviewer":"auto_review","#,
+        r#""approvalsReviewer":"unknown","#,
+    ] {
+        let directory = tempfile::tempdir().unwrap();
+        fs::write(directory.path().join("reviewer"), reviewer).unwrap();
+        let backend = CodexBackend::new(fake_codex(directory.path()));
+        let settings = SpawnSettings::new(directory.path());
+        let from: SessionId = THREAD.parse().unwrap();
+        for result in [
+            backend.start(&settings, SessionStart::new_session()).await,
+            backend.start(&settings, SessionStart::Resume(from)).await,
+            backend
+                .branch(
+                    &settings,
+                    from,
+                    BranchPoint("t1".to_owned()),
+                    SessionStart::new_session().session_id(),
+                )
+                .await,
+        ] {
+            assert!(matches!(
+                result,
+                Err(StartError::Handshake(SessionError::Refused(_)))
+            ));
+        }
+        assert_eq!(sent(directory.path(), "turn/start"), [] as [Value; 0]);
+    }
+}
+
+/// A thread settings notification can retire the session before another prompt is sent.
+#[tokio::test]
+async fn codex_stops_on_a_reviewer_change() {
+    let directory = tempfile::tempdir().unwrap();
+    fs::write(directory.path().join("reviewer-update"), "").unwrap();
+    let backend = CodexBackend::new(fake_codex(directory.path()));
+    let settings = SpawnSettings::new(directory.path());
+    let mut session = backend
+        .start(&settings, SessionStart::new_session())
+        .await
+        .unwrap();
+
+    session.send_user_message("first").await.unwrap();
+    let event = tokio::time::timeout(
+        Duration::from_secs(2),
+        next_matching(&mut session, |event| matches!(event, Event::Failure(_))),
+    )
+    .await
+    .unwrap();
+    assert!(
+        matches!(event, Event::Failure(failure) if failure.text.as_deref().is_some_and(|text| text.contains("review approvals itself")))
+    );
+    let result = next_matching(&mut session, |event| matches!(event, Event::Result(_))).await;
+    assert!(matches!(result, Event::Result(result) if result.is_error));
+    assert!(matches!(
+        session.send_user_message("second").await,
+        Err(SessionError::Exited)
+    ));
+    assert_eq!(sent(directory.path(), "turn/start").len(), 1);
 }
 
 /// Returns the next matching event, failing if Codex stops or stalls.

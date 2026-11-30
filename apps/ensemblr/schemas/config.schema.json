@@ -322,13 +322,13 @@
 							"type": "string",
 							"enum": ["system", "on", "off"],
 							"default": "system",
-							"description": "Stronger borders and secondary text, and opaque chrome without blur. `system` follows the desktop's setting. Added by Ensemblr Next; Ensemblr 0.2 reports it as an unknown key."
+							"description": "Stronger borders and secondary text, and opaque chrome without blur. `system` follows the desktop's setting. Added after Ensemblr 0.2; Ensemblr 0.2 reports it as an unknown key."
 						},
 						"reduceMotion": {
 							"type": "string",
 							"enum": ["system", "on", "off"],
 							"default": "system",
-							"description": "Turns animations off. `system` follows the desktop's setting. Added by Ensemblr Next; Ensemblr 0.2 reports it as an unknown key."
+							"description": "Turns animations off. `system` follows the desktop's setting. Added after Ensemblr 0.2; Ensemblr 0.2 reports it as an unknown key."
 						},
 						"codeTheme": {
 							"type": "string",

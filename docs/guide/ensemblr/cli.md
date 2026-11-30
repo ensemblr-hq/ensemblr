@@ -14,7 +14,7 @@ ensemblr --version
 ensemblr <command> --help
 ```
 
-`ensemblr --version` prints the version, the build's channel (`Release` or `Dev`) and who owns updates. `--help` works at every level and lists the subcommands and flags that command takes.
+`ensemblr --version` prints the version, the build's channel and who owns updates. `--help` works at every level and lists the subcommands and flags that command takes.
 
 | Flag | Applies to | What it does |
 | --- | --- | --- |
@@ -69,7 +69,7 @@ If the daemon cannot start, the error says why. When the daemon refused to start
 
 With `--socket`, a missing daemon is an error, not a start. This is how you point the CLI at another daemon on the same Machine.
 
-## Places and `ENSEMBLR_NEXT_DIRS`
+## Places and `ENSEMBLR_DIRS`
 
 The CLI, the daemon and the app all resolve the same places, so they agree on where things live. There are four places.
 
@@ -82,32 +82,32 @@ The CLI, the daemon and the app all resolve the same places, so they agree on wh
 
 Two files sit beside the socket: `control.json`, which the Ensemblr Bridge uses to let Concierge reach Ensemblr, and `fleet.sock`, the tunnel the app's Fleet route connects to.
 
-A build belongs to one of two channels, fixed when it is built: the Release channel and the Dev channel (also called Next). `ensemblr --version` tells you which one you have. Each channel has its own defaults and its own variable names, so the two never share state.
+Defaults, with no variable set:
 
-| | Release channel | Dev channel |
-| --- | --- | --- |
-| Root | `~/Ensemblr` | `~/Ensemblr-next` |
-| Config, Linux | `$XDG_CONFIG_HOME/ensemblr`, or `~/.config/ensemblr` | `$XDG_CONFIG_HOME/ensemblr-next`, or `~/.config/ensemblr-next` |
-| Data, Linux | `$XDG_DATA_HOME/ensemblr`, or `~/.local/share/ensemblr` | `$XDG_DATA_HOME/ensemblr-next`, or `~/.local/share/ensemblr-next` |
-| Socket, Linux | `$XDG_RUNTIME_DIR/ensemblr/daemon.sock` | `$XDG_RUNTIME_DIR/ensemblr-next/daemon.sock` |
-| Config and data, macOS | `~/Library/Application Support/Ensemblr` | `~/Library/Application Support/Ensemblr Next` |
-| Socket, macOS | `daemon.sock` in that folder | `daemon.sock` in that folder |
+| Place | Default |
+| --- | --- |
+| Root | `~/Ensemblr` |
+| Config, Linux | `$XDG_CONFIG_HOME/ensemblr`, or `~/.config/ensemblr` |
+| Data, Linux | `$XDG_DATA_HOME/dev.ensemblr.app`, or `~/.local/share/dev.ensemblr.app` |
+| Socket, Linux | `$XDG_RUNTIME_DIR/ensemblr/daemon.sock` |
+| Config and data, macOS | `~/Library/Application Support/Ensemblr` |
+| Socket, macOS | `daemon.sock` in that folder |
 
 On Linux, when `XDG_RUNTIME_DIR` is unset (as in some `ssh` sessions) the runtime directory falls back to `/run/user/<uid>`.
 
-Variables move a place. Each channel has its own set, named with the channel's prefix: `ENSEMBLR_` for Release and `ENSEMBLR_NEXT_` for Dev.
+Variables move a place:
 
-| Variable (Dev names) | Moves |
+| Variable | Moves |
 | --- | --- |
-| `ENSEMBLR_NEXT_DIRS` | All four places under one directory. |
-| `ENSEMBLR_NEXT_ROOT` | The root. |
-| `ENSEMBLR_NEXT_CONFIG_DIR` | The config directory. |
-| `ENSEMBLR_NEXT_DATA_DIR` | The data directory. |
-| `ENSEMBLR_NEXT_SOCKET` | The socket. |
+| `ENSEMBLR_DIRS` | All four places under one directory. |
+| `ENSEMBLR_ROOT` | The root. |
+| `ENSEMBLR_CONFIG_DIR` | The config directory. |
+| `ENSEMBLR_DATA_DIR` | The data directory. |
+| `ENSEMBLR_SOCKET` | The socket. |
 
-`ENSEMBLR_NEXT_DIRS=/tmp/e` lays everything out as `/tmp/e/root/`, `/tmp/e/config/`, `/tmp/e/data/` and `/tmp/e/run/daemon.sock`. The paths are short on purpose, so the socket path fits the operating system's limit. A variable for one place beats `ENSEMBLR_NEXT_DIRS` for that place. An empty variable counts as unset, and a relative path is an error (`... is not an absolute path`). A daemon the CLI starts is told the resolved places, so it listens where the CLI looks. Set the variables the same way for every command that should share a daemon.
+`ENSEMBLR_DIRS=/tmp/e` lays everything out as `/tmp/e/root/`, `/tmp/e/config/`, `/tmp/e/data/` and `/tmp/e/run/daemon.sock`. The paths are short on purpose, so the socket path fits the operating system's limit. A variable for one place beats `ENSEMBLR_DIRS` for that place. An empty variable counts as unset, and a relative path is an error (`... is not an absolute path`). A daemon the CLI starts is told the resolved places, so it listens where the CLI looks. Set the variables the same way for every command that should share a daemon.
 
-Use a separate `ENSEMBLR_NEXT_DIRS` (or `ENSEMBLR_DIRS` on Release) to run a second, throwaway copy of Ensemblr next to your real one.
+Use a separate `ENSEMBLR_DIRS` to run a second, throwaway copy of Ensemblr next to your real one. Set `ENSEMBLR_KEYRING_SERVICE` too (the default is `ensemblr`), so the copy keeps its sign-ins apart from the real one's.
 
 ## Projects
 
@@ -394,18 +394,19 @@ These commands manage the daemon itself. `daemon stop` and `daemon logs` do not 
 | `ensemblr daemon logs --follow` | Keep printing new lines, using `tail -F`. |
 | `ensemblr daemon pipe` | Joins standard input and output to the daemon's socket, starting the daemon first. The app runs it over `ssh` to reach an Environment on another Machine. You have no reason to run it by hand. |
 
-If there is no log file yet, `daemon logs` points you to the system journal (`journalctl --user --unit ensemblr-daemon.service`, or `ensemblr-next-daemon.service` on the Dev channel), where a systemd-managed daemon logs. With `--socket`, `daemon logs` asks that daemon for its last 200 lines instead, because its log may be on another Machine; `--follow` does not work that way and is a usage error.
+If there is no log file yet, `daemon logs` points you to the system journal (`journalctl --user --unit ensemblr-daemon.service`), where a systemd-managed daemon logs. With `--socket`, `daemon logs` asks that daemon for its last 200 lines instead, because its log may be on another Machine; `--follow` does not work that way and is a usage error.
 
 ## Adopting an Ensemblr 0.2 install
 
-The cutover runs only on Linux and only in a Release build. On macOS the daemon refuses it, and a Dev build refuses it on any platform. Run `ensemblr --version` to see your build's Channel.
+The command is available on macOS and Linux with an installed copy of Ensemblr.
 
 `ensemblr cutover` scans the legacy Release installation and offers to adopt its Projects, Workspaces and Sessions. See [Environments](environments.md) for what moves and what does not.
 
 | Command | What it does |
 | --- | --- |
-| `ensemblr cutover --dry-run` | Print the plan and change nothing. |
-| `ensemblr cutover` | Print the plan, then ask `Apply this plan? Type yes to continue:`. Only `yes` applies it. It then reports how many Projects, Workspaces and Sessions it adopted. Anything else cancels. |
+| `ensemblr cutover --dry-run` | Print the plan without applying it. |
+| `ensemblr cutover --dry-run --root PATH` | Review an existing folder in place of the suggested root. |
+| `ensemblr cutover` | Print the plan and ask you to confirm the root. Type `yes` to apply it. The CLI reports how many Projects, Workspaces and Sessions it adopted. |
 
 The plan lists the places involved, a verdict per Project, Workspace and Session (adopt, already present or skip with a reason), and what is not migrated. The plan has a fingerprint, and applying it applies exactly the plan you reviewed.
 

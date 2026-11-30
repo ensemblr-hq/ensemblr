@@ -22,12 +22,12 @@ setup:
 # CI runs only the gates that compile nothing (ADR 0019). This runs them all,
 # and `just signoff` reports it to the pull request.
 # Every gate.
-check: nix-fmt-check flake-check boundaries ensemblr-macos-packaging-test concierge-macos-packaging-test rust-check
+check: nix-fmt-check flake-check workflow-lint boundaries ensemblr-macos-packaging-test concierge-macos-packaging-test release-shell-test rust-check
 
 # CI runs this, and nothing else, on every push.
 # The gates that compile nothing: Nix and Rust formatting, the flake's
-# evaluation, the crate boundaries, cargo-deny.
-ci: nix-fmt-check flake-check boundaries ensemblr-macos-packaging-test concierge-macos-packaging-test rust-fmt-check deny
+# evaluation, the workflows' lint, the crate boundaries, cargo-deny.
+ci: nix-fmt-check flake-check workflow-lint boundaries ensemblr-macos-packaging-test concierge-macos-packaging-test release-shell-test rust-fmt-check deny
 
 # ADR 0102: nothing in crates/ or apps/ensemblr/ may depend on Concierge's
 # crates, nor anything in crates/ on Ensemblr's own, and each crate's license
@@ -37,8 +37,8 @@ boundaries:
     scripts/tests/check-crate-boundaries.sh
     scripts/check-crate-boundaries.sh
 
-# Shell-only contract for Ensemblr's two macOS channels, both artifact
-# architectures and its place in the release. It runs on Linux too, so CI catches packaging drift.
+# Shell-only contract for Ensemblr's macOS identity, both architectures and
+# its place in the release. It runs on Linux too, so CI catches packaging drift.
 ensemblr-macos-packaging-test:
     packaging/macos/tests/ensemblr.sh
 
@@ -46,6 +46,10 @@ ensemblr-macos-packaging-test:
 # the Apple Events entitlement and usage string Tasks need (ADR 0182).
 concierge-macos-packaging-test:
     packaging/macos/tests/concierge.sh
+
+release-shell-test:
+    packaging/tests/release.sh
+    packaging/tests/appimage.sh
 
 # Vouches for HEAD as GitHub has it, so it refuses uncommitted or unpushed
 # work, and checks a detached worktree of that commit, not this live one
@@ -123,7 +127,27 @@ app:
 # Build the AppImage into target/appimage/.
 [linux]
 appimage:
-    packaging/appimage/build.sh
+    packaging/appimage/build.sh concierge
+
+# Ensemblr's own, built with ENSEMBLR_BUILD_CHANNEL=release so it updates
+# itself; its daemon, CLI and app share one AppImage (ADR 0024, 0219).
+# Build target/appimage/Ensemblr-<version>-x86_64.AppImage.
+[linux]
+ensemblr-appimage:
+    packaging/appimage/build.sh ensemblr
+
+# Starts the AppImage in a clean ubuntu:24.04 container under Xvfb: the app
+# stays up for 20 s, the CLI prints its version and the daemon starts. Needs
+# Docker and a built AppImage; the release workflow runs it too.
+# Smoke-test Concierge's AppImage.
+[linux]
+appimage-smoke:
+    packaging/appimage/smoke.sh concierge
+
+# Smoke-test Ensemblr's AppImage, as `just appimage-smoke` does Concierge's.
+[linux]
+ensemblr-appimage-smoke:
+    packaging/appimage/smoke.sh ensemblr
 
 # Crates and the Rust toolchain stay in two Docker volumes between runs, and
 # what the build writes is handed back to you: target/appimage is made as you
@@ -141,7 +165,23 @@ appimage-docker:
         --env CONCIERGE_GIT_COMMIT --env CONCIERGE_BUILD_DATE \
         ubuntu:24.04@sha256:73b999393d07f2bf65a40373778a44dc9a6d54ad7718d29247d8ff9413c4d6a8 \
         bash -c 'trap "chown -R \$OWNER target/appimage" EXIT; \
-            packaging/appimage/build-deps.sh && packaging/appimage/build.sh'
+            packaging/appimage/build-deps.sh && packaging/appimage/build.sh concierge'
+
+# The same container and volumes as `just appimage-docker`; the release passes
+# ENSEMBLR_GIT_COMMIT and ENSEMBLR_BUILD_DATE in, as git can't read its
+# worktree there.
+# Build Ensemblr's AppImage in an ubuntu:24.04 container, as the release does.
+[linux]
+ensemblr-appimage-docker:
+    mkdir -p "{{ justfile_directory() }}/target/appimage"
+    docker run --rm --volume "{{ justfile_directory() }}:/src" --workdir /src \
+        --volume concierge-appimage-cargo:/root/.cargo \
+        --volume concierge-appimage-rustup:/root/.rustup \
+        --env OWNER="$(id -u):$(id -g)" \
+        --env ENSEMBLR_GIT_COMMIT --env ENSEMBLR_BUILD_DATE \
+        ubuntu:24.04@sha256:73b999393d07f2bf65a40373778a44dc9a6d54ad7718d29247d8ff9413c4d6a8 \
+        bash -c 'trap "chown -R \$OWNER target/appimage" EXIT; \
+            packaging/appimage/build-deps.sh && packaging/appimage/build.sh ensemblr'
 
 # Signs ad hoc unless APPLE_SIGNING_IDENTITY names a Developer ID
 # certificate (ADR 0067).
@@ -165,8 +205,8 @@ dmg:
 notarize file:
     packaging/macos/notarize.sh "{{ file }}"
 
-# ENSEMBLR_BUILD_CHANNEL selects release or dev; dev is never released. The
-# default is release. ARCH is native, arm64 or x64.
+# ENSEMBLR_BUILD_CHANNEL accepts only release (ADR 0218), the default. ARCH is
+# native, arm64 or x64.
 # Build and sign one Ensemblr app bundle.
 [macos]
 ensemblr-bundle arch="native":
@@ -388,31 +428,35 @@ daemon-logs:
 
 # --- Ensemblr's daemon and CLI (phase 4) ------------------------------------
 
-# Starts the daemon when no socket answers. ENSEMBLR_NEXT_DIRS moves every
-# place under one directory (ADR 0106).
-# Talk to Ensemblr's daemon: `just ensemblr project list`.
+# Talk to this checkout's daemon: `just ensemblr project list`.
 [positional-arguments]
 ensemblr *args:
-    cargo run --quiet -p ensemblr-cli -- "$@"
+    env -u ENSEMBLR_BUILD_CHANNEL -u ENSEMBLR_BUILD_PACKAGE_MANAGER cargo build --quiet -p ensemblr-daemon --bin ensemblr-daemon
+    env -u ENSEMBLR_BUILD_CHANNEL -u ENSEMBLR_BUILD_PACKAGE_MANAGER cargo run --quiet -p ensemblr-cli -- "$@"
 
-# Runs this checkout's debug build; `journalctl --user --unit
-# ensemblr-next-daemon.service` follows it. The macOS agent waits for phase 18.
+# Build and start Ensemblr's app with this checkout's daemon.
+ensemblr-app:
+    env -u ENSEMBLR_BUILD_CHANNEL -u ENSEMBLR_BUILD_PACKAGE_MANAGER cargo build -p ensemblr-daemon --bin ensemblr-daemon
+    env -u ENSEMBLR_BUILD_CHANNEL -u ENSEMBLR_BUILD_PACKAGE_MANAGER cargo run -p ensemblr-app
+
+# The local unit uses the developer build's scratch places (ADR 0218).
+# This replaces whichever checkout's daemon the unit was running.
+# On macOS the unbundled app and CLI start the daemon themselves.
 # Build Ensemblr's daemon and (re)start it as a systemd user unit.
 [linux]
 ensemblr-daemon-start:
-    cargo build -p ensemblr-daemon -p ensemblr-cli --bins
+    env -u ENSEMBLR_BUILD_CHANNEL -u ENSEMBLR_BUILD_PACKAGE_MANAGER cargo build -p ensemblr-daemon -p ensemblr-cli --bins
     mkdir -p "{{ config_directory() }}/systemd/user"
     sed -e "s|@daemon@|{{ justfile_directory() }}/target/debug/ensemblr-daemon|" \
-        -e "s|^Description=.*|& (development build)|" \
-        apps/ensemblr/crates/ensemblr-daemon/systemd/ensemblr-next-daemon.service \
-        > "{{ config_directory() }}/systemd/user/ensemblr-next-daemon.service"
+        apps/ensemblr/crates/ensemblr-daemon/systemd/ensemblr-local-daemon.service \
+        > "{{ config_directory() }}/systemd/user/ensemblr-local-daemon.service"
     systemctl --user daemon-reload
-    systemctl --user restart ensemblr-next-daemon.service
+    systemctl --user restart ensemblr-local-daemon.service
 
-# Stop Ensemblr's daemon's systemd user unit.
+# Stop Ensemblr's local daemon's systemd user unit.
 [linux]
 ensemblr-daemon-stop:
-    systemctl --user stop ensemblr-next-daemon.service
+    systemctl --user stop ensemblr-local-daemon.service
 
 # --- Ensemblr's live Harness tests (phase 6) --------------------------------
 
@@ -540,8 +584,24 @@ mac-check: (mac-check-tree "." mac_dir)
 [linux]
 [private]
 mac-check-tree src dir:
-    rsync -a --delete --filter=':- .gitignore' --exclude=.git {{ src }}/ {{ mac_host }}:{{ dir }}/
-    ssh {{ mac_host }} "bash -lc 'cd {{ dir }} && (test -d .git || git init -q) && git add -A && ${CONCIERGE_REQUIRE_SANDBOX:+CONCIERGE_REQUIRE_SANDBOX=1} ${ENSEMBLR_REQUIRE_SSHD:+ENSEMBLR_REQUIRE_SSHD=1} /nix/var/nix/profiles/default/bin/nix develop -c just check'"
+    #!/usr/bin/env bash
+    set -euo pipefail
+    rsync -a --delete --filter=':- .gitignore' --exclude=.git {{ src }}/ {{ mac_host }}:{{ dir }}/ || exit 125
+    ssh -o BatchMode=yes -o ConnectTimeout=10 -o ServerAliveInterval=15 -o ServerAliveCountMax=4 \
+        {{ mac_host }} bash --noprofile --norc -s -- "{{ dir }}" "0${CONCIERGE_REQUIRE_SANDBOX:+1}" "0${ENSEMBLR_REQUIRE_SSHD:+1}" <<'REMOTE'
+    set -euo pipefail
+    cd -- "$1" && (test -d .git || git init -q) && git add -A || exit 125
+    if [[ $2 == 01 ]]; then export CONCIERGE_REQUIRE_SANDBOX=1; fi
+    if [[ $3 == 01 ]]; then export ENSEMBLR_REQUIRE_SSHD=1; fi
+    exec /nix/var/nix/profiles/default/bin/nix develop -c bash --noprofile --norc -c '
+        status=0
+        just check || status=$?
+        case $status in
+            0|129|130|143|255) exit "$status" ;;
+            *) exit 42 ;;
+        esac
+    '
+    REMOTE
 
 # `just signoff` for the Mac, from here: the Mac checks a detached worktree
 # of a clean, pushed HEAD, in a folder of that commit's own, so neither this
@@ -553,13 +613,27 @@ mac-check-tree src dir:
 mac-signoff: require-pushed
     #!/usr/bin/env bash
     set -euo pipefail
+    ssh -o BatchMode=yes -o ConnectTimeout=10 {{ mac_host }} bash --noprofile --norc -c true || {
+        echo "mac-signoff: {{ mac_host }} is unreachable; nothing was posted" >&2
+        exit 1
+    }
     sha=$(git rev-parse HEAD)
     dir=/tmp/concierge-signoff-$sha
-    # The copy and its target dir take many GB; drop them, pass or fail.
-    trap 'ssh {{ mac_host }} "rm -rf $dir" || echo "mac-signoff: could not remove {{ mac_host }}:$dir" >&2' EXIT
-    state=success result=Passed
+    # Removes this signoff's copy and build products on the Mac.
+    cleanup() {
+        ssh {{ mac_host }} "bash --noprofile --norc -c '[[ ! -d $dir ]] || find $dir -xdev -depth -delete'" ||
+            echo "mac-signoff: could not remove {{ mac_host }}:$dir" >&2
+    }
+    trap cleanup EXIT
+    trap 'exit 130' INT TERM HUP
+    status=0
     CONCIERGE_REQUIRE_SANDBOX=1 ENSEMBLR_REQUIRE_SSHD=1 scripts/at-commit.sh "$sha" \
-        just mac-check-tree . "$dir" || { state=failure result=Failed; }
+        just mac-check-tree . "$dir" || status=$?
+    case $status in
+        0) state=success result=Passed ;;
+        42) state=failure result=Failed ;;
+        *) echo "mac-signoff: check did not complete (exit $status). No status posted." >&2; exit "$status" ;;
+    esac
     gh api --method POST "repos/{owner}/{repo}/statuses/$sha" --silent \
         -f state="$state" -f context="just check (macOS)" \
         -f description="$result on {{ mac_host }} over SSH"
@@ -580,7 +654,7 @@ mac-ui-capture:
     out={{ mac_dir }}/target/mac-ui-capture
     rm -rf "$out" && mkdir -p "$out/root"
     bin={{ mac_dir }}/target/release
-    clean="env -u ENSEMBLR_CONTROL_URL -u ENSEMBLR_CONTROL_TOKEN ENSEMBLR_NEXT_DIRS=$out/root"
+    clean="env -u ENSEMBLR_CONTROL_URL -u ENSEMBLR_CONTROL_TOKEN -u ENSEMBLR_ROOT -u ENSEMBLR_CONFIG_DIR -u ENSEMBLR_DATA_DIR -u ENSEMBLR_SOCKET ENSEMBLR_DIRS=$out/root ENSEMBLR_KEYRING_SERVICE=ensemblr-local"
     launchctl asuser "$(id -u)" $clean "$bin/ensemblr-daemon" >"$out/daemon.log" 2>&1 &
     sleep 2
     launchctl asuser "$(id -u)" $clean "$bin/ensemblr-app" >"$out/app.log" 2>&1 &
@@ -593,21 +667,73 @@ mac-ui-capture:
     mkdir -p docs/plan/ensemblr/design/mac
     scp "{{ mac_host }}:{{ mac_dir }}/target/mac-ui-capture/*.png" docs/plan/ensemblr/design/mac/
 
-# --- Releases (ADR 0068) ----------------------------------------------------
+# --- Remote Linux (from a Mac) ----------------------------------------------
 
-# Releases Concierge and Ensemblr together at the workspace version: one tag,
-# one GitHub Release, one SHA256SUMS. Needs the Apple secrets, which
-# Ensemblr's `release` run script takes from Infisical, the Mac at
-# CONCIERGE_MAC_HOST, and Docker. Only a pushed commit with both `just check`
-# statuses and an untagged version is published.
-# Build Concierge's AppImage and both apps' notarized DMGs and publish them as v<version>.
-[linux]
+# ENSEMBLR_LINUX_HOST picks the machine (BigTasty by default, `ssh bigtasty`);
+# it needs Nix. It is the household's server, so scripts/linux-remote.sh keeps
+# the host's ~/ensemblr-ci/run-* folders. It holds one host lock across the
+# copy and check. On exit, Ctrl-C or a lost connection, the host deletes
+# the run's folder. KEEP=1 keeps the sources after deleting target/.
+# CONCIERGE_REQUIRE_SANDBOX and ENSEMBLR_REQUIRE_SSHD go with the run.
+# Copy this checkout to the Linux host and run `just check` there.
+[macos]
+linux-check:
+    scripts/linux-remote.sh check
+
+# `just signoff` for Linux, from a Mac: the host checks a detached worktree of
+# a clean, pushed HEAD, in a folder of that commit's own (ADR 0171). This
+# machine posts the status once the remote check finishes. The escape tests
+# must run in a real bubblewrap sandbox.
+# Run `just check` on the Linux host and post it to GitHub as `just check (Linux)`.
+[macos]
+linux-signoff: require-pushed
+    #!/usr/bin/env bash
+    set -euo pipefail
+    trap 'exit 130' INT TERM HUP
+    sha=$(git rev-parse HEAD)
+    status=0
+    CONCIERGE_REQUIRE_SANDBOX=1 ENSEMBLR_REQUIRE_SSHD=1 \
+        scripts/at-commit.sh "$sha" scripts/linux-remote.sh check || status=$?
+    case $status in
+        0) state=success result=Passed ;;
+        42) state=failure result=Failed ;;
+        *) echo "linux-signoff: check did not complete (exit $status). No status posted." >&2; exit "$status" ;;
+    esac
+    gh api --method POST "repos/{owner}/{repo}/statuses/$sha" --silent \
+        -f state="$state" -f context="just check (Linux)" \
+        -f description="$result on ${ENSEMBLR_LINUX_HOST:-bigtasty} over SSH"
+    echo "linux-signoff: marked $sha as $state for just check (Linux)"
+    [ "$state" = success ]
+
+# Clear scratch folders left by KEEP=1 or a host shutdown after any active
+# run finishes.
+# Delete inactive scratch folders on the Linux host.
+[macos]
+linux-clean:
+    scripts/linux-remote.sh clean
+
+# --- Releases (ADR 0221) ----------------------------------------------------
+
+# Tagging runs .github/workflows/release.yml, which builds both apps for both
+# Mac architectures and both AppImages, signs and notarizes them, and leaves a
+# draft GitHub Release. Needs a clean, pushed HEAD with both signoffs, release
+# notes in docs/releases/v<version>.md, no tag or release for the version yet,
+# and the `release` environment's secrets.
+# Check that HEAD could be released, then push the v<version> tag.
 release:
-    packaging/release.sh
+    packaging/release-check.sh --tag
 
-# Builds nothing: the secrets, the Mac's signing and notarization, the Mac's
-# readiness to build both apps, and the commit's signoffs.
-# Check that this commit could be released, Concierge and Ensemblr both.
-[linux]
+# Everything `just release` checks, and no tag.
+# Check that HEAD could be released.
 release-check:
-    packaging/release.sh --check
+    packaging/release-check.sh
+
+# Verifies the 23 assets downloaded from GitHub, publishes the draft as Latest,
+# advances the release branch by fast-forward and bumps the Homebrew casks.
+# Run after the draft has been checked. Re-run to resume channel updates.
+release-publish:
+    packaging/release-publish.sh
+
+# Lint .github/workflows with actionlint, which runs shellcheck on the steps.
+workflow-lint:
+    actionlint

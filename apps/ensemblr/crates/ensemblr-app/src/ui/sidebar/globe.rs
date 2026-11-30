@@ -193,6 +193,9 @@ fn line(row: &Down, tag: u64, app: &gpui::Entity<AppState>, cx: &App) -> AnyElem
 /// nothing came back.
 fn detail_lines(row: &Down) -> Vec<String> {
     match row.state {
+        EnvState::Incompatible(Some(ensemblr_client::Older::App)) if row.slot == Slot::Own => {
+            vec![ensemblr_ui::updates::reopen_label().to_owned()]
+        }
         EnvState::Incompatible(older) => vec![words::update(older, &row.name)],
         EnvState::Unreachable => {
             let from = row.details.len().saturating_sub(DETAIL_LINES);
@@ -250,5 +253,17 @@ mod tests {
     fn an_update_row_says_what_to_update() {
         let row = down(EnvState::Incompatible(None), &["ignored"]);
         assert_eq!(detail_lines(&row), [words::update(None, "Mini")]);
+    }
+
+    #[test]
+    fn a_newer_local_daemon_asks_to_reopen_the_app() {
+        let older = Some(ensemblr_client::Older::App);
+        let remote = down(EnvState::Incompatible(older), &[]);
+        let local = Down {
+            slot: Slot::Own,
+            ..remote.clone()
+        };
+        assert_eq!(detail_lines(&local), [ensemblr_ui::updates::reopen_label()]);
+        assert_eq!(detail_lines(&remote), [words::update(older, "Mini")]);
     }
 }
