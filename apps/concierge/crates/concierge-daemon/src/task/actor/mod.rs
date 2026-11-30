@@ -281,7 +281,7 @@ enum Slot {
 }
 
 /// Whether an acknowledged delivery needs another try when admission reopens.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum HeldDelivery {
     Idle,
     WaitingForUpdate,

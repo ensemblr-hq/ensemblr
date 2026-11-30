@@ -147,19 +147,19 @@ impl Installed {
                 return Err(UpdateError::InstallSuperseded);
             }
         } else {
-            self.verify_requirement(path)?;
+            Self::verify_requirement(path, self.marker.backup_requirement.as_deref())?;
         }
         Ok(())
     }
 
     /// Checks a signed bundle at `path` against the requirement recorded at install.
-    fn verify_requirement(&self, path: &Path) -> Result<(), UpdateError> {
+    fn verify_requirement(path: &Path, requirement: Option<&str>) -> Result<(), UpdateError> {
         #[cfg(target_os = "macos")]
-        if let Some(requirement) = &self.marker.backup_requirement {
+        if let Some(requirement) = requirement {
             crate::mac::check_requirement(path, requirement)?;
             return Ok(());
         }
-        let _ = path;
+        let _ = (path, requirement);
         Err(UpdateError::InstallSuperseded)
     }
 
@@ -180,7 +180,7 @@ impl Installed {
                 return Err(UpdateError::InstallSuperseded);
             }
         } else {
-            self.verify_requirement(path)?;
+            Self::verify_requirement(path, self.marker.backup_requirement.as_deref())?;
         }
         if stamp.read_again(path)? != current {
             return Err(UpdateError::InstallSuperseded);
@@ -199,7 +199,7 @@ impl Installed {
                 return Err(UpdateError::InstallSuperseded);
             }
         } else {
-            self.verify_requirement(path)?;
+            Self::verify_requirement(path, self.marker.backup_requirement.as_deref())?;
         }
         Ok(())
     }
