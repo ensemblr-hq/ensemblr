@@ -49,3 +49,79 @@ async fn the_control_tools_reach_the_session_and_answer() {
     )
     .await;
 }
+
+/// Reproduces the single-answer timeout and checks the smoke helper answers both approvals.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_turn_can_ask_for_a_second_approval() {
+    use ensemblr_client::SessionState;
+    use ensemblr_core::permission::{ApprovalAnswer, PermissionMode};
+    use ensemblr_fake_harness::{FakeConfig, Script};
+    use std::{collections::BTreeMap, path::Path, time::Duration};
+
+    let script = Script::parse(Path::new("two-approvals.jsonl"), r#"{"step":"tool","name":"Edit","input":{"file_path":"first.txt","old_string":"a","new_string":"b"},"result":"ok","permission":{"wait_ms":10000,"on_timeout":"deny"}}
+{"step":"tool","name":"Edit","input":{"file_path":"second.txt","old_string":"a","new_string":"b"},"result":"ok","permission":{"wait_ms":10000,"on_timeout":"deny"}}"#).unwrap();
+    let world = support::sessions::World::new(
+        FakeConfig::new(BTreeMap::from([("two-approvals".to_owned(), script)])),
+        None,
+    )
+    .await;
+    world
+        .client
+        .set_permission_mode(world.workspace, Some(PermissionMode::ApprovalRequired))
+        .await
+        .unwrap();
+    let session = world.open("two-approvals", "go").await.id;
+    let mut follow = world.follow(session).await;
+    follow.until(|view| !view.detail.approvals.is_empty()).await;
+    let first = follow
+        .view
+        .detail
+        .approvals
+        .first()
+        .unwrap()
+        .request
+        .clone();
+    world
+        .client
+        .answer_approval(session, &first, ApprovalAnswer::Allow)
+        .await
+        .unwrap();
+    follow
+        .until(|view| {
+            view.detail
+                .approvals
+                .iter()
+                .any(|approval| approval.request != first)
+        })
+        .await;
+    let old_wait = tokio::time::timeout(Duration::from_millis(100), follow.until_idle()).await;
+    assert!(old_wait.is_err());
+    let current = world.client.subscribe_session(session).await.unwrap();
+    assert_eq!(current.view().summary.state, SessionState::AwaitingApproval);
+    assert_eq!(
+        live::wait_for_turn(
+            &world.client,
+            current,
+            false,
+            "second approval",
+            live::APPROVAL_LIMIT
+        )
+        .await,
+        1
+    );
+
+    let fresh = world.open("two-approvals", "go again").await.id;
+    let subscription = world.client.subscribe_session(fresh).await.unwrap();
+    assert_eq!(
+        live::wait_for_turn(
+            &world.client,
+            subscription,
+            true,
+            "two approvals",
+            live::APPROVAL_LIMIT
+        )
+        .await,
+        2
+    );
+    world.shutdown().await;
+}

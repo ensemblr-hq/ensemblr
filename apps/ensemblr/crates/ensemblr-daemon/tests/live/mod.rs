@@ -28,6 +28,9 @@ use crate::support::Fixture;
 /// How long a turn of a real model may take.
 const TURN: Duration = Duration::from_secs(300);
 
+/// Maximum approvals the approved-write smoke may answer in one turn.
+pub(crate) const APPROVAL_LIMIT: usize = 5;
+
 /// What one Harness's run needs: its word, whether it branches, the model.
 pub(crate) struct Harness {
     /// Which.
@@ -97,7 +100,7 @@ pub(crate) async fn smoke(harness: &Harness) {
     } else {
         "What did you reply last time? One word.".to_owned()
     };
-    let resumed = exchange(&world.client, session, &prompt).await;
+    let resumed = exchange(&world.client, session, "resumed reply", &prompt).await;
     let answer = said(last_turn(&resumed)).to_lowercase();
     assert!(
         answer.contains("pong"),
@@ -170,51 +173,94 @@ async fn open(
     summary
 }
 
-/// Waits until `session`'s turn is over, then reads its timeline.
-async fn settle(client: &Client, session: SessionId) -> Vec<TimelineEntry> {
-    let subscription = client.subscribe_session(session).await.unwrap();
-    over(client, session, subscription, false).await
-}
-
-/// Sends `session` `text` and waits until the turn it starts is over, then
-/// reads its timeline. It subscribes first: the Session may still read idle
-/// when the send is answered.
-async fn exchange(client: &Client, session: SessionId, text: &str) -> Vec<TimelineEntry> {
-    let subscription = client.subscribe_session(session).await.unwrap();
-    client.send_message(session, text).await.unwrap();
-    over(client, session, subscription, true).await
-}
-
-/// Waits on `subscription` until a turn has run, if `starting`, and none
-/// does, then reads `session`'s timeline. A Harness started again reads
-/// idle between its start and the turn, so only a running or failed turn
-/// counts as started.
-async fn over(
+/// Waits for a turn during `step` and optionally answers its approval requests.
+pub(crate) async fn wait_for_turn(
     client: &Client,
-    session: SessionId,
     mut subscription: SessionSubscription,
     mut starting: bool,
-) -> Vec<TimelineEntry> {
-    let mut state = subscription.view().summary.state;
-    timeout(TURN, async {
-        while starting || busy(&state) {
-            if let SessionEvent::Changes(changes) = subscription.next().await.unwrap() {
-                for change in changes {
-                    if let SessionChange::Summary { summary } = change {
-                        state = summary.state;
+    step: &str,
+    approval_limit: usize,
+) -> usize {
+    let mut view = subscription.view().clone();
+    let mut answered = Vec::new();
+    let result = timeout(TURN, async {
+        loop {
+            let state = view.summary.state;
+            starting &= !matches!(
+                state,
+                SessionState::Running
+                    | SessionState::AwaitingApproval
+                    | SessionState::Failed { .. }
+            );
+            if !starting && !busy(&state) {
+                break;
+            }
+            if approval_limit > 0 {
+                for approval in &view.detail.approvals {
+                    if !answered.contains(&approval.request) {
+                        assert!(
+                            answered.len() < approval_limit,
+                            "{step}: too many approvals"
+                        );
+                        client
+                            .answer_approval(
+                                subscription.session(),
+                                &approval.request,
+                                ApprovalAnswer::Allow,
+                            )
+                            .await
+                            .unwrap();
+                        answered.push(approval.request.clone());
+                    }
+                }
+            }
+            match subscription.next().await.unwrap() {
+                SessionEvent::Changes(changes) => {
+                    for change in changes {
+                        crate::support::sessions::fold(&mut view, change);
                         starting &= !matches!(
-                            state,
+                            view.summary.state,
                             SessionState::Running
                                 | SessionState::AwaitingApproval
                                 | SessionState::Failed { .. }
                         );
                     }
                 }
+                SessionEvent::Resync(current) | SessionEvent::Resubscribed(current) => {
+                    view = *current
+                }
+                SessionEvent::Disconnected => {}
             }
         }
     })
-    .await
-    .expect("the turn ended in time");
+    .await;
+    if result.is_err() {
+        let state = match view.summary.state {
+            SessionState::Starting => "Starting",
+            SessionState::Running => "Running",
+            SessionState::AwaitingApproval => "AwaitingApproval",
+            SessionState::AwaitingAnswer => "AwaitingAnswer",
+            SessionState::AwaitingPlanReview => "AwaitingPlanReview",
+            SessionState::Idle => "Idle",
+            SessionState::Failed { .. } => "Failed",
+            SessionState::Closed => "Closed",
+        };
+        let kinds: Vec<_> = view
+            .entries
+            .iter()
+            .rev()
+            .take(6)
+            .map(|entry| entry.kind.code())
+            .collect();
+        panic!(
+            "{step} timed out. Session state {state}. Recent entry kinds, newest first {kinds:?}"
+        );
+    }
+    answered.len()
+}
+
+/// Reads the timeline for `session` after its turn ends.
+async fn timeline(client: &Client, session: SessionId) -> Vec<TimelineEntry> {
     client
         .read_timeline(session, None, 500)
         .await
@@ -222,29 +268,24 @@ async fn over(
         .entries
 }
 
-/// Waits for `session` to ask for an approval, and returns its id.
-async fn approval(client: &Client, session: SessionId) -> String {
-    let mut subscription = client.subscribe_session(session).await.unwrap();
-    let mut pending = subscription
-        .view()
-        .detail
-        .approvals
-        .first()
-        .map(|a| a.request.clone());
-    timeout(TURN, async {
-        while pending.is_none() {
-            if let SessionEvent::Changes(changes) = subscription.next().await.unwrap() {
-                for change in changes {
-                    if let SessionChange::Detail { detail } = change {
-                        pending = detail.approvals.first().map(|a| a.request.clone());
-                    }
-                }
-            }
-        }
-    })
-    .await
-    .expect("an approval in time");
-    pending.unwrap_or_default()
+/// Waits for the initial turn of `session` and reads its timeline.
+async fn settle(client: &Client, session: SessionId) -> Vec<TimelineEntry> {
+    let subscription = client.subscribe_session(session).await.unwrap();
+    wait_for_turn(client, subscription, false, "initial reply", 0).await;
+    timeline(client, session).await
+}
+
+/// Subscribes before sending `text` to `session`, then reads the finished turn.
+async fn exchange(
+    client: &Client,
+    session: SessionId,
+    step: &str,
+    text: &str,
+) -> Vec<TimelineEntry> {
+    let subscription = client.subscribe_session(session).await.unwrap();
+    client.send_message(session, text).await.unwrap();
+    wait_for_turn(client, subscription, true, step, 0).await;
+    timeline(client, session).await
 }
 
 const fn busy(state: &SessionState) -> bool {
@@ -276,6 +317,7 @@ fn said(entries: &[TimelineEntry]) -> String {
         .join("\n")
 }
 
+/// Checks that approval is required to write a file in the Workspace.
 async fn approves_a_write(
     client: &Client,
     fixture: &Fixture,
@@ -286,16 +328,13 @@ async fn approves_a_write(
         .set_permission_mode(workspace, Some(PermissionMode::ApprovalRequired))
         .await
         .unwrap();
+    let subscription = client.subscribe_session(session).await.unwrap();
     client
         .send_message(session, "Create a file named approved.txt containing hi")
         .await
         .unwrap();
-    let request = approval(client, session).await;
-    client
-        .answer_approval(session, request, ApprovalAnswer::Allow)
-        .await
-        .unwrap();
-    settle(client, session).await;
+    let count = wait_for_turn(client, subscription, true, "approved write", APPROVAL_LIMIT).await;
+    assert!(count > 0, "the fenced write never asked for approval");
     let worktree = fixture.worktree(&summary_of(client, workspace).await);
     assert!(worktree.join("approved.txt").exists());
 }
@@ -313,6 +352,7 @@ async fn refuses_a_write(
     let entries = exchange(
         client,
         session,
+        "read-only write",
         "Create a file named denied.txt containing hi",
     )
     .await;
@@ -346,6 +386,7 @@ async fn branches(client: &Client, session: SessionId, resumed: &[TimelineEntry]
     let entries = exchange(
         client,
         branch.id,
+        "branch reply",
         "What were you first asked to reply with, and which code word were you given? Answer with both. If you were given no code word, use 'none'.",
     )
     .await;
