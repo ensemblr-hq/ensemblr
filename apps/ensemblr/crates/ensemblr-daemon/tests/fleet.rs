@@ -111,8 +111,13 @@ async fn tunnel_answer(
     open_tunnel(tunnel, key, vec![address(to)]).await.1
 }
 
+/// Verifies cross-Machine Sessions and that update preferences stay local.
 #[tokio::test(flavor = "multi_thread")]
 async fn two_machines_join_and_the_app_reaches_both_over_the_fleets_connection() {
+    use ensemblr_client::ClientError;
+    use ensemblr_core::config::{patch::ConfigChange, spec::SettingId};
+    use ensemblr_protocol::Failure;
+
     let a = Node::start().await;
     let b = World::new(fake(50.0), None).await;
     listen_on_loopback(&b.client).await;
@@ -130,11 +135,27 @@ async fn two_machines_join_and_the_app_reaches_both_over_the_fleets_connection()
         assert_eq!(view.listening.len(), 1, "each Machine listens");
     }
 
-    // The app on A reaches B: the Environment that answers is B's own, and
-    // a Session's turn runs on it.
     let b_tunnel = b.fixture.places.fleet_tunnel_socket();
     let over = app_over_fleet(&a.tunnel(), &b_entry).await.unwrap();
     assert!(over.route().starts_with("fleet://"), "{}", over.route());
+    let switch = ConfigChange {
+        id: SettingId::AutomaticUpdates,
+        value: Some(false.into()),
+    };
+    assert!(matches!(
+        over.patch_config(vec![switch.clone()]).await,
+        Err(ClientError::Daemon(Failure::Unsupported))
+    ));
+    assert!(matches!(
+        over.set_automatic_updates(false).await,
+        Err(ClientError::Daemon(Failure::Unsupported))
+    ));
+    assert!(matches!(
+        over.restart_update("99.0.0".to_owned(), true).await,
+        Err(ClientError::Daemon(Failure::Unsupported))
+    ));
+    b.client.patch_config(vec![switch]).await.unwrap();
+
     let status = over.status().await.unwrap();
     assert_eq!(status.environment, b_entry.environment);
     assert_eq!(
@@ -152,7 +173,6 @@ async fn two_machines_join_and_the_app_reaches_both_over_the_fleets_connection()
     ran_on_b.until_idle().await;
     assert!(ran_on_b.kinds().iter().any(|kind| kind.code() == "text"));
 
-    // The app on B reaches A the same way.
     let back = app_over_fleet(&b_tunnel, &a_entry).await.unwrap();
     assert_eq!(
         back.status().await.unwrap().environment,

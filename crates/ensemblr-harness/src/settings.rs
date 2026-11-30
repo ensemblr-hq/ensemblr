@@ -181,6 +181,8 @@ pub fn apply_environment(
     command: &mut tokio::process::Command,
     environment: &[(OsString, Option<OsString>)],
 ) {
+    command.env_remove("ENSEMBLR_UPDATE_SUPERVISED");
+    command.env_remove("ENSEMBLR_UPDATE_IMAGE_INODE");
     for (name, value) in environment {
         match value {
             Some(value) => command.env(name, value),

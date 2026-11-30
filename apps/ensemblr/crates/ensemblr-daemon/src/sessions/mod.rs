@@ -663,6 +663,9 @@ fn register(shared: &Shared, id: SessionId, workspace: WorkspaceId, record: Sess
     let hub = &shared.live.hub;
     hub.put_session(Arc::clone(&feed));
     feed.update_summary(hub, |summary| summary.unread = unread);
+    if let Err(error) = followup::name_legacy(shared, id) {
+        tracing::warn!(session = %id, %error, "couldn't name old queued prompts");
+    }
     followup::publish(shared, &feed);
     lock(&shared.sessions.positions).insert(id, position);
 }

@@ -9,6 +9,7 @@ authors.workspace = true
 publish.workspace = true
 
 [dependencies]
+ensemblr-base = { workspace = true, features = ["serde"] }
 rustix.workspace = true
 # Dictation's recordings ride the wire as base64 (ADR 0142).
 base64.workspace = true

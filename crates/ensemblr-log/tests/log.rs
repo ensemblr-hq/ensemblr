@@ -25,6 +25,27 @@ const NOTE: SubjectKind = SubjectKind::new("test/note");
 const BOOK: SubjectKind = SubjectKind::new("test/book");
 const OWNER: SubjectKind = SubjectKind::new("test/owner");
 
+#[test]
+fn an_older_daemon_refuses_a_newer_schema_and_keeps_its_rows() {
+    let mut connection = Connection::open_in_memory().unwrap();
+    let candidate = &[
+        LOG_V1,
+        "CREATE TABLE candidate_only (value INTEGER) STRICT;",
+    ];
+    migrate(&mut connection, candidate).unwrap();
+    connection
+        .execute("INSERT INTO candidate_only VALUES (42)", [])
+        .unwrap();
+    assert!(matches!(
+        migrate(&mut connection, &[LOG_V1]),
+        Err(LogError::NewerSchema { .. })
+    ));
+    let value: i64 = connection
+        .query_row("SELECT value FROM candidate_only", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(value, 42);
+}
+
 /// An app whose events table keeps one kind of subject in `owner`.
 const SINGLE: &str = r"
 CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL) STRICT;

@@ -201,6 +201,10 @@ fn passes(request: &Request) -> bool {
             | Request::RotateWebhookSecret { .. }
             | Request::RestartWhenIdle { .. }
             | Request::CancelRestart
+            | Request::Updates(
+                concierge_protocol::UpdateRequest::Restart { .. }
+                    | concierge_protocol::UpdateRequest::Defer { .. }
+            )
             | Request::FixHarness(HarnessFix {
                 action: FixAction::StopInstall | FixAction::StopSignIn,
                 ..
@@ -265,6 +269,7 @@ fn files_and_reads(request: &Request) -> bool {
             | Request::PublishedCopies { .. }
             | Request::CollaboratorKeys(_)
             | Request::Unpublish { .. }
+            | Request::Updates(concierge_protocol::UpdateRequest::Watch { .. } | concierge_protocol::UpdateRequest::SetAutomatic { enabled: false })
             | Request::RestartStatus
             | Request::SubscribeComputerUse
             | Request::AnswerComputerUseConsent { .. }

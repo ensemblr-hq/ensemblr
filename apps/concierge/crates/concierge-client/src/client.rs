@@ -162,7 +162,7 @@ impl Client {
         Ok(connection)
     }
 
-    async fn request(&self, request: Request) -> Result<Response, ClientError> {
+    pub(crate) async fn request(&self, request: Request) -> Result<Response, ClientError> {
         self.connection().await?.request(request).await
     }
 

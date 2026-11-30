@@ -128,7 +128,9 @@ async fn a_startup_panic_keeps_both_locks_with_the_store() {
     let startup = tokio::task::spawn_blocking(move || {
         let lock = crate::socket::lock(&config.places.socket).unwrap();
         let data_lock = crate::socket::lock_data(&config.places.data_dir).unwrap();
-        let shared = Shared::open_with_locks(config, Some((data_lock, lock))).unwrap();
+        let (_, stopping) = tokio::sync::watch::channel(false);
+        let (shared, _listener) =
+            super::open_and_confirm(config, &stopping, (data_lock, lock)).unwrap();
         send.send(Arc::clone(&shared)).unwrap();
         panic!("startup failed after starting the store's work");
     });

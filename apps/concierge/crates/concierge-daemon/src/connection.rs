@@ -8,6 +8,7 @@ use std::mem;
 use std::path::PathBuf;
 use std::pin::{Pin, pin};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
 
 use concierge_core::{FolderMode, TaskId};
 use concierge_protocol::frame::{FrameError, read_message, write_message};
@@ -42,6 +43,9 @@ use answer::{answer, answer_computer_use};
 /// on it. A client that falls this far behind is disconnected; when it
 /// reconnects it reads the history and picks up from there.
 const OUTBOX_CAPACITY: usize = 4096;
+
+/// How long an updating daemon gives replies in flight to reach the app.
+const SHUTDOWN_DRAIN: Duration = Duration::from_secs(1);
 
 /// How many requests one client may have waiting for an answer. Past it,
 /// the daemon reads nothing more from it until one is answered.
@@ -169,7 +173,7 @@ pub(crate) async fn serve(
         frames,
         overflow: Arc::clone(&overflow),
     };
-    let sender = tokio::spawn(send_frames(writer, outgoing));
+    let mut sender = tokio::spawn(send_frames(writer, outgoing));
     let mut client = Client {
         registry,
         outbox,
@@ -207,10 +211,15 @@ pub(crate) async fn serve(
             _ = shutdown.changed() => break,
         }
     }
+    if *shutdown.borrow() {
+        let finish = async { while client.requests.join_next().await.is_some() {} };
+        let _elapsed = timeout(SHUTDOWN_DRAIN, finish).await;
+    }
     client.close();
-    // Subscriptions still hold the outbox, so the sender won't see it close
-    // by itself.
-    sender.abort();
+    drop(client);
+    if !*shutdown.borrow() || timeout(SHUTDOWN_DRAIN, &mut sender).await.is_err() {
+        sender.abort();
+    }
     tracing::debug!(%connection, "client disconnected");
 }
 
@@ -329,6 +338,20 @@ impl Client {
             .computer_use
             .refuse_during_session(&request)?;
         match request {
+            update @ Request::Updates(concierge_protocol::UpdateRequest::Watch { .. }) => {
+                peer::may_host(self.peer)?;
+                Ok(Box::pin(answer(Arc::clone(&self.registry), update)))
+            }
+            update @ Request::Updates(_) => {
+                peer::may_host(self.peer)?;
+                let running = tokio::spawn(answer(Arc::clone(&self.registry), update));
+                Ok(Box::pin(async move {
+                    running.await.map_err(|error| {
+                        tracing::error!(%error, "the application update request failed");
+                        Failure::new(FailureKind::Internal, "The update request couldn't finish.")
+                    })?
+                }))
+            }
             Request::SubscribeTask { task } => self.subscribe_task(id, task).await,
             Request::SubscribeTaskList => self.subscribe_list(id),
             Request::SubscribeComputerUse => {

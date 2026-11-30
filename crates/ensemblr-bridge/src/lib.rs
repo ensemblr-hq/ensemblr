@@ -8,7 +8,7 @@
 //!   and the token's spelling.
 //! - [`release`]: where Release Ensemblr keeps its control file and its
 //!   data, which Concierge looks for.
-//! - [`ops`]: the six `/invoke` ops only the file's token, the Bridge
+//! - [`ops`]: the `/invoke` operations only the file's token, the Bridge
 //!   token, may call, their limits, and the envelope every answer comes in.
 //!
 //! Plain types and checks: no I/O, no clock. Whose file is whose, and the
@@ -17,6 +17,7 @@
 pub mod file;
 pub mod ops;
 pub mod release;
+pub mod updates;
 
 pub use file::{ControlFile, FileProblem, is_token};
 pub use ops::{

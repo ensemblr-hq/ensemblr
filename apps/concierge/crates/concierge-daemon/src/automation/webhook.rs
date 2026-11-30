@@ -87,6 +87,8 @@ pub(super) enum Answer {
     Unknown,
     /// The daemon is stopping.
     Stopping,
+    /// An update reserved admission and the caller can try again.
+    Updating,
     /// Starting the Run failed.
     Failed,
 }
@@ -155,6 +157,7 @@ impl From<Answer> for Response {
             Answer::Refused => Self::new(401, "The secret is missing or wrong.\n"),
             Answer::Unknown => not_found(),
             Answer::Stopping => Self::new(503, "Concierge is stopping.\n"),
+            Answer::Updating => Self::new(503, "Concierge is installing an update. Try again.\n"),
             Answer::Failed => Self::new(
                 500,
                 "The Run couldn't start. Concierge's log has the reason.\n",

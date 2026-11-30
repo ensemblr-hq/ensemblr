@@ -3,6 +3,7 @@ use super::*;
 tag_fn! {
     request_tag(request: Request) {
         Request::Status => "status",
+        Request::Updates(_) => "updates",
         Request::Cutover(_) => "cutover",
         Request::Stop => "stop",
         Request::ListProjects => "list_projects",
@@ -104,6 +105,7 @@ fn every_request_reads_back_as_it_was_written() {
     check_all(
         &[
             Request::Status,
+            Request::Updates(ensemblr_protocol::UpdateRequest::Watch { after: None }),
             Request::Cutover(CutoverRequest::Claim),
             Request::Stop,
             Request::ListProjects,

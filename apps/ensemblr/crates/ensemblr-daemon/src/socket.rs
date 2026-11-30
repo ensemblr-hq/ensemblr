@@ -5,7 +5,7 @@
 
 use std::fs::{self, File, OpenOptions, Permissions};
 use std::io::{self, ErrorKind};
-use std::os::unix::fs::{FileTypeExt, OpenOptionsExt, PermissionsExt};
+use std::os::unix::fs::{FileTypeExt, MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::path::Path;
 
 use ensemblr_core::paths::socket_lock_path;
@@ -57,7 +57,7 @@ pub(crate) fn lock(socket: &Path) -> Result<Lock, StartError> {
         source,
     };
     match lock_file(&path) {
-        Ok(file) => Ok(file),
+        Ok(lock) => Ok(lock),
         Err(error) if error.kind() == ErrorKind::WouldBlock => Err(StartError::InUse {
             socket: socket.to_owned(),
         }),
@@ -72,7 +72,16 @@ fn lock_file(path: &Path) -> io::Result<Lock> {
         .truncate(false)
         .write(true)
         .mode(SOCKET_MODE)
+        .custom_flags(
+            (rustix::fs::OFlags::NOFOLLOW | rustix::fs::OFlags::NONBLOCK)
+                .bits()
+                .cast_signed(),
+        )
         .open(path)?;
+    let metadata = file.metadata()?;
+    if !metadata.is_file() || metadata.uid() != own_uid() || metadata.nlink() != 1 {
+        return Err(ErrorKind::PermissionDenied.into());
+    }
     flock(&file, FlockOperation::NonBlockingLockExclusive)?;
     Ok(Lock(file))
 }
@@ -210,6 +219,21 @@ mod tests {
         assert_eq!(fs::metadata(&socket).unwrap().mode() & 0o777, 0o600);
         let lock_file = directory.join("daemon.sock.lock");
         assert_eq!(fs::metadata(lock_file).unwrap().mode() & 0o777, 0o600);
+    }
+
+    #[test]
+    fn recording_instance_identity_cannot_truncate_a_linked_file() {
+        let root = tempfile::tempdir().unwrap();
+        let socket = root.path().join("daemon.sock");
+        let identity = root.path().join("daemon.sock.lock");
+        let unrelated = root.path().join("unrelated");
+        fs::write(&unrelated, b"keep").unwrap();
+        std::os::unix::fs::symlink(&unrelated, &identity).unwrap();
+        assert!(lock(&socket).is_err());
+        fs::remove_file(&identity).unwrap();
+        fs::hard_link(&unrelated, &identity).unwrap();
+        assert!(lock(&socket).is_err());
+        assert_eq!(fs::read(&unrelated).unwrap(), b"keep");
     }
 
     #[test]

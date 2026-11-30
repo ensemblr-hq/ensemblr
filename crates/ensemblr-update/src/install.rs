@@ -1,179 +1,325 @@
-//! The two halves of an install: [`PendingInstall`], armed but not swapped,
-//! and [`Installed`], swapped and waiting for the new daemon.
+//! The daemon's on-disk update transaction. The marker is durable before the
+//! atomic exchange. After the exchange the old copy is at the staged path,
+//! so a crash cannot strand the installation between a swap and a rename.
 
-use std::ffi::OsString;
-use std::fs::TryLockError;
 use std::io;
-use std::time::Duration;
+use std::path::Path;
 
 use crate::error::UpdateError;
-use crate::layout::Layout;
-use crate::marker::{self, Marker};
-use crate::swap::{self, SwapError};
-use crate::transaction::{self, Outcome};
-use crate::watchdog::{self, Clock, WallClock, WatchdogArgs};
+use crate::layout::{Layout, LockGuard};
+use crate::marker::{self, Marker, Owner};
+use crate::swap;
+use crate::transaction;
 
-/// How long commit waits for the watchdog to open the marker.
-const ACK_TIMEOUT: Duration = Duration::from_secs(10);
-
-/// An install that is armed: the marker is written, and nothing is swapped.
-///
-/// Start the watchdog from [`PendingInstall::watchdog_args`] first, so that a
-/// swap is never in flight without one, then [`PendingInstall::commit`]. When
-/// the watchdog won't start, [`PendingInstall::abort`].
-#[derive(Debug)]
-pub struct PendingInstall {
-    layout: Layout,
-    marker: Marker,
-    watchdog: WatchdogArgs,
-}
-
-/// A swap that has happened. The new copy is at the install path and the old
-/// one in the backup, until the new daemon confirms or the watchdog rolls
-/// back.
-#[derive(Debug)]
-pub struct Installed {
-    layout: Layout,
-    marker: Marker,
-    restart: Vec<OsString>,
-}
-
-impl PendingInstall {
-    /// A pending install with its marker armed.
-    pub(crate) fn new(layout: Layout, marker: Marker, watchdog: WatchdogArgs) -> Self {
-        Self {
-            layout,
-            marker,
-            watchdog,
-        }
-    }
-
-    /// What to pass [`watchdog::spawn`].
-    #[must_use]
-    pub fn watchdog_args(&self) -> &WatchdogArgs {
-        &self.watchdog
-    }
-
-    /// Waits up to 10 seconds for this transaction's watchdog to open the
-    /// marker, then atomically swaps in the verified staged copy. On success,
-    /// the caller exits so its supervisor can start the new daemon.
-    ///
-    /// # Errors
-    ///
-    /// The watchdog failed to acknowledge, the candidate changed, the marker
-    /// was settled, or the swap failed. A possibly completed exchange keeps
-    /// its marker so the watchdog or startup can settle it.
-    pub fn commit(self) -> Result<Installed, UpdateError> {
-        self.commit_with(&WallClock::new(), ACK_TIMEOUT)
-    }
-
-    /// Waits for readiness using `clock` and `timeout`, then commits.
-    pub(crate) fn commit_with(
-        self,
-        clock: &dyn Clock,
-        timeout: Duration,
-    ) -> Result<Installed, UpdateError> {
-        loop {
-            let lock = match self.layout.try_lock() {
-                Ok(lock) => lock,
-                Err(TryLockError::WouldBlock) if clock.elapsed() < timeout => {
-                    clock.wait();
-                    continue;
-                }
-                Err(TryLockError::WouldBlock) => return Err(UpdateError::WatchdogNotReady),
-                Err(TryLockError::Error(error)) => return Err(error.into()),
-            };
-            if marker::read(&self.layout.marker())?
-                .is_none_or(|current| current.id != self.marker.id)
-            {
-                return Err(UpdateError::InstallSuperseded);
-            }
-            if watchdog::acknowledged(&self.layout, &self.marker.id)? {
-                return self.swap();
-            }
-            if clock.elapsed() >= timeout {
-                marker::clear(&self.layout.marker())?;
-                return Err(UpdateError::WatchdogNotReady);
-            }
-            drop(lock);
-            clock.wait();
-        }
-    }
-
-    /// Swaps the reserved candidate into place while the caller holds the lock.
-    fn swap(self) -> Result<Installed, UpdateError> {
-        if !self.marker.candidate_unchanged().unwrap_or(false) {
-            marker::clear(&self.layout.marker())?;
-            return Err(UpdateError::NothingStaged);
-        }
-        if Some(marker::inode(self.layout.install_path())?) != self.marker.old_ino {
-            marker::clear(&self.layout.marker())?;
-            return Err(UpdateError::InstallSuperseded);
-        }
-        match swap::replace(
-            self.layout.install_path(),
-            &self.marker.incoming,
-            &self.layout.backup(),
-        ) {
-            Ok(()) => {}
-            Err(error @ (SwapError::Stranded { .. } | SwapError::Durability { .. })) => {
-                return Err(error.into());
-            }
-            Err(error) => {
-                marker::clear(&self.layout.marker())?;
-                return Err(error.into());
-            }
-        }
-        let _ = swap::remove_any(&self.layout.staged_file());
-        Ok(Installed {
-            layout: self.layout,
-            marker: self.marker,
-            restart: self.watchdog.restart,
-        })
-    }
-
-    /// Gives the install up before the swap: clears the marker, which the
-    /// watchdog, if one is running, reads as the end of the install.
-    ///
-    /// # Errors
-    ///
-    /// The file system's error when the lock or the marker can't be used.
-    pub fn abort(self) -> io::Result<()> {
-        let _lock = self.layout.lock()?;
-        match marker::read(&self.layout.marker())? {
-            Some(current) if current.id == self.marker.id => marker::clear(&self.layout.marker()),
-            _ => Ok(()),
-        }
-    }
+#[derive(Debug, Clone)]
+pub(crate) struct Installed {
+    pub(crate) layout: Layout,
+    pub(crate) marker: Marker,
 }
 
 impl Installed {
-    /// Where the old copy is.
-    #[must_use]
-    pub fn backup(&self) -> std::path::PathBuf {
-        self.layout.backup()
+    /// Exchanges the verified candidate with the original named by `marker`.
+    /// The caller holds the instance locks and `lock` until the swap finishes.
+    pub(crate) fn swap(
+        layout: &Layout,
+        marker: Marker,
+        lock: &LockGuard,
+    ) -> Result<Self, UpdateError> {
+        if !marker.has_copy_evidence()
+            || lock.marker()?.is_some()
+            || marker
+                .old_stamp
+                .as_ref()
+                .is_some_and(|stamp| !stamp.matches_before_exchange(layout.install_path()))
+            || marker
+                .new_stamp
+                .as_ref()
+                .is_some_and(|stamp| !stamp.matches_before_exchange(&marker.incoming))
+        {
+            return Err(UpdateError::RunningCopyChanged);
+        }
+        lock.arm(&marker)?;
+        let installed = Self {
+            layout: layout.clone(),
+            marker,
+        };
+        if let Err(error) = installed.exchange(lock) {
+            if !matches!(error, UpdateError::Swap(swap::SwapError::Durability { .. })) {
+                lock.clear()?;
+            }
+            return Err(error);
+        }
+        installed.verify_installed()?;
+        Ok(installed)
     }
 
-    /// Undoes the swap now, for a caller that can't wait for the watchdog:
-    /// puts the old copy back, records the version as rolled back and runs
-    /// the restart command. [`Outcome::Superseded`] when the marker isn't this
-    /// install's any more, because the watchdog or the new daemon settled it
-    /// first.
+    /// Whether this transaction's candidate is still installed.
+    pub(crate) fn matches_candidate(&self) -> bool {
+        self.marker.is_new_copy(self.layout.install_path())
+    }
+
+    /// Checks that `path` holds this transaction's original copy.
+    pub(crate) fn matches_backup(&self, path: &Path) -> bool {
+        marker::identity(path).is_ok_and(|(device, inode)| {
+            Some(device) == self.marker.old_dev && Some(inode) == self.marker.old_ino
+        }) && self
+            .marker
+            .old_stamp
+            .as_ref()
+            .is_none_or(|stamp| stamp.matches_after_exchange(path))
+    }
+
+    /// Syncs the install and staged names recovered from a previous exchange.
+    pub(crate) fn sync_copies(&self) -> Result<(), UpdateError> {
+        let staged = self
+            .marker
+            .incoming
+            .parent()
+            .filter(|path| path.exists())
+            .map_or_else(|| self.layout.marker(), |_| self.marker.incoming.clone());
+        swap::sync_exchange(self.layout.install_path(), &staged)?;
+        Ok(())
+    }
+
+    /// Rechecks the complete marker under `lock` and requires the installed candidate.
+    pub(crate) fn recheck(&self, lock: &LockGuard) -> Result<(), UpdateError> {
+        if !lock.directory.still_at(self.layout.staging())?
+            || lock.marker()?.as_ref() != Some(&self.marker)
+            || !self.matches_candidate()
+        {
+            return Err(UpdateError::InstallSuperseded);
+        }
+        Ok(())
+    }
+
+    /// Checks the displaced copy against the trusted stamp, digest or signature and its version.
+    pub(crate) fn verify_backup(
+        &self,
+        lock: &LockGuard,
+        inspect: impl FnOnce(&Path) -> io::Result<crate::inspect::CopyReport>,
+    ) -> Result<crate::inspect::CopyStamp, UpdateError> {
+        self.recheck(lock)?;
+        let path = &self.marker.incoming;
+        let relative = path
+            .strip_prefix(std::path::absolute(self.layout.staging())?)
+            .map_err(io::Error::other)?;
+        let directory = lock
+            .directory
+            .child(relative.parent().ok_or(UpdateError::BadInstallPath)?, false)?;
+        let stamp = self
+            .marker
+            .old_stamp
+            .as_ref()
+            .ok_or(UpdateError::InstallSuperseded)?;
+        path.symlink_metadata()?;
+        if !self.matches_backup(path) {
+            return Err(UpdateError::InstallSuperseded);
+        }
+        let current = stamp.read_again(path)?;
+        self.verify_backup_contents(path, relative, &directory)?;
+        let report = inspect(path).map_err(UpdateError::InstalledSelfCheck)?;
+        if report.version.to_string() != self.marker.old_version {
+            return Err(UpdateError::InstalledSelfCheck(io::Error::other(
+                "backup reported a different version",
+            )));
+        }
+        if stamp.read_again(path)? != current {
+            return Err(UpdateError::InstallSuperseded);
+        }
+        Ok(current)
+    }
+
+    /// Verifies the backup at `path` by signature or by hashing its `relative`
+    /// entry through its verified parent `directory`.
     ///
     /// # Errors
     ///
-    /// [`UpdateError::Swap`] when the old copy can't be put back, and
-    /// [`UpdateError::Io`] when the lock or the marker can't be used.
-    pub fn roll_back(&self) -> Result<Outcome, UpdateError> {
-        let outcome = {
-            let lock = self.layout.lock()?;
-            match marker::read(&self.layout.marker())? {
-                Some(current) if current.id == self.marker.id => {
-                    transaction::settle(&self.layout, &current, &lock)?
-                }
-                _ => Outcome::Superseded,
+    /// Returns an error when the backup cannot be read or fails verification.
+    fn verify_backup_contents(
+        &self,
+        path: &Path,
+        relative: &Path,
+        directory: &crate::layout::PrivateDir,
+    ) -> Result<(), UpdateError> {
+        if let Some(digest) = self.marker.backup_digest {
+            let leaf = relative.file_name().ok_or(UpdateError::BadInstallPath)?;
+            let mut file = directory.file(
+                leaf,
+                rustix::fs::OFlags::RDONLY,
+                crate::download::MAX_ARTIFACT_BYTES,
+            )?;
+            if crate::inspect::appimage_hash(&mut file)? != digest {
+                return Err(UpdateError::InstallSuperseded);
             }
+        } else {
+            self.verify_requirement(path)?;
+        }
+        Ok(())
+    }
+
+    /// Checks a signed bundle at `path` against the requirement recorded at install.
+    fn verify_requirement(&self, path: &Path) -> Result<(), UpdateError> {
+        #[cfg(target_os = "macos")]
+        if let Some(requirement) = &self.marker.backup_requirement {
+            crate::mac::check_requirement(path, requirement)?;
+            return Ok(());
+        }
+        let _ = path;
+        Err(UpdateError::InstallSuperseded)
+    }
+
+    /// Verifies the installed candidate's identity and contents before any exec or rollback.
+    pub(crate) fn verify_installed(&self) -> Result<crate::inspect::CopyStamp, UpdateError> {
+        let path = self.layout.install_path();
+        let stamp = self
+            .marker
+            .new_stamp
+            .as_ref()
+            .ok_or(UpdateError::InstallSuperseded)?;
+        if !self.matches_candidate() {
+            return Err(UpdateError::InstallSuperseded);
+        }
+        let current = stamp.read_again(path)?;
+        if let Some(digest) = self.marker.candidate_digest {
+            if crate::inspect::appimage_hash(&mut crate::inspect::open_image(path)?)? != digest {
+                return Err(UpdateError::InstallSuperseded);
+            }
+        } else {
+            self.verify_requirement(path)?;
+        }
+        if stamp.read_again(path)? != current {
+            return Err(UpdateError::InstallSuperseded);
+        }
+        Ok(current)
+    }
+
+    /// Verifies the original still installed before resuming an unfinished forward exchange.
+    pub(crate) fn verify_original_at_install_path(&self) -> Result<(), UpdateError> {
+        let path = self.layout.install_path();
+        if !self.matches_backup(path) {
+            return Err(UpdateError::InstallSuperseded);
+        }
+        if let Some(digest) = self.marker.backup_digest {
+            if crate::inspect::appimage_hash(&mut crate::inspect::open_image(path)?)? != digest {
+                return Err(UpdateError::InstallSuperseded);
+            }
+        } else {
+            self.verify_requirement(path)?;
+        }
+        Ok(())
+    }
+
+    /// Rolls back while holding the instance and install locks. A successful
+    /// exchange with an I/O failure leaves the marker for startup recovery.
+    pub(crate) fn rollback(
+        &self,
+        lock: &LockGuard,
+        backup: &crate::inspect::CopyStamp,
+    ) -> Result<(), UpdateError> {
+        self.recheck(lock)?;
+        let candidate = self.verify_installed()?;
+        if !self.marker.rollback
+            || !backup.matches_before_exchange(&self.marker.incoming)
+            || !candidate.matches_before_exchange(self.layout.install_path())
+        {
+            return Err(UpdateError::InstallSuperseded);
+        }
+        let rolling_back = Marker {
+            rolling_back: true,
+            ..self.marker.clone()
         };
-        Ok(watchdog::restarted(outcome, &self.restart))
+        lock.arm(&rolling_back)?;
+        self.exchange(lock)?;
+        if !backup.matches_after_exchange(self.layout.install_path()) {
+            return Err(UpdateError::InstallSuperseded);
+        }
+        transaction::record_rolled_back(lock, &self.marker)?;
+        lock.clear()?;
+        Ok(())
+    }
+
+    /// Exchanges the installed name and staged name through their directory handles.
+    pub(crate) fn exchange(&self, lock: &LockGuard) -> Result<(), UpdateError> {
+        if !lock.directory.still_at(self.layout.staging())? {
+            return Err(UpdateError::InstallSuperseded);
+        }
+        let relative = self
+            .marker
+            .incoming
+            .strip_prefix(std::path::absolute(self.layout.staging())?)
+            .map_err(io::Error::other)?;
+        let staged = lock
+            .directory
+            .child(relative.parent().ok_or(UpdateError::BadInstallPath)?, false)?;
+        let installed = self.layout.install_path();
+        let install_parent =
+            std::fs::File::open(installed.parent().ok_or(UpdateError::BadInstallPath)?)?;
+        let first = relative.file_name().ok_or(UpdateError::BadInstallPath)?;
+        let second = installed.file_name().ok_or(UpdateError::BadInstallPath)?;
+        if let Err(error) = staged.relocate(
+            first,
+            &install_parent,
+            second,
+            rustix::fs::RenameFlags::EXCHANGE,
+        ) {
+            return Err(swap::exchange_error(&self.marker.incoming, error).into());
+        }
+        swap::sync_pair([
+            (
+                self.marker
+                    .incoming
+                    .parent()
+                    .ok_or(UpdateError::BadInstallPath)?,
+                staged.sync(),
+            ),
+            (
+                installed.parent().ok_or(UpdateError::BadInstallPath)?,
+                install_parent.sync_all(),
+            ),
+        ])?;
+        Ok(())
+    }
+
+    /// Cleans up the displaced copy only while the staging location is still trusted.
+    pub(crate) fn remove_backup(&self, lock: &LockGuard) -> Result<(), UpdateError> {
+        if !lock.directory.still_at(self.layout.staging())?
+            || !self.matches_backup(&self.marker.incoming)
+        {
+            return Ok(());
+        }
+        let path = self
+            .marker
+            .incoming
+            .strip_prefix(std::path::absolute(self.layout.staging())?)
+            .map_err(io::Error::other)?;
+        let parent = lock
+            .directory
+            .child(path.parent().ok_or(UpdateError::BadInstallPath)?, false)?;
+        parent.remove_copy(
+            path.file_name().ok_or(UpdateError::BadInstallPath)?,
+            crate::download::MAX_ARTIFACT_BYTES,
+        )?;
+        Ok(())
+    }
+
+    /// Returns the marker belonging to `owner` from a staging folder already locked.
+    pub(crate) fn owned(
+        layout: Layout,
+        owner: &Owner,
+        lock: &LockGuard,
+    ) -> io::Result<Option<Self>> {
+        let Some(marker) = lock
+            .marker()?
+            .filter(|marker| marker.owner.as_ref() == Some(owner))
+        else {
+            return Ok(None);
+        };
+        if !marker.has_copy_evidence() {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "incomplete update marker",
+            ));
+        }
+        Ok(Some(Self { layout, marker }))
     }
 }

@@ -1,4 +1,4 @@
-//! The arguments of the Ensemblr Bridge's six ops (phase 13, Builder A;
+//! The arguments of the Ensemblr Bridge's operations (phase 13, Builder A;
 //! ADR 0124, amended by ADR 0126). The structs are `ensemblr_bridge`'s, so Ensemblr parses
 //! exactly what Concierge sends, and [`Args::check`] calls their own
 //! checks.
@@ -7,6 +7,8 @@ pub use ensemblr_bridge::ops::{
     ApproveConciergeSettings, ListConciergeProjects, MintConciergeToken, ReleaseConciergeToken,
     RenewConciergeToken, TakeConciergeMessages,
 };
+
+pub use ensemblr_bridge::updates::ExchangeUpdates;
 
 use super::invalid;
 use crate::envelope::Envelope;
@@ -24,6 +26,8 @@ pub enum Args {
     ApproveConciergeSettings(ApproveConciergeSettings),
     /// `renewConciergeToken`.
     RenewConciergeToken(RenewConciergeToken),
+    /// `exchangeUpdates`.
+    ExchangeUpdates(ExchangeUpdates),
     /// `listConciergeProjects`.
     ListConciergeProjects(ListConciergeProjects),
 }
@@ -42,6 +46,7 @@ impl Args {
             Self::TakeConciergeMessages(args) => args.check(),
             Self::ApproveConciergeSettings(args) => args.check(),
             Self::RenewConciergeToken(args) => args.check(),
+            Self::ExchangeUpdates(args) => args.check(),
             Self::ListConciergeProjects(_) => Ok(()),
         };
         checked.map_err(invalid)

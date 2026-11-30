@@ -15,6 +15,10 @@ use crate::{
 
 /// The answer to `request`. The connection and [`answer`] route the
 /// subscriptions and later phases' requests first.
+#[expect(
+    clippy::too_many_lines,
+    reason = "the request dispatch lists every operation"
+)]
 pub(crate) async fn handle(shared: &Arc<Shared>, request: Request) -> Result<Response, Failure> {
     match request {
         Request::Status
@@ -36,6 +40,7 @@ pub(crate) async fn handle(shared: &Arc<Shared>, request: Request) -> Result<Res
         | Request::ListFolder { .. }
         | Request::LogTail { .. }
         | Request::Dictation(_)
+        | Request::Updates(_)
         | Request::Cutover(_)
         | Request::Settings(_)
         | Request::ListBranches { .. }
@@ -169,6 +174,7 @@ pub(crate) async fn answer(shared: &Arc<Shared>, request: Request) -> Result<Res
         Request::Integrations(request) => {
             Box::pin(crate::integrations::handle(shared, request)).await
         }
+        Request::Updates(request) => crate::updates::answer(shared, request).await,
         Request::Cutover(request) => crate::cutover::handle(shared, request).await,
         Request::Media(request) => crate::media::handle(shared, request).await,
         Request::Dictation(request) => crate::dictation::handle(shared, request).await,

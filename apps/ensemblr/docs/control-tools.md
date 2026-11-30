@@ -6,8 +6,8 @@ table, an argument's doc comment or a tool's description, then run
 `GOLDEN_UPDATE=1 cargo nextest run -p ensemblr-control --test reference`.
 
 Agents drive Ensemblr with these tools. Pi holds each tool as it is named here, and Claude Code
-and Codex hold it with the prefix `mcp__ensemblr__`. The eleven ops at the end have no tool: only
-`POST /invoke` serves them, and only the Ensemblr Bridge's token may call the last six.
+and Codex hold it with the prefix `mcp__ensemblr__`. The twelve ops at the end have no tool: only
+`POST /invoke` serves them, and only the Ensemblr Bridge's token may call the last seven.
 
 Each tool lists:
 
@@ -720,6 +720,15 @@ No arguments.
 | Argument | Type | Required | What it is |
 | --- | --- | --- | --- |
 | `token` | string | yes | The live Concierge Task token whose lease starts again. |
+
+### `exchangeUpdates`
+
+`/invoke` only, for the Ensemblr Bridge token. Request and reply carry optional `available` and `restarting` version hints. Each daemon checks and installs updates independently.
+
+| Argument | Type | Required | What it is |
+| --- | --- | --- | --- |
+| `available` | string | no | A version this app has seen in its own feed. |
+| `restarting` | string | no | A version this app's user chose to install. |
 
 ### `listConciergeProjects`
 

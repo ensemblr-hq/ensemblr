@@ -39,6 +39,11 @@ pub(super) struct Outgoing {
 }
 
 impl Outgoing {
+    /// Whether a client already received the held acknowledgement for this message.
+    pub(super) const fn acknowledged(&self) -> bool {
+        self.reply.is_none()
+    }
+
     /// A message a client sent.
     pub(super) fn new(
         text: String,

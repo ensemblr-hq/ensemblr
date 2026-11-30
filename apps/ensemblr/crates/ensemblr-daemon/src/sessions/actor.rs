@@ -12,12 +12,12 @@ use std::sync::Arc;
 use ensemblr_base::ThinkingLevel;
 use ensemblr_core::checkpoint::TurnId;
 use ensemblr_core::failure::ContinueBy;
-use ensemblr_core::followup::{Disposition, SendHow, on_message};
+use ensemblr_core::followup::{Disposition, SendHow};
 use ensemblr_core::message::{Message, PromptId};
 use ensemblr_core::permission::{ApprovalAnswer, PermissionMode};
-use ensemblr_core::timeline::{EntryKind, SessionNotice, TimelineEntry, TimelineSeq, TurnFailure};
+use ensemblr_core::timeline::{EntryKind, TimelineEntry, TimelineSeq, TurnFailure};
 use ensemblr_core::{HarnessId, SessionId, WorkspaceId};
-use ensemblr_harness::{Background, Event, QuestionRequest, Session, SessionError};
+use ensemblr_harness::{Background, Event, QuestionRequest, Session};
 use ensemblr_protocol::{Failure, QuestionAnswer, Response, SessionSetting, SessionState};
 use tokio::sync::{mpsc, oneshot};
 
@@ -37,6 +37,7 @@ pub(crate) mod continue_at;
 pub(super) mod ending;
 pub(super) mod errors;
 mod points;
+mod prompts;
 #[cfg(test)]
 mod quiet_tests;
 pub(crate) mod status;
@@ -60,6 +61,11 @@ pub(crate) enum Command {
         /// The id its client picked, for its `UserPrompt` (r12).
         prompt_id: Option<PromptId>,
         armed: Option<continue_at::Armed>,
+        done: Reply<Disposition>,
+    },
+    /// Delivers a stored follow-up without removing it before admission.
+    SendQueued {
+        prompt_id: PromptId,
         done: Reply<Disposition>,
     },
     /// An action on live background work or the goal.
@@ -195,6 +201,7 @@ pub(crate) fn spawn(
         out,
         gate,
         retiring: false,
+        drain_on_update: false,
     };
     actor.detail(spawn.can_branch);
     crate::connectors::starting(shared, spawn.id, spawn.harness, &spawn.worktree);
@@ -222,6 +229,8 @@ pub(super) struct Actor {
     pub(super) gate: Gate,
     /// It lets its Harness go once no turn runs (`Command::Retire`).
     retiring: bool,
+    /// A queued message is waiting for update admission to reopen.
+    drain_on_update: bool,
 }
 
 /// Everything the actor keeps but its Harness session and its gate.
@@ -291,6 +300,7 @@ impl Actor {
     /// The select can cancel a read safely: the Harness only yields an event when it is ready.
     /// A grace-settled Codex Result ends the stream before another command can start a turn.
     async fn run(mut self, mut commands: mpsc::Receiver<Command>) {
+        let mut updates = self.out.shared.updates.subscribe();
         let ending = loop {
             let mut grace_result = false;
             tokio::select! {
@@ -311,6 +321,7 @@ impl Actor {
                     }
                     None => break Ending::Exited { after_grace: false },
                 },
+                Ok(()) = updates.changed(), if self.drain_on_update => self.drain().await,
                 () = until(self.status.deadline()) => self.silence_expired(),
                 () = until(self.activity.deadline) => self.publish_activity(),
                 () = until(self.activity.clear_deadline) => self.expire_pending_clear(),
@@ -354,6 +365,9 @@ impl Actor {
                 self.send_command(message, how, prompt_id, armed, done)
                     .await;
             }
+            Command::SendQueued { prompt_id, done } => {
+                let _gone = done.send(self.queued_message(prompt_id).await);
+            }
             Command::ContinueAt { action, done } => {
                 let _gone = done.send(self.change_reset(action));
             }
@@ -375,6 +389,27 @@ impl Actor {
             } => {
                 let _gone = done.send(self.answer_question(&request, answer).await);
             }
+            command @ (Command::Model { .. }
+            | Command::Thinking { .. }
+            | Command::MarkRead { .. }
+            | Command::Drain
+            | Command::RefreshConnectors { .. }
+            | Command::Record { .. }
+            | Command::Brief { .. }
+            | Command::Retire { .. }
+            | Command::CloseWhenIdle { .. }
+            | Command::Ask { .. }
+            | Command::Unask { .. }
+            | Command::Confirming
+            | Command::Close { .. }
+            | Command::Restart { .. }) => self.session_command(command).await,
+        }
+    }
+
+    /// Dispatches a Session command after the prompt and turn replies are routed.
+    /// The caller handles termination and turn commands.
+    async fn session_command(&mut self, command: Command) {
+        match command {
             Command::Model { model, done } => {
                 let set = self.session.set_model(model.as_deref()).await;
                 let _gone = done.send(self.out.changed(SessionSetting::Model, set));
@@ -411,7 +446,7 @@ impl Actor {
                 self.withdrawn(&id).await;
             }
             Command::Confirming => self.publish_gate(),
-            Command::Close { .. } | Command::Restart { .. } => {}
+            _ => {}
         }
     }
 
@@ -438,242 +473,14 @@ impl Actor {
         }
         self.out.disarm_reset();
         if activity::goal_args(&message) == Some("clear") && self.should_defer_clear() {
-            self.defer_clear(activity::ClearReply::Prompt(prompt_id, done))
+            let Some(admitted) = self.out.shared.updates.admit_prompt() else {
+                let _gone = done.send(Err(Failure::Unsupported));
+                return;
+            };
+            self.defer_clear(activity::ClearReply::Prompt(prompt_id, done, admitted))
                 .await;
         } else {
             let _gone = done.send(self.message(message, how, prompt_id, None).await);
-        }
-    }
-
-    /// Delivers `message` with its prompt id and optional reset provenance,
-    /// following the user's follow-up behaviour unless `how` asks otherwise.
-    async fn message(
-        &mut self,
-        message: Message,
-        how: SendHow,
-        prompt_id: Option<PromptId>,
-        continued_by: Option<ContinueBy>,
-    ) -> Result<Disposition, Failure> {
-        if let Some(result) = self.composer_goal(&message, prompt_id).await {
-            return result;
-        }
-        let how = if self.slash_message(&message).is_some() {
-            SendHow::Queue
-        } else {
-            how
-        };
-        self.follow_up(message, how, prompt_id, continued_by).await
-    }
-
-    /// Sends `message` with its prompt id and reset provenance through
-    /// the disposition selected by `how` and the configured follow-up behaviour.
-    async fn follow_up(
-        &mut self,
-        message: Message,
-        how: SendHow,
-        prompt_id: Option<PromptId>,
-        continued_by: Option<ContinueBy>,
-    ) -> Result<Disposition, Failure> {
-        let mode = self.out.shared.state.user_config().follow_up;
-        match on_message(self.out.turn_open, mode, how) {
-            Disposition::Start => {
-                self.start_turn(message, prompt_id, continued_by).await?;
-                Ok(Disposition::Start)
-            }
-            Disposition::Steer => self.steer(message, prompt_id).await,
-            Disposition::Queue => {
-                self.out.enqueue(&message, prompt_id)?;
-                Ok(Disposition::Queue)
-            }
-            Disposition::Refuse => Err(Failure::TurnRunning),
-        }
-    }
-
-    /// Records `message` as the prompt of a new turn, then sends the
-    /// Harness its prompt, attachments in place. A send that fails holds
-    /// the queue.
-    ///
-    /// Phase 11: the turn's checkpoint is taken first, so the agent's first
-    /// edit can't race it (a failed one never holds the turn back: a
-    /// notice says so), then the preamble the Session's modes, plan,
-    /// linked directories and a restore make goes before the prompt.
-    async fn start_turn(
-        &mut self,
-        message: Message,
-        prompt_id: Option<PromptId>,
-        continued_by: Option<ContinueBy>,
-    ) -> Result<(), Failure> {
-        self.out.disarm_reset();
-        self.out.turn += 1;
-        self.out.turn_open = true;
-        conversation::turn(&self.out.shared, self.out.id, true);
-        let turn = TurnId::from_uuid(uuid::Uuid::now_v7());
-        let (shared, workspace, id) = (
-            Arc::clone(&self.out.shared),
-            self.out.workspace,
-            self.out.id,
-        );
-        let checkpoint = crate::checkpoints::capture(&shared, workspace, id, turn).await;
-        let slash = self.slash_message(&message);
-        let preamble = if slash.is_some() {
-            let _ = super::modes::starting_turn(&shared, id);
-            None
-        } else {
-            super::modes::preamble(&shared, id)
-        };
-        let prompt = message.compose();
-        let text = if slash.is_some() {
-            prompt
-        } else {
-            ensemblr_policy::brief::compose_turn(preamble.as_deref(), &prompt)
-        };
-        let sent = self.session.send_user_message(&text).await;
-        if sent.is_ok()
-            && let Some(clear) = slash
-        {
-            self.activity.clear_sent = clear;
-        }
-        let started = Started {
-            linked: crate::links::dirs(&shared, id),
-            checkpoint: checkpoint.as_ref().ok().copied().flatten(),
-            prompt_id,
-            continued_by,
-        };
-        self.out.prompt(message, false, started).await;
-        if let Err(problem) = checkpoint {
-            let notice = SessionNotice::CheckpointFailed { problem };
-            self.out
-                .record(
-                    EntryKind::Notice {
-                        notice,
-                        detail: None,
-                    },
-                    None,
-                )
-                .await;
-        }
-        if let Err(error) = sent {
-            self.out.turn_open = false;
-            self.update_power();
-            conversation::turn(&self.out.shared, self.out.id, false);
-            self.out.park();
-            let failure = self.activity_failure::<()>(&error, true);
-            if self.activity.view.stale {
-                self.publish_activity();
-            }
-            self.clear_status();
-            return failure;
-        }
-        self.start_silence();
-        Ok(())
-    }
-
-    /// Sends `message` into the turn that runs. A Harness that can't take
-    /// it now (Codex in a turn it can't steer) gets it as the next turn,
-    /// with a notice that says so.
-    async fn steer(
-        &mut self,
-        message: Message,
-        prompt_id: Option<PromptId>,
-    ) -> Result<Disposition, Failure> {
-        match self.session.steer(&message.compose()).await {
-            Ok(()) => {
-                let started = Started {
-                    linked: crate::links::dirs(&self.out.shared, self.out.id),
-                    checkpoint: None,
-                    prompt_id,
-                    continued_by: None,
-                };
-                self.out.prompt(message, true, started).await;
-                conversation::steered(&self.out.shared, self.out.id);
-                Ok(Disposition::Steer)
-            }
-            Err(SessionError::Refused(reason)) => {
-                tracing::info!(session = %self.out.id, %reason, "a Steer went into the queue");
-                self.out.enqueue(&message, prompt_id)?;
-                let notice = SessionNotice::SteerQueued;
-                self.out
-                    .record(
-                        EntryKind::Notice {
-                            notice,
-                            detail: None,
-                        },
-                        None,
-                    )
-                    .await;
-                Ok(Disposition::Queue)
-            }
-            Err(error) => {
-                tracing::warn!(session = %self.out.id, %error, "couldn't steer a Session");
-                Err(self.live_request_failed(&error))
-            }
-        }
-    }
-
-    /// Steers `text`, a mode's blocks, into the turn that runs, set apart as
-    /// a preamble; the timeline has the mode change's notice already. With
-    /// no turn running nothing is sent: the next turn's preamble has them.
-    /// A Harness that can't take it now gets it at the next turn the same
-    /// way.
-    async fn brief(&mut self, text: &str) {
-        if !self.out.turn_open {
-            return;
-        }
-        let text = ensemblr_policy::brief::compose_turn(Some(text), "");
-        if let Err(error) = self.session.steer(&text).await {
-            tracing::info!(session = %self.out.id, %error, "a mode change waits for the next turn");
-        }
-    }
-
-    /// Stops the turn that runs, if one does, and holds the queue.
-    async fn interrupt(&mut self) -> Result<(), Failure> {
-        self.out.park();
-        self.interrupt_turn().await
-    }
-
-    /// Whether a user turn or a Harness-started turn is active.
-    fn turn_running(&self) -> bool {
-        self.out.turn_open || self.out.state == SessionState::Running
-    }
-
-    /// Interrupts the current turn, leaving the follow-up queue alone.
-    async fn interrupt_turn(&mut self) -> Result<(), Failure> {
-        if !self.turn_running() {
-            return Ok(());
-        }
-        if let Err(error) = self.session.interrupt().await {
-            return self.interrupt_failed(&error);
-        }
-        self.out.normalizer.interrupting();
-        Ok(())
-    }
-
-    /// Starts the next queued message, if no turn runs, the queue isn't
-    /// held and no plan waits for the user, who answers it first, as a
-    /// message sent now would be refused.
-    async fn drain(&mut self) {
-        let waiting = self
-            .out
-            .feed
-            .detail()
-            .queue
-            .first()
-            .is_some_and(|next| !next.parked);
-        if self.out.turn_open
-            || !waiting
-            || super::modes::check_send(&self.out.shared, self.out.id).is_err()
-        {
-            return;
-        }
-        match followup::take_next(&self.out.shared, self.out.id) {
-            Ok(Some((message, prompt_id))) => {
-                self.out.publish_queue();
-                let _failed = self.start_turn(message, prompt_id, None).await;
-            }
-            Ok(None) => {}
-            Err(failure) => {
-                tracing::warn!(session = %self.out.id, ?failure, "couldn't read a Session's queue");
-            }
         }
     }
 }
@@ -869,48 +676,6 @@ impl Publisher {
             .get(&self.workspace)
             .map(|entry| super::mode_of(&self.shared, &records, entry))
             .unwrap_or_default()
-    }
-
-    /// Records the user's prompt in the turn that runs now: as they wrote
-    /// it, with its attachments, never the composed prompt. A blank one
-    /// isn't recorded: a turn Approve starts (phase 11) shows its decision
-    /// instead.
-    async fn prompt(&mut self, message: Message, steered: bool, started: Started) {
-        if message.is_blank() {
-            return;
-        }
-        let Message { text, tokens, tray } = message;
-        let kind = EntryKind::UserPrompt {
-            text,
-            steered,
-            tokens,
-            tray,
-            linked: started.linked,
-            checkpoint: started.checkpoint,
-            prompt_id: started.prompt_id,
-            continued_by: started.continued_by,
-        };
-        self.record(kind, None).await;
-        self.unkept.push(self.seq);
-    }
-
-    /// Records a locally handled composer command and its prompt id without
-    /// adding it to the Harness's branch points.
-    async fn command_prompt(&mut self, message: Message, prompt_id: Option<PromptId>) {
-        self.record(
-            EntryKind::UserPrompt {
-                text: message.text,
-                tokens: message.tokens,
-                tray: message.tray,
-                steered: false,
-                linked: Vec::new(),
-                checkpoint: None,
-                prompt_id,
-                continued_by: None,
-            },
-            None,
-        )
-        .await;
     }
 
     /// An entry of the turn that runs, ending live block `completes`.

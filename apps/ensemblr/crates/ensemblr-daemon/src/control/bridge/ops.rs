@@ -1,4 +1,4 @@
-//! The Bridge token's six ops (ADR 0124, amended by ADR 0126), which only it reaches (the
+//! The Bridge token's operations (ADRs 0124, 0126 and 0220), which only it reaches (the
 //! policy refuses them to every other token, and it every other op):
 //! `listConciergeProjects` on the records, `mintConciergeToken` (scoped to
 //! the Projects a Task links that Ensemblr has) and `releaseConciergeToken`
@@ -23,6 +23,11 @@ use crate::shared::Shared;
 /// Runs one of the Bridge's ops; the policy let only the Bridge call it.
 pub(crate) async fn run(shared: &Arc<Shared>, args: Args) -> Reply {
     match args {
+        Args::ExchangeUpdates(args) => {
+            let reply = crate::updates::exchange(shared, args).await;
+            serde_json::to_value(reply)
+                .map_err(|_| Envelope::new(Code::Internal, "Couldn't encode the update exchange."))
+        }
         Args::ListConciergeProjects(_) => Ok(json!({ "projects": projects(shared) })),
         Args::MintConciergeToken(args) => mint(shared, &args),
         Args::ReleaseConciergeToken(args) => {

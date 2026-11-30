@@ -1,0 +1,578 @@
+use std::fs;
+use std::os::unix::fs::PermissionsExt as _;
+use std::sync::Arc;
+use std::time::Duration;
+
+use ensemblr_base::build::UpdatePolicy;
+
+use super::*;
+use crate::marker;
+use crate::{App, Arch, Config, Platform, Target};
+
+/// Makes an exchanged transaction for the owning and a foreign daemon instance.
+fn fixture(rollback: bool) -> (tempfile::TempDir, Installed, Arc<Updates>, Arc<Updates>) {
+    let scratch = tempfile::tempdir().unwrap();
+    let stage = scratch.path().join("stage");
+    let path = scratch.path().join("App");
+    crate::layout::PrivateDir::open(&stage, true).unwrap();
+    let candidate = stage.join("candidate");
+    fs::write(
+        &path,
+        "#!/bin/sh\nprintf '%s' '{\"schema\":1,\"version\":\"1.0.0\"}'\n",
+    )
+    .unwrap();
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o700)).unwrap();
+    fs::write(&candidate, "candidate").unwrap();
+    let target = Target::new(Platform::Linux, Arch::X64).unwrap();
+    let updater = Updater::new(Config::new(App::Ensemblr, "2.0.0", target, &path, &stage)).unwrap();
+    let worker = |name: &str| {
+        let directory = scratch.path().join(name);
+        fs::create_dir(&directory).unwrap();
+        let installation = launch::Installation::new(
+            Config::new(App::Ensemblr, "2.0.0", target, &path, &stage),
+            false,
+        )
+        .with_instance(&directory, &directory.join("socket"));
+        Updates::with_installation(Some(installation), false, UpdatePolicy::SelfUpdating)
+    };
+    let owner = worker("owner");
+    let foreign = worker("foreign");
+    let mut record = Marker::new("2.0.0", &candidate).unwrap();
+    let (device, inode) = marker::identity(&path).unwrap();
+    record.old_dev = Some(device);
+    record.old_ino = Some(inode);
+    record.old_version = "1.0.0".into();
+    crate::test_support::stamp_images(&mut record, &path, &candidate);
+    record.owner = owner.installation.as_ref().unwrap().owner.clone();
+    record.rollback = rollback;
+    let lock = updater.layout.lock().unwrap();
+    let installed = Installed::swap(&updater.layout, record, &lock).unwrap();
+    (scratch, installed, owner, foreign)
+}
+
+/// Starts `worker` with the supplied boot identity and no deferral.
+fn start(worker: &Updates, boot: &str) -> Option<Relaunch> {
+    let installation = worker.installation.as_ref().unwrap();
+    worker
+        .prepare_owned(
+            installation,
+            &installation.updater().unwrap(),
+            &|| true,
+            || boot.to_owned(),
+            START_LIMIT,
+        )
+        .unwrap()
+}
+
+#[test]
+fn a_real_candidate_crash_or_hang_rolls_back_on_its_next_start() {
+    for mode in ["crash", "hang"] {
+        let (scratch, installed, _, _) = fixture(true);
+        let run = || {
+            std::process::Command::new(std::env::current_exe().unwrap())
+                .args([
+                    "--exact",
+                    "daemon::startup::tests::probation_fixture_child",
+                    "--nocapture",
+                ])
+                .env("ENSEMBLR_PROBATION_TEST_ROOT", scratch.path())
+                .env("ENSEMBLR_PROBATION_TEST_MODE", mode)
+                .output()
+                .unwrap()
+        };
+        let first = run();
+        assert_eq!(
+            first.status.code(),
+            Some(if mode == "hang" { 1 } else { 2 }),
+            "{first:?}"
+        );
+        assert!(installed.matches_candidate());
+        assert_eq!(
+            marker::read(&installed.layout.marker())
+                .unwrap()
+                .unwrap()
+                .attempt
+                .as_deref(),
+            Some("fixture boot")
+        );
+        let second = run();
+        assert!(second.status.success(), "{second:?}");
+        assert!(String::from_utf8_lossy(&second.stdout).contains("1.0.0"));
+        assert!(installed.matches_backup(installed.layout.install_path()));
+        assert!(!installed.layout.marker().exists());
+        assert!(crate::transaction::was_rolled_back(&installed.layout, "2.0.0").unwrap());
+    }
+}
+
+#[test]
+fn probation_fixture_child() {
+    let Some(root) = std::env::var_os("ENSEMBLR_PROBATION_TEST_ROOT").map(std::path::PathBuf::from)
+    else {
+        return;
+    };
+    let target = Target::new(Platform::Linux, Arch::X64).unwrap();
+    let install = Config::new(
+        App::Ensemblr,
+        "2.0.0",
+        target,
+        &root.join("App"),
+        &root.join("stage"),
+    );
+    let data = root.join("owner");
+    let locks = [data.join("socket.lock"), data.join("data.lock")].map(|path| {
+        let lock = fs::File::create(path).unwrap();
+        lock.try_lock().unwrap();
+        lock
+    });
+    let worker = Updates::with_installation(
+        Some(launch::Installation::new(install, false).with_instance(&data, &data.join("socket"))),
+        true,
+        UpdatePolicy::SelfUpdating,
+    );
+    let installation = worker.installation.as_ref().unwrap();
+    let next = worker
+        .prepare_owned(
+            installation,
+            &installation.updater().unwrap(),
+            &|| true,
+            || "fixture boot".into(),
+            Duration::from_millis(100),
+        )
+        .unwrap();
+    if let Some(next) = next {
+        drop(locks);
+        panic!("fixture exec returned: {:?}", next.run(|_, _| Ok(())));
+    }
+    if std::env::var("ENSEMBLR_PROBATION_TEST_MODE").as_deref() == Ok("crash") {
+        std::process::exit(2);
+    }
+    std::thread::sleep(Duration::from_secs(2));
+    panic!("the probation deadline did not end the fixture");
+}
+
+#[test]
+fn only_the_owner_claims_or_rolls_back_its_unconfirmed_candidate() {
+    let (_scratch, installed, owner, foreign) = fixture(true);
+    assert!(start(&foreign, "boot-a").is_none());
+    assert!(
+        marker::read(&installed.layout.marker())
+            .unwrap()
+            .unwrap()
+            .attempt
+            .is_none()
+    );
+    assert!(start(&owner, "boot-a").is_none());
+    drop(owner.gate().probation.take());
+    assert!(start(&foreign, "boot-a").is_none());
+    assert!(installed.matches_candidate());
+    assert!(start(&owner, "boot-a").is_some());
+    assert!(installed.matches_backup(installed.layout.install_path()));
+    assert!(!installed.layout.marker().exists());
+}
+
+#[test]
+fn reboot_and_clean_stop_each_allow_another_start() {
+    let (_scratch, installed, owner, _) = fixture(true);
+    assert!(start(&owner, "boot-a").is_none());
+    drop(owner.gate().probation.take());
+    assert!(start(&owner, "boot-b").is_none());
+    owner.confirm_started(true);
+    assert!(
+        marker::read(&installed.layout.marker())
+            .unwrap()
+            .unwrap()
+            .attempt
+            .is_none()
+    );
+    assert!(start(&owner, "boot-b").is_none());
+    owner.confirm_started(false);
+    assert!(!installed.layout.marker().exists());
+}
+
+#[test]
+fn different_formats_never_start_probation_or_roll_back() {
+    let (_scratch, installed, owner, _) = fixture(false);
+    for _ in 0..2 {
+        assert!(start(&owner, "boot-a").is_none());
+        assert!(owner.gate().probation.take().unwrap().timer.is_none());
+        assert!(
+            marker::read(&installed.layout.marker())
+                .unwrap()
+                .unwrap()
+                .attempt
+                .is_none()
+        );
+        assert!(installed.matches_candidate());
+    }
+}
+
+#[test]
+fn startup_serves_without_touching_untrusted_staging_records() {
+    use std::os::unix::fs::symlink;
+
+    for name in [
+        "pending-install",
+        "rolled-back.json",
+        "update.lock",
+        "ready",
+    ] {
+        for problem in ["group writable", "world writable", "symlink", "wrong type"] {
+            let (scratch, installed, owner, _) = fixture(true);
+            let entry = installed.layout.staging().join(name);
+            if name == "ready" {
+                fs::create_dir(&entry).unwrap();
+            } else if !entry.exists() {
+                fs::write(&entry, "").unwrap();
+            }
+            let sentinel = scratch.path().join("sentinel");
+            fs::write(&sentinel, "keep").unwrap();
+            match problem {
+                "group writable" | "world writable" => {
+                    let mode = if problem == "group writable" {
+                        0o720
+                    } else {
+                        0o702
+                    };
+                    fs::set_permissions(&entry, fs::Permissions::from_mode(mode)).unwrap();
+                }
+                "symlink" | "wrong type" => {
+                    crate::swap::remove_any(&entry).unwrap();
+                    if problem == "symlink" {
+                        symlink(&sentinel, &entry).unwrap();
+                    } else if name == "ready" {
+                        fs::write(&entry, "").unwrap();
+                    } else {
+                        fs::create_dir(&entry).unwrap();
+                    }
+                }
+                _ => unreachable!(),
+            }
+            let before = entry.symlink_metadata().unwrap();
+            assert!(
+                owner
+                    .prepare_start(|| panic!("untrusted staging cannot swap"))
+                    .unwrap()
+                    .is_none()
+            );
+            owner.confirm_started(false);
+            assert!(matches!(
+                owner.snapshot().state,
+                UpdateState::Blocked {
+                    reason: UpdateBlocked::NotWritable,
+                    ..
+                }
+            ));
+            assert_eq!(
+                marker::identity(&entry).unwrap().1,
+                std::os::unix::fs::MetadataExt::ino(&before)
+            );
+            assert_eq!(fs::read_to_string(sentinel).unwrap(), "keep");
+            assert!(installed.matches_candidate());
+        }
+    }
+}
+
+/// A lock with unexpected contents is never acquired or used as recovery evidence.
+#[test]
+fn startup_ignores_a_nonempty_staging_lock() {
+    for name in ["update.lock", "download.lock"] {
+        let (_scratch, installed, owner, _) = fixture(true);
+        let lock = installed.layout.staging().join(name);
+        let marker = installed.layout.marker();
+        let before = fs::read(&marker).unwrap();
+        fs::write(&lock, "leave me").unwrap();
+        assert!(
+            owner
+                .prepare_start(|| panic!("untrusted staging cannot swap"))
+                .unwrap()
+                .is_none()
+        );
+        owner.confirm_started(false);
+        assert!(matches!(
+            owner.snapshot().state,
+            UpdateState::Blocked {
+                reason: UpdateBlocked::NotWritable,
+                ..
+            }
+        ));
+        assert_eq!(fs::read_to_string(&lock).unwrap(), "leave me");
+        assert_eq!(fs::read(&marker).unwrap(), before);
+    }
+}
+
+#[test]
+fn an_incomplete_marker_never_records_an_attempt() {
+    for field in ["old_stamp", "new_stamp", "changed"] {
+        let (_scratch, installed, owner, _) = fixture(true);
+        let path = installed.layout.marker();
+        let mut value = serde_json::to_value(&installed.marker).unwrap();
+        if field == "changed" {
+            value["old_stamp"].as_object_mut().unwrap().remove(field);
+        } else {
+            value.as_object_mut().unwrap().remove(field);
+        }
+        let bytes = serde_json::to_vec(&value).unwrap();
+        fs::write(&path, &bytes).unwrap();
+        assert!(owner.prepare_start(|| true).unwrap().is_none());
+        assert!(owner.gate().probation.is_none());
+        assert_eq!(fs::read(&path).unwrap(), bytes);
+    }
+}
+
+/// An incomplete record cannot be armed even at the exchange entry point.
+#[test]
+fn an_incomplete_marker_cannot_be_armed() {
+    let (_scratch, installed, _, _) = fixture(true);
+    let lock = installed.layout.lock().unwrap();
+    lock.clear().unwrap();
+    let mut record = Marker::new("3.0.0", &installed.marker.incoming).unwrap();
+    record.old_version = "2.0.0".into();
+    let (device, inode) = marker::identity(installed.layout.install_path()).unwrap();
+    record.old_dev = Some(device);
+    record.old_ino = Some(inode);
+    assert!(Installed::swap(&installed.layout, record, &lock).is_err());
+    assert!(lock.marker().unwrap().is_none());
+    assert!(installed.matches_candidate());
+}
+
+#[test]
+fn a_backup_that_cannot_prove_its_version_is_never_restored() {
+    let (_scratch, installed, owner, _) = fixture(true);
+    assert!(start(&owner, "boot-a").is_none());
+    drop(owner.gate().probation.take());
+    fs::set_permissions(
+        &installed.marker.incoming,
+        fs::Permissions::from_mode(0o600),
+    )
+    .unwrap();
+    assert!(start(&owner, "boot-a").is_none());
+    assert!(installed.matches_candidate());
+    assert!(!installed.layout.marker().exists());
+}
+
+#[test]
+fn a_missing_backup_lets_the_installed_copy_serve() {
+    let (_scratch, installed, owner, _) = fixture(true);
+    assert!(start(&owner, "boot-a").is_none());
+    drop(owner.gate().probation.take());
+    fs::remove_file(&installed.marker.incoming).unwrap();
+    assert!(start(&owner, "boot-a").is_none());
+    assert!(installed.matches_candidate());
+    assert!(!installed.layout.marker().exists());
+    assert!(!crate::transaction::was_rolled_back(&installed.layout, "2.0.0").unwrap());
+}
+
+#[test]
+fn a_writable_marker_is_required_to_attempt_but_not_to_confirm() {
+    if rustix::process::geteuid().is_root() {
+        return;
+    }
+    for compatible in [true, false] {
+        let (_scratch, installed, owner, _) = fixture(compatible);
+        let stage = installed.layout.staging();
+        let installation = owner.installation.as_ref().unwrap();
+        let updater = installation.updater().unwrap();
+        fs::set_permissions(stage, fs::Permissions::from_mode(0o500)).unwrap();
+        let first = owner.prepare_owned(
+            installation,
+            &updater,
+            &|| true,
+            || "boot".into(),
+            START_LIMIT,
+        );
+        assert_eq!(first.is_err(), compatible);
+        assert!(
+            marker::read(&installed.layout.marker())
+                .unwrap()
+                .unwrap()
+                .attempt
+                .is_none()
+        );
+        fs::set_permissions(stage, fs::Permissions::from_mode(0o700)).unwrap();
+        if compatible {
+            assert!(start(&owner, "boot").is_none());
+        }
+        fs::set_permissions(stage, fs::Permissions::from_mode(0o500)).unwrap();
+        owner.confirm_started(false);
+        assert!(owner.gate().probation.is_none());
+        fs::set_permissions(stage, fs::Permissions::from_mode(0o700)).unwrap();
+        assert!(installed.matches_candidate());
+        assert_eq!(
+            marker::read(&installed.layout.marker())
+                .unwrap()
+                .unwrap()
+                .attempt
+                .is_some(),
+            compatible
+        );
+        assert_eq!(start(&owner, "boot").is_some(), compatible);
+    }
+}
+
+#[test]
+fn a_stale_original_hands_over_once_and_a_manual_reinstall_is_left_in_place() {
+    let (scratch, installed, candidate, _) = fixture(true);
+    let config = &candidate.installation.as_ref().unwrap().config;
+    let original = Updates::with_installation(
+        Some(
+            launch::Installation::new(
+                Config {
+                    current_version: "1.0.0".into(),
+                    ..config.clone()
+                },
+                false,
+            )
+            .with_instance(
+                &scratch.path().join("owner"),
+                &scratch.path().join("owner/socket"),
+            ),
+        ),
+        true,
+        UpdatePolicy::SelfUpdating,
+    );
+    assert!(start(&original, "boot").is_some());
+    assert!(start(&candidate, "boot").is_none());
+    candidate.confirm_started(false);
+    assert!(start(&candidate, "boot").is_none());
+
+    let (_scratch, installed_again, owner, _) = fixture(true);
+    let path = installed_again.layout.install_path();
+    fs::remove_file(path).unwrap();
+    fs::write(path, "manual copy").unwrap();
+    assert!(start(&owner, "boot").is_none());
+    assert!(!installed_again.layout.marker().exists());
+    assert_eq!(fs::read_to_string(path).unwrap(), "manual copy");
+    assert!(installed.matches_candidate());
+}
+
+#[derive(Clone, Copy, Debug)]
+enum RecoveryPoint {
+    BeforeExchange,
+    ManualReinstall,
+    FirstStart,
+    MissingBackup,
+    SameBoot,
+    NewBoot,
+    Stop,
+    Confirm,
+    Restored,
+}
+
+#[test]
+fn recovery_uses_the_durable_state_and_not_the_update_preference_for_probation() {
+    use RecoveryPoint::{
+        BeforeExchange, Confirm, FirstStart, ManualReinstall, MissingBackup, NewBoot, Restored,
+        SameBoot, Stop,
+    };
+    let cases = [
+        BeforeExchange,
+        ManualReinstall,
+        FirstStart,
+        MissingBackup,
+        SameBoot,
+        NewBoot,
+        Stop,
+        Confirm,
+        Restored,
+    ];
+    for compatible in [true, false] {
+        for preference in [Some(true), Some(false), None] {
+            for point in cases {
+                if matches!(point, Restored) && !compatible {
+                    continue;
+                }
+                let (_scratch, installed, owner, _) = fixture(compatible);
+                owner.set_enabled(preference.unwrap_or(false));
+                let (new, exec, marked, attempted, failed) =
+                    recover_at(&owner, &installed, point, compatible, preference);
+                let ctx = (compatible, preference, point);
+                assert_eq!(installed.matches_candidate(), new, "{ctx:?}");
+                assert_eq!(exec.0, exec.1, "{ctx:?}");
+                let recovery = marker::read(&installed.layout.marker()).unwrap();
+                assert_eq!(recovery.is_some(), marked, "{ctx:?}");
+                assert_eq!(
+                    recovery.and_then(|record| record.attempt).is_some(),
+                    attempted,
+                    "{ctx:?}"
+                );
+                assert_eq!(
+                    crate::transaction::was_rolled_back(&installed.layout, "2.0.0").unwrap(),
+                    failed,
+                    "{ctx:?}"
+                );
+            }
+        }
+    }
+}
+
+/// Recreates a durable crash boundary and returns its observed and expected outcomes.
+fn recover_at(
+    owner: &Updates,
+    installed: &Installed,
+    point: RecoveryPoint,
+    compatible: bool,
+    preference: Option<bool>,
+) -> (bool, (bool, bool), bool, bool, bool) {
+    use RecoveryPoint::{
+        BeforeExchange, Confirm, FirstStart, ManualReinstall, MissingBackup, NewBoot, Restored,
+        SameBoot, Stop,
+    };
+    if matches!(point, BeforeExchange | Restored) {
+        let lock = installed.layout.lock().unwrap();
+        installed.exchange(&lock).unwrap();
+        if matches!(point, Restored) {
+            let record = Marker {
+                rolling_back: true,
+                ..installed.marker.clone()
+            };
+            lock.arm(&record).unwrap();
+        }
+        drop(lock);
+        let exec = start(owner, "boot-a").is_some();
+        let failed = matches!(point, Restored) || (!compatible && preference == Some(true));
+        return (false, (exec, false), !failed && !compatible, false, failed);
+    }
+    if matches!(point, ManualReinstall) {
+        let path = installed.layout.install_path();
+        fs::rename(path, path.with_extension("replaced")).unwrap();
+        fs::write(path, "manual reinstall").unwrap();
+        let exec = start(owner, "boot-a").is_some();
+        assert_eq!(fs::read_to_string(path).unwrap(), "manual reinstall");
+        return (false, (exec, false), false, false, false);
+    }
+    let first = start(owner, "boot-a").is_some();
+    assert!(!first);
+    match point {
+        BeforeExchange | ManualReinstall | Restored => unreachable!(),
+        FirstStart => (true, (first, false), true, compatible, false),
+        Stop => {
+            owner.confirm_started(true);
+            (true, (first, false), true, false, false)
+        }
+        Confirm => {
+            owner.confirm_started(false);
+            (true, (first, false), false, false, false)
+        }
+        MissingBackup | SameBoot | NewBoot => {
+            drop(owner.gate().probation.take());
+            if matches!(point, MissingBackup) {
+                fs::remove_file(&installed.marker.incoming).unwrap();
+            }
+            let boot = if matches!(point, NewBoot) {
+                "boot-b"
+            } else {
+                "boot-a"
+            };
+            let exec = start(owner, boot).is_some();
+            let restored = compatible && matches!(point, SameBoot);
+            let retired = compatible && matches!(point, SameBoot | MissingBackup);
+            (
+                !restored,
+                (exec, restored),
+                !retired,
+                compatible && !retired,
+                restored,
+            )
+        }
+    }
+}

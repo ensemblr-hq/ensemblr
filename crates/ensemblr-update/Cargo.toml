@@ -1,6 +1,6 @@
 [package]
 name = "ensemblr-update"
-description = "What both apps' daemons use to update themselves: the feed, the release pick, minisign and designated-requirement checks, the swap, its rollback and the watchdog (ADR 0220)"
+description = "What both apps' daemons use to update themselves: the feed, the release pick, minisign and designated-requirement checks, the swap, and its rollback (ADR 0220)"
 license = "Apache-2.0"
 version.workspace = true
 edition.workspace = true
@@ -16,8 +16,11 @@ path = "src/bin/ensemblr-feed.rs"
 # Lets another crate's tests point the updater at a local server and a test
 # key. Never on in a product build: it unlocks the trust anchors.
 test-support = []
+daemon = ["dep:ensemblr-base", "dep:tokio"]
 
 [dependencies]
+ensemblr-base = { workspace = true, optional = true }
+tokio = { workspace = true, optional = true, features = ["rt", "macros", "sync", "time"] }
 chrono.workspace = true
 clap.workspace = true
 minisign-verify.workspace = true
@@ -25,6 +28,7 @@ rustix = { workspace = true, features = ["fs"] }
 semver.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+sha2.workspace = true
 tempfile.workspace = true
 thiserror.workspace = true
 tracing.workspace = true
@@ -36,6 +40,7 @@ url.workspace = true
 [target.'cfg(target_os = "macos")'.dependencies]
 core-foundation.workspace = true
 security-framework.workspace = true
+libc.workspace = true
 
 [lints]
 workspace = true

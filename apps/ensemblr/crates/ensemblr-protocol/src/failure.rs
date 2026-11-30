@@ -149,6 +149,9 @@ pub enum Failure {
     /// Something went wrong inside the daemon; its log says what.
     #[error("internal error")]
     Internal,
+    /// The prompt's timeline entry could not be committed.
+    #[error("couldn't save the prompt")]
+    PromptNotSaved,
     /// A phase 17 cutover code.
     #[error(transparent)]
     Cutover(CutoverFailure),

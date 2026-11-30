@@ -31,13 +31,13 @@ pub struct Log {
 
 impl Log {
     /// Opens the database at `path`, creating it if it doesn't exist, and
-    /// brings it up to date with `migrations` ([`migrate`]): the app's list,
+    /// brings it up to date with `migrations` ([`crate::migrate`]): the app's list,
     /// which starts with [`LOG_V1`](crate::LOG_V1) and holds the app's own
     /// tables too. `subjects` says how its `events` table keeps subjects.
     ///
     /// # Errors
     ///
-    /// As [`migrate`] and [`machine_id`].
+    /// As [`crate::migrate`] and [`machine_id`].
     pub fn open(
         path: impl AsRef<Path>,
         migrations: &[&str],

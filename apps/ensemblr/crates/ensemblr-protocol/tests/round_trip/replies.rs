@@ -3,6 +3,8 @@ use super::*;
 tag_fn! {
     response_tag(response: Response) {
         Response::Done => "done",
+        Response::UpdateSnapshot(_) => "update_snapshot",
+        Response::UpdateRestart(_) => "update_restart",
         Response::BackgroundOutput(_) => "background_output",
         Response::Status { .. } => "status",
         Response::Cutover(_) => "cutover",
@@ -188,6 +190,23 @@ fn every_response_reads_back_as_it_was_written() {
 }
 
 #[test]
+fn update_responses_read_back_as_they_were_written() {
+    check_all(
+        &[
+            Response::UpdateSnapshot(ensemblr_protocol::UpdateSnapshot {
+                policy: ensemblr_protocol::UpdatePolicy::Developer,
+                automatic_updates: true,
+                last_install_error: None,
+                state: ensemblr_protocol::UpdateState::Unsupported,
+            }),
+            Response::UpdateRestart(ensemblr_protocol::UpdateRestart::TurnsRunning { count: 2 }),
+        ],
+        "type",
+        response_tag,
+    );
+}
+
+#[test]
 fn a_timelines_prompts_read_back_as_they_were_written() {
     check_all(
         &[Response::Prompts {
@@ -316,6 +335,7 @@ tag_fn! {
         Failure::Refused => "refused",
         Failure::BackgroundRunGone => "background_run_gone",
         Failure::GoalClearTimedOut => "goal_clear_timed_out",
+        Failure::PromptNotSaved => "prompt_not_saved",
         Failure::Internal => "internal",
         Failure::Cutover(_) => "cutover",
         Failure::Dictation { .. } => "dictation",
@@ -401,6 +421,7 @@ fn every_failure_reads_back_as_it_was_written() {
             Failure::Refused,
             Failure::BackgroundRunGone,
             Failure::GoalClearTimedOut,
+            Failure::PromptNotSaved,
             Failure::Dictation {
                 problem: ensemblr_protocol::DictationProblem::Network,
             },

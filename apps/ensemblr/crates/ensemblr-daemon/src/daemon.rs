@@ -58,6 +58,7 @@ pub struct Daemon {
     /// Tells the acceptor and every connection to end.
     stopping: watch::Sender<bool>,
     acceptor: JoinHandle<()>,
+    updates: Option<JoinHandle<()>>,
 }
 
 impl Daemon {
@@ -72,6 +73,18 @@ impl Daemon {
     /// [`StartError`]: [`StartError::InUse`] when another daemon holds the
     /// socket, or [`StartError::DataInUse`] when it holds the data directory.
     pub async fn start(config: Config) -> Result<Self, StartError> {
+        Self::start_with_shutdown(config, watch::channel(false).1).await
+    }
+
+    /// Starts the daemon on `config`, allowing `stopping` to cancel a deferred swap.
+    ///
+    /// # Errors
+    ///
+    /// Returns the same startup errors as [`Self::start`].
+    pub async fn start_with_shutdown(
+        config: Config,
+        stopping: watch::Receiver<bool>,
+    ) -> Result<Self, StartError> {
         if let Some(home) = places::home()
             && let Some(path) = forbidden_places(&config.places, &home, &config.isolation)
         {
@@ -80,23 +93,15 @@ impl Daemon {
         let socket = config.places.socket.clone();
         let lock = socket::lock(&socket)?;
         let database = config.places.database();
-        let shared = tokio::task::spawn_blocking(move || {
+        let (shared, listener) = tokio::task::spawn_blocking(move || {
             let data_lock = socket::lock_data(&config.places.data_dir)?;
-            Shared::open_with_locks(config, Some((data_lock, lock)))
+            open_and_confirm(config, &stopping, (data_lock, lock))
         })
         .await
         .map_err(|error| StartError::Store {
             path: database,
             source: Box::new(error),
         })??;
-        let listener = match socket::listen(&socket) {
-            Ok(listener) => listener,
-            Err(error) => {
-                let cleanup = tokio::task::spawn_blocking(move || shared.close_owned());
-                let _ = timeout(CLOSE_GRACE, cleanup).await;
-                return Err(error);
-            }
-        };
         if shared.config.harnesses {
             let config = shared.config.clone();
             tokio::spawn(async move { crate::spawn::adopt_login_agent(&config).await });
@@ -109,6 +114,7 @@ impl Daemon {
             stopping: stopping_receiver,
         };
         let acceptor = tokio::spawn(accept(listener, server.clone()));
+        let updates = shared.updates.spawn(stopping.subscribe());
         #[cfg(target_os = "linux")]
         {
             let shared = Arc::clone(&shared);
@@ -123,6 +129,7 @@ impl Daemon {
             stop,
             stopping,
             acceptor,
+            updates,
         })
     }
 
@@ -145,6 +152,16 @@ impl Daemon {
         let _held = asked.wait_for(|asked| *asked).await;
     }
 
+    /// Waits for an installed update to be ready to relaunch.
+    pub async fn update_restart_due(&self) {
+        self.shared.updates.restart_due().await;
+    }
+
+    /// Cancels pending updates and returns a committed handoff to perform after shutdown.
+    pub async fn finish_update_on_shutdown(&self) -> Option<ensemblr_update::daemon::Relaunch> {
+        self.shared.updates.stop_and_relaunch().await
+    }
+
     /// Stops listening, ends every connection, stops what it started
     /// within [`CLOSE_GRACE`], writes the timeline entries still waiting
     /// within [`STORE_GRACE`], and removes the socket.
@@ -158,7 +175,13 @@ impl Daemon {
     /// timeline entries the store didn't take.
     async fn shutdown_within(mut self, close_grace: Duration, store_grace: Duration) -> usize {
         tracing::info!("shutting down");
+        self.shared.updates.stop();
         self.stopping.send_replace(true);
+        if let Some(updates) = self.updates.take()
+            && let Err(error) = updates.await
+        {
+            tracing::warn!(%error, "the update worker failed");
+        }
         match timeout(CONNECTIONS_GRACE, &mut self.acceptor).await {
             Ok(Ok(())) => {}
             Ok(Err(error)) => tracing::warn!(%error, "the connection acceptor failed"),
@@ -219,6 +242,22 @@ impl Daemon {
             }
         }
     }
+}
+
+/// Prepares the update under the caller's instance lock, opens the state
+/// for `config`, then binds and confirms before starting lifecycle work.
+///
+/// # Errors
+///
+/// Returns a recovery, store, socket or update confirmation error.
+fn open_and_confirm(
+    config: Config,
+    stopping: &watch::Receiver<bool>,
+    locks: (socket::Lock, socket::Lock),
+) -> Result<(Arc<Shared>, UnixListener), StartError> {
+    let (shared, listener) = Shared::open_for_start(config, stopping, locks)?;
+    crate::ops::started(&shared);
+    Ok((shared, listener))
 }
 
 /// Waits for the store's other owners and closes it off the runtime, sharing

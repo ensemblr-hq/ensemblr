@@ -88,6 +88,23 @@ pub fn verify_file(
     expected_name: &str,
     cancelled: &mut dyn FnMut() -> ControlFlow<()>,
 ) -> Result<(), VerifyError> {
+    verify_reader(
+        File::open(artifact)?,
+        signature,
+        public_key,
+        expected_name,
+        cancelled,
+    )
+}
+
+/// Verifies an open artifact against its signature, trusted name and key.
+pub(crate) fn verify_reader(
+    mut file: impl Read,
+    signature: &str,
+    public_key: &str,
+    expected_name: &str,
+    cancelled: &mut dyn FnMut() -> ControlFlow<()>,
+) -> Result<(), VerifyError> {
     let key = PublicKey::from_base64(public_key)
         .map_err(|error| VerifyError::PublicKey(error.to_string()))?;
     let signature = Signature::decode(signature)
@@ -95,7 +112,6 @@ pub fn verify_file(
     let mut verifier = key
         .verify_stream(&signature)
         .map_err(|error| VerifyError::Mismatch(error.to_string()))?;
-    let mut file = File::open(artifact)?;
     let mut buffer = vec![0; CHUNK];
     let mut since_check: u64 = 0;
     loop {

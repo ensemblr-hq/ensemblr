@@ -11,6 +11,7 @@ license = "Apache-2.0"
 [dependencies]
 # Ensemblr's control layer serves each op's arguments with their schema.
 schemars.workspace = true
+semver.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true

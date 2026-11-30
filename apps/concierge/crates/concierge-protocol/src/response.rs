@@ -30,6 +30,10 @@ use crate::wire;
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Response {
+    /// Current state of local application updates.
+    UpdateSnapshot(ensemblr_base::update::UpdateSnapshot),
+    /// Disposition of an update installation request.
+    UpdateRestart(ensemblr_base::update::UpdateRestart),
     /// The request did what it asked.
     Done,
     /// The message wasn't sent yet: another Machine runs a turn in the

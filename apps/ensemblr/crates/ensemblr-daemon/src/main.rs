@@ -74,6 +74,8 @@ const EXIT_GRACE: Duration = Duration::from_secs(1);
 enum MainError {
     #[error("couldn't start the async runtime")]
     Runtime(#[source] io::Error),
+    #[error("couldn't restart the updated application")]
+    UpdateRelaunch(#[source] io::Error),
     #[error("couldn't listen for signals")]
     Signals(#[source] io::Error),
     #[error(transparent)]
@@ -93,6 +95,12 @@ enum MainError {
 /// Validates the daemon's places and starts it in its own process group
 /// so it survives the client's terminal closing, or prints its version.
 fn main() -> ExitCode {
+    if let Some(status) = ensemblr_update::daemon::self_check_entry(
+        env!("CARGO_PKG_VERSION"),
+        ensemblr_daemon::STORE_FORMATS,
+    ) {
+        return status;
+    }
     let product = Product::built();
     if env::args_os()
         .nth(1)
@@ -158,13 +166,16 @@ fn base_config(places: Places, product: Product) -> Config {
 /// The refusal that stopped the daemon, when a client can be told one.
 fn refusal(error: &MainError) -> Option<StartRefusal> {
     match error {
-        MainError::Runtime(_) | MainError::Signals(_) => None,
+        MainError::Runtime(_) | MainError::Signals(_) | MainError::UpdateRelaunch(_) => None,
         MainError::Fake(_) | MainError::Keyring(_) | MainError::PortRange { .. } => {
             Some(StartRefusal::Environment)
         }
         MainError::Start(start) => match start {
             StartError::Forbidden { .. } => Some(StartRefusal::ForbiddenPlace),
-            StartError::InUse { .. } | StartError::DataInUse { .. } => None,
+            StartError::InUse { .. }
+            | StartError::DataInUse { .. }
+            | StartError::UpdateRestart(_)
+            | StartError::UpdateStartup(_) => None,
             StartError::Occupied { .. } => Some(StartRefusal::SocketOccupied),
             StartError::Listen { .. } => Some(StartRefusal::Listen),
             StartError::Directory { .. } => Some(StartRefusal::Directory),
@@ -200,6 +211,14 @@ fn run(config: Config, detached: bool) -> Result<(), MainError> {
 async fn serve(base: Config, detached: bool) -> Result<(), MainError> {
     let mut terminate = signal(SignalKind::terminate()).map_err(MainError::Signals)?;
     let mut interrupt = signal(SignalKind::interrupt()).map_err(MainError::Signals)?;
+    let (shutdown, mut stopping) = tokio::sync::watch::channel(false);
+    tokio::spawn(async move {
+        tokio::select! {
+            _ = terminate.recv() => {}
+            _ = interrupt.recv() => {}
+        }
+        shutdown.send_replace(true);
+    });
     if detached {
         drop(signal(SignalKind::hangup()).map_err(MainError::Signals)?);
     }
@@ -237,24 +256,37 @@ async fn serve(base: Config, detached: bool) -> Result<(), MainError> {
         ports,
         ..base
     };
-    let daemon = match Daemon::start(config).await {
+    let daemon = match Daemon::start_with_shutdown(config, stopping.clone()).await {
         Ok(daemon) => daemon,
         Err(StartError::InUse { socket }) => {
             tracing::info!(socket = %socket.display(), "another daemon is running; leaving it be");
             return Ok(());
+        }
+        Err(StartError::UpdateRestart(relaunch)) => {
+            if *stopping.borrow() {
+                return Ok(());
+            }
+            return ensemblr_daemon::relaunch_update(*relaunch).map_err(MainError::UpdateRelaunch);
         }
         Err(error) => return Err(error.into()),
     };
     if let Err(error) = clear_refusal(&refusal_file) {
         tracing::warn!(%error, file = %refusal_file.display(), "couldn't clear an old refusal");
     }
-    tokio::select! {
-        _ = terminate.recv() => tracing::info!("SIGTERM"),
-        _ = interrupt.recv() => tracing::info!("SIGINT"),
-        () = daemon.stopped() => {}
-    }
+    let updating = tokio::select! {
+        biased;
+        _ = stopping.wait_for(|stopped| *stopped) => false,
+        () = daemon.stopped() => false,
+        () = daemon.update_restart_due() => true,
+    };
+    let relaunch = daemon.finish_update_on_shutdown().await;
     daemon.shutdown().await;
-    Ok(())
+    if !updating || *stopping.borrow() {
+        return Ok(());
+    }
+    relaunch.map_or(Ok(()), |relaunch| {
+        ensemblr_daemon::relaunch_update(relaunch).map_err(MainError::UpdateRelaunch)
+    })
 }
 
 /// The integrations for `product`, with in-memory secrets under the fake

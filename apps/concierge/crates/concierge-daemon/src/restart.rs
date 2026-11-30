@@ -194,7 +194,7 @@ mod tests {
         let tasks = Arc::new(AtomicUsize::new(0));
         restart.request(false);
         // Recorded, but its Task doesn't show as working yet.
-        let sending = admissions.admit().unwrap();
+        let sending = admissions.admit(|| true).unwrap();
 
         let early = timeout(WAIT, restart.due(&admissions, busy(&tasks))).await;
         // Now it works, and the admission ends.
@@ -207,7 +207,7 @@ mod tests {
         assert!(early.is_err(), "it stopped while a message was coming in");
         assert!(working.is_err(), "it stopped while the turn worked");
         assert!(done.is_ok());
-        assert!(admissions.admit().is_none());
+        assert!(admissions.admit(|| true).is_none());
     }
 
     #[tokio::test]

@@ -16,7 +16,7 @@ dir=${APPDIR:-$(dirname "$(readlink -f "$0")")}
 # starts: zsh renames every external command after ARGV0, and the two extract
 # variables make any other AppImage unpack itself. APPIMAGE and APPDIR stay
 # available to the app and daemon, including the daemon's updater.
-unset ARGV0 OWD APPIMAGE_EXTRACT_AND_RUN NO_CLEANUP
+unset ARGV0 OWD APPIMAGE_EXTRACT_AND_RUN NO_CLEANUP TARGET_APPIMAGE FUSERMOUNT_PROG
 if [ -n "${ENSEMBLR_TMPDIR_WAS_UNSET-}" ]; then
     unset TMPDIR
 elif [ "${ENSEMBLR_ORIGINAL_TMPDIR+x}" = x ]; then
@@ -27,6 +27,7 @@ unset ENSEMBLR_ORIGINAL_TMPDIR ENSEMBLR_TMPDIR_WAS_UNSET
 case "${1-}" in
 daemon)
     shift
+    if [ "${1-}" = -- ]; then shift; fi
     exec "$dir/usr/bin/concierge-daemon" "$@"
     ;;
 cli)

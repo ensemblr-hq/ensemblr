@@ -9,18 +9,24 @@
 //! door only when nothing is admitted and nothing is busy, under one lock,
 //! so nothing slips in between the look and the close.
 
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
+
+/// How long an update gives admitted work to finish recording.
+const UPDATE_WAIT: Duration = Duration::from_secs(10);
 
 /// The door new work comes in by.
 #[derive(Debug, Default)]
 pub(crate) struct Admissions {
     state: Arc<Mutex<State>>,
+    settled: Arc<Condvar>,
 }
 
 #[derive(Debug, Default)]
 struct State {
     /// Set once the daemon stops taking new work, for good.
     closed: bool,
+    update_reserved: bool,
     /// How much work is coming in now.
     in_flight: usize,
 }
@@ -31,25 +37,55 @@ struct State {
 #[must_use = "work counts as coming in only while this is held"]
 pub(crate) struct Admitted {
     state: Arc<Mutex<State>>,
+    settled: Arc<Condvar>,
 }
 
 impl Drop for Admitted {
+    /// Releases this prompt and wakes a waiting update.
     fn drop(&mut self) {
         let mut state = lock(&self.state);
         state.in_flight = state.in_flight.saturating_sub(1);
+        self.settled.notify_all();
+    }
+}
+
+/// Why work could not be admitted.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Refusal {
+    Stopping,
+    Updating,
+}
+
+impl From<Refusal> for concierge_protocol::Failure {
+    /// Converts admission's refusal into the request's retry message.
+    fn from(_refusal: Refusal) -> Self {
+        Self::new(
+            concierge_protocol::FailureKind::Internal,
+            "Concierge is restarting. Send it again in a moment.",
+        )
     }
 }
 
 impl Admissions {
     /// Lets work in, or `None` once the daemon stops taking it.
-    pub(crate) fn admit(&self) -> Option<Admitted> {
+    #[cfg(test)]
+    pub(crate) fn admit(&self, allowed: impl FnOnce() -> bool) -> Option<Admitted> {
+        self.try_admit(allowed).ok()
+    }
+
+    /// Admits work if the daemon is taking it, distinguishing a temporary update from shutdown.
+    pub(crate) fn try_admit(&self, allowed: impl FnOnce() -> bool) -> Result<Admitted, Refusal> {
         let mut state = lock(&self.state);
         if state.closed {
-            return None;
+            return Err(Refusal::Stopping);
+        }
+        if state.update_reserved || !allowed() {
+            return Err(Refusal::Updating);
         }
         state.in_flight += 1;
-        Some(Admitted {
+        Ok(Admitted {
             state: Arc::clone(&self.state),
+            settled: Arc::clone(&self.settled),
         })
     }
 
@@ -61,6 +97,7 @@ impl Admissions {
     /// Stops taking new work, whatever is under way.
     pub(crate) fn close(&self) {
         lock(&self.state).closed = true;
+        self.settled.notify_all();
     }
 
     /// Stops taking new work if nothing is coming in and `busy` says no
@@ -70,11 +107,52 @@ impl Admissions {
         if state.closed {
             return true;
         }
-        if state.in_flight > 0 || busy() > 0 {
+        if state.update_reserved || state.in_flight > 0 || busy() > 0 {
             return false;
         }
         state.closed = true;
         true
+    }
+
+    /// Reserves admission while an install is checked and swapped. Returns the
+    /// number of busy or admitted turns when confirmation is required.
+    pub(crate) fn reserve_update(
+        &self,
+        force: bool,
+        busy: impl FnOnce() -> usize,
+    ) -> Result<UpdateReservation, usize> {
+        let mut state = lock(&self.state);
+        state.update_reserved = true;
+        let (mut state, _) = self
+            .settled
+            .wait_timeout_while(state, UPDATE_WAIT, |state| {
+                state.in_flight > 0 && !state.closed
+            })
+            .unwrap_or_else(PoisonError::into_inner);
+        let count = state.in_flight.max(if force { 0 } else { busy() });
+        if count > 0 || state.closed {
+            state.update_reserved = false;
+            return Err(count);
+        }
+        Ok(UpdateReservation(Arc::clone(&self.state)))
+    }
+}
+
+/// Holds the door closed until the install fails, defers, or commits.
+pub(crate) struct UpdateReservation(Arc<Mutex<State>>);
+
+impl UpdateReservation {
+    /// Keeps admission closed permanently when `installed` commits a swap.
+    pub(crate) fn finish(self, installed: bool) {
+        if installed {
+            lock(&self.0).closed = true;
+        }
+    }
+}
+
+impl Drop for UpdateReservation {
+    fn drop(&mut self) {
+        lock(&self.0).update_reserved = false;
     }
 }
 
@@ -87,15 +165,79 @@ mod tests {
     use super::Admissions;
 
     #[test]
+    fn a_forced_update_waits_for_work_still_being_recorded() {
+        let admissions = std::sync::Arc::new(Admissions::default());
+        let prompt = admissions.admit(|| true).unwrap();
+        let waiting = std::sync::Arc::clone(&admissions);
+        let update = std::thread::spawn(move || waiting.reserve_update(true, || 1).unwrap());
+        while !super::lock(&admissions.state).update_reserved {
+            std::thread::yield_now();
+        }
+        assert!(!update.is_finished());
+        drop(prompt);
+        update.join().unwrap().finish(false);
+    }
+
+    #[test]
+    fn an_update_refuses_work_until_the_reservation_is_released() {
+        let admissions = Admissions::default();
+        let reservation = admissions.reserve_update(false, || 0).unwrap();
+
+        assert!(matches!(
+            admissions.try_admit(|| true),
+            Err(super::Refusal::Updating)
+        ));
+
+        reservation.finish(false);
+        assert!(admissions.try_admit(|| true).is_ok());
+
+        let reservation = admissions.reserve_update(false, || 0).unwrap();
+        reservation.finish(true);
+        assert!(matches!(
+            admissions.try_admit(|| true),
+            Err(super::Refusal::Stopping)
+        ));
+    }
+
+    /// An unforced reservation cannot miss an acknowledged message coming in.
+    #[test]
+    fn a_message_racing_an_install_is_counted_or_refused() {
+        use std::sync::Barrier;
+        use std::sync::atomic::{AtomicBool, Ordering};
+
+        let admissions = Admissions::default();
+        let start = Barrier::new(2);
+        let acknowledged = AtomicBool::new(false);
+        std::thread::scope(|scope| {
+            let sender = scope.spawn(|| {
+                start.wait();
+                let Ok(_admitted) = admissions.try_admit(|| true) else {
+                    return false;
+                };
+                acknowledged.store(true, Ordering::Relaxed);
+                true
+            });
+            start.wait();
+            let reservation = admissions
+                .reserve_update(false, || usize::from(acknowledged.load(Ordering::Relaxed)));
+            if sender.join().unwrap() {
+                assert!(matches!(reservation, Err(1)));
+            } else {
+                reservation.unwrap().finish(false);
+            }
+        });
+    }
+
+    #[test]
     fn work_coming_in_keeps_the_door_open_until_it_is_in() {
         let admissions = Admissions::default();
-        let sending = admissions.admit().unwrap();
+        let sending = admissions.admit(|| true).unwrap();
 
         assert!(!admissions.close_if_idle(|| 0));
         drop(sending);
 
         assert!(admissions.close_if_idle(|| 0));
-        assert!(admissions.admit().is_none());
+        assert!(admissions.admit(|| true).is_none());
     }
 
     #[test]
@@ -103,19 +245,19 @@ mod tests {
         let admissions = Admissions::default();
 
         assert!(!admissions.close_if_idle(|| 1));
-        assert!(admissions.admit().is_some());
+        assert!(admissions.admit(|| true).is_some());
         assert!(!admissions.is_closed());
     }
 
     #[test]
     fn closing_outright_refuses_new_work_even_with_work_under_way() {
         let admissions = Admissions::default();
-        let _under_way = admissions.admit().unwrap();
+        let _under_way = admissions.admit(|| true).unwrap();
 
         admissions.close();
 
         assert!(admissions.is_closed());
-        assert!(admissions.admit().is_none());
+        assert!(admissions.admit(|| true).is_none());
         assert!(admissions.close_if_idle(|| 5));
     }
 }
