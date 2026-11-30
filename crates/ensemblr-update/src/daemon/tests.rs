@@ -25,6 +25,86 @@ use crate::{Arch, Config, Platform, Progress, Staged, Target, layout::Layout};
 const CURRENT: &str = "0.2.6";
 const CANDIDATE: &str = "0.3.0";
 
+/// Idle publication follows reservation release so a waiting actor can wake once.
+#[test]
+fn a_rejected_admission_releases_before_ready_is_published() {
+    struct Admission<'a>(&'a Updates);
+    impl Drop for Admission<'_> {
+        fn drop(&mut self) {
+            assert_eq!(self.0.snapshot().state, UpdateState::Installing);
+        }
+    }
+    let (_folder, worker, _) = fixture(true);
+    let ready = UpdateState::Ready {
+        version: CANDIDATE.into(),
+    };
+    worker.set_state(ready.clone());
+    let mut desktop = None;
+    let (_, admitted) = worker
+        .reserve(CANDIDATE, InstallAction::Hint, |_| {
+            desktop = worker.register_client(App::Ensemblr, "ensemblr-app 0.3.0", true);
+            Ok(Admission(&worker))
+        })
+        .unwrap();
+    assert!(admitted.is_none());
+    assert_eq!(worker.snapshot().state, ready);
+    assert!(desktop.is_some());
+}
+
+/// A desktop connecting in candidate inspection defers the verified swap.
+#[test]
+fn a_desktop_connecting_during_self_check_defers_a_hint() {
+    let (folder, worker, staged) = fixture(true);
+    let updater = worker.installation.as_ref().unwrap().updater().unwrap();
+    let generation = worker.enabled_generation().unwrap();
+    worker.set_state(UpdateState::Installing);
+    let desktop = std::cell::RefCell::new(None);
+    let owner = crate::marker::Owner {
+        uid: rustix::process::geteuid().as_raw(),
+        data: folder.path().to_owned(),
+        socket: folder.path().join("socket"),
+    };
+    let result = worker
+        .commit_or_defer(
+            generation,
+            InstallAction::Hint,
+            |permit| {
+                updater.install_for(
+                    &staged,
+                    owner,
+                    false,
+                    |path| {
+                        let version = if path == staged.path {
+                            desktop.replace(worker.register_client(
+                                App::Ensemblr,
+                                "ensemblr-app 0.3.0",
+                                true,
+                            ));
+                            CANDIDATE
+                        } else {
+                            CURRENT
+                        };
+                        Ok(crate::inspect::CopyReport {
+                            version: semver::Version::parse(version).unwrap(),
+                            formats: None,
+                        })
+                    },
+                    permit,
+                )
+            },
+            || updater.defer_install(&staged),
+        )
+        .unwrap();
+    assert!(desktop.borrow().is_some());
+    assert!(result.is_none());
+    assert_eq!(updater.deferred_install().unwrap(), Some(staged));
+    assert_eq!(
+        fs::read_to_string(updater.layout.install_path()).unwrap(),
+        "old"
+    );
+    assert!(!updater.layout.marker().exists());
+}
+
 /// Only a local desktop makes an otherwise idle peer defer.
 #[test]
 fn a_hint_treats_only_a_local_desktop_as_busy() {
@@ -612,7 +692,11 @@ fn swap_reads_the_latest_preference() {
     }));
     let generation = worker.enabled_generation().unwrap();
     fs::write(&path, "off").unwrap();
-    assert!(!worker.permit_swap(generation));
+    assert!(!worker.permit_swap(
+        generation,
+        InstallAction::Restart { approved: 0 },
+        &Cell::new(false)
+    ));
     assert!(staged.path.exists());
     assert_eq!(*worker.swap.borrow(), Swap::Idle);
 }

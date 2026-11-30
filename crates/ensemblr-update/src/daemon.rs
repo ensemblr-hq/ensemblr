@@ -6,6 +6,7 @@ mod launch;
 mod self_check;
 mod startup;
 
+use std::cell::Cell;
 use std::collections::HashSet;
 use std::future::Future;
 use std::path::Path;
@@ -448,13 +449,24 @@ impl Updates {
 }
 
 impl Updates {
-    /// Marks the swap past its cancellation point only while the preference still permits it.
-    fn permit_swap(&self, generation: u64) -> bool {
+    /// Marks `action` past cancellation under the same gate that registers desktops.
+    /// A desktop joining after this check can meet the next daemon and see the version notice.
+    /// The hint never asks that desktop to quit, so its draft stays in the app.
+    fn permit_swap(
+        &self,
+        generation: u64,
+        action: InstallAction,
+        desktop_deferred: &Cell<bool>,
+    ) -> bool {
         if !self.preference_allows_swap() {
             return false;
         }
         let gate = self.gate();
         if gate.stopped || gate.generation != generation {
+            return false;
+        }
+        if action == InstallAction::Hint && gate.desktops != 0 {
+            desktop_deferred.set(true);
             return false;
         }
         self.swap.send_replace(Swap::Committing);
@@ -578,13 +590,13 @@ impl Updates {
             return Err(UpdateRestart::Unavailable);
         }
         if gate.generation != generation {
-            self.restore_ready(version);
+            self.release_and_restore(gate, admission, version);
             return Err(UpdateRestart::Unavailable);
         }
         if action == InstallAction::Hint
             && (gate.desktops != 0 || matches!(admission, Err(UpdateRestart::TurnsRunning { .. })))
         {
-            self.restore_ready(version);
+            self.release_and_restore(gate, admission, version);
             return Ok((generation, None));
         }
         match admission {
@@ -597,6 +609,16 @@ impl Updates {
                 self.restore_ready(version);
                 Err(error)
             }
+        }
+    }
+
+    /// Drops `admission` outside `gate` before notifying actors of readiness.
+    fn release_and_restore<G>(&self, gate: MutexGuard<'_, Gate>, admission: G, version: &str) {
+        drop(gate);
+        drop(admission);
+        let gate = self.gate();
+        if !gate.stopped {
+            self.restore_ready(version);
         }
     }
 
@@ -629,44 +651,21 @@ impl Updates {
             Ok(reservation) => reservation,
             Err(result) => return result,
         };
-        let defer = admission.is_none();
-        let reopen = matches!(action, InstallAction::Restart { .. });
-        let installed = installation.updater().and_then(|updater| {
-            if !defer
-                && let Some(installed) = installation.pending_forward(&updater)?
-                && installed.marker.version == version
-            {
-                hint();
-                return installation.finish_install(&updater, &installed, Some(reopen), || {
-                    self.permit_swap(generation)
-                });
-            }
-            let staged = updater
-                .staged()?
-                .filter(|staged| staged.version == version)
-                .ok_or(crate::UpdateError::NothingStaged)?;
-            if self.enabled_generation() != Some(generation) {
-                return Err(crate::UpdateError::Cancelled);
-            }
-            if defer {
-                updater.defer_install(&staged)
-            } else {
-                hint();
-                if self.enabled_generation() != Some(generation) {
-                    return Err(crate::UpdateError::Cancelled);
-                }
-                installation
-                    .install(&updater, &staged, reopen, || self.permit_swap(generation))
-                    .map(|installed| self.gate().installed = Some(installed))
-            }
-        });
+        let live = admission.is_some();
+        let installed =
+            self.apply_install(installation, &version, (generation, action), live, hint);
         if let Some(finish) = admission {
-            finish(installed.is_ok());
+            finish(matches!(installed, Ok(false)));
         }
         match installed {
-            Ok(()) => {
-                if !defer {
+            Ok(deferred) => {
+                if !deferred {
                     self.swap.send_replace(Swap::Committed);
+                } else if live {
+                    let gate = self.gate();
+                    if !gate.stopped {
+                        self.restore_ready(&version);
+                    }
                 }
                 UpdateRestart::Accepted
             }
@@ -687,6 +686,85 @@ impl Updates {
                 self.install_failed(installation, generation, version, &error);
                 UpdateRestart::Failed { reason }
             }
+        }
+    }
+
+    /// Applies `version` for the reserved request. Returns true if deferred.
+    fn apply_install(
+        &self,
+        installation: &launch::Installation,
+        version: &str,
+        (generation, action): (u64, InstallAction),
+        live: bool,
+        hint: impl FnOnce(),
+    ) -> Result<bool, crate::UpdateError> {
+        let updater = installation.updater()?;
+        if self.enabled_generation() != Some(generation) {
+            return Err(crate::UpdateError::Cancelled);
+        }
+        let reopen = matches!(action, InstallAction::Restart { .. });
+        if let Some(installed) = installation.pending_forward(&updater)?
+            && installed.marker.version == version
+        {
+            if !live {
+                return Ok(true);
+            }
+            hint();
+            return self
+                .commit_or_defer(
+                    generation,
+                    action,
+                    |permit| {
+                        installation.finish_install(&updater, &installed, Some(reopen), permit)
+                    },
+                    || Ok(()),
+                )
+                .map(|result| result.is_none());
+        }
+        let staged = updater
+            .staged()?
+            .filter(|staged| staged.version == version)
+            .ok_or(crate::UpdateError::NothingStaged)?;
+        if self.enabled_generation() != Some(generation) {
+            return Err(crate::UpdateError::Cancelled);
+        }
+        let defer = || updater.defer_install(&staged);
+        if !live {
+            defer()?;
+            return Ok(true);
+        }
+        hint();
+        if self.enabled_generation() != Some(generation) {
+            return Err(crate::UpdateError::Cancelled);
+        }
+        if let Some(installed) = self.commit_or_defer(
+            generation,
+            action,
+            |permit| installation.install(&updater, &staged, reopen, permit),
+            defer,
+        )? {
+            self.gate().installed = Some(installed);
+            Ok(false)
+        } else {
+            Ok(true)
+        }
+    }
+
+    /// Runs `commit` with the last swap check and calls `defer` if a desktop joined.
+    fn commit_or_defer<T>(
+        &self,
+        generation: u64,
+        action: InstallAction,
+        commit: impl FnOnce(&dyn Fn() -> bool) -> Result<T, crate::UpdateError>,
+        defer: impl FnOnce() -> Result<(), crate::UpdateError>,
+    ) -> Result<Option<T>, crate::UpdateError> {
+        let desktop_deferred = Cell::new(false);
+        let result = commit(&|| self.permit_swap(generation, action, &desktop_deferred));
+        if desktop_deferred.get() && self.enabled_generation() == Some(generation) {
+            defer()?;
+            Ok(None)
+        } else {
+            result.map(Some)
         }
     }
 
