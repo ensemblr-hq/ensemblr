@@ -387,6 +387,22 @@ mod tests {
     }
 
     #[test]
+    fn large_binary_file_reads_are_not_truncated() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("image.png");
+        let bytes = 1024 * 1024 + 1;
+        std::fs::write(&path, vec![0; bytes]).unwrap();
+        let side = crate::stats::side::raw_file(&path).unwrap();
+        let known = Caches::default().put_text(&side);
+        let answer = super::answer(&known, false, None);
+
+        assert!(known.meta.binary);
+        assert!(answer.text.is_none());
+        assert_eq!(answer.bytes, bytes as u64);
+        assert!(!answer.truncated);
+    }
+
+    #[test]
     fn a_pair_of_contents_is_diffed_once_and_its_texts_map_lines() {
         let caches = Caches::default();
         let (old, new) = (side("a\nb\n"), side("x\na\nb\n"));

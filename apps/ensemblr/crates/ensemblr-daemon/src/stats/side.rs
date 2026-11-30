@@ -106,16 +106,17 @@ impl Side {
         }
     }
 
-    /// What a diff says of it.
+    /// Describes this side for a diff or file read. Only text can be truncated.
     pub(crate) fn meta(&self) -> TextMeta {
         TextMeta {
             hash: Some(self.hash),
             lines: self.lines,
             bytes: self.bytes,
             binary: self.body == Body::Binary,
-            truncated: matches!(self.body, Body::Large(_))
-                || self.bytes > DISPLAY_BYTES as u64
-                || self.lines as usize > DISPLAY_LINES,
+            truncated: self.body != Body::Binary
+                && (matches!(self.body, Body::Large(_))
+                    || self.bytes > DISPLAY_BYTES as u64
+                    || self.lines as usize > DISPLAY_LINES),
         }
     }
 
