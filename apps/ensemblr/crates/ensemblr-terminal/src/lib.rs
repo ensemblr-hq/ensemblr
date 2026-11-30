@@ -766,8 +766,9 @@ impl Inner {
         }
     }
 
-    /// The process ended: input goes nowhere, the prompt goes, and every
-    /// waiter hears of it.
+    /// The process ended as `state` says: input goes nowhere, the prompt goes,
+    /// and every waiter hears of it. The signal goes out under the status
+    /// lock, so whoever reads the status as ended finds it sent already.
     fn exited(&self, state: TerminalState) {
         let status = {
             let mut emu = lock(&self.emu);
@@ -777,10 +778,10 @@ impl Inner {
             status.state = state;
             status.prompt = None;
             status.command = None;
+            self.exit.send_replace(state);
             status.clone()
         };
         self.ended.notify_all();
-        self.exit.send_replace(state);
         self.tell(Some(status));
     }
 
