@@ -112,6 +112,11 @@ impl CodexSession {
             if self.retired {
                 return None;
             }
+            if self.expiring {
+                let outputs = self.expire_turn_start().await;
+                self.publish_outputs(outputs);
+                continue;
+            }
             let start_deadline = self.translator.turn_start_deadline();
             let expired_start = || start_deadline.filter(|at| *at <= time::Instant::now());
             if let Some(deadline) = expired_start() {
@@ -218,9 +223,10 @@ impl CodexSession {
     }
 
     /// Closes the old stream and stops its process group before returning the
-    /// failed start's events. If polling is cancelled, the unchanged deadline
-    /// sends the next poll back here before it can read another frame.
+    /// failed start's events. Marks the expiry before closing the stream so
+    /// a cancelled poll resumes teardown without reading late frames.
     async fn expire_turn_start(&mut self) -> Vec<Output> {
+        self.expiring = true;
         close(&self.waiting);
         self.incoming.close();
         self.stdout_reader.abort();

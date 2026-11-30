@@ -30,6 +30,7 @@ const FORK: &str = "01a15d9e-0000-7000-8000-000000000002";
 /// environment. The `no-turn-start` marker suppresses the confirmation, which
 /// `confirm-turn-start` can release on the next MCP status query. The
 /// `final-error` marker reports an error without completing the turn.
+/// The `ignore-term` marker keeps the script running during termination grace.
 #[expect(
     clippy::too_many_lines,
     reason = "the fixture is one app-server script"
@@ -39,6 +40,7 @@ fn fake_codex(directory: &Path) -> Codex {
     let script = format!(
         r#"#!/bin/sh
 here=$(dirname "$0")
+if [ -f "$here/ignore-term" ]; then trap '' TERM; fi
 printf '%s|%s\n' "${{ENSEMBLR_CONTROL_TOKEN-unset}}" "${{CODEX_PROBE-unset}}" >"$here/env"
 thread={THREAD}
 reviewer='"approvalsReviewer":"user",'
@@ -530,6 +532,58 @@ async fn stalled_turn_start_retires_the_process() {
         Err(SessionError::Exited)
     ));
     assert_eq!(sent(directory.path(), "turn/start").len(), 1);
+    tokio::time::resume();
+    session.stop().await.unwrap();
+}
+
+#[tokio::test]
+async fn cancelled_expiry_ignores_an_uncounted_confirmation() {
+    use std::future::{Future, poll_fn};
+    use std::task::Poll;
+
+    let directory = tempfile::tempdir().unwrap();
+    fs::write(directory.path().join("no-turn-start"), "").unwrap();
+    fs::write(directory.path().join("ignore-term"), "").unwrap();
+    let backend = CodexBackend::new(fake_codex(directory.path()));
+    let mut session = backend
+        .start(
+            &SpawnSettings::new(directory.path()),
+            SessionStart::new_session(),
+        )
+        .await
+        .unwrap();
+    session.send_user_message("keep this prompt").await.unwrap();
+    let (_sender, incoming) = tokio::sync::mpsc::unbounded_channel();
+    session.incoming = incoming;
+
+    tokio::time::pause();
+    tokio::time::advance(Duration::from_secs(121)).await;
+    poll_fn(|cx| {
+        assert!(std::pin::pin!(session.next_event()).poll(cx).is_pending());
+        Poll::Ready(())
+    })
+    .await;
+    assert!(session.incoming.is_closed());
+
+    let (sender, mut incoming) = tokio::sync::mpsc::unbounded_channel();
+    let confirmation =
+        json!({"method":"turn/started","params":{"threadId":THREAD,"turn":{"id":"t2"}}});
+    sender
+        .send(crate::wire::parse(&confirmation.to_string()).unwrap())
+        .unwrap();
+    incoming.close();
+    session.incoming = incoming;
+
+    assert!(
+        matches!(session.next_event().await, Some(Event::User(message))
+        if !message.was_kept() && text(&message) == Some("keep this prompt"))
+    );
+    assert!(
+        matches!(session.next_event().await, Some(Event::Failure(failure))
+        if failure.text.as_deref().is_some_and(|text| text.contains("confirm")))
+    );
+    assert!(matches!(session.next_event().await, Some(Event::Result(result)) if result.is_error));
+    assert!(session.next_event().await.is_none());
     tokio::time::resume();
     session.stop().await.unwrap();
 }

@@ -607,6 +607,8 @@ pub struct CodexSession {
     ready: VecDeque<Event>,
     /// The driver retired this process and will deliver its final events.
     retired: bool,
+    /// A turn-start timeout has closed the stream and must finish retiring the process.
+    expiring: bool,
     translator: Translator,
     waiting: Arc<Mutex<Waiting>>,
     stdout_reader: JoinHandle<()>,
@@ -626,7 +628,8 @@ impl CodexSession {
         self.retired
     }
 
-    /// Attaches the Session id and translator to the spawned process and its stdout.
+    /// Returns a Session with `session_id` and `translator` for `process`,
+    /// reading incoming frames from `stdout`.
     fn attach(
         process: HarnessProcess,
         stdout: ChildStdout,
@@ -642,6 +645,7 @@ impl CodexSession {
             incoming: received,
             ready: VecDeque::new(),
             retired: false,
+            expiring: false,
             translator,
             waiting,
             options: SessionOptions::default(),
