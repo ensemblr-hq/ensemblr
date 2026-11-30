@@ -141,6 +141,17 @@ impl FakeSession {
         }
     }
 
+    /// Queues `warning`, when present, before the first output of this branch.
+    pub(crate) fn with_startup_warning(
+        mut self,
+        warning: Option<ensemblr_harness::HarnessWarning>,
+    ) -> Self {
+        if let Some(warning) = warning {
+            self.ready.push_back(Event::Warning(warning));
+        }
+        self
+    }
+
     /// Writes `call` down, if the config keeps a journal.
     fn note(&self, call: FakeCall) {
         if let Some(journal) = &self.config.journal {

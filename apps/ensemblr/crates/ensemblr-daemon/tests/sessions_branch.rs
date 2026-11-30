@@ -9,10 +9,14 @@
 )]
 mod support;
 
+#[path = "live/branch_history.rs"]
+mod branch_history;
+
 use ensemblr_client::{ClientError, Failure};
-use ensemblr_core::timeline::TimelineSeq;
+use ensemblr_core::timeline::{EntryKind, SessionNotice, TimelineSeq};
 use ensemblr_core::{BranchOrigin, HarnessId};
 use ensemblr_fake_harness::{FakeCall, FakeConfig, FakeJournal};
+use ensemblr_harness::{HarnessWarning, HarnessWarningSource};
 use support::sessions::{World, fake, prompts};
 
 fn branching() -> FakeConfig {
@@ -171,6 +175,65 @@ async fn a_branch_keeps_history_up_to_the_prompt() {
         "{:?}",
         journal.calls()
     );
+    world.shutdown().await;
+}
+
+/// Checks the copied exchange even when the fork produces a startup notice.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_branch_can_warn_during_startup_without_changing_the_copied_exchange() {
+    let world = World::new(
+        FakeConfig {
+            branch_warning: Some(HarnessWarning {
+                source: HarnessWarningSource::Harness,
+                name: None,
+                text: "A synthetic startup warning.".to_owned(),
+            }),
+            ..branching()
+        },
+        None,
+    )
+    .await;
+    let parent = world.open("hello", "go").await.id;
+    let mut follow = world.follow(parent).await;
+    follow.until_idle().await;
+    world.client.send_message(parent, "again").await.unwrap();
+    follow.until(|view| prompts(&view.entries).len() == 2).await;
+    follow.until_idle().await;
+    let parent_entries = world
+        .client
+        .read_timeline(parent, None, 500)
+        .await
+        .unwrap()
+        .entries;
+    let at = parent_entries
+        .iter()
+        .filter(|entry| matches!(entry.kind, EntryKind::UserPrompt { .. }))
+        .nth(1)
+        .unwrap()
+        .seq;
+    let branch = world.client.branch_session(parent, at).await.unwrap();
+    world
+        .follow(branch.id)
+        .await
+        .until(|view| {
+            view.entries.iter().any(|entry| {
+                matches!(
+                    &entry.kind,
+                    EntryKind::Notice {
+                        notice: SessionNotice::HarnessWarning { .. },
+                        ..
+                    }
+                )
+            })
+        })
+        .await;
+    let actual = world
+        .client
+        .read_timeline(branch.id, None, 500)
+        .await
+        .unwrap()
+        .entries;
+    branch_history::check(&parent_entries, &actual, at);
     world.shutdown().await;
 }
 

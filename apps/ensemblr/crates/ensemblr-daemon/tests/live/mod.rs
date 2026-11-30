@@ -7,6 +7,8 @@
 //! The daemon's places, the Project and its Workspace are under a temporary
 //! directory; each Harness still keeps its transcripts in its own home.
 
+mod branch_history;
+
 use std::time::Duration;
 
 use ensemblr_client::{
@@ -355,14 +357,7 @@ async fn branches(client: &Client, session: SessionId, resumed: &[TimelineEntry]
         .await
         .unwrap()
         .entries;
-    let expected = resumed.iter().take_while(|entry| entry.seq != second.seq);
-    assert!(
-        history
-            .iter()
-            .map(|entry| &entry.kind)
-            .eq(expected.map(|entry| &entry.kind)),
-        "the branch timeline should contain only the first exchange"
-    );
+    branch_history::check(resumed, &history, second.seq);
     let entries = exchange(
         client,
         branch.id,
