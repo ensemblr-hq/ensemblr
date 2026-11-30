@@ -13,7 +13,7 @@ fn fixture(rollback: bool) -> (tempfile::TempDir, Installed) {
     let folder = tempfile::tempdir().unwrap();
     let app = folder.path().join("App");
     let staging = folder.path().join("stage");
-    crate::layout::PrivateDir::open(&staging, true).unwrap();
+    PrivateDir::open(&staging, true).unwrap();
     let candidate = staging.join("incoming");
     for (path, label, version) in [
         (&app, "original", "1.0.0"),
