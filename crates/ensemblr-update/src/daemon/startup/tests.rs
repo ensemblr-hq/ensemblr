@@ -566,7 +566,7 @@ fn a_restored_original_serves_when_rollback_history_cannot_be_written() {
     .unwrap();
     let full = format!(
         r#"{{"{}":null}}"#,
-        "x".repeat(crate::layout::STATE_LIMIT as usize - 9)
+        "x".repeat(usize::try_from(crate::layout::STATE_LIMIT).unwrap() - 9)
     );
     fs::write(installed.layout.rolled_back_file(), full).unwrap();
     drop(lock);
