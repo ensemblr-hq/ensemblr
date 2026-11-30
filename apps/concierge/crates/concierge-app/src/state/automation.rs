@@ -355,7 +355,7 @@ impl AutomationModel {
         question
     }
 
-    /// Changes the draft. What the last request said no longer fits.
+    /// Applies `change` to the editable draft and refreshes any visible validation summary.
     pub(crate) fn edit(
         &mut self,
         change: impl FnOnce(&mut AutomationDraft),
@@ -375,7 +375,6 @@ impl AutomationModel {
         }
         self.note = None;
         if self.shown.shows_all() {
-            // The banner names what is still wrong, so it follows the edits.
             self.error = refusal(&self.draft.problems());
         }
         self.sync_unsaved(cx);
@@ -385,20 +384,20 @@ impl AutomationModel {
     /// Sends the draft to the daemon: a new Automation, or the changes to
     /// the open one. What the form lacks, or the daemon refuses, shows next
     /// to it, and the draft stays as it is.
+    ///
+    /// A new Automation is saved with its Connectors so no Run starts without
+    /// them. Saving before leaving continues the requested navigation.
     pub(crate) fn save(&mut self, cx: &mut Context<'_, Self>) {
         if self.restart_paused(cx) {
             return;
         }
         if let Some(pending) = self.pending {
-            // A save on its way does what the user asked; anything else
-            // means this one doesn't happen.
             if pending != Pending::Saving {
                 self.app.update(cx, AppState::save_refused);
             }
             return;
         }
         let Ok(spec) = self.draft.to_spec() else {
-            // Each field says what is wrong with it; this names them.
             self.shown.tried_saving();
             self.error = refusal(&self.draft.problems());
             self.app.update(cx, AppState::save_refused);
@@ -407,8 +406,6 @@ impl AutomationModel {
         };
         let creating = self.id.is_none();
         let id = self.id;
-        // A new Automation's Connectors are saved with it, in one write, so
-        // no Run starts without them. A saved one's went out already.
         let choices = creating
             .then(|| self.connectors.read(cx).choices())
             .flatten();
@@ -433,12 +430,9 @@ impl AutomationModel {
                     });
                 }
                 this.connector_choices = false;
-                // Saved because the user is leaving: telling the app opens
-                // what they asked for instead.
                 let leaving = this.app.read(cx).is_saving_to_switch();
                 this.sync_unsaved(cx);
                 if creating && !leaving {
-                    // Opens the saved Automation in place of this blank form.
                     this.app
                         .update(cx, |app, cx| app.select_automation(saved.id, cx));
                 }

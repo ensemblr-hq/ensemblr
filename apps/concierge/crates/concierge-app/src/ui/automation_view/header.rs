@@ -164,7 +164,8 @@ impl AutomationView {
     }
 
     /// The switch that turns the saved Automation on and off at once, apart
-    /// from the form and its Save.
+    /// from the form and its Save. An enabled Automation held back from
+    /// running can still be turned off.
     fn enabled_switch(&self, cx: &Context<'_, Self>) -> Option<Stateful<Div>> {
         let model = self.model.read(cx);
         let enabled = model.shows_enabled(cx)?;
@@ -175,7 +176,6 @@ impl AutomationView {
         let switch = Switch::new("automation-enabled")
             .label(tr("automations-header-enabled"))
             .checked(enabled)
-            // Turning one off stays possible.
             .disabled(!connected || busy || (held_back && !enabled) || model.restart_paused(cx))
             .on_click(move |enabled, _, cx| {
                 let enabled = *enabled;

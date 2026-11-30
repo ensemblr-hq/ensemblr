@@ -37,7 +37,7 @@ pub(super) const ALLOW_FOR_TASK: &str = "allow-for-task";
 /// See [`DENY`].
 pub(super) const ALLOW: &str = "allow";
 
-/// The history's column; its pictures open through `media`.
+/// Builds the history column for `view`, with pictures resolved by `media`.
 pub(super) fn history(
     view: WeakEntity<TaskView>,
     media: std::sync::Arc<dyn markdown::Resolver>,
@@ -45,7 +45,6 @@ pub(super) fn history(
     let on = |act: fn(&mut TaskView, &Row, &Id, &mut Window, &mut gpui::Context<'_, TaskView>)| {
         let view = view.clone();
         Rc::new(move |id: &Id, window: &mut Window, cx: &mut App| {
-            // The view is gone only when its window closed.
             let _gone = view.update(cx, |view, cx| {
                 if let Some(row) = view.shown.get(id.source).cloned() {
                     act(view, &row, id, window, cx);
