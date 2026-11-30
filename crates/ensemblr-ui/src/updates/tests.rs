@@ -5,8 +5,8 @@ use ensemblr_base::update::{
     UpdateBlocked, UpdateProgress, UpdateRestart, UpdateSnapshot, UpdateState,
 };
 
-use super::copy::status;
-use super::model::{Model, NoticeKey};
+use super::copy::{feedback, status};
+use ensemblr_update_client::{Model, NoticeKey};
 
 /// A local release with automatic updates enabled and the given state.
 fn release(state: UpdateState) -> UpdateSnapshot {
@@ -40,6 +40,37 @@ fn dismissal_lasts_for_that_version_only() {
     assert!(model.notice().is_none());
 }
 
+/// A refused restart reappears in the main window even when its ready notice was dismissed.
+#[gpui::test]
+fn refused_restart_result_survives_a_dismissed_offer_and_snapshot_change() {
+    let mut model = Model::default();
+    model.replace(ready("4.0"));
+    let (_, key) = model.notice().unwrap();
+    model.dismiss(key);
+    let request = model.begin_restart("4.0", None).unwrap();
+    model.replace(release(UpdateState::Failed {
+        reason: "staged daemon self-check failed: version was never reported".into(),
+    }));
+    assert!(
+        model
+            .restart_answer(
+                request,
+                "4.0",
+                Ok(UpdateRestart::Failed {
+                    reason: "staged daemon self-check failed: version was never reported".into(),
+                })
+            )
+            .is_none()
+    );
+    let (_, result) = model.notice().unwrap();
+    assert!(feedback(&model).unwrap().contains("can't be retried"));
+    assert!(!status(&model).contains("self-check"));
+    model.replace(release(UpdateState::Checking));
+    assert!(model.notice().is_some());
+    model.dismiss(result);
+    assert!(model.notice().is_none());
+}
+
 /// An unfinished restart is single-flight and only a matching question can force it.
 #[gpui::test]
 fn restart_confirmation_is_bound_to_the_version_and_request() {
@@ -50,9 +81,9 @@ fn restart_confirmation_is_bound_to_the_version_and_request() {
     let approval = model
         .restart_answer(first, "4.0", Ok(UpdateRestart::TurnsRunning { count: 3 }))
         .unwrap();
-    assert_eq!(approval.count, 3);
+    assert_eq!(approval.count(), 3);
     assert!(model.begin_restart("4.0", None).is_none());
-    assert!(model.begin_restart("4.0", Some(approval.id)).is_some());
+    assert!(model.begin_restart("4.0", Some(approval.id())).is_some());
 
     model.disconnect();
     model.replace(ready("4.0"));
@@ -61,8 +92,8 @@ fn restart_confirmation_is_bound_to_the_version_and_request() {
         .restart_answer(second, "4.0", Ok(UpdateRestart::TurnsRunning { count: 1 }))
         .unwrap();
     model.replace(ready("4.1"));
-    assert!(model.begin_restart("4.0", Some(approval.id)).is_none());
-    assert!(model.begin_restart("4.1", Some(approval.id)).is_none());
+    assert!(model.begin_restart("4.0", Some(approval.id())).is_none());
+    assert!(model.begin_restart("4.1", Some(approval.id())).is_none());
     assert!(model.begin_restart("4.1", None).is_some());
 }
 
@@ -96,7 +127,7 @@ fn stale_restarts_yield_to_the_new_snapshot() {
 fn statuses_cover_every_state_and_policy() {
     use UpdateState as S;
     for (state, words) in [
-        (S::Idle, "up to date"),
+        (S::Idle, "Checks for updates automatically"),
         (S::Checking, "Checking"),
         (
             S::Downloading {
@@ -125,9 +156,9 @@ fn statuses_cover_every_state_and_policy() {
         (S::Installing, "Installing"),
         (
             S::Failed {
-                reason: "The download was interrupted.".into(),
+                reason: "The application update failed. See the daemon log for details.".into(),
             },
-            "interrupted",
+            "will try again",
         ),
         (
             S::Blocked {
@@ -141,7 +172,7 @@ fn statuses_cover_every_state_and_policy() {
             S::RolledBack {
                 version: "4.0".into(),
             },
-            "previous version",
+            "current version",
         ),
         (S::Unsupported, "this build"),
     ] {
@@ -173,7 +204,7 @@ fn statuses_cover_every_state_and_policy() {
         ..ready("4.0")
     });
     assert_eq!(model.automatic(), Some(false));
-    assert!(status(&model).contains("won’t check"));
+    assert!(status(&model).contains("won't check"));
     assert!(model.ready().is_none());
 }
 
@@ -183,7 +214,7 @@ fn blocked_recovery_matches_what_the_daemon_reports() {
     let mut model = Model::default();
     for (reason, words) in [
         (UpdateBlocked::Translocated, "Applications"),
-        (UpdateBlocked::NotWritable, "can’t write"),
+        (UpdateBlocked::NotWritable, "current location"),
         (UpdateBlocked::OtherVolume, "another volume"),
         (UpdateBlocked::SwapUnsupported, "file system"),
         (UpdateBlocked::ExtractedAppImage, "unpacked"),
@@ -200,6 +231,12 @@ fn blocked_recovery_matches_what_the_daemon_reports() {
             (reason != UpdateBlocked::Translocated).then_some(url)
         );
     }
+    model.replace(release(UpdateState::Blocked {
+        reason: UpdateBlocked::NotWritable,
+        version: None,
+        release_url: None,
+    }));
+    assert!(!status(&model).contains("Download"));
 }
 
 /// An install failure can leave the same exact version ready to retry.
@@ -207,10 +244,13 @@ fn blocked_recovery_matches_what_the_daemon_reports() {
 fn an_install_failure_preserves_a_retryable_version() {
     let mut model = Model::default();
     model.replace(UpdateSnapshot {
-        last_install_error: Some("The app could not be replaced.".to_owned()),
+        last_install_error: Some(
+            "The application update failed. See the daemon log for details.".into(),
+        ),
         ..ready("4.0")
     });
-    assert!(status(&model).contains("still ready to retry"));
+    assert!(status(&model).contains("try installing it again"));
+    assert!(!status(&model).contains("daemon log"));
     assert_eq!(model.ready(), Some("4.0"));
 }
 
@@ -320,7 +360,8 @@ fn connected(
         crate::theme::init(cx);
         cx.set_global(ExitCount(0));
     });
-    let model = cx.new(|_| super::Updates::new(super::RunningWork::Turns, record_exit));
+    let model =
+        cx.new(|_| super::Updates::new(super::RunningWork::Turns, record_exit, super::confirm));
     model.update(cx, |updates, cx| updates.connect(endpoint, io, cx));
     wait(cx, |cx| {
         model.read_with(cx, |model, _| model.available_restart() == Some("4.0"))
@@ -408,7 +449,7 @@ fn the_settings_switch_waits_for_the_daemons_saved_value(cx: &mut gpui::TestAppC
         Call::Mode(false)
     );
     wait(window, |cx| {
-        model.read_with(cx, |model, _| model.model.automatic() == Some(false))
+        model.read_with(cx, |model, _| model.model().automatic() == Some(false))
     });
     assert!(window.debug_bounds("updates-notice").is_none());
 }
@@ -417,7 +458,6 @@ fn the_settings_switch_waits_for_the_daemons_saved_value(cx: &mut gpui::TestAppC
 #[gpui::test]
 fn the_notice_only_forces_restart_from_its_confirmation(cx: &mut gpui::TestAppContext) {
     use gpui::AppContext as _;
-    use gpui_component::WindowExt;
     let (model, seen, _runtime) = connected(false, cx);
     let (_, window) = cx.add_window_view(|window, cx| {
         let body = cx.new(|_| Settings(model.clone()));
@@ -435,20 +475,66 @@ fn the_notice_only_forces_restart_from_its_confirmation(cx: &mut gpui::TestAppCo
             .unwrap(),
         Call::Install("4.0".into(), false)
     );
-    let started = std::time::Instant::now();
-    while !window.update(WindowExt::has_active_dialog) {
-        window.run_until_parked();
-        assert!(started.elapsed() < std::time::Duration::from_secs(5));
-        std::thread::sleep(std::time::Duration::from_millis(5));
-    }
+    wait_for_confirmation(window);
+    window.update(|window, cx| window.draw(cx).clear(cx));
     assert!(seen.try_recv().is_err());
     window.simulate_keystrokes("enter");
+    assert!(
+        seen.recv_timeout(std::time::Duration::from_millis(100))
+            .is_err()
+    );
+    let confirm = window
+        .debug_bounds("update-confirm-button")
+        .unwrap()
+        .center();
+    window.simulate_click(confirm, gpui::Modifiers::none());
     assert_eq!(
         seen.recv_timeout(std::time::Duration::from_secs(1))
             .unwrap(),
         Call::Install("4.0".into(), true)
     );
     wait(window, |cx| cx.read(|cx| cx.global::<ExitCount>().0 == 1));
+}
+
+/// Losing the daemon while a counted question is open removes that question.
+#[gpui::test]
+fn disconnect_closes_the_counted_question(cx: &mut gpui::TestAppContext) {
+    use gpui::AppContext as _;
+    use gpui_component::WindowExt;
+    let (model, seen, _runtime) = connected(false, cx);
+    let (_, window) = cx.add_window_view(|window, cx| {
+        let body = cx.new(|_| Settings(model.clone()));
+        gpui::base::Root::new(body, window, cx)
+    });
+    window.run_until_parked();
+    let trigger = window
+        .debug_bounds("updates-notice-restart")
+        .unwrap()
+        .center();
+    window.simulate_click(trigger, gpui::Modifiers::none());
+    assert_eq!(
+        seen.recv_timeout(std::time::Duration::from_secs(1))
+            .unwrap(),
+        Call::Install("4.0".into(), false)
+    );
+    wait_for_confirmation(window);
+    window.update(|window, cx| window.draw(cx).clear(cx));
+    model.update(window, super::Updates::disconnect);
+    window.update(|window, cx| window.draw(cx).clear(cx));
+    window.run_until_parked();
+    assert!(!window.update(WindowExt::has_active_dialog));
+    assert!(seen.try_recv().is_err());
+}
+
+/// Waits until the restart question opens in the test window.
+fn wait_for_confirmation(window: &mut gpui::VisualTestContext) {
+    use gpui_component::WindowExt;
+    let started = std::time::Instant::now();
+    while !window.update(WindowExt::has_active_dialog) {
+        window.run_until_parked();
+        assert!(started.elapsed() < std::time::Duration::from_secs(5));
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
 }
 
 /// An Accepted restart still releases the old instance if its summaries feed drops first.
@@ -493,7 +579,9 @@ fn accepted_restart_releases_the_old_instance_after_the_connection_drops(
             .map(str::to_owned)),
         None
     );
-    allow.notify_one();
     wait(window, |cx| cx.read(|cx| cx.global::<ExitCount>().0 == 1));
+    allow.notify_one();
+    window.run_until_parked();
+    assert_eq!(window.read(|cx| cx.global::<ExitCount>().0), 1);
     assert!(seen.try_recv().is_err());
 }

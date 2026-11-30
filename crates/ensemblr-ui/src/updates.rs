@@ -1,15 +1,13 @@
 //! Shared update controls for desktop clients.
 
-mod controls;
 mod copy;
 #[cfg(feature = "test-support")]
 pub mod fixtures;
-mod model;
 mod view;
 
-pub use controls::{RunningWork, UpdateEndpoint, UpdateSubscription, Updates};
-pub use copy::{restart_label, unavailable_label};
-pub use view::{notice, settings};
+pub use copy::{busy_label, reopen_label, restart_label, send_paused_label, unavailable_label};
+pub use ensemblr_update_client::{RunningWork, UpdateEndpoint, UpdateSubscription, Updates};
+pub use view::{confirm, notice, notice_with, settings, settings_with};
 
 #[cfg(test)]
 mod tests;

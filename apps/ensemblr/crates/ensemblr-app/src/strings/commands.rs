@@ -281,6 +281,7 @@ fn tab_reason(plain: DisabledReason) -> &'static str {
         DisabledReason::NotInSettings => tr("commands-reason-not-in-settings"),
         DisabledReason::NotInIntegrations => tr("commands-reason-not-in-integrations"),
         DisabledReason::UpdateUnavailable => ensemblr_ui::updates::unavailable_label(),
+        DisabledReason::UpdateBusy => ensemblr_ui::updates::busy_label(),
         DisabledReason::NothingWaits => tr("commands-reason-nothing-waits"),
         DisabledReason::Connected => tr("commands-reason-connected"),
         DisabledReason::ActivityUnavailable => tr("commands-reason-activity-unavailable"),

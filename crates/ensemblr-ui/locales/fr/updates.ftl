@@ -6,20 +6,20 @@ ui-updates-offline = L’état des mises à jour est indisponible tant que l’a
 ui-updates-developer = Cette version de développement ne se met pas à jour automatiquement.
 ui-updates-nix = Nix gère les mises à jour de cette copie.
 ui-updates-homebrew = Homebrew gère les mises à jour de cette copie.
-ui-updates-current = L’application est à jour.
+ui-updates-current = L’application recherche automatiquement les mises à jour.
 ui-updates-checking = Recherche de mises à jour…
 ui-updates-progress = Téléchargement de la mise à jour ({ $percent } %).
 ui-updates-downloaded = Téléchargement de la mise à jour ({ $size } Kio reçus).
 ui-updates-ready = La version { $version } est prête à être installée.
 ui-updates-installing = Installation de la mise à jour…
-ui-updates-failed = La mise à jour a échoué. { $reason }
-ui-updates-retry = La version { $version } n’a pas pu être installée. { $reason } Vous pouvez relancer l’installation.
-ui-updates-rolled-back = La mise à jour { $version } a été annulée. La version précédente est en cours d’exécution.
+ui-updates-failed = La recherche ou le téléchargement a échoué. L’application réessaiera.
+ui-updates-retry = La version { $version } n’a pas pu être installée. L’application reste sur sa version actuelle. Vous pouvez relancer l’installation.
+ui-updates-rolled-back = La version { $version } n’a pas pu être utilisée. L’application reste sur sa version actuelle.
 ui-updates-unsupported = Les mises à jour ne sont pas disponibles dans cette version.
 ui-updates-changed = La mise à jour a changé. Vérifiez la version actuelle avant de redémarrer.
 ui-updates-unavailable = Aucune mise à jour n’est prête à être installée.
 ui-updates-translocated = Déplacez cette application vers Applications, puis rouvrez-la pour la mettre à jour.
-ui-updates-not-writable = L’application ne peut pas écrire dans ce dossier. Téléchargez la nouvelle version et placez-la dans un dossier où vous pouvez écrire.
+ui-updates-not-writable = L’application ne peut pas préparer les mises à jour à son emplacement actuel. Téléchargez la nouvelle version pour remplacer cette copie.
 ui-updates-other-volume = L’application se trouve sur un autre volume. Téléchargez la nouvelle version pour remplacer cette copie.
 ui-updates-swap-unsupported = Ce système de fichiers ne peut pas remplacer l’application en toute sécurité. Téléchargez la nouvelle version pour l’installer.
 ui-updates-extracted = Cette AppImage a été extraite. Téléchargez la nouvelle AppImage et lancez-la directement.
@@ -31,10 +31,26 @@ ui-updates-download = Télécharger la mise à jour
 ui-updates-confirm = Installer la version { $version } et redémarrer ?
 ui-updates-waiting-messages = Les messages en attente risquent de ne pas être transmis.
 
-ui-updates-preference-failed = Impossible d’enregistrer le réglage des mises à jour. { $reason }
+ui-updates-preference-failed = Impossible d’enregistrer le réglage de mise à jour. { $reason }
 
 ui-updates-busy =
     { $count ->
         [one] Le redémarrage interrompra { $count } opération en cours.
         *[other] Le redémarrage interrompra { $count } opérations en cours.
     }
+
+ui-updates-blocked-no-link = L’application ne peut pas préparer les mises à jour à son emplacement actuel.
+ui-updates-install-unavailable = La mise à jour ne peut pas être installée pour le moment.
+ui-updates-install-failed = La mise à jour n’a pas pu aboutir. L’application reste sur sa version actuelle.
+ui-updates-cannot-retry = Cette mise à jour ne peut pas être relancée depuis l’application.
+ui-updates-can-retry = Vous pouvez relancer l’installation de la mise à jour.
+ui-updates-request-failed = Impossible d’envoyer la demande de mise à jour. { $message }
+
+ui-updates-busy-turns =
+    { $count ->
+        [one] Le redémarrage interrompra { $count } tour.
+        *[other] Le redémarrage interrompra { $count } tours.
+    }
+
+ui-updates-reopen = Quittez puis rouvrez l’application pour utiliser la nouvelle version.
+ui-updates-send-paused = L’envoi est suspendu pendant la demande de redémarrage.

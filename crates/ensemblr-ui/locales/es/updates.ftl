@@ -6,20 +6,20 @@ ui-updates-offline = El estado de las actualizaciones no está disponible sin co
 ui-updates-developer = Esta compilación de desarrollo no se actualiza por sí sola.
 ui-updates-nix = Nix gestiona las actualizaciones de esta copia.
 ui-updates-homebrew = Homebrew gestiona las actualizaciones de esta copia.
-ui-updates-current = La aplicación está al día.
+ui-updates-current = La aplicación busca actualizaciones automáticamente.
 ui-updates-checking = Buscando actualizaciones…
 ui-updates-progress = Descargando la actualización ({ $percent } %).
 ui-updates-downloaded = Descargando la actualización ({ $size } KiB recibidos).
 ui-updates-ready = La versión { $version } está lista para instalar.
 ui-updates-installing = Instalando la actualización…
-ui-updates-failed = No se pudo actualizar. { $reason }
-ui-updates-retry = No se pudo instalar la versión { $version }. { $reason } Puedes volver a intentar la instalación.
-ui-updates-rolled-back = Se revirtió la actualización { $version }. La versión anterior está en ejecución.
+ui-updates-failed = Falló la búsqueda o la descarga. La aplicación volverá a intentarlo.
+ui-updates-retry = No se pudo instalar la versión { $version }. La aplicación sigue en su versión actual. Puedes volver a intentar la instalación.
+ui-updates-rolled-back = No se pudo usar la versión { $version }. La aplicación sigue en su versión actual.
 ui-updates-unsupported = Esta compilación no admite actualizaciones.
 ui-updates-changed = La actualización ha cambiado. Comprueba la versión actual antes de reiniciar.
 ui-updates-unavailable = No hay ninguna actualización lista para instalar.
 ui-updates-translocated = Mueve esta aplicación a Aplicaciones y vuelve a abrirla para actualizarla.
-ui-updates-not-writable = La aplicación no puede escribir en esta carpeta. Descarga la nueva versión y guárdala en una carpeta donde puedas escribir.
+ui-updates-not-writable = La aplicación no puede preparar actualizaciones en su ubicación actual. Descarga la versión nueva para reemplazar esta copia.
 ui-updates-other-volume = La aplicación está en otro volumen. Descarga la nueva versión para sustituir esta copia.
 ui-updates-swap-unsupported = Este sistema de archivos no puede sustituir la aplicación de forma segura. Descarga la nueva versión para instalarla.
 ui-updates-extracted = Este AppImage se ha descomprimido. Descarga el nuevo AppImage y ejecútalo directamente.
@@ -38,3 +38,20 @@ ui-updates-busy =
         [one] El reinicio interrumpirá { $count } actividad en curso.
         *[other] El reinicio interrumpirá { $count } actividades en curso.
     }
+
+ui-updates-blocked-no-link = La aplicación no puede preparar actualizaciones en su ubicación actual.
+ui-updates-install-unavailable = La actualización no se puede instalar en este momento.
+ui-updates-install-failed = No se pudo completar la actualización. La aplicación sigue en su versión actual.
+ui-updates-cannot-retry = No puedes volver a intentar esta actualización desde la aplicación.
+ui-updates-can-retry = Puedes volver a intentar instalar la actualización.
+ui-updates-request-failed = No se pudo enviar la solicitud de actualización. { $message }
+
+ui-updates-busy-turns =
+    { $count ->
+        [one] El reinicio interrumpirá { $count } turno.
+        [many] El reinicio interrumpirá { $count } turnos.
+        *[other] El reinicio interrumpirá { $count } turnos.
+    }
+
+ui-updates-reopen = Cierra y vuelve a abrir la aplicación para usar la versión nueva.
+ui-updates-send-paused = El envío se pausa mientras la aplicación solicita el reinicio.

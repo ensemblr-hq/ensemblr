@@ -1,27 +1,27 @@
 ui-updates-title = Updates
 ui-updates-automatic = Automatic updates
-ui-updates-off = Automatic updates are off. The app won’t check for, download or install updates.
+ui-updates-off = Automatic updates are off. The app won't check for, download or install updates.
 ui-updates-wait = Waiting for update status…
 ui-updates-offline = Update status is unavailable while the app is disconnected.
-ui-updates-developer = This developer build doesn’t update itself.
+ui-updates-developer = This developer build doesn't update itself.
 ui-updates-nix = Nix manages updates for this copy.
 ui-updates-homebrew = Homebrew manages updates for this copy.
-ui-updates-current = The app is up to date.
+ui-updates-current = Checks for updates automatically.
 ui-updates-checking = Checking for updates…
 ui-updates-progress = Downloading the update ({ $percent }%).
 ui-updates-downloaded = Downloading the update ({ $size } KiB received).
 ui-updates-ready = Version { $version } is ready to install.
 ui-updates-installing = Installing the update…
-ui-updates-failed = Couldn’t update. { $reason }
-ui-updates-retry = Couldn’t install version { $version }. { $reason } The update is still ready to retry.
-ui-updates-rolled-back = Update { $version } was rolled back. The previous version is running.
-ui-updates-unsupported = Updates aren’t available in this build.
+ui-updates-failed = The update check or download failed. The app will try again.
+ui-updates-retry = Version { $version } couldn't be installed. The app is still on its current version. You can try installing it again.
+ui-updates-rolled-back = Version { $version } couldn't be used. The app is still on its current version.
+ui-updates-unsupported = Updates aren't available in this build.
 ui-updates-changed = The update changed. Check the current version before restarting.
-ui-updates-unavailable = There’s no update ready to install.
+ui-updates-unavailable = There's no update ready to install.
 ui-updates-translocated = Move this app to Applications, then reopen it to update.
-ui-updates-not-writable = The app can’t write to this folder. Download the new version and put it in a folder you can write to.
+ui-updates-not-writable = The app can't prepare updates in its current location. Download the new version to replace this copy.
 ui-updates-other-volume = The app is on another volume. Download the new version to replace this copy.
-ui-updates-swap-unsupported = This file system can’t replace the app safely. Download the new version to install it.
+ui-updates-swap-unsupported = This file system can't replace the app safely. Download the new version to install it.
 ui-updates-extracted = This AppImage was unpacked. Download the new AppImage and run it directly.
 ui-updates-available = Version { $version } is available.
 ui-updates-restart = Restart to update
@@ -31,10 +31,26 @@ ui-updates-download = Download update
 ui-updates-confirm = Install version { $version } and restart?
 ui-updates-waiting-messages = Messages waiting to be delivered may not go through.
 
-ui-updates-preference-failed = Couldn’t save the update setting. { $reason }
+ui-updates-preference-failed = Couldn't save the update setting. { $reason }
 
 ui-updates-busy =
     { $count ->
         [one] Restarting will interrupt { $count } item in progress.
         *[other] Restarting will interrupt { $count } items in progress.
     }
+
+ui-updates-blocked-no-link = The app can't prepare updates in its current location.
+ui-updates-install-unavailable = The update can't be installed right now.
+ui-updates-install-failed = The update couldn't be finished. The app is still on its current version.
+ui-updates-cannot-retry = This update can't be retried from the app.
+ui-updates-can-retry = You can try installing the update again.
+ui-updates-request-failed = Couldn't send the update request. { $message }
+
+ui-updates-busy-turns =
+    { $count ->
+        [one] Restarting will interrupt { $count } turn.
+        *[other] Restarting will interrupt { $count } turns.
+    }
+
+ui-updates-reopen = Quit and reopen the app to use the new version.
+ui-updates-send-paused = Sending is paused while the app asks to restart.

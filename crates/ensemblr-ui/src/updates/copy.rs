@@ -3,8 +3,8 @@
 use ensemblr_base::build::{PackageManager, UpdatePolicy};
 use ensemblr_base::update::{UpdateBlocked, UpdateProgress, UpdateState};
 
-use super::model::{Feedback, Model};
 use crate::words::{tr, tr_with};
+use ensemblr_update_client::{Feedback, Model};
 
 /// Describes the daemon's latest snapshot or the most relevant action failure.
 pub(super) fn status(model: &Model) -> String {
@@ -16,8 +16,8 @@ pub(super) fn status(model: &Model) -> String {
         }
         UpdatePolicy::SelfUpdating => {}
     }
-    let Some(snapshot) = &model.snapshot else {
-        return if model.disconnected {
+    let Some(snapshot) = model.snapshot() else {
+        return if model.disconnected() {
             tr("ui-updates-offline")
         } else {
             tr("ui-updates-wait")
@@ -27,10 +27,10 @@ pub(super) fn status(model: &Model) -> String {
     if !snapshot.automatic_updates && snapshot.state != UpdateState::Unsupported {
         return tr("ui-updates-off").into();
     }
-    if let Some(reason) = snapshot.last_install_error.as_ref()
+    if snapshot.last_install_error.is_some()
         && let Some(version) = model.ready()
     {
-        return ready_failure(version, reason);
+        return tr_with("ui-updates-retry", &[("version", version.into())]);
     }
     match &snapshot.state {
         UpdateState::Idle => tr("ui-updates-current").into(),
@@ -40,10 +40,13 @@ pub(super) fn status(model: &Model) -> String {
             tr_with("ui-updates-ready", &[("version", version.as_str().into())])
         }
         UpdateState::Installing => tr("ui-updates-installing").into(),
-        UpdateState::Failed { reason } => {
-            tr_with("ui-updates-failed", &[("reason", reason.as_str().into())])
+        UpdateState::Failed { .. }
+            if matches!(model.restart_feedback(), Some(Feedback::InstallFailed)) =>
+        {
+            tr("ui-updates-install-failed").into()
         }
-        UpdateState::Blocked { reason, .. } => blocked(*reason).into(),
+        UpdateState::Failed { .. } => tr("ui-updates-failed").into(),
+        UpdateState::Blocked { reason, .. } => blocked(*reason, model.download().is_some()).into(),
         UpdateState::RolledBack { version } => tr_with(
             "ui-updates-rolled-back",
             &[("version", version.as_str().into())],
@@ -54,39 +57,29 @@ pub(super) fn status(model: &Model) -> String {
 
 /// Shows a refused request alongside, and without replacing, the current snapshot.
 pub(super) fn feedback(model: &Model) -> Option<String> {
-    let snapshot = model.snapshot.as_ref()?;
-    match model.feedback.as_ref()? {
+    match model.restart_feedback().or(model.preference_feedback())? {
         Feedback::Changed => Some(tr("ui-updates-changed").into()),
-        Feedback::Unavailable => Some(tr("ui-updates-unavailable").into()),
+        Feedback::Unavailable => Some(tr("ui-updates-install-unavailable").into()),
         Feedback::PreferenceFailed(reason) => Some(tr_with(
             "ui-updates-preference-failed",
             &[("reason", reason.as_str().into())],
         )),
-        Feedback::Failed(_)
-            if snapshot.last_install_error.is_some()
-                || matches!(snapshot.state, UpdateState::Failed { .. }) =>
-        {
-            None
+        Feedback::InstallFailed if model.ready().is_some() => {
+            Some(tr("ui-updates-can-retry").into())
         }
-        Feedback::Failed(reason) => Some(tr_with(
-            "ui-updates-failed",
-            &[("reason", reason.as_str().into())],
+        Feedback::InstallFailed => Some(tr("ui-updates-cannot-retry").into()),
+        Feedback::RequestFailed(message) => Some(tr_with(
+            "ui-updates-request-failed",
+            &[("message", message.as_str().into())],
         )),
     }
 }
 
-/// Describes a failed install with a retry still ready for `version`.
-fn ready_failure(version: &str, reason: &str) -> String {
-    tr_with(
-        "ui-updates-retry",
-        &[("version", version.into()), ("reason", reason.into())],
-    )
-}
-
-/// Gives the specific recovery step for the daemon's block `reason`.
-fn blocked(reason: UpdateBlocked) -> &'static str {
+/// Gives the specific recovery step for `reason`, offering a download only with `has_link`.
+fn blocked(reason: UpdateBlocked, has_link: bool) -> &'static str {
     match reason {
         UpdateBlocked::Translocated => tr("ui-updates-translocated"),
+        _ if !has_link => tr("ui-updates-blocked-no-link"),
         UpdateBlocked::NotWritable => tr("ui-updates-not-writable"),
         UpdateBlocked::OtherVolume => tr("ui-updates-other-volume"),
         UpdateBlocked::SwapUnsupported => tr("ui-updates-swap-unsupported"),
@@ -122,12 +115,15 @@ pub(super) fn blocked_version(state: &UpdateState) -> Option<String> {
     ))
 }
 
-/// States how many pieces of work `count` the daemon says a restart will interrupt.
-pub(super) fn busy(count: usize) -> String {
-    tr_with(
-        "ui-updates-busy",
-        &[("count", u32::try_from(count).unwrap_or(u32::MAX).into())],
-    )
+/// States the counted work a restart will interrupt for this app.
+pub(super) fn busy(count: usize, work: ensemblr_update_client::RunningWork) -> String {
+    let count = [("count", u32::try_from(count).unwrap_or(u32::MAX).into())];
+    match work {
+        ensemblr_update_client::RunningWork::Turns => tr_with("ui-updates-busy-turns", &count),
+        ensemblr_update_client::RunningWork::TurnsAndWaitingMessages => {
+            tr_with("ui-updates-busy", &count)
+        }
+    }
 }
 
 /// The Ensemblr menu and palette label, in title case for English.
@@ -140,4 +136,22 @@ pub fn restart_label() -> &'static str {
 #[must_use]
 pub fn unavailable_label() -> &'static str {
     tr("ui-updates-unavailable")
+}
+
+/// Explains why a ready update can't be installed at this moment.
+#[must_use]
+pub fn busy_label() -> &'static str {
+    tr("ui-updates-install-unavailable")
+}
+
+/// Tells the user how to start the new app when its daemon is already running.
+#[must_use]
+pub fn reopen_label() -> &'static str {
+    tr("ui-updates-reopen")
+}
+
+/// Explains why the composer has paused Send during a restart request.
+#[must_use]
+pub fn send_paused_label() -> &'static str {
+    tr("ui-updates-send-paused")
 }

@@ -167,12 +167,8 @@ mod tests {
     use crate::state::fake_daemon::{FakeDaemon, done, subscribed, wait_until};
     use crate::state::layout::Layout;
 
-    #[gpui::test]
-    fn quit_leaves_the_daemon_and_stop_all_stops_it(cx: &mut TestAppContext) {
-        let fake = FakeDaemon::start(|request| match request["type"].as_str() {
-            Some("subscribe_workspaces") => subscribed(&json!([]), &json!([])),
-            _ => done(),
-        });
+    /// Connects the app to `fake` and returns the runtime and temporary places it uses.
+    fn app_fixture(fake: &FakeDaemon, cx: &mut TestAppContext) -> (gpui::Entity<AppState>, tokio::runtime::Runtime, tempfile::TempDir) {
         FakeDaemon::allow(cx);
         let runtime = runtime::start().unwrap();
         let io = Io::new(runtime.handle().clone());
@@ -201,12 +197,51 @@ mod tests {
             });
         });
         wait_until(cx, |cx| app.read_with(cx, |app, _| app.client().is_some()));
+        (app, runtime, root)
+    }
 
+    /// Ordinary Quit keeps the local daemon running.
+    #[gpui::test]
+    fn quit_leaves_the_daemon_running(cx: &mut TestAppContext) {
+        let fake = FakeDaemon::start(|request| match request["type"].as_str() {
+            Some("subscribe_workspaces") => subscribed(&json!([]), &json!([])),
+            _ => done(),
+        });
+        let (_app, _runtime, _root) = app_fixture(&fake, cx);
         cx.update(quit);
         cx.run_until_parked();
         assert_eq!(fake.requests("stop"), Vec::<serde_json::Value>::new());
+    }
 
+    /// Stopping the daemon waits for the ready update to be deferred first.
+    #[gpui::test]
+    fn stop_all_defers_the_update_before_stopping_the_daemon(cx: &mut TestAppContext) {
+        let (sent, heard) = std::sync::mpsc::channel();
+        let fake = FakeDaemon::start(move |request| {
+            match (request["type"].as_str(), request["action"].as_str()) {
+                (Some("subscribe_workspaces"), _) => subscribed(&json!([]), &json!([])),
+                (Some("updates"), Some("watch")) => {
+                    if !request["after"].is_null() {
+                        std::thread::sleep(std::time::Duration::from_millis(20));
+                    }
+                    json!({"ok": {"type":"update_snapshot", "policy":{"owner":"self_updating"},
+                        "automatic_updates":true, "state":{"state":"ready", "version":"4.0"}}})
+                }
+                (Some("updates"), Some("defer")) => {
+                    sent.send("defer").unwrap();
+                    json!({"ok": {"type": "update_restart", "result": "accepted"}})
+                }
+                (Some("stop"), _) => {
+                    sent.send("stop").unwrap();
+                    done()
+                }
+                _ => done(),
+            }
+        });
+        let (app, _runtime, _root) = app_fixture(&fake, cx);
+        wait_until(cx, |cx| app.read_with(cx, |app,cx| app.updates().and_then(|updates| updates.read(cx).available_restart()) == Some("4.0")));
         cx.update(stop_all_and_quit);
         wait_until(cx, |_| !fake.requests("stop").is_empty());
+        assert_eq!(heard.try_iter().collect::<Vec<_>>(), ["defer", "stop"]);
     }
 }

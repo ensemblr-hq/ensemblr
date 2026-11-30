@@ -23,7 +23,7 @@ use gpui_component::{ActiveTheme as _, Disableable as _, h_flex};
 use super::confirm_root;
 use super::pane::PaneContext;
 use super::row::form::{Form, pane_view, stack};
-use super::row::{RowState, badge_pill, setting_row};
+use super::row::{Badge, Off, RowState, badge_pill, setting_row, setting_row_over};
 use crate::command::OpenAtLogin;
 use crate::model::settings::panes::GroupId;
 use crate::model::settings::{Pane, root};
@@ -61,16 +61,28 @@ impl Render for GeneralPane {
         let mut sections = self.form.groups(&skip, window, cx);
         let elsewhere = self.form.config().read(cx).is_elsewhere();
         if !elsewhere {
-            sections.push(ensemblr_ui::updates::settings(
-                self.app.read(cx).updates(),
-                cx,
-            ));
+            sections.push(self.updates(cx));
         }
         sections.push(storage(self.form.config(), cx));
         if !elsewhere {
             sections.push(startup(cx));
         }
         stack(sections)
+    }
+}
+
+impl GeneralPane {
+    /// Shows the local updater in the normal configuration row, preserving its managed lock.
+    fn updates(&self, cx: &App) -> AnyElement {
+        let managed = self.form.row(ensemblr_core::config::spec::SettingId::AutomaticUpdates, cx)
+            .is_some_and(|row| row.locked);
+        let state = if managed {
+            RowState { badge: Some(Badge::Locked), off: Some(Off::Locked), ..RowState::default() }
+        } else {
+            RowState::default()
+        };
+        ensemblr_ui::updates::settings_with(self.app.read(cx).updates(), managed, cx,
+            |label, line, control, below, _, cx| setting_row_over(label, line, control, &state, below, cx))
     }
 }
 

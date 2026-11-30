@@ -156,6 +156,7 @@ const fn exhaustive(id: CommandId) {
 pub(crate) fn contexts() -> Vec<(&'static str, Ctx)> {
     let base = Ctx {
         update_ready: false,
+        update_busy: false,
         window_open: true,
         connected: true,
         selected: None,

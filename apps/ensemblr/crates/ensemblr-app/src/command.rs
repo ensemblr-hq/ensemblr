@@ -801,6 +801,8 @@ pub(crate) struct Ctx {
     pub(crate) failures: failures::Facts,
     /// Whether the local update can currently be requested.
     pub(crate) update_ready: bool,
+    /// The local ready update has an action or approval in progress.
+    pub(crate) update_busy: bool,
 }
 
 impl Ctx {
@@ -816,6 +818,10 @@ impl Ctx {
             update_ready: app
                 .updates()
                 .is_some_and(|controls| controls.read(cx).available_restart().is_some()),
+            update_busy: app.updates().is_some_and(|controls| {
+                let model = controls.read(cx).model();
+                model.ready().is_some() && model.busy()
+            }),
             ..Self::with_integrations(app, layout, window_open, IntegrationsCtx::of(app, cx))
         }
     }
@@ -853,6 +859,7 @@ impl Ctx {
             activity: activity::Facts::default(),
             failures: failures::Facts::default(),
             update_ready: false,
+            update_busy: false,
             live_children: app
                 .target()
                 .and_then(|workspace| store.workspace(workspace))

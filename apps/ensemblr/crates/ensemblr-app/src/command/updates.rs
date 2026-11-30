@@ -21,6 +21,8 @@ pub(crate) const COMMANDS: &[Command] = &[Command {
 pub(crate) fn availability(ctx: &Ctx) -> Availability {
     if ctx.window_open && ctx.update_ready {
         Availability::Live
+    } else if ctx.update_busy {
+        Availability::Disabled(DisabledReason::UpdateBusy)
     } else {
         Availability::Disabled(DisabledReason::UpdateUnavailable)
     }

@@ -46,7 +46,7 @@ impl Case {
             Self::Ready | Self::Retry => UpdateState::Ready { version: version() },
             Self::Installing => UpdateState::Installing,
             Self::Failed => UpdateState::Failed {
-                reason: "The download was interrupted.".to_owned(),
+                reason: "The application update failed. See the daemon log for details.".to_owned(),
             },
             Self::Blocked => UpdateState::Blocked {
                 reason: UpdateBlocked::NotWritable,
@@ -68,7 +68,7 @@ impl Case {
             automatic_updates: !matches!(self, Self::Off),
             state,
             last_install_error: matches!(self, Self::Retry)
-                .then(|| "The app could not be replaced.".to_owned()),
+                .then(|| "The application update failed. See the daemon log for details.".to_owned()),
         }
     }
 }

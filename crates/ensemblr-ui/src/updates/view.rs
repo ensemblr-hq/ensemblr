@@ -1,39 +1,52 @@
 //! The General Settings group, Main window notice, and busy restart dialog.
 
+use std::{cell::RefCell, rc::Rc};
+
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, AnyWindowHandle, App, ElementId, Entity, InteractiveElement as _, IntoElement as _,
-    ParentElement as _, Styled as _, WeakEntity, div,
+    AnyElement, AnyWindowHandle, App, ElementId, Entity, FocusHandle, InteractiveElement as _,
+    IntoElement as _, ParentElement as _, Styled as _, WeakEntity, Window, div,
 };
 use gpui_component::button::{Button, ButtonVariant, ButtonVariants as _};
 use gpui_component::switch::Switch;
-use gpui_component::{ActiveTheme as _, Disableable as _, StyledExt as _, h_flex, v_flex};
+use gpui_component::{
+    ActiveTheme as _, Disableable as _, StyledExt as _, WindowExt as _, h_flex, v_flex,
+};
 
 use crate::dialog::{Size, open_alert};
 use crate::parts::Dense as _;
 use crate::probe::Probe as _;
-use crate::settings_parts::{group, section};
+use crate::settings_parts::{dimmable_row, group, section};
 use crate::type_ramp::TypeRamp as _;
 use crate::words::{tr, tr_with};
 
-use super::controls::{RunningWork, UpdateEndpoint, Updates};
 use super::copy::{blocked_version, busy, feedback, status};
-use super::model::{Approval, Model};
+use ensemblr_update_client::{Approval, Model};
+use ensemblr_update_client::{RunningWork, UpdateEndpoint, Updates};
 
 /// The local General Settings section, including the managed or developer description.
 pub fn settings<C: UpdateEndpoint>(controls: Option<&Entity<Updates<C>>>, cx: &App) -> AnyElement {
+    settings_with(controls, false, cx, dimmable_row)
+}
+
+/// Lays out Updates with the app's own setting row and locks its switch when managed.
+pub fn settings_with<C: UpdateEndpoint>(
+    controls: Option<&Entity<Updates<C>>>,
+    locked: bool,
+    cx: &App,
+    row: impl FnOnce(
+        &'static str,
+        Option<gpui::SharedString>,
+        AnyElement,
+        Option<AnyElement>,
+        bool,
+        &App,
+    ) -> AnyElement,
+) -> AnyElement {
     let offline = Model::default();
-    let model = controls.map_or(&offline, |controls| &controls.read(cx).model);
-    let body = v_flex()
-        .p_4()
+    let model = controls.map_or(&offline, |controls| controls.read(cx).model());
+    let below = v_flex()
         .gap_2()
-        .children(automatic_switch(controls, model))
-        .child(
-            div()
-                .text_small()
-                .text_color(cx.theme().muted_foreground)
-                .child(status(model)),
-        )
         .children(feedback(model).map(|text| {
             div()
                 .text_small()
@@ -44,93 +57,103 @@ pub fn settings<C: UpdateEndpoint>(controls: Option<&Entity<Updates<C>>>, cx: &A
             controls
                 .and_then(|controls| action("updates-settings", controls, cx))
                 .map(|action| h_flex().child(action)),
-        );
-    section(
-        tr("ui-updates-title"),
-        None,
-        group(vec![body.into_any_element()], cx),
+        )
+        .into_any_element();
+    let control = automatic_switch(controls, model, locked)
+        .unwrap_or_else(div)
+        .into_any_element();
+    let body = row(
+        tr("ui-updates-automatic"),
+        Some(status(model).into()),
+        control,
+        Some(below),
+        !locked,
         cx,
-    )
-    .probe("updates-settings")
-    .into_any_element()
+    );
+    section(tr("ui-updates-title"), None, group(vec![body], cx), cx)
+        .probe("updates-settings")
+        .into_any_element()
 }
 
 /// Builds the switch only for a snapshot with a local automatic-update preference.
 fn automatic_switch<C: UpdateEndpoint>(
     controls: Option<&Entity<Updates<C>>>,
     model: &Model,
+    locked: bool,
 ) -> Option<gpui::Div> {
     controls.zip(model.automatic()).map(|(controls, enabled)| {
         let controls = controls.clone();
         let label = tr("ui-updates-automatic");
-        let installing = model.snapshot.as_ref().is_some_and(|snapshot| {
+        let installing = model.snapshot().is_some_and(|snapshot| {
             snapshot.state == ensemblr_base::update::UpdateState::Installing
         });
-        h_flex()
-            .justify_between()
-            .gap_3()
-            .child(div().min_w_0().child(label))
-            .child(
-                div().debug_selector(|| "updates-switch".to_owned()).child(
-                    Switch::new("updates-automatic")
-                        .accessibility_label(label)
-                        .checked(enabled)
-                        .disabled(model.busy() || installing)
-                        .on_click(move |enabled, _, cx| {
-                            controls.update(cx, |updates, cx| updates.set_automatic(*enabled, cx));
-                        }),
-                ),
-            )
+        div().debug_selector(|| "updates-switch".to_owned()).child(
+            Switch::new("updates-automatic")
+                .accessibility_label(label)
+                .checked(enabled)
+                .disabled(locked || model.busy() || installing)
+                .on_click(move |enabled, _, cx| {
+                    controls.update(cx, |updates, cx| updates.set_automatic(*enabled, cx));
+                }),
+        )
     })
 }
 
 /// Shows the ready or blocked notice in normal layout, with its own dismissal.
 pub fn notice<C: UpdateEndpoint>(controls: &Entity<Updates<C>>, cx: &App) -> Option<AnyElement> {
-    let model = &controls.read(cx).model;
-    let (state, key) = model.notice()?;
-    let dismiss = controls.clone();
-    Some(
+    notice_with(controls, cx, |title, detail, _, action, dismiss, cx| {
         h_flex()
             .debug_selector(|| "updates-notice".to_owned())
             .gap_2()
             .px_4()
             .py_2()
             .flex_wrap()
-            .border_b_1()
-            .border_color(cx.theme().border)
             .child(
                 v_flex()
                     .flex_1()
                     .min_w_0()
                     .text_small()
-                    .children(
-                        blocked_version(state).map(|version| div().font_semibold().child(version)),
-                    )
-                    .child(div().child(status(model)))
-                    .children(
-                        feedback(model)
-                            .map(|text| div().text_color(cx.theme().muted_foreground).child(text)),
-                    ),
+                    .child(title)
+                    .children(detail.map(|text| {
+                        div().text_color(cx.theme().muted_foreground).child(text)
+                    })),
             )
             .child(
                 h_flex()
                     .gap_2()
-                    .children(action("updates-notice", controls, cx))
-                    .child(
-                        Button::new("updates-dismiss")
-                            .ghost()
-                            .dense()
-                            .label(tr("ui-updates-dismiss"))
-                            .on_click(move |_, _, cx| {
-                                dismiss.update(cx, |updates, cx| {
-                                    updates.model.dismiss(key.clone());
-                                    cx.notify();
-                                });
-                            }),
-                    ),
+                    .children(action)
+                    .child(dismiss.label(tr("ui-updates-dismiss"))),
             )
-            .into_any_element(),
-    )
+            .into_any_element()
+    })
+}
+
+/// Provides the current notice's copy and actions to the app's banner layout.
+pub fn notice_with<C: UpdateEndpoint>(
+    controls: &Entity<Updates<C>>,
+    cx: &App,
+    banner: impl FnOnce(String, Option<String>, bool, Option<AnyElement>, Button, &App) -> AnyElement,
+) -> Option<AnyElement> {
+    let model = controls.read(cx).model();
+    let (state, key) = model.notice()?;
+    let status = status(model);
+    let title = state.and_then(blocked_version);
+    let feedback = feedback(model);
+    let detail = match (&title, feedback) {
+        (Some(_), Some(feedback)) => Some(format!("{status} {feedback}")),
+        (Some(_), None) => Some(status.clone()),
+        (None, feedback) => feedback,
+    };
+    let attention = matches!(state, Some(ensemblr_base::update::UpdateState::Blocked { .. }))
+        || model.restart_feedback().is_some();
+    let dismiss = controls.clone();
+    let dismiss = Button::new("updates-dismiss")
+        .ghost()
+        .dense()
+        .on_click(move |_, _, cx| {
+            dismiss.update(cx, |updates, cx| updates.dismiss(key.clone(), cx));
+        });
+    Some(banner(title.unwrap_or(status), detail, attention, action("updates-notice", controls, cx), dismiss, cx))
 }
 
 /// Builds the restart control or the exact validated link from the latest snapshot.
@@ -139,7 +162,7 @@ fn action<C: UpdateEndpoint>(
     controls: &Entity<Updates<C>>,
     cx: &App,
 ) -> Option<AnyElement> {
-    let model = &controls.read(cx).model;
+    let model = controls.read(cx).model();
     let locked = model.busy();
     if let Some(version) = model.ready().map(str::to_owned) {
         let controls = controls.clone();
@@ -173,7 +196,7 @@ fn action<C: UpdateEndpoint>(
             .accessibility_label(label)
             .child(label)
             .open_with(move |url, _, _, cx| {
-                if controls.read(cx).model.download() == Some(url) {
+                if controls.read(cx).model().download() == Some(url) {
                     cx.open_url(url);
                 }
             })
@@ -182,7 +205,7 @@ fn action<C: UpdateEndpoint>(
 }
 
 /// Asks in the originating window before interrupting the counted work for `version`.
-pub(super) fn confirm<C: UpdateEndpoint>(
+pub fn confirm<C: UpdateEndpoint>(
     controls: &WeakEntity<Updates<C>>,
     window: AnyWindowHandle,
     version: String,
@@ -192,16 +215,29 @@ pub(super) fn confirm<C: UpdateEndpoint>(
 ) {
     if !controls
         .upgrade()
-        .is_some_and(|controls| controls.read(cx).model.approves(&version, approval.id))
+        .is_some_and(|controls| controls.read(cx).model().approves(&version, approval.id()))
     {
         return;
     }
     let dialog = controls.clone();
     if window
         .update(cx, |_, native, cx| {
-            open_alert(Size::Small, native, cx, move |alert, _, _| {
-                let chosen = dialog.clone();
+            let cancel_focus = cx.focus_handle();
+            let first = cancel_focus.clone();
+            let restart = cx.focus_handle();
+            let owner = Rc::new(RefCell::new(None));
+            let drawn = owner.clone();
+            open_alert(Size::Small, native, cx, move |alert, window, cx| {
+                if !dialog.upgrade().is_some_and(|controls| {
+                    controls.read(cx).model().approves(&version, approval.id())
+                }) && let Some(owner) = drawn.borrow().clone()
+                {
+                    close_expired_question(owner, window, cx);
+                }
                 let cancel = dialog.clone();
+                let keyboard = dialog.clone();
+                let focus = restart.clone();
+                let chosen = version.clone();
                 let version = version.clone();
                 alert
                     .confirm()
@@ -212,25 +248,95 @@ pub(super) fn confirm<C: UpdateEndpoint>(
                     .description(
                         v_flex()
                             .gap_2()
-                            .child(busy(approval.count))
+                            .child(busy(approval.count(), work))
                             .when(work == RunningWork::TurnsAndWaitingMessages, |text| {
                                 text.child(tr("ui-updates-waiting-messages"))
                             }),
                     )
-                    .ok_text(tr("ui-updates-restart"))
-                    .ok_variant(ButtonVariant::Danger)
-                    .on_ok(move |_, _, cx| {
-                        let version = version.clone();
-                        let _gone = chosen.update(cx, |updates, cx| {
-                            updates.request_restart(version, window, Some(approval), cx);
-                        });
+                    .footer(restart_footer(
+                        &first,
+                        &restart,
+                        dialog.clone(),
+                        version,
+                        approval,
+                    ))
+                    .on_ok(move |_, window, cx| {
+                        if !focus.is_focused(window) {
+                            return false;
+                        }
+                        submit_approval(&keyboard, &chosen, approval, window, cx);
                         true
                     })
                     .on_close(move |_, _, cx| Updates::cancel(&cancel, approval, cx))
             });
+            *owner.borrow_mut() = native.focused(cx);
+            cancel_focus.focus(native, cx);
         })
         .is_err()
     {
         Updates::cancel(controls, approval, cx);
     }
+}
+
+/// Closes the expired question on the next update when its own dialog has focus.
+fn close_expired_question(owner: FocusHandle, window: &mut Window, cx: &mut App) {
+    if owner.contains_focused(window, cx) {
+        window.defer(cx, move |window, cx| {
+            if owner.contains_focused(window, cx) {
+                window.close_dialog(cx);
+            }
+        });
+    }
+}
+
+/// Builds the counted question's buttons. Only activation of Restart sends approval.
+fn restart_footer<C: UpdateEndpoint>(
+    cancel_focus: &FocusHandle,
+    restart_focus: &FocusHandle,
+    controls: WeakEntity<Updates<C>>,
+    version: String,
+    approval: Approval,
+) -> AnyElement {
+    let cancel = controls.clone();
+    let confirm = Button::new("update-confirm-restart")
+        .with_variant(ButtonVariant::Danger)
+        .track_focus(restart_focus)
+        .label(tr("ui-updates-restart"))
+        .on_click(move |_, window: &mut Window, cx| {
+            submit_approval(&controls, &version, approval, window, cx);
+            window.close_dialog(cx);
+        });
+    h_flex()
+        .justify_end()
+        .gap_2()
+        .child(
+            Button::new("update-cancel-restart")
+                .outline()
+                .track_focus(cancel_focus)
+                .label(tr("ui-dialog-cancel"))
+                .on_click(move |_, window, cx| {
+                    Updates::cancel(&cancel, approval, cx);
+                    window.close_dialog(cx);
+                }),
+        )
+        .child(
+            div()
+                .debug_selector(|| "update-confirm-button".to_owned())
+                .child(confirm),
+        )
+        .into_any_element()
+}
+
+/// Sends the approval for the visible version from this window's Restart button.
+fn submit_approval<C: UpdateEndpoint>(
+    controls: &WeakEntity<Updates<C>>,
+    version: &str,
+    approval: Approval,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let handle = window.window_handle();
+    let _gone = controls.update(cx, |updates, cx| {
+        updates.request_restart(version.to_owned(), handle, Some(approval), cx);
+    });
 }

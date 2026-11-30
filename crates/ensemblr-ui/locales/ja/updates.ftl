@@ -6,20 +6,20 @@ ui-updates-offline = 接続が切れているため、アップデートの状�
 ui-updates-developer = この開発用ビルドは自動では更新されません。
 ui-updates-nix = このアプリの更新は Nix で管理されています。
 ui-updates-homebrew = このアプリの更新は Homebrew で管理されています。
-ui-updates-current = アプリは最新です。
+ui-updates-current = アップデートを自動で確認します。
 ui-updates-checking = アップデートを確認しています…
 ui-updates-progress = アップデートをダウンロードしています（{ $percent }%）。
 ui-updates-downloaded = アップデートをダウンロードしています（{ $size } KiB 受信済み）。
 ui-updates-ready = バージョン { $version } をインストールできます。
 ui-updates-installing = アップデートをインストールしています…
-ui-updates-failed = アップデートできませんでした。{ $reason }
-ui-updates-retry = バージョン { $version } をインストールできませんでした。{ $reason } インストールを再試行できます。
-ui-updates-rolled-back = アップデート { $version } を取り消しました。以前のバージョンが動作しています。
+ui-updates-failed = アップデートを確認またはダウンロードできませんでした。アプリが再試行します。
+ui-updates-retry = バージョン { $version } のインストールに失敗しました。現在のバージョンはそのままです。インストールを再試行できます。
+ui-updates-rolled-back = バージョン { $version } は使用できませんでした。現在のバージョンはそのままです。
 ui-updates-unsupported = このビルドではアップデートを利用できません。
 ui-updates-changed = アップデートの内容が変わりました。再起動する前に現在のバージョンを確認してください。
 ui-updates-unavailable = インストールできるアップデートはありません。
 ui-updates-translocated = このアプリを「アプリケーション」フォルダに移動し、開き直してアップデートしてください。
-ui-updates-not-writable = アプリはこのフォルダに書き込めません。新しいバージョンをダウンロードし、書き込み可能なフォルダに置いてください。
+ui-updates-not-writable = 現在の場所ではアップデートを準備できません。新しいバージョンをダウンロードして置き換えてください。
 ui-updates-other-volume = アプリが別のボリュームにあります。新しいバージョンをダウンロードして置き換えてください。
 ui-updates-swap-unsupported = このファイルシステムではアプリを安全に置き換えられません。新しいバージョンをダウンロードしてインストールしてください。
 ui-updates-extracted = この AppImage は展開されています。新しい AppImage をダウンロードし、そのまま実行してください。
@@ -31,9 +31,24 @@ ui-updates-download = アップデートをダウンロード
 ui-updates-confirm = バージョン { $version } をインストールして再起動しますか？
 ui-updates-waiting-messages = 送信待ちのメッセージは届かないことがあります。
 
-ui-updates-preference-failed = アップデートの設定を保存できませんでした。 { $reason }
+ui-updates-preference-failed = アップデート設定を保存できませんでした。{ $reason }
 
 ui-updates-busy =
     { $count ->
         *[other] 再起動すると進行中の作業 { $count } 件が中断されます。
     }
+
+ui-updates-blocked-no-link = 現在の場所ではアップデートを準備できません。
+ui-updates-install-unavailable = 今はアップデートをインストールできません。
+ui-updates-install-failed = アップデートを完了できませんでした。現在のバージョンはそのままです。
+ui-updates-cannot-retry = アプリ内からこのアップデートを再試行することはできません。
+ui-updates-can-retry = アップデートのインストールを再試行できます。
+ui-updates-request-failed = アップデートのリクエストを送信できませんでした。{ $message }
+
+ui-updates-busy-turns =
+    { $count ->
+        *[other] 再起動すると { $count } 件のターンが中断されます。
+    }
+
+ui-updates-reopen = 新しいバージョンを使うには、アプリを終了して開き直してください。
+ui-updates-send-paused = 再起動を要求している間は送信が一時停止します。

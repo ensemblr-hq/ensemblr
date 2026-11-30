@@ -150,9 +150,11 @@ impl Render for GeneralPane {
                 cx,
             ))
             .child(language_section(cx))
-            .child(ensemblr_ui::updates::settings(
+            .child(ensemblr_ui::updates::settings_with(
                 self.app.read(cx).updates(),
+                false,
                 cx,
+                dimmable_row,
             ))
     }
 }

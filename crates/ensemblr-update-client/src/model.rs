@@ -5,16 +5,31 @@ use ensemblr_base::update::{UpdateBlocked, UpdateRestart, UpdateSnapshot, Update
 
 /// The presentation identity of a notice, independent of its progress or retry state.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) enum NoticeKey {
+pub enum NoticeKey {
+    Restart(u64),
     Version(String),
     Unversioned(UpdateBlocked),
 }
 
 /// A reply that needs explicit approval for the version originally requested.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) struct Approval {
+pub struct Approval {
     pub(super) id: u64,
     pub(super) count: usize,
+}
+
+impl Approval {
+    /// The identity of the live question.
+    #[must_use]
+    pub const fn id(self) -> u64 {
+        self.id
+    }
+
+    /// The number of running items shown in this question.
+    #[must_use]
+    pub const fn count(self) -> usize {
+        self.count
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -25,18 +40,21 @@ enum Action {
 
 /// Feedback for an action when the refreshed snapshot has no more specific message.
 #[derive(Debug)]
-pub(super) enum Feedback {
+pub enum Feedback {
     Changed,
     Unavailable,
-    Failed(String),
+    InstallFailed,
+    RequestFailed(String),
     PreferenceFailed(String),
 }
 
 #[derive(Debug, Default)]
-pub(super) struct Model {
+/// The last daemon snapshot and the interaction state of its update controls.
+pub struct Model {
     pub(super) snapshot: Option<UpdateSnapshot>,
     pub(super) disconnected: bool,
     pub(super) feedback: Option<Feedback>,
+    restart_result: Option<(u64, Feedback)>,
     action: Option<Action>,
     sequence: u64,
     dismissed: Vec<NoticeKey>,
@@ -44,10 +62,34 @@ pub(super) struct Model {
 }
 
 impl Model {
+    /// The latest local snapshot, if any.
+    #[must_use]
+    pub const fn snapshot(&self) -> Option<&UpdateSnapshot> {
+        self.snapshot.as_ref()
+    }
+
+    /// Whether the last local connection ended.
+    #[must_use]
+    pub const fn disconnected(&self) -> bool {
+        self.disconnected
+    }
+
+    /// A refusal to save the automatic update preference.
+    #[must_use]
+    pub const fn preference_feedback(&self) -> Option<&Feedback> {
+        self.feedback.as_ref()
+    }
+
     /// Replaces the current snapshot and invalidates approval when its version is no longer ready.
-    pub(super) fn replace(&mut self, snapshot: UpdateSnapshot) {
+    pub fn replace(&mut self, snapshot: UpdateSnapshot) {
         if self.snapshot.as_ref() != Some(&snapshot) {
             self.feedback = None;
+            if let UpdateState::Failed { reason } = &snapshot.state {
+                tracing::warn!(%reason, "application update status failed");
+            }
+            if let Some(reason) = &snapshot.last_install_error {
+                tracing::warn!(%reason, "application update install can be retried");
+            }
         }
         self.snapshot = Some(snapshot);
         self.disconnected = false;
@@ -59,7 +101,7 @@ impl Model {
     }
 
     /// Clears the displayed state and requests belonging to the previous connection.
-    pub(super) fn disconnect(&mut self) {
+    pub fn disconnect(&mut self) {
         self.snapshot = None;
         self.disconnected = true;
         self.feedback = None;
@@ -67,14 +109,14 @@ impl Model {
     }
 
     /// Returns the daemon's policy, or the policy compiled into this app before it answers.
-    pub(super) fn policy(&self) -> UpdatePolicy {
+    pub fn policy(&self) -> UpdatePolicy {
         self.snapshot
             .as_ref()
             .map_or(UpdatePolicy::built(), |snapshot| snapshot.policy)
     }
 
     /// Returns the switch value if this snapshot supports it.
-    pub(super) fn automatic(&self) -> Option<bool> {
+    pub fn automatic(&self) -> Option<bool> {
         let snapshot = self.snapshot.as_ref()?;
         (snapshot.policy == UpdatePolicy::SelfUpdating
             && snapshot.state != UpdateState::Unsupported)
@@ -82,7 +124,7 @@ impl Model {
     }
 
     /// Returns the exact staged release that can be requested from the current connection.
-    pub(super) fn ready(&self) -> Option<&str> {
+    pub fn ready(&self) -> Option<&str> {
         if self.automatic() == Some(true)
             && let UpdateState::Ready { version } = &self.snapshot.as_ref()?.state
         {
@@ -92,7 +134,7 @@ impl Model {
     }
 
     /// Returns only the daemon's link for a blocked copy that needs a download.
-    pub(super) fn download(&self) -> Option<&str> {
+    pub fn download(&self) -> Option<&str> {
         if self.automatic() == Some(true)
             && let UpdateState::Blocked {
                 reason,
@@ -106,8 +148,14 @@ impl Model {
         None
     }
 
-    /// Returns the notice and dismissal key for a ready or blocked update, if visible.
-    pub(super) fn notice(&self) -> Option<(&UpdateState, NoticeKey)> {
+    /// Returns the active result or update notice and its independent dismissal key.
+    pub fn notice(&self) -> Option<(Option<&UpdateState>, NoticeKey)> {
+        if let Some((id, _)) = &self.restart_result {
+            return Some((
+                self.snapshot.as_ref().map(|snapshot| &snapshot.state),
+                NoticeKey::Restart(*id),
+            ));
+        }
         let snapshot = self.snapshot.as_ref()?;
         if self.automatic() != Some(true) {
             return None;
@@ -123,18 +171,33 @@ impl Model {
                 }),
             _ => return None,
         };
-        (!self.dismissed.contains(&key)).then_some((&snapshot.state, key))
+        (!self.dismissed.contains(&key)).then_some((Some(&snapshot.state), key))
     }
 
     /// Remembers the dismissed offer `key` for the lifetime of this app.
-    pub(super) fn dismiss(&mut self, key: NoticeKey) {
+    pub fn dismiss(&mut self, key: NoticeKey) {
+        if let NoticeKey::Restart(id) = key {
+            if self
+                .restart_result
+                .as_ref()
+                .is_some_and(|(shown, _)| *shown == id)
+            {
+                self.restart_result = None;
+            }
+            return;
+        }
         if !self.dismissed.contains(&key) {
             self.dismissed.push(key);
         }
     }
 
+    /// Returns the last restart result until the user dismisses it.
+    pub fn restart_feedback(&self) -> Option<&Feedback> {
+        self.restart_result.as_ref().map(|(_, feedback)| feedback)
+    }
+
     /// Whether a request, confirmation or explicit quit already owns the controls.
-    pub(super) const fn busy(&self) -> bool {
+    pub const fn busy(&self) -> bool {
         self.action.is_some() || self.quitting
     }
 
@@ -149,7 +212,7 @@ impl Model {
     }
 
     /// Starts a restart for `version`. An approval id only works for its live question.
-    pub(super) fn begin_restart(&mut self, version: &str, approval: Option<u64>) -> Option<u64> {
+    pub fn begin_restart(&mut self, version: &str, approval: Option<u64>) -> Option<u64> {
         if self.quitting || self.ready() != Some(version) {
             return None;
         }
@@ -184,7 +247,7 @@ impl Model {
     }
 
     /// Folds the reply for the requested `version` and returns a question if still actionable.
-    pub(super) fn restart_answer(
+    pub fn restart_answer(
         &mut self,
         id: u64,
         version: &str,
@@ -194,7 +257,7 @@ impl Model {
             return None;
         }
         self.action = None;
-        self.feedback = match result {
+        let feedback = match result {
             Ok(UpdateRestart::TurnsRunning { count }) if self.ready() == Some(version) => {
                 self.action = Some(Action::Confirm {
                     id,
@@ -206,14 +269,19 @@ impl Model {
                 Some(Feedback::Changed)
             }
             Ok(UpdateRestart::Unavailable) => Some(Feedback::Unavailable),
-            Ok(UpdateRestart::Failed { reason }) | Err(reason) => Some(Feedback::Failed(reason)),
+            Ok(UpdateRestart::Failed { reason }) => {
+                tracing::warn!(%reason, "application update install failed");
+                Some(Feedback::InstallFailed)
+            }
+            Err(message) => Some(Feedback::RequestFailed(message)),
             Ok(UpdateRestart::Accepted) => None,
         };
+        self.restart_result = feedback.map(|feedback| (id, feedback));
         None
     }
 
     /// Whether the current snapshot still authorizes answering question `id` for `version`.
-    pub(super) fn approves(&self, version: &str, id: u64) -> bool {
+    pub fn approves(&self, version: &str, id: u64) -> bool {
         self.ready() == Some(version)
             && matches!(&self.action, Some(Action::Confirm { id: current, version: named }) if *current == id && named == version)
     }

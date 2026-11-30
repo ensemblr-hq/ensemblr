@@ -8,8 +8,7 @@ use ensemblr_runtime::Io;
 use gpui::{AnyWindowHandle, App, Context, Entity, Task, WeakEntity};
 use tokio::sync::mpsc::UnboundedSender;
 
-use super::model::{Approval, Model};
-use super::view;
+use super::model::{Approval, Model, NoticeKey};
 
 const DEFER_LIMIT: Duration = Duration::from_millis(500);
 
@@ -58,6 +57,9 @@ enum AfterRefresh {
 }
 
 /// One update controller per app process, shared by all windows and entry points.
+type Present<C> =
+    fn(&WeakEntity<Updates<C>>, AnyWindowHandle, String, Approval, RunningWork, &mut App);
+
 #[derive(Debug)]
 pub struct Updates<C> {
     link: Option<(C, Io)>,
@@ -66,12 +68,13 @@ pub struct Updates<C> {
     work: RunningWork,
     confirmation_window: Option<gpui::Subscription>,
     exit: fn(&mut App),
+    present: Present<C>,
 }
 
 impl<C: UpdateEndpoint> Updates<C> {
-    /// Creates an offline controller. `exit` releases this app on an accepted restart.
+    /// Creates an offline controller with the app's exit and question presenter.
     #[must_use]
-    pub fn new(work: RunningWork, exit: fn(&mut App)) -> Self {
+    pub fn new(work: RunningWork, exit: fn(&mut App), present: Present<C>) -> Self {
         Self {
             link: None,
             watch: None,
@@ -79,7 +82,20 @@ impl<C: UpdateEndpoint> Updates<C> {
             work,
             confirmation_window: None,
             exit,
+            present,
         }
+    }
+
+    /// The last snapshot and actions for a view to render.
+    #[must_use]
+    pub const fn model(&self) -> &Model {
+        &self.model
+    }
+
+    /// Dismisses the currently displayed notice identified by `key`.
+    pub fn dismiss(&mut self, key: NoticeKey, cx: &mut Context<'_, Self>) {
+        self.model.dismiss(key);
+        cx.notify();
     }
 
     /// Connects to the local daemon through `client` and installs a fresh snapshot before enabling actions.
@@ -108,8 +124,8 @@ impl<C: UpdateEndpoint> Updates<C> {
     /// Builds offline controls showing `snapshot` and the app's `work` count.
     #[cfg(feature = "test-support")]
     #[must_use]
-    pub fn fixture(snapshot: UpdateSnapshot, work: RunningWork) -> Self {
-        let mut controls = Self::new(work, |_| {});
+    pub fn fixture(snapshot: UpdateSnapshot, work: RunningWork, present: Present<C>) -> Self {
+        let mut controls = Self::new(work, |_| {}, present);
         controls.model.replace(snapshot);
         controls
     }
@@ -184,7 +200,8 @@ impl<C: UpdateEndpoint> Updates<C> {
             }
         }));
         let work = self.work;
-        cx.defer(move |cx| view::confirm(&this, window, version, approval, work, cx));
+        let present = self.present;
+        cx.defer(move |cx| present(&this, window, version, approval, work, cx));
     }
 
     /// Opens the counted interruption question in a fixture.
@@ -206,7 +223,7 @@ impl<C: UpdateEndpoint> Updates<C> {
     }
 
     /// Saves the new switch value, retaining the current value until the daemon answers.
-    pub(super) fn set_automatic(&mut self, enabled: bool, cx: &mut Context<'_, Self>) {
+    pub fn set_automatic(&mut self, enabled: bool, cx: &mut Context<'_, Self>) {
         let Some((client, io)) = self.link.clone() else {
             return;
         };
@@ -237,7 +254,7 @@ impl<C: UpdateEndpoint> Updates<C> {
     }
 
     /// Sends a restart if its `version` and optional approval still own the controls.
-    pub(super) fn request_restart(
+    pub fn request_restart(
         &mut self,
         version: String,
         window: AnyWindowHandle,
@@ -281,7 +298,7 @@ impl<C: UpdateEndpoint> Updates<C> {
     }
 
     /// Drops the specified confirmation when its dialog is cancelled or its window is gone.
-    pub(super) fn cancel(this: &WeakEntity<Self>, approval: Approval, cx: &mut App) {
+    pub fn cancel(this: &WeakEntity<Self>, approval: Approval, cx: &mut App) {
         let _gone = this.update(cx, |this, cx| {
             this.model.cancel(approval.id);
             cx.notify();
@@ -349,5 +366,5 @@ async fn defer<C: UpdateEndpoint>(client: C, version: String) {
 
 /// Reports a closed application runtime as an unavailable request.
 fn worker_unavailable<T>() -> Result<T, String> {
-    Err(crate::words::tr("ui-updates-offline").to_owned())
+    Err(String::new())
 }

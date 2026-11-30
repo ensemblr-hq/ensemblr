@@ -80,6 +80,8 @@ pub(crate) enum DisabledReason {
     NotInIntegrations,
     /// The local daemon has no update ready to be installed now.
     UpdateUnavailable,
+    /// An update is ready, but its controls are already in use.
+    UpdateBusy,
 }
 
 /// The availability of a command that acts on the focused Session.

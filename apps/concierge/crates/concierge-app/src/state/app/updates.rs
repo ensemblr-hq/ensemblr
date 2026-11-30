@@ -1,6 +1,6 @@
 //! The local daemon's connection to the shared update controls.
 
-use concierge_client::{Client, UpdateFeed, UpdateRestart, UpdateSnapshot};
+use concierge_client::{Client, ClientError, UpdateFeed, UpdateRestart, UpdateSnapshot};
 use ensemblr_ui::updates::{RunningWork, UpdateEndpoint, UpdateSubscription, Updates};
 use gpui::{App, AppContext as _, Context, Entity};
 
@@ -20,7 +20,7 @@ impl UpdateSubscription for LocalFeed {
 
     /// Waits for the local daemon's next snapshot.
     async fn next(&mut self) -> Result<UpdateSnapshot, String> {
-        self.0.next().await.map_err(|error| error.to_string())
+        self.0.next().await.map_err(update_error)
     }
 }
 
@@ -31,7 +31,7 @@ impl UpdateEndpoint for Local {
             .subscribe_updates()
             .await
             .map(LocalFeed)
-            .map_err(|error| error.to_string())
+            .map_err(update_error)
     }
 
     /// Asks the local daemon to save the preference and reports any refusal.
@@ -39,7 +39,7 @@ impl UpdateEndpoint for Local {
         self.0
             .set_automatic_updates(enabled)
             .await
-            .map_err(|error| error.to_string())
+            .map_err(update_error)
     }
 
     /// Asks the local daemon to install the shown version and returns its disposition.
@@ -47,7 +47,7 @@ impl UpdateEndpoint for Local {
         self.0
             .restart_update(version, force)
             .await
-            .map_err(|error| error.to_string())
+            .map_err(update_error)
     }
 
     /// Asks the local daemon to record the shown version for its next start.
@@ -55,7 +55,17 @@ impl UpdateEndpoint for Local {
         self.0
             .defer_update(version)
             .await
-            .map_err(|error| error.to_string())
+            .map_err(update_error)
+    }
+}
+
+/// Logs a local update error and uses the existing connection message when disconnected.
+fn update_error(error: ClientError) -> String {
+    tracing::debug!(%error, "local update request failed");
+    if error.is_transient() {
+        super::NOT_CONNECTED.to_string()
+    } else {
+        String::new()
     }
 }
 
@@ -88,14 +98,23 @@ impl AppState {
     /// Seeds General or the notice without a reachable daemon.
     #[cfg(any(test, feature = "ui-snapshots"))]
     pub(crate) fn preview_updates(&mut self, snapshot: UpdateSnapshot, cx: &mut Context<'_, Self>) {
-        self.updates =
-            Some(cx.new(|_| Updates::fixture(snapshot, RunningWork::TurnsAndWaitingMessages)));
+        self.updates = Some(cx.new(|_| {
+            Updates::fixture(
+                snapshot,
+                RunningWork::TurnsAndWaitingMessages,
+                ensemblr_ui::updates::confirm,
+            )
+        }));
     }
 }
 
 /// Makes the local controller, whose accepted restart exits this app for the daemon to reopen.
 fn controller() -> LocalUpdates {
-    Updates::new(RunningWork::TurnsAndWaitingMessages, |cx| cx.quit())
+    Updates::new(
+        RunningWork::TurnsAndWaitingMessages,
+        |cx| cx.quit(),
+        ensemblr_ui::updates::confirm,
+    )
 }
 
 #[cfg(test)]

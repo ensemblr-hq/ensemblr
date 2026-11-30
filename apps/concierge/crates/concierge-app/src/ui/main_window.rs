@@ -725,7 +725,7 @@ impl MainWindow {
             )
             .children(
                 app.updates()
-                    .and_then(|controls| ensemblr_ui::updates::notice(controls, cx)),
+                    .and_then(|controls| ensemblr_ui::updates::notice_with(controls, cx, chrome::update_banner)),
             )
     }
 
