@@ -271,7 +271,7 @@ mod tests {
 
     #[test]
     fn a_message_reads_in_the_language_on_screen() {
-        let _language = crate::language::isolate_for_test();
+        let _language = crate::language::serial();
         assert_eq!(WORDS.text("done"), "Done");
         set(Language::Russian);
         assert_eq!(WORDS.text("done"), "Готово");
@@ -280,7 +280,7 @@ mod tests {
 
     #[test]
     fn each_language_counts_by_its_own_rules() {
-        let _language = crate::language::isolate_for_test();
+        let _language = crate::language::serial();
         assert_eq!(files(1), "1 file");
         assert_eq!(files(2), "2 files");
         set(Language::Russian);
@@ -293,7 +293,7 @@ mod tests {
 
     #[test]
     fn a_missing_message_falls_back_to_english_then_to_its_id() {
-        let _language = crate::language::isolate_for_test();
+        let _language = crate::language::serial();
         set(Language::Russian);
         assert_eq!(WORDS.text("only-en"), "Only English");
         assert_eq!(WORDS.text("nowhere"), "nowhere");

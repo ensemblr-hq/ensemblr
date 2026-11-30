@@ -211,7 +211,7 @@ mod tests {
 
     #[test]
     fn a_notice_is_worded_again_in_the_language_on_screen() {
-        let _serial = ensemblr_lang::isolate_for_test();
+        let _serial = ensemblr_lang::serial();
         let stopped = NoticeText::Stopped;
         let model = NoticeText::Changed(Change::Model {
             model: Some("Opus".to_owned()),
@@ -233,7 +233,7 @@ mod tests {
 
     #[test]
     fn a_sentence_the_daemon_worded_stays_as_it_was_written() {
-        let _serial = ensemblr_lang::isolate_for_test();
+        let _serial = ensemblr_lang::serial();
         let said = NoticeText::Said("The turn failed: claude exited".to_owned());
         ensemblr_lang::set(Language::German);
         assert_eq!(said.text(), "The turn failed: claude exited");

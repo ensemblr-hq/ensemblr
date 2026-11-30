@@ -505,7 +505,7 @@ fn an_answered_request_is_one_line_and_a_denied_call_is_refused() {
 
 #[test]
 fn a_resolved_approval_keeps_the_words_on_both_sides_of_its_target() {
-    let _language = ensemblr_lang::isolate_for_test();
+    let _language = ensemblr_lang::serial();
     ensemblr_lang::set(ensemblr_lang::Language::German);
     let input = json!({"pattern": "needle", "path": "src/"});
     let said = super::calls::said("Grep", &input, None).call;

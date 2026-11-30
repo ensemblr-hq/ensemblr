@@ -1,10 +1,8 @@
 //! The languages the UI ships in, the one on screen, the user's choice
 //! among them and the system's own.
 
-use std::cell::Cell;
-use std::marker::PhantomData;
-use std::rc::Rc;
 use std::sync::atomic::{AtomicU8, Ordering};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 
 /// A language the UI ships in.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -37,11 +35,6 @@ pub enum Language {
 /// The language on screen, as its place in [`Language::ALL`]. English until
 /// an app calls [`set`], so tests and offline views read English.
 static CURRENT: AtomicU8 = AtomicU8::new(0);
-
-thread_local! {
-    /// The language used on this thread inside an isolated test.
-    static TEST_LANGUAGE: Cell<Option<Language>> = const { Cell::new(None) };
-}
 
 impl Language {
     /// Every language, in the order a language picker lists them.
@@ -237,22 +230,14 @@ pub fn system() -> Language {
 /// The language on screen.
 #[must_use]
 pub fn current() -> Language {
-    TEST_LANGUAGE
-        .get()
-        .unwrap_or_else(|| Language::from_index(CURRENT.load(Ordering::Relaxed)))
+    Language::from_index(CURRENT.load(Ordering::Relaxed))
 }
 
 /// Puts `language` on screen, GPUI's components' own words included.
 ///
 /// Returns whether it changed anything, so the caller redraws only then.
 /// Where the components don't ship `language`, theirs stay in English.
-/// Inside an isolated test, updates only the language on the calling thread.
 pub fn set(language: Language) -> bool {
-    if let Some(previous) = TEST_LANGUAGE.get() {
-        TEST_LANGUAGE.set(Some(language));
-        return previous != language;
-    }
-
     let changed = CURRENT.swap(language.stored(), Ordering::Relaxed) != language.stored();
     if changed {
         gpui_component::set_locale(language.component_locale().unwrap_or("en"));
@@ -260,27 +245,33 @@ pub fn set(language: Language) -> bool {
     changed
 }
 
-/// Restores this thread's previous language override when dropped.
-#[must_use = "the test language is isolated only while the guard lives"]
+/// What [`serial`] returns: while it lives, no other test holding one runs,
+/// and when it drops the language on screen is English again.
+#[must_use = "the language is held only while the guard lives"]
 #[derive(Debug)]
-pub struct TestLanguage {
-    previous: Option<Language>,
-    thread: PhantomData<Rc<()>>,
+pub struct Serial {
+    _held: MutexGuard<'static, ()>,
 }
 
-impl Drop for TestLanguage {
-    /// Restores the override on the thread that created the guard.
+impl Drop for Serial {
+    /// Puts English back on screen, before the lock is released.
     fn drop(&mut self) {
-        TEST_LANGUAGE.set(self.previous);
+        set(Language::English);
     }
 }
 
-/// Starts an English language scope for one test and returns its guard.
-/// Within the scope, language changes affect only the calling thread.
-pub fn isolate_for_test() -> TestLanguage {
-    TestLanguage {
-        previous: TEST_LANGUAGE.replace(Some(Language::English)),
-        thread: PhantomData,
+/// Holds the language on screen for one test, which the threads of a
+/// single-process test run would otherwise change under each other. For
+/// tests only: every test that calls [`set`] holds it for its whole body.
+///
+/// # Returns
+///
+/// A guard; the next test that asks waits until it is dropped, and the
+/// language on screen is English again by then.
+pub fn serial() -> Serial {
+    static HELD: Mutex<()> = Mutex::new(());
+    Serial {
+        _held: HELD.lock().unwrap_or_else(PoisonError::into_inner),
     }
 }
 
@@ -358,22 +349,9 @@ mod tests {
         assert_eq!(Choice::from_setting("pt"), Choice::System);
     }
 
-    /// Verifies that language changes stay on the calling test thread.
-    #[test]
-    fn isolated_language_does_not_reach_another_thread() {
-        let _language = super::isolate_for_test();
-        assert!(set(Language::German));
-        assert_eq!(
-            std::thread::spawn(current).join().unwrap(),
-            Language::English
-        );
-        assert_eq!(current(), Language::German);
-    }
-
-    /// Checks the change flag and current language for successive settings.
     #[test]
     fn setting_the_language_says_whether_it_changed() {
-        let _language = crate::language::isolate_for_test();
+        let _language = crate::language::serial();
         assert_eq!(current(), Language::English);
         assert!(set(Language::Japanese));
         assert!(!set(Language::Japanese));

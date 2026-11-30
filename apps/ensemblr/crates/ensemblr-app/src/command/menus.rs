@@ -592,7 +592,7 @@ mod tests {
 
     #[gpui::test]
     fn the_bar_records_the_language_it_was_set_in(cx: &mut gpui::TestAppContext) {
-        let _language = ensemblr_lang::isolate_for_test();
+        let _language = ensemblr_lang::serial();
         ensemblr_lang::set(ensemblr_lang::Language::German);
         cx.update(|cx| {
             set_menu_bar(false, cx);
@@ -603,8 +603,10 @@ mod tests {
         });
     }
 
+    /// Checks the standard macOS menu names in English.
     #[test]
     fn the_menu_bar_has_the_menus_every_mac_app_has() {
+        let _language = ensemblr_lang::serial();
         let names: Vec<String> = bar(false)
             .iter()
             .map(|menu| menu.name.to_string())
@@ -728,8 +730,10 @@ mod tests {
         );
     }
 
+    /// Checks that the View menu lists scripts without assigning shortcuts.
     #[test]
     fn view_runs_each_script_with_no_key() {
+        let _language = ensemblr_lang::serial();
         let state = BarState {
             checks: super::Checks::default(),
             scripts: vec!["dev-server".to_owned(), "storybook".to_owned()],
@@ -776,10 +780,12 @@ mod tests {
         );
     }
 
+    /// Checks the View menu groups and selected theme in English.
     #[test]
     fn view_groups_the_panes_and_themes_and_checks_the_theme_in_use() {
         use crate::command::settings::{SettingsCommand, ThemeChoice};
 
+        let _language = ensemblr_lang::serial();
         let view = entries(MenuPlace::View);
         let submenus: Vec<(&str, usize)> = view
             .iter()
