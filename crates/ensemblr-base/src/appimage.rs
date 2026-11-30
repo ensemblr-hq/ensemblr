@@ -125,7 +125,7 @@ mod tests {
         assert!(envs.contains(&(OsStr::new("KEEP_ME"), Some(OsStr::new("kept")))));
     }
 
-    /// Detects an unpacked image from APPDIR alone, even after AppRun clears the flags.
+    /// Detects an unpacked image from `APPDIR` alone, even after `AppRun` clears the flags.
     #[test]
     fn extract_mode_uses_the_runtimes_folder() {
         assert!(is_extracted(Some(OsStr::new(
