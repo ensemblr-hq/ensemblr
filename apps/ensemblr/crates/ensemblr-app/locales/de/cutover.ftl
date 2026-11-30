@@ -151,7 +151,7 @@ cutover-cancel = Abbrechen
 cutover-settings = Einstellungen
 
 # The same settings file is already in use.
-cutover-settings-shared = Beide Versionen verwenden dieselbe Einstellungsdatei. Deine vorhandenen Einstellungen gelten bereits.
+cutover-settings-shared = Beide Versionen verwenden dieselbe Einstellungsdatei. Ihre vorhandenen Einstellungen gelten bereits.
 cutover-settings-source = Einstellungsdatei in Ensemblr 0.2
 cutover-settings-destination = Einstellungsdatei in dieser Version
 
