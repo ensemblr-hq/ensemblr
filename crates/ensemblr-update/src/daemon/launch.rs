@@ -35,7 +35,7 @@ pub struct Relaunch {
     command: Launch,
     installed: Option<Installed>,
     restore_command: Option<Launch>,
-    durability_failed: bool,
+    unsettled: bool,
 }
 
 impl Relaunch {
@@ -55,9 +55,9 @@ impl Relaunch {
         take_locks: impl FnOnce(&Path, &Path) -> io::Result<L>,
         exec: impl Fn(&Launch) -> io::Error,
     ) -> io::Result<()> {
-        if self.durability_failed {
+        if self.unsettled {
             return Err(io::Error::other(
-                "the application exchange was not made durable",
+                "the application exchange could not be synced or verified",
             ));
         }
         let failure = exec(&self.command);
@@ -261,14 +261,15 @@ impl Installation {
             command: self.launch(&self.config.install_path),
             installed,
             restore_command,
-            durability_failed: false,
+            unsettled: false,
         }
     }
 
-    /// Stops the old daemon without exec when its exchange could not be synced.
-    pub(super) fn stop_after_failed_sync(&self) -> Relaunch {
+    /// Stops the old daemon without exec when its exchange could not be synced
+    /// or verified.
+    pub(super) fn stop_unsettled(&self) -> Relaunch {
         Relaunch {
-            durability_failed: true,
+            unsettled: true,
             ..self.relaunch(None)
         }
     }

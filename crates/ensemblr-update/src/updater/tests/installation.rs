@@ -310,11 +310,27 @@ fn a_failed_exchange_sync_retains_both_copies_and_the_marker() {
             error,
             UpdateError::Swap(swap::SwapError::Durability { .. })
         ));
+        assert!(error.after_exchange());
         assert_eq!(count, 2);
         assert!(installed.matches_backup(&rig.install_path()).unwrap());
         assert!(installed.marker.is_new_copy(&staged.path).unwrap());
         assert!(lock.marker().unwrap().is_some());
     }
+}
+
+/// A failed check of the new copy says the exchange happened and keeps its marker.
+#[test]
+fn a_failed_check_after_the_exchange_keeps_the_marker() {
+    let rig = Rig::new("0.2.6");
+    let mut installed = install_fixture(&rig.updater, &rig.staged()).unwrap();
+    let lock = installed.layout.lock().unwrap();
+    installed.exchange(&lock).unwrap();
+    assert!(installed.matches_backup(&rig.install_path()).unwrap());
+    installed.marker.candidate_digest = Some([0; 32]);
+    let error = installed.finish_forward(&lock, None).unwrap_err();
+    assert!(installed.matches_candidate().unwrap());
+    assert!(lock.marker().unwrap().is_some());
+    assert!(error.after_exchange(), "{error:?}");
 }
 
 #[test]

@@ -129,7 +129,8 @@ enum Swap {
     Idle,
     Committing,
     Committed,
-    NotDurable,
+    /// The exchange happened, but couldn't be synced or verified.
+    Unsettled,
 }
 
 impl Updates {
@@ -449,7 +450,7 @@ impl Updates {
     pub async fn restart_due(&self) {
         let mut swaps = self.swap.subscribe();
         let _ready = swaps
-            .wait_for(|swap| matches!(swap, Swap::Committed | Swap::NotDurable))
+            .wait_for(|swap| matches!(swap, Swap::Committed | Swap::Unsettled))
             .await;
     }
 
@@ -464,7 +465,7 @@ impl Updates {
         let installation = self.installation.as_ref()?;
         match swap {
             Swap::Committed => Some(installation.relaunch(self.gate().installed.take())),
-            Swap::NotDurable => Some(installation.stop_after_failed_sync()),
+            Swap::Unsettled => Some(installation.stop_unsettled()),
             _ => None,
         }
     }
@@ -693,16 +694,11 @@ impl Updates {
             }
             Err(error) => {
                 if *self.swap.borrow() == Swap::Committing {
-                    self.swap.send_replace(
-                        if matches!(
-                            error,
-                            crate::UpdateError::Swap(crate::swap::SwapError::Durability { .. })
-                        ) {
-                            Swap::NotDurable
-                        } else {
-                            Swap::Idle
-                        },
-                    );
+                    self.swap.send_replace(if error.after_exchange() {
+                        Swap::Unsettled
+                    } else {
+                        Swap::Idle
+                    });
                 }
                 let reason = install_failure_reason(installation, &version, &error);
                 self.install_failed(installation, generation, version, &error);

@@ -312,7 +312,7 @@ impl Updates {
         });
         match result {
             Ok(()) => Ok(Some(installation.relaunch(None))),
-            Err(error @ UpdateError::Swap(crate::swap::SwapError::Durability { .. })) => Err(error),
+            Err(error) if error.after_exchange() => Err(error),
             Err(error) => {
                 self.set_state(failed(&error));
                 Ok(None)
@@ -361,7 +361,12 @@ impl Updates {
         });
         match result {
             Ok(installed) => Ok(Some(installation.relaunch(Some(installed)))),
-            Err(error) if updater.other_candidate_installed().unwrap_or(false) => Err(error),
+            Err(error)
+                if error.after_exchange()
+                    || updater.other_candidate_installed().unwrap_or(false) =>
+            {
+                Err(error)
+            }
             Err(error) => {
                 if !matches!(error, UpdateError::Cancelled)
                     && let Err(cleanup) = updater.forget_deferred(&staged.version)

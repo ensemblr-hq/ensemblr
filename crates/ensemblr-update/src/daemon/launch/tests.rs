@@ -142,7 +142,7 @@ fn handoff(installed: Installed) -> Relaunch {
         command: Launch::Binary(installed.layout.install_path().to_owned()),
         restore_command: Some(Launch::Binary(installed.marker.incoming.clone())),
         installed: Some(installed),
-        durability_failed: false,
+        unsettled: false,
     }
 }
 

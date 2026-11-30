@@ -44,12 +44,12 @@ impl Installed {
             marker,
         };
         if let Err(error) = installed.exchange(lock) {
-            if !matches!(error, UpdateError::Swap(swap::SwapError::Durability { .. })) {
+            if !error.after_exchange() {
                 lock.clear()?;
             }
             return Err(error);
         }
-        installed.verify_installed()?;
+        installed.verify_exchanged()?;
         Ok(installed)
     }
 
@@ -257,8 +257,15 @@ impl Installed {
             lock.arm(&marker)?;
         }
         self.exchange(lock)?;
-        self.verify_installed()?;
-        Ok(())
+        self.verify_exchanged()
+    }
+
+    /// Verifies the new copy once it's installed. Any failure says that the
+    /// exchange has already happened.
+    fn verify_exchanged(&self) -> Result<(), UpdateError> {
+        self.verify_installed()
+            .map(|_| ())
+            .map_err(|error| UpdateError::AfterExchange(Box::new(error)))
     }
 
     /// Exchanges under `lock` and passes each directory sync through `check_sync`.

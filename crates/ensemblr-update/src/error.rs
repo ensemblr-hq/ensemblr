@@ -38,6 +38,10 @@ pub enum UpdateError {
     /// The swap failed.
     #[error(transparent)]
     Swap(SwapError),
+    /// The copies were exchanged, then the new one couldn't be verified. The
+    /// marker stays, and the next start settles the install.
+    #[error("the new copy couldn't be verified after the exchange: {0}")]
+    AfterExchange(#[source] Box<UpdateError>),
     /// The install volume cannot exchange the two copies atomically.
     #[error("the install volume does not support an atomic exchange")]
     SwapUnsupported,
@@ -103,6 +107,18 @@ pub enum UpdateError {
     /// A macOS update can't be staged on Linux.
     #[error("updates for {0} can't be staged on this system")]
     Unsupported(crate::target::Target),
+}
+
+impl UpdateError {
+    /// Whether the copies were already exchanged, so the old daemon has to
+    /// stop and let the next start settle the install.
+    #[must_use]
+    pub fn after_exchange(&self) -> bool {
+        matches!(
+            self,
+            Self::AfterExchange(_) | Self::Swap(SwapError::Durability { .. })
+        )
+    }
 }
 
 impl From<SwapError> for UpdateError {
