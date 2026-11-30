@@ -7,7 +7,6 @@
 //! Workspace's lock, and git writes to one repository the Project's.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
-use std::fs::File;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
@@ -23,6 +22,7 @@ use tokio::time::Instant;
 use crate::config::Config;
 use crate::settings;
 use crate::shared::StartError;
+use crate::socket::Lock;
 use crate::store::{ArchiveRow, ProjectPlace, SetupMark, Store, WorkspacePlace};
 use crate::user_config;
 
@@ -31,8 +31,8 @@ use crate::user_config;
 pub(crate) struct State {
     store: Mutex<Store>,
     /// Field order closes the store before the data lock and then the socket lock.
-    _data_lock: Option<File>,
-    _socket_lock: Option<File>,
+    _data_lock: Option<Lock>,
+    _socket_lock: Option<Lock>,
     records: Mutex<Records>,
     project_locks: Mutex<HashMap<ProjectId, Arc<AsyncMutex<()>>>>,
     workspace_locks: Mutex<HashMap<WorkspaceId, Arc<AsyncMutex<()>>>>,
@@ -125,7 +125,7 @@ pub(crate) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 impl State {
     /// Opens the store under `config`'s data directory and folds it, and
     /// reads `config.json`.
-    pub(crate) fn open(config: &Config, locks: Option<(File, File)>) -> Result<Self, StartError> {
+    pub(crate) fn open(config: &Config, locks: Option<(Lock, Lock)>) -> Result<Self, StartError> {
         // The watcher watches it for config.json, so it must be there.
         let config_dir = &config.places.config_dir;
         std::fs::create_dir_all(config_dir).map_err(|source| StartError::Directory {

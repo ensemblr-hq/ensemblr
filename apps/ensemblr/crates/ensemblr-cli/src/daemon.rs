@@ -11,7 +11,7 @@ use clap::Subcommand;
 use ensemblr_client::{Client, ClientError, places};
 use ensemblr_core::paths::socket_lock_path;
 use ensemblr_core::product::Product;
-use tokio::time::{Instant, sleep, timeout_at};
+use tokio::time::{Instant, sleep, timeout, timeout_at};
 
 use crate::render::visible;
 use crate::{CliError, Target};
@@ -23,6 +23,9 @@ const PIPE_CLIENT_NAME: &str = "ensemblr daemon pipe";
 
 /// How long `daemon stop` waits for the daemon to release its socket lock.
 const STOP_PATIENCE: Duration = Duration::from_secs(30);
+
+/// How long the diagnostic reconnect can wait for a daemon to answer.
+const STOP_RECONNECT: Duration = Duration::from_secs(1);
 
 /// How often it looks meanwhile.
 const STOP_CHECK: Duration = Duration::from_millis(20);
@@ -66,6 +69,8 @@ pub(crate) async fn start(target: &Target) -> Result<(), CliError> {
 }
 
 /// Asks the daemon at `target` to stop and waits for its socket lock to be free.
+/// A replacement can take the lock between polls, and a successful probe
+/// briefly holds the lock itself.
 pub(crate) async fn stop(target: &Target) -> Result<(), CliError> {
     let socket = target.socket()?;
     let lock = socket_lock_path(&socket);
@@ -80,7 +85,17 @@ pub(crate) async fn stop(target: &Target) -> Result<(), CliError> {
         Err(ClientError::Unreachable { .. }) => false,
         Err(error) => return Err(error.into()),
     };
-    wait_for_unlock(&lock, deadline).await?;
+    if !wait_for_unlock(&lock, deadline).await? {
+        let answering = timeout(STOP_RECONNECT, Client::connect(&socket, crate::CLIENT_NAME))
+            .await
+            .is_ok_and(|connected| connected.is_ok());
+        let message = if answering {
+            "A daemon is running on this socket."
+        } else {
+            "The daemon's socket lock is still held."
+        };
+        return Err(CliError::Failed(message.to_owned()));
+    }
     if running {
         eprintln!("Stopped the daemon.");
     } else {
@@ -89,11 +104,11 @@ pub(crate) async fn stop(target: &Target) -> Result<(), CliError> {
     Ok(())
 }
 
-/// Polls the daemon's existing lock file at `path` until it is free or the deadline passes.
-async fn wait_for_unlock(path: &Path, deadline: Instant) -> Result<(), CliError> {
+/// Polls the existing lock at `path`. Returns whether it was free by `deadline`.
+async fn wait_for_unlock(path: &Path, deadline: Instant) -> Result<bool, CliError> {
     let file = match File::open(path) {
         Ok(file) => file,
-        Err(error) if error.kind() == ErrorKind::NotFound => return Ok(()),
+        Err(error) if error.kind() == ErrorKind::NotFound => return Ok(true),
         Err(source) => {
             return Err(CliError::Path {
                 path: path.to_owned(),
@@ -103,7 +118,7 @@ async fn wait_for_unlock(path: &Path, deadline: Instant) -> Result<(), CliError>
     };
     loop {
         match file.try_lock() {
-            Ok(()) => return Ok(()),
+            Ok(()) => return Ok(true),
             Err(TryLockError::WouldBlock) => {}
             Err(TryLockError::Error(source)) => {
                 return Err(CliError::Path {
@@ -113,9 +128,7 @@ async fn wait_for_unlock(path: &Path, deadline: Instant) -> Result<(), CliError>
             }
         }
         if Instant::now() >= deadline {
-            return Err(CliError::Failed(
-                "The daemon is still stopping and holds its socket lock.".to_owned(),
-            ));
+            return Ok(false);
         }
         sleep(STOP_CHECK).await;
     }
@@ -183,7 +196,7 @@ pub(crate) async fn logs(target: &Target, follow: bool) -> Result<ExitCode, CliE
 
 #[cfg(test)]
 mod tests {
-    use super::{CliError, File, Instant, wait_for_unlock};
+    use super::{File, Instant, wait_for_unlock};
     use std::time::Duration;
 
     #[tokio::test]
@@ -191,13 +204,12 @@ mod tests {
         let temp = tempfile::NamedTempFile::new().unwrap();
         let held = File::open(temp.path()).unwrap();
         held.try_lock().unwrap();
-        let error = wait_for_unlock(temp.path(), Instant::now())
-            .await
-            .unwrap_err();
-        assert!(matches!(error, CliError::Failed(_)));
+        assert!(!wait_for_unlock(temp.path(), Instant::now()).await.unwrap());
         drop(held);
-        wait_for_unlock(temp.path(), Instant::now() + Duration::from_secs(1))
-            .await
-            .unwrap();
+        assert!(
+            wait_for_unlock(temp.path(), Instant::now() + Duration::from_secs(1))
+                .await
+                .unwrap()
+        );
     }
 }

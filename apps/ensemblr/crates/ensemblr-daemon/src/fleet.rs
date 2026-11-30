@@ -190,7 +190,10 @@ pub(crate) async fn stop(shared: &Shared, grace: Duration) {
         for task in tasks {
             let _ended = task.await;
         }
-        while !lock(&fleet.connections).is_empty() {
+        while !lock(&fleet.connections)
+            .values()
+            .all(|live| live.task.is_finished())
+        {
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
     };

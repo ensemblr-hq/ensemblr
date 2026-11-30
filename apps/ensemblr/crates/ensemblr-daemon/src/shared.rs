@@ -3,7 +3,6 @@
 //! Sessions and the counters.
 
 use std::error::Error;
-use std::fs::File;
 use std::io;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -16,6 +15,7 @@ use crate::ops;
 use crate::review::Review;
 use crate::sessions::Sessions;
 use crate::settings_ops::Services;
+use crate::socket::Lock;
 use crate::state::State;
 use crate::terminals::Terminals;
 
@@ -72,7 +72,7 @@ impl Shared {
     /// starts the watcher and lifecycle. Call it inside a tokio runtime.
     pub(crate) fn open_with_locks(
         config: Config,
-        locks: Option<(File, File)>,
+        locks: Option<(Lock, Lock)>,
     ) -> Result<Arc<Self>, StartError> {
         let state = State::open(&config, locks)?;
         let fleet = crate::fleet::Fleet::load(&state).map_err(|error| StartError::Store {

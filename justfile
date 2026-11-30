@@ -400,6 +400,7 @@ ensemblr-app:
     env -u ENSEMBLR_BUILD_CHANNEL -u ENSEMBLR_BUILD_PACKAGE_MANAGER cargo run -p ensemblr-app
 
 # The local unit uses the developer build's scratch places (ADR 0218).
+# This replaces whichever checkout's daemon the unit was running.
 # On macOS the unbundled app and CLI start the daemon themselves.
 # Build Ensemblr's daemon and (re)start it as a systemd user unit.
 [linux]
