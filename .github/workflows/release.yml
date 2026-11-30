@@ -6,9 +6,9 @@
 #
 # Pushing a branch named `ci/release-dry-run/**` runs the same jobs without a
 # secret: the apps are signed ad hoc, nothing is notarized, no release is made,
-# the signoff gate is skipped, and the artifacts stay on the run. The
-# `release` environment admits only `v*` tags, so a branch can't reach a
-# secret. The secrets (the Apple certificate and key, and the minisign key) are
+# the tag ancestry and signoff checks are skipped, and the artifacts stay
+# on the run. The `release` environment admits only `v*` tags, so a branch
+# can't reach a secret. The secrets (the Apple certificate and key, and the minisign key) are
 # set only in fresh signing jobs that do not run cargo or its build output.
 #
 # Actions are pinned to commit SHAs; the comment after each names its tag.
@@ -46,6 +46,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
 
       - name: The tag is v<version>, and the notes are written
         id: version
@@ -67,6 +68,12 @@ jobs:
           fi
           packaging/release-assets.sh notes "docs/releases/v$version.md"
           echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: The tagged commit is on master
+        if: env.RELEASE_DRY_RUN == '0'
+        env:
+          SHA: ${{ github.sha }}
+        run: packaging/release-assets.sh check-master "$SHA"
 
       - name: The commit has both signoffs
         if: env.RELEASE_DRY_RUN == '0'

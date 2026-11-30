@@ -316,7 +316,7 @@ mod tests {
     };
 
     const PLAIN: Target<'static> = Target {
-        path: "/home/me/Apps/Concierge-1.2.3-x86_64.AppImage",
+        path: "/home/me/Apps/EnsemblrConcierge-1.2.3-x86_64.AppImage",
         version: "1.2.3",
         extract_and_run: false,
     };
@@ -339,14 +339,15 @@ mod tests {
         }
     }
 
+    /// Checks the daemon launch command for the release AppImage.
     #[test]
     fn the_unit_starts_the_appimage_as_the_daemon() {
         let unit = unit(PLAIN);
 
         assert!(unit.starts_with(&format!("# {MARKER} 1.2.3.")));
-        assert!(
-            unit.contains("\nExecStart=\"/home/me/Apps/Concierge-1.2.3-x86_64.AppImage\" daemon\n")
-        );
+        assert!(unit.contains(
+            "\nExecStart=\"/home/me/Apps/EnsemblrConcierge-1.2.3-x86_64.AppImage\" daemon\n"
+        ));
         assert!(unit.contains("\nKillMode=mixed\n"));
         assert!(unit.contains("\nWantedBy=default.target\n"));
         assert!(!unit.contains("@daemon@"));
@@ -389,6 +390,7 @@ mod tests {
         assert!(!unit.contains("KillMode=mixed"));
     }
 
+    /// Checks the Open and Quick panel commands for the release AppImage.
     #[test]
     fn the_application_entry_points_every_exec_at_the_appimage() {
         let entry = application(ENTRIES[0], PLAIN).unwrap();
@@ -396,8 +398,8 @@ mod tests {
         assert_eq!(
             exec_lines(&entry),
             [
-                "Exec=\"/home/me/Apps/Concierge-1.2.3-x86_64.AppImage\" %U",
-                "Exec=\"/home/me/Apps/Concierge-1.2.3-x86_64.AppImage\" --quick-panel",
+                "Exec=\"/home/me/Apps/EnsemblrConcierge-1.2.3-x86_64.AppImage\" %U",
+                "Exec=\"/home/me/Apps/EnsemblrConcierge-1.2.3-x86_64.AppImage\" --quick-panel",
             ]
         );
         assert!(entry.contains("\nActions=quick-panel;\n"));
@@ -405,25 +407,27 @@ mod tests {
         assert!(entry.contains(MARKER));
     }
 
+    /// Checks that file manager integrations can use the hidden Share entry.
     #[test]
     fn the_share_entry_opens_the_share_picker_and_stays_out_of_menus() {
         let entry = application(ENTRIES[2], PLAIN).unwrap();
 
         assert_eq!(
             exec_lines(&entry),
-            ["Exec=\"/home/me/Apps/Concierge-1.2.3-x86_64.AppImage\" --share %U"]
+            ["Exec=\"/home/me/Apps/EnsemblrConcierge-1.2.3-x86_64.AppImage\" --share %U"]
         );
         assert!(entry.contains("\nNoDisplay=true\n"));
         assert!(entry.contains("\nName=Send to Concierge\n"));
     }
 
+    /// Checks the login command and the absence of desktop actions.
     #[test]
     fn the_autostart_entry_starts_the_app_hidden_and_has_no_actions() {
         let entry = autostart(ENTRIES[0], PLAIN).unwrap();
 
         assert_eq!(
             exec_lines(&entry),
-            ["Exec=\"/home/me/Apps/Concierge-1.2.3-x86_64.AppImage\" --hidden"]
+            ["Exec=\"/home/me/Apps/EnsemblrConcierge-1.2.3-x86_64.AppImage\" --hidden"]
         );
         assert!(!entry.contains("Actions="));
         assert!(!entry.contains("[Desktop Action"));
@@ -448,6 +452,7 @@ mod tests {
         );
     }
 
+    /// Checks that an unpacked AppImage keeps extract mode at login.
     #[test]
     fn desktop_entries_for_an_appimage_without_fuse_run_it_extracted() {
         let entry = autostart(
@@ -462,18 +467,19 @@ mod tests {
         assert_eq!(
             exec_lines(&entry),
             [
-                "Exec=env APPIMAGE_EXTRACT_AND_RUN=1 NO_CLEANUP=1 \"/home/me/Apps/Concierge-1.2.3-x86_64.AppImage\" --hidden"
+                "Exec=env APPIMAGE_EXTRACT_AND_RUN=1 NO_CLEANUP=1 \"/home/me/Apps/EnsemblrConcierge-1.2.3-x86_64.AppImage\" --hidden"
             ]
         );
     }
 
+    /// Checks that the hidden daemon entry runs the AppImage in daemon mode.
     #[test]
     fn the_daemons_entry_starts_the_appimage_as_the_daemon() {
         let entry = application(ENTRIES[1], PLAIN).unwrap();
 
         assert_eq!(
             exec_lines(&entry),
-            ["Exec=\"/home/me/Apps/Concierge-1.2.3-x86_64.AppImage\" daemon"]
+            ["Exec=\"/home/me/Apps/EnsemblrConcierge-1.2.3-x86_64.AppImage\" daemon"]
         );
         assert!(entry.contains("\nNoDisplay=true\n"));
     }

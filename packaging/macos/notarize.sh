@@ -23,7 +23,7 @@ fail() {
 }
 
 main() {
-    [ $# -eq 1 ] || fail "usage: notarize.sh Concierge.app|Concierge-<version>-<arch>.dmg"
+    [ $# -eq 1 ] || fail "usage: notarize.sh Concierge.app|EnsemblrConcierge-<version>-<arch>.dmg"
     local file=${1%/} upload signin
     [ -e "$file" ] || fail "there is no $file"
     if [ -n "${CONCIERGE_NOTARY_PROFILE:-}" ]; then

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Packs target/macos/Concierge.app into
-# target/macos/Concierge-<version>-<arch>.dmg, the Mac's release artifact
+# target/macos/EnsemblrConcierge-<version>-<arch>.dmg, the Mac's release artifact
 # (ADR 0067), with a link to /Applications to drag it onto.
 #
 # It packs the app as it is, so sign it, and notarize and staple it for a
@@ -28,7 +28,7 @@ main() {
     arch=$(lipo -archs "$app/Contents/MacOS/concierge-app" | tr ' ' '-')
     # The release names Intel builds x64, as Ensemblr 0.2 did.
     arch=${arch//x86_64/x64}
-    dmg="$out/Concierge-$version-$arch.dmg"
+    dmg="$out/EnsemblrConcierge-$version-$arch.dmg"
 
     staging=$(mktemp -d)
     trap 'rm -rf "$staging"' EXIT

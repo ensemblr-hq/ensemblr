@@ -22,6 +22,16 @@ draft="$project/packaging/draft.sh"
 publish="$project/packaging/release-publish.sh"
 check="$project/packaging/release-check.sh"
 
+ordered_assets=$("$assets" list "$version" | LC_ALL=C sort -f)
+[ "$(wc -l <<<"$ordered_assets" | tr -d ' ')" = 23 ]
+for suffix in x86_64.AppImage arm64.dmg x64.dmg darwin-arm64.zip darwin-x64.zip; do
+    first=$(awk -v suffix="-$suffix" 'substr($0, length($0) - length(suffix) + 1) == suffix { print; exit }' <<<"$ordered_assets")
+    if [ "$first" != "Ensemblr-$version-$suffix" ]; then
+        printf 'Ensemblr must sort first for %s, got %s\n' "$suffix" "$first" >&2
+        exit 1
+    fi
+done
+
 cat >"$scratch/bin/git" <<'STUB'
 #!/usr/bin/env bash
 set -euo pipefail
@@ -36,7 +46,9 @@ case "$1 $2" in
         elif [ "${BRANCH_ADVANCED:-}" = 1 ] && grep -q '^gh api graphql ' "$CALLS"; then
             printf '%s\trefs/heads/release\n' "$TAG_SHA"
         fi ;;
-    'merge-base --is-ancestor') exit 1 ;;
+    'merge-base --is-ancestor')
+        if [ "$4" = refs/remotes/origin/master ] && [ "${ON_MASTER:-1}" = 1 ]; then exit 0; fi
+        exit 1 ;;
     'fetch --quiet'|'push origin') ;;
     'remote get-url') echo "${ORIGIN_URL:-git@github.com:ensemblr-hq/ensemblr.git}" ;;
     'rev-parse HEAD') echo "$BUILD_SHA" ;;
@@ -98,7 +110,7 @@ while IFS= read -r name; do
         *.json)
             product=Ensemblr
             target=${name#update-}
-            if [[ "$name" == concierge-* ]]; then product=Concierge; target=${name#concierge-update-}; fi
+            if [[ "$name" == concierge-* ]]; then product=EnsemblrConcierge; target=${name#concierge-update-}; fi
             asset="$product-$version-${target%.json}.zip"
             if [[ "$target" == linux-* ]]; then asset="$product-$version-x86_64.AppImage"; fi
             jq -n --arg url "https://github.com/ensemblr-hq/ensemblr/releases/download/v$version/$asset" \
@@ -170,6 +182,22 @@ no_mutation
 grep -Fxq "git push origin $BUILD_SHA:refs/heads/release" "$CALLS"
 
 echo null >"$RELEASE_STATE"
+workflow_gate=$(awk '/^      - name: The tagged commit is on master$/ {
+    getline
+    if ($0 != "        if: env.RELEASE_DRY_RUN == \0470\047") exit 1
+    getline
+    if ($0 != "        env:") exit 1
+    getline
+    if ($0 !~ /^          SHA: .*github[.]sha/) exit 1
+    getline
+    sub(/^        run: /, "")
+    print
+}' "$root/.github/workflows/release.yml")
+[ "$workflow_gate" = "packaging/release-assets.sh check-master \"\$SHA\"" ]
+(cd "$project" && SHA="$BUILD_SHA" bash -c "$workflow_gate")
+(cd "$project" && refuses 'is not on origin/master' env SHA="$BUILD_SHA" ON_MASTER=0 bash -c "$workflow_gate")
+grep -Fxq 'git fetch --quiet --no-tags origin +refs/heads/master:refs/remotes/origin/master' "$CALLS"
+refuses 'is not on origin/master' env ON_MASTER=0 "$check"
 refuses 'git lookup fixture failed' env LOOKUP_FAIL=git "$check"
 refuses 'gh lookup fixture failed' env LOOKUP_FAIL=gh "$check"
 env GH_REPO=example/ensemblr "$check"
@@ -181,4 +209,31 @@ printf 'macOS compatibility note\n\nPlaceholder: write the notes\n' >"$notes"
 refuses 'write complete release notes' "$check"
 rm "$notes"
 refuses 'write complete release notes' "$check"
+cat >"$scratch/bin/stat" <<'STUB'
+#!/usr/bin/env bash
+set -euo pipefail
+case "${*: -1}" in
+    /nix/store) echo "${STORE_DEVICE:-10}" ;;
+    run-fixture) echo 10 ;;
+    *) exit 9 ;;
+esac
+STUB
+cat >"$scratch/bin/df" <<'STUB'
+#!/usr/bin/env bash
+set -euo pipefail
+echo 'Avail'
+case "${*: -1}" in
+    /nix/store) echo "$(( ${STORE_FREE:-120} * 1024 * 1024 * 1024 ))" ;;
+    run-fixture) echo "$(( ${WORK_FREE:-120} * 1024 * 1024 * 1024 ))" ;;
+    *) exit 9 ;;
+esac
+STUB
+chmod +x "$scratch/bin/"{stat,df}
+awk '/^require_space\(\) / { copy = 1 } copy; /^}/ { copy = 0 }' "$root/scripts/linux-remote.sh" >"$scratch/space"
+printf 'require_space "$@"\n' >>"$scratch/space"
+bash -euo pipefail "$scratch/space" 120 run-fixture
+env STORE_FREE=59 bash -euo pipefail "$scratch/space" 60 run-fixture
+refuses 'less than 120 GB free on run-fixture' env WORK_FREE=119 bash -euo pipefail "$scratch/space" 120 run-fixture
+refuses 'less than 60 GB free on /nix/store' env STORE_DEVICE=20 STORE_FREE=59 bash -euo pipefail "$scratch/space" 60 run-fixture
+refuses 'less than 120 GB free on /nix/store' env STORE_DEVICE=20 STORE_FREE=119 bash -euo pipefail "$scratch/space" 120 run-fixture
 echo 'release shell tests: passed'

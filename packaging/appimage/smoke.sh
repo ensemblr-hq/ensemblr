@@ -40,8 +40,8 @@ fi
 app=${1:-concierge}
 
 case "$app" in
-concierge) name=Concierge app_binary=concierge-app daemon_binary=concierge-daemon cli_probe=defaults ;;
-ensemblr) name=Ensemblr app_binary=ensemblr-app daemon_binary=ensemblr-daemon cli_probe="project list" ;;
+concierge) name=Concierge asset=EnsemblrConcierge app_binary=concierge-app daemon_binary=concierge-daemon cli_probe=defaults ;;
+ensemblr) name=Ensemblr asset=Ensemblr app_binary=ensemblr-app daemon_binary=ensemblr-daemon cli_probe="project list" ;;
 *)
     echo "smoke: unknown app '$app'; use concierge or ensemblr" >&2
     exit 1
@@ -264,7 +264,7 @@ main() {
     local root version file
     root=$(cd "$(dirname "$0")/../.." && pwd)
     version=$("$root/packaging/version.sh")
-    file=$name-$version-x86_64.AppImage
+    file=$asset-$version-x86_64.AppImage
     [ -f "$root/target/appimage/$file" ] || fail "build $root/target/appimage/$file first"
     local docker_options=() modes=(extract flag)
     if [ -e /dev/fuse ]; then

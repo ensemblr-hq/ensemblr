@@ -24,6 +24,7 @@ fn run(notes: &str, options: &[&str]) -> std::process::Output {
         .expect("writer runs")
 }
 
+/// Checks that the Concierge feed names the release zip and survives parsing unchanged.
 #[test]
 fn its_output_round_trips_through_the_parser() {
     let output = run(
@@ -47,7 +48,7 @@ fn its_output_round_trips_through_the_parser() {
     assert_eq!(document.pub_date, "2026-12-01T10:00:00Z");
     assert_eq!(
         document.url,
-        "https://github.com/ensemblr-hq/ensemblr/releases/download/v0.3.0/Concierge-0.3.0-darwin-x64.zip"
+        "https://github.com/ensemblr-hq/ensemblr/releases/download/v0.3.0/EnsemblrConcierge-0.3.0-darwin-x64.zip"
     );
     assert_eq!(document.to_json(), text);
     let target = Target::new(Platform::Darwin, Arch::X64).expect("shipped");

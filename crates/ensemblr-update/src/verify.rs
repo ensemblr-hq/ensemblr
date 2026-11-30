@@ -162,7 +162,7 @@ mod tests {
     const SIGNATURE: &str = include_str!("../tests/fixtures/minisign/ensemblr-0.3.0.minisig");
     const OLD_VERSIONS_SIGNATURE: &str =
         include_str!("../tests/fixtures/minisign/ensemblr-0.2.6.minisig");
-    const OTHER_APPS_SIGNATURE: &str =
+    const OLD_CONCIERGE_PREFIX_SIGNATURE: &str =
         include_str!("../tests/fixtures/minisign/concierge-0.3.0.minisig");
     const OTHER_KEYS_SIGNATURE: &str =
         include_str!("../tests/fixtures/minisign/ensemblr-0.3.0.other-key.minisig");
@@ -224,13 +224,31 @@ mod tests {
         }
     }
 
+    /// A Concierge download requires a valid signature naming its current filename.
     #[test]
-    fn the_other_apps_signed_artifact_is_refused() {
-        let result = check(PAYLOAD, OTHER_APPS_SIGNATURE, GOOD_KEY);
-        assert!(
-            matches!(result, Err(VerifyError::WrongFile { .. })),
-            "{result:?}"
-        );
+    fn a_concierge_download_rejects_other_signed_filenames() {
+        let target =
+            crate::Target::new(crate::Platform::Linux, crate::Arch::X64).expect("Linux x64");
+        let concierge = crate::App::Concierge.artifact_name("0.3.0", target);
+        let (_folder, path) = artifact(PAYLOAD);
+        for (signature, wrong_name) in [
+            (SIGNATURE, NAME),
+            (
+                OLD_CONCIERGE_PREFIX_SIGNATURE,
+                "Concierge-0.3.0-x86_64.AppImage",
+            ),
+        ] {
+            let result = verify_file(&path, signature, key_of(GOOD_KEY), &concierge, &mut || {
+                ControlFlow::Continue(())
+            });
+            match result {
+                Err(VerifyError::WrongFile { expected, found }) => {
+                    assert_eq!(expected, "EnsemblrConcierge-0.3.0-x86_64.AppImage");
+                    assert_eq!(found.as_deref(), Some(wrong_name));
+                }
+                other => panic!("expected WrongFile, got {other:?}"),
+            }
+        }
     }
 
     #[test]

@@ -15,6 +15,7 @@ if [ "$(id -u)" -ne 0 ]; then
 fi
 
 packages=(
+    binutils
     build-essential
     ca-certificates
     curl

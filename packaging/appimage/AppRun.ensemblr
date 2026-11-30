@@ -17,6 +17,10 @@
 # agents and everything they start.
 set -e
 dir=${APPDIR:-$(dirname "$(readlink -f "$0")")}
+minimum_glibc=2.39
+# shellcheck source=packaging/appimage/glibc.sh
+. "$dir/glibc.sh"
+check_glibc "$minimum_glibc" 'Use an up-to-date Linux distribution, or reinstall Ensemblr 0.2.6 from https://github.com/ensemblr-hq/ensemblr-electron/releases/tag/v0.2.6.' "${1-}"
 # What the runtime exports for itself must not reach programs this one
 # starts: zsh renames every external command after ARGV0, and the two
 # extract variables make any other AppImage unpack itself. APPIMAGE and

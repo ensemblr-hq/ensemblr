@@ -17,11 +17,11 @@ fail() {
 # Prints the asset names for a version.
 list() {
     local version=$1 name arch document target
-    for name in Ensemblr Concierge; do
+    for name in Ensemblr EnsemblrConcierge; do
         echo "$name-$version-x86_64.AppImage"
         echo "$name-$version-x86_64.AppImage.minisig"
     done
-    for name in Ensemblr Concierge; do
+    for name in Ensemblr EnsemblrConcierge; do
         for arch in arm64 x64; do
             echo "$name-$version-$arch.dmg"
             echo "$name-$version-darwin-$arch.zip"
@@ -78,6 +78,15 @@ check_origin() {
     done
 }
 
+# Fetches origin/master and requires commit $1 to be in its history.
+check_master() {
+    local commit=$1
+    git fetch --quiet --no-tags origin +refs/heads/master:refs/remotes/origin/master ||
+        fail "could not fetch origin/master"
+    git merge-base --is-ancestor "$commit" refs/remotes/origin/master ||
+        fail "$commit is not on origin/master; merge first and sign off the commit on master"
+}
+
 # Reads tag $1 from origin and prints its peeled commit, failing on lookup errors.
 tag_commit() {
     local ref="refs/tags/$1" refs sha
@@ -107,9 +116,10 @@ main() {
     snapshot) snapshot ;;
     uploaded) uploaded ;;
     check-origin) check_origin "${2:?repository}" ;;
+    check-master) check_master "${2:?commit}" ;;
     tag-commit) tag_commit "${2:?tag}" ;;
     notes) notes "${2:?release notes path}" ;;
-    *) fail "usage: release-assets.sh list|find|snapshot|uploaded|check-origin|tag-commit|notes ..." ;;
+    *) fail "usage: release-assets.sh list|find|snapshot|uploaded|check-origin|check-master|tag-commit|notes ..." ;;
     esac
 }
 
