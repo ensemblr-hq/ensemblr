@@ -35,8 +35,8 @@ ui-updates-preference-failed = Die Update-Einstellung konnte nicht gespeichert w
 
 ui-updates-busy =
     { $count ->
-        [one] Beim Neustart wird { $count } laufender Vorgang unterbrochen.
-        *[other] Beim Neustart werden { $count } laufende Vorgänge unterbrochen.
+        [one] Beim Neustart wird { $count } Vorgang unterbrochen. Dazu zählen Turns und Nachrichten, die noch auf Zustellung warten.
+        *[other] Beim Neustart werden { $count } Vorgänge unterbrochen. Dazu zählen Turns und Nachrichten, die noch auf Zustellung warten.
     }
 
 ui-updates-blocked-no-link = Die App kann an ihrem aktuellen Speicherort keine Updates vorbereiten.
@@ -49,8 +49,8 @@ ui-updates-restart-unconfirmed = Der Neustart konnte nicht bestätigt werden.
 
 ui-updates-busy-work =
     { $count ->
-        [one] Beim Neustart wird { $count } Vorgang unterbrochen. Dazu zählen Turns, Skripte und Rechenaufträge.
-        *[other] Beim Neustart werden { $count } Vorgänge unterbrochen. Dazu zählen Turns, Skripte und Rechenaufträge.
+        [one] Beim Neustart wird { $count } Vorgang unterbrochen. Dazu zählen Turns, Skripte, in Terminals laufende Programme und Rechenaufträge.
+        *[other] Beim Neustart werden { $count } Vorgänge unterbrochen. Dazu zählen Turns, Skripte, in Terminals laufende Programme und Rechenaufträge.
     }
 
 ui-updates-reopen = Beenden und öffnen Sie die App erneut, um die neue Version zu verwenden.

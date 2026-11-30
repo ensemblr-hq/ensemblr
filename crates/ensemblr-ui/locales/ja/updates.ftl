@@ -34,7 +34,7 @@ ui-updates-preference-failed = アップデート設定を保存できません�
 
 ui-updates-busy =
     { $count ->
-        *[other] 再起動すると進行中の作業 { $count } 件が中断されます。
+        *[other] 再起動すると作業 { $count } 件が中断されます。件数にはターンと送信待ちのメッセージが含まれます。
     }
 
 ui-updates-blocked-no-link = 現在の場所ではアップデートを準備できません。
@@ -47,7 +47,7 @@ ui-updates-restart-unconfirmed = 再起動を確認できませんでした。
 
 ui-updates-busy-work =
     { $count ->
-        *[other] 再起動すると { $count } 件の処理が停止します。件数にはターン、スクリプト、計算ジョブが含まれます。
+        *[other] 再起動すると { $count } 件の処理が停止します。件数にはターン、スクリプト、ターミナルで実行中のプログラム、計算ジョブが含まれます。
     }
 
 ui-updates-reopen = 新しいバージョンを使うには、アプリを終了して開き直してください。

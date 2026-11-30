@@ -34,8 +34,8 @@ ui-updates-preference-failed = Impossible d'enregistrer le réglage de mise à j
 
 ui-updates-busy =
     { $count ->
-        [one] Le redémarrage interrompra { $count } opération en cours.
-        *[other] Le redémarrage interrompra { $count } opérations en cours.
+        [one] Le redémarrage interrompra { $count } opération. Le total comprend les tours et les messages en attente d’envoi.
+        *[other] Le redémarrage interrompra { $count } opérations. Le total comprend les tours et les messages en attente d’envoi.
     }
 
 ui-updates-blocked-no-link = L'application ne peut pas préparer les mises à jour à son emplacement actuel.
@@ -48,9 +48,9 @@ ui-updates-restart-unconfirmed = Le redémarrage n'a pas pu être confirmé.
 
 ui-updates-busy-work =
     { $count ->
-        [one] Le redémarrage interrompra { $count } activité. Le total comprend les tours, les scripts et les tâches de calcul.
-        [many] Le redémarrage interrompra { $count } activités. Le total comprend les tours, les scripts et les tâches de calcul.
-        *[other] Le redémarrage interrompra { $count } activités. Le total comprend les tours, les scripts et les tâches de calcul.
+        [one] Le redémarrage interrompra { $count } activité. Le total comprend les tours, les scripts, les programmes en cours d’exécution dans les terminaux et les tâches de calcul.
+        [many] Le redémarrage interrompra { $count } activités. Le total comprend les tours, les scripts, les programmes en cours d’exécution dans les terminaux et les tâches de calcul.
+        *[other] Le redémarrage interrompra { $count } activités. Le total comprend les tours, les scripts, les programmes en cours d’exécution dans les terminaux et les tâches de calcul.
     }
 
 ui-updates-reopen = Quittez puis rouvrez l'application pour utiliser la nouvelle version.

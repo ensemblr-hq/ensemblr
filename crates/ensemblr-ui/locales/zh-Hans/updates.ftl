@@ -34,7 +34,7 @@ ui-updates-preference-failed = 无法保存更新设置。{ $reason }
 
 ui-updates-busy =
     { $count ->
-        *[other] 重启会中断 { $count } 项正在进行的工作。
+        *[other] 重启会中断 { $count } 项工作。总数包括轮次和等待发送的消息。
     }
 
 ui-updates-blocked-no-link = 应用无法在当前位置准备更新。
@@ -47,7 +47,7 @@ ui-updates-restart-unconfirmed = 无法确认是否已重启。
 
 ui-updates-busy-work =
     { $count ->
-        *[other] 重启将停止 { $count } 项工作。总数包括轮次、脚本和计算作业。
+        *[other] 重启将停止 { $count } 项工作。总数包括轮次、脚本、在终端运行的程序和计算作业。
     }
 
 ui-updates-reopen = 退出并重新打开应用，即可使用新版本。

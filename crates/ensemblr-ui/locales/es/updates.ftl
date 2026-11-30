@@ -34,8 +34,8 @@ ui-updates-preference-failed = No se pudo guardar el ajuste de actualización. {
 
 ui-updates-busy =
     { $count ->
-        [one] El reinicio interrumpirá { $count } actividad en curso.
-        *[other] El reinicio interrumpirá { $count } actividades en curso.
+        [one] El reinicio interrumpirá { $count } actividad. El recuento incluye turnos y mensajes pendientes de entrega.
+        *[other] El reinicio interrumpirá { $count } actividades. El recuento incluye turnos y mensajes pendientes de entrega.
     }
 
 ui-updates-blocked-no-link = La aplicación no puede preparar actualizaciones en su ubicación actual.
@@ -48,9 +48,9 @@ ui-updates-restart-unconfirmed = No se pudo confirmar el reinicio.
 
 ui-updates-busy-work =
     { $count ->
-        [one] El reinicio detendrá { $count } tarea. El recuento incluye turnos, scripts y trabajos de cómputo.
-        [many] El reinicio detendrá { $count } tareas. El recuento incluye turnos, scripts y trabajos de cómputo.
-        *[other] El reinicio detendrá { $count } tareas. El recuento incluye turnos, scripts y trabajos de cómputo.
+        [one] El reinicio detendrá { $count } tarea. El recuento incluye turnos, scripts, programas en ejecución en terminales y trabajos de cómputo.
+        [many] El reinicio detendrá { $count } tareas. El recuento incluye turnos, scripts, programas en ejecución en terminales y trabajos de cómputo.
+        *[other] El reinicio detendrá { $count } tareas. El recuento incluye turnos, scripts, programas en ejecución en terminales y trabajos de cómputo.
     }
 
 ui-updates-reopen = Cierra y vuelve a abrir la aplicación para usar la versión nueva.
