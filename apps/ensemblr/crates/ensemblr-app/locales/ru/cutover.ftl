@@ -4,13 +4,13 @@
 cutover-title = Переход с Ensemblr 0.2
 
 # Closes the review.
-cutover-close = Закрыть
+cutover-close = Не сейчас
 
 # Copies the review as a text report.
 cutover-copy-report = Копировать отчёт
 
 # Button that runs the reviewed plan.
-cutover-run = Выполнить переход
+cutover-run = Применить
 
 # Leaves a review with nothing left to run.
 cutover-done = Готово
@@ -25,28 +25,28 @@ cutover-applying = Перенос проверенных элементов…
 cutover-ready = Готово к переносу
 
 # Explains the ready plan.
-cutover-ready-detail = Проверьте все элементы ниже. «Выполнить переход» применит именно этот план. Если источник изменится, Ensemblr остановится до записи.
+cutover-ready-detail = Проверьте план перед применением. Если что-то изменится, сначала проверьте новый план.
 
 # Headline when Ensemblr 0.2 still runs.
-cutover-blocked = Завершите Ensemblr 0.2, прежде чем продолжить.
+cutover-blocked = Ensemblr 0.2 всё ещё работает
 
 # Explains the blocked state.
-cutover-blocked-detail = Ensemblr проверит ещё раз, когда прежнее приложение и его демон остановятся.
+cutover-blocked-detail = Закройте Ensemblr 0.2 и остановите его демон, затем повторите проверку.
 
 # Headline when there is nothing to move.
 cutover-empty = Переносить нечего
 
 # Explains the empty state.
-cutover-empty-detail = В папках Ensemblr 0.2 не найдено проектов, рабочих пространств и сессий, которые можно возобновить.
+cutover-empty-detail = Чтобы завершить проверку этой папки, можно применить этот план.
 
 # Headline when the scan failed.
-cutover-failed = Ensemblr не смог проверить существующую установку.
+cutover-failed = Ensemblr не удалось завершить проверку
 
 # Headline after the plan ran.
 cutover-applied = Переход завершён
 
 # Headline when everything was already moved.
-cutover-repeated = Всё уже на месте
+cutover-repeated = Новые проекты, рабочие пространства и сессии не добавлены.
 
 # Button that scans again.
 cutover-try-again = Проверить снова
@@ -56,9 +56,6 @@ cutover-only-release = Выполнить переход может только
 
 # Why the plan can't run: the daemon isn't connected yet, beside its button.
 cutover-not-connected = Ожидание демона Ensemblr.
-
-# How to go back to Ensemblr 0.2 after cutover.
-cutover-rollback = Файлы Ensemblr 0.2 остались на месте. Чтобы вернуться, завершите этот Ensemblr и снова откройте 0.2.
 
 # The place items move from; a product name.
 # Same as English.
@@ -92,42 +89,6 @@ cutover-adopted = Перенесено
 # A row's verdict: the item is already here.
 cutover-already-present = Уже есть
 
-# The summary's labels, read after their number: "3 will move".
-cutover-already-present-count = уже есть
-
-cutover-skipped-count = осталось в 0.2
-
-# The summary's two rows: what the scan found, and what happens to it.
-cutover-found = Найдено
-
-cutover-outcome = Итог
-
-cutover-not-migrated-count = не переносится
-
-# The summary's label for moved items, after a run: "3 moved".
-cutover-adopt-count-moved = перенесено
-
-# The summary's label for items that will move, before a run: "3 will move".
-cutover-adopt-count-will = будет перенесено
-
-# The noun after a number of Projects in the summary; singular.
-cutover-project-one = проект
-
-# The noun after a number of Projects in the summary; plural.
-cutover-project-other = проектов
-
-# The noun after a number of Workspaces in the summary; singular.
-cutover-workspace-one = рабочее пространство
-
-# The noun after a number of Workspaces in the summary; plural.
-cutover-workspace-other = рабочих пространств
-
-# The noun after a number of resumable Sessions in the summary; singular.
-cutover-session-one = возобновляемая сессия
-
-# The noun after a number of resumable Sessions in the summary; plural.
-cutover-session-other = возобновляемых сессий
-
 # The result after a run. Each count is followed by its noun in its number.
 cutover-applied-summary = Перенесено: { $projects } { $projects ->
         [one] проект
@@ -151,12 +112,6 @@ cutover-not-migrated-board = Колонки доски и их порядок
 cutover-not-migrated-pins = Закреплённые рабочие пространства
 cutover-not-migrated-chat-tabs = Открытые вкладки чатов и их порядок
 cutover-not-migrated-ui-preferences = Настройки окна и интерфейса
-
-# One kind of data not moved, whose count Ensemblr 0.2 never kept; singular. Shown after a number of kinds.
-cutover-not-counted-one = ещё один вид не переносится, количество неизвестно
-
-# The same, plural.
-cutover-not-counted-other = ещё видов не переносится, количество неизвестно
 
 # A row's count when Ensemblr 0.2 kept none.
 cutover-observed-unknown = Не учитывалось в Ensemblr 0.2
@@ -185,3 +140,83 @@ cutover-harness-fake = Тестовый агент
 
 # A skipped item 0.2's files don't name.
 cutover-unreadable-item = Нечитаемый элемент
+
+cutover-root-title = Подтвердите папку рабочих пространств
+
+cutover-root-detail = Подтвердите папку, которую использует Ensemblr 0.2. Если выбрать другую папку, версия 0.2 продолжит использовать прежнюю.
+
+cutover-environment-root = Эта папка задана переменной окружения.
+
+cutover-before-apply = Изменения начнутся после нажатия «Применить». Ensemblr не меняет базу данных 0.2 и файлы ваших рабочих пространств. Перед продолжением закройте версию 0.2 и остановите её демон.
+
+cutover-linux-settings = В Linux обе версии Ensemblr используют общий файл настроек.
+
+cutover-confirm-root = Подтвердить папку
+
+cutover-change-root = Выбрать другую папку
+
+cutover-review-root = Изменить папку
+
+cutover-root-missing = Ensemblr не нашёл эту папку. Восстановите её перед подтверждением.
+
+cutover-root-changed = Во время применения плана папка была заменена. Подтвердите её заново и проверьте новый план.
+
+cutover-evidence = Ensemblr не удалось проверить часть установки 0.2. Подтвердите папку, чтобы узнать, что можно перенести.
+
+cutover-review-again = Некоторые изменения могли уже вступить в силу. Можно безопасно повторить проверку и просмотреть новый план.
+
+cutover-decline = Больше не предлагать
+
+cutover-decline-title = Больше не предлагать эту проверку?
+
+cutover-decline-detail = Её по-прежнему можно открыть командой «Перейти с Ensemblr 0.2…» в меню приложения или палитре команд.
+
+cutover-decline-confirm = Больше не предлагать
+
+cutover-cancel = Отмена
+
+cutover-settings = Настройки
+
+cutover-settings-shared = Ваши прежние настройки уже действуют.
+
+cutover-settings-run-later = Импортированные скрипты, команды и исполняемые файлы по указанным путям могут запускаться позже. Проверьте значения перед применением.
+
+cutover-settings-imported = Настройки для импорта
+
+cutover-settings-kept = Уже заданные настройки
+
+cutover-settings-skipped = Пропускаемые настройки
+
+cutover-settings-managed = Управляемая настройка. Задайте её отдельно в этой версии.
+
+cutover-settings-invalid = Эта версия не поддерживает это значение.
+
+cutover-settings-conflict = Конфликтует с действующей настройкой.
+
+cutover-found-summary = { $projects } { $projects ->
+        [one] проект
+        [few] проекта
+       *[other] проектов
+    } · { $workspaces } { $workspaces ->
+        [one] рабочее пространство
+        [few] рабочих пространства
+       *[other] рабочих пространств
+    } · { $sessions } { $sessions ->
+        [one] возобновляемая сессия
+        [few] возобновляемые сессии
+       *[other] возобновляемых сессий
+    }
+
+cutover-outcome-summary = { $adopt } { $tense ->
+        [applied] перенесено
+       *[review] будет перенесено
+    } · { $present } уже есть · { $skipped } осталось в 0.2 · { $omitted } не переносится{ $unknown ->
+        [0] { "" }
+        [one] { " · " }{ $unknown } вид не переносится, количество неизвестно
+        [few] { " · " }{ $unknown } вида не переносятся, количество неизвестно
+       *[other] { " · " }{ $unknown } видов не переносятся, количество неизвестно
+    }
+
+cutover-settings-imported-done = Импортированные настройки
+
+cutover-settings-skipped-done = Пропущенные настройки

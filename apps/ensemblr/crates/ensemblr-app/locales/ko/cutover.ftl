@@ -4,13 +4,13 @@
 cutover-title = Ensemblr 0.2에서 이동
 
 # Closes the review.
-cutover-close = 닫기
+cutover-close = 나중에
 
 # Copies the review as a text report.
 cutover-copy-report = 보고서 복사
 
 # Button that runs the reviewed plan.
-cutover-run = 전환 실행
+cutover-run = 적용
 
 # Leaves a review with nothing left to run.
 cutover-done = 완료
@@ -25,28 +25,28 @@ cutover-applying = 검토한 항목 이동 중…
 cutover-ready = 이동 준비 완료
 
 # Explains the ready plan.
-cutover-ready-detail = 아래 항목을 모두 검토해 주세요. 전환을 실행하면 이 계획대로 이동해요. 원본이 변경되면 Ensemblr는 쓰기 전에 중지해요.
+cutover-ready-detail = 적용하기 전에 아래 계획을 검토하세요. 변경 사항이 있으면 새 계획부터 검토하세요.
 
 # Headline when Ensemblr 0.2 still runs.
-cutover-blocked = 계속하려면 Ensemblr 0.2를 종료해 주세요.
+cutover-blocked = Ensemblr 0.2가 아직 실행 중입니다
 
 # Explains the blocked state.
-cutover-blocked-detail = 이전 앱과 데몬을 종료하면 Ensemblr가 다시 확인해요.
+cutover-blocked-detail = Ensemblr 0.2를 종료하고 데몬을 중지한 뒤 다시 확인하세요.
 
 # Headline when there is nothing to move.
 cutover-empty = 이동할 항목 없음
 
 # Explains the empty state.
-cutover-empty-detail = Ensemblr 0.2 폴더에서 프로젝트, 워크스페이스 또는 재개 가능한 세션을 찾지 못했어요.
+cutover-empty-detail = 이 계획을 적용해 이 폴더의 검토를 마칠 수 있습니다.
 
 # Headline when the scan failed.
-cutover-failed = Ensemblr가 기존 설치를 확인하지 못했어요.
+cutover-failed = Ensemblr가 검토를 마치지 못했습니다
 
 # Headline after the plan ran.
 cutover-applied = 전환 완료
 
 # Headline when everything was already moved.
-cutover-repeated = 모든 항목이 이미 이동되어 있어요
+cutover-repeated = 새로 가져온 프로젝트, 워크스페이스 또는 세션이 없습니다.
 
 # Button that scans again.
 cutover-try-again = 다시 확인
@@ -56,9 +56,6 @@ cutover-only-release = 릴리스 빌드에서만 전환을 실행할 수 있어�
 
 # Why the plan can't run: the daemon isn't connected yet, beside its button.
 cutover-not-connected = Ensemblr 데몬을 기다리고 있어요.
-
-# How to go back to Ensemblr 0.2 after cutover.
-cutover-rollback = Ensemblr 0.2의 파일은 그대로 남아 있어요. 이전 버전으로 돌아가려면 현재 Ensemblr를 종료하고 0.2를 다시 열어 주세요.
 
 # The place items move from; a product name.
 # Same as English.
@@ -91,42 +88,6 @@ cutover-adopted = 이동됨
 # A row's verdict: the item is already here.
 cutover-already-present = 이미 있음
 
-# The summary's labels, read after their number: "3 will move".
-cutover-already-present-count = 이미 있음
-
-cutover-skipped-count = 0.2에 남김
-
-# The summary's two rows: what the scan found, and what happens to it.
-cutover-found = 발견
-
-cutover-outcome = 결과
-
-cutover-not-migrated-count = 이동하지 않음
-
-# The summary's label for moved items, after a run: "3 moved".
-cutover-adopt-count-moved = 이동됨
-
-# The summary's label for items that will move, before a run: "3 will move".
-cutover-adopt-count-will = 이동 예정
-
-# The noun after a number of Projects in the summary; singular.
-cutover-project-one = 프로젝트
-
-# The noun after a number of Projects in the summary; plural.
-cutover-project-other = 프로젝트
-
-# The noun after a number of Workspaces in the summary; singular.
-cutover-workspace-one = 워크스페이스
-
-# The noun after a number of Workspaces in the summary; plural.
-cutover-workspace-other = 워크스페이스
-
-# The noun after a number of resumable Sessions in the summary; singular.
-cutover-session-one = 재개 가능한 세션
-
-# The noun after a number of resumable Sessions in the summary; plural.
-cutover-session-other = 재개 가능한 세션
-
 # The result after a run. Each count is followed by its noun in its number.
 cutover-applied-summary = 프로젝트 { $projects }개, 워크스페이스 { $workspaces }개, 재개 가능한 세션 { $sessions }개를 옮겼어요.
 
@@ -135,12 +96,6 @@ cutover-not-migrated-board = 보드의 열과 순서
 cutover-not-migrated-pins = 고정된 워크스페이스
 cutover-not-migrated-chat-tabs = 열린 채팅 탭과 순서
 cutover-not-migrated-ui-preferences = 창 및 인터페이스 설정
-
-# One kind of data not moved, whose count Ensemblr 0.2 never kept; singular. Shown after a number of kinds.
-cutover-not-counted-one = 유형 더 이동하지 않음, 항목 수 알 수 없음
-
-# The same, plural.
-cutover-not-counted-other = 유형 더 이동하지 않음, 항목 수 알 수 없음
 
 # A row's count when Ensemblr 0.2 kept none.
 cutover-observed-unknown = Ensemblr 0.2에서 집계하지 않음
@@ -169,3 +124,79 @@ cutover-harness-fake = 테스트 에이전트
 
 # A skipped item 0.2's files don't name.
 cutover-unreadable-item = 읽을 수 없는 항목
+
+cutover-root-title = 워크스페이스 폴더 확인
+
+cutover-root-detail = Ensemblr 0.2에서 사용하는 폴더를 확인하세요. 다른 폴더를 선택해도 0.2는 기존 위치를 계속 사용합니다.
+
+cutover-environment-root = 환경 변수가 이 폴더를 지정합니다.
+
+cutover-before-apply = 적용을 선택하면 변경이 시작됩니다. Ensemblr는 0.2의 데이터베이스와 워크스페이스 파일을 그대로 둡니다. 계속하려면 0.2를 종료하고 데몬을 중지하세요.
+
+cutover-linux-settings = Linux에서는 두 버전의 Ensemblr가 같은 설정 파일을 사용합니다.
+
+cutover-confirm-root = 폴더 확인
+
+cutover-change-root = 다른 폴더 선택
+
+cutover-review-root = 폴더 변경
+
+cutover-root-missing = Ensemblr가 이 폴더를 찾지 못했습니다. 확인하기 전에 폴더를 복원하세요.
+
+cutover-root-changed = 적용 중에 폴더가 바뀌었습니다. 폴더를 다시 확인하고 새 계획을 검토하세요.
+
+cutover-evidence = Ensemblr가 0.2 설치의 일부를 확인하지 못했습니다. 폴더를 확인해 가져올 수 있는 항목을 살펴보세요.
+
+cutover-review-again = 일부 변경 사항은 이미 반영되었을 수 있습니다. 안전하게 다시 확인하고 새 계획을 검토할 수 있습니다.
+
+cutover-decline = 다시 제안하지 않기
+
+cutover-decline-title = 이 검토를 다시 제안하지 않도록 할까요?
+
+cutover-decline-detail = 앱 메뉴나 명령 팔레트에서 ‘Ensemblr 0.2에서 이동…’을 선택하면 언제든 열 수 있습니다.
+
+cutover-decline-confirm = 다시 제안하지 않기
+
+cutover-cancel = 취소
+
+cutover-settings = 설정
+
+cutover-settings-shared = 기존 설정이 이미 적용되어 있습니다.
+
+cutover-settings-run-later = 가져온 스크립트, 명령, 실행 파일 경로는 나중에 실행에 사용될 수 있습니다. 적용하기 전에 값을 확인하세요.
+
+cutover-settings-imported = 가져올 설정
+
+cutover-settings-kept = 이미 설정된 항목
+
+cutover-settings-skipped = 건너뛸 설정
+
+cutover-settings-managed = 관리되는 설정입니다. 이 버전에서 별도로 설정하세요.
+
+cutover-settings-invalid = 이 버전에서는 이 값을 사용할 수 없습니다.
+
+cutover-settings-conflict = 이미 사용 중인 설정과 충돌합니다.
+
+cutover-found-summary = { $projects } { $projects ->
+        [one] 프로젝트
+       *[other] 프로젝트
+    } · { $workspaces } { $workspaces ->
+        [one] 워크스페이스
+       *[other] 워크스페이스
+    } · { $sessions } { $sessions ->
+        [one] 재개 가능한 세션
+       *[other] 재개 가능한 세션
+    }
+
+cutover-outcome-summary = { $adopt } { $tense ->
+        [applied] 이동됨
+       *[review] 이동 예정
+    } · { $present } 이미 있음 · { $skipped } 0.2에 남김 · { $omitted } 이동하지 않음{ $unknown ->
+        [0] { "" }
+        [one] { " · " }{ $unknown } 유형 더 이동하지 않음, 항목 수 알 수 없음
+       *[other] { " · " }{ $unknown } 유형 더 이동하지 않음, 항목 수 알 수 없음
+    }
+
+cutover-settings-imported-done = 가져온 설정
+
+cutover-settings-skipped-done = 건너뛴 설정

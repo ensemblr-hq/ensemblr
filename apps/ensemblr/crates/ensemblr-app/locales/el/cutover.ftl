@@ -4,13 +4,13 @@
 cutover-title = Μετάβαση από το Ensemblr 0.2
 
 # Closes the review.
-cutover-close = Κλείσιμο
+cutover-close = Όχι τώρα
 
 # Copies the review as a text report.
 cutover-copy-report = Αντιγραφή αναφοράς
 
 # Button that runs the reviewed plan.
-cutover-run = Εκτέλεση μετάβασης
+cutover-run = Εφαρμογή
 
 # Leaves a review with nothing left to run.
 cutover-done = Τέλος
@@ -25,28 +25,28 @@ cutover-applying = Μεταφορά των στοιχείων που ελέγξ�
 cutover-ready = Έτοιμο για μεταφορά
 
 # Explains the ready plan.
-cutover-ready-detail = Ελέγξτε κάθε στοιχείο παρακάτω. Η εκτέλεση μετάβασης εφαρμόζει ακριβώς αυτό το σχέδιο. Αν αλλάξει η πηγή, το Ensemblr σταματά πριν γράψει.
+cutover-ready-detail = Ελέγξτε το σχέδιο πριν το εφαρμόσετε. Αν αλλάξει κάτι, ελέγξτε πρώτα το νέο σχέδιο.
 
 # Headline when Ensemblr 0.2 still runs.
-cutover-blocked = Κλείστε το Ensemblr 0.2 πριν συνεχίσετε.
+cutover-blocked = Το Ensemblr 0.2 εκτελείται ακόμα
 
 # Explains the blocked state.
-cutover-blocked-detail = Το Ensemblr θα ελέγξει ξανά αφού σταματήσουν η παλαιότερη εφαρμογή και το daemon της.
+cutover-blocked-detail = Κλείστε το Ensemblr 0.2 και διακόψτε τον δαίμονά του. Έπειτα ελέγξτε ξανά.
 
 # Headline when there is nothing to move.
 cutover-empty = Δεν υπάρχει τίποτα για μεταφορά
 
 # Explains the empty state.
-cutover-empty-detail = Δεν βρέθηκαν έργα, χώροι εργασίας ή συνεδρίες που μπορούν να συνεχιστούν στους φακέλους του Ensemblr 0.2.
+cutover-empty-detail = Μπορείτε να εφαρμόσετε αυτό το σχέδιο για να ολοκληρώσετε τον έλεγχο του φακέλου.
 
 # Headline when the scan failed.
-cutover-failed = Το Ensemblr δεν μπόρεσε να ελέγξει την υπάρχουσα εγκατάσταση.
+cutover-failed = Το Ensemblr δεν μπόρεσε να ολοκληρώσει τον έλεγχο
 
 # Headline after the plan ran.
 cutover-applied = Η μετάβαση ολοκληρώθηκε
 
 # Headline when everything was already moved.
-cutover-repeated = Όλα ήταν ήδη στη θέση τους
+cutover-repeated = Δεν προστέθηκαν νέα έργα, χώροι εργασίας ή συνεδρίες.
 
 # Button that scans again.
 cutover-try-again = Νέος έλεγχος
@@ -56,9 +56,6 @@ cutover-only-release = Μόνο μια έκδοση Release μπορεί να ε
 
 # Why the plan can't run: the daemon isn't connected yet, beside its button.
 cutover-not-connected = Αναμονή για το daemon του Ensemblr.
-
-# How to go back to Ensemblr 0.2 after cutover.
-cutover-rollback = Τα αρχεία του Ensemblr 0.2 βρίσκονται ακόμη εκεί που ήταν. Για να γυρίσετε πίσω, κλείστε αυτό το Ensemblr και ανοίξτε ξανά το 0.2.
 
 # The place items move from; a product name.
 # Same as English.
@@ -92,42 +89,6 @@ cutover-adopted = Μεταφέρθηκε
 # A row's verdict: the item is already here.
 cutover-already-present = Υπάρχει ήδη
 
-# The summary's labels, read after their number: "3 will move".
-cutover-already-present-count = υπάρχουν ήδη
-
-cutover-skipped-count = έμειναν στο 0.2
-
-# The summary's two rows: what the scan found, and what happens to it.
-cutover-found = Βρέθηκαν
-
-cutover-outcome = Αποτέλεσμα
-
-cutover-not-migrated-count = δεν μεταφέρθηκαν
-
-# The summary's label for moved items, after a run: "3 moved".
-cutover-adopt-count-moved = μεταφέρθηκαν
-
-# The summary's label for items that will move, before a run: "3 will move".
-cutover-adopt-count-will = θα μεταφερθούν
-
-# The noun after a number of Projects in the summary; singular.
-cutover-project-one = έργο
-
-# The noun after a number of Projects in the summary; plural.
-cutover-project-other = έργα
-
-# The noun after a number of Workspaces in the summary; singular.
-cutover-workspace-one = χώρος εργασίας
-
-# The noun after a number of Workspaces in the summary; plural.
-cutover-workspace-other = χώροι εργασίας
-
-# The noun after a number of resumable Sessions in the summary; singular.
-cutover-session-one = συνεδρία που μπορεί να συνεχιστεί
-
-# The noun after a number of resumable Sessions in the summary; plural.
-cutover-session-other = συνεδρίες που μπορούν να συνεχιστούν
-
 # The result after a run. Each count is followed by its noun in its number.
 cutover-applied-summary = Μεταφέρθηκαν { $projects } { $projects ->
         [one] έργο
@@ -145,12 +106,6 @@ cutover-not-migrated-board = Στήλες και σειρά του πίνακα 
 cutover-not-migrated-pins = Καρφιτσωμένοι χώροι εργασίας
 cutover-not-migrated-chat-tabs = Ανοιχτές καρτέλες συνομιλίας και η σειρά τους
 cutover-not-migrated-ui-preferences = Προτιμήσεις παραθύρου και διεπαφής
-
-# One kind of data not moved, whose count Ensemblr 0.2 never kept; singular. Shown after a number of kinds.
-cutover-not-counted-one = ακόμη είδος δεν μεταφέρθηκε, ο αριθμός είναι άγνωστος
-
-# The same, plural.
-cutover-not-counted-other = ακόμη είδη δεν μεταφέρθηκαν, οι αριθμοί είναι άγνωστοι
 
 # A row's count when Ensemblr 0.2 kept none.
 cutover-observed-unknown = Δεν καταμετρήθηκε στο Ensemblr 0.2
@@ -179,3 +134,94 @@ cutover-harness-fake = Δοκιμαστικός πράκτορας
 
 # A skipped item 0.2's files don't name.
 cutover-unreadable-item = Μη αναγνώσιμο στοιχείο
+
+cutover-root-title = Επιβεβαιώστε τον φάκελο χώρων εργασίας
+
+cutover-root-detail = Επιβεβαιώστε τον φάκελο που χρησιμοποιεί το Ensemblr 0.2. Αν επιλέξετε άλλον, η έκδοση 0.2 θα συνεχίσει να χρησιμοποιεί την παλιά θέση.
+
+cutover-environment-root = Ο φάκελος ορίζεται από μια μεταβλητή περιβάλλοντος.
+
+cutover-before-apply = Οι αλλαγές αρχίζουν με την επιλογή «Εφαρμογή». Το Ensemblr αφήνει ανέπαφη τη βάση δεδομένων της έκδοσης 0.2 και τα αρχεία των χώρων εργασίας σας. Κλείστε την έκδοση 0.2 και διακόψτε τον δαίμονά της πριν συνεχίσετε.
+
+cutover-linux-settings = Στο Linux και οι δύο εκδόσεις του Ensemblr χρησιμοποιούν το ίδιο αρχείο ρυθμίσεων.
+
+cutover-confirm-root = Επιβεβαίωση φακέλου
+
+cutover-change-root = Επιλογή άλλου φακέλου
+
+cutover-review-root = Αλλαγή φακέλου
+
+cutover-root-missing = Το Ensemblr δεν βρήκε αυτόν τον φάκελο. Επαναφέρετέ τον πριν τον επιβεβαιώσετε.
+
+cutover-root-changed = Ο φάκελος αντικαταστάθηκε κατά την εφαρμογή. Επιβεβαιώστε τον ξανά και ελέγξτε το νέο σχέδιο.
+
+cutover-evidence = Το Ensemblr δεν μπόρεσε να ελέγξει μέρος της εγκατάστασης 0.2. Επιβεβαιώστε τον φάκελο για να δείτε τι μπορεί να μεταφερθεί.
+
+cutover-review-again = Ορισμένες αλλαγές ίσως έχουν ήδη γίνει. Μπορείτε με ασφάλεια να ελέγξετε ξανά και να εξετάσετε το νέο σχέδιο.
+
+cutover-decline = Να μην προταθεί ξανά
+
+cutover-decline-title = Να σταματήσει να προτείνεται αυτός ο έλεγχος;
+
+cutover-decline-detail = Μπορείτε ακόμα να τον ανοίξετε από το μενού εφαρμογής ή την παλέτα εντολών με την επιλογή «Μετάβαση από το Ensemblr 0.2…».
+
+cutover-decline-confirm = Να μην προταθεί ξανά
+
+cutover-cancel = Ακύρωση
+
+cutover-settings = Ρυθμίσεις
+
+cutover-settings-shared = Οι υπάρχουσες ρυθμίσεις σας ισχύουν ήδη.
+
+cutover-settings-run-later = Τα σενάρια, οι εντολές και οι διαδρομές εκτελέσιμων που εισάγονται μπορούν να χρησιμοποιηθούν για εκτέλεση αργότερα. Ελέγξτε τις τιμές τους πριν από την εφαρμογή.
+
+cutover-settings-imported = Ρυθμίσεις προς εισαγωγή
+
+cutover-settings-kept = Ήδη ορισμένες ρυθμίσεις
+
+cutover-settings-skipped = Ρυθμίσεις που παραλείπονται
+
+cutover-settings-managed = Διαχειριζόμενη ρύθμιση. Ρυθμίστε την χωριστά σε αυτή την έκδοση.
+
+cutover-settings-invalid = Η έκδοση αυτή δεν υποστηρίζει την τιμή.
+
+cutover-settings-conflict = Σε διένεξη με ρύθμιση που χρησιμοποιείται ήδη.
+
+cutover-found-summary = { $projects } { $projects ->
+        [one] έργο
+       *[other] έργα
+    } · { $workspaces } { $workspaces ->
+        [one] χώρος εργασίας
+       *[other] χώροι εργασίας
+    } · { $sessions } { $sessions ->
+        [one] συνεδρία που μπορεί να συνεχιστεί
+       *[other] συνεδρίες που μπορούν να συνεχιστούν
+    }
+
+cutover-outcome-summary = { $adopt } { $tense ->
+        [applied] { $adopt ->
+            [one] μεταφέρθηκε
+           *[other] μεταφέρθηκαν
+        }
+       *[review] { $adopt ->
+            [one] θα μεταφερθεί
+           *[other] θα μεταφερθούν
+        }
+    } · { $present } { $present ->
+        [one] υπάρχει ήδη
+       *[other] υπάρχουν ήδη
+    } · { $skipped } { $skipped ->
+        [one] έμεινε στο 0.2
+       *[other] έμειναν στο 0.2
+    } · { $omitted } { $omitted ->
+        [one] δεν μεταφέρθηκε
+       *[other] δεν μεταφέρθηκαν
+    }{ $unknown ->
+        [0] { "" }
+        [one] { " · " }{ $unknown } ακόμη είδος δεν μεταφέρθηκε, ο αριθμός είναι άγνωστος
+       *[other] { " · " }{ $unknown } ακόμη είδη δεν μεταφέρθηκαν, οι αριθμοί είναι άγνωστοι
+    }
+
+cutover-settings-imported-done = Ρυθμίσεις που εισήχθησαν
+
+cutover-settings-skipped-done = Ρυθμίσεις που παραλείφθηκαν

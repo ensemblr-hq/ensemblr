@@ -4,13 +4,13 @@
 cutover-title = Ensemblr 0.2 から移行
 
 # Closes the review.
-cutover-close = 閉じる
+cutover-close = 今はしない
 
 # Copies the review as a text report.
 cutover-copy-report = レポートをコピー
 
 # Button that runs the reviewed plan.
-cutover-run = 移行を実行
+cutover-run = 適用
 
 # Leaves a review with nothing left to run.
 cutover-done = 完了
@@ -25,28 +25,28 @@ cutover-applying = 確認済みの項目を移行中…
 cutover-ready = 移行の準備ができました
 
 # Explains the ready plan.
-cutover-ready-detail = 下の項目をすべて確認してください。「移行を実行」はこの計画をそのまま適用します。移行元が変わった場合、Ensemblr は書き込む前に停止します。
+cutover-ready-detail = 適用する前に以下のプランを確認してください。変更があった場合は、新しいプランを確認してください。
 
 # Headline when Ensemblr 0.2 still runs.
-cutover-blocked = 続行する前に Ensemblr 0.2 を終了してください。
+cutover-blocked = Ensemblr 0.2 はまだ実行中です
 
 # Explains the blocked state.
-cutover-blocked-detail = 旧アプリとそのデーモンが停止したあと、Ensemblr がもう一度確認します。
+cutover-blocked-detail = Ensemblr 0.2 を終了してデーモンを停止し、もう一度確認してください。
 
 # Headline when there is nothing to move.
 cutover-empty = 移行するものはありません
 
 # Explains the empty state.
-cutover-empty-detail = Ensemblr 0.2 のフォルダに、プロジェクト、ワークスペース、再開できるセッションは見つかりませんでした。
+cutover-empty-detail = このプランを適用して、このフォルダーの確認を完了できます。
 
 # Headline when the scan failed.
-cutover-failed = Ensemblr は既存のインストールを確認できませんでした。
+cutover-failed = Ensemblr は確認を完了できませんでした
 
 # Headline after the plan ran.
 cutover-applied = 移行が完了しました
 
 # Headline when everything was already moved.
-cutover-repeated = すべて移行済みです
+cutover-repeated = 新たに引き継いだプロジェクト、ワークスペース、セッションはありません。
 
 # Button that scans again.
 cutover-try-again = もう一度確認
@@ -56,9 +56,6 @@ cutover-only-release = 移行を実行できるのは Release ビルドだけで
 
 # Why the plan can't run: the daemon isn't connected yet, beside its button.
 cutover-not-connected = Ensemblr のデーモンを待っています。
-
-# How to go back to Ensemblr 0.2 after cutover.
-cutover-rollback = Ensemblr 0.2 のファイルは元の場所に残っています。戻るには、この Ensemblr を終了して 0.2 を開き直してください。
 
 # The place items move from; a product name.
 # Same as English.
@@ -92,42 +89,6 @@ cutover-adopted = 移行済み
 # A row's verdict: the item is already here.
 cutover-already-present = すでにあります
 
-# The summary's labels, read after their number: "3 will move".
-cutover-already-present-count = 件はすでにあります
-
-cutover-skipped-count = 件は 0.2 に残します
-
-# The summary's two rows: what the scan found, and what happens to it.
-cutover-found = 検出
-
-cutover-outcome = 結果
-
-cutover-not-migrated-count = 件は移行しません
-
-# The summary's label for moved items, after a run: "3 moved".
-cutover-adopt-count-moved = 件を移行しました
-
-# The summary's label for items that will move, before a run: "3 will move".
-cutover-adopt-count-will = 件を移行します
-
-# The noun after a number of Projects in the summary; singular.
-cutover-project-one = 件のプロジェクト
-
-# The noun after a number of Projects in the summary; plural.
-cutover-project-other = 件のプロジェクト
-
-# The noun after a number of Workspaces in the summary; singular.
-cutover-workspace-one = 件のワークスペース
-
-# The noun after a number of Workspaces in the summary; plural.
-cutover-workspace-other = 件のワークスペース
-
-# The noun after a number of resumable Sessions in the summary; singular.
-cutover-session-one = 件の再開できるセッション
-
-# The noun after a number of resumable Sessions in the summary; plural.
-cutover-session-other = 件の再開できるセッション
-
 # The result after a run. Each count is followed by its noun in its number.
 cutover-applied-summary = プロジェクト { $projects }件、ワークスペース { $workspaces }件、再開できるセッション { $sessions }件を移行しました。
 
@@ -136,12 +97,6 @@ cutover-not-migrated-board = ボードの列と並び順
 cutover-not-migrated-pins = ピン留めしたワークスペース
 cutover-not-migrated-chat-tabs = 開いているチャットタブとその順序
 cutover-not-migrated-ui-preferences = ウィンドウとインターフェースの設定
-
-# One kind of data not moved, whose count Ensemblr 0.2 never kept; singular. Shown after a number of kinds.
-cutover-not-counted-one = 種類のデータは移行しません（件数不明）
-
-# The same, plural.
-cutover-not-counted-other = 種類のデータは移行しません（件数不明）
 
 # A row's count when Ensemblr 0.2 kept none.
 cutover-observed-unknown = Ensemblr 0.2 では集計されていません
@@ -170,3 +125,79 @@ cutover-harness-fake = テスト用エージェント
 
 # A skipped item 0.2's files don't name.
 cutover-unreadable-item = 読み取れない項目
+
+cutover-root-title = ワークスペースのフォルダーを確認
+
+cutover-root-detail = Ensemblr 0.2 が使うフォルダーを確認してください。別のフォルダーを選んでも、0.2 は元の場所を使い続けます。
+
+cutover-environment-root = このフォルダーは環境変数で指定されています。
+
+cutover-before-apply = 「適用」を選ぶまで変更は行われません。0.2 のデータベースとワークスペースのファイルは変更されません。続ける前に 0.2 を終了し、デーモンを停止してください。
+
+cutover-linux-settings = Linux では、両方のバージョンの Ensemblr が同じ設定ファイルを使います。
+
+cutover-confirm-root = フォルダーを確認
+
+cutover-change-root = 別のフォルダーを選択
+
+cutover-review-root = フォルダーを変更
+
+cutover-root-missing = このフォルダーが見つかりません。確認する前にフォルダーを復元してください。
+
+cutover-root-changed = 適用中にフォルダーが置き換えられました。フォルダーを再確認し、新しいプランを確認してください。
+
+cutover-evidence = 0.2 のインストールの一部を確認できませんでした。フォルダーを確認して、引き継げる項目を調べてください。
+
+cutover-review-again = 一部の変更はすでに反映されている可能性があります。再確認して新しいプランを安全に確認できます。
+
+cutover-decline = 今後は案内しない
+
+cutover-decline-title = この確認を今後は案内しないようにしますか？
+
+cutover-decline-detail = アプリメニューやコマンドパレットの「Ensemblr 0.2 から移行…」から引き続き開けます。
+
+cutover-decline-confirm = 今後は案内しない
+
+cutover-cancel = キャンセル
+
+cutover-settings = 設定
+
+cutover-settings-shared = 既存の設定がすでに適用されています。
+
+cutover-settings-run-later = 取り込んだスクリプト、コマンド、実行ファイルのパスは後で実行に使われることがあります。適用する前に値を確認してください。
+
+cutover-settings-imported = 取り込む設定
+
+cutover-settings-kept = 設定済みの項目
+
+cutover-settings-skipped = 取り込まない設定
+
+cutover-settings-managed = 管理対象の設定です。このバージョンで個別に設定してください。
+
+cutover-settings-invalid = このバージョンではこの値を使えません。
+
+cutover-settings-conflict = 使用中の設定と競合します。
+
+cutover-found-summary = { $projects } { $projects ->
+        [one] 件のプロジェクト
+       *[other] 件のプロジェクト
+    } · { $workspaces } { $workspaces ->
+        [one] 件のワークスペース
+       *[other] 件のワークスペース
+    } · { $sessions } { $sessions ->
+        [one] 件の再開できるセッション
+       *[other] 件の再開できるセッション
+    }
+
+cutover-outcome-summary = { $adopt } { $tense ->
+        [applied] 件を移行しました
+       *[review] 件を移行します
+    } · { $present } 件はすでにあります · { $skipped } 件は 0.2 に残します · { $omitted } 件は移行しません{ $unknown ->
+        [0] { "" }
+        [one] { " · " }{ $unknown } 種類のデータは移行しません（件数不明）
+       *[other] { " · " }{ $unknown } 種類のデータは移行しません（件数不明）
+    }
+
+cutover-settings-imported-done = 取り込んだ設定
+
+cutover-settings-skipped-done = 取り込まなかった設定

@@ -122,6 +122,7 @@ impl AppState {
         }
         // A link back after a drop settles too, as in `receive_from`.
         if connected || resubscribed {
+            self.cutover_connection = self.cutover_connection.wrapping_add(1);
             self.finish_pending_moves(cx);
         }
         // The Fleet's list changed in the daemon, or the app just met it.

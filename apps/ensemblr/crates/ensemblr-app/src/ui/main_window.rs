@@ -142,6 +142,7 @@ pub(crate) struct MainWindow {
     main_menu: Option<Entity<PopupMenu>>,
     /// Settings and the wizard, while one shows (phase 15).
     overlays: overlay::Overlays,
+    cutover_connection: Option<u64>,
     /// The no-daemon screen shows the log's last lines.
     log_details: bool,
     _subscriptions: Vec<Subscription>,
@@ -224,6 +225,7 @@ impl MainWindow {
             last: Areas::default(),
             main_menu: None,
             overlays: overlay::Overlays::default(),
+            cutover_connection: None,
             log_details: false,
             _subscriptions: subscriptions,
         }
@@ -479,11 +481,33 @@ impl MainWindow {
     }
 }
 
+impl MainWindow {
+    /// Checks for an automatic review once after a frame on each local connection.
+    fn check_cutover(&mut self, window: &Window, cx: &gpui::App) {
+        let Some(connection) = self.app.read(cx).cutover_connection() else {
+            return;
+        };
+        if !crate::state::cutover::product().is_release_build()
+            || self.cutover_connection == Some(connection)
+        {
+            return;
+        }
+        self.cutover_connection = Some(connection);
+        let app = self.app.clone();
+        window.on_next_frame(move |window, cx| {
+            if app.read(cx).cutover_connection() == Some(connection) {
+                crate::state::cutover::claim(&app, window.window_handle(), cx);
+            }
+        });
+    }
+}
+
 impl Render for MainWindow {
     fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         if self.follows_window {
             self.chrome = Chrome::of(window);
         }
+        self.check_cutover(window, cx);
         let (regions, workspace) = self.regions(window, cx);
         let ctx = Ctx::of(self.app.read(cx), self.layout.read(cx).saved(), true, cx);
         // Escape and the other window chords are bound in this context, so a

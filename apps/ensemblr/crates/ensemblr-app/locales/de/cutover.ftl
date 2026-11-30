@@ -2,11 +2,11 @@
 # Title of the cutover review.
 cutover-title = Von Ensemblr 0.2 umziehen
 # Closes the review.
-cutover-close = Schließen
+cutover-close = Jetzt nicht
 # Copies the review as a text report.
 cutover-copy-report = Bericht kopieren
 # Button that runs the reviewed plan.
-cutover-run = Umzug starten
+cutover-run = Anwenden
 # Leaves a review with nothing left to run.
 cutover-done = Fertig
 # Shown while the old installation is scanned.
@@ -16,29 +16,27 @@ cutover-applying = Verschiebt die geprüften Elemente…
 # Headline when the plan is ready.
 cutover-ready = Bereit zum Umzug
 # Explains the ready plan.
-cutover-ready-detail = Prüfen Sie jedes Element unten. „Umzug starten“ führt genau diesen Plan aus. Ändert sich die Quelle, stoppt Ensemblr vor dem Schreiben.
+cutover-ready-detail = Prüfen Sie den Plan unten, bevor Sie ihn anwenden. Wenn sich etwas ändert, prüfen Sie zuerst den neuen Plan.
 # Headline when Ensemblr 0.2 still runs.
-cutover-blocked = Beenden Sie Ensemblr 0.2, bevor Sie fortfahren.
+cutover-blocked = Ensemblr 0.2 läuft noch
 # Explains the blocked state.
-cutover-blocked-detail = Ensemblr prüft erneut, sobald die ältere App und ihr Daemon gestoppt sind.
+cutover-blocked-detail = Beenden Sie Ensemblr 0.2 und stoppen Sie seinen Daemon. Prüfen Sie dann erneut.
 # Headline when there is nothing to move.
 cutover-empty = Nichts zu verschieben
 # Explains the empty state.
-cutover-empty-detail = In den Ordnern von Ensemblr 0.2 wurden keine Projekte, Workspaces oder fortsetzbaren Sitzungen gefunden.
+cutover-empty-detail = Sie können diesen Plan anwenden, um die Prüfung für diesen Ordner abzuschließen.
 # Headline when the scan failed.
-cutover-failed = Ensemblr konnte die vorhandene Installation nicht prüfen.
+cutover-failed = Ensemblr konnte die Prüfung nicht abschließen
 # Headline after the plan ran.
 cutover-applied = Umzug abgeschlossen
 # Headline when everything was already moved.
-cutover-repeated = Alles war schon vorhanden
+cutover-repeated = Es wurden keine neuen Projekte, Workspaces oder Sitzungen übernommen.
 # Button that scans again.
 cutover-try-again = Erneut prüfen
 # Why a ready plan can't run yet, beside its button.
 cutover-only-release = Nur ein Release-Build kann den Umzug ausführen.
 # Why the plan can't run: the daemon isn't connected yet, beside its button.
 cutover-not-connected = Wartet auf den Daemon von Ensemblr.
-# How to go back to Ensemblr 0.2 after cutover.
-cutover-rollback = Die Dateien von Ensemblr 0.2 liegen noch dort, wo sie waren. Zum Zurückwechseln beenden Sie dieses Ensemblr und öffnen 0.2 erneut.
 # The place items move from; a product name.
 # Same as English.
 cutover-source = Ensemblr 0.2
@@ -62,31 +60,6 @@ cutover-adopt = Wird verschoben
 cutover-adopted = Verschoben
 # A row's verdict: the item is already here.
 cutover-already-present = Schon vorhanden
-# The summary's labels, read after their number: "3 will move".
-cutover-already-present-count = schon vorhanden
-cutover-skipped-count = in 0.2 belassen
-# The summary's two rows: what the scan found, and what happens to it.
-cutover-found = Gefunden
-cutover-outcome = Ergebnis
-cutover-not-migrated-count = nicht verschoben
-# The summary's label for moved items, after a run: "3 moved".
-cutover-adopt-count-moved = verschoben
-# The summary's label for items that will move, before a run: "3 will move".
-cutover-adopt-count-will = werden verschoben
-# The noun after a number of Projects in the summary; singular.
-cutover-project-one = Projekt
-# The noun after a number of Projects in the summary; plural.
-cutover-project-other = Projekte
-# The noun after a number of Workspaces in the summary; singular.
-# Same as English.
-cutover-workspace-one = Workspace
-# The noun after a number of Workspaces in the summary; plural.
-# Same as English.
-cutover-workspace-other = Workspaces
-# The noun after a number of resumable Sessions in the summary; singular.
-cutover-session-one = fortsetzbare Sitzung
-# The noun after a number of resumable Sessions in the summary; plural.
-cutover-session-other = fortsetzbare Sitzungen
 # The result after a run. Each count is followed by its noun in its number.
 cutover-applied-summary = { $projects } { $projects ->
         [one] Projekt
@@ -103,10 +76,6 @@ cutover-not-migrated-board = Board-Spalten und -Reihenfolge
 cutover-not-migrated-pins = Angeheftete Workspaces
 cutover-not-migrated-chat-tabs = Offene Chat-Tabs und ihre Reihenfolge
 cutover-not-migrated-ui-preferences = Fenster- und Oberflächeneinstellungen
-# One kind of data not moved, whose count Ensemblr 0.2 never kept; singular. Shown after a number of kinds.
-cutover-not-counted-one = weitere Art nicht verschoben, Anzahl unbekannt
-# The same, plural.
-cutover-not-counted-other = weitere Arten nicht verschoben, Anzahlen unbekannt
 # A row's count when Ensemblr 0.2 kept none.
 cutover-observed-unknown = In Ensemblr 0.2 nicht gezählt
 # A row's count in Ensemblr 0.2. { $count } is a number.
@@ -130,3 +99,82 @@ cutover-harness-pi = Pi
 cutover-harness-fake = Test-Agent
 # A skipped item 0.2's files don't name.
 cutover-unreadable-item = Unlesbares Element
+
+cutover-root-title = Ordner für Workspaces bestätigen
+
+cutover-root-detail = Bestätigen Sie den Ordner, den Ensemblr 0.2 verwendet. Wenn Sie einen anderen Ordner wählen, verwendet 0.2 weiterhin den bisherigen Speicherort.
+
+cutover-environment-root = Eine Umgebungsvariable legt diesen Ordner fest.
+
+cutover-before-apply = Erst beim Anwenden ändert sich etwas. Die Datenbank von 0.2 und die Dateien Ihrer Workspaces bleiben unverändert. Beenden Sie 0.2 und stoppen Sie seinen Daemon, bevor Sie fortfahren.
+
+cutover-linux-settings = Unter Linux verwenden beide Versionen von Ensemblr dieselbe Einstellungsdatei.
+
+cutover-confirm-root = Ordner bestätigen
+
+cutover-change-root = Anderen Ordner wählen
+
+cutover-review-root = Ordner wechseln
+
+cutover-root-missing = Ensemblr konnte diesen Ordner nicht finden. Stellen Sie ihn wieder her, bevor Sie ihn bestätigen.
+
+cutover-root-changed = Dieser Ordner wurde beim Anwenden ersetzt. Bestätigen Sie ihn erneut und prüfen Sie den neuen Plan.
+
+cutover-evidence = Ensemblr konnte einen Teil der 0.2-Installation nicht prüfen. Bestätigen Sie den Ordner, um zu prüfen, was übernommen werden kann.
+
+cutover-review-again = Einige Änderungen können bereits wirksam sein. Sie können ohne Risiko erneut prüfen und den neuen Plan ansehen.
+
+cutover-decline = Nicht mehr anbieten
+
+cutover-decline-title = Diese Prüfung nicht mehr anbieten?
+
+cutover-decline-detail = Sie können sie weiterhin im App-Menü oder in der Befehlspalette über „Von Ensemblr 0.2 umziehen…“ öffnen.
+
+cutover-decline-confirm = Nicht mehr anbieten
+
+cutover-cancel = Abbrechen
+
+cutover-settings = Einstellungen
+
+cutover-settings-shared = Ihre vorhandenen Einstellungen gelten bereits.
+
+cutover-settings-run-later = Importierte Skripte, Befehle und Programmpfade können später ausgeführt werden. Prüfen Sie ihre Werte vor dem Anwenden.
+
+cutover-settings-imported = Zu importierende Einstellungen
+
+cutover-settings-kept = Bereits gesetzte Einstellungen
+
+cutover-settings-skipped = Übersprungene Einstellungen
+
+cutover-settings-managed = Verwaltete Einstellung. Richten Sie sie in dieser Version separat ein.
+
+cutover-settings-invalid = Diese Version unterstützt diesen Wert nicht.
+
+cutover-settings-conflict = Widerspricht einer bereits verwendeten Einstellung.
+
+cutover-found-summary = { $projects } { $projects ->
+        [one] Projekt
+       *[other] Projekte
+    } · { $workspaces } { $workspaces ->
+        [one] Workspace
+       *[other] Workspaces
+    } · { $sessions } { $sessions ->
+        [one] fortsetzbare Sitzung
+       *[other] fortsetzbare Sitzungen
+    }
+
+cutover-outcome-summary = { $adopt } { $tense ->
+        [applied] verschoben
+       *[review] { $adopt ->
+            [one] wird verschoben
+           *[other] werden verschoben
+        }
+    } · { $present } schon vorhanden · { $skipped } in 0.2 belassen · { $omitted } nicht verschoben{ $unknown ->
+        [0] { "" }
+        [one] { " · " }{ $unknown } weitere Art nicht verschoben, Anzahl unbekannt
+       *[other] { " · " }{ $unknown } weitere Arten nicht verschoben, Anzahlen unbekannt
+    }
+
+cutover-settings-imported-done = Importierte Einstellungen
+
+cutover-settings-skipped-done = Übersprungene Einstellungen

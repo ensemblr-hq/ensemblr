@@ -47,7 +47,7 @@ impl MainWindow {
                     .overlays
                     .cutover
                     .get_or_insert_with(|| cx.new(|cx| CutoverView::new(app, window, cx)));
-                Some(cutover.clone().into_any_element())
+                Some(super::region(cutover.clone()))
             }
             View::Settings(_) => {
                 let settings = self

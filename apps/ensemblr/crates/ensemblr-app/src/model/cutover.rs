@@ -14,6 +14,8 @@ pub(crate) enum CutoverStage {
     /// The screen has not scanned yet.
     #[default]
     Idle,
+    /// The suggested root awaits explicit confirmation.
+    ChooseRoot,
     /// A dry run is in flight.
     Scanning,
     /// The reviewed plan may be applied.
@@ -48,6 +50,7 @@ pub(crate) struct CutoverCounts {
 pub(crate) enum CutoverProblem {
     LegacyRunning,
     Message(String),
+    Interrupted(String),
 }
 
 /// What an apply answer contributes beyond its returned plan.
@@ -59,32 +62,50 @@ pub(crate) struct AppliedCutover {
     pub(crate) sessions: u32,
 }
 
+/// The separate confirmation for suppressing future review offers.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+enum DeclineStage {
+    #[default]
+    Closed,
+    Confirming,
+    Saving,
+}
+
 /// The cutover review and the generation that owns its in-flight answer.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct CutoverModel {
     stage: CutoverStage,
     plan: Option<CutoverPlan>,
     confirmed_root: Option<PathBuf>,
+    root_fixed: bool,
+    root: Option<PathBuf>,
+    decline: DeclineStage,
+    offer_token: Option<String>,
     failure: Option<String>,
     request: u64,
     applied: Option<(u32, u32, u32)>,
+    interrupted: bool,
 }
 
 impl CutoverModel {
+    /// The current stage for the review surface.
     pub(crate) const fn stage(&self) -> CutoverStage {
         self.stage
     }
 
+    /// The plan last shown, if any.
     pub(crate) const fn plan(&self) -> Option<&CutoverPlan> {
         self.plan.as_ref()
     }
 
+    /// The fingerprint that is eligible for explicit approval.
     pub(crate) fn reviewed_fingerprint(&self) -> Option<CutoverFingerprint> {
         (self.stage == CutoverStage::Ready)
             .then(|| self.plan.as_ref().map(|plan| plan.fingerprint))
             .flatten()
     }
 
+    /// Whether the user has a reviewed plan eligible for approval.
     pub(crate) fn actionable(&self) -> bool {
         self.reviewed_fingerprint().is_some()
     }
@@ -92,7 +113,7 @@ impl CutoverModel {
     /// Why a non-empty reviewed plan can't run here: not a release build, or not
     /// connected; `None` when it can, or when there is nothing to run.
     pub(crate) fn held_back(&self, product: Product, connected: bool) -> Option<HeldBack> {
-        if !self.actionable() || self.empty() {
+        if !self.actionable() {
             None
         } else if !product.is_release_build() {
             Some(HeldBack::NotRelease)
@@ -103,37 +124,138 @@ impl CutoverModel {
         }
     }
 
-    /// Whether the connected Release daemon can apply the plan shown by this overlay.
-    ///
-    /// The overlay currently shows Workspace facts only. A plan with imports
-    /// needs a review that shows their values before the app can apply it.
+    /// Whether `product` and the local connection allow explicit approval of this plan.
     pub(crate) fn can_apply(&self, product: Product, connected: bool) -> bool {
-        product.is_release_build()
-            && connected
-            && self.actionable()
-            && !self.empty()
-            && self
-                .plan()
-                .is_some_and(|plan| plan.facts.config.imported.is_empty())
+        product.is_release_build() && connected && self.actionable() && !self.confirming_decline()
     }
 
+    /// The displayed folder and whether the environment fixes it.
+    pub(crate) fn root(&self) -> Option<(&std::path::Path, bool)> {
+        self.root.as_deref().map(|root| (root, self.root_fixed))
+    }
+
+    /// Shows `root` for confirmation, with an optional recovery message.
+    pub(crate) fn choose_root(&mut self, root: PathBuf, fixed: bool, failure: Option<String>) {
+        self.reset();
+        self.stage = CutoverStage::ChooseRoot;
+        self.root = Some(root);
+        self.root_fixed = fixed;
+        self.failure = failure;
+    }
+
+    /// Invalidates in-flight answers and clears the review while keeping its offer.
+    pub(crate) fn reset(&mut self) {
+        *self = Self {
+            request: self.request.wrapping_add(1),
+            offer_token: self.offer_token.take(),
+            ..Self::default()
+        };
+    }
+
+    /// Whether `request` still belongs to the current review.
+    pub(crate) const fn current(&self, request: u64) -> bool {
+        request == self.request
+    }
+
+    /// The generation of this review.
+    pub(crate) const fn request(&self) -> u64 {
+        self.request
+    }
+
+    /// Associates the current review with the daemon's offer `token`.
+    pub(crate) fn set_offer(&mut self, token: String) {
+        self.offer_token = Some(token);
+    }
+
+    /// The visible review's token, pending acknowledgement.
+    pub(crate) fn offer(&self) -> Option<&str> {
+        self.offer_token.as_deref()
+    }
+
+    /// Clears the acknowledged or refused `token` if it still belongs to the review.
+    pub(crate) fn clear_offer(&mut self, token: &str) {
+        if self.offer() == Some(token) {
+            self.offer_token = None;
+        }
+    }
+
+    /// Whether the separate permanent decline question is open.
+    pub(crate) const fn confirming_decline(&self) -> bool {
+        !matches!(self.decline, DeclineStage::Closed)
+    }
+
+    /// Whether permanent decline is in flight.
+    pub(crate) const fn declining(&self) -> bool {
+        matches!(self.decline, DeclineStage::Saving)
+    }
+
+    /// Opens or cancels the decline question, outside a pending mutation.
+    pub(crate) const fn confirm_decline(&mut self, open: bool) {
+        if !self.declining() && !matches!(self.stage, CutoverStage::Applying) {
+            self.decline = if open {
+                DeclineStage::Confirming
+            } else {
+                DeclineStage::Closed
+            };
+        }
+    }
+
+    /// Starts one explicitly confirmed decline and returns its generation.
+    pub(crate) fn begin_decline(&mut self) -> Option<u64> {
+        if self.decline != DeclineStage::Confirming {
+            return None;
+        }
+        self.request = self.request.wrapping_add(1);
+        self.decline = DeclineStage::Saving;
+        self.failure = None;
+        Some(self.request)
+    }
+
+    /// Finishes the decline owned by `request` and exposes any failure.
+    pub(crate) fn finish_decline(&mut self, request: u64, failure: Option<String>) -> bool {
+        if !self.current(request) || !self.declining() {
+            return false;
+        }
+        self.decline = DeclineStage::Confirming;
+        self.failure = failure;
+        true
+    }
+
+    /// Shows a failure retrieving the suggested root.
+    pub(crate) fn root_failed(&mut self, failure: String) {
+        self.stage = CutoverStage::Failed;
+        self.failure = Some(failure);
+    }
+
+    /// Whether Apply may have completed some of the plan's operations.
+    pub(crate) const fn interrupted(&self) -> bool {
+        self.interrupted
+    }
+
+    /// The daemon's refusal or a recovery message.
     pub(crate) fn failure(&self) -> Option<&str> {
         self.failure.as_deref()
     }
 
+    /// Projects, Workspaces and Sessions adopted by the request.
     pub(crate) const fn applied(&self) -> Option<(u32, u32, u32)> {
         self.applied
     }
 
+    /// Whether the plan has no records or settings to adopt or list.
     pub(crate) fn empty(&self) -> bool {
         self.plan.as_ref().is_some_and(|plan| {
             plan.facts.projects.is_empty()
                 && plan.facts.workspaces.is_empty()
                 && plan.facts.sessions.is_empty()
                 && plan.facts.skips.is_empty()
+                && plan.facts.config.imported.is_empty()
+                && plan.facts.config.kept.is_empty()
+                && plan.facts.config.skipped.is_empty()
         })
     }
 
+    /// Totals for the Project, Workspace and Session ledger and its outcomes.
     pub(crate) fn counts(&self) -> CutoverCounts {
         let Some(plan) = &self.plan else {
             return CutoverCounts::default();
@@ -176,12 +298,14 @@ impl CutoverModel {
 
     /// Scans the explicitly selected `root` and returns the request generation.
     pub(crate) fn begin_scan(&mut self, root: PathBuf) -> u64 {
+        self.root = Some(root.clone());
         self.confirmed_root = Some(root);
         self.request = self.request.wrapping_add(1);
         self.stage = CutoverStage::Scanning;
         self.plan = None;
         self.failure = None;
         self.applied = None;
+        self.interrupted = false;
         self.request
     }
 
@@ -203,7 +327,7 @@ impl CutoverModel {
             Err(CutoverProblem::LegacyRunning) => {
                 self.stage = CutoverStage::BlockedRunning;
             }
-            Err(CutoverProblem::Message(message)) => {
+            Err(CutoverProblem::Message(message) | CutoverProblem::Interrupted(message)) => {
                 self.stage = CutoverStage::Failed;
                 self.failure = Some(message);
             }
@@ -213,6 +337,9 @@ impl CutoverModel {
 
     /// Returns the apply request generation, the selected root and the fingerprint on screen.
     pub(crate) fn begin_apply(&mut self) -> Option<(u64, PathBuf, CutoverFingerprint)> {
+        if self.confirming_decline() {
+            return None;
+        }
         let fingerprint = self.reviewed_fingerprint()?;
         let root = self.confirmed_root.clone()?;
         self.request = self.request.wrapping_add(1);
@@ -230,12 +357,17 @@ impl CutoverModel {
         if request != self.request || self.stage != CutoverStage::Applying {
             return false;
         }
+        self.interrupted = matches!(&result, Err(CutoverProblem::Interrupted(_)));
         match result {
             Ok(applied) => {
                 let counts = (applied.projects, applied.workspaces, applied.sessions);
                 self.plan = Some(applied.plan);
                 self.applied = Some(counts);
-                self.stage = if counts == (0, 0, 0) {
+                self.stage = if counts == (0, 0, 0)
+                    && self
+                        .plan()
+                        .is_some_and(|plan| plan.facts.config.imported.is_empty())
+                {
                     CutoverStage::Repeated
                 } else {
                     CutoverStage::Applied
@@ -244,7 +376,7 @@ impl CutoverModel {
             Err(CutoverProblem::LegacyRunning) => {
                 self.stage = CutoverStage::BlockedRunning;
             }
-            Err(CutoverProblem::Message(message)) => {
+            Err(CutoverProblem::Message(message) | CutoverProblem::Interrupted(message)) => {
                 self.stage = CutoverStage::Failed;
                 self.failure = Some(message);
             }
@@ -267,38 +399,7 @@ impl CutoverModel {
         let _ = writeln!(report, "Fingerprint: {}", plan.fingerprint);
         let _ = writeln!(report, "Source: {}", places.source_root.as_str());
         let _ = writeln!(report, "Destination: {}", places.destination_root.as_str());
-        for project in &plan.facts.projects {
-            let _ = writeln!(
-                report,
-                "Project: {} | {} | {} -> {}",
-                project.name,
-                words::verdict_english(&project.verdict, ran),
-                project.source.as_str(),
-                project.destination.as_str()
-            );
-        }
-        for workspace in &plan.facts.workspaces {
-            let _ = writeln!(
-                report,
-                "Workspace: {}/{} | {} | {} -> {}",
-                workspace.project,
-                workspace.name,
-                words::verdict_english(&workspace.verdict, ran),
-                workspace.source.as_str(),
-                workspace.destination.as_str()
-            );
-        }
-        for session in &plan.facts.sessions {
-            let _ = writeln!(
-                report,
-                "Session: {}/{} | {} | {} | {}",
-                session.project,
-                session.workspace,
-                words::harness_english(session.harness),
-                session.harness_session,
-                words::verdict_english(&session.verdict, ran)
-            );
-        }
+        report_adoptions(&mut report, plan, ran);
         for skipped in &plan.facts.skips {
             let _ = writeln!(
                 report,
@@ -315,7 +416,61 @@ impl CutoverModel {
                 words::observed_count_english(item.count)
             );
         }
+        report_config(&mut report, &plan.facts.config);
         Some(report)
+    }
+}
+
+/// Adds the adoption decisions from `plan` to the English report.
+fn report_adoptions(report: &mut String, plan: &CutoverPlan, ran: bool) {
+    for project in &plan.facts.projects {
+        let _ = writeln!(
+            report,
+            "Project: {} | {} | {} -> {}",
+            project.name,
+            words::verdict_english(&project.verdict, ran),
+            project.source.as_str(),
+            project.destination.as_str()
+        );
+    }
+    for workspace in &plan.facts.workspaces {
+        let _ = writeln!(
+            report,
+            "Workspace: {}/{} | {} | {} -> {}",
+            workspace.project,
+            workspace.name,
+            words::verdict_english(&workspace.verdict, ran),
+            workspace.source.as_str(),
+            workspace.destination.as_str()
+        );
+    }
+    for session in &plan.facts.sessions {
+        let _ = writeln!(
+            report,
+            "Session: {}/{} | {} | {} | {}",
+            session.project,
+            session.workspace,
+            words::harness_english(session.harness),
+            session.harness_session,
+            words::verdict_english(&session.verdict, ran)
+        );
+    }
+}
+
+/// Adds the reviewed settings paths, values and skip reasons to the English report.
+fn report_config(report: &mut String, config: &ensemblr_core::cutover::CutoverConfig) {
+    if config.shared {
+        let _ = writeln!(report, "Your existing settings already apply.");
+    }
+    for entry in &config.imported {
+        let _ = writeln!(report, "Config import: {} = {}", entry.pointer, entry.value);
+    }
+    for pointer in &config.kept {
+        let _ = writeln!(report, "Config keep: {pointer}");
+    }
+    for entry in &config.skipped {
+        let why = words::config_skip_english(entry.reason);
+        let _ = writeln!(report, "Config skip: {} ({why})", entry.pointer);
     }
 }
 
@@ -467,23 +622,31 @@ mod tests {
         assert!(report.contains("workspaces/old/broken"));
     }
 
+    /// The copied report preserves the safe preview value for a settings entry.
     #[test]
-    fn the_copied_report_stays_english_in_another_language() {
-        let _language = ensemblr_lang::serial();
-        let report_in = |language| {
-            ensemblr_lang::set(language);
-            let mut model = CutoverModel::default();
-            let request = model.begin_scan(PathBuf::from("/home/p/Ensemblr"));
-            model.finish_scan(request, Ok(plan()));
-            model.report().unwrap()
-        };
-        let english = report_in(ensemblr_lang::Language::English);
-        assert_eq!(report_in(ensemblr_lang::Language::German), english);
+    fn the_report_preserves_redacted_settings() {
+        let mut facts = plan().facts;
+        facts
+            .config
+            .imported
+            .push(ensemblr_core::cutover::CutoverConfigImport {
+                pointer: "/environment".to_owned(),
+                value: serde_json::json!({"TOKEN": "[redacted]"}),
+            });
+        let mut model = CutoverModel::default();
+        let request = model.begin_scan(PathBuf::from("/home/p/Ensemblr"));
+        assert!(model.finish_scan(request, Ok(CutoverPlan::from_facts(facts).unwrap())));
+        assert!(
+            model
+                .report()
+                .unwrap()
+                .contains(r#"Config import: /environment = {"TOKEN":"[redacted]"}"#)
+        );
     }
 
-    /// Until the overlay renders imported values, it cannot approve them.
+    /// Imported config can be applied once the review displays it.
     #[test]
-    fn apply_waits_for_an_overlay_that_shows_imported_config() {
+    fn apply_accepts_a_plan_with_imported_config() {
         let release = Product {
             channel: ensemblr_core::product::Channel::Release,
             update_policy: UpdatePolicy::ManagedExternally(PackageManager::Nix),
@@ -499,11 +662,11 @@ mod tests {
         let mut model = CutoverModel::default();
         let request = model.begin_scan(PathBuf::from("/home/p/Ensemblr"));
         assert!(model.finish_scan(request, Ok(CutoverPlan::from_facts(facts).unwrap())));
-        assert!(!model.can_apply(release, true));
+        assert!(model.can_apply(release, true));
     }
 
     #[test]
-    fn apply_is_gated_to_a_connected_release_with_a_reviewed_nonempty_plan() {
+    fn apply_is_gated_to_a_connected_release_with_a_reviewed_plan() {
         let mut model = CutoverModel::default();
         let release = Product {
             channel: ensemblr_core::product::Channel::Release,

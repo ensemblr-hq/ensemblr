@@ -19,7 +19,7 @@ use std::sync::Arc;
 
 use ensemblr_client::{
     Client, ClientError, DaemonStatus, Dial, Notice, WorkspaceSummary, WorkspacesEvent,
-    connect_or_start, daemon_program,
+    connect_or_start_for_desktop, daemon_program,
 };
 use ensemblr_core::paths::Places;
 use ensemblr_core::{ProjectId, WorkspaceId};
@@ -162,6 +162,11 @@ pub(crate) struct AppState {
     pub(crate) trackers: crate::state::trackers::Trackers,
     /// The one-time Release cutover review (phase 17).
     pub(super) cutover: CutoverModel,
+    /// Changes when the local daemon subscription becomes ready.
+    pub(super) cutover_connection: u64,
+    /// The cutover snapshot has no live client.
+    #[cfg(feature = "ui-snapshots")]
+    pub(super) cutover_preview: bool,
     /// The Projects a new Workspace is being made in, each until its
     /// request is answered and [`create::CREATE_SPACING`] has passed: a double
     /// click on `+` makes one Workspace.
@@ -727,7 +732,9 @@ async fn subscribe(
     ClientError,
 > {
     let client = match route {
-        Route::Own(places) => connect_or_start(places, CLIENT_NAME, &daemon_program()).await?,
+        Route::Own(places) => {
+            connect_or_start_for_desktop(places, CLIENT_NAME, &daemon_program()).await?
+        }
         Route::Dialed(dial) => Client::dial(Arc::clone(dial), CLIENT_NAME).await?,
     };
     let status = client.status().await.ok();
