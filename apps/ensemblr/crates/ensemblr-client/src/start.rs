@@ -282,36 +282,33 @@ fn extract_base(places: &Places) -> PathBuf {
         .join(env!("CARGO_PKG_VERSION"))
 }
 
-/// The private folder `daemon` unpacks into, when it is in an AppImage
-/// running unpacked, as identified by `APPDIR`, else `None`.
-fn unpacking_base(places: &Places, daemon: &Path) -> Option<PathBuf> {
-    ensemblr_core::appimage::launcher(
-        daemon,
-        std::env::var_os("APPIMAGE"),
-        std::env::var_os("APPDIR"),
-    )?;
-    ensemblr_core::appimage::is_extracted(std::env::var_os("APPDIR").as_deref())
-        .then(|| extract_base(places))
-}
-
 /// Creates a fresh private extraction directory in `base` for one daemon
 /// runtime. A client can die while its runtime is still extracting, so
 /// concurrent runtimes must always write to separate directories.
 fn new_unpack_dir(base: &Path) -> io::Result<tempfile::TempDir> {
     use std::os::unix::fs::DirBuilderExt;
     let root = base.parent().ok_or(ErrorKind::InvalidInput)?;
+    let cache = root.parent().ok_or(ErrorKind::InvalidInput)?;
     std::fs::DirBuilder::new()
         .recursive(true)
         .mode(0o700)
-        .create(root)?;
+        .create(cache)?;
+    let _cache = ensemblr_core::appimage::secure_cache(cache)?;
+    create_unpack_dir(root)?;
     check_unpack_dir(root)?;
-    match std::fs::DirBuilder::new().mode(0o700).create(base) {
-        Ok(()) => {}
-        Err(error) if error.kind() == ErrorKind::AlreadyExists => {}
-        Err(error) => return Err(error),
-    }
+    create_unpack_dir(base)?;
     check_unpack_dir(base)?;
     tempfile::Builder::new().prefix("daemon-").tempdir_in(base)
+}
+
+/// Creates `path` with private permissions if it does not already exist.
+fn create_unpack_dir(path: &Path) -> io::Result<()> {
+    use std::os::unix::fs::DirBuilderExt as _;
+    match std::fs::DirBuilder::new().mode(0o700).create(path) {
+        Ok(()) => Ok(()),
+        Err(error) if error.kind() == ErrorKind::AlreadyExists => Ok(()),
+        Err(error) => Err(error),
+    }
 }
 
 /// Refuses an extraction ancestor at `path` unless it is a real directory
@@ -328,31 +325,12 @@ fn check_unpack_dir(path: &Path) -> io::Result<()> {
     Ok(())
 }
 
-/// The command that starts `daemon`. Inside an AppImage's mount the daemon
-/// would lose its files when the app or a one-shot `cli` exits and the image
-/// unmounts, so it starts through the AppImage file (`daemon` argument),
-/// which mounts or unpacks a copy of its own. [`spawn`] adds what an
-/// unpacked image needs.
-fn daemon_command(daemon: &Path) -> Command {
-    let appimage = ensemblr_core::appimage::launcher(
-        daemon,
-        std::env::var_os("APPIMAGE"),
-        std::env::var_os("APPDIR"),
-    );
-    let Some(appimage) = appimage else {
-        return Command::new(daemon);
-    };
-    let mut command = Command::new(appimage);
-    command.arg("daemon");
-    command
-}
-
 /// Starts `daemon`, detached from this process's standard streams. The
 /// child isn't waited for; tokio reaps it if it exits first. Its standard
 /// error isn't the journal, whatever this process's is, so `JOURNAL_STREAM`
 /// is removed.
 ///
-/// For an image running unpacked ([`unpacking_base`]), the
+/// For an image running unpacked, the
 /// runtime uses an image's checksum to name its extraction. Each start
 /// gets its own parent directory so the app, CLI and other daemon starts
 /// cannot touch its files. The runtime deletes the extraction when the
@@ -360,7 +338,17 @@ fn daemon_command(daemon: &Path) -> Command {
 fn spawn(places: &Places, daemon: &Path) -> Result<Child, ClientError> {
     let product = Product::built();
     let variables = product.channel.spec().environment;
-    let mut command = daemon_command(daemon);
+    let appdir = std::env::var_os("APPDIR");
+    let executable = std::env::current_exe().ok();
+    let image = ensemblr_core::appimage::launcher(
+        executable.as_deref(),
+        std::env::var_os("APPIMAGE"),
+        appdir.clone(),
+    );
+    let mut command = Command::new(image.as_deref().unwrap_or(daemon));
+    if image.is_some() {
+        command.arg("daemon");
+    }
     for (name, _) in std::env::vars_os() {
         if is_inherited_ensemblr(&name) && !is_ours(&name, product.channel) {
             command.env_remove(name);
@@ -378,12 +366,11 @@ fn spawn(places: &Places, daemon: &Path) -> Result<Child, ClientError> {
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null());
-    let unpack_dir = unpacking_base(places, daemon)
+    let unpack_dir = (image.is_some() && ensemblr_core::appimage::is_extracted(appdir.as_deref()))
+        .then(|| extract_base(places))
         .map(|base| {
-            new_unpack_dir(&base).map_err(|source| ClientError::Spawn {
-                program: base,
-                source,
-            })
+            new_unpack_dir(&base)
+                .map_err(|source| ClientError::AppImageCache { path: base, source })
         })
         .transpose()?;
     if let Some(dir) = &unpack_dir {

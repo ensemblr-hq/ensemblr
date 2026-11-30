@@ -26,22 +26,6 @@ pub(crate) fn sweep(places: &Places) {
     }
 }
 
-/// Removes the daemon's own copy for `places` after the store has closed.
-/// Reacquire both locks without waiting. A lingering store or a newer
-/// daemon keeps at least one lock, so leave the copy for a later sweep.
-pub(crate) fn finish(places: &Places) {
-    if !ensemblr_base::appimage::is_extracted(std::env::var_os("APPDIR").as_deref()) {
-        return;
-    }
-    let result =
-        extraction(places).and_then(|copy| copy.map_or(Ok(()), |copy| copy.finish(places)));
-    if let Err(error) = result
-        && error.kind() != io::ErrorKind::NotFound
-    {
-        tracing::warn!(%error, "could not remove the daemon's AppImage extraction");
-    }
-}
-
 struct Extraction {
     root: PathBuf,
     _root_handle: File,
@@ -60,11 +44,24 @@ fn extraction(places: &Places) -> io::Result<Option<Extraction>> {
 impl Extraction {
     /// Checks `root` and identifies the directory containing `exe`. Refuses
     /// an unpacked launch whose copy cannot be identified for `uid`. Pin
-    /// the extraction root because its blob-cache parent may be writable
-    /// by the group. The descriptor path refers only to this open directory.
+    /// the extraction root and secure its cache parent before opening it.
     fn open(root: &Path, exe: &Path, unpacked: bool, uid: u32) -> io::Result<Option<Self>> {
-        let handle = match rustix::fs::open(
-            root,
+        match root.symlink_metadata() {
+            Ok(_) => {}
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+            Err(error) => return Err(error),
+        }
+        let Some(cache) = root.parent() else {
+            return Err(io::ErrorKind::InvalidInput.into());
+        };
+        let cache = match ensemblr_core::appimage::secure_cache(cache) {
+            Ok(cache) => cache,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+            Err(error) => return Err(error),
+        };
+        let handle = match rustix::fs::openat(
+            &cache,
+            "appimage",
             OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC,
             Mode::empty(),
         ) {
@@ -111,16 +108,6 @@ impl Extraction {
         }))
     }
 
-    /// Deletes this copy only after both `places` locks can be taken again.
-    fn finish(&self, places: &Places) -> io::Result<()> {
-        let Some(own) = self.own.as_deref() else {
-            return Ok(());
-        };
-        let _instance = crate::socket::lock(&places.socket).map_err(io::Error::other)?;
-        let _data = crate::socket::lock_data(&places.data_dir).map_err(io::Error::other)?;
-        remove_copy(own, self.uid)
-    }
-
     /// Removes the old copies in this cache as of `now`, keeping its own.
     fn sweep(&self, now: SystemTime) -> io::Result<()> {
         for version in self.root.read_dir()? {
@@ -142,8 +129,9 @@ impl Extraction {
                     && now
                         .duration_since(meta.modified()?)
                         .is_ok_and(|age| age > MIN_AGE)
+                    && let Err(error) = remove_copy(&path, self.uid)
                 {
-                    remove_copy(&path, self.uid)?;
+                    tracing::warn!(%error, path = %path.display(), "could not remove AppImage extraction");
                 }
             }
         }
@@ -152,7 +140,7 @@ impl Extraction {
 }
 
 /// Removes the verified candidate at `path` if it is still owned by `uid`.
-/// The AppImage runtime can remove files concurrently during normal exit.
+/// Missing files are expected if an AppImage runtime already removed them.
 fn remove_copy(path: &Path, uid: u32) -> io::Result<()> {
     match path.symlink_metadata() {
         Ok(meta) if copy_name(path) && private_dir(&meta, uid) => {}
@@ -219,9 +207,9 @@ mod tests {
             .unwrap();
     }
 
-    /// Exercises the sweep and the shutdown deletion against real filesystem fixtures.
+    /// Sweeps old copies without removing the running daemon or stopping at an undeletable copy.
     #[test]
-    fn appimage_sweep_keeps_its_own_copy_until_shutdown() {
+    fn appimage_sweep_keeps_its_own_copy_and_continues_after_failure() {
         let scratch = tempfile::tempdir().unwrap();
         let places = Places::under(scratch.path());
         let cache = places.app_cache_dir();
@@ -264,29 +252,24 @@ mod tests {
         );
         assert!(stale.is_dir());
         let copy = Extraction::open(&root, &exe, true, uid).unwrap().unwrap();
-        let socket = crate::socket::lock(&places.socket).unwrap();
-        let data = crate::socket::lock_data(&places.data_dir).unwrap();
-        copy.sweep(now).unwrap();
+        let blocked = version.join("daemon-block1");
+        mkdir(&blocked, 0o700);
+        let inside = blocked.join("inside");
+        mkdir(&inside, 0o700);
+        File::create(inside.join("file")).unwrap();
+        fs::set_permissions(&inside, Permissions::from_mode(0o500)).unwrap();
+        age(&blocked, now - Duration::from_hours(2));
+        let _socket = crate::socket::lock(&places.socket).unwrap();
+        let _data = crate::socket::lock_data(&places.data_dir).unwrap();
+        let result = copy.sweep(now);
+        if inside.is_dir() {
+            fs::set_permissions(&inside, Permissions::from_mode(0o700)).unwrap();
+        }
+        result.unwrap();
+        if !rustix::process::geteuid().is_root() {
+            assert!(inside.join("file").is_file());
+        }
         assert!(!stale.exists());
         assert!(own.is_dir() && fresh.is_dir() && other.is_dir() && alias.is_symlink());
-        drop(socket);
-        let error = copy.finish(&places).unwrap_err();
-        assert!(matches!(
-            error.get_ref().and_then(|error| error.downcast_ref()),
-            Some(crate::StartError::DataInUse { .. })
-        ));
-        assert!(own.is_dir());
-        drop(data);
-        let moved = cache.join("moved");
-        fs::rename(&root, &moved).unwrap();
-        let replacement = cache.join("replacement");
-        mkdir(&replacement, 0o700);
-        mkdir(&replacement.join("0.3.0"), 0o700);
-        mkdir(&replacement.join("0.3.0/daemon-own123"), 0o700);
-        symlink(&replacement, &root).unwrap();
-        copy.finish(&places).unwrap();
-        copy.finish(&places).unwrap();
-        assert!(!moved.join("0.3.0/daemon-own123").exists());
-        assert!(own.is_dir());
     }
 }

@@ -190,11 +190,7 @@ impl Daemon {
                 tracing::warn!(%error, socket = %socket.display(), "couldn't remove the socket");
             }
         }
-        #[cfg(target_os = "linux")]
-        let places = self.shared.config.places.clone();
         release_store(self.shared).await;
-        #[cfg(target_os = "linux")]
-        tokio::task::spawn_blocking(move || crate::appimage_cleanup::finish(&places));
         lost
     }
 

@@ -78,7 +78,7 @@ fn login_command_for(
     use ensemblr_core::appimage::{EXTRACT_AND_RUN, NO_CLEANUP, is_extracted, launcher};
 
     let unpacked = is_extracted(appdir.as_deref());
-    let Some(image) = launcher(&exe, image, appdir) else {
+    let Some(image) = launcher(Some(&exe), image, appdir) else {
         return Some((exe, vec!["--hidden".to_owned()]));
     };
     if !unpacked {
