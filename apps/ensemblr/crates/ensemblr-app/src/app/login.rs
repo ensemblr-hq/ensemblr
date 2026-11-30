@@ -52,41 +52,48 @@ pub(super) fn items() -> Option<Arc<dyn LoginItems>> {
     }
 }
 
-/// The program and arguments that start the app hidden at login: this
-/// executable, or inside an AppImage's mount the AppImage file, which the
-/// mount's path would not outlive. The AppImage starts unpacked with its
-/// copy kept (`NO_CLEANUP`), as Concierge's login entry does.
-///
-/// # Returns
-///
-/// `None`, after a warning, when the path to start can't be known or can't
-/// go in an `Exec` line.
+/// Returns the hidden login command for the current executable and AppImage environment.
 #[cfg(target_os = "linux")]
 fn login_command() -> Option<(std::path::PathBuf, Vec<String>)> {
-    use ensemblr_core::appimage::{EXTRACT_AND_RUN, NO_CLEANUP, launcher};
     let exe = std::env::current_exe()
         .inspect_err(|error| tracing::warn!(%error, "no path to start at login"))
         .ok()?;
-    let Some(image) = launcher(
-        &exe,
+    login_command_for(
+        exe,
         std::env::var_os("APPIMAGE"),
         std::env::var_os("APPDIR"),
-    ) else {
+    )
+}
+
+/// Starts `exe` hidden, or starts the AppImage named by `image` if `exe` is
+/// inside `appdir`. Preserves unpacking and keeps the shared copy only if
+/// the running image is unpacked. Returns no command for an unpacked image
+/// whose path cannot appear as an Exec argument.
+#[cfg(target_os = "linux")]
+fn login_command_for(
+    exe: std::path::PathBuf,
+    image: Option<std::ffi::OsString>,
+    appdir: Option<std::ffi::OsString>,
+) -> Option<(std::path::PathBuf, Vec<String>)> {
+    use ensemblr_core::appimage::{EXTRACT_AND_RUN, NO_CLEANUP, is_extracted, launcher};
+
+    let unpacked = is_extracted(appdir.as_deref());
+    let Some(image) = launcher(&exe, image, appdir) else {
         return Some((exe, vec!["--hidden".to_owned()]));
     };
-    let image = image
-        .to_str()
-        .or_else(|| {
-            tracing::warn!(path = %image.display(), "the AppImage's path isn't UTF-8");
-            None
-        })?
-        .to_owned();
+    if !unpacked {
+        return Some((image, vec!["--hidden".to_owned()]));
+    }
+    let image = image.to_str().or_else(|| {
+        tracing::warn!(path = %image.display(), "the AppImage's path isn't UTF-8");
+        None
+    })?;
     Some((
         std::path::PathBuf::from("env"),
         vec![
             format!("{EXTRACT_AND_RUN}=1"),
             format!("{NO_CLEANUP}=1"),
-            image,
+            image.to_owned(),
             "--hidden".to_owned(),
         ],
     ))
@@ -166,5 +173,43 @@ fn opened(said: Result<OpenAtLogin, String>, cx: &mut App) {
         Err(error) => {
             tracing::warn!(%error, "couldn't read or change whether Ensemblr opens at login");
         }
+    }
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod tests {
+    use super::login_command_for;
+    use std::path::PathBuf;
+
+    /// Checks the command and arguments written for each AppImage mode.
+    #[test]
+    fn login_keeps_the_current_appimage_mode() {
+        let image = "/home/me/Ensemblr.AppImage";
+        assert_eq!(
+            login_command_for(
+                "/tmp/.mount_ensemblr/usr/bin/ensemblr-app".into(),
+                Some(image.into()),
+                Some("/tmp/.mount_ensemblr".into()),
+            ),
+            Some((PathBuf::from(image), vec!["--hidden".to_owned()])),
+        );
+        assert_eq!(
+            login_command_for(
+                "/tmp/appimage_extracted_123/usr/bin/ensemblr-app".into(),
+                Some(image.into()),
+                Some("/tmp/appimage_extracted_123".into()),
+            ),
+            Some((
+                PathBuf::from("env"),
+                [
+                    "APPIMAGE_EXTRACT_AND_RUN=1",
+                    "NO_CLEANUP=1",
+                    image,
+                    "--hidden"
+                ]
+                .map(str::to_owned)
+                .to_vec(),
+            )),
+        );
     }
 }

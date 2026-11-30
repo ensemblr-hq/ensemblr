@@ -50,23 +50,14 @@ pub fn scrub(command: &mut Command) {
     }
 }
 
-/// Whether the image runs unpacked rather than mounted: the variable is set,
-/// or `appdir` sits in the runtime's `appimage_extracted_*` folder, which is
-/// all `--appimage-extract-and-run` leaves to tell.
-///
-/// # Arguments
-///
-/// * `extract_and_run` - The value of `APPIMAGE_EXTRACT_AND_RUN`.
-/// * `appdir` - The value of `APPDIR`.
+/// Reports whether `appdir` names the runtime's unpacked AppImage directory.
 #[must_use]
-pub fn is_extracted(extract_and_run: Option<&OsStr>, appdir: Option<&OsStr>) -> bool {
-    extract_and_run.is_some_and(|value| !value.is_empty())
-        || appdir.is_some_and(|appdir| {
-            Path::new(appdir).components().any(|part| {
-                matches!(part, Component::Normal(name)
-                    if name.as_encoded_bytes().starts_with(EXTRACTED_PREFIX.as_bytes()))
-            })
-        })
+pub fn is_extracted(appdir: Option<&OsStr>) -> bool {
+    appdir.is_some_and(|appdir| {
+        matches!(Path::new(appdir).components().next_back(), Some(Component::Normal(name))
+            if name.as_encoded_bytes().strip_prefix(EXTRACTED_PREFIX.as_bytes())
+                .is_some_and(|suffix| !suffix.is_empty()))
+    })
 }
 
 /// The variable that carries the caller's `TMPDIR`, possibly empty, to the
@@ -134,20 +125,17 @@ mod tests {
         assert!(envs.contains(&(OsStr::new("KEEP_ME"), Some(OsStr::new("kept")))));
     }
 
+    /// Detects an unpacked image from APPDIR alone, even after AppRun clears the flags.
     #[test]
-    fn extract_mode_is_the_variable_or_the_runtimes_folder() {
-        let folder = OsString::from("/tmp/appimage_extracted_0123abcd");
-        assert!(is_extracted(Some(OsStr::new("1")), None));
-        assert!(is_extracted(None, Some(folder.as_os_str())));
-        assert!(is_extracted(
-            None,
-            Some(OsStr::new("/c/appimage_extracted_9/squashfs-root"))
-        ));
-        assert!(!is_extracted(
-            Some(OsStr::new("")),
-            Some(OsStr::new("/tmp/.mount_x"))
-        ));
-        assert!(!is_extracted(None, None));
+    fn extract_mode_uses_the_runtimes_folder() {
+        assert!(is_extracted(Some(OsStr::new(
+            "/tmp/appimage_extracted_0123abcd"
+        ))));
+        assert!(!is_extracted(Some(OsStr::new("/tmp/.mount_image"))));
+        assert!(!is_extracted(Some(OsStr::new(
+            "/tmp/appimage_extracted_9/other"
+        ))));
+        assert!(!is_extracted(None));
     }
 
     #[test]

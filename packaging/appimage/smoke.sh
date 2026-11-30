@@ -21,8 +21,8 @@
 #      seconds.
 #
 # The modes are `fuse`, the AppImage mounting itself, when the host has
-# /dev/fuse to give the container; `extract`, APPIMAGE_EXTRACT_AND_RUN=1 without
-# NO_CLEANUP for Ensemblr; and `flag`, the AppImage runtime's
+# /dev/fuse to give the container; `extract`, APPIMAGE_EXTRACT_AND_RUN=1 with
+# NO_CLEANUP=1; and `flag`, the AppImage runtime's
 # --appimage-extract-and-run argument, which
 # sets no variable. Without /dev/fuse on the host `fuse` is skipped, and it says
 # so.
@@ -124,16 +124,18 @@ check_environment() {
     printf '%s\n' "$env" | grep -qx "TMPDIR=$TMPDIR" || fail "the $label doesn't have the caller's TMPDIR"
 }
 
-# check_files PID: fails when process PID runs from a deleted file, or when a
-# file beside its executable can't be read.
+# check_files LABEL PID: fails if the Ensemblr process runs from a deleted
+# executable or any of the three packaged binaries is unreadable.
 check_files() {
-    local exe file
-    exe=$(readlink "/proc/$1/exe")
+    local label=$1 exe bin file
+    exe=$(readlink "/proc/$2/exe") || fail "cannot read the $label executable"
     case "$exe" in
-    *" (deleted)") fail "the daemon runs from a deleted file: $exe" ;;
+    *" (deleted)") fail "the $label runs from a deleted file: $exe" ;;
     esac
-    for file in "$(dirname "$exe")"/*; do
-        [ -r "$file" ] || fail "the daemon's $file can't be read"
+    [ -r "$exe" ] || fail "the $label executable is unreadable: $exe"
+    bin=$(dirname "$exe")
+    for file in "$bin/$app_binary" "$bin/$daemon_binary" "$bin/ensemblr"; do
+        [ -r "$file" ] || fail "the $label's $file can't be read"
     done
 }
 
@@ -154,7 +156,7 @@ check_daemon_after_app_kill() {
     [ "$(one_daemon)" = "$pid" ] || fail "the daemon is not process $pid after the app was killed"
     [ "$(readlink "/proc/$pid/exe")" = "$exe" ] || fail "the daemon's executable changed"
     [ "$(dirname "$exe")" != "$app_dir" ] || fail "the daemon runs from the app's own copy of the image"
-    check_files "$pid"
+    check_files daemon "$pid"
     [ "$(daemon_socket "$pid")" = "$socket" ] || fail "the daemon no longer listens on $socket"
     probe "$image" "$socket" "$@"
 }
@@ -174,8 +176,9 @@ check_ensemblr_daemon() {
     app_dir=$(dirname "$(readlink "/proc/$app_pid/exe")")
     check_environment "daemon" "$pid"
     check_environment "app" "$app_pid"
-    check_files "$pid"
+    check_files daemon "$pid"
     probe "$image" "$socket" "$@"
+    if [ "${NO_CLEANUP:-}" = 1 ]; then check_files app "$app_pid"; fi
     kill "$app_pid"
     wait "$launcher" || true
     sleep 3
@@ -193,8 +196,7 @@ run_mode() {
     unset APPIMAGE_EXTRACT_AND_RUN NO_CLEANUP
     case "$mode" in
     extract)
-        export APPIMAGE_EXTRACT_AND_RUN=1
-        [ "$app" = ensemblr ] || export NO_CLEANUP=1
+        export APPIMAGE_EXTRACT_AND_RUN=1 NO_CLEANUP=1
         ;;
     flag)
         flags=(--appimage-extract-and-run)

@@ -35,7 +35,7 @@ use std::process::{Command, ExitCode};
 use autostart::Autostart;
 #[cfg(test)]
 use render::MARKER;
-use render::{APP, ENTRIES, EXTRACT_AND_RUN, ICON_NAME, Target, UNIT_NAME, UnknownProgram};
+use render::{APP, ENTRIES, ICON_NAME, Target, UNIT_NAME, UnknownProgram};
 
 /// The version the installed files name.
 const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -185,11 +185,7 @@ pub(crate) struct AppImage {
 impl AppImage {
     /// The AppImage `APPIMAGE` names, or `None` when this process isn't one.
     pub(crate) fn from_env() -> Result<Option<Self>, InstallError> {
-        Self::from_vars(
-            env::var_os("APPIMAGE"),
-            env::var_os(EXTRACT_AND_RUN).as_deref(),
-            env::var_os("APPDIR").as_deref(),
-        )
+        Self::from_vars(env::var_os("APPIMAGE"), env::var_os("APPDIR").as_deref())
     }
 
     /// Resolves the AppImage from its `path` and whether its runtime unpacked
@@ -202,13 +198,12 @@ impl AppImage {
     /// An AppImage path the unit or desktop entries cannot represent.
     fn from_vars(
         path: Option<OsString>,
-        extract_and_run: Option<&OsStr>,
         appdir: Option<&OsStr>,
     ) -> Result<Option<Self>, InstallError> {
         let Some(path) = path else {
             return Ok(None);
         };
-        let unpacked = ensemblr_base::appimage::is_extracted(extract_and_run, appdir);
+        let unpacked = ensemblr_base::appimage::is_extracted(appdir);
         Self::new(path, unpacked).map(Some)
     }
 

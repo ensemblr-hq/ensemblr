@@ -76,12 +76,17 @@ pub struct Daemon {
     /// Tells the acceptor and every connection to end.
     stopping: watch::Sender<bool>,
     acceptor: JoinHandle<()>,
+    #[cfg(target_os = "linux")]
+    appimage_cleanup: JoinHandle<()>,
 }
 
 impl Daemon {
     /// Starts the daemon on `config`: refuses a place that is Ensemblr
     /// 0.2's or Concierge's, takes the socket's lock, opens its state, and
-    /// listens on its socket. Call it inside a tokio runtime.
+    /// listens on its socket. Call it inside a tokio runtime. The instance
+    /// lock precedes opening the store. After the socket starts serving,
+    /// adopt the user's login shell if Harnesses are enabled and check for
+    /// stale AppImage extractions in the background.
     ///
     /// # Errors
     ///
@@ -94,7 +99,6 @@ impl Daemon {
             return Err(StartError::Forbidden { path });
         }
         let socket = config.places.socket.clone();
-        // Before the state: a second daemon never opens the store.
         let lock = socket::lock(&socket)?;
         let database = config.places.database();
         // Opening folds the whole log: off the runtime's workers.
@@ -111,9 +115,6 @@ impl Daemon {
                 return Err(error);
             }
         };
-        // The login shell's startup files are the user's: only a daemon that
-        // runs their own programs starts it. Off the start's path, as it can
-        // take seconds.
         if shared.config.harnesses {
             let config = shared.config.clone();
             tokio::spawn(async move { crate::spawn::adopt_login_agent(&config).await });
@@ -126,6 +127,11 @@ impl Daemon {
             stopping: stopping_receiver,
         };
         let acceptor = tokio::spawn(accept(listener, server.clone()));
+        #[cfg(target_os = "linux")]
+        let appimage_cleanup = {
+            let cache = shared.config.places.app_cache_dir();
+            tokio::task::spawn_blocking(move || crate::appimage_cleanup::sweep(&cache))
+        };
         crate::fleet::start(&shared, server).await;
         tracing::info!(socket = %socket.display(), "listening");
         Ok(Self {
@@ -134,6 +140,8 @@ impl Daemon {
             stop,
             stopping,
             acceptor,
+            #[cfg(target_os = "linux")]
+            appimage_cleanup,
         })
     }
 
@@ -164,7 +172,9 @@ impl Daemon {
     }
 
     /// [`Daemon::shutdown`] with its two graces → how many timeline
-    /// entries the store didn't take.
+    /// entries the store didn't take. Aborting the acceptor also aborts its
+    /// connections. Keep the instance lock until the socket is gone and the
+    /// AppImage sweep has finished.
     async fn shutdown_within(mut self, close_grace: Duration, store_grace: Duration) -> usize {
         tracing::info!("shutting down");
         self.stopping.send_replace(true);
@@ -176,8 +186,6 @@ impl Daemon {
                     grace = ?CONNECTIONS_GRACE,
                     "a connection didn't end in time; dropping it"
                 );
-                // Its connections are in its JoinSet, which aborts them as
-                // it drops.
                 self.acceptor.abort();
             }
         }
@@ -201,7 +209,10 @@ impl Daemon {
                 tracing::warn!(%error, socket = %socket.display(), "couldn't remove the socket");
             }
         }
-        // Last, so a daemon that starts next finds the socket gone.
+        #[cfg(target_os = "linux")]
+        if let Err(error) = self.appimage_cleanup.await {
+            tracing::warn!(%error, "AppImage cleanup failed");
+        }
         socket::unlock(&self.lock);
         drop(self.lock);
         lost

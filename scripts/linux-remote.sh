@@ -23,6 +23,22 @@ quote() {
     printf "'%s'" "${1//\'/\'\\\'\'}"
 }
 
+# Prints a Bash function that validates the scratch root passed as its argument.
+root_guard() {
+    cat <<'GUARD'
+# Refuses ROOT unless this user owns it and nobody else can write to it.
+check_root() {
+    local root=$1 mode
+    if [[ ! -d $root || -L $root || ! -O $root ]] ||
+        ! mode=$(stat -c %a -- "$root") ||
+        [[ ! $mode =~ ^[0-7]{3,4}$ ]] || (( (8#$mode & 022) != 0 )); then
+        echo "linux-remote: unsafe scratch root $root (expected a directory you own with no group or other write access)" >&2
+        exit 125
+    fi
+}
+GUARD
+}
+
 # Prints the SSH command for ACTION. The host and client handshake on
 # stdio. A check exits 42 if `just check` completed and failed.
 host_command() {
@@ -32,11 +48,16 @@ host_command() {
 set -euo pipefail
 umask 077
 root=$HOME/ensemblr-ci
-[[ ! -L $root ]] || { echo "linux-remote: refusing symlink $root" >&2; exit 125; }
-mkdir -p -- "$root"
-[[ -d $root && -O $root && ! -L $root && ! -L $root/.lock ]] || exit 125
+if [[ ! -e $root && ! -L $root ]]; then mkdir -m 700 -- "$root" || [[ -d $root ]]; fi
+check_root "$root"
+if [[ $1 == check ]] && ! systemd-run --user --scope --quiet -p RuntimeMaxSec=3h true; then
+    echo "linux-remote: a working systemd-run --user --scope is required" >&2
+    exit 125
+fi
 echo "linux-remote: waiting for the host lock (if another run is active)" >&2
 cd -- "$root"
+check_root .
+[[ . -ef $root && ! -L $root && ! -L .lock ]] || exit 125
 flock -o -w 10800 .lock bash --noprofile --norc -s -- "$@" 3<&0 <<'LOCKED'
 set -euo pipefail
 action=$1 keep=$2 sandbox=$3 sshd=$4
@@ -44,10 +65,16 @@ action=$1 keep=$2 sandbox=$3 sshd=$4
 # Waits for the client to authorize work, or returns failure on disconnect.
 await_ready() {
     local message
-    while IFS= read -r -t 15 message <&3; do
+    while IFS= read -r -t 65 message <&3; do
         case "$message" in ready) return 0 ;; pulse) ;; *) break ;; esac
     done
     return 125
+}
+
+# Reports whether the exact systemd scope named by UNIT is inactive or gone.
+scope_inactive() {
+    local state
+    state=$(systemctl --user show --property=ActiveState --value "$1" 2>/dev/null) && [[ $state == inactive ]]
 }
 
 if [[ $action == clean ]]; then
@@ -60,7 +87,14 @@ if [[ $action == clean ]]; then
             echo "linux-remote: refusing symlink $PWD/$dir" >&2
             status=125
         elif [[ -d $dir ]]; then
-            find "$dir" -xdev -depth -delete || status=125
+            if [[ -O $dir && ! -L $dir/.copy.lock ]] &&
+                scope_inactive "ensemblr-ci-$dir.scope" &&
+                flock -on "$dir/.copy.lock" find "$dir" -xdev -depth -delete; then
+                continue
+            else
+                echo "linux-remote: keeping $PWD/$dir (owner, scope or transfer could not be verified)" >&2
+                status=125
+            fi
         fi
     done
     exit "$status"
@@ -68,31 +102,30 @@ fi
 
 dir=$(mktemp -d run-XXXXXXXX)
 scope=
+scope_ready=
 check_pid=
-watcher_pid=
 
 # Stops this run's check and removes its build products and, unless KEEP
 # was set, its sources. The lock stays with the parent until this exits.
+# Scope commands must also work after SSH has closed its output.
 cleanup() {
     trap '' HUP INT TERM
-    if [[ -n $watcher_pid ]]; then
-        kill "$watcher_pid" 2>/dev/null || true
-        wait "$watcher_pid" 2>/dev/null || true
-    fi
     if [[ -n $check_pid ]]; then
-        kill -TERM "$check_pid" 2>/dev/null || true
-        if [[ -n $scope ]]; then
-            systemctl --user stop "$scope" 2>/dev/null || true
+        await_scope
+        if ! scope_inactive "$scope" &&
+            { [[ -z $scope_ready ]] ||
+                { ! systemctl --user stop "$scope" >/dev/null 2>&1 && ! scope_inactive "$scope"; }; }; then
+            echo "linux-remote: could not stop $scope; keeping $PWD/$dir" >&2
+            exit 125
         fi
         wait "$check_pid" 2>/dev/null || true
-        kill -KILL -- "-$check_pid" 2>/dev/null || true
     fi
-    if [[ -L $dir ]]; then
-        echo "linux-remote: refusing to clean symlink $PWD/$dir" >&2
-        return
+    if [[ -L $dir || ! -d $dir || ! -O $dir || -L $dir/.copy.lock ]]; then
+        echo "linux-remote: refusing to clean unsafe directory $PWD/$dir" >&2
+        exit 125
     fi
     if ! flock -o "$dir/.copy.lock" bash --noprofile --norc -ec '
-        rm -f -- "$1/.copy-receive"
+        rm -f -- "$1/.copy-receive" "$1/.scope-ready"
         if [[ -n $2 ]]; then
             rm -f -- "$1/.copy.lock"
             set -- "$1/target"
@@ -100,14 +133,23 @@ cleanup() {
         if [[ -e $1 || -L $1 ]]; then find "$1" -xdev -depth -delete; fi
     ' bash "$dir" "$keep"; then
         echo "linux-remote: could not clean $PWD/$dir" >&2
+        exit 125
     fi
 }
 
-# Signals SUPERVISOR when the client stops sending heartbeats on fd 3.
-watch_connection() {
-    local supervisor=$1 message
-    while IFS= read -r -t 15 message <&3 && [[ $message == pulse ]]; do :; done
-    kill -TERM "$supervisor" 2>/dev/null || true
+# Waits until this run's scope is registered or its launcher has exited.
+await_scope() {
+    while [[ ! -f $dir/.scope-ready && -z $scope_ready ]] && launcher_running; do sleep 0.1; done
+    if [[ -f $dir/.scope-ready ]]; then scope_ready=1; fi
+}
+
+# Reports whether Bash still has this run's launcher as a running job.
+launcher_running() {
+    local pid
+    for pid in $(jobs -pr); do
+        [[ $pid != "$check_pid" ]] || return 0
+    done
+    return 1
 }
 
 trap cleanup EXIT
@@ -123,12 +165,11 @@ flock -o "$dir/.copy.lock" rm -f -- "$dir/.copy-receive" "$dir/.copy.lock"
 
 if [[ -n $sandbox ]]; then export CONCIERGE_REQUIRE_SANDBOX=1; fi
 if [[ -n $sshd ]]; then export ENSEMBLR_REQUIRE_SSHD=1; fi
-supervisor=(setsid timeout --kill-after=10s 3h)
-if systemctl --user show --property=Version >/dev/null 2>&1; then
-    scope=ensemblr-ci-$dir.scope
-    supervisor+=(systemd-run --user --quiet --scope "--unit=$scope" -p RuntimeMaxSec=3h)
-fi
-"${supervisor[@]}" bash --noprofile --norc -c '
+scope=ensemblr-ci-$dir.scope
+interrupted=
+trap 'interrupted=1' HUP INT TERM
+systemd-run --user --quiet --scope "--unit=$scope" -p RuntimeMaxSec=3h bash --noprofile --norc -c '
+    touch -- "$1/.scope-ready" || exit 125
     cd -- "$1" && git init -q && git add -A || exit 125
     exec nix develop -c bash --noprofile --norc -c "
         status=0
@@ -140,8 +181,12 @@ fi
     "
 ' bash "$dir" </dev/null 3<&- &
 check_pid=$!
-watch_connection "$$" &
-watcher_pid=$!
+trap 'exit 130' HUP INT TERM
+[[ -z $interrupted ]] || exit 130
+await_scope
+while launcher_running; do
+    IFS= read -r -t 65 message <&3 && [[ $message == pulse ]] || exit 130
+done
 status=0
 wait "$check_pid" || status=$?
 case "$status" in
@@ -151,7 +196,7 @@ esac
 LOCKED
 REMOTE
 )
-    printf 'bash --noprofile --norc -c %s bash %s %s %s %s' "$(quote "$script")" "$action" \
+    printf 'bash --noprofile --norc -c %s bash %s %s %s %s' "$(quote "$(root_guard)"$'\n'"$script")" "$action" \
         "$(quote "${KEEP:+1}")" "$(quote "${CONCIERGE_REQUIRE_SANDBOX:+1}")" "$(quote "${ENSEMBLR_REQUIRE_SSHD:+1}")"
 }
 
@@ -180,13 +225,16 @@ cleanup_local() {
 }
 
 # Copies this tree to the validated host run name. The receiving rsync
-# holds its own lock so the server waits for it before deleting the tree.
+# pins and validates its working directory, then takes the transfer lock.
+# openrsync tokenizes this command before SSH rejoins it, so its words need no quoting.
 copy_tree() {
-    local dir=$1 remote=ensemblr-ci/$1 receiver
-    receiver="test ! -L ensemblr-ci && test ! -L $remote && test -f $remote/.copy-receive && exec flock -o $remote/.copy.lock bash --noprofile --norc $remote/.copy-receive"
+    local dir=$1 receiver
+    # shellcheck disable=SC2016 # the receiving shell expands the user ID
+    receiver='cd ensemblr-ci && test . -ef ~/ensemblr-ci && test ! -L ~/ensemblr-ci && test x. = x$(find . -maxdepth 0 -type d -uid $(id -u) ! -perm /022 -print)'
+    receiver+=" && test -d $dir && test -O $dir && test ! -L $dir && test ! -L $dir/.copy.lock && test -f $dir/.copy-receive && test ! -L $dir/.copy-receive && exec flock -o $dir/.copy.lock bash --noprofile --norc $dir/.copy-receive"
     rsync -a --timeout=30 --delete --filter=':- .gitignore' --exclude=.git --exclude=/target --exclude=/.context \
-        --exclude=/.copy-receive --exclude=/.copy.lock \
-        --rsync-path="$receiver" -e "ssh ${ssh_options[*]}" ./ "$host:ensemblr-ci/$dir/" &
+        --exclude=/.copy-receive --exclude=/.copy.lock --exclude=/.scope-ready \
+        --rsync-path="$receiver" -e "ssh ${ssh_options[*]}" ./ "$host:$dir/" &
     copy_pid=$!
     wait "$copy_pid" || fail "could not copy sources to $host:ensemblr-ci/$dir"
     copy_pid=

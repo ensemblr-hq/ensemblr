@@ -313,7 +313,9 @@ async fn hand_over(payload: &Value) -> Result<Handed, CliError> {
 }
 
 /// Starts the app and gives it `payload` without a time limit. The
-/// app can outlive this terminal. Closing stdin ends the Share input,
+/// app can outlive this terminal. Its private unpacking folder stays if it
+/// opens a window. When the child exits during the Share, remove its empty
+/// parent after the runtime cleans up. Closing stdin ends the Share input,
 /// and an absent reply is reported with the app's error or exit status.
 async fn start_and_ask(payload: &Value) -> Result<Handed, CliError> {
     let failed = CliError::App;
@@ -328,9 +330,7 @@ async fn start_and_ask(payload: &Value) -> Result<Handed, CliError> {
         .stderr(Stdio::piped())
         .spawn()
         .map_err(|error| failed(format!("couldn't start {APP}: {error}")))?;
-    if let Some(dir) = unpack_dir {
-        let _ = dir.keep();
-    }
+    let unpack_dir = unpack_dir.map(tempfile::TempDir::keep);
     let body = serde_json::to_vec(payload).map_err(|error| failed(error.to_string()))?;
     if let Some(mut stdin) = child.stdin.take() {
         stdin
@@ -344,7 +344,7 @@ async fn start_and_ask(payload: &Value) -> Result<Handed, CliError> {
     }
     match line.trim() {
         "shared" => {
-            let _exited = child.wait().await;
+            remove_empty_unpack_dir(child.wait().await.is_ok(), unpack_dir);
             Ok(Handed::Shared)
         }
         "opened" => Ok(Handed::Opened),
@@ -354,6 +354,7 @@ async fn start_and_ask(payload: &Value) -> Result<Handed, CliError> {
                 let _read = stderr.read_to_string(&mut reason).await;
             }
             let status = child.wait().await;
+            remove_empty_unpack_dir(status.is_ok(), unpack_dir);
             let reason = reason.lines().last().map(str::trim).unwrap_or_default();
             Err(failed(if reason.is_empty() {
                 format!("{APP} didn't take the Share ({status:?})")
@@ -361,6 +362,19 @@ async fn start_and_ask(payload: &Value) -> Result<Handed, CliError> {
                 reason.to_owned()
             }))
         }
+    }
+}
+
+/// Removes the private extraction parent after the child has exited and emptied it.
+fn remove_empty_unpack_dir(exited: bool, unpack_dir: Option<PathBuf>) {
+    if exited
+        && let Some(path) = unpack_dir
+        && let Err(error) = fs::remove_dir(&path)
+    {
+        eprintln!(
+            "couldn't remove Share extraction folder {}: {error}",
+            path.display()
+        );
     }
 }
 
@@ -411,7 +425,7 @@ fn appimage_command(
     tmpdir: Option<OsString>,
 ) -> io::Result<(Command, Option<tempfile::TempDir>)> {
     let mut command = Command::new(image);
-    if !is_extracted(None, Some(appdir.as_os_str())) {
+    if !is_extracted(Some(appdir.as_os_str())) {
         return Ok((command, None));
     }
     let dir = tempfile::Builder::new()

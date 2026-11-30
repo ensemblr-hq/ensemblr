@@ -267,20 +267,15 @@ fn extract_base(places: &Places) -> PathBuf {
 }
 
 /// The private folder `daemon` unpacks into, when it is in an AppImage
-/// running unpacked (`APPIMAGE_EXTRACT_AND_RUN`, or the runtime's
-/// `--appimage-extract-and-run`, which sets no variable and shows only in
-/// `APPDIR`'s folder name), else `None`.
+/// running unpacked, as identified by `APPDIR`, else `None`.
 fn unpacking_base(places: &Places, daemon: &Path) -> Option<PathBuf> {
     ensemblr_core::appimage::launcher(
         daemon,
         std::env::var_os("APPIMAGE"),
         std::env::var_os("APPDIR"),
     )?;
-    ensemblr_core::appimage::is_extracted(
-        std::env::var_os(ensemblr_core::appimage::EXTRACT_AND_RUN).as_deref(),
-        std::env::var_os("APPDIR").as_deref(),
-    )
-    .then(|| extract_base(places))
+    ensemblr_core::appimage::is_extracted(std::env::var_os("APPDIR").as_deref())
+        .then(|| extract_base(places))
 }
 
 /// Creates a fresh private extraction directory in `base` for one daemon
