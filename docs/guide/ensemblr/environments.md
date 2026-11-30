@@ -205,7 +205,7 @@ A Workspace that depends on a gitignored file such as `.env` needs that file on 
 
 An installed copy of Ensemblr can add Projects, Workspaces and resumable Sessions from Ensemblr 0.2 on macOS and Linux. Projects and Workspaces stay where they are on disk.
 
-When Ensemblr detects a 0.2 installation on first launch, it offers the review before the setup wizard. If the review imports a completed setup, the wizard stays closed. Choose **Not now** to close it. Ensemblr can offer it again after its daemon restarts. **Don't offer this again** asks before turning off future offers. You can open the review at any time with **Move from Ensemblr 0.2…** in the app menu or command palette.
+When Ensemblr detects a 0.2 installation on first launch, it offers the review before the setup wizard. If the review imports a completed setup, the wizard stays closed. Choose **Not now** to close it. Ensemblr can offer it again when you relaunch after its daemon has restarted. **Don't offer this again** asks before turning off future offers. You can open the review at any time with **Move from Ensemblr 0.2…** in the app menu or command palette. If you open Settings during the review, closing Settings takes you back to it.
 
 ### Review and apply
 
