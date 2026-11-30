@@ -777,8 +777,12 @@ fn swap_reads_the_latest_preference() {
 fn staged_verification_retries_descriptor_exhaustion_but_not_io_failure() {
     use rustix::io::Errno;
 
-    assert!(checking::usable_stage::<bool>(Err(crate::UpdateError::Io(Errno::MFILE.into()))).is_err());
-    assert!(!checking::usable_stage::<bool>(Err(crate::UpdateError::Io(Errno::IO.into()))).unwrap());
+    assert!(
+        checking::usable_stage::<bool>(Err(crate::UpdateError::Io(Errno::MFILE.into()))).is_err()
+    );
+    assert!(
+        !checking::usable_stage::<bool>(Err(crate::UpdateError::Io(Errno::IO.into()))).unwrap()
+    );
 }
 
 #[test]

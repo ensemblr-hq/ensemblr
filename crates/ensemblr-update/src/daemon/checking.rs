@@ -4,9 +4,7 @@ use std::ops::ControlFlow;
 
 use ensemblr_base::update::{UpdateBlocked, UpdateProgress, UpdateState};
 
-use super::{
-    Updates, blocked_reason, failed, launch, staging_refusal, temporary_stage_error,
-};
+use super::{Updates, blocked_reason, failed, launch, staging_refusal, temporary_stage_error};
 use crate::{Available, CheckOutcome, Step, UpdateError, Updater};
 
 impl Updates {
@@ -19,38 +17,7 @@ impl Updates {
             return etag;
         }
         let result = installation.updater().and_then(|updater| {
-            let checking = if matches!(previous, UpdateState::Ready { .. }) {
-                previous.clone()
-            } else {
-                UpdateState::Checking
-            };
-            if !self.publish(generation, checking) {
-                return Ok(None);
-            }
-            if let Err(error) = Self::retry_rollback_history(installation, &updater) {
-                tracing::warn!(%error, "couldn't settle pending rollback history");
-            }
-            let resolved = self.clear_resolved_rollback(&updater.layout);
-            let previous = if resolved.as_ref() == Some(&previous) {
-                UpdateState::Idle
-            } else {
-                previous
-            };
-            let mut result = updater.check_feed(etag.as_deref());
-            if self.publish_pending(generation, installation, &updater)? {
-                return Ok(None);
-            }
-            let was_ready = matches!(&previous, UpdateState::Ready { .. });
-            let previous = restore_ready_offer(installation, &updater, previous)?;
-            if was_ready && previous == UpdateState::Idle {
-                if !self.publish(generation, UpdateState::Checking) {
-                    return Ok(None);
-                }
-                if matches!(result, Ok(CheckOutcome::NotModified)) {
-                    result = updater.check_feed(None);
-                }
-            }
-            self.checked(generation, installation, &updater, result?, previous, etag)
+            self.check_release(generation, installation, &updater, previous, etag)
         });
         match result {
             Ok(etag) => etag,
@@ -64,6 +31,55 @@ impl Updates {
                 None
             }
         }
+    }
+
+    /// Reconciles recovery and checks the feed for `generation` using
+    /// `installation` and `updater`. Revalidates `previous` and returns
+    /// the new `etag` only if it can be reused on the next check.
+    ///
+    /// # Errors
+    ///
+    /// Returns feed, staging or download errors that prevent completing the check.
+    fn check_release(
+        &self,
+        generation: u64,
+        installation: &launch::Installation,
+        updater: &Updater,
+        previous: UpdateState,
+        etag: Option<String>,
+    ) -> Result<Option<String>, UpdateError> {
+        let checking = if matches!(previous, UpdateState::Ready { .. }) {
+            previous.clone()
+        } else {
+            UpdateState::Checking
+        };
+        if !self.publish(generation, checking) {
+            return Ok(None);
+        }
+        if let Err(error) = Self::retry_rollback_history(installation, updater) {
+            tracing::warn!(%error, "couldn't settle pending rollback history");
+        }
+        let resolved = self.clear_resolved_rollback(&updater.layout);
+        let previous = if resolved.as_ref() == Some(&previous) {
+            UpdateState::Idle
+        } else {
+            previous
+        };
+        let mut result = updater.check_feed(etag.as_deref());
+        if self.publish_pending(generation, installation, updater)? {
+            return Ok(None);
+        }
+        let was_ready = matches!(&previous, UpdateState::Ready { .. });
+        let previous = restore_ready_offer(installation, updater, previous)?;
+        if was_ready && previous == UpdateState::Idle {
+            if !self.publish(generation, UpdateState::Checking) {
+                return Ok(None);
+            }
+            if matches!(result, Ok(CheckOutcome::NotModified)) {
+                result = updater.check_feed(None);
+            }
+        }
+        self.checked(generation, installation, updater, result?, previous, etag)
     }
 
     /// Publishes a pending or deferred version for `generation` and returns

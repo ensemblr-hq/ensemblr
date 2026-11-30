@@ -896,9 +896,15 @@ fn temporary_stage_error(error: &crate::UpdateError) -> bool {
             .get_ref()
             .and_then(|source| source.downcast_ref::<crate::inspect::CheckSetup>())
             .map_or(error, |setup| &setup.0);
-        [Errno::MFILE, Errno::NFILE, Errno::AGAIN, Errno::INTR, Errno::NOMEM]
-            .into_iter()
-            .any(|errno| cause.raw_os_error() == Some(errno.raw_os_error()))
+        [
+            Errno::MFILE,
+            Errno::NFILE,
+            Errno::AGAIN,
+            Errno::INTR,
+            Errno::NOMEM,
+        ]
+        .into_iter()
+        .any(|errno| cause.raw_os_error() == Some(errno.raw_os_error()))
     })
 }
 

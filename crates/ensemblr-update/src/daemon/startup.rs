@@ -373,7 +373,10 @@ impl Updates {
 
     /// Clears and returns the tracked rollback failure when `layout` no longer
     /// contains that transaction. A marker read failure leaves it visible.
-    pub(super) fn clear_resolved_rollback(&self, layout: &crate::layout::Layout) -> Option<UpdateState> {
+    pub(super) fn clear_resolved_rollback(
+        &self,
+        layout: &crate::layout::Layout,
+    ) -> Option<UpdateState> {
         let mut gate = self.gate();
         let (id, failure) = gate.rollback_failure.as_ref()?;
         if !crate::marker::read(&layout.marker())
