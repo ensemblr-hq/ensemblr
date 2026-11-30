@@ -98,7 +98,7 @@ impl Shared {
             &config.places.config_file(),
         ));
         if let Some(relaunch) = updates.prepare_start(|| !*stopping.borrow())? {
-            return Err(StartError::UpdateRestart(relaunch));
+            return Err(StartError::UpdateRestart(Box::new(relaunch)));
         }
         Self::open_state(config, updates)
     }
@@ -161,7 +161,7 @@ pub enum StartError {
     UpdateStartup(#[from] ensemblr_update::UpdateError),
     /// An update requires relaunch before serving clients.
     #[error("the daemon is restarting after an application update")]
-    UpdateRestart(ensemblr_update::daemon::Relaunch),
+    UpdateRestart(Box<ensemblr_update::daemon::Relaunch>),
     /// An installed app owns one of the daemon's places (ADR 0218).
     #[error("protected place: {}", path.display())]
     Forbidden {

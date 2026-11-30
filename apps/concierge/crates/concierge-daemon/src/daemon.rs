@@ -40,7 +40,7 @@ pub enum StartError {
     UpdateStartup(#[from] ensemblr_update::UpdateError),
     /// An update requires relaunch before serving clients.
     #[error("the daemon is restarting after an application update")]
-    UpdateRestart(ensemblr_update::daemon::Relaunch),
+    UpdateRestart(Box<ensemblr_update::daemon::Relaunch>),
     /// The data directory can't be used.
     #[error("couldn't use the data directory {}", path.display())]
     Data {
@@ -138,7 +138,7 @@ impl Daemon {
             &config.socket,
         );
         if let Some(relaunch) = local_updates.worker.prepare_start(|| !*stopping.borrow())? {
-            return Err(StartError::UpdateRestart(relaunch));
+            return Err(StartError::UpdateRestart(Box::new(relaunch)));
         }
         let listener = socket::listen_locked(&config.socket, startup_lock)?;
         let socket_lock = listener.held_lock(&config.socket)?;
