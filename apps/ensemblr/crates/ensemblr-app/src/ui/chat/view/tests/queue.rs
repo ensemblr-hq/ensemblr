@@ -8,9 +8,12 @@ use ensemblr_core::message::{Message, PromptId};
 use gpui::{AppContext as _, Entity, TestAppContext, VisualTestContext};
 use serde_json::{Value, json};
 
-use super::{ChatTabsView, connected, fake, session, session_id, settle, tabs, window};
+use super::{
+    ChatTabsView, connected, echoes, fake, last_pending, session, session_id, settle, tabs, window,
+};
 use crate::model::chat::TabKey;
 use crate::model::chat::echo::EchoState;
+use crate::model::chat::failure::Recovery;
 use crate::state::app::AppState;
 use crate::state::chat::composer::ComposerState;
 use crate::state::chat::timeline::SessionTimeline;
@@ -167,4 +170,44 @@ fn a_queued_message_dropped_on_another_takes_its_place(cx: &mut TestAppContext) 
     // Each names the queue it read, so a message queued since stays.
     let base = serde_json::to_value([prompt_id(1), prompt_id(2), prompt_id(3)]).unwrap();
     assert_eq!(edits[0]["base"], base);
+}
+
+/// A prompt refused during installation stays visible and retries with the same prompt id.
+#[gpui::test]
+fn update_admission_refusal_keeps_the_prompt_for_retry(cx: &mut TestAppContext) {
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    FakeDaemon::allow(cx);
+    let refused = AtomicBool::new(false);
+    let fake = fake(vec![session(5, SessionState::Idle, 0)], move |request| {
+        (request["type"] == "send_message").then(|| {
+            if refused.swap(true, Ordering::Relaxed) {
+                json!({"ok":{"type":"sent","disposition":"start"}})
+            } else {
+                json!({"err":{"code":"update_in_progress"}})
+            }
+        })
+    });
+    let (app, _runtime) = connected(&fake, 1, cx);
+    let (chat, cx) = window(&app, cx);
+    cx.simulate_input("hold this prompt");
+    cx.simulate_keystrokes("enter");
+    settle(cx, |cx| {
+        matches!(
+            echoes(&app, &chat, cx).first(),
+            Some((text, EchoState::Failed(reason)))
+                if text == "hold this prompt" && reason.contains("Try sending again in a moment")
+        )
+    });
+    assert_eq!(last_pending(&chat, cx).as_deref(), Some("hold this prompt"));
+    let echo = cx.update(|_, cx| app.read(cx).chat().next_echo);
+    let composer = cx.update(|_, cx| chat.read(cx).composer().unwrap().read(cx).state().clone());
+    cx.update(|_, cx| {
+        composer.update(cx, |composer, cx| {
+            composer.recover_echo(Recovery::Retry, echo, cx);
+        });
+    });
+    settle(cx, |_| fake.requests("send_message").len() == 2);
+    let sends = fake.requests("send_message");
+    assert_eq!(sends[0], sends[1]);
 }
