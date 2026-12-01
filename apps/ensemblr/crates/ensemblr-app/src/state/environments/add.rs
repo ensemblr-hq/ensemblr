@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use ensemblr_client::{
     Askpass, Client, ClientError, DaemonStatus, Dial, DialError, FallbackDial, FleetDial, Older,
-    SshDial, SshTarget, ssh_control_dir,
+    SshDial, SshTarget, WebHost, ssh_control_dir,
 };
 use ensemblr_core::EnvironmentId;
 use ensemblr_runtime::Io;
@@ -652,27 +652,114 @@ impl AppState {
         self
     }
 
-    /// Where `workspace` is, for Open in: this computer, another reached over
-    /// `ssh`, or another with no `ssh` details to give an editor.
+    /// Returns the SSH destination for Open in for `workspace`, keeping any alias.
     pub(crate) fn remote_of(
         &self,
         workspace: ensemblr_core::WorkspaceId,
     ) -> crate::model::open_remote::Remote {
-        use crate::model::open_remote::Remote;
+        self.workspace_remote(workspace, false)
+    }
+
+    /// Returns the browser destination for Open :PORT for `workspace`.
+    pub(crate) fn port_remote_of(
+        &self,
+        workspace: ensemblr_core::WorkspaceId,
+    ) -> crate::model::open_remote::Remote {
+        self.workspace_remote(workspace, true)
+    }
+
+    /// Returns the destination for `workspace`, resolving SSH aliases when `for_port` is set.
+    fn workspace_remote(
+        &self,
+        workspace: ensemblr_core::WorkspaceId,
+        for_port: bool,
+    ) -> crate::model::open_remote::Remote {
+        use crate::model::open_remote::{Remote, fleet_ssh};
         let Some(env) = self.environments.holding(workspace) else {
             return Remote::Own;
         };
-        match self.environments.get(env) {
-            Some(conn) => match (&conn.reach, conn.reach.ssh_target()) {
-                (Reach::Own, _) => Remote::Own,
-                (_, Some(target)) => Remote::Ssh(target.clone()),
-                // Learned from the Fleet's list, with no login of its own.
-                (Reach::Fleet { member, .. }, None) => {
-                    crate::model::open_remote::fleet_ssh(member).map_or(Remote::NoSsh, Remote::Ssh)
+        let Some(conn) = self.environments.get(env) else {
+            return Remote::NoSsh;
+        };
+        match (&conn.reach, conn.reach.ssh_target()) {
+            (Reach::Own, _) => Remote::Own,
+            (_, Some(target)) if for_port => {
+                let host = match &conn.web_host {
+                    Some(WebHost::Host(host)) => host.clone(),
+                    Some(WebHost::NoAddress) => conn
+                        .reach
+                        .member()
+                        .and_then(fleet_ssh)
+                        .map_or_else(|| target.host.clone(), |ssh| ssh.host),
+                    None => target.host.clone(),
+                };
+                Remote::Ssh(SshTarget {
+                    host,
+                    ..target.clone()
+                })
+            }
+            (_, Some(target)) => Remote::Ssh(target.clone()),
+            (Reach::Fleet { member, .. }, None) => {
+                fleet_ssh(member).map_or(Remote::NoSsh, Remote::Ssh)
+            }
+            (_, None) => Remote::NoSsh,
+        }
+    }
+
+    /// Starts a lookup through `cx` on the I/O runtime for the saved connection in `slot`.
+    /// Cancels an older lookup for the exact target and gives the new task to
+    /// this connection. The previous answer is kept until the new one arrives.
+    pub(in crate::state) fn refresh_web_host(&mut self, slot: Slot, cx: &mut Context<'_, Self>) {
+        let (Some(io), Some(target)) = (
+            &self.io,
+            self.environments
+                .slot(slot)
+                .and_then(|conn| conn.reach.ssh_target())
+                .cloned(),
+        ) else {
+            return;
+        };
+        let mut answers = io.forward({
+            let target = target.clone();
+            move |sender| async move {
+                let _sent = sender.send(ensemblr_client::web_host(&target).await);
+            }
+        });
+        if let Some(previous) =
+            self.environments.others.iter_mut().find(|conn| {
+                conn.web_host_lookup.is_some() && conn.reach.ssh_target() == Some(&target)
+            })
+        {
+            previous.web_host_lookup = None;
+        }
+        if let Some(conn) = self.environments.slot_mut(slot) {
+            conn.web_host_lookup = Some(cx.spawn(async move |this, cx| {
+                if let Some(host) = answers.recv().await {
+                    let _applied = this.update(cx, |app, cx| {
+                        app.apply_web_host(&target, host.as_ref(), cx);
+                    });
                 }
-                (_, None) => Remote::NoSsh,
-            },
-            None => Remote::NoSsh,
+            }));
+        }
+    }
+
+    /// Replaces the browser lookup `outcome` for all saved entries still using `target`.
+    /// Notifies through `cx` if any values changed.
+    pub(crate) fn apply_web_host(
+        &mut self,
+        target: &SshTarget,
+        outcome: Option<&WebHost>,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let mut changed = false;
+        for conn in &mut self.environments.others {
+            if conn.reach.ssh_target() == Some(target) && conn.web_host.as_ref() != outcome {
+                conn.web_host = outcome.cloned();
+                changed = true;
+            }
+        }
+        if changed {
+            cx.notify();
         }
     }
 

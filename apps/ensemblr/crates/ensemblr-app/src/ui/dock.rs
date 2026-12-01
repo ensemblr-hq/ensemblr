@@ -40,6 +40,7 @@ use crate::command::terminals::{
 };
 use crate::command::{CommandId, Ctx};
 use crate::model::dock::{self, DockFacts, Shown};
+use crate::model::open_remote::Remote;
 use crate::state::app::AppState;
 use crate::state::dock::DockState;
 use crate::state::layout::Layout;
@@ -75,6 +76,8 @@ pub(crate) struct DockView {
     /// The Workspace selected when it last drew: each keeps its dock open
     /// or closed, so a switch redraws it before the new one's dock arrives.
     seen_workspace: Option<WorkspaceId>,
+    /// Where Open :PORT pointed when it last drew, while the bar had it.
+    seen_port_remote: Option<Remote>,
     /// The terminal font family the text system was readied for, and the
     /// family it resolved to, so the fonts are listed once per change.
     warmed: Option<(String, String)>,
@@ -90,7 +93,8 @@ pub(crate) struct DockView {
 }
 
 impl DockView {
-    /// The dock of `app`'s Workspace on screen, in `window`.
+    /// Returns the dock of `app`'s Workspace on screen, drawn in `window` and
+    /// built with `cx`. `layout` keeps its open tab and whether it is open.
     pub(crate) fn new(
         app: Entity<AppState>,
         layout: Entity<Layout>,
@@ -116,6 +120,7 @@ impl DockView {
             run_menu_was_open: false,
             seen: None,
             seen_workspace: None,
+            seen_port_remote: None,
             warmed: None,
             tabs_scroll: ScrollHandle::new(),
             revealed: None,
@@ -188,8 +193,9 @@ impl DockView {
         }
     }
 
-    /// Follows the terminal on screen with a view of it, and the prompt
-    /// it waits at with a field.
+    /// Follows the terminal on screen with a view of it in `window`, and the
+    /// prompt it waits at with a field. Draws again through `cx` when what
+    /// the dock shows changed, the address of Open :PORT included.
     fn refresh(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         let model = self.state.read(cx).shown().cloned();
         let current = self
@@ -201,10 +207,19 @@ impl DockView {
         let font = shown
             .as_ref()
             .map(|(facts, _)| self.resolved(&facts.dock.font, cx));
-        if current == model && shown == self.seen && selected == self.seen_workspace {
+        let port_remote = shown
+            .as_ref()
+            .filter(|(facts, _)| dock::listening(facts).is_some())
+            .map(|(facts, _)| self.app.read(cx).port_remote_of(facts.workspace));
+        if current == model
+            && shown == self.seen
+            && selected == self.seen_workspace
+            && port_remote == self.seen_port_remote
+        {
             return;
         }
         self.seen_workspace = selected;
+        self.seen_port_remote = port_remote;
         if current != model {
             let font = font.clone().unwrap_or_default();
             let (app, layout) = (self.app.clone(), self.layout.clone());

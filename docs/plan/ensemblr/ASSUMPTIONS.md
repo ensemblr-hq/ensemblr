@@ -3547,3 +3547,10 @@ The user asked for "software factories": a Workspace whose agents each work in a
 - **Why:** A member's card had neither action, so a second entry for one Machine could not be removed. A duplicate can hold the key of the entry it repeats, so Remove from Fleet… there would take the real Machine out of the Fleet.
 - **How to undo:** Offer Remove… only for entries with no member in `apps/ensemblr/crates/ensemblr-app/src/ui/settings/environments.rs`.
 - **ADR:** 0225 covers how a listed member finds its entry.
+
+### 2026-12-01 · Open :PORT and `ssh` aliases
+
+- **Decision:** At each connection and reconnection to an Environment with an `ssh` login, the app runs `ssh -G` and keeps the host it names in memory. It doesn't log in. It does run the `Match exec` commands in the user's own config, as every `ssh` run does. The whole lookup has a time limit, which stops `ssh` but not a `Match exec` command it started. A saved host that isn't an alias goes to the browser as typed. An alias opens the real host's IP address, IPv4 first. Loopback, unspecified and IPv6 link-local addresses don't count, since an alias for a forwarded port would open this computer. An alias with no usable address opens the Fleet member's host if there is one, and otherwise the saved host. Until the first answer, and when `ssh -G` can't say whether the host is an alias, the button uses the saved host, so a host that works is never replaced on a guess. During a reconnection the last answer stays until the new one arrives. Open in keeps the alias. This replaces the alias rule of 2026-11-18.
+- **Why:** The user's Linux Machine opened `http://bigmac:PORT`, and `bigmac` exists only in its `~/.ssh/config`. Machines without an `ssh` login for BigMac opened its IP address. Development servers often refuse hostnames they don't know, so an IP address works more often than `bigmac.local`. Editors read `~/.ssh/config` themselves.
+- **How to undo:** Use `remote_of` for the button in `apps/ensemblr/crates/ensemblr-app/src/ui/dock/bar.rs`.
+- **ADR:** none.

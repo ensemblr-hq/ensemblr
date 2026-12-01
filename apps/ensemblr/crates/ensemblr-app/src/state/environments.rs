@@ -5,7 +5,7 @@
 
 use std::sync::Arc;
 
-use ensemblr_client::{Client, DaemonStatus, Dial, Older};
+use ensemblr_client::{Client, DaemonStatus, Dial, Older, WebHost};
 use ensemblr_core::EnvironmentId;
 use gpui::Task;
 
@@ -61,6 +61,10 @@ pub(crate) struct EnvironmentConn {
     pub duplicate_of: Option<EnvironmentId>,
     /// Every summary it holds.
     pub store: Store,
+    /// The latest browser lookup outcome for this connection, if conclusive.
+    pub web_host: Option<WebHost>,
+    /// This connection's browser lookup, cancelled when the entry is removed or replaced.
+    pub web_host_lookup: Option<Task<()>>,
     /// The pump that follows it.
     pub pump: Option<Task<()>>,
     /// How a saved Environment is dialed; the own one starts its daemon

@@ -10,7 +10,8 @@
 use std::collections::VecDeque;
 use std::ffi::OsString;
 use std::io::{self, Cursor};
-use std::path::PathBuf;
+use std::net::IpAddr;
+use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::process::Stdio;
 use std::task::{Context, Poll};
@@ -65,6 +66,153 @@ impl SshTarget {
         let port = self.port.map(|port| format!(":{port}")).unwrap_or_default();
         format!("ssh://{user}{}{port}", self.host)
     }
+
+    /// Returns whether this target has a host and any explicit user is nonempty.
+    /// Neither may start with a dash, which SSH could interpret as an option.
+    fn valid_destination(&self) -> bool {
+        let valid = |part: &str| !part.is_empty() && !part.starts_with('-');
+        valid(&self.host) && self.user.as_deref().is_none_or(valid)
+    }
+
+    /// Returns the SSH options for this target's explicit port, identity and user.
+    fn arguments(&self) -> Vec<OsString> {
+        let mut args = Vec::new();
+        if let Some(port) = self.port {
+            args.extend(["-p".into(), port.to_string().into()]);
+        }
+        if let Some(identity) = &self.identity {
+            args.extend(["-i".into(), identity.into()]);
+        }
+        if let Some(user) = &self.user {
+            args.extend(["-l".into(), user.into()]);
+        }
+        args
+    }
+}
+
+/// How long SSH configuration evaluation and DNS resolution may take together.
+const WEB_HOST_TIMEOUT: Duration = Duration::from_secs(3);
+
+/// The most bytes accepted from the SSH configuration dump.
+const SSH_CONFIG_MAX_BYTES: u64 = 64 * 1024;
+
+/// The outcome of resolving a saved SSH destination for the browser.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum WebHost {
+    /// A browser host to use.
+    Host(String),
+    /// A confirmed alias with no usable address.
+    NoAddress,
+}
+
+/// Resolves the browser destination for `target`. Returns `None` if SSH did not establish its hostname.
+/// Evaluates the user's configuration without logging in and runs its `Match exec` commands.
+/// The deadline stops `ssh`. A command started by `Match exec` can outlive it.
+pub async fn web_host(target: &SshTarget) -> Option<WebHost> {
+    web_host_with(target, None, WEB_HOST_TIMEOUT).await
+}
+
+/// Resolves `target` using optional SSH `config` within `budget`, distinguishing an
+/// inconclusive SSH query from an alias whose address could not be resolved.
+async fn web_host_with(
+    target: &SshTarget,
+    config: Option<&Path>,
+    budget: Duration,
+) -> Option<WebHost> {
+    use tokio::time::{Instant, timeout_at};
+
+    if !target.valid_destination() {
+        tracing::debug!("invalid SSH destination for browser lookup");
+        return None;
+    }
+    let deadline = Instant::now() + budget;
+    let hostname = match timeout_at(deadline, ssh_hostname(target, config)).await {
+        Ok(Some(host)) => host,
+        Ok(None) => {
+            tracing::debug!("SSH browser hostname could not be determined");
+            return None;
+        }
+        Err(_) => {
+            tracing::debug!("SSH browser hostname query timed out");
+            return None;
+        }
+    };
+    if hostname.eq_ignore_ascii_case(&target.host) {
+        return Some(WebHost::Host(target.host.clone()));
+    }
+    let address = if let Ok(ip) = hostname.parse::<IpAddr>() {
+        best_web_address(std::iter::once(ip))
+    } else {
+        timeout_at(deadline, tokio::net::lookup_host((hostname.as_str(), 0)))
+            .await
+            .ok()
+            .and_then(Result::ok)
+            .and_then(|addresses| best_web_address(addresses.map(|address| address.ip())))
+    };
+    Some(address.map_or_else(
+        || {
+            tracing::debug!("SSH alias has no usable browser address");
+            WebHost::NoAddress
+        },
+        |ip| WebHost::Host(ip.to_string()),
+    ))
+}
+
+/// Returns the effective hostname for `target` under optional SSH `config`, if the query succeeds.
+async fn ssh_hostname(target: &SshTarget, config: Option<&Path>) -> Option<String> {
+    let mut ssh = Command::new("ssh");
+    ssh.args(["-G", "-o", "BatchMode=yes"]);
+    if let Some(config) = config {
+        ssh.arg("-F").arg(config);
+    }
+    let mut child = ssh
+        .args(target.arguments())
+        .arg(&target.host)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .kill_on_drop(true)
+        .spawn()
+        .ok()?;
+    let mut output = Vec::new();
+    let size = child
+        .stdout
+        .take()?
+        .take(SSH_CONFIG_MAX_BYTES)
+        .read_to_end(&mut output)
+        .await
+        .ok()?;
+    if size as u64 >= SSH_CONFIG_MAX_BYTES || !child.wait().await.ok()?.success() {
+        return None;
+    }
+    config_hostname(std::str::from_utf8(&output).ok()?).map(str::to_owned)
+}
+
+/// Chooses the first usable IPv4 address in `addresses`, or the first usable IPv6 address.
+/// Mapped IPv4 addresses follow the same rules as native IPv4 addresses.
+fn best_web_address(addresses: impl Iterator<Item = IpAddr>) -> Option<IpAddr> {
+    let mut first_ipv6 = None;
+    for address in addresses.map(|ip| ip.to_canonical()) {
+        if address.is_loopback() || address.is_unspecified() {
+            continue;
+        }
+        match address {
+            IpAddr::V4(_) => return Some(address),
+            IpAddr::V6(ip) if !ip.is_unicast_link_local() => {
+                first_ipv6.get_or_insert(address);
+            }
+            IpAddr::V6(_) => {}
+        }
+    }
+    first_ipv6
+}
+
+/// Extracts the effective hostname from SSH configuration `output`.
+fn config_hostname(output: &str) -> Option<&str> {
+    output
+        .lines()
+        .find_map(|line| line.strip_prefix("hostname ").map(str::trim))
+        .filter(|host| !host.is_empty())
 }
 
 /// The askpass `ssh` runs: this app's own executable with one variable set.
@@ -98,7 +246,7 @@ pub struct SshDial {
 }
 
 impl SshDial {
-    /// The program's arguments, in `ssh`'s order. Test options come first:
+    /// Returns SSH arguments for the remote `command`, in SSH order. Test options come first:
     /// `ssh` keeps the first value it sees for an option, so they override
     /// the defaults below.
     fn arguments(&self, command: &str) -> Vec<OsString> {
@@ -122,15 +270,7 @@ impl SshDial {
         ] {
             args.extend(["-o".into(), option.into()]);
         }
-        if let Some(port) = self.target.port {
-            args.extend(["-p".into(), port.to_string().into()]);
-        }
-        if let Some(identity) = &self.target.identity {
-            args.extend(["-i".into(), identity.into()]);
-        }
-        if let Some(user) = &self.target.user {
-            args.extend(["-l".into(), user.into()]);
-        }
+        args.extend(self.target.arguments());
         args.push(self.target.host.clone().into());
         args.push(command.into());
         args
@@ -144,16 +284,9 @@ impl SshDial {
         }
     }
 
+    /// Opens this dial's SSH pipe and returns its streams, or the dial failure.
     async fn open(&self) -> Result<(Reader, Writer), DialError> {
-        // A host or user that starts with `-` would be an option to `ssh`.
-        if self.target.host.starts_with('-')
-            || self.target.host.is_empty()
-            || self
-                .target
-                .user
-                .as_deref()
-                .is_some_and(|u| u.starts_with('-'))
-        {
+        if !self.target.valid_destination() {
             return Err(self.failure(None, "that isn't a host name or a user name"));
         }
         super::control::prepare(&self.control_dir).map_err(|error| {
@@ -349,6 +482,7 @@ mod tests {
 
     use super::*;
 
+    /// Returns a fixture dial with a port, identity and user.
     fn dial() -> SshDial {
         SshDial {
             target: SshTarget {
@@ -363,6 +497,143 @@ mod tests {
             options: vec!["ControlPersist=no".to_owned()],
             control_dir: PathBuf::from("/run/ssh"),
         }
+    }
+
+    /// Returns the browser lookup result for `host` under isolated SSH `config` and time `budget`.
+    async fn lookup(host: &str, config: &str, budget: Duration) -> Option<WebHost> {
+        let file = tempfile::NamedTempFile::new().unwrap();
+        std::fs::write(file.path(), config).unwrap();
+        let target = SshTarget {
+            host: host.to_owned(),
+            identity: None,
+            ..dial().target
+        };
+        web_host_with(&target, Some(file.path()), budget).await
+    }
+
+    const BUDGET: Duration = Duration::from_secs(3);
+
+    #[tokio::test]
+    async fn web_host_uses_an_ip_hostname() {
+        assert_eq!(
+            lookup("box", "Host box\n HostName 192.0.2.7\n", BUDGET).await,
+            Some(WebHost::Host("192.0.2.7".to_owned()))
+        );
+    }
+
+    #[test]
+    fn web_host_picks_usable_ipv4_before_ipv6() {
+        let addresses = [
+            "::1",
+            "2001:db8::1",
+            "fe80::1",
+            "127.0.0.2",
+            "::ffff:127.0.0.3",
+            "192.0.2.7",
+            "192.0.2.8",
+        ];
+        assert_eq!(
+            best_web_address(addresses.into_iter().map(|ip| ip.parse().unwrap())),
+            Some("192.0.2.7".parse().unwrap())
+        );
+        let addresses = [
+            "::",
+            "::1",
+            "fe80::1",
+            "::ffff:127.0.0.1",
+            "::ffff:0.0.0.0",
+            "127.0.0.9",
+            "0.0.0.0",
+            "2001:db8::1",
+            "2001:db8::2",
+        ];
+        assert_eq!(
+            best_web_address(addresses.into_iter().map(|ip| ip.parse().unwrap())),
+            Some("2001:db8::1".parse().unwrap())
+        );
+        assert_eq!(
+            best_web_address(["::", "0.0.0.0"].into_iter().map(|ip| ip.parse().unwrap())),
+            None
+        );
+    }
+
+    #[tokio::test]
+    async fn web_host_marks_loopback_dns_alias_as_unusable() {
+        assert_eq!(
+            lookup("box", "Host box\n HostName localhost\n", BUDGET).await,
+            Some(WebHost::NoAddress)
+        );
+    }
+
+    #[tokio::test]
+    async fn web_host_marks_a_forwarded_loopback_alias_as_unusable() {
+        assert_eq!(
+            lookup("box", "Host box\n HostName 127.0.0.1\n", BUDGET).await,
+            Some(WebHost::NoAddress)
+        );
+    }
+
+    #[tokio::test]
+    async fn web_host_preserves_the_typed_name_and_ip() {
+        for host in ["LoCalHost", "192.0.2.7", "FD00::7", "127.0.0.1", "::1"] {
+            assert_eq!(
+                lookup(host, "", BUDGET).await,
+                Some(WebHost::Host(host.to_owned()))
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn web_host_marks_an_unresolved_alias_as_unusable() {
+        assert_eq!(
+            lookup("box", "Host box\n HostName ensemblr-test.invalid\n", BUDGET).await,
+            Some(WebHost::NoAddress)
+        );
+    }
+
+    #[tokio::test]
+    async fn web_host_refuses_options_before_running_ssh() {
+        let dir = tempfile::tempdir().unwrap();
+        let marker = dir.path().join("ran");
+        let config = format!(
+            "Match exec \"touch '{}'\"\n HostName 192.0.2.7\n",
+            marker.display()
+        );
+        assert_eq!(lookup("-V", &config, BUDGET).await, None);
+        assert!(!marker.exists());
+    }
+
+    #[tokio::test]
+    async fn web_host_passes_the_user_and_port_to_ssh() {
+        let config = "Match user ada exec \"test %p = 2222\"\n HostName 192.0.2.7\n";
+        assert_eq!(
+            lookup("box", config, BUDGET).await,
+            Some(WebHost::Host("192.0.2.7".to_owned()))
+        );
+    }
+
+    #[tokio::test]
+    async fn web_host_times_out_a_hanging_match_exec() {
+        let budget = Duration::from_millis(500);
+        let start = std::time::Instant::now();
+        let host = lookup(
+            "box",
+            "Match exec \"sleep 5\"\n HostName 192.0.2.7\n",
+            budget,
+        )
+        .await;
+        assert_eq!(host, None);
+        assert!(start.elapsed() >= budget);
+        assert!(start.elapsed() < BUDGET);
+    }
+
+    #[test]
+    fn web_host_reads_only_the_hostname_line() {
+        assert_eq!(
+            config_hostname("host box\nhostname localhost\nport 22\n"),
+            Some("localhost")
+        );
+        assert_eq!(config_hostname("host box\nport 22\n"), None);
     }
 
     #[test]

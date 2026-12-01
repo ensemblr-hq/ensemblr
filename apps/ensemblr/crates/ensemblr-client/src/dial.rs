@@ -25,7 +25,7 @@ use tokio::net::UnixStream;
 pub use control::ssh_control_dir;
 pub use fallback::FallbackDial;
 pub use fleet::FleetDial;
-pub use ssh::{Askpass, SshDial, SshTarget};
+pub use ssh::{Askpass, SshDial, SshTarget, WebHost, web_host};
 
 /// The read half of one connection to a daemon, before its handshake.
 pub type Reader = Box<dyn AsyncRead + Send + Unpin>;

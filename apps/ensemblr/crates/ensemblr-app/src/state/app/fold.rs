@@ -53,7 +53,7 @@ impl AppState {
     }
 
     /// Folds `feed` into `slot` and notifies the views through `cx`.
-    /// Saves the list if a remote entry adopts a new Environment id.
+    /// Saves a newly adopted Environment id and refreshes the browser host after a connection.
     pub(crate) fn receive_from(&mut self, slot: Slot, feed: Feed, cx: &mut Context<'_, Self>) {
         if slot == Slot::Own {
             self.receive(feed, cx);
@@ -73,6 +73,7 @@ impl AppState {
             self.compare_on_connect(slot, cx);
         }
         if connected || resubscribed {
+            self.refresh_web_host(slot, cx);
             self.finish_pending_moves(cx);
         }
         cx.notify();

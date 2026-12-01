@@ -1,12 +1,21 @@
+use std::cell::Cell;
+use std::rc::Rc;
+
+use ensemblr_client::{SshTarget, WebHost, WorkspacesEvent};
+use ensemblr_core::EnvironmentId;
 use ensemblr_core::settings::{RunIcon, parse};
 use ensemblr_core::terminal::TerminalKind;
 use gpui::{AppContext as _, AssetSource as _, Focusable as _, Modifiers, TestAppContext};
 
 use super::{DockView, run_icon};
+use crate::model::Connection;
 use crate::model::dock::DockTab;
 use crate::model::dock::testing::{facts, terminal, terminal_id};
+use crate::model::environment::Reach;
 use crate::model::terminal::fixtures;
-use crate::model::workspaces::testing::workspace_id;
+use crate::model::workspaces::testing::{project, workspace, workspace_id};
+use crate::state::app::AppState;
+use crate::state::environments::EnvironmentConn;
 use crate::state::layout::Layout;
 use crate::ui::snapshots::fixtures::crowded;
 
@@ -439,6 +448,74 @@ fn a_dock_opened_again_shows_its_open_tab(cx: &mut TestAppContext) {
     settle(window);
     pick(&layout, DockTab::Terminal { terminal: last }, window);
     assert_in_view(window, &dock, last);
+}
+
+#[gpui::test]
+fn open_port_follows_the_host_ssh_names_once_it_is_known(cx: &mut TestAppContext) {
+    cx.update(ensemblr_ui::theme::init);
+    let alias = SshTarget {
+        host: "box".to_owned(),
+        user: None,
+        port: None,
+        identity: None,
+    };
+    let mut there = EnvironmentConn::saved(
+        EnvironmentId::from_uuid(uuid::Uuid::from_u128(2)),
+        "box".to_owned(),
+        Reach::Ssh(alias.clone(), None),
+    );
+    there.connection = Connection::Ready;
+    let app = cx.new(|_| {
+        let mut state = AppState::offline().with_environments(None, vec![there]);
+        state.fold_into_saved(0, WorkspacesEvent::ProjectChanged(project(50, "p")));
+        state.fold_into_saved(
+            0,
+            WorkspacesEvent::WorkspaceChanged(workspace(50, 50, "there")),
+        );
+        state
+    });
+    let layout = cx.new(|_| Layout::in_memory());
+    layout.update(cx, |layout, cx| {
+        layout.update(|saved| saved.set_dock_open(workspace_id(50), true), cx);
+    });
+    let (dock, window) =
+        cx.add_window_view(|window, cx| DockView::new(app.clone(), layout, window, cx));
+    app.update(window, |app, cx| app.select(workspace_id(50), cx));
+    let run = TerminalKind::Run {
+        script: "dev".to_owned(),
+    };
+    let mut server = terminal(2, run);
+    server.port = Some(3000);
+    let state = window.update(|_, cx| dock.read(cx).state().clone());
+    state.update(window, |state, cx| {
+        state.show_offline(facts(workspace_id(50), vec![server]), Vec::new(), cx);
+    });
+    window.run_until_parked();
+    assert_eq!(click_open_port(window), "http://box:3000");
+
+    let redraws = Rc::new(Cell::new(0));
+    let seen = Rc::clone(&redraws);
+    window.update(|_, cx| {
+        cx.observe(&dock, move |_, _| seen.set(seen.get() + 1))
+            .detach();
+    });
+    app.update(window, |app, cx| {
+        let found = WebHost::Host("192.0.2.7".to_owned());
+        app.apply_web_host(&alias, Some(&found), cx);
+    });
+    window.run_until_parked();
+    assert!(redraws.get() > 0, "the dock draws the new address");
+    assert_eq!(click_open_port(window), "http://192.0.2.7:3000");
+}
+
+/// Clicks Open :PORT in `window`'s dock bar, and returns the address it opened.
+fn click_open_port(window: &mut gpui::VisualTestContext) -> String {
+    let button = window
+        .debug_bounds("dock-open-port")
+        .expect("the bar shows Open :PORT");
+    window.simulate_click(button.center(), Modifiers::none());
+    window.run_until_parked();
+    window.opened_url().expect("the click opened an address")
 }
 
 /// A dock with no terminals yet, its layout and its state.
