@@ -8,12 +8,13 @@ use ensemblr_ui::tooltip::{Tip, Tipped as _};
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::{
     AnyElement, App, Context, ElementId, InteractiveElement as _, IntoElement, ParentElement as _,
-    SharedString, Styled as _, div, px,
+    SharedString, Styled as _, div, px, relative,
 };
 use gpui_component::{ActiveTheme as _, h_flex};
 
 use super::Sidebar;
 use super::rows::SLOT;
+use crate::model::work_state::Standing;
 use crate::state::app::AppState;
 
 /// The Project a pinned row belongs to, which no header above it says.
@@ -51,7 +52,9 @@ pub(super) fn row_project(
 /// whole in its tooltip; then what runs in its dock (`super::running`) and
 /// its Environment. In the pinned group, where no header names its
 /// Project, the Project's name takes the branch's place, with both in its
-/// tooltip, and its avatar stays in the mark's column, busy or not.
+/// tooltip, and its avatar stays in the mark's column, busy or not. A
+/// missing worktree can stay missing, so its line keeps the Project's name,
+/// in at most half its width, before the error.
 ///
 /// # Parameters
 /// - `app`: the app state, for what the Workspace is doing and where it is.
@@ -77,7 +80,20 @@ pub(super) fn second_line(
             Some(project.name),
         )
     });
-    let line = work.unwrap_or_else(|| place_line(summary, project, cx));
+    let line = match (work, project) {
+        (Some(work), Some(project)) if app.standing(id) == Standing::Missing => h_flex()
+            .w_full()
+            .gap_2()
+            .child(div().flex_none().max_w(relative(0.5)).child(place_line(
+                summary,
+                Some(project),
+                cx,
+            )))
+            .child(div().flex_1().min_w_0().child(work))
+            .into_any_element(),
+        (Some(work), _) => work,
+        (None, project) => place_line(summary, project, cx),
+    };
     let mark = super::environments::mark_text(app, summary.id);
     h_flex()
         .relative()

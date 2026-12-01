@@ -452,7 +452,8 @@ text 600, ⌘J; hidden at 0). Then the Projects, virtualized:
   (link) sit before the + on the hover fill, which fades in over the name's end and the count.
 - Pinned group above the projects; the pin glyph shows on hover only. A pinned row names its
   Project on line 2, where other rows have the branch, which moves to the tooltip. The Project's
-  14 avatar sits in the mark's column and stays there while the row is busy.
+  14 avatar sits in the mark's column and stays there while the row is busy. When the worktree is
+  missing, the Project's name stays before the error, in at most half of the line.
 - Workspace row, 44, Concierge's row shape (`rounded_md`, 7% selected, 4.2% hover), laid out as
   Ensemblr 0.2's: line 1 the mark, the name on one line (13/500, 600 selected; unread is the accent
   dot after it), change stats right (12, the diff's green and red, `tnum`); line 2 the branch (12

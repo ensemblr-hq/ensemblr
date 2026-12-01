@@ -29,6 +29,7 @@ pub(super) fn scenes() -> Vec<Scene> {
     };
     vec![
         scene("environment-sidebar", sidebar),
+        scene("environment-pinned-missing", pinned_missing),
         scene("environment-popover", popover),
         scene("environment-board", board),
         scene("environment-picker", |chrome, window, cx| {
@@ -136,6 +137,17 @@ fn main_window(
 /// row, and the globe in the footer, badged for the one that needs an update.
 fn sidebar(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     main_window(several(), chrome, window, cx).into()
+}
+
+/// A pinned row whose worktree is gone, beside its Environment's chip and
+/// its running glyph: the Project's name stays before the error.
+fn pinned_missing(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    let mut app = several();
+    if let Some(mut gone) = app.store().workspace(workspace_id(12)).cloned() {
+        gone.state = ensemblr_client::WorkState::Missing;
+        app.fold(Feed::Event(WorkspacesEvent::WorkspaceChanged(gone)));
+    }
+    main_window(app, chrome, window, cx).into()
 }
 
 /// The globe's popover: every Environment, a sleeping one greyed with `ssh`'s
