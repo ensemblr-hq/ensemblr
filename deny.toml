@@ -29,8 +29,8 @@ ignore = [
   # on a nightly compiler or when curve25519_dalek_backend selects it. We build
   # on stable (rust-toolchain.toml) and set no backend, target-cpu or
   # RUSTFLAGS, so the advisory's "compile on stable" workaround holds. The fix
-  # is in 5.1, but snow 0.10 (the Fleet), x25519-dalek 2 and hpke 0.13
-  # (ensemblr-crypto) all need 4. Drop this once they move to 5.1.
+  # is in 5.1, which snow (the Fleet) uses, but x25519-dalek 2 and hpke 0.13
+  # (ensemblr-crypto) still need 4. Drop this once they move to 5.1.
   { id = "RUSTSEC-2026-0620", reason = "curve25519-dalek 4, AVX-512 backend not built on stable" },
 ]
 
