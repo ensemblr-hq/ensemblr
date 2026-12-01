@@ -40,15 +40,19 @@ pub(super) fn body(onboarding: &Onboarding, cx: &App) -> AnyElement {
         .into_any_element()
 }
 
-/// One Harness's card.
+/// `harness`'s card, drawn from its `check` in `cx`'s theme and `dimmed`
+/// while another Harness stands in for it. Returns the card.
+///
+/// A dimmed one says what it is ("Not installed") in a neutral pill, never
+/// a vague "Optional". An older version works, and not installed or signed
+/// out is a step still to take: neither is a fault, so both stay neutral.
+/// A newer version is ready, with its mark before the pill.
 fn harness_card(harness: HarnessId, check: &Check, dimmed: bool, cx: &App) -> AnyElement {
     let ink = if dimmed {
         cx.theme().muted_foreground
     } else {
         cx.theme().foreground
     };
-    // A Harness another one stands in for says what it is ("Not
-    // installed"), neutral and dimmed, never a vague "Optional".
     let (status, tone) = if dimmed {
         (
             crate::strings::setup::stand_in_state(&check.state),
@@ -57,8 +61,6 @@ fn harness_card(harness: HarnessId, check: &Check, dimmed: bool, cx: &App) -> An
     } else {
         let tone = match &check.state {
             CheckState::Passed => Tone::Good,
-            // An untested version works; not installed or signed out is a
-            // step still to take. Neither is a fault.
             CheckState::Warning(_)
             | CheckState::Failed(CheckProblem::Harness {
                 problem: HarnessProblem::NotInstalled | HarnessProblem::NotSignedIn,
@@ -97,7 +99,16 @@ fn harness_card(harness: HarnessId, check: &Check, dimmed: bool, cx: &App) -> An
                             )
                             .child(facts),
                     )
-                    .child(pill(status, tone, cx)),
+                    .child(
+                        h_flex()
+                            .flex_none()
+                            .gap_2()
+                            .children(
+                                crate::model::setup::newer(check)
+                                    .then(|| crate::ui::setup::newer_mark(harness, cx)),
+                            )
+                            .child(pill(status, tone, cx)),
+                    ),
             )
             .children(fix),
     )
@@ -141,10 +152,12 @@ fn unreadable_row(check: &Check, dimmed: bool, cx: &App) -> Option<AnyElement> {
     })
 }
 
-/// The version and the program, in the mono face, or that there is none.
+/// What `check` found, in `cx`'s theme: the version and the program in the
+/// mono face, or that there is none. A long path truncates, and its tooltip
+/// holds the whole of it. Returns the line.
 fn facts(check: &Check, cx: &App) -> AnyElement {
     let version = check.facts.iter().find_map(|fact| match fact {
-        Fact::Version(version) => Some(version.clone()),
+        Fact::Version(version) | Fact::NewerVersion(version) => Some(version.clone()),
         _ => None,
     });
     let program = check.facts.iter().find_map(|fact| match fact {
@@ -178,7 +191,6 @@ fn facts(check: &Check, cx: &App) -> AnyElement {
                     .text_small()
                     .child(crate::strings::fixes::signed_in_as(&account))
             }))
-            // A long path truncates; its tooltip holds the whole of it.
             .children(program.map(|program| {
                 mono(program.clone(), cx)
                     .id(SharedString::from(format!("program-{:?}", check.id)))

@@ -102,7 +102,8 @@ pub enum HarnessProblem {
     NoModels,
     /// It didn't answer in time.
     ProbeTimedOut,
-    /// It runs, at a version its driver wasn't tested with: a warning.
+    /// It runs, at a version older than any its driver was tested with: a
+    /// warning. A newer one passes ([`Fact::NewerVersion`]).
     Untested {
         /// Its version.
         version: String,
@@ -343,6 +344,9 @@ pub enum Fix {
 pub enum Fact {
     /// A version.
     Version(String),
+    /// A Harness's version, newer than any its driver was tested with
+    /// (ADR 0228). It takes [`Fact::Version`]'s place.
+    NewerVersion(String),
     /// The program that ran.
     Program(PathBuf),
     /// A place.

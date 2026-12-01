@@ -45,8 +45,11 @@ setup-word-harness-not-executable = 無法執行
 setup-word-harness-version-unreadable = 版本未知
 setup-word-harness-no-models = 沒有模型
 
-# A Harness that runs on a version Ensemblr wasn't tested with: muted, the same words in Setup, Diagnostics and Settings › Harnesses.
+# A Harness that runs on a version older than any Ensemblr was tested with: muted, the same words in Setup, Diagnostics and Settings › Harnesses.
 setup-untested = 可執行 · 版本未測試
+
+# The tooltip of the small mark beside a Harness whose version is newer than any Ensemblr was tested with. Reassuring: the Harness is Ready.
+setup-newer = 此版本比 Ensemblr 測試過的版本還要新。它應該可以正常使用，但 Ensemblr 可能無法完全支援部分新功能。
 
 # A Harness that answered but whose models couldn't be read, under its name in Setup and on the onboarding card.
 setup-models-unreadable = 已回應，但 Ensemblr 無法讀取其模型。

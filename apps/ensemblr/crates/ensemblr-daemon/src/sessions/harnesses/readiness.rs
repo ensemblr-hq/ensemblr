@@ -13,7 +13,7 @@ use ensemblr_core::HarnessId;
 use ensemblr_core::config::{RepoLayer, RuleMatch, UserConfig};
 use ensemblr_harness::{CliError, CliVersion, LoginStatus};
 use ensemblr_pi::Pi;
-use ensemblr_protocol::Readiness;
+use ensemblr_protocol::{Readiness, VersionFit};
 
 /// A Harness's program, found.
 #[derive(Debug, Clone)]
@@ -73,7 +73,8 @@ pub(super) fn program_override(config: &UserConfig, harness: HarnessId) -> Optio
 }
 
 /// Finds `harness`'s program, at `at` if config.json names one, reads its
-/// version and checks its sign-in.
+/// version and checks its sign-in. Returns its readiness and the program,
+/// if it was found.
 pub(super) async fn probe(harness: HarnessId, at: Option<PathBuf>) -> Probed {
     let program = match find(harness, at).await {
         Ok(program) => program,
@@ -93,7 +94,7 @@ pub(super) async fn probe(harness: HarnessId, at: Option<PathBuf>) -> Probed {
     Probed {
         readiness: Readiness::Ready {
             version: version.to_string(),
-            untested: !tested(&program, version),
+            fit: fit(&program, version),
         },
         program: Some(program),
     }
@@ -143,11 +144,20 @@ async fn version(program: &Program) -> Result<CliVersion, CliError> {
     }
 }
 
-fn tested(program: &Program, version: CliVersion) -> bool {
-    match program {
-        Program::Claude(_) => ensemblr_claude::TESTED_VERSIONS.contains(&version),
-        Program::Codex(_) => ensemblr_codex::TESTED_VERSIONS.contains(&version),
-        Program::Pi(_) => ensemblr_pi::TESTED_VERSIONS.contains(&version),
+/// Returns where `version` falls against the range `program`'s driver was
+/// tested with.
+fn fit(program: &Program, version: CliVersion) -> VersionFit {
+    let tested = match program {
+        Program::Claude(_) => ensemblr_claude::TESTED_VERSIONS,
+        Program::Codex(_) => ensemblr_codex::TESTED_VERSIONS,
+        Program::Pi(_) => ensemblr_pi::TESTED_VERSIONS,
+    };
+    if version < *tested.start() {
+        VersionFit::Older
+    } else if version > *tested.end() {
+        VersionFit::Newer
+    } else {
+        VersionFit::Tested
     }
 }
 
@@ -194,7 +204,7 @@ mod tests {
 
     use ensemblr_core::HarnessId;
     use ensemblr_core::config::{RepoLayer, RepoRule, RuleMatch, UserConfig};
-    use ensemblr_protocol::Readiness;
+    use ensemblr_protocol::{Readiness, VersionFit};
 
     use super::{probe, program_override};
 
@@ -257,7 +267,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_signed_in_harness_is_ready_and_says_whether_its_version_was_tested() {
+    async fn a_signed_in_harness_is_ready_and_says_how_its_version_fits_the_tested_ones() {
         let directory = tempfile::tempdir().unwrap();
         let tested = claude(
             &fs_dir(directory.path(), "a"),
@@ -265,24 +275,31 @@ mod tests {
             true,
         );
         let old = claude(&fs_dir(directory.path(), "b"), "1.0.0 (Claude Code)", true);
+        let new = claude(&fs_dir(directory.path(), "c"), "99.0.0 (Claude Code)", true);
 
         let tested = probe(HarnessId::ClaudeCode, Some(tested)).await;
-        let old = probe(HarnessId::ClaudeCode, Some(old.clone())).await;
+        let old = probe(HarnessId::ClaudeCode, Some(old)).await;
+        let new = probe(HarnessId::ClaudeCode, Some(new)).await;
 
-        assert_eq!(
-            tested.readiness,
-            Readiness::Ready {
-                version: "2.1.295".to_owned(),
-                untested: false
-            }
-        );
-        assert_eq!(
-            old.readiness,
-            Readiness::Ready {
-                version: "1.0.0".to_owned(),
-                untested: true
-            }
-        );
+        let ready = |version: &str, fit| Readiness::Ready {
+            version: version.to_owned(),
+            fit,
+        };
+        assert_eq!(tested.readiness, ready("2.1.295", VersionFit::Tested));
+        assert_eq!(old.readiness, ready("1.0.0", VersionFit::Older));
+        assert_eq!(new.readiness, ready("99.0.0", VersionFit::Newer));
+
+        let range = ensemblr_claude::TESTED_VERSIONS;
+        for (name, edge) in [("d", range.start()), ("e", range.end())] {
+            let edge = edge.to_string();
+            let at = claude(
+                &fs_dir(directory.path(), name),
+                &format!("{edge} (Claude Code)"),
+                true,
+            );
+            let found = probe(HarnessId::ClaudeCode, Some(at)).await;
+            assert_eq!(found.readiness, ready(&edge, VersionFit::Tested));
+        }
     }
 
     #[test]

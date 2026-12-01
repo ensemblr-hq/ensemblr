@@ -94,8 +94,8 @@ pub use ensemblr_protocol::{
     PullRequestInfo, PullRequestState, QuestionAnswer, QuestionReply, QueuedMessage, Readiness,
     RefreshSkip, ReplyProblem, ResumeProblem, SEARCH_MAX, SessionChange, SessionDetail,
     SessionProblem, SessionSetting, SessionState, SessionSummary, SessionView, SetupState,
-    SlashCommandInfo, SourceRequest, TimelinePage, TimelinePrompt, WatchProblem, WatchState,
-    WorkState, WorkspaceDetail, WorkspaceSummary, WorktreeSummary, places,
+    SlashCommandInfo, SourceRequest, TimelinePage, TimelinePrompt, VersionFit, WatchProblem,
+    WatchState, WorkState, WorkspaceDetail, WorkspaceSummary, WorktreeSummary, places,
 };
 pub use ensemblr_protocol::{
     BLOB_CHUNK_MAX, BlobChunk, BlobFailure, BlobHash, BlobPlace, BlobStat, FolderEntry,

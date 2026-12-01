@@ -44,8 +44,11 @@ setup-word-harness-not-executable = Δεν εκτελείται
 setup-word-harness-version-unreadable = Άγνωστη έκδοση
 setup-word-harness-no-models = Χωρίς μοντέλα
 
-# A Harness that runs on a version Ensemblr wasn't tested with: muted, the same words in Setup, Diagnostics and Settings › Harnesses.
+# A Harness that runs on a version older than any Ensemblr was tested with: muted, the same words in Setup, Diagnostics and Settings › Harnesses.
 setup-untested = Λειτουργεί · μη δοκιμασμένη έκδοση
+
+# The tooltip of the small mark beside a Harness whose version is newer than any Ensemblr was tested with. Reassuring: the Harness is Ready.
+setup-newer = Αυτή η έκδοση είναι νεότερη από όσες έχουν δοκιμαστεί με το Ensemblr. Θα πρέπει να λειτουργεί κανονικά, αλλά το Ensemblr ίσως να μην υποστηρίζει πλήρως ορισμένες νέες λειτουργίες.
 
 # A Harness that answered but whose models couldn't be read, under its name in Setup and on the onboarding card.
 setup-models-unreadable = Απάντησε, αλλά το Ensemblr δεν μπόρεσε να διαβάσει τα μοντέλα του.

@@ -659,7 +659,7 @@ mod model_list_tests {
 fn fake_readiness() -> Readiness {
     Readiness::Ready {
         version: env!("CARGO_PKG_VERSION").to_owned(),
-        untested: false,
+        fit: ensemblr_protocol::VersionFit::Tested,
     }
 }
 

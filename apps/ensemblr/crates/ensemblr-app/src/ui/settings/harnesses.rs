@@ -2,7 +2,7 @@
 //! Claude Code, Codex and Pi, with the executable and its source, Claude
 //! Code's sub-agents, and the read-only tools (phase 15 §1.2, Builder C).
 
-use ensemblr_client::{HarnessInfo, Readiness};
+use ensemblr_client::{HarnessInfo, Readiness, VersionFit};
 use ensemblr_core::HarnessId;
 use ensemblr_core::config::spec::SettingId;
 use ensemblr_core::setup::CheckId;
@@ -133,12 +133,18 @@ impl HarnessesPane {
             .into_any_element()
     }
 
-    /// The Harness's status: its pill, version, program and the setup
-    /// check's fixes.
+    /// The Harness's status: its state, version, program and the setup
+    /// check's fixes, read through `cx`. Returns the card.
+    ///
+    /// Another Environment's Harnesses are its daemon's to report, and the
+    /// setup checks are this computer's: another's fixes run there. The
+    /// heading names the Harness and its state, so the check adds only what
+    /// to do about it, its Check again by the pill it answers. The account,
+    /// with Sign in again for a Harness signed in on this computer, is prose
+    /// and not a value to copy, so it keeps the UI font (`commands.rs`).
     fn status(&self, cx: &App) -> AnyElement {
         let env = self.form.config().read(cx).env();
         let app = self.app.read(cx);
-        // Another Environment's Harnesses are its daemon's to report.
         let store = match env {
             Some(env) => app.store_for(env),
             None => Some(app.store()),
@@ -168,7 +174,6 @@ impl HarnessesPane {
                 .text_color(cx.theme().muted_foreground)
                 .child(text)
         };
-        // The setup checks are this computer's: another's fixes run there.
         let report = env.is_none().then(|| setup_report(cx)).flatten();
         let found = report.and_then(|report| {
             report
@@ -176,14 +181,11 @@ impl HarnessesPane {
                 .into_iter()
                 .find(|check| check.id == CheckId::Harness(self.tab))
         });
-        // Who it is signed in as, and whether it is: Sign in again.
         let account = found
             .as_ref()
             .and_then(|check| fix_row::account(check))
             .map(str::to_owned);
         let signed_in = found.as_ref().is_some_and(|check| check.state.passes());
-        // The heading names the Harness and its state; the check adds only
-        // what to do about it.
         let check = found.filter(|check| check.state != ensemblr_core::setup::CheckState::Passed);
         let head = h_flex()
             .gap_2()
@@ -202,7 +204,6 @@ impl HarnessesPane {
                             .child(harness_name(self.tab)),
                     )
                     .children(program.map(mono))
-                    // Prose, not a value to copy: the UI font (commands.rs).
                     .children(account.map(|account| {
                         div()
                             .text_small()
@@ -211,8 +212,7 @@ impl HarnessesPane {
                     })),
             )
             .children(version.map(mono))
-            .child(pill(&readiness, cx))
-            // By the pill it answers, not floating halfway down the card.
+            .child(state(self.tab, &readiness, cx))
             .children(check.as_ref().and_then(crate::ui::setup::retry));
         let fixes = check.map(|check| {
             div()
@@ -226,7 +226,6 @@ impl HarnessesPane {
                 ))
                 .into_any_element()
         });
-        // Sign in again, for a Harness that is signed in on this computer.
         let again = (env.is_none() && signed_in)
             .then(|| crate::ui::setup::sign_in_again(self.tab, cx))
             .flatten()
@@ -307,22 +306,35 @@ fn choose(config: Entity<crate::state::config::ConfigModel>, id: SettingId, cx: 
     .detach();
 }
 
-/// A Harness's readiness as a pill: ready in the finished colour; an
-/// untested version or a problem neutral with its words (the design
-/// language, §2.3).
-fn pill(readiness: &Readiness, cx: &App) -> AnyElement {
-    let tone = if matches!(
+/// `harness`'s `readiness` as a pill in `cx`'s theme: ready in the finished
+/// colour, a version newer than the tested ones included; an older one or
+/// a problem neutral with its words (the design language, §2.3). Returns
+/// the pill, after the mark of a newer version.
+fn state(harness: HarnessId, readiness: &Readiness, cx: &App) -> AnyElement {
+    let newer = matches!(
         readiness,
         Readiness::Ready {
-            untested: false,
+            fit: VersionFit::Newer,
             ..
         }
-    ) {
-        ensemblr_ui::pill::Tone::Finished
-    } else {
-        ensemblr_ui::pill::Tone::Neutral
+    );
+    let tone = match readiness {
+        Readiness::Ready {
+            fit: VersionFit::Tested | VersionFit::Newer,
+            ..
+        } => ensemblr_ui::pill::Tone::Finished,
+        _ => ensemblr_ui::pill::Tone::Neutral,
     };
-    ensemblr_ui::pill::pill(tone, words::readiness(readiness), cx).into_any_element()
+    h_flex()
+        .flex_none()
+        .gap_2()
+        .children(newer.then(|| crate::ui::setup::newer_mark(harness, cx)))
+        .child(ensemblr_ui::pill::pill(
+            tone,
+            words::readiness(readiness),
+            cx,
+        ))
+        .into_any_element()
 }
 
 impl Render for HarnessesPane {

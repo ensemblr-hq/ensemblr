@@ -191,10 +191,11 @@ mod tests {
         }
     }
 
+    /// Returns a Harness that runs at a tested version.
     fn ready() -> Readiness {
         Readiness::Ready {
             version: "1".to_owned(),
-            untested: false,
+            fit: ensemblr_client::VersionFit::Tested,
         }
     }
 

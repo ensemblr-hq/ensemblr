@@ -160,10 +160,11 @@ fn info(harness: HarnessId, readiness: Readiness) -> HarnessInfo {
     }
 }
 
+/// Returns a Harness that runs at a tested version.
 fn running() -> Readiness {
     Readiness::Ready {
         version: "2.1.0".to_owned(),
-        untested: false,
+        fit: ensemblr_client::VersionFit::Tested,
     }
 }
 

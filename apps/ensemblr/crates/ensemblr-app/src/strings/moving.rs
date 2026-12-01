@@ -269,7 +269,7 @@ mod tests {
     fn a_harness_that_runs_has_nothing_to_warn_about() {
         let ready = Readiness::Ready {
             version: "1".to_owned(),
-            untested: false,
+            fit: ensemblr_client::VersionFit::Tested,
         };
         assert_eq!(
             harness_problem(HarnessId::Codex, Some(&ready), "Studio"),
