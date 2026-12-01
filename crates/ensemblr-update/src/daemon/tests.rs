@@ -889,13 +889,12 @@ fn a_failed_deferred_install_does_not_repeat_at_every_start() {
 fn checking_after_a_failure_restores_the_verified_stage() {
     use crate::test_support::{Reply, Stub};
 
-    let (_folder, mut worker, staged) = fixture(true);
+    let (_folder, mut worker, _) = fixture(true);
     let server = Stub::start();
     let etag = "\"same-release-list\"";
     server.route(
         "/repos/o/r/releases?per_page=30",
-        Reply::ok(r#"[{"tag_name":"v0.2.6","draft":false,"prerelease":false,"assets":[]}]"#)
-            .with_etag(etag),
+        Reply::ok("[]").with_etag(etag),
     );
     let installation = Arc::get_mut(&mut worker)
         .unwrap()
@@ -918,11 +917,53 @@ fn checking_after_a_failure_restores_the_verified_stage() {
             version: CANDIDATE.into()
         }
     );
+}
 
-    fs::write(staged.path, "corrupt stage").unwrap();
-    assert_eq!(
-        worker.check(generation, Some(etag.into())).as_deref(),
-        Some(etag)
+#[test]
+fn checking_the_same_release_preserves_a_ready_offer_with_a_missing_signature() {
+    use crate::test_support::{Reply, Stub};
+
+    let (_folder, mut worker, staged) = fixture(true);
+    let server = Stub::start();
+    let source = crate::Source::custom(&server.base, &server.base, "o/r");
+    let installation = Arc::get_mut(&mut worker)
+        .unwrap()
+        .installation
+        .as_mut()
+        .unwrap();
+    let document = crate::FeedDocument::for_release(
+        &source,
+        App::Ensemblr,
+        CANDIDATE,
+        installation.config.target,
+        "",
+        None,
+    )
+    .unwrap();
+    let etag = "\"same-release\"";
+    server.route("/repos/o/r/releases?per_page=30", Reply::ok(
+        r#"[{"tag_name":"v0.3.0","draft":false,"prerelease":false,"assets":[{"name":"update-linux-x64.json"}]}]"#,
+    ).with_etag(etag));
+    server.route(
+        "/o/r/releases/download/v0.3.0/update-linux-x64.json",
+        Reply::ok(document.to_json()),
     );
-    assert_eq!(worker.snapshot().state, UpdateState::Idle);
+    installation.config = installation.config.clone().with_source(source);
+    let updater = installation.updater().unwrap();
+    assert!(updater.verified_staged(CANDIDATE).unwrap());
+    let ready = UpdateState::Ready {
+        version: CANDIDATE.into(),
+    };
+    worker.set_state(ready.clone());
+    fs::remove_file(staged.path.with_added_extension("minisig")).unwrap();
+    assert!(matches!(
+        updater.verified_staged(CANDIDATE),
+        Err(crate::UpdateError::Io(error)) if error.kind() == std::io::ErrorKind::NotFound
+    ));
+
+    let result = worker.check(worker.enabled_generation().unwrap(), None);
+    assert_eq!(worker.snapshot().state, ready);
+    assert!(staged.path.is_file());
+    assert_eq!(server.seen().len(), 2);
+    assert_eq!(result.as_deref(), Some(etag));
 }

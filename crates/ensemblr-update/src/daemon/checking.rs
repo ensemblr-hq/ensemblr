@@ -34,8 +34,8 @@ impl Updates {
     }
 
     /// Reconciles recovery and checks the feed for `generation` using
-    /// `installation` and `updater`. Revalidates `previous` and returns
-    /// the new `etag` only if it can be reused on the next check.
+    /// `installation` and `updater`. Uses `previous` to retain or recover the
+    /// offer and returns the new `etag` when it can be reused on the next check.
     ///
     /// # Errors
     ///
@@ -65,20 +65,11 @@ impl Updates {
         } else {
             previous
         };
-        let mut result = updater.check_feed(etag.as_deref());
+        let result = updater.check_feed(etag.as_deref());
         if self.publish_pending(generation, installation, updater)? {
             return Ok(None);
         }
-        let was_ready = matches!(&previous, UpdateState::Ready { .. });
         let previous = restore_ready_offer(installation, updater, previous)?;
-        if was_ready && previous == UpdateState::Idle {
-            if !self.publish(generation, UpdateState::Checking) {
-                return Ok(None);
-            }
-            if matches!(result, Ok(CheckOutcome::NotModified)) {
-                result = updater.check_feed(None);
-            }
-        }
         self.checked(generation, installation, updater, result?, previous, etag)
     }
 
@@ -168,8 +159,8 @@ impl Updates {
     }
 
     /// Stages `available` for `generation` or retains a verified copy.
-    /// Uses `installation` to build blocked states and `previous` for the
-    /// already revalidated offer. Returns the release `ETag` if applied.
+    /// Uses `installation` to build blocked states and `previous` to recognize
+    /// a ready offer for the staged version. Returns the release `ETag` if applied.
     ///
     /// # Errors
     ///
@@ -202,8 +193,10 @@ impl Updates {
             self.publish(generation, UpdateState::RolledBack { version });
             return Ok(available.etag);
         }
-        let already_verified =
-            matches!(previous, UpdateState::Ready { version: ready } if ready == &version);
+        let already_verified = matches!(previous, UpdateState::Ready { version: ready } if ready == &version)
+            && updater
+                .staged()?
+                .is_some_and(|staged| staged.version == version);
         if !already_verified && !usable_stage(updater.verified_staged(&version))? {
             let download = updater.download(&available, &mut |step| {
                 if self.download_step(generation, step) {
@@ -244,8 +237,8 @@ impl Updates {
     }
 }
 
-/// Revalidates the ready offer or recovers one hidden by `previous`.
-/// An invalid ready offer returns to idle so the release can be checked again.
+/// Recovers a verified offer hidden by `previous` after an idle or failed check.
+/// Returns `previous` when there is no offer to recover.
 /// Uses `installation` to check staging access, and `updater` to read and verify the offer.
 ///
 /// # Errors
@@ -256,13 +249,6 @@ fn restore_ready_offer(
     updater: &Updater,
     previous: UpdateState,
 ) -> Result<UpdateState, UpdateError> {
-    if let UpdateState::Ready { version } = &previous {
-        return Ok(if usable_stage(updater.verified_staged(version))? {
-            previous
-        } else {
-            UpdateState::Idle
-        });
-    }
     if matches!(previous, UpdateState::Idle | UpdateState::Failed { .. })
         && !installation.extracted()
         && staging_accessible(installation)?
