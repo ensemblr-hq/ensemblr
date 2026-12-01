@@ -889,23 +889,13 @@ fn staged_retryable(installation: &launch::Installation, version: &str) -> bool 
 
 /// Returns whether `error` is inconclusive enough to keep an existing update offer.
 fn retryable_stage_error(error: &crate::UpdateError) -> bool {
-    use crate::UpdateError;
-
-    if checking::temporary_stage_error(error) {
-        return true;
+    #[cfg(target_os = "macos")]
+    if let crate::UpdateError::Mac(error @ crate::mac::MacError::Rejected(_)) = error {
+        return !error.rejects_candidate();
     }
-    match error {
-        #[cfg(target_os = "macos")]
-        UpdateError::Mac(error @ crate::mac::MacError::Rejected(_)) => !error.rejects_candidate(),
-        UpdateError::Io(error) | UpdateError::Verify(crate::verify::VerifyError::Io(error)) => {
-            error.kind() != std::io::ErrorKind::NotFound && !staging_refusal(error)
-        }
-        #[cfg(target_os = "macos")]
-        UpdateError::Mac(crate::mac::MacError::Io(error)) => {
-            error.kind() != std::io::ErrorKind::NotFound && !staging_refusal(error)
-        }
-        _ => false,
-    }
+    checking::io_cause(error).is_some_and(|error| {
+        error.kind() != std::io::ErrorKind::NotFound && !staging_refusal(error)
+    })
 }
 
 /// Adds the manual install link when the installed copy cannot self-check.

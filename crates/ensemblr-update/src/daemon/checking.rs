@@ -304,7 +304,7 @@ pub(super) fn temporary_stage_error(error: &UpdateError) -> bool {
 }
 
 /// Returns the underlying I/O error when `error` wraps a local stage or install failure.
-fn io_cause(error: &UpdateError) -> Option<&std::io::Error> {
+pub(super) fn io_cause(error: &UpdateError) -> Option<&std::io::Error> {
     match error {
         UpdateError::Io(error)
         | UpdateError::Verify(crate::verify::VerifyError::Io(error))
