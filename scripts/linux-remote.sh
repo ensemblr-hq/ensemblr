@@ -286,12 +286,15 @@ cleanup_local() {
 # Copies this tree to the validated host run name. The receiving rsync
 # pins and validates its working directory, then takes the transfer lock.
 # openrsync tokenizes this command before SSH rejoins it, so its words need no quoting.
+# The flags are -a without -p: a Mac's symlinks have mode 755, and rsync 3.5 fails
+# on Linux, which can't change a symlink's mode. The folder is new, so each file
+# still gets its source's mode, less the host's umask.
 copy_tree() {
     local dir=$1 receiver
     # shellcheck disable=SC2016 # the receiving shell expands the user ID
     receiver='cd ensemblr-ci && test . -ef ~/ensemblr-ci && test ! -L ~/ensemblr-ci && test x. = x$(find . -maxdepth 0 -type d -uid $(id -u) ! -perm /022 -print)'
     receiver+=" && test -d $dir && test -O $dir && test ! -L $dir && test ! -L $dir/.copy.lock && test -f $dir/.copy-receive && test ! -L $dir/.copy-receive && exec flock -o $dir/.copy.lock bash --noprofile --norc $dir/.copy-receive"
-    rsync -a --timeout=30 --delete --filter=':- .gitignore' --exclude=.git --exclude=/target --exclude=/.context \
+    rsync -rltgoD --timeout=30 --delete --filter=':- .gitignore' --exclude=.git --exclude=/target --exclude=/.context \
         --exclude=/.copy-receive --exclude=/.copy.lock --exclude=/.scope-ready \
         --rsync-path="$receiver" -e "ssh ${ssh_options[*]}" ./ "$host:$dir/" &
     copy_pid=$!
