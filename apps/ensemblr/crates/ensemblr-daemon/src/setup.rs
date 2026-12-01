@@ -1,6 +1,7 @@
 //! The setup checks (phase 15 §1.4, §2.3, Builder B): one task per check,
 //! run at the daemon's start in the background, on a recheck, and never on
-//! a timer (ADR 0108). Harness checks map phase 6's cached readiness and
+//! a timer (ADR 0108). The ones that need the keyring also run again when
+//! it answers after they failed. Harness checks map phase 6's cached readiness and
 //! probe again on a recheck; command checks run through `spawn::command`
 //! with a 10 s timeout and keep their output, trimmed, for the bundle only.
 //! Subscribers get each check's moves, coalesced at 50 ms. `report` in
@@ -36,6 +37,10 @@ pub(crate) use checks::Outcome;
 
 /// How long a check's moves wait to go out together.
 const COALESCE: Duration = Duration::from_millis(50);
+
+/// The checks that fail while no keyring answers: its own, and `gh`'s
+/// sign-in, whose token `gh` keeps there.
+const NEED_KEYRING: [CheckId; 2] = [CheckId::Keyring, CheckId::GhSignedIn];
 
 /// The checks' state: each check as it is now, their kept output, the
 /// subscribers.
@@ -121,9 +126,43 @@ fn order(config: &Config) -> Vec<CheckId> {
     ids
 }
 
-/// Starts every check in the background, once the daemon's state is open.
+/// Starts every check in the background, once the daemon's state is open,
+/// and follows `shared`'s keyring.
 pub(crate) fn start(shared: &Arc<Shared>) {
+    follow_keyring(shared);
     run(shared, None, false);
+}
+
+/// Runs the [`NEED_KEYRING`] checks of `shared` that haven't passed again
+/// each time its keyring starts to answer, while the daemon lives. One
+/// still running counts too, since it may have asked too early.
+fn follow_keyring(shared: &Arc<Shared>) {
+    let Ok(runtime) = Handle::try_current() else {
+        return;
+    };
+    let mut changes = shared.integrations.keyring.changes();
+    let weak = Arc::downgrade(shared);
+    let task = runtime.spawn(async move {
+        while changes.changed().await.is_ok() {
+            let Some(shared) = weak.upgrade() else {
+                return;
+            };
+            if shared.integrations.keyring.answers() {
+                run(&shared, Some(&unpassed(&shared, &NEED_KEYRING)), false);
+            }
+        }
+    });
+    shared.state.keep_task(task.abort_handle());
+}
+
+/// Those of `ids` whose check in `shared` hasn't passed.
+fn unpassed(shared: &Shared, ids: &[CheckId]) -> Vec<CheckId> {
+    let inner = shared.settings.setup.lock();
+    let checks = inner.checks.iter();
+    checks
+        .filter(|check| ids.contains(&check.id) && !check.state.passes())
+        .map(|check| check.id)
+        .collect()
 }
 
 /// Opens a setup subscription → `SetupSubscribed`, then `setup_changed`
@@ -366,4 +405,75 @@ fn now_ms() -> u64 {
         .map_or(0, |since| {
             u64::try_from(since.as_millis()).unwrap_or(u64::MAX)
         })
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+    use std::os::unix::fs::PermissionsExt as _;
+    use std::path::{Path, PathBuf};
+    use std::sync::Arc;
+    use std::time::Duration;
+
+    use ensemblr_core::paths::Places;
+    use ensemblr_core::setup::{CheckId, CheckProblem, CheckState};
+    use ensemblr_secrets::{Store, StoreError};
+
+    use super::{snapshot, start};
+    use crate::config::Config;
+    use crate::shared::Shared;
+
+    /// A `gh` in `directory` that is signed in once `keyring` is there
+    /// beside it, as the real one reads its token from the keyring: its
+    /// path.
+    fn gh(directory: &Path) -> PathBuf {
+        let path = directory.join("gh");
+        let script = r#"#!/bin/sh
+case "$1" in
+  --version) echo 'gh version 2.62.0 (2024-11-06)' ;;
+  *) [ -f "$(dirname "$0")/keyring" ] ;;
+esac
+"#;
+        fs::write(&path, script).unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+        path
+    }
+
+    /// Waits until `shared`'s GitHub sign-in check is in `state`.
+    async fn gh_sign_in_reads(shared: &Arc<Shared>, state: CheckState) {
+        let reads = || {
+            let (report, _) = snapshot(shared);
+            let check = report.checks.iter().find(|c| c.id == CheckId::GhSignedIn);
+            check.is_some_and(|check| check.state == state)
+        };
+        tokio::time::timeout(Duration::from_secs(20), async {
+            while !reads() {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .unwrap_or_else(|_| panic!("GitHub sign-in never read {state:?}"));
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_keyring_that_answers_late_checks_the_sign_in_it_failed_again() {
+        let top = tempfile::tempdir().unwrap();
+        let shared = Shared::open(Config {
+            gh: gh(top.path()),
+            harnesses: false,
+            ..Config::new(Places::under(&top.path().join("dirs")))
+        })
+        .unwrap();
+        let keyring = &shared.integrations.keyring;
+        keyring.fail_for_tests(StoreError::NoKeyring);
+        start(&shared);
+        let signed_out = CheckState::Failed(CheckProblem::GhSignedOut);
+        gh_sign_in_reads(&shared, signed_out).await;
+
+        fs::write(top.path().join("keyring"), "").unwrap();
+        keyring.replace_for_tests(Store::memory());
+
+        gh_sign_in_reads(&shared, CheckState::Passed).await;
+        shared.close();
+    }
 }

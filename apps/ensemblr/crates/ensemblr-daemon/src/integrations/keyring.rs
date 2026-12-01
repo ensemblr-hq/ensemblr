@@ -20,7 +20,12 @@
 //! for it [`ATTEMPT_WAIT`] at most, so an unlock prompt nobody answers
 //! never holds a launch. A read that finds the keyring's session gone, as
 //! a restarted Secret Service leaves it, opens it again and reads once
-//! more. Nothing polls: each attempt is a call's (ADR 0108).
+//! more. On Linux the Secret Service coming up on the session bus opens it
+//! too (`late`). Nothing polls: each attempt follows a call or the service
+//! coming up (ADR 0108).
+
+#[cfg(any(test, target_os = "linux"))]
+pub(crate) mod late;
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -213,6 +218,11 @@ impl Keyring {
     /// Each change of which store answers, or why none does.
     pub(crate) fn changes(&self) -> watch::Receiver<u64> {
         self.inner.generation.subscribe()
+    }
+
+    /// Whether a store answers. Unlike [`Keyring::state`], asking opens none.
+    pub(crate) fn answers(&self) -> bool {
+        matches!(self.inner.current(), Some(Ok(_)))
     }
 
     /// Which store answers, for the Integrations pane. While the store
@@ -669,8 +679,11 @@ mod tests {
     use super::{ATTEMPT_WAIT, Keyring, Opener, RETRY_AFTER, RETRY_LOCKED_AFTER, Script};
     use crate::state::lock;
 
-    /// A keyring whose attempts to open answer `attempts`, in order.
-    async fn scripted(attempts: Vec<Option<Result<Store, StoreError>>>) -> (Keyring, Script) {
+    /// A keyring whose attempts to open answer `attempts`, in order, and
+    /// the answers left.
+    pub(super) async fn scripted(
+        attempts: Vec<Option<Result<Store, StoreError>>>,
+    ) -> (Keyring, Script) {
         let attempts: Script = Arc::new(Mutex::new(attempts.into()));
         let dir = std::env::temp_dir();
         let keyring = Keyring::with(dir, Some(Opener::Scripted(Arc::clone(&attempts))));
@@ -679,7 +692,8 @@ mod tests {
         (keyring, attempts)
     }
 
-    async fn filled() -> Store {
+    /// A memory store that holds `kept` under [`key`].
+    pub(super) async fn filled() -> Store {
         let store = Store::memory();
         store
             .set(&key(), "test", &Secret::from("kept".to_owned()))

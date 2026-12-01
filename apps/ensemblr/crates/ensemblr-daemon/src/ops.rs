@@ -227,6 +227,8 @@ pub(crate) fn started(shared: &Arc<Shared>) {
     log_strays(shared);
     user_config::follow(shared);
     settings_ops::started(shared);
+    #[cfg(target_os = "linux")]
+    crate::integrations::keyring::late::started(shared);
     agent::started(shared);
     crate::control::started(shared);
 }
