@@ -37,7 +37,9 @@ pub(crate) use board::set_column;
 pub(crate) use create::adopt;
 pub(crate) use create::create;
 pub(crate) use create::{Allocated, allocate, arrived};
-pub(crate) use names::{propose_name, rename, retitle, set_base, set_branch_name, set_pinned};
+pub(crate) use names::{
+    propose_name, rename, repair_at_start, retitle, set_base, set_branch_name, set_pinned,
+};
 pub(crate) use restore::restore;
 pub(crate) use setup::stop_all as stop_setups;
 pub(crate) use sources::{branches, issues, pull_requests};

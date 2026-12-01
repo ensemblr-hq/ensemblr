@@ -3561,3 +3561,9 @@ The user asked for "software factories": a Workspace whose agents each work in a
 - **Why:** On a Docker host whose `dhcpcd` gives each container's `veth` port a link-local address, 23 of its 30 Fleet addresses couldn't be reached from another Machine. They changed as containers restarted, and each change was passed on to every member. A dial starts one address every 250 ms for 10 s at most, so they could use up its time before the real address. ADR 0190 rejects guessing from the kind of address. Whether an interface is a bridge port is a fact the kernel reports.
 - **How to undo:** Drop the bridge port check in `apps/ensemblr/crates/ensemblr-daemon/src/environment.rs`.
 - **ADR:** none.
+
+### 2026-12-01 · Readable Workspace names
+
+- **Decision:** Use trimmed text to recognise explicit creation slugs and the original input to allocate the branch and folder. Keep a valid explicit name such as `---` when no words remain. Pull request titles supply the full label and branch-based names use the last segment. Common branch words are excluded from issue-key matching.
+- **Repair:** Startup can repair a cut Workspace's slug-style name even when its branch differs. An adopted name needs an exact branch match. An exact match to the old whole-branch display also qualifies. User naming events with a name and existing placeholders are protected.
+- **ADR:** 0226.

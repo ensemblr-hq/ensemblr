@@ -8,12 +8,17 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use ensemblr_core::WorkspaceId;
+use ensemblr_core::events::{NamedBy, WORKSPACE, WorkspaceEvent};
 use ensemblr_core::paths::Places;
+use ensemblr_core::{
+    BoardColumn, BranchName, NameState, Ownership, Source, WorkspaceId, WorkspaceName,
+};
+use ensemblr_event::Subject;
 use ensemblr_protocol::{NewWorkspace, Request, Response, SetupState, SourceRequest};
 
 use crate::config::Config;
 use crate::shared::Shared;
+use crate::store::{WorkspacePlace, put_workspace_place};
 use crate::{ops, spawn};
 
 const GIT_ENV: [(&str, &str); 6] = [
@@ -376,4 +381,159 @@ async fn an_archive_script_that_exits_takes_what_it_left_running_with_it() {
     assert_eq!(status, Some(0));
     tokio::time::sleep(Duration::from_millis(1500)).await;
     assert!(!marker.exists(), "a worker the script left kept running");
+}
+
+/// Stored name, branch, ownership, prior naming event, and expected display name.
+const LEGACY_NAME_CASES: &[(&str, &str, Ownership, Option<NamedBy>, &str)] = &[
+    (
+        "aa-290-form",
+        "octocat/aa-290-form",
+        Ownership::Cut,
+        None,
+        "AA-290 Form",
+    ),
+    (
+        "legacy-agent",
+        "octocat/legacy-agent",
+        Ownership::Cut,
+        Some(NamedBy::Agent),
+        "Legacy agent",
+    ),
+    (
+        "old-draft",
+        "octocat/old-draft",
+        Ownership::Cut,
+        Some(NamedBy::Provisional),
+        "Old draft",
+    ),
+    (
+        "fix-login",
+        "octocat/fix-login-2",
+        Ownership::Cut,
+        None,
+        "Fix login",
+    ),
+    (
+        "fix-login",
+        "octocat/fix-login-v1",
+        Ownership::Cut,
+        None,
+        "Fix login",
+    ),
+    (
+        "octocat fix-login",
+        "octocat/fix-login",
+        Ownership::Adopted,
+        None,
+        "Fix login",
+    ),
+    (
+        "my-name",
+        "octocat/another-branch",
+        Ownership::Adopted,
+        None,
+        "my-name",
+    ),
+    (
+        "my-name",
+        "octocat/my-name",
+        Ownership::Cut,
+        Some(NamedBy::User),
+        "my-name",
+    ),
+    (
+        "saint-saens",
+        "octocat/saint-saens",
+        Ownership::Cut,
+        None,
+        "saint-saens",
+    ),
+];
+
+/// Checks startup repair of legacy creation and naming events and its idempotence.
+#[tokio::test]
+async fn startup_repairs_only_names_the_user_never_set() {
+    let temp = tempfile::tempdir().unwrap();
+    let top = temp.path();
+    let shared = Shared::open(config(top)).unwrap();
+    let repo = top.join("repo");
+    fs::create_dir(&repo).unwrap();
+    shell(&config(top), &repo, "git init --quiet").await;
+    let Response::Project { project } = ops::handle(&shared, Request::AddProject { path: repo })
+        .await
+        .unwrap()
+    else {
+        panic!("no Project");
+    };
+    let mut fixtures = Vec::new();
+    for (port, &(label, branch, ownership, by, expected)) in (9000..).zip(LEGACY_NAME_CASES) {
+        let placeholder = label == "saint-saens";
+        let id = WorkspaceId::from_uuid(uuid::Uuid::now_v7());
+        let subject = Subject {
+            kind: WORKSPACE,
+            id: id.uuid(),
+        };
+        let place = WorkspacePlace {
+            path: top.join(port.to_string()),
+            slug: label.to_owned(),
+            port,
+        };
+        let branch = BranchName::new(branch).unwrap();
+        let name = WorkspaceName::new(label).unwrap();
+        let event = WorkspaceEvent::Created {
+            project: project.id,
+            name: name.clone(),
+            naming: NameState {
+                placeholder,
+                ..NameState::default()
+            },
+            branch: branch.clone(),
+            ownership,
+            base: None,
+            source: Source::DefaultBranch,
+            column: BoardColumn::InProgress,
+        };
+        let mut events = vec![event];
+        if let Some(by) = by {
+            events.push(WorkspaceEvent::Named {
+                name: Some(name),
+                branch: None,
+                by,
+            });
+        }
+        let count = events.len() + usize::from(label != expected);
+        shared
+            .state
+            .store()
+            .record_events(WORKSPACE, id.uuid(), &events, |sql| {
+                put_workspace_place(sql, id, &place)
+            })
+            .unwrap();
+        let naming = NameState {
+            placeholder,
+            named: by == Some(NamedBy::Agent),
+            provisional: by == Some(NamedBy::Provisional),
+        };
+        fixtures.push((subject, id, expected, naming, place, branch, count));
+    }
+    shared.close();
+    drop(shared);
+
+    for _ in 0..2 {
+        let shared = Shared::open(config(top)).unwrap();
+        for (subject, id, expected, naming, place, branch, count) in &fixtures {
+            let records = shared.state.records();
+            let entry = &records.workspaces[id];
+            assert_eq!(entry.workspace.name.as_str(), *expected);
+            assert_eq!(&entry.workspace.branch, branch);
+            assert_eq!(entry.workspace.naming, *naming);
+            assert_eq!(&entry.place, place);
+            drop(records);
+            assert_eq!(
+                shared.state.store().subject_events(*subject).unwrap().len(),
+                *count
+            );
+        }
+        shared.close();
+    }
 }

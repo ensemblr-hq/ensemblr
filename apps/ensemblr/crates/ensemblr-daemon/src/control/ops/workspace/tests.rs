@@ -323,6 +323,7 @@ async fn a_tab_whose_path_leads_out_of_the_workspace_is_refused() {
     ));
 }
 
+/// Checks Board status changes and the readable name returned by the listing tool.
 #[tokio::test]
 async fn the_board_moves_and_reads_the_workspaces_column() {
     let fixture = Fixture::new().await;
@@ -345,7 +346,7 @@ async fn the_board_moves_and_reads_the_workspaces_column() {
     let listed = run(shared, &origin, Op::ListWorkspaces, json!({}))
         .await
         .unwrap();
-    assert_eq!(listed["workspaces"][0]["name"], "control-tests");
+    assert_eq!(listed["workspaces"][0]["name"], "Control tests");
     let elsewhere = json!({"workspaceId": "0190f0e2-6c1e-7b1a-9f00-0000000000ff"});
     let missing = run(shared, &origin, Op::GetWorkspaceStatus, elsewhere).await;
     assert!(matches!(missing, Err(envelope) if envelope.code == ensemblr_control::Code::NotFound));

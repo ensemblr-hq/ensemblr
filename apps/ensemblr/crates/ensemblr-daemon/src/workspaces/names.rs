@@ -10,10 +10,12 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use ensemblr_core::branch::{self, BranchRename};
-use ensemblr_core::events::{NamedBy, WorkspaceEvent};
+use ensemblr_core::events::{self, NamedBy, WorkspaceEvent};
 use ensemblr_core::{
-    BaseBranch, BranchName, Workspace, WorkspaceId, WorkspaceName, layers, naming,
+    BaseBranch, BranchName, Lifecycle, Ownership, Workspace, WorkspaceId, WorkspaceName, layers,
+    naming,
 };
+use ensemblr_event::Subject;
 use ensemblr_protocol::{Failure, Notice, Response};
 
 use super::base;
@@ -22,6 +24,93 @@ use crate::review;
 use crate::settings;
 use crate::shared::Shared;
 use crate::workspaces;
+
+/// Repairs branch-derived names in `shared` before publishing its Workspaces.
+pub(crate) fn repair_at_start(shared: &Shared) {
+    let repairs: Vec<_> = shared
+        .state
+        .records()
+        .workspaces
+        .values()
+        .filter_map(|entry| {
+            let workspace = &entry.workspace;
+            legacy_name_event(workspace).map(|event| (workspace.id, event))
+        })
+        .collect();
+    for (workspace, event) in repairs {
+        if let Err(failure) = repair_name(shared, workspace, &event) {
+            tracing::warn!(%workspace, %failure, "couldn't repair the Workspace name");
+        }
+    }
+}
+
+/// Returns a name-only event for a live local `workspace` carrying a legacy
+/// slug-style name or the old display form of its whole branch.
+fn legacy_name_event(workspace: &Workspace) -> Option<WorkspaceEvent> {
+    if workspace.lifecycle != Lifecycle::Live
+        || workspace.moved_to.is_some()
+        || workspace.naming.placeholder
+    {
+        return None;
+    }
+    let label = workspace.name.as_str();
+    let branch = workspace.branch.as_str();
+    let last = branch.rsplit('/').next()?;
+    let slug_like = label.contains(['-', '_']) && !label.contains(char::is_whitespace);
+    let source = if branch.contains('/')
+        && naming::display_name(&branch.replace('/', " ")).as_ref() == Some(&workspace.name)
+    {
+        last
+    } else if slug_like && (workspace.ownership == Ownership::Cut || label == last) {
+        label
+    } else {
+        return None;
+    };
+    let name = naming::display_name(source).filter(|name| name != &workspace.name)?;
+    let by = match (workspace.naming.named, workspace.naming.provisional) {
+        (true, false) => NamedBy::Agent,
+        (false, true) => NamedBy::Provisional,
+        (false, false) => NamedBy::User,
+        (true, true) => return None,
+    };
+    Some(WorkspaceEvent::Named {
+        name: Some(name),
+        branch: None,
+        by,
+    })
+}
+
+/// Records a name-only `event` for `workspace` in `shared` if its history
+/// is readable and contains no user naming event with a name.
+fn repair_name(
+    shared: &Shared,
+    workspace: WorkspaceId,
+    event: &WorkspaceEvent,
+) -> Result<(), Failure> {
+    let history = shared
+        .state
+        .store()
+        .subject_events(Subject {
+            kind: events::WORKSPACE,
+            id: workspace.uuid(),
+        })
+        .map_err(|error| workspaces::internal(&error))?;
+    for previous in history {
+        let previous = serde_json::from_str::<WorkspaceEvent>(&previous.payload)
+            .map_err(|error| workspaces::internal(&error))?;
+        if matches!(
+            previous,
+            WorkspaceEvent::Named {
+                name: Some(_),
+                by: NamedBy::User,
+                ..
+            }
+        ) {
+            return Ok(());
+        }
+    }
+    workspaces::record(shared, workspace, event, |_| Ok(()))
+}
 
 /// The Workspace's record and its Project's checkout.
 pub(super) fn current(
@@ -129,7 +218,10 @@ async fn new_branch(
 }
 
 /// `RenameWorkspace`: a user rename. It makes the name the user's, so
-/// nothing renames the Workspace automatically again.
+/// nothing renames the Workspace automatically again. In `shared`, rename
+/// `workspace` using the typed `name` verbatim. An explicit `branch` alone
+/// can supply a readable name if the user enabled that setting. Returns
+/// the Workspace response or a validation, Git or store failure.
 pub(crate) async fn rename(
     shared: &Arc<Shared>,
     workspace: WorkspaceId,
@@ -146,11 +238,13 @@ pub(crate) async fn rename(
     let new_branch = new_branch(shared, (&current, &root), name.as_ref(), explicit).await?;
     if let Some(new_branch) = &new_branch {
         rename_in_git(shared, &current, &root, new_branch).await?;
-        // The name follows a branch the user renamed (`renameWorkspaceOnBranch`).
         let follows = shared.state.user_config().git.rename_workspace_on_branch;
         if name.is_none() && explicitly && follows {
-            let last = new_branch.as_str().rsplit('/').next().unwrap_or_default();
-            name = naming::display_name(last);
+            name = new_branch
+                .as_str()
+                .rsplit('/')
+                .next()
+                .and_then(naming::display_name);
         }
     }
     let event = WorkspaceEvent::Named {
@@ -286,9 +380,9 @@ pub(super) fn change(
 /// `ensemblr_core::branch::rename_branch` gated by its `may_name`;
 /// `not_nameable` once the user renamed the Workspace (phase 6, spec 11).
 ///
-/// The branch takes `name` under its configured prefix, and the Workspace's name follows its
-/// last segment, as it follows a user's branch rename. Once an agent named
-/// it, nothing renames it automatically again.
+/// In `shared`, the branch of `workspace` takes `name` under its configured
+/// prefix. The Workspace shows the last segment of the proposal as words.
+/// Returns the Workspace response or a naming, Git or store failure.
 pub(crate) async fn set_branch_name(
     shared: &Arc<Shared>,
     workspace: WorkspaceId,
@@ -313,9 +407,12 @@ pub(crate) async fn set_branch_name(
     if let Some(new_branch) = &new_branch {
         rename_in_git(shared, &current, &root, new_branch).await?;
     }
-    let last = asked.as_str().rsplit('/').next().unwrap_or_default();
     let event = WorkspaceEvent::Named {
-        name: naming::display_name(last),
+        name: asked
+            .as_str()
+            .rsplit('/')
+            .next()
+            .and_then(naming::display_name),
         branch: new_branch.clone(),
         by: NamedBy::Agent,
     };

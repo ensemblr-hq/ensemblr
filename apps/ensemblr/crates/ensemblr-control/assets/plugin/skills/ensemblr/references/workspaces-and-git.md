@@ -40,7 +40,7 @@ When the user is there and you are unsure, ask. When they are away (AFK), leave 
 
 ## Names
 
-A new Workspace starts with a placeholder name. The Orchestrator names it once, with `ensemblr_set_branch_name`, which renames the Workspace and its branch together; never `git branch -m`. A second naming is refused unless the user asked for the new name (`userRequested: true`). A branch the Workspace adopted from the repository never moves, and when the user turned off renaming branches, only the Workspace's name changes, if anything. Sub-agents don't name the Workspace.
+A new cut Workspace can start with a readable placeholder such as `Rodrigo`. The Orchestrator can name it once with `ensemblr_set_branch_name`. Pass a branch-style name such as `fix-login` to show `Fix login` in the sidebar. Use the tool for branch renames. A second naming is refused unless the user asked for the new name (`userRequested: true`). A branch the Workspace adopted from the repository never moves, and when the user turned off renaming branches, only the Workspace's name changes, if anything. Sub-agents don't name the Workspace.
 
 ## Permission modes
 

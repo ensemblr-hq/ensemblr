@@ -186,7 +186,8 @@ pub struct SetName {
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct SetBranchName {
-    /// The Workspace's name and branch, at most 120 characters.
+    /// A branch-style name, at most 120 characters. The Workspace's name
+    /// uses the last segment written as words.
     #[schemars(length(max = 120))]
     pub name: String,
     /// The user asked for this name, so it replaces one already set.
