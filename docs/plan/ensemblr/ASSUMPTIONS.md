@@ -3554,3 +3554,10 @@ The user asked for "software factories": a Workspace whose agents each work in a
 - **Why:** The user's Linux Machine opened `http://bigmac:PORT`, and `bigmac` exists only in its `~/.ssh/config`. Machines without an `ssh` login for BigMac opened its IP address. Development servers often refuse hostnames they don't know, so an IP address works more often than `bigmac.local`. Editors read `~/.ssh/config` themselves.
 - **How to undo:** Use `remote_of` for the button in `apps/ensemblr/crates/ensemblr-app/src/ui/dock/bar.rs`.
 - **ADR:** none.
+
+### 2026-12-01 · Addresses on bridge ports
+
+- **Decision:** On Linux, the addresses a daemon reports leave out those on interfaces that are ports of a bridge, which it finds by `/sys/class/net/<name>/brport`. `Status` and the Fleet's list both use these addresses. The kind of address doesn't matter: a direct cable's `169.254.*` address stays.
+- **Why:** On a Docker host whose `dhcpcd` gives each container's `veth` port a link-local address, 23 of its 30 Fleet addresses couldn't be reached from another Machine. They changed as containers restarted, and each change was passed on to every member. A dial starts one address every 250 ms for 10 s at most, so they could use up its time before the real address. ADR 0190 rejects guessing from the kind of address. Whether an interface is a bridge port is a fact the kernel reports.
+- **How to undo:** Drop the bridge port check in `apps/ensemblr/crates/ensemblr-daemon/src/environment.rs`.
+- **ADR:** none.
