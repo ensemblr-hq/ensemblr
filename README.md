@@ -136,3 +136,5 @@ Read [`AGENTS.md`](AGENTS.md) before you change anything. In short:
 ## License
 
 Both apps and every crate in this repository are licensed under the [Apache License, Version 2.0](LICENSE-APACHE).
+
+Ensemblr is a registered EU trade mark (No. 019409841) of Philipp Soldunov. The license gives no permission to use the name, except for reasonable and customary use in describing where the software comes from (section 6).

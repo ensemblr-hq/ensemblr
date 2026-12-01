@@ -5,6 +5,7 @@
 
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::tooltip::{Tip, Tipped as _};
+use ensemblr_ui::trade_mark;
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
@@ -80,7 +81,9 @@ impl AboutPane {
             )
     }
 
-    /// The build, install, creator, app id, service and license rows.
+    /// The build, install, creator, app id, service, license and trade mark rows.
+    ///
+    /// `cx` is the pane's context. Returns the rows' group.
     fn facts(&self, cx: &Context<'_, Self>) -> impl IntoElement {
         let info = version_info(self.app.read(cx));
         let links: Vec<AnyElement> = LINKS
@@ -113,6 +116,7 @@ impl AboutPane {
                 .map(|daemon| fact(msg("settings-about-background-service"), daemon, cx)),
         );
         rows.push(fact(msg("settings-about-license"), LICENSE, cx));
+        rows.push(fact(trade_mark::LABEL, trade_mark::notice(), cx));
         group(rows, cx)
     }
 

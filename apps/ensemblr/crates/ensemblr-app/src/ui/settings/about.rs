@@ -5,6 +5,7 @@ use ensemblr_ui::settings_parts::{
     code, fact, fact_in, fact_label_width, group, note, section, sections,
 };
 use ensemblr_ui::tooltip::{Tip, Tipped as _};
+use ensemblr_ui::trade_mark;
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::{
     AnyElement, AnyView, App, AppContext as _, ClipboardItem, Context, Image, ImageFormat,
@@ -154,7 +155,9 @@ impl AboutPane {
     }
 
     /// The details table: every label in one column as wide as the widest label
-    /// in the language on screen, so the values line up.
+    /// in the language on screen, so the values line up. The links get a row of
+    /// their own, so they keep their width and don't stretch across the column
+    /// with centred labels.
     ///
     /// `window` measures the labels, `cx` is the app. Returns the table's group.
     fn facts(&self, window: &Window, cx: &App) -> impl IntoElement {
@@ -165,6 +168,7 @@ impl AboutPane {
             words_a::APP_ID,
             words_a::BACKGROUND_SERVICE,
             words_a::LICENSE,
+            trade_mark::LABEL,
         ]
         .into_iter()
         .map(SharedString::from)
@@ -186,8 +190,6 @@ impl AboutPane {
                 v_flex()
                     .gap_1()
                     .child(CREATOR)
-                    // A row of its own, so the links keep their width and
-                    // don't stretch across the column with centred labels.
                     .child(h_flex().flex_wrap().gap_x_3().gap_y_1().children(links)),
                 cx,
             ),
@@ -207,6 +209,7 @@ impl AboutPane {
             )
         }));
         rows.push(fact_in(width, words_a::LICENSE, "Apache-2.0", cx));
+        rows.push(fact_in(width, trade_mark::LABEL, trade_mark::notice(), cx));
         group(rows, cx)
     }
 }
