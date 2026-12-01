@@ -20,7 +20,12 @@
 //! for it [`ATTEMPT_WAIT`] at most, so an unlock prompt nobody answers
 //! never holds a launch. A read that finds the keyring's session gone, as
 //! a restarted Secret Service leaves it, opens it again and reads once
-//! more. Nothing polls: each attempt is a call's (ADR 0108).
+//! more. On Linux the Secret Service coming up on the session bus opens it
+//! too (`late`). Nothing polls: each attempt follows a call or the service
+//! coming up (ADR 0108).
+
+#[cfg(any(test, target_os = "linux"))]
+pub(crate) mod late;
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -49,7 +54,7 @@ const STORE_KEY: &str = "secret_store";
 /// Its value once the user accepted the weaker file store.
 const WEAK: &str = "weak";
 
-/// How long after one attempt to open the store the next may start.
+/// How long after one attempt to open the store ended the next may start.
 const RETRY_AFTER: Duration = Duration::from_secs(2);
 
 /// The same for a keyring the user left locked: asking again shows its
@@ -95,13 +100,19 @@ enum Opener {
     Os(Product),
     /// The weaker file store the user accepted.
     Weak,
-    /// Each attempt takes the next of these, `None` never answering, as
-    /// an unlock prompt nobody answers; none left is no keyring.
+    /// Each attempt takes the next of these, `None` an unlock prompt
+    /// dismissed after [`DISMISSED_AFTER`]; none left is no keyring.
     #[cfg(test)]
     Scripted(Script),
 }
 
-/// What each scripted attempt to open answers; `None` never answers.
+/// How long a scripted unlock prompt is up before it is dismissed: longer
+/// than any wait.
+#[cfg(test)]
+const DISMISSED_AFTER: Duration = Duration::from_hours(1);
+
+/// What each scripted attempt to open answers; `None` is an unlock prompt
+/// dismissed after [`DISMISSED_AFTER`].
 #[cfg(test)]
 type Script = Arc<Mutex<std::collections::VecDeque<Option<Result<Store, StoreError>>>>>;
 
@@ -120,7 +131,10 @@ impl Opener {
                 let next = lock(attempts).pop_front();
                 match next {
                     Some(Some(answer)) => answer,
-                    Some(None) => std::future::pending().await,
+                    Some(None) => {
+                        tokio::time::sleep(DISMISSED_AFTER).await;
+                        Err(StoreError::Locked)
+                    }
                     None => Err(StoreError::NoKeyring),
                 }
             }
@@ -131,7 +145,8 @@ impl Opener {
 /// The attempts to open the store again.
 #[derive(Debug)]
 struct Attempts {
-    /// When the last one started; the first open counts.
+    /// When the last one ended, or started while it runs; the first open
+    /// counts. An unlock prompt can be up for longer than the wait after it.
     last: Instant,
     /// The one running: it says `true` once it has settled.
     running: Option<watch::Receiver<bool>>,
@@ -213,6 +228,11 @@ impl Keyring {
     /// Each change of which store answers, or why none does.
     pub(crate) fn changes(&self) -> watch::Receiver<u64> {
         self.inner.generation.subscribe()
+    }
+
+    /// Whether a store answers. Unlike [`Keyring::state`], asking opens none.
+    pub(crate) fn answers(&self) -> bool {
+        matches!(self.inner.current(), Some(Ok(_)))
     }
 
     /// Which store answers, for the Integrations pane. While the store
@@ -310,7 +330,10 @@ impl Keyring {
             if landed && answers {
                 tracing::info!("the secret store answers again");
             }
-            lock(&inner.attempts).running = None;
+            *lock(&inner.attempts) = Attempts {
+                last: Instant::now(),
+                running: None,
+            };
             settled.send_replace(true);
         });
         Some(running)
@@ -551,6 +574,7 @@ impl Inner {
         if let Err(error) = &store {
             tracing::info!(%error, "no keyring answers yet; the next call that needs it tries again");
         }
+        lock(&self.attempts).last = Instant::now();
         self.replace(store.map(Arc::new));
         self.opened.send_replace(true);
     }
@@ -669,8 +693,11 @@ mod tests {
     use super::{ATTEMPT_WAIT, Keyring, Opener, RETRY_AFTER, RETRY_LOCKED_AFTER, Script};
     use crate::state::lock;
 
-    /// A keyring whose attempts to open answer `attempts`, in order.
-    async fn scripted(attempts: Vec<Option<Result<Store, StoreError>>>) -> (Keyring, Script) {
+    /// A keyring whose attempts to open answer `attempts`, in order, and
+    /// the answers left.
+    pub(super) async fn scripted(
+        attempts: Vec<Option<Result<Store, StoreError>>>,
+    ) -> (Keyring, Script) {
         let attempts: Script = Arc::new(Mutex::new(attempts.into()));
         let dir = std::env::temp_dir();
         let keyring = Keyring::with(dir, Some(Opener::Scripted(Arc::clone(&attempts))));
@@ -679,7 +706,8 @@ mod tests {
         (keyring, attempts)
     }
 
-    async fn filled() -> Store {
+    /// A memory store that holds `kept` under [`key`].
+    pub(super) async fn filled() -> Store {
         let store = Store::memory();
         store
             .set(&key(), "test", &Secret::from("kept".to_owned()))

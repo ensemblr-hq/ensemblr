@@ -3568,3 +3568,10 @@ The user asked for "software factories": a Workspace whose agents each work in a
 - **Why:** A continuation can change the branch without changing the saved name. Pull request titles and explicit names can also look like the old whole-branch display, even when both words belong in the name.
 - **How to undo:** Remove the startup call to `repair_at_start` in `apps/ensemblr/crates/ensemblr-daemon/src/ops.rs` to stop future repairs. Names already written to the log can be restored with Rename Workspace.
 - **ADR:** 0226.
+
+### 2026-12-01 · A keyring that answers after the daemon starts
+
+- **Decision:** On Linux, the daemon watches the session bus for `org.freedesktop.secrets` to get an owner. When it does, the daemon tries to open a keyring that isn't open, at most 5 times, 2 s apart. A locked keyring keeps its 60 s wait. Every wait between attempts now starts when the last attempt ends, so an unlock prompt dismissed after more than 60 s doesn't come straight back. When a keyring starts to answer, the Keyring and GitHub sign-in checks that haven't passed run again. The systemd unit still starts with `default.target`. This adds to the 2026-11-09 entry on Infisical and the keyring: calls still open the keyring as before.
+- **Why:** The setup checks ran once as the daemon started, so a keyring that came up later left both checks failed until the user checked again. `gh` keeps its token in the same keyring. `After=graphical-session.target` can't delay the daemon, because that target starts after `default.target`. Starting the daemon with the graphical session would leave headless Machines without one, and the keyring can still come up later. The bus reports the change, so nothing polls (ADR 0108). The extra attempts cover a service that takes its name just before it answers.
+- **How to undo:** Remove `late.rs` from `ensemblr-daemon`'s `integrations/keyring/` and its call in `ops.rs`, and `follow_keyring` from `setup.rs`. Half an hour.
+- **ADR:** none. ADR 0108 and ADR 0125 still apply.
