@@ -132,17 +132,23 @@ impl Updater {
     }
 
     /// Reads the staging record under `lock` and checks that it still applies.
+    ///
+    /// # Errors
+    ///
+    /// The record or its artifact could not be checked.
     fn read_staged(&self, lock: &LockGuard) -> io::Result<Option<Staged>> {
-        match lock
+        let bytes = match lock
             .directory
             .read("staged.json".as_ref(), crate::layout::STATE_LIMIT)
         {
-            Ok(bytes) => Ok(serde_json::from_slice::<Staged>(&bytes)
-                .ok()
-                .filter(|staged| self.applies(staged))),
-            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
-            Err(error) => Err(error),
-        }
+            Ok(bytes) => bytes,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+            Err(error) => return Err(error),
+        };
+        let Ok(staged) = serde_json::from_slice::<Staged>(&bytes) else {
+            return Ok(None);
+        };
+        Ok(self.applies(&staged)?.then_some(staged))
     }
 
     /// Records a request to install `staged` the next time the daemon starts.
@@ -261,7 +267,11 @@ impl Updater {
 
     /// Finishes `installed` after recovery of its original names, applying `live_reopen`
     /// if supplied. Uses `inspect` to self-check the copies before asking `permit_swap`.
-    /// Reports `ForwardRetired` when it clears a transaction with a missing staged file.
+    ///
+    /// # Errors
+    ///
+    /// Reports `ForwardRetired` when it clears a transaction with a missing staged file,
+    /// or returns a verification, cancellation, or file system error.
     #[cfg(any(feature = "daemon", test))]
     pub(crate) fn finish_install(
         &self,
@@ -286,7 +296,7 @@ impl Updater {
         if self.retire_missing_forward(&lock, record, &staged)? {
             return Err(UpdateError::ForwardRetired);
         }
-        if !self.staged_location_matches(&staged) || !record.is_new_copy(&staged.path)? {
+        if !self.staged_location_matches(&staged)? || !record.is_new_copy(&staged.path)? {
             return Self::reject_forward(&lock, record, UpdateError::NothingStaged);
         }
         let new_stamp = match self.inspect_candidate(&staged, &inspect) {
@@ -483,10 +493,14 @@ impl Updater {
         Ok(())
     }
 
-    /// Identifies, verifies and syncs the candidate reserved under `lock`.
+    /// Identifies, verifies and syncs `staged` under `lock`, returning its marker.
+    ///
+    /// # Errors
+    ///
+    /// The candidate is invalid, changed, previously rolled back or could not be read or synced.
     #[cfg(any(feature = "daemon", test))]
     fn verify_candidate(&self, staged: &Staged, lock: &LockGuard) -> Result<Marker, UpdateError> {
-        if !self.staged_location_matches(staged) {
+        if !self.staged_location_matches(staged)? {
             return Err(UpdateError::NothingStaged);
         }
         if transaction::was_rolled_back(&self.layout, &staged.version)? {

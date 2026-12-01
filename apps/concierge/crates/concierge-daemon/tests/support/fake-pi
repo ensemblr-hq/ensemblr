@@ -43,8 +43,7 @@ case "$1" in
 esac
 
 if [ -n "$FAKE_PI_ARGS" ]; then
-	printf '%s\n' "$*" | tr '\n' ' ' >>"$FAKE_PI_ARGS"
-	echo >>"$FAKE_PI_ARGS"
+	printf '%s\n' "$(printf '%s\n' "$*" | tr '\n' ' ')" >>"$FAKE_PI_ARGS"
 fi
 
 directory=

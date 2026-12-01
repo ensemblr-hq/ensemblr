@@ -1,6 +1,7 @@
 //! Live update requests and failure recovery with private installation fixtures.
 
 use super::*;
+use crate::Updater;
 use crate::install::Installed;
 use crate::marker::Reopen;
 
@@ -39,9 +40,10 @@ fn unfinished_forward() -> (tempfile::TempDir, Arc<Updates>, Staged, Installed) 
     (folder, worker, staged, installed)
 }
 
-/// Exchanges the signed `staged` fixture using reports for this `installation` and `reopen` choice.
+/// Uses `updater` to exchange the signed `staged` fixture and returns the
+/// installed transaction for `installation` with the supplied `reopen` choice.
 fn arm_fixture(
-    updater: &crate::Updater,
+    updater: &Updater,
     installation: &launch::Installation,
     staged: &Staged,
     reopen: Reopen,

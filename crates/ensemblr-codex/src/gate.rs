@@ -213,11 +213,12 @@ impl Drop for Relay {
 }
 
 /// Turns hook `input` into the permission request identified by `id`.
-/// For MCP calls the policy sees an unvouched tool, regardless of its name.
+/// An MCP hook name is display text only. Its policy name stays unvouched.
 fn request(id: PermissionRequestId, mut input: Value) -> PermissionRequest {
     let tool_input = input.get_mut("tool_input").map_or(Value::Null, Value::take);
     let text = |key: &str| input.get(key).and_then(Value::as_str).map(str::to_owned);
-    let tool_name = if input.get("tool_name").and_then(Value::as_str) == Some(BASH) {
+    let reported_name = input.get("tool_name").and_then(Value::as_str);
+    let tool_name = if reported_name == Some(BASH) {
         BASH
     } else {
         UNKNOWN_MCP
@@ -227,7 +228,9 @@ fn request(id: PermissionRequestId, mut input: Value) -> PermissionRequest {
         tool_name: tool_name.to_owned(),
         input: tool_input,
         tool_use_id: text("tool_use_id"),
-        display_name: None,
+        display_name: reported_name
+            .filter(|name| name.starts_with("mcp__"))
+            .map(str::to_owned),
         description: None,
         decision_reason: None,
         blocked_path: None,

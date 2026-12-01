@@ -196,6 +196,17 @@ impl Opened {
         self.changed(&before, "hover", x, y);
     }
 
+    /// [`Self::hover`] over the middle of the control probed as `name`,
+    /// which moves with the window's chrome where a fixed point would miss
+    /// it; panics when nothing is probed so or the hover changes nothing.
+    ///
+    /// # Parameters
+    /// - `name`: the probe's name.
+    pub(super) fn hover_probed(&mut self, name: &str) {
+        let (x, y) = centre_of(name);
+        self.hover(x, y);
+    }
+
     /// Clicks `button` at `(x, y)`, the pointer moving there first; panics
     /// when the click changes nothing on screen.
     pub(super) fn press(&mut self, x: f32, y: f32, button: MouseButton) {

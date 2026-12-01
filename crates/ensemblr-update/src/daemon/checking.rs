@@ -17,23 +17,7 @@ impl Updates {
             return etag;
         }
         let result = installation.updater().and_then(|updater| {
-            let checking = if matches!(previous, UpdateState::Ready { .. }) {
-                previous.clone()
-            } else {
-                UpdateState::Checking
-            };
-            if !self.publish(generation, checking) {
-                return Ok(None);
-            }
-            if let Err(error) = Self::retry_rollback_history(installation, &updater) {
-                tracing::warn!(%error, "couldn't settle pending rollback history");
-            }
-            let result = updater.check_feed(etag.as_deref());
-            if self.publish_pending(generation, installation, &updater)? {
-                return Ok(None);
-            }
-            let previous = restore_ready_offer(installation, &updater, previous)?;
-            self.checked(generation, installation, &updater, result?, previous, etag)
+            self.check_release(generation, installation, &updater, previous, etag)
         });
         match result {
             Ok(etag) => etag,
@@ -49,6 +33,46 @@ impl Updates {
         }
     }
 
+    /// Reconciles recovery and checks the feed for `generation` using
+    /// `installation` and `updater`. Uses `previous` to retain or recover the
+    /// offer and returns the new `etag` when it can be reused on the next check.
+    ///
+    /// # Errors
+    ///
+    /// Returns feed, staging or download errors that prevent completing the check.
+    fn check_release(
+        &self,
+        generation: u64,
+        installation: &launch::Installation,
+        updater: &Updater,
+        previous: UpdateState,
+        etag: Option<String>,
+    ) -> Result<Option<String>, UpdateError> {
+        let checking = if matches!(previous, UpdateState::Ready { .. }) {
+            previous.clone()
+        } else {
+            UpdateState::Checking
+        };
+        if !self.publish(generation, checking) {
+            return Ok(None);
+        }
+        if let Err(error) = Self::retry_rollback_history(installation, updater) {
+            tracing::warn!(%error, "couldn't settle pending rollback history");
+        }
+        let resolved = self.clear_resolved_rollback(&updater.layout);
+        let previous = if resolved.as_ref() == Some(&previous) {
+            UpdateState::Idle
+        } else {
+            previous
+        };
+        let result = updater.check_feed(etag.as_deref());
+        if self.publish_pending(generation, installation, updater)? {
+            return Ok(None);
+        }
+        let previous = restore_ready_offer(installation, updater, previous)?;
+        self.checked(generation, installation, updater, result?, previous, etag)
+    }
+
     /// Publishes a pending or deferred version for `generation` and returns
     /// whether it found one.
     ///
@@ -57,28 +81,32 @@ impl Updates {
     ///
     /// # Errors
     ///
-    /// Returns a read error in the deferred record.
+    /// Returns local errors that prevent checking a pending or deferred offer.
     fn publish_pending(
         &self,
         generation: u64,
         installation: &launch::Installation,
         updater: &Updater,
     ) -> Result<bool, UpdateError> {
-        if !installation.extracted()
-            && let Ok(Some(installed)) = installation.pending_forward(updater)
-        {
-            self.publish(
-                generation,
-                UpdateState::Ready {
-                    version: installed.marker.version,
-                },
-            );
-            return Ok(true);
+        if installation.extracted() {
+            return Ok(false);
         }
-        if !installation.extracted()
-            && installation.staging_writable().unwrap_or(false)
-            && let Some(staged) = updater.deferred_install()?
-            && updater.verified_staged(&staged.version).unwrap_or(false)
+        match installation.pending_forward(updater) {
+            Ok(Some(installed)) => {
+                self.publish(
+                    generation,
+                    UpdateState::Ready {
+                        version: installed.marker.version,
+                    },
+                );
+                return Ok(true);
+            }
+            Err(error) if temporary_stage_error(&error) => return Err(error),
+            _ => {}
+        }
+        if staging_accessible(installation)?
+            && let Some(staged) = usable_stage(updater.deferred_install())?
+            && usable_stage(updater.verified_staged(&staged.version))?
         {
             self.publish(
                 generation,
@@ -91,7 +119,12 @@ impl Updates {
         Ok(false)
     }
 
-    /// Applies the release check result on the current preference generation.
+    /// Publishes `result` for `generation` and returns the new `etag`, retaining
+    /// `previous` for an unchanged feed. Uses `installation` and `updater` to stage a release.
+    ///
+    /// # Errors
+    ///
+    /// Returns any failure that prevents staging an available release.
     fn checked(
         &self,
         generation: u64,
@@ -125,9 +158,9 @@ impl Updates {
         }
     }
 
-    /// Stages the available release for `generation`, or retains a verified
-    /// copy. Uses `previous` to recognize a ready offer and `installation`
-    /// to build blocked states. Returns the release `ETag` if applied.
+    /// Stages `available` for `generation` or retains a verified copy.
+    /// Uses `installation` to build blocked states and `previous` to recognize
+    /// a ready offer for the staged version. Returns the release `ETag` if applied.
     ///
     /// # Errors
     ///
@@ -160,14 +193,11 @@ impl Updates {
             self.publish(generation, UpdateState::RolledBack { version });
             return Ok(available.etag);
         }
-        let ready = *previous
-            == (UpdateState::Ready {
-                version: version.clone(),
-            })
+        let already_verified = matches!(previous, UpdateState::Ready { version: ready } if ready == &version)
             && updater
                 .staged()?
                 .is_some_and(|staged| staged.version == version);
-        if !ready && !updater.verified_staged(&version).unwrap_or(false) {
+        if !already_verified && !usable_stage(updater.verified_staged(&version))? {
             let download = updater.download(&available, &mut |step| {
                 if self.download_step(generation, step) {
                     ControlFlow::Continue(())
@@ -208,7 +238,12 @@ impl Updates {
 }
 
 /// Recovers a verified offer hidden by `previous` after an idle or failed check.
+/// Returns `previous` when there is no offer to recover.
 /// Uses `installation` to check staging access, and `updater` to read and verify the offer.
+///
+/// # Errors
+///
+/// Returns local staging access and verification errors.
 fn restore_ready_offer(
     installation: &launch::Installation,
     updater: &Updater,
@@ -216,15 +251,82 @@ fn restore_ready_offer(
 ) -> Result<UpdateState, UpdateError> {
     if matches!(previous, UpdateState::Idle | UpdateState::Failed { .. })
         && !installation.extracted()
-        && installation.staging_writable().unwrap_or(false)
-        && let Some(staged) = updater.staged()?
-        && updater.verified_staged(&staged.version).unwrap_or(false)
+        && staging_accessible(installation)?
+        && let Some(staged) = usable_stage(updater.staged())?
+        && usable_stage(updater.verified_staged(&staged.version))?
     {
         return Ok(UpdateState::Ready {
             version: staged.version,
         });
     }
     Ok(previous)
+}
+
+/// Whether `installation` has staging that the updater can write to.
+///
+/// # Errors
+///
+/// Returns errors that do not establish an access or trust refusal.
+fn staging_accessible(installation: &launch::Installation) -> Result<bool, UpdateError> {
+    match installation.staging_writable() {
+        Err(error) if staging_refusal(&error) => Ok(false),
+        result => Ok(result?),
+    }
+}
+
+/// Whether `error` carries a transient local I/O failure that can clear on retry.
+/// Security.framework encodes Unix errors as 100,000 plus the errno.
+pub(super) fn temporary_stage_error(error: &UpdateError) -> bool {
+    use rustix::io::Errno;
+
+    let code = match error {
+        #[cfg(target_os = "macos")]
+        UpdateError::Mac(crate::mac::MacError::Rejected(error)) => {
+            error.code().checked_sub(100_000)
+        }
+        _ => io_cause(error).and_then(|error| {
+            error
+                .get_ref()
+                .and_then(|source| source.downcast_ref::<crate::inspect::CheckSetup>())
+                .map_or(error, |setup| &setup.0)
+                .raw_os_error()
+        }),
+    };
+    [
+        Errno::MFILE,
+        Errno::NFILE,
+        Errno::AGAIN,
+        Errno::INTR,
+        Errno::NOMEM,
+    ]
+    .into_iter()
+    .any(|errno| code == Some(errno.raw_os_error()))
+}
+
+/// Returns the underlying I/O error when `error` wraps a local stage or install failure.
+pub(super) fn io_cause(error: &UpdateError) -> Option<&std::io::Error> {
+    match error {
+        UpdateError::Io(error)
+        | UpdateError::Verify(crate::verify::VerifyError::Io(error))
+        | UpdateError::SelfCheck(error)
+        | UpdateError::InstalledSelfCheck(error)
+        | UpdateError::Swap(crate::swap::SwapError::Aside { source: error, .. }) => Some(error),
+        #[cfg(target_os = "macos")]
+        UpdateError::Mac(crate::mac::MacError::Io(error)) => Some(error),
+        _ => None,
+    }
+}
+
+/// Returns `result`, using the empty value for an unusable staged copy.
+///
+/// # Errors
+///
+/// Returns transient failures so the next check can retry the same copy.
+pub(super) fn usable_stage<T: Default>(result: Result<T, UpdateError>) -> Result<T, UpdateError> {
+    match result {
+        Err(error) if !temporary_stage_error(&error) => Ok(T::default()),
+        result => result,
+    }
 }
 
 /// Checks where `updater` can stage for `installation`. Returns a block

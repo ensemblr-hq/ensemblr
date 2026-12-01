@@ -1,18 +1,20 @@
 //! The task that reads a `codex app-server` process's stdout: it hands
 //! answers to whoever waits on them without waiting on anyone itself.
+//! The session polls translated events and stream deadlines here too.
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use ensemblr_harness::{Lines, Outbox, Output};
+use ensemblr_harness::{Event, Lines, Outbox, Output};
 use serde_json::{Value, json};
 use tokio::process::ChildStdout;
 use tokio::sync::{mpsc, oneshot};
+use tokio::time;
 
 use crate::config::{REVIEWER_REFUSAL, USER_REVIEWER};
 use crate::wire::{self, Incoming, RpcError};
 
-use super::CodexSession;
+use super::{CodexSession, activity};
 
 /// The session's own requests that wait for their answers, by id, shared
 /// with the stdout reader; `None` once stdout has ended and nothing gets
@@ -99,9 +101,94 @@ pub(super) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 impl CodexSession {
-    /// Handles a frame for the session, terminating its process if the
-    /// thread now reports a reviewer that cannot send approvals to the caller.
-    pub(super) async fn received(&mut self, incoming: Incoming) -> Vec<Output> {
+    /// Returns the next event, retiring Codex if turn confirmation expires.
+    /// Returns `None` once the event stream ends.
+    /// At the deadline only the already queued frames can save an unconfirmed turn.
+    pub(super) async fn poll_event(&mut self) -> Option<Event> {
+        loop {
+            if let Some(event) = self.ready.pop_front() {
+                return Some(event);
+            }
+            if self.retired {
+                return None;
+            }
+            if self.expiring {
+                let outputs = self.expire_turn_start().await;
+                self.publish_outputs(outputs);
+                continue;
+            }
+            let start_deadline = self.translator.turn_start_deadline();
+            let expired_start = || start_deadline.filter(|at| *at <= time::Instant::now());
+            if let Some(deadline) = expired_start() {
+                self.settle_turn_start(deadline, None).await;
+                continue;
+            }
+            let deadline = self.translator.final_error_deadline();
+            let outputs = if deadline.is_some_and(|deadline| deadline <= time::Instant::now()) {
+                self.finish_received_before_grace().await
+            } else {
+                tokio::select! {
+                    () = activity::wait_until(start_deadline) => continue,
+                    event = activity::gate_event(&mut self.gate) => {
+                        if let Some(deadline) = expired_start() {
+                            self.settle_turn_start(deadline, None).await;
+                            if !self.retired {
+                                self.ready.push_back(event);
+                            }
+                            continue;
+                        }
+                        return Some(event);
+                    }
+                    received = self.incoming.recv() => {
+                        if let Some(deadline) = expired_start() {
+                            self.settle_turn_start(deadline, received).await;
+                            continue;
+                        }
+                        if let Some(incoming) = received {
+                            self.received(incoming).await
+                        } else {
+                            let outputs = self.translator.ended();
+                            if outputs.is_empty() {
+                                return None;
+                            }
+                            outputs
+                        }
+                    }
+                    () = activity::wait_until(deadline) => continue,
+                    () = activity::wait_until(self.activity.deadline()) => {
+                        self.refresh_due();
+                        continue;
+                    }
+                }
+            };
+            self.publish_outputs(outputs);
+        }
+    }
+
+    /// Translates `first` if polling already removed a frame, then checks only
+    /// the queued frames for confirmation of the turn with `deadline`.
+    /// Retires the process if that turn still awaits confirmation.
+    async fn settle_turn_start(&mut self, deadline: time::Instant, first: Option<Incoming>) {
+        let queued = self.incoming.len();
+        let mut first = first;
+        for _ in 0..queued + usize::from(first.is_some()) {
+            let Some(frame) = first.take().or_else(|| self.incoming.try_recv().ok()) else {
+                break;
+            };
+            let outputs = self.received(frame).await;
+            self.publish_outputs(outputs);
+            if self.retired || self.translator.turn_start_deadline() != Some(deadline) {
+                return;
+            }
+        }
+        let outputs = self.expire_turn_start().await;
+        self.publish_outputs(outputs);
+    }
+
+    /// Translates an `incoming` frame and returns its outputs. A reviewer
+    /// that cannot send approvals to the caller retires the process and
+    /// publishes the failure directly.
+    async fn received(&mut self, incoming: Incoming) -> Vec<Output> {
         if let Incoming::Notification { method, params } = &incoming
             && method == "thread/settings/updated"
             && self.translator.is_main(params)
@@ -128,16 +215,31 @@ impl CodexSession {
         }
     }
 
-    /// Delivers the translated outputs and logs an error if Codex cannot receive a reply.
-    pub(super) fn publish_outputs(&mut self, outputs: Vec<Output>) {
+    /// Delivers the translated `outputs` and logs an error if Codex cannot receive a reply.
+    fn publish_outputs(&mut self, outputs: Vec<Output>) {
         if let Err(error) = self.deliver(outputs) {
             tracing::debug!(%error, "couldn't answer codex");
         }
     }
 
+    /// Closes the old stream and stops its process group before returning the
+    /// failed start's events. Marks the expiry before closing the stream so
+    /// a cancelled poll resumes teardown without reading late frames.
+    async fn expire_turn_start(&mut self) -> Vec<Output> {
+        self.expiring = true;
+        close(&self.waiting);
+        self.incoming.close();
+        self.stdout_reader.abort();
+        if let Err(error) = self.process.terminate().await {
+            tracing::warn!(%error, "couldn't stop Codex after a turn start timed out");
+        }
+        self.retired = true;
+        self.translator.turn_start_timed_out()
+    }
+
     /// Processes the frames queued when grace expires, then returns any fallback outcome.
     /// Without a completion, closes the stream to late frames and new requests.
-    pub(super) async fn finish_received_before_grace(&mut self) -> Vec<Output> {
+    async fn finish_received_before_grace(&mut self) -> Vec<Output> {
         for _ in 0..self.incoming.len() {
             let Ok(incoming) = self.incoming.try_recv() else {
                 break;

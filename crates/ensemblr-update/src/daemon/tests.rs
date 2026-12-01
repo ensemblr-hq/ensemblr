@@ -774,6 +774,101 @@ fn swap_reads_the_latest_preference() {
 }
 
 #[test]
+fn staged_verification_retries_descriptor_exhaustion_but_not_io_failure() {
+    use rustix::io::Errno;
+
+    assert!(
+        checking::usable_stage::<bool>(Err(crate::UpdateError::Io(Errno::MFILE.into()))).is_err()
+    );
+    assert!(
+        !checking::usable_stage::<bool>(Err(crate::UpdateError::Io(Errno::IO.into()))).unwrap()
+    );
+}
+
+#[test]
+fn deferred_install_survives_descriptor_exhaustion_but_not_io_failure() {
+    use rustix::io::Errno;
+
+    let (_folder, worker, staged) = fixture(true);
+    let installation = worker.installation.as_ref().unwrap();
+    let updater = installation.updater().unwrap();
+    updater.defer_install(&staged).unwrap();
+    for (error, retained) in [
+        (crate::UpdateError::SelfCheck(Errno::MFILE.into()), true),
+        #[cfg(target_os = "macos")]
+        (security_status(100_024), true),
+        (crate::UpdateError::SelfCheck(Errno::IO.into()), false),
+    ] {
+        let relaunch = worker
+            .prepare_deferred(installation, &updater, |candidate| {
+                assert_eq!(candidate, &staged);
+                Err(error)
+            })
+            .unwrap();
+        assert!(relaunch.is_none());
+        assert_eq!(updater.deferred_install().unwrap().is_some(), retained);
+    }
+}
+
+/// Constructs a Security.framework rejection with the supplied `OSStatus`.
+#[cfg(target_os = "macos")]
+fn security_status(status: i32) -> crate::UpdateError {
+    crate::mac::MacError::Rejected(security_framework::base::Error::from_code(status)).into()
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn wrapped_descriptor_exhaustion_is_a_check_error_and_missing_code_is_unusable() {
+    assert!(checking::usable_stage::<bool>(Err(security_status(100_024))).is_err());
+    assert!(checking::usable_stage::<bool>(Err(security_status(100_012))).is_err());
+    assert!(!checking::usable_stage::<bool>(Err(security_status(-67_048))).unwrap());
+    assert!(!checking::usable_stage::<bool>(Err(security_status(-67_068))).unwrap());
+}
+
+#[test]
+fn stage_io_errors_keep_the_offer_unless_missing_or_refused() {
+    use rustix::io::Errno;
+
+    for (errno, retryable) in [
+        (Errno::IO, true),
+        (Errno::NOENT, false),
+        (Errno::ACCESS, false),
+    ] {
+        assert_eq!(
+            retryable_stage_error(&crate::UpdateError::Io(errno.into())),
+            retryable,
+            "{errno}"
+        );
+    }
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn wrapped_descriptor_exhaustion_and_inconclusive_rejections_keep_the_offer() {
+    let (_folder, worker, staged) = fixture(true);
+    let installation = worker.installation.as_ref().unwrap();
+    let generation = worker.enabled_generation().unwrap();
+    let ready = UpdateState::Ready {
+        version: staged.version.clone(),
+    };
+    for status in [100_024, -67_048, -67_068] {
+        assert!(retryable_stage_error(&security_status(status)), "{status}");
+        worker.set_state(ready.clone());
+        worker.install_failed(
+            installation,
+            generation,
+            staged.version.clone(),
+            &security_status(status),
+        );
+        assert_eq!(worker.snapshot().state, ready, "{status}");
+        assert_eq!(
+            worker.snapshot().last_install_error.as_deref(),
+            Some(INSTALL_ERROR)
+        );
+    }
+}
+
+#[test]
 fn a_failed_deferred_install_does_not_repeat_at_every_start() {
     let (_folder, worker, staged) = fixture(true);
     let installation = worker.installation.as_ref().unwrap();
@@ -822,4 +917,53 @@ fn checking_after_a_failure_restores_the_verified_stage() {
             version: CANDIDATE.into()
         }
     );
+}
+
+#[test]
+fn checking_the_same_release_preserves_a_ready_offer_with_a_missing_signature() {
+    use crate::test_support::{Reply, Stub};
+
+    let (_folder, mut worker, staged) = fixture(true);
+    let server = Stub::start();
+    let source = crate::Source::custom(&server.base, &server.base, "o/r");
+    let installation = Arc::get_mut(&mut worker)
+        .unwrap()
+        .installation
+        .as_mut()
+        .unwrap();
+    let document = crate::FeedDocument::for_release(
+        &source,
+        App::Ensemblr,
+        CANDIDATE,
+        installation.config.target,
+        "",
+        None,
+    )
+    .unwrap();
+    let etag = "\"same-release\"";
+    server.route("/repos/o/r/releases?per_page=30", Reply::ok(
+        r#"[{"tag_name":"v0.3.0","draft":false,"prerelease":false,"assets":[{"name":"update-linux-x64.json"}]}]"#,
+    ).with_etag(etag));
+    server.route(
+        "/o/r/releases/download/v0.3.0/update-linux-x64.json",
+        Reply::ok(document.to_json()),
+    );
+    installation.config = installation.config.clone().with_source(source);
+    let updater = installation.updater().unwrap();
+    assert!(updater.verified_staged(CANDIDATE).unwrap());
+    let ready = UpdateState::Ready {
+        version: CANDIDATE.into(),
+    };
+    worker.set_state(ready.clone());
+    fs::remove_file(staged.path.with_added_extension("minisig")).unwrap();
+    assert!(matches!(
+        updater.verified_staged(CANDIDATE),
+        Err(crate::UpdateError::Io(error)) if error.kind() == std::io::ErrorKind::NotFound
+    ));
+
+    let result = worker.check(worker.enabled_generation().unwrap(), None);
+    assert_eq!(worker.snapshot().state, ready);
+    assert!(staged.path.is_file());
+    assert_eq!(server.seen().len(), 2);
+    assert_eq!(result.as_deref(), Some(etag));
 }

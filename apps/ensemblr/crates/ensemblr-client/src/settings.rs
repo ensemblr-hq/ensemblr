@@ -320,9 +320,9 @@ impl Client {
         })
     }
 
-    /// Clones `repository` into `destination`, or the root's `repos/`
-    /// when `None`, handing each line of its log to `log` as `gh` and git
-    /// print it, and opens it as a Project.
+    /// Opens `repository` under `destination` or the root's `repos/` when
+    /// `None`. Reuses a matching checkout or clones it, passing progress
+    /// from `gh` and git to `log`. Returns the Project.
     ///
     /// # Errors
     ///
@@ -352,8 +352,9 @@ impl Client {
         }
     }
 
-    /// `owner`'s GitHub avatar as a file on this computer, which the daemon
-    /// fetches the first time; `None` when it couldn't.
+    /// `owner`'s GitHub avatar as a file on this computer. The daemon
+    /// refreshes a stale file in the background. Returns `None` when it
+    /// has no saved avatar and could not fetch one.
     ///
     /// # Errors
     ///

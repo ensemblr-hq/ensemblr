@@ -54,6 +54,7 @@ pub struct HarnessProcess {
     stdin_writer: JoinHandle<()>,
     stderr: Arc<Mutex<String>>,
     stderr_reader: JoinHandle<()>,
+    exit: Option<Exit>,
     /// Its group's entry on the daemon's ledger, if there is one. Dropped
     /// when the child is reaped, or with the process.
     registration: Option<Registration>,
@@ -79,7 +80,9 @@ impl Debug for HarnessProcess {
 impl HarnessProcess {
     /// Takes over a freshly spawned `child` named `name` in the log, with
     /// its stdin, stdout and stderr piped: tells `ledger` of its group,
-    /// then writes stdin and reads stderr from here on. Returns its stdout
+    /// then writes stdin and reads stderr from here on. Registration follows
+    /// construction so cancellation during registration drops and kills the
+    /// group. Returns its stdout
     /// for the caller's reader, with a weak handle on stdin that lets the
     /// reader answer the process without keeping stdin open. `None` when
     /// its pipes weren't set up.
@@ -110,11 +113,8 @@ impl HarnessProcess {
             registration: None,
             group,
             leftovers: None,
+            exit: None,
         };
-        // Registered once `process` exists, whose drop kills the group: a
-        // caller cancelled while the ledger is busy leaves nothing running.
-        // A daemon that dies from here on leaves the group on the ledger
-        // for the next one.
         process.registration = register(ledger, pid, name).await;
         Some((process, stdout, weak))
     }
@@ -144,11 +144,15 @@ impl HarnessProcess {
 
     /// Closes stdin, which ends a Harness that reads it, and reaps the
     /// process, killing its group if it hasn't exited within a short grace.
+    /// Returns the exit status and stderr tail, using the saved exit on repeat calls.
     ///
     /// # Errors
     ///
     /// [`SessionError::Wait`] when waiting for it fails.
     pub async fn stop(&mut self) -> Result<Exit, SessionError> {
+        if let Some(exit) = &self.exit {
+            return Ok(exit.clone());
+        }
         self.stdin = None;
         let status = self.reap(STOP_GRACE).await?;
         Ok(self.exit(status).await)
@@ -158,12 +162,16 @@ impl HarnessProcess {
     /// sandbox or a wrapper the process is not the Harness itself. If the
     /// process hasn't exited once the grace is over, the group is killed;
     /// if it has, what it left running is told to end, as after
-    /// [`HarnessProcess::stop`].
+    /// [`HarnessProcess::stop`]. Returns the exit status and stderr tail,
+    /// using the saved exit on repeat calls.
     ///
     /// # Errors
     ///
     /// [`SessionError::Wait`] when waiting for it fails.
     pub async fn terminate(&mut self) -> Result<Exit, SessionError> {
+        if let Some(exit) = &self.exit {
+            return Ok(exit.clone());
+        }
         if !self.signal_group(Signal::TERM) {
             tracing::debug!(program = self.name, "couldn't terminate the process group");
         }
@@ -232,11 +240,9 @@ impl HarnessProcess {
         status.map_err(SessionError::Wait)
     }
 
-    /// How the reaped process ended, with the end of its stderr.
+    /// Returns and caches the reaped process's `status` and stderr tail.
+    /// The drain is bounded in case a descendant still holds the pipe.
     async fn exit(&mut self, status: ExitStatus) -> Exit {
-        // stderr ends with the process; let its reader drain it. Something
-        // the Harness left running that still holds the pipe doesn't get to
-        // block the stop.
         if time::timeout(STOP_GRACE, &mut self.stderr_reader)
             .await
             .is_err()
@@ -244,10 +250,12 @@ impl HarnessProcess {
             self.stderr_reader.abort();
         }
         let stderr = std::mem::take(&mut *lock(&self.stderr));
-        Exit {
+        let exit = Exit {
             code: status.code(),
             stderr,
-        }
+        };
+        self.exit = Some(exit.clone());
+        exit
     }
 }
 
@@ -489,6 +497,30 @@ mod tests {
             "{}",
             lines.buffer.capacity()
         );
+    }
+
+    #[tokio::test]
+    async fn repeated_shutdown_returns_the_same_status_and_stderr() {
+        let child = Command::new("/bin/sh")
+            .args(["-c", "echo retained >&2; echo ready; exit 7"])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .process_group(0)
+            .kill_on_drop(true)
+            .spawn()
+            .unwrap();
+        let (mut process, stdout, _) = HarnessProcess::attach(child, "sh", None).await.unwrap();
+        let mut reader = BufReader::new(stdout);
+        let mut output = String::new();
+        reader.read_line(&mut output).await.unwrap();
+        reader.read_line(&mut output).await.unwrap();
+
+        let exit = process.terminate().await.unwrap();
+        assert_eq!(exit.code, Some(7));
+        assert!(exit.stderr.contains("retained"));
+        assert_eq!(process.stop().await.unwrap(), exit);
+        assert_eq!(process.terminate().await.unwrap(), exit);
     }
 
     #[tokio::test]

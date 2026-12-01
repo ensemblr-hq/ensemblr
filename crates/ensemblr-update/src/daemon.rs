@@ -67,9 +67,30 @@ struct Gate {
     seen: HashSet<String>,
     restart_hints: HashSet<String>,
     probation: Option<startup::Probation>,
+    rollback_failure: Option<(String, UpdateState)>,
     installed: Option<crate::install::Installed>,
     prompts: usize,
     desktops: usize,
+}
+
+impl Gate {
+    /// Returns the visible check `state` while a rollback error is unresolved.
+    /// Ready and Blocked offers take precedence so the user can act on them.
+    /// Download and install progress still report work in progress.
+    fn check_state(&self, state: UpdateState) -> UpdateState {
+        if let Some((_, failure)) = &self.rollback_failure
+            && matches!(
+                state,
+                UpdateState::Idle
+                    | UpdateState::Checking
+                    | UpdateState::Failed { .. }
+                    | UpdateState::RolledBack { .. }
+            )
+        {
+            return failure.clone();
+        }
+        state
+    }
 }
 
 /// What requested this install, including the user's limit on interrupted work.
@@ -302,7 +323,7 @@ impl Updates {
                         }
                 )
             {
-                snapshot.state = UpdateState::Idle;
+                snapshot.state = gate.check_state(UpdateState::Idle);
                 snapshot.last_install_error = None;
             }
         });
@@ -338,7 +359,7 @@ impl Updates {
         let active =
             !gate.stopped && gate.generation == generation && self.snapshot().automatic_updates;
         if active {
-            self.set_state(state);
+            self.set_state(gate.check_state(state));
         }
         active
     }
@@ -659,7 +680,9 @@ impl Updates {
         });
     }
 
-    /// Saves the deferral or swaps the staged candidate under an exclusive operation lane.
+    /// Installs or defers `version` for `action` under the operation lock.
+    /// Uses `admit` for live restart admission and `hint` to signal the accepted action.
+    /// Returns the restart outcome.
     fn install_held<G: FnOnce(bool)>(
         &self,
         version: String,
@@ -793,6 +816,7 @@ impl Updates {
     }
 
     /// Publishes the failure of `version` for `installation` and the active `generation`.
+    /// Rechecks the staged copy before offering a retry after `error`.
     /// Wakes the check worker once a retired forward install can be downloaded again.
     fn install_failed(
         &self,
@@ -860,34 +884,18 @@ fn staged_retryable(installation: &launch::Installation, version: &str) -> bool 
             updater.verified_staged(version)
         }
     });
-    match result {
-        Ok(verified) => verified,
-        Err(error) => temporary_stage_error(&error),
-    }
+    result.unwrap_or_else(|error| retryable_stage_error(&error))
 }
 
-/// Identifies a local stage read error that does not establish absence or a trust refusal.
-fn temporary_stage_error(error: &crate::UpdateError) -> bool {
+/// Returns whether `error` is inconclusive enough to keep an existing update offer.
+fn retryable_stage_error(error: &crate::UpdateError) -> bool {
     #[cfg(target_os = "macos")]
     if let crate::UpdateError::Mac(error @ crate::mac::MacError::Rejected(_)) = error {
         return !error.rejects_candidate();
     }
-    io_cause(error).is_some_and(|error| {
+    checking::io_cause(error).is_some_and(|error| {
         error.kind() != std::io::ErrorKind::NotFound && !staging_refusal(error)
     })
-}
-
-/// Returns the I/O error that stopped a stage read, if `error` carries one.
-fn io_cause(error: &crate::UpdateError) -> Option<&std::io::Error> {
-    use crate::UpdateError;
-    match error {
-        UpdateError::Io(error) | UpdateError::Verify(crate::verify::VerifyError::Io(error)) => {
-            Some(error)
-        }
-        #[cfg(target_os = "macos")]
-        UpdateError::Mac(crate::mac::MacError::Io(error)) => Some(error),
-        _ => None,
-    }
 }
 
 /// Adds the manual install link when the installed copy cannot self-check.

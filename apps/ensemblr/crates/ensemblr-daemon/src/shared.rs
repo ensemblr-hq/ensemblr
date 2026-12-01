@@ -30,6 +30,8 @@ pub(crate) struct Shared {
     pub(crate) config: Config,
     /// Projects and Workspaces, the store and the locks.
     pub(crate) state: State,
+    /// Destinations reserved by in-flight Project clones or adoptions.
+    pub(crate) clone_claims: crate::projects::CloneClaims,
     /// Subscribers, the watcher and change stats.
     pub(crate) live: Live,
     /// The Sessions with a Harness running.
@@ -152,7 +154,9 @@ impl Shared {
         })
     }
 
-    /// Brings the initialized state and services together for the running daemon.
+    /// Builds the daemon's shared state and services from `config`, the open
+    /// store `state`, the loaded `fleet`, the update worker `updates`, and the
+    /// live watcher `live`. Returns the shared state in an `Arc`.
     fn assemble(
         config: Config,
         updates: Arc<Updates>,
@@ -185,6 +189,7 @@ impl Shared {
             dictation,
             fleet,
             cutover: tokio::sync::Mutex::new(()),
+            clone_claims: crate::projects::CloneClaims::default(),
             cutover_claim: std::sync::Mutex::default(),
         })
     }

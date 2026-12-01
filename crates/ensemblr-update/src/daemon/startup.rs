@@ -37,7 +37,7 @@ use std::time::Duration;
 
 use ensemblr_base::update::{UpdateBlocked, UpdateState};
 
-use super::{Relaunch, Updates, failed, launch};
+use super::{Relaunch, Updates, checking::temporary_stage_error, failed, launch};
 use crate::install::Installed;
 use crate::marker::Marker;
 use crate::{UpdateError, Updater};
@@ -71,6 +71,8 @@ impl Probation {
 
 impl Updates {
     /// Recovers the owned marker and installs deferred work before any store opens.
+    /// Calls `permit_swap` before exchanging copies. Returns a relaunch when
+    /// startup must continue in a different copy.
     ///
     /// # Errors
     ///
@@ -114,7 +116,11 @@ impl Updates {
         if !self.snapshot().automatic_updates {
             return Ok(None);
         }
-        self.prepare_deferred(installation, &updater, permit_swap)
+        self.prepare_deferred(installation, &updater, |staged| {
+            installation.install(&updater, staged, false, || {
+                self.preference_allows_swap() && permit_swap()
+            })
+        })
     }
 
     /// Reports why staging cannot be used after `error`, while allowing startup.
@@ -194,8 +200,13 @@ impl Updates {
         }
     }
 
-    /// Starts probation, hands over or restores the verified candidate under `lock`.
-    /// Uses the supplied boot identity and probation limit to decide a due rollback.
+    /// Verifies `installed` for `installation` under `lock`. Uses `boot_id`
+    /// and `limit` to decide between probation and rollback, returning a relaunch
+    /// for a stale daemon or a restored copy.
+    ///
+    /// # Errors
+    ///
+    /// Required probation state or rollback recovery could not be completed.
     fn prepare_candidate(
         &self,
         installation: &launch::Installation,
@@ -214,7 +225,7 @@ impl Updates {
         if installed.marker.rollback {
             let boot = boot_id();
             if installed.marker.rolling_back || installed.marker.attempt.as_ref() == Some(&boot) {
-                return Self::restore(installation, &installed, lock);
+                return self.restore(installation, &installed, lock);
             }
             installed.marker.attempt = Some(boot);
             lock.arm(&installed.marker)?;
@@ -320,8 +331,18 @@ impl Updates {
         }
     }
 
-    /// Restores the verified backup or clears the marker when that file is absent.
+    /// Resolves `installed`'s due rollback for `installation` under `lock`.
+    /// Returns a relaunch for a verified backup. A missing backup or one that
+    /// fails its self-check retires the marker. Other backup check errors let
+    /// the reverified candidate serve with the marker unchanged, so a new boot
+    /// can claim probation unless a rollback exchange was already marked.
+    ///
+    /// # Errors
+    ///
+    /// The candidate or transaction no longer verifies, or the rollback
+    /// or marker retirement fails.
     fn restore(
+        &self,
         installation: &launch::Installation,
         installed: &Installed,
         lock: &crate::layout::LockGuard,
@@ -335,18 +356,51 @@ impl Updates {
                 lock.clear()?;
                 return Ok(None);
             }
-            Err(error) => return Err(error),
+            Err(error) => {
+                installed.recheck(lock)?;
+                installed.verify_installed()?;
+                tracing::warn!(%error, "serving the verified update because the backup is unusable");
+                let failure = failed(&error);
+                let mut gate = self.gate();
+                gate.rollback_failure = Some((installed.marker.id.clone(), failure.clone()));
+                self.set_state(failure);
+                return Ok(None);
+            }
         };
         installed.rollback(lock, &backup)?;
         Ok(Some(installation.relaunch(None)))
     }
 
-    /// Attempts a deferred install and publishes any refusal without opening a store.
-    fn prepare_deferred(
+    /// Clears and returns the tracked rollback failure when `layout` no longer
+    /// contains that transaction. A marker read failure leaves it visible.
+    pub(super) fn clear_resolved_rollback(
+        &self,
+        layout: &crate::layout::Layout,
+    ) -> Option<UpdateState> {
+        let mut gate = self.gate();
+        let (id, failure) = gate.rollback_failure.as_ref()?;
+        if !crate::marker::read(&layout.marker())
+            .is_ok_and(|marker| marker.is_none_or(|marker| marker.id != *id))
+        {
+            return None;
+        }
+        if self.snapshot().state == *failure {
+            self.set_state(UpdateState::Idle);
+        }
+        gate.rollback_failure.take().map(|(_, failure)| failure)
+    }
+
+    /// Uses `install` on the deferred copy found by `updater` and returns
+    /// a relaunch for `installation` if it succeeds. Publishes any refusal.
+    ///
+    /// # Errors
+    ///
+    /// Returns an install failure after an exchange may have changed the running copy.
+    pub(super) fn prepare_deferred(
         &self,
         installation: &launch::Installation,
         updater: &Updater,
-        permit_swap: impl FnOnce() -> bool,
+        install: impl FnOnce(&crate::Staged) -> Result<Installed, UpdateError>,
     ) -> Result<Option<Relaunch>, UpdateError> {
         let staged = match updater.deferred_install() {
             Ok(Some(staged)) => staged,
@@ -356,10 +410,7 @@ impl Updates {
                 return Ok(None);
             }
         };
-        let result = installation.install(updater, &staged, false, || {
-            self.preference_allows_swap() && permit_swap()
-        });
-        match result {
+        match install(&staged) {
             Ok(installed) => Ok(Some(installation.relaunch(Some(installed)))),
             Err(error)
                 if error.after_exchange()
@@ -369,6 +420,7 @@ impl Updates {
             }
             Err(error) => {
                 if !matches!(error, UpdateError::Cancelled)
+                    && !temporary_stage_error(&error)
                     && let Err(cleanup) = updater.forget_deferred(&staged.version)
                 {
                     tracing::warn!(%cleanup, "couldn't clear the failed deferred update");
@@ -385,7 +437,8 @@ impl Updates {
         self.confirm_started_with(stopping, launch::Installation::open_app);
     }
 
-    /// Settles probation and uses `reopen` for the confirmed desktop restart, if requested.
+    /// Clears the probation attempt when `stopping` is true. Otherwise confirms
+    /// the update and calls `reopen` if a desktop restart was requested.
     pub(super) fn confirm_started_with(
         &self,
         stopping: bool,

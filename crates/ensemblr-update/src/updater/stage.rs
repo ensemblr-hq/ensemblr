@@ -250,17 +250,34 @@ impl Updater {
     /// inside the staging folder once every link is resolved, and its version
     /// is newer than the running one. The record is a file in a folder the
     /// user can write, so none of it is taken on trust.
-    pub(super) fn applies(&self, staged: &Staged) -> bool {
+    ///
+    /// # Errors
+    ///
+    /// Returns any staging path error that does not establish absence.
+    pub(super) fn applies(&self, staged: &Staged) -> std::io::Result<bool> {
         let newer = version::parse(&staged.version)
             .is_ok_and(|candidate| version::is_newer(&candidate, &self.current));
-        newer && self.staged_location_matches(staged)
+        if !newer {
+            return Ok(false);
+        }
+        self.staged_location_matches(staged)
     }
 
-    /// Checks that the staged path is the private artifact for a strict version.
-    pub(super) fn staged_location_matches(&self, staged: &Staged) -> bool {
-        version::parse(&staged.version).is_ok()
-            && staged.path == self.staged_location(&staged.version)
-            && self.confined(&staged.path)
+    /// Checks that `staged` names the expected private artifact for its strict version.
+    ///
+    /// # Errors
+    ///
+    /// Returns any staging path error that does not establish absence.
+    pub(super) fn staged_location_matches(&self, staged: &Staged) -> std::io::Result<bool> {
+        if version::parse(&staged.version).is_err()
+            || staged.path != self.staged_location(&staged.version)
+        {
+            return Ok(false);
+        }
+        match self.confined(&staged.path) {
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(false),
+            result => result,
+        }
     }
 
     /// Retires `record` when its expected candidate or signature is absent under
@@ -355,18 +372,19 @@ impl Updater {
         Ok(())
     }
 
-    /// Whether `path` exists, is not itself a symlink, and resolves to a place
-    /// inside the staging folder.
-    fn confined(&self, path: &Path) -> bool {
-        let is_link = fs::symlink_metadata(path).map(|meta| meta.is_symlink());
-        let (Ok(false), Ok(real), Ok(root)) = (
-            is_link,
-            fs::canonicalize(path),
-            fs::canonicalize(&self.config.staging_dir),
-        ) else {
-            return false;
-        };
-        real.starts_with(root) && self.layout.private_parent(path, false).is_ok()
+    /// Whether `path` is a non-symlink entry confined to a private staging directory.
+    ///
+    /// # Errors
+    ///
+    /// Returns the file system error when the entry or its directories cannot be checked.
+    fn confined(&self, path: &Path) -> std::io::Result<bool> {
+        if fs::symlink_metadata(path)?.is_symlink()
+            || !fs::canonicalize(path)?.starts_with(fs::canonicalize(&self.config.staging_dir)?)
+        {
+            return Ok(false);
+        }
+        self.layout.private_parent(path, false)?;
+        Ok(true)
     }
 
     /// Checks the staged copy again before it goes in. On Linux the AppImage

@@ -14,6 +14,8 @@ mod setup;
 mod sidebar_row;
 mod task_rows;
 mod title_bar;
+#[cfg(feature = "ui-snapshots")]
+pub(crate) use title_bar::begin_snapshot_run;
 mod welcome;
 
 #[cfg(any(test, feature = "ui-snapshots"))]

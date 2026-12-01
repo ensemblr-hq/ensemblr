@@ -92,6 +92,25 @@ pub fn use_picture(
     Some(loaded)
 }
 
+/// Forgets the decoded picture of `path`, so the next draw reads the file
+/// again. GPUI caches pictures by path, so a file replaced under the same
+/// path keeps showing its old picture until this runs. A path that was never
+/// drawn is a no-op.
+///
+/// # Parameters
+/// - `path`: the picture file whose cached decode goes.
+/// - `cx`: the app, whose asset cache and every window's atlas drop it.
+pub fn evict(path: &Arc<Path>, cx: &mut App) {
+    let kept = PICTURES
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .forget(path);
+    cx.remove_asset::<Bounded>(path);
+    if let Some(image) = kept {
+        cx.drop_image(image, None);
+    }
+}
+
 /// Notes a use of `image`, decoded from `path`, and queues in [`FREED`]
 /// what that pushes out.
 fn note(path: &Arc<Path>, image: &Arc<RenderImage>) {
@@ -132,6 +151,18 @@ impl<T> Kept<T> {
             entries: Vec::new(),
             tick: 0,
         }
+    }
+
+    /// Drops `path`'s entry, answering its payload when there was one.
+    ///
+    /// # Parameters
+    /// - `path`: the entry's path.
+    ///
+    /// # Returns
+    /// The dropped entry's payload, or `None` when the path held none.
+    fn forget(&mut self, path: &Arc<Path>) -> Option<T> {
+        let at = self.entries.iter().position(|entry| entry.path == *path)?;
+        Some(self.entries.swap_remove(at).payload)
     }
 
     /// Notes a use of `path`'s picture, decode `id`, `bytes` big. Returns

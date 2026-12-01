@@ -509,15 +509,19 @@ async fn open_thread(
     Ok(())
 }
 
-/// Reads the effective configuration for the working directory so the
-/// thread can set the user's apps and MCP servers to ask the caller.
+/// Returns Codex's configuration reply from `session` for the working directory
+/// in `settings`, so the thread can set the user's apps and MCP servers to ask.
+///
+/// # Errors
+///
+/// Propagates an RPC failure or rejects a reply without a config object.
 async fn user_config(session: &mut CodexSession, settings: &SpawnSettings) -> Result<Value, Step> {
     let params = json!({"cwd": settings.working_directory.to_string_lossy()});
     let answer = session.call("config/read", params, REQUEST_TIMEOUT).await?;
     if answer.get("config").is_some_and(Value::is_object) {
         Ok(answer)
     } else {
-        Err(SessionError::Refused(config::REVIEWER_REFUSAL.to_owned()).into())
+        Err(SessionError::Refused("Codex returned no config.".to_owned()).into())
     }
 }
 
@@ -603,6 +607,8 @@ pub struct CodexSession {
     ready: VecDeque<Event>,
     /// The driver retired this process and will deliver its final events.
     retired: bool,
+    /// A turn-start timeout has closed the stream and must finish retiring the process.
+    expiring: bool,
     translator: Translator,
     waiting: Arc<Mutex<Waiting>>,
     stdout_reader: JoinHandle<()>,
@@ -615,14 +621,15 @@ pub struct CodexSession {
 }
 
 impl CodexSession {
-    /// Whether the stream ends after the final Result, due to grace expiring
-    /// or a change of reviewer.
+    /// Whether the stream ends after the final Result because the driver retired
+    /// Codex on a deadline or a change of reviewer.
     #[must_use]
     pub const fn retired_after_grace(&self) -> bool {
         self.retired
     }
 
-    /// Attaches the Session id and translator to the spawned process and its stdout.
+    /// Returns a Session with `session_id` and `translator` for `process`,
+    /// reading incoming frames from `stdout`.
     fn attach(
         process: HarnessProcess,
         stdout: ChildStdout,
@@ -638,6 +645,7 @@ impl CodexSession {
             incoming: received,
             ready: VecDeque::new(),
             retired: false,
+            expiring: false,
             translator,
             waiting,
             options: SessionOptions::default(),
@@ -782,41 +790,9 @@ impl Session for CodexSession {
         self.session_id
     }
 
-    /// Returns the next translated event, ending the stream after a grace settlement.
+    /// Returns the next translated event, or `None` once the stream ends.
     async fn next_event(&mut self) -> Option<Event> {
-        loop {
-            if let Some(event) = self.ready.pop_front() {
-                return Some(event);
-            }
-            if self.retired {
-                return None;
-            }
-            let deadline = self.translator.final_error_deadline();
-            let outputs = if deadline.is_some_and(|deadline| deadline <= time::Instant::now()) {
-                self.finish_received_before_grace().await
-            } else {
-                tokio::select! {
-                    event = activity::gate_event(&mut self.gate) => return Some(event),
-                    received = self.incoming.recv() => {
-                        if let Some(incoming) = received {
-                            self.received(incoming).await
-                        } else {
-                            let outputs = self.translator.ended();
-                            if outputs.is_empty() {
-                                return None;
-                            }
-                            outputs
-                        }
-                    }
-                    () = activity::wait_until(deadline) => continue,
-                    () = activity::wait_until(self.activity.deadline()) => {
-                        self.refresh_due();
-                        continue;
-                    }
-                }
-            };
-            self.publish_outputs(outputs);
-        }
+        self.poll_event().await
     }
 
     /// Starts a turn on the message, or keeps it for the next one while a

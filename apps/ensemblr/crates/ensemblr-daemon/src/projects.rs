@@ -1,8 +1,9 @@
 //! Projects: open a checkout in place, clone one into `repos/`, list them,
 //! and forget one, never its files (phase 4, Builder C).
 
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 
 use ensemblr_core::events::{self, ProjectEvent, WorkspaceEvent, fold_project};
 use ensemblr_core::layers::PersonalSetting;
@@ -25,15 +26,20 @@ const FALLBACK_SLUG: &str = "project";
 /// that address normalised (`ensemblr_core::project_key::normalize`); both
 /// `None` when it has no `origin` or isn't readable.
 fn origin_of(path: &Path) -> (Option<String>, Option<String>) {
-    let url = crate::git::read::open(path).ok().and_then(|repo| {
-        let remote = repo.find_remote("origin").ok()?;
-        let url = remote.url(gix::remote::Direction::Fetch)?;
-        Some(url.to_bstring().to_string())
-    });
+    let url = crate::git::read::open(path)
+        .ok()
+        .and_then(|repo| origin_url(&repo));
     let key = url
         .as_deref()
         .and_then(ensemblr_core::project_key::normalize);
     (key, url)
+}
+
+/// Returns the fetch URL of `repo`'s origin, if it has one.
+fn origin_url(repo: &gix::Repository) -> Option<String> {
+    let remote = repo.find_remote("origin").ok()?;
+    let url = remote.url(gix::remote::Direction::Fetch)?;
+    Some(url.to_bstring().to_string())
 }
 
 /// `entry` as clients see it.
@@ -96,7 +102,12 @@ pub(crate) async fn add_cutover(
     .await
 }
 
-/// Checks the checkout at `path` and registers it with the requested discovery path.
+/// Finds the checkout at `path` using `reviewed` discovery if supplied.
+/// Returns the existing Project or registers it in the daemon's `shared` state.
+///
+/// # Errors
+///
+/// Refuses invalid or forbidden paths and propagates discovery and registration failures.
 async fn add_inner(
     shared: &Arc<Shared>,
     path: PathBuf,
@@ -172,10 +183,56 @@ async fn add_inner(
     register(shared, real, false, remote)
 }
 
-/// `CloneProject`: `gh repo clone` into `<root>/repos/<repo>`, or into
-/// `destination/<repo>` (phase 15, Builder B: the wizard's Location), an
-/// absolute folder outside the places this daemon never touches. The
-/// clone's log goes to `log` as it runs.
+/// Destinations with a clone or adoption in progress in this daemon.
+#[derive(Debug, Default)]
+pub(crate) struct CloneClaims(Mutex<HashSet<PathBuf>>);
+
+impl CloneClaims {
+    /// Reserves `path` until the returned claim drops, or returns `None` if held.
+    fn claim(&self, path: PathBuf) -> Option<CloneClaim<'_>> {
+        let claimed = self
+            .0
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(path.clone());
+        if claimed {
+            Some(CloneClaim { claims: self, path })
+        } else {
+            None
+        }
+    }
+}
+
+/// Releases the destination on registration, failure, or request cancellation.
+struct CloneClaim<'a> {
+    claims: &'a CloneClaims,
+    path: PathBuf,
+}
+
+impl Drop for CloneClaim<'_> {
+    /// Releases the reserved destination.
+    fn drop(&mut self) {
+        self.claims
+            .0
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(&self.path);
+    }
+}
+
+/// Opens `repository` as a Project at `destination/<repo>` or under the
+/// root's `repos/`. A matching checkout is opened in place. Otherwise
+/// `gh repo clone` runs and streams its progress to `log`. Returns the Project
+/// opened or registered in `shared`.
+///
+/// The claim folds ASCII case to protect one destination on case-insensitive
+/// disks. On case-sensitive disks, case variants can still be cloned sequentially.
+///
+/// # Errors
+///
+/// Refuses invalid requests, forbidden places, in-flight destinations and
+/// occupied destinations without a matching checkout. Returns failures from
+/// preparing the parent directory, cloning or registering.
 pub(crate) async fn clone(
     shared: &Arc<Shared>,
     repository: String,
@@ -211,13 +268,23 @@ pub(crate) async fn clone(
         .to_owned();
     let repos = destination.unwrap_or_else(|| crate::root::places(shared).repos());
     let destination = repos.join(&name);
-    if destination.symlink_metadata().is_ok() {
+    let canonical_parent = std::fs::create_dir_all(&repos)
+        .and_then(|()| repos.canonicalize())
+        .map_err(|error| {
+            tracing::warn!(%error, "couldn't prepare the Project destination");
+            Failure::Internal
+        })?;
+    let Some(_claim) = shared
+        .clone_claims
+        .claim(canonical_parent.join(name.to_ascii_lowercase()))
+    else {
         return Err(Failure::CloneDestinationExists { path: destination });
+    };
+    if destination.symlink_metadata().is_ok() {
+        let path = matching_checkout(&destination, &repository)
+            .ok_or(Failure::CloneDestinationExists { path: destination })?;
+        return add(shared, path).await;
     }
-    std::fs::create_dir_all(&repos).map_err(|error| {
-        tracing::warn!(%error, "couldn't make repos/");
-        Failure::Internal
-    })?;
     gh::repo_clone(&shared.config, &repository, &destination, log).await?;
     let real = std::fs::canonicalize(&destination).map_err(|_| Failure::NotARepository {
         path: destination.clone(),
@@ -227,6 +294,37 @@ pub(crate) async fn clone(
         (parts.len() == 2 && !repository.contains(':')).then(|| repository.clone())
     });
     register(shared, real, true, remote)
+}
+
+/// Returns the canonical path of the checkout at a real directory
+/// `destination` if its fetch origin matches `repository`, including a GitHub
+/// `owner/repo`. Symlinks are allowed in parent directories.
+fn matching_checkout(destination: &Path, repository: &str) -> Option<PathBuf> {
+    use ensemblr_core::project_key::normalize;
+
+    if !destination.symlink_metadata().ok()?.is_dir() {
+        return None;
+    }
+    let key = normalize(repository).or_else(|| {
+        let (owner, _) = repository.trim_end_matches('/').split_once('/')?;
+        if owner.is_empty()
+            || !owner
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_'))
+        {
+            return None;
+        }
+        let slug = github_repository_path(repository)?;
+        normalize(&format!("https://github.com/{slug}"))
+    })?;
+    let real = destination.canonicalize().ok()?;
+    let repo = crate::git::read::open(&real).ok()?;
+    let workdir = repo.workdir()?.canonicalize().ok()?;
+    if workdir != real {
+        return None;
+    }
+    let origin = normalize(&origin_url(&repo)?)?;
+    (origin == key).then_some(real)
 }
 
 /// `owner/repo` from a GitHub URL, either form.

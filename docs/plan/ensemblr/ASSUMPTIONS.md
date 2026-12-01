@@ -3526,3 +3526,17 @@ The user asked for "software factories": a Workspace whose agents each work in a
 - **Menus.** A right click on a tool line offers Open in Tab, Open Diff in Tab (only while the list has the file), Copy Path and Show in Folder; on a picture, Open in Tab, Open in Image Viewer, Show in Folder and Copy Path. Show in Folder and the image viewer are left out for a Workspace on another Machine and for `~/` paths; the viewer is left out for SVG. Copy Path copies the path relative to the Session's worktree when the file is inside it. The rows are menu-local, not commands: their path may belong to a Workspace the panel doesn't show.
 - **Answer chips.** Only inline code that the daemon confirms is a regular file inside the Session's worktree, or the Workspace root, becomes a chip; it asks once per path, and never about a streaming answer. The chip shows the file name and the line when one was written (`column.rs:40`), with the full path in its tooltip, and opens as the tool-line link does, at that line. Copying gives back the text as written. Absolute paths elsewhere and `~/` paths stay inline code.
 - **Left out.** Opening a Child worktree's own diff from the timeline, a keyboard key for the timeline's menus, and moving tooltips off the pointer.
+
+### 2026-11-30 · Reuse an existing checkout (TSC-417)
+
+- **Decision:** A clone request opens an existing checkout in place when the destination is a directory and its normalised `origin` matches the requested repository. The destination itself cannot be a symlink. Symlinks in its parent path are allowed. This applies to the clone dialog, the Environment switch in the composer and a full Workspace move.
+- **Why:** The destination Environment may already have the repository on disk without a registered Project. Registering it keeps its files, branches and configuration as they are.
+- **How to undo:** Restore the occupied-destination check in `apps/ensemblr/crates/ensemblr-daemon/src/projects.rs`.
+- **ADR:** none.
+
+### 2026-11-30 · Refresh GitHub avatars (TSC-418)
+
+- **Decision:** The daemon serves saved GitHub avatars immediately and refreshes files at least 24 hours old in the background. The app asks again hourly. This replaces the 2026-10-27 decision to keep each saved avatar indefinitely.
+- **Why:** Owners can change their avatars. Serving the saved file while refreshing keeps avatars available offline.
+- **How to undo:** Restore the previous cache behaviour in `apps/ensemblr/crates/ensemblr-daemon/src/avatars.rs` and remove the app's hourly refresh.
+- **ADR:** none.

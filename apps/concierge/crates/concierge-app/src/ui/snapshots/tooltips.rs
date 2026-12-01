@@ -24,6 +24,9 @@ const COMMAND: &str = "which figlet toilet 2>&1; timeout 90 nix shell nixpkgs#to
 const PATH: &str = "/home/ada/Documents/Lovelace Labs/Finance/Invoices/2026/Q1/March/\
     vendors/acme-gmbh/2026-03-14-invoice-INV-20931-final-signed.pdf";
 
+/// The probe of the title band's button that shows or hides the sidebar.
+const SIDEBAR_TOGGLE: &str = "toggle-sidebar";
+
 /// Which tooltip the scene hovers.
 #[derive(Clone, Copy)]
 enum Scene {
@@ -108,15 +111,22 @@ fn open(mode: ThemeMode) -> Opened {
     opened
 }
 
+/// Hovers the scene's tooltip in `mode` and writes the window to `path`.
+/// The button's scene hovers its probed middle, so a layout change can't
+/// leave the pointer on empty space. GPUI shows a tooltip half a second after
+/// the pointer stops, so the clock advances 600 ms before the shot.
+///
+/// # Parameters
+/// - `scene`: which tooltip to hover.
+/// - `mode`: the theme.
+/// - `path`: where to write the PNG.
 fn render(scene: Scene, mode: ThemeMode, path: &Path) {
     let mut opened = open(mode);
-    let (x, y) = match scene {
-        Scene::Command => (1100., 217.),
-        Scene::Path => (1100., 245.),
-        Scene::Button => (90., 18.),
-    };
-    opened.hover(x, y);
-    // GPUI shows a tooltip half a second after the pointer stops.
+    match scene {
+        Scene::Command => opened.hover(1100., 217.),
+        Scene::Path => opened.hover(1100., 245.),
+        Scene::Button => opened.hover_probed(SIDEBAR_TOGGLE),
+    }
     opened.cx.advance_clock(Duration::from_millis(600));
     opened.redraw();
     opened.save(path);

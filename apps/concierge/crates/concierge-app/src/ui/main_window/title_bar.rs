@@ -15,6 +15,7 @@
 
 // The band's geometry, shared with Ensemblr (ADR 0119).
 use ensemblr_ui::icon_size::Row as _;
+use ensemblr_ui::probe::Probe as _;
 use ensemblr_ui::state::Fill;
 #[cfg(target_os = "macos")]
 pub(crate) use ensemblr_ui::title_bar::TRAFFIC_LIGHTS;
@@ -59,20 +60,96 @@ const BAND_BUTTON: Scale = (30., Glyph::Row);
 /// The brand's side in the bar: Ensemblr's mark's in its band.
 const MARK: f32 = 18.;
 
+/// Whether the snapshot runner is rendering: the only time a window may
+/// draw the placeholders. A real window of a build with `ui-snapshots` on
+/// never sets it, so it keeps AppKit's lights and the drag and double-click
+/// handlers.
+#[cfg(feature = "ui-snapshots")]
+static SNAPSHOT_RUN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Marks this process as the snapshot runner, so its windows draw the
+/// placeholders. Only the runner's entry point calls it.
+#[cfg(feature = "ui-snapshots")]
+pub(crate) fn begin_snapshot_run() {
+    SNAPSHOT_RUN.store(true, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// What a snapshot of a real Mac window draws in place of AppKit's traffic
+/// lights: Ensemblr's dashed placeholders, through the shared band. The
+/// real app never compiles this in, and Linux chrome has no lights to
+/// stand in for.
+///
+/// # Parameters
+/// - `chrome`: the chrome the window really has.
+///
+/// # Returns
+/// The same Mac chrome with placeholders on while the snapshot runner is
+/// rendering, or `None` for Linux chrome and for any window it didn't create.
+#[cfg(feature = "ui-snapshots")]
+fn mac_snapshot_chrome(chrome: Chrome) -> Option<Chrome> {
+    placeholder_chrome(
+        chrome,
+        SNAPSHOT_RUN.load(std::sync::atomic::Ordering::Relaxed),
+    )
+}
+
+/// [`mac_snapshot_chrome`] for a given state of the runner.
+///
+/// # Parameters
+/// - `chrome`: the chrome the window really has.
+/// - `snapshot_run`: whether the snapshot runner is rendering.
+///
+/// # Returns
+/// The same Mac chrome with placeholders on when `snapshot_run`, or `None`.
+#[cfg(feature = "ui-snapshots")]
+fn placeholder_chrome(chrome: Chrome, snapshot_run: bool) -> Option<Chrome> {
+    match chrome {
+        Chrome::Mac { full_screen, .. } if snapshot_run => Some(Chrome::Mac {
+            full_screen,
+            placeholders: true,
+        }),
+        _ => None,
+    }
+}
+
+/// Without `ui-snapshots` no window draws placeholders: AppKit draws the
+/// real lights.
+///
+/// # Parameters
+/// - `_chrome`: the chrome the window really has, unused.
+///
+/// # Returns
+/// Always `None`.
+#[cfg(not(feature = "ui-snapshots"))]
+fn mac_snapshot_chrome(_chrome: Chrome) -> Option<Chrome> {
+    None
+}
+
 impl MainWindow {
     /// The title bar: the sidebar's button, the brand, then the open
     /// Automation or the open Task's Project and title, then the window's
-    /// controls.
+    /// controls. A snapshot's chrome, or a snapshot run's Mac window, draws
+    /// the shared band instead. The bar moves the window on a press once the
+    /// pointer moves: a move hands the press's release to the compositor, so
+    /// a text selection the press started would never end.
+    ///
+    /// # Parameters
+    /// - `window`: the window, for its chrome and decorations.
+    /// - `cx`: the view's context.
+    ///
+    /// # Returns
+    /// The bar.
     pub(super) fn title_bar(&self, window: &Window, cx: &Context<'_, Self>) -> AnyElement {
-        if let Some(chrome) = self.snapshot_chrome {
+        if let Some(chrome) = self
+            .snapshot_chrome
+            .or_else(|| mac_snapshot_chrome(Chrome::of(window)))
+        {
             return SnapshotTitleBar::new(chrome)
                 .leading(self.sidebar_toggle(cx))
                 .center(self.breadcrumb(cx))
                 .into_any_element();
         }
         let decorated = matches!(window.window_decorations(), Decorations::Client { .. });
-        // A move hands the press's release to the compositor, so a text
-        // selection the press started would never end.
         no_text_selection(h_flex().id("title-bar"))
             .pl(px(Chrome::of(window).leading_reserve()))
             .h(px(HEIGHT))
@@ -129,7 +206,14 @@ impl MainWindow {
         .tip_with_action(tooltip, &ToggleSidebar)
     }
 
-    /// The brand, then where the user is.
+    /// The brand, then where the user is: the current place reads in the
+    /// text's own colour, the way there stays muted.
+    ///
+    /// # Parameters
+    /// - `cx`: the view's context.
+    ///
+    /// # Returns
+    /// The breadcrumb.
     fn breadcrumb(&self, cx: &Context<'_, Self>) -> impl IntoElement {
         let title = self
             .task
@@ -155,8 +239,6 @@ impl MainWindow {
                 draft
             }
         });
-        // Where the user is reads in the text's own colour; the way there
-        // stays muted.
         let current = |crumb: gpui::Div| {
             crumb
                 .text_color(cx.theme().foreground)
@@ -257,6 +339,9 @@ impl MainWindow {
 
 /// What a double click on the title bar does: maximize on Linux, and on
 /// macOS what the system setting says.
+///
+/// # Parameters
+/// - `window`: the window the click landed in.
 fn double_click(window: &Window) {
     if cfg!(target_os = "macos") {
         window.titlebar_double_click();
@@ -267,7 +352,20 @@ fn double_click(window: &Window) {
 
 /// A title bar control that runs `press`, square with the corners the app's
 /// buttons have, drawn at `scale`. Close turns red under the pointer; the
-/// others only light up.
+/// others only light up, as far as a selected row. `id` also probes it, for
+/// the snapshot scenes that hover or press it. The press belongs to the
+/// control, not to the title bar's move.
+///
+/// # Parameters
+/// - `id`: the control's element id and probe name.
+/// - `icon`: its glyph.
+/// - `close`: whether it is the close button.
+/// - `(side, glyph)`: how big it draws.
+/// - `press`: what a click does.
+/// - `cx`: the app context, for the theme.
+///
+/// # Returns
+/// The control, reachable from the keyboard.
 fn control(
     id: &'static str,
     icon: impl Into<Icon>,
@@ -280,11 +378,12 @@ fn control(
     let (hover, hover_text) = if close {
         ensemblr_ui::state::danger_hover(cx)
     } else {
-        // A window control lights up as far as a selected row.
         (Fill::Selected.color(cx), theme.foreground)
     };
     div()
-        .id(id).reachable()
+        .probe(id)
+        .id(id)
+        .reachable()
         .size(px(side))
         .flex()
         .items_center()
@@ -293,7 +392,6 @@ fn control(
         .text_color(theme.muted_foreground)
         .hover(move |style| style.bg(hover).text_color(hover_text))
         .active(|style| style.opacity(0.8))
-        // The press belongs to the control, not to the title bar's move.
         .on_mouse_down(MouseButton::Left, |_, window, cx| {
             window.prevent_default();
             cx.stop_propagation();
@@ -306,4 +404,47 @@ fn control(
             Glyph::Mark => Icon::new(icon).xsmall(),
             Glyph::Row => Icon::new(icon).medium(),
         })
+}
+
+#[cfg(all(test, feature = "ui-snapshots"))]
+mod tests {
+    use ensemblr_ui::title_bar::Chrome;
+    use gpui::WindowControls;
+
+    use super::{mac_snapshot_chrome, placeholder_chrome};
+
+    #[test]
+    fn a_mac_window_snapshot_draws_the_placeholders_and_a_linux_one_does_not() {
+        let mac = Chrome::Mac {
+            full_screen: false,
+            placeholders: false,
+        };
+        assert_eq!(
+            placeholder_chrome(mac, true),
+            Some(Chrome::Mac {
+                full_screen: false,
+                placeholders: true,
+            })
+        );
+        let linux = Chrome::Linux {
+            controls: WindowControls {
+                fullscreen: true,
+                maximize: true,
+                minimize: true,
+                window_menu: true,
+            },
+            decorated: true,
+        };
+        assert_eq!(placeholder_chrome(linux, true), None);
+    }
+
+    #[test]
+    fn a_window_the_runner_did_not_create_gets_no_snapshot_chrome_even_with_the_feature_on() {
+        let mac = Chrome::Mac {
+            full_screen: false,
+            placeholders: false,
+        };
+        assert_eq!(placeholder_chrome(mac, false), None);
+        assert_eq!(mac_snapshot_chrome(mac), None);
+    }
 }

@@ -615,6 +615,199 @@ async fn a_cloned_project_goes_under_repos() {
 }
 
 #[tokio::test]
+async fn clone_cannot_adopt_an_incomplete_checkout_and_releases_a_failed_claim() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let fixture = Fixture::new();
+    let config = fixture.config();
+    fs::remove_file(&config.gh).unwrap();
+    fs::write(
+        &config.gh,
+        r#"#!/bin/sh
+set -eu
+case "$4" in */Demo) exit 2 ;; esac
+git init -q "$4"
+git -C "$4" remote add origin https://github.com/octocat/demo
+touch "$4/origin-ready"
+while [ ! -f "$4/release" ]; do sleep 0.02; done
+exit 1
+"#,
+    )
+    .unwrap();
+    fs::set_permissions(&config.gh, fs::Permissions::from_mode(0o700)).unwrap();
+    let daemon = ensemblr_daemon::testing::InProcess::open(config).unwrap();
+    let destination = fixture.places.repos().join("demo");
+    let request = |repository: &str| Request::CloneProject {
+        repository: repository.to_owned(),
+        destination: None,
+    };
+    let compete = async {
+        let marker = destination.join("origin-ready");
+        tokio::time::timeout(Duration::from_secs(10), async {
+            while !marker.exists() {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .unwrap();
+        let same_case = daemon.request(request("octocat/demo")).await;
+        let different_case = daemon.request(request("octocat/Demo")).await;
+        fs::write(destination.join("release"), "").unwrap();
+        (same_case, different_case)
+    };
+    let (first, (same_case, different_case)) =
+        tokio::join!(daemon.request(request("octocat/demo")), compete);
+    assert!(matches!(first, Err(Failure::GhFailed { .. })), "{first:?}");
+    assert_eq!(
+        same_case,
+        Err(Failure::CloneDestinationExists {
+            path: destination.clone()
+        })
+    );
+    assert_eq!(
+        different_case,
+        Err(Failure::CloneDestinationExists {
+            path: fixture.places.repos().join("Demo")
+        })
+    );
+    let retry = daemon.request(request("octocat/demo")).await;
+    assert!(matches!(retry, Ok(Response::Project { .. })), "{retry:?}");
+    daemon.close();
+}
+
+#[tokio::test]
+async fn clone_adopts_an_existing_checkout_with_the_same_origin() {
+    let fixture = Fixture::new();
+    let daemon = fixture.open();
+    let destination = fixture.places.repos().join("demo");
+    fs::create_dir_all(destination.parent().unwrap()).unwrap();
+    fs::rename(&fixture.root, &destination).unwrap();
+    git(
+        &destination,
+        &[
+            "remote",
+            "set-url",
+            "origin",
+            "git@github.com:Octocat/Demo.git",
+        ],
+    );
+    fs::write(destination.join("README.md"), "local edits").unwrap();
+    let config = fs::read(destination.join(".git/config")).unwrap();
+    let refs = git_out(&destination, &["show-ref", "--head"]);
+
+    let request = |repository: &str| Request::CloneProject {
+        repository: repository.to_owned(),
+        destination: None,
+    };
+    let (one, two) = tokio::join!(
+        daemon.request(request("https://github.com/octocat/demo")),
+        daemon.request(request("octocat/demo"))
+    );
+    assert!(matches!(one, Ok(Response::Project { .. })), "{one:?}");
+    assert_eq!(
+        two,
+        Err(Failure::CloneDestinationExists {
+            path: destination.clone()
+        })
+    );
+
+    let mut id = None;
+    for repository in ["https://github.com/octocat/demo", "octocat/demo"] {
+        let result = daemon
+            .request(Request::CloneProject {
+                repository: repository.to_owned(),
+                destination: None,
+            })
+            .await;
+        let Ok(Response::Project { project }) = result else {
+            panic!("{result:?}");
+        };
+        assert!(!project.cloned);
+        assert_eq!(project.path, fs::canonicalize(&destination).unwrap());
+        assert_eq!(*id.get_or_insert(project.id), project.id);
+    }
+
+    assert_eq!(fs::read(destination.join(".git/config")).unwrap(), config);
+    assert_eq!(git_out(&destination, &["show-ref", "--head"]), refs);
+    assert_eq!(
+        fs::read_to_string(destination.join("README.md")).unwrap(),
+        "local edits"
+    );
+    let calls = fs::read_to_string(fixture.gh.join("log")).unwrap_or_default();
+    assert!(!calls.contains("repo clone"), "{calls}");
+    daemon.close();
+}
+
+#[tokio::test]
+async fn clone_refuses_occupied_destinations_without_a_matching_checkout() {
+    let fixture = Fixture::new();
+    let daemon = fixture.open();
+    git(
+        &fixture.root,
+        &[
+            "remote",
+            "set-url",
+            "origin",
+            "git@github.com:octocat/demo.git",
+        ],
+    );
+    let repos = fixture.places.repos();
+    let nested = fixture.root.join("demo");
+    fs::create_dir_all(&nested).unwrap();
+    fs::create_dir_all(repos.join("plain")).unwrap();
+    fs::write(repos.join("file"), "keep me").unwrap();
+    std::os::unix::fs::symlink(repos.join("missing"), repos.join("broken")).unwrap();
+    fs::create_dir_all(repos.join("other")).unwrap();
+    git(&repos.join("other"), &["init", "-q"]);
+    git(
+        &repos.join("other"),
+        &[
+            "remote",
+            "add",
+            "origin",
+            "git@github.com:someone/other.git",
+        ],
+    );
+    fs::create_dir_all(repos.join("no-origin")).unwrap();
+    git(&repos.join("no-origin"), &["init", "-q"]);
+
+    std::os::unix::fs::symlink(&fixture.root, repos.join("demo")).unwrap();
+
+    for (name, parent, repository) in [
+        ("other", &repos, "octocat/other"),
+        ("no-origin", &repos, "octocat/no-origin"),
+        ("plain", &repos, "octocat/plain"),
+        ("file", &repos, "octocat/file"),
+        ("broken", &repos, "octocat/broken"),
+        ("demo", &fixture.root, "octocat/demo"),
+        ("demo", &repos, "octocat/demo"),
+    ] {
+        let result = daemon
+            .request(Request::CloneProject {
+                repository: repository.to_owned(),
+                destination: Some(parent.clone()),
+            })
+            .await;
+        assert_eq!(
+            result,
+            Err(Failure::CloneDestinationExists {
+                path: parent.join(name)
+            })
+        );
+    }
+    assert_eq!(
+        daemon.request(Request::ListProjects).await,
+        Ok(Response::Projects {
+            projects: Vec::new()
+        })
+    );
+    assert_eq!(fs::read_to_string(repos.join("file")).unwrap(), "keep me");
+    let calls = fs::read_to_string(fixture.gh.join("log")).unwrap_or_default();
+    assert!(!calls.contains("repo clone"), "{calls}");
+    daemon.close();
+}
+
+#[tokio::test]
 async fn a_new_workspace_gets_its_port_from_the_configured_range() {
     let fixture = Fixture::new();
     let daemon = ensemblr_daemon::testing::InProcess::open(ensemblr_daemon::Config {

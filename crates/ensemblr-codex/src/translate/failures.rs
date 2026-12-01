@@ -12,7 +12,7 @@ use ensemblr_harness::{
 use serde_json::{Value, json};
 use tokio::time::Instant;
 
-use super::{Output, Translator, build, limits, text};
+use super::{Output, TURN_START_TIMEOUT, Translator, Turn, build, limits, text};
 
 use crate::wire::RpcError;
 
@@ -30,11 +30,38 @@ impl Translator {
         })
     }
 
-    /// Ends the stream with the reviewer refusal, discarding queued prompts
+    /// Ends the stream with the refusal `message`, discarding queued prompts
     /// and producing both the structured failure and the final Result.
     pub(crate) fn reviewer_revoked(&mut self, message: &str) -> Vec<Output> {
         self.waiting.clear();
         collect(|out| {
+            self.flush(out);
+            self.emit_turn_result("failed", &json!({"error": {"message": message}}), out);
+        })
+    }
+
+    /// Returns the deadline while waiting for Codex to announce the turn.
+    pub(crate) fn turn_start_deadline(&self) -> Option<Instant> {
+        match self.turn {
+            Turn::Starting { deadline, .. } => Some(deadline),
+            Turn::Idle | Turn::Running { .. } => None,
+        }
+    }
+
+    /// Returns the unconfirmed prompt's replay and failed outcome after its process
+    /// was stopped, discarding queued sends. The replay prevents automatic retries.
+    pub(crate) fn turn_start_timed_out(&mut self) -> Vec<Output> {
+        let Turn::Starting { text, .. } = &self.turn else {
+            return Vec::new();
+        };
+        let replay = build::untaken_replay(&self.thread, text);
+        let message = format!(
+            "Codex didn't confirm the start of the turn within {} seconds.",
+            TURN_START_TIMEOUT.as_secs()
+        );
+        self.waiting.clear();
+        collect(|out| {
+            out.push(Output::Event(replay));
             self.flush(out);
             self.emit_turn_result("failed", &json!({"error": {"message": message}}), out);
         })
