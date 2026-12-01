@@ -1,6 +1,7 @@
 //! Opens the keyring again once the Secret Service comes up after the
 //! daemon, as it does when the daemon starts before the desktop.
 
+#[cfg(test)]
 use ensemblr_secrets::StoreError;
 
 use super::{Keyring, RETRY_AFTER};
@@ -28,19 +29,19 @@ impl Keyring {
     /// Opens the store again, if it isn't open, now that the Secret Service
     /// is up: at most [`APPEARED_ATTEMPTS`] times, [`RETRY_AFTER`] apart. An
     /// attempt already running counts as one, since it may have asked too
-    /// early. A locked keyring keeps its longer wait, so an unlock prompt
-    /// the user dismissed doesn't come straight back.
+    /// early. None skips the wait since the last attempt, whoever made it,
+    /// so an unlock prompt the user dismissed doesn't come straight back.
     async fn service_appeared(&self) {
         let mut opened = self.inner.opened.subscribe();
         drop(opened.wait_for(|opened| *opened).await);
         for _ in 0..APPEARED_ATTEMPTS {
+            tokio::time::sleep(RETRY_AFTER).await;
             let Some(Err(error)) = self.inner.current() else {
                 return;
             };
-            if let Some(mut settled) = self.attempt(error, error != StoreError::Locked) {
+            if let Some(mut settled) = self.attempt(error, false) {
                 drop(settled.wait_for(|settled| *settled).await);
             }
-            tokio::time::sleep(RETRY_AFTER).await;
         }
     }
 
