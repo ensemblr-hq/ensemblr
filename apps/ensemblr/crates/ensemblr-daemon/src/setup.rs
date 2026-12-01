@@ -419,7 +419,7 @@ mod tests {
     use ensemblr_core::setup::{CheckId, CheckProblem, CheckState};
     use ensemblr_secrets::{Store, StoreError};
 
-    use super::{snapshot, start};
+    use super::snapshot;
     use crate::config::Config;
     use crate::shared::Shared;
 
@@ -466,7 +466,6 @@ esac
         .unwrap();
         let keyring = &shared.integrations.keyring;
         keyring.fail_for_tests(StoreError::NoKeyring);
-        start(&shared);
         let signed_out = CheckState::Failed(CheckProblem::GhSignedOut);
         gh_sign_in_reads(&shared, signed_out).await;
 

@@ -104,6 +104,7 @@ mod tests {
     use ensemblr_protocol::KeyringState;
     use ensemblr_secrets::StoreError;
 
+    use crate::integrations::keyring::RETRY_LOCKED_AFTER;
     use crate::integrations::keyring::tests::{filled, scripted};
     use crate::state::lock;
 
@@ -123,9 +124,25 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn a_secret_service_that_comes_up_doesnt_repeat_a_dismissed_unlock_prompt() {
+    async fn a_prompt_dismissed_late_at_the_first_open_doesnt_come_straight_back() {
         let (keyring, attempts) = scripted(vec![
             Some(Err(StoreError::Locked)),
+            Some(Ok(filled().await)),
+        ])
+        .await;
+        tokio::time::advance(RETRY_LOCKED_AFTER).await;
+        keyring.fail_for_tests(StoreError::Locked);
+
+        keyring.service_appeared().await;
+
+        assert_eq!(lock(&attempts).len(), 1);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_prompt_dismissed_late_after_the_service_comes_up_doesnt_come_straight_back() {
+        let (keyring, attempts) = scripted(vec![
+            Some(Err(StoreError::NoKeyring)),
+            None,
             Some(Ok(filled().await)),
         ])
         .await;

@@ -54,7 +54,7 @@ const STORE_KEY: &str = "secret_store";
 /// Its value once the user accepted the weaker file store.
 const WEAK: &str = "weak";
 
-/// How long after one attempt to open the store the next may start.
+/// How long after one attempt to open the store ended the next may start.
 const RETRY_AFTER: Duration = Duration::from_secs(2);
 
 /// The same for a keyring the user left locked: asking again shows its
@@ -100,13 +100,19 @@ enum Opener {
     Os(Product),
     /// The weaker file store the user accepted.
     Weak,
-    /// Each attempt takes the next of these, `None` never answering, as
-    /// an unlock prompt nobody answers; none left is no keyring.
+    /// Each attempt takes the next of these, `None` an unlock prompt
+    /// dismissed after [`DISMISSED_AFTER`]; none left is no keyring.
     #[cfg(test)]
     Scripted(Script),
 }
 
-/// What each scripted attempt to open answers; `None` never answers.
+/// How long a scripted unlock prompt is up before it is dismissed: longer
+/// than any wait.
+#[cfg(test)]
+const DISMISSED_AFTER: Duration = Duration::from_hours(1);
+
+/// What each scripted attempt to open answers; `None` is an unlock prompt
+/// dismissed after [`DISMISSED_AFTER`].
 #[cfg(test)]
 type Script = Arc<Mutex<std::collections::VecDeque<Option<Result<Store, StoreError>>>>>;
 
@@ -125,7 +131,10 @@ impl Opener {
                 let next = lock(attempts).pop_front();
                 match next {
                     Some(Some(answer)) => answer,
-                    Some(None) => std::future::pending().await,
+                    Some(None) => {
+                        tokio::time::sleep(DISMISSED_AFTER).await;
+                        Err(StoreError::Locked)
+                    }
                     None => Err(StoreError::NoKeyring),
                 }
             }
@@ -136,7 +145,8 @@ impl Opener {
 /// The attempts to open the store again.
 #[derive(Debug)]
 struct Attempts {
-    /// When the last one started; the first open counts.
+    /// When the last one ended, or started while it runs; the first open
+    /// counts. An unlock prompt can be up for longer than the wait after it.
     last: Instant,
     /// The one running: it says `true` once it has settled.
     running: Option<watch::Receiver<bool>>,
@@ -320,7 +330,10 @@ impl Keyring {
             if landed && answers {
                 tracing::info!("the secret store answers again");
             }
-            lock(&inner.attempts).running = None;
+            *lock(&inner.attempts) = Attempts {
+                last: Instant::now(),
+                running: None,
+            };
             settled.send_replace(true);
         });
         Some(running)
@@ -561,6 +574,7 @@ impl Inner {
         if let Err(error) = &store {
             tracing::info!(%error, "no keyring answers yet; the next call that needs it tries again");
         }
+        lock(&self.attempts).last = Instant::now();
         self.replace(store.map(Arc::new));
         self.opened.send_replace(true);
     }
