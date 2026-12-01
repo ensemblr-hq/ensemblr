@@ -530,7 +530,7 @@ pub(crate) mod models {
 
 /// Harnesses' words.
 pub(crate) mod harnesses {
-    use ensemblr_client::Readiness;
+    use ensemblr_client::{Readiness, VersionFit};
     use ensemblr_lang::Msg;
 
     use crate::strings::{msg, tr, tr_with};
@@ -554,13 +554,14 @@ pub(crate) mod harnesses {
         )
     }
 
-    /// A Harness's readiness, in its pill.
+    /// Returns the words of a Harness's `readiness`, in its pill.
     pub(crate) fn readiness(readiness: &Readiness) -> &'static str {
         match readiness {
             Readiness::Ready {
-                untested: false, ..
-            } => tr("settings-rows-harnesses-readiness-ready"),
-            Readiness::Ready { untested: true, .. } => crate::strings::setup::UNTESTED.into(),
+                fit: VersionFit::Older,
+                ..
+            } => crate::strings::setup::UNTESTED.into(),
+            Readiness::Ready { .. } => tr("settings-rows-harnesses-readiness-ready"),
             Readiness::Unprobed => tr("settings-rows-harnesses-readiness-checking"),
             Readiness::NotInstalled => tr("settings-rows-harnesses-readiness-not-installed"),
             Readiness::NotExecutable { .. } => tr("settings-rows-harnesses-readiness-cant-run"),

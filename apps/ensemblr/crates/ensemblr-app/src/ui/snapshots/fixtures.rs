@@ -313,7 +313,7 @@ fn harnesses() -> Vec<HarnessInfo> {
             HarnessId::ClaudeCode,
             Readiness::Ready {
                 version: "2.4.1".to_owned(),
-                untested: false,
+                fit: ensemblr_client::VersionFit::Tested,
             },
         ),
         info(HarnessId::Codex, Readiness::NotSignedIn),

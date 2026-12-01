@@ -10,7 +10,7 @@ use ensemblr_core::setup::{
     CheckProblem, CheckState, Fact, Fix, HarnessProblem, Program, Step, Way,
 };
 use ensemblr_harness::{InstallPlan, InstallWay};
-use ensemblr_protocol::{HarnessInfo, Readiness};
+use ensemblr_protocol::{HarnessInfo, Readiness, VersionFit};
 
 use super::checks::Outcome;
 
@@ -143,8 +143,9 @@ const fn vendor(harness: HarnessId) -> Option<&'static Vendor> {
     }
 }
 
-/// `harness`'s check from what phase 6 found of it: pending while it
-/// hasn't been looked for, or isn't looked for at all.
+/// `harness`'s check from `info`, what phase 6 found of it, with the
+/// installs `offer` allows among its fixes. Returns the outcome: pending
+/// while the Harness hasn't been looked for, or isn't looked for at all.
 pub(super) fn harness(harness: HarnessId, info: Option<&HarnessInfo>, offer: Offer) -> Outcome {
     let Some(info) = info else {
         return Outcome::pending();
@@ -157,11 +158,14 @@ pub(super) fn harness(harness: HarnessId, info: Option<&HarnessInfo>, offer: Off
     let vendor = vendor(harness);
     let install = || install_fixes(harness, vendor, offer);
     match &info.readiness {
-        Readiness::Ready { version, untested } => {
-            let facts = std::iter::once(Fact::Version(version.clone()))
-                .chain(program.clone())
-                .collect();
-            let state = if *untested {
+        Readiness::Ready { version, fit } => {
+            let found = if *fit == VersionFit::Newer {
+                Fact::NewerVersion(version.clone())
+            } else {
+                Fact::Version(version.clone())
+            };
+            let facts = std::iter::once(found).chain(program.clone()).collect();
+            let state = if *fit == VersionFit::Older {
                 CheckState::Warning(CheckProblem::Harness {
                     problem: HarnessProblem::Untested {
                         version: version.clone(),
@@ -273,7 +277,7 @@ mod tests {
 
     use ensemblr_core::HarnessId;
     use ensemblr_core::setup::{CheckProblem, CheckState, Fact, Fix, HarnessProblem, Program, Way};
-    use ensemblr_protocol::{HarnessInfo, Readiness};
+    use ensemblr_protocol::{HarnessInfo, Readiness, VersionFit};
 
     use super::{Offer, harness};
 
@@ -355,7 +359,44 @@ mod tests {
     }
 
     #[test]
-    fn signed_out_offers_the_sign_in_and_an_untested_version_warns() {
+    fn a_newer_version_passes_and_says_so_and_an_older_one_warns() {
+        let at = |version: &str, fit| {
+            harness(
+                HarnessId::Codex,
+                Some(&info(
+                    HarnessId::Codex,
+                    Readiness::Ready {
+                        version: version.to_owned(),
+                        fit,
+                    },
+                )),
+                Offer::default(),
+            )
+        };
+
+        let newer = at("9.0.0", VersionFit::Newer);
+        let older = at("0.99.0", VersionFit::Older);
+
+        assert_eq!(newer.state, CheckState::Passed);
+        assert_eq!(
+            newer.facts,
+            [
+                Fact::NewerVersion("9.0.0".to_owned()),
+                Fact::Program(PathBuf::from("/bin/codex"))
+            ]
+        );
+        assert_eq!(
+            older.state,
+            CheckState::Warning(CheckProblem::Harness {
+                problem: HarnessProblem::Untested {
+                    version: "0.99.0".to_owned()
+                }
+            })
+        );
+    }
+
+    #[test]
+    fn signed_out_offers_the_sign_in_and_an_older_version_still_passes() {
         let signed_out = harness(
             HarnessId::Codex,
             Some(&info(HarnessId::Codex, Readiness::NotSignedIn)),
@@ -372,7 +413,7 @@ mod tests {
                 HarnessId::Codex,
                 Readiness::Ready {
                     version: "0.99.0".to_owned(),
-                    untested: true,
+                    fit: VersionFit::Older,
                 },
             )),
             Offer::default(),

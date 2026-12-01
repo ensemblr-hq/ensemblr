@@ -352,12 +352,13 @@ fn detail() -> WorkspaceDetail {
     }
 }
 
+/// Returns Codex, ready at a tested version.
 fn harness() -> HarnessInfo {
     HarnessInfo {
         harness: HarnessId::Codex,
         readiness: Readiness::Ready {
             version: "0.163.0".to_owned(),
-            untested: false,
+            fit: ensemblr_protocol::VersionFit::Tested,
         },
         program: Some(PathBuf::from("/usr/bin/codex")),
         can_branch: true,

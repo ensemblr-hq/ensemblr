@@ -4,7 +4,7 @@
 
 use std::time::Duration;
 
-use ensemblr_core::setup::{Check, CheckId, CheckProblem, CheckState, Role, SetupReport};
+use ensemblr_core::setup::{Check, CheckId, CheckProblem, CheckState, Fact, Role, SetupReport};
 
 use crate::model::View;
 use crate::model::settings::Pane;
@@ -30,6 +30,18 @@ pub(crate) enum Summary {
 /// shown dimmed, never red.
 pub(crate) fn dimmed(check: &Check) -> bool {
     matches!(check.id, CheckId::Harness(_)) && check.role == Role::Optional
+}
+
+/// Returns whether `check` found a Harness newer than any version Ensemblr
+/// was tested with (ADR 0228). Only a check that passed says so: one that
+/// runs again keeps its last facts until it ends, and they may be another
+/// program's.
+pub(crate) fn newer(check: &Check) -> bool {
+    check.state == CheckState::Passed
+        && check
+            .facts
+            .iter()
+            .any(|fact| matches!(fact, Fact::NewerVersion(_)))
 }
 
 /// Whether `state` is an optional service the user hasn't connected: a
@@ -233,10 +245,26 @@ pub(crate) mod testing {
 
 #[cfg(test)]
 mod tests {
-    use ensemblr_core::setup::{CheckId, CheckProblem, CheckState, SetupReport};
+    use ensemblr_core::HarnessId;
+    use ensemblr_core::setup::{CheckId, CheckProblem, CheckState, Fact, Role, SetupReport};
 
-    use super::testing::report;
-    use super::{Summary, attention, broken, summary};
+    use super::testing::{check, report};
+    use super::{Summary, attention, broken, newer, summary};
+
+    #[test]
+    fn a_newer_harness_loses_its_mark_while_it_is_checked_again() {
+        let mut claude = check(
+            CheckId::Harness(HarnessId::ClaudeCode),
+            CheckState::Passed,
+            Role::OneOf,
+            Vec::new(),
+        );
+        claude.facts = vec![Fact::NewerVersion("9.0.0".to_owned())];
+        assert!(newer(&claude));
+
+        claude.state = CheckState::Running;
+        assert!(!newer(&claude));
+    }
 
     #[test]
     fn the_rollup_counts_what_wants_a_look_and_leaves_optional_harnesses_out() {

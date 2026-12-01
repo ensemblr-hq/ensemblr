@@ -90,7 +90,7 @@ async fn a_summaries_subscription_starts_with_the_harnesses_and_follows_their_ch
     };
     let ready = harness(Readiness::Ready {
         version: "0.163.0".to_owned(),
-        untested: false,
+        fit: ensemblr_client::VersionFit::Tested,
     });
     let server = async {
         let mut peer = daemon.accept().await;

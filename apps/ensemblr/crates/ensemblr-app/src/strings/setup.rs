@@ -111,9 +111,13 @@ pub(crate) fn run_on(environment: &str) -> String {
     tr_with("setup-run-on", &[("environment", environment.into())])
 }
 
-/// A Harness that runs on a version Ensemblr wasn't tested with: muted,
-/// the same words in Setup, Diagnostics and Settings › Harnesses.
+/// A Harness that runs on a version older than any Ensemblr was tested
+/// with: muted, the same words in Setup, Diagnostics and Settings ›
+/// Harnesses.
 pub(crate) const UNTESTED: Msg = msg("setup-untested");
+/// The tooltip of the mark on a Harness whose version is newer than any
+/// Ensemblr was tested with (ADR 0228).
+pub(crate) const NEWER: Msg = msg("setup-newer");
 
 /// What a check that passed found, when it says nothing else.
 pub(crate) fn passed(id: CheckId) -> &'static str {
@@ -249,10 +253,10 @@ pub(crate) const CHECK_ALL: Msg = msg("setup-check-all");
 /// Under a command a fix offers.
 pub(crate) const RUN_THEN_CHECK: Msg = msg("setup-run-then-check");
 
-/// A fact, as the line under a check shows it.
+/// Returns `fact` as the line under a check shows it.
 pub(crate) fn fact(fact: &Fact) -> String {
     match fact {
-        Fact::Version(version) => {
+        Fact::Version(version) | Fact::NewerVersion(version) => {
             tr_with("setup-fact-version", &[("version", version.clone().into())])
         }
         Fact::Program(path) | Fact::Path(path) => path.display().to_string(),
@@ -451,18 +455,32 @@ mod tests {
     }
 
     #[test]
-    fn an_untested_harness_reads_the_same_in_setup_diagnostics_and_settings() {
-        use ensemblr_client::Readiness;
+    fn a_newer_harness_reads_ready_in_settings() {
+        use crate::strings::settings_rows::harnesses::readiness;
+        use ensemblr_client::{Readiness, VersionFit};
+
+        let ready = |fit| Readiness::Ready {
+            version: "9.0.0".to_owned(),
+            fit,
+        };
+
+        assert_eq!(readiness(&ready(VersionFit::Newer)), "Ready");
+        assert_eq!(readiness(&ready(VersionFit::Tested)), "Ready");
+    }
+
+    #[test]
+    fn an_older_harness_reads_the_same_in_setup_diagnostics_and_settings() {
+        use ensemblr_client::{Readiness, VersionFit};
         use ensemblr_core::setup::{CheckProblem, CheckState, HarnessProblem};
 
         let untested = CheckState::Warning(CheckProblem::Harness {
             problem: HarnessProblem::Untested {
-                version: "9.0.0".to_owned(),
+                version: "1.0.0".to_owned(),
             },
         });
         let ready = Readiness::Ready {
-            version: "9.0.0".to_owned(),
-            untested: true,
+            version: "1.0.0".to_owned(),
+            fit: VersionFit::Older,
         };
 
         assert_eq!(super::state(&untested), "Works · untested version");

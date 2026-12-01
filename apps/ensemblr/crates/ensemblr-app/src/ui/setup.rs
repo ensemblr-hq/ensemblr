@@ -17,17 +17,21 @@ use ensemblr_core::config::spec::SettingId;
 use ensemblr_core::setup::{Check, CheckId, CheckState, Fix, FixRun, SettingsPane};
 use ensemblr_core::timeline::TurnFailure;
 use ensemblr_ui::parts::{Dense as _, command_chip};
+use ensemblr_ui::probe::Probe as _;
 use ensemblr_ui::refresh::Refresh;
 use ensemblr_ui::tooltip::{Tip, Tipped as _};
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, App, ClipboardItem, FontWeight, IntoElement, ParentElement as _, PathPromptOptions,
-    SharedString, Styled as _, Window, div, px,
+    AnyElement, App, ClipboardItem, FontWeight, InteractiveElement as _, IntoElement,
+    ParentElement as _, PathPromptOptions, SharedString, StatefulInteractiveElement as _,
+    Styled as _, Window, div, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::notification::Notification;
-use gpui_component::{ActiveTheme as _, Disableable as _, WindowExt as _, h_flex, v_flex};
+use gpui_component::{
+    ActiveTheme as _, Disableable as _, Icon, IconName, WindowExt as _, h_flex, v_flex,
+};
 
 use crate::command::settings::OpenSettingsPane;
 use crate::model::fix_row;
@@ -38,6 +42,12 @@ use crate::ui::status_mark::status_mark;
 
 /// The opacity of a dimmed check.
 const DIMMED: f32 = 0.6;
+/// The size of [`newer_mark`]'s icon, in px.
+const NEWER_MARK: f32 = 14.;
+/// How far [`newer_mark`]'s hover target reaches past its icon on each
+/// side, in px: to the floor every control keeps. Less than the gap to the
+/// pill, so it covers nothing else.
+const NEWER_REACH: f32 = (ensemblr_ui::nested::HIT - NEWER_MARK) / 2.;
 
 pub(crate) use ensemblr_ui::pill::{Tone as PillTone, pill};
 
@@ -54,6 +64,28 @@ fn mark(state: &CheckState, cx: &App) -> AnyElement {
         CheckState::Running => Mark::Working,
     };
     status_mark(mark, cx).into_any_element()
+}
+
+/// Returns the quiet "!" that goes just before the pill of `harness`, in
+/// `cx`'s theme: its version is newer than any Ensemblr was tested with, and
+/// the mark's tooltip and label say what that means (ADR 0228).
+pub(crate) fn newer_mark(harness: HarnessId, cx: &App) -> AnyElement {
+    let id = SharedString::from(format!("newer-{harness:?}"));
+    div()
+        .id(id.clone())
+        .role(gpui::Role::Image)
+        .aria_label(words::NEWER)
+        .flex_none()
+        .p(px(NEWER_REACH))
+        .m(px(-NEWER_REACH))
+        .probe(id)
+        .child(
+            Icon::new(IconName::CircleAlert)
+                .size(px(NEWER_MARK))
+                .text_color(cx.theme().muted_foreground),
+        )
+        .tip(words::NEWER)
+        .into_any_element()
 }
 
 /// Whether `check` is a Harness's probe that failed because its models
@@ -194,6 +226,14 @@ fn row(check: &Check, dimmed: bool, own_retry: bool, own: bool, cx: &App) -> Any
                                         .font_weight(FontWeight::MEDIUM)
                                         .child(words::name(id)),
                                 )
+                                .children(match id {
+                                    CheckId::Harness(harness)
+                                        if crate::model::setup::newer(check) =>
+                                    {
+                                        Some(newer_mark(harness, cx))
+                                    }
+                                    _ => None,
+                                })
                                 .child(pill(tone, state, cx)),
                         )
                         .when(

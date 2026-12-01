@@ -6,6 +6,20 @@ use std::path::PathBuf;
 use ensemblr_core::HarnessId;
 use serde::{Deserialize, Serialize};
 
+/// Where a Harness's version falls against the range its driver was tested
+/// with (ADR 0228).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum VersionFit {
+    /// Inside it.
+    Tested,
+    /// Newer than all of it: it works, though Ensemblr may not support what
+    /// the version added.
+    Newer,
+    /// Older than all of it: Ensemblr may rely on what the version lacks.
+    Older,
+}
+
 /// Whether a Harness can run here. Ensemblr is ready when one is
 /// (ADR 0110).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -15,8 +29,9 @@ pub enum Readiness {
     Ready {
         /// Its version, as it reports it.
         version: String,
-        /// The version is outside the range its driver was tested with.
-        untested: bool,
+        /// Where the version falls against the ones its driver was tested
+        /// with.
+        fit: VersionFit,
     },
     /// The daemon hasn't asked yet: it asks in the background as it
     /// starts.

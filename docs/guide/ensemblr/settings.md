@@ -395,7 +395,7 @@ If an app doesn't start, a message says so, and says its exit status when it has
 
 ## Setup checks and their fixes
 
-Setup checks look at what Ensemblr needs. They show in **Diagnostics**, in the setup wizard and in a setup popover in the footer. Each check is in one of four states: **Not checked**, **Checking**, **Ready** or **Needs fixing**. A check that is ready but has something to look at shows a short word, such as **Version unknown** or `Works · untested version`.
+Setup checks look at what Ensemblr needs. They show in **Diagnostics**, in the setup wizard and in a setup popover in the footer. Each check is in one of four states: **Not checked**, **Checking**, **Ready** or **Needs fixing**. A check that is ready but has something to look at shows a short word, such as **Low on space** or `Works · untested version`. `Works · untested version` means the Harness is older than the versions tested with Ensemblr. A Harness newer than those versions is **Ready**. In **Diagnostics**, the setup wizard and **Settings > Harnesses**, it has a small **!** beside it. It should work normally, but Ensemblr may not fully support some new features. Point at the **!** to read this in the app.
 
 | Check | What it looks at |
 | --- | --- |

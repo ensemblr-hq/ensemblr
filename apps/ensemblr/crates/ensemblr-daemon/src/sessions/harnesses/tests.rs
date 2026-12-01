@@ -47,7 +47,7 @@ fn with_codex() -> Harnesses {
     let ready = Found {
         readiness: Readiness::Ready {
             version: "0.163.0".to_owned(),
-            untested: false,
+            fit: ensemblr_protocol::VersionFit::Tested,
         },
         program: Some("/bin/codex".into()),
     };

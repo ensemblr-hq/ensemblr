@@ -400,7 +400,7 @@ fn every_readiness_reads_back_as_it_was_written() {
         &[
             Readiness::Ready {
                 version: "2.1.309".to_owned(),
-                untested: true,
+                fit: ensemblr_protocol::VersionFit::Newer,
             },
             Readiness::Unprobed,
             Readiness::NotInstalled,

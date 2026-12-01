@@ -19,6 +19,7 @@ mod integrations_linear;
 mod integrations_secrets;
 mod integrations_trackers;
 mod move_scenes;
+mod newer_version;
 mod onboarding;
 mod open_in;
 mod palette;
@@ -83,6 +84,7 @@ fn all() -> Vec<surface::Surface> {
         .chain(settings_scrolled::surfaces())
         .chain(updates::surfaces())
         .chain(tooltips::surfaces())
+        .chain(newer_version::surfaces())
         .chain(agent::surfaces())
         .chain(chat::code::surfaces())
         .collect()
@@ -101,7 +103,9 @@ fn every_shot_has_a_file_of_its_own() {
     }
 }
 
-/// Every part's scenes.
+/// Returns every part's scenes. Phase 15's are C's settings, onboarding and
+/// appearance, A's `repo_settings`, and B's palette, shortcuts and
+/// `open_in`.
 fn scenes() -> Vec<Scene> {
     [
         shell::scenes(),
@@ -110,13 +114,12 @@ fn scenes() -> Vec<Scene> {
         tray::scenes(),
         terminals::scenes(),
         review::scenes(),
-        // Phase 15's: C's settings, onboarding and appearance, A's
-        // repo_settings, B's palette, shortcuts and open_in.
         settings::scenes(),
         repo_settings::scenes(),
         onboarding::scenes(),
         fix_scenes::scenes(),
         setup_errors::scenes(),
+        newer_version::scenes(),
         appearance::scenes(),
         palette::scenes(),
         shortcuts::scenes(),
