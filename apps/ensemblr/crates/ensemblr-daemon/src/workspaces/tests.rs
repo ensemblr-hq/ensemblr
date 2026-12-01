@@ -383,70 +383,138 @@ async fn an_archive_script_that_exits_takes_what_it_left_running_with_it() {
     assert!(!marker.exists(), "a worker the script left kept running");
 }
 
-/// Stored name, branch, ownership, prior naming event, and expected display name.
-const LEGACY_NAME_CASES: &[(&str, &str, Ownership, Option<NamedBy>, &str)] = &[
+/// The original source of a Workspace in the repair fixture.
+#[derive(Clone, Copy)]
+enum LegacySource {
+    Cut,
+    Branch(&'static str),
+    PullRequest,
+}
+
+impl LegacySource {
+    /// Returns ownership and source for the fixture's `label` and current `branch`.
+    fn resolve(self, label: &str, branch: &BranchName) -> (Ownership, Source) {
+        match self {
+            Self::Cut => (Ownership::Cut, Source::DefaultBranch),
+            Self::Branch(original) => (
+                Ownership::Adopted,
+                Source::Branch {
+                    name: BranchName::new(original).unwrap(),
+                    duplicate: false,
+                },
+            ),
+            Self::PullRequest => (
+                Ownership::Adopted,
+                Source::PullRequest {
+                    number: 1,
+                    url: "https://github.com/octocat/demo/pull/1".to_owned(),
+                    title: label.to_owned(),
+                    head: branch.clone(),
+                },
+            ),
+        }
+    }
+}
+
+/// Stored name, current branch, source, prior naming event, and expected name.
+const LEGACY_NAME_CASES: &[(&str, &str, LegacySource, Option<NamedBy>, &str)] = &[
     (
         "aa-290-form",
         "octocat/aa-290-form",
-        Ownership::Cut,
+        LegacySource::Cut,
         None,
         "AA-290 Form",
     ),
     (
         "legacy-agent",
         "octocat/legacy-agent",
-        Ownership::Cut,
+        LegacySource::Cut,
         Some(NamedBy::Agent),
         "Legacy agent",
     ),
     (
         "old-draft",
         "octocat/old-draft",
-        Ownership::Cut,
+        LegacySource::Cut,
         Some(NamedBy::Provisional),
         "Old draft",
     ),
     (
         "fix-login",
         "octocat/fix-login-2",
-        Ownership::Cut,
+        LegacySource::Cut,
         None,
         "Fix login",
     ),
     (
         "fix-login",
         "octocat/fix-login-v1",
-        Ownership::Cut,
+        LegacySource::Cut,
         None,
         "Fix login",
     ),
     (
         "octocat fix-login",
         "octocat/fix-login",
-        Ownership::Adopted,
+        LegacySource::Branch("octocat/fix-login"),
         None,
         "Fix login",
     ),
     (
         "my-name",
         "octocat/another-branch",
-        Ownership::Adopted,
+        LegacySource::Branch("octocat/another-branch"),
         None,
         "my-name",
     ),
     (
         "my-name",
         "octocat/my-name",
-        Ownership::Cut,
+        LegacySource::Cut,
         Some(NamedBy::User),
         "my-name",
     ),
     (
         "saint-saens",
         "octocat/saint-saens",
-        Ownership::Cut,
+        LegacySource::Cut,
         None,
         "saint-saens",
+    ),
+    (
+        "fix-login",
+        "octocat/fix-login-v1",
+        LegacySource::Branch("octocat/fix-login"),
+        None,
+        "Fix login",
+    ),
+    (
+        "octocat fix-login",
+        "octocat/fix-login-v1",
+        LegacySource::Branch("octocat/fix-login"),
+        None,
+        "Fix login",
+    ),
+    (
+        "fix login",
+        "fix/login",
+        LegacySource::Branch("fix/login"),
+        None,
+        "fix login",
+    ),
+    (
+        "release 1.2.3",
+        "release/1.2.3",
+        LegacySource::PullRequest,
+        None,
+        "release 1.2.3",
+    ),
+    (
+        "release candidate-1",
+        "release/candidate-1",
+        LegacySource::PullRequest,
+        None,
+        "release candidate-1",
     ),
 ];
 
@@ -466,7 +534,7 @@ async fn startup_repairs_only_names_the_user_never_set() {
         panic!("no Project");
     };
     let mut fixtures = Vec::new();
-    for (port, &(label, branch, ownership, by, expected)) in (9000..).zip(LEGACY_NAME_CASES) {
+    for (port, &(label, branch, source, by, expected)) in (9000..).zip(LEGACY_NAME_CASES) {
         let placeholder = label == "saint-saens";
         let id = WorkspaceId::from_uuid(uuid::Uuid::now_v7());
         let subject = Subject {
@@ -480,6 +548,7 @@ async fn startup_repairs_only_names_the_user_never_set() {
         };
         let branch = BranchName::new(branch).unwrap();
         let name = WorkspaceName::new(label).unwrap();
+        let (ownership, source) = source.resolve(label, &branch);
         let event = WorkspaceEvent::Created {
             project: project.id,
             name: name.clone(),
@@ -490,7 +559,7 @@ async fn startup_repairs_only_names_the_user_never_set() {
             branch: branch.clone(),
             ownership,
             base: None,
-            source: Source::DefaultBranch,
+            source,
             column: BoardColumn::InProgress,
         };
         let mut events = vec![event];

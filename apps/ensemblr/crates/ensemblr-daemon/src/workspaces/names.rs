@@ -12,8 +12,8 @@ use std::time::Duration;
 use ensemblr_core::branch::{self, BranchRename};
 use ensemblr_core::events::{self, NamedBy, WorkspaceEvent};
 use ensemblr_core::{
-    BaseBranch, BranchName, Lifecycle, Ownership, Workspace, WorkspaceId, WorkspaceName, layers,
-    naming,
+    BaseBranch, BranchName, Lifecycle, Ownership, Source, Workspace, WorkspaceId, WorkspaceName,
+    layers, naming,
 };
 use ensemblr_event::Subject;
 use ensemblr_protocol::{Failure, Notice, Response};
@@ -44,8 +44,8 @@ pub(crate) fn repair_at_start(shared: &Shared) {
     }
 }
 
-/// Returns a name-only event for a live local `workspace` carrying a legacy
-/// slug-style name or the old display form of its whole branch.
+/// Returns a name-only event for a live local `workspace` with a legacy
+/// slug-style name or an old display name from its adopted source branch.
 fn legacy_name_event(workspace: &Workspace) -> Option<WorkspaceEvent> {
     if workspace.lifecycle != Lifecycle::Live
         || workspace.moved_to.is_some()
@@ -54,10 +54,23 @@ fn legacy_name_event(workspace: &Workspace) -> Option<WorkspaceEvent> {
         return None;
     }
     let label = workspace.name.as_str();
-    let branch = workspace.branch.as_str();
+    let adopted_branch = match (workspace.ownership, &workspace.source) {
+        (
+            Ownership::Adopted,
+            Source::Branch {
+                name,
+                duplicate: false,
+            },
+        ) => Some(name.as_str()),
+        _ => None,
+    };
+    let branch = adopted_branch.unwrap_or(workspace.branch.as_str());
     let last = branch.rsplit('/').next()?;
-    let slug_like = label.contains(['-', '_']) && !label.contains(char::is_whitespace);
-    let source = if branch.contains('/')
+    let has_separator = label.contains(['-', '_']);
+    let slug_like = has_separator && !label.contains(char::is_whitespace);
+    let source = if adopted_branch.is_some()
+        && has_separator
+        && branch.contains('/')
         && naming::display_name(&branch.replace('/', " ")).as_ref() == Some(&workspace.name)
     {
         last

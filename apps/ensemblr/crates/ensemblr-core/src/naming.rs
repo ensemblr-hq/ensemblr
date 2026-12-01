@@ -158,8 +158,8 @@ pub fn display_name(label: &str) -> Option<WorkspaceName> {
 /// Common branch words kept separate from following numbers so they don't
 /// look like tracker keys, including conventional-commit types.
 const NON_KEY_WORDS: &[&str] = &[
-    "add", "build", "bump", "chore", "ci", "docs", "feat", "fix", "http", "https", "node", "perf",
-    "phase", "refactor", "revert", "rust", "step", "style", "test",
+    "add", "build", "bump", "chore", "ci", "docs", "feat", "fix", "http", "https", "issue", "node",
+    "perf", "phase", "refactor", "revert", "rust", "step", "style", "test",
 ];
 
 /// Joins the cleaned `words` of `label`, keeping a leading issue key intact.
@@ -433,6 +433,7 @@ mod tests {
             ("TSC-407", "TSC-407"),
             ("CI/CD", "CI CD"),
             ("fix-404-page", "Fix 404 page"),
+            ("issue-42-fix-login", "Issue 42 fix login"),
             ("HTTP-500-errors", "HTTP 500 errors"),
             ("rust-2024-edition", "Rust 2024 edition"),
             ("node-20-upgrade", "Node 20 upgrade"),
