@@ -12,8 +12,8 @@ use std::time::Duration;
 use ensemblr_core::branch::{self, BranchRename};
 use ensemblr_core::events::{self, NamedBy, WorkspaceEvent};
 use ensemblr_core::{
-    BaseBranch, BranchName, Lifecycle, Ownership, Source, Workspace, WorkspaceId, WorkspaceName,
-    layers, naming,
+    BaseBranch, BranchName, Lifecycle, NameState, Ownership, Source, Workspace, WorkspaceId,
+    WorkspaceName, layers, naming,
 };
 use ensemblr_event::Subject;
 use ensemblr_protocol::{Failure, Notice, Response};
@@ -53,6 +53,19 @@ fn legacy_name_event(workspace: &Workspace) -> Option<WorkspaceEvent> {
     {
         return None;
     }
+    let source = repair_source(workspace)?;
+    let name = naming::display_name(source).filter(|name| name != &workspace.name)?;
+    let by = named_by(workspace.naming)?;
+    Some(WorkspaceEvent::Named {
+        name: Some(name),
+        branch: None,
+        by,
+    })
+}
+
+/// Returns the text to repair `workspace`'s name from, or `None` when its
+/// name does not match a legacy branch-derived form.
+fn repair_source(workspace: &Workspace) -> Option<&str> {
     let label = workspace.name.as_str();
     let adopted_branch = match (workspace.ownership, &workspace.source) {
         (
@@ -68,29 +81,27 @@ fn legacy_name_event(workspace: &Workspace) -> Option<WorkspaceEvent> {
     let last = branch.rsplit('/').next()?;
     let has_separator = label.contains(['-', '_']);
     let slug_like = has_separator && !label.contains(char::is_whitespace);
-    let source = if adopted_branch.is_some()
+    if adopted_branch.is_some()
         && has_separator
         && branch.contains('/')
         && naming::display_name(&branch.replace('/', " ")).as_ref() == Some(&workspace.name)
     {
-        last
+        Some(last)
     } else if slug_like && (workspace.ownership == Ownership::Cut || label == last) {
-        label
+        Some(label)
     } else {
-        return None;
-    };
-    let name = naming::display_name(source).filter(|name| name != &workspace.name)?;
-    let by = match (workspace.naming.named, workspace.naming.provisional) {
-        (true, false) => NamedBy::Agent,
-        (false, true) => NamedBy::Provisional,
-        (false, false) => NamedBy::User,
-        (true, true) => return None,
-    };
-    Some(WorkspaceEvent::Named {
-        name: Some(name),
-        branch: None,
-        by,
-    })
+        None
+    }
+}
+
+/// Returns who named a Workspace from `naming`, or `None` for an invalid state.
+const fn named_by(naming: NameState) -> Option<NamedBy> {
+    match (naming.named, naming.provisional) {
+        (true, false) => Some(NamedBy::Agent),
+        (false, true) => Some(NamedBy::Provisional),
+        (false, false) => Some(NamedBy::User),
+        (true, true) => None,
+    }
 }
 
 /// Records a name-only `event` for `workspace` in `shared` if its history
