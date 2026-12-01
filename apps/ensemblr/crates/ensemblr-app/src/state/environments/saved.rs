@@ -30,6 +30,43 @@ pub(crate) fn load(file: &Path) -> Vec<SavedEnvironment> {
     })
 }
 
+/// Returns startup's saved `list` in order, keeping every SSH entry.
+/// For each Fleet key, the first SSH entry survives, or the first entry
+/// if none has SSH. The survivor takes the newest member revision from
+/// the dropped Fleet-only entries if it is newer than its own.
+pub(crate) fn repair(list: &[SavedEnvironment]) -> Vec<SavedEnvironment> {
+    list.iter()
+        .enumerate()
+        .filter_map(|(at, entry)| {
+            let Some(member) = &entry.fleet else {
+                return Some(entry.clone());
+            };
+            let matching = list.iter().enumerate().filter(|(_, other)| {
+                other
+                    .fleet
+                    .as_ref()
+                    .is_some_and(|have| have.key == member.key)
+            });
+            let (survivor, _) = matching
+                .clone()
+                .min_by_key(|(_, other)| other.ssh.is_none())?;
+            if at != survivor {
+                return entry.ssh.as_ref().map(|_| entry.clone());
+            }
+            let newest = matching
+                .filter(|(_, other)| other.ssh.is_none())
+                .filter_map(|(_, other)| other.fleet.as_ref())
+                .max_by_key(|have| have.revision)
+                .filter(|have| have.revision > member.revision)
+                .unwrap_or(member);
+            Some(SavedEnvironment {
+                fleet: Some(newest.clone()),
+                ..entry.clone()
+            })
+        })
+        .collect()
+}
+
 /// Writes `list` over `file`: beside it first, then renamed over it.
 ///
 /// # Errors

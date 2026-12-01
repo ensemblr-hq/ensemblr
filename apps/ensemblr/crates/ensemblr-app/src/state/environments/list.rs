@@ -4,6 +4,7 @@
 //! it. No GPUI.
 
 use ensemblr_core::EnvironmentId;
+use ensemblr_core::fleet::MachineKey;
 
 use super::{EnvironmentConn, Environments, Slot};
 use crate::model::Connection;
@@ -38,8 +39,8 @@ pub(crate) struct Row {
     pub(crate) own: bool,
     /// How the app reaches it: `ssh://user@host`.
     pub(crate) route: String,
-    /// Its Fleet key, when the app reaches it as a member.
-    pub(crate) member: Option<ensemblr_core::fleet::MachineKey>,
+    /// What removing it removes; `None` for this Machine's own.
+    pub(crate) removal: Option<Removal>,
     /// Reached over `ssh` and nothing else: "Add to My Fleet" is offered.
     pub(crate) over_ssh_only: bool,
     /// Left the Fleet, with no other route.
@@ -56,6 +57,15 @@ pub(crate) struct Row {
     pub(crate) detail: Option<String>,
     /// The last lines of its log, once asked for.
     pub(crate) log: Vec<String>,
+}
+
+/// What removing a row removes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Removal {
+    /// Only this app's entry.
+    Entry,
+    /// The Machine with this key, from the Fleet.
+    Member(MachineKey),
 }
 
 /// What `conn` is called.
@@ -83,7 +93,39 @@ fn route_of(conn: &EnvironmentConn) -> String {
     }
 }
 
-/// Builds the row for `conn` at `slot`, resolving duplicate names through `all`.
+/// Returns what removing `conn`, the entry of `all` at `slot`, removes;
+/// `None` for this Machine's own.
+///
+/// A member leaves through the Fleet, whose list would bring its entry back.
+/// A duplicate, or one of several entries with the same key, goes alone: the
+/// entry that is left stands for the Machine, which has to stay in the Fleet.
+/// Entries that share a key count before they have connected, when nothing
+/// has marked one as the other's duplicate yet. A duplicate stays marked for
+/// a while after the entry it repeats is removed; it is the Machine's entry
+/// then.
+fn removal(slot: Slot, conn: &EnvironmentConn, all: &Environments) -> Option<Removal> {
+    let primary = conn.duplicate_of.and_then(|of| all.get(of));
+    match (slot, primary, conn.reach.member()) {
+        (Slot::Own, _, _) => None,
+        (Slot::Other(_), None, Some(member)) if !is_shared(all, member.key) => {
+            Some(Removal::Member(member.key))
+        }
+        (Slot::Other(_), _, _) => Some(Removal::Entry),
+    }
+}
+
+/// Returns whether more than one entry of `all` has the Fleet key `key`.
+fn is_shared(all: &Environments, key: MachineKey) -> bool {
+    let holders = all
+        .others
+        .iter()
+        .filter_map(|conn| conn.reach.member())
+        .filter(|member| member.key == key);
+    holders.count() > 1
+}
+
+/// Returns the row for `conn` at `slot`. `all` names the entry a duplicate
+/// repeats and decides what removing the row removes.
 fn row(slot: Slot, conn: &EnvironmentConn, all: &Environments) -> Row {
     let name = name_of(conn);
     let state = match (&conn.duplicate_of, conn.connection) {
@@ -114,7 +156,7 @@ fn row(slot: Slot, conn: &EnvironmentConn, all: &Environments) -> Row {
         slot,
         id: conn.id,
         own: slot == Slot::Own,
-        member: conn.reach.member().map(|member| member.key),
+        removal: removal(slot, conn, all),
         over_ssh_only: matches!(conn.reach, Reach::Ssh(..)),
         removed: matches!(conn.reach, Reach::Removed),
         route: route_of(conn),
@@ -272,6 +314,75 @@ mod tests {
             RowState::Duplicate(words::THIS_MACHINE.get().to_owned())
         );
         assert_eq!(choices(&all).len(), 2);
+    }
+
+    /// An entry for Environment `n` reached as the Fleet's member `key`,
+    /// connected; returns it.
+    fn fleet(n: u128, key: u8) -> EnvironmentConn {
+        let mut conn = saved(n, "a", Connection::Ready);
+        conn.reach = Reach::Fleet {
+            member: Box::new(ensemblr_client::FleetMember {
+                key: MachineKey([key; 32]),
+                environment: env(n),
+                name: format!("box {n}"),
+                added_by: MachineKey([key; 32]),
+                revision: 1,
+                addresses: Vec::new(),
+                hostnames: Vec::new(),
+                port: 7362,
+            }),
+            ssh: None,
+        };
+        conn
+    }
+
+    #[test]
+    fn a_fleet_member_is_removed_from_the_fleet_whether_it_answers_or_not() {
+        let mut gone = fleet(3, 8);
+        gone.connection = Connection::Unreachable;
+        let rows = rows(&all(vec![fleet(2, 7), gone]));
+        assert_eq!(rows[1].removal, Some(Removal::Member(MachineKey([7; 32]))));
+        assert_eq!(rows[2].removal, Some(Removal::Member(MachineKey([8; 32]))));
+    }
+
+    #[test]
+    fn removing_a_duplicate_never_removes_its_machine_from_the_fleet() {
+        let mut twin = fleet(2, 7);
+        twin.duplicate_of = Some(env(2));
+        let rows = rows(&all(vec![saved(2, "a", Connection::Ready), twin]));
+        assert_eq!(rows[2].removal, Some(Removal::Entry));
+    }
+
+    #[test]
+    fn entries_sharing_a_fleet_key_go_alone_until_one_is_left() {
+        let mut off = fleet(2, 7);
+        off.connection = Connection::Unreachable;
+        let mut dialing = fleet(3, 7);
+        dialing.connection = Connection::Connecting;
+        let both = rows(&all(vec![off, dialing]));
+        assert_eq!(both[1].removal, Some(Removal::Entry));
+        assert_eq!(both[2].removal, Some(Removal::Entry));
+
+        let last = rows(&all(vec![fleet(3, 7), fleet(4, 8)]));
+        assert_eq!(last[1].removal, Some(Removal::Member(MachineKey([7; 32]))));
+    }
+
+    #[test]
+    fn a_duplicate_whose_primary_is_gone_leaves_through_the_fleet() {
+        let mut twin = fleet(2, 7);
+        twin.duplicate_of = Some(env(2));
+        let rows = rows(&all(vec![twin]));
+        assert_eq!(rows[1].removal, Some(Removal::Member(MachineKey([7; 32]))));
+    }
+
+    #[test]
+    fn an_entry_outside_the_fleet_is_removed_alone_and_this_machine_s_stays() {
+        let mut left = saved(3, "b", Connection::Unreachable);
+        left.reach = Reach::Removed;
+        let rows = rows(&all(vec![saved(2, "a", Connection::Ready), left]));
+        assert_eq!(rows[0].removal, None);
+        assert_eq!(rows[1].removal, Some(Removal::Entry));
+        assert_eq!(rows[2].removal, Some(Removal::Entry));
     }
 
     #[test]

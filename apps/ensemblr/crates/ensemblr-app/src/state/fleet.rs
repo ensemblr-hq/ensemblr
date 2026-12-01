@@ -17,13 +17,12 @@ use super::environments::{EnvironmentConn, Slot};
 use crate::model::Connection;
 use crate::model::environment::Reach;
 use crate::model::fleet::{
-    Busy, Entry, MemberReach, MemberRow, Pick, Plan, compare_due, member_rows, plan,
+    Busy, Entry, MemberReach, MemberRow, Pick, Plan, compare_due, member_entry, member_rows, plan,
 };
 use crate::strings::fleet as words;
 
-/// The entry's route once its member is `member`: the `ssh` login it had
-/// stays as the second choice.
-fn with_member(reach: &Reach, member: FleetMember) -> Reach {
+/// Returns `reach` with `member` as its Fleet route, keeping its SSH fallback.
+pub(super) fn with_member(reach: &Reach, member: FleetMember) -> Reach {
     let ssh = match reach {
         Reach::Ssh(target, command) => Some((target.clone(), command.clone())),
         Reach::Fleet { ssh, .. } => ssh.clone(),
@@ -53,17 +52,27 @@ impl AppState {
         &self.fleet
     }
 
-    /// The Fleet's members as Settings shows them.
+    /// Returns Fleet rows whose status follows the primary connection for each member.
     pub(crate) fn fleet_members(&self) -> Vec<MemberRow> {
         let Some(list) = self.fleet.list() else {
             return Vec::new();
         };
         member_rows(list, self.fleet.own_key(), |member| {
-            match self
-                .environments
-                .get(member.environment)
-                .map(|conn| conn.connection)
-            {
+            let conn = self.environments.get(member.environment).or_else(|| {
+                let id = self
+                    .environments
+                    .others
+                    .iter()
+                    .filter(|conn| {
+                        conn.reach
+                            .member()
+                            .is_some_and(|have| have.key == member.key)
+                    })
+                    .min_by_key(|conn| conn.duplicate_of.is_some())?
+                    .id?;
+                self.environments.get(id)
+            });
+            match conn.map(|conn| conn.connection) {
                 Some(Connection::Ready) => MemberReach::Reachable,
                 Some(Connection::Unreachable | Connection::Incompatible) => {
                     MemberReach::Unreachable
@@ -174,15 +183,18 @@ impl AppState {
         cx.notify();
     }
 
-    /// Gives the entries the Fleet routes `plan` says, and takes them away.
+    /// Applies `plan` to the entries, rebuilds changed routes with `cx`, and
+    /// saves the result. A new membership also rebuilds existing Fleet routes.
+    /// The merged Store drops Workspaces whose entries lost their last route.
     fn apply_plan(&mut self, plan: Plan, newly_joined: bool, cx: &mut Context<'_, Self>) {
         let mut touched = BTreeSet::new();
         for member in plan.set {
-            let at = self
+            let routes = self
                 .environments
                 .others
                 .iter()
-                .position(|conn| conn.id == Some(member.environment));
+                .map(|conn| (conn.id, conn.reach.member().map(|have| have.key)));
+            let at = member_entry(&member, routes);
             if let Some(conn) = at.and_then(|at| self.environments.others.get_mut(at)) {
                 conn.reach = with_member(&conn.reach, member);
                 touched.extend(at);
@@ -220,16 +232,14 @@ impl AppState {
         for at in touched {
             self.rebuild_entry(at, cx);
         }
-        // An entry that lost its last route is no longer Ready: the merged
-        // Store drops its Workspaces now, not at the next feed's event.
         self.environments_changed();
         self.persist_environments();
     }
 
-    /// Makes the dial of the entry at `at` again from its route, and dials
-    /// it when it isn't connected: a Ready one keeps its connection, and
-    /// the new dial serves the next one.
-    fn rebuild_entry(&mut self, at: usize, cx: &mut Context<'_, Self>) {
+    /// Rebuilds the dial at `at` and starts its pump with `cx` if needed.
+    /// An entry with no dial becomes Unreachable. A Ready entry with a
+    /// dial keeps its connection.
+    pub(super) fn rebuild_entry(&mut self, at: usize, cx: &mut Context<'_, Self>) {
         let Some(saved) = self
             .environments
             .others
@@ -470,6 +480,216 @@ mod tests {
             setting: ListenSetting::default(),
             listen_problem: None,
         }
+    }
+
+    #[gpui::test]
+    fn a_newer_revision_updates_the_entry_that_adopted_another_id(cx: &mut TestAppContext) {
+        let app = cx.new(|_| AppState::offline());
+        app.update(cx, |app, cx| {
+            let old = FleetMember {
+                revision: 59,
+                ..member(2, "studio")
+            };
+            app.take_fleet_view(view(std::slice::from_ref(&old)), cx);
+            let adopted = member(3, "studio").environment;
+            app.environments.others[0].id = Some(adopted);
+            let new = FleetMember {
+                revision: 60,
+                ..old
+            };
+            app.take_fleet_view(view(std::slice::from_ref(&new)), cx);
+            assert_eq!(app.environments.others.len(), 1);
+            let entry = &app.environments.others[0];
+            assert_eq!(entry.id, Some(adopted));
+            assert_eq!(entry.reach.member(), Some(&new));
+        });
+    }
+
+    #[gpui::test]
+    fn an_id_match_gets_the_fleet_route_before_a_key_match(cx: &mut TestAppContext) {
+        let app = cx.new(|_| AppState::offline());
+        app.update(cx, |app, cx| {
+            let studio = member(2, "studio");
+            let adopted = member(3, "studio").environment;
+            let ssh = ensemblr_client::SshTarget {
+                host: "localhost".to_owned(),
+                user: None,
+                port: None,
+                identity: None,
+            };
+            app.environments.others = vec![
+                EnvironmentConn::saved(
+                    studio.environment,
+                    studio.name.clone(),
+                    Reach::Ssh(ssh, None),
+                ),
+                EnvironmentConn::saved(
+                    adopted,
+                    studio.name.clone(),
+                    with_member(&Reach::Removed, studio.clone()),
+                ),
+            ];
+            app.take_fleet_view(view(std::slice::from_ref(&studio)), cx);
+            assert_eq!(app.environments.others.len(), 2);
+            let entry = &app.environments.others[0];
+            assert!(entry.reach.ssh_target().is_some());
+            assert_eq!(entry.reach.member(), Some(&studio));
+        });
+    }
+
+    #[gpui::test]
+    fn different_keys_with_the_same_machine_name_get_separate_entries(cx: &mut TestAppContext) {
+        let app = cx.new(|_| AppState::offline());
+        app.update(cx, |app, cx| {
+            let first = member(2, "studio");
+            let second = member(3, "studio");
+            app.take_fleet_view(view(std::slice::from_ref(&first)), cx);
+            app.environments.others[0].id = Some(member(4, "studio").environment);
+            app.take_fleet_view(view(&[first.clone(), second.clone()]), cx);
+            assert_eq!(app.environments.others.len(), 2);
+            assert_eq!(app.environments.others[0].reach.member(), Some(&first));
+            assert_eq!(app.environments.others[1].reach.member(), Some(&second));
+        });
+    }
+
+    #[gpui::test]
+    fn fleet_reach_uses_the_primary_connection_by_id_or_key(cx: &mut TestAppContext) {
+        let studio = member(2, "studio");
+        let adopted = member(3, "studio").environment;
+        let app = cx.new(|_| AppState::offline().with_fleet(view(std::slice::from_ref(&studio))));
+        app.update(cx, |app, _| {
+            let reach = |app: &AppState| app.fleet_members().first().expect("member row").reach;
+            assert_eq!(reach(app), MemberReach::Checking);
+            let route = with_member(&Reach::Removed, studio.clone());
+            app.environments.others.push(EnvironmentConn::saved(
+                adopted,
+                studio.name.clone(),
+                route.clone(),
+            ));
+            for (connection, expected) in [
+                (Connection::Connecting, MemberReach::Checking),
+                (Connection::Ready, MemberReach::Reachable),
+                (Connection::Unreachable, MemberReach::Unreachable),
+                (Connection::Incompatible, MemberReach::Unreachable),
+            ] {
+                app.environments
+                    .others
+                    .first_mut()
+                    .expect("primary")
+                    .connection = connection;
+                assert_eq!(reach(app), expected, "{connection:?} by key");
+            }
+            let primary = app.environments.others.first_mut().expect("primary");
+            primary.reach = Reach::Removed;
+            primary.connection = Connection::Ready;
+            app.environments.others.push(EnvironmentConn {
+                connection: Connection::Unreachable,
+                duplicate_of: Some(adopted),
+                ..EnvironmentConn::saved(adopted, studio.name.clone(), route)
+            });
+            assert_eq!(
+                reach(app),
+                MemberReach::Reachable,
+                "the twin resolves to the primary"
+            );
+            app.environments.others.push(EnvironmentConn {
+                connection: Connection::Unreachable,
+                ..EnvironmentConn::saved(studio.environment, studio.name.clone(), Reach::Removed)
+            });
+            assert_eq!(reach(app), MemberReach::Unreachable, "the listed id wins");
+        });
+    }
+
+    /// Returns an SSH-only saved entry for the adopted Environment id.
+    fn ssh_entry() -> crate::model::environment::SavedEnvironment {
+        crate::model::environment::SavedEnvironment::over_ssh(
+            member(3, "studio").environment,
+            "studio".to_owned(),
+            ensemblr_client::SshTarget {
+                host: "localhost".to_owned(),
+                user: None,
+                port: Some(0),
+                identity: None,
+            },
+            None,
+        )
+    }
+
+    #[gpui::test]
+    fn removing_a_twin_keeps_both_routes_on_disk_and_after_the_next_view(cx: &mut TestAppContext) {
+        let dir = tempfile::tempdir().expect("temporary directory");
+        let studio = member(2, "studio");
+        let ssh = ssh_entry();
+        let runtime = crate::runtime::start().expect("the runtime starts");
+        let io = crate::runtime::Io::new(runtime.handle().clone());
+        for index in [0, 1] {
+            let places = ensemblr_core::paths::Places::under(&dir.path().join(index.to_string()));
+            let file = crate::state::environments::saved::file(&places);
+            let app = cx.new(|_| {
+                let mut app = AppState::offline().with_fleet(view(std::slice::from_ref(&studio)));
+                app.places = Some(places);
+                app.io = Some(io.clone());
+                let primary = EnvironmentConn {
+                    connection: Connection::Ready,
+                    ..EnvironmentConn::saved(ssh.id, ssh.name.clone(), ssh.reach())
+                };
+                let twin = EnvironmentConn {
+                    duplicate_of: Some(ssh.id),
+                    ..EnvironmentConn::saved(
+                        ssh.id,
+                        ssh.name.clone(),
+                        with_member(&Reach::Removed, studio.clone()),
+                    )
+                };
+                app.environments.others = if index == 0 {
+                    vec![twin, primary]
+                } else {
+                    vec![primary, twin]
+                };
+                app
+            });
+            let expected = crate::model::environment::SavedEnvironment {
+                fleet: Some(studio.clone()),
+                ..ssh.clone()
+            };
+            app.update(cx, |app, cx| {
+                app.remove_environment(index, cx);
+                assert_eq!(app.saved_environments(), std::slice::from_ref(&expected));
+                assert_eq!(
+                    crate::state::environments::saved::load(&file),
+                    std::slice::from_ref(&expected)
+                );
+                app.take_fleet_view(view(std::slice::from_ref(&studio)), cx);
+                assert_eq!(app.saved_environments(), std::slice::from_ref(&expected));
+                let survivor = app.environments.others.first().expect("survivor");
+                assert!(survivor.dial.is_some());
+                assert_eq!(survivor.connection, Connection::Ready);
+            });
+            assert_eq!(crate::state::environments::saved::load(&file), [expected]);
+        }
+    }
+
+    #[gpui::test]
+    fn adding_ssh_to_a_listed_machine_keeps_its_member(cx: &mut TestAppContext) {
+        let studio = member(2, "studio");
+        let ssh = ssh_entry();
+        let app = cx.new(|_| AppState::offline().with_fleet(view(std::slice::from_ref(&studio))));
+        app.update(cx, |app, cx| {
+            app.environments.others.push(EnvironmentConn::saved(
+                ssh.id,
+                ssh.name.clone(),
+                with_member(&Reach::Removed, studio.clone()),
+            ));
+            app.add_environment(&ssh, cx);
+            app.take_fleet_view(view(std::slice::from_ref(&studio)), cx);
+            assert_eq!(
+                app.saved_environments(),
+                [crate::model::environment::SavedEnvironment {
+                    fleet: Some(studio),
+                    ..ssh
+                }]
+            );
+        });
     }
 
     #[gpui::test]

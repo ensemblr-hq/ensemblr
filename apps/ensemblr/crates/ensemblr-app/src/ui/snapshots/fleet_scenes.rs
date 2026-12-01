@@ -53,7 +53,8 @@ fn scroll_to_fleet(driver: &mut Driver<'_>) {
     driver.scroll_down("settings-pane", f32::from(fleet - page) - MARGIN);
 }
 
-/// The scenes `Fleet…` opens, scrolled to the Fleet section.
+/// Returns the scenes `Fleet…` opens, scrolled to the Fleet section, and
+/// those of an Environment's card with its Details or its ⋯ menu open.
 pub(super) fn surfaces() -> Vec<Surface> {
     let surface = |name, build| Surface {
         name,
@@ -74,7 +75,25 @@ pub(super) fn surfaces() -> Vec<Surface> {
             act: Some(open_details),
             ..surface("environment-details-open", members)
         },
+        Surface {
+            act: Some(open_first_menu),
+            ..surface("environment-menu-member", members)
+        },
+        Surface {
+            act: Some(open_second_menu),
+            ..surface("environment-menu-duplicate", duplicate)
+        },
     ]
+}
+
+/// The first saved Environment's ⋯ menu, opened with `driver`.
+fn open_first_menu(driver: &mut Driver<'_>) {
+    driver.click("environment-more-Other(0)");
+}
+
+/// The second saved Environment's ⋯ menu, opened with `driver`.
+fn open_second_menu(driver: &mut Driver<'_>) {
+    driver.click("environment-more-Other(1)");
 }
 
 /// The Fleet section with its port and hostnames shown.
@@ -216,6 +235,21 @@ fn not_joined(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
 
 fn members(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     let app = with_members(view(true, all_interfaces(), None));
+    on_pane(app, Pane::Environments, chrome, window, cx).0
+}
+
+/// Returns the Environments pane's view, drawn with `chrome` in `window` and
+/// built with `cx`, with the studio listed twice: over the Fleet or `ssh`,
+/// and again over the Fleet alone.
+fn duplicate(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    let mut studio = fleet_entry(2, "studio", Connection::Ready, true);
+    studio.status = Some(status(env(2), "studio", "0.3.0", &["192.168.1.20"]));
+    let mut twin = fleet_entry(2, "studio", Connection::Connecting, false);
+    twin.status = Some(status(env(2), "studio", "0.3.0", &["192.168.1.20"]));
+    twin.duplicate_of = Some(env(2));
+    let app = crowded()
+        .with_environments(Some(own()), vec![studio, twin])
+        .with_fleet(view(true, all_interfaces(), None));
     on_pane(app, Pane::Environments, chrome, window, cx).0
 }
 

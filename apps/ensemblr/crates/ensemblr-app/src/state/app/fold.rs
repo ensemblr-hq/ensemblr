@@ -52,8 +52,8 @@ impl AppState {
         }
     }
 
-    /// Applies one feed of another Environment: its Store is kept current
-    /// and merged into the one the views read.
+    /// Folds `feed` into `slot` and notifies the views through `cx`.
+    /// Saves the list if a remote entry adopts a new Environment id.
     pub(crate) fn receive_from(&mut self, slot: Slot, feed: Feed, cx: &mut Context<'_, Self>) {
         if slot == Slot::Own {
             self.receive(feed, cx);
@@ -61,7 +61,11 @@ impl AppState {
         }
         let connected = matches!(&feed, Feed::Connected { .. });
         let resubscribed = matches!(&feed, Feed::Event(WorkspacesEvent::Resubscribed { .. }));
+        let id_before = self.environments.slot(slot).and_then(|conn| conn.id);
         let changed = self.fold_slot(slot, feed);
+        if id_before != self.environments.slot(slot).and_then(|conn| conn.id) {
+            self.persist_environments();
+        }
         if changed != Changed::Nothing || self.changed.is_none() {
             self.changed = Some(changed);
         }

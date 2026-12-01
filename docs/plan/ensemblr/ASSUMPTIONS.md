@@ -3540,3 +3540,10 @@ The user asked for "software factories": a Workspace whose agents each work in a
 - **Why:** Owners can change their avatars. Serving the saved file while refreshing keeps avatars available offline.
 - **How to undo:** Restore the previous cache behaviour in `apps/ensemblr/crates/ensemblr-daemon/src/avatars.rs` and remove the app's hourly refresh.
 - **ADR:** none.
+
+### 2026-12-01 · Removing an Environment the Fleet lists
+
+- **Decision:** The ⋯ menu on an Environment's card offers Remove from Fleet… for a Fleet member, with the Fleet section's confirmation, and Remove… for every other entry. An entry shown as the same Environment as another, or one of several with the same Fleet key, has Remove…, which takes only that entry away. Remove from Fleet… can't be picked while another Fleet change runs or while the Fleet's list doesn't have the member.
+- **Why:** A member's card had neither action, so a second entry for one Machine could not be removed. A duplicate can hold the key of the entry it repeats, so Remove from Fleet… there would take the real Machine out of the Fleet.
+- **How to undo:** Offer Remove… only for entries with no member in `apps/ensemblr/crates/ensemblr-app/src/ui/settings/environments.rs`.
+- **ADR:** 0225 covers how a listed member finds its entry.

@@ -20,6 +20,7 @@ use crate::model::Connection;
 use crate::model::environment::{Reach, SavedEnvironment};
 use crate::model::fleet::{DialOrder, dial_order};
 use crate::state::app::AppState;
+use crate::state::fleet::with_member;
 use crate::strings::environments as words;
 
 /// What the user typed in the Add dialog.
@@ -398,16 +399,23 @@ impl AppState {
         }
     }
 
-    /// Adds `saved`, connects to it and keeps the list. An entry for an
-    /// Environment already listed replaces that one.
+    /// Adds or replaces `saved`, inheriting its existing member when needed.
+    /// Saves the list and starts the connection with `cx`.
     pub(crate) fn add_environment(&mut self, saved: &SavedEnvironment, cx: &mut Context<'_, Self>) {
         forgive_refusals(saved.id);
-        let conn = self.connection_of(saved);
         let at = self
             .environments
             .others
             .iter()
             .position(|other| other.id == Some(saved.id));
+        let fleet = saved
+            .fleet
+            .as_ref()
+            .or_else(|| self.environments.others.get(at?)?.reach.member());
+        let conn = self.connection_of(&SavedEnvironment {
+            fleet: fleet.cloned(),
+            ..saved.clone()
+        });
         let slot = if let Some((at, entry)) = at.and_then(|at| {
             self.environments
                 .others
@@ -463,20 +471,36 @@ impl AppState {
         cx.notify();
     }
 
-    /// Drops the entry at `index`: nothing about it is kept, and nothing on
-    /// that computer changes.
+    /// Removes the entry at `index` and saves the list, carrying a twin's
+    /// member over to its saved primary if the primary lacks a member.
+    /// Restarts pumps whose slot shifted using `cx`.
     pub(crate) fn remove_environment(&mut self, index: usize, cx: &mut Context<'_, Self>) {
         if index >= self.environments.others.len() {
             return;
         }
         let removed = self.environments.others.remove(index);
+        let mut restarted = None;
+        if let Some(id) = removed.duplicate_of
+            && self.environments.own.id != Some(id)
+            && let Some(member) = removed.reach.member()
+            && let Some((at, primary)) = self
+                .environments
+                .others
+                .iter_mut()
+                .enumerate()
+                .find(|(_, conn)| conn.id == Some(id) && conn.duplicate_of.is_none())
+            && primary.reach.member().is_none()
+        {
+            primary.reach = with_member(&primary.reach, member.clone());
+            restarted = (!primary.is_ready()).then_some(at);
+            self.rebuild_entry(at, cx);
+        }
         if let Some(id) = removed.id {
             self.forget_orphaned_secrets(id, cx);
         }
         self.environments_changed();
         self.persist_environments();
-        // The later entries moved up a place: each pump names its own.
-        for at in index..self.environments.others.len() {
+        for at in (index..self.environments.others.len()).filter(|at| Some(*at) != restarted) {
             self.follow_slot(Slot::Other(at), cx);
         }
         cx.notify();

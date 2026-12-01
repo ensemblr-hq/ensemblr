@@ -192,10 +192,21 @@ pub(crate) struct Plan {
     pub(crate) drop: Vec<MachineKey>,
 }
 
-/// What `list` changes in `entries`: every live member but this Machine
-/// becomes an entry reached over the Fleet, a newer entry replaces an older
-/// one, and an entry whose member was removed loses its Fleet route
-/// (ADR 0190, ADR 0195).
+/// Returns the index of the first entry with the listed member's Environment id,
+/// or the first entry with its Fleet key. Each entry supplies its id and route key.
+pub(crate) fn member_entry(
+    member: &FleetMember,
+    mut entries: impl Iterator<Item = (Option<EnvironmentId>, Option<MachineKey>)> + Clone,
+) -> Option<usize> {
+    entries
+        .clone()
+        .position(|(id, _)| id == Some(member.environment))
+        .or_else(|| entries.position(|(_, key)| key == Some(member.key)))
+}
+
+/// Plans Fleet route changes for `entries` from `list`, skipping the
+/// current Machine by `own` key or `own_environment` id. Newer members
+/// replace older routes, and absent members lose their routes.
 pub(crate) fn plan(
     list: &FleetList,
     own: Option<MachineKey>,
@@ -207,9 +218,13 @@ pub(crate) fn plan(
         .values()
         .filter(|member| Some(member.key) != own && Some(member.environment) != own_environment)
         .filter(|member| {
-            let known = entries
-                .iter()
-                .find(|entry| entry.environment == member.environment);
+            let routes = entries.iter().map(|entry| {
+                (
+                    Some(entry.environment),
+                    entry.member.as_ref().map(|have| have.key),
+                )
+            });
+            let known = member_entry(member, routes).and_then(|at| entries.get(at));
             match known.and_then(|entry| entry.member.as_ref()) {
                 Some(have) => have.key != member.key || have.revision < member.revision,
                 None => true,
@@ -327,6 +342,16 @@ mod tests {
         let all = list(&[member(1, "mac", 1, 1), studio.clone()]);
         let plan = plan(&all, Some(key(1)), Some(env(1)), &[entry(2, Some(studio))]);
         assert_eq!(plan, Plan::default());
+    }
+
+    #[test]
+    fn a_member_at_the_same_revision_keeps_the_entry_that_adopted_another_id() {
+        let studio = member(2, "studio", 1, 59);
+        let all = list(std::slice::from_ref(&studio));
+        assert_eq!(
+            plan(&all, None, None, &[entry(3, Some(studio))]),
+            Plan::default()
+        );
     }
 
     #[test]

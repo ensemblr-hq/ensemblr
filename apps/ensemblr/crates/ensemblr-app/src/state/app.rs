@@ -39,7 +39,7 @@ use crate::model::workspaces::{Changed, Everything, Store};
 use crate::model::{Connection, View};
 use crate::runtime::Io;
 use crate::state::environments::add::Failure;
-use crate::state::environments::{EnvironmentConn, Environments, Slot};
+use crate::state::environments::{EnvironmentConn, Environments, Slot, saved};
 use crate::state::layout::SavedLayout;
 use crate::state::workspace::WorkspaceModel;
 use crate::strings::{failures, notices};
@@ -210,11 +210,18 @@ impl fmt::Debug for AppState {
 impl EventEmitter<Ask> for AppState {}
 
 impl AppState {
-    /// Connects to the daemon at `places`, starting it if no socket
-    /// answers, and follows every summary.
+    /// Loads the list at `places` and saves any startup repair. Returns the
+    /// state following each daemon's summaries on `io` and notifying through `cx`.
     pub(crate) fn connect(io: &Io, places: Places, cx: &mut Context<'_, Self>) -> Self {
-        let saved = super::environments::saved::load(&super::environments::saved::file(&places));
-        Self::connect_with(io, places, &saved, cx)
+        let file = saved::file(&places);
+        let list = saved::load(&file);
+        let repaired = saved::repair(&list);
+        if repaired != list
+            && let Err(error) = saved::save(&file, &repaired)
+        {
+            tracing::warn!(%error, "couldn't write the repaired Environments list");
+        }
+        Self::connect_with(io, places, &repaired, cx)
     }
 
     /// [`Self::connect`], and to each of `saved`'s Environments too, over

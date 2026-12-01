@@ -197,6 +197,172 @@ fn status_of(id: EnvironmentId) -> serde_json::Value {
     .expect("a status serializes")
 }
 
+/// Builds a saved entry for the given daemon id, SSH presence and Fleet revision.
+fn bigtasty(id: u128, ssh: bool, revision: u64) -> SavedEnvironment {
+    let entry = saved(id, "localhost");
+    SavedEnvironment {
+        name: "BigTasty".to_owned(),
+        ssh: entry.ssh.filter(|_| ssh).map(|target| SshTarget {
+            port: Some(0),
+            ..target
+        }),
+        fleet: Some(ensemblr_client::FleetMember {
+            key: ensemblr_core::fleet::MachineKey([2; 32]),
+            environment: env(2),
+            name: "BigTasty".to_owned(),
+            added_by: ensemblr_core::fleet::MachineKey([1; 32]),
+            revision,
+            addresses: Vec::new(),
+            hostnames: Vec::new(),
+            port: 7733,
+        }),
+        ..entry
+    }
+}
+
+/// Starts the app with `list` in `cx` and returns the entries after checking the saved file.
+fn starting_list(cx: &mut TestAppContext, list: &[SavedEnvironment]) -> Vec<SavedEnvironment> {
+    let (active, bytes) =
+        start_with_list_file(cx, &serde_json::to_string(list).expect("serializes"));
+    assert_eq!(
+        serde_json::from_str::<Vec<SavedEnvironment>>(&bytes).expect("a saved list"),
+        active
+    );
+    active
+}
+
+/// Starts the app in `cx` with the supplied file text and returns its entries and the resulting file.
+fn start_with_list_file(cx: &mut TestAppContext, text: &str) -> (Vec<SavedEnvironment>, String) {
+    let dir = tempfile::tempdir().expect("a temporary directory");
+    let own = FakeDaemon::start(|request| match request["type"].as_str() {
+        Some("subscribe_workspaces") => subscribed(&json!([]), &json!([])),
+        Some("status") => json!({"ok": {"type": "status", "status": status_of(env(1))}}),
+        _ => done(),
+    });
+    let places = Places {
+        socket: own.socket().to_path_buf(),
+        ..Places::under(dir.path())
+    };
+    let file = super::saved::file(&places);
+    std::fs::create_dir_all(file.parent().expect("parent")).expect("creates parent");
+    std::fs::write(&file, text).expect("writes");
+    let runtime = runtime::start().expect("the runtime starts");
+    let io = Io::new(runtime.handle().clone());
+    let app = cx.new(|cx| AppState::connect(&io, places, cx));
+    let active = app.read_with(cx, |app, _| app.saved_environments());
+    (active, std::fs::read_to_string(file).expect("reads"))
+}
+
+#[gpui::test]
+fn startup_keeps_bigtastys_ssh_entry_in_either_saved_order(cx: &mut TestAppContext) {
+    let ssh = bigtasty(3, true, 59);
+    let fleet_only = bigtasty(2, false, 59);
+    let other = SavedEnvironment {
+        fleet: None,
+        ..bigtasty(4, true, 59)
+    };
+    for entries in [
+        vec![ssh.clone(), other.clone(), fleet_only.clone()],
+        vec![fleet_only, ssh.clone(), other.clone()],
+    ] {
+        assert_eq!(starting_list(cx, &entries), [ssh.clone(), other.clone()]);
+    }
+}
+
+#[gpui::test]
+fn startup_moves_a_newer_fleet_revision_to_the_ssh_survivor(cx: &mut TestAppContext) {
+    let ssh = bigtasty(3, true, 59);
+    let fleet_only = bigtasty(2, false, 60);
+    let expected = bigtasty(3, true, 60);
+    assert_eq!(starting_list(cx, &[ssh, fleet_only]), [expected]);
+}
+
+#[gpui::test]
+fn startup_keeps_both_ssh_entries_that_share_a_key(cx: &mut TestAppContext) {
+    let first = bigtasty(3, true, 59);
+    let second = bigtasty(4, true, 58);
+    let fleet_only = bigtasty(2, false, 60);
+    assert_eq!(
+        starting_list(cx, &[fleet_only, first, second.clone()]),
+        [bigtasty(3, true, 60), second]
+    );
+}
+
+#[gpui::test]
+fn startup_keeps_the_first_fleet_only_entry_with_the_newest_revision(cx: &mut TestAppContext) {
+    let first = bigtasty(3, false, 59);
+    let second = bigtasty(2, false, 60);
+    assert_eq!(
+        starting_list(cx, &[first, second]),
+        [bigtasty(3, false, 60)]
+    );
+}
+
+#[gpui::test]
+fn startup_leaves_an_unchanged_list_byte_for_byte(cx: &mut TestAppContext) {
+    let entry = bigtasty(3, true, 59);
+    let text = format!(
+        " {}\n",
+        serde_json::to_string(std::slice::from_ref(&entry)).expect("serializes")
+    );
+    assert_eq!(start_with_list_file(cx, &text), (vec![entry], text));
+}
+
+#[gpui::test]
+fn startup_leaves_an_invalid_list_byte_for_byte(cx: &mut TestAppContext) {
+    let text = " {";
+    assert_eq!(
+        start_with_list_file(cx, text),
+        (Vec::new(), text.to_owned())
+    );
+}
+
+#[gpui::test]
+fn an_adopted_environment_id_reaches_the_saved_list(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().expect("a temporary directory");
+    let places = Places::under(dir.path());
+    let file = super::saved::file(&places);
+    let entry = bigtasty(3, true, 59);
+    super::saved::save(&file, std::slice::from_ref(&entry)).expect("saves");
+    let app = cx.new(|_| {
+        let conn = EnvironmentConn::saved(entry.id, entry.name.clone(), entry.reach());
+        let mut state = AppState::offline().with_environments(None, vec![conn]);
+        state.places = Some(places);
+        state
+    });
+    let status = serde_json::from_value(status_of(env(2))).expect("a status");
+    app.update(cx, |app, cx| {
+        app.receive_from(Slot::Other(0), crate::state::app::Feed::Status(status), cx);
+    });
+    let on_disk = super::saved::load(&file);
+    assert_eq!(on_disk.len(), 1);
+    assert_eq!(on_disk[0].id, env(2));
+    assert_eq!(on_disk[0].ssh, entry.ssh);
+    assert_eq!(on_disk[0].fleet, entry.fleet);
+}
+
+#[gpui::test]
+fn an_unchanged_environment_id_leaves_the_saved_file_untouched(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().expect("a temporary directory");
+    let places = Places::under(dir.path());
+    let file = super::saved::file(&places);
+    let entry = bigtasty(2, true, 59);
+    super::saved::save(&file, std::slice::from_ref(&entry)).expect("saves");
+    let original = format!(" {}\n", std::fs::read_to_string(&file).expect("reads"));
+    std::fs::write(&file, &original).expect("writes");
+    let app = cx.new(|_| {
+        let conn = EnvironmentConn::saved(entry.id, entry.name.clone(), entry.reach());
+        let mut state = AppState::offline().with_environments(None, vec![conn]);
+        state.places = Some(places);
+        state
+    });
+    let status = serde_json::from_value(status_of(env(2))).expect("a status");
+    app.update(cx, |app, cx| {
+        app.receive_from(Slot::Other(0), crate::state::app::Feed::Status(status), cx);
+    });
+    assert_eq!(std::fs::read_to_string(&file).expect("reads"), original);
+}
+
 #[gpui::test]
 fn a_workspace_is_here_or_on_a_computer_with_ssh_details(cx: &mut TestAppContext) {
     let app = cx.new(|_| {
