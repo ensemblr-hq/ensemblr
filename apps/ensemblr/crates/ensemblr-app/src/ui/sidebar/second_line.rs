@@ -54,7 +54,7 @@ pub(super) fn row_project(
 /// Project, the Project's name takes the branch's place, with both in its
 /// tooltip, and its avatar stays in the mark's column, busy or not. A
 /// missing worktree can stay missing, so its line keeps the Project's name,
-/// in at most half its width, before the error.
+/// in at most half its width, before the error, whole in its tooltip.
 ///
 /// # Parameters
 /// - `app`: the app state, for what the Workspace is doing and where it is.
@@ -89,7 +89,16 @@ pub(super) fn second_line(
                 Some(project),
                 cx,
             )))
-            .child(div().flex_1().min_w_0().child(work))
+            .child(
+                div()
+                    .id(ElementId::from(SharedString::from(format!(
+                        "row-missing-{id}"
+                    ))))
+                    .flex_1()
+                    .min_w_0()
+                    .tip(crate::strings::work_state::MISSING)
+                    .child(work),
+            )
             .into_any_element(),
         (Some(work), _) => work,
         (None, project) => place_line(summary, project, cx),
