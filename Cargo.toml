@@ -388,7 +388,7 @@ unic-langid = "0.9.6"
 # The Fleet's handshake (ADR 0192): Noise IK, pure Rust. `default-resolver` is
 # what `snow::Builder::new` resolves its primitives through; without default
 # features it has to be named.
-snow = { version = "0.10.0", default-features = false, features = ["default-resolver", "use-chacha20poly1305", "use-blake2", "use-curve25519", "use-getrandom", "std"] }
+snow = { version = "0.10.3", default-features = false, features = ["default-resolver", "use-chacha20poly1305", "use-blake2", "use-curve25519", "use-getrandom", "std"] }
 # End-to-end encryption (ADR 0098), all RustCrypto on `aead` 0.5 and `aes`
 # 0.8, which `hpke` shares, so the tree holds one copy of each. HKDF derives
 # the Account key's children and the opaque scope ids.

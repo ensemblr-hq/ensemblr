@@ -421,3 +421,11 @@ ui-thinking-extra-high = 매우 높음
 
 # A thinking level's name: Max. Keep it short.
 ui-thinking-max = 최대
+
+## About's trade mark row.
+
+# The row's label in About. Keep it short.
+ui-trade-mark-label = 상표
+
+# The row's value. $number is the mark's number in the EU register, $owner its owner's name. Name the EU, and never use the ® symbol.
+ui-trade-mark-notice = Ensemblr는 { $owner }의 유럽연합 등록 상표입니다(등록번호 { $number }).

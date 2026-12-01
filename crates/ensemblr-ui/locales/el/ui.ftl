@@ -432,3 +432,11 @@ ui-thinking-extra-high = Πολύ υψηλό
 
 # A thinking level's name: Max. Keep it short.
 ui-thinking-max = Μέγιστο
+
+## About's trade mark row.
+
+# The row's label in About. Keep it short.
+ui-trade-mark-label = Εμπορικό σήμα
+
+# The row's value. $number is the mark's number in the EU register, $owner its owner's name. Name the EU, and never use the ® symbol.
+ui-trade-mark-notice = Το Ensemblr είναι καταχωρισμένο σήμα της Ευρωπαϊκής Ένωσης (αρ. { $number }). Δικαιούχος: { $owner }.
