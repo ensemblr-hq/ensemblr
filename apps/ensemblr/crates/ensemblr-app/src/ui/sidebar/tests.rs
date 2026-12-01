@@ -224,6 +224,38 @@ fn a_row_shows_what_runs_in_its_dock_under_its_name(cx: &mut TestAppContext) {
     assert!(ensemblr_ui::probe::bounds(&format!("running-{idle}")).is_none());
 }
 
+/// A pinned row (the crowded fixture pins its second and twelfth) says
+/// which Project it belongs to on the line under its name: the Project's
+/// avatar in the mark's column, then its name. A row under its Project's
+/// header shows its branch instead.
+#[gpui::test]
+fn a_pinned_row_shows_its_project_under_its_name(cx: &mut TestAppContext) {
+    let _window = crowded_window(cx, 1440., 900.);
+    for pinned in [workspace_id(2), workspace_id(12)] {
+        let bounds = |part: &str| {
+            let name = format!("{part}-{pinned}");
+            ensemblr_ui::probe::bounds(&name).unwrap_or_else(|| panic!("{name} draws"))
+        };
+        let row = bounds("workspace");
+        let (avatar, name) = (bounds("row-project-avatar"), bounds("row-project"));
+        for part in [avatar, name] {
+            assert!(inside(part, row), "{part:?} in {row:?}");
+            assert!(part.center().y > row.center().y, "under the name");
+        }
+        assert!(avatar.right() <= name.left(), "{avatar:?} before {name:?}");
+        assert!(
+            (avatar.left() - row.left() - gpui::px(ensemblr_ui::nav_row::INSET)).abs()
+                < gpui::px(0.5),
+            "{avatar:?} sits in the mark's column of {row:?}"
+        );
+    }
+    let listed = workspace_id(1);
+    assert!(ensemblr_ui::probe::bounds(&format!("workspace-{listed}")).is_some());
+    for part in ["row-project-avatar", "row-project"] {
+        assert!(ensemblr_ui::probe::bounds(&format!("{part}-{listed}")).is_none());
+    }
+}
+
 /// Whether `inner` lies wholly inside `outer`, to a hair.
 fn inside(inner: gpui::Bounds<gpui::Pixels>, outer: gpui::Bounds<gpui::Pixels>) -> bool {
     let hair = gpui::px(0.01);

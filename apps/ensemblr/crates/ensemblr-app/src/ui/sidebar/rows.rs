@@ -1,6 +1,7 @@
 //! The sidebar's list: the pinned group's and the Projects' headers, each
 //! Project's header and the Workspace rows (two lines, 44 px: the mark,
-//! the name and the change stats, then the branch), and what shows instead
+//! the name and the change stats, then the branch, or in the pinned group
+//! the Project), and what shows instead
 //! while connecting, without a daemon, with no Project or when the filter
 //! matches nothing.
 
@@ -11,7 +12,7 @@ use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::probe::Probe as _;
 use ensemblr_ui::state::Fill;
 use ensemblr_ui::timeline::words::preview_line;
-use ensemblr_ui::tooltip::{Tip, Tipped as _};
+use ensemblr_ui::tooltip::Tipped as _;
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
@@ -24,6 +25,7 @@ use gpui_component::{ActiveTheme as _, Icon, IconName, h_flex, v_flex};
 
 use super::Sidebar;
 use super::keys::Stop;
+use super::second_line::{row_project, second_line};
 use crate::command::{self, CommandId, OpenProject};
 use crate::model::project::AppProject;
 use crate::model::sidebar::{
@@ -545,32 +547,48 @@ const STATS_FROM: f32 = 252.;
 
 /// A Workspace's row, as Ensemblr 0.2's: its mark, its name on one line
 /// (the accent's dot after it while unread) and its change stats at the
-/// line's end, then its branch. A click selects it, a right click opens
-/// its menu, dragging orders it within its Project, or within the pinned
-/// group. `ix` is its row in the list.
+/// line's end, then its branch, or its Project in the pinned group. A
+/// click selects it, a right click opens its menu, dragging orders it
+/// within its Project, or within the pinned group.
+///
+/// The selected row has a fill clearly past hover's, the accent mark and a
+/// semibold name; every other name is medium. Unread is the accent's dot,
+/// as on a chat tab and a Board card, never a heavier name. A row its menu
+/// is open for keeps the pointer's fill, and the keyboard's row takes it
+/// too, under its pin and menu. The press gives the row the keyboard
+/// (`taking_focus`), inside the list's own keys (⌥↑, ⌥↓). A dragged row
+/// takes the place of the one it drops on in their group's order; a drop
+/// on another group's row moves nothing.
+///
+/// # Parameters
+/// - `sidebar`: the sidebar the row is in.
+/// - `(id, ix)`: the Workspace, and its row in the list.
+/// - `pinned`: whether the row is in the pinned group.
+/// - `keyboard`: whether the keyboard is on the row.
+/// - `cx`: the sidebar's context.
+///
+/// # Returns
+/// The row, or `None` when the store doesn't hold the Workspace or, for an
+/// unpinned row, the sidebar doesn't hold its Project.
 fn workspace_row(
     sidebar: &Sidebar,
     (id, ix): (WorkspaceId, usize),
     pinned: bool,
     keyboard: bool,
-    cx: &Context<'_, Sidebar>,
+    cx: &mut Context<'_, Sidebar>,
 ) -> Option<gpui::Stateful<gpui::Div>> {
+    let project = pinned.then(|| row_project(sidebar, id, cx)).flatten();
     let app = sidebar.app.read(cx);
     let summary = app.store().workspace(id)?;
     let selected = app.view() == View::Workspace && app.selected() == Some(id);
-    // The row a menu is open for keeps the pointer's fill meanwhile.
     let targeted = sidebar.menu_for == Some(id);
     let activity = &summary.activity;
-    // The selected row's name is semibold, where the user is; every other
-    // name is medium. Unread is the accent's dot, as on a chat tab and a
-    // Board card, never a heavier name.
     let weight = if selected {
         FontWeight::SEMIBOLD
     } else {
         FontWeight::MEDIUM
     };
     let unread = matches!(status::weight(activity.unread), Weight::Unread);
-    let name: SharedString = summary.name.as_str().to_owned().into();
     let standing = app.standing(id);
     let (mark, said) = crate::ui::status_mark::of_workspace(
         summary,
@@ -586,7 +604,7 @@ fn workspace_row(
         id,
         group,
         ix,
-        name: name.clone(),
+        name: summary.name.as_str().to_owned().into(),
     };
     let (select, reorder) = (
         sidebar.app.clone(),
@@ -619,15 +637,11 @@ fn workspace_row(
         .rounded_md()
         .cursor_pointer()
         .text_color(cx.theme().sidebar_foreground)
-        // Where the user is: a fill clearly past hover's, the accent mark
-        // and the name in semibold.
         .relative()
         .when(selected, |row| {
             row.bg(selected_fill(cx))
                 .child(ensemblr_ui::nav_row::selected_mark(cx))
         })
-        // The keyboard on a row shows its pin and menu, on the fill the
-        // pointer would give it.
         .when(!selected && (targeted || keyboard), |row| row.bg(hover))
         .when(!selected, |row| row.hover(|style| style.bg(hover)))
         .child(title_line(
@@ -637,10 +651,8 @@ fn workspace_row(
             stats,
             cx,
         ))
-        .child(second_line(app, summary, cx))
+        .child(second_line(app, summary, project, cx))
         .child(glyphs)
-        // The press gives the row the keyboard (`taking_focus`), inside the
-        // list's own keys (⌥↑, ⌥↓).
         .on_click(move |_, _, cx| select.update(cx, |app, cx| app.select(id, cx)))
         .on_mouse_down(
             MouseButton::Right,
@@ -656,8 +668,6 @@ fn workspace_row(
                 style
             }
         })
-        // The dragged row takes this one's place in their group's order;
-        // a drop on another group's row moves nothing.
         .on_drop(move |dragged: &DraggedRow, _, cx| {
             let moved = dragged.id;
             dropped(&reorder, cx, |store, projects, saved| {
@@ -748,50 +758,6 @@ const _: () = assert!(ACTION_INSET == ensemblr_ui::nav_row::INSET);
 /// How wide the fade is that the pin and menu's backing starts with, so
 /// the text it covers trails off rather than being cut.
 const ACTION_FADE: f32 = 16.;
-
-/// A row's second line under its name: what is happening to it while it is
-/// busy or its worktree is gone, else its branch in the secondary ink,
-/// whole in its tooltip; then what runs in its dock (`super::running`) and
-/// its Environment.
-fn second_line(app: &AppState, summary: &ensemblr_client::WorkspaceSummary, cx: &App) -> gpui::Div {
-    let work = crate::ui::move_to::progress::row_line(app, summary.id, cx)
-        .or_else(|| crate::ui::status_mark::work_line(app.standing(summary.id), cx))
-        .map(IntoElement::into_any_element);
-    let line = work.unwrap_or_else(|| {
-        let branch: SharedString = summary.branch.as_str().to_owned().into();
-        div()
-            .id(ElementId::from(SharedString::from(format!(
-                "branch-{}",
-                summary.id
-            ))))
-            .w_full()
-            .truncate()
-            .text_small()
-            .text_color(cx.theme().muted_foreground)
-            .tip(Tip::code(branch.clone()))
-            .child(branch)
-            .into_any_element()
-    });
-    let mark = super::environments::mark_text(app, summary.id);
-    h_flex()
-        .w_full()
-        .pl(px(SLOT + 7.5))
-        .gap_2()
-        .child(div().flex_1().min_w_0().child(line))
-        .children(crate::ui::worktree_marks::count_mark(
-            format!("worktrees-{}", summary.id),
-            summary,
-            cx,
-        ))
-        .children(super::running::glyph(summary.id, &summary.running, cx))
-        .children(mark.map(|name| {
-            super::environments::chip(
-                ElementId::from(SharedString::from(format!("environment-{}", summary.id))),
-                &name,
-                cx,
-            )
-        }))
-}
 
 /// What the agent last said, as text: its last line, or its mark's name.
 fn status_text(summary: &ensemblr_client::WorkspaceSummary) -> String {
