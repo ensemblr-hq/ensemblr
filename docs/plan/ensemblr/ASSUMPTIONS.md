@@ -3561,3 +3561,10 @@ The user asked for "software factories": a Workspace whose agents each work in a
 - **Why:** On a Docker host whose `dhcpcd` gives each container's `veth` port a link-local address, 23 of its 30 Fleet addresses couldn't be reached from another Machine. They changed as containers restarted, and each change was passed on to every member. A dial starts one address every 250 ms for 10 s at most, so they could use up its time before the real address. ADR 0190 rejects guessing from the kind of address. Whether an interface is a bridge port is a fact the kernel reports.
 - **How to undo:** Drop the bridge port check in `apps/ensemblr/crates/ensemblr-daemon/src/environment.rs`.
 - **ADR:** none.
+
+### 2026-12-01 · Readable Workspace names
+
+- **Decision:** Use trimmed text to recognise explicit creation slugs and the original input to allocate the branch and folder. Keep a valid explicit name such as `---` when no words remain. Pull request titles supply the full label and branch-based names use the last segment. Exclude common branch words, including `issue`, from issue-key matching. Startup can repair a cut Workspace's slug-style name even when its branch differs. An adopted slug-style name must match the last segment exactly, using the original branch for direct branch adoption and the current branch for other sources. Only direct branch adoption can qualify through an exact match to the old whole-branch display, and only if the stored name contains a hyphen or underscore. User naming events with a name and existing placeholders are protected.
+- **Why:** A continuation can change the branch without changing the saved name. Pull request titles and explicit names can also look like the old whole-branch display, even when both words belong in the name.
+- **How to undo:** Remove the startup call to `repair_at_start` in `apps/ensemblr/crates/ensemblr-daemon/src/ops.rs` to stop future repairs. Names already written to the log can be restored with Rename Workspace.
+- **ADR:** 0226.

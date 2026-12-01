@@ -28,6 +28,7 @@ fn branch(name: &str, duplicate: bool) -> SourceRequest {
     }
 }
 
+/// Checks the default cut, its readable placeholder, and the refreshed base.
 #[tokio::test]
 async fn a_cut_forks_at_the_origin_tip_and_fast_forwards_the_base() {
     let fixture = Fixture::new();
@@ -46,6 +47,13 @@ async fn a_cut_forks_at_the_origin_tip_and_fast_forwards_the_base() {
 
     assert_eq!(summary.ownership, Ownership::Cut);
     assert!(summary.naming.placeholder);
+    assert!(
+        summary
+            .name
+            .as_str()
+            .starts_with(|c: char| c.is_ascii_uppercase())
+    );
+    assert!(!summary.name.as_str().contains('-'));
     assert!(
         summary.branch.as_str().starts_with(&format!("{LOGIN}/")),
         "{}",
@@ -160,10 +168,16 @@ async fn an_adopted_branch_never_becomes_its_own_base() {
     daemon.close();
 }
 
+/// Checks the full pull request title, head tracking, and merge base.
 #[tokio::test]
 async fn a_pull_request_tracks_its_head_and_merges_into_its_base() {
     let fixture = Fixture::new();
     fixture.pull_request(7, "pr-head", false);
+    let response_path = fixture.gh.join("pr-7.json");
+    let mut response: serde_json::Value =
+        serde_json::from_slice(&fs::read(&response_path).unwrap()).unwrap();
+    response["title"] = serde_json::json!("CI/CD");
+    fs::write(response_path, response.to_string()).unwrap();
     fixture.pull_request(8, "fork-head", true);
     let daemon = fixture.open();
     let project = add_project(&daemon, &fixture.root).await;
@@ -187,7 +201,7 @@ async fn a_pull_request_tracks_its_head_and_merges_into_its_base() {
 
     assert_eq!(summary.ownership, Ownership::Adopted);
     assert_eq!(summary.branch.as_str(), "pr-head");
-    assert_eq!(summary.name.as_str(), "Pull request 7");
+    assert_eq!(summary.name.as_str(), "CI CD");
     assert_eq!(
         summary.base.as_ref().map(ensemblr_core::BaseBranch::as_str),
         Some("main")
@@ -202,20 +216,36 @@ async fn a_pull_request_tracks_its_head_and_merges_into_its_base() {
     daemon.close();
 }
 
+/// Checks adopted naming, branch exclusivity, and duplication at the source tip.
 #[tokio::test]
 async fn a_branch_another_worktree_holds_is_refused_unless_duplicated() {
     let fixture = Fixture::new();
+    git(
+        &fixture.root,
+        &["branch", "octocat/fix-login", "origin/feature"],
+    );
     let daemon = fixture.open();
     let project = add_project(&daemon, &fixture.root).await;
-    let (first, _) = create(&daemon, new_workspace(project.id, branch("feature", false)))
-        .await
-        .unwrap();
+    let (first, _) = create(
+        &daemon,
+        new_workspace(project.id, branch("octocat/fix-login", false)),
+    )
+    .await
+    .unwrap();
 
+    assert_eq!(first.name.as_str(), "Fix login");
     let root_held = create(&daemon, new_workspace(project.id, branch("work", false))).await;
-    let workspace_held = create(&daemon, new_workspace(project.id, branch("feature", false))).await;
-    let (duplicate, _) = create(&daemon, new_workspace(project.id, branch("feature", true)))
-        .await
-        .unwrap();
+    let workspace_held = create(
+        &daemon,
+        new_workspace(project.id, branch("octocat/fix-login", false)),
+    )
+    .await;
+    let (duplicate, _) = create(
+        &daemon,
+        new_workspace(project.id, branch("octocat/fix-login", true)),
+    )
+    .await
+    .unwrap();
 
     assert!(matches!(
         root_held,
@@ -237,11 +267,12 @@ async fn a_branch_another_worktree_holds_is_refused_unless_duplicated() {
     assert_ne!(duplicate.branch, first.branch);
     assert_eq!(
         git_out(&fixture.worktree(&duplicate), &["rev-parse", "HEAD"]),
-        git_out(&fixture.root, &["rev-parse", "feature"])
+        git_out(&fixture.root, &["rev-parse", "octocat/fix-login"])
     );
     daemon.close();
 }
 
+/// Checks a branch-only rename, an adopted branch, and a typed name across restart.
 #[tokio::test]
 async fn only_a_cut_branch_is_renamed() {
     let fixture = Fixture::new();
@@ -263,7 +294,7 @@ async fn only_a_cut_branch_is_renamed() {
     };
 
     let renamed = daemon
-        .request(rename(cut.id, None, Some("octocat/renamed")))
+        .request(rename(cut.id, None, Some("octocat/fix-login")))
         .await;
     let pinned = daemon
         .request(rename(adopted.id, None, Some("other")))
@@ -275,11 +306,11 @@ async fn only_a_cut_branch_is_renamed() {
     let Ok(Response::Workspace { summary, .. }) = renamed else {
         panic!("{renamed:?}");
     };
-    assert_eq!(summary.branch.as_str(), "octocat/renamed");
-    assert_eq!(summary.name.as_str(), "renamed");
+    assert_eq!(summary.branch.as_str(), "octocat/fix-login");
+    assert_eq!(summary.name.as_str(), "Fix login");
     assert!(git_ok(
         &fixture.root,
-        &["rev-parse", "--verify", "refs/heads/octocat/renamed"]
+        &["rev-parse", "--verify", "refs/heads/octocat/fix-login"]
     ));
     assert!(!git_ok(
         &fixture.root,
@@ -300,6 +331,21 @@ async fn only_a_cut_branch_is_renamed() {
     };
     assert_eq!(summary.name.as_str(), "New name");
     assert_eq!(summary.branch.as_str(), "feature");
+    let Ok(Response::Workspace { summary, .. }) =
+        daemon.request(rename(cut.id, Some("my-name"), None)).await
+    else {
+        panic!("typed rename was refused");
+    };
+    assert_eq!(summary.name.as_str(), "my-name");
+    daemon.close();
+
+    let daemon = fixture.open();
+    let Ok(Response::Workspace { summary, .. }) = daemon.request(rename(cut.id, None, None)).await
+    else {
+        panic!("renamed Workspace was not reloaded");
+    };
+    assert_eq!(summary.name.as_str(), "my-name");
+    assert!(summary.branch.as_str().ends_with("/my-name"));
     daemon.close();
 }
 
@@ -409,25 +455,26 @@ async fn an_issue_names_its_workspace_from_its_title() {
     daemon.close();
 }
 
+/// Checks display names and the original slug allocation for explicit names.
 #[tokio::test]
 async fn a_name_given_at_create_names_the_folder_and_a_cut_branch() {
     let fixture = Fixture::new();
     let daemon = fixture.open();
     let project = add_project(&daemon, &fixture.root).await;
-    let named = |source| NewWorkspace {
+    let named = |name: &str, source| NewWorkspace {
         id: None,
-        name: Some("Dark mode".to_owned()),
+        name: Some(name.to_owned()),
         ..new_workspace(project.id, source)
     };
     let folder = |slug: &str| fixture.places.workspaces().join("demo").join(slug);
 
-    let (cut, _) = create(&daemon, named(SourceRequest::DefaultBranch))
+    let (cut, _) = create(&daemon, named("dark_mode", SourceRequest::DefaultBranch))
         .await
         .unwrap();
-    let (again, _) = create(&daemon, named(SourceRequest::DefaultBranch))
+    let (again, _) = create(&daemon, named("dark_mode", SourceRequest::DefaultBranch))
         .await
         .unwrap();
-    let (adopted, _) = create(&daemon, named(branch("feature", false)))
+    let (adopted, _) = create(&daemon, named("dark_mode", branch("feature", false)))
         .await
         .unwrap();
 
@@ -437,9 +484,27 @@ async fn a_name_given_at_create_names_the_folder_and_a_cut_branch() {
     assert_eq!(fixture.worktree(&cut), folder("dark-mode"));
     assert_eq!(again.branch.as_str(), "octocat/dark-mode-2");
     assert_eq!(fixture.worktree(&again), folder("dark-mode-2"));
-    // An adopted branch keeps its own name; only the folder follows.
     assert_eq!(adopted.branch.as_str(), "feature");
     assert_eq!(fixture.worktree(&adopted), folder("dark-mode-3"));
+
+    let long = NewWorkspace {
+        name: Some(format!("aa_290_{}.v2", "x".repeat(54))),
+        ..new_workspace(project.id, SourceRequest::DefaultBranch)
+    };
+    let (long, _) = create(&daemon, long).await.unwrap();
+    assert_eq!(long.name.as_str(), format!("AA-290 X{}.v2", "x".repeat(53)));
+    assert_eq!(long.branch.as_str(), "octocat/aa-290");
+    assert_eq!(fixture.worktree(&long), folder("aa-290"));
+    let (spaced, _) = create(&daemon, named(" fix-login ", SourceRequest::DefaultBranch))
+        .await
+        .unwrap();
+    assert_eq!(spaced.name.as_str(), "Fix login");
+    assert_eq!(spaced.branch.as_str(), "octocat/fix-login");
+    assert_eq!(fixture.worktree(&spaced), folder("fix-login"));
+    let (punctuation, _) = create(&daemon, named("---", SourceRequest::DefaultBranch))
+        .await
+        .unwrap();
+    assert_eq!(punctuation.name.as_str(), "---");
     daemon.close();
 }
 

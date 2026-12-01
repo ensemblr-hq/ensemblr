@@ -98,8 +98,8 @@ pub struct FocusWorkspace {
 pub struct CreateWorkspace {
     /// The Project, from `list_projects`.
     pub project_id: String,
-    /// The Workspace's name and branch: what the work is, never a
-    /// placeholder such as `task`.
+    /// The Workspace's name in plain words, such as `Fix login redirect`.
+    /// The branch is derived from the name.
     pub name: String,
     /// The branch to start from; the Project's base when left out.
     pub base_branch: Option<String>,
@@ -577,7 +577,8 @@ fn open_tab(args: &OpenTab) -> Result<(), Envelope> {
     }
 }
 
-/// A Workspace name that says what the work is.
+/// Validates that `name` describes the Workspace and returns an argument
+/// error for an empty name or placeholder.
 fn workspace_name(name: &str) -> Result<(), Envelope> {
     let trimmed = name.trim();
     if trimmed.is_empty()
@@ -587,7 +588,8 @@ fn workspace_name(name: &str) -> Result<(), Envelope> {
     {
         return Err(invalid(format!(
             "`{trimmed}` doesn't say what the work is. Name the Workspace after the change it \
-             makes, such as `fix-login-redirect`."
+             makes, in plain words such as `Fix login redirect`. The branch is derived from \
+             the name."
         )));
     }
     Ok(())

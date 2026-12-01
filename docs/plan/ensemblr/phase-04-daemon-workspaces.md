@@ -50,7 +50,7 @@ A headless Ensemblr daemon that owns Projects and Workspaces (ADR 0105), and an 
    - **Create** from a branch, a pull request (`gh pr view --json headRefName,baseRefName`) or an issue (title and link stored). Adopt or cut. Refresh the base first with a fetch and a fast-forward, best effort so creating works offline. The worktree goes under `workspaces/<project>/<name>`.
    - **Copy files** in this order: `.worktreeinclude`, `file_include_globs`, personal patterns, `.env*`.
    - **Setup script:** run it, and skip it while the fingerprint of its command and lockfiles is unchanged (0.2 ADR 0034). Output goes to a log for now; phase 9 shows it in a terminal.
-   - **Naming:** the provisional name from the first prompt (0.2 ADR 0050), and a rename operation that renames only a branch the workspace cut.
+   - **Naming:** the first prompt gives the Workspace its provisional name (ADR 0152). Under ADR 0226, the formatter uses full pull request titles (W11), the last segment of branches, new placeholders, and trimmed slug-style creation names. A typed rename stays as entered. On startup the daemon repairs eligible legacy names and preserves user-named records and existing placeholders. A rename can move only a branch the Workspace cut.
    - **Archive:** keep `.context/` in `archived-contexts/`, write `refs/ensemblr/archived/<id>`, remove the worktree, and report the bytes reclaimed. Then restore, and delete (destructive, so the CLI needs `--yes`).
 10. Git: reads (status, branches, ahead and behind, change stats) through `gix`; writes (`worktree add` and `remove`, `branch`, `fetch`, `update-ref`) through the `git` CLI. Change stats are computed incrementally, after a watcher event, never by polling.
 11. File watching, per ADR 0108:

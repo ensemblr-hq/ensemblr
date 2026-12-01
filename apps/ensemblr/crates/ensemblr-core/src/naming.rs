@@ -126,23 +126,72 @@ fn fit(words: &[String], count: usize, max: usize) -> Vec<String> {
     kept
 }
 
-/// `label`, from a pull request or an issue, as a display name: allowed
-/// characters kept, runs of others collapsed to one space, leading dots
-/// dropped, cut back to the last whole word. `None` when nothing usable is
-/// left (ADR 0043 §8).
+/// Renders a Workspace's `label` as words. Prose keeps allowed punctuation.
+/// A label without whitespace expands separators and capitalises its start.
+/// Cuts at a word within the name limit and returns `None` if no valid name remains.
 #[must_use]
 pub fn display_name(label: &str) -> Option<WorkspaceName> {
-    let allowed = |c: char| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-');
+    let prose = label.contains(char::is_whitespace);
+    let label = if prose {
+        label
+    } else {
+        label.trim_start_matches('.')
+    };
+    let allowed =
+        |c: char| c.is_ascii_alphanumeric() || c == '.' || (prose && matches!(c, '_' | '-'));
     let words: Vec<&str> = label
         .split(|c: char| !allowed(c))
         .filter(|word| !word.is_empty())
         .collect();
-    let name = words.join(" ");
+    let name = if prose {
+        words.join(" ")
+    } else {
+        slug_words(label, &words)
+    };
     WorkspaceName::new(cut_at_word(
         name.trim_start_matches(['.', ' ']),
         WORKSPACE_NAME_MAX,
     ))
     .ok()
+}
+
+/// Common branch words kept separate from following numbers so they don't
+/// look like tracker keys, including conventional-commit types.
+const NON_KEY_WORDS: &[&str] = &[
+    "add", "build", "bump", "chore", "ci", "docs", "feat", "fix", "http", "https", "issue", "node",
+    "perf", "phase", "refactor", "revert", "rust", "step", "style", "test",
+];
+
+/// Joins the cleaned `words` of `label`, keeping a leading issue key intact.
+fn slug_words(label: &str, words: &[&str]) -> String {
+    let mut parts = label.split(['-', '_']);
+    // shortcut: other words followed by digits can resemble keys, use tracker context if false positives matter.
+    if let (Some(key), Some(number), [_, _, rest @ ..]) = (parts.next(), parts.next(), words)
+        && (2..=5).contains(&key.len())
+        && key.bytes().all(|byte| byte.is_ascii_alphabetic())
+        && !NON_KEY_WORDS
+            .iter()
+            .any(|word| word.eq_ignore_ascii_case(key))
+        && number.len() >= 2
+        && number.bytes().all(|byte| byte.is_ascii_digit())
+    {
+        let key = format!("{}-{number}", key.to_ascii_uppercase());
+        return if rest.is_empty() {
+            key
+        } else {
+            format!("{key} {}", capitalised_words(rest))
+        };
+    }
+    capitalised_words(words)
+}
+
+/// Joins `words` with spaces and capitalises the first character if it is a letter.
+fn capitalised_words(words: &[&str]) -> String {
+    let mut name = words.join(" ");
+    if let Some(first) = name.get_mut(..1) {
+        first.make_ascii_uppercase();
+    }
+    name
 }
 
 /// The longest start of `text` that is at most `max` characters and ends
@@ -373,7 +422,33 @@ mod tests {
         assert_eq!(slug(&format!("{long} b")), Some("a".repeat(SLUG_MAX)));
     }
 
-    // W11
+    /// Checks slash-separated labels, issue keys, and case preservation.
+    #[test]
+    fn labels_become_readable_names() {
+        for (label, expected) in [
+            (
+                "aa-290-connect-form-questions",
+                "AA-290 Connect form questions",
+            ),
+            ("TSC-407", "TSC-407"),
+            ("CI/CD", "CI CD"),
+            ("fix-404-page", "Fix 404 page"),
+            ("issue-42-fix-login", "Issue 42 fix login"),
+            ("HTTP-500-errors", "HTTP 500 errors"),
+            ("rust-2024-edition", "Rust 2024 edition"),
+            ("node-20-upgrade", "Node 20 upgrade"),
+            ("2fa-login", "2fa login"),
+            ("README_v2", "README v2"),
+            ("aa@290-fix-login", "Aa 290 fix login"),
+            ("aa-2-fix-login", "Aa 2 fix login"),
+            ("rodrigo", "Rodrigo"),
+        ] {
+            assert_eq!(display_name(label).unwrap().as_str(), expected);
+        }
+        assert_eq!(display_name("---___"), None);
+    }
+
+    /// Checks the existing cleanup for prose labels.
     #[test]
     fn w11_a_label_is_sanitised_into_a_display_name() {
         let name = |label| display_name(label).map(|name| name.as_str().to_owned());
@@ -383,13 +458,14 @@ mod tests {
             Some("Fix crash on start")
         );
         assert_eq!(
-            name("...hidden/path_v1.2").as_deref(),
+            name("...hidden/ path_v1.2").as_deref(),
             Some("hidden path_v1.2")
         );
         assert_eq!(name("✨✨"), None);
         assert_eq!(name("   "), None);
     }
 
+    /// Checks the word boundary and the fallback for a single long word.
     #[test]
     fn w11_a_long_label_is_cut_back_to_its_last_whole_word() {
         let label = format!("{} tail", "word ".repeat(13));
@@ -399,7 +475,7 @@ mod tests {
         assert!(name.as_str().ends_with("word"));
         assert_eq!(
             display_name(&"x".repeat(70)).unwrap().as_str(),
-            "x".repeat(64)
+            format!("X{}", "x".repeat(63))
         );
     }
 

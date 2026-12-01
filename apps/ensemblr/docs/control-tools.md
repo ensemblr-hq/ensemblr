@@ -273,12 +273,12 @@ Brings a Workspace to the front of the user's window, by `workspaceId`, and answ
 
 Op `createWorkspace`. Gate: write, spawn. Withheld from every Workspace agent.
 
-Creates a Workspace in a Project (`projectId`) with a `name` that says what it is for, from `baseBranch` or the Project's default, and brings it to the front. Answers `{workspaceId, name, branch}`. A placeholder name such as `workspace`, `task`, `temp` or `test` is refused. `ensemblr_list_projects` shows the Projects.
+Creates a Workspace in a Project (`projectId`) and brings it to the front. Give it a `name` in plain words, such as `Fix login redirect`. Ensemblr derives the new branch from that name and cuts it from `baseBranch` or the Project's default. Answers `{workspaceId, name, branch}`. A placeholder name such as `workspace`, `task`, `temp` or `test` is refused. `ensemblr_list_projects` shows the Projects.
 
 | Argument | Type | Required | What it is |
 | --- | --- | --- | --- |
 | `baseBranch` | string | no | The branch to start from; the Project's base when left out. |
-| `name` | string | yes | The Workspace's name and branch: what the work is, never a placeholder such as `task`. |
+| `name` | string | yes | The Workspace's name in plain words, such as `Fix login redirect`. The branch is derived from the name. |
 | `projectId` | string | yes | The Project, from `list_projects`. |
 
 ### `ensemblr_set_workspace_status`
@@ -391,11 +391,11 @@ Names your chat tab with `title`: a few words for what this Session is doing. An
 
 Op `setBranchName`. Gate: write. Withheld from sub-agents.
 
-Names your Workspace and its branch with `name` (at most 120 characters), once. Agent-proposed names keep the configured branch prefix: the daemon adds it unless already present. `userRequested: true` preserves the exact branch name the user requested. Answers `{applied, name, branchName, message}`. Once the Workspace is named it answers `applied: false`, unless you pass `userRequested: true` because the user asked for this name; a branch the Workspace adopted never moves, and the user's `git.renameWorkspaceOnBranch` setting decides over everything. `applied: false` isn't an error: don't retry, and never rename the branch with git. The Concierge names the Workspace with `workspaceId`.
+Names your Workspace and its branch once. Pass a branch-style `name` of at most 120 characters. The Workspace's name uses the last segment written as words, such as `Fix login` for `fix-login`. Agent-proposed names keep the configured branch prefix: the daemon adds it unless already present. `userRequested: true` preserves the exact branch name the user requested. Answers `{applied, name, branchName, message}`. Once the Workspace is named it answers `applied: false`, unless you pass `userRequested: true` because the user asked for this name; a branch the Workspace adopted never moves, and the user's `git.renameWorkspaceOnBranch` setting decides over everything. `applied: false` isn't an error: don't retry, and never rename the branch with git. The Concierge names the Workspace with `workspaceId`.
 
 | Argument | Type | Required | What it is |
 | --- | --- | --- | --- |
-| `name` | string | yes | The Workspace's name and branch, at most 120 characters. |
+| `name` | string | yes | A branch-style name, at most 120 characters. The Workspace's name uses the last segment written as words. |
 | `userRequested` | boolean | no | The user asked for this name, so it replaces one already set. |
 | `workspaceId` | string | no | The Workspace to act in. The Concierge, which has none of its own, names one; every other caller acts in its own and leaves it out. |
 

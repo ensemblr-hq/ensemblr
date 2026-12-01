@@ -224,6 +224,71 @@ fn a_row_shows_what_runs_in_its_dock_under_its_name(cx: &mut TestAppContext) {
     assert!(ensemblr_ui::probe::bounds(&format!("running-{idle}")).is_none());
 }
 
+/// A pinned row (the crowded fixture pins its second and twelfth) says
+/// which Project it belongs to on the line under its name: the Project's
+/// avatar in the mark's column, then its name. A row under its Project's
+/// header shows its branch instead.
+#[gpui::test]
+fn a_pinned_row_shows_its_project_under_its_name(cx: &mut TestAppContext) {
+    let _window = crowded_window(cx, 1440., 900.);
+    for pinned in [workspace_id(2), workspace_id(12)] {
+        let bounds = |part: &str| {
+            let name = format!("{part}-{pinned}");
+            ensemblr_ui::probe::bounds(&name).unwrap_or_else(|| panic!("{name} draws"))
+        };
+        let row = bounds("workspace");
+        let (avatar, name) = (bounds("row-project-avatar"), bounds("row-project"));
+        for part in [avatar, name] {
+            assert!(inside(part, row), "{part:?} in {row:?}");
+            assert!(part.center().y > row.center().y, "under the name");
+        }
+        assert!(avatar.right() <= name.left(), "{avatar:?} before {name:?}");
+        assert!(
+            (avatar.left() - row.left() - gpui::px(ensemblr_ui::nav_row::INSET)).abs()
+                < gpui::px(0.5),
+            "{avatar:?} sits in the mark's column of {row:?}"
+        );
+    }
+    let listed = workspace_id(1);
+    assert!(ensemblr_ui::probe::bounds(&format!("workspace-{listed}")).is_some());
+    for part in ["row-project-avatar", "row-project"] {
+        assert!(ensemblr_ui::probe::bounds(&format!("{part}-{listed}")).is_none());
+    }
+}
+
+/// A pinned row whose worktree is gone still names its Project before the
+/// error: two Projects of one GitHub owner share an avatar, and the
+/// worktree can stay missing.
+#[gpui::test]
+fn a_pinned_row_with_a_missing_worktree_keeps_its_projects_name(cx: &mut TestAppContext) {
+    let (app, window) = crowded_app_window(cx, 1440., 900.);
+    let pinned = workspace_id(2);
+    ensemblr_ui::probe::clear();
+    window.update(|_, cx| {
+        app.update(cx, |app, cx| {
+            let mut gone = app
+                .store()
+                .workspace(pinned)
+                .cloned()
+                .expect("it is pinned");
+            gone.state = ensemblr_client::WorkState::Missing;
+            app.receive(Feed::Event(WorkspacesEvent::WorkspaceChanged(gone)), cx);
+        });
+    });
+    window.run_until_parked();
+    window.update(|window, cx| {
+        let _drawn = window.draw(cx);
+    });
+
+    let row = ensemblr_ui::probe::bounds(&format!("workspace-{pinned}")).expect("its row draws");
+    for part in ["row-project-avatar", "row-project"] {
+        let bounds = ensemblr_ui::probe::bounds(&format!("{part}-{pinned}"))
+            .unwrap_or_else(|| panic!("{part} draws"));
+        assert!(inside(bounds, row), "{part} {bounds:?} in {row:?}");
+        assert!(bounds.size.width > gpui::px(0.), "{part} has room");
+    }
+}
+
 /// Whether `inner` lies wholly inside `outer`, to a hair.
 fn inside(inner: gpui::Bounds<gpui::Pixels>, outer: gpui::Bounds<gpui::Pixels>) -> bool {
     let hair = gpui::px(0.01);

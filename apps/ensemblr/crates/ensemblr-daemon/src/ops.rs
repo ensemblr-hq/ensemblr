@@ -209,10 +209,12 @@ async fn environments(shared: &Arc<Shared>, request: Request) -> Result<Response
 
 /// Runs once the daemon's state is open: tells the hub every Project,
 /// Workspace and Session, marks a live Workspace whose worktree is gone
-/// `Missing`, and watches every other live one.
+/// `Missing`, and watches every other live one. Repairs eligible names in
+/// `shared` before publishing. The sweep must run first because the daemon
+/// starts process groups of its own after it.
 pub(crate) fn started(shared: &Arc<Shared>) {
-    // First: from here on the daemon starts groups of its own.
     crate::leftovers::sweep(shared);
+    workspaces::repair_at_start(shared);
     projects::publish_all(shared);
     workspaces::publish_all(shared);
     crate::live::started(shared);

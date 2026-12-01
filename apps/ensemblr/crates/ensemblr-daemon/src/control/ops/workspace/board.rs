@@ -59,8 +59,9 @@ const fn column(status: Status) -> BoardColumn {
     }
 }
 
-/// `create_workspace` (the Concierge's): a new Workspace in a Project, cut
-/// from its base, and brought forward.
+/// Creates and focuses a Workspace in `shared` from the Concierge `origin`
+/// and its `args`. Returns the Workspace id, name and branch, or a tool error.
+/// The creation future is boxed because it exceeds Clippy's 16 KiB limit.
 pub(super) async fn create_workspace(
     shared: &Arc<Shared>,
     origin: &Origin,
@@ -72,7 +73,6 @@ pub(super) async fn create_workspace(
     if !shared.state.records().projects.contains_key(&project) {
         return Err(no_project(origin, &args.project_id));
     }
-    // Boxed: creating a Workspace is a future past clippy's 16 KiB.
     let created = Box::pin(crate::workspaces::create(
         shared,
         NewWorkspace {
@@ -97,8 +97,8 @@ pub(super) async fn create_workspace(
         Ok(_) => Err(failed("Creating the workspace", &Failure::Internal)),
         Err(Failure::InvalidName { .. } | Failure::InvalidBranchName { .. }) => Err(Envelope::new(
             Code::InvalidArgs,
-            "That name can't be a workspace's or a branch's. Name it after the change, in \
-                 letters, digits and dashes.",
+            "Use plain words for the Workspace name, such as `Fix login redirect`. \
+             The branch is derived from the name.",
         )),
         Err(Failure::BranchNotFound { .. } | Failure::BaseBranchMissing) => Err(Envelope::new(
             Code::NotFound,

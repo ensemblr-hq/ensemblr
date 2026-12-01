@@ -52,13 +52,14 @@ async fn the_first_message_names_the_session_and_the_workspace_once() {
     world.shutdown().await;
 }
 
+/// Checks the agent’s display name, branch, and one-time naming rule.
 #[tokio::test(flavor = "multi_thread")]
 async fn set_branch_name_renames_until_the_user_does() {
     let world = World::new(fake(50.0), None).await;
 
     let named = world
         .client
-        .set_branch_name(world.workspace, "octocat/agent-named")
+        .set_branch_name(world.workspace, "octocat/fix-login")
         .await
         .unwrap()
         .summary;
@@ -88,11 +89,12 @@ async fn set_branch_name_renames_until_the_user_does() {
         .unwrap();
     let refused = world.client.set_branch_name(other, "octocat/agent").await;
 
-    assert_eq!(named.branch.as_str(), "octocat/agent-named");
+    assert_eq!(named.name.as_str(), "Fix login");
+    assert_eq!(named.branch.as_str(), "octocat/fix-login");
     assert!(named.naming.named);
     assert!(support::git_ok(
         &world.fixture.root,
-        &["rev-parse", "--verify", "refs/heads/octocat/agent-named"]
+        &["rev-parse", "--verify", "refs/heads/octocat/fix-login"]
     ));
     for refused in [again, refused] {
         assert!(

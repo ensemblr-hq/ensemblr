@@ -91,6 +91,7 @@ struct Made {
 
 /// Records `path` as the existing worktree for a Workspace with `name` and
 /// `branch` in `project`, returning its id without changing any Git checkout.
+/// A name that repeats the branch's last segment is displayed as words.
 ///
 /// # Errors
 ///
@@ -108,6 +109,11 @@ pub(crate) fn adopt(
     let branch = BranchName::new(branch.to_owned()).map_err(|_| Failure::InvalidBranchName {
         branch: branch.to_owned(),
     })?;
+    let name = if branch.as_str().rsplit('/').next() == Some(name.as_str()) {
+        naming::display_name(name.as_str()).unwrap_or(name)
+    } else {
+        name
+    };
     let slug = path
         .file_name()
         .and_then(|part| part.to_str())
@@ -435,9 +441,10 @@ fn base_for(
     (base, fork_source)
 }
 
-/// Looks the source up through `gh` where it is a pull request or an issue,
-/// and through Linear's cache for a Linear issue the Project's `[linear]
-/// teams` take.
+/// Resolves the `request` in `shared` for the checkout at `root` and its
+/// `repository`, using GitHub or the Project's allowed Linear `teams` as
+/// needed. Returns the source or a validation or lookup failure. A duplicate
+/// uses its source branch as the Base branch so its diff shows only new work.
 async fn resolve(
     shared: &Arc<Shared>,
     (root, repository): (&Path, Option<&str>),
@@ -456,10 +463,8 @@ async fn resolve(
             let branch = BranchName::new(name.clone())
                 .map_err(|_| Failure::InvalidBranchName { branch: name })?;
             Resolved {
-                // A new branch cut from this one merges back into it, so
-                // its diff and its pull request hold only the new work.
                 base: duplicate.then(|| branch.to_string()),
-                label: Some(branch.to_string()),
+                label: branch.as_str().rsplit('/').next().map(str::to_owned),
                 ..resolved(Source::Branch {
                     name: branch,
                     duplicate,
@@ -694,21 +699,26 @@ async fn fork_point(
     refreshed.fork.ok_or_else(missing)
 }
 
-/// The new Workspace's name: the one asked for, which is the user's; else
-/// an adopted branch's label; else the placeholder.
+/// Returns the display name and its state for a validated explicit name,
+/// adopted label, or allocated placeholder slug, in that order.
 fn name_for(
     explicit: Option<WorkspaceName>,
     label: Option<&str>,
     placeholder: &str,
 ) -> Result<(WorkspaceName, NameState), Failure> {
     if let Some(name) = explicit {
-        return Ok((name, NameState::default()));
+        let raw = name.as_str().trim();
+        let display = if raw.contains(['-', '_']) && !raw.contains(char::is_whitespace) {
+            naming::display_name(raw).unwrap_or(name)
+        } else {
+            name
+        };
+        return Ok((display, NameState::default()));
     }
     if let Some(name) = label.and_then(naming::display_name) {
         return Ok((name, NameState::default()));
     }
-    let name =
-        WorkspaceName::new(placeholder).map_err(|problem| Failure::InvalidName { problem })?;
+    let name = naming::display_name(placeholder).ok_or(Failure::Internal)?;
     Ok((
         name,
         NameState {
