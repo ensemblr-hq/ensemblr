@@ -28,7 +28,7 @@ pub(crate) struct EnvironmentFacts {
     pub(crate) machine: String,
     /// The home folder of the user the daemon runs as.
     pub(crate) home: PathBuf,
-    /// The addresses of the Machine's interfaces, loopback left out.
+    /// The Machine's interface addresses, excluding loopback and bridge ports.
     pub(crate) addresses: Vec<IpAddr>,
 }
 
@@ -81,25 +81,35 @@ fn keep(file: &Path, line: &str) -> std::io::Result<()> {
     written
 }
 
-/// The addresses of the Machine's interfaces that are up, loopback left out,
-/// in the order the OS lists them, each once.
+/// Returns the Machine's advertised IP addresses in OS order.
 fn addresses() -> Vec<IpAddr> {
     let Ok(interfaces) = nix::ifaddrs::getifaddrs() else {
         return Vec::new();
     };
-    let mut found: Vec<IpAddr> = Vec::new();
-    for interface in interfaces {
-        let Some(address) = interface.address else {
-            continue;
-        };
-        let ip = if let Some(v4) = address.as_sockaddr_in() {
-            IpAddr::V4(v4.ip())
-        } else if let Some(v6) = address.as_sockaddr_in6() {
-            IpAddr::V6(v6.ip())
-        } else {
-            continue;
-        };
-        if !ip.is_loopback() && !found.contains(&ip) {
+    let ips = interfaces.filter_map(|interface| {
+        let address = interface.address?;
+        let ip = address
+            .as_sockaddr_in()
+            .map(|v4| IpAddr::V4(v4.ip()))
+            .or_else(|| address.as_sockaddr_in6().map(|v6| IpAddr::V6(v6.ip())))?;
+        Some((interface.interface_name, ip))
+    });
+    advertised_addresses(Path::new("/sys/class/net"), ips)
+}
+
+/// Whether `interface` under `root` is a bridge port.
+fn bridge_port(root: &Path, interface: &str) -> bool {
+    root.join(interface).join("brport").is_dir()
+}
+
+/// Returns unique IPs from `interfaces` in order, excluding loopback and bridge ports under `root`.
+fn advertised_addresses(
+    root: &Path,
+    interfaces: impl Iterator<Item = (String, IpAddr)>,
+) -> Vec<IpAddr> {
+    let mut found = Vec::new();
+    for (name, ip) in interfaces {
+        if !ip.is_loopback() && !found.contains(&ip) && !bridge_port(root, &name) {
             found.push(ip);
         }
     }
@@ -131,6 +141,39 @@ pub(crate) async fn log_tail(shared: &Arc<Shared>, lines: u16) -> Result<Respons
 #[cfg(test)]
 mod tests {
     use super::{addresses, id, keep};
+
+    #[test]
+    fn bridge_port_requires_a_brport_directory() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        std::fs::create_dir_all(root.join("veth0/brport")).unwrap();
+        std::fs::create_dir_all(root.join("docker0/bridge")).unwrap();
+        std::fs::create_dir(root.join("eth0")).unwrap();
+        assert!(super::bridge_port(root, "veth0"));
+        for interface in ["docker0", "eth0", "missing"] {
+            assert!(!super::bridge_port(root, interface));
+        }
+        assert!(!super::bridge_port(&root.join("missing"), "veth0"));
+    }
+
+    #[test]
+    fn bridge_port_addresses_are_omitted_and_other_link_local_addresses_stay() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(dir.path().join("veth0/brport")).unwrap();
+        let interfaces = [
+            ("veth0", "169.254.1.1"),
+            ("veth0", "fe80::1"),
+            ("veth0", "192.0.2.7"),
+            ("eth0", "169.254.1.2"),
+            ("docker0", "172.17.0.1"),
+        ]
+        .into_iter()
+        .map(|(name, ip)| (name.to_owned(), ip.parse().unwrap()));
+        assert_eq!(
+            super::advertised_addresses(dir.path(), interfaces),
+            ["169.254.1.2", "172.17.0.1"].map(|ip| ip.parse::<std::net::IpAddr>().unwrap())
+        );
+    }
 
     #[test]
     fn the_id_is_minted_once_and_kept() {

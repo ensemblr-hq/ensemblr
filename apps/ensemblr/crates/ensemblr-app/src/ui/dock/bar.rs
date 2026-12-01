@@ -66,7 +66,12 @@ fn with_chord(label: &str, id: CommandId) -> Tip {
     }
 }
 
-/// The bar, for the dock on screen, its tab and its `tabs`.
+/// Returns `view`'s bar, drawn with `cx`: its `tabs`, and the buttons for
+/// the dock and tab in `shown`. `open` says whether the dock is open.
+///
+/// Tabs the bar can't hold scroll, under the wheel too, so New Terminal and
+/// the run button never leave the bar. New Terminal's listener holds the
+/// view already: reading it again through its entity panics.
 pub(super) fn bar(
     view: &DockView,
     shown: Option<&(DockFacts, Shown)>,
@@ -109,8 +114,6 @@ pub(super) fn bar(
             })),
         )
         .child(
-            // Tabs the bar can't hold scroll here, under the wheel too, so
-            // New Terminal and the run button never leave the bar.
             h_flex()
                 .id("dock-tabs")
                 .debug_selector(|| "dock-tabs".to_owned())
@@ -132,8 +135,6 @@ pub(super) fn bar(
                         words::label(TerminalCommand::NewTerminal),
                         CommandId::Terminal(TerminalCommand::NewTerminal),
                     ))
-                    // The listener holds the view already: reading it again
-                    // through its entity panics.
                     .on_click(cx.listener(move |this, _, _, cx| this.new_shell(workspace, cx))),
             )
         })
@@ -141,7 +142,7 @@ pub(super) fn bar(
         .when_some(
             shown.and_then(|(facts, _)| Some((facts.workspace, dock::listening(facts)?))),
             |row, (workspace, port)| {
-                let remote = view.app.read(cx).remote_of(workspace);
+                let remote = view.app.read(cx).port_remote_of(workspace);
                 row.child(open_port(port, dock::listening_address(&remote, port)))
             },
         )

@@ -420,11 +420,8 @@ pub(crate) fn listening(facts: &DockFacts) -> Option<u16> {
     }
 }
 
-/// The address Open :PORT opens: `port` on the Machine the Workspace is
-/// on, by the host Open in gives an editor for it (ADR 0190), and by
-/// `localhost` here or when the app knows no host for that Machine.
-// shortcut: an `ssh` host that is only an alias in `~/.ssh/config` won't
-// resolve in a browser; resolve it with `ssh -G` if users hit that.
+/// Returns the HTTP URL for `port` on the Machine described by `remote`.
+/// Brackets IPv6 hosts and uses localhost for this Machine or an unknown host.
 pub(crate) fn listening_address(remote: &Remote, port: u16) -> String {
     let host = match remote {
         Remote::Ssh(ssh) if ssh.host.parse::<Ipv6Addr>().is_ok() => format!("[{}]", ssh.host),

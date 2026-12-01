@@ -136,7 +136,7 @@ The default Run script is the one marked `default = true`, or the first one decl
 
 The Run button at the right end of the tab bar runs the default script. While a script runs, it becomes **Stop `<script>`**. Its menu, **Run scripts**, lists every script with its icon and ends with **Configure**, which opens the Scripts pane. A script that this Machine is not offered shows **Not on this machine** and cannot be started.
 
-The Run tab's header offers the same actions: run, **Restart** and **Stop**. While a script listens on a local address, the header and the bar also show **Open :PORT**, which opens that address in your browser. Ensemblr reads the address from the script's output: `localhost`, `127.0.0.1`, `0.0.0.0`, `[::1]` or `[::]` followed by a port, with or without `http://`. An address printed as the very last thing a script ever writes may be missed.
+The Run tab's header offers the same actions: run, **Restart** and **Stop**. While a script listens on a local address, the header and the bar also show **Open :PORT**, which opens that address in your browser. For a Workspace on another Machine, it opens the same port at that Machine's address. If you reach that Machine by a name that exists only in `~/.ssh/config`, Ensemblr asks `ssh` for the real host and opens its IP address. Ensemblr reads the address from the script's output: `localhost`, `127.0.0.1`, `0.0.0.0`, `[::1]` or `[::]` followed by a port, with or without `http://`. An address printed as the very last thing a script ever writes may be missed.
 
 | Action | macOS | Linux |
 | --- | --- | --- |

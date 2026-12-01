@@ -69,6 +69,8 @@ The pane lists **Your computers**, this computer first, one card each. A card sh
 
 A card has a reconnect button, a details disclosure with the Ensemblr version there, its number of addresses and **What ssh said**, and a **⋯** menu with **Show Log**, **Edit…** and **Remove…**. **Remove…** only stops this app from connecting. Nothing changes on the other computer, and you can add it again.
 
+A Machine in your Fleet has **Remove from Fleet…** instead of **Remove…**; see [Remove a Machine from the Fleet](#remove-a-machine-from-the-fleet). A card that says **Same Environment as** a name has **Remove…**, and so does each card that shares its Fleet key with another. **Remove…** removes only that card, and the Machine stays in the Fleet.
+
 When the versions differ, the app names the older side: either the other computer runs an older Ensemblr, or this app is older than Ensemblr there. Update the older side and choose **Check again**. **Reconnect Environments** in the File menu dials every Environment that is not connected.
 
 ## Work across Environments
@@ -150,7 +152,7 @@ On NixOS, a Machine's firewall must also allow the Fleet's port. See [Installing
 
 ### Remove a Machine from the Fleet
 
-1. Open the member's **⋯** menu and choose **Remove from Fleet…**. You can do this from any Machine in the Fleet.
+1. Open the Machine's **⋯** menu, on its card in the Environments list or on its row in the **Fleet** section, and choose **Remove from Fleet…**. You can do this from any Machine in the Fleet.
 2. Read the dialog. It says the Machine cannot reach any Environment there until it joins anew. If it added other Machines, they stay, and the Fleet still counts them.
 3. Choose **Remove from Fleet**.
 

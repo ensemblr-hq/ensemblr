@@ -1,9 +1,9 @@
 //! The Environments pane (phase 19 §7.1): this computer and each one the app
 //! reaches over SSH, one card each. A card's header has its name, how it
 //! stands, Reconnect as an icon and a ⋯ menu with Show Log, Edit… and
-//! Remove…; its version, addresses and what `ssh` said wait behind a
-//! Details disclosure, so the list stays short. A problem stays in view.
-//! "Add Environment…" opens the dialog.
+//! Remove…, or Remove from Fleet… for a member; its version, addresses and
+//! what `ssh` said wait behind a Details disclosure, so the list stays
+//! short. A problem stays in view. "Add Environment…" opens the dialog.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -37,10 +37,11 @@ use super::pane::PaneContext;
 use crate::model::fleet::{Busy, Pick};
 use crate::state::app::AppState;
 use crate::state::environments::Slot;
-use crate::state::environments::list::{Row, RowState};
+use crate::state::environments::list::{Removal, Row, RowState};
 use crate::strings::environments as words;
 use crate::strings::fleet as fleet_words;
 use crate::ui::environments::add;
+use crate::ui::fleet::remove;
 
 /// How many lines of an Environment's log Show Log asks for.
 const LOG_LINES: u16 = 40;
@@ -220,8 +221,10 @@ impl EnvironmentsPane {
             .child(self.more(row, cx))
     }
 
-    /// The ⋯ menu: Show Log or Hide Log, and for an entry the user added,
-    /// Edit… and Remove…. A dialog opens once the menu's click is over.
+    /// The ⋯ menu of `row`: Show Log or Hide Log, and for every Environment
+    /// but this Machine's, Edit… and what [`removal_row`] offers. A dialog
+    /// opens once the menu's click is over. `cx` is the pane's; returns the
+    /// button that opens the menu.
     fn more(&self, row: &Row, cx: &mut Context<'_, Self>) -> AnyElement {
         let slot = row.slot;
         let saved = match slot {
@@ -235,6 +238,7 @@ impl EnvironmentsPane {
             .dense()
             .icon(IconName::Ellipsis)
             .tip(words::MORE)
+            .probe(format!("environment-more-{slot:?}"))
             .dropdown_menu_with_anchor(Anchor::TopRight, move |menu, window, cx| {
                 let log = {
                     let (pane, row) = (pane.clone(), row.clone());
@@ -250,8 +254,7 @@ impl EnvironmentsPane {
                     })
                 };
                 let entry = saved.map(|index| {
-                    let (editing, removing) = (app.clone(), app.clone());
-                    let name = row.name.clone();
+                    let editing = app.clone();
                     let edit = MenuRow::new(words::EDIT).on_click(move |_, window, cx| {
                         let app = editing.clone();
                         window.defer(cx, move |window, cx| {
@@ -261,19 +264,7 @@ impl EnvironmentsPane {
                             }
                         });
                     });
-                    // The Fleet's list brings a member's entry back: it
-                    // leaves through the Fleet section's Remove from Fleet.
-                    let remove = row.member.is_none().then(|| {
-                        MenuRow::new(words::REMOVE)
-                            .danger()
-                            .on_click(move |_, window, cx| {
-                                let (app, name) = (removing.clone(), name.clone());
-                                window.defer(cx, move |window, cx| {
-                                    confirm_remove(&app, index, &name, window, cx);
-                                });
-                            })
-                    });
-                    std::iter::once(edit).chain(remove)
+                    std::iter::once(edit).chain(removal_row(&app, index, &row, cx))
                 });
                 Menu::new()
                     .row(log)
@@ -409,6 +400,43 @@ impl EnvironmentsPane {
             .child(body)
             .into_any_element()
     }
+}
+
+/// The ⋯ menu's row that removes `row`, the saved entry at `index` of `app`:
+/// Remove… for an entry, Remove from Fleet… for a member, as
+/// its [`Removal`] says. Remove from Fleet… can't be picked while `cx` says
+/// another Fleet change runs or the Fleet's list doesn't have the member.
+/// Returns `None` when `row` can't be removed.
+fn removal_row(app: &Entity<AppState>, index: usize, row: &Row, cx: &App) -> Option<MenuRow> {
+    let app = app.clone();
+    let remove = match row.removal? {
+        Removal::Entry => {
+            let name = row.name.clone();
+            MenuRow::new(words::REMOVE).on_click(move |_, window, cx| {
+                let (app, name) = (app.clone(), name.clone());
+                window.defer(cx, move |window, cx| {
+                    confirm_remove(&app, index, &name, window, cx);
+                });
+            })
+        }
+        Removal::Member(key) => {
+            let state = app.read(cx);
+            let busy = state.fleet().busy.is_some();
+            let member = state.fleet_members().into_iter().find(|it| it.key == key);
+            MenuRow::new(fleet_words::MENU_REMOVE)
+                .disabled(busy || member.is_none())
+                .on_click(move |_, window, cx| {
+                    let Some(member) = member.clone() else {
+                        return;
+                    };
+                    let app = app.clone();
+                    window.defer(cx, move |window, cx| {
+                        remove::confirm(&app, key, &member.name, &member.added, window, cx);
+                    });
+                })
+        }
+    };
+    Some(remove.danger())
 }
 
 /// Asks before removing the entry at `index`.
