@@ -54,7 +54,7 @@ impl AppState {
             async move {
                 match ask {
                     Ask::Read => client.linear_script().await,
-                    Ask::Write => client.set_up_linear_script().await,
+                    Ask::Write => client.set_up_linear_script(false).await,
                 }
             }
         });

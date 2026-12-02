@@ -124,10 +124,19 @@ fn work_on_issue_requests_and_answers_round_trip() {
         json!({"type": "integrations", "integrations": "open_linear_issue", "identifier": "TSC-419", "work_dir": "/checkout"}),
         json!({"type": "integrations", "integrations": "open_linear_issue", "identifier": "TSC-419", "work_dir": null}),
         json!({"type": "integrations", "integrations": "linear_script"}),
-        json!({"type": "integrations", "integrations": "set_up_linear_script"}),
+        json!({"type": "integrations", "integrations": "set_up_linear_script", "replace": true}),
     ] {
         wire_round_trip::<Request>(&wire);
     }
+
+    let legacy: Request = serde_json::from_value(
+        json!({"type": "integrations", "integrations": "set_up_linear_script"}),
+    )
+    .unwrap();
+    assert_eq!(
+        serde_json::to_value(legacy).unwrap(),
+        json!({"type": "integrations", "integrations": "set_up_linear_script", "replace": false}),
+    );
 
     wire_round_trip::<Response>(&json!({
         "type": "integrations", "integrations": "linear_issue_opened", "workspace": ACCOUNT,
@@ -152,6 +161,7 @@ fn work_on_issue_requests_and_answers_round_trip() {
 fn work_on_issue_failures_round_trip() {
     for wire in [
         json!({"code": "integrations", "problem": "linear_issue_not_found", "identifier": "TSC-419"}),
+        json!({"code": "integrations", "problem": "linear_script_other_command", "path": "/bin/custom"}),
         json!({"code": "integrations", "problem": "linear_issue_ambiguous", "identifier": "TSC-419"}),
         json!({"code": "integrations", "problem": "no_project_for_issue", "identifier": "TSC-419"}),
         json!({"code": "integrations", "problem": "several_projects_for_issue", "identifier": "TSC-419", "projects": [ACCOUNT]}),

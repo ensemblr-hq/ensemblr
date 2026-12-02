@@ -76,6 +76,7 @@ pub(crate) fn failure(failure: &IntegrationsFailure) -> String {
         | F::LinearIssueAmbiguous { .. }
         | F::NoProjectForIssue { .. }
         | F::SeveralProjectsForIssue { .. }
+        | F::LinearScriptOtherCommand { .. }
         | F::LinearScriptUnreadable { .. } => linear_script::refusal(failure, None),
     }
 }

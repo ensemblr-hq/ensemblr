@@ -115,13 +115,17 @@ impl Client {
     }
 
     /// Configures Linear’s custom script to run this install’s Ensemblr command
-    /// and returns the resulting configuration state.
+    /// and returns the resulting state. Set `replace` to allow overwriting
+    /// another program's command.
     ///
     /// # Errors
     ///
     /// Returns a `ClientError` if the daemon refuses or the request fails.
-    pub async fn set_up_linear_script(&self) -> Result<LinearScriptState, ClientError> {
-        self.linear_script_state(IntegrationsRequest::SetUpLinearScript)
+    pub async fn set_up_linear_script(
+        &self,
+        replace: bool,
+    ) -> Result<LinearScriptState, ClientError> {
+        self.linear_script_state(IntegrationsRequest::SetUpLinearScript { replace })
             .await
     }
 

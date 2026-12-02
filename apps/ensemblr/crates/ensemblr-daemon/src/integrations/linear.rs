@@ -100,15 +100,12 @@ pub(super) async fn handle(
             identifier,
             work_dir,
         } => work_on_issue::open(shared, identifier, work_dir.as_deref()).await,
-        R::LinearScript | R::SetUpLinearScript => {
-            let home = &shared.config.harness_homes.home;
-            let state = if request == R::LinearScript {
-                script::read(home)?
-            } else {
-                script::write(home)?
-            };
+        R::LinearScript => Ok(Response::Integrations(IntegrationsResponse::LinearScript {
+            state: script::read(&shared.config.harness_homes.home)?,
+        })),
+        R::SetUpLinearScript { replace } => {
             Ok(Response::Integrations(IntegrationsResponse::LinearScript {
-                state,
+                state: script::write(&shared.config.harness_homes.home, replace)?,
             }))
         }
         R::LinearSignIn { relay: None } => sign_in::start(shared),

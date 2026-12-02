@@ -68,7 +68,11 @@ pub enum IntegrationsRequest {
     /// Read the custom script's state → `Integrations(LinearScript)`.
     LinearScript,
     /// Write the Ensemblr command → `Integrations(LinearScript)`.
-    SetUpLinearScript,
+    SetUpLinearScript {
+        /// Allow replacing another program's custom script.
+        #[serde(default)]
+        replace: bool,
+    },
     /// Start signing in to Linear → `Integrations(SignInStarted)`; the app
     /// opens its `url`, the CLI prints it. `linear_client_id_missing` with
     /// no client id (B). With a `relay`, this Environment binds no callback

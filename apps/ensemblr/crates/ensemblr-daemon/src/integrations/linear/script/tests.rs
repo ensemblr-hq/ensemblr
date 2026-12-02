@@ -13,7 +13,7 @@ fn creates_the_linear_file() {
     assert_eq!(before.kind, LinearScriptKind::Missing);
     assert_eq!(before.path, home.path().join(".linear/coding-tools.json"));
 
-    let after = write(home.path()).unwrap();
+    let after = write(home.path(), false).unwrap();
     assert_eq!(after.kind, LinearScriptKind::Ensemblr);
     assert_eq!(read(home.path()).unwrap(), after);
     assert!(!after.path.with_extension("json.bak").exists());
@@ -53,7 +53,14 @@ fn replaces_the_command_in_place() {
             path: "/bin/custom".into()
         }
     );
-    write(home.path()).unwrap();
+    assert!(matches!(
+        write(home.path(), false),
+        Err(Failure::Integrations(IntegrationsFailure::LinearScriptOtherCommand { path }))
+            if path == std::path::Path::new("/bin/custom")
+    ));
+    assert_eq!(fs::read(&path).unwrap(), original);
+    assert!(!path.with_extension("json.bak").exists());
+    write(home.path(), true).unwrap();
 
     assert_eq!(fs::read(path.with_extension("json.bak")).unwrap(), original);
     let json: serde_json::Value = serde_json::from_slice(&fs::read(path).unwrap()).unwrap();
@@ -98,7 +105,7 @@ fn updates_a_symlinked_configuration() {
     fs::write(&target, original).unwrap();
     symlink(link, &path).unwrap();
 
-    let after = write(home.path()).unwrap();
+    let after = write(home.path(), true).unwrap();
 
     assert_eq!(fs::read_link(&path).unwrap(), std::path::Path::new(link));
     assert_eq!(fs::read(path.with_extension("json.bak")).unwrap(), original);
@@ -124,7 +131,7 @@ fn refuses_a_dangling_configuration_symlink() {
         LinearScriptKind::Unreadable
     );
     assert!(matches!(
-        write(home.path()),
+        write(home.path(), false),
         Err(Failure::Integrations(IntegrationsFailure::LinearScriptUnreadable {
             path: refused
         })) if refused == path
@@ -172,7 +179,7 @@ fn refuses_unreadable_configuration() {
             LinearScriptKind::Unreadable
         );
         assert!(matches!(
-            write(home.path()),
+            write(home.path(), false),
             Err(Failure::Integrations(IntegrationsFailure::LinearScriptUnreadable {
                 path: refused
             })) if refused == path
@@ -191,6 +198,6 @@ fn refuses_to_replace_without_a_backup() {
     let original = br#"{"openIssue":{"path":"/bin/custom"}}"#;
     fs::write(&path, original).unwrap();
 
-    assert!(write(home.path()).is_err());
+    assert!(write(home.path(), true).is_err());
     assert_eq!(fs::read(path).unwrap(), original);
 }

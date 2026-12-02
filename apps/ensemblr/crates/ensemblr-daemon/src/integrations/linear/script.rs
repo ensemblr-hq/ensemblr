@@ -46,11 +46,12 @@ pub(super) fn read(home: &Path) -> Result<LinearScriptState, Failure> {
     Ok(LinearScriptState { path, kind })
 }
 
-/// Installs this Ensemblr command under `home`, backing up any prior file.
+/// Installs this Ensemblr command under `home` and returns the resulting state.
+/// Backs up any prior file. Set `allow_replace` to overwrite another program's command.
 ///
 /// # Errors
-/// Refuses unreadable configuration and reports any installation or write failure.
-pub(super) fn write(home: &Path) -> Result<LinearScriptState, Failure> {
+/// Refuses unreadable configuration or an unauthorized replacement and reports write failures.
+pub(super) fn write(home: &Path, allow_replace: bool) -> Result<LinearScriptState, Failure> {
     let _writing = crate::state::lock(&WRITING);
     let directory = home.join(DIRECTORY);
     let path = directory.join(FILE);
@@ -60,21 +61,26 @@ pub(super) fn write(home: &Path) -> Result<LinearScriptState, Failure> {
         Some(bytes) => serde_json::from_slice(bytes).map_err(|error| unreadable(&path, &error))?,
         None => Map::new(),
     };
-    if document
-        .get(ENTRY)
-        .is_some_and(|entry| entry_path(entry).is_none())
-    {
-        return Err(unreadable(
-            &path,
-            &"openIssue must be an object with a nonempty string path",
-        ));
+    let (executable, args) = command(&path)?;
+    match classify(document.get(ENTRY), &executable) {
+        LinearScriptKind::Unreadable => {
+            return Err(unreadable(
+                &path,
+                &"openIssue must be an object with a nonempty string path",
+            ));
+        }
+        LinearScriptKind::Other { path } if !allow_replace => {
+            return Err(Failure::Integrations(
+                IntegrationsFailure::LinearScriptOtherCommand { path },
+            ));
+        }
+        _ => {}
     }
     let entry = document
         .entry(ENTRY)
         .or_insert_with(|| Value::Object(Map::new()))
         .as_object_mut()
         .ok_or_else(|| unreadable(&path, &"openIssue must be an object"))?;
-    let (executable, args) = command(&path)?;
     let executable = executable
         .to_str()
         .ok_or_else(|| internal(&path, &"the Ensemblr executable path is not UTF-8"))?;

@@ -287,7 +287,7 @@ async fn script_requests_read_and_write_the_injected_home() {
     for (request, expected) in [
         (IntegrationsRequest::LinearScript, LinearScriptKind::Missing),
         (
-            IntegrationsRequest::SetUpLinearScript,
+            IntegrationsRequest::SetUpLinearScript { replace: false },
             LinearScriptKind::Ensemblr,
         ),
         (

@@ -27,7 +27,11 @@ pub(crate) enum LinearCommand {
     },
     /// Configure Linear's custom script to open issues in Ensemblr.
     #[command(name = "setup-script")]
-    SetUpScript,
+    SetUpScript {
+        /// Replace another program's custom script.
+        #[arg(long)]
+        replace: bool,
+    },
     /// Connect a Linear organization: open the page printed, sign in, and
     /// pick the organization. One connected again gets new tokens.
     Connect,
@@ -50,7 +54,7 @@ pub(crate) enum LinearCommand {
 pub(super) async fn run(target: &Target, command: LinearCommand) -> Result<(), CliError> {
     match command {
         LinearCommand::Open { issue, work_dir } => open(target, issue, work_dir).await,
-        LinearCommand::SetUpScript => setup_script(target).await,
+        LinearCommand::SetUpScript { replace } => setup_script(target, replace).await,
         LinearCommand::Connect => {
             let client = target.connect().await?;
             let started = client.linear_sign_in().await?;
@@ -89,8 +93,14 @@ pub(super) async fn run(target: &Target, command: LinearCommand) -> Result<(), C
 }
 
 /// Sets up Linear's custom script through `target` and prints the resulting path and entry.
-async fn setup_script(target: &Target) -> Result<(), CliError> {
-    let state = target.connect().await?.set_up_linear_script().await?;
+///
+/// Set `replace` to allow overwriting another program's command. Returns any setup or output error.
+async fn setup_script(target: &Target, replace: bool) -> Result<(), CliError> {
+    let state = target
+        .connect()
+        .await?
+        .set_up_linear_script(replace)
+        .await?;
     let entry = match state.kind {
         LinearScriptKind::Missing => "No custom script is configured.".to_owned(),
         LinearScriptKind::Ensemblr => "The custom script opens issues in Ensemblr.".to_owned(),

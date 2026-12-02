@@ -136,7 +136,7 @@ pub(crate) async fn handle(
             export::handle(shared, request).await
         }
         request @ (R::LinearScript
-        | R::SetUpLinearScript
+        | R::SetUpLinearScript { .. }
         | R::OpenLinearIssue { .. }
         | R::LinearSignIn { .. }
         | R::FinishLinearSignIn { .. }

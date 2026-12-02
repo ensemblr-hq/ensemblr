@@ -88,6 +88,7 @@ pub(crate) fn refusal(failure: &IntegrationsFailure, projects: Option<&str>) -> 
                 &[("identifier", identifier.as_str().into())],
             ),
         },
+        F::LinearScriptOtherCommand { .. } => tr("integrations-linear-script-other").to_owned(),
         F::LinearScriptUnreadable { path } => tr_with(
             "integrations-linear-script-refused-unreadable",
             &[("path", path.display().to_string().into())],

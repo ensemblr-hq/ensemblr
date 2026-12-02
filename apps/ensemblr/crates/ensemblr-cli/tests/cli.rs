@@ -454,7 +454,7 @@ async fn linear_setup_script_prints_the_written_path_and_entry() {
         })),
     ));
 
-    let output = ensemblr(&socket, &["linear", "setup-script"]).await;
+    let output = ensemblr(&socket, &["linear", "setup-script", "--replace"]).await;
 
     assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
     let stdout = String::from_utf8_lossy(&output.stdout);
@@ -462,7 +462,7 @@ async fn linear_setup_script_prints_the_written_path_and_entry() {
     assert!(stdout.contains("Ensemblr"), "{stdout}");
     assert_eq!(
         request.await.unwrap(),
-        Request::Integrations(IntegrationsRequest::SetUpLinearScript)
+        Request::Integrations(IntegrationsRequest::SetUpLinearScript { replace: true })
     );
 }
 

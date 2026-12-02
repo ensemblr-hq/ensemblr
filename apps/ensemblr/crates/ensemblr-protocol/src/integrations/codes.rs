@@ -88,6 +88,12 @@ pub enum IntegrationsFailure {
         /// The configuration file's path.
         path: PathBuf,
     },
+    /// Linear's custom script points to another program.
+    #[error("Linear's custom script runs {path}; use --replace to replace it")]
+    LinearScriptOtherCommand {
+        /// The other program's executable path.
+        path: PathBuf,
+    },
     /// Linear limits the requests.
     #[error("Linear is limiting requests")]
     LinearRateLimited {
