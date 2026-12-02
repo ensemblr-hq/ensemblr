@@ -12,7 +12,9 @@
 #   3. Ensemblr only: the app started exactly one daemon, whose environment has
 #      no ARGV0, OWD, APPIMAGE_EXTRACT_AND_RUN or NO_CLEANUP, keeps APPIMAGE and
 #      APPDIR, and has the caller's TMPDIR. The daemon is reached with a
-#      connect-only `cli --socket` call, which can't start a replacement. Then
+#      connect-only `cli --socket` call, which can't start a replacement. In
+#      extraction modes, Linear's configured command leaves the app's files in
+#      place. Then
 #      the app is killed. The daemon must have the same PID, an executable
 #      that isn't "(deleted)", readable usr/bin files in a folder other than the
 #      app's, and answer the same connect-only call on the same socket.
@@ -68,6 +70,7 @@ host_packages=(
     dbus-x11
     fuse3
     procps
+    python3
     iproute2
     ca-certificates
 )
@@ -148,6 +151,27 @@ probe() {
     timeout 60 "$image" "$@" cli $cli_probe --socket "$socket" >/dev/null || fail "nothing answers on $socket"
 }
 
+# check_linear_extracted SOCKET APP_PID BIN: runs the configured Linear command
+# without an issue so it exits at usage validation, then checks the running app.
+check_linear_extracted() {
+    local socket=$1 app_pid=$2 bin=$3
+    timeout 60 "$bin/ensemblr" --socket "$socket" linear setup-script >/dev/null ||
+        fail "could not set up Linear's custom script"
+    env -u APPIMAGE_EXTRACT_AND_RUN -u NO_CLEANUP -u LINEAR_ISSUE_IDENTIFIER \
+        python3 - "$HOME/.linear/coding-tools.json" <<'PYTHON'
+import json
+import subprocess
+import sys
+
+with open(sys.argv[1]) as config:
+    entry = json.load(config)["openIssue"]
+result = subprocess.run([entry["path"], *entry["args"]], timeout=60, check=False)
+if result.returncode != 2:
+    raise SystemExit(f"Linear command exited {result.returncode}, expected usage exit 2")
+PYTHON
+    check_files app "$app_pid"
+}
+
 # check_daemon_after_app_kill IMAGE SOCKET PID EXE APPDIR FLAGS...: the daemon
 # is the one it was, from files that are still there, and still answers.
 check_daemon_after_app_kill() {
@@ -179,8 +203,13 @@ check_ensemblr_daemon() {
     check_files daemon "$pid"
     [ -f "${XDG_DATA_HOME:-$HOME/.local/share}/dev.ensemblr.app/store.sqlite3" ] ||
         fail "the daemon did not open its store under dev.ensemblr.app"
-    probe "$image" "$socket" "$@"
-    if [ "${NO_CLEANUP:-}" = 1 ]; then check_files app "$app_pid"; fi
+    if [ "${NO_CLEANUP:-}" = 1 ] || [ "${1-}" = --appimage-extract-and-run ]; then
+        check_linear_extracted "$socket" "$app_pid" "$app_dir"
+        NO_CLEANUP=1 probe "$image" "$socket" "$@"
+        check_files app "$app_pid"
+    else
+        probe "$image" "$socket" "$@"
+    fi
     kill "$app_pid"
     wait "$launcher" || true
     sleep 3

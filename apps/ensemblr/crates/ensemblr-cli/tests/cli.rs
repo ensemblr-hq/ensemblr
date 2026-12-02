@@ -325,6 +325,7 @@ async fn linear_request(listener: UnixListener, outcome: Outcome) -> Request {
 #[tokio::test]
 async fn linear_open_sends_flags_or_environment_and_returns_the_daemon_result() {
     let directory = tempfile::tempdir().unwrap();
+    let cwd = directory.path().canonicalize().unwrap();
     let socket = directory.path().join("linear.sock");
     let cli = directory.path().join("ensemblr");
     stage_cli(&cli);
@@ -332,19 +333,19 @@ async fn linear_open_sends_flags_or_environment_and_returns_the_daemon_result() 
 
     for (flags, env_issue, env_dir, issue, dir, refused) in [
         (
-            &["--issue", "TSC-1", "--work-dir", "/flag path"][..],
+            &["--issue", "TSC-1", "--work-dir", "."][..],
             "TSC-2",
-            "/env path",
+            "env path",
             "TSC-1",
-            Some("/flag path"),
+            Some(""),
             false,
         ),
         (
             &[][..],
             "TSC-2",
-            "/env path",
+            "env path",
             "TSC-2",
-            Some("/env path"),
+            Some("env path"),
             false,
         ),
         (&["--issue", "TSC-3"][..], "", "", "TSC-3", None, true),
@@ -373,6 +374,7 @@ async fn linear_open_sends_flags_or_environment_and_returns_the_daemon_result() 
                 .arg(&socket)
                 .args(["linear", "open"])
                 .args(flags)
+                .current_dir(&cwd)
                 .env("LINEAR_ISSUE_IDENTIFIER", env_issue)
                 .env("LINEAR_WORK_DIR", env_dir)
                 .env_remove("APPIMAGE")
@@ -400,7 +402,7 @@ async fn linear_open_sends_flags_or_environment_and_returns_the_daemon_result() 
             request.await.unwrap(),
             Request::Integrations(IntegrationsRequest::OpenLinearIssue {
                 identifier: issue.to_owned(),
-                work_dir: dir.map(Into::into),
+                work_dir: dir.map(|dir| cwd.join(dir)),
             })
         );
         std::fs::remove_file(&socket).unwrap();
@@ -513,6 +515,7 @@ async fn linear_open_launches_the_platform_app() {
         &[
             ("native", None, false, false, false),
             ("native-shown", None, false, true, false),
+            ("inherited", Some(mount.as_path()), false, false, false),
         ][..]
     };
     for &(name, appdir, use_image, shown, unpack) in cases {
@@ -586,7 +589,7 @@ async fn linear_open_launches_the_platform_app() {
         let report = read_launch_probe(&expected, &unexpected).await;
         assert_launch_environment(&report, directory.path(), &extracted, unpack);
         let library_path = report.lines().nth(7).unwrap();
-        if inherited_appimage {
+        if cfg!(target_os = "linux") && inherited_appimage {
             assert_eq!(library_path, "unset");
         } else {
             assert_eq!(Path::new(library_path), missing);
