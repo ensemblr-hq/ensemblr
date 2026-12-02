@@ -42,7 +42,7 @@ pub(crate) fn reason(why: IntegrationsReason) -> &'static str {
     }
 }
 
-/// What a phase 14 request's failure says, in a toast.
+/// Returns the toast text for an Integrations request's `failure`.
 pub(crate) fn failure(failure: &IntegrationsFailure) -> String {
     use IntegrationsFailure as F;
     match failure {
@@ -71,6 +71,11 @@ pub(crate) fn failure(failure: &IntegrationsFailure) -> String {
         | F::LinearSignInPortsBusy
         | F::LinearAssetHostRefused => linear::failure(failure),
         F::NoLinkedIssue | F::IssueNotTaken { .. } => trackers::failure(failure),
+        F::LinearIssueNotFound { .. }
+        | F::LinearIssueAmbiguous { .. }
+        | F::NoProjectForIssue { .. }
+        | F::SeveralProjectsForIssue { .. }
+        | F::LinearScriptUnreadable { .. } => tr("failures-internal").to_owned(),
     }
 }
 

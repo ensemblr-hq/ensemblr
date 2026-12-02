@@ -111,7 +111,10 @@ pub(crate) fn subscribe(shared: &Arc<Shared>, subscriber: Subscriber) -> Respons
         subscriber,
         backlog: VecDeque::new(),
     });
-    Response::Control(ControlResponse::Subscribed { pending })
+    Response::Control(ControlResponse::Subscribed {
+        pending,
+        work_on_issue: None,
+    })
 }
 
 /// Ends a control subscription. Whether `subscription` was one.
@@ -331,6 +334,7 @@ mod tests {
         found
     }
 
+    /// Checks the initial snapshot and confirmation delivery to subscribers.
     #[tokio::test]
     async fn every_app_sees_what_waits_and_the_answer_reaches_the_call() {
         let temp = tempfile::tempdir().unwrap();
@@ -343,8 +347,9 @@ mod tests {
         let outbox = Outbox::new(ConnectionId(1), frames);
 
         let first = raise(&shared, pending(1));
-        let Response::Control(ControlResponse::Subscribed { pending: before }) =
-            subscribe(&shared, Subscriber::new(RequestId(3), outbox))
+        let Response::Control(ControlResponse::Subscribed {
+            pending: before, ..
+        }) = subscribe(&shared, Subscriber::new(RequestId(3), outbox))
         else {
             panic!("subscribed");
         };

@@ -1,7 +1,7 @@
 //! [`Client`]'s phase 12 requests: the control layer's confirmations and
 //! status, and the control subscription, which [`Client::subscribe_control`]
 //! follows as a [`ControlFeed`]: the confirmations waiting, and the focus
-//! requests an agent broadcasts to every connected app.
+//! requests an agent broadcasts, and updates from Linear’s custom script.
 
 use std::fmt;
 
@@ -9,7 +9,7 @@ use ensemblr_core::WorkspaceId;
 use ensemblr_core::control::ConfirmationId;
 use ensemblr_protocol::{
     ControlRequest, ControlResponse, ControlStatus, ControlUpdate, FocusTarget,
-    PendingConfirmation, Request, Response, Update,
+    PendingConfirmation, Request, Response, Update, WorkOnIssue,
 };
 
 use crate::client::Client;
@@ -50,17 +50,18 @@ impl Client {
     }
 
     /// Follows the control layer: every confirmation waiting now, then each
-    /// change, and every focus request an agent sends.
+    /// change, focus requests, and results from opening issues from Linear.
     ///
     /// # Errors
     ///
     /// A [`ClientError`] when the daemon can't be reached or refuses.
     pub async fn subscribe_control(&self) -> Result<ControlFeed, ClientError> {
-        let (live, pending) = open_control(self).await?;
+        let (live, pending, work_on_issue) = open_control(self).await?;
         Ok(ControlFeed {
             client: self.clone(),
             live: Some(live),
             pending,
+            work_on_issue,
         })
     }
 }
@@ -77,6 +78,8 @@ pub enum ControlEvent {
         /// What.
         target: FocusTarget,
     },
+    /// Linear’s custom script opened an issue or was refused.
+    WorkOnIssue(WorkOnIssue),
     /// The connection dropped; the next call subscribes again.
     Disconnected,
     /// The subscription is back after a dropped connection, with every
@@ -89,6 +92,7 @@ pub struct ControlFeed {
     client: Client,
     live: Option<Live>,
     pending: Vec<PendingConfirmation>,
+    work_on_issue: Option<WorkOnIssue>,
 }
 
 impl fmt::Debug for ControlFeed {
@@ -115,6 +119,9 @@ impl ControlFeed {
     /// A [`ClientError`] that waiting won't fix, such as another protocol
     /// version.
     pub async fn next(&mut self) -> Result<ControlEvent, ClientError> {
+        if let Some(update) = self.work_on_issue.take() {
+            return Ok(ControlEvent::WorkOnIssue(update));
+        }
         if let Some(live) = &mut self.live {
             while let Some(update) = live.recv().await {
                 let Update::Control(update) = update else {
@@ -135,28 +142,39 @@ impl ControlFeed {
                     ControlUpdate::Focus { workspace, target } => {
                         return Ok(ControlEvent::Focus { workspace, target });
                     }
+                    ControlUpdate::WorkOnIssue { update } => {
+                        return Ok(ControlEvent::WorkOnIssue(update));
+                    }
                 }
                 return Ok(ControlEvent::Confirmations(self.pending.clone()));
             }
             self.live = None;
             return Ok(ControlEvent::Disconnected);
         }
-        let (live, pending) = reopen(|| open_control(&self.client)).await?;
+        let (live, pending, work_on_issue) = reopen(|| open_control(&self.client)).await?;
         self.live = Some(live);
         self.pending.clone_from(&pending);
+        self.work_on_issue = work_on_issue;
         Ok(ControlEvent::Resubscribed(pending))
     }
 }
 
-/// Opens the control subscription on the current connection.
-async fn open_control(client: &Client) -> Result<(Live, Vec<PendingConfirmation>), ClientError> {
-    client
+/// Subscribes through `client` and returns the live feed, waiting confirmations,
+/// and any held Linear update.
+async fn open_control(
+    client: &Client,
+) -> Result<(Live, Vec<PendingConfirmation>, Option<WorkOnIssue>), ClientError> {
+    let (live, (pending, work_on_issue)) = client
         .open_subscription(
             Request::Control(ControlRequest::Subscribe),
             |response| match response {
-                Response::Control(ControlResponse::Subscribed { pending }) => Some(pending),
+                Response::Control(ControlResponse::Subscribed {
+                    pending,
+                    work_on_issue,
+                }) => Some((pending, work_on_issue)),
                 _ => None,
             },
         )
-        .await
+        .await?;
+    Ok((live, pending, work_on_issue))
 }

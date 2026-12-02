@@ -58,6 +58,17 @@ pub enum IntegrationsRequest {
     /// Use the weaker file store from now on, as the user accepted →
     /// `Integrations(Info)` (A).
     AcceptWeakSecretStore,
+    /// Open an issue from Linear's custom script → `Integrations(LinearIssueOpened)`.
+    OpenLinearIssue {
+        /// The issue identifier Linear passed.
+        identifier: String,
+        /// The folder Linear passed, when it supplied one.
+        work_dir: Option<PathBuf>,
+    },
+    /// Read the custom script's state → `Integrations(LinearScript)`.
+    LinearScript,
+    /// Write the Ensemblr command → `Integrations(LinearScript)`.
+    SetUpLinearScript,
     /// Start signing in to Linear → `Integrations(SignInStarted)`; the app
     /// opens its `url`, the CLI prints it. `linear_client_id_missing` with
     /// no client id (B). With a `relay`, this Environment binds no callback
@@ -339,7 +350,38 @@ pub enum SignInExport {
     },
 }
 
-/// A phase 14 answer.
+/// The location and contents of Linear's custom script configuration.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LinearScriptState {
+    /// The path to Linear's configuration file.
+    pub path: PathBuf,
+    /// What the file says to run when opening an issue.
+    pub kind: LinearScriptKind,
+}
+
+/// The state of the custom script entry in Linear's configuration.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum LinearScriptKind {
+    /// The file or its custom script entry is missing.
+    Missing,
+    /// The entry runs this install's Ensemblr command.
+    Ensemblr,
+    /// The entry runs Ensemblr from a different path.
+    OtherEnsemblr {
+        /// The configured command's path.
+        path: PathBuf,
+    },
+    /// The entry runs a different command.
+    Other {
+        /// The configured command's path.
+        path: PathBuf,
+    },
+    /// The file isn't valid JSON or its custom script entry isn't an object.
+    Unreadable,
+}
+
+/// An Integrations answer.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "integrations", rename_all = "snake_case")]
 pub enum IntegrationsResponse {
@@ -347,6 +389,20 @@ pub enum IntegrationsResponse {
     Info {
         /// All of it.
         info: IntegrationsInfo,
+    },
+    /// The Workspace opened by Linear's custom script.
+    LinearIssueOpened {
+        /// The Workspace to show.
+        workspace: WorkspaceId,
+        /// Whether a Workspace was created for the issue.
+        created: bool,
+        /// Whether a connected app received the update.
+        shown: bool,
+    },
+    /// The state of Linear's custom script configuration.
+    LinearScript {
+        /// The configuration file's path and entry.
+        state: LinearScriptState,
     },
     /// A sign-in started: open `url`.
     SignInStarted {

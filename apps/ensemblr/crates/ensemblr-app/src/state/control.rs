@@ -195,8 +195,8 @@ impl Confirmations {
     fn receive_from(&mut self, source: Source, event: ControlEvent, cx: &mut Context<'_, Self>) {
         let held = match event {
             ControlEvent::Confirmations(pending) | ControlEvent::Resubscribed(pending) => pending,
-            // The daemon has gone, and the calls that waited with it.
             ControlEvent::Disconnected => Vec::new(),
+            ControlEvent::WorkOnIssue(_) => return,
             ControlEvent::Focus { workspace, target } => {
                 cx.emit(Focus { workspace, target });
                 return;

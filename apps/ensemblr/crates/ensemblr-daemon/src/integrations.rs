@@ -119,7 +119,11 @@ pub(crate) async fn handle(
 ) -> Result<Response, Failure> {
     use IntegrationsRequest as R;
     match request {
-        R::Subscribe | R::SubscribeTrackers => Err(Failure::Unsupported),
+        R::Subscribe
+        | R::SubscribeTrackers
+        | R::OpenLinearIssue { .. }
+        | R::LinearScript
+        | R::SetUpLinearScript => Err(Failure::Unsupported),
         R::Overview => Ok(feed::overview(shared)),
         request @ (R::AcceptWeakSecretStore
         | R::ListSecretRows { .. }

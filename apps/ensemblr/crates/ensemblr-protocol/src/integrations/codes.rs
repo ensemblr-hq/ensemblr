@@ -3,6 +3,7 @@
 //! carries a token, a secret or the text of a service's error body.
 
 use std::fmt;
+use std::path::PathBuf;
 
 use ensemblr_core::ProjectId;
 use ensemblr_core::integrations::{
@@ -13,7 +14,7 @@ use zeroize::Zeroize as _;
 
 use super::info::{AccountFailure, KeyringProblem};
 
-/// Why a phase 14 request failed.
+/// Why an Integrations request failed.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]
 #[serde(tag = "problem", rename_all = "snake_case")]
 pub enum IntegrationsFailure {
@@ -54,6 +55,38 @@ pub enum IntegrationsFailure {
     LinearNotFound {
         /// The id or identifier named.
         issue: String,
+    },
+    /// No connected account has the supplied issue identifier.
+    #[error("no connected Linear account has {identifier}")]
+    LinearIssueNotFound {
+        /// The issue identifier.
+        identifier: String,
+    },
+    /// The issue identifier matches in more than one connected account.
+    #[error("{identifier} is in more than one connected Linear account")]
+    LinearIssueAmbiguous {
+        /// The issue identifier.
+        identifier: String,
+    },
+    /// No Project can be chosen for the issue.
+    #[error("no Project matches {identifier}")]
+    NoProjectForIssue {
+        /// The issue identifier.
+        identifier: String,
+    },
+    /// More than one Project matches the issue.
+    #[error("several Projects match {identifier}: {projects:?}")]
+    SeveralProjectsForIssue {
+        /// The issue identifier.
+        identifier: String,
+        /// The matching Projects.
+        projects: Vec<ProjectId>,
+    },
+    /// Linear's custom script configuration cannot be read as expected.
+    #[error("cannot read Linear's custom script configuration at {path}")]
+    LinearScriptUnreadable {
+        /// The configuration file's path.
+        path: PathBuf,
     },
     /// Linear limits the requests.
     #[error("Linear is limiting requests")]

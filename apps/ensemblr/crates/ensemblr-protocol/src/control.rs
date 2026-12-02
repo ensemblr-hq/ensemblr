@@ -19,6 +19,8 @@ use ensemblr_core::terminal::TerminalId;
 use ensemblr_core::{SessionId, WorkspaceId};
 use serde::{Deserialize, Serialize};
 
+use crate::Failure;
+
 /// A phase 12 request. The comment on each names its answer.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "control", rename_all = "snake_case")]
@@ -191,6 +193,9 @@ pub enum ControlResponse {
     Subscribed {
         /// They, oldest first.
         pending: Vec<PendingConfirmation>,
+        /// The recent Linear issue update held for the next subscriber.
+        #[serde(default)]
+        work_on_issue: Option<WorkOnIssue>,
     },
     /// The server's status.
     Status {
@@ -219,6 +224,31 @@ pub enum ControlUpdate {
         workspace: WorkspaceId,
         /// What.
         target: FocusTarget,
+    },
+    /// Linear's custom script opened an issue or was refused.
+    WorkOnIssue {
+        /// The result to show in the app.
+        update: WorkOnIssue,
+    },
+}
+
+/// The result of opening an issue from Linear's custom script.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum WorkOnIssue {
+    /// The app should show the Workspace.
+    Opened {
+        /// The Workspace to show.
+        workspace: WorkspaceId,
+        /// Whether to put the issue in a draft.
+        seed: bool,
+    },
+    /// The app should show why the issue could not be opened.
+    Refused {
+        /// The issue identifier Linear passed.
+        identifier: String,
+        /// Why the daemon refused.
+        failure: Failure,
     },
 }
 
