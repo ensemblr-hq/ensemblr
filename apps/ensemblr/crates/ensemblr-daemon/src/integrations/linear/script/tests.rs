@@ -20,22 +20,10 @@ fn creates_the_linear_file() {
     let json: serde_json::Value = serde_json::from_slice(&fs::read(after.path).unwrap()).unwrap();
     let daemon = std::env::current_exe().unwrap();
     let executable = daemon.with_file_name("ensemblr");
-    let args = vec![std::ffi::OsString::from("linear"), "open".into()];
-    #[cfg(target_os = "linux")]
-    let (executable, args) = super::appimage_command(
-        &daemon,
-        ensemblr_update::daemon::appimage_path().map(std::path::PathBuf::into_os_string),
-        std::env::var_os("APPDIR").as_deref(),
-    )
-    .unwrap_or((executable, args));
     assert_eq!(json["openIssue"]["path"], executable.to_str().unwrap());
     assert_eq!(
         json["openIssue"]["args"],
-        serde_json::json!(
-            args.iter()
-                .map(|arg| arg.to_str().unwrap())
-                .collect::<Vec<_>>()
-        )
+        serde_json::json!(["linear", "open"])
     );
     assert_eq!(
         json["openIssue"]["env"],
