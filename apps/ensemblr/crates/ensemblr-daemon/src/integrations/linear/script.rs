@@ -263,8 +263,9 @@ fn classify(entry: Option<&Value>, (executable, current_args): &ScriptCommand) -
         && args
             .get(3..)
             .is_some_and(|tail| has_prefix(tail, APPIMAGE_ARGS))
-        && let Some(image) = args[2]
-            .as_str()
+        && let Some(image) = args
+            .get(2)
+            .and_then(Value::as_str)
             .filter(|image| Path::new(image).is_absolute() && !image.contains('\0'))
     {
         if executable == Path::new(ENV_PROGRAM)
