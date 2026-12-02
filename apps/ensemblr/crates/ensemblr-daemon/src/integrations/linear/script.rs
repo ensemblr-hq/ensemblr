@@ -226,7 +226,7 @@ fn command(path: &Path) -> Result<ScriptCommand, Failure> {
 #[cfg(any(target_os = "linux", test))]
 fn appimage_command(
     daemon: &Path,
-    image: Option<std::ffi::OsString>,
+    image: Option<OsString>,
     appdir: Option<&std::ffi::OsStr>,
 ) -> Option<ScriptCommand> {
     use ensemblr_core::appimage::verified_launcher;
