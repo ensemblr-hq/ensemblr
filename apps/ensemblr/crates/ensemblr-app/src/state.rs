@@ -27,6 +27,7 @@ pub(crate) mod folders;
 pub(crate) mod language;
 pub(crate) mod layout;
 pub(crate) mod linear;
+pub(crate) mod linear_script;
 pub(crate) mod moving;
 pub(crate) mod onboarding;
 pub(crate) mod open_in;
@@ -40,6 +41,7 @@ pub(crate) mod shared;
 pub(crate) mod terminal;
 pub(crate) mod toast;
 pub(crate) mod trackers;
+pub(crate) mod work_on_issue;
 pub(crate) mod workspace;
 
 pub(crate) mod updates;

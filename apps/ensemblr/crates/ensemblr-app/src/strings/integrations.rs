@@ -4,6 +4,7 @@
 //! routed here once, so a new one has to be given an owner.
 
 pub(crate) mod linear;
+pub(crate) mod linear_script;
 pub(crate) mod secrets;
 pub(crate) mod trackers;
 
@@ -75,7 +76,7 @@ pub(crate) fn failure(failure: &IntegrationsFailure) -> String {
         | F::LinearIssueAmbiguous { .. }
         | F::NoProjectForIssue { .. }
         | F::SeveralProjectsForIssue { .. }
-        | F::LinearScriptUnreadable { .. } => tr("failures-internal").to_owned(),
+        | F::LinearScriptUnreadable { .. } => linear_script::refusal(failure, None),
     }
 }
 

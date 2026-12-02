@@ -297,3 +297,5 @@ commands-label-environment-copy-settings = …に設定をコピー
 
 # The label of an Environment command.
 commands-label-environment-copy-sign-in = …にサインインをコピー
+# The label of the command that writes Linear's Work on issue custom script.
+commands-label-set-up-linear-script = Linear の Work on Issue を設定…

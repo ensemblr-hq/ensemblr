@@ -184,3 +184,49 @@ integrations-linear-cancel-sign-in = Annuler la connexion
 integrations-linear-signed-in-as = Connecté en tant que { $viewer } · { $state }
 # An account row's line: who signed in, its state, and why Reconnect is off when it is.
 integrations-linear-account-line-blocked = Connecté en tant que { $viewer } · { $state }. { $why }
+# The Settings row's title: Linear's Work on issue → Custom script opening an issue here.
+integrations-linear-script-title = Travailler sur un ticket depuis Linear
+# The row's words while Linear's coding tools file is read.
+integrations-linear-script-checking = Lecture du fichier des outils de code de Linear…
+# The row's words when Linear's file has no Work on issue command.
+integrations-linear-script-missing = Configurez Work on issue → Custom script de Linear pour ouvrir un ticket ici, dans un nouvel espace de travail avec le ticket en brouillon.
+# The row's words when Linear's file runs this install.
+integrations-linear-script-ensemblr = Work on issue → Custom script de Linear ouvre un ticket ici, dans un nouvel espace de travail avec le ticket en brouillon.
+# The row's words when Linear's file runs an Ensemblr at another path.
+integrations-linear-script-other-ensemblr = Le Custom script de Linear lance un Ensemblr situé ailleurs. Mettez-le à jour pour lancer celui-ci.
+# The row's words when Linear's file runs another program's command.
+integrations-linear-script-other = Le Custom script de Linear lance une autre commande. Remplacez-la pour ouvrir les tickets ici.
+# The row's words when Linear's file can't be read as JSON.
+integrations-linear-script-unreadable = Le fichier des outils de code de Linear n'est pas du JSON lisible, donc Ensemblr n'y touche pas. Corrigez-le ou supprimez-le, puis rouvrez les Réglages.
+# The note that Custom script is also a switch in Linear's settings.
+integrations-linear-script-turn-on = Custom script doit aussi être activé dans les réglages de Linear.
+# The link to Linear's coding tools settings.
+integrations-linear-script-open-linear = Ouvrir les réglages de Linear
+# The row's button when Linear's file has no entry.
+integrations-linear-script-set-up = Configurer
+# The row's button when the entry is Ensemblr's already.
+integrations-linear-script-set-up-again = Reconfigurer
+# The row's button when the entry runs an Ensemblr at another path.
+integrations-linear-script-update = Mettre à jour
+# The row's button when the entry runs another command, and the confirmation's button.
+integrations-linear-script-replace = Remplacer
+# The row's button while the file is written.
+integrations-linear-script-working = Écriture…
+# The question before another command is replaced.
+integrations-linear-script-replace-title = Remplacer le Custom script de Linear ?
+# What replacing copies first and what it keeps.
+integrations-linear-script-replace-body = Le fichier de Linear est d'abord copié dans coding-tools.json.bak. Seule la commande Work on issue change ; le reste du fichier reste tel quel.
+# The toast after the command wrote the entry.
+integrations-linear-script-done = Work on issue de Linear ouvre désormais les tickets dans Ensemblr.
+# A toast: no connected organization has the issue Linear passed.
+integrations-linear-script-refused-not-found = Aucune organisation Linear connectée n'a { $identifier }.
+# A toast: the issue is in more than one connected organization.
+integrations-linear-script-refused-ambiguous = Plusieurs organisations Linear connectées ont { $identifier }. Ouvrez-le depuis la vue Linear.
+# A toast: no Project fits the issue.
+integrations-linear-script-refused-no-project = Aucun projet ne correspond à { $identifier } : le dossier transmis par Linear n'est dans aucun, et aucun projet ne liste l'équipe du ticket dans ses équipes Linear.
+# A toast: several Projects fit the issue, named.
+integrations-linear-script-refused-several-projects = { $identifier } correspond à plusieurs projets : { $projects }. Choisissez dans Linear un dossier de l'un d'eux.
+# A toast: several Projects fit the issue.
+integrations-linear-script-refused-several-projects-unnamed = { $identifier } correspond à plusieurs projets. Choisissez dans Linear un dossier de l'un d'eux.
+# A toast: Linear's coding tools file can't be read and was left alone.
+integrations-linear-script-refused-unreadable = Ensemblr ne peut pas lire le fichier des outils de code de Linear à { $path } et l'a laissé tel quel.

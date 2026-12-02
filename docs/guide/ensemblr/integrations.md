@@ -70,6 +70,75 @@ teams = ["ENG", "design-team-id"]
 
 Each entry is a team key (matched case-insensitively) or a team id. The New Workspace dialog then lists only those teams' issues for that repository. On the Board, an issue whose team no repository takes is left off the Backlog. When two connected organizations use the same key, name the team by its id; Ensemblr says so when a key is ambiguous. [Terminals](terminals.md) has the full `settings.toml` reference.
 
+### Work on issue from Linear
+
+Linear's desktop app can run a command of your choice from an issue's **Work on issue** menu. Ensemblr supplies that command, so **Work on issue → Custom script** opens the issue here: a new Workspace, selected, with the window in front and the issue in a draft. Nothing is sent to an agent. You pick the model and press Send. Linear's own prompt is ignored, because the draft already attaches the issue.
+
+Linear doesn't ship a Linux app. A Linux port of it that reads `~/.linear/coding-tools.json` and runs the same command works the same way, and everything below applies on macOS and Linux alike.
+
+#### Set it up
+
+1. Write Linear's file in one of three ways: click **Set up** in **Settings**, **Integrations**, **Linear**, **Work on issue from Linear**; run `ensemblr linear setup-script` (see [the command line](cli.md#integrations)); or run **Set Up Linear Work on Issue…** from the command palette.
+2. In Linear, turn on **Custom script** in its [coding tools settings](https://linear.app/settings/account/code-and-reviews/coding-tools). Ensemblr can't do this part. Linear keeps that switch itself.
+
+Ensemblr writes one entry, `openIssue`, in `~/.linear/coding-tools.json`:
+
+```json
+{
+  "openIssue": {
+    "path": "/Applications/Ensemblr.app/Contents/MacOS/ensemblr",
+    "args": ["linear", "open"],
+    "env": ["LINEAR_ISSUE_IDENTIFIER", "LINEAR_WORK_DIR"]
+  }
+}
+```
+
+`path` is this install's `ensemblr` command, the one beside the daemon. In the Linux AppImage it is the AppImage file itself, and `args` start with `"cli"`: `["cli", "linear", "open"]`.
+
+Writing keeps every other key in the file and the order Linear wrote them in. Before it changes anything it copies the old file to `coding-tools.json.bak`, and it creates `~/.linear/` when that folder is missing. A file that isn't valid JSON is refused and left as it is.
+
+The row shows what the file holds now:
+
+| The file | The row says | Button |
+| --- | --- | --- |
+| Has no `openIssue` entry, or doesn't exist | Set up Linear's Custom script to open issues here | **Set up** |
+| Runs this install's command | Custom script opens issues here | **Set up again** |
+| Runs an Ensemblr at another path, such as a moved app or a developer build | Custom script runs an Ensemblr at another path | **Update** |
+| Runs another program's command | Custom script runs another command | **Replace**, after a question that names the `coding-tools.json.bak` copy |
+| Isn't valid JSON, or `openIssue` isn't an object | The file can't be read, and Ensemblr leaves it alone | None. The file's path shows in a command box. |
+
+A command box under the row shows what Linear runs, or the command that sets it up. The same command, **Set Up Linear Work on Issue…**, writes the entry and says in a toast how it went.
+
+#### What happens when you pick it
+
+Linear runs `ensemblr linear open` with the issue's identifier and the folder you picked in Linear. The command sends one request to this computer's daemon and brings the app forward. If the app isn't running, it starts it: with `open -a` on macOS, and on Linux with the AppImage or the `ensemblr-app` beside the command. On Linux a running app raises its own window. A compositor that refuses focus to a window that didn't ask for it may only mark the window as wanting attention.
+
+The daemon then:
+
+1. Finds the issue by its identifier in every connected Linear account.
+2. Opens the Workspace that was already created from that issue, if one is live. It makes no second Workspace and adds no new draft.
+3. Otherwise picks the Project, creates the Workspace the way dragging the issue out of the Backlog does (same branch, name, team check and link to the issue), and puts the issue in a draft.
+
+#### How the Project is chosen
+
+The folder Linear passes decides first. It matches the Project whose checkout contains the folder, or whose Workspaces' worktrees do. Without a match, the Project is the single one whose `[linear] teams` name the issue's team (see [Which team belongs to which repository](#which-team-belongs-to-which-repository)). A Project with no `teams` doesn't count in this step.
+
+A Project that lists `[linear] teams` still takes only those teams' issues when the folder picked it. If the issue's team isn't listed, the issue is refused.
+
+#### When it is refused
+
+Linear shows nothing a script prints, so the app shows the reason itself, in a toast over the window it brings forward. `ensemblr linear open` also exits 1 with the same reason on standard error. The reasons:
+
+- Linear isn't connected, or no connected organization has the issue.
+- More than one connected organization has the issue. Open it from the Linear view instead.
+- No Project fits: the folder isn't in a Project and no Project's `[linear] teams` name the issue's team.
+- Several Projects fit. The toast names them. Choose a folder inside one of them in Linear.
+- The Project doesn't take the issue's team.
+
+If the app isn't connected to the daemon when a refusal happens, the daemon holds the last one for 60 seconds and hands it to the next app that connects.
+
+Linear also passes the issue's branch name, its project name, a pull request comment id and the tool command. Ensemblr ignores all four. Every Workspace follows `git.branchPrefix`, and a pull request comment id has nowhere to go yet.
+
 ## Infisical
 
 Infisical supplies a repository's secrets to the terminals and scripts Ensemblr starts. You set it up in three parts: a place to keep credentials, a Machine Identity per Infisical instance, and a Secrets link per repository.

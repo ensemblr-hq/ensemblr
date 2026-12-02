@@ -179,3 +179,49 @@ integrations-linear-cancel-sign-in = サインインをキャンセル
 integrations-linear-signed-in-as = { $viewer } としてサインイン中 · { $state }
 # An account row's line: who signed in, its state, and why Reconnect is off when it is.
 integrations-linear-account-line-blocked = { $viewer } としてサインイン中 · { $state }。{ $why }
+# The Settings row's title: Linear's Work on issue → Custom script opening an issue here.
+integrations-linear-script-title = Linear から課題に取り組む
+# The row's words while Linear's coding tools file is read.
+integrations-linear-script-checking = Linear のコーディングツールのファイルを読み込み中…
+# The row's words when Linear's file has no Work on issue command.
+integrations-linear-script-missing = Linear の Work on issue → Custom script を設定すると、課題を新しいワークスペースで開き、課題を下書きに入れます。
+# The row's words when Linear's file runs this install.
+integrations-linear-script-ensemblr = Linear の Work on issue → Custom script は、課題を新しいワークスペースで開き、課題を下書きに入れます。
+# The row's words when Linear's file runs an Ensemblr at another path.
+integrations-linear-script-other-ensemblr = Linear の Custom script は、別のパスにある Ensemblr を実行します。このインストールを実行するよう更新してください。
+# The row's words when Linear's file runs another program's command.
+integrations-linear-script-other = Linear の Custom script は別のコマンドを実行します。ここで課題を開くには置き換えてください。
+# The row's words when Linear's file can't be read as JSON.
+integrations-linear-script-unreadable = Linear のコーディングツールのファイルを JSON として読めないため、Ensemblr はそのままにしています。修正または削除してから、設定をもう一度開いてください。
+# The note that Custom script is also a switch in Linear's settings.
+integrations-linear-script-turn-on = Linear の設定でも Custom script をオンにする必要があります。
+# The link to Linear's coding tools settings.
+integrations-linear-script-open-linear = Linear の設定を開く
+# The row's button when Linear's file has no entry.
+integrations-linear-script-set-up = 設定
+# The row's button when the entry is Ensemblr's already.
+integrations-linear-script-set-up-again = 再設定
+# The row's button when the entry runs an Ensemblr at another path.
+integrations-linear-script-update = 更新
+# The row's button when the entry runs another command, and the confirmation's button.
+integrations-linear-script-replace = 置き換え
+# The row's button while the file is written.
+integrations-linear-script-working = 書き込み中…
+# The question before another command is replaced.
+integrations-linear-script-replace-title = Linear の Custom script を置き換えますか？
+# What replacing copies first and what it keeps.
+integrations-linear-script-replace-body = 先に Linear のファイルを coding-tools.json.bak にコピーします。変わるのは Work on issue のコマンドだけで、ファイルのほかの内容はそのままです。
+# The toast after the command wrote the entry.
+integrations-linear-script-done = Linear の Work on issue が、課題を Ensemblr で開くようになりました。
+# A toast: no connected organization has the issue Linear passed.
+integrations-linear-script-refused-not-found = 接続済みの Linear 組織に { $identifier } はありません。
+# A toast: the issue is in more than one connected organization.
+integrations-linear-script-refused-ambiguous = 接続済みの複数の Linear 組織に { $identifier } があります。Linear ビューから開いてください。
+# A toast: no Project fits the issue.
+integrations-linear-script-refused-no-project = { $identifier } に合うプロジェクトがありません。Linear が渡したフォルダはどのプロジェクトにもなく、課題のチームを Linear チームに挙げたプロジェクトもありません。
+# A toast: several Projects fit the issue, named.
+integrations-linear-script-refused-several-projects = { $identifier } は複数のプロジェクトに当てはまります: { $projects }。Linear でそのうち 1 つのフォルダを選んでください。
+# A toast: several Projects fit the issue.
+integrations-linear-script-refused-several-projects-unnamed = { $identifier } は複数のプロジェクトに当てはまります。Linear でそのうち 1 つのフォルダを選んでください。
+# A toast: Linear's coding tools file can't be read and was left alone.
+integrations-linear-script-refused-unreadable = Ensemblr は { $path } にある Linear のコーディングツールのファイルを読めないため、そのままにしました。

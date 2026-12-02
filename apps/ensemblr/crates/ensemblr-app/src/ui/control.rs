@@ -13,8 +13,11 @@
 mod focus;
 #[cfg(test)]
 mod tests;
+mod work_on_issue;
+#[cfg(test)]
+mod work_on_issue_tests;
 
-use ensemblr_client::{ConfirmationKind, PendingConfirmation};
+use ensemblr_client::{ConfirmationKind, PendingConfirmation, WorkOnIssue};
 use ensemblr_core::WorkspaceId;
 use ensemblr_core::activity::{Mark, NeedsYou};
 use ensemblr_ui::probe::Probe as _;
@@ -42,8 +45,13 @@ use crate::ui::status_mark::status_mark;
 pub(crate) fn start(app: &Entity<AppState>, layout: &Entity<Layout>, cx: &mut App) {
     let confirmations = Confirmations::start(app, cx);
     let (app, layout) = (app.clone(), layout.clone());
-    cx.subscribe(&confirmations, move |_, request: &Focus, cx| {
-        focus::bring(&app, &layout, request, cx);
+    cx.subscribe(&confirmations, {
+        let app = app.clone();
+        move |_, request: &Focus, cx| focus::bring(&app, &layout, request, cx)
+    })
+    .detach();
+    cx.subscribe(&confirmations, move |_, update: &WorkOnIssue, cx| {
+        work_on_issue::bring(&app, update, cx);
     })
     .detach();
 }
