@@ -189,11 +189,11 @@ integrations-linear-script-missing = Linear의 Work on issue → Custom script�
 # The row's words when Linear's file runs this install.
 integrations-linear-script-ensemblr = Linear의 Work on issue → Custom script는 이슈를 새 워크스페이스에서 열고 이슈를 초안에 넣어요.
 # The row's words when Linear's file runs an Ensemblr at another path.
-integrations-linear-script-other-ensemblr = Linear의 Custom script가 다른 경로의 Ensemblr를 실행해요. 이 설치본을 실행하도록 업데이트하세요.
+integrations-linear-script-other-ensemblr = Linear의 Custom script가 { $path }에 있는 Ensemblr를 실행해요. 이 설치본을 실행하도록 업데이트하세요.
 # The row's words when Linear's file runs another program's command.
-integrations-linear-script-other = Linear의 Custom script가 다른 명령을 실행해요. 여기서 이슈를 열려면 교체하세요.
+integrations-linear-script-other = Linear의 Custom script가 { $path }을(를) 실행해요. 여기서 이슈를 열려면 교체하세요.
 # The row's words when Linear's file can't be read as JSON.
-integrations-linear-script-unreadable = Linear 코딩 도구 파일을 JSON으로 읽을 수 없어서 Ensemblr는 그대로 두어요. 고치거나 삭제한 뒤 설정을 다시 여세요.
+integrations-linear-script-unreadable = { $path }에 있는 Linear 코딩 도구 파일을 JSON으로 읽을 수 없어서 Ensemblr는 그대로 두어요. 고치거나 삭제한 뒤 설정을 다시 여세요.
 # The note that Custom script is also a switch in Linear's settings.
 integrations-linear-script-turn-on = Linear 설정에서도 Custom script를 켜야 해요.
 # The link to Linear's coding tools settings.
@@ -211,7 +211,7 @@ integrations-linear-script-working = 쓰는 중…
 # The question before another command is replaced.
 integrations-linear-script-replace-title = Linear의 Custom script를 교체할까요?
 # What replacing copies first and what it keeps.
-integrations-linear-script-replace-body = 먼저 Linear 파일을 coding-tools.json.bak으로 복사해요. Work on issue 명령만 바뀌고 파일의 나머지는 그대로예요.
+integrations-linear-script-replace-body = Linear의 Custom script가 { $path }을(를) 실행해요. Ensemblr는 먼저 Linear 파일을 coding-tools.json.bak으로 복사한 뒤 Work on issue 명령만 바꾸고, 파일의 나머지는 그대로 둬요.
 # The toast after the command wrote the entry.
 integrations-linear-script-done = 이제 Linear의 Work on issue가 이슈를 Ensemblr에서 열어요.
 # A toast: no connected organization has the issue Linear passed.
@@ -226,3 +226,5 @@ integrations-linear-script-refused-several-projects = { $identifier }은(는) �
 integrations-linear-script-refused-several-projects-unnamed = { $identifier }은(는) 여러 프로젝트에 해당해요. Linear에서 그중 한 프로젝트의 폴더를 고르세요.
 # A toast: Linear's coding tools file can't be read and was left alone.
 integrations-linear-script-refused-unreadable = Ensemblr가 { $path }에 있는 Linear 코딩 도구 파일을 읽을 수 없어 그대로 두었어요.
+# A toast: another program's command is in Linear's file and was left alone.
+integrations-linear-script-refused-other-command = Linear의 Custom script가 { $path }을(를) 실행해서 Ensemblr는 그대로 두었어요. 설정 → 연동 → Linear에서 교체하세요.

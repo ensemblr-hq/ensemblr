@@ -189,11 +189,11 @@ integrations-linear-script-missing = Configura Work on issue → Custom script d
 # The row's words when Linear's file runs this install.
 integrations-linear-script-ensemblr = Work on issue → Custom script de Linear abre una incidencia aquí, en un espacio de trabajo nuevo con la incidencia en un borrador.
 # The row's words when Linear's file runs an Ensemblr at another path.
-integrations-linear-script-other-ensemblr = Custom script de Linear ejecuta un Ensemblr desde otra ruta. Actualízalo para que ejecute este.
+integrations-linear-script-other-ensemblr = Custom script de Linear ejecuta un Ensemblr desde { $path }. Actualízalo para que ejecute este.
 # The row's words when Linear's file runs another program's command.
-integrations-linear-script-other = Custom script de Linear ejecuta otro comando. Reemplázalo para abrir las incidencias aquí.
+integrations-linear-script-other = Custom script de Linear ejecuta { $path }. Reemplázalo para abrir las incidencias aquí.
 # The row's words when Linear's file can't be read as JSON.
-integrations-linear-script-unreadable = El archivo de herramientas de programación de Linear no se puede leer como JSON, así que Ensemblr lo deja como está. Corrígelo o elimínalo y vuelve a abrir Ajustes.
+integrations-linear-script-unreadable = El archivo de herramientas de programación de Linear en { $path } no se puede leer como JSON, así que Ensemblr lo deja como está. Corrígelo o elimínalo y vuelve a abrir Ajustes.
 # The note that Custom script is also a switch in Linear's settings.
 integrations-linear-script-turn-on = Custom script también debe estar activado en los ajustes de Linear.
 # The link to Linear's coding tools settings.
@@ -211,7 +211,7 @@ integrations-linear-script-working = Escribiendo…
 # The question before another command is replaced.
 integrations-linear-script-replace-title = ¿Reemplazar el custom script de Linear?
 # What replacing copies first and what it keeps.
-integrations-linear-script-replace-body = Primero se copia el archivo de Linear a coding-tools.json.bak. Solo cambia el comando de Work on issue; el resto del archivo se queda igual.
+integrations-linear-script-replace-body = Custom script de Linear ejecuta { $path }. Ensemblr copia primero el archivo de Linear a coding-tools.json.bak y cambia solo el comando de Work on issue; el resto del archivo se queda igual.
 # The toast after the command wrote the entry.
 integrations-linear-script-done = Work on issue de Linear ahora abre las incidencias en Ensemblr.
 # A toast: no connected organization has the issue Linear passed.
@@ -226,3 +226,5 @@ integrations-linear-script-refused-several-projects = { $identifier } encaja con
 integrations-linear-script-refused-several-projects-unnamed = { $identifier } encaja con varios proyectos. Elige en Linear una carpeta de uno de ellos.
 # A toast: Linear's coding tools file can't be read and was left alone.
 integrations-linear-script-refused-unreadable = Ensemblr no puede leer el archivo de herramientas de programación de Linear en { $path } y lo dejó como estaba.
+# A toast: another program's command is in Linear's file and was left alone.
+integrations-linear-script-refused-other-command = Custom script de Linear ejecuta { $path }, así que Ensemblr lo dejó como estaba. Reemplázalo desde Ajustes → Integraciones → Linear.

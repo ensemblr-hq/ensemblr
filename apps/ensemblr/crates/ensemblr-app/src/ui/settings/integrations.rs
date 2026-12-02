@@ -12,15 +12,18 @@ use crate::state::app::AppState;
 use crate::state::dictation::DictationModel;
 
 /// The pane.
+///
+/// `context` is what every pane reads, `window` the window it opens in and
+/// `cx` the app. Returns the pane's view. As the pane opens it reads
+/// Linear's custom script file again, which may have changed since the pane
+/// last showed, and asks where the speech model is now.
 pub(super) fn pane(context: &PaneContext, window: &mut Window, cx: &mut App) -> AnyView {
     let app = context.app.clone();
     pane_view(context, window, cx, |config, window, cx| {
         let mut subscriptions = vec![cx.observe(&app, |_, _, cx| cx.notify())];
-        // Linear's file may have changed since the pane last showed.
         app.update(cx, AppState::refresh_linear_script);
         let dictation = crate::state::dictation::dictation(cx);
         if let Some(dictation) = &dictation {
-            // Where the speech model is now, as the pane opens.
             dictation.update(cx, DictationModel::refresh);
             subscriptions.push(cx.observe(dictation, |_, _, cx| cx.notify()));
         }

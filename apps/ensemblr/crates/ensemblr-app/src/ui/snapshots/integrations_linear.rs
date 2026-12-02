@@ -115,6 +115,10 @@ fn issue(n: u8, account: &LinearAccountInfo) -> TrackerIssue {
     }
 }
 
+/// Linear's view model for the scenes: two accounts, their issues, and the
+/// script row with nothing read yet.
+///
+/// `editing` is whether the account editor is open. Returns the model.
 pub(super) fn fixture(editing: bool) -> LinearModel {
     let acme = account(1, LinearAccountState::Connected);
     let acme_id = acme.id;

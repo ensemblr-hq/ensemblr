@@ -93,9 +93,11 @@ Ensemblr writes one entry, `openIssue`, in `~/.linear/coding-tools.json`:
 }
 ```
 
-`path` is this install's `ensemblr` command, the one beside the daemon. In the Linux AppImage it is the AppImage file itself, and `args` start with `"cli"`: `["cli", "linear", "open"]`.
+`path` is this install's `ensemblr` command, the one beside the daemon. In the Linux AppImage it is the AppImage file itself, and `args` start with `"cli"`: `["cli", "linear", "open"]`. An AppImage started without FUSE (extract-and-run) has `args` that start with `--appimage-extract-and-run` instead: `["--appimage-extract-and-run", "cli", "linear", "open"]`.
 
-Writing keeps every other key in the file and the order Linear wrote them in. Before it changes anything it copies the old file to `coding-tools.json.bak`, and it creates `~/.linear/` when that folder is missing. A file that isn't valid JSON is refused and left as it is.
+Writing keeps every other key in the file and the order Linear wrote them in. It creates `~/.linear/` when that folder is missing. Ensemblr copies the file to `coding-tools.json.bak` only when it replaces another program's command, and writes nothing when the entry is already this install's. A file that isn't valid JSON is refused and left as it is.
+
+Replacing another program's command always asks first. The question names that command's path and the backup. `ensemblr linear setup-script` refuses to replace it unless you give `--replace`.
 
 The row shows what the file holds now:
 
@@ -103,11 +105,11 @@ The row shows what the file holds now:
 | --- | --- | --- |
 | Has no `openIssue` entry, or doesn't exist | Set up Linear's Custom script to open issues here | **Set up** |
 | Runs this install's command | Custom script opens issues here | **Set up again** |
-| Runs an Ensemblr at another path, such as a moved app or a developer build | Custom script runs an Ensemblr at another path | **Update** |
-| Runs another program's command | Custom script runs another command | **Replace**, after a question that names the `coding-tools.json.bak` copy |
-| Isn't valid JSON, or `openIssue` isn't an object | The file can't be read, and Ensemblr leaves it alone | None. The file's path shows in a command box. |
+| Runs an Ensemblr at another path, such as a moved app or a developer build | Custom script runs an Ensemblr at that path | **Update** |
+| Runs another program's command | Custom script runs that command, named by its path | **Replace**, after a question that names the command and the `coding-tools.json.bak` copy |
+| Isn't valid JSON, or `openIssue` isn't an object | The file at its path can't be read, and Ensemblr leaves it alone | None |
 
-A command box under the row shows what Linear runs, or the command that sets it up. The same command, **Set Up Linear Work on Issue…**, writes the entry and says in a toast how it went.
+Where a path matters, the row names it in its text. The same command, **Set Up Linear Work on Issue…**, writes the entry and says in a toast how it went. When another program's command is there, it asks the same question as **Replace** and writes only after you accept.
 
 #### What happens when you pick it
 
