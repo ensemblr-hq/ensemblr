@@ -20,7 +20,7 @@ fn creates_the_linear_file() {
     let json: serde_json::Value = serde_json::from_slice(&fs::read(after.path).unwrap()).unwrap();
     let daemon = std::env::current_exe().unwrap();
     let executable = daemon.with_file_name("ensemblr");
-    let args: &[&str] = &["linear", "open"];
+    let args = vec![std::ffi::OsString::from("linear"), "open".into()];
     #[cfg(target_os = "linux")]
     let (executable, args) = super::appimage_command(
         &daemon,
@@ -29,7 +29,14 @@ fn creates_the_linear_file() {
     )
     .unwrap_or((executable, args));
     assert_eq!(json["openIssue"]["path"], executable.to_str().unwrap());
-    assert_eq!(json["openIssue"]["args"], serde_json::json!(args));
+    assert_eq!(
+        json["openIssue"]["args"],
+        serde_json::json!(
+            args.iter()
+                .map(|arg| arg.to_str().unwrap())
+                .collect::<Vec<_>>()
+        )
+    );
     assert_eq!(
         json["openIssue"]["env"],
         serde_json::json!(["LINEAR_ISSUE_IDENTIFIER", "LINEAR_WORK_DIR"])
@@ -146,17 +153,41 @@ fn recognizes_another_install() {
     let path = read(home.path()).unwrap().path;
     fs::create_dir(path.parent().unwrap()).unwrap();
 
-    for args in [
-        &["linear", "open", "--extra"][..],
-        &["cli", "linear", "open"][..],
-        &["--appimage-extract-and-run", "cli", "linear", "open"][..],
+    for (program, args, expected) in [
+        (
+            "/old/ensemblr",
+            &["linear", "open", "--extra"][..],
+            "/old/ensemblr",
+        ),
+        (
+            "/old/ensemblr",
+            &["cli", "linear", "open"][..],
+            "/old/ensemblr",
+        ),
+        (
+            "/old/ensemblr",
+            &["--appimage-extract-and-run", "cli", "linear", "open"][..],
+            "/old/ensemblr",
+        ),
+        (
+            "/usr/bin/env",
+            &[
+                "APPIMAGE_EXTRACT_AND_RUN=1",
+                "NO_CLEANUP=1",
+                "/old/Ensemblr App.AppImage",
+                "cli",
+                "linear",
+                "open",
+            ][..],
+            "/old/Ensemblr App.AppImage",
+        ),
     ] {
-        let json = serde_json::json!({"openIssue":{"path":"/old/ensemblr","args":args}});
+        let json = serde_json::json!({"openIssue":{"path":program,"args":args}});
         fs::write(&path, json.to_string()).unwrap();
         assert_eq!(
             read(home.path()).unwrap().kind,
             LinearScriptKind::OtherEnsemblr {
-                path: "/old/ensemblr".into()
+                path: expected.into()
             }
         );
     }
@@ -231,32 +262,62 @@ fn the_original_backup_survives_repeated_setup_and_update() {
     assert_eq!(fs::read(&backup).unwrap(), original);
 }
 
-/// Checks the arguments written for a mounted image and for a FUSE-free extraction.
+/// Checks mounted and extracted commands and the update state of a legacy entry.
 #[test]
 fn appimage_script_args_follow_the_daemons_launch_mode() {
     let home = tempfile::tempdir().unwrap();
     let image = home.path().join("Ensemblr.AppImage");
-    for (name, expected) in [
-        (".mount_Ensemblr", &["cli", "linear", "open"][..]),
+    let image_path = image.to_str().unwrap();
+    let legacy = serde_json::json!({
+        "path": image_path,
+        "args": ["--appimage-extract-and-run", "cli", "linear", "open"]
+    });
+    for (name, expected_program, expected_args) in [
+        (
+            ".mount_Ensemblr",
+            image_path,
+            &["cli", "linear", "open"][..],
+        ),
         (
             "appimage_extracted_fixture",
-            &["--appimage-extract-and-run", "cli", "linear", "open"][..],
+            "/usr/bin/env",
+            &[
+                "APPIMAGE_EXTRACT_AND_RUN=1",
+                "NO_CLEANUP=1",
+                image_path,
+                "cli",
+                "linear",
+                "open",
+            ][..],
         ),
     ] {
         let appdir = home.path().join(name);
         let daemon = appdir.join("ensemblr-daemon");
         fs::create_dir(&appdir).unwrap();
         fs::write(&daemon, []).unwrap();
-        let (program, args) = super::appimage_command(
+        let command = super::appimage_command(
             &daemon,
             Some(image.clone().into_os_string()),
             Some(appdir.as_os_str()),
         )
         .unwrap();
         let mut document = serde_json::Map::new();
-        super::update_entry(&mut document, program.to_str().unwrap(), args, &daemon).unwrap();
-        assert_eq!(document["openIssue"]["path"], image.to_str().unwrap());
-        assert_eq!(document["openIssue"]["args"], serde_json::json!(expected));
+        super::update_entry(&mut document, &command, &daemon).unwrap();
+        assert_eq!(document["openIssue"]["path"], expected_program);
+        assert_eq!(
+            document["openIssue"]["args"],
+            serde_json::json!(expected_args)
+        );
+        assert_eq!(
+            super::classify(document.get("openIssue"), &command),
+            LinearScriptKind::Ensemblr
+        );
+        assert_eq!(
+            super::classify(Some(&legacy), &command),
+            LinearScriptKind::OtherEnsemblr {
+                path: image.clone()
+            }
+        );
     }
 }
 

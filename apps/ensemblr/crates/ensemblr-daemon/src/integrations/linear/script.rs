@@ -1,5 +1,6 @@
 //! Linear's local custom script configuration (ADR 0229).
 
+use std::ffi::OsString;
 use std::os::unix::fs::MetadataExt as _;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -17,12 +18,16 @@ const DIRECTORY: &str = ".linear";
 const FILE: &str = "coding-tools.json";
 const ENTRY: &str = "openIssue";
 const CLI_ARGS: &[&str] = &["linear", "open"];
-const EXTRACTED_APPIMAGE_ARGS: &[&str] = &["--appimage-extract-and-run", "cli", "linear", "open"];
+const LEGACY_APPIMAGE_ARGS: &[&str] = &["--appimage-extract-and-run", "cli", "linear", "open"];
 const APPIMAGE_ARGS: &[&str] = &["cli", "linear", "open"];
+const ENV_PROGRAM: &str = "/usr/bin/env";
+const EXTRACT_ENV: [&str; 2] = ["APPIMAGE_EXTRACT_AND_RUN=1", "NO_CLEANUP=1"];
 const ENV: &[&str] = &["LINEAR_ISSUE_IDENTIFIER", "LINEAR_WORK_DIR"];
 
 /// Serializes setup requests through the backup and replacement.
 static WRITING: Mutex<()> = Mutex::new(());
+
+type ScriptCommand = (PathBuf, Vec<OsString>);
 
 /// Reads the custom script's state under the supplied `home`.
 ///
@@ -32,7 +37,7 @@ pub(super) fn read(home: &Path) -> Result<LinearScriptState, Failure> {
     let path = home.join(DIRECTORY).join(FILE);
     let kind = match load(&path) {
         Ok(Some(bytes)) => match serde_json::from_slice::<Map<String, Value>>(&bytes) {
-            Ok(document) => classify(document.get(ENTRY), &command(&path)?.0),
+            Ok(document) => classify(document.get(ENTRY), &command(&path)?),
             Err(error) => {
                 tracing::warn!(%error, path = %path.display(), "invalid Linear script configuration");
                 LinearScriptKind::Unreadable
@@ -62,8 +67,8 @@ pub(super) fn write(home: &Path, allow_replace: bool) -> Result<LinearScriptStat
         Some(bytes) => serde_json::from_slice(bytes).map_err(|error| unreadable(&path, &error))?,
         None => Map::new(),
     };
-    let (executable, args) = command(&path)?;
-    let kind = classify(document.get(ENTRY), &executable);
+    let command = command(&path)?;
+    let kind = classify(document.get(ENTRY), &command);
     match kind {
         LinearScriptKind::Unreadable => {
             return Err(unreadable(
@@ -82,10 +87,7 @@ pub(super) fn write(home: &Path, allow_replace: bool) -> Result<LinearScriptStat
         path: path.clone(),
         kind: LinearScriptKind::Ensemblr,
     };
-    let executable = executable
-        .to_str()
-        .ok_or_else(|| internal(&path, &"the Ensemblr executable path is not UTF-8"))?;
-    if !update_entry(&mut document, executable, args, &path)? {
+    if !update_entry(&mut document, &command, &path)? {
         return Ok(installed);
     }
     let mut bytes =
@@ -110,12 +112,11 @@ pub(super) fn write(home: &Path, allow_replace: bool) -> Result<LinearScriptStat
     Ok(installed)
 }
 
-/// Updates Linear's entry in `document` for `executable` and `args`.
+/// Updates Linear's entry in `document` for `command`.
 /// Returns whether a field changed, or an unreadable failure for the config at `path`.
 fn update_entry(
     document: &mut Map<String, Value>,
-    executable: &str,
-    args: &[&str],
+    (executable, args): &ScriptCommand,
     path: &Path,
 ) -> Result<bool, Failure> {
     let entry = document
@@ -123,6 +124,12 @@ fn update_entry(
         .or_insert_with(|| Value::Object(Map::new()))
         .as_object_mut()
         .ok_or_else(|| unreadable(path, &"openIssue must be an object"))?;
+    let invalid_utf8 = || internal(path, &"the Ensemblr launcher path is not UTF-8");
+    let executable = executable.to_str().ok_or_else(invalid_utf8)?;
+    let args: Vec<&str> = args
+        .iter()
+        .map(|arg| arg.to_str().ok_or_else(invalid_utf8))
+        .collect::<Result<_, _>>()?;
     let fields = [
         ("path", json!(executable)),
         ("args", json!(args)),
@@ -197,7 +204,7 @@ fn load(path: &Path) -> io::Result<Option<Vec<u8>>> {
 ///
 /// # Errors
 /// Reports an internal failure if the daemon cannot locate itself.
-fn command(path: &Path) -> Result<(PathBuf, &'static [&'static str]), Failure> {
+fn command(path: &Path) -> Result<ScriptCommand, Failure> {
     let daemon = std::env::current_exe().map_err(|error| internal(path, &error))?;
     #[cfg(target_os = "linux")]
     if let Some(command) = appimage_command(
@@ -207,57 +214,87 @@ fn command(path: &Path) -> Result<(PathBuf, &'static [&'static str]), Failure> {
     ) {
         return Ok(command);
     }
-    Ok((daemon.with_file_name("ensemblr"), CLI_ARGS))
+    Ok((
+        daemon.with_file_name("ensemblr"),
+        CLI_ARGS.iter().map(OsString::from).collect(),
+    ))
 }
 
 /// Returns the verified image and CLI args for `daemon` using the runtime's
-/// `image` and `appdir`. Extracted images use the runtime's FUSE-free flag.
+/// `image` and `appdir`. Extraction disables runtime cleanup so a short CLI
+/// invocation leaves files used by any running extraction of the same image.
 #[cfg(any(target_os = "linux", test))]
 fn appimage_command(
     daemon: &Path,
     image: Option<std::ffi::OsString>,
     appdir: Option<&std::ffi::OsStr>,
-) -> Option<(PathBuf, &'static [&'static str])> {
+) -> Option<ScriptCommand> {
     use ensemblr_core::appimage::verified_launcher;
 
     let extracted = ensemblr_base::appimage::is_extracted(appdir);
     let image = verified_launcher(Some(daemon), image, appdir)?;
-    let args = if extracted {
-        EXTRACTED_APPIMAGE_ARGS
-    } else {
-        APPIMAGE_ARGS
-    };
-    Some((image, args))
+    let args = APPIMAGE_ARGS.iter().map(OsString::from);
+    if extracted {
+        let args = EXTRACT_ENV
+            .into_iter()
+            .map(OsString::from)
+            .chain(std::iter::once(image.into_os_string()))
+            .chain(args)
+            .collect();
+        return Some((ENV_PROGRAM.into(), args));
+    }
+    Some((image, args.collect()))
 }
 
-/// Classifies the `openIssue` value against this install's `executable`.
-fn classify(entry: Option<&Value>, executable: &Path) -> LinearScriptKind {
+/// Classifies the `openIssue` value against this install's launcher `command`.
+fn classify(entry: Option<&Value>, (executable, current_args): &ScriptCommand) -> LinearScriptKind {
     let Some(entry) = entry else {
         return LinearScriptKind::Missing;
     };
     let Some(path) = entry_path(entry) else {
         return LinearScriptKind::Unreadable;
     };
-    let path = PathBuf::from(path);
-    let args = entry.get("args").and_then(Value::as_array);
-    let is_ensemblr = args.is_some_and(|args| {
-        [CLI_ARGS, APPIMAGE_ARGS, EXTRACTED_APPIMAGE_ARGS]
-            .iter()
-            .any(|prefix| {
-                args.get(..prefix.len()).is_some_and(|head| {
-                    head.iter()
-                        .zip(*prefix)
-                        .all(|(value, arg)| value.as_str() == Some(arg))
-                })
-            })
-    });
-    if !is_ensemblr {
-        LinearScriptKind::Other { path }
-    } else if path == executable {
-        LinearScriptKind::Ensemblr
-    } else {
-        LinearScriptKind::OtherEnsemblr { path }
+    let args = entry
+        .get("args")
+        .and_then(Value::as_array)
+        .map_or(&[][..], Vec::as_slice);
+    if path == ENV_PROGRAM
+        && has_prefix(args, &EXTRACT_ENV)
+        && args
+            .get(3..)
+            .is_some_and(|tail| has_prefix(tail, APPIMAGE_ARGS))
+        && let Some(image) = args[2]
+            .as_str()
+            .filter(|image| Path::new(image).is_absolute() && !image.contains('\0'))
+    {
+        if executable == Path::new(ENV_PROGRAM)
+            && current_args.get(2).is_some_and(|arg| arg == image)
+        {
+            return LinearScriptKind::Ensemblr;
+        }
+        return LinearScriptKind::OtherEnsemblr { path: image.into() };
     }
+    let path = PathBuf::from(path);
+    if has_prefix(args, LEGACY_APPIMAGE_ARGS) {
+        LinearScriptKind::OtherEnsemblr { path }
+    } else if has_prefix(args, CLI_ARGS) || has_prefix(args, APPIMAGE_ARGS) {
+        if path == *executable && path != Path::new(ENV_PROGRAM) {
+            LinearScriptKind::Ensemblr
+        } else {
+            LinearScriptKind::OtherEnsemblr { path }
+        }
+    } else {
+        LinearScriptKind::Other { path }
+    }
+}
+
+/// Returns whether JSON `args` start with the supplied string `prefix`.
+fn has_prefix(args: &[Value], prefix: &[&str]) -> bool {
+    args.get(..prefix.len()).is_some_and(|head| {
+        head.iter()
+            .zip(prefix)
+            .all(|(value, arg)| value.as_str() == Some(arg))
+    })
 }
 
 /// Returns the configured executable path from `entry` if it is usable.

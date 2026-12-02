@@ -59,23 +59,6 @@ fn secure_cache_with(
     Ok(handle)
 }
 
-/// Returns the image named by `appimage` if the running `program` is inside
-/// `appdir`, the runtime's mount or extraction directory. If either path
-/// cannot be resolved, prefer the image launcher so a daemon gets its own copy.
-#[must_use]
-pub fn launcher(
-    program: Option<&Path>,
-    appimage: Option<OsString>,
-    appdir: Option<OsString>,
-) -> Option<PathBuf> {
-    let appimage = appimage.filter(|value| !value.is_empty())?;
-    let mount = appdir.filter(|path| !path.is_empty()).map(PathBuf::from);
-    if inside_appdir(program, mount.as_deref()) == Some(false) {
-        return None;
-    }
-    Some(PathBuf::from(appimage))
-}
-
 /// Returns the AppImage named by `appimage` only if `program` resolves inside
 /// the runtime directory named by `appdir`.
 #[must_use]

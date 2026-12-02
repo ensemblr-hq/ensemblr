@@ -119,7 +119,8 @@ async fn setup_script(target: &Target, replace: bool) -> Result<(), CliError> {
 }
 
 /// Opens `issue` at `work_dir` through the daemon at `target` and activates the app.
-/// Missing flags use Linear's environment variables. Returns usage, daemon or launch errors.
+/// Missing flags use Linear's environment variables. Relative folders start at the CLI's current directory.
+/// Returns usage, path, daemon or launch errors.
 async fn open(
     target: &Target,
     issue: Option<String>,
@@ -133,7 +134,9 @@ async fn open(
         })?;
     let work_dir = work_dir
         .or_else(|| std::env::var_os("LINEAR_WORK_DIR").map(PathBuf::from))
-        .filter(|path| !path.as_os_str().is_empty());
+        .filter(|path| !path.as_os_str().is_empty())
+        .map(|path| std::path::absolute(&path).map_err(|source| CliError::Path { path, source }))
+        .transpose()?;
     let result = target
         .connect()
         .await?
@@ -161,14 +164,10 @@ fn show_app(shown: bool) -> Result<(), CliError> {
     let executable = std::env::current_exe()
         .map_err(|error| CliError::Failed(format!("couldn't locate the Ensemblr CLI: {error}")))?;
 
-    #[cfg(not(target_os = "linux"))]
-    let inherited_appimage =
-        std::env::var_os("APPIMAGE").is_some() || std::env::var_os("APPDIR").is_some();
-
     #[cfg(target_os = "macos")]
     if let Some(bundle) = mac_bundle(&executable) {
         let mut command = Command::new("/usr/bin/open");
-        scrub_launch(&mut command, inherited_appimage);
+        scrub_launch(&mut command, false);
         let status = command
             .arg("-a")
             .arg(bundle)
@@ -189,7 +188,7 @@ fn show_app(shown: bool) -> Result<(), CliError> {
     #[cfg(not(target_os = "linux"))]
     {
         let mut command = Command::new(executable.with_file_name("ensemblr-app"));
-        scrub_launch(&mut command, inherited_appimage);
+        scrub_launch(&mut command, false);
         spawn_app(command)
     }
 }
