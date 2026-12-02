@@ -93,7 +93,7 @@ Ensemblr writes one entry, `openIssue`, in `~/.linear/coding-tools.json`:
 }
 ```
 
-`path` is this install's `ensemblr` command, the one beside the daemon. In the Linux AppImage it is the AppImage file itself, and `args` start with `"cli"`: `["cli", "linear", "open"]`. An AppImage started without FUSE (extract-and-run) has `args` that start with `--appimage-extract-and-run` instead: `["--appimage-extract-and-run", "cli", "linear", "open"]`.
+`path` is this install's `ensemblr` command, the one beside the daemon. In the Linux AppImage it is the AppImage file itself, and `args` start with `"cli"`: `["cli", "linear", "open"]`. An AppImage running unpacked, on a computer without FUSE, gets `/usr/bin/env` as `path` and `["APPIMAGE_EXTRACT_AND_RUN=1", "NO_CLEANUP=1", "<the AppImage>", "cli", "linear", "open"]` as `args`. `NO_CLEANUP=1` keeps the command from deleting the unpacked files of an Ensemblr window that is already open. An entry an earlier version wrote with `--appimage-extract-and-run` shows **Update**.
 
 Writing keeps every other key in the file and the order Linear wrote them in. It creates `~/.linear/` when that folder is missing. Ensemblr copies the file to `coding-tools.json.bak` only when it replaces another program's command, and writes nothing when the entry is already this install's. A file that isn't valid JSON is refused and left as it is.
 
