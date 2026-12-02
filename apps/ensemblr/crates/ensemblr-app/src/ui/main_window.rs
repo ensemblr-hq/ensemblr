@@ -176,6 +176,7 @@ impl MainWindow {
         focus.focus(window, cx);
         let subscriptions = vec![
             cx.observe(&app, |_, _, cx| cx.notify()),
+            crate::ui::integrations::linear::script::ask_when_refused(&app, window, cx),
             cx.observe(&layout, |_, _, cx| cx.notify()),
             cx.observe(&review, {
                 let mut seen = None;

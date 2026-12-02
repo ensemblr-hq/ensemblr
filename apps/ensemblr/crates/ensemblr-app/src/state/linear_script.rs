@@ -4,7 +4,7 @@ use std::path::PathBuf;
 
 use ensemblr_client::integrations::{IntegrationsFailure, LinearScriptState};
 use ensemblr_client::{ClientError, Failure};
-use gpui::{AnyWindowHandle, Context};
+use gpui::{AnyWindowHandle, Context, EventEmitter};
 
 use super::app::AppState;
 use crate::strings::failures;
@@ -28,6 +28,19 @@ impl Asker {
         }
     }
 }
+
+/// The question the state raises when the daemon refuses to replace another
+/// program's command: the views subscribe, and the one in `asker`'s window
+/// asks the user, then calls `set_up_linear_script` with `replace` on yes.
+#[derive(Debug, Clone)]
+pub(crate) struct ReplaceQuestion {
+    /// The other program's command path, which the question names.
+    pub(crate) path: PathBuf,
+    /// Who asked for the write, and so whose window the question opens in.
+    pub(crate) asker: Asker,
+}
+
+impl EventEmitter<ReplaceQuestion> for AppState {}
 
 /// What a request for the script's state is: a read, or the write.
 #[derive(Debug, Clone, Copy)]
@@ -112,14 +125,7 @@ impl AppState {
         {
             self.linear.script.cancel(request);
             self.ask_linear_script(Ask::Read, cx);
-            let app = cx.entity();
-            cx.defer(move |cx| {
-                let _closed = asker.window().update(cx, |_, window, cx| {
-                    crate::ui::integrations::linear::script::replace_confirm(
-                        app, &path, asker, window, cx,
-                    );
-                });
-            });
+            cx.emit(ReplaceQuestion { path, asker });
             return;
         }
         let toast = answer_toast(ask, &answer);

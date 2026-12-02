@@ -10,15 +10,15 @@ use ensemblr_ui::settings_parts::{note, row};
 use ensemblr_ui::tooltip::{Tip, Tipped as _};
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, App, Entity, InteractiveElement as _, IntoElement, ParentElement as _, Styled as _,
-    Window, div,
+    AnyElement, App, Context, Entity, InteractiveElement as _, IntoElement, ParentElement as _,
+    Styled as _, Subscription, Window, div,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::{ActiveTheme as _, Disableable as _, h_flex, v_flex};
 
 use crate::model::linear_script::ScriptRow;
 use crate::state::app::AppState;
-use crate::state::linear_script::Asker;
+use crate::state::linear_script::{Asker, ReplaceQuestion};
 use crate::strings::integrations::linear_script as words;
 
 /// The row: its words for what the file holds, any path in them as plain
@@ -111,6 +111,29 @@ fn turn_on(cx: &App) -> AnyElement {
                 .on_click(|_, _, cx| cx.open_url(words::LINEAR_SETTINGS_URL)),
         )
         .into_any_element()
+}
+
+/// Opens the replace question in `window` whenever the state raises one for
+/// a write that window asked for.
+///
+/// `app` is the app's state, `window` the window `cx`'s view lives in, `cx`
+/// the view's context. Returns the subscription, which the view keeps for
+/// as long as it lives.
+pub(crate) fn ask_when_refused<V: 'static>(
+    app: &Entity<AppState>,
+    window: &Window,
+    cx: &mut Context<'_, V>,
+) -> Subscription {
+    let handle = window.window_handle();
+    cx.subscribe_in(
+        app,
+        window,
+        move |_, app, question: &ReplaceQuestion, window, cx| {
+            if question.asker.window() == handle {
+                replace_confirm(app.clone(), &question.path, question.asker, window, cx);
+            }
+        },
+    )
 }
 
 /// Asks before another program's command in Linear's file is replaced: the

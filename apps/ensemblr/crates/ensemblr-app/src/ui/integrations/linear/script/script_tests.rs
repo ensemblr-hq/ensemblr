@@ -9,7 +9,7 @@ use ensemblr_core::paths::Places;
 use gpui::base::Root;
 use gpui::{
     AppContext as _, Context, Entity, IntoElement, Modifiers, ParentElement as _, Render,
-    Styled as _, TestAppContext, VisualTestContext, Window, px,
+    Styled as _, Subscription, TestAppContext, VisualTestContext, Window, px,
 };
 use gpui_component::v_flex;
 use serde_json::{Value, json};
@@ -25,6 +25,7 @@ use crate::state::linear_script::Asker;
 /// A window holding only the row.
 struct Harness {
     app: Entity<AppState>,
+    _asks: Subscription,
 }
 
 impl Render for Harness {
@@ -62,7 +63,10 @@ fn offline_row(
     });
     let shown = app.clone();
     let (_, cx) = cx.add_window_view(move |window, cx| {
-        let harness = cx.new(|_| Harness { app: shown });
+        let harness = cx.new(|cx| Harness {
+            _asks: super::ask_when_refused(&shown, window, cx),
+            app: shown,
+        });
         Root::new(harness, window, cx)
     });
     cx.run_until_parked();
@@ -174,7 +178,10 @@ fn connected_row(
     });
     let shown = app.clone();
     let (_, cx) = cx.add_window_view(move |window, cx| {
-        let harness = cx.new(|_| Harness { app: shown });
+        let harness = cx.new(|cx| Harness {
+            _asks: super::ask_when_refused(&shown, window, cx),
+            app: shown,
+        });
         Root::new(harness, window, cx)
     });
     cx.run_until_parked();
