@@ -45,6 +45,7 @@ The phases build on the ADRs in `docs/adr/`, from 0102 on, and use the terms in 
 | 23 | [Harness errors, native screens with a way out](phase-23-harness-errors.md) ([ADR 0211](../../adr/0211-a-harness-failure-is-a-code-that-earns-its-recoveries-with-the-harness-words-beside-it.md)) | [TSC-413](https://linear.app/theswisscheese/issue/TSC-413) | M4 Agents and control | 6, 8, 15, 20, 22 |
 | 24 | [The UI in eleven languages](phase-24-languages.md) ([ADR 0212](../../adr/0212-the-uis-ship-in-eleven-languages-from-fluent-catalogues-and-agents-follow-the-conversation.md)) | [TSC-414](https://linear.app/theswisscheese/issue/TSC-414) | M5 Integrations and settings | 15, 18 |
 | 25 | [The apps update themselves, and Ensemblr 0.2 updates into Ensemblr](phase-25-updates.md) ([ADR 0220](../../adr/0220-the-apps-update-themselves-through-a-shared-crate-and-ensemblr-0-2-updates-into-ensemblr.md)) | [TSC-407](https://linear.app/theswisscheese/issue/TSC-407) | M7 Release | 17, 18 |
+| 26 | [Open Linear's "Work on issue" in Ensemblr](phase-26-linear-work-on-issue.md) ([ADR 0229](../../adr/0229-linears-work-on-issue-opens-a-workspace-through-the-cli.md)) | [TSC-419](https://linear.app/theswisscheese/issue/TSC-419) | M5 Integrations and settings | 12, 14, 15, 24 |
 
 Phases 7, 9, 10 and 15 need only the daemon and the shell, so they can run alongside the agent phases. Phase 17 waits for everything else. Phase 19 removes phase 16's sync through the Sync server and puts Environments in its place (ADR 0189). Phase 20 lets the daemon run an Install and a Sign-in, which phase 15's Setup checks only pointed at (ADR 0199), and goes with Concierge's [phase 22](../phase-22-install-sign-in-and-one-harness.md). Phase 21 gives a Workspace child worktrees that its Orchestrator's sub-agents work in and that merge back into its branch (ADR 0205, 0206). Phase 22 shows and controls the background work and the goal that Claude Code and Codex keep beyond a turn, as live Session state (ADR 0210). Phase 23 gives every error state of the three Harnesses a code that earns its own recoveries, keeps the Harness's words beside it, and shows each in the place its scope belongs (ADR 0211). Phase 24 puts both apps' UIs in eleven languages from Fluent catalogues, follows the system's language by default, and keeps every agent in the language the user writes in (ADR 0212).
 
@@ -100,6 +101,8 @@ flowchart LR
   P22 --> P23
   P15 --> P24[24 Languages]
   P18 --> P24
+  P14 --> P26[26 Linear Work on issue]
+  P24 --> P26
 ```
 
 ## Working files
