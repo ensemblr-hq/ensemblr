@@ -18,6 +18,7 @@ mod fleet_scenes;
 mod integrations_linear;
 mod integrations_secrets;
 mod integrations_trackers;
+mod linear_script;
 mod move_scenes;
 mod newer_version;
 mod onboarding;
@@ -82,6 +83,7 @@ fn all() -> Vec<surface::Surface> {
         .chain(fleet_scenes::surfaces())
         .chain(surfaces::scenes())
         .chain(settings_scrolled::surfaces())
+        .chain(linear_script::surfaces())
         .chain(updates::surfaces())
         .chain(tooltips::surfaces())
         .chain(newer_version::surfaces())

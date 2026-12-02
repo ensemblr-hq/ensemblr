@@ -143,6 +143,7 @@ pub(crate) fn label(id: CommandId) -> &'static str {
         CommandId::ChatTab(id) => super::chat::label(id),
         CommandId::Agent(id) => super::agent::label(id),
         CommandId::Integrations(id) => super::integrations::label(id),
+        CommandId::LinearScript(id) => crate::command::linear_script::label(id),
         CommandId::Cutover(id) => crate::command::cutover::label(id),
         CommandId::RestartToUpdate => ensemblr_ui::updates::restart_label(),
         CommandId::Environment(id) => crate::command::environments::label(id),

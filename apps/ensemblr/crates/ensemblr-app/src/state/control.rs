@@ -11,7 +11,7 @@ use std::collections::BTreeMap;
 use std::time::Duration;
 
 use ensemblr_client::{
-    Client, ClientError, ControlEvent, ControlFeed, FocusTarget, PendingConfirmation,
+    Client, ClientError, ControlEvent, ControlFeed, FocusTarget, PendingConfirmation, WorkOnIssue,
 };
 use ensemblr_core::control::ConfirmationId;
 use ensemblr_core::{EnvironmentId, WorkspaceId};
@@ -56,6 +56,9 @@ pub(crate) struct Confirmations {
 }
 
 impl EventEmitter<Focus> for Confirmations {}
+
+/// Linear's Work on issue, as the daemon sent it (phase 26).
+impl EventEmitter<WorkOnIssue> for Confirmations {}
 
 impl Confirmations {
     fn empty() -> Self {
@@ -196,7 +199,10 @@ impl Confirmations {
         let held = match event {
             ControlEvent::Confirmations(pending) | ControlEvent::Resubscribed(pending) => pending,
             ControlEvent::Disconnected => Vec::new(),
-            ControlEvent::WorkOnIssue(_) => return,
+            ControlEvent::WorkOnIssue(update) => {
+                cx.emit(update);
+                return;
+            }
             ControlEvent::Focus { workspace, target } => {
                 cx.emit(Focus { workspace, target });
                 return;

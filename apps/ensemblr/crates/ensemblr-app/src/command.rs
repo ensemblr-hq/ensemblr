@@ -34,6 +34,7 @@ pub(crate) mod fixes;
 pub(crate) mod handlers;
 pub(crate) mod integrations;
 pub(crate) mod keys;
+pub(crate) mod linear_script;
 pub(crate) mod menus;
 pub(crate) mod review;
 pub(crate) mod settings;
@@ -245,6 +246,9 @@ pub(crate) enum CommandId {
     /// Phase 14's: Linear, Infisical, Secrets and the Backlog's Tracker
     /// issues (`command::integrations`).
     Integrations(integrations::IntegrationsCommand),
+    /// Phase 26's: Linear's Work on issue custom script
+    /// (`command::linear_script`).
+    LinearScript(linear_script::LinearScriptCommand),
     /// Phase 17's legacy Release cutover (`command::cutover`).
     Cutover(cutover::CutoverCommand),
     /// Installs the update ready on this Machine.
@@ -735,6 +739,7 @@ const TABLES: &[&[Command]] = &[
     chat::COMMANDS,
     agent::COMMANDS,
     integrations::COMMANDS,
+    linear_script::COMMANDS,
     cutover::COMMANDS,
     environments::COMMANDS,
     fixes::COMMANDS,
@@ -879,6 +884,7 @@ pub(crate) fn availability(id: CommandId, ctx: &Ctx) -> Availability {
         CommandId::ChatTab(id) => chat::availability(id, ctx),
         CommandId::Agent(id) => agent::availability(id, ctx),
         CommandId::Integrations(id) => integrations::availability(id, ctx),
+        CommandId::LinearScript(id) => linear_script::availability(id, ctx),
         CommandId::Cutover(id) => cutover::availability(id, ctx),
         CommandId::RestartToUpdate => updates::availability(ctx),
         CommandId::Environment(id) => environments::availability(id, ctx),
@@ -961,6 +967,7 @@ pub(crate) fn action(id: CommandId) -> Box<dyn Action> {
         CommandId::ChatTab(id) => chat::action(id),
         CommandId::Agent(id) => agent::action(id),
         CommandId::Integrations(id) => integrations::action(id),
+        CommandId::LinearScript(id) => linear_script::action(id),
         CommandId::Cutover(id) => cutover::action(id),
         CommandId::RestartToUpdate => Box::new(updates::RestartToUpdate),
         CommandId::Environment(id) => environments::action(id),

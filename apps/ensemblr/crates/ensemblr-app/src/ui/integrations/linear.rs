@@ -2,6 +2,7 @@
 
 mod detail;
 mod pickers;
+pub(crate) mod script;
 pub(crate) mod settings;
 mod strip;
 

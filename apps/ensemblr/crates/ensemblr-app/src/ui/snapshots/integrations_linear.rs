@@ -115,7 +115,7 @@ fn issue(n: u8, account: &LinearAccountInfo) -> TrackerIssue {
     }
 }
 
-fn fixture(editing: bool) -> LinearModel {
+pub(super) fn fixture(editing: bool) -> LinearModel {
     let acme = account(1, LinearAccountState::Connected);
     let acme_id = acme.id;
     let northstar = account(2, LinearAccountState::ReconnectRequired);

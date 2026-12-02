@@ -117,6 +117,7 @@ pub(super) fn availability(id: CommandId, ctx: &Ctx) -> Availability {
         | CommandId::ChatTab(_)
         | CommandId::Agent(_)
         | CommandId::Integrations(_)
+        | CommandId::LinearScript(_)
         | CommandId::Cutover(_)
         | CommandId::RestartToUpdate
         | CommandId::Environment(_)

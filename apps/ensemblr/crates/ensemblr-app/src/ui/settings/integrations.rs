@@ -16,6 +16,8 @@ pub(super) fn pane(context: &PaneContext, window: &mut Window, cx: &mut App) -> 
     let app = context.app.clone();
     pane_view(context, window, cx, |config, window, cx| {
         let mut subscriptions = vec![cx.observe(&app, |_, _, cx| cx.notify())];
+        // Linear's file may have changed since the pane last showed.
+        app.update(cx, AppState::refresh_linear_script);
         let dictation = crate::state::dictation::dictation(cx);
         if let Some(dictation) = &dictation {
             // Where the speech model is now, as the pane opens.

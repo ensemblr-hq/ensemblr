@@ -183,6 +183,8 @@ impl LinkedIssue {
 pub(crate) struct LinearModel {
     /// Accounts and keyring state, as the integrations feed last said.
     pub(crate) info: Option<IntegrationsInfo>,
+    /// Linear's custom script file, as Settings shows it (phase 26).
+    pub(crate) script: crate::model::linear_script::ScriptRow,
     /// The filters remembered for this surface.
     pub(crate) filter: LinearFilter,
     /// This surface's own Assignee choice.

@@ -370,6 +370,19 @@ pub(crate) fn main_window(cx: &App) -> Option<AnyWindowHandle> {
         .map(Into::into)
 }
 
+/// Brings the app forward for Linear's Work on issue (phase 26): the
+/// whole app active, the Main window in front, opened if none is. Answers
+/// the window a toast can go to: the Main window, or any other the app has
+/// when it has no Main window of its own, as in the tests; `None` when
+/// there is none.
+pub(crate) fn raise_main(cx: &mut App) -> Option<AnyWindowHandle> {
+    cx.activate(true);
+    if cx.try_global::<Ensemblr>().is_none() {
+        return cx.windows().first().copied();
+    }
+    show_main(cx).map(Into::into)
+}
+
 /// Shows the Main window, opening it if it is closed, and answers it;
 /// `None` when the platform refused it.
 fn show_main(cx: &mut App) -> Option<WindowHandle<Root>> {
