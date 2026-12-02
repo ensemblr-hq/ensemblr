@@ -61,6 +61,7 @@ struct Waiting {
 #[derive(Debug)]
 struct Follower {
     subscriber: Subscriber,
+    local: bool,
     /// What found its queue full, in order.
     backlog: VecDeque<ControlUpdate>,
 }
@@ -107,9 +108,9 @@ impl Follower {
     }
 }
 
-/// Registers `subscriber` and returns the pending confirmations and any
-/// unexpired Linear update held by `shared`. Subsequent updates go to its feed.
-pub(crate) fn subscribe(shared: &Arc<Shared>, subscriber: Subscriber) -> Response {
+/// Registers `subscriber` with `shared` and returns the pending confirmations.
+/// Only a `local` subscriber receives a held Linear update.
+pub(crate) fn subscribe(shared: &Arc<Shared>, subscriber: Subscriber, local: bool) -> Response {
     let mut inner = lock(&shared.control.policy.feed.inner);
     let pending = inner
         .waiting
@@ -118,13 +119,18 @@ pub(crate) fn subscribe(shared: &Arc<Shared>, subscriber: Subscriber) -> Respons
         .collect();
     inner.followers.push(Follower {
         subscriber,
+        local,
         backlog: VecDeque::new(),
     });
-    let work_on_issue = inner
-        .work_on_issue
-        .take()
-        .filter(|(deadline, _)| Instant::now() < *deadline)
-        .map(|(_, update)| update);
+    let work_on_issue = if local {
+        inner
+            .work_on_issue
+            .take()
+            .filter(|(deadline, _)| Instant::now() < *deadline)
+            .map(|(_, update)| update)
+    } else {
+        None
+    };
     Response::Control(ControlResponse::Subscribed {
         pending,
         work_on_issue,
@@ -257,14 +263,21 @@ pub(crate) fn pending(shared: &Shared) -> Vec<PendingConfirmation> {
         .collect()
 }
 
-/// Sends `update` to the followers of `shared` and returns whether any
-/// accepted it. Holds the latest Linear update if no follower accepted it.
+/// Sends `update` to eligible followers of `shared` and returns whether any
+/// accepted it. Linear updates go only to local followers and are held if
+/// no local follower accepts them.
 fn broadcast(shared: &Arc<Shared>, update: &ControlUpdate) -> bool {
     let mut inner = lock(&shared.control.policy.feed.inner);
-    inner
-        .followers
-        .retain_mut(|follower| follower.push(update.clone()));
-    let followed = !inner.followers.is_empty();
+    let linear = matches!(update, ControlUpdate::WorkOnIssue { .. });
+    let mut followed = false;
+    inner.followers.retain_mut(|follower| {
+        if linear && !follower.local {
+            return true;
+        }
+        let accepted = follower.push(update.clone());
+        followed |= accepted;
+        accepted
+    });
     let behind = inner
         .followers
         .iter()
@@ -414,9 +427,9 @@ mod tests {
         found
     }
 
-    /// Checks the initial snapshot and confirmation delivery to subscribers.
+    /// Checks that a Fleet app still receives focus and confirmation updates.
     #[tokio::test]
-    async fn every_app_sees_what_waits_and_the_answer_reaches_the_call() {
+    async fn a_fleet_app_sees_what_waits_and_the_answer_reaches_the_call() {
         let temp = tempfile::tempdir().unwrap();
         let shared = Shared::open(Config {
             harnesses: false,
@@ -429,7 +442,7 @@ mod tests {
         let first = raise(&shared, pending(1));
         let Response::Control(ControlResponse::Subscribed {
             pending: before, ..
-        }) = subscribe(&shared, Subscriber::new(RequestId(3), outbox))
+        }) = subscribe(&shared, Subscriber::new(RequestId(3), outbox), false)
         else {
             panic!("subscribed");
         };
@@ -483,6 +496,8 @@ mod tests {
         shared.close();
     }
 
+    /// Checks that a slow app receives its backlog except for confirmations already resolved.
+    /// The one-slot channel leaves the second update waiting in the backlog.
     #[tokio::test]
     async fn a_slow_app_gets_its_backlog_later_without_what_was_answered_meanwhile() {
         let temp = tempfile::tempdir().unwrap();
@@ -491,10 +506,9 @@ mod tests {
             ..Config::new(Places::under(&temp.path().join("dirs")))
         })
         .unwrap();
-        // Room for one frame only: the second update waits in the backlog.
         let (frames, mut received) = mpsc::channel(1);
         let outbox = Outbox::new(ConnectionId(1), frames);
-        let _subscribed = subscribe(&shared, Subscriber::new(RequestId(3), outbox));
+        let _subscribed = subscribe(&shared, Subscriber::new(RequestId(3), outbox), true);
 
         let _first = raise(&shared, pending(1));
         let _second = raise(&shared, pending(2));

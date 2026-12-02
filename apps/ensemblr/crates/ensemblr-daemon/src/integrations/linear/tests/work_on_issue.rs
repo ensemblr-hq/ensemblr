@@ -65,13 +65,19 @@ async fn open(
     .await
 }
 
-/// Registers an app with connection `id`, returning its snapshot and live feed.
-fn subscribe(shared: &Arc<Shared>, id: u64) -> (Option<WorkOnIssue>, mpsc::Receiver<ServerFrame>) {
+/// Registers an app with connection `id` to `shared`, returning its snapshot and live feed.
+/// A `local` app is connected through this Machine's socket.
+fn subscribe(
+    shared: &Arc<Shared>,
+    id: u64,
+    local: bool,
+) -> (Option<WorkOnIssue>, mpsc::Receiver<ServerFrame>) {
     let (sender, received) = mpsc::channel(16);
     let response = crate::control::subscribe(
         shared,
         &ControlRequest::Subscribe,
         Subscriber::new(RequestId(1), Outbox::new(ConnectionId(id), sender)),
+        local,
     )
     .unwrap();
     let Response::Control(ControlResponse::Subscribed { work_on_issue, .. }) = response else {
@@ -93,7 +99,8 @@ fn opened(answer: &Response) -> (WorkspaceId, bool, bool) {
     (*workspace, *created, *shown)
 }
 
-/// Verifies that reopening keeps a seed the app has yet to receive and never sends it twice.
+/// Verifies that only local apps receive Linear updates, including a held seed,
+/// and that reopening never sends the seed twice.
 #[tokio::test(flavor = "multi_thread")]
 async fn opens_a_linear_workspace_and_reopens_it_without_seeding_again() {
     let (fake, fixture) = world().await;
@@ -101,6 +108,8 @@ async fn opens_a_linear_workspace_and_reopens_it_without_seeding_again() {
     sign_in(shared, &fake, "org-a").await;
     takes(&fixture.temp.path().join("repo"), "ENG");
 
+    let (held, mut fleet) = subscribe(shared, 3, false);
+    assert_eq!(held, None);
     let (workspace, created, shown) = opened(&open(shared, "ENG-2", None).await.unwrap());
     assert!(created);
     assert!(!shown);
@@ -123,7 +132,13 @@ async fn opens_a_linear_workspace_and_reopens_it_without_seeding_again() {
         opened(&open(shared, "ENG-2", None).await.unwrap()),
         (workspace, false, false)
     );
-    let (held, mut app) = subscribe(shared, 1);
+    assert!(matches!(
+        fleet.try_recv(),
+        Err(mpsc::error::TryRecvError::Empty)
+    ));
+    let (held, mut late_fleet) = subscribe(shared, 4, false);
+    assert_eq!(held, None);
+    let (held, mut app) = subscribe(shared, 1, true);
     assert_eq!(
         held,
         Some(WorkOnIssue::Opened {
@@ -131,7 +146,7 @@ async fn opens_a_linear_workspace_and_reopens_it_without_seeding_again() {
             seed: true
         })
     );
-    assert_eq!(subscribe(shared, 2).0, None);
+    assert_eq!(subscribe(shared, 2, true).0, None);
     assert_eq!(
         opened(&open(shared, "ENG-2", None).await.unwrap()),
         (workspace, false, true)
@@ -144,6 +159,12 @@ async fn opens_a_linear_workspace_and_reopens_it_without_seeding_again() {
             }), ..
         } if held == workspace
     ));
+    for remote in [&mut fleet, &mut late_fleet] {
+        assert!(matches!(
+            remote.try_recv(),
+            Err(mpsc::error::TryRecvError::Empty)
+        ));
+    }
 }
 
 /// Verifies that a canonicalized folder under either a checkout or a worktree picks its Project.
@@ -239,7 +260,7 @@ async fn missing_and_ambiguous_linear_issues_are_refused_and_the_latest_refusal_
     });
     assert_eq!(open(shared, "ENG-1", None).await, Err(failure.clone()));
     assert_eq!(
-        subscribe(shared, 1).0,
+        subscribe(shared, 1, true).0,
         Some(WorkOnIssue::Refused {
             identifier: "ENG-1".to_owned(),
             failure,
@@ -255,7 +276,7 @@ async fn the_held_linear_update_expires_after_sixty_seconds() {
     let shared = &fixture.shared;
     let failure = open(shared, "ENG-1", None).await.unwrap_err();
     tokio::time::advance(Duration::from_secs(59)).await;
-    let (fresh, app) = subscribe(shared, 1);
+    let (fresh, app) = subscribe(shared, 1, true);
     assert_eq!(
         fresh,
         Some(WorkOnIssue::Refused {
@@ -266,7 +287,7 @@ async fn the_held_linear_update_expires_after_sixty_seconds() {
     drop(app);
     assert!(open(shared, "ENG-2", None).await.is_err());
     tokio::time::advance(Duration::from_secs(60)).await;
-    assert_eq!(subscribe(shared, 2).0, None);
+    assert_eq!(subscribe(shared, 2, true).0, None);
 }
 
 /// Verifies that both script requests operate on the daemon's injected home.

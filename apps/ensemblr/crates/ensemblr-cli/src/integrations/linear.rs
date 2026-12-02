@@ -6,9 +6,9 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 use clap::Subcommand;
-use ensemblr_base::appimage::scrub;
 use ensemblr_client::ClientError;
 use ensemblr_client::integrations::{LinearAccountInfo, LinearAccountState, LinearScriptKind};
+use ensemblr_core::appimage::scrub_launch;
 
 use crate::render::{error_chain, visible};
 use crate::{CliError, Target, json, out};
@@ -161,10 +161,14 @@ fn show_app(shown: bool) -> Result<(), CliError> {
     let executable = std::env::current_exe()
         .map_err(|error| CliError::Failed(format!("couldn't locate the Ensemblr CLI: {error}")))?;
 
+    #[cfg(not(target_os = "linux"))]
+    let inherited_appimage =
+        std::env::var_os("APPIMAGE").is_some() || std::env::var_os("APPDIR").is_some();
+
     #[cfg(target_os = "macos")]
     if let Some(bundle) = mac_bundle(&executable) {
         let mut command = Command::new("/usr/bin/open");
-        scrub(&mut command);
+        scrub_launch(&mut command, inherited_appimage);
         let status = command
             .arg("-a")
             .arg(bundle)
@@ -185,7 +189,7 @@ fn show_app(shown: bool) -> Result<(), CliError> {
     #[cfg(not(target_os = "linux"))]
     {
         let mut command = Command::new(executable.with_file_name("ensemblr-app"));
-        scrub(&mut command);
+        scrub_launch(&mut command, inherited_appimage);
         spawn_app(command)
     }
 }
@@ -199,22 +203,19 @@ fn show_app(shown: bool) -> Result<(), CliError> {
 /// The launch command could not start or its private temporary directory could not be created.
 #[cfg(target_os = "linux")]
 fn show_linux_app(executable: &Path) -> Result<(), CliError> {
-    use ensemblr_base::appimage::{ORIGINAL_TMPDIR, TMPDIR_WAS_UNSET};
-    use ensemblr_core::appimage::{is_extracted, launcher, private_extract_env};
+    use std::fs::Permissions;
+    use std::os::unix::fs::PermissionsExt as _;
 
+    use ensemblr_core::appimage::{is_extracted, private_extract_env, verified_launcher};
+
+    let appimage = std::env::var_os("APPIMAGE");
     let appdir = std::env::var_os("APPDIR");
-    let image = launcher(
-        Some(executable),
-        std::env::var_os("APPIMAGE"),
-        appdir.clone(),
-    );
+    let inherited_appimage = appimage.is_some() || appdir.is_some();
+    let image = verified_launcher(Some(executable), appimage, appdir.as_deref());
     let sibling = executable.with_file_name("ensemblr-app");
     let program = image.as_deref().unwrap_or(&sibling);
     let mut command = Command::new(program);
-    scrub(&mut command);
-    command
-        .env_remove(ORIGINAL_TMPDIR)
-        .env_remove(TMPDIR_WAS_UNSET);
+    scrub_launch(&mut command, inherited_appimage);
 
     let unpack = image
         .as_ref()
@@ -235,6 +236,7 @@ fn show_linux_app(executable: &Path) -> Result<(), CliError> {
         };
         let dir = tempfile::Builder::new()
             .prefix("ensemblr-app-")
+            .permissions(Permissions::from_mode(0o700))
             .tempdir_in(base)
             .map_err(|error| launch_error(program, &error))?;
         command.envs(private_extract_env(dir.path(), std::env::var_os("TMPDIR")));

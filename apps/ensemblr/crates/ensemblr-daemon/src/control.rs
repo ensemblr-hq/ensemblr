@@ -82,7 +82,8 @@ pub(crate) fn handle(shared: &Arc<Shared>, request: &ControlRequest) -> Result<R
     }
 }
 
-/// Opens `request`'s subscription.
+/// Opens `request`'s subscription to `shared` for `subscriber` and returns the
+/// initial snapshot. Set `local` for a subscriber on this Machine.
 ///
 /// # Errors
 ///
@@ -91,9 +92,10 @@ pub(crate) fn subscribe(
     shared: &Arc<Shared>,
     request: &ControlRequest,
     subscriber: Subscriber,
+    local: bool,
 ) -> Result<Response, Failure> {
     match request {
-        ControlRequest::Subscribe => Ok(feed::subscribe(shared, subscriber)),
+        ControlRequest::Subscribe => Ok(feed::subscribe(shared, subscriber, local)),
         _ => Err(Failure::Unsupported),
     }
 }

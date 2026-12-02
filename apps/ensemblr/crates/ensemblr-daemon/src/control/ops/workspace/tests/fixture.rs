@@ -217,8 +217,11 @@ impl Fixture {
     pub(crate) fn app(&self) -> mpsc::Receiver<ServerFrame> {
         let (frames, received) = mpsc::channel(256);
         let outbox = Outbox::new(ConnectionId(9), frames);
-        let _subscribed =
-            crate::control::feed::subscribe(&self.shared, Subscriber::new(RequestId(1), outbox));
+        let _subscribed = crate::control::feed::subscribe(
+            &self.shared,
+            Subscriber::new(RequestId(1), outbox),
+            true,
+        );
         received
     }
 }

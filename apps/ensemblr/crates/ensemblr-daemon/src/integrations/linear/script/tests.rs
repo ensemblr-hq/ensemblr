@@ -22,14 +22,12 @@ fn creates_the_linear_file() {
     let executable = daemon.with_file_name("ensemblr");
     let args: &[&str] = &["linear", "open"];
     #[cfg(target_os = "linux")]
-    let (executable, args) = ensemblr_core::appimage::launcher(
-        Some(&daemon),
+    let (executable, args) = super::appimage_command(
+        &daemon,
         ensemblr_update::daemon::appimage_path().map(std::path::PathBuf::into_os_string),
-        std::env::var_os("APPDIR"),
+        std::env::var_os("APPDIR").as_deref(),
     )
-    .map_or((executable, args), |path| {
-        (path, &["cli", "linear", "open"])
-    });
+    .unwrap_or((executable, args));
     assert_eq!(json["openIssue"]["path"], executable.to_str().unwrap());
     assert_eq!(json["openIssue"]["args"], serde_json::json!(args));
     assert_eq!(
@@ -142,7 +140,7 @@ fn refuses_a_dangling_configuration_symlink() {
 }
 
 #[test]
-/// Identifies both invocation forms from their argument prefixes.
+/// Identifies native, mounted and extracted invocation forms from their argument prefixes.
 fn recognizes_another_install() {
     let home = tempfile::tempdir().unwrap();
     let path = read(home.path()).unwrap().path;
@@ -151,6 +149,7 @@ fn recognizes_another_install() {
     for args in [
         &["linear", "open", "--extra"][..],
         &["cli", "linear", "open"][..],
+        &["--appimage-extract-and-run", "cli", "linear", "open"][..],
     ] {
         let json = serde_json::json!({"openIssue":{"path":"/old/ensemblr","args":args}});
         fs::write(&path, json.to_string()).unwrap();
@@ -200,4 +199,79 @@ fn refuses_to_replace_without_a_backup() {
 
     assert!(write(home.path(), true).is_err());
     assert_eq!(fs::read(path).unwrap(), original);
+}
+
+/// Checks that two unchanged setups and an update keep the original backup.
+#[test]
+fn the_original_backup_survives_repeated_setup_and_update() {
+    let home = tempfile::tempdir().unwrap();
+    let path = read(home.path()).unwrap().path;
+    let backup = path.with_extension("json.bak");
+    fs::create_dir(path.parent().unwrap()).unwrap();
+    let original = br#"{"openIssue":{"path":"/bin/custom"}}"#;
+    fs::write(&path, original).unwrap();
+
+    let installed = write(home.path(), true).unwrap();
+    let mut bytes = fs::read(&path).unwrap();
+    bytes.push(b' ');
+    fs::write(&path, &bytes).unwrap();
+    for _ in 0..2 {
+        assert_eq!(write(home.path(), false).unwrap(), installed);
+        assert_eq!(fs::read(&path).unwrap(), bytes);
+        assert_eq!(fs::read(&backup).unwrap(), original);
+    }
+
+    fs::write(
+        &path,
+        br#"{"openIssue":{"path":"/old/ensemblr","args":["linear","open"]}}"#,
+    )
+    .unwrap();
+    assert_eq!(write(home.path(), false).unwrap(), installed);
+    assert_eq!(read(home.path()).unwrap(), installed);
+    assert_eq!(fs::read(&backup).unwrap(), original);
+}
+
+/// Checks the arguments written for a mounted image and for a FUSE-free extraction.
+#[test]
+fn appimage_script_args_follow_the_daemons_launch_mode() {
+    let home = tempfile::tempdir().unwrap();
+    let image = home.path().join("Ensemblr.AppImage");
+    for (name, expected) in [
+        (".mount_Ensemblr", &["cli", "linear", "open"][..]),
+        (
+            "appimage_extracted_fixture",
+            &["--appimage-extract-and-run", "cli", "linear", "open"][..],
+        ),
+    ] {
+        let appdir = home.path().join(name);
+        let daemon = appdir.join("ensemblr-daemon");
+        fs::create_dir(&appdir).unwrap();
+        fs::write(&daemon, []).unwrap();
+        let (program, args) = super::appimage_command(
+            &daemon,
+            Some(image.clone().into_os_string()),
+            Some(appdir.as_os_str()),
+        )
+        .unwrap();
+        let mut document = serde_json::Map::new();
+        super::update_entry(&mut document, program.to_str().unwrap(), args, &daemon).unwrap();
+        assert_eq!(document["openIssue"]["path"], image.to_str().unwrap());
+        assert_eq!(document["openIssue"]["args"], serde_json::json!(expected));
+    }
+}
+
+/// Refuses to update an Ensemblr command when the config points to its backup.
+#[test]
+fn does_not_overwrite_a_backup_used_as_the_configuration_target() {
+    let home = tempfile::tempdir().unwrap();
+    let path = read(home.path()).unwrap().path;
+    let backup = path.with_extension("json.bak");
+    fs::create_dir(path.parent().unwrap()).unwrap();
+    let original = br#"{"openIssue":{"path":"/old/ensemblr","args":["linear","open"]}}"#;
+    fs::write(&backup, original).unwrap();
+    symlink(&backup, &path).unwrap();
+
+    assert!(write(home.path(), false).is_err());
+    assert_eq!(fs::read(&backup).unwrap(), original);
+    assert_eq!(fs::read_link(path).unwrap(), backup);
 }
