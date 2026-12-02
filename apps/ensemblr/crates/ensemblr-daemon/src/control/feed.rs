@@ -11,14 +11,16 @@
 
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use ensemblr_core::control::ConfirmationId;
 use ensemblr_core::{SessionId, WorkspaceId};
 use ensemblr_protocol::{
     ControlFailure, ControlResponse, ControlUpdate, Failure, FocusTarget, PendingConfirmation,
-    RequestId, Response, Update,
+    RequestId, Response, Update, WorkOnIssue,
 };
 use tokio::sync::oneshot;
+use tokio::time::Instant;
 
 use crate::outbox::{ConnectionId, Delivery, Subscriber};
 use crate::shared::Shared;
@@ -27,6 +29,9 @@ use crate::state::lock;
 /// The most updates one slow app's backlog keeps; past it the oldest focus
 /// request goes first, then the oldest of anything.
 const BACKLOG_MAX: usize = 256;
+
+/// How long the next app can collect a Linear update.
+const WORK_ON_ISSUE_TTL: Duration = Duration::from_secs(60);
 
 /// The confirmations waiting and the apps following them.
 #[derive(Debug, Default)]
@@ -41,6 +46,10 @@ struct Inner {
     followers: Vec<Follower>,
     /// A retry of the backlogs is planned.
     planned: bool,
+    /// The latest Linear update an app has yet to collect, with its deadline.
+    work_on_issue: Option<(Instant, WorkOnIssue)>,
+    /// An expiry task is watching the Linear update slot.
+    work_on_issue_expiry_planned: bool,
 }
 
 #[derive(Debug)]
@@ -98,8 +107,8 @@ impl Follower {
     }
 }
 
-/// `ControlRequest::Subscribe` → `Control(Subscribed)` with every
-/// confirmation waiting, then [`ControlUpdate`]s.
+/// Registers `subscriber` and returns the pending confirmations and any
+/// unexpired Linear update held by `shared`. Subsequent updates go to its feed.
 pub(crate) fn subscribe(shared: &Arc<Shared>, subscriber: Subscriber) -> Response {
     let mut inner = lock(&shared.control.policy.feed.inner);
     let pending = inner
@@ -111,9 +120,14 @@ pub(crate) fn subscribe(shared: &Arc<Shared>, subscriber: Subscriber) -> Respons
         subscriber,
         backlog: VecDeque::new(),
     });
+    let work_on_issue = inner
+        .work_on_issue
+        .take()
+        .filter(|(deadline, _)| Instant::now() < *deadline)
+        .map(|(_, update)| update);
     Response::Control(ControlResponse::Subscribed {
         pending,
-        work_on_issue: None,
+        work_on_issue,
     })
 }
 
@@ -243,8 +257,8 @@ pub(crate) fn pending(shared: &Shared) -> Vec<PendingConfirmation> {
         .collect()
 }
 
-/// Sends `update` to every follower; one whose queue is full keeps it for
-/// a retry. Whether any follower was there.
+/// Sends `update` to the followers of `shared` and returns whether any
+/// accepted it. Holds the latest Linear update if no follower accepted it.
 fn broadcast(shared: &Arc<Shared>, update: &ControlUpdate) -> bool {
     let mut inner = lock(&shared.control.policy.feed.inner);
     inner
@@ -255,11 +269,77 @@ fn broadcast(shared: &Arc<Shared>, update: &ControlUpdate) -> bool {
         .followers
         .iter()
         .any(|follower| !follower.backlog.is_empty());
-    if behind && !std::mem::replace(&mut inner.planned, true) {
-        drop(inner);
+    let expire = if !followed && let ControlUpdate::WorkOnIssue { update } = update {
+        hold_work_on_issue(&mut inner, update)
+    } else {
+        false
+    };
+    let retry_backlog = behind && !std::mem::replace(&mut inner.planned, true);
+    drop(inner);
+    if retry_backlog {
         retry(shared);
     }
+    if expire {
+        expire_work_on_issue(shared);
+    }
     followed
+}
+
+/// Sends the Linear `update` through `shared` and returns whether an app accepted it.
+pub(crate) fn work_on_issue(shared: &Arc<Shared>, update: WorkOnIssue) -> bool {
+    broadcast(shared, &ControlUpdate::WorkOnIssue { update })
+}
+
+/// Stores `update` in the one-slot hold of `inner` and returns whether an
+/// expiry task is needed. A reopen keeps a still-pending seed for the same Workspace.
+fn hold_work_on_issue(inner: &mut Inner, update: &WorkOnIssue) -> bool {
+    let now = Instant::now();
+    let update = match (update, &inner.work_on_issue) {
+        (
+            WorkOnIssue::Opened {
+                workspace,
+                seed: false,
+            },
+            Some((
+                deadline,
+                WorkOnIssue::Opened {
+                    workspace: held,
+                    seed: true,
+                },
+            )),
+        ) if workspace == held && now < *deadline => WorkOnIssue::Opened {
+            workspace: *workspace,
+            seed: true,
+        },
+        _ => update.clone(),
+    };
+    inner.work_on_issue = Some((now + WORK_ON_ISSUE_TTL, update));
+    !std::mem::replace(&mut inner.work_on_issue_expiry_planned, true)
+}
+
+/// Schedules a single task to drop `shared`'s held Linear update at its deadline.
+/// A replacement extends that deadline.
+fn expire_work_on_issue(shared: &Arc<Shared>) {
+    let shared = Arc::downgrade(shared);
+    tokio::spawn(async move {
+        loop {
+            let deadline = {
+                let Some(shared) = shared.upgrade() else {
+                    return;
+                };
+                let mut inner = lock(&shared.control.policy.feed.inner);
+                match &inner.work_on_issue {
+                    Some((deadline, _)) if Instant::now() < *deadline => *deadline,
+                    _ => {
+                        inner.work_on_issue = None;
+                        inner.work_on_issue_expiry_planned = false;
+                        return;
+                    }
+                }
+            };
+            tokio::time::sleep_until(deadline).await;
+        }
+    });
 }
 
 /// Tries every backlog again a frame from now, and again after that while

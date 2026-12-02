@@ -259,9 +259,14 @@ fn write_version(output: &mut dyn io::Write) -> io::Result<()> {
     )
 }
 
+/// Connects to the daemon as needed, runs the command, and returns its exit status.
 async fn run(target: &Target, command: Command) -> Result<ExitCode, CliError> {
     let command = match command {
         Command::Daemon { command } => return daemon_command(target, command).await,
+        Command::Integrations(command) => {
+            integrations::run(target, command).await?;
+            return Ok(ExitCode::SUCCESS);
+        }
         command => command,
     };
     let client = target.connect().await?;
@@ -271,7 +276,8 @@ async fn run(target: &Target, command: Command) -> Result<ExitCode, CliError> {
     }
 }
 
-/// A command whose output is its whole answer, so it exits 0 once done.
+/// Runs an output-only `command` on the connected `client` and returns any error.
+/// Review, daemon and integration commands are handled by `run` before reaching here.
 async fn answer(client: &Client, command: Command) -> Result<(), CliError> {
     match command {
         Command::Project { command } => project::project(client, command).await,
@@ -286,11 +292,9 @@ async fn answer(client: &Client, command: Command) -> Result<(), CliError> {
         } => session::models(client, json).await,
         Command::Settings(command) => settings::run(client, command).await,
         Command::Agent(command) => agent::run(client, command).await,
-        Command::Integrations(command) => integrations::run(client, command).await,
         Command::Cutover(command) => cutover::run(client, command).await,
         Command::Fleet { command } => fleet::run(client, command).await,
-        // `run` answers these itself.
-        Command::Review(_) | Command::Daemon { .. } => Ok(()),
+        Command::Review(_) | Command::Daemon { .. } | Command::Integrations(_) => Ok(()),
     }
 }
 
