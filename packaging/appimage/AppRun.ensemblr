@@ -6,12 +6,10 @@
 #   Ensemblr.AppImage daemon [flags] the daemon, ensemblr-daemon
 #   Ensemblr.AppImage cli [args]     the terminal client, ensemblr
 #
-# The app starts the daemon through the AppImage file (the daemon argument),
-# so it mounts or unpacks a copy of its own. An image running unpacked starts
-# it with TMPDIR set to a private folder, so no exit of the app or the CLI
-# deletes the daemon's files. ENSEMBLR_ORIGINAL_TMPDIR holds the caller's
-# TMPDIR, empty or not, and ENSEMBLR_TMPDIR_WAS_UNSET says it had none; the
-# daemon branch restores either.
+# The daemon and an app launched by the CLI get their own AppImage mount or
+# extraction. A private TMPDIR separates their files from the launcher's.
+# ENSEMBLR_ORIGINAL_TMPDIR holds the caller's TMPDIR, empty or not, and
+# ENSEMBLR_TMPDIR_WAS_UNSET says it had none; restore it before the exec.
 # Libraries come from each binary's RUNPATH, which linuxdeploy set. Nothing
 # here sets LD_LIBRARY_PATH: the daemon hands its environment down to the
 # agents and everything they start.
@@ -30,16 +28,16 @@ tmpdir_was_unset=${ENSEMBLR_TMPDIR_WAS_UNSET-}
 original_tmpdir_set=${ENSEMBLR_ORIGINAL_TMPDIR+x}
 original_tmpdir=${ENSEMBLR_ORIGINAL_TMPDIR-}
 unset ENSEMBLR_ORIGINAL_TMPDIR ENSEMBLR_TMPDIR_WAS_UNSET
+if [ -n "$tmpdir_was_unset" ]; then
+    unset TMPDIR
+elif [ -n "$original_tmpdir_set" ]; then
+    TMPDIR=$original_tmpdir
+    export TMPDIR
+fi
 case "${1-}" in
 daemon)
     shift
     if [ "${1-}" = -- ]; then shift; fi
-    if [ -n "$tmpdir_was_unset" ]; then
-        unset TMPDIR
-    elif [ -n "$original_tmpdir_set" ]; then
-        TMPDIR=$original_tmpdir
-        export TMPDIR
-    fi
     exec "$dir/usr/bin/ensemblr-daemon" "$@"
     ;;
 cli)

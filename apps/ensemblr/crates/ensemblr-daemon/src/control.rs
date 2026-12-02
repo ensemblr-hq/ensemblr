@@ -27,6 +27,7 @@ pub(crate) mod ops;
 mod server;
 
 pub(crate) use dispatch::spend;
+pub(crate) use feed::work_on_issue;
 
 use std::sync::Arc;
 

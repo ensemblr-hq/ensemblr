@@ -451,8 +451,15 @@ fn discover_copy() -> Option<(PathBuf, bool)> {
     if ensemblr_base::appimage::is_extracted(appdir.as_deref()) {
         return Some((PathBuf::from(appdir?), true));
     }
-    let path = std::path::absolute(PathBuf::from(std::env::var_os("APPIMAGE")?)).ok()?;
-    Some((path, false))
+    Some((appimage_path()?, false))
+}
+
+#[cfg(target_os = "linux")]
+/// Returns the absolute path of the original AppImage file named by its runtime.
+#[must_use]
+pub fn appimage_path() -> Option<PathBuf> {
+    let image = std::env::var_os("APPIMAGE").filter(|image| !image.is_empty())?;
+    std::path::absolute(PathBuf::from(image)).ok()
 }
 
 #[cfg(target_os = "macos")]

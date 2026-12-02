@@ -1,0 +1,269 @@
+//! Opens Workspaces from Linear's custom script (ADR 0229).
+
+use std::collections::BTreeSet;
+use std::path::Path;
+use std::sync::Arc;
+
+use ensemblr_core::integrations::{
+    LinearAccountId, LinearIssueId, LinearOrganizationId, LinearTeamId, TeamRef, team_claims,
+};
+use ensemblr_core::{Lifecycle, ProjectId, Source, Tracker, WorkspaceId};
+use ensemblr_protocol::{
+    Failure, IntegrationsFailure, IntegrationsResponse, NewWorkspace, Response, SourceRequest,
+    WorkOnIssue,
+};
+
+use super::{accounts, port};
+use crate::control::ops::workspace::linear::{Backend, IssueLookupFailure, Trouble, lookup_issue};
+use crate::shared::Shared;
+use crate::{control, settings, workspaces};
+
+/// Opens Linear's `identifier` on `shared`, using `work_dir` as a Project hint.
+/// Returns the Workspace and whether its update reached the app, or sends and returns the refusal.
+pub(super) async fn open(
+    shared: &Arc<Shared>,
+    identifier: String,
+    work_dir: Option<&Path>,
+) -> Result<Response, Failure> {
+    let (workspace, created) = match resolve(shared, &identifier, work_dir).await {
+        Ok(opened) => opened,
+        Err(failure) => {
+            control::work_on_issue(
+                shared,
+                WorkOnIssue::Refused {
+                    identifier,
+                    failure: failure.clone(),
+                },
+            );
+            return Err(failure);
+        }
+    };
+    let shown = control::work_on_issue(
+        shared,
+        WorkOnIssue::Opened {
+            workspace,
+            seed: created,
+        },
+    );
+    Ok(Response::Integrations(
+        IntegrationsResponse::LinearIssueOpened {
+            workspace,
+            created,
+            shown,
+        },
+    ))
+}
+
+/// Looks up `identifier` across `shared`'s Linear accounts. Reuses its live
+/// Workspace, or makes one in the Project selected by `work_dir` or the issue's
+/// team. Returns the Workspace id and whether it was just created.
+async fn resolve(
+    shared: &Arc<Shared>,
+    identifier: &str,
+    work_dir: Option<&Path>,
+) -> Result<(WorkspaceId, bool), Failure> {
+    if identifier.trim().is_empty() {
+        return Err(Failure::InvalidRequest {
+            field: "identifier".to_owned(),
+        });
+    }
+    let backend = port::Daemon;
+    let (account, found) = lookup_issue(shared, &backend, backend.accounts(shared), identifier)
+        .await
+        .map_err(|why| lookup_failure(identifier, &why))?;
+    let account: LinearAccountId = account.parse().map_err(|error| {
+        tracing::error!(%error, "Linear lookup returned an invalid account id");
+        Failure::Internal
+    })?;
+    let issue = LinearIssueId::new(found.id);
+    let _opening = shared.integrations.linear.opening.lock().await;
+    let row = accounts::get(shared, account).ok_or(Failure::Integrations(
+        IntegrationsFailure::UnknownLinearAccount { account },
+    ))?;
+    if let Some(workspace) = existing(shared, &row.organization, &issue) {
+        return Ok((workspace, false));
+    }
+    let team = TeamRef {
+        id: LinearTeamId::new(found.team_id),
+        key: found.team_key,
+    };
+    let project = select_project(shared, identifier, work_dir, &team)?;
+    let response = Box::pin(workspaces::create(
+        shared,
+        NewWorkspace {
+            id: None,
+            project,
+            source: SourceRequest::LinearIssue { account, issue },
+            base: None,
+            name: None,
+            prompt: None,
+        },
+    ))
+    .await?;
+    let Response::Workspace { summary, .. } = response else {
+        tracing::error!("creating a Workspace from Linear returned an unexpected response");
+        return Err(Failure::Internal);
+    };
+    Ok((summary.id, true))
+}
+
+/// Turns the shared lookup's `why` for `identifier` into the script's typed failure.
+fn lookup_failure(identifier: &str, why: &IssueLookupFailure) -> Failure {
+    let problem = match why {
+        IssueLookupFailure::Missing | IssueLookupFailure::Backend(Trouble::NotFound) => {
+            IntegrationsFailure::LinearIssueNotFound {
+                identifier: identifier.to_owned(),
+            }
+        }
+        IssueLookupFailure::Ambiguous(_) => IntegrationsFailure::LinearIssueAmbiguous {
+            identifier: identifier.to_owned(),
+        },
+        IssueLookupFailure::Backend(Trouble::NotConnected) => {
+            IntegrationsFailure::LinearNotConnected
+        }
+        IssueLookupFailure::Backend(Trouble::PermissionDenied) => {
+            IntegrationsFailure::LinearPermissionDenied
+        }
+        IssueLookupFailure::Backend(Trouble::RateLimited { retry_after_s }) => {
+            IntegrationsFailure::LinearRateLimited {
+                reset_at_ms: retry_after_s
+                    .and_then(|seconds| i64::try_from(seconds).ok())
+                    .map(|seconds| super::now_ms().saturating_add(seconds.saturating_mul(1_000))),
+            }
+        }
+        IssueLookupFailure::Backend(Trouble::Network) => IntegrationsFailure::LinearUnreachable,
+        IssueLookupFailure::Backend(Trouble::InvalidRequest) => {
+            IntegrationsFailure::LinearInvalid {
+                field: "identifier".to_owned(),
+            }
+        }
+    };
+    Failure::Integrations(problem)
+}
+
+/// Returns the live Workspace in `shared` linked to `issue` in `organization`, if any.
+fn existing(
+    shared: &Shared,
+    organization: &LinearOrganizationId,
+    issue: &LinearIssueId,
+) -> Option<WorkspaceId> {
+    shared
+        .state
+        .records()
+        .workspaces
+        .values()
+        .find_map(|entry| {
+            let workspace = &entry.workspace;
+            if workspace.lifecycle != Lifecycle::Live {
+                return None;
+            }
+            match &workspace.source {
+                Source::Issue {
+                    tracker: Tracker::Linear(linked),
+                    ..
+                } if &linked.organization == organization && &linked.issue == issue => {
+                    Some(workspace.id)
+                }
+                _ => None,
+            }
+        })
+}
+
+/// Selects a local Project for `identifier` on `shared`. Matches `work_dir`
+/// against its checkouts or worktrees first, then tries Projects that name `team`.
+fn select_project(
+    shared: &Shared,
+    identifier: &str,
+    work_dir: Option<&Path>,
+    team: &TeamRef,
+) -> Result<ProjectId, Failure> {
+    let mut projects = work_dir
+        .and_then(|path| path.canonicalize().ok())
+        .filter(|path| path.is_dir())
+        .map_or_else(Vec::new, |path| projects_at(shared, &path));
+    if projects.is_empty() {
+        let roots: Vec<_> = shared
+            .state
+            .records()
+            .projects
+            .values()
+            .map(|entry| (entry.project.id, entry.place.path.clone()))
+            .collect();
+        projects = roots
+            .into_iter()
+            .filter(|(_, root)| {
+                settings::read(root)
+                    .settings
+                    .linear_teams
+                    .is_some_and(|teams| team_claims(&teams, team))
+            })
+            .map(|(project, _)| project)
+            .collect();
+    }
+    match projects.as_slice() {
+        [project] => Ok(*project),
+        [] => Err(Failure::Integrations(
+            IntegrationsFailure::NoProjectForIssue {
+                identifier: identifier.to_owned(),
+            },
+        )),
+        _ => Err(Failure::Integrations(
+            IntegrationsFailure::SeveralProjectsForIssue {
+                identifier: identifier.to_owned(),
+                projects,
+            },
+        )),
+    }
+}
+
+/// Returns the Projects of `shared`'s deepest checkout or live worktree
+/// containing the canonical `directory`. Multiple roots of one Project count once.
+fn projects_at(shared: &Shared, directory: &Path) -> Vec<ProjectId> {
+    let (mut roots, children) = {
+        let records = shared.state.records();
+        let mut roots: Vec<_> = records
+            .projects
+            .values()
+            .map(|entry| (entry.project.id, entry.place.path.clone()))
+            .collect();
+        let mut children = Vec::new();
+        for entry in records.workspaces.values() {
+            let workspace = &entry.workspace;
+            if workspace.lifecycle == Lifecycle::Live
+                && records.projects.contains_key(&workspace.project)
+            {
+                roots.push((workspace.project, entry.place.path.clone()));
+                children.extend(
+                    workspace
+                        .live_children()
+                        .map(|child| (workspace.project, workspace.id, child.id)),
+                );
+            }
+        }
+        (roots, children)
+    };
+    roots.extend(
+        children
+            .into_iter()
+            .filter_map(|(project, workspace, child)| {
+                workspaces::children::path(shared, workspace, child).map(|path| (project, path))
+            }),
+    );
+    let matches: Vec<_> = roots
+        .into_iter()
+        .filter_map(|(project, root)| {
+            let root = root.canonicalize().ok()?;
+            directory
+                .starts_with(&root)
+                .then(|| (root.components().count(), project))
+        })
+        .collect();
+    let deepest = matches.iter().map(|(depth, _)| *depth).max();
+    matches
+        .into_iter()
+        .filter(|(depth, _)| Some(*depth) == deepest)
+        .map(|(_, project)| project)
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .collect()
+}

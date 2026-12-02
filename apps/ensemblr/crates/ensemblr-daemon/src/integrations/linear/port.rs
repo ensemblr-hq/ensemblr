@@ -32,7 +32,8 @@ fn troubled(problem: Problem) -> Trouble {
     problem.trouble()
 }
 
-/// `found` as an op shows it.
+/// Converts `found` into the issue exposed for `account`, using `shared`
+/// for the uploads host and `names` for workflow state labels.
 fn issue(shared: &Shared, account: &str, found: &Found, names: Option<&Tables>) -> Issue {
     let host = reads::uploads_host(shared);
     let state = names
@@ -51,6 +52,7 @@ fn issue(shared: &Shared, account: &str, found: &Found, names: Option<&Tables>) 
         identifier: found.identifier.clone(),
         title: found.title.clone(),
         team_id: found.team.id.clone(),
+        team_key: found.team.key.clone(),
         state_id: found.state.id.clone(),
         state: Some(state),
         assignee_id: found.assignee.as_ref().map(|user| user.id.clone()),
