@@ -188,11 +188,11 @@ integrations-linear-script-missing = 設定 Linear 的 Work on issue → Custom 
 # The row's words when Linear's file runs this install.
 integrations-linear-script-ensemblr = Linear 的 Work on issue → Custom script 會在新的工作區中開啟議題，並把議題放進草稿。
 # The row's words when Linear's file runs an Ensemblr at another path.
-integrations-linear-script-other-ensemblr = Linear 的 Custom script 執行的是另一個路徑下的 Ensemblr。請更新，讓它執行目前這個。
+integrations-linear-script-other-ensemblr = Linear 的 Custom script 執行的是位於 { $path } 的 Ensemblr。請更新，讓它執行目前這個。
 # The row's words when Linear's file runs another program's command.
-integrations-linear-script-other = Linear 的 Custom script 執行的是另一個指令。請取代它，以便在這裡開啟議題。
+integrations-linear-script-other = Linear 的 Custom script 執行的是 { $path }。請取代它，以便在這裡開啟議題。
 # The row's words when Linear's file can't be read as JSON.
-integrations-linear-script-unreadable = Linear 的編碼工具檔案無法當成 JSON 讀取，因此 Ensemblr 不會更動它。請修復或刪除該檔案，然後重新開啟設定。
+integrations-linear-script-unreadable = 位於 { $path } 的 Linear 編碼工具檔案無法當成 JSON 讀取，因此 Ensemblr 不會更動它。請修復或刪除該檔案，然後重新開啟設定。
 # The note that Custom script is also a switch in Linear's settings.
 integrations-linear-script-turn-on = 還需要在 Linear 的設定中開啟 Custom script。
 # The link to Linear's coding tools settings.
@@ -210,7 +210,7 @@ integrations-linear-script-working = 正在寫入…
 # The question before another command is replaced.
 integrations-linear-script-replace-title = 取代 Linear 的 Custom script？
 # What replacing copies first and what it keeps.
-integrations-linear-script-replace-body = 會先把 Linear 的檔案複製為 coding-tools.json.bak。只有 Work on issue 指令會變，檔案裡的其他內容保持不變。
+integrations-linear-script-replace-body = Linear 的 Custom script 執行的是 { $path }。Ensemblr 會先把 Linear 的檔案複製為 coding-tools.json.bak，再只取代 Work on issue 指令，檔案裡的其他內容保持不變。
 # The toast after the command wrote the entry.
 integrations-linear-script-done = Linear 的 Work on issue 現在會在 Ensemblr 中開啟議題。
 # A toast: no connected organization has the issue Linear passed.
@@ -225,3 +225,5 @@ integrations-linear-script-refused-several-projects = { $identifier } 適用於�
 integrations-linear-script-refused-several-projects-unnamed = { $identifier } 適用於多個專案。請在 Linear 中選擇其中一個專案裡的資料夾。
 # A toast: Linear's coding tools file can't be read and was left alone.
 integrations-linear-script-refused-unreadable = Ensemblr 無法讀取位於 { $path } 的 Linear 編碼工具檔案，已保持原樣。
+# A toast: another program's command is in Linear's file and was left alone.
+integrations-linear-script-refused-other-command = Linear 的 Custom script 執行的是 { $path }，因此 Ensemblr 保持原樣。請在設定 → 整合 → Linear 中取代它。

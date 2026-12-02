@@ -30,6 +30,10 @@ fn tell(cx: &mut VisualTestContext, update: WorkOnIssue) {
     cx.run_until_parked();
 }
 
+/// What the daemon sends when it opened `workspace` for an issue.
+///
+/// `workspace` is the Workspace opened, `seed` whether its draft holds the
+/// issue. Returns the update.
 fn opened(workspace: WorkspaceId, seed: bool) -> WorkOnIssue {
     WorkOnIssue::Opened { workspace, seed }
 }

@@ -188,11 +188,11 @@ integrations-linear-script-missing = Linear の Work on issue → Custom script 
 # The row's words when Linear's file runs this install.
 integrations-linear-script-ensemblr = Linear の Work on issue → Custom script は、課題を新しいワークスペースで開き、課題を下書きに入れます。
 # The row's words when Linear's file runs an Ensemblr at another path.
-integrations-linear-script-other-ensemblr = Linear の Custom script は、別のパスにある Ensemblr を実行します。このインストールを実行するよう更新してください。
+integrations-linear-script-other-ensemblr = Linear の Custom script は、{ $path } にある Ensemblr を実行します。このインストールを実行するよう更新してください。
 # The row's words when Linear's file runs another program's command.
-integrations-linear-script-other = Linear の Custom script は別のコマンドを実行します。ここで課題を開くには置き換えてください。
+integrations-linear-script-other = Linear の Custom script は { $path } を実行します。ここで課題を開くには置き換えてください。
 # The row's words when Linear's file can't be read as JSON.
-integrations-linear-script-unreadable = Linear のコーディングツールのファイルを JSON として読めないため、Ensemblr はそのままにしています。修正または削除してから、設定をもう一度開いてください。
+integrations-linear-script-unreadable = { $path } にある Linear のコーディングツールのファイルを JSON として読めないため、Ensemblr はそのままにしています。修正または削除してから、設定をもう一度開いてください。
 # The note that Custom script is also a switch in Linear's settings.
 integrations-linear-script-turn-on = Linear の設定でも Custom script をオンにする必要があります。
 # The link to Linear's coding tools settings.
@@ -210,7 +210,7 @@ integrations-linear-script-working = 書き込み中…
 # The question before another command is replaced.
 integrations-linear-script-replace-title = Linear の Custom script を置き換えますか？
 # What replacing copies first and what it keeps.
-integrations-linear-script-replace-body = 先に Linear のファイルを coding-tools.json.bak にコピーします。変わるのは Work on issue のコマンドだけで、ファイルのほかの内容はそのままです。
+integrations-linear-script-replace-body = Linear の Custom script は { $path } を実行します。Ensemblr は先に Linear のファイルを coding-tools.json.bak にコピーし、Work on issue のコマンドだけを置き換えます。ファイルのほかの内容はそのままです。
 # The toast after the command wrote the entry.
 integrations-linear-script-done = Linear の Work on issue が、課題を Ensemblr で開くようになりました。
 # A toast: no connected organization has the issue Linear passed.
@@ -225,3 +225,5 @@ integrations-linear-script-refused-several-projects = { $identifier } は複数�
 integrations-linear-script-refused-several-projects-unnamed = { $identifier } は複数のプロジェクトに当てはまります。Linear でそのうち 1 つのフォルダを選んでください。
 # A toast: Linear's coding tools file can't be read and was left alone.
 integrations-linear-script-refused-unreadable = Ensemblr は { $path } にある Linear のコーディングツールのファイルを読めないため、そのままにしました。
+# A toast: another program's command is in Linear's file and was left alone.
+integrations-linear-script-refused-other-command = Linear の Custom script は { $path } を実行するため、Ensemblr はそのままにしました。設定 → 連携 → Linear から置き換えてください。

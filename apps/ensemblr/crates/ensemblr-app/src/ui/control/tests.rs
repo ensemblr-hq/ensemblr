@@ -144,6 +144,9 @@ fn a_confirmation_shows_in_the_asking_tab_and_answers(cx: &mut TestAppContext) {
 
 /// The crowded app, Workspace 1 on screen, in a Main window that hears
 /// focus requests.
+///
+/// `cx` is the test's app context. Returns the app's state, its layout, the
+/// Main window's view and the window's context.
 pub(super) fn crowded_main(
     cx: &mut TestAppContext,
 ) -> (

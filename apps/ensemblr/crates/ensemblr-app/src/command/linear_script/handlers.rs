@@ -5,6 +5,7 @@ use super::{LinearScriptCommand, SetUpLinearScript};
 use crate::command::handlers::on;
 use crate::command::{CommandId, Ctx};
 use crate::state::app::AppState;
+use crate::state::linear_script::Asker;
 
 /// Attaches the handler to the Main window's `root`.
 ///
@@ -18,7 +19,9 @@ pub(crate) fn attach(root: Div, ctx: &Ctx, app: &Entity<AppState>) -> Div {
         ctx,
         move |_: &SetUpLinearScript, window, cx| {
             let handle = window.window_handle();
-            app.update(cx, |app, cx| app.set_up_linear_script(Some(handle), cx));
+            app.update(cx, |app, cx| {
+                app.set_up_linear_script(Asker::Command(handle), false, cx);
+            });
         },
     )
 }
