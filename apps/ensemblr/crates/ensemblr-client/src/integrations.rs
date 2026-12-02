@@ -15,11 +15,11 @@ pub use ensemblr_protocol::{
     IntegrationsFailure, IntegrationsInfo, IntegrationsNotice, IssuePatch, KeyringProblem,
     KeyringState, LinearAccountInfo, LinearAccountState, LinearComment, LinearFilter,
     LinearIssueDetail, LinearMetadata, LinearNamed, LinearProblem, LinearRelay, LinearScope,
-    LinearState, LinearTeam, LinkOrigin, SecretRow, SecretValue, SignInExport, SignInRef,
-    SourceFreshness, SourceProblem, TrackerSource,
+    LinearScriptKind, LinearScriptState, LinearState, LinearTeam, LinkOrigin, SecretRow,
+    SecretValue, SignInExport, SignInRef, SourceFreshness, SourceProblem, TrackerSource,
 };
 use ensemblr_protocol::{IntegrationsRequest, IntegrationsResponse, Request, Response};
-pub use linear::{IntegrationsEvent, IntegrationsFeed, LinearList, SignIn};
+pub use linear::{IntegrationsEvent, IntegrationsFeed, LinearIssueOpened, LinearList, SignIn};
 pub use trackers::{IssueSeed, TrackersEvent, TrackersFeed};
 
 use crate::client::Client;

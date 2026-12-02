@@ -90,6 +90,7 @@ pub(crate) fn section(
         blocked,
         cx,
     ));
+    rows.push(super::script::script_row(app, cx));
     settings_section(
         words::ACCOUNTS.get(),
         Some(words::ACCOUNTS_LINE.get()),

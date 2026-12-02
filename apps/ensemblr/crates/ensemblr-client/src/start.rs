@@ -366,17 +366,16 @@ fn check_unpack_dir(path: &Path) -> io::Result<()> {
 fn spawn(places: &Places, daemon: &Path) -> Result<Child, ClientError> {
     let product = Product::built();
     let variables = product.channel.spec().environment;
+    let appimage = std::env::var_os("APPIMAGE");
     let appdir = std::env::var_os("APPDIR");
+    let inherited_appimage = appimage.is_some() || appdir.is_some();
     let executable = std::env::current_exe().ok();
-    let image = ensemblr_core::appimage::launcher(
+    let image = ensemblr_core::appimage::verified_launcher(
         executable.as_deref(),
-        std::env::var_os("APPIMAGE"),
-        appdir.clone(),
+        appimage,
+        appdir.as_deref(),
     );
-    let mut command = Command::new(image.as_deref().unwrap_or(daemon));
-    if image.is_some() {
-        command.arg("daemon");
-    }
+    let mut command = daemon_command(daemon, image.as_deref(), inherited_appimage);
     for (name, _) in std::env::vars_os() {
         if is_inherited_ensemblr(&name) && !is_ours(&name, product.channel) {
             command.env_remove(name);
@@ -402,12 +401,10 @@ fn spawn(places: &Places, daemon: &Path) -> Result<Child, ClientError> {
         })
         .transpose()?;
     if let Some(dir) = &unpack_dir {
-        command
-            .env_remove(ensemblr_core::appimage::NO_CLEANUP)
-            .envs(ensemblr_core::appimage::private_extract_env(
-                dir.path(),
-                std::env::var_os("TMPDIR"),
-            ));
+        command.envs(ensemblr_core::appimage::private_extract_env(
+            dir.path(),
+            std::env::var_os("TMPDIR"),
+        ));
     }
     let child = command.spawn().map_err(|source| ClientError::Spawn {
         program: daemon.to_owned(),
@@ -417,6 +414,17 @@ fn spawn(places: &Places, daemon: &Path) -> Result<Child, ClientError> {
         let _ = dir.keep();
     }
     Ok(child)
+}
+
+/// Prepares a child command for `daemon` or the verified `image`. Uses
+/// `inherited_appimage` to decide whether to discard the library search path.
+fn daemon_command(daemon: &Path, image: Option<&Path>, inherited_appimage: bool) -> Command {
+    let mut command = Command::new(image.unwrap_or(daemon));
+    ensemblr_core::appimage::scrub_launch(command.as_std_mut(), inherited_appimage);
+    if image.is_some() {
+        command.arg("daemon");
+    }
+    command
 }
 
 #[cfg(test)]
@@ -485,6 +493,37 @@ mod tests {
         let base = extract_base(&places);
         assert!(base.starts_with(places.app_cache_dir()));
         assert!(base.ends_with(env!("CARGO_PKG_VERSION")));
+    }
+
+    /// Verifies that both daemon launch targets remove the parent's AppImage environment.
+    #[test]
+    fn daemon_launch_drops_the_callers_appimage_environment() {
+        let daemon = Path::new("/bin/ensemblr-daemon");
+        let image = Path::new("/bin/Ensemblr.AppImage");
+        for (target, args, inherited) in [
+            (None, &[][..], false),
+            (None, &[][..], true),
+            (Some(image), &["daemon"][..], true),
+        ] {
+            let command = super::daemon_command(daemon, target, inherited);
+            let command = command.as_std();
+            assert_eq!(command.get_program(), target.unwrap_or(daemon));
+            assert!(command.get_args().eq(args.iter().copied()));
+            assert_eq!(
+                command
+                    .get_envs()
+                    .any(|(name, value)| name == "LD_LIBRARY_PATH" && value.is_none()),
+                inherited
+            );
+            for variable in ensemblr_core::appimage::LEAKED {
+                assert!(
+                    command
+                        .get_envs()
+                        .any(|(name, value)| name == variable && value.is_none()),
+                    "{variable}"
+                );
+            }
+        }
     }
 
     /// Concurrent starts keep separate copies under a private extraction root.

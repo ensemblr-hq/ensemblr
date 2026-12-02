@@ -4,7 +4,7 @@
 
 use ensemblr_client::{
     Client, ClientError, ConfirmationKind, ControlEvent, ControlFailure, ControlStatus, Failure,
-    FocusPanel, FocusTarget, PendingConfirmation,
+    FocusPanel, FocusTarget, PendingConfirmation, WorkOnIssue,
 };
 use ensemblr_core::control::ConfirmationId;
 use ensemblr_protocol::{
@@ -98,6 +98,7 @@ async fn a_confirmation_is_answered_and_the_status_read() {
     assert_eq!(read.unwrap(), status);
 }
 
+/// Checks confirmation changes, focus, and delivery of held and live Linear updates.
 #[tokio::test]
 async fn the_control_feed_folds_confirmations_and_passes_focus_on() {
     let daemon = FakeDaemon::bind();
@@ -109,6 +110,10 @@ async fn the_control_feed_folds_confirmations_and_passes_focus_on() {
             frame.id,
             Response::Control(ControlResponse::Subscribed {
                 pending: vec![confirmation(1)],
+                work_on_issue: Some(WorkOnIssue::Opened {
+                    workspace: workspace_id(),
+                    seed: true,
+                }),
             }),
         )
         .await;
@@ -121,6 +126,12 @@ async fn the_control_feed_folds_confirmations_and_passes_focus_on() {
             },
             ControlUpdate::ConfirmationResolved {
                 confirmation: confirmation(1).id,
+            },
+            ControlUpdate::WorkOnIssue {
+                update: WorkOnIssue::Refused {
+                    identifier: "TSC-419".to_owned(),
+                    failure: Failure::Unsupported,
+                },
             },
             ControlUpdate::Focus {
                 workspace: workspace_id(),
@@ -138,7 +149,7 @@ async fn the_control_feed_folds_confirmations_and_passes_focus_on() {
         let mut feed = client.subscribe_control().await.unwrap();
         let start = feed.pending().to_vec();
         let mut events = Vec::new();
-        for _ in 0..3 {
+        for _ in 0..5 {
             events.push(feed.next().await.unwrap());
         }
         (start, events, feed, client)
@@ -152,9 +163,16 @@ async fn the_control_feed_folds_confirmations_and_passes_focus_on() {
     assert_eq!(
         events,
         [
+            ControlEvent::WorkOnIssue(WorkOnIssue::Opened {
+                workspace: workspace_id(),
+                seed: true,
+            }),
             ControlEvent::Confirmations(vec![confirmation(1), confirmation(2)]),
-            // The answer to one it never held is skipped.
             ControlEvent::Confirmations(vec![confirmation(2)]),
+            ControlEvent::WorkOnIssue(WorkOnIssue::Refused {
+                identifier: "TSC-419".to_owned(),
+                failure: Failure::Unsupported,
+            }),
             ControlEvent::Focus {
                 workspace: workspace_id(),
                 target: FocusTarget::Panel {

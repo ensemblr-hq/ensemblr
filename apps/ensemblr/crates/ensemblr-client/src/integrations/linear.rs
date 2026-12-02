@@ -13,7 +13,7 @@ use ensemblr_core::integrations::{
 use ensemblr_protocol::{
     AccountFailure, IntegrationsInfo, IntegrationsNotice, IntegrationsRequest,
     IntegrationsResponse, IntegrationsUpdate, IssuePatch, LinearAccountInfo, LinearFilter,
-    LinearIssueDetail, LinearMetadata, Request, Response, Update,
+    LinearIssueDetail, LinearMetadata, LinearScriptState, Request, Response, Update,
 };
 
 use crate::client::Client;
@@ -27,6 +27,17 @@ pub struct LinearList {
     pub issues: Vec<TrackerIssue>,
     /// The accounts left out, and why.
     pub narrowed: Vec<AccountFailure>,
+}
+
+/// The Workspace opened by Linear’s custom script.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LinearIssueOpened {
+    /// The Workspace to show.
+    pub workspace: WorkspaceId,
+    /// Whether a Workspace was created for the issue.
+    pub created: bool,
+    /// Whether a connected app received the update.
+    pub shown: bool,
 }
 
 /// A started sign-in: open `url` in the browser, then wait on `attempt`.
@@ -62,6 +73,77 @@ fn info(response: IntegrationsResponse) -> Result<IntegrationsInfo, ClientError>
 }
 
 impl Client {
+    /// Opens Linear’s issue `identifier`, using `work_dir` as a Project hint.
+    /// Returns the Workspace and whether it was created and shown.
+    ///
+    /// # Errors
+    ///
+    /// Returns a `ClientError` if the daemon refuses or the request fails.
+    pub async fn open_linear_issue(
+        &self,
+        identifier: String,
+        work_dir: Option<PathBuf>,
+    ) -> Result<LinearIssueOpened, ClientError> {
+        match self
+            .integrations(IntegrationsRequest::OpenLinearIssue {
+                identifier,
+                work_dir,
+            })
+            .await?
+        {
+            IntegrationsResponse::LinearIssueOpened {
+                workspace,
+                created,
+                shown,
+            } => Ok(LinearIssueOpened {
+                workspace,
+                created,
+                shown,
+            }),
+            _ => Err(ClientError::Unexpected),
+        }
+    }
+
+    /// Returns the path and current state of Linear’s custom script configuration.
+    ///
+    /// # Errors
+    ///
+    /// Returns a `ClientError` if the daemon refuses or the request fails.
+    pub async fn linear_script(&self) -> Result<LinearScriptState, ClientError> {
+        self.linear_script_state(IntegrationsRequest::LinearScript)
+            .await
+    }
+
+    /// Configures Linear’s custom script to run this install’s Ensemblr command
+    /// and returns the resulting state. Set `replace` to allow overwriting
+    /// another program's command.
+    ///
+    /// # Errors
+    ///
+    /// Returns a `ClientError` if the daemon refuses or the request fails.
+    pub async fn set_up_linear_script(
+        &self,
+        replace: bool,
+    ) -> Result<LinearScriptState, ClientError> {
+        self.linear_script_state(IntegrationsRequest::SetUpLinearScript { replace })
+            .await
+    }
+
+    /// Sends a script read or write `request` and extracts the configuration state.
+    ///
+    /// # Errors
+    ///
+    /// Returns a `ClientError` if the daemon refuses or the answer is unexpected.
+    async fn linear_script_state(
+        &self,
+        request: IntegrationsRequest,
+    ) -> Result<LinearScriptState, ClientError> {
+        match self.integrations(request).await? {
+            IntegrationsResponse::LinearScript { state } => Ok(state),
+            _ => Err(ClientError::Unexpected),
+        }
+    }
+
     /// The keyring, the Linear accounts and the Machine Identities.
     ///
     /// # Errors

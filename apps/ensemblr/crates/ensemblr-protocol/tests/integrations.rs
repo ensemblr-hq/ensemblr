@@ -107,3 +107,99 @@ fn only_the_two_subscriptions_subscribe() {
     assert!(IntegrationsRequest::SubscribeTrackers.subscribes());
     assert!(!IntegrationsRequest::RefreshTrackers { force: true }.subscribes());
 }
+
+/// Checks that a Linear integration request, answer or failure preserves its wire fields.
+fn wire_round_trip<T>(wire: &Value)
+where
+    T: serde::Serialize + serde::de::DeserializeOwned,
+{
+    let value: T = T::deserialize(wire).unwrap();
+    assert_eq!(&serde_json::to_value(value).unwrap(), wire);
+}
+
+/// Checks the three requests and both successful answers for Linear's script.
+#[test]
+fn work_on_issue_requests_and_answers_round_trip() {
+    for wire in [
+        json!({"type": "integrations", "integrations": "open_linear_issue", "identifier": "TSC-419", "work_dir": "/checkout"}),
+        json!({"type": "integrations", "integrations": "open_linear_issue", "identifier": "TSC-419", "work_dir": null}),
+        json!({"type": "integrations", "integrations": "linear_script"}),
+        json!({"type": "integrations", "integrations": "set_up_linear_script", "replace": true}),
+    ] {
+        wire_round_trip::<Request>(&wire);
+    }
+
+    let legacy: Request = serde_json::from_value(
+        json!({"type": "integrations", "integrations": "set_up_linear_script"}),
+    )
+    .unwrap();
+    assert_eq!(
+        serde_json::to_value(legacy).unwrap(),
+        json!({"type": "integrations", "integrations": "set_up_linear_script", "replace": false}),
+    );
+
+    wire_round_trip::<Response>(&json!({
+        "type": "integrations", "integrations": "linear_issue_opened", "workspace": ACCOUNT,
+        "created": true, "shown": false
+    }));
+    for kind in [
+        json!({"kind": "missing"}),
+        json!({"kind": "ensemblr"}),
+        json!({"kind": "other_ensemblr", "path": "/old/ensemblr"}),
+        json!({"kind": "other", "path": "/other"}),
+        json!({"kind": "unreadable"}),
+    ] {
+        wire_round_trip::<Response>(&json!({
+            "type": "integrations", "integrations": "linear_script",
+            "state": {"path": "/home/user/.linear/coding-tools.json", "kind": kind}
+        }));
+    }
+}
+
+/// Checks the refusal codes and their arguments for Linear's script.
+#[test]
+fn work_on_issue_failures_round_trip() {
+    for wire in [
+        json!({"code": "integrations", "problem": "linear_issue_not_found", "identifier": "TSC-419"}),
+        json!({"code": "integrations", "problem": "linear_script_other_command", "path": "/bin/custom"}),
+        json!({"code": "integrations", "problem": "linear_issue_ambiguous", "identifier": "TSC-419"}),
+        json!({"code": "integrations", "problem": "no_project_for_issue", "identifier": "TSC-419"}),
+        json!({"code": "integrations", "problem": "several_projects_for_issue", "identifier": "TSC-419", "projects": [ACCOUNT]}),
+        json!({"code": "integrations", "problem": "linear_script_unreadable", "path": "/home/user/.linear/coding-tools.json"}),
+    ] {
+        wire_round_trip::<Failure>(&wire);
+    }
+}
+
+/// Checks the live and held Linear updates, including a subscription without a held update.
+#[test]
+fn work_on_issue_control_events_round_trip() {
+    use ensemblr_protocol::ControlResponse;
+
+    for update in [
+        json!({"kind": "opened", "workspace": ACCOUNT, "seed": true}),
+        json!({
+            "kind": "refused", "identifier": "TSC-419",
+            "failure": {"code": "integrations", "problem": "no_project_for_issue", "identifier": "TSC-419"}
+        }),
+    ] {
+        wire_round_trip::<Update>(
+            &json!({"type": "control", "control": "work_on_issue", "update": update}),
+        );
+        wire_round_trip::<Response>(&json!({
+            "type": "control", "control": "subscribed", "pending": [], "work_on_issue": update
+        }));
+    }
+
+    let response: Response = serde_json::from_value(json!({
+        "type": "control", "control": "subscribed", "pending": []
+    }))
+    .unwrap();
+    assert_eq!(
+        response,
+        Response::Control(ControlResponse::Subscribed {
+            pending: Vec::new(),
+            work_on_issue: None,
+        })
+    );
+}

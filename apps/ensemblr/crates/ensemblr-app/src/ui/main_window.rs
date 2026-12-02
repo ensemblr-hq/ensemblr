@@ -46,6 +46,7 @@ use crate::command::chat::handlers as chat_handlers;
 use crate::command::cutover::handlers as cutover_handlers;
 use crate::command::environments::handlers as environment_handlers;
 use crate::command::integrations::handlers as integrations_handlers;
+use crate::command::linear_script::handlers as linear_script_handlers;
 use crate::command::{
     CommandId, Ctx, Dismiss, NextRegion, PreviousRegion, WINDOW_CONTEXT, handlers, menus,
 };
@@ -175,6 +176,7 @@ impl MainWindow {
         focus.focus(window, cx);
         let subscriptions = vec![
             cx.observe(&app, |_, _, cx| cx.notify()),
+            crate::ui::integrations::linear::script::ask_when_refused(&app, window, cx),
             cx.observe(&layout, |_, _, cx| cx.notify()),
             cx.observe(&review, {
                 let mut seen = None;
@@ -532,6 +534,7 @@ impl Render for MainWindow {
         let root = agent_handlers::attach(root, &ctx, &self.app, &self.chat);
         let root = integrations_handlers::attach(root, &ctx, &self.app);
         let root = cutover_handlers::attach(root, &ctx, &self.app);
+        let root = linear_script_handlers::attach(root, &ctx, &self.app);
         let root = crate::command::updates::attach(root, &ctx, &self.app);
         let root = environment_handlers::attach(root, &ctx, &self.app);
         let root = crate::command::fixes::attach(root, &ctx);

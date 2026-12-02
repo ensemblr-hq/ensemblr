@@ -10,15 +10,13 @@ mod issues;
 mod linear;
 mod secrets;
 
+use crate::{CliError, Target};
 use clap::Subcommand;
-use ensemblr_client::Client;
-
-use crate::CliError;
 
 /// Phase 14's commands.
 #[derive(Debug, Subcommand)]
 pub(crate) enum IntegrationsCommand {
-    /// Linear accounts: connect, list, disconnect.
+    /// Linear accounts and Linear's Work on issue script.
     Linear {
         #[command(subcommand)]
         command: linear::LinearCommand,
@@ -37,12 +35,16 @@ pub(crate) enum IntegrationsCommand {
     Issues(issues::IssuesArgs),
 }
 
-/// Runs `command` against the daemon.
-pub(crate) async fn run(client: &Client, command: IntegrationsCommand) -> Result<(), CliError> {
+/// Runs `command` against the daemon at `target` and returns any error.
+pub(crate) async fn run(target: &Target, command: IntegrationsCommand) -> Result<(), CliError> {
     match command {
-        IntegrationsCommand::Linear { command } => linear::run(client, command).await,
-        IntegrationsCommand::Infisical { command } => infisical::run(client, command).await,
-        IntegrationsCommand::Secrets { command } => secrets::run(client, command).await,
-        IntegrationsCommand::Issues(args) => issues::run(client, args).await,
+        IntegrationsCommand::Linear { command } => linear::run(target, command).await,
+        IntegrationsCommand::Infisical { command } => {
+            infisical::run(&target.connect().await?, command).await
+        }
+        IntegrationsCommand::Secrets { command } => {
+            secrets::run(&target.connect().await?, command).await
+        }
+        IntegrationsCommand::Issues(args) => issues::run(&target.connect().await?, args).await,
     }
 }

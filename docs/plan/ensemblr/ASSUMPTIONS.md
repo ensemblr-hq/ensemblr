@@ -3575,3 +3575,17 @@ The user asked for "software factories": a Workspace whose agents each work in a
 - **Why:** The setup checks ran once as the daemon started, so a keyring that came up later left both checks failed until the user checked again. `gh` keeps its token in the same keyring. `After=graphical-session.target` can't delay the daemon, because that target starts after `default.target`. Starting the daemon with the graphical session would leave headless Machines without one, and the keyring can still come up later. The bus reports the change, so nothing polls (ADR 0108). The extra attempts cover a service that takes its name just before it answers.
 - **How to undo:** Remove `late.rs` from `ensemblr-daemon`'s `integrations/keyring/` and its call in `ops.rs`, and `follow_keyring` from `setup.rs`. Half an hour.
 - **ADR:** none. ADR 0108 and ADR 0125 still apply.
+
+### 2026-12-02 · Linear's Work on issue: what Ensemblr decides alone
+
+- **Decision:** A live Workspace already made from the issue is opened again instead of making a second one. A Project found by Linear's folder still has its `[linear] teams` applied, so a team it doesn't take is refused with `issue_not_taken`. The teams fallback counts only Projects that list `[linear] teams`. Linear's `LINEAR_PROMPT`, `LINEAR_ISSUE_BRANCH_NAME`, `LINEAR_PROJECT_NAME`, `LINEAR_PULL_REQUEST_COMMENT_ID` and `LINEAR_TOOL_COMMAND` are ignored. A refusal no app was there to see waits 60 s for the next app.
+- **Why:** The Backlog already hides an issue that has a live Workspace, so a second one would surprise. The teams check is the rule every other way of making a Workspace from a Linear issue follows. A Project without `[linear] teams` takes every issue, so counting it would make every fallback ambiguous. The draft attaches the issue and its details go in the preamble, so Linear's prompt repeats them, and Ensemblr names branches with `git.branchPrefix`.
+- **How to undo:** The reuse and the Project choice are steps 2 and 3 of `OpenLinearIssue` in `ensemblr-daemon` (phase 26's file says where). The hold's 60 s is one constant beside the control feed.
+- **ADR:** 0229.
+
+### 2026-12-02 · Linear's Work on issue: council review decisions
+
+- **Decision:** Ensemblr writes `coding-tools.json.bak` only when it replaces another program's command, and writes nothing when the entry already matches. Replacing asks the user first: the daemon refuses unless the request says `replace` (`ensemblr linear setup-script --replace`). Work on issue reaches only this Machine's apps, never a Fleet app. An AppImage running unpacked points Linear at `/usr/bin/env APPIMAGE_EXTRACT_AND_RUN=1 NO_CLEANUP=1 <image> cli linear open`. A confirmation is not bound to the exact command the user saw: a command written by a third program between the question and the answer is replaced, and lands in the `.bak` copy.
+- **Why:** The council (Claude Opus 5.5, GPT-6.2-Sol) found that repeated set-ups overwrote the only copy of the user's own command, that the palette replaced it without asking, that Fleet apps took updates meant for this Machine, and that the FUSE-free command could delete a running app's extracted files. Binding the confirmation to the command shown would need another protocol field for a race the backup already covers.
+- **How to undo:** The backup and `replace` rules are in `apps/ensemblr/crates/ensemblr-daemon/src/integrations/linear/script.rs`; local-only delivery is the `local` flag on control followers in `apps/ensemblr/crates/ensemblr-daemon/src/control/feed.rs`.
+- **ADR:** 0229.

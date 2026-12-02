@@ -11,7 +11,7 @@ use std::collections::BTreeMap;
 use std::time::Duration;
 
 use ensemblr_client::{
-    Client, ClientError, ControlEvent, ControlFeed, FocusTarget, PendingConfirmation,
+    Client, ClientError, ControlEvent, ControlFeed, FocusTarget, PendingConfirmation, WorkOnIssue,
 };
 use ensemblr_core::control::ConfirmationId;
 use ensemblr_core::{EnvironmentId, WorkspaceId};
@@ -56,6 +56,9 @@ pub(crate) struct Confirmations {
 }
 
 impl EventEmitter<Focus> for Confirmations {}
+
+/// Linear's Work on issue, as the daemon sent it (phase 26).
+impl EventEmitter<WorkOnIssue> for Confirmations {}
 
 impl Confirmations {
     fn empty() -> Self {
@@ -192,11 +195,21 @@ impl Confirmations {
 
     /// Takes one event of `source`'s feed: the one entry point every change
     /// goes through, so the views, the tests and the snapshots see the same.
+    ///
+    /// `source` is the feed the event came from, `event` the event, `cx` the
+    /// entity's context. Linear's Work on issue is emitted only from this
+    /// computer's feed: another Environment's daemon opened a Workspace this
+    /// window must not select or raise. Returns nothing.
     fn receive_from(&mut self, source: Source, event: ControlEvent, cx: &mut Context<'_, Self>) {
         let held = match event {
             ControlEvent::Confirmations(pending) | ControlEvent::Resubscribed(pending) => pending,
-            // The daemon has gone, and the calls that waited with it.
             ControlEvent::Disconnected => Vec::new(),
+            ControlEvent::WorkOnIssue(update) => {
+                if source.is_none() {
+                    cx.emit(update);
+                }
+                return;
+            }
             ControlEvent::Focus { workspace, target } => {
                 cx.emit(Focus { workspace, target });
                 return;
@@ -386,6 +399,34 @@ mod tests {
             held.receive_from(studio, ControlEvent::Disconnected, cx);
         });
         assert_eq!(held(cx), [pending(1).id], "studio's left with its daemon");
+    }
+
+    #[gpui::test]
+    fn another_environments_work_on_issue_is_not_taken_up_by_this_window(cx: &mut TestAppContext) {
+        let studio = Some(EnvironmentId::from_uuid(uuid::Uuid::from_u128(2)));
+        let opened = ensemblr_client::WorkOnIssue::Opened {
+            workspace: WorkspaceId::from_uuid(uuid::Uuid::from_u128(9)),
+            seed: true,
+        };
+        let confirmations = cx.new(|_| Confirmations::empty());
+        let taken = std::rc::Rc::new(std::cell::Cell::new(0_usize));
+        let _watch = cx.update(|cx| {
+            let taken = taken.clone();
+            cx.subscribe(
+                &confirmations,
+                move |_, _: &ensemblr_client::WorkOnIssue, _| taken.set(taken.get() + 1),
+            )
+        });
+
+        confirmations.update(cx, |held, cx| {
+            held.receive_from(studio, ControlEvent::WorkOnIssue(opened.clone()), cx);
+        });
+        assert_eq!(taken.get(), 0, "studio's Workspace isn't this computer's");
+
+        confirmations.update(cx, |held, cx| {
+            held.receive(ControlEvent::WorkOnIssue(opened), cx);
+        });
+        assert_eq!(taken.get(), 1, "this computer's own is taken up");
     }
 
     /// One frame: a 4-byte big-endian length, then that much JSON.

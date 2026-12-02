@@ -111,8 +111,8 @@ impl Integrations {
     }
 }
 
-/// The answer to `request`, but the two subscriptions, which the
-/// connection's subscription lane sends to [`subscribe`].
+/// Dispatches `request` on `shared` and returns the integration's answer or
+/// failure. The connection dispatches subscriptions to [`subscribe`].
 pub(crate) async fn handle(
     shared: &Arc<Shared>,
     request: IntegrationsRequest,
@@ -135,7 +135,10 @@ pub(crate) async fn handle(
         request @ (R::ExportSignIn { .. } | R::ImportGhToken { .. }) => {
             export::handle(shared, request).await
         }
-        request @ (R::LinearSignIn { .. }
+        request @ (R::LinearScript
+        | R::SetUpLinearScript { .. }
+        | R::OpenLinearIssue { .. }
+        | R::LinearSignIn { .. }
         | R::FinishLinearSignIn { .. }
         | R::BindLinearCallback
         | R::AwaitLinearCallback { .. }

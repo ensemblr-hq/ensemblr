@@ -179,3 +179,51 @@ integrations-linear-cancel-sign-in = 取消登录
 integrations-linear-signed-in-as = 已登录为 { $viewer } · { $state }
 # An account row's line: who signed in, its state, and why Reconnect is off when it is.
 integrations-linear-account-line-blocked = 已登录为 { $viewer } · { $state }。{ $why }
+# The Settings row's title: Linear's Work on issue → Custom script opening an issue here.
+integrations-linear-script-title = 从 Linear 处理事项
+# The row's words while Linear's coding tools file is read.
+integrations-linear-script-checking = 正在读取 Linear 的编码工具文件…
+# The row's words when Linear's file has no Work on issue command.
+integrations-linear-script-missing = 设置 Linear 的 Work on issue → Custom script，即可在新的工作区中打开事项，并把事项放进草稿。
+# The row's words when Linear's file runs this install.
+integrations-linear-script-ensemblr = Linear 的 Work on issue → Custom script 会在新的工作区中打开事项，并把事项放进草稿。
+# The row's words when Linear's file runs an Ensemblr at another path.
+integrations-linear-script-other-ensemblr = Linear 的 Custom script 运行的是位于 { $path } 的 Ensemblr。请更新，让它运行当前这个。
+# The row's words when Linear's file runs another program's command.
+integrations-linear-script-other = Linear 的 Custom script 运行的是 { $path }。请替换它，以便在这里打开事项。
+# The row's words when Linear's file can't be read as JSON.
+integrations-linear-script-unreadable = 位于 { $path } 的 Linear 编码工具文件无法按 JSON 读取，因此 Ensemblr 不会改动它。请修复或删除该文件，然后重新打开设置。
+# The note that Custom script is also a switch in Linear's settings.
+integrations-linear-script-turn-on = 还需要在 Linear 的设置中开启 Custom script。
+# The link to Linear's coding tools settings.
+integrations-linear-script-open-linear = 打开 Linear 设置
+# The row's button when Linear's file has no entry.
+integrations-linear-script-set-up = 设置
+# The row's button when the entry is Ensemblr's already.
+integrations-linear-script-set-up-again = 重新设置
+# The row's button when the entry runs an Ensemblr at another path.
+integrations-linear-script-update = 更新
+# The row's button when the entry runs another command, and the confirmation's button.
+integrations-linear-script-replace = 替换
+# The row's button while the file is written.
+integrations-linear-script-working = 正在写入…
+# The question before another command is replaced.
+integrations-linear-script-replace-title = 替换 Linear 的 Custom script？
+# What replacing copies first and what it keeps.
+integrations-linear-script-replace-body = Linear 的 Custom script 运行的是 { $path }。Ensemblr 会先把 Linear 的文件复制为 coding-tools.json.bak，再只替换 Work on issue 命令，文件里的其他内容保持不变。
+# The toast after the command wrote the entry.
+integrations-linear-script-done = Linear 的 Work on issue 现在会在 Ensemblr 中打开事项。
+# A toast: no connected organization has the issue Linear passed.
+integrations-linear-script-refused-not-found = 已连接的 Linear 组织中没有 { $identifier }。
+# A toast: the issue is in more than one connected organization.
+integrations-linear-script-refused-ambiguous = 已连接的多个 Linear 组织都有 { $identifier }。请从 Linear 视图中打开。
+# A toast: no Project fits the issue.
+integrations-linear-script-refused-no-project = 没有项目适用于 { $identifier }：Linear 传来的文件夹不在任何项目中，也没有项目的 Linear 团队包含该事项的团队。
+# A toast: several Projects fit the issue, named.
+integrations-linear-script-refused-several-projects = { $identifier } 适用于多个项目：{ $projects }。请在 Linear 中选择其中一个项目里的文件夹。
+# A toast: several Projects fit the issue.
+integrations-linear-script-refused-several-projects-unnamed = { $identifier } 适用于多个项目。请在 Linear 中选择其中一个项目里的文件夹。
+# A toast: Linear's coding tools file can't be read and was left alone.
+integrations-linear-script-refused-unreadable = Ensemblr 无法读取位于 { $path } 的 Linear 编码工具文件，已保持原样。
+# A toast: another program's command is in Linear's file and was left alone.
+integrations-linear-script-refused-other-command = Linear 的 Custom script 运行的是 { $path }，因此 Ensemblr 保持原样。请在设置 → 集成 → Linear 中替换它。

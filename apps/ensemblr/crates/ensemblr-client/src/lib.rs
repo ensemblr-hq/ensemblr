@@ -111,7 +111,7 @@ pub use ensemblr_protocol::{
 };
 pub use ensemblr_protocol::{
     ConfirmationKind, ControlFailure, ControlStatus, ControlUpdate, FocusPanel, FocusTarget,
-    OpenView, PendingConfirmation, SettingChange,
+    OpenView, PendingConfirmation, SettingChange, WorkOnIssue,
 };
 pub use ensemblr_protocol::{
     CutoverApplyProblem, CutoverFailure, CutoverRequest, CutoverResource, CutoverResponse,

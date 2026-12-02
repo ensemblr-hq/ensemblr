@@ -82,6 +82,7 @@ pub use chat_tab::{
 pub use control::{
     ConfirmationKind, ControlFailure, ControlRequest, ControlResponse, ControlStatus,
     ControlUpdate, FocusPanel, FocusTarget, OpenView, PendingConfirmation, SettingChange,
+    WorkOnIssue,
 };
 pub use cutover::{
     CutoverApplyProblem, CutoverClaim, CutoverEvidenceProblem, CutoverFailure, CutoverOffer,
@@ -115,9 +116,9 @@ pub use integrations::{
     IntegrationsFailure, IntegrationsInfo, IntegrationsNotice, IntegrationsRequest,
     IntegrationsResponse, IntegrationsUpdate, IssuePatch, KeyringProblem, KeyringState,
     LinearAccountInfo, LinearAccountState, LinearComment, LinearFilter, LinearIssueDetail,
-    LinearMetadata, LinearNamed, LinearProblem, LinearRelay, LinearScope, LinearState, LinearTeam,
-    LinkOrigin, SecretRow, SecretValue, SignInExport, SignInRef, SourceFreshness, SourceProblem,
-    TrackerSource,
+    LinearMetadata, LinearNamed, LinearProblem, LinearRelay, LinearScope, LinearScriptKind,
+    LinearScriptState, LinearState, LinearTeam, LinkOrigin, SecretRow, SecretValue, SignInExport,
+    SignInRef, SourceFreshness, SourceProblem, TrackerSource,
 };
 pub use media::{BlockReason, Media, MediaProblem, MediaRequest};
 pub use message::{ClientFrame, Outcome, RequestId, ServerFrame, Update};

@@ -69,10 +69,12 @@ fn every_control_request_is_tagged_control() {
     assert!(!ControlRequest::Status.subscribes());
 }
 
+/// Checks the control response, update and failure wire forms.
 #[test]
 fn every_answer_update_and_code_reads_back() {
     round_trip(&Response::Control(ControlResponse::Subscribed {
         pending: vec![pending()],
+        work_on_issue: None,
     }));
     round_trip(&Response::Control(ControlResponse::Status {
         status: ControlStatus {

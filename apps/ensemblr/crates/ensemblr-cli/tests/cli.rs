@@ -13,6 +13,12 @@ use std::time::Duration;
 use ensemblr_core::paths::Places;
 use ensemblr_core::product::{Channel, Product, UpdatePolicy};
 use ensemblr_daemon::{Config, Daemon};
+use ensemblr_protocol::frame::{read_message, write_message};
+use ensemblr_protocol::handshake::{Hello, HelloReply};
+use ensemblr_protocol::{
+    ClientFrame, Failure, IntegrationsFailure, IntegrationsRequest, IntegrationsResponse,
+    LinearScriptKind, LinearScriptState, Outcome, PROTOCOL_VERSION, Request, Response, ServerFrame,
+};
 use tokio::io::AsyncWriteExt as _;
 use tokio::net::UnixListener;
 use tokio::process::Command;
@@ -285,5 +291,365 @@ async fn a_developer_cli_refuses_the_installed_socket() {
             "{}",
             stderr(&output)
         );
+    }
+}
+
+/// Answers one request on `listener` with `outcome` and returns the request sent by the CLI.
+async fn linear_request(listener: UnixListener, outcome: Outcome) -> Request {
+    let (mut stream, _) = listener.accept().await.unwrap();
+    let _: Hello = read_message(&mut stream).await.unwrap().unwrap();
+    write_message(
+        &mut stream,
+        &HelloReply::Welcome {
+            protocol: PROTOCOL_VERSION,
+            daemon: "test".to_owned(),
+            cutover_review_pending: false,
+        },
+    )
+    .await
+    .unwrap();
+    let frame: ClientFrame = read_message(&mut stream).await.unwrap().unwrap();
+    write_message(
+        &mut stream,
+        &ServerFrame::Response {
+            id: frame.id,
+            outcome,
+        },
+    )
+    .await
+    .unwrap();
+    frame.request
+}
+
+/// Checks which inputs the CLI sends and how it reports success or refusal.
+#[tokio::test]
+async fn linear_open_sends_flags_or_environment_and_returns_the_daemon_result() {
+    let directory = tempfile::tempdir().unwrap();
+    let cwd = directory.path().canonicalize().unwrap();
+    let socket = directory.path().join("linear.sock");
+    let cli = directory.path().join("ensemblr");
+    stage_cli(&cli);
+    launch_probe(&directory.path().join("ensemblr-app"));
+
+    for (flags, env_issue, env_dir, issue, dir, refused) in [
+        (
+            &["--issue", "TSC-1", "--work-dir", "."][..],
+            "TSC-2",
+            "env path",
+            "TSC-1",
+            Some(""),
+            false,
+        ),
+        (
+            &[][..],
+            "TSC-2",
+            "env path",
+            "TSC-2",
+            Some("env path"),
+            false,
+        ),
+        (&["--issue", "TSC-3"][..], "", "", "TSC-3", None, true),
+    ] {
+        let listener = UnixListener::bind(&socket).unwrap();
+        let outcome = if refused {
+            Outcome::Err(Failure::Integrations(
+                IntegrationsFailure::LinearIssueNotFound {
+                    identifier: issue.to_owned(),
+                },
+            ))
+        } else {
+            Outcome::Ok(Response::Integrations(
+                IntegrationsResponse::LinearIssueOpened {
+                    workspace: "0192f2a0-7c1e-7d3a-9b4e-ffffffffffff".parse().unwrap(),
+                    created: false,
+                    shown: true,
+                },
+            ))
+        };
+        let request = tokio::spawn(linear_request(listener, outcome));
+        let output = timeout(
+            PATIENCE,
+            Command::new(&cli)
+                .arg("--socket")
+                .arg(&socket)
+                .args(["linear", "open"])
+                .args(flags)
+                .current_dir(&cwd)
+                .env("LINEAR_ISSUE_IDENTIFIER", env_issue)
+                .env("LINEAR_WORK_DIR", env_dir)
+                .env_remove("APPIMAGE")
+                .kill_on_drop(true)
+                .output(),
+        )
+        .await
+        .unwrap()
+        .unwrap();
+
+        assert_eq!(
+            output.status.code(),
+            Some(i32::from(refused)),
+            "{}",
+            stderr(&output)
+        );
+        if refused {
+            assert!(
+                stderr(&output).contains(&format!("no connected Linear account has {issue}")),
+                "{}",
+                stderr(&output)
+            );
+        }
+        assert_eq!(
+            request.await.unwrap(),
+            Request::Integrations(IntegrationsRequest::OpenLinearIssue {
+                identifier: issue.to_owned(),
+                work_dir: dir.map(|dir| cwd.join(dir)),
+            })
+        );
+        std::fs::remove_file(&socket).unwrap();
+    }
+}
+
+/// Checks that an empty issue variable produces usage status without touching the socket.
+#[tokio::test]
+async fn linear_open_without_an_issue_exits_2_before_connecting() {
+    let directory = tempfile::tempdir().unwrap();
+    let socket = directory.path().join("linear.sock");
+    let listener = UnixListener::bind(&socket).unwrap();
+    let output = timeout(
+        PATIENCE,
+        Command::new(env!("CARGO_BIN_EXE_ensemblr"))
+            .arg("--socket")
+            .arg(&socket)
+            .args(["linear", "open"])
+            .env("LINEAR_ISSUE_IDENTIFIER", "")
+            .env_remove("LINEAR_WORK_DIR")
+            .kill_on_drop(true)
+            .output(),
+    )
+    .await
+    .unwrap()
+    .unwrap();
+
+    assert_eq!(output.status.code(), Some(2), "{}", stderr(&output));
+    assert!(stderr(&output).contains("--issue"), "{}", stderr(&output));
+    assert!(
+        timeout(Duration::from_millis(200), listener.accept())
+            .await
+            .is_err()
+    );
+}
+
+/// Checks that setup sends the write request and prints the resulting path and entry.
+#[tokio::test]
+async fn linear_setup_script_prints_the_written_path_and_entry() {
+    let directory = tempfile::tempdir().unwrap();
+    let socket = directory.path().join("linear.sock");
+    let listener = UnixListener::bind(&socket).unwrap();
+    let path = directory.path().join("coding-tools.json");
+    let request = tokio::spawn(linear_request(
+        listener,
+        Outcome::Ok(Response::Integrations(IntegrationsResponse::LinearScript {
+            state: LinearScriptState {
+                path: path.clone(),
+                kind: LinearScriptKind::Ensemblr,
+            },
+        })),
+    ));
+
+    let output = ensemblr(&socket, &["linear", "setup-script", "--replace"]).await;
+
+    assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains(path.to_str().unwrap()), "{stdout}");
+    assert!(stdout.contains("Ensemblr"), "{stdout}");
+    assert_eq!(
+        request.await.unwrap(),
+        Request::Integrations(IntegrationsRequest::SetUpLinearScript { replace: true })
+    );
+}
+
+/// Places the test CLI beside a fake app at `cli`, including across filesystems.
+fn stage_cli(cli: &Path) {
+    let binary = env!("CARGO_BIN_EXE_ensemblr");
+    if std::fs::hard_link(binary, cli).is_err() {
+        std::fs::copy(binary, cli).unwrap();
+    }
+}
+
+/// Writes an executable at `program` that records launch arguments and the runtime environment.
+fn launch_probe(program: &Path) {
+    use std::os::unix::fs::PermissionsExt as _;
+    std::fs::write(
+        program,
+        r#"#!/bin/sh
+printf '%s\n' "$#" "${APPIMAGE-unset}" "${APPDIR-unset}" "${NO_CLEANUP-unset}" \
+    "${APPIMAGE_EXTRACT_AND_RUN-unset}" "$TMPDIR" "${ENSEMBLR_ORIGINAL_TMPDIR-unset}" "${LD_LIBRARY_PATH-unset}" >"$0.probe"
+mv "$0.probe" "$0.launched"
+"#,
+    )
+    .unwrap();
+    std::fs::set_permissions(program, std::fs::Permissions::from_mode(0o700)).unwrap();
+}
+
+/// Checks the launch target, cleanup of inherited variables, and extraction mode.
+#[tokio::test]
+async fn linear_open_launches_the_platform_app() {
+    let directory = tempfile::tempdir().unwrap();
+    let socket = directory.path().join("linear.sock");
+    let image = directory.path().join("Ensemblr App.AppImage");
+    let mount = directory.path().join(".mount_Ensemblr");
+    let extracted = directory.path().join("appimage_extracted_fixture");
+    std::fs::create_dir(&mount).unwrap();
+    let missing = directory.path().join("unresolved-appdir");
+    let cases = if cfg!(target_os = "linux") {
+        &[
+            ("native", None, false, false, false),
+            ("inherited", Some(mount.as_path()), false, false, false),
+            ("missing", Some(missing.as_path()), false, false, false),
+            ("no-appdir", None, false, false, false),
+            ("mounted", Some(mount.as_path()), true, false, false),
+            ("shown", Some(mount.as_path()), true, true, false),
+            ("extracted", Some(extracted.as_path()), true, false, true),
+        ][..]
+    } else {
+        &[
+            ("native", None, false, false, false),
+            ("native-shown", None, false, true, false),
+            ("inherited", Some(mount.as_path()), false, false, false),
+        ][..]
+    };
+    for &(name, appdir, use_image, shown, unpack) in cases {
+        let bin = match name {
+            "mounted" | "shown" => mount.join("usr/bin"),
+            "extracted" => extracted.join("usr/bin"),
+            _ => directory.path().join(name),
+        };
+        std::fs::create_dir_all(&bin).unwrap();
+        let cli = bin.join("ensemblr");
+        if !cli.exists() {
+            stage_cli(&cli);
+        }
+        let sibling = bin.join("ensemblr-app");
+        launch_probe(&sibling);
+        launch_probe(&image);
+
+        let listener = UnixListener::bind(&socket).unwrap();
+        let server = tokio::spawn(linear_request(
+            listener,
+            Outcome::Ok(Response::Integrations(
+                IntegrationsResponse::LinearIssueOpened {
+                    workspace: "0192f2a0-7c1e-7d3a-9b4e-ffffffffffff".parse().unwrap(),
+                    created: true,
+                    shown,
+                },
+            )),
+        ));
+        let mut command = Command::new(&cli);
+        command
+            .arg("--socket")
+            .arg(&socket)
+            .args(["linear", "open", "--issue", "TSC-1"])
+            .env_remove("LINEAR_WORK_DIR")
+            .env_remove("APPDIR")
+            .env_remove("APPIMAGE")
+            .env_remove("APPIMAGE_EXTRACT_AND_RUN")
+            .env_remove("NO_CLEANUP")
+            .env_remove("ENSEMBLR_ORIGINAL_TMPDIR")
+            .env("TMPDIR", directory.path())
+            .env("LD_LIBRARY_PATH", &missing)
+            .kill_on_drop(true);
+        let inherited_appimage = use_image || appdir.is_some() || name == "no-appdir";
+        if inherited_appimage {
+            command.env("APPIMAGE", &image).env("NO_CLEANUP", "1");
+        }
+        if name == "inherited" {
+            command.env("APPIMAGE_EXTRACT_AND_RUN", "1");
+        }
+        if let Some(appdir) = appdir {
+            command.env("APPDIR", appdir);
+        }
+        let output = timeout(PATIENCE, command.output()).await.unwrap().unwrap();
+        assert_eq!(output.status.code(), Some(0), "{name}: {}", stderr(&output));
+        server.await.unwrap();
+        std::fs::remove_file(&socket).unwrap();
+
+        let image_marker = image.with_file_name("Ensemblr App.AppImage.launched");
+        let sibling_marker = sibling.with_file_name("ensemblr-app.launched");
+        if cfg!(target_os = "linux") && shown {
+            tokio::time::sleep(Duration::from_millis(200)).await;
+            assert!(!image_marker.try_exists().unwrap(), "{name}: image ran");
+            assert!(!sibling_marker.try_exists().unwrap(), "{name}: sibling ran");
+            continue;
+        }
+        let (expected, unexpected) = if use_image {
+            (image_marker, sibling_marker)
+        } else {
+            (sibling_marker, image_marker)
+        };
+        let report = read_launch_probe(&expected, &unexpected).await;
+        assert_launch_environment(&report, directory.path(), &extracted, unpack);
+        let library_path = report.lines().nth(7).unwrap();
+        if cfg!(target_os = "linux") && inherited_appimage {
+            assert_eq!(library_path, "unset");
+        } else {
+            assert_eq!(Path::new(library_path), missing);
+        }
+        std::fs::remove_file(expected).unwrap();
+    }
+}
+
+/// Reads the probe at `expected` and verifies the other destination `unexpected` never ran.
+async fn read_launch_probe(expected: &Path, unexpected: &Path) -> String {
+    let report = timeout(PATIENCE, async {
+        loop {
+            match std::fs::read_to_string(expected) {
+                Ok(report) => return report,
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => (),
+                Err(error) => panic!("reading {}: {error}", expected.display()),
+            }
+            assert!(
+                !unexpected.try_exists().unwrap(),
+                "{} ran",
+                unexpected.display()
+            );
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+    assert!(
+        !unexpected.try_exists().unwrap(),
+        "{} ran",
+        unexpected.display()
+    );
+    report
+}
+
+/// Checks the launch `report` for no arguments or inherited runtime variables.
+/// When `unpack` is requested, checks for a private directory under `caller`
+/// and outside the previous `extracted` directory.
+fn assert_launch_environment(report: &str, caller: &Path, extracted: &Path, unpack: bool) {
+    let fields = report.lines().collect::<Vec<_>>();
+    let extraction_flag = if unpack { "1" } else { "unset" };
+    assert_eq!(
+        &fields[..5],
+        &["0", "unset", "unset", "unset", extraction_flag]
+    );
+    let tmpdir = Path::new(fields[5]);
+    if unpack {
+        use std::os::unix::fs::PermissionsExt as _;
+        assert_eq!(
+            tmpdir.parent(),
+            Some(caller.canonicalize().unwrap().as_path())
+        );
+        assert!(!tmpdir.starts_with(extracted));
+        assert_eq!(
+            tmpdir.metadata().unwrap().permissions().mode() & 0o777,
+            0o700
+        );
+        assert_eq!(Path::new(fields[6]), caller);
+    } else {
+        assert_eq!(tmpdir, caller);
+        assert_eq!(fields[6], "unset");
     }
 }

@@ -23,6 +23,9 @@ serde_json.workspace = true
 thiserror.workspace = true
 tokio = { workspace = true, features = ["io-std", "io-util", "net", "rt", "time"] }
 
+[target.'cfg(target_os = "linux")'.dependencies]
+tempfile.workspace = true
+
 [dev-dependencies]
 # The daemon in the tests' own process, as `concierge`'s tests have it.
 ensemblr-daemon.workspace = true

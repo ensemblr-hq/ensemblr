@@ -29,11 +29,13 @@ pub(crate) mod port;
 mod problem;
 mod reads;
 mod relay;
+mod script;
 mod sign_in;
 mod sync;
 #[cfg(test)]
 mod tests;
 mod tokens;
+mod work_on_issue;
 
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
@@ -65,6 +67,8 @@ pub(crate) struct Linear {
     /// Callbacks this Environment holds for another's relayed sign-in.
     callbacks: Mutex<HashMap<ensemblr_core::CallbackId, relay::Bound>>,
     connecting: tokio::sync::Mutex<()>,
+    /// Serializes reopening or creating a Workspace from Linear's custom script.
+    opening: tokio::sync::Mutex<()>,
     refreshing: Mutex<HashMap<LinearAccountId, Arc<tokio::sync::Mutex<()>>>>,
     lanes: Mutex<HashMap<LinearAccountId, Arc<Semaphore>>>,
     syncs: Mutex<HashMap<sync::Key, watch::Receiver<Option<sync::Outcome>>>>,
@@ -85,13 +89,25 @@ pub(crate) struct LinearIssueSource {
     pub(crate) team: TeamRef,
 }
 
-/// The answer to one of Linear's requests.
+/// Runs Linear's `request` on `shared` and returns its response or typed refusal.
 pub(super) async fn handle(
     shared: &Arc<Shared>,
     request: IntegrationsRequest,
 ) -> Result<Response, Failure> {
     use IntegrationsRequest as R;
     match request {
+        R::OpenLinearIssue {
+            identifier,
+            work_dir,
+        } => work_on_issue::open(shared, identifier, work_dir.as_deref()).await,
+        R::LinearScript => Ok(Response::Integrations(IntegrationsResponse::LinearScript {
+            state: script::read(&shared.config.harness_homes.home)?,
+        })),
+        R::SetUpLinearScript { replace } => {
+            Ok(Response::Integrations(IntegrationsResponse::LinearScript {
+                state: script::write(&shared.config.harness_homes.home, replace)?,
+            }))
+        }
         R::LinearSignIn { relay: None } => sign_in::start(shared),
         request @ (R::LinearSignIn { relay: Some(_) }
         | R::FinishLinearSignIn { .. }

@@ -180,3 +180,51 @@ integrations-linear-cancel-sign-in = 로그인 취소
 integrations-linear-signed-in-as = { $viewer } 계정으로 로그인 · { $state }
 # An account row's line: who signed in, its state, and why Reconnect is off when it is.
 integrations-linear-account-line-blocked = { $viewer } 계정으로 로그인 · { $state }. { $why }
+# The Settings row's title: Linear's Work on issue → Custom script opening an issue here.
+integrations-linear-script-title = Linear에서 이슈 작업하기
+# The row's words while Linear's coding tools file is read.
+integrations-linear-script-checking = Linear 코딩 도구 파일을 읽는 중…
+# The row's words when Linear's file has no Work on issue command.
+integrations-linear-script-missing = Linear의 Work on issue → Custom script를 설정하면 이슈를 새 워크스페이스에서 열고 이슈를 초안에 넣어요.
+# The row's words when Linear's file runs this install.
+integrations-linear-script-ensemblr = Linear의 Work on issue → Custom script는 이슈를 새 워크스페이스에서 열고 이슈를 초안에 넣어요.
+# The row's words when Linear's file runs an Ensemblr at another path.
+integrations-linear-script-other-ensemblr = Linear의 Custom script가 { $path }에 있는 Ensemblr를 실행해요. 이 설치본을 실행하도록 업데이트하세요.
+# The row's words when Linear's file runs another program's command.
+integrations-linear-script-other = Linear의 Custom script가 { $path }을(를) 실행해요. 여기서 이슈를 열려면 교체하세요.
+# The row's words when Linear's file can't be read as JSON.
+integrations-linear-script-unreadable = { $path }에 있는 Linear 코딩 도구 파일을 JSON으로 읽을 수 없어서 Ensemblr는 그대로 두어요. 고치거나 삭제한 뒤 설정을 다시 여세요.
+# The note that Custom script is also a switch in Linear's settings.
+integrations-linear-script-turn-on = Linear 설정에서도 Custom script를 켜야 해요.
+# The link to Linear's coding tools settings.
+integrations-linear-script-open-linear = Linear 설정 열기
+# The row's button when Linear's file has no entry.
+integrations-linear-script-set-up = 설정
+# The row's button when the entry is Ensemblr's already.
+integrations-linear-script-set-up-again = 다시 설정
+# The row's button when the entry runs an Ensemblr at another path.
+integrations-linear-script-update = 업데이트
+# The row's button when the entry runs another command, and the confirmation's button.
+integrations-linear-script-replace = 교체
+# The row's button while the file is written.
+integrations-linear-script-working = 쓰는 중…
+# The question before another command is replaced.
+integrations-linear-script-replace-title = Linear의 Custom script를 교체할까요?
+# What replacing copies first and what it keeps.
+integrations-linear-script-replace-body = Linear의 Custom script가 { $path }을(를) 실행해요. Ensemblr는 먼저 Linear 파일을 coding-tools.json.bak으로 복사한 뒤 Work on issue 명령만 바꾸고, 파일의 나머지는 그대로 둬요.
+# The toast after the command wrote the entry.
+integrations-linear-script-done = 이제 Linear의 Work on issue가 이슈를 Ensemblr에서 열어요.
+# A toast: no connected organization has the issue Linear passed.
+integrations-linear-script-refused-not-found = 연결된 Linear 조직 중에 { $identifier }이(가) 있는 곳이 없어요.
+# A toast: the issue is in more than one connected organization.
+integrations-linear-script-refused-ambiguous = 연결된 Linear 조직 여러 곳에 { $identifier }이(가) 있어요. Linear 보기에서 여세요.
+# A toast: no Project fits the issue.
+integrations-linear-script-refused-no-project = { $identifier }에 맞는 프로젝트가 없어요. Linear가 넘긴 폴더는 어느 프로젝트에도 없고, 이슈의 팀을 Linear 팀에 적은 프로젝트도 없어요.
+# A toast: several Projects fit the issue, named.
+integrations-linear-script-refused-several-projects = { $identifier }은(는) 여러 프로젝트에 해당해요: { $projects }. Linear에서 그중 한 프로젝트의 폴더를 고르세요.
+# A toast: several Projects fit the issue.
+integrations-linear-script-refused-several-projects-unnamed = { $identifier }은(는) 여러 프로젝트에 해당해요. Linear에서 그중 한 프로젝트의 폴더를 고르세요.
+# A toast: Linear's coding tools file can't be read and was left alone.
+integrations-linear-script-refused-unreadable = Ensemblr가 { $path }에 있는 Linear 코딩 도구 파일을 읽을 수 없어 그대로 두었어요.
+# A toast: another program's command is in Linear's file and was left alone.
+integrations-linear-script-refused-other-command = Linear의 Custom script가 { $path }을(를) 실행해서 Ensemblr는 그대로 두었어요. 설정 → 연동 → Linear에서 교체하세요.

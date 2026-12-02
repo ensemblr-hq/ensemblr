@@ -68,6 +68,9 @@ pub(crate) struct Issue {
     pub(crate) identifier: String,
     pub(crate) title: String,
     pub(crate) team_id: String,
+    /// The team key for matching a Project's `[linear] teams`.
+    #[serde(skip)]
+    pub(crate) team_key: String,
     pub(crate) state_id: String,
     pub(crate) state: Option<String>,
     pub(crate) assignee_id: Option<String>,
@@ -375,7 +378,46 @@ fn accounts(
     }
 }
 
-/// The one account `issue` is in, with it.
+/// Why an issue lookup across accounts did not produce exactly one match.
+pub(crate) enum IssueLookupFailure {
+    /// None of the accounts has the issue.
+    Missing,
+    /// The accounts that have the issue.
+    Ambiguous(Vec<String>),
+    /// An account was unavailable or could not answer.
+    Backend(Trouble),
+}
+
+/// Looks for `issue` through `backend` in the supplied `accounts` of `shared`.
+/// Returns its sole account and issue, or the reason no answer can be chosen.
+pub(crate) async fn lookup_issue(
+    shared: &Arc<Shared>,
+    backend: &dyn Backend,
+    accounts: Vec<String>,
+    issue: &str,
+) -> Result<(String, Issue), IssueLookupFailure> {
+    if accounts.is_empty() {
+        return Err(IssueLookupFailure::Backend(Trouble::NotConnected));
+    }
+    let mut found = Vec::new();
+    for account in accounts {
+        match backend.issue(shared, &account, issue).await {
+            Ok(Some(issue)) => found.push((account, issue)),
+            Ok(None) | Err(Trouble::NotFound) => {}
+            Err(problem) => return Err(IssueLookupFailure::Backend(problem)),
+        }
+    }
+    match found.len() {
+        0 => Err(IssueLookupFailure::Missing),
+        1 => found.pop().ok_or(IssueLookupFailure::Missing),
+        _ => Err(IssueLookupFailure::Ambiguous(
+            found.into_iter().map(|(account, _)| account).collect(),
+        )),
+    }
+}
+
+/// Finds `issue` in the `named` account or all of `shared`'s accounts using
+/// `backend`. Returns the account and issue, or a reply for `origin`.
 async fn find_issue(
     shared: &Arc<Shared>,
     backend: &dyn Backend,
@@ -383,31 +425,26 @@ async fn find_issue(
     issue: &str,
     origin: &Origin,
 ) -> Result<(String, Issue), Value> {
-    let mut found = Vec::new();
-    for account in accounts(shared, backend, named)? {
-        match backend.issue(shared, &account, issue).await {
-            Ok(Some(issue)) => found.push((account, issue)),
-            Ok(None) | Err(Trouble::NotFound) => {}
-            Err(problem) => return Err(trouble(problem, origin)),
-        }
-    }
-    match found.len() {
-        0 => Err(answer(
-            "not-found",
-            format!(
-                "No connected Linear account has `{issue}`. Search with `{}`.",
-                origin.spelling.tool("linear_list_issues")
+    let accounts = accounts(shared, backend, named)?;
+    lookup_issue(shared, backend, accounts, issue)
+        .await
+        .map_err(|why| match why {
+            IssueLookupFailure::Missing => answer(
+                "not-found",
+                format!(
+                    "No connected Linear account has `{issue}`. Search with `{}`.",
+                    origin.spelling.tool("linear_list_issues")
+                ),
             ),
-        )),
-        1 => Ok(found.remove(0)),
-        _ => Err(json!({
-            "status": "refused",
-            "message": format!(
-                "`{issue}` is in more than one connected account. Name the `accountId` to use."
-            ),
-            "accounts": found.into_iter().map(|(account, _)| account).collect::<Vec<_>>(),
-        })),
-    }
+            IssueLookupFailure::Ambiguous(accounts) => json!({
+                "status": "refused",
+                "message": format!(
+                    "`{issue}` is in more than one connected account. Name the `accountId` to use."
+                ),
+                "accounts": accounts,
+            }),
+            IssueLookupFailure::Backend(problem) => trouble(problem, origin),
+        })
 }
 
 /// `linear_list_issues`: every account's, or one's; no descriptions.

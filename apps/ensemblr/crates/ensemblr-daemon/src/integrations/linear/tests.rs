@@ -4,6 +4,7 @@
 
 mod paging;
 mod relay;
+mod work_on_issue;
 
 use std::sync::Arc;
 

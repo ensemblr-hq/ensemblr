@@ -7,8 +7,8 @@ use gpui::assets::IconName as Lucide;
 use ensemblr_core::setup::SettingsPane;
 
 use crate::command::{
-    CommandId, activity, agent, chat, cutover, environments, fixes, integrations, review, settings,
-    terminals, worktrees,
+    CommandId, activity, agent, chat, cutover, environments, fixes, integrations, linear_script,
+    review, settings, terminals, worktrees,
 };
 
 /// The commands that take each icon: the verb a command opens with, then
@@ -219,6 +219,7 @@ const COMMAND_ICONS: &[(&[CommandId], Lucide)] = &[
         &[
             CommandId::Settings(settings::SettingsCommand::OpenSettings),
             CommandId::Settings(settings::SettingsCommand::OpenRepoSettings),
+            CommandId::LinearScript(linear_script::LinearScriptCommand::SetUp),
         ],
         Lucide::Settings,
     ),

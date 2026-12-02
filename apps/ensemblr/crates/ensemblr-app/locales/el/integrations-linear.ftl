@@ -179,3 +179,51 @@ integrations-linear-cancel-sign-in = Ακύρωση σύνδεσης
 integrations-linear-signed-in-as = Συνδεδεμένος ως { $viewer } · { $state }
 # An account row's line: who signed in, its state, and why Reconnect is off when it is.
 integrations-linear-account-line-blocked = Συνδεδεμένος ως { $viewer } · { $state }. { $why }
+# The Settings row's title: Linear's Work on issue → Custom script opening an issue here.
+integrations-linear-script-title = Εργασία σε ζήτημα από το Linear
+# The row's words while Linear's coding tools file is read.
+integrations-linear-script-checking = Ανάγνωση του αρχείου εργαλείων κώδικα του Linear…
+# The row's words when Linear's file has no Work on issue command.
+integrations-linear-script-missing = Ρυθμίστε το Work on issue → Custom script του Linear για να ανοίγει ένα ζήτημα εδώ, σε νέο χώρο εργασίας με το ζήτημα σε πρόχειρο.
+# The row's words when Linear's file runs this install.
+integrations-linear-script-ensemblr = Το Work on issue → Custom script του Linear ανοίγει ένα ζήτημα εδώ, σε νέο χώρο εργασίας με το ζήτημα σε πρόχειρο.
+# The row's words when Linear's file runs an Ensemblr at another path.
+integrations-linear-script-other-ensemblr = Το Custom script του Linear εκτελεί ένα Ensemblr στο { $path }. Ενημερώστε το ώστε να εκτελεί αυτό.
+# The row's words when Linear's file runs another program's command.
+integrations-linear-script-other = Το Custom script του Linear εκτελεί το { $path }. Αντικαταστήστε το για να ανοίγουν τα ζητήματα εδώ.
+# The row's words when Linear's file can't be read as JSON.
+integrations-linear-script-unreadable = Το αρχείο εργαλείων κώδικα του Linear στο { $path } δεν διαβάζεται ως JSON, γι' αυτό το Ensemblr το αφήνει ως έχει. Διορθώστε το ή αφαιρέστε το και ανοίξτε ξανά τις Ρυθμίσεις.
+# The note that Custom script is also a switch in Linear's settings.
+integrations-linear-script-turn-on = Το Custom script πρέπει να είναι ενεργοποιημένο και στις ρυθμίσεις του Linear.
+# The link to Linear's coding tools settings.
+integrations-linear-script-open-linear = Άνοιγμα των ρυθμίσεων του Linear
+# The row's button when Linear's file has no entry.
+integrations-linear-script-set-up = Ρύθμιση
+# The row's button when the entry is Ensemblr's already.
+integrations-linear-script-set-up-again = Νέα ρύθμιση
+# The row's button when the entry runs an Ensemblr at another path.
+integrations-linear-script-update = Ενημέρωση
+# The row's button when the entry runs another command, and the confirmation's button.
+integrations-linear-script-replace = Αντικατάσταση
+# The row's button while the file is written.
+integrations-linear-script-working = Εγγραφή…
+# The question before another command is replaced.
+integrations-linear-script-replace-title = Αντικατάσταση του custom script του Linear;
+# What replacing copies first and what it keeps.
+integrations-linear-script-replace-body = Το Custom script του Linear εκτελεί το { $path }. Το Ensemblr αντιγράφει πρώτα το αρχείο του Linear στο coding-tools.json.bak και αλλάζει μόνο την εντολή Work on issue· τα υπόλοιπα στο αρχείο μένουν.
+# The toast after the command wrote the entry.
+integrations-linear-script-done = Το Work on issue του Linear ανοίγει πλέον ζητήματα στο Ensemblr.
+# A toast: no connected organization has the issue Linear passed.
+integrations-linear-script-refused-not-found = Καμία συνδεδεμένη οργάνωση του Linear δεν έχει το { $identifier }.
+# A toast: the issue is in more than one connected organization.
+integrations-linear-script-refused-ambiguous = Περισσότερες από μία συνδεδεμένες οργανώσεις του Linear έχουν το { $identifier }. Ανοίξτε το από την προβολή Linear.
+# A toast: no Project fits the issue.
+integrations-linear-script-refused-no-project = Κανένα έργο δεν ταιριάζει με το { $identifier }: ο φάκελος που πέρασε το Linear δεν ανήκει σε κανένα, και κανένα έργο δεν έχει την ομάδα του ζητήματος στις ομάδες Linear.
+# A toast: several Projects fit the issue, named.
+integrations-linear-script-refused-several-projects = Το { $identifier } ταιριάζει με πολλά έργα: { $projects }. Διαλέξτε στο Linear έναν φάκελο ενός από αυτά.
+# A toast: several Projects fit the issue.
+integrations-linear-script-refused-several-projects-unnamed = Το { $identifier } ταιριάζει με πολλά έργα. Διαλέξτε στο Linear έναν φάκελο ενός από αυτά.
+# A toast: Linear's coding tools file can't be read and was left alone.
+integrations-linear-script-refused-unreadable = Το Ensemblr δεν μπορεί να διαβάσει το αρχείο εργαλείων κώδικα του Linear στο { $path } και το άφησε ως έχει.
+# A toast: another program's command is in Linear's file and was left alone.
+integrations-linear-script-refused-other-command = Το Custom script του Linear εκτελεί το { $path }, γι' αυτό το Ensemblr το άφησε ως έχει. Αντικαταστήστε το από τις Ρυθμίσεις → Ενσωματώσεις → Linear.
