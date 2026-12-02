@@ -1,6 +1,6 @@
 # Progress
 
-**Resume here (2026-12-02 08:15):** Phase 26 (TSC-419), Linear's "Work on issue" opening Ensemblr, is In Progress in Workspace `cherubini`, branch `psoldunov/linear-work-on-issue-script`. Plan: `phase-26-linear-work-on-issue.md`, ADR 0229. Step A (contract, Codex) runs first in a child worktree; steps B (Codex, daemon and CLI) and C (Claude, app and guide) follow in parallel, then a council review.
+**Resume here (2026-12-02 13:10):** Phase 26 (TSC-419), Linear's "Work on issue" opening Ensemblr, is built on branch `psoldunov/linear-work-on-issue-script` (Workspace `cherubini`): daemon, CLI, app, Settings row, guide. `just check` (macOS) and `just linux-check` pass on 7eacdf4d. Council: three rounds; Claude Opus 5.5 approved (6, 9, 9), GPT-6.2-Sol 6, 7, 8 with two declined nits left (X9 held update lost if a full app queue disconnects; X10 `--socket` to another daemon launches the default app). Left: the by-hand test in Linear on macOS and Linux, then a PR.
 
 This file is the source of truth for where the work stands. Read it first after any interruption or context compaction. Update it after every step: rewrite the "Resume here" line, change the phase's status line, and add a log entry.
 
