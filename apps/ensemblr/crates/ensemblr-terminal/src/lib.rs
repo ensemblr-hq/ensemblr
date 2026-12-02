@@ -29,6 +29,7 @@
 mod emulator;
 mod frames;
 mod handler;
+mod listen;
 mod pty;
 mod serialize;
 mod strings;

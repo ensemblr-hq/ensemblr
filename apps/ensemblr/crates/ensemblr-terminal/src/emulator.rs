@@ -18,7 +18,6 @@ use alacritty_terminal::term::cell::{Cell, Flags};
 use alacritty_terminal::term::color::COUNT;
 use alacritty_terminal::term::{Config, Osc52, TermMode, viewport_to_point};
 use alacritty_terminal::vte::ansi::{Processor, Rgb, StdSyncHandler};
-use ensemblr_core::terminal::listening::Scanner;
 use ensemblr_core::terminal::{
     CellPx, GridSize, Input, Key, MAX_PASTE, Modes, Mods, MouseButton, MouseFormat, MouseInput,
     MouseKind, MouseReport, Palette, Redactor, ScrollOp, Secret, SelectKind, SelectOp, Side,
@@ -27,6 +26,7 @@ use ensemblr_core::terminal::{
 
 use crate::frames::Slot;
 use crate::handler::CappedTerm;
+use crate::listen::Listen;
 use crate::lock;
 use crate::strings::StringCap;
 
@@ -124,7 +124,7 @@ pub(crate) struct Emulator {
     /// Whether the password prompt detector runs: a script's terminal.
     prompts: bool,
     /// The run script's address detector, until its first hit.
-    port: Option<Scanner>,
+    port: Option<Listen>,
     /// The prompt shown now.
     pub(crate) prompt: Option<String>,
     /// The cursor line a prompt was answered on: not a prompt again.
@@ -175,7 +175,7 @@ impl Emulator {
             redactor,
             clean: Vec::new(),
             prompts,
-            port: port.then(Scanner::default),
+            port: port.then(Listen::default),
             prompt: None,
             answered: None,
             writer: None,
@@ -195,8 +195,10 @@ impl Emulator {
     /// Feeds saved scrollback before the program's first output: parsed,
     /// with nothing answered and nothing detected.
     pub(crate) fn preload(&mut self, history: &[u8]) {
+        let port = self.port.take();
         self.advance(history);
         self.stop_sync();
+        self.port = port;
         lock(&self.events.0).clear();
         self.line_fed = false;
     }
@@ -216,17 +218,11 @@ impl Emulator {
     }
 
     /// Parses output the redactor has seen: detected, answered, and told
-    /// to the watchers unless a synchronized update holds it all back.
+    /// to the watchers unless a synchronized update holds it all back, since
+    /// one shows nothing until it ends.
     pub(crate) fn parse(&mut self, input: &[u8]) -> Changed {
         let mut changed = Changed::default();
-        if let Some(scanner) = &mut self.port
-            && let Some(found) = scanner.feed(input)
-        {
-            changed.port = Some(found);
-            self.port = None;
-        }
         self.advance(input);
-        // A synchronized update shows nothing until it ends.
         let parsed = self.parser.sync_timeout().sync_timeout().is_none();
         self.after_parse(parsed, &mut changed);
         changed
@@ -239,6 +235,7 @@ impl Emulator {
         let mut term = CappedTerm {
             term: &mut self.term,
             line_fed: &mut self.line_fed,
+            listen: self.port.as_mut(),
         };
         self.parser
             .advance(&mut term, self.strings.apply(input, &mut capped));
@@ -250,6 +247,7 @@ impl Emulator {
         self.parser.stop_sync(&mut CappedTerm {
             term: &mut self.term,
             line_fed: &mut self.line_fed,
+            listen: self.port.as_mut(),
         });
     }
 
@@ -281,15 +279,23 @@ impl Emulator {
         changed
     }
 
+    /// Folds what the parser just ran into `changed`: the program's
+    /// answers and title, the first listening port, the password prompt,
+    /// the synchronized update's end, and the damage when `parsed`.
+    ///
+    /// A line feed the parser ran moved past the answered prompt's line:
+    /// the same prompt on the cursor line now is a new one, as a retry
+    /// printed in the same read is. One a synchronized update still holds,
+    /// or one inside a title, moves nothing yet.
     fn after_parse(&mut self, parsed: bool, changed: &mut Changed) {
-        // A line feed the parser ran moved past the answered prompt's line:
-        // the same prompt on the cursor line now is a new one, as a retry
-        // printed in the same read is. One a synchronized update still
-        // holds, or one inside a title, moves nothing yet.
         if mem::take(&mut self.line_fed) {
             self.answered = None;
         }
         self.drain_events(changed);
+        if let Some(port) = self.port.as_mut().and_then(Listen::port) {
+            changed.port = Some(port);
+            self.port = None;
+        }
         if self.prompts {
             changed.prompt = self.detect_prompt();
         }

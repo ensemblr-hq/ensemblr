@@ -5,7 +5,9 @@
 //! b`) or a cursor move can aim any number at one cell, so the cap reads the
 //! very cell the character would land on (ADR 0114). Every other call goes
 //! to the `Term` unchanged: the list is the one `alacritty_terminal`
-//! 0.26.0, pinned exactly, implements, so a bump checks it again.
+//! 0.26.0, pinned exactly, implements, so a bump checks it again. A run
+//! script's handler also hands what it prints, and its line breaks and
+//! tabs, to [`Listen`].
 
 use alacritty_terminal::Term;
 use alacritty_terminal::event::EventListener;
@@ -18,6 +20,8 @@ use alacritty_terminal::vte::ansi::{
 };
 use unicode_width::UnicodeWidthChar;
 
+use crate::listen::Listen;
+
 /// How many zero-width characters one cell keeps.
 pub(crate) const MAX_ZERO_WIDTH: usize = 32;
 
@@ -26,9 +30,18 @@ pub(crate) struct CappedTerm<'a, T> {
     pub(crate) term: &'a mut Term<T>,
     /// Set when the parser runs a line feed (LF, VT, FF or NEL).
     pub(crate) line_fed: &'a mut bool,
+    /// The run script's address detector, while it looks.
+    pub(crate) listen: Option<&'a mut Listen>,
 }
 
 impl<T> CappedTerm<'_, T> {
+    /// Hands `text`, printed or a line break, to the address detector.
+    fn show(&mut self, text: &[u8]) {
+        if let Some(listen) = self.listen.as_deref_mut() {
+            listen.push(text);
+        }
+    }
+
     /// The zero-width characters on the cell the next one would join,
     /// found as alacritty's `input` finds it.
     fn marks_at_cursor(&self) -> usize {
@@ -56,21 +69,40 @@ macro_rules! forward {
 }
 
 impl<T: EventListener> Handler for CappedTerm<'_, T> {
+    /// Prints `c` unless its cell holds the most zero-width characters, and
+    /// shows it to the address detector.
     fn input(&mut self, c: char) {
+        self.show(c.encode_utf8(&mut [0; 4]).as_bytes());
         if c.width() == Some(0) && self.marks_at_cursor() >= MAX_ZERO_WIDTH {
             return;
         }
         Handler::input(&mut *self.term, c);
     }
 
+    /// Runs a line feed, and notes it.
     fn linefeed(&mut self) {
         Handler::linefeed(&mut *self.term);
         *self.line_fed = true;
+        self.show(b"\n");
     }
 
+    /// Runs a new line, and notes it as a line feed.
     fn newline(&mut self) {
         Handler::newline(&mut *self.term);
         *self.line_fed = true;
+        self.show(b"\n");
+    }
+
+    /// Runs a carriage return, which ends a line for the address detector.
+    fn carriage_return(&mut self) {
+        Handler::carriage_return(&mut *self.term);
+        self.show(b"\r");
+    }
+
+    /// Runs `count` tabs, which the address detector reads as one.
+    fn put_tab(&mut self, count: u16) {
+        Handler::put_tab(&mut *self.term, count);
+        self.show(b"\t");
     }
 
     forward! {
@@ -91,9 +123,7 @@ impl<T: EventListener> Handler for CappedTerm<'_, T> {
         device_status(arg: usize);
         move_down_and_cr(lines: usize);
         move_up_and_cr(lines: usize);
-        put_tab(count: u16);
         backspace();
-        carriage_return();
         bell();
         substitute();
         set_horizontal_tabstop();
