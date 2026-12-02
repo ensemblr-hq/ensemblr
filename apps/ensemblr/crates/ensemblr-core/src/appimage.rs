@@ -6,7 +6,7 @@
 //! mounts a copy of its own.
 
 use rustix::fs::{Mode, OFlags};
-use std::ffi::OsString;
+use std::ffi::{OsStr, OsString};
 use std::fs::{File, Permissions};
 use std::io;
 use std::os::unix::fs::{MetadataExt as _, PermissionsExt as _};
@@ -69,14 +69,46 @@ pub fn launcher(
     appdir: Option<OsString>,
 ) -> Option<PathBuf> {
     let appimage = appimage.filter(|value| !value.is_empty())?;
-    let executable = program.and_then(|path| path.canonicalize().ok());
-    let mount = appdir
-        .filter(|value| !value.is_empty())
-        .and_then(|path| Path::new(&path).canonicalize().ok());
-    match (executable, mount) {
-        (Some(executable), Some(mount)) if !executable.starts_with(&mount) => None,
-        _ => Some(PathBuf::from(appimage)),
+    let mount = appdir.filter(|path| !path.is_empty()).map(PathBuf::from);
+    if inside_appdir(program, mount.as_deref()) == Some(false) {
+        return None;
     }
+    Some(PathBuf::from(appimage))
+}
+
+/// Returns the AppImage named by `appimage` only if `program` resolves inside
+/// the runtime directory named by `appdir`.
+#[must_use]
+pub fn verified_launcher(
+    program: Option<&Path>,
+    appimage: Option<OsString>,
+    appdir: Option<&OsStr>,
+) -> Option<PathBuf> {
+    let appimage = appimage.filter(|value| !value.is_empty())?;
+    let mount = appdir.filter(|path| !path.is_empty()).map(Path::new);
+    (inside_appdir(program, mount) == Some(true)).then(|| PathBuf::from(appimage))
+}
+
+/// Reports whether `program` resolves beneath `appdir`, or returns `None` if
+/// either path cannot be resolved.
+fn inside_appdir(program: Option<&Path>, appdir: Option<&Path>) -> Option<bool> {
+    let executable = program?.canonicalize().ok()?;
+    let mount = appdir?.canonicalize().ok()?;
+    Some(executable != mount && executable.starts_with(mount))
+}
+
+/// Removes runtime variables from `command` before configuring a new extraction.
+/// When `inherited_appimage` is set, also drops the parent image's library search path.
+pub fn scrub_launch(command: &mut std::process::Command, inherited_appimage: bool) {
+    use ensemblr_base::appimage::{ORIGINAL_TMPDIR, TMPDIR_WAS_UNSET, scrub};
+
+    scrub(command);
+    if inherited_appimage {
+        command.env_remove("LD_LIBRARY_PATH");
+    }
+    command
+        .env_remove(ORIGINAL_TMPDIR)
+        .env_remove(TMPDIR_WAS_UNSET);
 }
 
 #[cfg(test)]
@@ -101,38 +133,41 @@ mod tests {
 
         for appdir in [mount, alias.join("appimage_extracted_fixture")] {
             assert_eq!(
-                launcher(Some(&executable), Some(IMAGE.into()), Some(appdir.into())),
+                verified_launcher(
+                    Some(&executable),
+                    Some(IMAGE.into()),
+                    Some(appdir.as_os_str())
+                ),
                 Some(IMAGE.into())
             );
         }
     }
 
-    /// Checks component boundaries and the safe launcher when a path is unknown.
+    /// Refuses inherited images when the executable's containment is unverified.
     #[test]
-    fn launcher_checks_components_and_falls_back_on_unresolved_paths() {
+    fn verified_launcher_requires_both_paths_and_real_containment() {
         let scratch = tempfile::tempdir().unwrap();
         let mount = scratch.path().join("mount");
         let outside = scratch.path().join("mount-other");
         fs::create_dir(&mount).unwrap();
         File::create(&outside).unwrap();
-        let dir = Some(mount.into_os_string());
-        assert_eq!(
-            launcher(Some(&outside), Some(IMAGE.into()), dir.clone()),
-            None
-        );
-        assert_eq!(
-            launcher(None, Some(IMAGE.into()), dir.clone()),
-            Some(IMAGE.into())
-        );
-        assert_eq!(
-            launcher(
-                Some(&outside),
-                Some(IMAGE.into()),
-                Some(scratch.path().join("missing").into())
+        let alias = mount.join("cli");
+        symlink(&outside, &alias).unwrap();
+        for (program, appdir) in [
+            (Some(outside.as_path()), Some(mount.as_path())),
+            (Some(alias.as_path()), Some(mount.as_path())),
+            (None, Some(mount.as_path())),
+            (Some(outside.as_path()), None),
+            (
+                Some(outside.as_path()),
+                Some(Path::new("/nonexistent/mount")),
             ),
-            Some(IMAGE.into())
-        );
-        assert_eq!(launcher(Some(&outside), None, dir), None);
+        ] {
+            assert_eq!(
+                verified_launcher(program, Some(IMAGE.into()), appdir.map(Path::as_os_str)),
+                None
+            );
+        }
     }
 
     /// Checks cache hardening, symlink refusal, and a mode change that did not take.

@@ -180,12 +180,7 @@ pub(crate) async fn serve<R, W>(
         Arc::clone(&shared),
         outbox.backlog(),
     )));
-    let (lane, queued) = mpsc::channel(MAX_IN_FLIGHT);
-    let mut subscriptions = Owned(tokio::spawn(subscribe_in_order(
-        Arc::clone(&shared),
-        outbox.clone(),
-        queued,
-    )));
+    let (lane, mut subscriptions) = subscription_lane(&shared, &outbox, peer);
     let mut requests = JoinSet::new();
     let mut read = pin!(read_frame(reader));
     loop {
@@ -532,21 +527,32 @@ async fn answer(
     }
 }
 
-/// Opens and ends subscriptions one at a time, in the order they arrived.
-async fn subscribe_in_order(
-    shared: Arc<Shared>,
-    outbox: Outbox,
-    mut queued: mpsc::Receiver<(RequestId, Request)>,
-) {
-    while let Some((id, request)) = queued.recv().await {
-        let answered = subscription(&shared, &outbox, id, request).await;
-        outbox.respond(id, outcome(answered)).await;
-    }
+/// Starts a lane for `peer` and returns its request sender and task.
+/// The task applies requests to `shared` in order and replies through `outbox`.
+fn subscription_lane(
+    shared: &Arc<Shared>,
+    outbox: &Outbox,
+    peer: Peer,
+) -> (mpsc::Sender<(RequestId, Request)>, Owned) {
+    let (lane, mut queued) = mpsc::channel(MAX_IN_FLIGHT);
+    let shared = Arc::clone(shared);
+    let outbox = outbox.clone();
+    let task = tokio::spawn(async move {
+        while let Some((id, request)) = queued.recv().await {
+            let answered = subscription(&shared, &outbox, peer, id, request).await;
+            outbox.respond(id, outcome(answered)).await;
+        }
+    });
+    (lane, Owned(task))
 }
 
+/// Applies a subscription `request` from `peer` to `shared` and returns its
+/// response or refusal. Uses `id` and `outbox` to route subsequent updates.
+/// Opening a Workspace can walk its tree, so it runs off the runtime's workers.
 async fn subscription(
     shared: &Arc<Shared>,
     outbox: &Outbox,
+    peer: Peer,
     id: RequestId,
     request: Request,
 ) -> Result<Response, Failure> {
@@ -555,8 +561,6 @@ async fn subscription(
         Request::SubscribeWorkspaces => Ok(live::subscribe_workspaces(shared, subscriber)),
         Request::SubscribeWorkspace { workspace } => {
             let shared = Arc::clone(shared);
-            // The first subscriber opens the Workspace, which can walk its
-            // whole tree: off the runtime's workers.
             tokio::task::spawn_blocking(move || {
                 live::subscribe_workspace(&shared, workspace, subscriber)
             })
@@ -576,7 +580,9 @@ async fn subscription(
         Request::Review(request) => review::subscribe(shared, request, subscriber).await,
         Request::Settings(request) => settings_ops::subscribe(shared, &request, subscriber),
         Request::Agent(request) => crate::agent::subscribe(shared, &request, subscriber),
-        Request::Control(request) => crate::control::subscribe(shared, &request, subscriber),
+        Request::Control(request) => {
+            crate::control::subscribe(shared, &request, subscriber, peer == Peer::Local)
+        }
         Request::Integrations(request) => {
             crate::integrations::subscribe(shared, &request, subscriber)
         }

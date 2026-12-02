@@ -481,7 +481,7 @@ fn launch_probe(program: &Path) {
         program,
         r#"#!/bin/sh
 printf '%s\n' "$#" "${APPIMAGE-unset}" "${APPDIR-unset}" "${NO_CLEANUP-unset}" \
-    "${APPIMAGE_EXTRACT_AND_RUN-unset}" "$TMPDIR" "${ENSEMBLR_ORIGINAL_TMPDIR-unset}" >"$0.probe"
+    "${APPIMAGE_EXTRACT_AND_RUN-unset}" "$TMPDIR" "${ENSEMBLR_ORIGINAL_TMPDIR-unset}" "${LD_LIBRARY_PATH-unset}" >"$0.probe"
 mv "$0.probe" "$0.launched"
 "#,
     )
@@ -498,13 +498,13 @@ async fn linear_open_launches_the_platform_app() {
     let mount = directory.path().join(".mount_Ensemblr");
     let extracted = directory.path().join("appimage_extracted_fixture");
     std::fs::create_dir(&mount).unwrap();
-    let missing = directory.path().join("missing");
+    let missing = directory.path().join("unresolved-appdir");
     let cases = if cfg!(target_os = "linux") {
         &[
             ("native", None, false, false, false),
             ("inherited", Some(mount.as_path()), false, false, false),
-            ("missing", Some(missing.as_path()), true, false, false),
-            ("legacy", None, true, false, false),
+            ("missing", Some(missing.as_path()), false, false, false),
+            ("no-appdir", None, false, false, false),
             ("mounted", Some(mount.as_path()), true, false, false),
             ("shown", Some(mount.as_path()), true, true, false),
             ("extracted", Some(extracted.as_path()), true, false, true),
@@ -553,8 +553,10 @@ async fn linear_open_launches_the_platform_app() {
             .env_remove("NO_CLEANUP")
             .env_remove("ENSEMBLR_ORIGINAL_TMPDIR")
             .env("TMPDIR", directory.path())
+            .env("LD_LIBRARY_PATH", &missing)
             .kill_on_drop(true);
-        if use_image || appdir.is_some() {
+        let inherited_appimage = use_image || appdir.is_some() || name == "no-appdir";
+        if inherited_appimage {
             command.env("APPIMAGE", &image).env("NO_CLEANUP", "1");
         }
         if name == "inherited" {
@@ -583,6 +585,12 @@ async fn linear_open_launches_the_platform_app() {
         };
         let report = read_launch_probe(&expected, &unexpected).await;
         assert_launch_environment(&report, directory.path(), &extracted, unpack);
+        let library_path = report.lines().nth(7).unwrap();
+        if inherited_appimage {
+            assert_eq!(library_path, "unset");
+        } else {
+            assert_eq!(Path::new(library_path), missing);
+        }
         std::fs::remove_file(expected).unwrap();
     }
 }
