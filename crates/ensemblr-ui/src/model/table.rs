@@ -326,3 +326,6 @@ fn level(low: &[f32], high: &[f32], total: f32) -> Vec<f32> {
     }
     high.to_vec()
 }
+
+#[cfg(test)]
+mod tests;
