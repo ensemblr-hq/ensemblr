@@ -304,7 +304,8 @@ pub fn parse(text: &str) -> Result<Loaded, Unparseable> {
 /// Keys this crate doesn't model, kept in [`Loaded::raw`] as they are.
 const ROOT_PASS_THROUGH: [&str; 2] = ["$schema", "ui"];
 
-const REPOSITORY_PASS_THROUGH: [&str; 10] = [
+/// `repositorySettings` keys a file may hold that Ensemblr ignores.
+pub const REPOSITORY_PASS_THROUGH: [&str; 10] = [
     "autoRunAfterSetup",
     "runScriptMode",
     "previewUrls",
@@ -316,7 +317,8 @@ const REPOSITORY_PASS_THROUGH: [&str; 10] = [
     "geminiExecutablePath",
     "opencodeExecutablePath",
 ];
-const SCRIPTS_PASS_THROUGH: [&str; 2] = ["run", "runScripts"];
+/// A layer's `scripts` keys a file may hold that Ensemblr ignores.
+pub const SCRIPTS_PASS_THROUGH: [&str; 2] = ["run", "runScripts"];
 
 impl Node for Value {
     fn text(&self) -> Option<&str> {

@@ -2,7 +2,7 @@
 	"$schema": "https://json-schema.org/draft/2020-12/schema",
 	"$id": "https://www.ensemblr.dev/schemas/config.schema.json",
 	"title": "Ensemblr user config",
-	"description": "Schema for ~/.config/ensemblr/config.json, the user-scope source of truth for Ensemblr's App settings and declarative configuration. Ensemblr watches this file: an external edit applies immediately. Every field validates independently and falls back to its own default, so one bad value costs that value rather than the file.",
+	"description": "Schema for ~/.config/ensemblr/config.json, your own Ensemblr settings. Ensemblr watches the file, so outside edits apply without a restart. Each field is checked on its own: a bad value costs that field and leaves the rest of the file.",
 	"type": "object",
 	"additionalProperties": false,
 	"properties": {
@@ -21,14 +21,14 @@
 		},
 		"environment": {
 			"$ref": "#/$defs/environmentVariables",
-			"description": "User-scope environment variables passed to agent sessions, run scripts, and terminals. Names must be valid POSIX identifiers and values must be strings. A secret-looking name (TOKEN, KEY, SECRET, PASSWORD, and similar) is rejected with a diagnostic — secret values belong in the macOS Keychain via Settings, never in this file."
+			"description": "Variables for every agent session, run script and terminal. Names must be valid POSIX identifiers and values strings; one invalid entry drops the whole map. Ensemblr doesn't check for secrets, so keep them out of this file."
 		},
 		"managed": {
 			"$ref": "#/$defs/managed"
 		},
 		"repositoryDefaults": {
 			"$ref": "#/$defs/repositorySettings",
-			"description": "Repository-scope defaults applied to every repository as the `user-default` source. A repository's committed .ensemblr/settings.toml and your personal per-repository rows both outrank these."
+			"description": "Settings applied to every repository. A repository's committed .ensemblr/settings.toml and your per-Project settings win over these."
 		},
 		"repositoryRules": {
 			"type": "array",
@@ -49,14 +49,14 @@
 		},
 		"ui": {
 			"type": "object",
-			"description": "User-scope UI defaults, resolved under the `ui.` key prefix. Kept for declarative deployments; the settings window writes `app.appearance` instead.",
+			"description": "Older place for UI defaults. `app.appearance` wins over it, and the settings window writes there.",
 			"additionalProperties": false,
 			"properties": {
 				"theme": {
 					"type": "string",
 					"enum": ["system", "light", "dark"],
 					"default": "system",
-					"description": "Color theme. `system` follows macOS."
+					"description": "Color theme. `system` follows the desktop."
 				}
 			}
 		}
@@ -76,13 +76,13 @@
 							"type": "string",
 							"enum": ["enter", "mod+enter"],
 							"default": "enter",
-							"description": "Key that sends a composer message. `enter` sends on Return; `mod+enter` sends on ⌘↵ and leaves Return for newlines."
+							"description": "Key that sends a composer message. `enter` sends on Return; `mod+enter` sends on ⌘↵ (Ctrl+↵ on Linux) and leaves Return for new lines."
 						},
 						"followUpBehavior": {
 							"type": "string",
 							"enum": ["steer", "queue", "block"],
 							"default": "steer",
-							"description": "What a message typed while an agent is still working does. `steer` interrupts with the new instruction, `queue` sends it after the turn, `block` refuses it until the turn ends."
+							"description": "What happens to a message sent while an agent is working. `steer` sends it into the running turn, `queue` sends it as the next turn, `block` refuses it until the turn ends."
 						},
 						"language": {
 							"type": "string",
@@ -93,7 +93,7 @@
 						"desktopNotifications": {
 							"type": "boolean",
 							"default": true,
-							"description": "Post a desktop notification when an agent finishes a turn in a background tab."
+							"description": "Notify you when a Session finishes, needs you or fails while you aren't looking at its tab."
 						},
 						"notificationSound": {
 							"type": "boolean",
@@ -103,22 +103,22 @@
 						"autoConvertLongText": {
 							"type": "boolean",
 							"default": true,
-							"description": "Convert a long pasted block into an attachment chip instead of inlining it in the composer."
+							"description": "Turn pasted text over 5,000 characters into an attachment."
 						},
 						"alwaysShowContextUsage": {
 							"type": "boolean",
 							"default": true,
-							"description": "Keep the context-usage meter visible rather than showing it only as the window fills."
+							"description": "Always show in the composer how full the context window is."
 						},
 						"caffeinateWhileRunning": {
 							"type": "boolean",
 							"default": false,
-							"description": "Hold a power assertion while an agent or script is running so the Mac does not sleep mid-turn."
+							"description": "Keep the computer awake while an agent is working. AFK turns keep it awake whatever this says."
 						},
 						"automaticUpdates": {
 							"type": "boolean",
 							"default": true,
-							"description": "Check GitHub for a newer build, download it, and offer to restart into it. Turn off when a package manager owns the install — Homebrew, for instance — so the two never fight over the same bundle."
+							"description": "Install updates automatically. Copies installed through Nix or Homebrew never update themselves."
 						},
 						"toolCallCollapse": {
 							"type": "string",
@@ -193,7 +193,7 @@
 							"type": "string",
 							"enum": ["automatic", "on-request"],
 							"default": "automatic",
-							"description": "Whether an orchestrator may decide to delegate on its own. `on-request` holds the work in the conversation until the user asks for a hand-off. Advisory prose rather than a tool gate, and never applied to an unattended turn or to the Concierge."
+							"description": "Whether an agent may decide to delegate on its own. `on-request` tells it to delegate only when you ask. It is an instruction to the agent and blocks no tool. Sub-agents and AFK Sessions don't get it."
 						},
 						"roleAssignments": {
 							"type": "array",
@@ -226,19 +226,19 @@
 				},
 				"providers": {
 					"type": "object",
-					"description": "Settings → Providers. Per-runtime preferences.",
+					"description": "Settings → Harnesses. Per-Harness preferences.",
 					"additionalProperties": false,
 					"properties": {
 						"claudeSubagentMode": {
 							"type": "string",
 							"enum": ["ensemblr", "native"],
 							"default": "ensemblr",
-							"description": "Which delegation mechanism a first-class Claude Code chat holds. `ensemblr` spawns visible chat tabs through the control tools and denies Claude's own sub-agent tool; `native` does the reverse. Pi has no native sub-agent mechanism and ignores this."
+							"description": "How a Claude Code Session delegates. `ensemblr` opens chat tabs through Ensemblr's control tools; `native` uses Claude Code's own sub-agents. Other Harnesses ignore it."
 						},
 						"piReadOnlyTools": {
 							"type": "array",
 							"default": [],
-							"description": "Extra Pi tools you trust as read-only, such as an extension's search tool. Plan Mode and the Concierge refuse every tool Ensemblr cannot vouch for; a name listed here is let through on your word. It never lifts the rules for `bash`, `edit` or `write`, and `powershell` and `pi-mcp-adapter`'s `mcp` and `mcpScript` dispatchers are never trusted. Agents can read this list but cannot change it.",
+							"description": "Extra Pi tools you trust as read-only, such as an extension's search tool. Plan Mode refuses every tool Ensemblr cannot vouch for; a name listed here is let through on your word. It never lifts the rules for `bash`, `edit` or `write`, and `powershell` and `pi-mcp-adapter`'s `mcp` and `mcpScript` dispatchers are never trusted. Agents can read this list but cannot change it.",
 							"items": {
 								"type": "string"
 							}
@@ -246,7 +246,7 @@
 						"claudeReadOnlyTools": {
 							"type": "array",
 							"default": [],
-							"description": "Extra Claude Code tools you trust as read-only. Only MCP tools count, named `mcp__<server>__<tool>`, and `Skill`, which lets skills load in Plan Mode; Claude Code's other tools are Ensemblr's to classify, and any other name here is ignored. Plan Mode and the Concierge refuse every tool Ensemblr cannot vouch for; a name listed here is let through on your word. Agents can read this list but cannot change it.",
+							"description": "Extra Claude Code tools you trust as read-only. Only MCP tools, named `mcp__<server>__<tool>`, and `Skill`, which lets skills load in Plan Mode, are accepted. Plan Mode refuses every tool Ensemblr cannot vouch for; a name listed here is let through on your word. Agents can read this list but cannot change it.",
 							"items": {
 								"type": "string"
 							}
@@ -272,7 +272,7 @@
 						"renameWorkspaceOnBranch": {
 							"type": "boolean",
 							"default": true,
-							"description": "Rename the workspace when its branch is renamed."
+							"description": "Let agents name the Workspace and its branch. When on, renaming a branch yourself also renames the Workspace."
 						},
 						"deleteLocalBranchOnArchive": {
 							"type": "boolean",
@@ -292,12 +292,12 @@
 						"setUpstreamOnPush": {
 							"type": "boolean",
 							"default": true,
-							"description": "Configure new workspaces so a plain `git push` sets the branch upstream."
+							"description": "Set the upstream when Ensemblr pushes a branch that has none. Off, that push fails instead."
 						},
 						"coAuthorEnsemblr": {
 							"type": "boolean",
 							"default": true,
-							"description": "Ask agents to end every commit they make with a `Co-authored-by: Ensemblr <howdy@ensemblr.dev>` trailer, and append it to any commit the app makes itself, so Ensemblr is credited as a GitHub contributor. On by default; set to false to leave the trailer off."
+							"description": "When an action such as Create PR asks an agent to commit, also ask it to end each commit message with a `Co-authored-by: Ensemblr <howdy@ensemblr.dev>` trailer."
 						}
 					}
 				},
@@ -306,11 +306,15 @@
 					"description": "Settings → Appearance.",
 					"additionalProperties": false,
 					"properties": {
+						"titleBar": {
+							"deprecated": true,
+							"description": "Ensemblr ignores this key. It stays declared so files written for Ensemblr 0.2 remain valid."
+						},
 						"theme": {
 							"type": "string",
 							"enum": ["system", "light", "dark"],
 							"default": "system",
-							"description": "Color theme. `system` follows macOS."
+							"description": "Color theme. `system` follows the desktop."
 						},
 						"accessibleColors": {
 							"type": "string",
@@ -390,6 +394,18 @@
 					"description": "Voice dictation for the composer. The speech model downloads to this machine and transcribes there; audio never leaves it (ADR 0142).",
 					"additionalProperties": false,
 					"properties": {
+						"baseUrl": {
+							"deprecated": true,
+							"description": "Ensemblr ignores this key. It stays declared so files written for Ensemblr 0.2 remain valid."
+						},
+						"model": {
+							"deprecated": true,
+							"description": "Ensemblr ignores this key. It stays declared so files written for Ensemblr 0.2 remain valid."
+						},
+						"language": {
+							"deprecated": true,
+							"description": "Ensemblr ignores this key. It stays declared so files written for Ensemblr 0.2 remain valid."
+						},
 						"enabled": {
 							"type": "boolean",
 							"default": true,
@@ -399,31 +415,36 @@
 				},
 				"concierge": {
 					"type": "object",
-					"description": "The Concierge's own runtime, independent of the workspace default. It runs above every project rather than inside one, so the model that suits supervising a dozen workspaces need not be the model that suits editing a file in one of them.",
+					"deprecated": true,
+					"description": "Ensemblr ignores this setting. It configured the Concierge built into Ensemblr 0.2.",
 					"additionalProperties": false,
 					"properties": {
 						"provider": {
 							"type": "string",
 							"enum": ["pi", "claude"],
 							"default": "pi",
-							"description": "Agent runtime the Concierge opens on."
+							"deprecated": true,
+							"description": "Ensemblr ignores this setting. It configured the Concierge built into Ensemblr 0.2."
 						},
 						"model": {
 							"type": ["string", "null"],
 							"default": null,
-							"description": "Model id the Concierge opens on. `null` uses the runtime's own default."
+							"deprecated": true,
+							"description": "Ensemblr ignores this setting. It configured the Concierge built into Ensemblr 0.2."
 						},
 						"thinkingLevel": {
 							"type": ["string", "null"],
 							"default": null,
-							"description": "Thinking level the Concierge opens on. `null` uses the runtime's own default."
+							"deprecated": true,
+							"description": "Ensemblr ignores this setting. It configured the Concierge built into Ensemblr 0.2."
 						},
 						"autoClearAtPercent": {
 							"type": "number",
 							"minimum": 0,
 							"maximum": 1,
 							"default": 0.8,
-							"description": "Share of the context window that trips the automatic clear. It fires at a turn boundary and shows a dismissible banner first. `0` disables the trip and leaves clearing entirely manual."
+							"deprecated": true,
+							"description": "Ensemblr ignores this setting. It configured the Concierge built into Ensemblr 0.2."
 						}
 					}
 				},
@@ -432,6 +453,14 @@
 					"description": "Settings → Experimental.",
 					"additionalProperties": false,
 					"properties": {
+						"architectureDiagram": {
+							"deprecated": true,
+							"description": "Ensemblr ignores this key. It stays declared so files written for Ensemblr 0.2 remain valid."
+						},
+						"tuiHarnesses": {
+							"deprecated": true,
+							"description": "Ensemblr ignores this key. It stays declared so files written for Ensemblr 0.2 remain valid."
+						},
 						"autoRunAfterSetup": {
 							"type": "boolean",
 							"default": false,
@@ -651,7 +680,7 @@
 		},
 		"repositorySettings": {
 			"type": "object",
-			"description": "Repository-scope settings. The same key vocabulary Ensemblr resolves from a repository's committed .ensemblr/settings.toml, spelled in camelCase here rather than the file's snake_case.",
+			"description": "Repository settings, spelled in camelCase.",
 			"additionalProperties": false,
 			"properties": {
 				"archiveAfterMerge": {
@@ -667,7 +696,8 @@
 				"autoRunAfterSetup": {
 					"type": "boolean",
 					"default": false,
-					"description": "Start the default run script automatically once the setup script exits 0."
+					"deprecated": true,
+					"description": "Ensemblr ignores this key. Use app.experimental.autoRunAfterSetup, or [scripts] auto_run_after_setup in the repository's .ensemblr/settings.toml."
 				},
 				"branchFrom": {
 					"type": ["string", "null"],
@@ -686,12 +716,12 @@
 				"setUpstreamOnPush": {
 					"type": "boolean",
 					"default": true,
-					"description": "Configure new workspaces so a plain `git push` sets the branch upstream."
+					"description": "Set the upstream when Ensemblr pushes a branch that has none. Off, that push fails instead."
 				},
 				"remoteOrigin": {
 					"type": ["string", "null"],
 					"default": null,
-					"description": "Remote Ensemblr treats as origin."
+					"description": "Git remote Ensemblr uses. `origin` when nothing sets one."
 				},
 				"showUpstreamIssues": {
 					"type": "boolean",
@@ -702,12 +732,13 @@
 					"type": "string",
 					"enum": ["concurrent", "nonconcurrent"],
 					"default": "concurrent",
-					"description": "Whether run scripts may run in several workspaces at once. An unrecognised value falls back to `concurrent`."
+					"deprecated": true,
+					"description": "Ensemblr ignores this key. Use [scripts] run_mode in the repository's .ensemblr/settings.toml."
 				},
 				"filesToCopy": {
 					"type": "array",
 					"default": [".env*"],
-					"description": "Gitignore-style patterns for untracked files copied into every new workspace. A repository's .worktreeinclude outranks this.",
+					"description": "Gitignore-style patterns for untracked files copied into every new Workspace. A repository's .worktreeinclude, its committed settings and your per-Project setting win over this.",
 					"items": {
 						"type": "string"
 					}
@@ -715,7 +746,8 @@
 				"previewUrls": {
 					"type": "array",
 					"default": [],
-					"description": "Preview URLs offered for a workspace.",
+					"deprecated": true,
+					"description": "Ensemblr ignores this key. It stays declared so files written for Ensemblr 0.2 remain valid.",
 					"items": {
 						"type": "string"
 					}
@@ -723,11 +755,13 @@
 				"previewUrlTemplate": {
 					"type": ["string", "null"],
 					"default": null,
-					"description": "Template a workspace's preview URL is built from."
+					"deprecated": true,
+					"description": "Ensemblr ignores this key. It stays declared so files written for Ensemblr 0.2 remain valid."
 				},
 				"enterpriseDataPrivacy": {
 					"type": "boolean",
-					"description": "Accepted and type-checked; nothing reads it today."
+					"deprecated": true,
+					"description": "Ensemblr ignores this key. It stays declared so files written for Ensemblr 0.2 remain valid."
 				},
 				"environmentVariables": {
 					"$ref": "#/$defs/environmentVariables",
@@ -735,46 +769,51 @@
 				},
 				"spotlightTesting": {
 					"type": "object",
-					"description": "Accepted and type-checked; nothing reads it today.",
+					"deprecated": true,
+					"description": "Ensemblr ignores this key. It stays declared so files written for Ensemblr 0.2 remain valid.",
 					"additionalProperties": true
 				},
 				"ampExecutablePath": {
 					"type": "string",
-					"description": "Accepted and type-checked; nothing reads it today. Pin a runtime's executable in Settings → Providers instead."
+					"deprecated": true,
+					"description": "Ensemblr ignores this key. It stays declared so files written for Ensemblr 0.2 remain valid."
 				},
 				"claudeExecutablePath": {
 					"type": "string",
-					"description": "Accepted and type-checked; nothing reads it today. Pin a runtime's executable in Settings → Providers instead."
+					"description": "Path of the `claude` executable to run instead of the one on PATH. A blank value is reported and skipped."
 				},
 				"codexExecutablePath": {
 					"type": "string",
-					"description": "Accepted and type-checked; nothing reads it today. Pin a runtime's executable in Settings → Providers instead."
+					"description": "Path of the `codex` executable to run instead of the one on PATH. A blank value is reported and skipped."
 				},
 				"copilotExecutablePath": {
 					"type": "string",
-					"description": "Accepted and type-checked; nothing reads it today. Pin a runtime's executable in Settings → Providers instead."
+					"deprecated": true,
+					"description": "Ensemblr ignores this key. It stays declared so files written for Ensemblr 0.2 remain valid."
 				},
 				"geminiExecutablePath": {
 					"type": "string",
-					"description": "Accepted and type-checked; nothing reads it today. Pin a runtime's executable in Settings → Providers instead."
+					"deprecated": true,
+					"description": "Ensemblr ignores this key. It stays declared so files written for Ensemblr 0.2 remain valid."
 				},
 				"opencodeExecutablePath": {
 					"type": "string",
-					"description": "Accepted and type-checked; nothing reads it today. Pin a runtime's executable in Settings → Providers instead."
+					"deprecated": true,
+					"description": "Ensemblr ignores this key. It stays declared so files written for Ensemblr 0.2 remain valid."
 				},
 				"piExecutablePath": {
 					"type": "string",
-					"description": "Accepted and type-checked; nothing reads it today. Pin a runtime's executable in Settings → Providers instead."
+					"description": "Path of the `pi` executable to run instead of the one on PATH. A blank value is reported and skipped."
 				},
 				"actionPreferences": {
 					"type": "object",
-					"description": "Custom instructions attached to the workspace action buttons. The repository's committed `[prompts]` block outranks these.",
+					"description": "Your instructions for agent actions. A repository's committed [prompts] and your per-Project text win over these.",
 					"additionalProperties": false,
 					"properties": {
 						"branchRename": {
 							"type": ["string", "null"],
 							"default": null,
-							"description": "Steers branch-name generation."
+							"description": "Instructions for branch names. Ensemblr loads this text and shows it in settings, but doesn't send it to agents yet."
 						},
 						"codeReview": {
 							"type": ["string", "null"],
@@ -784,7 +823,7 @@
 						"createPr": {
 							"type": ["string", "null"],
 							"default": null,
-							"description": "Steers the Create PR button."
+							"description": "Added to the prompt for creating or updating a pull request."
 						},
 						"fixErrors": {
 							"type": ["string", "null"],
@@ -794,7 +833,7 @@
 						"general": {
 							"type": ["string", "null"],
 							"default": null,
-							"description": "Master prompt prepended to the first message of every new chat in the repository."
+							"description": "Instructions for every new chat. Ensemblr loads this text and shows it in settings, but doesn't send it to agents yet."
 						},
 						"resolveConflicts": {
 							"type": ["string", "null"],
@@ -805,13 +844,13 @@
 				},
 				"scripts": {
 					"type": "object",
-					"description": "Repository scripts. A repository's committed `[scripts]` block outranks these.",
+					"description": "Setup and archive scripts. A repository's committed [scripts] block wins over these.",
 					"additionalProperties": false,
 					"properties": {
 						"setup": {
 							"type": ["string", "null"],
 							"default": null,
-							"description": "Command run when a new workspace is created."
+							"description": "Runs when a Workspace is created, opened or restored, unless the command and lockfiles are unchanged since its last successful run."
 						},
 						"archive": {
 							"type": ["string", "null"],
@@ -821,12 +860,14 @@
 						"run": {
 							"type": ["string", "null"],
 							"default": null,
-							"description": "Legacy single run command, upgraded into one implicit run script named `run`. Ignored when `runScripts` is non-empty."
+							"deprecated": true,
+							"description": "Ensemblr ignores this key. Define run scripts in the repository's .ensemblr/settings.toml."
 						},
 						"runScripts": {
 							"type": "array",
 							"default": [],
-							"description": "Named run scripts, in declaration order.",
+							"deprecated": true,
+							"description": "Ensemblr ignores this key. Define run scripts as [scripts.run.<name>] tables in the repository's .ensemblr/settings.toml.",
 							"items": {
 								"$ref": "#/$defs/runScript"
 							}
@@ -847,7 +888,7 @@
 		},
 		"runScript": {
 			"type": "object",
-			"description": "One named run script, in the camelCase spelling the resolver reads. A repository's own [scripts.run.<name>] tables use the TOML spelling instead.",
+			"description": "One entry of `runScripts`, which Ensemblr ignores.",
 			"additionalProperties": false,
 			"required": ["name", "command"],
 			"properties": {
@@ -867,11 +908,11 @@
 				"isDefault": {
 					"type": "boolean",
 					"default": false,
-					"description": "Marks the script ⌘R and the Run button start. At most one script keeps it — a second is rejected and loaded as false."
+					"description": "Marks the default script."
 				},
 				"availableIn": {
 					"type": ["array", "null"],
-					"description": "Environments the script is offered in. Ensemblr is local-only, so a script that declares this without `local` is filtered out of the Run menu. Omitted means available.",
+					"description": "Environments the script is offered in.",
 					"items": {
 						"type": "string"
 					}

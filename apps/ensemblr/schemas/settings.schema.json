@@ -2,13 +2,13 @@
 	"$schema": "https://json-schema.org/draft/2020-12/schema",
 	"$id": "https://www.ensemblr.dev/schemas/settings.schema.json",
 	"title": "Ensemblr repository settings",
-	"description": "Schema for .ensemblr/settings.toml, the single committed file Ensemblr reads for per-repository configuration. It is checked in and reviewed like code, and it outranks every reader's personal repository settings. Because each workspace is a git worktree, the file is read from the active workspace's worktree rather than the primary clone. An unrecognised key or a mistyped value becomes a warning diagnostic naming its exact path and is skipped; everything else in the file still loads.",
+	"description": "Schema for .ensemblr/settings.toml, the committed file Ensemblr reads for per-repository configuration. It is checked in and reviewed like code. Its values win over your personal settings for the repository, except in [prompts], where your own text wins. Ensemblr reads it from the active Workspace's worktree. An unrecognised key or a mistyped value gets a warning that names its path and is skipped; the rest of the file still loads. A file that isn't valid TOML is reported as an error and none of it applies.",
 	"type": "object",
 	"additionalProperties": false,
 	"properties": {
 		"environment_variables": {
 			"type": "object",
-			"description": "Repository-scoped environment variables, passed to agent sessions, scripts, and terminals. Names must be valid POSIX identifiers. Never put a secret here — the file is committed; link an Infisical project or use the Keychain-backed rows in Settings instead.",
+			"description": "Variables for this repository's agent sessions, scripts and terminals. They win over your own variables. Names must be valid POSIX identifiers. The file is committed and Ensemblr doesn't check it for secrets, so keep them out: add them in the Project's settings or link an Infisical project.",
 			"propertyNames": {
 				"pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
 			},
@@ -19,51 +19,61 @@
 		"file_include_globs": {
 			"type": "array",
 			"default": [".env*"],
-			"description": "Gitignore-style patterns for untracked files copied into every new workspace. A .worktreeinclude file in the repository root outranks this.",
+			"description": "Gitignore-style patterns for untracked files copied into every new Workspace. A .worktreeinclude file with at least one pattern wins over this. An empty list copies nothing.",
 			"items": {
 				"type": "string"
 			}
 		},
 		"enterprise_data_privacy": {
 			"type": "boolean",
-			"description": "Accepted and type-checked; nothing reads it today."
+			"deprecated": true,
+			"description": "Ensemblr ignores this key. It stays declared so files written for Ensemblr 0.2 remain valid."
 		},
 		"spotlight_testing": {
 			"type": "object",
-			"description": "Accepted and type-checked; nothing reads it today.",
+			"deprecated": true,
+			"description": "Ensemblr ignores this key. It stays declared so files written for Ensemblr 0.2 remain valid.",
 			"additionalProperties": true
 		},
 		"amp_executable_path": {
 			"$ref": "#/$defs/inertExecutablePath",
-			"description": "Accepted and type-checked; nothing reads it today. Pin the Amp executable in Settings → Providers instead — that override is app-wide, not per repository."
+			"deprecated": true,
+			"description": "Ensemblr ignores this key. It stays declared so files written for Ensemblr 0.2 remain valid."
 		},
 		"claude_executable_path": {
 			"$ref": "#/$defs/inertExecutablePath",
-			"description": "Accepted and type-checked; nothing reads it today. Pin the Claude Code executable in Settings → Providers instead — that override is app-wide, not per repository."
+			"deprecated": true,
+			"description": "Ensemblr ignores this key here. To choose the Claude Code executable, use Settings → Harnesses, which sets repositoryDefaults.claudeExecutablePath in config.json."
 		},
 		"codex_executable_path": {
 			"$ref": "#/$defs/inertExecutablePath",
-			"description": "Accepted and type-checked; nothing reads it today. Pin the Codex executable in Settings → Providers instead — that override is app-wide, not per repository."
+			"deprecated": true,
+			"description": "Ensemblr ignores this key here. To choose the Codex executable, use Settings → Harnesses, which sets repositoryDefaults.codexExecutablePath in config.json."
 		},
 		"copilot_executable_path": {
 			"$ref": "#/$defs/inertExecutablePath",
-			"description": "Accepted and type-checked; nothing reads it today. Pin the Copilot executable in Settings → Providers instead — that override is app-wide, not per repository."
+			"deprecated": true,
+			"description": "Ensemblr ignores this key. It stays declared so files written for Ensemblr 0.2 remain valid."
 		},
 		"gemini_executable_path": {
 			"$ref": "#/$defs/inertExecutablePath",
-			"description": "Accepted and type-checked; nothing reads it today. Pin the Gemini executable in Settings → Providers instead — that override is app-wide, not per repository."
+			"deprecated": true,
+			"description": "Ensemblr ignores this key. It stays declared so files written for Ensemblr 0.2 remain valid."
 		},
 		"opencode_executable_path": {
 			"$ref": "#/$defs/inertExecutablePath",
-			"description": "Accepted and type-checked; nothing reads it today. Also accepted as `open_code_executable_path`. Pin the opencode executable in Settings → Providers instead — that override is app-wide, not per repository."
+			"deprecated": true,
+			"description": "Ensemblr ignores this key. It stays declared so files written for Ensemblr 0.2 remain valid. Also accepted as `open_code_executable_path`."
 		},
 		"open_code_executable_path": {
 			"$ref": "#/$defs/inertExecutablePath",
-			"description": "Historical spelling of `opencode_executable_path`. Accepted and type-checked; nothing reads it today."
+			"deprecated": true,
+			"description": "Older spelling of `opencode_executable_path`. Ensemblr ignores this key. It stays declared so files written for Ensemblr 0.2 remain valid."
 		},
 		"pi_executable_path": {
 			"$ref": "#/$defs/inertExecutablePath",
-			"description": "Accepted and type-checked; nothing reads it today. Pin the Pi executable in Settings → Providers instead — that override is app-wide, not per repository."
+			"deprecated": true,
+			"description": "Ensemblr ignores this key here. To choose the Pi executable, use Settings → Harnesses, which sets repositoryDefaults.piExecutablePath in config.json."
 		},
 		"git": {
 			"type": "object",
@@ -85,7 +95,7 @@
 				},
 				"remote_origin": {
 					"type": "string",
-					"description": "Remote Ensemblr treats as origin."
+					"description": "Git remote Ensemblr uses for this repository. `origin` when nothing sets one."
 				},
 				"delete_local_branch_on_archive": {
 					"type": "boolean",
@@ -101,7 +111,7 @@
 				},
 				"set_upstream_on_push": {
 					"type": "boolean",
-					"description": "Configure new workspaces so a plain `git push` sets the branch upstream."
+					"description": "Set the upstream when Ensemblr pushes a branch that has none. Off, that push fails instead. On by default."
 				},
 				"show_upstream_issues": {
 					"type": "boolean",
@@ -111,7 +121,7 @@
 		},
 		"infisical": {
 			"type": "object",
-			"description": "Which Infisical project this repository's secrets come from, so a teammate who clones the repository is already pointed at the right ones. No credential is ever written here — the Machine Identity is per-machine state, kept in SQLite with its secret in the macOS Keychain. Written by Settings → Repo → Secrets. Keys Ensemblr does not model survive a rewrite untouched.",
+			"description": "Which Infisical project this repository's secrets come from, so everyone who clones it points at the same one. Never write a credential here: each computer keeps its own Infisical sign-in, with the secret in the system keyring. The Project's Secrets settings write this block and keep any keys Ensemblr doesn't know.",
 			"required": ["project_id", "environment"],
 			"additionalProperties": true,
 			"properties": {
@@ -142,7 +152,7 @@
 				},
 				"project_name": {
 					"type": "string",
-					"description": "Project display name, kept so the Secrets pane can name the project before a fetch."
+					"description": "Project display name, so the Secrets settings can name the project before a fetch."
 				}
 			}
 		},
@@ -153,7 +163,7 @@
 			"properties": {
 				"teams": {
 					"type": "array",
-					"description": "Linear teams whose issues belong to this repository, each named by its key (`THE`, matched case-insensitively) or its id. The create-from picker's Issues tab lists only these teams' issues for this repository. On the dashboard, a repository filter keeps only the Linear issues of the repositories it picks, and an issue whose team no repository on the board takes is left off the Backlog. Omitted, or an empty list, scopes nothing: every team's issues show, as they do without the block. A team id pins one organization's team when two connected organizations use the same key.",
+					"description": "Linear teams whose issues belong to this repository, each named by its key (`THE`, matched case-insensitively) or its id. The create-from picker's Issues tab lists only these teams' issues for this repository. On the Board, a repository filter keeps only the Linear issues of the repositories it picks, and an issue whose team no repository on the Board takes is left off the Backlog. Omitted, or an empty list, scopes nothing: every team's issues show. A team id pins one organization's team when two connected organizations use the same key.",
 					"items": {
 						"type": "string",
 						"minLength": 1
@@ -163,7 +173,7 @@
 		},
 		"prompts": {
 			"type": "object",
-			"description": "Team-shared custom instructions attached to the workspace action buttons. A personal preference typed into Repo → Actions wins over the committed text for that reader only. Prefer the canonical snake_case spelling; the aliases exist so files written before the convention settled keep resolving.",
+			"description": "Instructions shared by the team for agent actions. Your own text for the same action wins. Prefer the snake_case names; the other spellings are accepted for older files.",
 			"additionalProperties": false,
 			"properties": {
 				"code_review": {
@@ -182,7 +192,7 @@
 				},
 				"create_pr": {
 					"type": "string",
-					"description": "Steers the Create PR button."
+					"description": "Added to the prompt for creating or updating a pull request."
 				},
 				"createPr": {
 					"type": "string",
@@ -219,7 +229,7 @@
 				},
 				"branch_rename": {
 					"type": "string",
-					"description": "Steers branch-name generation."
+					"description": "Instructions for branch names. Ensemblr loads this text and shows it in settings, but doesn't send it to agents yet."
 				},
 				"branch_naming": {
 					"type": "string",
@@ -238,25 +248,25 @@
 				},
 				"general": {
 					"type": "string",
-					"description": "Master prompt prepended to the first message of every new chat in this repository."
+					"description": "Instructions for every new chat in this repository. Ensemblr loads this text and shows it in settings, but doesn't send it to agents yet."
 				}
 			}
 		},
 		"scripts": {
 			"type": "object",
-			"description": "Setup, archive, and run scripts. Repo settings → Scripts reads and writes this block; a save rewrites the whole file, so comments and blank-line grouping are lost.",
+			"description": "Setup, archive and run scripts. The Project's Scripts settings change this block and leave the rest of the file as it is, comments included.",
 			"additionalProperties": false,
 			"properties": {
 				"setup": {
 					"type": "string",
-					"description": "Command run when a new workspace is created."
+					"description": "Runs when a Workspace is created, opened or restored, unless the command and lockfiles are unchanged since its last successful run."
 				},
 				"archive": {
 					"type": "string",
 					"description": "Command run before a workspace is archived."
 				},
 				"run": {
-					"description": "Either the legacy single run command, or a table of [scripts.run.<name>] sub-tables. The legacy string is upgraded into one implicit script named `run`, iconed `play` and flagged default — and is ignored entirely when named sub-tables exist.",
+					"description": "A single run command, or a table of [scripts.run.<name>] sub-tables. A single command becomes one script named `run`, with the `play` icon, marked default.",
 					"oneOf": [
 						{
 							"type": "string",
@@ -264,7 +274,7 @@
 						},
 						{
 							"type": "object",
-							"description": "Named run scripts, keyed by script name. `dev-server` renders in the UI as `Dev server`; a duplicate name is dropped first-wins.",
+							"description": "Named run scripts, keyed by script name. `dev-server` shows as `Dev server`.",
 							"additionalProperties": {
 								"$ref": "#/$defs/runScript"
 							}
@@ -275,7 +285,7 @@
 					"type": "string",
 					"enum": ["concurrent", "nonconcurrent"],
 					"default": "concurrent",
-					"description": "Whether run scripts may run in several workspaces at once. `concurrent` allows it; `nonconcurrent` runs one at a time. An unrecognised value falls back to `concurrent` rather than failing."
+					"description": "`concurrent` lets run scripts run in several Workspaces at once. With `nonconcurrent`, starting one stops the run scripts of the Project's other Workspaces. Any other value is reported and treated as unset."
 				},
 				"auto_run_after_setup": {
 					"type": "boolean",
@@ -367,11 +377,11 @@
 				"default": {
 					"type": "boolean",
 					"default": false,
-					"description": "Marks the script ⌘R and the Run button start. At most one script keeps it: a second table setting it is rejected with a diagnostic and loaded as false, so the first declared default wins. When no script sets it, the first declared script is used."
+					"description": "Marks the script that the Run button and the run shortcut (⌘R on macOS, Ctrl+Shift+R on Linux) start. Only the first script that sets it keeps it; later ones are reported. When none sets it, the first script is used."
 				},
 				"available_in": {
 					"type": "array",
-					"description": "Environments the script is offered in. The key also names cloud sandboxes; Ensemblr is local-only, so a script that declares this without `local` is filtered out of the Run menu rather than offered and failed at launch. Omitting the key leaves the script available.",
+					"description": "Environments the script can run in. Ensemblr runs scripts locally, so a script that sets this without `local` is listed as unavailable.",
 					"items": {
 						"type": "string"
 					}
