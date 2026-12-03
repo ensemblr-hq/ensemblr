@@ -17,6 +17,8 @@ use crate::diagnostics::Diagnostic;
 mod edit;
 mod parse;
 
+pub use parse::EXECUTABLE_PATHS;
+
 /// Where the file is, relative to a worktree.
 pub const FILE: &str = ".ensemblr/settings.toml";
 
@@ -32,7 +34,8 @@ pub struct RepoSettings {
     /// `file_include_globs`: which gitignored files a new worktree gets.
     /// An empty list declares too, and copies nothing.
     pub file_include_globs: Option<Vec<String>>,
-    /// `[environment_variables]`, validated and read by nothing yet.
+    /// `[environment_variables]`, for the repository's agents, run scripts
+    /// and terminals.
     pub environment_variables: Option<BTreeMap<String, String>>,
     /// `[git]`.
     pub git: GitSettings,

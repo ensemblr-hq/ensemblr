@@ -1,6 +1,7 @@
-//! The schemas copied from Ensemblr 0.2 and the model here agree: every key
-//! a schema declares loads without a diagnostic, every block the schema
-//! closes rejects a key it doesn't declare, and the enums match.
+//! The schemas editors validate against and the model here agree: every key
+//! a schema declares loads without a diagnostic, every key the model knows
+//! is declared, every block the schema closes rejects a key it doesn't
+//! declare, and the enums match.
 #![expect(
     clippy::unwrap_used,
     reason = "a schema of a shape the helpers don't expect fails the test"
@@ -9,10 +10,12 @@
 use std::collections::BTreeSet;
 
 use ensemblr_core::PermissionMode;
-use ensemblr_core::config::spec::{Kind, SPECS, SettingId};
-use ensemblr_core::config::{self, BranchPrefixSource};
+use ensemblr_core::config::spec::{HIDDEN, HiddenWhy, Kind, RETIRED, SPECS, SettingId};
+use ensemblr_core::config::{self, BranchPrefixSource, RepoLayer, control};
 use ensemblr_core::followup::FollowUp;
-use ensemblr_core::settings::{self, RunIcon};
+use ensemblr_core::settings::{
+    self, GitSettings, Infisical, Prompts, RepoSettings, RunIcon, RunScript, Scripts,
+};
 use ensemblr_core::{Diagnostic, DiagnosticCode, Severity};
 use serde_json::{Map, Value, json};
 
@@ -449,6 +452,7 @@ fn every_schema_leaf_has_a_spec() {
             Some(id) => settings.push(id),
             None => assert!(
                 NOT_SETTINGS.contains(&key.as_str())
+                    || RETIRED.contains(&key.as_str())
                     || key.starts_with("repositoryDefaults.")
                     || key.starts_with("app.agentControl.")
                     || key.starts_with("app.linear."),
@@ -487,4 +491,153 @@ fn every_spec_agrees_with_its_leaf() {
         }
     }
     assert_eq!(SPECS.len(), SettingId::ALL.len());
+}
+
+/// The field names `value` serializes to.
+fn fields(value: &impl serde::Serialize) -> Vec<String> {
+    let value = serde_json::to_value(value).unwrap();
+    value.as_object().unwrap().keys().cloned().collect()
+}
+
+/// The `snake_case` field `name` as config.json spells it.
+fn camel(name: &str) -> String {
+    let mut words = name.split('_');
+    let first = words.next().unwrap_or_default().to_owned();
+    words.fold(first, |joined, word| {
+        let (initial, rest) = word.split_at(1);
+        joined + &initial.to_uppercase() + rest
+    })
+}
+
+/// Fails unless the object schema `node` declares every one of `keys`.
+fn declares(node: &Value, keys: impl IntoIterator<Item = impl AsRef<str>>) {
+    for key in keys {
+        let key = key.as_ref();
+        assert!(
+            node["properties"].get(key).is_some(),
+            "the schema doesn't declare {key}"
+        );
+    }
+}
+
+#[test]
+fn every_key_the_settings_model_knows_is_declared_by_its_schema() {
+    let schema = schema(SETTINGS);
+    let block = |name: &str| &schema["properties"][name];
+
+    declares(
+        &schema,
+        fields(&RepoSettings::default())
+            .iter()
+            .map(|field| match field.as_str() {
+                "linear_teams" => "linear",
+                field => field,
+            }),
+    );
+    declares(&schema, settings::EXECUTABLE_PATHS);
+    declares(block("git"), fields(&GitSettings::default()));
+    declares(block("scripts"), fields(&Scripts::default()));
+    declares(block("prompts"), fields(&Prompts::default()));
+    declares(block("linear"), ["teams"]);
+    declares(
+        block("infisical"),
+        fields(&Infisical {
+            project_id: String::new(),
+            environment: String::new(),
+            path: None,
+            recursive: None,
+            site_url: None,
+            project_name: None,
+        }),
+    );
+    let script = RunScript {
+        name: String::new(),
+        command: String::new(),
+        icon: RunIcon::default(),
+        default: false,
+        available_in: None,
+    };
+    declares(
+        &schema["$defs"]["runScript"],
+        fields(&script).iter().filter(|field| *field != "name"),
+    );
+}
+
+#[test]
+fn every_key_the_config_model_knows_is_declared_by_its_schema() {
+    let schema = schema(CONFIG);
+    let layer = &schema["$defs"]["repositorySettings"];
+    let app = &schema["$defs"]["appSettings"]["properties"];
+    macro_rules! layer_fields {
+        ($($field:ident),*) => {{
+            let RepoLayer { $($field: _),* } = RepoLayer::default();
+            [$(stringify!($field)),*]
+        }};
+    }
+    let modelled = layer_fields!(
+        branch_from,
+        branch_prefix,
+        remote_origin,
+        delete_local_branch_on_archive,
+        files_to_copy,
+        setup,
+        archive,
+        permission_mode,
+        environment_variables,
+        claude_executable_path,
+        codex_executable_path,
+        pi_executable_path,
+        archive_after_merge,
+        update_base_after_merge,
+        set_upstream_on_push,
+        show_upstream_issues,
+        action_preferences
+    );
+
+    for field in modelled {
+        match field {
+            "setup" | "archive" => declares(&layer["properties"]["scripts"], [field]),
+            "permission_mode" => declares(&layer["properties"]["security"], [camel(field)]),
+            field => declares(layer, [camel(field)]),
+        }
+    }
+    declares(
+        &layer["properties"]["actionPreferences"],
+        fields(&Prompts::default()).iter().map(|field| camel(field)),
+    );
+    declares(layer, config::REPOSITORY_PASS_THROUGH);
+    declares(
+        &layer["properties"]["scripts"],
+        config::SCRIPTS_PASS_THROUGH,
+    );
+    declares(&app["agentControl"], control::KEYS.map(|(key, ..)| key));
+    declares(&app["linear"], ["clientId"]);
+}
+
+#[test]
+fn every_key_ensemblr_ignores_is_declared_deprecated() {
+    let schema = schema(CONFIG);
+    let layer = &schema["$defs"]["repositorySettings"]["properties"];
+    let leaf = |key: &str| {
+        let mut path = key.split('.').skip(1);
+        let (group, name) = (path.next().unwrap(), path.next().unwrap());
+        &schema["$defs"]["appSettings"]["properties"][group]["properties"][name]
+    };
+    let concierge = HIDDEN
+        .iter()
+        .filter(|(_, why)| *why == HiddenWhy::ConciergeBridge)
+        .map(|(id, _)| id.key());
+
+    for key in RETIRED.iter().copied().chain(concierge) {
+        assert_eq!(leaf(key)["deprecated"], true, "{key}");
+    }
+    for key in config::REPOSITORY_PASS_THROUGH {
+        assert_eq!(layer[key]["deprecated"], true, "{key}");
+    }
+    for key in config::SCRIPTS_PASS_THROUGH {
+        assert_eq!(
+            layer["scripts"]["properties"][key]["deprecated"], true,
+            "{key}"
+        );
+    }
 }

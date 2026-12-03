@@ -57,7 +57,7 @@ impl Default for ControlConfig {
 
 /// Each key and the range it takes (the schema's `minimum` and `maximum`).
 /// `maxDepth` alone is clamped into its range rather than dropped.
-const KEYS: [(&str, u64, u64); 11] = [
+pub const KEYS: [(&str, u64, u64); 11] = [
     ("maxDepth", 1, 2),
     ("spawnsPerTree", 1, 200),
     ("spawnsPerMinute", 1, 60),

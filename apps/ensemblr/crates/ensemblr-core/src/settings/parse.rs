@@ -15,7 +15,7 @@ use crate::diagnostics::{
 };
 
 /// Top-level keys that must be strings and that nothing reads.
-const EXECUTABLE_PATHS: [&str; 8] = [
+pub const EXECUTABLE_PATHS: [&str; 8] = [
     "amp_executable_path",
     "claude_executable_path",
     "codex_executable_path",
