@@ -42,6 +42,13 @@ impl<T> CappedTerm<'_, T> {
         }
     }
 
+    /// Notes a line feed the `Term` just ran, and shows the address detector
+    /// the line break.
+    fn note_line_feed(&mut self) {
+        *self.line_fed = true;
+        self.show(b"\n");
+    }
+
     /// The zero-width characters on the cell the next one would join,
     /// found as alacritty's `input` finds it.
     fn marks_at_cursor(&self) -> usize {
@@ -82,15 +89,13 @@ impl<T: EventListener> Handler for CappedTerm<'_, T> {
     /// Runs a line feed, and notes it.
     fn linefeed(&mut self) {
         Handler::linefeed(&mut *self.term);
-        *self.line_fed = true;
-        self.show(b"\n");
+        self.note_line_feed();
     }
 
     /// Runs a new line, and notes it as a line feed.
     fn newline(&mut self) {
         Handler::newline(&mut *self.term);
-        *self.line_fed = true;
-        self.show(b"\n");
+        self.note_line_feed();
     }
 
     /// Runs a carriage return, which ends a line for the address detector.
