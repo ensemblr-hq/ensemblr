@@ -9,12 +9,30 @@
   Desktop apps for running AI agents on your own machine, for macOS and Linux.
 </p>
 
+<p align="center">
+  <a href="#download">Download</a> ·
+  <a href="docs/guide/ensemblr/README.md">Ensemblr guide</a> ·
+  <a href="docs/guide/concierge/README.md">Concierge guide</a> ·
+  <a href="https://github.com/ensemblr-hq/ensemblr/releases/latest">Release notes</a>
+</p>
+
 This repository holds two desktop apps that drive the agent programs you already have installed: Claude Code, Codex and Pi.
 
 - **Ensemblr** runs coding agents side by side in Workspaces, each Workspace on its own git worktree and branch, and helps you review and ship what they write.
 - **Concierge** gives agents work outside code repositories: documents, invoices, photo archives, recurring chores.
 
 Both apps are written in Rust with GPUI, the UI framework from the Zed editor. Each one is a background daemon that owns all the work, plus a thin app window and a command-line client that talk to it. The apps never read, store or proxy your Claude, Codex or Pi credentials: each agent program keeps its own sign-in.
+
+## Download
+
+Version 0.3.0:
+
+| | macOS, Apple silicon | macOS, Intel | Linux, x86-64 |
+| --- | --- | --- | --- |
+| Ensemblr | [DMG](https://github.com/ensemblr-hq/ensemblr/releases/download/v0.3.0/Ensemblr-0.3.0-arm64.dmg) | [DMG](https://github.com/ensemblr-hq/ensemblr/releases/download/v0.3.0/Ensemblr-0.3.0-x64.dmg) | [AppImage](https://github.com/ensemblr-hq/ensemblr/releases/download/v0.3.0/Ensemblr-0.3.0-x86_64.AppImage) |
+| Concierge | [DMG](https://github.com/ensemblr-hq/ensemblr/releases/download/v0.3.0/EnsemblrConcierge-0.3.0-arm64.dmg) | [DMG](https://github.com/ensemblr-hq/ensemblr/releases/download/v0.3.0/EnsemblrConcierge-0.3.0-x64.dmg) | [AppImage](https://github.com/ensemblr-hq/ensemblr/releases/download/v0.3.0/EnsemblrConcierge-0.3.0-x86_64.AppImage) |
+
+The Mac apps need macOS 14 or later and are signed and notarized. The AppImages need glibc 2.39 or later, as on Ubuntu 24.04, Debian 13 or Fedora 40. Check a download against [`SHA256SUMS`](https://github.com/ensemblr-hq/ensemblr/releases/download/v0.3.0/SHA256SUMS). For Homebrew and Nix, see [Install](#install).
 
 ![Ensemblr's Main window: the sidebar with Projects and Workspaces, a Session in a chat tab, the composer and the Dock](docs/guide/ensemblr/images/readme-main-window.png)
 
@@ -56,7 +74,7 @@ Start with the [Concierge guide](docs/guide/concierge/README.md).
 
 ## Install
 
-Both apps run on macOS 14 or later and on Linux. Each [release](https://github.com/ensemblr-hq/ensemblr/releases) includes signed and notarized DMGs for Apple silicon (arm64) and Intel (x64), plus `Ensemblr-<version>-x86_64.AppImage` and `EnsemblrConcierge-<version>-x86_64.AppImage` for Linux. Check downloads against `SHA256SUMS`. Both AppImages need an x86_64 system with glibc 2.39 or later, such as Ubuntu 24.04, Debian 13 or Fedora 40.
+Every [release](https://github.com/ensemblr-hq/ensemblr/releases) has the files under [Download](#download). The apps also install with Nix on Linux and Homebrew on macOS:
 
 | App | Linux | macOS |
 | --- | --- | --- |
