@@ -153,8 +153,8 @@ impl HistoryView {
     }
 
     /// How far down History's fixed top reaches: its title block and the
-    /// bar. A toast floats below it.
-    pub(crate) fn top_height(&self) -> f32 {
+    /// bar, once drawn. A toast floats below it.
+    pub(crate) fn top_height(&self) -> Option<f32> {
         self.top.height()
     }
 

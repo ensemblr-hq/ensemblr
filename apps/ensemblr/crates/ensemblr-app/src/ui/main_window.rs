@@ -468,11 +468,9 @@ impl MainWindow {
                                     .flex_1()
                                     .min_h_0()
                                     .child(self.centre(ctx, cx))
-                                    .children(ensemblr_ui::toast::stack(
-                                        px(self.centre_header(window, cx)),
-                                        px(0.),
-                                        self.toasts(cx),
-                                    )),
+                                    .children(self.centre_header(window, cx).and_then(|top| {
+                                        ensemblr_ui::toast::stack(px(top), px(0.), self.toasts(cx))
+                                    })),
                             ),
                     )
                     .when_some(regions.right_panel, |row, width| {
@@ -514,10 +512,11 @@ impl MainWindow {
 
     /// The height of the fixed top of the view the centre shows in
     /// `window`, read with `cx`: what each view says its own is. The toasts
-    /// float below it.
-    fn centre_header(&self, window: &Window, cx: &Context<'_, Self>) -> f32 {
+    /// float below it. None while that top hasn't drawn yet: a toast placed
+    /// then would cover it and jump down a frame later.
+    fn centre_header(&self, window: &Window, cx: &Context<'_, Self>) -> Option<f32> {
         match self.app.read(cx).view() {
-            View::Board => self.board.read(cx).top_height(cx),
+            View::Board => Some(self.board.read(cx).top_height(cx)),
             View::History => self.history.read(cx).top_height(),
             View::Linear => {
                 let width = window.viewport_size().width.as_f32();
@@ -526,7 +525,7 @@ impl MainWindow {
             View::Workspace if self.app.read(cx).selected().is_some() => {
                 self.chat.read(cx).top_height(cx)
             }
-            _ => crate::ui::chat::tabs::STRIP_HEIGHT,
+            _ => Some(crate::ui::chat::tabs::STRIP_HEIGHT),
         }
     }
 

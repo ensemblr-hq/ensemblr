@@ -10,7 +10,7 @@ use ensemblr_ui::parts::PrimaryAction as _;
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, App, AppContext as _, Context, Entity, FontWeight, InteractiveElement as _,
+    AnyElement, App, AppContext as _, Context, Div, Entity, FontWeight, InteractiveElement as _,
     IntoElement as _, ParentElement as _, Styled as _, Window, div, img, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
@@ -30,8 +30,14 @@ use crate::strings::integrations::linear as words;
 const DESCRIPTION_EDITOR: f32 = 220.;
 
 impl LinearView {
-    /// The reading pane: the issue, its description and comments; while
-    /// editing, the title and description are fields in place.
+    /// The reading pane: the issue in `model`, its description and comments;
+    /// while editing, the title and description are fields in place, made in
+    /// `window` through `cx`. Returns the pane.
+    ///
+    /// Closed, the fields go, so the next Edit starts from the issue, not
+    /// from a cancelled draft. The identity row is measured with the room
+    /// above it, for the toasts of a window too narrow for the list. The
+    /// issue reads in the answers' column, centred in a wide pane.
     pub(super) fn detail(
         &mut self,
         model: &LinearModel,
@@ -41,8 +47,6 @@ impl LinearView {
         let Some(detail) = &model.detail else {
             return quiet(words::PICK.get(), cx);
         };
-        // Closed, the fields go: the next Edit starts from the issue, not
-        // from a cancelled draft.
         if !model.editing {
             self.fields = None;
         }
@@ -61,57 +65,21 @@ impl LinearView {
             Some((_, description)) => Self::description_editor(description),
             None => self.description_view(model, detail, cx),
         };
-        let app = self.app.clone();
+        let identity = self.identity(detail, model.editing, cx);
+        let head = self.head_top.measure(div().pt_4().child(identity), cx);
         let column = || v_flex().w_full().max_w(px(READING));
         v_flex()
             .id("linear-issue-detail")
             .size_full()
             .overflow_y_scrollbar()
             .px_6()
-            .py_4()
+            .pb_4()
             .gap_6()
-            // The issue reads in the answers' column, centred in a wide pane.
             .items_center()
             .child(
                 column()
                     .gap_1()
-                    .child(
-                        h_flex()
-                            .gap_2()
-                            .child(tag(detail.issue.identifier.clone(), cx))
-                            .child(
-                                h_flex()
-                                    .gap_2()
-                                    .child(ensemblr_ui::status_mark::issue_mark(
-                                        of_issue(&detail.issue),
-                                        cx,
-                                    ))
-                                    .child(state_label(&detail.issue).to_owned()),
-                            )
-                            // Edit belongs to the issue, so it sits with
-                            // its identity rather than under its sections.
-                            .child(div().flex_1())
-                            .child({
-                                let url = detail.issue.url.clone();
-                                Button::new("linear-open-in-linear")
-                                    .ghost()
-                                    .dense()
-                                    .icon(IconName::ExternalLink)
-                                    .label(words::OPEN_IN_LINEAR)
-                                    .on_click(move |_, _, cx| cx.open_url(&url))
-                            })
-                            .when(!model.editing, |head| {
-                                head.child(
-                                    Button::new("linear-edit")
-                                        .ghost()
-                                        .dense()
-                                        .label(words::EDIT_ISSUE)
-                                        .on_click(move |_, _, cx| {
-                                            app.update(cx, |app, cx| app.edit_linear(true, cx));
-                                        }),
-                                )
-                            }),
-                    )
+                    .child(head)
                     .child(title)
                     .child(
                         h_flex()
@@ -136,6 +104,53 @@ impl LinearView {
             )
             .child(comments(detail, cx))
             .into_any_element()
+    }
+
+    /// The row naming the issue: its identifier and state, then Open in
+    /// Linear and, unless `editing`, Edit. Both belong to `detail`'s issue,
+    /// so they sit with its identity rather than under its sections; `cx`
+    /// draws the marks. Returns the row.
+    fn identity(&self, detail: &LinearIssueDetail, editing: bool, cx: &App) -> Div {
+        let url = detail.issue.url.clone();
+        let app = self.app.clone();
+        h_flex()
+            .gap_2()
+            .child(tag(detail.issue.identifier.clone(), cx))
+            .child(
+                h_flex()
+                    .gap_2()
+                    .child(ensemblr_ui::status_mark::issue_mark(
+                        of_issue(&detail.issue),
+                        cx,
+                    ))
+                    .child(state_label(&detail.issue).to_owned()),
+            )
+            .child(div().flex_1())
+            .child(
+                div()
+                    .debug_selector(|| "linear-open-in-linear".to_owned())
+                    .child(
+                        Button::new("linear-open-in-linear")
+                            .ghost()
+                            .dense()
+                            .icon(IconName::ExternalLink)
+                            .label(words::OPEN_IN_LINEAR)
+                            .on_click(move |_, _, cx| cx.open_url(&url)),
+                    ),
+            )
+            .when(!editing, |row| {
+                row.child(
+                    div().debug_selector(|| "linear-edit".to_owned()).child(
+                        Button::new("linear-edit")
+                            .ghost()
+                            .dense()
+                            .label(words::EDIT_ISSUE)
+                            .on_click(move |_, _, cx| {
+                                app.update(cx, |app, cx| app.edit_linear(true, cx));
+                            }),
+                    ),
+                )
+            })
     }
 
     /// The description as it reads, parsed once per text so a selection

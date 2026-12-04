@@ -113,8 +113,8 @@ impl CodeSurface {
     }
 
     /// How far down the surface's fixed top reaches: its header and the
-    /// notices under it. A toast floats below it.
-    pub(crate) fn top_height(&self) -> f32 {
+    /// notices under it, once drawn. A toast floats below it.
+    pub(crate) fn top_height(&self) -> Option<f32> {
         self.top.height()
     }
 

@@ -64,6 +64,11 @@ pub(crate) struct LinearView {
     top: FixedTop,
     /// The search box over the list.
     search_top: FixedTop,
+    /// The way back from an issue that hides the list.
+    back_top: FixedTop,
+    /// The open issue's identity row with Open in Linear and Edit, and the
+    /// room above it.
+    head_top: FixedTop,
     app: Entity<AppState>,
     layout: Entity<Layout>,
     fields: Option<EditorFields>,
@@ -111,16 +116,18 @@ impl std::fmt::Debug for LinearView {
 
 impl LinearView {
     /// How far down Linear's fixed top reaches in a window `width` wide,
-    /// read with `cx`: its toolbar, the banners under it and, while the
-    /// list shows, the search box over it. A toast floats below it.
-    pub(crate) fn top_height(&self, width: f32, cx: &App) -> f32 {
+    /// read with `cx`: its toolbar, the banners under it and then, while the
+    /// list shows, the search box over it, else the way back and the open
+    /// issue's actions. None until each of those has drawn. A toast floats
+    /// below it.
+    pub(crate) fn top_height(&self, width: f32, cx: &App) -> Option<f32> {
         let open = self.app.read(cx).linear().detail.is_some();
-        let search = if list_shown(width, open) {
-            self.search_top.height()
+        let under = if list_shown(width, open) {
+            self.search_top.height()?
         } else {
-            0.
+            self.back_top.height()? + self.head_top.height()?
         };
-        self.top.height() + search
+        Some(self.top.height()? + under)
     }
 
     /// Follows the app model; the command loads rows when the view opens.
@@ -144,6 +151,8 @@ impl LinearView {
         Self {
             top: FixedTop::default(),
             search_top: FixedTop::default(),
+            back_top: FixedTop::default(),
+            head_top: FixedTop::default(),
             app,
             layout,
             fields: None,
@@ -506,14 +515,15 @@ impl Render for LinearView {
         let shows_list = list_shown(width, model.detail.is_some());
         let back = (model.detail.is_some() && width < SIDE_BY_SIDE).then(|| {
             let app = self.app.clone();
-            h_flex().px_3().pt_2().child(
+            let row = h_flex().px_3().pt_2().child(
                 Button::new("linear-back")
                     .ghost()
                     .dense()
                     .icon(IconName::ChevronLeft)
                     .label(words::BACK)
                     .on_click(move |_, _, cx| app.update(cx, AppState::close_linear_issue)),
-            )
+            );
+            self.back_top.measure(row, cx)
         });
         let failure = model
             .failure

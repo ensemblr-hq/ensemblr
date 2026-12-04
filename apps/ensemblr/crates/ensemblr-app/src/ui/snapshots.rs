@@ -15,7 +15,7 @@ mod environments;
 mod fix_scenes;
 pub(crate) mod fixtures;
 mod fleet_scenes;
-mod integrations_linear;
+pub(crate) mod integrations_linear;
 mod integrations_secrets;
 mod integrations_trackers;
 mod linear_script;
