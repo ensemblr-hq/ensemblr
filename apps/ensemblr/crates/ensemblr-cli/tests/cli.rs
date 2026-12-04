@@ -327,7 +327,12 @@ async fn linear_open_sends_flags_or_environment_and_returns_the_daemon_result() 
     let directory = tempfile::tempdir().unwrap();
     let cwd = directory.path().canonicalize().unwrap();
     let socket = directory.path().join("linear.sock");
-    let cli = directory.path().join("ensemblr");
+    let cli_name = if cfg!(target_os = "macos") {
+        "ensemblr-cli"
+    } else {
+        "ensemblr"
+    };
+    let cli = directory.path().join(cli_name);
     stage_cli(&cli);
     launch_probe(&directory.path().join("ensemblr-app"));
 

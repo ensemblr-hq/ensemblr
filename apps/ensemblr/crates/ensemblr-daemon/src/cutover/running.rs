@@ -37,33 +37,70 @@ pub(super) fn legacy(_config_dir: &Path) -> bool {
             .to_vec()
             .into_iter()
             .any(|app| {
-                let executable = app.executableURL().and_then(|url| url.lastPathComponent());
-                !app.isTerminated() && legacy_executable(executable.as_deref())
+                let executable = app
+                    .executableURL()
+                    .and_then(|url| url.lastPathComponent())
+                    .map(|name| name.to_string());
+                let bundle = app
+                    .bundleURL()
+                    .and_then(|url| url.path())
+                    .map(|path| path.to_string());
+                !app.isTerminated()
+                    && legacy_application(executable.as_deref(), bundle.as_deref().map(Path::new))
             })
     })
 }
 
-/// Classifies the executable name Launch Services reports for a live app
-/// with the shared bundle ID. An unknown executable blocks cutover.
+/// Says whether a live app with executable `name` and optional `bundle`
+/// could be Electron. The shared desktop executable name needs the Rust
+/// bundle's daemon and CLI, and Electron's framework must be absent.
 #[cfg(target_os = "macos")]
-fn legacy_executable(name: Option<&objc2_foundation::NSString>) -> bool {
-    name != Some(objc2_foundation::ns_string!("ensemblr-app"))
-        && name != Some(objc2_foundation::ns_string!("ensemblr-daemon"))
+fn legacy_application(name: Option<&str>, bundle: Option<&Path>) -> bool {
+    match name {
+        Some("ensemblr-app" | "ensemblr-daemon") => false,
+        Some("Ensemblr") => !bundle.is_some_and(|bundle| {
+            bundle.join("Contents/MacOS/ensemblr-daemon").is_file()
+                && bundle.join("Contents/MacOS/ensemblr-cli").is_file()
+                && matches!(
+                    bundle
+                        .join("Contents/Frameworks/Electron Framework.framework")
+                        .symlink_metadata(),
+                    Err(error) if error.kind() == std::io::ErrorKind::NotFound
+                )
+        }),
+        _ => true,
+    }
 }
 
 #[cfg(all(test, target_os = "macos"))]
 mod macos_tests {
-    use objc2_foundation::ns_string;
+    use std::fs;
 
-    /// A Rust app installed by Squirrel shares the bundle ID and path.
+    /// Old Rust executables are recognized even without bundle evidence.
     #[test]
-    fn the_rust_executable_at_the_electron_bundle_is_not_legacy() {
-        assert!(!super::legacy_executable(Some(ns_string!("ensemblr-app"))));
-        assert!(!super::legacy_executable(Some(ns_string!(
-            "ensemblr-daemon"
-        ))));
-        assert!(super::legacy_executable(Some(ns_string!("Ensemblr"))));
-        assert!(super::legacy_executable(None));
+    fn older_rust_bundles_do_not_block_cutover() {
+        assert!(!super::legacy_application(Some("ensemblr-app"), None));
+        assert!(!super::legacy_application(Some("ensemblr-daemon"), None));
+    }
+
+    /// The shared desktop executable name needs positive evidence of a Rust bundle.
+    #[test]
+    fn an_ensemblr_executable_needs_the_rust_bundle_layout() {
+        let root = tempfile::tempdir().unwrap();
+        let bundle = root.path().join("Ensemblr.app");
+        let macos = bundle.join("Contents/MacOS");
+        fs::create_dir_all(&macos).unwrap();
+        assert!(super::legacy_application(Some("Ensemblr"), Some(&bundle)));
+        fs::write(macos.join("ensemblr-daemon"), "").unwrap();
+        assert!(super::legacy_application(Some("Ensemblr"), Some(&bundle)));
+        fs::write(macos.join("ensemblr-cli"), "").unwrap();
+        assert!(!super::legacy_application(Some("Ensemblr"), Some(&bundle)));
+        assert!(super::legacy_application(Some("Unknown"), Some(&bundle)));
+        fs::create_dir_all(bundle.join("Contents/Frameworks/Electron Framework.framework"))
+            .unwrap();
+        assert!(super::legacy_application(Some("Ensemblr"), Some(&bundle)));
+        assert!(super::legacy_application(Some("Ensemblr"), None));
+        assert!(super::legacy_application(None, Some(&bundle)));
     }
 }
 

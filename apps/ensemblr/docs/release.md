@@ -144,6 +144,8 @@ The release outputs are `target/macos/Ensemblr.app`,
 Use `x64` for the Intel artifacts. Both apps require macOS 14 or later.
 Ensemblr uses `dev.ensemblr.app` and Concierge uses `dev.ensemblr.concierge`.
 The only accepted build channel is `release`.
+The bundled CLI is `Contents/MacOS/ensemblr-cli`. If you added your own
+symlink for the `ensemblr` command, point it to that file after updating.
 
 Without `APPLE_SIGNING_IDENTITY`, `just ensemblr-bundle` signs ad hoc for a
 local test. The ad hoc bundle still has the Release identity and uses the
@@ -160,7 +162,7 @@ scratch="$(mktemp -d /tmp/ensemblr-release.XXXXXXXX)" &&
     ENSEMBLR_DIRS="$scratch" \
     ENSEMBLR_SOCKET="$scratch/daemon.sock" \
     ENSEMBLR_KEYRING_SERVICE="ensemblr-release-test-${scratch##*.}" \
-    target/macos/Ensemblr.app/Contents/MacOS/ensemblr-app
+    target/macos/Ensemblr.app/Contents/MacOS/Ensemblr
 ```
 
 Never register this bundle's launchd agent on a machine with an installed

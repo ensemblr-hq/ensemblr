@@ -1,6 +1,6 @@
 # Keep the macOS bundle name and relaunch after Ensemblr 0.2
 
-Amends ADR 0220.
+Amends ADR 0193 and ADR 0220.
 
 Ensemblr 0.2.6's ShipIt ignores the top-level name in the update ZIP when
 choosing whether to rename a standard install. It uses the new bundle's
@@ -18,6 +18,13 @@ from the Squirrel version shipped by Electron 44.4.5.
 The macOS bundle starts the desktop executable `Ensemblr`. Its CLI is
 `ensemblr-cli` inside the bundle because the default macOS volume treats
 `Ensemblr` and `ensemblr` as the same name.
+The default SSH command tries the new bundle path before searching the
+login shell's `PATH` or the old bundle path. A stale `ensemblr` symlink
+can now point at the desktop executable.
+
+Cutover recognizes the new Rust bundle by its daemon and CLI and checks
+that it has no Electron Framework. Older Rust executable names still
+identify those builds. A live app the probe cannot identify blocks cutover.
 
 The bundle carries a relaunch script at the paths used by 0.2.6's ShipIt.
 The script accepts only ShipIt's relaunch request for its own bundle and

@@ -99,6 +99,9 @@ Writing keeps every other key in the file and the order Linear wrote them in. It
 
 Replacing another program's command always asks first. The question names that command's path and the backup. `ensemblr linear setup-script` refuses to replace it unless you give `--replace`.
 
+If you set up Work on issue before the macOS CLI was renamed to
+`ensemblr-cli`, use **Update** to refresh the saved path.
+
 The row shows what the file holds now:
 
 | The file | The row says | Button |
