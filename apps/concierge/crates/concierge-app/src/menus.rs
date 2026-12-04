@@ -28,6 +28,8 @@ actions!(
     [
         /// Shows Settings' About section.
         About,
+        /// Asks the daemon to check for updates now.
+        CheckForUpdates,
         /// Hides Concierge's windows.
         HideApp,
         /// Hides every other app's windows.
@@ -96,6 +98,7 @@ fn menus() -> [Menu; 6] {
     [
         Menu::new(app).items([
             MenuItem::action(msg("menus-about"), About),
+            MenuItem::action(ensemblr_ui::updates::CHECK_COMMAND, CheckForUpdates),
             MenuItem::separator(),
             MenuItem::action(msg("menus-settings"), OpenSettings),
             MenuItem::separator(),
@@ -182,6 +185,7 @@ mod tests {
         let [app, ..] = menus();
         let labels = labels(&app);
         assert_eq!(labels.first(), Some(&"About Concierge"));
+        assert_eq!(labels.get(1), Some(&"Check for Updates"));
         assert_eq!(labels.last(), Some(&"Close All Windows"));
         assert!(
             !labels.iter().any(|label| label.starts_with("Quit")),

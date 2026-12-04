@@ -615,12 +615,9 @@ impl Render for MainWindow {
         );
         let root = root.child(self.title_band(&ctx, window, cx));
         if let Some(body) = self.overlay(window, cx) {
-            return root
-                .child(v_flex().flex_1().min_h_0().child(body))
-                .children(ensemblr_ui::toast::tray(
-                    px(chrome::PANEL_INSET),
-                    self.toasts(cx),
-                ));
+            return root.child(v_flex().relative().flex_1().min_h_0().child(body).children(
+                ensemblr_ui::toast::stack(px(0.), px(chrome::PANEL_INSET), self.toasts(cx)),
+            ));
         }
         root.child(
             h_flex()

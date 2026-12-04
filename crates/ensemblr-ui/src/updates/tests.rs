@@ -317,6 +317,7 @@ fn an_install_failure_preserves_a_retryable_version() {
 #[derive(Debug, PartialEq, Eq)]
 enum Call {
     Mode(bool),
+    Check,
     Install(String, u32),
     Defer(String),
 }
@@ -400,6 +401,12 @@ impl super::UpdateEndpoint for Fake {
             PreferenceSave::Refused => Err(super::RequestFailure::Failed("Try again.".into())),
             PreferenceSave::Disconnected => Err(super::RequestFailure::Disconnected),
         })
+    }
+
+    /// Records a check and answers with the fixture's current snapshot.
+    fn check(&self) -> impl Future<Output = Result<UpdateSnapshot, super::RequestFailure>> {
+        self.calls.send(Call::Check).unwrap();
+        std::future::ready(Ok(self.snapshot.borrow().clone()))
     }
 
     /// Records a request, requiring explicit approval on the second call.

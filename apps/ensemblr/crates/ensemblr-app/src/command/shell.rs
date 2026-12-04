@@ -133,6 +133,7 @@ pub(super) fn availability(id: CommandId, ctx: &Ctx) -> Availability {
         | CommandId::LinearScript(_)
         | CommandId::Cutover(_)
         | CommandId::RestartToUpdate
+        | CommandId::CheckForUpdates
         | CommandId::Environment(_)
         | CommandId::Fixes(_)
         | CommandId::Activity(_)

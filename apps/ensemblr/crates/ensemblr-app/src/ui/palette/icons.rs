@@ -81,6 +81,7 @@ const COMMAND_ICONS: &[(&[CommandId], Lucide)] = &[
         &[
             CommandId::Retry,
             CommandId::RestartToUpdate,
+            CommandId::CheckForUpdates,
             CommandId::Review(review::ReviewCommand::RefreshChecks),
             CommandId::Integrations(integrations::IntegrationsCommand::RefreshIssues),
         ],

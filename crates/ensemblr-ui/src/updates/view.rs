@@ -18,13 +18,15 @@ use gpui_component::{ActiveTheme as _, Disableable as _, WindowExt as _, h_flex,
 use crate::dialog::{Size, open_alert};
 use crate::parts::Dense as _;
 use crate::probe::Probe as _;
+use crate::refresh::Refresh;
 use crate::settings_parts::{dimmable_row, group, section};
 use crate::toast::{Toast, Tone};
+use crate::tooltip::Tipped as _;
 use crate::type_ramp::TypeRamp as _;
 use crate::words::{tr, tr_with};
 
-use super::copy::{blocked_version, busy, feedback, preference_feedback, status};
-use ensemblr_update_client::{Approval, Model};
+use super::copy::{blocked_version, busy, checked, feedback, preference_feedback, status};
+use ensemblr_update_client::{Approval, Checked, Model, NoticeKey};
 use ensemblr_update_client::{RunningWork, UpdateEndpoint, Updates};
 
 /// The local General Settings section, including the managed or developer description.
@@ -65,7 +67,13 @@ pub fn settings_with<C: UpdateEndpoint>(
     let control = v_flex()
         .items_end()
         .gap_1()
-        .children(automatic_switch(controls, model, locked))
+        .child(
+            h_flex()
+                .items_center()
+                .gap_2()
+                .children(check_button(controls, model))
+                .children(automatic_switch(controls, model, locked)),
+        )
         .children(preference_feedback(model).map(|text| {
             div()
                 .probe("updates-preference-error")
@@ -112,15 +120,76 @@ fn automatic_switch<C: UpdateEndpoint>(
     })
 }
 
+/// The refresh button that checks for updates now, turning while a check
+/// runs and disabled while [`Model::can_check`] refuses one. Built only
+/// for a snapshot with a local automatic-update preference, from the
+/// `controls` that hold `model`.
+fn check_button<C: UpdateEndpoint>(
+    controls: Option<&Entity<Updates<C>>>,
+    model: &Model,
+) -> Option<gpui::Div> {
+    let controls = controls?.clone();
+    model.automatic()?;
+    let label = tr("ui-updates-check");
+    let checking = model.checking();
+    let idle = !checking && !model.can_check();
+    Some(
+        div().debug_selector(|| "updates-check".to_owned()).child(
+            Refresh::new("updates-check", checking)
+                .map(|button| {
+                    button
+                        .ghost()
+                        .dense()
+                        .accessibility_label(label)
+                        .tip(label)
+                        .disabled(idle)
+                })
+                .on_click(move |_, _, cx| {
+                    controls.update(cx, Updates::check);
+                }),
+        ),
+    )
+}
+
+/// The close button that dismisses the notice `key` from `controls`, with
+/// its tip.
+fn close<C: UpdateEndpoint>(
+    controls: &Entity<Updates<C>>,
+    key: NoticeKey,
+) -> (Button, &'static str) {
+    let dismiss = controls.clone();
+    let button = Button::new("updates-dismiss").on_click(move |_, _, cx| {
+        dismiss.update(cx, |updates, cx| updates.dismiss(key.clone(), cx));
+    });
+    (button, tr("ui-updates-dismiss"))
+}
+
 /// The update toast for a Main window while the model has a notice: the
-/// ready or blocked release, or a restart's result, with Restart or the
-/// download link and a close button that dismisses it until the notice
-/// changes. Reads `controls` with `cx`, so the window drawing it redraws when
-/// the model changes. Returns nothing while there is no notice; put the card
-/// in a [`crate::toast::stack`].
+/// ready or blocked release, a restart's result, or what the user's check
+/// found, with Restart or the download link and a close button that
+/// dismisses it until the notice changes. Reads `controls` with `cx`, so
+/// the window drawing it redraws when the model changes. Returns nothing
+/// while there is no notice; put the card in a [`crate::toast::stack`].
 pub fn toast<C: UpdateEndpoint>(controls: &Entity<Updates<C>>, cx: &App) -> Option<AnyElement> {
     let model = controls.read(cx).model();
     let (state, key) = model.notice()?;
+    if let (NoticeKey::Checked(_), Some(found)) = (&key, model.checked()) {
+        return Some(
+            Toast {
+                id: "updates-checked",
+                tone: if found == Checked::Failed {
+                    Tone::Attention
+                } else {
+                    Tone::Info
+                },
+                title: checked(found).to_owned(),
+                body: None,
+                action: None,
+                close: Some(close(controls, key)),
+            }
+            .render(cx),
+        );
+    }
     let status = status(model);
     let title = state.and_then(blocked_version);
     let feedback = feedback(model);
@@ -133,10 +202,6 @@ pub fn toast<C: UpdateEndpoint>(controls: &Entity<Updates<C>>, cx: &App) -> Opti
         state,
         Some(ensemblr_base::update::UpdateState::Blocked { .. })
     ) || model.restart_feedback().is_some();
-    let dismiss = controls.clone();
-    let close = Button::new("updates-dismiss").on_click(move |_, _, cx| {
-        dismiss.update(cx, |updates, cx| updates.dismiss(key.clone(), cx));
-    });
     Some(
         Toast {
             id: "updates-notice",
@@ -148,7 +213,7 @@ pub fn toast<C: UpdateEndpoint>(controls: &Entity<Updates<C>>, cx: &App) -> Opti
             title: title.unwrap_or(status),
             body,
             action: action("updates-notice", controls, cx),
-            close: Some((close, tr("ui-updates-dismiss"))),
+            close: Some(close(controls, key)),
         }
         .render(cx),
     )

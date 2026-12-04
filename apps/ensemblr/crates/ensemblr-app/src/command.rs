@@ -257,6 +257,8 @@ pub(crate) enum CommandId {
     Cutover(cutover::CutoverCommand),
     /// Installs the update ready on this Machine.
     RestartToUpdate,
+    /// Checks this Machine's update feed now.
+    CheckForUpdates,
     /// Phase 19's: the app's Environments (`command::environments`).
     Environment(environments::EnvironmentCommand),
     /// Phase 20's: ending an Install or a Sign-in.
@@ -821,6 +823,10 @@ pub(crate) struct Ctx {
     pub(crate) update_ready: bool,
     /// The local ready update has an action or approval in progress.
     pub(crate) update_busy: bool,
+    /// Whether the user may ask the local daemon for a check now.
+    pub(crate) update_check: bool,
+    /// Automatic updates are off on this Machine, so nothing checks.
+    pub(crate) updates_off: bool,
 }
 
 impl Ctx {
@@ -861,6 +867,8 @@ impl Ctx {
             failures: failures::Facts::default(),
             update_ready: false,
             update_busy: false,
+            update_check: false,
+            updates_off: false,
             live_children: app
                 .target()
                 .and_then(|workspace| store.workspace(workspace))
@@ -913,6 +921,7 @@ pub(crate) fn availability(id: CommandId, ctx: &Ctx) -> Availability {
         CommandId::LinearScript(id) => linear_script::availability(id, ctx),
         CommandId::Cutover(id) => cutover::availability(id, ctx),
         CommandId::RestartToUpdate => updates::availability(ctx),
+        CommandId::CheckForUpdates => updates::check_availability(ctx),
         CommandId::Environment(id) => environments::availability(id, ctx),
         CommandId::Fixes(id) => fixes::availability(id, ctx),
         CommandId::Worktree(id) => worktrees::availability(id, ctx),
@@ -939,6 +948,7 @@ pub(crate) fn action(id: CommandId) -> Box<dyn Action> {
         CommandId::LinearScript(id) => linear_script::action(id),
         CommandId::Cutover(id) => cutover::action(id),
         CommandId::RestartToUpdate => Box::new(updates::RestartToUpdate),
+        CommandId::CheckForUpdates => Box::new(updates::CheckForUpdates),
         CommandId::Environment(id) => environments::action(id),
         CommandId::Fixes(id) => fixes::action(id),
         CommandId::Worktree(id) => worktrees::action(id),

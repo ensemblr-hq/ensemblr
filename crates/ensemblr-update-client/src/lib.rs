@@ -4,4 +4,4 @@ mod controls;
 mod model;
 
 pub use controls::{RequestFailure, RunningWork, UpdateEndpoint, UpdateSubscription, Updates};
-pub use model::{Approval, Feedback, Model, NoticeKey};
+pub use model::{Approval, Checked, Feedback, Model, NoticeKey};

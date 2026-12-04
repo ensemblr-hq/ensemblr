@@ -12,6 +12,10 @@ use super::model::{Approval, Model, NoticeKey};
 
 const DEFER_LIMIT: Duration = Duration::from_millis(500);
 
+/// How long the notice of a check's result stays up: the design language's
+/// six seconds for an information toast.
+const CHECKED_FOR: Duration = Duration::from_secs(6);
+
 /// The current snapshot and changes from a local update subscription.
 pub trait UpdateSubscription: Send {
     /// Returns the initial snapshot received from the daemon.
@@ -52,6 +56,8 @@ pub trait UpdateEndpoint: Clone + Send + 'static {
         &self,
         enabled: bool,
     ) -> impl Future<Output = Result<(), RequestFailure>> + Send;
+    /// Checks for updates now and returns the snapshot the check left.
+    fn check(&self) -> impl Future<Output = Result<UpdateSnapshot, RequestFailure>> + Send;
     /// Installs the shown version when at most `approved` items would be interrupted.
     fn restart(
         &self,
@@ -201,7 +207,11 @@ impl<C: UpdateEndpoint> Updates<C> {
         cx: &mut Context<'_, Self>,
     ) {
         match result {
-            Ok(snapshot) => self.model.replace(snapshot),
+            Ok(snapshot) => {
+                if let Some(id) = self.model.observe(snapshot) {
+                    Self::expire_check(id, cx);
+                }
+            }
             Err(error) => {
                 tracing::debug!(?error, "couldn't watch application updates");
                 self.model.forget_snapshot();
@@ -299,6 +309,61 @@ impl<C: UpdateEndpoint> Updates<C> {
         })
         .detach();
         cx.notify();
+    }
+
+    /// Asks the daemon to check for updates now, for the user, when
+    /// [`Model::can_check`] allows it. What the check found shows as a
+    /// notice for [`CHECKED_FOR`]; a release it found shows as its own.
+    pub fn check(&mut self, cx: &mut Context<'_, Self>) {
+        let Some((client, io)) = self.link.clone() else {
+            return;
+        };
+        let Some(id) = self.model.begin_check() else {
+            return;
+        };
+        let generation = self.link_generation;
+        let answer = io.run(async move { client.check().await });
+        cx.spawn(async move |this, cx| {
+            let answer = answer.await.unwrap_or_else(worker_unavailable);
+            let _gone = this.update(cx, |this, cx| this.checked(id, generation, answer, cx));
+        })
+        .detach();
+        cx.notify();
+    }
+
+    /// Folds check `id`'s `answer`, sent on link `generation`, into the
+    /// model. A check still running is followed on a fresh watch, whose
+    /// first snapshot may already show it over.
+    fn checked(
+        &mut self,
+        id: u64,
+        generation: u64,
+        answer: Result<UpdateSnapshot, RequestFailure>,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let same_link = self.link_generation == generation;
+        if matches!(answer, Err(RequestFailure::Disconnected)) && same_link {
+            self.disconnect(cx);
+            return;
+        }
+        let answer = answer.map_err(|error| {
+            tracing::debug!(?error, "couldn't check for application updates");
+        });
+        if self.model.check_answer(id, answer) {
+            Self::expire_check(id, cx);
+        } else if self.model.check_running() && same_link {
+            self.follow(None, cx);
+        }
+        cx.notify();
+    }
+
+    /// Takes the notice of check `id`'s result down after [`CHECKED_FOR`].
+    fn expire_check(id: u64, cx: &mut Context<'_, Self>) {
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(CHECKED_FOR).await;
+            let _gone = this.update(cx, |this, cx| this.dismiss(NoticeKey::Checked(id), cx));
+        })
+        .detach();
     }
 
     /// Requests `version` from a visible update surface with an approval of zero.

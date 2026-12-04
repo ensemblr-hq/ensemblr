@@ -73,6 +73,8 @@ pub enum UpdateRequest {
     SetAutomatic {
         enabled: bool,
     },
+    /// Check the feed now, for the user, and return the snapshot the check left.
+    Check,
     Restart {
         version: String,
         /// The most running work items the user approved interrupting.

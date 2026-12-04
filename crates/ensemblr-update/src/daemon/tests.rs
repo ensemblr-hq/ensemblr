@@ -1,5 +1,6 @@
 //! Worker tests with disk fixtures and an injected startup installer. No server, service or swap.
 
+mod manual;
 mod recovery;
 
 use std::fs;

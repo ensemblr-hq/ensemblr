@@ -102,6 +102,19 @@ impl Client {
         }
     }
 
+    /// Asks the daemon to check for updates now and returns the snapshot the
+    /// check left.
+    ///
+    /// # Errors
+    ///
+    /// The daemon could not be reached or refused the request.
+    pub async fn check_updates(&self) -> Result<UpdateSnapshot, ClientError> {
+        match self.request(Request::Updates(UpdateRequest::Check)).await? {
+            Response::UpdateSnapshot(snapshot) => Ok(snapshot),
+            _ => Err(ClientError::Unexpected),
+        }
+    }
+
     /// Returns the current snapshot or waits for it to differ from `after`.
     async fn watch_update(
         &self,

@@ -12,6 +12,7 @@ use std::cell::Cell;
 use std::collections::HashSet;
 use std::future::Future;
 use std::path::Path;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
@@ -44,6 +45,13 @@ pub struct Updates {
     gate: Mutex<Gate>,
     admitted: Condvar,
     changed: Notify,
+    /// How many checks the worker has begun. The worker runs one at a
+    /// time, so the check after the one under way is the next to begin.
+    begun: AtomicU64,
+    /// How many checks the worker has finished, and the snapshot the last
+    /// one left, so a check the user asked for can wait for the one it woke
+    /// and answer with that check's own result.
+    checks: watch::Sender<(u64, UpdateSnapshot)>,
     operation: Arc<tokio::sync::Mutex<()>>,
     swap: watch::Sender<Swap>,
     cancel: watch::Sender<bool>,
@@ -205,19 +213,21 @@ impl Updates {
         } else {
             UpdateState::Unsupported
         };
+        let snapshot = UpdateSnapshot {
+            policy,
+            automatic_updates: enabled,
+            last_install_error: None,
+            state,
+        };
         Arc::new(Self {
             installation,
             preference: None,
-            state: watch::channel(UpdateSnapshot {
-                policy,
-                automatic_updates: enabled,
-                last_install_error: None,
-                state,
-            })
-            .0,
+            state: watch::channel(snapshot.clone()).0,
             gate: Mutex::default(),
             admitted: Condvar::new(),
             changed: Notify::new(),
+            begun: AtomicU64::new(0),
+            checks: watch::channel((0, snapshot)).0,
             operation: Arc::default(),
             swap: watch::channel(Swap::Idle).0,
             cancel: watch::channel(false).0,
@@ -420,6 +430,7 @@ impl Updates {
                     _ = stopping.changed() => break,
                     lane = Arc::clone(&updates.operation).lock_owned() => lane,
                 };
+                updates.begun.fetch_add(1, Ordering::SeqCst);
                 let worker = Arc::clone(&updates);
                 let check = tokio::task::spawn_blocking(move || {
                     let _lane = lane;
@@ -433,6 +444,10 @@ impl Updates {
                         None
                     }),
                 };
+                updates.checks.send_modify(|(count, left)| {
+                    *count = count.wrapping_add(1);
+                    *left = updates.snapshot();
+                });
             }
         }))
     }
