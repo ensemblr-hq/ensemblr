@@ -280,6 +280,36 @@ fn the_update_toast_covers_none_of_a_narrow_linear_issues_actions(cx: &mut TestA
     }
 }
 
+/// A connection screen stands in for History while the daemon speaks
+/// another protocol, so History's fixed top never draws; the toasts still
+/// show, below the strip's height.
+#[gpui::test]
+fn the_toasts_show_over_a_connection_screen_that_replaces_the_chosen_view(cx: &mut TestAppContext) {
+    use crate::model::View;
+    use crate::state::layout::Layout;
+    use crate::state::prefs::Prefs;
+    use crate::ui::main_window::MainWindow;
+
+    cx.update(gpui_component::init);
+    cx.update(ensemblr_ui::theme::init);
+    let app = cx.new(|_| crate::ui::snapshots::fixtures::incompatible());
+    cx.update(|cx| Prefs::offline(&app, cx));
+    app.update(cx, |app, cx| {
+        app.preview_updates(ensemblr_ui::updates::fixtures::Case::Ready.snapshot(), cx);
+        app.show(View::History, cx);
+    });
+    let layout = cx.new(|_| Layout::in_memory());
+    let (_, window) = cx.add_window_view(|window, cx| {
+        let chrome = ensemblr_ui::title_bar::Chrome::of(window);
+        let main = cx.new(|cx| MainWindow::new(app.clone(), layout, chrome, window, cx));
+        gpui::base::Root::new(main, window, cx)
+    });
+    window.simulate_resize(gpui::size(gpui::px(960.), gpui::px(600.)));
+    window.run_until_parked();
+    assert!(window.debug_bounds("history-bar").is_none());
+    assert!(window.debug_bounds("updates-notice").is_some());
+}
+
 /// Until a view's fixed top has drawn there is nowhere to put a toast below
 /// it, so none is drawn rather than one over the header that then jumps.
 #[gpui::test]

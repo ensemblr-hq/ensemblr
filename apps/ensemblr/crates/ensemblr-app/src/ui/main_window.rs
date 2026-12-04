@@ -513,8 +513,13 @@ impl MainWindow {
     /// The height of the fixed top of the view the centre shows in
     /// `window`, read with `cx`: what each view says its own is. The toasts
     /// float below it. None while that top hasn't drawn yet: a toast placed
-    /// then would cover it and jump down a frame later.
+    /// then would cover it and jump down a frame later. A connection screen
+    /// takes the chosen view's place until the daemon is ready, so it gets
+    /// the strip's height at once.
     fn centre_header(&self, window: &Window, cx: &Context<'_, Self>) -> Option<f32> {
+        if self.app.read(cx).connection() != Connection::Ready {
+            return Some(crate::ui::chat::tabs::STRIP_HEIGHT);
+        }
         match self.app.read(cx).view() {
             View::Board => Some(self.board.read(cx).top_height(cx)),
             View::History => self.history.read(cx).top_height(),
