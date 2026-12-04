@@ -406,6 +406,7 @@ fn on_tray(event: TrayEvent, cx: &mut App) {
             keep_reachable(cx);
         }
         TrayEvent::Command(command) => on_command(Received::now(command, Source::Tray), cx),
+        TrayEvent::CheckForUpdates => check_for_updates(cx),
         TrayEvent::Quit => quit_explicit(cx),
     }
     #[cfg(target_os = "macos")]
@@ -783,6 +784,20 @@ fn show_settings(section: Option<SettingsSection>, cx: &mut App) {
         Some(section) => app.show_settings_section(section, cx),
         None => app.open_settings(cx),
     });
+}
+
+/// Check for Updates, from the menu bar or the tray: brings the Main window
+/// forward, where the result shows as a toast, and asks the daemon for a
+/// check. When none can start (automatic updates off, a copy that doesn't
+/// update itself, no daemon, a check or download under way), it opens
+/// Settings' General instead, whose Updates row says why.
+fn check_for_updates(cx: &mut App) {
+    show_main_window(cx);
+    let controls = cx.global::<Concierge>().app.read(cx).updates().cloned();
+    match controls.filter(|controls| controls.read(cx).model().can_check()) {
+        Some(controls) => controls.update(cx, crate::state::app::updates::LocalUpdates::check),
+        None => show_settings(Some(SettingsSection::General), cx),
+    }
 }
 
 /// The Main window is the window the user is in.

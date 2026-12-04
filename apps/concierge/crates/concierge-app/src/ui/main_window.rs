@@ -737,26 +737,17 @@ impl MainWindow {
             .collect()
     }
 
-    /// Where the update toast goes: floating at the panel's top right under
+    /// Where the update toast goes: floating at the panel's top right, under
     /// the header every Task and Project page shares, or, `in_settings`,
-    /// whose pages hold controls from edge to edge, in a tray under them.
-    /// Reads the notice through `cx`. Returns the floating stack and the
-    /// tray, one of them at most.
-    fn placed_toast(
-        &self,
-        in_settings: bool,
-        cx: &Context<'_, Self>,
-    ) -> (Option<AnyElement>, Option<AnyElement>) {
-        let toast = self.update_toast(cx);
-        if in_settings {
-            return (None, ensemblr_ui::toast::tray(px(PANEL_INSET), toast));
-        }
-        let stack = ensemblr_ui::toast::stack(
-            px(crate::ui::task_view::HEADER_HEIGHT),
-            px(PANEL_INSET),
-            toast,
-        );
-        (stack, None)
+    /// whose pages have no fixed header, at the top of the page. Reads the
+    /// notice through `cx`. Returns the floating stack, if there is a toast.
+    fn placed_toast(&self, in_settings: bool, cx: &Context<'_, Self>) -> Option<AnyElement> {
+        let header = if in_settings {
+            0.
+        } else {
+            crate::ui::task_view::HEADER_HEIGHT
+        };
+        ensemblr_ui::toast::stack(px(header), px(PANEL_INSET), self.update_toast(cx))
     }
 
     /// The open Task, Project or Automation, or the welcome, on the panel.
@@ -810,7 +801,7 @@ impl Render for MainWindow {
                 .child(self.content(sidebar_hidden, cx))
                 .into_any_element(),
         };
-        let (toast, tray) = self.placed_toast(in_settings, cx);
+        let toast = self.placed_toast(in_settings, cx);
         v_flex()
             .size_full()
             .text_color(cx.theme().foreground)
@@ -827,7 +818,6 @@ impl Render for MainWindow {
                     .child(body)
                     .children(toast),
             )
-            .children(tray)
     }
 }
 

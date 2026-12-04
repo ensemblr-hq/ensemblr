@@ -3,8 +3,9 @@
 use ensemblr_base::build::{PackageManager, UpdatePolicy};
 use ensemblr_base::update::{UpdateBlocked, UpdateProgress, UpdateSnapshot, UpdateState};
 
-use crate::words::{tr, tr_with};
-use ensemblr_update_client::{Feedback, Model};
+use crate::words::{msg, tr, tr_with};
+use ensemblr_lang::Msg;
+use ensemblr_update_client::{Checked, Feedback, Model};
 
 /// Describes the daemon's latest snapshot, including any retryable install failure.
 pub(super) fn status(model: &Model) -> String {
@@ -158,6 +159,39 @@ pub(super) fn busy(count: usize, work: ensemblr_update_client::RunningWork) -> S
 #[must_use]
 pub fn restart_label() -> &'static str {
     tr("ui-updates-restart-command")
+}
+
+/// The menus' label that checks for updates now, in title case for
+/// English, for a menu laid out ahead of the language it shows in.
+pub const CHECK_COMMAND: Msg = msg("ui-updates-check-command");
+
+/// Ensemblr's menu and palette label that checks for updates now, in the
+/// language on screen.
+#[must_use]
+pub fn check_label() -> &'static str {
+    CHECK_COMMAND.get()
+}
+
+/// Explains why checking is disabled while automatic updates are off.
+#[must_use]
+pub fn check_off_label() -> &'static str {
+    tr("ui-updates-check-off")
+}
+
+/// Explains why checking is disabled while the app can't check now: it
+/// is checking, downloading or installing, waits for its daemon, or is a
+/// copy that doesn't update itself.
+#[must_use]
+pub fn check_unavailable_label() -> &'static str {
+    tr("ui-updates-check-unavailable")
+}
+
+/// Says what the user's check found when no offer says more.
+pub(super) fn checked(found: Checked) -> &'static str {
+    match found {
+        Checked::Current => tr("ui-updates-up-to-date"),
+        Checked::Failed => tr("ui-updates-check-failed"),
+    }
 }
 
 /// Explains why a restart command is currently disabled.

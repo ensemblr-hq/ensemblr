@@ -217,6 +217,10 @@ pub(crate) async fn answer(
             local.set_enabled(enabled).await?;
             Response::Done
         }
+        UpdateRequest::Check => {
+            local.refresh_preference().await;
+            Response::UpdateSnapshot(local.worker.check_now().await)
+        }
         UpdateRequest::Restart { version, approved } => Response::UpdateRestart(
             install(
                 registry,

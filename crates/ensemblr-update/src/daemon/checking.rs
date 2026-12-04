@@ -1,13 +1,46 @@
-//! Feed checks and stage publication after the release has been identified.
+//! Feed checks and stage publication after the release has been identified,
+//! and the check the user asks for.
 
 use std::ops::ControlFlow;
+use std::sync::atomic::Ordering;
+use std::time::Duration;
 
-use ensemblr_base::update::{UpdateBlocked, UpdateProgress, UpdateState};
+use ensemblr_base::update::{UpdateBlocked, UpdateProgress, UpdateSnapshot, UpdateState};
 
 use super::{Updates, blocked_reason, failed, launch, staging_refusal};
 use crate::{Available, CheckOutcome, Step, UpdateError, Updater};
 
+/// How long a check the user asked for may run before [`Updates::check_now`]
+/// answers with the state it reached: a download keeps going after it.
+const CHECK_WAIT: Duration = Duration::from_secs(30);
+
 impl Updates {
+    /// Wakes the check worker for the user and waits, at most
+    /// [`CHECK_WAIT`], for the check it wakes to end: one that begins after
+    /// this call, never one already under way. Answers at once while
+    /// automatic updates are off or this copy can't update itself, since
+    /// the worker then checks nothing.
+    ///
+    /// Returns the snapshot that check left, even when another has begun
+    /// since: `Idle` when nothing newer was found, `Failed` when the feed
+    /// couldn't be read, or the offer or download it found. Past the wait it
+    /// returns the current snapshot, which shows the work still under way.
+    pub async fn check_now(&self) -> UpdateSnapshot {
+        if self.installation.is_none() || self.enabled_generation().is_none() {
+            return self.snapshot();
+        }
+        let mut ended = self.checks.subscribe();
+        let woken = self.begun.load(Ordering::SeqCst).wrapping_add(1);
+        self.check_soon();
+        let waited =
+            tokio::time::timeout(CHECK_WAIT, ended.wait_for(|(count, _)| *count >= woken)).await;
+        let left = match waited {
+            Ok(Ok(checked)) => Some(checked.1.clone()),
+            _ => None,
+        };
+        left.unwrap_or_else(|| self.snapshot())
+    }
+
     /// Retries rollback history, then checks and stages one update for `generation`.
     /// Keeps the supplied `etag` only after a complete check.
     pub(super) fn check(&self, generation: u64, etag: Option<String>) -> Option<String> {

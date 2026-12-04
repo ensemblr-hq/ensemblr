@@ -12,14 +12,14 @@
 use gpui::{Action, App, Context, Window};
 
 use super::{
-    Concierge, close_quick_panel, in_main_window, on_command, resident, show_main_window,
-    show_settings,
+    Concierge, check_for_updates, close_quick_panel, in_main_window, on_command, resident,
+    show_main_window, show_settings,
 };
 use crate::command::{Received, Source, UiCommand};
 use crate::menus::{
-    self, About, CloseWindow, HideApp, HideOthers, Minimize, NewAutomation, NewCoworkTask,
-    NewProject, OpenQuickPanel, OpenSetupGuide, OpenSource, ShowAll, ShowDiagnostics,
-    ShowShortcuts, Zoom,
+    self, About, CheckForUpdates, CloseWindow, HideApp, HideOthers, Minimize, NewAutomation,
+    NewCoworkTask, NewProject, OpenQuickPanel, OpenSetupGuide, OpenSource, ShowAll,
+    ShowDiagnostics, ShowShortcuts, Zoom,
 };
 use crate::model::about;
 use crate::model::fix::setup_guide;
@@ -37,6 +37,7 @@ pub(super) fn start(cx: &mut App) {
         cx.observe(&shortcuts, |_, cx| menus::set(cx)).detach();
     }
     on_pick::<About>(cx, |cx| show_settings(Some(SettingsSection::About), cx));
+    on_pick::<CheckForUpdates>(cx, check_for_updates);
     on_pick::<HideApp>(cx, |cx| cx.hide());
     on_pick::<HideOthers>(cx, |cx| cx.hide_other_apps());
     on_pick::<ShowAll>(cx, |cx| cx.unhide_other_apps());
@@ -133,7 +134,7 @@ mod tests {
     use tokio::runtime::Runtime;
 
     use super::super::{Concierge, act_on_shortcuts, show_main_window};
-    use crate::menus::{self, About, CloseWindow};
+    use crate::menus::{self, About, CheckForUpdates, CloseWindow};
     use crate::model::selection::{Selection, SettingsSection};
     use crate::model::shortcuts::{Command, Keys, Shortcuts};
     use crate::runtime::{self, Io};
@@ -244,6 +245,33 @@ mod tests {
             assert_eq!(
                 app.selection(),
                 Some(Selection::Settings(SettingsSection::About))
+            );
+        });
+    }
+
+    #[gpui::test]
+    fn check_for_updates_with_no_daemon_shows_general_where_the_updates_row_says_why(
+        cx: &mut TestAppContext,
+    ) {
+        let (app, _runtime) = started(None, cx);
+        cx.update(show_main_window);
+        cx.run_until_parked();
+        let main = cx
+            .update(|cx| cx.global::<Concierge>().main_window)
+            .unwrap();
+        cx.update_window(main, |_, window, cx| {
+            let _drawn = window.draw(cx);
+        })
+        .unwrap();
+
+        cx.dispatch_action(main, CheckForUpdates);
+        cx.run_until_parked();
+
+        assert_eq!(cx.windows(), [main]);
+        app.read_with(cx, |app, _| {
+            assert_eq!(
+                app.selection(),
+                Some(Selection::Settings(SettingsSection::General))
             );
         });
     }

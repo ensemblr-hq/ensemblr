@@ -85,6 +85,11 @@ pub(crate) enum DisabledReason {
     UpdateUnavailable,
     /// An update is ready, but its controls are already in use.
     UpdateBusy,
+    /// Automatic updates are off, so the app checks for none.
+    UpdateCheckOff,
+    /// The app can't check now: it is checking, downloading or installing,
+    /// waits for its daemon, or doesn't update itself.
+    UpdateCheckUnavailable,
 }
 
 /// The availability of a command that acts on the focused Session.
@@ -130,6 +135,12 @@ impl Ctx {
                 let model = controls.read(cx).model();
                 model.ready().is_some() && model.busy()
             }),
+            update_check: app
+                .updates()
+                .is_some_and(|controls| controls.read(cx).model().can_check()),
+            updates_off: app
+                .updates()
+                .is_some_and(|controls| controls.read(cx).model().automatic() == Some(false)),
             ..Self::with_integrations(app, layout, window_open, IntegrationsCtx::of(app, cx))
         }
     }

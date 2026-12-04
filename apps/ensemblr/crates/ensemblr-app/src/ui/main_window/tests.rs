@@ -195,10 +195,10 @@ fn failed_update_daemon() -> crate::state::fake_daemon::FakeDaemon {
     )
 }
 
-/// The update toast floats below History's bar, and under Settings, whose
-/// pages hold controls from edge to edge, it has a tray under the page.
+/// The update toast floats below History's bar, and over Settings' page at
+/// its top right, as in every other view, so the page keeps its height.
 #[gpui::test]
-fn the_update_toast_covers_neither_historys_bar_nor_settings(cx: &mut TestAppContext) {
+fn the_update_toast_floats_below_historys_bar_and_over_settings(cx: &mut TestAppContext) {
     use crate::model::View;
     use crate::model::settings::{Pane, Route};
     use crate::state::layout::Layout;
@@ -226,19 +226,22 @@ fn the_update_toast_covers_neither_historys_bar_nor_settings(cx: &mut TestAppCon
         .debug_bounds("updates-notice")
         .expect("the toast draws");
     assert!(toast.top() >= bar.bottom(), "{toast:?} over {bar:?}");
-    assert!(window.debug_bounds("toast-tray").is_none());
 
     app.update(window, |app, cx| {
         app.show(View::Settings(Route::to(Pane::General)), cx);
     });
     window.run_until_parked();
-    let tray = window.debug_bounds("toast-tray").expect("the tray draws");
+    let pane = ensemblr_ui::probe::bounds("settings-pane").expect("the pane draws");
     let toast = window
         .debug_bounds("updates-notice")
         .expect("the toast draws");
+    let inset = gpui::px(ensemblr_ui::toast::INSET);
     assert!(
-        tray.top() <= toast.top() && toast.bottom() <= tray.bottom(),
-        "{toast:?} outside {tray:?}"
+        pane.top() <= toast.top()
+            && toast.top() <= pane.top() + inset * 2.
+            && toast.bottom() <= pane.bottom()
+            && toast.right() <= pane.right(),
+        "{toast:?} not over the top of {pane:?}"
     );
 }
 

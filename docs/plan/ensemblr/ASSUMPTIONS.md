@@ -3613,10 +3613,17 @@ The user asked for "software factories": a Workspace whose agents each work in a
 
 ### 2026-12-04 · Where the update toast goes in each view
 
-- **Decision:** In the centre, the toast floats below each view's fixed top: History's title and bar, the Board's toolbar, banners, picker and column headers, Linear's toolbar, banners and search box, and a diff tab's header and notices. Settings, setup and the cutover review show it in a tray under the page, in both apps.
-- **Why:** Those pages hold controls from edge to edge, so a floating card covers one at some size or scroll. Settings used to hide the toast, but only General carries the update action and the reopen request showed nowhere else.
-- **How to undo:** `ensemblr_ui::toast::tray` and each view's `top_height`.
+- **Decision:** In the centre, the toast floats below each view's fixed top: History's title and bar, the Board's toolbar, banners, picker and column headers, Linear's toolbar, banners and search box, and a diff tab's header and notices. Over Settings, setup and the cutover review it floats at the top right of the page, which has no fixed top, in both apps. There it can cover a control until the user closes it or scrolls past.
+- **Why:** Settings used to hide the toast, but only General carries the update action and the reopen request showed nowhere else. The first attempt put a tray under those pages, which pushed the whole page up and drew the toast unlike every other view. The user asked for it to float.
+- **How to undo:** The overlay branch of Ensemblr's `MainWindow::render`, Concierge's `MainWindow::placed_toast`, and each view's `top_height`.
 - **ADR:** none.
+
+### 2026-12-04 · Check for Updates
+
+- **Decision:** The user can ask for an update check in both apps: from Check for Updates under About in each app's macOS menu bar, from Ensemblr's Linux title band menu and palette, from Concierge's tray menu (its only menu on Linux), and from a refresh button in the Automatic updates row. The daemon wakes its update worker and answers when the worker finishes a check, or after 30 seconds with the state it reached; a download carries on after that. Both controls are off while automatic updates are off, because the switch's own text says the app won't check, and while a check, download or install runs. A check that finds nothing newer, or fails, says so in the update toast for 6 seconds. One that finds a release shows the usual offer, even one the user closed earlier. Concierge's menu and tray items bring the Main window forward first, so the toast has a window to show in, and open Settings' General when no check can start, since they can't be greyed out.
+- **Why:** ADR 0220's worker checked only at start and every four hours, and a check that found nothing changed nothing on screen. Checking with updates off would mean letting the worker check in its off state, which contradicts what the switch tells the user.
+- **How to undo:** `UpdateRequest::Check` and `Updates::check_now` in `ensemblr-update`, `Updates::check` and the check fields of `Model` in `ensemblr-update-client`, the refresh button in `ensemblr_ui::updates::view`, `CheckForUpdates` in Ensemblr's `command/updates.rs`, and Concierge's `check_for_updates` in `app.rs` with its menu bar and tray items.
+- **ADR:** none. ADR 0220's schedule stands, with this check added.
 
 ### 2026-12-04 · The palette's Lock acts on History's ticked rows
 

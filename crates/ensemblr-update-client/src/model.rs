@@ -9,6 +9,17 @@ pub enum NoticeKey {
     Restart(u64),
     Version(String),
     Unversioned(UpdateBlocked),
+    /// What the user's check, by its request id, found.
+    Checked(u64),
+}
+
+/// What a check the user asked for found, when no offer says more.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Checked {
+    /// Nothing newer than the running version.
+    Current,
+    /// The check couldn't read the feed or reach the daemon.
+    Failed,
 }
 
 /// A reply that needs explicit approval for the version originally requested.
@@ -37,6 +48,23 @@ impl Approval {
     pub const fn question(self) -> u64 {
         self.question
     }
+}
+
+/// A check the user asked for, by request id.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Check {
+    /// Sent, until the daemon answers.
+    Sent(u64),
+    /// Answered while it still ran, until a snapshot shows it ended.
+    Running(u64),
+}
+
+/// Whether `state` shows a check, or the download it found, still under way.
+const fn still_checking(state: &UpdateState) -> bool {
+    matches!(
+        state,
+        UpdateState::Checking | UpdateState::Downloading { .. }
+    )
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -71,6 +99,10 @@ pub struct Model {
     sequence: u64,
     dismissed: Vec<NoticeKey>,
     quitting: bool,
+    /// The check the user asked for, until it ends.
+    check: Option<Check>,
+    /// What that check found, until dismissed.
+    checked: Option<(u64, Checked)>,
 }
 
 impl Model {
@@ -128,6 +160,8 @@ impl Model {
             self.action = None;
         }
         self.question = None;
+        self.check = None;
+        self.checked = None;
     }
 
     /// Hides an unavailable snapshot before applying any reply already received.
@@ -135,6 +169,9 @@ impl Model {
         self.snapshot = None;
         self.disconnected = true;
         self.preference_error = None;
+        if self.check_running() {
+            self.check = None;
+        }
         if matches!(self.action, Some(Action::Confirm { .. }))
             && let Some((_, approval)) = &self.question
         {
@@ -208,13 +245,128 @@ impl Model {
                 .map_or(NoticeKey::Unversioned(*reason), |version| {
                     NoticeKey::Version(version.clone())
                 }),
-            _ => return None,
+            _ => {
+                return self
+                    .checked
+                    .map(|(id, _)| (Some(&snapshot.state), NoticeKey::Checked(id)));
+            }
         };
         (!self.dismissed.contains(&key)).then_some((Some(&snapshot.state), key))
     }
 
+    /// Whether the user may ask for a check now: automatic updates are on,
+    /// no request or question holds the controls, and the daemon is not
+    /// already checking, downloading or installing.
+    #[must_use]
+    pub fn can_check(&self) -> bool {
+        self.check.is_none()
+            && !self.busy()
+            && self.automatic() == Some(true)
+            && self.snapshot.as_ref().is_some_and(|snapshot| {
+                !matches!(
+                    snapshot.state,
+                    UpdateState::Checking
+                        | UpdateState::Downloading { .. }
+                        | UpdateState::Installing
+                )
+            })
+    }
+
+    /// Whether a check runs: the one the user asked for, or the daemon's own.
+    #[must_use]
+    pub fn checking(&self) -> bool {
+        self.check.is_some()
+            || self
+                .snapshot
+                .as_ref()
+                .is_some_and(|snapshot| snapshot.state == UpdateState::Checking)
+    }
+
+    /// What the user's last check found, until its notice is dismissed.
+    #[must_use]
+    pub fn checked(&self) -> Option<Checked> {
+        self.checked.map(|(_, checked)| checked)
+    }
+
+    /// Starts a check for the user when [`Self::can_check`] allows it. It
+    /// replaces the last restart's result and shows again any offer
+    /// dismissed before, so its own result is the notice that shows.
+    /// Returns its request id.
+    pub(super) fn begin_check(&mut self) -> Option<u64> {
+        if !self.can_check() {
+            return None;
+        }
+        self.checked = None;
+        self.restart_result = None;
+        self.dismissed.clear();
+        self.sequence = self.sequence.wrapping_add(1);
+        self.check = Some(Check::Sent(self.sequence));
+        Some(self.sequence)
+    }
+
+    /// Folds `answer`, the snapshot check `id` left or its logged failure.
+    /// A check the daemon answered while it still ran is followed until a
+    /// snapshot shows it ended, through [`Self::observe`]. An offer the
+    /// check found shows as its own notice; otherwise the result does.
+    /// Returns whether it left a result to show.
+    pub(super) fn check_answer(&mut self, id: u64, answer: Result<UpdateSnapshot, ()>) -> bool {
+        if self.check != Some(Check::Sent(id)) {
+            return false;
+        }
+        match answer.map(|snapshot| snapshot.state) {
+            Ok(state) if still_checking(&state) => {
+                self.check = Some(Check::Running(id));
+                false
+            }
+            left => {
+                self.check = None;
+                self.found(id, left.ok().as_ref())
+            }
+        }
+    }
+
+    /// Whether the user's check was answered while it still ran, so the
+    /// controls follow the daemon's snapshots to its end.
+    pub(super) const fn check_running(&self) -> bool {
+        matches!(self.check, Some(Check::Running(_)))
+    }
+
+    /// Replaces the snapshot as [`Self::replace`] does, and ends the user's
+    /// check still running once `snapshot` shows it over. Returns that
+    /// check's id when it left a result to show.
+    pub(super) fn observe(&mut self, snapshot: UpdateSnapshot) -> Option<u64> {
+        let state = snapshot.state.clone();
+        self.replace(snapshot);
+        let Some(Check::Running(id)) = self.check else {
+            return None;
+        };
+        if still_checking(&state) {
+            return None;
+        }
+        self.check = None;
+        self.found(id, Some(&state)).then_some(id)
+    }
+
+    /// Records what check `id` found from the `state` it left, or `None`
+    /// when its request failed. Returns whether that is a result to show.
+    fn found(&mut self, id: u64, state: Option<&UpdateState>) -> bool {
+        let found = match state {
+            Some(UpdateState::Idle) => Some(Checked::Current),
+            Some(UpdateState::Failed { .. }) | None => Some(Checked::Failed),
+            Some(_) => None,
+        };
+        self.checked = found.map(|found| (id, found));
+        found.is_some()
+    }
+
     /// Remembers the dismissed offer `key` for the lifetime of this app.
     pub fn dismiss(&mut self, key: NoticeKey) {
+        if let NoticeKey::Checked(id) = key {
+            if self.checked.is_some_and(|(shown, _)| shown == id) {
+                self.checked = None;
+            }
+            return;
+        }
         if let NoticeKey::Restart(id) = key {
             if self
                 .restart_result
@@ -426,5 +578,120 @@ impl Model {
     pub(super) fn begin_quit(&mut self) -> bool {
         self.question = None;
         !std::mem::replace(&mut self.quitting, true)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A self-updating snapshot in `state`, with automatic updates `on`.
+    fn snapshot(on: bool, state: UpdateState) -> UpdateSnapshot {
+        UpdateSnapshot {
+            policy: UpdatePolicy::SelfUpdating,
+            automatic_updates: on,
+            state,
+            last_install_error: None,
+        }
+    }
+
+    /// A model showing `snapshot`.
+    fn showing(snapshot: UpdateSnapshot) -> Model {
+        let mut model = Model::default();
+        model.replace(snapshot);
+        model
+    }
+
+    #[test]
+    fn a_check_needs_automatic_updates_on_and_no_update_work_under_way() {
+        assert!(showing(snapshot(true, UpdateState::Idle)).can_check());
+        assert!(!showing(snapshot(false, UpdateState::Idle)).can_check());
+        assert!(!showing(snapshot(true, UpdateState::Checking)).can_check());
+        assert!(!showing(snapshot(true, UpdateState::Installing)).can_check());
+        assert!(!Model::default().can_check());
+        let mut model = showing(snapshot(true, UpdateState::Idle));
+        assert!(model.begin_check().is_some());
+        assert!(model.checking());
+        assert!(model.begin_check().is_none());
+    }
+
+    #[test]
+    fn a_check_that_finds_nothing_newer_says_so_until_dismissed() {
+        let mut model = showing(snapshot(true, UpdateState::Idle));
+        let id = model.begin_check().unwrap();
+        assert!(model.check_answer(id, Ok(snapshot(true, UpdateState::Idle))));
+        assert!(!model.checking());
+        assert_eq!(model.checked(), Some(Checked::Current));
+        let (_, key) = model.notice().unwrap();
+        assert_eq!(key, NoticeKey::Checked(id));
+        model.dismiss(key);
+        assert_eq!(model.checked(), None);
+        assert!(model.notice().is_none());
+    }
+
+    #[test]
+    fn a_check_that_fails_says_so_and_one_that_finds_a_release_shows_the_offer() {
+        let mut model = showing(snapshot(true, UpdateState::Idle));
+        let id = model.begin_check().unwrap();
+        assert!(model.check_answer(id, Err(())));
+        assert_eq!(model.checked(), Some(Checked::Failed));
+
+        let ready = UpdateState::Ready {
+            version: "9.0".into(),
+        };
+        let mut model = showing(snapshot(true, ready.clone()));
+        model.dismiss(NoticeKey::Version("9.0".into()));
+        assert!(model.notice().is_none());
+        let id = model.begin_check().unwrap();
+        assert!(!model.check_answer(id, Ok(snapshot(true, ready))));
+        assert_eq!(model.checked(), None);
+        assert_eq!(
+            model.notice().map(|(_, key)| key),
+            Some(NoticeKey::Version("9.0".into()))
+        );
+    }
+
+    #[test]
+    fn a_check_still_running_when_answered_ends_with_the_snapshot_that_shows_it_over() {
+        let mut model = showing(snapshot(true, UpdateState::Idle));
+        let id = model.begin_check().unwrap();
+        assert!(!model.check_answer(id, Ok(snapshot(true, UpdateState::Checking))));
+        assert!(model.check_running());
+        assert!(model.checking());
+        assert_eq!(model.observe(snapshot(true, UpdateState::Checking)), None);
+        let failed = UpdateState::Failed {
+            reason: "feed".into(),
+        };
+        assert_eq!(model.observe(snapshot(true, failed)), Some(id));
+        assert!(!model.checking());
+        assert_eq!(model.checked(), Some(Checked::Failed));
+    }
+
+    #[test]
+    fn a_check_replaces_the_last_restart_result_so_its_own_result_shows() {
+        let ready = UpdateState::Ready {
+            version: "9.0".into(),
+        };
+        let mut model = showing(snapshot(true, ready));
+        let restart = model.begin_restart("9.0", None).unwrap();
+        model.restart_answer(restart, "9.0", Ok(UpdateRestart::Stale));
+        model.replace(snapshot(true, UpdateState::Idle));
+        assert!(matches!(model.notice(), Some((_, NoticeKey::Restart(_)))));
+        let id = model.begin_check().unwrap();
+        assert!(model.check_answer(id, Ok(snapshot(true, UpdateState::Idle))));
+        assert_eq!(
+            model.notice().map(|(_, key)| key),
+            Some(NoticeKey::Checked(id))
+        );
+    }
+
+    #[test]
+    fn a_disconnect_drops_the_check_and_its_late_answer() {
+        let mut model = showing(snapshot(true, UpdateState::Idle));
+        let id = model.begin_check().unwrap();
+        model.disconnect();
+        assert!(!model.checking());
+        assert!(!model.check_answer(id, Ok(snapshot(true, UpdateState::Idle))));
+        assert_eq!(model.checked(), None);
     }
 }

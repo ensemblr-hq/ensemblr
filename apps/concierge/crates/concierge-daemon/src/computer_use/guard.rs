@@ -269,7 +269,7 @@ fn files_and_reads(request: &Request) -> bool {
             | Request::PublishedCopies { .. }
             | Request::CollaboratorKeys(_)
             | Request::Unpublish { .. }
-            | Request::Updates(concierge_protocol::UpdateRequest::Watch { .. } | concierge_protocol::UpdateRequest::SetAutomatic { enabled: false })
+            | Request::Updates(concierge_protocol::UpdateRequest::Watch { .. } | concierge_protocol::UpdateRequest::Check | concierge_protocol::UpdateRequest::SetAutomatic { enabled: false })
             | Request::RestartStatus
             | Request::SubscribeComputerUse
             | Request::AnswerComputerUseConsent { .. }

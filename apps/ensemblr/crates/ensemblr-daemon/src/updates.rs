@@ -53,6 +53,7 @@ pub(crate) async fn answer(
             .await?;
             Response::Done
         }
+        UpdateRequest::Check => Response::UpdateSnapshot(shared.updates.check_now().await),
         UpdateRequest::Restart { version, approved } => Response::UpdateRestart(
             install(
                 shared,

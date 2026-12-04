@@ -150,6 +150,7 @@ const fn exhaustive(id: CommandId) {
         | CommandId::LinearScript(_)
         | CommandId::Cutover(_)
         | CommandId::RestartToUpdate
+        | CommandId::CheckForUpdates
         | CommandId::Environment(_)
         | CommandId::Fixes(_)
         | CommandId::Activity(_)
@@ -165,6 +166,8 @@ pub(crate) fn contexts() -> Vec<(&'static str, Ctx)> {
     let base = Ctx {
         update_ready: false,
         update_busy: false,
+        update_check: false,
+        updates_off: false,
         window_open: true,
         connected: true,
         selected: None,
@@ -228,6 +231,7 @@ pub(crate) fn contexts() -> Vec<(&'static str, Ctx)> {
             "update ready",
             Ctx {
                 update_ready: true,
+                update_check: true,
                 ..base.clone()
             },
         ),

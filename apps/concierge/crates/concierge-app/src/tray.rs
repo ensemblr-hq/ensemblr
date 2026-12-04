@@ -27,13 +27,15 @@ pub(crate) enum TrayEvent {
     Unavailable(String),
     /// The user clicked the icon or chose an item that opens something.
     Command(UiCommand),
+    /// The user chose "Check for Updates".
+    CheckForUpdates,
     /// The user chose "Quit".
     Quit,
 }
 
 /// The icon's menu, top to bottom: each item's label and what it asks for,
 /// and `None` for a separator.
-const MENU: [Option<(Msg, TrayEvent)>; 6] = [
+const MENU: [Option<(Msg, TrayEvent)>; 7] = [
     Some((
         msg("app-tray-open"),
         TrayEvent::Command(UiCommand::OpenMain),
@@ -47,6 +49,10 @@ const MENU: [Option<(Msg, TrayEvent)>; 6] = [
         TrayEvent::Command(UiCommand::NewChat),
     )),
     None,
+    Some((
+        ensemblr_ui::updates::CHECK_COMMAND,
+        TrayEvent::CheckForUpdates,
+    )),
     Some((
         msg("app-tray-settings"),
         TrayEvent::Command(UiCommand::OpenSettings),
@@ -192,6 +198,7 @@ mod tests {
                 "Open Concierge",
                 "Quick panel",
                 "New Chat",
+                "Check for Updates",
                 "Settings\u{2026}",
                 "Quit"
             ]

@@ -59,6 +59,15 @@ impl UpdateEndpoint for Local {
             .map_err(|error| update_error(&error))
     }
 
+    /// Asks the local daemon to check now and returns the snapshot it left.
+    async fn check(&self) -> Result<UpdateSnapshot, RequestFailure> {
+        self.client()
+            .await?
+            .check_updates()
+            .await
+            .map_err(|error| update_error(&error))
+    }
+
     /// Asks the local daemon to install the shown version and returns its disposition.
     async fn restart(
         &self,
