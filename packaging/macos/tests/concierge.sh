@@ -30,13 +30,25 @@ grep -q 'entitlements\[@\]}" "$app"' "$macos/sign.sh" ||
     fail "the app isn't signed with the entitlements"
 grep -A1 'NSAppleEventsUsageDescription' "$macos/Info.plist" | grep -q '<string>.\+</string>' ||
     fail "the bundle doesn't say why it asks for Automation"
+grep -A1 'NSHumanReadableCopyright' "$macos/Info.plist" |
+    grep -q 'Philipp Soldunov. Licensed under the Apache License, Version 2.0.' ||
+    fail "the bundle does not credit its author and license"
+
+(
+    eval "$(sed -n '/^build_binaries() {/,/^}/p' "$macos/bundle.sh")"
+    packages=(concierge-app)
+    target_arguments=()
+    unset ENSEMBLR_BUILD_CHANNEL
+    cargo() { [ "${ENSEMBLR_BUILD_CHANNEL:-}" = release ]; }
+    build_binaries
+) || fail "the local bundle does not compile with the Release channel"
 
 # ADR 0067: each bundle's check_app refuses /nix/store in any load command,
 # an rpath included, and fails when otool can't read a binary. It runs on a
 # fake app whose binaries only exit, with otool and lipo stubbed.
 fake_app=$(mktemp -d)
 mkdir -p "$fake_app/Contents/MacOS"
-for binary in concierge-app concierge-daemon concierge ensemblr-daemon ensemblr; do
+for binary in concierge-app concierge-daemon concierge Ensemblr ensemblr-daemon ensemblr-cli; do
     printf '#!/bin/sh\n' >"$fake_app/Contents/MacOS/$binary"
     chmod +x "$fake_app/Contents/MacOS/$binary"
 done

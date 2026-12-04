@@ -55,6 +55,8 @@ In this order, since each step needs the one before it:
 
 Docs that change with this phase: `AGENTS.md` (ids, Dev, macOS 14, the release), the isolation rule in this directory's `README.md`, `docs/macos-install.md`, `README.md`, and both guides in `docs/guide/`.
 
+The macOS hand-off keeps `Ensemblr.app` by naming its desktop executable `Ensemblr`. The update also carries the relaunch command ShipIt expects inside the installed bundle (ADR 0231).
+
 ## Done when
 
 - A 0.2.6 Mac install on arm64 and one on x64 click Restart and open the Rust Ensemblr, with their macOS grants kept, and its cutover review adopts their workspaces.

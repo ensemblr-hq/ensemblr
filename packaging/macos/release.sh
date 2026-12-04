@@ -196,7 +196,7 @@ check_minimum() {
 # and needs no newer macOS than the minimum, and its signature holds. With a
 # Developer ID it also needs a ticket and Gatekeeper's yes.
 verify_app() {
-    local app=$1 arch=$2 want program archs id expected_id
+    local app=$1 arch=$2 want program archs id expected_id executable
     case $arch in
     arm64) want=arm64 ;;
     x64) want=x86_64 ;;
@@ -207,7 +207,13 @@ verify_app() {
     done
     case ${app##*/} in
     Concierge.app) expected_id=dev.ensemblr.concierge ;;
-    Ensemblr.app) expected_id=dev.ensemblr.app ;;
+    Ensemblr.app)
+        expected_id=dev.ensemblr.app
+        executable=$(plutil -extract CFBundleExecutable raw -o - "$app/Contents/Info.plist")
+        [ "$executable" = Ensemblr ] || fail "Squirrel would rename $app to $executable.app"
+        [ -x "$app/Contents/Frameworks/Squirrel.framework/Versions/A/Resources/ShipIt" ] ||
+            fail "$app cannot relaunch after a Squirrel update"
+        ;;
     *) fail "unexpected app bundle $app" ;;
     esac
     id=$(plutil -extract CFBundleIdentifier raw -o - "$app/Contents/Info.plist")

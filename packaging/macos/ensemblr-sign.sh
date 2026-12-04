@@ -15,10 +15,11 @@ fail() {
     exit 1
 }
 
+# Prints the signing identifier for the named helper, or exits on an unknown name.
 identifier() {
     case $1 in
     ensemblr-daemon) echo "$ENSEMBLR_APP_ID.daemon" ;;
-    ensemblr) echo "$ENSEMBLR_APP_ID.cli" ;;
+    ensemblr-cli) echo "$ENSEMBLR_APP_ID.cli" ;;
     *) fail "no signing identifier for $1" ;;
     esac
 }
@@ -33,6 +34,7 @@ check_team() {
     done
 }
 
+# Signs and verifies the app and its helpers with the selected identity.
 main() {
     [ $# -eq 0 ] || fail "usage: ensemblr-sign.sh"
     [ "$(uname -s)" = Darwin ] || fail "signing runs on macOS only"
@@ -48,11 +50,10 @@ main() {
     fi
 
     local program name
-    for name in ensemblr-daemon ensemblr; do
+    for name in ensemblr-daemon ensemblr-cli; do
         program=$ENSEMBLR_APP/Contents/MacOS/$name
         codesign "${options[@]}" --identifier "$(identifier "$name")" "$program"
     done
-    # The app records the microphone for dictation (ADR 0142).
     codesign "${options[@]}" --entitlements "$here/ensemblr/app.entitlements" "$ENSEMBLR_APP"
     codesign --verify --deep --strict --verbose=2 "$ENSEMBLR_APP"
     codesign --display --verbose=2 "$ENSEMBLR_APP" 2>&1 |

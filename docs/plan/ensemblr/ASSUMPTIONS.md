@@ -3596,3 +3596,10 @@ The user asked for "software factories": a Workspace whose agents each work in a
 - **Why:** Vite prints its port bold (`localhost:\x1b[1m41438\x1b[22m/`), so the detector met an escape byte where the digits start, and the dock never offered Open for Vite or anything built on it. A filter of its own would have to track the parser's states by hand, and the council found four places one drifted. Express, Spring Boot and Gin print no host, and Create React App and Next.js print a busy port before the one they move to. Spring Boot DevTools and Jekyll print LiveReload's port, and Flyway and Prisma a database's, before the app's own.
 - **How to undo:** `ensemblr-terminal`'s `listen.rs` and the `listen` calls in `handler.rs` and `emulator.rs` restore feeding raw bytes; the forms and refusals are in `ensemblr-core`'s `terminal/listening.rs`. Half an hour.
 - **ADR:** none.
+
+### 2026-12-04 · Restart after a macOS update from Ensemblr 0.2
+
+- **Decision:** The macOS bundle names its desktop executable `Ensemblr` and its CLI `ensemblr-cli`. It includes a relaunch script for ShipIt. Local macOS Concierge bundles use the Release update policy.
+- **Why:** ShipIt takes the install name from the desktop executable and starts a helper at its old bundle path after the swap. On a case-insensitive volume the desktop and CLI need distinct names. Concierge's local bundle used the Developer policy even though its places and keyring service match the installed app.
+- **How to undo:** Revert the macOS bundle names, relaunch resource and Concierge channel setting. Upgrades from 0.2 may rename the app and require the user to reopen it.
+- **ADR:** 0231.

@@ -86,7 +86,7 @@ Ensemblr writes one entry, `openIssue`, in `~/.linear/coding-tools.json`:
 ```json
 {
   "openIssue": {
-    "path": "/Applications/Ensemblr.app/Contents/MacOS/ensemblr",
+    "path": "/Applications/Ensemblr.app/Contents/MacOS/ensemblr-cli",
     "args": ["linear", "open"],
     "env": ["LINEAR_ISSUE_IDENTIFIER", "LINEAR_WORK_DIR"]
   }

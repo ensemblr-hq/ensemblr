@@ -4,6 +4,18 @@ use std::os::unix::fs::PermissionsExt as _;
 
 use super::*;
 
+/// A bundle-relative launch path is resolved from the process image independently of the cwd.
+#[cfg(target_os = "macos")]
+#[test]
+fn relative_executable_path_uses_the_mapped_process_image() {
+    let relative = Path::new("Contents/MacOS/concierge-daemon");
+    let actual = resolved_macos_executable(relative).unwrap();
+    assert_eq!(
+        actual.canonicalize().unwrap(),
+        std::env::current_exe().unwrap().canonicalize().unwrap()
+    );
+}
+
 /// The real probe tracks a living child, then ignores it before and after reaping.
 #[test]
 fn the_process_probe_ignores_an_exited_child() {
