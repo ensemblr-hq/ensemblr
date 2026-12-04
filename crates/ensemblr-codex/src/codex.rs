@@ -25,9 +25,9 @@ const PROGRAM: &str = "codex";
 pub const OLDEST_SUPPORTED: CliVersion = CliVersion::new(0, 166, 0);
 
 /// The releases app-server was checked against: codex-cli 0.166 through
-/// 0.172. Move it when the fixtures and the live smoke test move to a newer Codex.
+/// 0.174. Move it when the fixtures and the live smoke test move to a newer Codex.
 pub const TESTED_VERSIONS: RangeInclusive<CliVersion> =
-    OLDEST_SUPPORTED..=CliVersion::new(0, 172, u32::MAX);
+    OLDEST_SUPPORTED..=CliVersion::new(0, 174, u32::MAX);
 
 /// The user's own `codex` CLI and the environment its processes run with:
 /// the login shell's, as for `claude` (see `ensemblr-claude`'s `Cli`).
@@ -240,8 +240,8 @@ mod tests {
         assert_eq!(parse_version("codex-cli\n"), None);
         assert!(!TESTED_VERSIONS.contains(&CliVersion::new(0, 165, u32::MAX)));
         assert!(TESTED_VERSIONS.contains(&CliVersion::new(0, 166, 0)));
-        assert!(TESTED_VERSIONS.contains(&CliVersion::new(0, 172, u32::MAX)));
-        assert!(!TESTED_VERSIONS.contains(&CliVersion::new(0, 173, 0)));
+        assert!(TESTED_VERSIONS.contains(&CliVersion::new(0, 174, u32::MAX)));
+        assert!(!TESTED_VERSIONS.contains(&CliVersion::new(0, 175, 0)));
     }
 
     /// A fake `codex` that answers `login status` with `code`.
