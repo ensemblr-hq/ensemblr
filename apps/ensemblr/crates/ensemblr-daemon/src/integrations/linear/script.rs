@@ -215,9 +215,28 @@ fn command(path: &Path) -> Result<ScriptCommand, Failure> {
         return Ok(command);
     }
     Ok((
-        daemon.with_file_name("ensemblr"),
+        sibling_cli(&daemon),
         CLI_ARGS.iter().map(OsString::from).collect(),
     ))
+}
+
+/// Finds the bundled CLI beside `daemon` or returns the traditional sibling path.
+fn sibling_cli(daemon: &Path) -> PathBuf {
+    #[cfg(target_os = "macos")]
+    {
+        let bundled = daemon.with_file_name("ensemblr-cli");
+        if daemon
+            .parent()
+            .filter(|bin| bin.ends_with("Contents/MacOS"))
+            .and_then(Path::parent)
+            .and_then(Path::parent)
+            .is_some_and(|bundle| bundle.extension() == Some("app".as_ref()))
+            && bundled.is_file()
+        {
+            return bundled;
+        }
+    }
+    daemon.with_file_name("ensemblr")
 }
 
 /// Returns the verified image and CLI args for `daemon` using the runtime's

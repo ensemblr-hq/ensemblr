@@ -129,7 +129,7 @@ fn ensemblr(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
 /// scene's view.
 fn other_ensemblr(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     let kind = LinearScriptKind::OtherEnsemblr {
-        path: PathBuf::from("/Applications/Ensemblr Dev.app/Contents/MacOS/ensemblr"),
+        path: PathBuf::from("/Applications/Ensemblr Dev.app/Contents/MacOS/ensemblr-cli"),
     };
     pane(Some(state(kind)), None, chrome, window, cx).0
 }

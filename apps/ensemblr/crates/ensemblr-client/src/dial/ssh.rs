@@ -383,14 +383,18 @@ impl Dial for SshDial {
     }
 }
 
-/// The remote command that runs `ensemblr daemon pipe` under the login
-/// shell, so `PATH` is the user's. The Mac app's CLI is in its bundle, not
-/// on `PATH`, so the bundle's is tried too.
+/// Builds the remote daemon pipe command for `channel`. It checks current
+/// Mac bundles before the login shell's `PATH` and older bundles, since a
+/// saved path to the old CLI can now resolve to the GUI.
 #[must_use]
 pub(super) fn default_command(channel: Channel) -> String {
     let app = channel.spec().mac_support_dir;
     format!(
-        "exec \"$SHELL\" -lc 'for c in ensemblr \"/Applications/{app}.app/Contents/MacOS/ensemblr\" \
+        "exec \"$SHELL\" -lc 'for c in \
+         \"/Applications/{app}.app/Contents/MacOS/ensemblr-cli\" \
+         \"$HOME/Applications/{app}.app/Contents/MacOS/ensemblr-cli\" \
+         ensemblr \
+         \"/Applications/{app}.app/Contents/MacOS/ensemblr\" \
          \"$HOME/Applications/{app}.app/Contents/MacOS/ensemblr\"; do command -v \"$c\" >/dev/null 2>&1 \
          && exec \"$c\" daemon pipe; done; echo \"ENSEMBLR-PIPE-FAILED \
          {{\\\"kind\\\":\\\"spawn\\\",\\\"message\\\":\\\"ensemblr is not installed or is not on PATH\\\",\
@@ -684,11 +688,18 @@ mod tests {
     }
 
     #[test]
+    /// Checks the login shell command and the order of the new and legacy bundle paths.
     fn the_default_command_runs_the_login_shell_and_names_the_channel_app() {
         let command = default_command(Channel::Release);
 
         assert!(command.starts_with("exec \"$SHELL\" -lc '"));
-        assert!(command.contains("/Applications/Ensemblr.app/Contents/MacOS/ensemblr"));
+        let on_path = command.find(" ensemblr ").unwrap();
+        for root in ["/Applications", "$HOME/Applications"] {
+            let prefix = format!("{root}/Ensemblr.app/Contents/MacOS");
+            let current = command.find(&format!("\"{prefix}/ensemblr-cli\"")).unwrap();
+            let legacy = command.find(&format!("\"{prefix}/ensemblr\"")).unwrap();
+            assert!(current < on_path && on_path < legacy);
+        }
         assert!(command.contains("daemon pipe"));
     }
 }

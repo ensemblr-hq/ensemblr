@@ -100,7 +100,7 @@ main() {
     trap cleanup EXIT
     sw_vers
     smoke_artifacts Concierge concierge-app concierge EnsemblrConcierge
-    smoke_artifacts Ensemblr ensemblr-app ensemblr Ensemblr
+    smoke_artifacts Ensemblr Ensemblr ensemblr-cli Ensemblr
 }
 
 main "$@"

@@ -51,19 +51,20 @@ check_host() {
     command -v resvg >/dev/null || fail "no resvg; run this inside the dev shell"
 }
 
+# Builds the bundle's Cargo packages for the selected architecture and returns
+# Cargo's status. The bundle is self-updating unless a package manager owns it.
 build_binaries() {
     local arguments=()
     for package in "${packages[@]}"; do
         arguments+=(-p "$package")
     done
-    # Settings' About shows the build commit (ADR 0040). Release builds read
-    # it from the GitHub checkout.
     local commit=${CONCIERGE_GIT_COMMIT:-} date=${CONCIERGE_BUILD_DATE:-}
     if [ -z "$commit" ]; then
         commit=$(git -C "$root" rev-parse --short=12 HEAD 2>/dev/null || true)
         date=$(git -C "$root" show -s --format=%cs HEAD 2>/dev/null || true)
     fi
-    CONCIERGE_GIT_COMMIT="$commit" CONCIERGE_BUILD_DATE="$date" \
+    ENSEMBLR_BUILD_CHANNEL="${ENSEMBLR_BUILD_CHANNEL:-release}" \
+        CONCIERGE_GIT_COMMIT="$commit" CONCIERGE_BUILD_DATE="$date" \
         cargo build --manifest-path "$root/Cargo.toml" --release --locked \
             ${target_arguments[@]+"${target_arguments[@]}"} "${arguments[@]}"
 }

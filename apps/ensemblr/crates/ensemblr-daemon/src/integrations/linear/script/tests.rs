@@ -5,6 +5,34 @@ use ensemblr_protocol::{Failure, IntegrationsFailure, LinearScriptKind};
 
 use super::{read, write};
 
+/// Chooses the CLI next to the daemon in new and old Mac bundles.
+#[cfg(target_os = "macos")]
+#[test]
+fn bundled_cli_uses_its_distinct_executable_name_when_present() {
+    let root = tempfile::tempdir().unwrap();
+    let macos = root.path().join("Ensemblr.app/Contents/MacOS");
+    fs::create_dir_all(&macos).unwrap();
+    let daemon = macos.join("ensemblr-daemon");
+    assert_eq!(super::sibling_cli(&daemon), macos.join("ensemblr"));
+    let cli = macos.join("ensemblr-cli");
+    fs::write(&cli, "").unwrap();
+    assert_eq!(super::sibling_cli(&daemon), cli);
+    let old = macos.join("ensemblr");
+    let saved = serde_json::json!({ "path": old, "args": ["linear", "open"] });
+    assert_eq!(
+        super::classify(
+            Some(&saved),
+            &(cli, super::CLI_ARGS.iter().map(Into::into).collect())
+        ),
+        LinearScriptKind::OtherEnsemblr { path: old }
+    );
+    fs::write(root.path().join("ensemblr-cli"), "").unwrap();
+    assert_eq!(
+        super::sibling_cli(&root.path().join("ensemblr-daemon")),
+        root.path().join("ensemblr")
+    );
+}
+
 #[test]
 /// Writes the command on a fresh home and reads it back.
 fn creates_the_linear_file() {
