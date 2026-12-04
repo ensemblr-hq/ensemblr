@@ -59,6 +59,8 @@ failures-not-merged = La pull request dello spazio di lavoro non è stata unita,
 # Toast: $files names up to three files, then how many more.
 failures-uncommitted-overwrite = Continuando sovrascriveresti le modifiche senza commit a { $files }. Fai un commit o scartale, poi riprova.
 failures-capture-failed = Impossibile conservare il lavoro dello spazio di lavoro. Nessun elemento è stato rimosso.
+failures-project-has-locked-workspaces = Il progetto contiene ancora spazi di lavoro archiviati e bloccati ({ $count }).
+failures-workspace-locked = Questo spazio di lavoro archiviato è bloccato.
 failures-project-has-workspaces = { $count ->
     [one] Il progetto ha ancora { $count } spazio di lavoro attivo.
    *[other] Il progetto ha ancora { $count } spazi di lavoro attivi.

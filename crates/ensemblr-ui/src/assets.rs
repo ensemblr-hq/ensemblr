@@ -181,6 +181,10 @@ const EXTRA: &[(&str, &[u8])] = &[
         include_bytes!("../assets/icons/shield.svg"),
     ),
     ("icons/lock.svg", include_bytes!("../assets/icons/lock.svg")),
+    (
+        "icons/lock-open.svg",
+        include_bytes!("../assets/icons/lock-open.svg"),
+    ),
     // The run scripts' icons gpui-kit's bundle leaves out (phase 9): with
     // it and the ones above, every one of the 57 `[scripts.run]` names.
     (

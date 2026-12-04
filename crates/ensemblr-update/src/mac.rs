@@ -11,6 +11,33 @@ use security_framework::os::macos::code_signing::{Flags, SecRequirement, SecStat
 
 use crate::requirement::parse_designated_requirement;
 
+/// Keeps an absolute `executable` path or asks the kernel where it mapped a
+/// bundle-relative launch. `ServiceManagement` can start the daemon with a
+/// bundle-relative program while the process's working directory is `/`.
+#[must_use]
+#[expect(unsafe_code, reason = "libproc exposes the mapped executable path")]
+pub fn resolved_macos_executable(executable: &Path) -> Option<PathBuf> {
+    use std::ffi::{CStr, OsStr};
+    use std::os::unix::ffi::OsStrExt as _;
+
+    if executable.is_absolute() {
+        return Some(executable.to_owned());
+    }
+
+    let mut buffer = [0; libc::PROC_PIDPATHINFO_MAXSIZE as usize];
+    let size = u32::try_from(buffer.len()).ok()?;
+    let pid = i32::try_from(std::process::id()).ok()?;
+    // SAFETY: libproc receives a writable buffer of the supplied size.
+    let written = unsafe { libc::proc_pidpath(pid, buffer.as_mut_ptr().cast(), size) };
+    if written <= 0 {
+        return None;
+    }
+    let path = PathBuf::from(OsStr::from_bytes(
+        CStr::from_bytes_until_nul(&buffer).ok()?.to_bytes(),
+    ));
+    path.is_absolute().then_some(path)
+}
+
 /// The system's `ditto`, which keeps symlinks, modes and extended attributes
 /// that other unzippers drop.
 const DITTO: &str = "/usr/bin/ditto";

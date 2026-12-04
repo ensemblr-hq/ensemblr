@@ -21,10 +21,10 @@ const DEFAULT_HOME: &str = ".pi/agent";
 /// against.
 pub const OLDEST_SUPPORTED: CliVersion = CliVersion::new(1, 3, 0);
 
-/// The releases RPC mode was checked against: Pi 1.3 through 1.7. Move it
+/// The releases RPC mode was checked against: Pi 1.3 through 1.8. Move it
 /// when the fixtures and the live smoke test move to a newer Pi.
 pub const TESTED_VERSIONS: RangeInclusive<CliVersion> =
-    OLDEST_SUPPORTED..=CliVersion::new(1, 7, u32::MAX);
+    OLDEST_SUPPORTED..=CliVersion::new(1, 8, u32::MAX);
 
 /// The user's own `pi` CLI and the environment its processes run with:
 /// the login shell's, as for `claude` and `codex`.
@@ -205,8 +205,8 @@ mod tests {
         assert_eq!(parse_version("\n"), None);
         assert!(!TESTED_VERSIONS.contains(&CliVersion::new(1, 2, u32::MAX)));
         assert!(TESTED_VERSIONS.contains(&CliVersion::new(1, 3, 0)));
-        assert!(TESTED_VERSIONS.contains(&CliVersion::new(1, 7, u32::MAX)));
-        assert!(!TESTED_VERSIONS.contains(&CliVersion::new(1, 8, 0)));
+        assert!(TESTED_VERSIONS.contains(&CliVersion::new(1, 8, u32::MAX)));
+        assert!(!TESTED_VERSIONS.contains(&CliVersion::new(1, 9, 0)));
     }
 
     #[tokio::test]

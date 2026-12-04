@@ -86,7 +86,7 @@ Ensemblr writes one entry, `openIssue`, in `~/.linear/coding-tools.json`:
 ```json
 {
   "openIssue": {
-    "path": "/Applications/Ensemblr.app/Contents/MacOS/ensemblr",
+    "path": "/Applications/Ensemblr.app/Contents/MacOS/ensemblr-cli",
     "args": ["linear", "open"],
     "env": ["LINEAR_ISSUE_IDENTIFIER", "LINEAR_WORK_DIR"]
   }
@@ -98,6 +98,9 @@ Ensemblr writes one entry, `openIssue`, in `~/.linear/coding-tools.json`:
 Writing keeps every other key in the file and the order Linear wrote them in. It creates `~/.linear/` when that folder is missing. Ensemblr copies the file to `coding-tools.json.bak` only when it replaces another program's command, and writes nothing when the entry is already this install's. A file that isn't valid JSON is refused and left as it is.
 
 Replacing another program's command always asks first. The question names that command's path and the backup. `ensemblr linear setup-script` refuses to replace it unless you give `--replace`.
+
+If you set up Work on issue before the macOS CLI was renamed to
+`ensemblr-cli`, use **Update** to refresh the saved path.
 
 The row shows what the file holds now:
 

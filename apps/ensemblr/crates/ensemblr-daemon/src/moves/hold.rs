@@ -200,6 +200,8 @@ fn target(shared: &Shared, request: &Request) -> Option<WorkspaceId> {
         | Request::ArchiveWorkspace { workspace }
         | Request::RestoreWorkspace { workspace }
         | Request::ContinueWorkspace { workspace }
+        | Request::SetLocked { workspace, .. }
+        | Request::DeleteUnlockedWorkspace { workspace }
         | Request::DeleteUntouchedWorkspace { workspace }
         | Request::DeleteWorkspace { workspace }
         | Request::Review(ReviewRequest::Discard { workspace, .. }) => Some(*workspace),

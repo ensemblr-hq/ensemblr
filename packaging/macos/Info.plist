@@ -43,5 +43,7 @@
   <string>Tasks can control other apps, such as Mail, when you allow it.</string>
   <key>NSHighResolutionCapable</key>
   <true/>
+  <key>NSHumanReadableCopyright</key>
+  <string>Copyright © 2026 Philipp Soldunov. Licensed under the Apache License, Version 2.0.</string>
 </dict>
 </plist>

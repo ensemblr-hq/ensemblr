@@ -80,6 +80,8 @@ pub(crate) fn refused(failure: &Failure) -> String {
         | Failure::NotMerged
         | Failure::UncommittedWouldBeOverwritten { .. }
         | Failure::CaptureFailed { .. }
+        | Failure::WorkspaceLocked
+        | Failure::ProjectHasLockedWorkspaces { .. }
         | Failure::ProjectHasWorkspaces { .. } => request(failure),
         Failure::NotARepository { .. }
         | Failure::NotRepositoryRoot { .. }
@@ -236,6 +238,11 @@ fn request(failure: &Failure) -> String {
             &[("files", named(files).into())],
         ),
         Failure::CaptureFailed { .. } => tr("failures-capture-failed").to_owned(),
+        Failure::WorkspaceLocked => tr("failures-workspace-locked").to_owned(),
+        Failure::ProjectHasLockedWorkspaces { count } => tr_with(
+            "failures-project-has-locked-workspaces",
+            &[("count", (*count).into())],
+        ),
         Failure::ProjectHasWorkspaces { count } => tr_with(
             "failures-project-has-workspaces",
             &[("count", (*count).into())],
@@ -466,6 +473,7 @@ mod tests {
 
     use super::{any, refused};
 
+    /// Checks that each sample failure renders its own localized text.
     #[test]
     fn every_group_words_the_codes_sent_to_it() {
         let branch = BranchName::new("you/rows").unwrap();
@@ -476,6 +484,8 @@ mod tests {
                 workspace: WorkspaceId::from_uuid(uuid::Uuid::from_u128(2)),
             },
             Failure::ProjectHasWorkspaces { count: 3 },
+            Failure::ProjectHasLockedWorkspaces { count: 3 },
+            Failure::WorkspaceLocked,
             Failure::NotARepository {
                 path: PathBuf::from("/home/you/code/notes"),
             },

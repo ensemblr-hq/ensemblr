@@ -206,6 +206,9 @@ fn load(path: &Path) -> io::Result<Option<Vec<u8>>> {
 /// Reports an internal failure if the daemon cannot locate itself.
 fn command(path: &Path) -> Result<ScriptCommand, Failure> {
     let daemon = std::env::current_exe().map_err(|error| internal(path, &error))?;
+    #[cfg(target_os = "macos")]
+    let daemon = ensemblr_update::mac::resolved_macos_executable(&daemon)
+        .ok_or_else(|| internal(path, &"could not resolve the daemon executable path"))?;
     #[cfg(target_os = "linux")]
     if let Some(command) = appimage_command(
         &daemon,
@@ -215,9 +218,28 @@ fn command(path: &Path) -> Result<ScriptCommand, Failure> {
         return Ok(command);
     }
     Ok((
-        daemon.with_file_name("ensemblr"),
+        sibling_cli(&daemon),
         CLI_ARGS.iter().map(OsString::from).collect(),
     ))
+}
+
+/// Finds the bundled CLI beside `daemon` or returns the traditional sibling path.
+fn sibling_cli(daemon: &Path) -> PathBuf {
+    #[cfg(target_os = "macos")]
+    {
+        let bundled = daemon.with_file_name("ensemblr-cli");
+        if daemon
+            .parent()
+            .filter(|bin| bin.ends_with("Contents/MacOS"))
+            .and_then(Path::parent)
+            .and_then(Path::parent)
+            .is_some_and(|bundle| bundle.extension() == Some("app".as_ref()))
+            && bundled.is_file()
+        {
+            return bundled;
+        }
+    }
+    daemon.with_file_name("ensemblr")
 }
 
 /// Returns the verified image and CLI args for `daemon` using the runtime's

@@ -133,14 +133,33 @@ pub(crate) fn delete(
     window: &mut Window,
     cx: &mut App,
 ) {
-    let asks = Confirm {
+    confirm(app, workspace, &delete_asks(), AppState::delete, window, cx);
+}
+
+/// Asks as [`delete`] does, for the one ticked Workspace History's bar
+/// deletes: the daemon refuses if it was locked after it was ticked.
+pub(crate) fn delete_ticked(
+    app: Entity<AppState>,
+    workspace: WorkspaceId,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let Some(summary) = app.read(cx).store().workspace(workspace).cloned() else {
+        return;
+    };
+    let asks = delete_asks();
+    confirm(app, &summary, &asks, AppState::delete_unlocked, window, cx);
+}
+
+/// What deleting one archived Workspace asks.
+fn delete_asks() -> Confirm {
+    Confirm {
         title: words::delete_title,
         body: words::DELETE_BODY.get(),
         ok: words::DELETE.get(),
         variant: ButtonVariant::Danger,
         probe: "delete-dialog",
-    };
-    confirm(app, workspace, &asks, AppState::delete, window, cx);
+    }
 }
 
 /// Asks what `asks` says about `workspace`, its button in `asks`'s look, and sends
@@ -175,8 +194,8 @@ fn confirm(
 }
 
 /// Asks before Ensemblr forgets `project`, its folder kept on disk. While
-/// it has live Workspaces, which the daemon refuses, it says to archive
-/// them first and offers nothing else.
+/// it has live Workspaces or locked archived ones, which the daemon
+/// refuses, it says what to do first and offers nothing else.
 pub(crate) fn delete_project(
     app: Entity<AppState>,
     project: ProjectId,
@@ -193,19 +212,26 @@ pub(crate) fn delete_project(
         .store()
         .workspaces()
         .filter(|workspace| workspace.project == project);
-    let (live, archived) = ours.fold((0, 0), |(live, archived), workspace| {
-        match workspace.lifecycle {
-            Lifecycle::Live => (live + 1, archived),
-            Lifecycle::Archived => (live, archived + 1),
-        }
-    });
-    if live > 0 {
+    let (live, archived, locked) =
+        ours.fold(
+            (0, 0, 0),
+            |(live, archived, locked), workspace| match workspace.lifecycle {
+                Lifecycle::Live => (live + 1, archived, locked),
+                Lifecycle::Archived => (live, archived + 1, locked + usize::from(workspace.locked)),
+            },
+        );
+    let blocked = if live > 0 {
+        Some(from::delete_blocked(live))
+    } else {
+        (locked > 0).then(|| from::delete_locked(locked))
+    };
+    if let Some(why) = blocked {
         let title = from::delete_blocked_title(info.name.as_str());
         dialog::open_alert(Size::Small, window, cx, move |alert, _, _| {
             alert
                 .probe("delete-repository-dialog")
                 .title(title.clone())
-                .description(from::delete_blocked(live))
+                .description(why.clone())
                 .ok_text(from::CLOSE)
         });
         return;

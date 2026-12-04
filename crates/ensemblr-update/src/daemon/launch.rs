@@ -466,6 +466,7 @@ pub fn appimage_path() -> Option<PathBuf> {
 /// Resolves the bundle path used for launching installed copies.
 fn discover_copy() -> Option<(PathBuf, bool)> {
     let executable = std::env::current_exe().ok()?;
+    let executable = crate::mac::resolved_macos_executable(&executable)?;
     let bundle = executable.parent()?.parent()?.parent()?;
     if bundle.extension()? != "app" {
         return None;

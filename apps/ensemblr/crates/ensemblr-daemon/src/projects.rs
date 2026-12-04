@@ -409,12 +409,16 @@ fn register(
     Ok(Response::Project { project })
 }
 
-/// `RemoveProject`: refused while it has live Workspaces or a Move on its
-/// way in; its archived ones are forgotten with it, and their Sessions'
-/// cached pictures go. No file of the Project's is deleted.
+/// Removes `project` from `shared` and forgets its archived Workspaces and
+/// their cached pictures. Project files stay on disk.
+///
+/// # Errors
+///
+/// Refuses a Project with live or locked Workspaces or an incoming Move.
+/// Also returns busy and storage failures.
 pub(crate) fn remove(shared: &Shared, project: ProjectId) -> Result<Response, Failure> {
     let arriving = crate::moves::arriving_in(shared, project).map_err(Failure::Move)?;
-    let archived: Vec<_> = {
+    let (archived, _held) = {
         let records = shared.state.records();
         if !records.projects.contains_key(&project) {
             return Err(Failure::UnknownProject { project });
@@ -434,12 +438,24 @@ pub(crate) fn remove(shared: &Shared, project: ProjectId) -> Result<Response, Fa
                 count: u32::try_from(live).unwrap_or(u32::MAX),
             });
         }
-        ours.iter()
+        let locked = ours.iter().filter(|entry| entry.workspace.locked).count();
+        if locked > 0 {
+            return Err(Failure::ProjectHasLockedWorkspaces {
+                count: u32::try_from(locked).unwrap_or(u32::MAX),
+            });
+        }
+        let held = ours
+            .iter()
+            .map(|entry| shared.state.workspace_lock(entry.workspace.id))
+            .collect::<Result<Vec<_>, _>>()?;
+        let archived: Vec<_> = ours
+            .iter()
             .map(|entry| {
                 let sessions: Vec<_> = entry.workspace.sessions.keys().copied().collect();
                 (entry.workspace.id, sessions)
             })
-            .collect()
+            .collect();
+        (archived, held)
     };
     for (workspace, sessions) in archived {
         crate::media::forget(shared, sessions);

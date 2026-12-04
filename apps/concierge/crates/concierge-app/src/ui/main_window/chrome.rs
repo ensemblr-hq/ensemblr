@@ -1,4 +1,4 @@
-//! The Main window's notices over the panel, the marks beside a Task in the sidebar, and the sidebar's footer.
+//! The Main window's notices above the panel, the marks beside a Task in the sidebar, and the sidebar's footer.
 
 use crate::model::shortcuts::Command;
 use crate::model::status::{Connection, Notice, Remedy, Severity};
@@ -186,52 +186,6 @@ pub(super) fn notice_banner(
                     })),
             )
         })
-}
-
-/// Shows updater copy and actions in the same callout as the other Main window notices.
-pub(super) fn update_banner(
-    title: String,
-    detail: Option<String>,
-    attention: bool,
-    action: Option<AnyElement>,
-    dismiss: Button,
-    cx: &App,
-) -> AnyElement {
-    let (color, icon) = if attention {
-        (cx.theme().warning, IconName::TriangleAlert)
-    } else {
-        (cx.theme().muted_foreground, IconName::Info)
-    };
-    callout(h_flex().id("update-notice"), color)
-        .flex_wrap()
-        .child(Icon::new(icon).small().text_color(color))
-        .child(
-            v_flex()
-                .flex_1()
-                .min_w_0()
-                .gap_1()
-                .child(
-                    div()
-                        .text_body()
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .child(title),
-                )
-                .children(detail.map(|text| {
-                    div()
-                        .text_body()
-                        .text_color(cx.theme().muted_foreground)
-                        .child(text)
-                })),
-        )
-        .child(
-            h_flex().gap_2().children(action).child(
-                dismiss
-                    .icon(IconName::Close)
-                    .accessibility_label(tr("main-window-dismiss"))
-                    .tip(tr("main-window-dismiss")),
-            ),
-        )
-        .into_any_element()
 }
 
 /// The button for one of a notice's remedies. `button` tells a notice's two

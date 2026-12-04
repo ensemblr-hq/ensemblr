@@ -40,6 +40,7 @@ pub(crate) mod review;
 pub(crate) mod settings;
 mod shell;
 pub(crate) mod terminals;
+mod unit_actions;
 pub(crate) mod updates;
 pub(crate) mod worktrees;
 
@@ -103,6 +104,8 @@ actions!(
         RestoreWorkspace,
         /// Deletes an archived Workspace for good, after asking.
         DeleteWorkspace,
+        /// Locks an archived Workspace against bulk deletion, or unlocks it.
+        LockWorkspace,
         /// Copies the selected Workspace's branch name.
         CopyBranchName,
         /// Opens the selected card or row.
@@ -203,6 +206,7 @@ pub(crate) enum CommandId {
     ArchiveWorkspace,
     RestoreWorkspace,
     DeleteWorkspace,
+    LockWorkspace,
     CopyBranchName,
     OpenWorkspace,
     SelectLeft,
@@ -672,6 +676,12 @@ pub(crate) const COMMANDS: &[Command] = &[
         Keys::None,
         Scope::Workspace,
     ),
+    command(
+        CommandId::LockWorkspace,
+        &[(MenuPlace::Archived, 0)],
+        Keys::None,
+        Scope::Workspace,
+    ),
     // The Board's keys.
     command(
         CommandId::SelectLeft,
@@ -794,6 +804,9 @@ pub(crate) struct Ctx {
     /// The Workspaces being archived, restored, deleted or made: what acts
     /// on one waits (`busy`).
     pub(crate) busy: BTreeMap<WorkspaceId, Busy>,
+    /// The archived Workspaces Lock acts on: the rows ticked in History, or
+    /// in one row's context ([`Ctx::for_archived`]) that row.
+    pub(crate) ticked: Vec<WorkspaceId>,
     /// What phase 19's commands depend on.
     pub(crate) environments: environments::EnvironmentFacts,
     /// An Install or a Sign-in goes on (phase 20).
@@ -817,6 +830,8 @@ impl Ctx {
         Self::with_integrations(app, layout, window_open, IntegrationsCtx::default())
     }
 
+    /// The context `app` and `layout` make, with the Main window open or not,
+    /// and phase 14's facts as `integrations`.
     fn with_integrations(
         app: &AppState,
         layout: &SavedLayout,
@@ -839,6 +854,7 @@ impl Ctx {
             integrations,
             chat,
             busy: app.busy_workspaces(),
+            ticked: app.history_ticked().to_vec(),
             environments: environments::EnvironmentFacts::of(app),
             setup_runs: false,
             activity: activity::Facts::default(),
@@ -859,11 +875,21 @@ impl Ctx {
     }
 
     /// The context of one Workspace's menu: as `self`, with `workspace`
-    /// the one commands act on.
+    /// the one commands act on, and no archived one.
     pub(crate) fn for_workspace(&self, workspace: WorkspaceId) -> Self {
         Self {
             selected: Some(workspace),
+            ticked: Vec::new(),
             ..self.clone()
+        }
+    }
+
+    /// The context of one History row: as [`Ctx::for_workspace`], with the
+    /// archived `workspace` the one Lock acts on too.
+    pub(crate) fn for_archived(&self, workspace: WorkspaceId) -> Self {
+        Self {
+            ticked: vec![workspace],
+            ..self.for_workspace(workspace)
         }
     }
 }
@@ -896,63 +922,6 @@ pub(crate) fn availability(id: CommandId, ctx: &Ctx) -> Availability {
     }
 }
 
-/// Builds one unit action.
-type Build = fn() -> Box<dyn Action>;
-
-/// Each command's unit action, built when asked for. A test holds that
-/// every command but the two data ones is here.
-const UNIT_ACTIONS: [(CommandId, Build); 47] = [
-    (CommandId::NewWorkspace, || Box::new(NewWorkspace)),
-    (CommandId::CreateWorkspaceFrom, || {
-        Box::new(CreateWorkspaceFrom)
-    }),
-    (CommandId::OpenProject, || Box::new(OpenProject)),
-    (CommandId::ShowBoard, || Box::new(ShowBoard)),
-    (CommandId::ShowHistory, || Box::new(ShowHistory)),
-    (CommandId::JumpToNeedsYou, || Box::new(JumpToNeedsYou)),
-    (CommandId::NextWorkspace, || Box::new(NextWorkspace)),
-    (CommandId::PreviousWorkspace, || Box::new(PreviousWorkspace)),
-    (CommandId::MoveWorkspaceDown, || Box::new(MoveWorkspaceDown)),
-    (CommandId::MoveWorkspaceUp, || Box::new(MoveWorkspaceUp)),
-    (CommandId::ToggleSidebar, || Box::new(ToggleSidebar)),
-    (CommandId::ToggleRightPanel, || Box::new(ToggleRightPanel)),
-    (CommandId::ToggleDock, || Box::new(ToggleDock)),
-    (CommandId::SearchWorkspaces, || Box::new(SearchWorkspaces)),
-    (CommandId::PinWorkspace, || Box::new(PinWorkspace)),
-    (CommandId::RenameWorkspace, || Box::new(RenameWorkspace)),
-    (CommandId::ChangeBaseBranch, || Box::new(ChangeBaseBranch)),
-    (CommandId::ArchiveWorkspace, || Box::new(ArchiveWorkspace)),
-    (CommandId::RestoreWorkspace, || Box::new(RestoreWorkspace)),
-    (CommandId::DeleteWorkspace, || Box::new(DeleteWorkspace)),
-    (CommandId::CopyBranchName, || Box::new(CopyBranchName)),
-    (CommandId::OpenWorkspace, || Box::new(OpenWorkspace)),
-    (CommandId::SelectLeft, || Box::new(SelectLeft)),
-    (CommandId::SelectRight, || Box::new(SelectRight)),
-    (CommandId::SelectUp, || Box::new(SelectUp)),
-    (CommandId::SelectDown, || Box::new(SelectDown)),
-    (CommandId::MoveCardLeft, || Box::new(MoveCardLeft)),
-    (CommandId::MoveCardRight, || Box::new(MoveCardRight)),
-    (CommandId::MoveCardUp, || Box::new(MoveCardUp)),
-    (CommandId::MoveCardDown, || Box::new(MoveCardDown)),
-    (CommandId::CardMenu, || Box::new(CardMenu)),
-    (CommandId::NextRegion, || Box::new(NextRegion)),
-    (CommandId::PreviousRegion, || Box::new(PreviousRegion)),
-    (CommandId::Dismiss, || Box::new(Dismiss)),
-    (CommandId::ShowMainWindow, || Box::new(ShowMainWindow)),
-    (CommandId::OpenAtLogin, || Box::new(OpenAtLogin)),
-    (CommandId::About, || Box::new(About)),
-    (CommandId::HideApp, || Box::new(HideApp)),
-    (CommandId::HideOthers, || Box::new(HideOthers)),
-    (CommandId::ShowAll, || Box::new(ShowAll)),
-    (CommandId::Quit, || Box::new(Quit)),
-    (CommandId::StopAllAndQuit, || Box::new(StopAllAndQuit)),
-    (CommandId::CloseWindow, || Box::new(CloseWindow)),
-    (CommandId::Minimize, || Box::new(Minimize)),
-    (CommandId::Zoom, || Box::new(Zoom)),
-    (CommandId::ShowShortcuts, || Box::new(ShowShortcuts)),
-    (CommandId::Retry, || Box::new(Retry)),
-];
-
 /// The action `id` dispatches.
 pub(crate) fn action(id: CommandId) -> Box<dyn Action> {
     match id {
@@ -975,7 +944,7 @@ pub(crate) fn action(id: CommandId) -> Box<dyn Action> {
         CommandId::Worktree(id) => worktrees::action(id),
         CommandId::Activity(id) => activity::action(id),
         CommandId::Failure(id) => failures::action(id),
-        id => UNIT_ACTIONS
+        id => unit_actions::UNIT_ACTIONS
             .iter()
             .find(|(listed, _)| *listed == id)
             .map_or_else(

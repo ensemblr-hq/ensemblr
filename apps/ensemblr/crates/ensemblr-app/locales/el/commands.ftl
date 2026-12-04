@@ -41,6 +41,7 @@ commands-label-archive-workspace = Αρχειοθέτηση…
 commands-label-restore-workspace = Επαναφορά
 
 commands-label-delete-workspace = Διαγραφή…
+commands-label-lock-workspace = Κλείδωμα από μαζική διαγραφή
 
 commands-label-copy-branch-name = Αντιγραφή ονόματος κλάδου
 

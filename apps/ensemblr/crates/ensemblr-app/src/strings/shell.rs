@@ -279,6 +279,13 @@ pub(crate) const EVERY_PROJECT: Msg = msg("shell-every-project");
 pub(crate) const NOTHING_ARCHIVED: Msg = msg("shell-nothing-archived");
 pub(crate) const NOTHING_ARCHIVED_LINE: Msg = msg("shell-nothing-archived-line");
 
+/// What a History row's open lock does, as its tooltip says it.
+pub(crate) const LOCK: Msg = msg("shell-lock");
+/// What a History row's closed lock does.
+pub(crate) const UNLOCK: Msg = msg("shell-unlock");
+/// Why a locked row's box can't be ticked.
+pub(crate) const LOCKED_NO_TICK: Msg = msg("shell-locked-no-tick");
+
 /// The box over History's rows, with none ticked.
 pub(crate) const SELECT_ALL: Msg = msg("shell-select-all");
 

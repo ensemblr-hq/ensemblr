@@ -114,6 +114,11 @@ pub(crate) fn delete_blocked(live: usize) -> String {
     tr_with("create_from-delete-blocked", &[("live", live.into())])
 }
 
+/// Why a Project with locked archived Workspaces can't be deleted yet.
+pub(crate) fn delete_locked(locked: usize) -> String {
+    tr_with("create_from-delete-locked", &[("locked", locked.into())])
+}
+
 /// The delete dialog's red button.
 pub(crate) const DELETE: Msg = msg("create_from-delete");
 

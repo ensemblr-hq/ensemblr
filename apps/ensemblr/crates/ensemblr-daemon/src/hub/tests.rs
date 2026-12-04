@@ -43,6 +43,7 @@ pub(crate) fn detail(id: WorkspaceId, name: &str) -> WorkspaceDetail {
             column: BoardColumn::InProgress,
             rank: String::new(),
             pinned: false,
+            locked: false,
             lifecycle: Lifecycle::Live,
             state: WorkState::Ready,
             setup: SetupState::NotConfigured,

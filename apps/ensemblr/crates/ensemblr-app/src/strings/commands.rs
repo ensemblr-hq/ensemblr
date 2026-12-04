@@ -13,7 +13,7 @@ use crate::strings::{msg, tr};
 
 /// What each command is called, but the columns' and the tray's data
 /// items. A test holds that every command has its words here.
-const LABELS: [(CommandId, Msg); 47] = [
+const LABELS: [(CommandId, Msg); 48] = [
     (CommandId::NewWorkspace, msg("commands-label-new-workspace")),
     (
         CommandId::CreateWorkspaceFrom,
@@ -75,6 +75,10 @@ const LABELS: [(CommandId, Msg); 47] = [
     (
         CommandId::DeleteWorkspace,
         msg("commands-label-delete-workspace"),
+    ),
+    (
+        CommandId::LockWorkspace,
+        msg("commands-label-lock-workspace"),
     ),
     (
         CommandId::CopyBranchName,

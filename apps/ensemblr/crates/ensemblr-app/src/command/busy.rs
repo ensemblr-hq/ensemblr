@@ -9,12 +9,18 @@ use super::review::ReviewCommand;
 use super::terminals::TerminalCommand;
 use super::{Availability, CommandId, Ctx, DisabledReason};
 
-/// `id` disabled while the Workspace it acts on is busy; `None` when that
-/// isn't the case, and the tables decide.
+/// `id` disabled while a Workspace it acts on is busy; `None` when that
+/// isn't the case, and the tables decide. Lock acts on archived ones, the
+/// rest on the selected one.
 pub(super) fn waits(id: CommandId, ctx: &Ctx) -> Option<Availability> {
-    let busy = ctx
-        .selected
-        .and_then(|workspace| ctx.busy.get(&workspace))?;
+    let acts_on = if id == CommandId::LockWorkspace {
+        ctx.ticked.as_slice()
+    } else {
+        ctx.selected.as_slice()
+    };
+    let busy = acts_on
+        .iter()
+        .find_map(|workspace| ctx.busy.get(workspace))?;
     waits_while_busy(id).then_some(Availability::Disabled(DisabledReason::Busy(*busy)))
 }
 
@@ -27,6 +33,7 @@ const fn waits_while_busy(id: CommandId) -> bool {
             | CommandId::ArchiveWorkspace
             | CommandId::RestoreWorkspace
             | CommandId::DeleteWorkspace
+            | CommandId::LockWorkspace
             | CommandId::Environment(EnvironmentCommand::MoveTo)
             | CommandId::Terminal(
                 TerminalCommand::NewTerminal
@@ -69,9 +76,11 @@ mod tests {
     use crate::state::app::AppState;
     use crate::state::layout::SavedLayout;
 
+    /// A connected context acting on Workspace 1, live and archived commands
+    /// alike, with it `busy`.
     fn on(busy: Option<Busy>) -> Ctx {
         let ctx = Ctx::for_model_test(&AppState::offline(), &SavedLayout::default(), true)
-            .for_workspace(workspace_id(1));
+            .for_archived(workspace_id(1));
         Ctx {
             connected: true,
             busy: busy

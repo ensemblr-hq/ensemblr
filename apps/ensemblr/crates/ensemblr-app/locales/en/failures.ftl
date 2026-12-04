@@ -59,6 +59,11 @@ failures-not-merged = That Workspace's PR hasn't merged, so there's nothing to c
 # Toast: $files names up to three files, then how many more.
 failures-uncommitted-overwrite = Continuing would overwrite uncommitted changes to { $files }. Commit or discard them, then continue again.
 failures-capture-failed = The Workspace's work couldn't be kept, so nothing was removed.
+failures-project-has-locked-workspaces = { $count ->
+    [one] Unlock the Project’s archived Workspace before removing the Project.
+   *[other] Unlock the Project’s { $count } archived Workspaces before removing the Project.
+    }
+failures-workspace-locked = This archived Workspace is locked.
 failures-project-has-workspaces = { $count ->
     [one] The Project still has { $count } live Workspace.
    *[other] The Project still has { $count } live Workspaces.

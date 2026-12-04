@@ -59,6 +59,8 @@ failures-not-merged = PR этого рабочего пространства е
 # Toast: $files names up to three files, then how many more.
 failures-uncommitted-overwrite = Продолжение перезапишет изменения без коммита в { $files }. Сделайте коммит или отмените их и продолжите снова.
 failures-capture-failed = Не удалось сохранить работу рабочего пространства, поэтому ничего не удалено.
+failures-project-has-locked-workspaces = В проекте остались заблокированные архивные рабочие пространства ({ $count }).
+failures-workspace-locked = Это архивное рабочее пространство заблокировано.
 failures-project-has-workspaces = { $count ->
     [one] В проекте ещё { $count } активное рабочее пространство.
     [few] В проекте ещё { $count } активных рабочих пространства.

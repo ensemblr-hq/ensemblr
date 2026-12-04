@@ -19,7 +19,7 @@ use gpui_component::{Disableable as _, h_flex};
 
 use super::HistoryView;
 use super::selection::{All, Selection};
-use crate::command::{Availability, CommandId, Ctx, availability, handlers};
+use crate::command::{Availability, CommandId, Ctx, availability};
 use crate::state::app::AppState;
 use crate::strings::{commands, shell, sidebar as words};
 
@@ -82,6 +82,7 @@ fn delete(
     let label = shell::delete_selected(ticked.len());
     let button = crate::ui::destructive::tinted(
         Button::new("history-delete-selected")
+            .debug_selector(|| "history-delete-selected".to_owned())
             .dense()
             .label(label.clone()),
         cx,
@@ -103,7 +104,8 @@ fn delete(
 
 /// Asks before deleting `ticked`: one alone as its row's Delete asks, more
 /// in one dialog that names how many. Once confirmed, each is deleted, the
-/// daemon taking them one by one, and the ticks are cleared.
+/// daemon taking them one by one, and the ticks are cleared. The daemon
+/// refuses any that was locked after it was ticked, and deletes the rest.
 fn confirm(
     ticked: &Rc<[WorkspaceId]>,
     app: &Entity<AppState>,
@@ -112,7 +114,7 @@ fn confirm(
     cx: &mut App,
 ) {
     if let [one] = **ticked {
-        handlers::run(CommandId::DeleteWorkspace, app, one, window, cx);
+        crate::ui::sidebar::dialogs::delete_ticked(app.clone(), one, window, cx);
         return;
     }
     let title = shell::delete_many_title(ticked.len());
@@ -130,7 +132,7 @@ fn confirm(
                 let handle = Some(window.window_handle());
                 app.update(cx, |app, cx| {
                     for workspace in ticked.iter() {
-                        app.delete(*workspace, handle, cx).detach();
+                        app.delete_unlocked(*workspace, handle, cx).detach();
                     }
                 });
                 if let Some(view) = view.upgrade() {

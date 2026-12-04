@@ -13,14 +13,15 @@ use crate::model::selection::SettingsSection;
 #[derive(Clone, Copy)]
 enum Surface {
     Settings,
-    Notice,
+    Toast,
+    TaskToast,
     Confirmation,
     AutomationPaused,
 }
 
-/// Renders each update state, notice and restart question in light and dark.
+/// Renders each update state, toast and restart question in light and dark.
 pub(super) fn render_updates() {
-    use Surface::{AutomationPaused, Confirmation, Notice, Settings};
+    use Surface::{AutomationPaused, Confirmation, Settings, TaskToast, Toast};
     let scenes = [
         ((Case::Idle, Settings), "updates-settings-idle"),
         ((Case::Off, Settings), "updates-settings-off"),
@@ -46,8 +47,9 @@ pub(super) fn render_updates() {
         ((Case::Developer, Settings), "updates-settings-developer"),
         ((Case::Nix, Settings), "updates-settings-nix"),
         ((Case::Homebrew, Settings), "updates-settings-homebrew"),
-        ((Case::Ready, Notice), "updates-notice-ready"),
-        ((Case::Blocked, Notice), "updates-notice-blocked"),
+        ((Case::Ready, Toast), "updates-notice-ready"),
+        ((Case::Blocked, Toast), "updates-notice-blocked"),
+        ((Case::Ready, TaskToast), "updates-notice-task"),
         ((Case::Ready, Confirmation), "updates-busy"),
         ((Case::Ready, AutomationPaused), "updates-automation-paused"),
     ];
@@ -79,7 +81,13 @@ fn render((case, surface): (Case, Surface), mode: ThemeMode, path: &Path, size: 
         if matches!(surface, Surface::AutomationPaused) {
             app.start_new_automation(cx);
         }
+        if matches!(surface, Surface::TaskToast) {
+            app.select(Some(super::task_id(1)), cx);
+        }
     });
+    if matches!(surface, Surface::TaskToast) {
+        opened.attach(super::tasks().remove(0));
+    }
     if matches!(surface, Surface::Settings) {
         let (width, height) = size;
         let scroll = ScrollEvent {

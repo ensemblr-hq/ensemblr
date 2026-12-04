@@ -41,6 +41,7 @@ commands-label-archive-workspace = Archivia…
 commands-label-restore-workspace = Ripristina
 
 commands-label-delete-workspace = Elimina…
+commands-label-lock-workspace = Blocca contro l'eliminazione multipla
 
 commands-label-copy-branch-name = Copia nome del branch
 

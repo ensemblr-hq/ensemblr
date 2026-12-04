@@ -21,6 +21,7 @@ pub(crate) mod dock;
 pub(crate) mod environments;
 pub(crate) mod field_fault;
 pub(crate) mod fix_controls;
+pub(crate) mod fixed_top;
 pub(crate) mod fleet;
 mod focus_set;
 pub(crate) mod folder_browser;

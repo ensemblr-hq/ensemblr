@@ -77,6 +77,9 @@ shell-every-project = 顯示所有專案
 shell-nothing-archived = 尚無封存項目
 # Nothing archived line.
 shell-nothing-archived-line = 已封存的工作區會保留分支和工作成果。你可以在此還原。
+shell-lock = 鎖定以防批次刪除
+shell-unlock = 解除鎖定
+shell-locked-no-tick = 已鎖定，不會被批次刪除。解除鎖定後即可選取。
 # The box over History's rows, with none ticked.
 shell-select-all = 全選
 # The same box once some are ticked.

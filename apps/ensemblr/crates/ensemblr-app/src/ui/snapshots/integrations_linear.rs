@@ -119,7 +119,7 @@ fn issue(n: u8, account: &LinearAccountInfo) -> TrackerIssue {
 /// script row with nothing read yet.
 ///
 /// `editing` is whether the account editor is open. Returns the model.
-pub(super) fn fixture(editing: bool) -> LinearModel {
+pub(crate) fn fixture(editing: bool) -> LinearModel {
     let acme = account(1, LinearAccountState::Connected);
     let acme_id = acme.id;
     let northstar = account(2, LinearAccountState::ReconnectRequired);
@@ -227,7 +227,9 @@ fn main_with(
     (main.into(), app)
 }
 
-fn linear_view(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+/// The Linear view with an issue open, in `chrome`, in `window` through
+/// `cx`.
+pub(super) fn linear_view(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     main_with(fixture(false), View::Linear, chrome, window, cx).0
 }
 

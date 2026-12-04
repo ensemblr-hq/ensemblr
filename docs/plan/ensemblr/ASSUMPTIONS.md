@@ -19,6 +19,13 @@ Each entry gets these fields:
 
 Newest first.
 
+### 2026-12-04 · Restore clears the Workspace lock
+- **Phase:** 7 (TSC-319).
+- **Decision:** Restore clears the lock. A later archive starts unlocked.
+- **Why:** The lock only applies in History. A live Workspace would otherwise carry a lock the user cannot see there.
+- **How to undo:** Keep the flag on Restore and expose its state for live Workspaces.
+- **ADR:** 0230.
+
 ### 2026-11-30 · Codex's approvals go to the daemon, and its hook refuses ordinary MCP calls in Plan Mode and Read only
 - **Phase:** 25 (TSC-407), ADRs 0222 and 0224.
 - **Decision:** both apps set Codex's approval reviewer to `user`, and Codex doesn't start if it reports another one. In Ensemblr, Codex's `PreToolUse` hook now sees every ordinary MCP call as well as every command. In Plan Mode and Read only, it refuses each MCP call except one whose name could be a control tool's. Those go on to the approval request, which has the real server and tool names. The hook never approves an MCP call. The oldest supported Codex is now 0.166.0, because Ensemblr can't check its hook on 0.163 to 0.165. ADR 0224 lists the calls it still can't cover. For example, the gate doesn't see a call if its server's name looks like ours to the hook (such as `ensemblr_`), its tool's name starts with `ensemblr_`, and Codex approves it without asking.
@@ -3596,3 +3603,24 @@ The user asked for "software factories": a Workspace whose agents each work in a
 - **Why:** Vite prints its port bold (`localhost:\x1b[1m41438\x1b[22m/`), so the detector met an escape byte where the digits start, and the dock never offered Open for Vite or anything built on it. A filter of its own would have to track the parser's states by hand, and the council found four places one drifted. Express, Spring Boot and Gin print no host, and Create React App and Next.js print a busy port before the one they move to. Spring Boot DevTools and Jekyll print LiveReload's port, and Flyway and Prisma a database's, before the app's own.
 - **How to undo:** `ensemblr-terminal`'s `listen.rs` and the `listen` calls in `handler.rs` and `emulator.rs` restore feeding raw bytes; the forms and refusals are in `ensemblr-core`'s `terminal/listening.rs`. Half an hour.
 - **ADR:** none.
+
+### 2026-12-04 · Restart after a macOS update from Ensemblr 0.2
+
+- **Decision:** The macOS bundle names its desktop executable `Ensemblr` and its CLI `ensemblr-cli`. It includes a relaunch script for ShipIt. Local macOS Concierge bundles use the Release update policy.
+- **Why:** ShipIt takes the install name from the desktop executable and starts a helper at its old bundle path after the swap. On a case-insensitive volume the desktop and CLI need distinct names. Concierge's local bundle used the Developer policy even though its places and keyring service match the installed app.
+- **How to undo:** Revert the macOS bundle names, relaunch resource and Concierge channel setting. Upgrades from 0.2 may rename the app and require the user to reopen it.
+- **ADR:** 0231.
+
+### 2026-12-04 · Where the update toast goes in each view
+
+- **Decision:** In the centre, the toast floats below each view's fixed top: History's title and bar, the Board's toolbar, banners, picker and column headers, Linear's toolbar, banners and search box, and a diff tab's header and notices. Settings, setup and the cutover review show it in a tray under the page, in both apps.
+- **Why:** Those pages hold controls from edge to edge, so a floating card covers one at some size or scroll. Settings used to hide the toast, but only General carries the update action and the reopen request showed nowhere else.
+- **How to undo:** `ensemblr_ui::toast::tray` and each view's `top_height`.
+- **ADR:** none.
+
+### 2026-12-04 · The palette's Lock acts on History's ticked rows
+
+- **Decision:** Lock Against Bulk Delete is on only while History shows rows ticked, and locks each. A row's own lock button still locks and unlocks. It is off everywhere else.
+- **Why:** The daemon locks archived Workspaces only, and every other Workspace command targets a live one, so the palette's command could never succeed. A ticked row is History's one visible selection. A locked row can't be ticked, so unlocking stays on the row.
+- **How to undo:** `Ctx::ticked` and the Lock handler in `command/handlers.rs`.
+- **ADR:** 0230.

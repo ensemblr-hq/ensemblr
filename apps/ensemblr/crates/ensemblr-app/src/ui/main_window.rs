@@ -254,6 +254,12 @@ impl MainWindow {
         &self.dock
     }
 
+    /// The app's state, for a scene to add to what another scene built.
+    #[cfg(any(test, feature = "ui-snapshots"))]
+    pub(crate) const fn app(&self) -> &Entity<AppState> {
+        &self.app
+    }
+
     /// History, for the scenes to tick its rows.
     #[cfg(any(test, feature = "ui-snapshots"))]
     pub(crate) const fn history(&self) -> &Entity<HistoryView> {
@@ -422,6 +428,10 @@ impl MainWindow {
     /// The content panel: the centre and the right panel side by side,
     /// and the dock under both. Over the open Workspace while it is busy, a
     /// cover; over its centre while its worktree is gone, a banner.
+    ///
+    /// Open, the dock takes the height it was dragged to, else its share of the
+    /// panel, never so much that the timeline runs under its least (the design
+    /// language, §3.1).
     fn panel(
         &self,
         regions: Regions,
@@ -453,10 +463,14 @@ impl MainWindow {
                             .children(missing)
                             .child(
                                 div()
+                                    .relative()
                                     .w_full()
                                     .flex_1()
                                     .min_h_0()
-                                    .child(self.centre(ctx, cx)),
+                                    .child(self.centre(ctx, cx))
+                                    .children(self.centre_header(window, cx).and_then(|top| {
+                                        ensemblr_ui::toast::stack(px(top), px(0.), self.toasts(cx))
+                                    })),
                             ),
                     )
                     .when_some(regions.right_panel, |row, width| {
@@ -473,9 +487,6 @@ impl MainWindow {
                     }),
             )
             .when(workspace, |column| {
-                // Open, the dock takes the height it was dragged to, else its
-                // share of the panel, never so much that the timeline runs
-                // under its least (the design language, §3.1).
                 let saved = self.layout.read(cx).saved();
                 let height = if shown.is_some_and(|workspace| saved.dock_open(workspace)) {
                     layout::dock_height(&regions, saved.dock_height).max(dock::BAR)
@@ -483,16 +494,60 @@ impl MainWindow {
                     dock::BAR
                 };
                 column.child(
-                    panels::hairline(div(), Side::Top, window, cx)
-                        .track_focus(self.areas.of(Area::Dock))
+                    div()
                         .relative()
                         .flex_none()
                         .h(px(height))
-                        .child(region(self.dock.clone()))
+                        .child(
+                            panels::hairline(div(), Side::Top, window, cx)
+                                .track_focus(self.areas.of(Area::Dock))
+                                .size_full()
+                                .child(region(self.dock.clone())),
+                        )
                         .child(panels::dock_edge(self.layout.clone(), shown, cx)),
                 )
             })
             .when_some(busy, |panel, busy| panel.child(work_state::cover(busy, cx)))
+    }
+
+    /// The height of the fixed top of the view the centre shows in
+    /// `window`, read with `cx`: what each view says its own is. The toasts
+    /// float below it. None while that top hasn't drawn yet: a toast placed
+    /// then would cover it and jump down a frame later. A connection screen
+    /// takes the chosen view's place until the daemon is ready, so it gets
+    /// the strip's height at once.
+    fn centre_header(&self, window: &Window, cx: &Context<'_, Self>) -> Option<f32> {
+        if self.app.read(cx).connection() != Connection::Ready {
+            return Some(crate::ui::chat::tabs::STRIP_HEIGHT);
+        }
+        match self.app.read(cx).view() {
+            View::Board => Some(self.board.read(cx).top_height(cx)),
+            View::History => self.history.read(cx).top_height(),
+            View::Linear => {
+                let width = window.viewport_size().width.as_f32();
+                self.linear.read(cx).top_height(width, cx)
+            }
+            View::Workspace if self.app.read(cx).selected().is_some() => {
+                self.chat.read(cx).top_height(cx)
+            }
+            _ => Some(crate::ui::chat::tabs::STRIP_HEIGHT),
+        }
+    }
+
+    /// The toasts this window keeps up while their state lasts: the request
+    /// to reopen the app for a newer daemon, then the update notice. Read
+    /// from the app and its update controls through `cx` on every draw, so
+    /// each comes and goes with them.
+    fn toasts(&self, cx: &Context<'_, Self>) -> Vec<AnyElement> {
+        let app = self.app.read(cx);
+        app.local_daemon_newer()
+            .then(|| ensemblr_ui::updates::reopen_toast(cx))
+            .into_iter()
+            .chain(
+                app.updates()
+                    .and_then(|controls| ensemblr_ui::updates::toast(controls, cx)),
+            )
+            .collect()
     }
 }
 
@@ -558,25 +613,14 @@ impl Render for MainWindow {
             &ctx,
             cx.listener(|this, _: &Dismiss, window, cx| this.dismiss(window, cx)),
         );
-        let root = root
-            .child(self.title_band(&ctx, window, cx))
-            .when(self.app.read(cx).local_daemon_newer(), |root| {
-                root.child(
-                    div()
-                        .px_4()
-                        .py_2()
-                        .text_small()
-                        .child(ensemblr_ui::updates::reopen_label()),
-                )
-            })
-            .children(
-                self.app
-                    .read(cx)
-                    .updates()
-                    .and_then(|controls| ensemblr_ui::updates::notice(controls, cx)),
-            );
+        let root = root.child(self.title_band(&ctx, window, cx));
         if let Some(body) = self.overlay(window, cx) {
-            return root.child(body);
+            return root
+                .child(v_flex().flex_1().min_h_0().child(body))
+                .children(ensemblr_ui::toast::tray(
+                    px(chrome::PANEL_INSET),
+                    self.toasts(cx),
+                ));
         }
         root.child(
             h_flex()

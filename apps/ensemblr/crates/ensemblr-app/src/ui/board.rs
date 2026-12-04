@@ -75,6 +75,15 @@ pub(crate) struct BoardView {
 }
 
 impl BoardView {
+    /// How far down the Board's fixed top reaches, read with `cx`: its
+    /// toolbar, the source banners under it, a paged Board's column picker
+    /// and the columns' headers, which a click opens and closes. A toast
+    /// floats below it.
+    pub(crate) fn top_height(&self, cx: &gpui::App) -> f32 {
+        let picker = column::paged(self).map_or(0., |_| selector::BLOCK);
+        toolbar::height(self, cx) + picker + column::HEADER
+    }
+
     /// The Board of `app`'s Workspaces.
     pub(crate) fn new(app: Entity<AppState>, cx: &mut Context<'_, Self>) -> Self {
         let subscriptions = vec![

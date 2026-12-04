@@ -134,6 +134,12 @@ hairline, set `style().border_widths` to `px(1. / window.scale_factor())`.
 `Styled::border_dashed` dashes a border at its width and colour. The
 Board's placeholder and the composer's AFK border use it.
 
+A `div` paints its border after its children, so a child that sits on the
+border, such as a resize handle centred on the edge, gets the line drawn
+across it. Put the bordered element and the handle side by side in a
+positioned parent, the handle last. The dock's top edge does this
+(`ensemblr-app/src/ui/main_window.rs`).
+
 ## Wayland and KWin
 
 With `WindowDecorations::Client` the surface has an alpha channel whatever

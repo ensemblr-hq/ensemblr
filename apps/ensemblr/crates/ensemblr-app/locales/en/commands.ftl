@@ -41,6 +41,8 @@ commands-label-archive-workspace = Archive…
 commands-label-restore-workspace = Restore
 
 commands-label-delete-workspace = Delete…
+# Locks an archived Workspace against bulk deletion, or unlocks it.
+commands-label-lock-workspace = Lock Against Bulk Delete
 
 commands-label-copy-branch-name = Copy Branch Name
 

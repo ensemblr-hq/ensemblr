@@ -25,6 +25,7 @@ pub(super) fn scenes() -> Vec<Scene> {
         build,
     };
     vec![
+        scene("tabs-running", running),
         scene("tabs-overflow", overflow),
         scene("tab-marks-failures", marks_failures),
         scene("tabs-rename", rename),
@@ -73,6 +74,48 @@ fn fourteen() -> Vec<SessionSummary> {
         .zip(1u128..)
         .map(|((name, state, unread), n)| session(n, name, state, unread))
         .collect()
+}
+
+/// A running chat, Manager and Leaves side by side, one Leaf open, beside
+/// an idle Leaf, one waiting on an approval and an idle chat.
+fn running_tree() -> Vec<SessionSummary> {
+    let tree = |n, name, state, depth, parent: Option<u128>| SessionSummary {
+        depth,
+        parent: parent.map(session_id),
+        ..session(n, name, state, 0)
+    };
+    let busy = SessionState::Running;
+    vec![
+        tree(1, "Fix the dock height", busy, 0, None),
+        tree(2, "Own the tab strip", busy, 1, Some(1)),
+        tree(3, "Read the strip", busy, 2, Some(2)),
+        tree(4, "Draw the badge", busy, 2, Some(2)),
+        tree(5, "Check the menu", SessionState::Idle, 2, Some(2)),
+        tree(
+            6,
+            "Ask before push",
+            SessionState::AwaitingApproval,
+            2,
+            Some(2),
+        ),
+        tree(7, "Own the dock", busy, 1, Some(1)),
+        tree(8, "Release notes", busy, 0, None),
+        tree(9, "Keyboard map", SessionState::Idle, 0, None),
+    ]
+}
+
+/// Running tabs keep their kind's icon under a spinner badge, in front and
+/// behind.
+fn running(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    let app = app_with(running_tree(), TabKey::Session(session_id(3)), None);
+    chat_window(
+        app,
+        Some(SessionDetail::default()),
+        chrome,
+        window,
+        cx,
+        |_, _, _, _| {},
+    )
 }
 
 /// B1: fourteen tabs, the open one the twelfth, "N more" open with the

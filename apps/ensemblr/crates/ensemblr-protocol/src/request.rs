@@ -145,6 +145,13 @@ pub enum Request {
         /// Whether it is pinned.
         pinned: bool,
     },
+    /// Lock or unlock an archived Workspace → `Workspace`.
+    SetLocked {
+        /// The archived Workspace.
+        workspace: WorkspaceId,
+        /// Whether it is locked.
+        locked: bool,
+    },
     /// Archive a Workspace: keep its work, remove its worktree →
     /// `Archived`.
     ArchiveWorkspace {
@@ -167,6 +174,11 @@ pub enum Request {
     /// record → `Done`. The CLI asks for `--yes` before it sends this.
     DeleteWorkspace {
         /// The Workspace.
+        workspace: WorkspaceId,
+    },
+    /// Delete only while archived and unlocked → `Done`.
+    DeleteUnlockedWorkspace {
+        /// The Workspace selected for bulk deletion.
         workspace: WorkspaceId,
     },
     /// Delete only while the Workspace has no Sessions or current git changes → `Done`.

@@ -58,7 +58,7 @@ fn board_empty(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
 }
 
 /// A card mid-drag over In review: its chip off the placeholder, second there.
-fn board_drag(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+pub(super) fn board_drag(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     on_board(
         crowded(),
         |_, cx| {

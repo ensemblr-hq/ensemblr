@@ -251,7 +251,8 @@ fn show_linux_app(executable: &Path) -> Result<(), CliError> {
     Ok(())
 }
 
-/// Returns the enclosing macOS app bundle if `executable` is in its Contents/MacOS directory.
+/// Returns the enclosing app bundle for a CLI executable under `Contents/MacOS`.
+/// Both macOS bundle layouts are activated through Launch Services.
 #[cfg(target_os = "macos")]
 fn mac_bundle(executable: &Path) -> Option<&Path> {
     let macos = executable.parent().filter(|path| path.ends_with("MacOS"))?;
@@ -350,10 +351,12 @@ mod tests {
         use std::path::Path;
 
         let bundle = Path::new("/Applications/Ensemblr Preview.app");
-        assert_eq!(
-            super::mac_bundle(&bundle.join("Contents/MacOS/ensemblr")),
-            Some(bundle)
-        );
+        for cli in ["ensemblr-cli", "ensemblr"] {
+            assert_eq!(
+                super::mac_bundle(&bundle.join("Contents/MacOS").join(cli)),
+                Some(bundle)
+            );
+        }
         assert_eq!(super::mac_bundle(Path::new("/bin/ensemblr")), None);
     }
 

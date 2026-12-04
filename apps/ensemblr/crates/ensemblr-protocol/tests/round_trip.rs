@@ -257,6 +257,7 @@ fn worktree_summary() -> WorktreeSummary {
     }
 }
 
+/// Returns a Workspace summary for wire round-trip tests.
 fn summary() -> WorkspaceSummary {
     WorkspaceSummary {
         id: workspace(),
@@ -273,6 +274,7 @@ fn summary() -> WorkspaceSummary {
         column: BoardColumn::InProgress,
         rank: "V".to_owned(),
         pinned: false,
+        locked: false,
         lifecycle: Lifecycle::Live,
         state: WorkState::Ready,
         setup: SetupState::Failed { status: Some(1) },

@@ -467,6 +467,32 @@ impl Client {
         self.changed(Request::ContinueWorkspace { workspace }).await
     }
 
+    /// Sets the archived `workspace`'s lock to `locked` and returns its updated summary.
+    ///
+    /// # Errors
+    ///
+    /// Returns a connection or daemon failure, including when the Workspace is live.
+    pub async fn set_locked(
+        &self,
+        workspace: WorkspaceId,
+        locked: bool,
+    ) -> Result<Changed, ClientError> {
+        self.changed(Request::SetLocked { workspace, locked }).await
+    }
+
+    /// Deletes the `workspace` selected in bulk while it is archived and unlocked.
+    ///
+    /// # Errors
+    ///
+    /// Returns a connection or daemon failure, including when the Workspace is locked or live.
+    pub async fn delete_unlocked_workspace(
+        &self,
+        workspace: WorkspaceId,
+    ) -> Result<(), ClientError> {
+        self.done(Request::DeleteUnlockedWorkspace { workspace })
+            .await
+    }
+
     /// Deletes a Workspace for good: its archive, worktree, cut branch and
     /// record.
     ///

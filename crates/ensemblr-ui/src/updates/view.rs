@@ -1,4 +1,4 @@
-//! The General Settings group, Main window notice, and busy restart dialog.
+//! The General Settings group, Main window toasts, and busy restart dialog.
 
 use std::{
     cell::{Cell, RefCell},
@@ -19,6 +19,7 @@ use crate::dialog::{Size, open_alert};
 use crate::parts::Dense as _;
 use crate::probe::Probe as _;
 use crate::settings_parts::{dimmable_row, group, section};
+use crate::toast::{Toast, Tone};
 use crate::type_ramp::TypeRamp as _;
 use crate::words::{tr, tr_with};
 
@@ -111,48 +112,19 @@ fn automatic_switch<C: UpdateEndpoint>(
     })
 }
 
-/// Shows the ready or blocked notice in normal layout, with its own dismissal.
-pub fn notice<C: UpdateEndpoint>(controls: &Entity<Updates<C>>, cx: &App) -> Option<AnyElement> {
-    notice_with(controls, cx, |title, detail, _, action, dismiss, cx| {
-        h_flex()
-            .debug_selector(|| "updates-notice".to_owned())
-            .gap_2()
-            .px_4()
-            .py_2()
-            .flex_wrap()
-            .child(
-                v_flex()
-                    .flex_1()
-                    .min_w_0()
-                    .text_small()
-                    .child(title)
-                    .children(
-                        detail
-                            .map(|text| div().text_color(cx.theme().muted_foreground).child(text)),
-                    ),
-            )
-            .child(
-                h_flex()
-                    .gap_2()
-                    .children(action)
-                    .child(dismiss.label(tr("ui-updates-dismiss"))),
-            )
-            .into_any_element()
-    })
-}
-
-/// Provides the current notice's copy and actions to the app's banner layout.
-pub fn notice_with<C: UpdateEndpoint>(
-    controls: &Entity<Updates<C>>,
-    cx: &App,
-    banner: impl FnOnce(String, Option<String>, bool, Option<AnyElement>, Button, &App) -> AnyElement,
-) -> Option<AnyElement> {
+/// The update toast for a Main window while the model has a notice: the
+/// ready or blocked release, or a restart's result, with Restart or the
+/// download link and a close button that dismisses it until the notice
+/// changes. Reads `controls` with `cx`, so the window drawing it redraws when
+/// the model changes. Returns nothing while there is no notice; put the card
+/// in a [`crate::toast::stack`].
+pub fn toast<C: UpdateEndpoint>(controls: &Entity<Updates<C>>, cx: &App) -> Option<AnyElement> {
     let model = controls.read(cx).model();
     let (state, key) = model.notice()?;
     let status = status(model);
     let title = state.and_then(blocked_version);
     let feedback = feedback(model);
-    let detail = match (&title, feedback) {
+    let body = match (&title, feedback) {
         (Some(_), Some(feedback)) => Some(format!("{status} {feedback}")),
         (Some(_), None) => Some(status.clone()),
         (None, feedback) => feedback,
@@ -162,23 +134,46 @@ pub fn notice_with<C: UpdateEndpoint>(
         Some(ensemblr_base::update::UpdateState::Blocked { .. })
     ) || model.restart_feedback().is_some();
     let dismiss = controls.clone();
-    let dismiss = Button::new("updates-dismiss")
-        .ghost()
-        .dense()
-        .on_click(move |_, _, cx| {
-            dismiss.update(cx, |updates, cx| updates.dismiss(key.clone(), cx));
-        });
-    Some(banner(
-        title.unwrap_or(status),
-        detail,
-        attention,
-        action("updates-notice", controls, cx),
-        dismiss,
-        cx,
-    ))
+    let close = Button::new("updates-dismiss").on_click(move |_, _, cx| {
+        dismiss.update(cx, |updates, cx| updates.dismiss(key.clone(), cx));
+    });
+    Some(
+        Toast {
+            id: "updates-notice",
+            tone: if attention {
+                Tone::Attention
+            } else {
+                Tone::Info
+            },
+            title: title.unwrap_or(status),
+            body,
+            action: action("updates-notice", controls, cx),
+            close: Some((close, tr("ui-updates-dismiss"))),
+        }
+        .render(cx),
+    )
 }
 
-/// Builds the restart control or the exact validated link from the latest snapshot.
+/// The toast that asks the user to quit and reopen the app, for a window
+/// whose app found a newer daemon already running. It has nothing to close:
+/// it lasts until the app restarts. Draws with the theme `cx` holds.
+#[must_use]
+pub fn reopen_toast(cx: &App) -> AnyElement {
+    Toast {
+        id: "updates-reopen",
+        tone: Tone::Info,
+        title: super::copy::reopen_label().to_owned(),
+        body: None,
+        action: None,
+        close: None,
+    }
+    .render(cx)
+}
+
+/// Builds the Restart button, or the Download button that opens the exact
+/// validated link, from the latest snapshot `controls` hold, read with `cx`;
+/// `id` keys both. Each is disabled while the controls are busy. Returns
+/// nothing when the snapshot offers neither.
 fn action<C: UpdateEndpoint>(
     id: &'static str,
     controls: &Entity<Updates<C>>,
@@ -210,21 +205,22 @@ fn action<C: UpdateEndpoint>(
     let controls = controls.clone();
     let label = tr("ui-updates-download");
     Some(
-        gpui::base::Link::new((ElementId::from(id), "download"))
-            .href(url)
-            .disabled(locked)
-            .text_small()
-            .text_color(cx.theme().link)
-            .styles(|styles| styles.disabled(|style| style.text_color(cx.theme().muted_foreground)))
-            .text_decoration_1()
-            .accessibility_label(label)
-            .child(label)
-            .open_with(move |url, _, _, cx| {
-                let model = controls.read(cx).model();
-                if !model.busy() && model.download() == Some(url) {
-                    cx.open_url(url);
-                }
-            })
+        div()
+            .debug_selector(move || format!("{id}-download"))
+            .child(
+                Button::new((ElementId::from(id), "download"))
+                    .outline()
+                    .dense()
+                    .label(label)
+                    .accessibility_label(label)
+                    .disabled(locked)
+                    .on_click(move |_, _, cx| {
+                        let model = controls.read(cx).model();
+                        if !model.busy() && model.download() == Some(url.as_str()) {
+                            cx.open_url(&url);
+                        }
+                    }),
+            )
             .into_any_element(),
     )
 }

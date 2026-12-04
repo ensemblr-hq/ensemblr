@@ -59,6 +59,8 @@ failures-not-merged = そのワークスペースのプルリクエストはマ�
 # Toast: $files names up to three files, then how many more.
 failures-uncommitted-overwrite = 続行すると、{ $files } の未コミットの変更が上書きされます。コミットするか破棄してから、もう一度続行してください。
 failures-capture-failed = ワークスペースの作業内容を保持できなかったため、何も削除していません。
+failures-project-has-locked-workspaces = プロジェクトにロックされたアーカイブ済みワークスペースが { $count } 件残っています。
+failures-workspace-locked = このアーカイブ済みワークスペースはロックされています。
 failures-project-has-workspaces = { $count ->
    *[other] このプロジェクトにはまだ { $count }個の有効なワークスペースがあります。
 }

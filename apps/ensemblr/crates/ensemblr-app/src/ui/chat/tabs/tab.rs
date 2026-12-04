@@ -214,10 +214,11 @@ pub(super) fn tab(
         }),
         TabKey::Draft(_) => None,
     };
+    let under = tab_strip::Under::tab(active, cx.theme().background, tint, cx);
     let close = tab_strip::Close::new(
         SharedString::from(format!("chat-tab-close-{index}")),
         group.clone(),
-        tab_strip::Under::tab(active, cx.theme().background, tint, cx),
+        under,
         words::CLOSE,
         {
             let tabs = tabs.clone();
@@ -238,14 +239,12 @@ pub(super) fn tab(
         .when_some(divider, |tab, line| {
             tab.ml(px(DIVIDER_ROOM)).child(group_divider(line, cx))
         })
-        .child(
-            crate::ui::agent::modes::afk_mark(facts.mark, modes, cx).unwrap_or_else(|| {
-                let ink = facts
-                    .hue
-                    .map_or_else(|| ink(active, cx), |hue| tree_ink(hue, cx));
-                tab_icon(kind_icon(facts.kind), facts.mark, ink, cx)
-            }),
-        )
+        .child(leading_icon(
+            facts,
+            (active, modes),
+            (under, Some(group.clone())),
+            cx,
+        ))
         .children(crate::ui::activity_marks::mark(
             format!("chat-tab-activity-{:?}", facts.key),
             facts.activity.filter(|_| icon_only),
@@ -277,6 +276,24 @@ pub(super) fn tab(
         })
         .reachable_by(focus.handle)
         .into_any_element()
+}
+
+/// The icon that leads the tab of `facts`: the AFK glyph once an AFK chat
+/// settles, otherwise its kind's icon in its tree's hue, or the label's ink
+/// when it has none, with its mark. `active` says it is the open tab,
+/// `modes` are those it shows, and `surface` is what [`tab_icon`] sits on.
+fn leading_icon(
+    facts: &TabFacts,
+    (active, modes): (bool, SessionModes),
+    surface: (tab_strip::Under, Option<SharedString>),
+    cx: &App,
+) -> AnyElement {
+    crate::ui::agent::modes::afk_mark(facts.mark, modes, cx).unwrap_or_else(|| {
+        let ink = facts
+            .hue
+            .map_or_else(|| ink(active, cx), |hue| tree_ink(hue, cx));
+        tab_icon(kind_icon(facts.kind), facts.mark, ink, surface, cx)
+    })
 }
 
 /// Handles a click on `key`: opens it through `tabs`, or starts renaming
@@ -465,6 +482,8 @@ fn rename_field(input: &Entity<InputState>, strip: &WeakEntity<TabStrip>) -> Any
 
 /// "N more"'s menu: the tabs that didn't fit, each with its icon,
 /// scrolling only when they outgrow the window.
+///
+/// A row's label is as wide as the menu less its padding and the mark.
 pub(super) fn more_menu(
     menu: PopupMenu,
     more: &[TabFacts],
@@ -488,13 +507,13 @@ pub(super) fn more_menu(
                                 || cx.theme().muted_foreground,
                                 |hue| tree_ink(hue, cx),
                             ),
+                            (tab_strip::Under::pill(cx.theme().popover, cx), None),
                             cx,
                         ))
                         .child(
                             div()
                                 .flex_1()
                                 .min_w_0()
-                                // The menu's width less its padding and the mark's.
                                 .max_w(px(MORE_LABEL))
                                 .truncate()
                                 .child(facts.label.clone()),

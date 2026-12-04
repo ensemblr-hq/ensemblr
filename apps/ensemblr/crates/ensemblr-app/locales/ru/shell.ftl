@@ -78,6 +78,9 @@ shell-every-project = Показать все проекты
 shell-nothing-archived = Пока ничего не заархивировано
 # Nothing archived line.
 shell-nothing-archived-line = Заархивированное рабочее пространство сохраняет свою ветку и работу и возвращается отсюда.
+shell-lock = Заблокировать от массового удаления
+shell-unlock = Разблокировать
+shell-locked-no-tick = Заблокировано от массового удаления. Разблокируйте, чтобы выбрать.
 # The box over History's rows, with none ticked.
 shell-select-all = Выбрать всё
 # The same box once some are ticked.

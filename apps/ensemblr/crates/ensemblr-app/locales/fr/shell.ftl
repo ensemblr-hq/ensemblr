@@ -78,6 +78,9 @@ shell-every-project = Afficher tous les projets
 shell-nothing-archived = Rien d'archivé pour l'instant
 # Nothing archived line.
 shell-nothing-archived-line = Un espace de travail archivé garde sa branche et son travail, et revient d'ici.
+shell-lock = Verrouiller contre la suppression groupée
+shell-unlock = Déverrouiller
+shell-locked-no-tick = Verrouillé contre la suppression groupée. Déverrouillez-le pour le sélectionner.
 # The box over History's rows, with none ticked.
 shell-select-all = Tout sélectionner
 # The same box once some are ticked.

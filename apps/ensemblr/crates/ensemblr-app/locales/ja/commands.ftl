@@ -41,6 +41,7 @@ commands-label-archive-workspace = アーカイブ…
 commands-label-restore-workspace = 復元
 
 commands-label-delete-workspace = 削除…
+commands-label-lock-workspace = 一括削除を防ぐロック
 
 commands-label-copy-branch-name = ブランチ名をコピー
 

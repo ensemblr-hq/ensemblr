@@ -77,6 +77,9 @@ shell-every-project = すべてのプロジェクトを表示
 shell-nothing-archived = アーカイブはまだありません
 # Nothing archived line.
 shell-nothing-archived-line = アーカイブしたワークスペースはブランチと作業を保持し、ここから元に戻せます。
+shell-lock = 一括削除を防ぐロック
+shell-unlock = ロックを解除
+shell-locked-no-tick = 一括削除できないようロックされています。選択するにはロックを解除してください。
 # The box over History's rows, with none ticked.
 shell-select-all = すべて選択
 # The same box once some are ticked.

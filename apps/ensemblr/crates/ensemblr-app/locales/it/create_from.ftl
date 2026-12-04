@@ -79,6 +79,10 @@ create_from-delete-blocked = { $live ->
         [one] Archivia prima il suo spazio di lavoro. Ensemblr elimina il repository solo quando tutti i suoi spazi di lavoro sono archiviati.
        *[other] Archivia prima i suoi { $live } spazi di lavoro. Ensemblr elimina il repository solo quando tutti i suoi spazi di lavoro sono archiviati.
     }
+create_from-delete-locked = { $locked ->
+        [one] Contiene { $locked } spazio di lavoro archiviato e bloccato. Prima sbloccalo o eliminalo nella Cronologia.
+       *[other] Contiene { $locked } spazi di lavoro archiviati e bloccati. Prima sbloccali o eliminali nella Cronologia.
+    }
 # The delete dialog's red button.
 create_from-delete = Elimina repository
 # The delete dialog's button when nothing can be done yet.

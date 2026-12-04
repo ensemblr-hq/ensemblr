@@ -693,7 +693,7 @@ impl MainWindow {
         )
     }
 
-    /// Stacks daemon and update notices above the panel, avoiding a duplicate offline notice
+    /// Stacks the daemon's notices above the panel, avoiding a duplicate offline notice
     /// when the empty pane already provides its own reconnect action.
     fn notices(&self, cx: &Context<'_, Self>) -> impl IntoElement {
         let app = self.app.read(cx);
@@ -718,16 +718,45 @@ impl MainWindow {
         });
         let dismissable = notices.len();
         notices.extend(failed_request);
-        v_flex()
-            .children(
-                notices
-                    .into_iter()
-                    .enumerate()
-                    .map(|(index, notice)| notice_banner(index, notice, index >= dismissable, cx)),
-            )
-            .children(app.updates().and_then(|controls| {
-                ensemblr_ui::updates::notice_with(controls, cx, chrome::update_banner)
-            }))
+        v_flex().children(
+            notices
+                .into_iter()
+                .enumerate()
+                .map(|(index, notice)| notice_banner(index, notice, index >= dismissable, cx)),
+        )
+    }
+
+    /// The update toast, while the update controls have a notice, read from
+    /// them through `cx` on every draw.
+    fn update_toast(&self, cx: &Context<'_, Self>) -> Vec<AnyElement> {
+        self.app
+            .read(cx)
+            .updates()
+            .and_then(|controls| ensemblr_ui::updates::toast(controls, cx))
+            .into_iter()
+            .collect()
+    }
+
+    /// Where the update toast goes: floating at the panel's top right under
+    /// the header every Task and Project page shares, or, `in_settings`,
+    /// whose pages hold controls from edge to edge, in a tray under them.
+    /// Reads the notice through `cx`. Returns the floating stack and the
+    /// tray, one of them at most.
+    fn placed_toast(
+        &self,
+        in_settings: bool,
+        cx: &Context<'_, Self>,
+    ) -> (Option<AnyElement>, Option<AnyElement>) {
+        let toast = self.update_toast(cx);
+        if in_settings {
+            return (None, ensemblr_ui::toast::tray(px(PANEL_INSET), toast));
+        }
+        let stack = ensemblr_ui::toast::stack(
+            px(crate::ui::task_view::HEADER_HEIGHT),
+            px(PANEL_INSET),
+            toast,
+        );
+        (stack, None)
     }
 
     /// The open Task, Project or Automation, or the welcome, on the panel.
@@ -746,8 +775,16 @@ impl MainWindow {
 }
 
 impl Render for MainWindow {
+    /// Draws the Main `window` with `cx` and returns its element tree.
+    ///
+    /// A search asked for is focused after this draw, since the views drawn
+    /// later read whether the sidebar folded. The frame paints the chrome
+    /// behind the title bar and the sidebar, and the open Task or Automation
+    /// sits on an opaque panel inset from it. Settings draws its own nav in the
+    /// sidebar's place, beside its own panel, so there is one navigation column,
+    /// not two. The Setup screen takes the whole width until Claude Code is set
+    /// up.
     fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
-        // The views drawn after this one read whether the sidebar folded.
         if std::mem::take(&mut self.claim_search) {
             cx.defer_in(window, |this, window, cx| {
                 this.search
@@ -757,20 +794,13 @@ impl Render for MainWindow {
         let width = f32::from(window.viewport_size().width);
         self.app.update(cx, |app, _| app.fit_window(width));
         let app = self.app.read(cx);
-        // Settings has its own navigation and a way back: the Task sidebar
-        // steps aside, so there is one navigation column, not two.
         let in_settings = matches!(app.selection(), Some(Selection::Settings(_)));
         let sidebar_hidden = !app.sidebar_shown() || in_settings;
         let setup = app.setup();
-        // The frame paints the chrome behind the title bar and the sidebar;
-        // the open Task or Automation sits on an opaque panel inset from it.
-        // The Setup screen takes the whole width until Claude Code is set up.
         let body = match setup {
             Some(setup) => {
                 panel(true, self.setup_screen(&setup, cx).into_any_element(), cx).into_any_element()
             }
-            // Settings draws its own nav in the sidebar's place, beside its
-            // own panel.
             None if in_settings && let Some(settings) = &self.settings => {
                 settings.clone().into_any_element()
             }
@@ -780,6 +810,7 @@ impl Render for MainWindow {
                 .child(self.content(sidebar_hidden, cx))
                 .into_any_element(),
         };
+        let (toast, tray) = self.placed_toast(in_settings, cx);
         v_flex()
             .size_full()
             .text_color(cx.theme().foreground)
@@ -788,7 +819,15 @@ impl Render for MainWindow {
             .child(self.title_bar(window, cx))
             .child(self.notices(cx))
             .children(self.discard_prompt(cx))
-            .child(h_flex().flex_1().min_h_0().child(body))
+            .child(
+                h_flex()
+                    .relative()
+                    .flex_1()
+                    .min_h_0()
+                    .child(body)
+                    .children(toast),
+            )
+            .children(tray)
     }
 }
 
