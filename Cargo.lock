@@ -1365,7 +1365,7 @@ dependencies = [
 
 [[package]]
 name = "concierge-app"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "ashpd",
  "block2 0.6.2",
@@ -1406,7 +1406,7 @@ dependencies = [
 
 [[package]]
 name = "concierge-cli"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "clap",
  "concierge-client",
@@ -1425,7 +1425,7 @@ dependencies = [
 
 [[package]]
 name = "concierge-client"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "concierge-core",
  "concierge-protocol",
@@ -1438,7 +1438,7 @@ dependencies = [
 
 [[package]]
 name = "concierge-computer-use"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "ashpd",
  "base64 0.22.1",
@@ -1463,7 +1463,7 @@ dependencies = [
 
 [[package]]
 name = "concierge-core"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "chrono",
  "croner",
@@ -1475,7 +1475,7 @@ dependencies = [
 
 [[package]]
 name = "concierge-daemon"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "axum",
  "base64 0.22.1",
@@ -1526,7 +1526,7 @@ dependencies = [
 
 [[package]]
 name = "concierge-event"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "base64 0.22.1",
  "concierge-core",
@@ -1538,7 +1538,7 @@ dependencies = [
 
 [[package]]
 name = "concierge-protocol"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "concierge-core",
  "ensemblr-base",
@@ -1550,7 +1550,7 @@ dependencies = [
 
 [[package]]
 name = "concierge-published"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "chrono",
  "concierge-event",
@@ -1563,7 +1563,7 @@ dependencies = [
 
 [[package]]
 name = "concierge-store"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "concierge-core",
  "concierge-event",
@@ -2540,7 +2540,7 @@ checksum = "66b7e2430c6dff6a955451e2cfc438f09cea1965a9d6f87f7e3b90decc014099"
 
 [[package]]
 name = "ensemblr-app"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "block2 0.6.2",
  "chrono",
@@ -2580,7 +2580,7 @@ dependencies = [
 
 [[package]]
 name = "ensemblr-base"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "serde",
  "serde_json",
@@ -2589,7 +2589,7 @@ dependencies = [
 
 [[package]]
 name = "ensemblr-bench"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "chrono",
  "clap",
@@ -2610,7 +2610,7 @@ dependencies = [
 
 [[package]]
 name = "ensemblr-bridge"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "schemars",
  "semver",
@@ -2621,7 +2621,7 @@ dependencies = [
 
 [[package]]
 name = "ensemblr-chart"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "chrono",
  "serde_json",
@@ -2630,7 +2630,7 @@ dependencies = [
 
 [[package]]
 name = "ensemblr-claude"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "ensemblr-base",
  "ensemblr-harness",
@@ -2645,7 +2645,7 @@ dependencies = [
 
 [[package]]
 name = "ensemblr-cli"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "clap",
  "ensemblr-base",
@@ -2665,7 +2665,7 @@ dependencies = [
 
 [[package]]
 name = "ensemblr-client"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "ensemblr-core",
  "ensemblr-desktop",
@@ -2683,7 +2683,7 @@ dependencies = [
 
 [[package]]
 name = "ensemblr-codex"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "chrono",
  "ensemblr-base",
@@ -2698,7 +2698,7 @@ dependencies = [
 
 [[package]]
 name = "ensemblr-control"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "axum",
  "ensemblr-bridge",
@@ -2716,7 +2716,7 @@ dependencies = [
 
 [[package]]
 name = "ensemblr-core"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "aho-corasick",
  "ensemblr-base",
@@ -2732,7 +2732,7 @@ dependencies = [
 
 [[package]]
 name = "ensemblr-crypto"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "aes-gcm",
  "aes-gcm-siv",
@@ -2750,7 +2750,7 @@ dependencies = [
 
 [[package]]
 name = "ensemblr-daemon"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "chrono",
  "criterion",
@@ -2811,7 +2811,7 @@ dependencies = [
 
 [[package]]
 name = "ensemblr-desktop"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "ashpd",
  "dirs 6.0.0",
@@ -2832,7 +2832,7 @@ dependencies = [
 
 [[package]]
 name = "ensemblr-dictation"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "cpal",
  "pipewire",
@@ -2845,7 +2845,7 @@ dependencies = [
 
 [[package]]
 name = "ensemblr-event"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "ensemblr-base",
  "serde",
@@ -2856,7 +2856,7 @@ dependencies = [
 
 [[package]]
 name = "ensemblr-fake-harness"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "ensemblr-base",
  "ensemblr-harness",
@@ -2870,7 +2870,7 @@ dependencies = [
 
 [[package]]
 name = "ensemblr-fleet"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "ensemblr-core",
  "snow",
@@ -2881,7 +2881,7 @@ dependencies = [
 
 [[package]]
 name = "ensemblr-harness"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "ensemblr-base",
  "rustix",
@@ -2896,7 +2896,7 @@ dependencies = [
 
 [[package]]
 name = "ensemblr-infisical"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "axum",
  "ensemblr-secrets",
@@ -2913,7 +2913,7 @@ dependencies = [
 
 [[package]]
 name = "ensemblr-lang"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "fluent-bundle",
  "fluent-syntax",
@@ -2926,7 +2926,7 @@ dependencies = [
 
 [[package]]
 name = "ensemblr-linear"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "axum",
  "base64 0.22.1",
@@ -2946,7 +2946,7 @@ dependencies = [
 
 [[package]]
 name = "ensemblr-log"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "criterion",
  "ensemblr-base",
@@ -2959,7 +2959,7 @@ dependencies = [
 
 [[package]]
 name = "ensemblr-media"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "sha2 0.10.9",
  "tempfile",
@@ -2971,7 +2971,7 @@ dependencies = [
 
 [[package]]
 name = "ensemblr-pi"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "ensemblr-base",
  "ensemblr-harness",
@@ -2983,7 +2983,7 @@ dependencies = [
 
 [[package]]
 name = "ensemblr-policy"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "ensemblr-core",
  "serde_json",
@@ -2991,7 +2991,7 @@ dependencies = [
 
 [[package]]
 name = "ensemblr-protocol"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "base64 0.22.1",
  "ensemblr-base",
@@ -3007,7 +3007,7 @@ dependencies = [
 
 [[package]]
 name = "ensemblr-runtime"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "tokio",
  "tracing",
@@ -3015,7 +3015,7 @@ dependencies = [
 
 [[package]]
 name = "ensemblr-sandbox"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "ensemblr-base",
  "getrandom 0.4.3",
@@ -3033,7 +3033,7 @@ dependencies = [
 
 [[package]]
 name = "ensemblr-secrets"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "core-foundation 0.10.1",
  "getrandom 0.4.3",
@@ -3080,7 +3080,7 @@ dependencies = [
 
 [[package]]
 name = "ensemblr-socket"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "serde",
  "serde_json",
@@ -3091,7 +3091,7 @@ dependencies = [
 
 [[package]]
 name = "ensemblr-sync"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "ensemblr-base",
  "ensemblr-event",
@@ -3111,7 +3111,7 @@ dependencies = [
 
 [[package]]
 name = "ensemblr-terminal"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "alacritty_terminal",
  "ensemblr-core",
@@ -3126,7 +3126,7 @@ dependencies = [
 
 [[package]]
 name = "ensemblr-ui"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "chrono",
  "ensemblr-base",
@@ -3191,7 +3191,7 @@ dependencies = [
 
 [[package]]
 name = "ensemblr-update"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "chrono",
  "clap",
@@ -3216,7 +3216,7 @@ dependencies = [
 
 [[package]]
 name = "ensemblr-update-client"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "ensemblr-base",
  "ensemblr-runtime",

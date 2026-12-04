@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Send to Concierge",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "description": "Send a page, link, image or selected text to a Concierge Task.",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA2WM27OfdDjuTekww0+iRx5/TRE7+Iz+fr9TDF2qk7lk34EIrf11bjzRewtAIW8445xOD+xzO7dMiW5bFceucTAYJQ2WU8EaR4j6JaLuWoQb+Y0NVijzjvmhj3XgET4+lg9iaBDOES9JYYhK699aIItNNz67/hYXvPwIa1L8wgXLChXlmp5uWMXVl1EpOc6yF+1FHyvp5OIUxf0A7S8izu/GwyetfGoJp2nyPOmyS2qaQP7ZiguregA7ARA8z2gZBobC50ikW7w0dmVGbtF/n6hM8qLvHvr5JQJGXxuOSwT86u7kf3KSUSqU/Z85puqudpSePo4jUak48xB4OdLsJ9wIDAQAB",
   "icons": {
