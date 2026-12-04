@@ -37,6 +37,7 @@ use crate::model::workspaces::Store;
 use crate::state::app::AppState;
 use crate::state::layout::SavedLayout;
 use crate::strings::{commands, shell};
+use crate::ui::fixed_top::FixedTop;
 
 /// A row's height: two lines (the design language, §2.8).
 const ROW: f32 = ensemblr_ui::space::rows::TWO_LINE;
@@ -69,6 +70,9 @@ pub(crate) struct Row {
 
 /// The archived Workspaces in `store`, of `project` alone when it is
 /// given, newest first: ids are UUID v7, so by creation.
+///
+/// A Workspace archived with nothing changed says so, so its slot isn't a
+/// hole.
 pub(crate) fn rows(store: &Store, project: Option<ProjectId>) -> Vec<Row> {
     let mut rows: Vec<Row> = store
         .workspaces()
@@ -81,8 +85,6 @@ pub(crate) fn rows(store: &Store, project: Option<ProjectId>) -> Vec<Row> {
                 .project(workspace.project)
                 .map(|project| project.name.to_string().into()),
             branch: workspace.branch.to_string().into(),
-            // A Workspace archived with nothing changed says so, so its
-            // slot isn't a hole.
             changes: workspace.changes.map(|totals| {
                 if totals.files > 0 {
                     shell::changes(totals.files, totals.added, totals.removed).into()
@@ -122,13 +124,18 @@ pub(crate) struct HistoryView {
     /// The rows ticked for Delete N; only rows shown, unlocked and not busy.
     selection: Selection,
     scroll: UniformListScrollHandle,
-    _subscription: Subscription,
+    /// The title block and, over any rows, the bar.
+    top: FixedTop,
+    _subscriptions: [Subscription; 2],
 }
 
 impl HistoryView {
     /// History of `app`'s Workspaces, following it.
     pub(crate) fn new(app: Entity<AppState>, cx: &mut Context<'_, Self>) -> Self {
-        let subscription = cx.observe(&app, |this, _, cx| this.refresh(cx));
+        let subscriptions = [
+            cx.observe(&app, |this, _, cx| this.refresh(cx)),
+            cx.observe_self(|this, cx| this.tell_ticked(cx)),
+        ];
         let state = app.read(cx);
         let made_for = made_for(state);
         let rows = rows(state.store(), made_for.2).into();
@@ -140,8 +147,22 @@ impl HistoryView {
             busy,
             selection: Selection::default(),
             scroll: UniformListScrollHandle::new(),
-            _subscription: subscription,
+            top: FixedTop::default(),
+            _subscriptions: subscriptions,
         }
+    }
+
+    /// How far down History's fixed top reaches: its title block and the
+    /// bar. A toast floats below it.
+    pub(crate) fn top_height(&self) -> f32 {
+        self.top.height()
+    }
+
+    /// Tells the app which rows are ticked, for the commands that act on
+    /// them from outside the view, as the palette's Lock does.
+    fn tell_ticked(&self, cx: &mut Context<'_, Self>) {
+        let ticked: Vec<WorkspaceId> = self.selection.ids().collect();
+        self.app.update(cx, |app, cx| app.tick_history(ticked, cx));
     }
 
     /// Works the rows out again if the summaries or the connection changed,
@@ -230,95 +251,102 @@ impl HistoryView {
 }
 
 impl Render for HistoryView {
+    /// Draws History with `cx` and returns its element tree.
+    ///
+    /// It is laid out as a Settings page is, so the two share a left edge: the
+    /// same column, its title and rows' words inset to a card's edge, and the
+    /// list's scrollbar at the page's edge, clear of the column. Restore and
+    /// Delete don't depend on the layout, only on the connection and the row's
+    /// Workspace. With nothing archived, the sidebar's History mark, what that
+    /// means and where an archived Workspace comes back are centred in the free
+    /// page.
     fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         use ensemblr_ui::settings_parts::PAGE_WIDTH;
         use ensemblr_ui::space;
         let rows = Rc::clone(&self.rows);
-        // Restore and Delete don't depend on the layout, only on the
-        // connection and the row's Workspace.
         let ctx = Ctx::of(self.app.read(cx), &SavedLayout::default(), true, cx);
         let app = self.app.clone();
         let view = cx.entity().downgrade();
         let selection = Rc::new(self.selection.clone());
         let tickable = self.tickable();
-        let bar = bar::bar(&selection, &tickable, &ctx, &app, &view, cx);
         let count = rows.len();
+        let bar = (count > 0).then(|| bar::bar(&selection, &tickable, &ctx, &app, &view, cx));
         let muted = cx.theme().muted_foreground;
-        // Laid out as a Settings page is, so the two share a left edge: the
-        // same column, its title and rows' words inset to a card's edge.
-        // The list's bar sits at the page's edge, clear of the column.
         h_flex()
             .relative()
             .size_full()
             .justify_center()
             .child(
                 v_flex()
-                .size_full()
-                .max_w(px(PAGE_WIDTH + 2. * space::PAGE))
-                .px(px(space::PAGE))
-                .child(
-                    v_flex()
-                        .debug_selector(|| "history-title".to_owned())
-                        .flex_none()
-                        .pt(px(space::HERO))
-                        .pb(px(space::PAGE))
-                        .px(px(space::CARD))
-                        .gap_1()
-                        .child(
-                            div()
-                                .text_title()
-                                .child(shell::view(crate::model::View::History)),
+                    .size_full()
+                    .max_w(px(PAGE_WIDTH + 2. * space::PAGE))
+                    .px(px(space::PAGE))
+                    .child(
+                        self.top.measure(
+                            v_flex()
+                                .child(
+                                    v_flex()
+                                        .debug_selector(|| "history-title".to_owned())
+                                        .flex_none()
+                                        .pt(px(space::HERO))
+                                        .pb(px(space::PAGE))
+                                        .px(px(space::CARD))
+                                        .gap_1()
+                                        .child(
+                                            div()
+                                                .text_title()
+                                                .child(shell::view(crate::model::View::History)),
+                                        )
+                                        .child(subtitle(&self.app, count, cx)),
+                                )
+                                .children(bar),
+                            cx,
+                        ),
+                    )
+                    .when(count == 0, |column| {
+                        column.child(
+                            v_flex()
+                                .debug_selector(|| "history-empty".to_owned())
+                                .flex_1()
+                                .min_h_0()
+                                .items_center()
+                                .justify_center()
+                                .gap_2()
+                                .pb(px(space::HERO * 2.))
+                                .child(
+                                    Icon::default()
+                                        .data(crate::ui::sidebar::nav::HISTORY_ICON)
+                                        .size(px(ensemblr_ui::icon_size::HERO))
+                                        .text_color(muted),
+                                )
+                                .child(div().pt_1().text_heading().child(shell::NOTHING_ARCHIVED))
+                                .child(
+                                    div()
+                                        .max_w(px(420.))
+                                        .text_center()
+                                        .text_body()
+                                        .text_color(muted)
+                                        .child(shell::NOTHING_ARCHIVED_LINE),
+                                ),
                         )
-                        .child(subtitle(&self.app, count, cx)),
-                )
-                // Nothing archived: the mark, what that means, and where an
-                // archived workspace comes back, centred in the free page.
-                .when(count == 0, |column| {
-                    column.child(
-                        v_flex()
-                            .debug_selector(|| "history-empty".to_owned())
+                    })
+                    .when(count > 0, |column| {
+                        column.child(
+                            uniform_list("history", count, move |range, _, cx| {
+                                rows.get(range)
+                                    .unwrap_or_default()
+                                    .iter()
+                                    .map(|row| {
+                                        let ticked = selection.contains(row.id);
+                                        history_row(row, ticked, &ctx, &app, &view, cx)
+                                    })
+                                    .collect()
+                            })
+                            .track_scroll(&self.scroll)
                             .flex_1()
-                            .min_h_0()
-                            .items_center()
-                            .justify_center()
-                            .gap_2()
-                            .pb(px(space::HERO * 2.))
-                            .child(
-                                // The sidebar's History mark, so the page and
-                                // its row read as one place.
-                                Icon::default()
-                                    .data(crate::ui::sidebar::nav::HISTORY_ICON)
-                                    .size(px(ensemblr_ui::icon_size::HERO))
-                                    .text_color(muted),
-                            )
-                            .child(div().pt_1().text_heading().child(shell::NOTHING_ARCHIVED))
-                            .child(
-                                div()
-                                    .max_w(px(420.))
-                                    .text_center()
-                                    .text_body()
-                                    .text_color(muted)
-                                    .child(shell::NOTHING_ARCHIVED_LINE),
-                            ),
-                    )
-                })
-                .when(count > 0, |column| {
-                    column.child(bar).child(
-                        uniform_list("history", count, move |range, _, cx| {
-                            rows.get(range)
-                                .unwrap_or_default()
-                                .iter()
-                                .map(|row| {
-                                    let ticked = selection.contains(row.id);
-                                    history_row(row, ticked, &ctx, &app, &view, cx)
-                                })
-                                .collect()
-                        })
-                        .track_scroll(&self.scroll)
-                        .flex_1()
-                        .pb_4(),
-                    )
-                }),
+                            .pb_4(),
+                        )
+                    }),
             )
             .when(count > 0, |page| {
                 page.child(ensemblr_ui::scrollbars::pane_edge(&self.scroll))
@@ -386,7 +414,13 @@ fn history_row(
 
 /// [`history_row`]'s content, below its hairline. A click anywhere but on
 /// its actions ticks it, as its box does; a row that is locked or being
-/// restored or deleted can't be ticked.
+/// restored or deleted can't be ticked, and takes only the quiet fill that
+/// says where the pointer is.
+///
+/// The box stops its click, or the row under it would tick it back, and it
+/// sits in a slot of its own, since a disabled box can't say why it is. The
+/// changes are left out when the count isn't known: a lone dash reads as a
+/// value.
 fn row_body(
     row: &Row,
     ticked: bool,
@@ -415,12 +449,10 @@ fn row_body(
             .disabled(!can_tick)
             .accessibility_label(row.name.clone())
             .on_click(move |_, _, cx| {
-                // The row under the box would tick it back.
                 cx.stop_propagation();
                 toggle(cx);
             })
     };
-    // The box sits in a slot of its own: a disabled box can't say why it is.
     let tick = h_flex()
         .id(SharedString::from(format!("history-tick-slot-{id}")))
         .probe(format!("history-tick-slot-{id}"))
@@ -429,7 +461,6 @@ fn row_body(
         .child(tick);
     let (fill, hover) = match (ticked, can_tick) {
         (true, _) => (Some(Fill::Selected), Fill::SelectedHover),
-        // Nothing to tick: the quiet fill that only says where the pointer is.
         (false, false) => (None, Fill::Quiet),
         (false, true) => (None, Fill::Hover),
     };
@@ -462,8 +493,6 @@ fn row_body(
                 .text_small()
                 .text_color(ensemblr_ui::ink::meta(cx))
                 .font_features(FontFeatures(std::sync::Arc::new(vec![("tnum".into(), 1)])))
-                // Nothing when the count isn't known: a lone dash reads as
-                // a value.
                 .children(row.changes.clone()),
         )
 }
@@ -601,7 +630,7 @@ fn lock_toggle(workspace: WorkspaceId, locked: bool, ctx: &Ctx, app: &Entity<App
     } else {
         ("icons/lock-open.svg", shell::LOCK.get())
     };
-    let availability = availability(id, &ctx.for_workspace(workspace));
+    let availability = availability(id, &ctx.for_archived(workspace));
     let tip = match availability {
         Availability::Live => says.into(),
         Availability::Disabled(why) => shell::disabled(says, commands::reason(why)),

@@ -254,6 +254,12 @@ impl MainWindow {
         &self.dock
     }
 
+    /// The app's state, for a scene to add to what another scene built.
+    #[cfg(any(test, feature = "ui-snapshots"))]
+    pub(crate) const fn app(&self) -> &Entity<AppState> {
+        &self.app
+    }
+
     /// History, for the scenes to tick its rows.
     #[cfg(any(test, feature = "ui-snapshots"))]
     pub(crate) const fn history(&self) -> &Entity<HistoryView> {
@@ -422,6 +428,10 @@ impl MainWindow {
     /// The content panel: the centre and the right panel side by side,
     /// and the dock under both. Over the open Workspace while it is busy, a
     /// cover; over its centre while its worktree is gone, a banner.
+    ///
+    /// Open, the dock takes the height it was dragged to, else its share of the
+    /// panel, never so much that the timeline runs under its least (the design
+    /// language, §3.1).
     fn panel(
         &self,
         regions: Regions,
@@ -458,7 +468,11 @@ impl MainWindow {
                                     .flex_1()
                                     .min_h_0()
                                     .child(self.centre(ctx, cx))
-                                    .children(self.toasts(self.centre_header(cx), 0., cx)),
+                                    .children(ensemblr_ui::toast::stack(
+                                        px(self.centre_header(window, cx)),
+                                        px(0.),
+                                        self.toasts(cx),
+                                    )),
                             ),
                     )
                     .when_some(regions.right_panel, |row, width| {
@@ -475,9 +489,6 @@ impl MainWindow {
                     }),
             )
             .when(workspace, |column| {
-                // Open, the dock takes the height it was dragged to, else its
-                // share of the panel, never so much that the timeline runs
-                // under its least (the design language, §3.1).
                 let saved = self.layout.read(cx).saved();
                 let height = if shown.is_some_and(|workspace| saved.dock_open(workspace)) {
                     layout::dock_height(&regions, saved.dock_height).max(dock::BAR)
@@ -501,35 +512,38 @@ impl MainWindow {
             .when_some(busy, |panel, busy| panel.child(work_state::cover(busy, cx)))
     }
 
-    /// The height of the fixed top of the view the centre shows, read with
-    /// `cx`: the Board's toolbar and banners, Linear's toolbar, else the chat
-    /// tabs' strip. The toasts float below it.
-    fn centre_header(&self, cx: &Context<'_, Self>) -> f32 {
+    /// The height of the fixed top of the view the centre shows in
+    /// `window`, read with `cx`: what each view says its own is. The toasts
+    /// float below it.
+    fn centre_header(&self, window: &Window, cx: &Context<'_, Self>) -> f32 {
         match self.app.read(cx).view() {
             View::Board => self.board.read(cx).top_height(cx),
-            View::Linear => crate::ui::integrations::linear::TOOLBAR,
+            View::History => self.history.read(cx).top_height(),
+            View::Linear => {
+                let width = window.viewport_size().width.as_f32();
+                self.linear.read(cx).top_height(width, cx)
+            }
+            View::Workspace if self.app.read(cx).selected().is_some() => {
+                self.chat.read(cx).top_height(cx)
+            }
             _ => crate::ui::chat::tabs::STRIP_HEIGHT,
         }
     }
 
-    /// The toasts this window keeps up while their state lasts, clear of
-    /// `top` under the upper edge and `right` inside the right edge of what
-    /// they float over: the request to reopen the app for a newer daemon,
-    /// then the update notice. Read from the app and its update controls on
-    /// every draw, so each comes and goes with them. Settings draws none:
-    /// its Updates section carries the same action.
-    fn toasts(&self, top: f32, right: f32, cx: &Context<'_, Self>) -> Option<AnyElement> {
+    /// The toasts this window keeps up while their state lasts: the request
+    /// to reopen the app for a newer daemon, then the update notice. Read
+    /// from the app and its update controls through `cx` on every draw, so
+    /// each comes and goes with them.
+    fn toasts(&self, cx: &Context<'_, Self>) -> Vec<AnyElement> {
         let app = self.app.read(cx);
-        let toasts = app
-            .local_daemon_newer()
+        app.local_daemon_newer()
             .then(|| ensemblr_ui::updates::reopen_toast(cx))
             .into_iter()
             .chain(
                 app.updates()
                     .and_then(|controls| ensemblr_ui::updates::toast(controls, cx)),
             )
-            .collect();
-        ensemblr_ui::toast::stack(px(top), px(right), toasts)
+            .collect()
     }
 }
 
@@ -597,14 +611,12 @@ impl Render for MainWindow {
         );
         let root = root.child(self.title_band(&ctx, window, cx));
         if let Some(body) = self.overlay(window, cx) {
-            let toasts = (!matches!(self.app.read(cx).view(), View::Settings(_))).then(|| {
-                self.toasts(
-                    ensemblr_ui::title_bar::HEIGHT + crate::ui::chat::tabs::STRIP_HEIGHT,
-                    chrome::PANEL_INSET,
-                    cx,
-                )
-            });
-            return root.relative().child(body).children(toasts.flatten());
+            return root
+                .child(v_flex().flex_1().min_h_0().child(body))
+                .children(ensemblr_ui::toast::tray(
+                    px(chrome::PANEL_INSET),
+                    self.toasts(cx),
+                ));
         }
         root.child(
             h_flex()

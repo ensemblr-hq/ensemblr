@@ -1,6 +1,8 @@
 //! Toasts a window keeps up while their state lasts: drawn from a model on
 //! every render, at the top right of the content they float over, so
 //! nothing under them moves (the design language's Toast row, §2.9 level 3).
+//! A page that fills the window with controls has a [`tray`] under it
+//! instead.
 //!
 //! gpui-component's `Notification` suits a one-off message. A toast that
 //! mirrors a live model is drawn here instead: it appears, changes and goes
@@ -140,6 +142,30 @@ impl Toast {
         )
         .into_any_element()
     }
+}
+
+/// Lays `toasts`, oldest first, in a tray of their own at the bottom right,
+/// `right` further in from the window's edge, under a page that holds
+/// controls from edge to edge, such as Settings or a full-window review. The
+/// page above gives up the tray's height, so a toast covers none of it, at
+/// any scroll. Toasts that fit side by side share a line. Returns nothing
+/// when there is no toast.
+#[must_use]
+pub fn tray(right: Pixels, toasts: Vec<AnyElement>) -> Option<AnyElement> {
+    (!toasts.is_empty()).then(|| {
+        h_flex()
+            .debug_selector(|| "toast-tray".to_owned())
+            .flex_none()
+            .flex_wrap()
+            .justify_end()
+            .items_end()
+            .gap_2()
+            .pl(px(INSET))
+            .pr(right + px(INSET))
+            .py(px(INSET))
+            .children(toasts)
+            .into_any_element()
+    })
 }
 
 /// Stacks `toasts`, oldest first, at the top right of the nearest

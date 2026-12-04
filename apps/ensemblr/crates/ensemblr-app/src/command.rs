@@ -804,6 +804,9 @@ pub(crate) struct Ctx {
     /// The Workspaces being archived, restored, deleted or made: what acts
     /// on one waits (`busy`).
     pub(crate) busy: BTreeMap<WorkspaceId, Busy>,
+    /// The archived Workspaces Lock acts on: the rows ticked in History, or
+    /// in one row's context ([`Ctx::for_archived`]) that row.
+    pub(crate) ticked: Vec<WorkspaceId>,
     /// What phase 19's commands depend on.
     pub(crate) environments: environments::EnvironmentFacts,
     /// An Install or a Sign-in goes on (phase 20).
@@ -827,6 +830,8 @@ impl Ctx {
         Self::with_integrations(app, layout, window_open, IntegrationsCtx::default())
     }
 
+    /// The context `app` and `layout` make, with the Main window open or not,
+    /// and phase 14's facts as `integrations`.
     fn with_integrations(
         app: &AppState,
         layout: &SavedLayout,
@@ -849,6 +854,7 @@ impl Ctx {
             integrations,
             chat,
             busy: app.busy_workspaces(),
+            ticked: app.history_ticked().to_vec(),
             environments: environments::EnvironmentFacts::of(app),
             setup_runs: false,
             activity: activity::Facts::default(),
@@ -869,11 +875,21 @@ impl Ctx {
     }
 
     /// The context of one Workspace's menu: as `self`, with `workspace`
-    /// the one commands act on.
+    /// the one commands act on, and no archived one.
     pub(crate) fn for_workspace(&self, workspace: WorkspaceId) -> Self {
         Self {
             selected: Some(workspace),
+            ticked: Vec::new(),
             ..self.clone()
+        }
+    }
+
+    /// The context of one History row: as [`Ctx::for_workspace`], with the
+    /// archived `workspace` the one Lock acts on too.
+    pub(crate) fn for_archived(&self, workspace: WorkspaceId) -> Self {
+        Self {
+            ticked: vec![workspace],
+            ..self.for_workspace(workspace)
         }
     }
 }

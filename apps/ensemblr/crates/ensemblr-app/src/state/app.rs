@@ -191,6 +191,8 @@ pub(crate) struct AppState {
     /// The Project History shows the archive of, from its header's menu;
     /// `None` for every Project's.
     history_project: Option<ProjectAt>,
+    /// The rows History has ticked, as its view last said.
+    history_ticked: Vec<WorkspaceId>,
     /// The Workspaces the user confirmed an archive, a restore or a delete
     /// of, until the daemon answers (`model::work_state`).
     pending: Pending,

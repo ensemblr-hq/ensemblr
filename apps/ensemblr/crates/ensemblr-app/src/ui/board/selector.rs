@@ -27,6 +27,12 @@ use crate::strings::board as words;
 /// A choice's height.
 const HEIGHT: f32 = 28.;
 
+/// Between the picker and the columns under it.
+const UNDER: f32 = 8.;
+
+/// What the picker takes of the Board's height.
+pub(super) const BLOCK: f32 = HEIGHT + UNDER;
+
 /// Whether a card in `column` needs the user.
 fn needs_you(view: &BoardView, column: &Column, cx: &Context<'_, BoardView>) -> bool {
     let store = view.app.read(cx).store();
@@ -39,6 +45,8 @@ fn needs_you(view: &BoardView, column: &Column, cx: &Context<'_, BoardView>) -> 
 
 /// The selector over a paged Board's wells; a column's name cut short in
 /// a narrow Board reads whole in its tip.
+///
+/// Each choice is a Tab stop, so the keyboard reaches every column.
 pub(super) fn selector(
     view: &BoardView,
     page: Page,
@@ -91,7 +99,6 @@ pub(super) fn selector(
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.reveal_column(kind, cx);
                 }))
-                // A Tab stop each, so the keyboard reaches every column.
                 .reachable()
         })
         .collect();
@@ -103,6 +110,6 @@ pub(super) fn selector(
         .min_w_0()
         .gap_1()
         .px(px(PADDING))
-        .pb_2()
+        .pb(px(UNDER))
         .children(choices)
 }

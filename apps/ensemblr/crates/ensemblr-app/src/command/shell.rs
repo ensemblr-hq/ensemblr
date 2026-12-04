@@ -34,6 +34,18 @@ const fn jump_to_needs_you(ctx: &Ctx) -> Availability {
     }
 }
 
+/// Lock: only on archived Workspaces, History's ticked rows or one row's,
+/// and with a daemon.
+const fn on_ticked(ctx: &Ctx) -> Availability {
+    if ctx.ticked.is_empty() {
+        Availability::Disabled(DisabledReason::NothingSelected)
+    } else if ctx.connected {
+        Availability::Live
+    } else {
+        Availability::Disabled(DisabledReason::Disconnected)
+    }
+}
+
 /// [`super::availability`] of phase 7's own commands, apart from the later
 /// tables' so neither grows past rust-doctor's complexity limit.
 pub(super) fn availability(id: CommandId, ctx: &Ctx) -> Availability {
@@ -106,8 +118,8 @@ pub(super) fn availability(id: CommandId, ctx: &Ctx) -> Availability {
         | CommandId::ArchiveWorkspace
         | CommandId::RestoreWorkspace
         | CommandId::DeleteWorkspace
-        | CommandId::LockWorkspace
         | CommandId::MoveToColumn(_) => window(on_selection(true)),
+        CommandId::LockWorkspace => window(on_ticked(ctx)),
         CommandId::CopyBranchName
         | CommandId::OpenWorkspace
         | CommandId::MoveWorkspaceUp

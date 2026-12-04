@@ -97,7 +97,38 @@ pub(super) fn scenes() -> Vec<Scene> {
             main(Case::Ready, true, ch, w, cx)
         }),
         scene("updates-notice-chat", chat),
+        scene("updates-notice-history", |ch, w, cx| {
+            ready_over(super::shell::history_selected(ch, w, cx), cx)
+        }),
+        scene("updates-notice-board", |ch, w, cx| {
+            ready_over(super::board::board_drag(ch, w, cx), cx)
+        }),
+        scene("updates-notice-linear", |ch, w, cx| {
+            ready_over(super::integrations_linear::linear_view(ch, w, cx), cx)
+        }),
+        scene("updates-notice-conflict", |ch, w, cx| {
+            ready_over(super::review::conflict(ch, w, cx), cx)
+        }),
+        scene("updates-notice-cutover", |ch, w, cx| {
+            ready_over(super::cutover::ready(ch, w, cx), cx)
+        }),
+        scene("updates-notice-onboarding", |ch, w, cx| {
+            ready_over(super::onboarding::welcome(ch, w, cx), cx)
+        }),
     ]
+}
+
+/// `view`, another scene's Main window, with the ready update's toast up.
+fn ready_over(view: AnyView, cx: &mut App) -> AnyView {
+    if let Ok(main) = view.clone().downcast::<MainWindow>() {
+        let app = main.read(cx).app().clone();
+        app.update(cx, |app, cx| {
+            app.preview_updates(Case::Ready.snapshot(), cx);
+        });
+    } else {
+        tracing::warn!("a scene's root isn't the Main window");
+    }
+    view
 }
 
 /// The ready toast over an open chat: its timeline of every row kind and

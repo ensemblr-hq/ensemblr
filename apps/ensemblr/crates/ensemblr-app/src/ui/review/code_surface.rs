@@ -39,6 +39,7 @@ use crate::model::review::text::MAX_COLUMNS;
 use crate::state::review::code_doc::{COMPOSER_LINE, CodeDoc, Content};
 use crate::state::review::{Prefs, Preview, ReviewState, ThreadRef};
 use crate::strings::review::surface as words;
+use crate::ui::fixed_top::FixedTop;
 use crate::ui::sidebar::menu::OpenMenu;
 use ensemblr_ui::grow::GrowCap;
 use ensemblr_ui::scrollbars::{self, GUTTER};
@@ -58,6 +59,8 @@ pub(crate) struct CodeSurface {
     markdown: ScrollHandle,
     /// A picture file's zoom.
     picture: picture::Viewer,
+    /// The header and the notices under it.
+    top: FixedTop,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -73,6 +76,10 @@ impl CodeSurface {
     }
 
     /// The surface showing `doc`.
+    ///
+    /// The ask for a scrolled range's words waits in the scroll handler, not in
+    /// the document, so the wheel leaves it be; a newer scroll drops the last
+    /// one before it asks.
     pub(crate) fn showing(
         review: Entity<ReviewState>,
         doc: Entity<CodeDoc>,
@@ -83,13 +90,11 @@ impl CodeSurface {
             cx.observe(&review, |_, _, cx| cx.notify()),
         ];
         let weak = doc.downgrade();
-        // The words' ask waits here, not in the doc: the wheel leaves it be.
         let mut words: Option<gpui::Task<()>> = None;
         doc.read(cx).list().set_scroll_handler(move |event, _, cx| {
             if let Some(doc) = weak.upgrade()
                 && let Some(task) = CodeDoc::scrolled(&doc, event.visible_range.clone(), cx)
             {
-                // A newer scroll drops the last one before it asks.
                 let _dropped = words.replace(task);
             }
         });
@@ -102,8 +107,15 @@ impl CodeSurface {
             left: std::rc::Rc::default(),
             markdown: ScrollHandle::new(),
             picture: picture::Viewer::default(),
+            top: FixedTop::default(),
             _subscriptions: subscriptions,
         }
+    }
+
+    /// How far down the surface's fixed top reaches: its header and the
+    /// notices under it. A toast floats below it.
+    pub(crate) fn top_height(&self) -> f32 {
+        self.top.height()
     }
 
     /// Its document.
@@ -571,8 +583,10 @@ impl Render for CodeSurface {
                     });
                 }
             })
-            .child(header)
-            .children(notices)
+            .child(
+                self.top
+                    .measure(v_flex().child(header).children(notices), cx),
+            )
             .child(
                 div()
                     .relative()

@@ -5,7 +5,9 @@ use ensemblr_core::BoardColumn;
 use super::agent::AgentCommand;
 use super::chat::ChatTabCommand;
 use super::review::ReviewCommand;
-use super::{Availability, CommandId, Ctx, Keys, MenuPlace, Scope, all, availability, find};
+use super::{
+    Availability, CommandId, Ctx, DisabledReason, Keys, MenuPlace, Scope, all, availability, find,
+};
 use crate::model::View;
 use crate::model::workspaces::testing::workspace_id;
 use crate::strings::commands::{label, reason};
@@ -84,6 +86,9 @@ fn every_id() -> Vec<CommandId> {
 
 /// Fails to compile when a command is added without a thought for the
 /// list above.
+///
+/// Not in the table: the tray's data items, made per Workspace. The tables'
+/// own commands are listed from their `ALL`, `every_id` or `COMMANDS`.
 const fn exhaustive(id: CommandId) {
     match id {
         CommandId::NewWorkspace
@@ -119,7 +124,6 @@ const fn exhaustive(id: CommandId) {
         | CommandId::MoveCardDown
         | CommandId::CardMenu
         | CommandId::MoveToColumn(_)
-        // The tray's data items, made per Workspace: not in the table.
         | CommandId::OpenWorkspaceById(_)
         | CommandId::NextRegion
         | CommandId::PreviousRegion
@@ -137,7 +141,6 @@ const fn exhaustive(id: CommandId) {
         | CommandId::Zoom
         | CommandId::ShowShortcuts
         | CommandId::Retry
-        // Listed from their own table's `ALL`, `every_id` or `COMMANDS`.
         | CommandId::Terminal(_)
         | CommandId::Review(_)
         | CommandId::Settings(_)
@@ -156,7 +159,8 @@ const fn exhaustive(id: CommandId) {
 }
 
 /// The fixture contexts: no window, disconnected, the Board, a Workspace
-/// selected, nothing selected, and an update ready on this Machine.
+/// selected, nothing selected, an update ready on this Machine, and a row
+/// ticked in History.
 pub(crate) fn contexts() -> Vec<(&'static str, Ctx)> {
     let base = Ctx {
         update_ready: false,
@@ -175,6 +179,7 @@ pub(crate) fn contexts() -> Vec<(&'static str, Ctx)> {
         integrations: crate::model::integrations::IntegrationsCtx::default(),
         environments: super::environments::EnvironmentFacts::default(),
         busy: BTreeMap::new(),
+        ticked: Vec::new(),
         setup_runs: false,
         live_children: 0,
         activity: super::activity::Facts::default(),
@@ -223,10 +228,34 @@ pub(crate) fn contexts() -> Vec<(&'static str, Ctx)> {
             "update ready",
             Ctx {
                 update_ready: true,
+                ..base.clone()
+            },
+        ),
+        (
+            "a row ticked in History",
+            Ctx {
+                view: View::History,
+                ticked: vec![workspace_id(2)],
                 ..base
             },
         ),
     ]
+}
+
+/// Lock is off with a live Workspace selected, in the palette and in its
+/// menus, and on for a History row.
+#[test]
+fn lock_runs_only_on_an_archived_workspace() {
+    let (_, selected) = &contexts()[3];
+    let off = Availability::Disabled(DisabledReason::NothingSelected);
+    assert_eq!(availability(CommandId::LockWorkspace, selected), off);
+    let live = selected.for_workspace(workspace_id(1));
+    assert_eq!(availability(CommandId::LockWorkspace, &live), off);
+    let row = selected.for_archived(workspace_id(2));
+    assert_eq!(
+        availability(CommandId::LockWorkspace, &row),
+        Availability::Live
+    );
 }
 
 #[test]

@@ -189,6 +189,11 @@ fn identity(icon: TabIcon) -> Icon {
 /// tooltip names it whole, since a strip that shares its width may cut the
 /// label: the tab's name, its Child worktree's included, with the title a
 /// Shell's program set on a line below it. Returns the tab's element.
+///
+/// The label keeps one weight in every state, as the shared strip's does,
+/// and the open tab takes that strip's accent underline. The × shows under
+/// the pointer, or while the keyboard is on it, over the label's faded
+/// tail, as a chat tab's does.
 fn tab_pill(
     view: &DockView,
     workspace: Option<WorkspaceId>,
@@ -264,15 +269,11 @@ fn tab_pill(
                         .truncate()
                         .text_body()
                         .text_color(ink)
-                        // One weight in every state, as the shared strip's.
                         .font_weight(FontWeight::MEDIUM)
                         .child(label),
                 )
                 .when_some(close, |pill, terminal| {
                     let app = view.app.clone();
-                    // Under the pointer, or while the keyboard is on the ×
-                    // itself: it lies over the label's faded tail, as a chat
-                    // tab's does.
                     pill.child(
                         tab_strip::Close::new(
                             SharedString::from(format!("dock-close-{at}")),
@@ -288,8 +289,6 @@ fn tab_pill(
                     )
                 }),
         )
-        // The shared strip's accent underline, as under the chat tab in
-        // front.
         .when(current && open, |tab| tab.child(tab_strip::underline(cx)))
 }
 

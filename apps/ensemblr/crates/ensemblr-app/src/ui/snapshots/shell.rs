@@ -112,7 +112,7 @@ fn history(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
 
 /// History with three rows ticked, apart: the bar says how many, with
 /// Delete N for them.
-fn history_selected(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+pub(super) fn history_selected(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     let main = main_window(fixtures::crowded(), chrome, window, cx, |app, _, cx| {
         app.update(cx, |app, cx| app.show(View::History, cx));
     });

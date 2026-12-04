@@ -482,6 +482,8 @@ fn rename_field(input: &Entity<InputState>, strip: &WeakEntity<TabStrip>) -> Any
 
 /// "N more"'s menu: the tabs that didn't fit, each with its icon,
 /// scrolling only when they outgrow the window.
+///
+/// A row's label is as wide as the menu less its padding and the mark.
 pub(super) fn more_menu(
     menu: PopupMenu,
     more: &[TabFacts],
@@ -512,7 +514,6 @@ pub(super) fn more_menu(
                             div()
                                 .flex_1()
                                 .min_w_0()
-                                // The menu's width less its padding and the mark's.
                                 .max_w(px(MORE_LABEL))
                                 .truncate()
                                 .child(facts.label.clone()),
