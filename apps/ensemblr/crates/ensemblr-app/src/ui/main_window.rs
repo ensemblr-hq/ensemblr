@@ -483,12 +483,16 @@ impl MainWindow {
                     dock::BAR
                 };
                 column.child(
-                    panels::hairline(div(), Side::Top, window, cx)
-                        .track_focus(self.areas.of(Area::Dock))
+                    div()
                         .relative()
                         .flex_none()
                         .h(px(height))
-                        .child(region(self.dock.clone()))
+                        .child(
+                            panels::hairline(div(), Side::Top, window, cx)
+                                .track_focus(self.areas.of(Area::Dock))
+                                .size_full()
+                                .child(region(self.dock.clone())),
+                        )
                         .child(panels::dock_edge(self.layout.clone(), shown, cx)),
                 )
             })
