@@ -12,7 +12,7 @@ pub use copy::{
 pub use ensemblr_update_client::{
     RequestFailure, RunningWork, UpdateEndpoint, UpdateSubscription, Updates,
 };
-pub use view::{confirm, notice, notice_with, settings, settings_with};
+pub use view::{confirm, reopen_toast, settings, settings_with, toast};
 
 #[cfg(test)]
 mod tests;

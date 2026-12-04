@@ -693,7 +693,7 @@ impl MainWindow {
         )
     }
 
-    /// Stacks daemon and update notices above the panel, avoiding a duplicate offline notice
+    /// Stacks the daemon's notices above the panel, avoiding a duplicate offline notice
     /// when the empty pane already provides its own reconnect action.
     fn notices(&self, cx: &Context<'_, Self>) -> impl IntoElement {
         let app = self.app.read(cx);
@@ -718,16 +718,27 @@ impl MainWindow {
         });
         let dismissable = notices.len();
         notices.extend(failed_request);
-        v_flex()
-            .children(
-                notices
-                    .into_iter()
-                    .enumerate()
-                    .map(|(index, notice)| notice_banner(index, notice, index >= dismissable, cx)),
-            )
-            .children(app.updates().and_then(|controls| {
-                ensemblr_ui::updates::notice_with(controls, cx, chrome::update_banner)
-            }))
+        v_flex().children(
+            notices
+                .into_iter()
+                .enumerate()
+                .map(|(index, notice)| notice_banner(index, notice, index >= dismissable, cx)),
+        )
+    }
+
+    /// The update toast over the panel's bottom right corner while the
+    /// update controls have a notice, read from them on every draw.
+    fn update_toast(&self, cx: &Context<'_, Self>) -> Option<AnyElement> {
+        let toast = self
+            .app
+            .read(cx)
+            .updates()
+            .and_then(|controls| ensemblr_ui::updates::toast(controls, cx));
+        ensemblr_ui::toast::stack(
+            px(PANEL_INSET),
+            px(PANEL_INSET),
+            toast.into_iter().collect(),
+        )
     }
 
     /// The open Task, Project or Automation, or the welcome, on the panel.
@@ -788,7 +799,14 @@ impl Render for MainWindow {
             .child(self.title_bar(window, cx))
             .child(self.notices(cx))
             .children(self.discard_prompt(cx))
-            .child(h_flex().flex_1().min_h_0().child(body))
+            .child(
+                h_flex()
+                    .relative()
+                    .flex_1()
+                    .min_h_0()
+                    .child(body)
+                    .children(self.update_toast(cx)),
+            )
     }
 }
 

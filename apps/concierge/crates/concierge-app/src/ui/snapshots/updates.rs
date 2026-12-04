@@ -13,14 +13,14 @@ use crate::model::selection::SettingsSection;
 #[derive(Clone, Copy)]
 enum Surface {
     Settings,
-    Notice,
+    Toast,
     Confirmation,
     AutomationPaused,
 }
 
-/// Renders each update state, notice and restart question in light and dark.
+/// Renders each update state, toast and restart question in light and dark.
 pub(super) fn render_updates() {
-    use Surface::{AutomationPaused, Confirmation, Notice, Settings};
+    use Surface::{AutomationPaused, Confirmation, Settings, Toast};
     let scenes = [
         ((Case::Idle, Settings), "updates-settings-idle"),
         ((Case::Off, Settings), "updates-settings-off"),
@@ -46,8 +46,8 @@ pub(super) fn render_updates() {
         ((Case::Developer, Settings), "updates-settings-developer"),
         ((Case::Nix, Settings), "updates-settings-nix"),
         ((Case::Homebrew, Settings), "updates-settings-homebrew"),
-        ((Case::Ready, Notice), "updates-notice-ready"),
-        ((Case::Blocked, Notice), "updates-notice-blocked"),
+        ((Case::Ready, Toast), "updates-notice-ready"),
+        ((Case::Blocked, Toast), "updates-notice-blocked"),
         ((Case::Ready, Confirmation), "updates-busy"),
         ((Case::Ready, AutomationPaused), "updates-automation-paused"),
     ];

@@ -553,7 +553,7 @@ impl gpui::Render for Settings {
         use gpui::{ParentElement as _, Styled as _};
         gpui_component::v_flex()
             .size_full()
-            .children(super::notice(&self.0, cx))
+            .children(super::toast(&self.0, cx))
             .child(super::settings(Some(&self.0), cx))
     }
 }
@@ -580,6 +580,24 @@ fn the_settings_switch_waits_for_the_daemons_saved_value(cx: &mut gpui::TestAppC
     wait(window, |cx| {
         model.read_with(cx, |model, _| model.model().automatic() == Some(false))
     });
+    assert!(window.debug_bounds("updates-notice").is_none());
+}
+
+/// The toast's close button dismisses the notice in the model, so it stays closed.
+#[gpui::test]
+fn closing_the_toast_dismisses_its_notice(cx: &mut gpui::TestAppContext) {
+    use gpui::AppContext as _;
+    let (model, _seen, _runtime, _endpoint) = connected(false, cx);
+    let view = model.clone();
+    let (_, window) = cx.add_window_view(|window, cx| {
+        let body = cx.new(|_| Settings(view));
+        gpui::base::Root::new(body, window, cx)
+    });
+    window.run_until_parked();
+    let close = window.debug_bounds("updates-notice-close").unwrap();
+    window.simulate_click(close.center(), gpui::Modifiers::none());
+    window.run_until_parked();
+    assert!(model.read_with(window, |model, _| model.model().notice().is_none()));
     assert!(window.debug_bounds("updates-notice").is_none());
 }
 

@@ -73,6 +73,7 @@ pub mod tab_strip;
 pub mod theme;
 pub mod timeline;
 pub mod title_bar;
+pub mod toast;
 pub mod tooltip;
 pub mod trade_mark;
 pub mod type_ramp;
