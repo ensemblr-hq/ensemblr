@@ -40,7 +40,8 @@ use crate::strings::integrations::linear as words;
 
 use self::strip::FilterStrip;
 
-const TOOLBAR: f32 = 44.;
+/// The list's toolbar's height.
+pub(crate) const TOOLBAR: f32 = 44.;
 const LIST_WIDTH: f32 = 318.;
 /// The widest the issue reads, as an answer does.
 const READING: f32 = ensemblr_ui::timeline::READING_WIDTH;

@@ -453,10 +453,12 @@ impl MainWindow {
                             .children(missing)
                             .child(
                                 div()
+                                    .relative()
                                     .w_full()
                                     .flex_1()
                                     .min_h_0()
-                                    .child(self.centre(ctx, cx)),
+                                    .child(self.centre(ctx, cx))
+                                    .children(self.toasts(self.centre_header(cx), 0., cx)),
                             ),
                     )
                     .when_some(regions.right_panel, |row, width| {
@@ -497,6 +499,37 @@ impl MainWindow {
                 )
             })
             .when_some(busy, |panel, busy| panel.child(work_state::cover(busy, cx)))
+    }
+
+    /// The height of the fixed top of the view the centre shows, read with
+    /// `cx`: the Board's toolbar and banners, Linear's toolbar, else the chat
+    /// tabs' strip. The toasts float below it.
+    fn centre_header(&self, cx: &Context<'_, Self>) -> f32 {
+        match self.app.read(cx).view() {
+            View::Board => self.board.read(cx).top_height(cx),
+            View::Linear => crate::ui::integrations::linear::TOOLBAR,
+            _ => crate::ui::chat::tabs::STRIP_HEIGHT,
+        }
+    }
+
+    /// The toasts this window keeps up while their state lasts, clear of
+    /// `top` under the upper edge and `right` inside the right edge of what
+    /// they float over: the request to reopen the app for a newer daemon,
+    /// then the update notice. Read from the app and its update controls on
+    /// every draw, so each comes and goes with them. Settings draws none:
+    /// its Updates section carries the same action.
+    fn toasts(&self, top: f32, right: f32, cx: &Context<'_, Self>) -> Option<AnyElement> {
+        let app = self.app.read(cx);
+        let toasts = app
+            .local_daemon_newer()
+            .then(|| ensemblr_ui::updates::reopen_toast(cx))
+            .into_iter()
+            .chain(
+                app.updates()
+                    .and_then(|controls| ensemblr_ui::updates::toast(controls, cx)),
+            )
+            .collect();
+        ensemblr_ui::toast::stack(px(top), px(right), toasts)
     }
 }
 
@@ -562,25 +595,16 @@ impl Render for MainWindow {
             &ctx,
             cx.listener(|this, _: &Dismiss, window, cx| this.dismiss(window, cx)),
         );
-        let root = root
-            .child(self.title_band(&ctx, window, cx))
-            .when(self.app.read(cx).local_daemon_newer(), |root| {
-                root.child(
-                    div()
-                        .px_4()
-                        .py_2()
-                        .text_small()
-                        .child(ensemblr_ui::updates::reopen_label()),
-                )
-            })
-            .children(
-                self.app
-                    .read(cx)
-                    .updates()
-                    .and_then(|controls| ensemblr_ui::updates::notice(controls, cx)),
-            );
+        let root = root.child(self.title_band(&ctx, window, cx));
         if let Some(body) = self.overlay(window, cx) {
-            return root.child(body);
+            let toasts = (!matches!(self.app.read(cx).view(), View::Settings(_))).then(|| {
+                self.toasts(
+                    ensemblr_ui::title_bar::HEIGHT + crate::ui::chat::tabs::STRIP_HEIGHT,
+                    chrome::PANEL_INSET,
+                    cx,
+                )
+            });
+            return root.relative().child(body).children(toasts.flatten());
         }
         root.child(
             h_flex()
