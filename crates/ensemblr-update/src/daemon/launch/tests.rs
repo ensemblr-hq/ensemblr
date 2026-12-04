@@ -9,7 +9,7 @@ use super::*;
 #[test]
 fn relative_executable_path_uses_the_mapped_process_image() {
     let relative = Path::new("Contents/MacOS/concierge-daemon");
-    let actual = resolved_macos_executable(relative).unwrap();
+    let actual = crate::mac::resolved_macos_executable(relative).unwrap();
     assert_eq!(
         actual.canonicalize().unwrap(),
         std::env::current_exe().unwrap().canonicalize().unwrap()

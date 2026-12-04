@@ -19,18 +19,19 @@ The macOS bundle starts the desktop executable `Ensemblr`. Its CLI is
 `ensemblr-cli` inside the bundle because the default macOS volume treats
 `Ensemblr` and `ensemblr` as the same name.
 The default SSH command tries the new bundle path before searching the
-login shell's `PATH` or the old bundle path. A stale `ensemblr` symlink
-can now point at the desktop executable.
+login shell's `PATH` or the old bundle path. When invoked as `ensemblr`,
+the desktop executable passes control and its arguments to the bundled CLI.
 
 Cutover recognizes the new Rust bundle by its daemon and CLI and checks
 that it has no Electron Framework. Older Rust executable names still
 identify those builds. A live app the probe cannot identify blocks cutover.
 
 The bundle carries a relaunch script at the paths used by 0.2.6's ShipIt.
-The script accepts only ShipIt's relaunch request for its own bundle and
-hands that bundle to Launch Services. The script is sealed as a bundle
-resource. It does not install updates. The ZIP layout, feed and designated
-requirement stay the same.
+The script hands its own bundle to Launch Services on a valid relaunch
+request and rejects requests for other bundles. A launchd invocation without
+a relaunch request exits successfully so launchd does not retry the retired
+updater. The script is sealed as a bundle resource. The ZIP layout, feed and
+designated requirement stay the same.
 
 `just bundle` builds a Release copy of Concierge, as `just ensemblr-bundle`
 does for Ensemblr. Concierge keeps its existing app id, data, socket and
@@ -41,7 +42,8 @@ their own update policies.
 
 - An update from a standard `Ensemblr.app` keeps that name. A copy already
   installed as `ensemblr-app.app` needs a manual move or replacement.
-- A saved command with the old bundled CLI path needs the new path.
+- On a case-insensitive volume, saved commands that invoke the old bundled
+  `ensemblr` name still reach the CLI.
 - For a local bundle to install release updates, it needs the release
   signing identity. An ad hoc signature pins the build's code hash.
 - Release checks verify the executable name and relaunch helper in the

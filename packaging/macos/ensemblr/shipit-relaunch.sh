@@ -1,7 +1,8 @@
 #!/bin/sh
 set -eu
 
-[ "$#" -eq 2 ] && [ "$1" = ___launch___ ] || exit 64
+[ "${1-}" = ___launch___ ] || exit 0
+[ "$#" -eq 2 ] || exit 64
 case "$2" in
     /*.app) ;;
     *) exit 64 ;;

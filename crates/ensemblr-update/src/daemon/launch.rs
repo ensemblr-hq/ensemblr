@@ -466,7 +466,7 @@ pub fn appimage_path() -> Option<PathBuf> {
 /// Resolves the bundle path used for launching installed copies.
 fn discover_copy() -> Option<(PathBuf, bool)> {
     let executable = std::env::current_exe().ok()?;
-    let executable = resolved_macos_executable(&executable)?;
+    let executable = crate::mac::resolved_macos_executable(&executable)?;
     let bundle = executable.parent()?.parent()?.parent()?;
     if bundle.extension()? != "app" {
         return None;
@@ -475,33 +475,6 @@ fn discover_copy() -> Option<(PathBuf, bool)> {
         installed_bundle(bundle).unwrap_or_else(|| bundle.to_owned()),
         false,
     ))
-}
-
-/// Keeps an absolute `executable` path or asks the kernel where it mapped a
-/// bundle-relative launch. `ServiceManagement` can start the daemon with a
-/// bundle-relative program while the process's working directory is `/`.
-#[cfg(target_os = "macos")]
-#[expect(unsafe_code, reason = "libproc exposes the mapped executable path")]
-fn resolved_macos_executable(executable: &Path) -> Option<PathBuf> {
-    use std::ffi::{CStr, OsStr};
-    use std::os::unix::ffi::OsStrExt as _;
-
-    if executable.is_absolute() {
-        return Some(executable.to_owned());
-    }
-
-    let mut buffer = [0; libc::PROC_PIDPATHINFO_MAXSIZE as usize];
-    let size = u32::try_from(buffer.len()).ok()?;
-    let pid = i32::try_from(std::process::id()).ok()?;
-    // SAFETY: libproc receives a writable buffer of the supplied size.
-    let written = unsafe { libc::proc_pidpath(pid, buffer.as_mut_ptr().cast(), size) };
-    if written <= 0 {
-        return None;
-    }
-    let path = PathBuf::from(OsStr::from_bytes(
-        CStr::from_bytes_until_nul(&buffer).ok()?.to_bytes(),
-    ));
-    path.is_absolute().then_some(path)
 }
 
 #[cfg(target_os = "macos")]

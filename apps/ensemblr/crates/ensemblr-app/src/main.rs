@@ -59,14 +59,63 @@ static MALLOC_CONF: &[u8; 33] = b"narenas:1,background_thread:true\0";
 #[unsafe(export_name = "_rjem_malloc_conf")]
 static MALLOC_CONF: &[u8; 10] = b"narenas:1\0";
 
+/// Starts the app, forwarding old macOS CLI invocations and answering SSH
+/// askpass requests before claiming the app's single instance.
 fn main() -> ExitCode {
-    // `ssh` runs this program as its askpass: answer it before anything else,
-    // before the single-instance claim would forward it to the running app.
+    #[cfg(target_os = "macos")]
+    if let Err(error) = exec_legacy_cli() {
+        eprintln!("ensemblr: could not start ensemblr-cli: {error}");
+        return ExitCode::FAILURE;
+    }
     if askpass::wanted() {
         return askpass::run();
     }
     tree_sitter_in_jemalloc();
     app::run()
+}
+
+/// Replaces a legacy CLI invocation with the bundled CLI, preserving its arguments.
+///
+/// # Errors
+/// Returns an error if the bundle path cannot be resolved or if exec fails.
+#[cfg(target_os = "macos")]
+fn exec_legacy_cli() -> std::io::Result<()> {
+    use std::os::unix::process::CommandExt as _;
+
+    let mut args = std::env::args_os();
+    if !args.next().as_deref().is_some_and(is_legacy_cli_name) {
+        return Ok(());
+    }
+
+    let executable = std::env::current_exe()?;
+    let executable = ensemblr_update::mac::resolved_macos_executable(&executable)
+        .ok_or_else(|| std::io::Error::other("could not resolve the app executable path"))?
+        .canonicalize()?;
+    Err(
+        std::process::Command::new(executable.with_file_name("ensemblr-cli"))
+            .args(args)
+            .exec(),
+    )
+}
+
+/// Returns whether `argv0` names the former bundled CLI exactly.
+#[cfg(target_os = "macos")]
+fn is_legacy_cli_name(argv0: &std::ffi::OsStr) -> bool {
+    std::path::Path::new(argv0).file_name() == Some("ensemblr".as_ref())
+}
+
+/// Distinguishes old CLI invocations from the app and its current CLI.
+#[cfg(all(test, target_os = "macos"))]
+#[test]
+fn legacy_cli_name_is_case_sensitive() {
+    assert!(is_legacy_cli_name("ensemblr".as_ref()));
+    assert!(is_legacy_cli_name(
+        "/Applications/Ensemblr.app/Contents/MacOS/ensemblr".as_ref()
+    ));
+    assert!(!is_legacy_cli_name(
+        "/Applications/Ensemblr.app/Contents/MacOS/Ensemblr".as_ref()
+    ));
+    assert!(!is_legacy_cli_name("ensemblr-cli".as_ref()));
 }
 
 /// tree-sitter allocates through C's malloc unless told otherwise, and its

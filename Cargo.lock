@@ -2553,6 +2553,7 @@ dependencies = [
  "ensemblr-runtime",
  "ensemblr-secrets",
  "ensemblr-ui",
+ "ensemblr-update",
  "futures-util",
  "gpui-component",
  "gpui-kit",
