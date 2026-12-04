@@ -241,3 +241,78 @@ fn the_update_toast_covers_neither_historys_bar_nor_settings(cx: &mut TestAppCon
         "{toast:?} outside {tray:?}"
     );
 }
+
+/// Below the width that holds both panes, an open issue hides the list, and
+/// the update toast floats below the way back and the issue's actions.
+#[gpui::test]
+fn the_update_toast_covers_none_of_a_narrow_linear_issues_actions(cx: &mut TestAppContext) {
+    use crate::model::View;
+    use crate::state::layout::Layout;
+    use crate::state::prefs::Prefs;
+    use crate::ui::main_window::MainWindow;
+
+    cx.update(gpui_component::init);
+    cx.update(ensemblr_ui::theme::init);
+    let app = cx.new(|_| crate::ui::snapshots::fixtures::crowded());
+    cx.update(|cx| Prefs::offline(&app, cx));
+    app.update(cx, |app, cx| {
+        app.preview_updates(ensemblr_ui::updates::fixtures::Case::Ready.snapshot(), cx);
+        app.set_linear_fixture(
+            crate::ui::snapshots::integrations_linear::fixture(false),
+            cx,
+        );
+        app.show(View::Linear, cx);
+    });
+    let layout = cx.new(|_| Layout::in_memory());
+    let (_, window) = cx.add_window_view(|window, cx| {
+        let chrome = ensemblr_ui::title_bar::Chrome::of(window);
+        let main = cx.new(|cx| MainWindow::new(app.clone(), layout, chrome, window, cx));
+        gpui::base::Root::new(main, window, cx)
+    });
+    window.simulate_resize(gpui::size(gpui::px(960.), gpui::px(600.)));
+    window.run_until_parked();
+    let toast = window
+        .debug_bounds("updates-notice")
+        .expect("the toast draws");
+    for action in ["linear-open-in-linear", "linear-edit"] {
+        let button = window.debug_bounds(action).expect("the action draws");
+        assert!(toast.top() >= button.bottom(), "{toast:?} over {button:?}");
+    }
+}
+
+/// Until a view's fixed top has drawn there is nowhere to put a toast below
+/// it, so none is drawn rather than one over the header that then jumps.
+#[gpui::test]
+fn no_toast_is_placed_before_the_views_fixed_top_has_drawn(cx: &mut TestAppContext) {
+    use crate::model::View;
+    use crate::state::layout::Layout;
+    use crate::state::prefs::Prefs;
+    use crate::ui::main_window::MainWindow;
+
+    cx.update(gpui_component::init);
+    cx.update(ensemblr_ui::theme::init);
+    let app = cx.new(|_| crate::ui::snapshots::fixtures::crowded());
+    cx.update(|cx| Prefs::offline(&app, cx));
+    let layout = cx.new(|_| Layout::in_memory());
+    let mut main = None;
+    let (_, window) = cx.add_window_view(|window, cx| {
+        let chrome = ensemblr_ui::title_bar::Chrome::of(window);
+        let view = cx.new(|cx| MainWindow::new(app.clone(), layout, chrome, window, cx));
+        main = Some(view.clone());
+        gpui::base::Root::new(view, window, cx)
+    });
+    let main = main.unwrap();
+    window.run_until_parked();
+
+    for view in [View::History, View::Linear] {
+        let before = window.update(|window, cx| {
+            app.update(cx, |app, cx| app.show(view, cx));
+            main.update(cx, |main, cx| main.centre_header(window, cx))
+        });
+        assert_eq!(before, None, "{view:?}");
+        window.run_until_parked();
+        let after =
+            window.update(|window, cx| main.update(cx, |main, cx| main.centre_header(window, cx)));
+        assert!(after.is_some_and(|top| top > 0.), "{view:?} {after:?}");
+    }
+}

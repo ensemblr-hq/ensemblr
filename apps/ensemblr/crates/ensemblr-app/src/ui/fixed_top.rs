@@ -10,11 +10,12 @@ use gpui_component::v_flex;
 
 /// A view's fixed top, as tall as it last drew.
 #[derive(Debug, Clone, Default)]
-pub(crate) struct FixedTop(Rc<Cell<f32>>);
+pub(crate) struct FixedTop(Rc<Cell<Option<f32>>>);
 
 impl FixedTop {
-    /// The height it last drew at, in px; 0 before it has.
-    pub(crate) fn height(&self) -> f32 {
+    /// The height it last drew at, in px; none before it has drawn, when
+    /// nothing can be placed below it yet.
+    pub(crate) fn height(&self) -> Option<f32> {
         self.0.get()
     }
 
@@ -29,7 +30,10 @@ impl FixedTop {
         let probe = canvas(
             move |bounds, _, cx| {
                 let height = f32::from(bounds.size.height);
-                if (kept.replace(height) - height).abs() > 0.5 {
+                if kept
+                    .replace(Some(height))
+                    .is_none_or(|last| (last - height).abs() > 0.5)
+                {
                     let view = view.clone();
                     cx.defer(move |cx| {
                         let _gone = view.update(cx, |_, cx| cx.notify());
