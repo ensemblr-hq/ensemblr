@@ -76,6 +76,9 @@ fn main() -> ExitCode {
 
 /// Replaces a legacy CLI invocation with the bundled CLI, preserving its arguments.
 ///
+/// The process has just been executed and has not changed directory, so
+/// canonicalizing `current_exe` resolves a relative or symlinked path.
+///
 /// # Errors
 /// Returns an error if the bundle path cannot be resolved or if exec fails.
 #[cfg(target_os = "macos")]
@@ -87,10 +90,7 @@ fn exec_legacy_cli() -> std::io::Result<()> {
         return Ok(());
     }
 
-    let executable = std::env::current_exe()?;
-    let executable = ensemblr_update::mac::resolved_macos_executable(&executable)
-        .ok_or_else(|| std::io::Error::other("could not resolve the app executable path"))?
-        .canonicalize()?;
+    let executable = std::env::current_exe()?.canonicalize()?;
     Err(
         std::process::Command::new(executable.with_file_name("ensemblr-cli"))
             .args(args)
