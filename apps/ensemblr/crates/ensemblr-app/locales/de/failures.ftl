@@ -51,6 +51,8 @@ failures-not-merged = Der PR dieses Workspace ist nicht gemergt, daher gibt es n
 # Toast: $files names up to three files, then how many more.
 failures-uncommitted-overwrite = Fortfahren würde nicht committete Änderungen an { $files } überschreiben. Committen oder verwerfen Sie sie und fahren Sie dann erneut fort.
 failures-capture-failed = Die Arbeit des Workspace konnte nicht gesichert werden, daher wurde nichts entfernt.
+failures-project-has-locked-workspaces = Das Projekt enthält noch gesperrte archivierte Arbeitsbereiche ({ $count }).
+failures-workspace-locked = Dieser archivierte Arbeitsbereich ist gesperrt.
 failures-project-has-workspaces = { $count ->
     [one] Das Projekt hat noch { $count } aktiven Workspace.
    *[other] Das Projekt hat noch { $count } aktive Workspaces.

@@ -418,6 +418,7 @@ mod tests {
             column: BoardColumn::InProgress,
             rank: String::new(),
             pinned: false,
+            locked: false,
             lifecycle: Lifecycle::Live,
             sessions: std::collections::BTreeMap::new(),
             permission_mode: None,

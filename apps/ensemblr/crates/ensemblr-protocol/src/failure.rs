@@ -212,6 +212,12 @@ pub enum Failure {
         /// How many.
         count: u32,
     },
+    /// The Project still has locked archived Workspaces.
+    #[error("the Project has {count} locked archived Workspaces")]
+    ProjectHasLockedWorkspaces {
+        /// How many.
+        count: u32,
+    },
     /// The clone's destination under `repos/` exists.
     #[error("{} already exists", path.display())]
     CloneDestinationExists {
@@ -323,6 +329,9 @@ pub enum Failure {
     /// The Workspace isn't archived.
     #[error("the Workspace isn't archived")]
     NotArchived,
+    /// The archived Workspace is locked against bulk deletion.
+    #[error("the Workspace is locked")]
+    WorkspaceLocked,
     /// Continuing needs the Workspace's pull request merged; it has none,
     /// or it is open or closed (ADR 0156).
     #[error("the Workspace's pull request hasn't merged")]

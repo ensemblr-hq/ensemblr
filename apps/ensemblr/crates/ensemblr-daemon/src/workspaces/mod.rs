@@ -32,7 +32,9 @@ use ensemblr_protocol::{
 };
 use rusqlite::Transaction;
 
-pub(crate) use archive::{archive, archive_for_move, delete, delete_untouched};
+pub(crate) use archive::{
+    archive, archive_for_move, delete, delete_unlocked, delete_untouched, set_locked,
+};
 pub(crate) use board::set_column;
 pub(crate) use create::adopt;
 pub(crate) use create::create;
@@ -177,6 +179,7 @@ fn summary_of(shared: &Shared, records: &Records, entry: &WorkspaceEntry) -> Wor
         column: workspace.column,
         rank: workspace.rank.clone(),
         pinned: workspace.pinned,
+        locked: workspace.locked,
         lifecycle: workspace.lifecycle,
         state: entry.work,
         setup: entry.setup,

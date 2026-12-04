@@ -22,6 +22,63 @@ use support::{
     setup_done,
 };
 
+/// A lock persists after restart and blocks both bulk deletion paths until unlocked.
+#[tokio::test]
+async fn locked_archives_block_bulk_deletion() {
+    let fixture = Fixture::new();
+    let daemon = fixture.open();
+    let project = add_project(&daemon, &fixture.root).await;
+    let (summary, _) = create(
+        &daemon,
+        new_workspace(project.id, SourceRequest::DefaultBranch),
+    )
+    .await
+    .unwrap();
+    let workspace = summary.id;
+    let lock = Request::SetLocked {
+        workspace,
+        locked: true,
+    };
+    let remove = Request::RemoveProject {
+        project: project.id,
+    };
+
+    assert_eq!(
+        daemon.request(lock.clone()).await,
+        Err(Failure::NotArchived)
+    );
+    daemon
+        .request(Request::ArchiveWorkspace { workspace })
+        .await
+        .unwrap();
+    assert!(matches!(
+        daemon.request(lock).await,
+        Ok(Response::Workspace { summary, .. }) if summary.locked
+    ));
+    daemon.close();
+
+    let daemon = fixture.open();
+    assert_eq!(
+        daemon
+            .request(Request::DeleteUnlockedWorkspace { workspace })
+            .await,
+        Err(Failure::WorkspaceLocked)
+    );
+    assert_eq!(
+        daemon.request(remove.clone()).await,
+        Err(Failure::ProjectHasLockedWorkspaces { count: 1 })
+    );
+    daemon
+        .request(Request::SetLocked {
+            workspace,
+            locked: false,
+        })
+        .await
+        .unwrap();
+    assert_eq!(daemon.request(remove).await, Ok(Response::Done));
+    daemon.close();
+}
+
 #[tokio::test]
 async fn archiving_keeps_the_work_and_restoring_puts_it_back_unstaged() {
     let fixture = Fixture::new();

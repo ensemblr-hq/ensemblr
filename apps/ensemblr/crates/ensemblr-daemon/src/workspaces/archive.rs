@@ -575,6 +575,53 @@ pub(crate) async fn delete(
     delete_locked(shared, workspace).await
 }
 
+/// Sets `workspace`'s lock to `locked` in `shared` and returns its updated summary.
+///
+/// # Errors
+///
+/// Refuses a live Workspace and returns lookup, operation-lock or store failures.
+pub(crate) fn set_locked(
+    shared: &Shared,
+    workspace: WorkspaceId,
+    locked: bool,
+) -> Result<Response, Failure> {
+    let _held = shared.state.workspace_lock(workspace)?;
+    let (entry, _, _) = current(shared, workspace)?;
+    if entry.workspace.lifecycle != Lifecycle::Archived {
+        return Err(Failure::NotArchived);
+    }
+    if entry.workspace.locked != locked {
+        workspaces::record(
+            shared,
+            workspace,
+            &WorkspaceEvent::LockChanged { locked },
+            |_| Ok(()),
+        )?;
+    }
+    workspaces::answer(shared, workspace, Vec::new())
+}
+
+/// Deletes an archived, unlocked `workspace` selected in bulk from `shared`.
+/// Returns `Done` after deletion.
+///
+/// # Errors
+///
+/// Refuses a live or locked Workspace and returns lookup or deletion failures.
+pub(crate) async fn delete_unlocked(
+    shared: &Arc<Shared>,
+    workspace: WorkspaceId,
+) -> Result<Response, Failure> {
+    let _held = shared.state.workspace_lock(workspace)?;
+    let (entry, _, _) = current(shared, workspace)?;
+    if entry.workspace.lifecycle != Lifecycle::Archived {
+        return Err(Failure::NotArchived);
+    }
+    if entry.workspace.locked {
+        return Err(Failure::WorkspaceLocked);
+    }
+    delete_locked(shared, workspace).await
+}
+
 /// The picker removes nothing unless both the current records and git are untouched.
 pub(crate) async fn delete_untouched(
     shared: &Arc<Shared>,

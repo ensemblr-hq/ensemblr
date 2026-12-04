@@ -59,6 +59,8 @@ failures-not-merged = Το PR αυτού του χώρου εργασίας δε
 # Toast: $files names up to three files, then how many more.
 failures-uncommitted-overwrite = Αν συνεχίσετε, θα αντικατασταθούν αλλαγές χωρίς commit σε αρχεία: { $files }. Κάντε commit ή απορρίψτε τις αλλαγές και δοκιμάστε ξανά.
 failures-capture-failed = Η εργασία του χώρου εργασίας δεν μπόρεσε να διατηρηθεί, γι' αυτό δεν αφαιρέθηκε τίποτα.
+failures-project-has-locked-workspaces = Το έργο περιέχει ακόμα κλειδωμένους αρχειοθετημένους χώρους εργασίας ({ $count }).
+failures-workspace-locked = Αυτός ο αρχειοθετημένος χώρος εργασίας είναι κλειδωμένος.
 failures-project-has-workspaces = { $count ->
     [one] Το έργο έχει ακόμη { $count } ενεργό χώρο εργασίας.
    *[other] Το έργο έχει ακόμη { $count } ενεργούς χώρους εργασίας.

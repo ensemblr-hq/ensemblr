@@ -378,6 +378,7 @@ pub(crate) mod tests {
             column: BoardColumn::InProgress,
             rank: String::new(),
             pinned: false,
+            locked: false,
             lifecycle: Lifecycle::Live,
             state: WorkState::Ready,
             setup: SetupState::Succeeded,

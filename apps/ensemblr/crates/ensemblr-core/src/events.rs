@@ -117,6 +117,11 @@ pub enum WorkspaceEvent {
         /// Whether it is pinned now.
         pinned: bool,
     },
+    /// Its archived Workspace lock changed.
+    LockChanged {
+        /// Whether bulk deletion is refused.
+        locked: bool,
+    },
     /// Its worktree was archived. The archive ref is derived from its id.
     Archived {
         /// Whether its cut branch was deleted with it.
@@ -352,6 +357,7 @@ fn created(id: WorkspaceId, event: &WorkspaceEvent) -> Option<Workspace> {
         column: *column,
         rank: String::new(),
         pinned: false,
+        locked: false,
         lifecycle: Lifecycle::Live,
         sessions: BTreeMap::new(),
         permission_mode: None,
@@ -385,17 +391,23 @@ fn changed(workspace: Workspace, event: &WorkspaceEvent) -> Workspace {
             pinned: *pinned,
             ..workspace
         },
+        WorkspaceEvent::LockChanged { locked } => Workspace {
+            locked: workspace.lifecycle == Lifecycle::Archived && *locked,
+            ..workspace
+        },
         WorkspaceEvent::Archived { .. } => Workspace {
             lifecycle: Lifecycle::Archived,
             ..workspace
         },
         WorkspaceEvent::Restored => Workspace {
+            locked: false,
             lifecycle: Lifecycle::Live,
             moved_to: None,
             ..workspace
         },
         WorkspaceEvent::Arrived { project, .. } => Workspace {
             project: *project,
+            locked: false,
             lifecycle: Lifecycle::Live,
             moved_to: None,
             ..workspace
@@ -587,6 +599,33 @@ mod tests {
 
         assert_eq!(fold(&archived).unwrap().lifecycle, Lifecycle::Archived);
         assert_eq!(fold(&restored).unwrap().lifecycle, Lifecycle::Live);
+    }
+
+    /// Projects lock changes only while archived and clears the lock on Restore.
+    #[test]
+    fn archive_lock_follows_the_lifecycle() {
+        let lock = WorkspaceEvent::LockChanged { locked: true };
+        let unlock = WorkspaceEvent::LockChanged { locked: false };
+        let archive = WorkspaceEvent::Archived {
+            branch_deleted: false,
+        };
+
+        assert!(!fold(&[created(), lock.clone()]).unwrap().locked);
+        assert!(
+            fold(&[created(), archive.clone(), lock.clone()])
+                .unwrap()
+                .locked
+        );
+        assert!(
+            !fold(&[created(), archive.clone(), lock.clone(), unlock])
+                .unwrap()
+                .locked
+        );
+        assert!(
+            !fold(&[created(), archive, lock, WorkspaceEvent::Restored])
+                .unwrap()
+                .locked
+        );
     }
 
     #[test]

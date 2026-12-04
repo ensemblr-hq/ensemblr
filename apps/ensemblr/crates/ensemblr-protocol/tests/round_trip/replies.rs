@@ -348,6 +348,8 @@ tag_fn! {
         Failure::NotARepository { .. } => "not_a_repository",
         Failure::NotRepositoryRoot { .. } => "not_repository_root",
         Failure::ProjectHasWorkspaces { .. } => "project_has_workspaces",
+        Failure::ProjectHasLockedWorkspaces { .. } => "project_has_locked_workspaces",
+        Failure::WorkspaceLocked => "workspace_locked",
         Failure::CloneDestinationExists { .. } => "clone_destination_exists",
         Failure::GhUnavailable => "gh_unavailable",
         Failure::GhFailed { .. } => "gh_failed",
@@ -448,6 +450,8 @@ fn every_failure_reads_back_as_it_was_written() {
                 root: path(),
             },
             Failure::ProjectHasWorkspaces { count: 2 },
+            Failure::ProjectHasLockedWorkspaces { count: 2 },
+            Failure::WorkspaceLocked,
             Failure::CloneDestinationExists { path: path() },
             Failure::GhUnavailable,
             Failure::GhFailed {

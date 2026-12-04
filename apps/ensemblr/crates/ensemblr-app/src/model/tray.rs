@@ -240,6 +240,7 @@ mod tests {
         },
     ];
 
+    /// Returns test Workspace `n` with the given `activity`.
     fn workspace(n: u8, activity: Activity) -> WorkspaceSummary {
         WorkspaceSummary {
             id: format!("0192f2a0-7c1e-7d3a-9b4e-0000000000{n:02x}")
@@ -254,6 +255,7 @@ mod tests {
             column: BoardColumn::InProgress,
             rank: String::new(),
             pinned: false,
+            locked: false,
             lifecycle: Lifecycle::Live,
             state: WorkState::Ready,
             setup: SetupState::Succeeded,

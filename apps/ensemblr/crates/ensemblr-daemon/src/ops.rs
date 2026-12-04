@@ -15,10 +15,6 @@ use crate::{
 
 /// The answer to `request`. The connection and [`answer`] route the
 /// subscriptions and later phases' requests first.
-#[expect(
-    clippy::too_many_lines,
-    reason = "the request dispatch lists every operation"
-)]
 pub(crate) async fn handle(shared: &Arc<Shared>, request: Request) -> Result<Response, Failure> {
     match request {
         Request::Status
@@ -78,15 +74,13 @@ pub(crate) async fn handle(shared: &Arc<Shared>, request: Request) -> Result<Res
         request @ (Request::CutWorktree { .. }
         | Request::MergeWorktree { .. }
         | Request::DiscardWorktree { .. }) => workspaces::children::handle(shared, request).await,
-        Request::ArchiveWorkspace { workspace } => workspaces::archive(shared, workspace).await,
-        Request::RestoreWorkspace { workspace } => workspaces::restore(shared, workspace).await,
-        Request::ContinueWorkspace { workspace } => {
-            workspaces::continue_on(shared, workspace).await
-        }
-        Request::DeleteWorkspace { workspace } => workspaces::delete(shared, workspace).await,
-        Request::DeleteUntouchedWorkspace { workspace } => {
-            workspaces::delete_untouched(shared, workspace).await
-        }
+        request @ (Request::SetLocked { .. }
+        | Request::ArchiveWorkspace { .. }
+        | Request::RestoreWorkspace { .. }
+        | Request::ContinueWorkspace { .. }
+        | Request::DeleteWorkspace { .. }
+        | Request::DeleteUnlockedWorkspace { .. }
+        | Request::DeleteUntouchedWorkspace { .. }) => workspace_lifecycle(shared, request).await,
         request @ (Request::SetBase { .. }
         | Request::WriteScripts { .. }
         | Request::WriteInfisical { .. }) => workspace_settings(shared, request).await,
@@ -118,6 +112,28 @@ pub(crate) async fn handle(shared: &Arc<Shared>, request: Request) -> Result<Res
         | Request::SetBranchName { .. }
         | Request::Metrics
         | Request::ChatTab(_)) => sessions::handle(shared, request).await,
+    }
+}
+
+/// Runs the Workspace lifecycle operation in `request` and returns its response.
+async fn workspace_lifecycle(shared: &Arc<Shared>, request: Request) -> Result<Response, Failure> {
+    match request {
+        Request::SetLocked { workspace, locked } => {
+            workspaces::set_locked(shared, workspace, locked)
+        }
+        Request::ArchiveWorkspace { workspace } => workspaces::archive(shared, workspace).await,
+        Request::RestoreWorkspace { workspace } => workspaces::restore(shared, workspace).await,
+        Request::ContinueWorkspace { workspace } => {
+            workspaces::continue_on(shared, workspace).await
+        }
+        Request::DeleteWorkspace { workspace } => workspaces::delete(shared, workspace).await,
+        Request::DeleteUnlockedWorkspace { workspace } => {
+            workspaces::delete_unlocked(shared, workspace).await
+        }
+        Request::DeleteUntouchedWorkspace { workspace } => {
+            workspaces::delete_untouched(shared, workspace).await
+        }
+        _ => Err(Failure::Unsupported),
     }
 }
 
