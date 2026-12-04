@@ -2,7 +2,8 @@
 //! virtualized list, newest first, each row the Workspace's name, its
 //! Project and branch, and what it had changed. The rows are worked out
 //! when the summaries' revision changes, never in `render`. Each row has a
-//! box to tick it, and the bar over them deletes the ticked ones at once.
+//! box to tick it, and the bar over them deletes the ticked ones at once. A
+//! row locked against bulk deletion can't be ticked (ADR 0230).
 
 mod bar;
 mod selection;
@@ -15,6 +16,7 @@ use std::rc::Rc;
 
 use ensemblr_core::{Lifecycle, ProjectId, WorkspaceId};
 use ensemblr_ui::parts::Dense as _;
+use ensemblr_ui::probe::Probe as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     App, Context, Entity, FontFeatures, FontWeight, InteractiveElement as _, IntoElement,
@@ -25,7 +27,7 @@ use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::checkbox::Checkbox;
 use gpui_component::{ActiveTheme as _, Disableable as _, Icon, h_flex, v_flex};
 
-use self::selection::Selection;
+use self::selection::{Selection, can_tick, tickable};
 
 use crate::command::menus::{Entry, entries};
 use crate::command::{Availability, CommandId, Ctx, MenuPlace, availability, handlers};
@@ -61,6 +63,8 @@ pub(crate) struct Row {
     project: Option<SharedString>,
     branch: SharedString,
     changes: Option<SharedString>,
+    /// Locked against bulk deletion.
+    locked: bool,
 }
 
 /// The archived Workspaces in `store`, of `project` alone when it is
@@ -86,6 +90,7 @@ pub(crate) fn rows(store: &Store, project: Option<ProjectId>) -> Vec<Row> {
                     shell::NO_CHANGES.into()
                 }
             }),
+            locked: workspace.locked,
         })
         .collect();
     rows.reverse();
@@ -114,7 +119,7 @@ pub(crate) struct HistoryView {
     made_for: Option<MadeFor>,
     /// The Workspaces being restored or deleted when it last drew.
     busy: BTreeMap<WorkspaceId, Busy>,
-    /// The rows ticked for Delete N; only rows shown and not busy.
+    /// The rows ticked for Delete N; only rows shown, unlocked and not busy.
     selection: Selection,
     scroll: UniformListScrollHandle,
     _subscription: Subscription,
@@ -141,7 +146,7 @@ impl HistoryView {
 
     /// Works the rows out again if the summaries or the connection changed,
     /// draws again when a Workspace starts or stops being busy, and lets go
-    /// of the ticks on rows that went or turned busy.
+    /// of the ticks on rows that went, turned busy or were locked.
     fn refresh(&mut self, cx: &mut Context<'_, Self>) {
         let busy = self.app.read(cx).busy_workspaces();
         if busy != self.busy {
@@ -181,17 +186,17 @@ impl HistoryView {
         }
     }
 
-    /// The rows that can be ticked: those not being restored or deleted.
+    /// The rows that can be ticked ([`tickable`]).
     fn tickable(&self) -> Vec<WorkspaceId> {
-        self.rows
-            .iter()
-            .map(|row| row.id)
-            .filter(|id| !self.busy.contains_key(id))
-            .collect()
+        tickable(&self.rows, &self.busy)
     }
 
-    /// Ticks `workspace`'s row, or unticks it.
+    /// Ticks `workspace`'s row, or unticks it; a row that can't be ticked
+    /// stays as it is.
     fn toggle(&mut self, workspace: WorkspaceId, cx: &mut Context<'_, Self>) {
+        if !self.tickable().contains(&workspace) {
+            return;
+        }
         self.selection = self.selection.toggled(workspace);
         cx.notify();
     }
@@ -380,8 +385,8 @@ fn history_row(
 }
 
 /// [`history_row`]'s content, below its hairline. A click anywhere but on
-/// its actions ticks it, as its box does; a row being restored or deleted
-/// can't be ticked.
+/// its actions ticks it, as its box does; a row that is locked or being
+/// restored or deleted can't be ticked.
 fn row_body(
     row: &Row,
     ticked: bool,
@@ -392,6 +397,7 @@ fn row_body(
 ) -> impl IntoElement + use<> {
     let group = SharedString::from(format!("history-row-{}", row.id));
     let busy = ctx.busy.get(&row.id).copied();
+    let can_tick = can_tick(row, &ctx.busy);
     let id = row.id;
     let toggle = {
         let view = view.clone();
@@ -406,7 +412,7 @@ fn row_body(
         Checkbox::new(SharedString::from(format!("history-tick-{id}")))
             .debug_selector(move || format!("history-tick-{id}"))
             .checked(ticked)
-            .disabled(busy.is_some())
+            .disabled(!can_tick)
             .accessibility_label(row.name.clone())
             .on_click(move |_, _, cx| {
                 // The row under the box would tick it back.
@@ -414,11 +420,18 @@ fn row_body(
                 toggle(cx);
             })
     };
-    let (fill, hover) = match (ticked, busy) {
+    // The box sits in a slot of its own: a disabled box can't say why it is.
+    let tick = h_flex()
+        .id(SharedString::from(format!("history-tick-slot-{id}")))
+        .probe(format!("history-tick-slot-{id}"))
+        .flex_none()
+        .when(row.locked, |slot| slot.tip(shell::LOCKED_NO_TICK))
+        .child(tick);
+    let (fill, hover) = match (ticked, can_tick) {
         (true, _) => (Some(Fill::Selected), Fill::SelectedHover),
         // Nothing to tick: the quiet fill that only says where the pointer is.
-        (false, Some(_)) => (None, Fill::Quiet),
-        (false, None) => (None, Fill::Hover),
+        (false, false) => (None, Fill::Quiet),
+        (false, true) => (None, Fill::Hover),
     };
     h_flex()
         .id(group.clone())
@@ -431,9 +444,7 @@ fn row_body(
         .rounded_md()
         .when_some(fill, |row, fill| row.bg(fill.color(cx)))
         .hover(|row| row.bg(hover.color(cx)))
-        .when(busy.is_none(), |row| {
-            row.on_click(move |_, _, cx| toggle(cx))
-        })
+        .when(can_tick, |row| row.on_click(move |_, _, cx| toggle(cx)))
         .child(
             h_flex()
                 .flex_1()
@@ -442,7 +453,7 @@ fn row_body(
                 .child(tick)
                 .child(identity(row, busy, app, cx)),
         )
-        .child(actions(row.id, &group, ctx, app, cx))
+        .child(actions(row, &group, ctx, app, cx))
         .child(
             div()
                 .w(px(CHANGES_WIDTH))
@@ -508,16 +519,18 @@ fn identity(
 }
 
 /// A row's actions from the command table, shown under the pointer or the
-/// keyboard so the list reads as names, not as a column of buttons; their
-/// box keeps a click from ticking the row too (`docs/gpui.md`, Clicks and
-/// drags), its waiting actions' included.
+/// keyboard so the list reads as names, not as a column of buttons; a locked
+/// row's lock stays, so the list says which rows are. Their box keeps a
+/// click from ticking the row too (`docs/gpui.md`, Clicks and drags), its
+/// waiting actions' included.
 fn actions(
-    workspace: WorkspaceId,
+    row: &Row,
     group: &SharedString,
     ctx: &Ctx,
     app: &Entity<AppState>,
     cx: &App,
 ) -> impl IntoElement + use<> {
+    let (workspace, locked) = (row.id, row.locked);
     h_flex()
         .id(SharedString::from(format!("history-actions-{workspace}")))
         .debug_selector(move || format!("history-actions-{workspace}"))
@@ -528,11 +541,22 @@ fn actions(
             entries(MenuPlace::Archived)
                 .into_iter()
                 .filter_map(|entry| match entry {
-                    Entry::Command(id) => Some(crate::ui::reveal::Reveal::new(
-                        SharedString::from(format!("history-{id:?}-{workspace}")),
-                        group.clone(),
-                        action(id, workspace, ctx, app, cx),
-                    )),
+                    Entry::Command(id) => {
+                        let lock = id == CommandId::LockWorkspace;
+                        let button = if lock {
+                            lock_toggle(workspace, locked, ctx, app)
+                        } else {
+                            action(id, workspace, ctx, app, cx)
+                        };
+                        Some(
+                            crate::ui::reveal::Reveal::new(
+                                SharedString::from(format!("history-{id:?}-{workspace}")),
+                                group.clone(),
+                                button,
+                            )
+                            .held(lock && locked),
+                        )
+                    }
                     _ => None,
                 }),
         )
@@ -560,14 +584,46 @@ fn action(
         button
     };
     match availability(id, &ctx.for_workspace(workspace)) {
-        Availability::Live => {
-            let app = app.clone();
-            button.on_click(move |_, window, cx| handlers::run(id, &app, workspace, window, cx))
-        }
+        Availability::Live => runs(button, id, workspace, app),
         Availability::Disabled(why) => button
             .disabled(true)
             .tip(shell::disabled(label, commands::reason(why))),
     }
+}
+
+/// A row's lock against bulk deletion (ADR 0230): an icon alone, closed on a
+/// locked row and open on one that isn't, its tooltip saying what a click
+/// does. One that can't run now shows disabled, with the reason.
+fn lock_toggle(workspace: WorkspaceId, locked: bool, ctx: &Ctx, app: &Entity<AppState>) -> Button {
+    let id = CommandId::LockWorkspace;
+    let (icon, says) = if locked {
+        ("icons/lock.svg", shell::UNLOCK.get())
+    } else {
+        ("icons/lock-open.svg", shell::LOCK.get())
+    };
+    let availability = availability(id, &ctx.for_workspace(workspace));
+    let tip = match availability {
+        Availability::Live => says.into(),
+        Availability::Disabled(why) => shell::disabled(says, commands::reason(why)),
+    };
+    let button = Button::new(SharedString::from(format!("{id:?}-{workspace}")))
+        .debug_selector(move || format!("history-lock-{workspace}"))
+        .probe(format!("history-lock-{workspace}"))
+        .dense()
+        .ghost()
+        .icon(Icon::default().path(icon))
+        .accessibility_label(says)
+        .tip(tip);
+    match availability {
+        Availability::Live => runs(button, id, workspace, app),
+        Availability::Disabled(_) => button.disabled(true),
+    }
+}
+
+/// `button`, running `id` on `workspace` when clicked.
+fn runs(button: Button, id: CommandId, workspace: WorkspaceId, app: &Entity<AppState>) -> Button {
+    let app = app.clone();
+    button.on_click(move |_, window, cx| handlers::run(id, &app, workspace, window, cx))
 }
 
 #[cfg(test)]

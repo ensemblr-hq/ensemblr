@@ -179,6 +179,7 @@ const COMMAND_ICONS: &[(&[CommandId], Lucide)] = &[
         Lucide::Keyboard,
     ),
     (&[CommandId::PinWorkspace], Lucide::Pin),
+    (&[CommandId::LockWorkspace], Lucide::Lock),
     (&[CommandId::RenameWorkspace], Lucide::Pencil),
     (
         &[

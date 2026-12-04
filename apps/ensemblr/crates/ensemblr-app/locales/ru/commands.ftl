@@ -41,6 +41,7 @@ commands-label-archive-workspace = Архивировать…
 commands-label-restore-workspace = Восстановить
 
 commands-label-delete-workspace = Удалить…
+commands-label-lock-workspace = Заблокировать от массового удаления
 
 commands-label-copy-branch-name = Копировать название ветки
 

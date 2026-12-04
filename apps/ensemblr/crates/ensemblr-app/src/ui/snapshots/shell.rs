@@ -4,14 +4,15 @@
 //! no Projects; connecting; no daemon; History, with rows ticked too; and
 //! the Linux title band's menu, open.
 
-use ensemblr_client::SessionState;
+use ensemblr_client::{SessionState, WorkspaceSummary, WorkspacesEvent};
 use ensemblr_ui::snapshots::SIZES;
 use ensemblr_ui::title_bar::Chrome;
 use gpui::{AnyView, App, AppContext as _, Entity, Window};
 
 use super::{Chromes, Scene, chat, fixtures};
 use crate::model::View;
-use crate::state::app::AppState;
+use crate::model::workspaces::testing::workspace_id;
+use crate::state::app::{AppState, Feed};
 use crate::state::layout::Layout;
 use crate::ui::main_window::MainWindow;
 
@@ -38,6 +39,7 @@ pub(super) fn scenes() -> Vec<Scene> {
         scene("no-daemon-stopped", Chromes::Both, stopped),
         scene("history", Chromes::Both, history),
         scene("history-selected", Chromes::Both, history_selected),
+        scene("history-locked", Chromes::Both, history_locked),
         scene("history-narrowed", Chromes::Both, history_narrowed),
         scene("history-empty", Chromes::Both, history_empty),
         scene("linux-main-menu", Chromes::Linux, linux_main_menu),
@@ -116,6 +118,28 @@ fn history_selected(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyVie
     });
     let history = main.read(cx).history().clone();
     history.update(cx, |history, cx| history.tick_rows(&[0, 2, 3], cx));
+    main.into()
+}
+
+/// History with the second and fourth rows locked against bulk deletion and
+/// the first and third ticked: the locks stay on their rows.
+pub(super) fn history_locked(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    let main = main_window(fixtures::crowded(), chrome, window, cx, |app, _, cx| {
+        app.update(cx, |app, cx| {
+            for n in [55, 53] {
+                if let Some(summary) = app.store().workspace(workspace_id(n)) {
+                    let locked = WorkspaceSummary {
+                        locked: true,
+                        ..summary.clone()
+                    };
+                    app.receive(Feed::Event(WorkspacesEvent::WorkspaceChanged(locked)), cx);
+                }
+            }
+            app.show(View::History, cx);
+        });
+    });
+    let history = main.read(cx).history().clone();
+    history.update(cx, |history, cx| history.tick_rows(&[0, 2], cx));
     main.into()
 }
 

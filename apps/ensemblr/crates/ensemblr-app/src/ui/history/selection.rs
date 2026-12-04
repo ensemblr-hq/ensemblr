@@ -1,10 +1,28 @@
 //! Which archived Workspaces History has ticked for Delete N: plain data,
 //! kept by id, so a tick holds while the rows around it change. Only a
-//! row that can be ticked counts: one being restored or deleted can't.
+//! row that can be ticked counts: one locked against bulk deletion, or
+//! being restored or deleted, can't.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use ensemblr_core::WorkspaceId;
+
+use super::Row;
+use crate::model::work_state::Busy;
+
+/// Whether `row`'s box can be ticked: it isn't locked, and nothing in `busy`
+/// restores or deletes it.
+pub(super) fn can_tick(row: &Row, busy: &BTreeMap<WorkspaceId, Busy>) -> bool {
+    !row.locked && !busy.contains_key(&row.id)
+}
+
+/// The Workspaces of `rows` whose boxes can be ticked, in the rows' order.
+pub(super) fn tickable(rows: &[Row], busy: &BTreeMap<WorkspaceId, Busy>) -> Vec<WorkspaceId> {
+    rows.iter()
+        .filter(|row| can_tick(row, busy))
+        .map(|row| row.id)
+        .collect()
+}
 
 /// The select-all box over the rows that can be ticked.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -53,7 +71,7 @@ impl Selection {
     }
 
     /// This one with only the Workspaces still in `tickable`: a row that
-    /// was restored, deleted or started being either drops out.
+    /// was locked, restored, deleted or started being either drops out.
     #[must_use]
     pub(crate) fn pruned(&self, tickable: &[WorkspaceId]) -> Self {
         Self(
@@ -91,10 +109,15 @@ impl Selection {
 
 #[cfg(test)]
 mod tests {
-    use ensemblr_core::WorkspaceId;
+    use std::collections::BTreeMap;
 
-    use super::{All, Selection};
-    use crate::model::workspaces::testing::workspace_id;
+    use ensemblr_core::{Lifecycle, WorkspaceId};
+
+    use super::{All, Selection, tickable};
+    use crate::model::work_state::Busy;
+    use crate::model::workspaces::Store;
+    use crate::model::workspaces::testing::{workspace, workspace_id};
+    use crate::ui::history::{Row, rows};
 
     fn ids(ns: &[u128]) -> Vec<WorkspaceId> {
         ns.iter().map(|n| workspace_id(*n)).collect()
@@ -144,5 +167,39 @@ mod tests {
         let from_some = ticked(&[2]).select_all_clicked(&tickable);
         assert_eq!(from_some.ids().collect::<Vec<_>>(), tickable);
         assert!(from_none.select_all_clicked(&tickable).is_empty());
+    }
+
+    /// The rows of archived Workspaces 1 to 3, those numbered in `locked`
+    /// locked.
+    fn archived(locked: &[u128]) -> Vec<Row> {
+        let mut store = Store::default();
+        for n in 1..=3 {
+            let mut summary = workspace(n, 1, "Old work");
+            summary.lifecycle = Lifecycle::Archived;
+            summary.locked = locked.contains(&n);
+            store.workspaces.insert(workspace_id(n), summary);
+        }
+        rows(&store, None)
+    }
+
+    #[test]
+    fn locked_and_busy_rows_cannot_be_ticked() {
+        let busy = BTreeMap::from([(workspace_id(1), Busy::Deleting)]);
+        assert_eq!(tickable(&archived(&[2]), &busy), ids(&[3]));
+        assert_eq!(tickable(&archived(&[]), &BTreeMap::new()), ids(&[3, 2, 1]));
+    }
+
+    #[test]
+    fn select_all_skips_locked_rows_and_is_ticked_without_them() {
+        let tickable = tickable(&archived(&[2]), &BTreeMap::new());
+        let every = Selection::default().select_all_clicked(&tickable);
+        assert_eq!(every.ids().collect::<Vec<_>>(), ids(&[1, 3]));
+        assert_eq!(every.all(&tickable), All::Every);
+    }
+
+    #[test]
+    fn locking_a_ticked_row_unticks_it() {
+        let pruned = ticked(&[1, 2]).pruned(&tickable(&archived(&[2]), &BTreeMap::new()));
+        assert_eq!(pruned.ids().collect::<Vec<_>>(), ids(&[1]));
     }
 }

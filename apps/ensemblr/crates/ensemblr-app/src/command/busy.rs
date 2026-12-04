@@ -27,6 +27,7 @@ const fn waits_while_busy(id: CommandId) -> bool {
             | CommandId::ArchiveWorkspace
             | CommandId::RestoreWorkspace
             | CommandId::DeleteWorkspace
+            | CommandId::LockWorkspace
             | CommandId::Environment(EnvironmentCommand::MoveTo)
             | CommandId::Terminal(
                 TerminalCommand::NewTerminal

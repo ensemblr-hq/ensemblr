@@ -103,6 +103,8 @@ actions!(
         RestoreWorkspace,
         /// Deletes an archived Workspace for good, after asking.
         DeleteWorkspace,
+        /// Locks an archived Workspace against bulk deletion, or unlocks it.
+        LockWorkspace,
         /// Copies the selected Workspace's branch name.
         CopyBranchName,
         /// Opens the selected card or row.
@@ -203,6 +205,7 @@ pub(crate) enum CommandId {
     ArchiveWorkspace,
     RestoreWorkspace,
     DeleteWorkspace,
+    LockWorkspace,
     CopyBranchName,
     OpenWorkspace,
     SelectLeft,
@@ -672,6 +675,12 @@ pub(crate) const COMMANDS: &[Command] = &[
         Keys::None,
         Scope::Workspace,
     ),
+    command(
+        CommandId::LockWorkspace,
+        &[(MenuPlace::Archived, 0)],
+        Keys::None,
+        Scope::Workspace,
+    ),
     // The Board's keys.
     command(
         CommandId::SelectLeft,
@@ -901,7 +910,7 @@ type Build = fn() -> Box<dyn Action>;
 
 /// Each command's unit action, built when asked for. A test holds that
 /// every command but the two data ones is here.
-const UNIT_ACTIONS: [(CommandId, Build); 47] = [
+const UNIT_ACTIONS: [(CommandId, Build); 48] = [
     (CommandId::NewWorkspace, || Box::new(NewWorkspace)),
     (CommandId::CreateWorkspaceFrom, || {
         Box::new(CreateWorkspaceFrom)
@@ -924,6 +933,7 @@ const UNIT_ACTIONS: [(CommandId, Build); 47] = [
     (CommandId::ArchiveWorkspace, || Box::new(ArchiveWorkspace)),
     (CommandId::RestoreWorkspace, || Box::new(RestoreWorkspace)),
     (CommandId::DeleteWorkspace, || Box::new(DeleteWorkspace)),
+    (CommandId::LockWorkspace, || Box::new(LockWorkspace)),
     (CommandId::CopyBranchName, || Box::new(CopyBranchName)),
     (CommandId::OpenWorkspace, || Box::new(OpenWorkspace)),
     (CommandId::SelectLeft, || Box::new(SelectLeft)),

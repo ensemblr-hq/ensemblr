@@ -81,6 +81,10 @@ create_from-delete-blocked = { $live ->
         [one] Archivieren Sie zuerst seinen Workspace. Ensemblr löscht ein Repository nur, wenn kein Workspace mehr darin ist.
        *[other] Archivieren Sie zuerst seine { $live } Workspaces. Ensemblr löscht ein Repository nur, wenn kein Workspace mehr darin ist.
     }
+create_from-delete-locked = { $locked ->
+        [one] { $locked } archivierter Workspace darin ist gesperrt. Entsperren oder löschen Sie ihn zuerst im Verlauf.
+       *[other] { $locked } archivierte Workspaces darin sind gesperrt. Entsperren oder löschen Sie sie zuerst im Verlauf.
+    }
 # The delete dialog's red button.
 create_from-delete = Repository löschen
 # The delete dialog's button when nothing can be done yet.

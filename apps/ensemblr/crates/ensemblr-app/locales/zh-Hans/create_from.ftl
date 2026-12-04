@@ -75,6 +75,7 @@ create_from-delete-body = { $archived ->
 create_from-delete-blocked-title = 暂时无法删除 { $project }
 # Why a Project with live Workspaces can't be deleted yet.
 create_from-delete-blocked = 请先归档其余 { $live } 个工作区。仓库中没有未归档的工作区时才可删除。
+create_from-delete-locked = 其中有 { $locked } 个已锁定的归档工作区。请先在历史记录中解锁或删除。
 # The delete dialog's red button.
 create_from-delete = 删除仓库
 # The delete dialog's button when nothing can be done yet.

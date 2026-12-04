@@ -78,6 +78,9 @@ create_from-delete-blocked-title = { $project } はまだ削除できません
 create_from-delete-blocked = { $live ->
        *[other] 先に { $live }個のワークスペースをアーカイブしてください。Ensemblr は、ワークスペースが残っていないリポジトリだけを削除します。
     }
+create_from-delete-locked = { $locked ->
+       *[other] このリポジトリにはロックされたアーカイブ済みワークスペースが { $locked }個あります。先に履歴でロックを解除するか削除してください。
+    }
 # The delete dialog's red button.
 create_from-delete = リポジトリを削除
 # The delete dialog's button when nothing can be done yet.

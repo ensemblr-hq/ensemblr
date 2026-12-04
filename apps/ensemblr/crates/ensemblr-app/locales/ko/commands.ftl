@@ -41,6 +41,7 @@ commands-label-archive-workspace = 보관…
 commands-label-restore-workspace = 복원
 
 commands-label-delete-workspace = 삭제…
+commands-label-lock-workspace = 일괄 삭제 방지 잠금
 
 commands-label-copy-branch-name = 브랜치 이름 복사
 

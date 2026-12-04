@@ -79,6 +79,11 @@ create_from-delete-blocked = { $live ->
         [one] Archive its Workspace first. Ensemblr deletes a repository only when no Workspace is left in it.
        *[other] Archive its { $live } Workspaces first. Ensemblr deletes a repository only when no Workspace is left in it.
     }
+# Why a Project with locked archived Workspaces can't be deleted yet.
+create_from-delete-locked = { $locked ->
+        [one] { $locked } archived Workspace in it is locked. Unlock it or delete it in History first.
+       *[other] { $locked } archived Workspaces in it are locked. Unlock or delete them in History first.
+    }
 # The delete dialog's red button.
 create_from-delete = Delete repository
 # The delete dialog's button when nothing can be done yet.

@@ -34,6 +34,7 @@ fn every_id() -> Vec<CommandId> {
         CommandId::ArchiveWorkspace,
         CommandId::RestoreWorkspace,
         CommandId::DeleteWorkspace,
+        CommandId::LockWorkspace,
         CommandId::CopyBranchName,
         CommandId::OpenWorkspace,
         CommandId::SelectLeft,
@@ -105,6 +106,7 @@ const fn exhaustive(id: CommandId) {
         | CommandId::ArchiveWorkspace
         | CommandId::RestoreWorkspace
         | CommandId::DeleteWorkspace
+        | CommandId::LockWorkspace
         | CommandId::CopyBranchName
         | CommandId::OpenWorkspace
         | CommandId::SelectLeft
