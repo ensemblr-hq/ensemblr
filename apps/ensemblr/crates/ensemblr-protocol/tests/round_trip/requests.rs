@@ -19,6 +19,8 @@ tag_fn! {
         Request::ProposeName { .. } => "propose_name",
         Request::SetColumn { .. } => "set_column",
         Request::SetPinned { .. } => "set_pinned",
+        Request::SetLocked { .. } => "set_locked",
+        Request::DeleteUnlockedWorkspace { .. } => "delete_unlocked_workspace",
         Request::ArchiveWorkspace { .. } => "archive_workspace",
         Request::RestoreWorkspace { .. } => "restore_workspace",
         Request::ContinueWorkspace { .. } => "continue_workspace",
@@ -439,6 +441,24 @@ fn an_untouched_delete_round_trips_separately_from_an_unconditional_delete() {
         },
         "type",
         "delete_untouched_workspace",
+    );
+}
+
+/// Checks the wire tags and fields for setting a lock and deleting a bulk selection.
+#[test]
+fn archive_lock_requests_round_trip() {
+    check_all(
+        &[
+            Request::SetLocked {
+                workspace: workspace(),
+                locked: true,
+            },
+            Request::DeleteUnlockedWorkspace {
+                workspace: workspace(),
+            },
+        ],
+        "type",
+        request_tag,
     );
 }
 

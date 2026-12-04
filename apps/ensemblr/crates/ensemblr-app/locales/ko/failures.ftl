@@ -59,6 +59,8 @@ failures-not-merged = 해당 워크스페이스의 풀 리퀘스트가 병합되
 # Toast: $files names up to three files, then how many more.
 failures-uncommitted-overwrite = 계속하면 { $files }에 커밋하지 않은 변경 사항을 덮어쓰게 돼요. 먼저 변경 사항을 커밋하거나 폐기해 주세요.
 failures-capture-failed = 워크스페이스의 작업을 보관하지 못해 아무것도 제거하지 않았어요.
+failures-project-has-locked-workspaces = 프로젝트에 잠긴 보관 워크스페이스가 { $count }개 남아 있어요.
+failures-workspace-locked = 이 보관 워크스페이스는 잠겨 있어요.
 failures-project-has-workspaces = 프로젝트에 활성 워크스페이스 { $count }개가 남아 있어요.
 
 # Part of a sentence naming changed files, when none are known.

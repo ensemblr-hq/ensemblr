@@ -138,6 +138,7 @@ impl Fixture {
                     column: BoardColumn::default(),
                     rank: String::new(),
                     pinned: false,
+                    locked: false,
                     lifecycle: Lifecycle::Live,
                     sessions,
                     permission_mode: None,

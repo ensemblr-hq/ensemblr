@@ -59,6 +59,8 @@ failures-not-merged = 該工作區的拉取請求尚未合併，無法接續工�
 # Toast: $files names up to three files, then how many more.
 failures-uncommitted-overwrite = 繼續會覆寫 { $files } 中尚未提交的變更。請先提交或捨棄，再繼續。
 failures-capture-failed = 無法保留工作區的成果，未移除任何內容。
+failures-project-has-locked-workspaces = 專案中還有 { $count } 個已鎖定的封存工作區。
+failures-workspace-locked = 這個封存工作區已鎖定。
 failures-project-has-workspaces = 該專案仍有 { $count } 個使用中的工作區。
 
 # Part of a sentence naming changed files, when none are known.

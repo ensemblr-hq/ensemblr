@@ -72,6 +72,10 @@ _Avoid_: Hand-over, Move here, Transfer, Sync, Migrate
 The git bundle that carries a Workspace's unpushed commits, uncommitted and untracked files, and checkpoint refs in a Move.
 _Avoid_: Snapshot, Archive, Bundle part
 
+**Locked**:
+An archived Workspace that bulk deletion must leave in History. Restoring it clears the lock.
+_Avoid_: Protected, Kept, Pinned
+
 ### Agents
 
 **Harness**:

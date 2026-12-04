@@ -198,6 +198,7 @@ fn summary() -> WorkspaceSummary {
         column: BoardColumn::InProgress,
         rank: String::new(),
         pinned: false,
+        locked: false,
         lifecycle: Lifecycle::Live,
         state: WorkState::Ready,
         setup: SetupState::NotRun,

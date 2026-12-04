@@ -224,6 +224,9 @@ pub struct Workspace {
     pub rank: String,
     /// Whether it is pinned.
     pub pinned: bool,
+    /// Whether bulk deletion is refused while archived.
+    #[serde(default)]
+    pub locked: bool,
     /// Whether it is live or archived.
     pub lifecycle: Lifecycle,
     /// Its Sessions, by id.

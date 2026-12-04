@@ -129,6 +129,7 @@ fn project(name: &str) -> ProjectInfo {
     }
 }
 
+/// Returns the fake daemon’s Workspace summary for `name`.
 fn summary(name: &str) -> WorkspaceSummary {
     WorkspaceSummary {
         id: workspace_id(),
@@ -141,6 +142,7 @@ fn summary(name: &str) -> WorkspaceSummary {
         column: BoardColumn::InProgress,
         rank: String::new(),
         pinned: false,
+        locked: false,
         lifecycle: Lifecycle::Live,
         state: WorkState::Ready,
         setup: SetupState::NotRun,

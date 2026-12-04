@@ -19,6 +19,13 @@ Each entry gets these fields:
 
 Newest first.
 
+### 2026-12-04 · Restore clears the Workspace lock
+- **Phase:** 7 (TSC-319).
+- **Decision:** Restore clears the lock. A later archive starts unlocked.
+- **Why:** The lock only applies in History. A live Workspace would otherwise carry a lock the user cannot see there.
+- **How to undo:** Keep the flag on Restore and expose its state for live Workspaces.
+- **ADR:** 0230.
+
 ### 2026-11-30 · Codex's approvals go to the daemon, and its hook refuses ordinary MCP calls in Plan Mode and Read only
 - **Phase:** 25 (TSC-407), ADRs 0222 and 0224.
 - **Decision:** both apps set Codex's approval reviewer to `user`, and Codex doesn't start if it reports another one. In Ensemblr, Codex's `PreToolUse` hook now sees every ordinary MCP call as well as every command. In Plan Mode and Read only, it refuses each MCP call except one whose name could be a control tool's. Those go on to the approval request, which has the real server and tool names. The hook never approves an MCP call. The oldest supported Codex is now 0.166.0, because Ensemblr can't check its hook on 0.163 to 0.165. ADR 0224 lists the calls it still can't cover. For example, the gate doesn't see a call if its server's name looks like ours to the hook (such as `ensemblr_`), its tool's name starts with `ensemblr_`, and Codex approves it without asking.
