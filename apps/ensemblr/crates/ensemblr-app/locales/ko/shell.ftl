@@ -78,6 +78,9 @@ shell-every-project = 모든 프로젝트 표시
 shell-nothing-archived = 보관된 항목 없음
 # Nothing archived line.
 shell-nothing-archived-line = 보관한 워크스페이스의 브랜치와 작업 내용은 유지돼요. 여기에서 복원할 수 있어요.
+shell-lock = 일괄 삭제 방지 잠금
+shell-unlock = 잠금 해제
+shell-locked-no-tick = 일괄 삭제되지 않도록 잠겨 있어요. 선택하려면 잠금을 해제해 주세요.
 # The box over History's rows, with none ticked.
 shell-select-all = 모두 선택
 # The same box once some are ticked.

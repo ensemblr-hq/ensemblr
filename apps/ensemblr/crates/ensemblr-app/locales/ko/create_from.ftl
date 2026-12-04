@@ -76,6 +76,7 @@ create_from-delete-body =
 create_from-delete-blocked-title = 아직 { $project } 프로젝트를 삭제할 수 없어요
 # Why a Project with live Workspaces can't be deleted yet.
 create_from-delete-blocked = 먼저 워크스페이스 { $live }개를 보관해 주세요. 남은 워크스페이스가 없어야 Ensemblr에서 저장소를 삭제할 수 있어요.
+create_from-delete-locked = 잠긴 보관 워크스페이스가 { $locked }개 있어요. 먼저 기록에서 잠금을 해제하거나 삭제해 주세요.
 # The delete dialog's red button.
 create_from-delete = 저장소 삭제
 # The delete dialog's button when nothing can be done yet.

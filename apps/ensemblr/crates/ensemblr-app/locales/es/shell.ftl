@@ -78,6 +78,9 @@ shell-every-project = Mostrar todos los proyectos
 shell-nothing-archived = Aún no hay nada archivado
 # Nothing archived line.
 shell-nothing-archived-line = Un espacio de trabajo archivado conserva su rama y su trabajo. Puedes restaurarlo desde aquí.
+shell-lock = Bloquear contra el borrado en bloque
+shell-unlock = Desbloquear
+shell-locked-no-tick = Bloqueado contra el borrado en bloque. Desbloquéalo para seleccionarlo.
 # The box over History's rows, with none ticked.
 shell-select-all = Seleccionar todo
 # The same box once some are ticked.

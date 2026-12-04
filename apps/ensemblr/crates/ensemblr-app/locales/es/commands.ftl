@@ -41,6 +41,7 @@ commands-label-archive-workspace = Archivar…
 commands-label-restore-workspace = Restaurar
 
 commands-label-delete-workspace = Eliminar…
+commands-label-lock-workspace = Bloquear contra el borrado en bloque
 
 commands-label-copy-branch-name = Copiar nombre de rama
 

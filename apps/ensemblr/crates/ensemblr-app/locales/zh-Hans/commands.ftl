@@ -41,6 +41,7 @@ commands-label-archive-workspace = 归档…
 commands-label-restore-workspace = 恢复
 
 commands-label-delete-workspace = 删除…
+commands-label-lock-workspace = 锁定以防批量删除
 
 commands-label-copy-branch-name = 复制分支名称
 

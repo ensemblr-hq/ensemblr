@@ -82,6 +82,9 @@ shell-every-project = Alle Projekte zeigen
 shell-nothing-archived = Noch nichts archiviert
 # Nothing archived line.
 shell-nothing-archived-line = Archivierte Workspaces behalten Branch und Arbeit. Hier können Sie sie wiederherstellen.
+shell-lock = Vor Sammellöschung sperren
+shell-unlock = Entsperren
+shell-locked-no-tick = Vor Sammellöschung gesperrt. Zum Auswählen entsperren.
 # The box over History's rows, with none ticked.
 shell-select-all = Alle auswählen
 # The same box once some are ticked.

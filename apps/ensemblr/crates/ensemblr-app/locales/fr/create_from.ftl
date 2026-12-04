@@ -80,6 +80,10 @@ create_from-delete-blocked = { $live ->
         [one] Archivez d'abord son espace de travail. Ensemblr ne supprime un dépôt que lorsqu'il n'y reste plus aucun espace de travail.
        *[other] Archivez d'abord ses { $live } espaces de travail. Ensemblr ne supprime un dépôt que lorsqu'il n'y reste plus aucun espace de travail.
     }
+create_from-delete-locked = { $locked ->
+        [one] { $locked } espace de travail archivé y est verrouillé. Déverrouillez-le ou supprimez-le d'abord dans l'historique.
+       *[other] { $locked } espaces de travail archivés y sont verrouillés. Déverrouillez-les ou supprimez-les d'abord dans l'historique.
+    }
 # The delete dialog's red button.
 create_from-delete = Supprimer le dépôt
 # The delete dialog's button when nothing can be done yet.

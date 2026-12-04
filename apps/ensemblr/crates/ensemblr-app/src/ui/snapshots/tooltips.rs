@@ -3,8 +3,10 @@
 //! shortcut, which wraps; the panel toggle at the window's top right
 //! corner, which shifts left to stay inside; the sidebar's Settings
 //! button at the bottom, whose tooltip goes above it; a Read's path, a
-//! link under the pointer whose tip holds the full path in mono; and an
-//! image read's picture, which opens in a tab.
+//! link under the pointer whose tip holds the full path in mono; an image
+//! read's picture, which opens in a tab; and History's lock on an unlocked
+//! row, shown under the pointer, and a locked row's box, which says why it
+//! can't be ticked.
 
 use ensemblr_ui::snapshots::SIZES;
 use ensemblr_ui::title_bar::Chrome;
@@ -16,6 +18,7 @@ use super::chat::fixtures::{prompt, text, tool_call};
 use super::chat::timeline::idle_with;
 use super::surface::{Driver, Surface};
 use crate::model::chat::timeline::Row;
+use crate::model::workspaces::testing::workspace_id;
 
 /// The command from the owner's report, cut off at the window's edge.
 const COMMAND: &str = "which figlet toilet 2>&1; timeout 90 nix shell nixpkgs#toilet \
@@ -58,6 +61,26 @@ pub(super) fn surfaces() -> Vec<Surface> {
             d.hover("sidebar-settings");
             d.wait(REST);
         }),
+        Surface {
+            name: "tooltip-history-lock",
+            sizes: &SIZES,
+            chromes: Chromes::Both,
+            build: super::shell::history_locked,
+            act: Some(|d| {
+                d.hover(&format!("history-lock-{}", workspace_id(52)));
+                d.wait(REST);
+            }),
+        },
+        Surface {
+            name: "tooltip-history-locked-tick",
+            sizes: &SIZES,
+            chromes: Chromes::Both,
+            build: super::shell::history_locked,
+            act: Some(|d| {
+                d.hover(&format!("history-tick-slot-{}", workspace_id(55)));
+                d.wait(REST);
+            }),
+        },
         Surface {
             name: "tooltip-path-link",
             sizes: &LEDGER_SHOWN,

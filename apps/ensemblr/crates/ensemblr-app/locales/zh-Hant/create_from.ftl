@@ -75,6 +75,7 @@ create_from-delete-body = { $archived ->
 create_from-delete-blocked-title = 目前無法刪除 { $project }
 # Why a Project with live Workspaces can't be deleted yet.
 create_from-delete-blocked = 請先封存其 { $live } 個工作區。只有沒有剩餘工作區時，Ensemblr 才能刪除儲存庫。
+create_from-delete-locked = 其中有 { $locked } 個已鎖定的封存工作區。請先在歷史記錄中解除鎖定或刪除。
 # The delete dialog's red button.
 create_from-delete = 刪除儲存庫
 # The delete dialog's button when nothing can be done yet.

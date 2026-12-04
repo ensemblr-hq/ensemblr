@@ -77,6 +77,9 @@ shell-every-project = Εμφάνιση όλων των έργων
 shell-nothing-archived = Τίποτα αρχειοθετημένο ακόμη
 # Nothing archived line.
 shell-nothing-archived-line = Ένας αρχειοθετημένος χώρος εργασίας κρατά τον κλάδο και τη δουλειά του και επιστρέφει από εδώ.
+shell-lock = Κλείδωμα από μαζική διαγραφή
+shell-unlock = Ξεκλείδωμα
+shell-locked-no-tick = Κλειδωμένο από μαζική διαγραφή. Ξεκλειδώστε το για να το επιλέξετε.
 # The box over History's rows, with none ticked.
 shell-select-all = Επιλογή όλων
 # The same box once some are ticked.

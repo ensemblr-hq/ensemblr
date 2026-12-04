@@ -106,6 +106,7 @@ pub(super) fn availability(id: CommandId, ctx: &Ctx) -> Availability {
         | CommandId::ArchiveWorkspace
         | CommandId::RestoreWorkspace
         | CommandId::DeleteWorkspace
+        | CommandId::LockWorkspace
         | CommandId::MoveToColumn(_) => window(on_selection(true)),
         CommandId::CopyBranchName
         | CommandId::OpenWorkspace

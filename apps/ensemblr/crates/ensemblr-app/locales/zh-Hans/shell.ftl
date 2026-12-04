@@ -77,6 +77,9 @@ shell-every-project = 显示所有项目
 shell-nothing-archived = 暂无归档
 # Nothing archived line.
 shell-nothing-archived-line = 工作区归档后会保留其分支和工作内容，可在此恢复。
+shell-lock = 锁定以防批量删除
+shell-unlock = 解锁
+shell-locked-no-tick = 已锁定，不会被批量删除。解锁后即可选择。
 # The box over History's rows, with none ticked.
 shell-select-all = 全选
 # The same box once some are ticked.

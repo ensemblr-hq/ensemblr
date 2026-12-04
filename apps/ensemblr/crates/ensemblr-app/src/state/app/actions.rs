@@ -1,5 +1,6 @@
-//! What the app asks of a Workspace: its Board column, pin, Base branch,
-//! name, archive, restore, continue and delete, and adding a Project.
+//! What the app asks of a Workspace: its Board column, pin, lock, Base
+//! branch, name, archive, restore, continue and delete, and adding a
+//! Project.
 
 use std::path::PathBuf;
 
@@ -56,6 +57,22 @@ impl AppState {
         self.request_on(
             workspace,
             move |client| async move { client.set_pinned(workspace, pinned).await.map(changed) },
+            window,
+            cx,
+        )
+    }
+
+    /// Locks archived `workspace` against bulk deletion, or unlocks it.
+    pub(crate) fn set_locked(
+        &self,
+        workspace: WorkspaceId,
+        locked: bool,
+        window: Option<AnyWindowHandle>,
+        cx: &mut Context<'_, Self>,
+    ) -> Task<bool> {
+        self.request_on(
+            workspace,
+            move |client| async move { client.set_locked(workspace, locked).await.map(changed) },
             window,
             cx,
         )
@@ -168,11 +185,35 @@ impl AppState {
         self.held(workspace, Busy::Continuing, request, cx)
     }
 
-    /// Deletes `workspace` for good; the summaries say it's gone. It shows
-    /// as deleting from the moment the user confirms.
+    /// Deletes `workspace` for good, locked or not: the user confirmed this
+    /// one by itself. The summaries say it's gone. It shows as deleting from
+    /// the moment the user confirms.
     pub(crate) fn delete(
         &mut self,
         workspace: WorkspaceId,
+        window: Option<AnyWindowHandle>,
+        cx: &mut Context<'_, Self>,
+    ) -> Task<bool> {
+        self.deleting(workspace, false, window, cx)
+    }
+
+    /// [`Self::delete`] for a Workspace ticked in History: the daemon refuses
+    /// it if it was locked meanwhile (ADR 0230).
+    pub(crate) fn delete_unlocked(
+        &mut self,
+        workspace: WorkspaceId,
+        window: Option<AnyWindowHandle>,
+        cx: &mut Context<'_, Self>,
+    ) -> Task<bool> {
+        self.deleting(workspace, true, window, cx)
+    }
+
+    /// Asks for `workspace`'s deletion, held as deleting until the answer;
+    /// `ticked` asks for the deletion a lock refuses.
+    fn deleting(
+        &mut self,
+        workspace: WorkspaceId,
+        ticked: bool,
         window: Option<AnyWindowHandle>,
         cx: &mut Context<'_, Self>,
     ) -> Task<bool> {
@@ -180,10 +221,12 @@ impl AppState {
             app.request_on(
                 workspace,
                 move |client| async move {
-                    client
-                        .delete_workspace(workspace)
-                        .await
-                        .map(|()| (None, Vec::new()))
+                    let answer = if ticked {
+                        client.delete_unlocked_workspace(workspace).await
+                    } else {
+                        client.delete_workspace(workspace).await
+                    };
+                    answer.map(|()| (None, Vec::new()))
                 },
                 window,
                 cx,

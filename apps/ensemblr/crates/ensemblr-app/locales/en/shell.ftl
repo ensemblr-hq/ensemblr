@@ -74,6 +74,12 @@ shell-every-project = Show every Project
 shell-nothing-archived = Nothing archived yet
 # Nothing archived line.
 shell-nothing-archived-line = An archived Workspace keeps its branch and its work, and comes back from here.
+# A History row's open lock, as its tooltip.
+shell-lock = Lock against bulk delete
+# A History row's closed lock, as its tooltip.
+shell-unlock = Unlock
+# Why a locked row's box can't be ticked.
+shell-locked-no-tick = Locked against bulk delete. Unlock it to select it.
 # The box over History's rows, with none ticked.
 shell-select-all = Select all
 # The same box once some are ticked.

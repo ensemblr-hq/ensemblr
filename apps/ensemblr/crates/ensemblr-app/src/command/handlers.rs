@@ -15,12 +15,12 @@ use gpui::{Action, App, ClipboardItem, Div, Entity, InteractiveElement, Window};
 use super::environments::EnvironmentCommand;
 use super::{
     ArchiveWorkspace, CardMenu, ChangeBaseBranch, CloseWindow, CommandId, CopyBranchName,
-    CreateWorkspaceFrom, Ctx, DeleteWorkspace, JumpToNeedsYou, Minimize, MoveCardDown,
-    MoveCardLeft, MoveCardRight, MoveCardUp, MoveToColumn, MoveWorkspaceDown, MoveWorkspaceUp,
-    NewWorkspace, NextWorkspace, OpenProject, OpenWorkspace, OpenWorkspaceById, PinWorkspace,
-    PreviousWorkspace, RenameWorkspace, RestoreWorkspace, Retry, SearchWorkspaces, SelectDown,
-    SelectLeft, SelectRight, SelectUp, ShowBoard, ShowHistory, ShowMainWindow, ShowShortcuts,
-    ToggleDock, ToggleRightPanel, ToggleSidebar, Zoom, availability,
+    CreateWorkspaceFrom, Ctx, DeleteWorkspace, JumpToNeedsYou, LockWorkspace, Minimize,
+    MoveCardDown, MoveCardLeft, MoveCardRight, MoveCardUp, MoveToColumn, MoveWorkspaceDown,
+    MoveWorkspaceUp, NewWorkspace, NextWorkspace, OpenProject, OpenWorkspace, OpenWorkspaceById,
+    PinWorkspace, PreviousWorkspace, RenameWorkspace, RestoreWorkspace, Retry, SearchWorkspaces,
+    SelectDown, SelectLeft, SelectRight, SelectUp, ShowBoard, ShowHistory, ShowMainWindow,
+    ShowShortcuts, ToggleDock, ToggleRightPanel, ToggleSidebar, Zoom, availability,
 };
 use crate::model::View;
 use crate::model::board::Direction;
@@ -288,9 +288,9 @@ fn workspace(root: Div, ctx: &Ctx, app: &Entity<AppState>) -> Div {
     })
 }
 
-/// What acts on an archived Workspace: restore, delete. History's rows run
-/// them on their own Workspace; these take the target, as every Workspace
-/// command's action does.
+/// What acts on an archived Workspace: restore, delete, lock. History's rows
+/// run them on their own Workspace; these take the target, as every
+/// Workspace command's action does.
 fn archived(root: Div, ctx: &Ctx, app: &Entity<AppState>) -> Div {
     let a = app.clone();
     let root = on(
@@ -304,13 +304,24 @@ fn archived(root: Div, ctx: &Ctx, app: &Entity<AppState>) -> Div {
         },
     );
     let a = app.clone();
-    on(
+    let root = on(
         root,
         CommandId::DeleteWorkspace,
         ctx,
         move |_: &DeleteWorkspace, window, cx| {
             if let Some(workspace) = a.read(cx).target() {
                 run(CommandId::DeleteWorkspace, &a, workspace, window, cx);
+            }
+        },
+    );
+    let a = app.clone();
+    on(
+        root,
+        CommandId::LockWorkspace,
+        ctx,
+        move |_: &LockWorkspace, window, cx| {
+            if let Some(workspace) = a.read(cx).target() {
+                run(CommandId::LockWorkspace, &a, workspace, window, cx);
             }
         },
     )
@@ -354,6 +365,12 @@ pub(crate) fn run(
             let _view = crate::ui::move_to::open(app, workspace, window, cx);
         }
         CommandId::DeleteWorkspace => dialogs::delete(app.clone(), &summary, window, cx),
+        CommandId::LockWorkspace => {
+            app.update(cx, |app, cx| {
+                app.set_locked(workspace, !summary.locked, handle, cx)
+                    .detach();
+            });
+        }
         CommandId::CopyBranchName => {
             cx.write_to_clipboard(ClipboardItem::new_string(
                 summary.branch.as_str().to_owned(),
