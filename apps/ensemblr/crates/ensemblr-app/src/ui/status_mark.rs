@@ -5,12 +5,14 @@
 
 use ensemblr_client::WorkspaceSummary;
 use ensemblr_core::activity::Mark;
+use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, App, Hsla, InteractiveElement as _, IntoElement, ParentElement as _, SharedString,
-    Styled as _, div, px,
+    AnyElement, App, Div, Hsla, InteractiveElement as _, IntoElement, ParentElement as _,
+    SharedString, Stateful, StatefulInteractiveElement as _, Styled as _, div, px,
 };
 use gpui_component::Icon;
 
+use ensemblr_ui::tab_strip::Under;
 use ensemblr_ui::tooltip::Tipped as _;
 
 pub(crate) use ensemblr_ui::status_mark::{SIZE, tone_color as color};
@@ -24,21 +26,72 @@ use crate::strings::work_state as work_words;
 /// A tab's icon (the dock's, the chat strip's).
 pub(crate) const TAB_ICON: f32 = 14.;
 
-/// A tab's icon for `mark`: `identity` in `ink` at rest, the spinner while
-/// it works, and otherwise the mark's own icon at the tab's size: the bell
-/// in the needs hue while it waits for the user, the crossed circle in the
-/// failed hue when it failed.
-pub(crate) fn tab_icon(identity: Icon, mark: Mark, ink: Hsla, cx: &App) -> AnyElement {
-    let drawn = |color| ensemblr_ui::status_mark::glyph(shape(&mark), TAB_ICON, color);
+/// The running badge's disc: its spinner and the ring round it.
+const BADGE: f32 = 11.;
+
+/// The ring that sets the badge's spinner apart from the icon under it. The
+/// spinner's own icon is inset in its box, which widens the ring on screen.
+const BADGE_RING: f32 = 0.5;
+
+/// How far the badge hangs past the icon's right and bottom edges, so the
+/// icon's outline stays readable.
+const BADGE_OUT: f32 = 5.;
+
+/// A tab's icon for `mark`: `identity` in `ink` at rest; while it works,
+/// the same with a spinner badge on its bottom-right corner, so running
+/// tabs stay told apart by kind; otherwise the mark's own icon at the tab's
+/// size: the bell in the needs hue while it waits for the user, the crossed
+/// circle in the failed hue when it failed.
+///
+/// `under` holds the opaque fills the icon sits on, which the badge's ring
+/// wears, and `group` the hover group whose pointer states change them.
+/// Returns the element, [`TAB_ICON`] square.
+pub(crate) fn tab_icon(
+    identity: Icon,
+    mark: Mark,
+    ink: Hsla,
+    (under, group): (Under, Option<SharedString>),
+    cx: &App,
+) -> AnyElement {
+    let identity = identity.size(px(TAB_ICON)).text_color(ink).flex_none();
     match tab_glyph(&mark) {
-        TabGlyph::Identity => identity
-            .size(px(TAB_ICON))
-            .text_color(ink)
+        TabGlyph::Identity => identity.into_any_element(),
+        TabGlyph::Spinner => div()
+            .relative()
             .flex_none()
+            .size(px(TAB_ICON))
+            .child(identity)
+            .child(running_badge(ink, under, group))
             .into_any_element(),
-        TabGlyph::Spinner => drawn(ink),
-        TabGlyph::Needs(_) | TabGlyph::Failed => drawn(color(tone(&mark), cx)),
+        TabGlyph::Needs(_) | TabGlyph::Failed => {
+            ensemblr_ui::status_mark::glyph(shape(&mark), TAB_ICON, color(tone(&mark), cx))
+        }
     }
+}
+
+/// The spinner in `ink` on a disc of the surface's fill, laid over an
+/// icon's bottom-right corner; `under` and `group` as [`tab_icon`]'s.
+/// Returns the disc.
+fn running_badge(ink: Hsla, under: Under, group: Option<SharedString>) -> Stateful<Div> {
+    div()
+        .id("running-badge")
+        .absolute()
+        .right(px(-BADGE_OUT))
+        .bottom(px(-BADGE_OUT))
+        .size(px(BADGE))
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded_full()
+        .bg(under.rest)
+        .when_some(group, |disc, group| {
+            disc.group_hover(group.clone(), move |style| style.bg(under.hover))
+                .group_active(group, move |style| style.bg(under.pressed))
+        })
+        .child(ensemblr_ui::status_mark::spinner(
+            2.0f32.mul_add(-BADGE_RING, BADGE),
+            ink,
+        ))
 }
 
 /// `mark`, drawn.
@@ -76,7 +129,7 @@ pub(crate) fn busy_glyph(cx: &App) -> AnyElement {
 /// The line a busy or missing Workspace's row, card and History row show
 /// in place of their second: what runs, or that its worktree is gone;
 /// `None` while it is ready.
-pub(crate) fn work_line(standing: Standing, cx: &App) -> Option<gpui::Div> {
+pub(crate) fn work_line(standing: Standing, cx: &App) -> Option<Div> {
     use ensemblr_ui::type_ramp::TypeRamp as _;
     use gpui_component::ActiveTheme as _;
     let (text, ink) = match standing {
