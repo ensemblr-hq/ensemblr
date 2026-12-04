@@ -247,7 +247,16 @@ fn tab_pill(
                 .rounded(radius)
                 .group_hover(group.clone(), |pill| pill.bg(Fill::Hover.color(cx)))
                 .group_active(group.clone(), |pill| pill.bg(Fill::Pressed.color(cx)))
-                .child(tab_icon(identity(tab.icon), tab.mark, ink, cx))
+                .child(tab_icon(
+                    identity(tab.icon),
+                    tab.mark,
+                    ink,
+                    (
+                        tab_strip::Under::pill(theme.background, cx),
+                        Some(group.clone()),
+                    ),
+                    cx,
+                ))
                 .child(
                     div()
                         .max_w(px(LABEL_MAX))

@@ -37,13 +37,13 @@ pub(crate) enum MarkName {
 }
 
 /// What a tab's icon shows (the dock's and the chat strip's): its own
-/// icon at rest, a spinner while it works, and a glyph of its own in the
+/// icon at rest, a spinner badge over it while it works, and a glyph of its own in the
 /// needs or failed hue when it waits for the user or failed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum TabGlyph {
     /// The tab's own icon, in its ink: idle or finished.
     Identity,
-    /// The spinner.
+    /// The tab's own icon under a spinner badge.
     Spinner,
     /// It waits for the user, and why.
     Needs(NeedsYou),

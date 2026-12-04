@@ -33,6 +33,7 @@ use ensemblr_ui::focus::Reach as _;
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::probe::Probe as _;
 use ensemblr_ui::state::Fill;
+use ensemblr_ui::tab_strip::Under;
 use ensemblr_ui::tooltip::Tipped as _;
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use ensemblr_ui::{icon_size, space};
@@ -337,10 +338,22 @@ impl AgentsTab {
             None if row.open_tab => foreground,
             None => muted,
         };
+        let group = SharedString::from(format!("agent-row-{}", row.session.uuid()));
+        let under = Under::tab(row.open_tab, theme.background, None, cx);
+        let under = Under {
+            pressed: under.hover,
+            ..under
+        };
         let name = h_flex()
             .w_full()
             .gap_2()
-            .child(tab_icon(kind_icon(row.kind), row.mark, icon_ink, cx))
+            .child(tab_icon(
+                kind_icon(row.kind),
+                row.mark,
+                icon_ink,
+                (under, Some(group.clone())),
+                cx,
+            ))
             .child(
                 div()
                     .flex_1()
@@ -366,10 +379,8 @@ impl AgentsTab {
             .as_ref()
             .is_some_and(|child| !child.acts().is_empty());
         v_flex()
-            .id(ElementId::from(SharedString::from(format!(
-                "agent-row-{}",
-                row.session.uuid()
-            ))))
+            .id(ElementId::from(group.clone()))
+            .group(group)
             .relative()
             .flex_1()
             .min_w_0()
