@@ -75,6 +75,12 @@ pub(crate) struct BoardView {
 }
 
 impl BoardView {
+    /// How far down the Board's fixed top reaches, read with `cx`: its
+    /// toolbar and the source banners under it. A toast floats below it.
+    pub(crate) fn top_height(&self, cx: &gpui::App) -> f32 {
+        toolbar::height(self, cx)
+    }
+
     /// The Board of `app`'s Workspaces.
     pub(crate) fn new(app: Entity<AppState>, cx: &mut Context<'_, Self>) -> Self {
         let subscriptions = vec![

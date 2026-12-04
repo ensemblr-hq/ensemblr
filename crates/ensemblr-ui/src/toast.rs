@@ -1,5 +1,5 @@
 //! Toasts a window keeps up while their state lasts: drawn from a model on
-//! every render, at the bottom right of the content they float over, so
+//! every render, at the top right of the content they float over, so
 //! nothing under them moves (the design language's Toast row, §2.9 level 3).
 //!
 //! gpui-component's `Notification` suits a one-off message. A toast that
@@ -142,20 +142,24 @@ impl Toast {
     }
 }
 
-/// Stacks `toasts`, newest last, at the bottom right of the nearest
-/// positioned parent, [`INSET`] inside what it keeps clear there: `bottom`
-/// over the parent's lower edge, such as the dock's height, and `right`
-/// inside its right edge, such as the panel's inset from the window. The
-/// stack itself takes no clicks; each toast does. Returns nothing when there
-/// is no toast.
+/// Stacks `toasts`, oldest first, at the top right of the nearest
+/// positioned parent, [`INSET`] inside what it keeps clear there: `top`
+/// under the parent's upper edge, the fixed header of the view below it
+/// (a tab strip, a toolbar), and `right` inside its right edge, such as the
+/// panel's inset from the window. Under the header only content that
+/// scrolls lies, so a toast that stays up covers no composer, dock or
+/// header control; the bottom right can't promise that, since a composer
+/// grows as the user types. The stack
+/// itself takes no clicks; each toast does. Returns nothing when there is
+/// no toast.
 #[must_use]
-pub fn stack(bottom: Pixels, right: Pixels, toasts: Vec<AnyElement>) -> Option<AnyElement> {
+pub fn stack(top: Pixels, right: Pixels, toasts: Vec<AnyElement>) -> Option<AnyElement> {
     (!toasts.is_empty()).then(|| {
         v_flex()
             .absolute()
             .left(px(INSET))
             .right(right + px(INSET))
-            .bottom(bottom + px(INSET))
+            .top(top + px(INSET))
             .items_end()
             .gap_2()
             .children(toasts)

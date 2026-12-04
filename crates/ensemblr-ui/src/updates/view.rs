@@ -170,7 +170,10 @@ pub fn reopen_toast(cx: &App) -> AnyElement {
     .render(cx)
 }
 
-/// Builds the restart control or the exact validated link from the latest snapshot.
+/// Builds the Restart button, or the Download button that opens the exact
+/// validated link, from the latest snapshot `controls` hold, read with `cx`;
+/// `id` keys both. Each is disabled while the controls are busy. Returns
+/// nothing when the snapshot offers neither.
 fn action<C: UpdateEndpoint>(
     id: &'static str,
     controls: &Entity<Updates<C>>,
@@ -202,21 +205,22 @@ fn action<C: UpdateEndpoint>(
     let controls = controls.clone();
     let label = tr("ui-updates-download");
     Some(
-        gpui::base::Link::new((ElementId::from(id), "download"))
-            .href(url)
-            .disabled(locked)
-            .text_small()
-            .text_color(cx.theme().link)
-            .styles(|styles| styles.disabled(|style| style.text_color(cx.theme().muted_foreground)))
-            .text_decoration_1()
-            .accessibility_label(label)
-            .child(label)
-            .open_with(move |url, _, _, cx| {
-                let model = controls.read(cx).model();
-                if !model.busy() && model.download() == Some(url) {
-                    cx.open_url(url);
-                }
-            })
+        div()
+            .debug_selector(move || format!("{id}-download"))
+            .child(
+                Button::new((ElementId::from(id), "download"))
+                    .outline()
+                    .dense()
+                    .label(label)
+                    .accessibility_label(label)
+                    .disabled(locked)
+                    .on_click(move |_, _, cx| {
+                        let model = controls.read(cx).model();
+                        if !model.busy() && model.download() == Some(url.as_str()) {
+                            cx.open_url(&url);
+                        }
+                    }),
+            )
             .into_any_element(),
     )
 }

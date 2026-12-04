@@ -96,7 +96,30 @@ pub(super) fn scenes() -> Vec<Scene> {
         scene("updates-busy", |ch, w, cx| {
             main(Case::Ready, true, ch, w, cx)
         }),
+        scene("updates-notice-chat", chat),
     ]
+}
+
+/// The ready toast over an open chat: its timeline of every row kind and
+/// its composer, to show the toast covers neither the tabs nor the composer.
+fn chat(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    use super::chat::composer::{MakeTimeline, app_with, open_session, open_tab, three_tabs};
+    use crate::model::chat::TabKey;
+    use crate::state::chat::timeline::SessionTimeline;
+
+    let app = cx.new(|_| app_with(three_tabs(), TabKey::Session(open_session()), None));
+    app.update(cx, |app, cx| {
+        app.preview_updates(Case::Ready.snapshot(), cx);
+    });
+    let layout = cx.new(|_| Layout::in_memory());
+    let main = cx.new(|cx| MainWindow::new(app, layout, chrome, window, cx));
+    let make: MakeTimeline = Box::new(|session, cx| {
+        let rows = super::chat::fixtures::kinds();
+        let detail = Some(ensemblr_client::SessionDetail::default());
+        cx.new(|_| SessionTimeline::with_rows(session, rows, Vec::new(), detail))
+    });
+    open_tab(&main, Some(make), window, cx, |_, _, _, _| {});
+    main.into()
 }
 
 /// Opens General on the App's `case` snapshot.

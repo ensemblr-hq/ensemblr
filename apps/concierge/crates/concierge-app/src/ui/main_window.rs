@@ -726,8 +726,10 @@ impl MainWindow {
         )
     }
 
-    /// The update toast over the panel's bottom right corner while the
-    /// update controls have a notice, read from them on every draw.
+    /// The update toast at the panel's top right, under the header every
+    /// Task and Project page shares, while the update controls have a
+    /// notice, read from them on every draw. Settings draws none: its
+    /// Updates section carries the same action.
     fn update_toast(&self, cx: &Context<'_, Self>) -> Option<AnyElement> {
         let toast = self
             .app
@@ -735,7 +737,7 @@ impl MainWindow {
             .updates()
             .and_then(|controls| ensemblr_ui::updates::toast(controls, cx));
         ensemblr_ui::toast::stack(
-            px(PANEL_INSET),
+            px(crate::ui::task_view::HEADER_HEIGHT),
             px(PANEL_INSET),
             toast.into_iter().collect(),
         )
@@ -805,7 +807,7 @@ impl Render for MainWindow {
                     .flex_1()
                     .min_h_0()
                     .child(body)
-                    .children(self.update_toast(cx)),
+                    .when(!in_settings, |body| body.children(self.update_toast(cx))),
             )
     }
 }

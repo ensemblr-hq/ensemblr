@@ -27,7 +27,6 @@ mod tests;
 mod title_band;
 mod work_state;
 
-use ensemblr_core::WorkspaceId;
 use ensemblr_ui::chrome;
 use ensemblr_ui::title_bar::Chrome;
 use ensemblr_ui::type_ramp::TypeRamp as _;
@@ -437,7 +436,6 @@ impl MainWindow {
             .filter(|(_, standing)| *standing == Standing::Missing)
             .map(|(id, _)| work_state::missing(&self.app, id, window, cx));
         let busy = standing.and_then(|(_, standing)| standing.busy());
-        let dock = self.dock_height(&regions, workspace, shown, cx);
         v_flex()
             .size_full()
             .relative()
@@ -455,10 +453,12 @@ impl MainWindow {
                             .children(missing)
                             .child(
                                 div()
+                                    .relative()
                                     .w_full()
                                     .flex_1()
                                     .min_h_0()
-                                    .child(self.centre(ctx, cx)),
+                                    .child(self.centre(ctx, cx))
+                                    .children(self.toasts(self.centre_header(cx), 0., cx)),
                             ),
                     )
                     .when_some(regions.right_panel, |row, width| {
@@ -474,7 +474,16 @@ impl MainWindow {
                         )
                     }),
             )
-            .when_some(dock, |column, height| {
+            .when(workspace, |column| {
+                // Open, the dock takes the height it was dragged to, else its
+                // share of the panel, never so much that the timeline runs
+                // under its least (the design language, §3.1).
+                let saved = self.layout.read(cx).saved();
+                let height = if shown.is_some_and(|workspace| saved.dock_open(workspace)) {
+                    layout::dock_height(&regions, saved.dock_height).max(dock::BAR)
+                } else {
+                    dock::BAR
+                };
                 column.child(
                     panels::hairline(div(), Side::Top, window, cx)
                         .track_focus(self.areas.of(Area::Dock))
@@ -486,36 +495,26 @@ impl MainWindow {
                 )
             })
             .when_some(busy, |panel, busy| panel.child(work_state::cover(busy, cx)))
-            .children(self.toasts(dock.unwrap_or_default(), 0., cx))
     }
 
-    /// The dock's height on the panel of the Workspace `shown`: the height it
-    /// was dragged to while open, else its share of the panel, never so much
-    /// that the timeline runs under its least (the design language, §3.1);
-    /// the bar alone while closed. `None` without a Workspace.
-    fn dock_height(
-        &self,
-        regions: &Regions,
-        workspace: bool,
-        shown: Option<WorkspaceId>,
-        cx: &Context<'_, Self>,
-    ) -> Option<f32> {
-        workspace.then(|| {
-            let saved = self.layout.read(cx).saved();
-            if shown.is_some_and(|workspace| saved.dock_open(workspace)) {
-                layout::dock_height(regions, saved.dock_height).max(dock::BAR)
-            } else {
-                dock::BAR
-            }
-        })
+    /// The height of the fixed top of the view the centre shows, read with
+    /// `cx`: the Board's toolbar and banners, Linear's toolbar, else the chat
+    /// tabs' strip. The toasts float below it.
+    fn centre_header(&self, cx: &Context<'_, Self>) -> f32 {
+        match self.app.read(cx).view() {
+            View::Board => self.board.read(cx).top_height(cx),
+            View::Linear => crate::ui::integrations::linear::TOOLBAR,
+            _ => crate::ui::chat::tabs::STRIP_HEIGHT,
+        }
     }
 
     /// The toasts this window keeps up while their state lasts, clear of
-    /// `bottom` over the lower edge and `right` inside the right edge of what
+    /// `top` under the upper edge and `right` inside the right edge of what
     /// they float over: the request to reopen the app for a newer daemon,
     /// then the update notice. Read from the app and its update controls on
-    /// every draw, so each comes and goes with them.
-    fn toasts(&self, bottom: f32, right: f32, cx: &Context<'_, Self>) -> Option<AnyElement> {
+    /// every draw, so each comes and goes with them. Settings draws none:
+    /// its Updates section carries the same action.
+    fn toasts(&self, top: f32, right: f32, cx: &Context<'_, Self>) -> Option<AnyElement> {
         let app = self.app.read(cx);
         let toasts = app
             .local_daemon_newer()
@@ -526,7 +525,7 @@ impl MainWindow {
                     .and_then(|controls| ensemblr_ui::updates::toast(controls, cx)),
             )
             .collect();
-        ensemblr_ui::toast::stack(px(bottom), px(right), toasts)
+        ensemblr_ui::toast::stack(px(top), px(right), toasts)
     }
 }
 
@@ -594,11 +593,14 @@ impl Render for MainWindow {
         );
         let root = root.child(self.title_band(&ctx, window, cx));
         if let Some(body) = self.overlay(window, cx) {
-            return root.relative().child(body).children(self.toasts(
-                chrome::PANEL_INSET,
-                chrome::PANEL_INSET,
-                cx,
-            ));
+            let toasts = (!matches!(self.app.read(cx).view(), View::Settings(_))).then(|| {
+                self.toasts(
+                    ensemblr_ui::title_bar::HEIGHT + crate::ui::chat::tabs::STRIP_HEIGHT,
+                    chrome::PANEL_INSET,
+                    cx,
+                )
+            });
+            return root.relative().child(body).children(toasts.flatten());
         }
         root.child(
             h_flex()
