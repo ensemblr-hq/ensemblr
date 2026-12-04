@@ -637,7 +637,9 @@ fn tall_picture() -> std::path::PathBuf {
     .clone()
 }
 
-fn conflict(chrome: Chrome, w: &mut Window, cx: &mut App) -> AnyView {
+/// A conflicted file's split diff, in `chrome`, in the window `w` through
+/// `cx`.
+pub(super) fn conflict(chrome: Chrome, w: &mut Window, cx: &mut App) -> AnyView {
     let preview = Preview::Conflict {
         workspace: workspace_id(fixtures::SELECTED),
         path: ensemblr_core::RepoPath::parse("src/merge.rs").unwrap_or_else(|_| panic!("a path")),

@@ -195,7 +195,9 @@ fn main(model: CutoverModel, chrome: Chrome, window: &mut Window, cx: &mut App) 
         .into()
 }
 
-fn ready(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+/// The review of a plan that is ready to apply, in `chrome`, in `window`
+/// through `cx`.
+pub(super) fn ready(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     main(scanned(Ok(plan())), chrome, window, cx)
 }
 

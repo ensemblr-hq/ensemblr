@@ -4,10 +4,14 @@ use gpui::{AppContext as _, Entity, Modifiers, TestAppContext, VisualTestContext
 use serde_json::json;
 
 use super::{HistoryView, rows};
+use crate::command::{Availability, CommandId, Ctx, DisabledReason, LockWorkspace, availability};
+use crate::model::View;
 use crate::model::workspaces::Store;
 use crate::model::workspaces::testing::{project, project_id, workspace, workspace_id};
 use crate::state::app::{AppState, Feed};
 use crate::state::fake_daemon::{FakeDaemon, done, subscribed, wait_until};
+use crate::state::layout::SavedLayout;
+use crate::ui::main_window::MainWindow;
 
 #[test]
 fn archived_workspaces_are_listed_newest_first_and_live_ones_not() {
@@ -246,16 +250,12 @@ fn daemon(locked: &'static [u128]) -> FakeDaemon {
     })
 }
 
-/// History on `fake`'s Workspaces, in a window dialogs open in; the app,
-/// the window and the client's runtime.
-fn connected<'a>(
+/// The app following `fake`'s three Workspaces, and the client's runtime.
+/// `cx` gets what drawing it needs.
+fn app_on(
     fake: &FakeDaemon,
-    cx: &'a mut TestAppContext,
-) -> (
-    Entity<AppState>,
-    &'a mut VisualTestContext,
-    tokio::runtime::Runtime,
-) {
+    cx: &mut TestAppContext,
+) -> (Entity<AppState>, tokio::runtime::Runtime) {
     FakeDaemon::allow(cx);
     cx.update(|cx| {
         gpui_component::init(cx);
@@ -275,6 +275,20 @@ fn connected<'a>(
     wait_until(cx, |cx| {
         app.read_with(cx, |app, _| app.store().workspaces().count() == 3)
     });
+    (app, runtime)
+}
+
+/// History on `fake`'s Workspaces, in a window dialogs open in; the app,
+/// the window and the client's runtime.
+fn connected<'a>(
+    fake: &FakeDaemon,
+    cx: &'a mut TestAppContext,
+) -> (
+    Entity<AppState>,
+    &'a mut VisualTestContext,
+    tokio::runtime::Runtime,
+) {
+    let (app, runtime) = app_on(fake, cx);
     let shown = app.clone();
     let (_, window) = cx.add_window_view(move |window, cx| {
         let view = cx.new(|cx| HistoryView::new(shown, cx));
@@ -330,6 +344,8 @@ fn the_bar_deletes_many_as_a_lock_would_refuse_and_never_a_locked_one(cx: &mut T
     assert_eq!(fake.requests("delete_workspace").len(), 0);
 }
 
+/// The lock clicked after the removal reaches the daemon after it would
+/// have, so once the lock arrives the removals are all in.
 #[gpui::test]
 fn a_repository_with_a_locked_workspace_offers_no_delete(cx: &mut TestAppContext) {
     for (locked, removals) in [(&[2][..], 0), (&[][..], 1)] {
@@ -340,11 +356,62 @@ fn a_repository_with_a_locked_workspace_offers_no_delete(cx: &mut TestAppContext
         });
         window.run_until_parked();
         window.simulate_keystrokes("enter");
-        // A lock sent after it: once it arrives, so would a removal have.
         click(window, format!("history-lock-{}", workspace_id(1)));
         wait_until(window, |_| fake.requests("set_locked").len() == 1);
         assert_eq!(fake.requests("remove_project").len(), removals);
     }
+}
+
+#[gpui::test]
+fn the_lock_command_waits_for_a_ticked_row_and_locks_each(cx: &mut TestAppContext) {
+    let fake = daemon(&[]);
+    let (app, _runtime) = app_on(&fake, cx);
+    cx.update(|cx| crate::state::prefs::Prefs::offline(&app, cx));
+    let layout = cx.new(|_| crate::state::layout::Layout::in_memory());
+    let mut main = None;
+    let (_, window) = cx.add_window_view(|window, cx| {
+        let chrome = ensemblr_ui::title_bar::Chrome::of(window);
+        let view = cx.new(|cx| MainWindow::new(app.clone(), layout, chrome, window, cx));
+        main = Some(view.clone());
+        gpui::base::Root::new(view, window, cx)
+    });
+    let main = main.expect("the Main window is made");
+    app.update(window, |app, cx| app.show(View::History, cx));
+    window.simulate_resize(size(px(1200.), px(800.)));
+    window.run_until_parked();
+    let lock = |window: &mut VisualTestContext| {
+        window.update(|_, cx| {
+            let ctx = Ctx::of(app.read(cx), &SavedLayout::default(), true, cx);
+            availability(CommandId::LockWorkspace, &ctx)
+        })
+    };
+    assert_eq!(
+        lock(window),
+        Availability::Disabled(DisabledReason::NothingSelected)
+    );
+
+    let history = main.read_with(window, |main, _| main.history().clone());
+    history.update(window, |history, cx| history.tick_rows(&[0, 2], cx));
+    window.run_until_parked();
+    assert_eq!(lock(window), Availability::Live);
+    window.update(|window, cx| {
+        let _drawn = window.draw(cx);
+    });
+    window.dispatch_action(LockWorkspace);
+    wait_until(window, |_| fake.requests("set_locked").len() == 2);
+    let asked: Vec<bool> = fake
+        .requests("set_locked")
+        .iter()
+        .filter_map(|request| request["locked"].as_bool())
+        .collect();
+    assert_eq!(asked, [true, true]);
+
+    app.update(window, |app, cx| app.show(View::Board, cx));
+    window.run_until_parked();
+    assert_eq!(
+        lock(window),
+        Availability::Disabled(DisabledReason::NothingSelected)
+    );
 }
 
 /// History filling a window, as the Main window's centre holds it.

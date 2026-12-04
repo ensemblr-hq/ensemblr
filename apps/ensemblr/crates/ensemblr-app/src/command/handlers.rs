@@ -289,8 +289,10 @@ fn workspace(root: Div, ctx: &Ctx, app: &Entity<AppState>) -> Div {
 }
 
 /// What acts on an archived Workspace: restore, delete, lock. History's rows
-/// run them on their own Workspace; these take the target, as every
-/// Workspace command's action does.
+/// run them on their own Workspace; Restore's and Delete's actions take the
+/// target, as every Workspace command's action does. The target is always a
+/// live Workspace, so Lock's takes the rows ticked in History: none of them
+/// is locked, so it locks each.
 fn archived(root: Div, ctx: &Ctx, app: &Entity<AppState>) -> Div {
     let a = app.clone();
     let root = on(
@@ -320,7 +322,7 @@ fn archived(root: Div, ctx: &Ctx, app: &Entity<AppState>) -> Div {
         CommandId::LockWorkspace,
         ctx,
         move |_: &LockWorkspace, window, cx| {
-            if let Some(workspace) = a.read(cx).target() {
+            for workspace in a.read(cx).history_ticked().to_vec() {
                 run(CommandId::LockWorkspace, &a, workspace, window, cx);
             }
         },
@@ -329,6 +331,9 @@ fn archived(root: Div, ctx: &Ctx, app: &Entity<AppState>) -> Div {
 
 /// Runs a Workspace command on `workspace`: the menus' items, History's
 /// buttons and the keys' handlers all come here.
+///
+/// Changing the base branch does nothing for an archived Workspace, which
+/// has no worktree whose base could change.
 pub(crate) fn run(
     id: CommandId,
     app: &Entity<AppState>,
@@ -351,7 +356,6 @@ pub(crate) fn run(
         CommandId::RenameWorkspace => {
             dialogs::rename(app.clone(), &summary, window, cx);
         }
-        // An archived Workspace has no worktree whose base could change.
         CommandId::ChangeBaseBranch if summary.lifecycle == ensemblr_core::Lifecycle::Live => {
             crate::ui::base_picker::open(app, workspace, window, cx);
         }

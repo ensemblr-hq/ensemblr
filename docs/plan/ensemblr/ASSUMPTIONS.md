@@ -3610,3 +3610,17 @@ The user asked for "software factories": a Workspace whose agents each work in a
 - **Why:** ShipIt takes the install name from the desktop executable and starts a helper at its old bundle path after the swap. On a case-insensitive volume the desktop and CLI need distinct names. Concierge's local bundle used the Developer policy even though its places and keyring service match the installed app.
 - **How to undo:** Revert the macOS bundle names, relaunch resource and Concierge channel setting. Upgrades from 0.2 may rename the app and require the user to reopen it.
 - **ADR:** 0231.
+
+### 2026-12-04 · Where the update toast goes in each view
+
+- **Decision:** In the centre, the toast floats below each view's fixed top: History's title and bar, the Board's toolbar, banners, picker and column headers, Linear's toolbar, banners and search box, and a diff tab's header and notices. Settings, setup and the cutover review show it in a tray under the page, in both apps.
+- **Why:** Those pages hold controls from edge to edge, so a floating card covers one at some size or scroll. Settings used to hide the toast, but only General carries the update action and the reopen request showed nowhere else.
+- **How to undo:** `ensemblr_ui::toast::tray` and each view's `top_height`.
+- **ADR:** none.
+
+### 2026-12-04 · The palette's Lock acts on History's ticked rows
+
+- **Decision:** Lock Against Bulk Delete is on only while History shows rows ticked, and locks each. A row's own lock button still locks and unlocks. It is off everywhere else.
+- **Why:** The daemon locks archived Workspaces only, and every other Workspace command targets a live one, so the palette's command could never succeed. A ticked row is History's one visible selection. A locked row can't be ticked, so unlocking stays on the row.
+- **How to undo:** `Ctx::ticked` and the Lock handler in `command/handlers.rs`.
+- **ADR:** 0230.

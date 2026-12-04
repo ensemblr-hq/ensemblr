@@ -181,7 +181,6 @@ const EXTRA: &[(&str, &[u8])] = &[
         include_bytes!("../assets/icons/shield.svg"),
     ),
     ("icons/lock.svg", include_bytes!("../assets/icons/lock.svg")),
-    // A History row that isn't locked against bulk deletion.
     (
         "icons/lock-open.svg",
         include_bytes!("../assets/icons/lock-open.svg"),

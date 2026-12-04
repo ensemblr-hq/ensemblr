@@ -684,6 +684,18 @@ impl Render for ChatTabsView {
 }
 
 impl ChatTabsView {
+    /// How far down the chat tabs' fixed top reaches, read with `cx`: the
+    /// strip and, with a preview tab in front, its surface's header and
+    /// notices. A toast floats below it.
+    pub(crate) fn top_height(&self, cx: &App) -> f32 {
+        let surface = self.shown.as_ref().and_then(|shown| {
+            let front = shown.tabs.read(cx).previews().shown_preview()?;
+            let (preview, surface) = shown.surface.as_ref()?;
+            (preview == front).then(|| surface.read(cx).top_height())
+        });
+        STRIP_HEIGHT + surface.unwrap_or(0.)
+    }
+
     /// Whether the open tab stands for a Session branch on its way.
     fn branching(&self, shown: &Shown, cx: &App) -> bool {
         let tabs = shown.tabs.read(cx);

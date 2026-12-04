@@ -227,7 +227,9 @@ fn main_with(
     (main.into(), app)
 }
 
-fn linear_view(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+/// The Linear view with an issue open, in `chrome`, in `window` through
+/// `cx`.
+pub(super) fn linear_view(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     main_with(fixture(false), View::Linear, chrome, window, cx).0
 }
 

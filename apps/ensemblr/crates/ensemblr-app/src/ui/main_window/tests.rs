@@ -194,3 +194,50 @@ fn failed_update_daemon() -> crate::state::fake_daemon::FakeDaemon {
         },
     )
 }
+
+/// The update toast floats below History's bar, and under Settings, whose
+/// pages hold controls from edge to edge, it has a tray under the page.
+#[gpui::test]
+fn the_update_toast_covers_neither_historys_bar_nor_settings(cx: &mut TestAppContext) {
+    use crate::model::View;
+    use crate::model::settings::{Pane, Route};
+    use crate::state::layout::Layout;
+    use crate::state::prefs::Prefs;
+    use crate::ui::main_window::MainWindow;
+
+    cx.update(gpui_component::init);
+    cx.update(ensemblr_ui::theme::init);
+    let app = cx.new(|_| crate::ui::snapshots::fixtures::crowded());
+    cx.update(|cx| Prefs::offline(&app, cx));
+    app.update(cx, |app, cx| {
+        app.preview_updates(ensemblr_ui::updates::fixtures::Case::Ready.snapshot(), cx);
+        app.show(View::History, cx);
+    });
+    let layout = cx.new(|_| Layout::in_memory());
+    let (_, window) = cx.add_window_view(|window, cx| {
+        let chrome = ensemblr_ui::title_bar::Chrome::of(window);
+        let main = cx.new(|cx| MainWindow::new(app.clone(), layout, chrome, window, cx));
+        gpui::base::Root::new(main, window, cx)
+    });
+    window.simulate_resize(gpui::size(gpui::px(960.), gpui::px(600.)));
+    window.run_until_parked();
+    let bar = window.debug_bounds("history-bar").expect("the bar draws");
+    let toast = window
+        .debug_bounds("updates-notice")
+        .expect("the toast draws");
+    assert!(toast.top() >= bar.bottom(), "{toast:?} over {bar:?}");
+    assert!(window.debug_bounds("toast-tray").is_none());
+
+    app.update(window, |app, cx| {
+        app.show(View::Settings(Route::to(Pane::General)), cx);
+    });
+    window.run_until_parked();
+    let tray = window.debug_bounds("toast-tray").expect("the tray draws");
+    let toast = window
+        .debug_bounds("updates-notice")
+        .expect("the toast draws");
+    assert!(
+        tray.top() <= toast.top() && toast.bottom() <= tray.bottom(),
+        "{toast:?} outside {tray:?}"
+    );
+}

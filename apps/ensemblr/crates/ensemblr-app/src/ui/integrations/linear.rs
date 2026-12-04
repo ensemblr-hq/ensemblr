@@ -37,11 +37,12 @@ use crate::model::linear::{AssigneeFilter, LinearModel, LinearSaved, LinkedIssue
 use crate::state::app::AppState;
 use crate::state::layout::Layout;
 use crate::strings::integrations::linear as words;
+use crate::ui::fixed_top::FixedTop;
 
 use self::strip::FilterStrip;
 
 /// The list's toolbar's height.
-pub(crate) const TOOLBAR: f32 = 44.;
+const TOOLBAR: f32 = 44.;
 const LIST_WIDTH: f32 = 318.;
 /// The widest the issue reads, as an answer does.
 const READING: f32 = ensemblr_ui::timeline::READING_WIDTH;
@@ -59,6 +60,10 @@ const ROW_HEIGHT: f32 = ensemblr_ui::space::rows::TWO_LINE;
 
 /// Linear's cached centre-region view.
 pub(crate) struct LinearView {
+    /// The toolbar and the banners under it.
+    top: FixedTop,
+    /// The search box over the list.
+    search_top: FixedTop,
     app: Entity<AppState>,
     layout: Entity<Layout>,
     fields: Option<EditorFields>,
@@ -105,7 +110,23 @@ impl std::fmt::Debug for LinearView {
 }
 
 impl LinearView {
+    /// How far down Linear's fixed top reaches in a window `width` wide,
+    /// read with `cx`: its toolbar, the banners under it and, while the
+    /// list shows, the search box over it. A toast floats below it.
+    pub(crate) fn top_height(&self, width: f32, cx: &App) -> f32 {
+        let open = self.app.read(cx).linear().detail.is_some();
+        let search = if list_shown(width, open) {
+            self.search_top.height()
+        } else {
+            0.
+        };
+        self.top.height() + search
+    }
+
     /// Follows the app model; the command loads rows when the view opens.
+    ///
+    /// `revealed` starts at none, so a jump made before this view opened still
+    /// scrolls to its issue.
     pub(crate) fn new(
         app: Entity<AppState>,
         layout: Entity<Layout>,
@@ -121,6 +142,8 @@ impl LinearView {
         let found = app.read(cx).linear().find;
         app.update(cx, |app, cx| app.restore_linear_filters(saved, cx));
         Self {
+            top: FixedTop::default(),
+            search_top: FixedTop::default(),
             app,
             layout,
             fields: None,
@@ -130,7 +153,6 @@ impl LinearView {
             found,
             body: None,
             list_scroll: UniformListScrollHandle::new(),
-            // A jump made before this view opened still scrolls to its issue.
             revealed: 0,
             strip: FilterStrip::new(cx),
             _app: subscription,
@@ -419,7 +441,10 @@ impl LinearView {
             .child(
                 v_flex()
                     .size_full()
-                    .child(Self::search_row(search, cx))
+                    .child({
+                        let row = Self::search_row(search, cx);
+                        self.search_top.measure(row, cx)
+                    })
                     .child(div().flex_1().min_h_0().child(self.list(model, cx))),
             )
             .into_any_element()
@@ -457,12 +482,18 @@ impl LinearView {
 }
 
 impl Render for LinearView {
+    /// Draws Linear in `window` with `cx` and returns its element tree.
+    ///
+    /// Shown, the view takes the keyboard, so Cmd/Ctrl+F finds at once. Only a
+    /// narrow window hides the list to read an issue, and offers the way back.
+    /// A failure is said here except while editing, when the editor's foot says
+    /// it. What didn't load says so first, with the way to load it again. While
+    /// editing, Esc in a field closes editing, as Cancel.
     fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         let model = self.app.read(cx).linear().clone();
         self.reveal(&model);
         self.strip.follow_focus(window, cx);
         let search = self.search_input(&model, window, cx);
-        // Shown, the view takes the keyboard, so Cmd/Ctrl+F finds at once.
         if !self.shown && self.app.read(cx).view() == View::Linear {
             self.shown = true;
             if !self.focus.contains_focused(window, cx) {
@@ -473,7 +504,6 @@ impl Render for LinearView {
         self.take_find(&model, &search, window, cx);
         let width = window.viewport_size().width.as_f32();
         let shows_list = list_shown(width, model.detail.is_some());
-        // Only a narrow window hides the list to read; it offers the way back.
         let back = (model.detail.is_some() && width < SIDE_BY_SIDE).then(|| {
             let app = self.app.clone();
             h_flex().px_3().pt_2().child(
@@ -485,7 +515,6 @@ impl Render for LinearView {
                     .on_click(move |_, _, cx| app.update(cx, AppState::close_linear_issue)),
             )
         });
-        // While editing, the editor's foot says it instead.
         let failure = model
             .failure
             .clone()
@@ -500,7 +529,6 @@ impl Render for LinearView {
                     .text_body()
                     .child(failure)
             });
-        // What didn't load says so first, with the way to load it again.
         let narrowed = !model.narrowed.is_empty();
         let retry = self.app.clone();
         let notice = model
@@ -528,13 +556,15 @@ impl Render for LinearView {
                         )
                     })
             });
+        let top = v_flex()
+            .child(self.toolbar(&model, width < SIDE_BY_SIDE, cx))
+            .children(failure)
+            .children(notice);
         v_flex()
             .size_full()
             .key_context(LINEAR_CONTEXT)
             .track_focus(&self.focus)
-            .child(self.toolbar(&model, width < SIDE_BY_SIDE, cx))
-            .children(failure)
-            .children(notice)
+            .child(self.top.measure(top, cx))
             .child(
                 h_flex()
                     .flex_1()
@@ -552,7 +582,6 @@ impl Render for LinearView {
                     )
                     .when(model.editing, |row| {
                         let closing = self.app.clone();
-                        // Esc in a field closes editing, as Cancel.
                         row.capture_action(move |_: &Escape, _, cx| {
                             closing.update(cx, |app, cx| app.edit_linear(false, cx));
                         })

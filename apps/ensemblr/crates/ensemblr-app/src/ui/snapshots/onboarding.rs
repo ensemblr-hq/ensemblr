@@ -61,7 +61,7 @@ pub(super) fn wizard(
 }
 
 /// Welcome: three ways to start, none picked yet.
-fn welcome(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+pub(super) fn welcome(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     wizard(none_ready(), |_, _| {}, chrome, window, cx)
 }
 
