@@ -124,6 +124,11 @@ grep -A1 'NSHumanReadableCopyright' "$root/packaging/macos/ensemblr/Info.plist.i
     relaunch="$framework/Versions/A/Resources/ShipIt"
     for helper in "$relaunch" "$framework/Resources/ShipIt" "$framework/Versions/Current/Resources/ShipIt"; do
         [ -x "$helper" ] || fail "ShipIt cannot exec $helper"
+        "$helper" || fail "ShipIt would make launchd retry its default invocation"
+        "$helper" --other || fail "ShipIt would make launchd retry an unknown request"
+        if "$helper" ___launch___; then
+            fail "ShipIt accepted a relaunch request with no bundle"
+        fi
         if "$helper" ___launch___ "$scratch/bundle/Elsewhere.app"; then
             fail "ShipIt relaunched a bundle other than its own"
         fi

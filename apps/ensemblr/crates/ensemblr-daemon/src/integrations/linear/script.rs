@@ -206,6 +206,9 @@ fn load(path: &Path) -> io::Result<Option<Vec<u8>>> {
 /// Reports an internal failure if the daemon cannot locate itself.
 fn command(path: &Path) -> Result<ScriptCommand, Failure> {
     let daemon = std::env::current_exe().map_err(|error| internal(path, &error))?;
+    #[cfg(target_os = "macos")]
+    let daemon = ensemblr_update::mac::resolved_macos_executable(&daemon)
+        .ok_or_else(|| internal(path, &"could not resolve the daemon executable path"))?;
     #[cfg(target_os = "linux")]
     if let Some(command) = appimage_command(
         &daemon,
