@@ -482,6 +482,13 @@ const LEGACY_NAME_CASES: &[(&str, &str, LegacySource, Option<NamedBy>, &str)] = 
         "saint-saens",
     ),
     (
+        "Gregson-Williams",
+        "octocat/gregson-williams-v1",
+        LegacySource::Cut,
+        Some(NamedBy::Provisional),
+        "Gregson-Williams",
+    ),
+    (
         "fix-login",
         "octocat/fix-login-v1",
         LegacySource::Branch("octocat/fix-login"),

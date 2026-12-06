@@ -718,7 +718,7 @@ fn name_for(
     if let Some(name) = label.and_then(naming::display_name) {
         return Ok((name, NameState::default()));
     }
-    let name = naming::display_name(placeholder).ok_or(Failure::Internal)?;
+    let name = naming::placeholder_name(placeholder).ok_or(Failure::Internal)?;
     Ok((
         name,
         NameState {

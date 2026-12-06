@@ -351,6 +351,8 @@ tracing-journald = "0.3.2"
 # `fmt` without `ansi` or `env-filter`: plain lines on stderr, filtered by
 # `Targets`, which needs no regex engine.
 tracing-subscriber = { version = "0.3.23", default-features = false, features = ["fmt", "std"] }
+# A branch slug folds accents away: Dvořák is `dvorak` (ADR 0233).
+unicode-normalization = "0.1.26"
 # Core only parses and formats ids, so no default features and no randomness.
 # A crate that generates ids turns on `v4` or `v7` itself.
 uuid = { version = "1.27.0", default-features = false, features = ["std"] }

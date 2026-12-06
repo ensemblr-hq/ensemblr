@@ -113,9 +113,10 @@ where
     if let Some((id, _)) = candidates.clone().find(|(id, _)| id.to_string() == lowered) {
         return Ok(id);
     }
+    let folded = typed.to_uppercase();
     let named: Vec<Id> = candidates
         .clone()
-        .filter(|(_, name)| name.eq_ignore_ascii_case(typed))
+        .filter(|(_, name)| name.to_uppercase() == folded)
         .map(|(id, _)| id)
         .collect();
     let matching = if named.is_empty() {
@@ -161,6 +162,21 @@ mod tests {
         assert_eq!(pick("0290").unwrap(), projects[2].id);
         // The name beats the two ids that start with it.
         assert_eq!(pick("0190").unwrap(), projects[2].id);
+    }
+
+    #[test]
+    fn a_name_in_any_script_matches_whatever_its_case() {
+        let workspaces = [
+            workspace("0190f0e2-6c1e-7b1a-9f00-0000000000a1", "Dvořák"),
+            workspace("0190f0e2-6c1e-7b1a-9f00-0000000000a2", "Élan"),
+            workspace("0190f0e2-6c1e-7b1a-9f00-0000000000a3", "ΟΣ"),
+        ];
+        let pick = |typed: &str| typed.parse::<WorkspaceRef>().unwrap().pick(&workspaces);
+
+        assert_eq!(pick("dvořák").unwrap(), workspaces[0].id);
+        assert_eq!(pick("élan").unwrap(), workspaces[1].id);
+        assert_eq!(pick("οσ").unwrap(), workspaces[2].id);
+        assert_eq!(pick("ος").unwrap(), workspaces[2].id);
     }
 
     #[test]

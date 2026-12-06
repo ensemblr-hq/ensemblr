@@ -572,6 +572,7 @@ fn port_remote_keeps_the_saved_host_after_an_inconclusive_lookup(cx: &mut TestAp
 fn port_remote_rechecks_on_resubscribe_and_replaces_the_previous_result(cx: &mut TestAppContext) {
     use crate::state::app::Feed;
 
+    FakeDaemon::allow(cx);
     let runtime = runtime::start().expect("starts the I/O runtime");
     let entry = saved(2, "-invalid");
     let app = cx.new(|_| {
@@ -624,6 +625,7 @@ fn port_remote_rechecks_on_resubscribe_and_replaces_the_previous_result(cx: &mut
 
 #[gpui::test]
 fn port_remote_lookup_task_belongs_to_the_connection_that_started_it(cx: &mut TestAppContext) {
+    FakeDaemon::allow(cx);
     let runtime = runtime::start().expect("starts the I/O runtime");
     let app = cx.new(|_| {
         let mut state = port_state(&[saved(2, "-invalid"), saved(3, "-invalid")]);

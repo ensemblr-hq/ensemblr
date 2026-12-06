@@ -273,6 +273,9 @@ async fn recovering_a_prepared_prompt_removes_its_queue_row_before_edits() {
 }
 
 /// A stale edit can change, reorder or remove B after normally sending A.
+///
+/// The edits wait for the sender to release its claim on the queue: A is
+/// recorded while the actor still holds it, and an edit then is refused.
 #[tokio::test]
 async fn a_stale_edit_applies_to_the_remaining_queue() {
     let (fixture, feed, _) = session().await;
@@ -287,6 +290,13 @@ async fn a_stale_edit_applies_to_the_remaining_queue() {
     followup::publish(shared, &feed);
     followup::send_now(shared, session, a).await.unwrap();
     assert!(followup::recorded(shared, session, a).unwrap());
+    timeout(Duration::from_secs(3), async {
+        while *feed.queue_claimed.lock().unwrap() {
+            sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
 
     let changed = Message::text("edited B");
     let queue = || {
