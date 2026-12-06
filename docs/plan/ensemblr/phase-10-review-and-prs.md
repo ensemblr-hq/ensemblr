@@ -39,6 +39,7 @@ From inside the app, the user sees what a workspace changed, leaves comments, an
   - Refresh fast while checks are pending and slowly otherwise.
   - The PR state refreshes every 120 seconds, and at once when the daemon sees `gh pr create` in an agent's tool call or a terminal command line (Ensemblr 0.2 ADR 0035).
 - **PR actions through `gh`, with no GitHub token stored** (Ensemblr 0.2 ADR 0013).
+  - The Workspace's configured remote selects the repository for pull request lookup and prompts. If the remote has no github.com URL, use the GitHub CLI's checkout default.
   - The title and description editor is pre-filled from `[prompts]` when the repo sets them.
   - Actions: **Push branch**, **Commit and push**, **Create PR**, **Create draft PR**, **Create PR manually** (opens the browser) and **Update PR**.
   - An agent action goes to the chat tab in front, else to the Workspace's last visited chat while it is open. With neither, a new Session opens in the draft tab in front, and that tab becomes the Session's, as a first message would make it.

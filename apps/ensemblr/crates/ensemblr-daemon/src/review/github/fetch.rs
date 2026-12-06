@@ -132,21 +132,41 @@ fn read<T>(parsed: Option<T>, command: ReviewGh) -> Result<T, Failure> {
     })
 }
 
-/// `gh repo view` in the Project's checkout.
-pub(in crate::review) async fn repo_view(config: &Config, root: &Path) -> Result<Repo, Failure> {
+/// Reads GitHub repository metadata using the GitHub CLI from `config`.
+/// Targets `slug` on github.com or uses the checkout default at `root`.
+///
+/// # Errors
+///
+/// Returns the GitHub CLI failure or a failure to parse its output.
+pub(in crate::review) async fn repo_view(
+    config: &Config,
+    root: &Path,
+    slug: Option<&str>,
+) -> Result<Repo, Failure> {
+    let repository = slug.map(|slug| format!("github.com/{slug}"));
     let fields = "nameWithOwner,url,squashMergeAllowed,mergeCommitAllowed,rebaseMergeAllowed";
-    let ran = run::gh(
-        config,
-        Some(root),
-        ["repo", "view", "--json", fields],
-        ReviewGh::RepoView,
-    )
-    .await?;
+    let args = ["repo", "view"]
+        .into_iter()
+        .chain(repository.as_deref())
+        .chain(["--json", fields]);
+    let ran = run::gh(config, Some(root), args, ReviewGh::RepoView).await?;
     let json = output(ran, ReviewGh::RepoView)?;
     read(parse::repo(&json), ReviewGh::RepoView)
 }
 
-/// `branch`'s pull request; `None` when it has none.
+/// Reads `branch`'s pull request for `repo` using the GitHub CLI from `config`
+/// in `dir`. Returns `None` when the branch has no matching pull request.
+///
+/// `gh pr view <branch>` matches the head branch's name alone, in any state,
+/// so a fork's pull request, or one of an older branch of the same name,
+/// isn't this Workspace's.
+///
+/// A numeric branch can make GitHub CLI return a pull request by number,
+/// so the returned head must match.
+///
+/// # Errors
+///
+/// Returns the GitHub CLI failure or a failure to parse its output.
 pub(in crate::review) async fn pr_view(
     config: &Config,
     dir: &Path,
@@ -168,13 +188,13 @@ pub(in crate::review) async fn pr_view(
         return Ok(None);
     }
     let json = output(ran, ReviewGh::PrView)?;
-    // `gh pr view <branch>` matches the head branch's name alone, in any
-    // state: a fork's pull request, or one of an older branch of the same
-    // name, isn't this Workspace's.
     if parse::is_cross_repository(&json) {
         return Ok(None);
     }
     let snapshot = read(parse::pull_request(&json), ReviewGh::PrView)?;
+    if snapshot.pr.head != *branch {
+        return Ok(None);
+    }
     if matches!(snapshot.state, PrState::Merged { .. } | PrState::Closed)
         && !in_history(dir, snapshot.head).await
     {

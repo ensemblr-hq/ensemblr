@@ -13,7 +13,7 @@ use ensemblr_protocol::SourceProblem;
 use serde::{Deserialize, Serialize};
 
 use super::{changed, now_ms, single_flight, store};
-use crate::git::cli;
+use crate::projects::remote_github_repository;
 use crate::review::run::gh_ran;
 use crate::settings;
 use crate::shared::Shared;
@@ -231,20 +231,11 @@ async fn repository(shared: &Shared, project: ProjectId, root: &Path) -> Option<
         if let Some(repo) = set_default(shared, root).await {
             return Some(repo);
         }
-        if let Some(repo) = remote_repo(shared, root, "upstream").await {
+        if let Some(repo) = remote_github_repository(&shared.config, root, "upstream").await {
             return Some(repo);
         }
     }
-    remote_repo(shared, root, &layers::remote(&layers)).await
-}
-
-/// The GitHub repository `remote` of `root` points at, if it does.
-async fn remote_repo(shared: &Shared, root: &Path, remote: &str) -> Option<String> {
-    cli::remote_url(&shared.config, root, remote)
-        .await
-        .ok()
-        .flatten()
-        .and_then(|url| crate::projects::github_repository(&url))
+    remote_github_repository(&shared.config, root, &layers::remote(&layers)).await
 }
 
 /// `show_upstream_issues` through every layer: committed, personal, then

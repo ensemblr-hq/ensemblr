@@ -204,3 +204,52 @@ async fn a_session_of_another_workspace_is_refused() {
 
     assert_eq!(sent, Err(Failure::UnknownSession { session: theirs }));
 }
+
+/// Keeps Create PR on the Workspace's fork when GitHub CLI is rate limited.
+#[tokio::test]
+async fn create_pr_uses_the_remote_repository_when_lookup_fails() {
+    let fixture = Fixture::new();
+    let daemon = open(&fixture);
+    install(&fixture);
+    let (summary, _) = workspace(&daemon, &fixture, SourceRequest::DefaultBranch).await;
+    let chat = session(&daemon, summary.id).await;
+    support::git(
+        &fixture.root,
+        &[
+            "remote",
+            "set-url",
+            "origin",
+            "https://github.com/contributor/demo.git",
+        ],
+    );
+    review_support::write(
+        &fixture,
+        "more",
+        "#!/bin/sh\necho 'API rate limit exceeded' >&2\nexit 1\n",
+    );
+
+    let sent = review(
+        &daemon,
+        ReviewRequest::SendAction {
+            workspace: summary.id,
+            session: Some(chat),
+            new_id: None,
+            action: PromptAction::CreatePr {
+                draft: false,
+                title: String::new(),
+                body: String::new(),
+            },
+        },
+    )
+    .await;
+
+    assert!(
+        matches!(sent, Ok(ReviewResponse::ActionSent { .. })),
+        "{sent:?}"
+    );
+    let text = prompt(&daemon, chat).await;
+    assert!(
+        text.contains("`gh pr create") && text.contains("--repo contributor/demo`"),
+        "{text}"
+    );
+}

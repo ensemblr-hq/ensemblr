@@ -62,7 +62,11 @@ pub(super) enum RemoteRef {
 #[derive(Debug, Clone)]
 pub(super) enum Known {
     /// It is on GitHub.
-    Github(Repo),
+    Github {
+        repo: Repo,
+        /// The remote slug used for lookup, if the checkout default was bypassed.
+        asked: Option<String>,
+    },
     /// It isn't.
     NotGithub,
 }

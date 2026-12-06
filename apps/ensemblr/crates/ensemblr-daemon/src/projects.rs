@@ -327,6 +327,19 @@ fn matching_checkout(destination: &Path, repository: &str) -> Option<PathBuf> {
     (origin == key).then_some(real)
 }
 
+/// Returns the github.com repository named by `remote` in the checkout at `root`.
+pub(crate) async fn remote_github_repository(
+    config: &crate::config::Config,
+    root: &Path,
+    remote: &str,
+) -> Option<String> {
+    cli::remote_url(config, root, remote)
+        .await
+        .ok()
+        .flatten()
+        .and_then(|url| github_repository(&url))
+}
+
 /// `owner/repo` from a GitHub URL, either form.
 pub(crate) fn github_repository(remote: &str) -> Option<String> {
     const SCP_PREFIX: &str = "git@github.com:";

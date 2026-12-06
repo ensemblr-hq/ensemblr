@@ -75,6 +75,8 @@ pub struct BriefContext<'a> {
     pub base: Option<&'a BaseBranch>,
     /// The remote it pushes to.
     pub remote: &'a str,
+    /// The remote's GitHub repository as `owner/name`, if known.
+    pub repository: Option<&'a str>,
     /// Its pull request, if it has one.
     pub pr: Option<&'a PrRef>,
 }
@@ -113,7 +115,7 @@ pub fn compose(action: &PromptAction, context: &BriefContext<'_>) -> String {
             true,
         ),
         PromptAction::FixErrors { failing } => (
-            fix_errors(failing),
+            fix_errors(context, failing),
             context.prompts.fix_errors.as_deref(),
             true,
         ),
@@ -158,6 +160,40 @@ fn commit_and_push(context: &BriefContext<'_>) -> String {
     )
 }
 
+/// Returns the command-line repository flag for a shell-safe GitHub slug in `context`.
+fn repository_flag(context: &BriefContext<'_>) -> String {
+    context
+        .repository
+        .filter(|slug| {
+            !slug.starts_with('-')
+                && slug
+                    .bytes()
+                    .all(|byte| byte.is_ascii_alphanumeric() || b"-_./".contains(&byte))
+        })
+        .map_or_else(String::new, |slug| format!(" --repo {slug}"))
+}
+
+/// Returns the PR selector and lookup instruction for `context`. An explicit
+/// `repository` needs a selector, and GitHub CLI treats a bare numeric branch
+/// as a pull request number.
+fn pull_request_target(context: &BriefContext<'_>, repository: &str) -> (String, String) {
+    if let Some(pr) = context.pr {
+        return (format!(" {}", pr.number), String::new());
+    }
+    if repository.is_empty() {
+        return (String::new(), String::new());
+    }
+    let branch = context.branch.as_str().replace('\'', "'\\''");
+    let lookup = format!(
+        " Use `gh pr list --head '{branch}'{repository} --json number,isCrossRepository` to find \
+         the pull request from this repository's own branch and substitute its number for \
+         `PR_NUMBER`."
+    );
+    (" PR_NUMBER".to_owned(), lookup)
+}
+
+/// Writes the create prompt for `context`, with the requested `draft` state,
+/// `title`, and `body`.
 fn create_pr(context: &BriefContext<'_>, draft: bool, title: &str, body: &str) -> String {
     let BriefContext { branch, remote, .. } = context;
     let base = base(context);
@@ -176,10 +212,11 @@ fn create_pr(context: &BriefContext<'_>, draft: bool, title: &str, body: &str) -
     } else {
         "a pull request"
     };
+    let repository = repository_flag(context);
     let mut prompt = format!(
         "Commit anything not committed yet, the message written the way this repository's \
          history does, and push `{branch}` to `{remote}`, setting its upstream if it has \
-         none. Then open {kind} onto {onto} with `gh pr create{flags}`."
+         none. Then open {kind} onto {onto} with `gh pr create{flags}{repository}`."
     );
     prompt.push_str(&authoritative(
         "title",
@@ -207,6 +244,8 @@ fn authoritative(field: &str, text: &str, otherwise: &str) -> String {
     }
 }
 
+/// Writes the update prompt for `context` with the title and body and their
+/// edit flags, using a force push with lease when `force_with_lease` is set.
 fn update_pr(
     context: &BriefContext<'_>,
     (title, title_touched): (&str, bool),
@@ -222,24 +261,16 @@ fn update_pr(
     } else {
         format!("push `{branch}` to `{remote}`")
     };
-    let (which, edit) = context.pr.map_or_else(
-        || {
-            (
-                "the branch's pull request".to_owned(),
-                "gh pr edit".to_owned(),
-            )
-        },
-        |pr| {
-            (
-                format!("pull request #{}", pr.number),
-                format!("gh pr edit {}", pr.number),
-            )
-        },
+    let which = context.pr.map_or_else(
+        || "the branch's pull request".to_owned(),
+        |pr| format!("pull request #{}", pr.number),
     );
+    let repository = repository_flag(context);
+    let (selector, lookup) = pull_request_target(context, &repository);
     let mut prompt = format!(
         "Commit anything not committed yet, the message written the way this repository's \
          history does, and {push}. Then update the title and description of {which} with \
-         `{edit}`."
+         `gh pr edit{selector}{repository}`.{lookup}"
     );
     for (field, text, touched) in [
         ("title", title, title_touched),
@@ -281,11 +312,19 @@ fn resolve_conflicts(context: &BriefContext<'_>, files: &[RepoPath]) -> String {
     prompt
 }
 
-fn fix_errors(failing: &[Check]) -> String {
-    let mut prompt = "These checks failed on this branch's pull request. Find out why each one \
-                      failed (`gh pr checks`, and `gh run view --log-failed` for a GitHub \
-                      Actions run), fix the cause, then commit and push."
-        .to_owned();
+/// Writes the prompt to fix `failing` checks in `context`'s repository.
+fn fix_errors(context: &BriefContext<'_>, failing: &[Check]) -> String {
+    let repository = repository_flag(context);
+    let (selector, lookup) = if repository.is_empty() {
+        (String::new(), String::new())
+    } else {
+        pull_request_target(context, &repository)
+    };
+    let mut prompt = format!(
+        "These checks failed on this branch's pull request. Find out why each one failed \
+         (`gh pr checks{selector}{repository}`, and `gh run view --log-failed{repository}` for a \
+         GitHub Actions run), fix the cause, then commit and push.{lookup}"
+    );
     if !failing.is_empty() {
         prompt.push('\n');
         for check in failing {
