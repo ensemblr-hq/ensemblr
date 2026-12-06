@@ -587,6 +587,10 @@ async fn a_trees_unfinished_jobs_are_counted_and_reported() {
 }
 
 /// A running command exposes group usage and stops reporting it after completion.
+///
+/// Resident memory is checked on the second sample: the first can land
+/// while the job's shell is still in `exec`, when Linux reports no
+/// resident pages for it.
 #[tokio::test]
 async fn job_detail_samples_the_running_process_group_on_request() {
     let top = tempfile::tempdir().unwrap();
@@ -597,11 +601,11 @@ async fn job_detail_samples_the_running_process_group_on_request() {
     pump(&shared);
     let first = detail(&shared, job).await.unwrap().usage.unwrap();
     assert!(first.processes >= 1);
-    assert!(first.rss_bytes > 0);
     assert_eq!(first.cpu_percent, None);
     tokio::time::sleep(Duration::from_millis(1100)).await;
     let second = detail(&shared, job).await.unwrap().usage.unwrap();
     assert!(second.processes >= 2);
+    assert!(second.rss_bytes > 0);
     assert!(second.cpu_percent.is_some());
 
     cancel(&shared, job).unwrap();
