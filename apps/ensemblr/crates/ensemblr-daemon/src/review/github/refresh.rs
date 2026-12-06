@@ -86,37 +86,79 @@ pub(in crate::review) fn load(shared: &Shared, workspace: WorkspaceId) {
     });
 }
 
-/// `facts`' Project's repository: what is known, then the store, then
-/// `gh repo view`, once.
+/// Resolves the repository for `facts` in the daemon's `shared` state.
+///
+/// A github.com remote overrides stale stored metadata. In memory, the
+/// requested slug identifies the lookup even when GitHub redirects it.
+///
+/// # Errors
+///
+/// Returns the GitHub CLI failure or a cached `NotGithub` for the checkout fallback.
 pub(in crate::review) async fn repo(shared: &Shared, facts: &Facts) -> Result<Repo, Failure> {
+    let slug =
+        crate::projects::remote_github_repository(&shared.config, &facts.root, &facts.remote).await;
+    repo_for_slug(shared, facts, slug.as_deref()).await
+}
+
+/// Resolves the repository for `facts` in `shared` from the already-read
+/// remote `slug` or the checkout default.
+///
+/// # Errors
+///
+/// Returns the GitHub CLI failure or a cached `NotGithub` for the checkout fallback.
+pub(super) async fn repo_for_slug(
+    shared: &Shared,
+    facts: &Facts,
+    slug: Option<&str>,
+) -> Result<Repo, Failure> {
+    let matches_stored =
+        |repo: &Repo| slug.is_none_or(|slug| repo.slug().eq_ignore_ascii_case(slug));
+    let same_request = |asked: Option<&str>| match (asked, slug) {
+        (Some(asked), Some(slug)) => asked.eq_ignore_ascii_case(slug),
+        (None, None) => true,
+        _ => false,
+    };
     let inner = &shared.review.github.inner;
     let known = lock(&inner.state).repos.get(&facts.project).cloned();
-    let repo = match known {
-        Some(Known::Github(repo)) => return Ok(repo),
-        Some(Known::NotGithub) => return Err(Failure::Review(ReviewFailure::NotGithub)),
-        None => match store::repo(shared, facts.project) {
-            Some(repo) => repo,
-            None => match fetch::repo_view(&shared.config, &facts.root).await {
-                Ok(repo) => {
-                    store::put_repo(shared, facts.project, &repo, facts::now());
-                    repo
-                }
-                Err(failure @ Failure::Review(ReviewFailure::NotGithub)) => {
-                    lock(&inner.state)
-                        .repos
-                        .insert(facts.project, Known::NotGithub);
-                    return Err(failure);
-                }
-                Err(failure) => return Err(failure),
-            },
+    match known {
+        Some(Known::Github { repo, asked }) if same_request(asked.as_deref()) => return Ok(repo),
+        Some(Known::NotGithub) if slug.is_none() => {
+            return Err(Failure::Review(ReviewFailure::NotGithub));
+        }
+        _ => {}
+    }
+    let repo = match store::repo(shared, facts.project).filter(matches_stored) {
+        Some(repo) => repo,
+        None => match fetch::repo_view(&shared.config, &facts.root, slug).await {
+            Ok(repo) => {
+                store::put_repo(shared, facts.project, &repo, facts::now());
+                repo
+            }
+            Err(failure @ Failure::Review(ReviewFailure::NotGithub)) => {
+                lock(&inner.state)
+                    .repos
+                    .insert(facts.project, Known::NotGithub);
+                return Err(failure);
+            }
+            Err(failure) => return Err(failure),
         },
     };
-    lock(&inner.state)
-        .repos
-        .insert(facts.project, Known::Github(repo.clone()));
+    lock(&inner.state).repos.insert(
+        facts.project,
+        Known::Github {
+            repo: repo.clone(),
+            asked: slug.map(str::to_owned),
+        },
+    );
     Ok(repo)
 }
 
+/// Fetches the pull request for `facts` using `shared` and reads required checks
+/// when `required` is set.
+///
+/// # Errors
+///
+/// Returns repository, pull request, or check lookup failures.
 async fn fetch_all(shared: &Shared, facts: &Facts, required: bool) -> Result<Fetched, Failure> {
     let config = &shared.config;
     let repo = repo(shared, facts).await?;
@@ -146,8 +188,8 @@ async fn fetch_all(shared: &Shared, facts: &Facts, required: bool) -> Result<Fet
             || stored
                 .snapshot
                 .as_ref()
-                .map(|old| (old.pr.number, old.comments))
-                != Some((number, snapshot.comments))
+                .map(|old| (&old.pr.url, old.comments))
+                != Some((&snapshot.pr.url, snapshot.comments))
     });
     let threads = if shown || commented {
         Some(fetch::threads(config, &repo, number).await)
@@ -172,7 +214,7 @@ async fn fetch_all(shared: &Shared, facts: &Facts, required: bool) -> Result<Fet
     })
 }
 
-/// Keeps what `fetched` says, and acts on it. The pull request.
+/// Applies `fetched` to `facts` in `shared` and returns the fetched pull request.
 async fn apply(shared: &Arc<Shared>, facts: &Facts, fetched: Fetched) -> Option<PrSnapshot> {
     let workspace = facts.workspace;
     let now = facts::now();
@@ -185,6 +227,14 @@ async fn apply(shared: &Arc<Shared>, facts: &Facts, fetched: Fetched) -> Option<
     let (stored, threads_changed) = shared.review.github.inner.with(workspace, |watched| {
         if let Some(snapshot) = &mut snapshot {
             let seen = snapshot.mergeable;
+            if watched
+                .stored
+                .snapshot
+                .as_ref()
+                .is_some_and(|old| old.pr.url != snapshot.pr.url)
+            {
+                watched.carried = None;
+            }
             snapshot.mergeable = pr::carry_mergeable(watched.carried.as_ref(), snapshot, now);
             if seen != Mergeable::Unknown {
                 watched.carried = Some(Carried {
@@ -227,12 +277,15 @@ async fn apply(shared: &Arc<Shared>, facts: &Facts, fetched: Fetched) -> Option<
     snapshot
 }
 
-/// Records a pull request found or changed, and closes out a merge the log
-/// recorded open.
+/// Records `snapshot` for `workspace` in `shared` and closes out a merge that
+/// the log recorded open.
 fn record(shared: &Arc<Shared>, workspace: WorkspaceId, snapshot: &PrSnapshot) {
     let (linked, mut recorded) = shared.review.records.read(workspace, |state| {
-        state.pr.as_ref().map_or((None, None), |record| {
-            (Some(record.pr.number), record.state.clone())
+        state.pr.as_ref().map_or((false, None), |record| {
+            (
+                record.pr.url.eq_ignore_ascii_case(&snapshot.pr.url),
+                record.state.clone(),
+            )
         })
     });
     let number = snapshot.pr.number;
@@ -241,7 +294,7 @@ fn record(shared: &Arc<Shared>, workspace: WorkspaceId, snapshot: &PrSnapshot) {
             tracing::warn!(%workspace, %failure, "couldn't record the pull request");
         }
     };
-    if linked != Some(number) {
+    if !linked {
         write(ReviewEvent::PullRequestLinked {
             pr: snapshot.pr.clone(),
         });
@@ -355,5 +408,243 @@ pub(super) fn schedule_next(shared: &Shared, facts: &Facts, upstream: bool) {
     };
     if let Some(next) = next {
         inner.schedule(facts.workspace, next);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{facts, repo, store};
+    use crate::review::github::fixture::{World, git};
+
+    /// Switches the Workspace's remote to a fork after caching the upstream.
+    #[tokio::test]
+    async fn a_fork_remote_replaces_the_cached_and_stored_upstream() {
+        let world = World::new().await;
+        let facts = facts::live(&world.shared, world.workspace).unwrap();
+        let upstream = repo(&world.shared, &facts).await.unwrap();
+        assert_eq!(upstream.slug(), "octocat/demo");
+        assert_eq!(store::repo(&world.shared, facts.project), Some(upstream));
+
+        git(
+            &facts.root,
+            &[
+                "remote",
+                "set-url",
+                &facts.remote,
+                "git@github.com:contributor/demo.git",
+            ],
+        );
+        world.write(
+            "repo.json",
+            r#"{"nameWithOwner":"contributor/demo","url":"https://github.com/contributor/demo","squashMergeAllowed":true,"mergeCommitAllowed":true,"rebaseMergeAllowed":false}"#,
+        );
+        world.write("log", "");
+
+        let fork = repo(&world.shared, &facts).await.unwrap();
+        assert_eq!(fork.slug(), "contributor/demo");
+        assert_eq!(store::repo(&world.shared, facts.project), Some(fork));
+        assert!(
+            world
+                .log()
+                .starts_with("repo view github.com/contributor/demo --json ")
+        );
+    }
+
+    /// Reuses the canonical repository returned for the remote's old name.
+    #[tokio::test]
+    async fn a_renamed_repository_is_fetched_once_for_its_old_remote_slug() {
+        let world = World::new().await;
+        let facts = facts::live(&world.shared, world.workspace).unwrap();
+        git(
+            &facts.root,
+            &[
+                "remote",
+                "set-url",
+                &facts.remote,
+                "https://github.com/old/name.git",
+            ],
+        );
+        world.write(
+            "repo.json",
+            r#"{"nameWithOwner":"new/name","url":"https://github.com/new/name","squashMergeAllowed":true,"mergeCommitAllowed":true,"rebaseMergeAllowed":false}"#,
+        );
+        world.write("log", "");
+
+        assert_eq!(
+            repo(&world.shared, &facts).await.unwrap().slug(),
+            "new/name"
+        );
+        assert_eq!(
+            repo(&world.shared, &facts).await.unwrap().slug(),
+            "new/name"
+        );
+        let calls = world.log();
+        assert_eq!(calls.lines().count(), 1, "{calls}");
+        assert!(
+            calls.starts_with("repo view github.com/old/name --json "),
+            "{calls}"
+        );
+    }
+
+    /// Reuses matching repository metadata across case differences.
+    #[tokio::test]
+    async fn a_matching_cached_repository_skips_the_github_cli() {
+        let world = World::new().await;
+        let facts = facts::live(&world.shared, world.workspace).unwrap();
+        let cached = repo(&world.shared, &facts).await.unwrap();
+        git(
+            &facts.root,
+            &[
+                "remote",
+                "set-url",
+                &facts.remote,
+                "https://github.com/OctoCat/Demo.git",
+            ],
+        );
+        world.write("log", "");
+
+        assert_eq!(repo(&world.shared, &facts).await.unwrap(), cached);
+        assert!(world.log().is_empty(), "{}", world.log());
+    }
+
+    /// Preserves the checkout lookup for a remote on a host other than github.com.
+    #[tokio::test]
+    async fn a_non_github_com_remote_uses_bare_repo_view() {
+        let world = World::new().await;
+        let facts = facts::live(&world.shared, world.workspace).unwrap();
+        git(
+            &facts.root,
+            &[
+                "remote",
+                "set-url",
+                &facts.remote,
+                "https://github.example.com/octocat/demo.git",
+            ],
+        );
+        world.write("log", "");
+
+        assert_eq!(
+            repo(&world.shared, &facts).await.unwrap().slug(),
+            "octocat/demo"
+        );
+        assert!(
+            world.log().starts_with("repo view --json "),
+            "{}",
+            world.log()
+        );
+    }
+
+    /// Looks up a GitHub remote even after caching a negative checkout lookup.
+    #[tokio::test]
+    async fn a_github_remote_overrides_the_cached_not_github_result() {
+        let world = World::new().await;
+        let facts = facts::live(&world.shared, world.workspace).unwrap();
+        std::fs::remove_file(world.gh.join("repo.json")).unwrap();
+        assert!(matches!(
+            repo(&world.shared, &facts).await,
+            Err(ensemblr_protocol::Failure::Review(
+                ensemblr_protocol::ReviewFailure::NotGithub
+            ))
+        ));
+        git(
+            &facts.root,
+            &[
+                "remote",
+                "set-url",
+                &facts.remote,
+                "https://github.com/octocat/demo.git",
+            ],
+        );
+        world.write(
+            "repo.json",
+            r#"{"nameWithOwner":"octocat/demo","url":"https://github.com/octocat/demo","squashMergeAllowed":true,"mergeCommitAllowed":true,"rebaseMergeAllowed":false}"#,
+        );
+        world.write("log", "");
+
+        assert_eq!(
+            repo(&world.shared, &facts).await.unwrap().slug(),
+            "octocat/demo"
+        );
+        assert!(
+            world
+                .log()
+                .starts_with("repo view github.com/octocat/demo --json ")
+        );
+    }
+
+    /// Keeps upstream PR numbers out of fork actions and links the fork's PR.
+    #[tokio::test]
+    async fn switching_repositories_relinks_the_same_number_without_editing_the_wrong_pr() {
+        let world = World::new().await;
+        let facts = facts::live(&world.shared, world.workspace).unwrap();
+        let upstream = super::refresh(&world.shared, world.workspace, false)
+            .await
+            .unwrap()
+            .unwrap();
+        let fork_url = "https://github.com/contributor/demo";
+        git(&facts.root, &["remote", "set-url", &facts.remote, fork_url]);
+        let repo_json = std::fs::read_to_string(world.gh.join("repo.json")).unwrap();
+        world.write(
+            "repo.json",
+            &repo_json.replace("octocat/demo", "contributor/demo"),
+        );
+        world.write("log", "");
+
+        assert!(matches!(
+            super::super::actions::mark_ready(&world.shared, world.workspace).await,
+            Err(ensemblr_protocol::Failure::Review(
+                ensemblr_protocol::ReviewFailure::NoPullRequest
+            ))
+        ));
+        super::super::actions::retarget(&world.shared, world.workspace, "develop")
+            .await
+            .unwrap();
+        assert!(
+            !world
+                .log()
+                .lines()
+                .any(|line| line.starts_with("pr ready ") || line.starts_with("pr edit "))
+        );
+
+        let pr_file = format!("pr-{}.json", world.branch);
+        let pr_json = std::fs::read_to_string(world.gh.join(&pr_file)).unwrap();
+        world.write(
+            &pr_file,
+            &pr_json.replace("octocat/demo", "contributor/demo"),
+        );
+        let fork = super::refresh(&world.shared, world.workspace, false)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(fork.pr.number, upstream.pr.number);
+        assert!(fork.pr.belongs_to(fork_url));
+        assert_eq!(
+            world.shared.review.records.read(world.workspace, |state| {
+                state.pr.as_ref().map(|record| record.pr.url.clone())
+            }),
+            Some(fork.pr.url)
+        );
+    }
+
+    /// Ignores a numeric selector that GitHub CLI resolves to another branch.
+    #[tokio::test]
+    async fn a_numeric_branch_does_not_match_an_unrelated_pull_request_number() {
+        let world = World::new().await;
+        let facts = facts::live(&world.shared, world.workspace).unwrap();
+        let repo = repo(&world.shared, &facts).await.unwrap();
+        let pr_file = format!("pr-{}.json", world.branch);
+        let pr_json = std::fs::read_to_string(world.gh.join(pr_file)).unwrap();
+        world.write("pr-7.json", &pr_json);
+
+        let snapshot = super::fetch::pr_view(
+            &world.shared.config,
+            &facts.worktree,
+            &repo,
+            &ensemblr_core::BranchName::new("7").unwrap(),
+        )
+        .await
+        .unwrap();
+
+        assert!(snapshot.is_none());
     }
 }

@@ -11,6 +11,8 @@ fn base() -> BaseBranch {
     BaseBranch::new("origin/main").unwrap()
 }
 
+/// Builds a prompt context for `branch` and `base` with `prompts` and the
+/// requested `co_author` setting.
 fn context<'a>(
     prompts: &'a Prompts,
     branch: &'a BranchName,
@@ -23,6 +25,7 @@ fn context<'a>(
         branch,
         base: Some(base),
         remote: "origin",
+        repository: None,
         pr: None,
     }
 }
@@ -209,4 +212,99 @@ fn the_review_brief_defers_to_the_repositorys_own_skill() {
 
     assert!(prompt.contains("`me/fix-login` against `main`"), "{prompt}");
     assert!(prompt.contains("its own review skill"), "{prompt}");
+}
+
+/// Checks the commands composed for known and unknown pull request repositories.
+#[test]
+fn pull_request_commands_target_the_workspace_repository_when_known() {
+    let (prompts, branch, base) = (Prompts::default(), branch(), base());
+    let pr = PrRef {
+        number: 12,
+        url: "https://github.com/contributor/demo/pull/12".to_owned(),
+        head: branch.clone(),
+        base: BranchName::new("main").unwrap(),
+    };
+    let context = BriefContext {
+        pr: Some(&pr),
+        ..context(&prompts, &branch, &base, false)
+    };
+    let cases = [
+        (
+            PromptAction::CreatePr {
+                draft: false,
+                title: String::new(),
+                body: String::new(),
+            },
+            "gh pr create --base main",
+            "`gh pr create --base main --repo contributor/demo`",
+        ),
+        (
+            PromptAction::UpdatePr {
+                title: String::new(),
+                body: String::new(),
+                title_touched: false,
+                body_touched: false,
+                force_with_lease: false,
+            },
+            "gh pr edit 12",
+            "`gh pr edit 12 --repo contributor/demo`",
+        ),
+        (
+            PromptAction::FixErrors {
+                failing: Vec::new(),
+            },
+            "gh pr checks",
+            "`gh pr checks 12 --repo contributor/demo`",
+        ),
+    ];
+    for (action, bare, targeted) in cases {
+        let prompt = compose(&action, &context);
+        assert!(prompt.contains(&format!("`{bare}`")), "{prompt}");
+        assert!(!prompt.contains("--repo"), "{prompt}");
+        let prompt = compose(
+            &action,
+            &BriefContext {
+                repository: Some("contributor/demo"),
+                ..context
+            },
+        );
+        assert!(prompt.contains(targeted), "{prompt}");
+    }
+}
+
+/// Resolves an unlinked numeric branch to its pull request number.
+#[test]
+fn targeted_commands_resolve_an_unlinked_numeric_branch_before_using_a_pr_number() {
+    let (prompts, branch, base) = (Prompts::default(), BranchName::new("123").unwrap(), base());
+    let context = BriefContext {
+        repository: Some("contributor/demo"),
+        ..context(&prompts, &branch, &base, false)
+    };
+
+    let prompt = compose(
+        &PromptAction::FixErrors {
+            failing: Vec::new(),
+        },
+        &context,
+    );
+
+    assert!(prompt.contains("`gh pr checks PR_NUMBER --repo contributor/demo`"));
+    assert!(prompt.contains("`gh run view --log-failed --repo contributor/demo`"));
+    let edit = compose(
+        &PromptAction::UpdatePr {
+            title: String::new(),
+            body: String::new(),
+            title_touched: false,
+            body_touched: false,
+            force_with_lease: false,
+        },
+        &context,
+    );
+    assert!(prompt.contains(
+        "`gh pr list --head '123' --repo contributor/demo --json number,isCrossRepository`"
+    ));
+    assert!(edit.contains(
+        "`gh pr list --head '123' --repo contributor/demo --json number,isCrossRepository`"
+    ));
+    assert!(edit.contains("`gh pr edit PR_NUMBER --repo contributor/demo`"));
 }

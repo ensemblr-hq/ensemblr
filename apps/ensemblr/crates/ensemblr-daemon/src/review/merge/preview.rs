@@ -15,7 +15,7 @@ use crate::review::changes;
 use crate::review::github::{self, facts};
 use crate::shared::Shared;
 
-/// `PreviewMerge`.
+/// Returns the merge preview for `workspace` from the daemon's `shared` state.
 ///
 /// # Errors
 ///
@@ -29,6 +29,7 @@ pub(super) async fn preview(
     let repo = github::repo(shared, &facts).await?;
     let snapshot = github::refresh(shared, workspace, true)
         .await?
+        .filter(|snapshot| snapshot.pr.belongs_to(&repo.url))
         .ok_or(Failure::Review(ReviewFailure::NoPullRequest))?;
     let conflicts = changes::conflicts(shared, workspace)
         .await

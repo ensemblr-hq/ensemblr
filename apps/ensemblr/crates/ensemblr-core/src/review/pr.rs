@@ -40,6 +40,18 @@ pub struct PrRef {
     pub base: BranchName,
 }
 
+impl PrRef {
+    /// Returns whether this pull request's URL belongs to `repository_url`.
+    #[must_use]
+    pub fn belongs_to(&self, repository_url: &str) -> bool {
+        self.url.eq_ignore_ascii_case(&format!(
+            "{}/pull/{}",
+            repository_url.trim_end_matches('/'),
+            self.number
+        ))
+    }
+}
+
 /// Where a pull request stands.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(tag = "state", rename_all = "snake_case")]

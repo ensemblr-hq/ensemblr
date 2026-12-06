@@ -192,9 +192,14 @@ pub(crate) async fn preview(
     preview::preview(shared, workspace).await
 }
 
-/// Merges `workspace`'s pull request, as `origin`, if its head is still
-/// `expected_head`; checks that fail or run block it unless
-/// `override_checks` (`--admin`). Merged: closed out, awaited.
+/// Uses `method` to merge `workspace`'s pull request in `shared`, as `origin`,
+/// if its head is still `expected_head`. Pending or failed checks block the
+/// merge unless `override_checks` is set. Returns the merge outcome after
+/// any close-out completes.
+///
+/// # Errors
+///
+/// Returns repository, refresh, merge, or eligibility failures.
 pub(crate) async fn merge(
     shared: &Arc<Shared>,
     workspace: WorkspaceId,
@@ -207,6 +212,7 @@ pub(crate) async fn merge(
     let repo = github::repo(shared, &facts).await?;
     let snapshot = github::refresh(shared, workspace, true)
         .await?
+        .filter(|snapshot| snapshot.pr.belongs_to(&repo.url))
         .ok_or(Failure::Review(ReviewFailure::NoPullRequest))?;
     let number = snapshot.pr.number;
     if matches!(snapshot.state, PrState::Merged { .. }) {

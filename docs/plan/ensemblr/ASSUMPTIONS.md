@@ -3631,3 +3631,11 @@ The user asked for "software factories": a Workspace whose agents each work in a
 - **Why:** The daemon locks archived Workspaces only, and every other Workspace command targets a live one, so the palette's command could never succeed. A ticked row is History's one visible selection. A locked row can't be ticked, so unlocking stays on the row.
 - **How to undo:** `Ctx::ticked` and the Lock handler in `command/handlers.rs`.
 - **ADR:** 0230.
+
+### 2026-12-06 · The Workspace's remote selects its pull request repository
+
+- **Decision:** The Workspace's configured remote selects the GitHub repository for pull request tracking and agent prompts. For a github.com remote, the daemon caches the requested owner and name without regard to case and uses GitHub's canonical repository in prompts. A stored repository with a different name can be fetched once per daemon run. This replaces the 2026-10-26 rule that `repo_github` is read once and never refetched. In a fork clone, Create PR opens the pull request inside the fork with `--repo <fork>`. To open a pull request upstream, set `remote_origin = "upstream"` or open it by hand. Ensemblr tracks pull requests whose head and base are in the same repository.
+- **Why:** The GitHub CLI may default to the upstream repository in a fork checkout, where it cannot find pull requests opened on the fork.
+- **Known limits:** Close-out records are keyed by PR number. If a fork PR reuses a number already closed out for an upstream PR in the same Workspace, Ensemblr reads the old close-out. A remote without a github.com URL keeps the checkout-default `gh repo view` lookup. This includes SSH aliases such as `git@github-work:…`, `ssh.github.com:443`, and GitHub Enterprise.
+- **How to undo:** Restore the Project's cached default from bare `gh repo view` and remove the explicit repository from pull request prompts.
+- **ADR:** none.

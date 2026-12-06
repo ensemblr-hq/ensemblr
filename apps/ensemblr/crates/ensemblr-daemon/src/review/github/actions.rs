@@ -23,6 +23,12 @@ use crate::shared::Shared;
 /// The name of the Review action's Session.
 const REVIEW_SESSION: &str = "Review";
 
+/// The repository a pull request prompt targets.
+struct PromptRepository {
+    slug: String,
+    url: String,
+}
+
 /// The pull request the log linked, if any, while it is still the
 /// branch's: a Workspace continued onto a successor (ADR 0156) leaves its
 /// merged one behind.
@@ -37,7 +43,8 @@ fn linked(shared: &Shared, facts: &Facts) -> Option<PrRef> {
 }
 
 /// `SendAction`: to `session`, else to a new Session that takes `new_id`
-/// when the app named one.
+/// when the app named one. Pull request actions use GitHub's canonical
+/// repository when available and fall back to the Workspace's remote slug.
 ///
 /// # Errors
 ///
@@ -51,7 +58,7 @@ pub(in crate::review) async fn send(
     action: PromptAction,
 ) -> Result<ReviewResponse, Failure> {
     let facts = facts::live(shared, workspace)?;
-    let text = prompt(shared, &facts, &action);
+    let text = prompt(shared, &facts, &action).await;
     let session = match session {
         Some(session) => {
             let ours = shared
@@ -93,11 +100,41 @@ pub(in crate::review) async fn send(
     })
 }
 
-/// `action`'s prompt for `facts`' Workspace.
-fn prompt(shared: &Shared, facts: &Facts, action: &PromptAction) -> String {
-    let pr = linked(shared, facts);
+/// Selects the pull request repository for `facts` using `shared`. A failed
+/// metadata lookup keeps the remote slug and its github.com URL.
+async fn prompt_repository(shared: &Shared, facts: &Facts) -> Option<PromptRepository> {
+    let slug =
+        crate::projects::remote_github_repository(&shared.config, &facts.root, &facts.remote)
+            .await?;
+    Some(
+        match refresh::repo_for_slug(shared, facts, Some(&slug)).await {
+            Ok(repo) => PromptRepository {
+                slug: repo.slug(),
+                url: repo.url,
+            },
+            Err(_) => PromptRepository {
+                url: format!("https://github.com/{slug}"),
+                slug,
+            },
+        },
+    )
+}
+
+/// Composes `action` for `facts`' Workspace, using `shared` for the target
+/// repository, linked pull request, and user settings.
+async fn prompt(shared: &Shared, facts: &Facts, action: &PromptAction) -> String {
+    let repository = match action {
+        PromptAction::CreatePr { .. }
+        | PromptAction::UpdatePr { .. }
+        | PromptAction::FixErrors { .. } => prompt_repository(shared, facts).await,
+        _ => None,
+    };
+    let pr = linked(shared, facts).filter(|pr| {
+        repository
+            .as_ref()
+            .is_none_or(|repo| pr.belongs_to(&repo.url))
+    });
     let co_author = shared.state.user_config().git.co_author_ensemblr;
-    // Yours over the committed text, then config.json's (phase 15).
     let steering = ensemblr_core::layers::prompts::resolved(&facts.layers.layers());
     let context = BriefContext {
         prompts: &steering,
@@ -105,6 +142,7 @@ fn prompt(shared: &Shared, facts: &Facts, action: &PromptAction) -> String {
         branch: &facts.branch,
         base: facts.base.as_ref(),
         remote: &facts.remote,
+        repository: repository.as_ref().map(|repo| repo.slug.as_str()),
         pr: pr.as_ref(),
     };
     prompts::compose(action, &context)
@@ -174,6 +212,7 @@ pub(in crate::review) async fn compare_url(
     let facts = facts::live(shared, workspace)?;
     let repo = refresh::repo(shared, &facts).await?;
     let base = linked(shared, &facts)
+        .filter(|pr| pr.belongs_to(&repo.url))
         .map(|pr| pr.base.as_str().to_owned())
         .or_else(|| facts.base_name());
     let url = match base {
@@ -204,9 +243,14 @@ pub(in crate::review) async fn mark_ready(
                 .stored
                 .snapshot
                 .as_ref()
+                .filter(|snapshot| snapshot.pr.belongs_to(&repo.url))
                 .map(|snapshot| snapshot.pr.number)
         })
-        .or_else(|| linked(shared, &facts).map(|pr| pr.number))
+        .or_else(|| {
+            linked(shared, &facts)
+                .filter(|pr| pr.belongs_to(&repo.url))
+                .map(|pr| pr.number)
+        })
         .ok_or(Failure::Review(ReviewFailure::NoPullRequest))?;
     fetch::pr_ready(&shared.config, &facts.worktree, &repo, number).await?;
     if let Err(failure) = refresh(shared, workspace, false).await {
@@ -218,7 +262,8 @@ pub(in crate::review) async fn mark_ready(
 /// `SetBase`'s half on GitHub: the branch's open pull request, as last
 /// seen, moves to `base` (`gh pr edit --base`), and is asked for again
 /// soon. No pull request, a merged or closed one, or one already into
-/// `base` is left alone.
+/// `base` is left alone. A cached pull request on a different repository
+/// triggers a refresh.
 ///
 /// # Errors
 ///
@@ -237,13 +282,15 @@ pub(crate) async fn retarget(
             .as_ref()
             .filter(|seen| seen.pr.head == facts.branch && seen.pr.base.as_str() != base)
             .filter(|seen| matches!(seen.state, PrState::Open | PrState::Draft))
-            .map(|seen| seen.pr.number)
+            .map(|seen| seen.pr.clone())
     });
-    let Some(number) = open else {
+    let Some(pr) = open else {
         return Ok(());
     };
     let repo = refresh::repo(shared, &facts).await?;
-    fetch::pr_edit_base(&shared.config, &facts.worktree, &repo, number, base).await?;
+    if pr.belongs_to(&repo.url) {
+        fetch::pr_edit_base(&shared.config, &facts.worktree, &repo, pr.number, base).await?;
+    }
     super::poke(shared, workspace);
     Ok(())
 }
