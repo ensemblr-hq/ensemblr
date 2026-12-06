@@ -7,6 +7,9 @@
 
 use std::collections::BTreeSet;
 
+use unicode_normalization::UnicodeNormalization;
+use unicode_normalization::char::is_combining_mark;
+
 use crate::workspace::{Ownership, WORKSPACE_NAME_MAX, Workspace, WorkspaceName};
 
 /// The longest slug, in characters, cut back to a word boundary.
@@ -37,11 +40,18 @@ pub fn tab_title(text: &str) -> Option<String> {
 /// mode toggle to the settings page" is `add-a-dark-mode-toggle-to-the-settings`.
 /// `None` when nothing usable is left, and the placeholder stays.
 ///
-/// Words are runs of ASCII letters and digits; apostrophes vanish, so
-/// "don't" is `dont`. A first word longer than [`SLUG_MAX`] is cut.
+/// Words are runs of ASCII letters and digits once accents are folded away,
+/// so Dvořák is `dvorak` (ADR 0233); apostrophes vanish, so "don't" is
+/// `dont`. A first word longer than [`SLUG_MAX`] is cut.
 #[must_use]
 pub fn slug(text: &str) -> Option<String> {
-    let words: Vec<String> = words(text).map(|word| word.to_ascii_lowercase()).collect();
+    let words: Vec<String> = words(text)
+        .into_iter()
+        .map(|mut word| {
+            word.make_ascii_lowercase();
+            word
+        })
+        .collect();
     let slug = fit(&words, usize::MAX, SLUG_MAX).join("-");
     (!slug.is_empty()).then_some(slug)
 }
@@ -81,7 +91,7 @@ pub struct Brief {
 #[must_use]
 pub fn brief(text: &str) -> Option<Brief> {
     let line = text.lines().map(str::trim).find(|line| !line.is_empty())?;
-    let all: Vec<String> = words(line).collect();
+    let all = words(line);
     let telling: Vec<String> = all
         .iter()
         .filter(|word| !FILLER.contains(&word.to_ascii_lowercase().as_str()))
@@ -97,13 +107,22 @@ pub fn brief(text: &str) -> Option<Brief> {
     Some(Brief { name, slug })
 }
 
-/// The runs of ASCII letters and digits in `text`, as written, with
-/// apostrophes dropped, so "don't" is `dont`.
-fn words(text: &str) -> impl Iterator<Item = String> + '_ {
-    let apostrophe = |c: char| matches!(c, '\'' | '\u{2019}');
-    text.split(move |c: char| !(c.is_ascii_alphanumeric() || apostrophe(c)))
-        .map(move |word| word.replace(apostrophe, ""))
+/// The runs of ASCII letters and digits in `text` with its accents folded
+/// away, as written, with apostrophes dropped: "don't" is `dont` and
+/// "Dvořák" is `Dvorak` (ADR 0233). A letter with no ASCII base, such as
+/// `ł` or any letter of a non-Latin script, splits words as before.
+fn words(text: &str) -> Vec<String> {
+    let folded: String = text.nfd().filter(|&c| !is_combining_mark(c)).collect();
+    folded
+        .split(|c: char| !(c.is_ascii_alphanumeric() || is_apostrophe(c)))
+        .map(|word| word.replace(is_apostrophe, ""))
         .filter(|word| !word.is_empty())
+        .collect()
+}
+
+/// Whether `c` is an apostrophe, typed (`'`) or typographic (`’`).
+const fn is_apostrophe(c: char) -> bool {
+    matches!(c, '\'' | '\u{2019}')
 }
 
 /// The first of `words`, at most `count` of them, that fit in `max`
@@ -126,19 +145,27 @@ fn fit(words: &[String], count: usize, max: usize) -> Vec<String> {
     kept
 }
 
-/// Renders a Workspace's `label` as words. Prose keeps allowed punctuation.
-/// A label without whitespace expands separators and capitalises its start.
-/// Cuts at a word within the name limit and returns `None` if no valid name remains.
+/// Renders a Workspace's `label` as words, keeping the letters and marks of
+/// any script and apostrophes (ADR 0233). Prose keeps allowed punctuation.
+/// A label without whitespace expands separators and capitalises its
+/// start. Cuts at a word within the name limit and returns `None` if no
+/// valid name remains.
 #[must_use]
 pub fn display_name(label: &str) -> Option<WorkspaceName> {
-    let prose = label.contains(char::is_whitespace);
+    let composed: String = label.nfc().collect();
+    let prose = composed.contains(char::is_whitespace);
     let label = if prose {
-        label
+        composed.as_str()
     } else {
-        label.trim_start_matches('.')
+        composed.trim_start_matches('.')
     };
-    let allowed =
-        |c: char| c.is_ascii_alphanumeric() || c == '.' || (prose && matches!(c, '_' | '-'));
+    let allowed = |c: char| {
+        c.is_alphanumeric()
+            || is_combining_mark(c)
+            || is_apostrophe(c)
+            || c == '.'
+            || (prose && matches!(c, '_' | '-'))
+    };
     let words: Vec<&str> = label
         .split(|c: char| !allowed(c))
         .filter(|word| !word.is_empty())
@@ -185,13 +212,14 @@ fn slug_words(label: &str, words: &[&str]) -> String {
     capitalised_words(words)
 }
 
-/// Joins `words` with spaces and capitalises the first character if it is a letter.
+/// Joins `words` with spaces and capitalises the first character if it is
+/// a letter, of any script: "über cool" is "Über cool".
 fn capitalised_words(words: &[&str]) -> String {
-    let mut name = words.join(" ");
-    if let Some(first) = name.get_mut(..1) {
-        first.make_ascii_uppercase();
-    }
-    name
+    let name = words.join(" ");
+    let mut chars = name.chars();
+    chars.next().map_or_else(String::new, |first| {
+        first.to_uppercase().chain(chars).collect()
+    })
 }
 
 /// The longest start of `text` that is at most `max` characters and ends
@@ -247,38 +275,74 @@ pub fn allocate(slug: &str, taken: &Taken) -> String {
         .unwrap_or_else(|| slug.to_owned())
 }
 
-/// This crate's own list of composers, by surname, as slugs.
-const COMPOSERS: &str = "adams albeniz alkan allegri arensky arne auber bach balakirev barber bartok beach \
-     beethoven bellini berg berlioz bernstein biber bizet bloch boccherini borodin boulanger \
-     boulez brahms britten bruch bruckner busoni buxtehude byrd caccini cage carter chabrier \
-     chaminade charpentier chausson cherubini chopin cimarosa clementi copland corelli \
-     couperin crumb czerny debussy delibes delius donizetti dowland dufay dukas dvorak elgar \
-     enescu falla faure finzi franck frescobaldi gabrieli gershwin gesualdo glass glazunov \
-     glinka gluck gorecki gounod granados grieg gubaidulina handel haydn hensel hildegard \
-     hindemith holst honegger hummel ibert ives janacek joplin josquin kodaly korngold \
-     kreisler lalo lassus lehar leoncavallo ligeti liszt lully lutoslawski machaut mahler \
-     martinu mascagni massenet mendelssohn messiaen meyerbeer milhaud monteverdi mozart \
-     mussorgsky nielsen offenbach orff pachelbel paganini palestrina penderecki pergolesi \
-     perotin poulenc prokofiev puccini purcell rachmaninoff rameau ravel respighi \
-     rimsky-korsakov rodrigo rossini saint-saens salieri satie scarlatti schnittke schoenberg \
-     schubert schumann schutz scriabin shostakovich sibelius smetana sousa spohr stockhausen \
-     strauss stravinsky sullivan suppe sweelinck szymanowski takemitsu tallis tartini \
-     tchaikovsky telemann tippett varese vaughan-williams verdi victoria villa-lobos vivaldi \
-     wagner walton weber webern weill widor wolf xenakis ysaye zelenka";
+/// Ensemblr 0.2's pool of composer surnames, each spelled the way the
+/// composer spells it, in the order of their slugs (ADR 0232, 0233).
+const COMPOSERS: &str = "Adams Andriessen Aperghis Arensky Bach Balakirev Balfe Barry Bartók \
+     Beethoven Berg Berlioz Bernstein Bizet Boccherini Borodin Boulez Brahms Britell Britten \
+     Brower Bruckner Cage Carpenter Carrer Cherubini Chopin Christodoulides Christou Clementi \
+     Coker Copland Corelli Cui Debussy Denisov Derivière Desplat Dvořák Einaudi Elfman Elgar \
+     Eno Faltermeyer Fauré Fox Gershwin Giacchino Ginastera Glass Glazunov Glière Glinka \
+     Gluck Goldsmith Göransson Gordon Górecki Graves Greenwood Gregson-Williams Grieg \
+     Gubaidulina Handel Hatzidakis Hatzis Haydn Herrmann Hindemith Hisaishi Holst Horner \
+     Howard Ives Iwata Janáček Jarre Kabalevsky Kalinnikov Kalomiris Karageorgis Karaindrou \
+     Kavallaris Khachaturian Kondo Korb Kyd Kyriakides Larkin Lavrangas Ligeti Liszt \
+     Logothetis Loizos Lyadov Mahler Mamangakis Mancini Mantzaros Marianelli Markopoulos \
+     McCreary Medtner Mendelssohn Messiaen Michaelides Mikroutsikos Milhaud Mitropoulos \
+     Mitsuda Monteverdi Moroder Morricone Mozart Mussorgsky Newman Nyman O'Donnell Pachelbel \
+     Papadimitriou Pärt Penderecki Poulenc Powell Prokofiev Puccini Purcell Rachmaninov Raine \
+     Rameau Ravel Reich Reznor Richter Riley Rimsky-Korsakov Rosenfeld Rossini Saint-Saëns \
+     Sakamoto Salieri Salvatori Samaras Satie Scarlatti Schnittke Schoenberg Schubert \
+     Schumann Schyman Scriabin Shimomura Shore Shostakovich Sibelius Silvestri Skalkottas \
+     Skordis Slavov Smetana Soken Soule Spanoudakis Spear Stockhausen Strauss Stravinsky \
+     Stylianou Sugiyama Sviridov Taneyev Tangerine Tavener Tchaikovsky Telemann Theodorakis \
+     Tin Tokas Uematsu Vangelis Velasco Verdi Vivaldi Vreeland Wagner Webern Williams Wintory \
+     Xarhakos Xenakis Yamaoka Yiruma Yoshimatsu Zimmer Zur";
 
-/// A placeholder name for a new cut Workspace, from this crate's own list
-/// of composer surnames, picked by `seed` and allocated against `taken`:
-/// the next free composer after the one `seed` picks, or that one with a
-/// suffix once every one is taken.
+/// Renders `allocated`, a slug from [`placeholder`], as the Workspace's
+/// name: the composer's surname as `COMPOSERS` spells it, and an
+/// allocation suffix after a space (`saint-saens-2` is `Saint-Saëns 2`).
+/// Returns `None` for a slug no composer has.
+#[must_use]
+pub fn placeholder_name(allocated: &str) -> Option<WorkspaceName> {
+    let (surname, suffix) = match allocated.rsplit_once('-') {
+        Some((surname, n)) if !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()) => {
+            (surname, Some(n))
+        }
+        _ => (allocated, None),
+    };
+    let title = COMPOSERS
+        .split_whitespace()
+        .find(|title| slug(title).as_deref() == Some(surname))?;
+    let name = match suffix {
+        Some(n) => format!("{title} {n}"),
+        None => title.to_owned(),
+    };
+    WorkspaceName::new(name).ok()
+}
+
+/// Whether `name` is a composer's title from `COMPOSERS` with no suffix,
+/// such as `Gregson-Williams`.
+///
+/// Such a title can have a dash and no space, so it reads like a legacy
+/// slug; the start-up name repair asks this so it never undoes the hyphen.
+#[must_use]
+pub fn is_composer_title(name: &str) -> bool {
+    COMPOSERS.split_whitespace().any(|title| title == name)
+}
+
+/// A placeholder slug for a new cut Workspace, from `COMPOSERS`, picked by
+/// `seed` and allocated against `taken`: the next free composer after the
+/// one `seed` picks, or that one with a suffix once every one is taken.
 #[must_use]
 pub fn placeholder(seed: u64, taken: &Taken) -> String {
-    let count = COMPOSERS.split_whitespace().count();
+    let slugs: Vec<String> = COMPOSERS.split_whitespace().filter_map(slug).collect();
+    let count = slugs.len();
     let start = usize::try_from(seed % count as u64).unwrap_or_default();
-    let mut from_seed = COMPOSERS.split_whitespace().cycle().skip(start).take(count);
-    let first = from_seed.clone().next().unwrap_or_default();
+    let mut from_seed = slugs.iter().cycle().skip(start).take(count);
+    let first = from_seed.clone().next().cloned().unwrap_or_default();
     from_seed
         .find(|name| !taken.has(name))
-        .map_or_else(|| allocate(first, taken), str::to_owned)
+        .map_or_else(|| allocate(&first, taken), String::clone)
 }
 
 /// Whether the first prompt may name `workspace` provisionally: it still
@@ -310,7 +374,7 @@ mod tests {
 
     use super::{
         COMPOSERS, SLUG_MAX, Taken, allocate, display_name, may_name, may_name_provisionally,
-        placeholder, slug, with_prefix,
+        placeholder, placeholder_name, slug, with_prefix,
     };
     use crate::events::{NamedBy, WorkspaceEvent, fold_workspace};
     use crate::{BoardColumn, BranchName, NameState, Ownership, Source, Workspace, WorkspaceName};
@@ -499,16 +563,67 @@ mod tests {
     }
 
     #[test]
-    fn the_composer_list_is_long_unique_and_made_of_slugs() {
-        let names: Vec<&str> = COMPOSERS.split_whitespace().collect();
-        let unique: BTreeSet<&str> = names.iter().copied().collect();
+    fn every_composer_has_a_valid_title_and_its_own_branch_slug() {
+        let titles: Vec<&str> = COMPOSERS.split_whitespace().collect();
+        let slugs: Vec<String> = titles.iter().filter_map(|title| slug(title)).collect();
+        let unique: BTreeSet<&str> = slugs.iter().map(String::as_str).collect();
 
-        assert!(names.len() >= 150, "{}", names.len());
-        assert_eq!(unique.len(), names.len());
-        for name in names {
-            assert_eq!(slug(name).as_deref(), Some(name));
-            assert!(BranchName::new(name).is_ok(), "{name}");
-            assert!(WorkspaceName::new(name).is_ok(), "{name}");
+        assert!(titles.len() >= 150, "{}", titles.len());
+        assert_eq!(slugs.len(), titles.len());
+        assert_eq!(unique.len(), slugs.len());
+        for (title, slug) in titles.iter().zip(&slugs) {
+            assert_eq!(WorkspaceName::new(*title).unwrap().as_str(), *title);
+            assert!(BranchName::new(slug.as_str()).is_ok(), "{slug}");
+        }
+    }
+
+    #[test]
+    fn a_placeholder_name_is_the_composer_spelled_correctly() {
+        for (allocated, expected) in [
+            ("bach", "Bach"),
+            ("bach-2", "Bach 2"),
+            ("gregson-williams", "Gregson-Williams"),
+            ("rimsky-korsakov-3", "Rimsky-Korsakov 3"),
+            ("dvorak", "Dvořák"),
+            ("saint-saens-2", "Saint-Saëns 2"),
+            ("odonnell", "O'Donnell"),
+            ("mccreary", "McCreary"),
+        ] {
+            assert_eq!(placeholder_name(allocated).unwrap().as_str(), expected);
+        }
+        assert_eq!(placeholder_name("nobody"), None);
+    }
+
+    #[test]
+    fn a_name_takes_any_alphabet_and_apostrophes_and_its_slug_folds_accents() {
+        for name in [
+            "Dvořák",
+            "O'Donnell",
+            "O\u{2019}Donnell",
+            "Чайковский",
+            "नमस्ते",
+            "ไม้",
+        ] {
+            assert_eq!(WorkspaceName::new(name).unwrap().as_str(), name);
+        }
+        assert_eq!(
+            WorkspaceName::new("Dvor\u{030c}a\u{0301}k")
+                .unwrap()
+                .as_str(),
+            "Dvořák"
+        );
+        assert!(WorkspaceName::new("a/b").is_err());
+        assert_eq!(
+            slug("Dvořák's Saint-Saëns").as_deref(),
+            Some("dvoraks-saint-saens")
+        );
+        for (label, expected) in [
+            ("saint-saëns", "Saint saëns"),
+            ("über-cool", "Über cool"),
+            ("o\u{2019}donnell-fix", "O\u{2019}donnell fix"),
+            ("Fix O'Donnell", "Fix O'Donnell"),
+        ] {
+            assert_eq!(display_name(label).unwrap().as_str(), expected);
         }
     }
 
@@ -522,7 +637,8 @@ mod tests {
 
     #[test]
     fn once_every_composer_is_taken_a_placeholder_gets_a_suffix() {
-        let all: Vec<&str> = COMPOSERS.split_whitespace().collect();
+        let all: Vec<String> = COMPOSERS.split_whitespace().filter_map(slug).collect();
+        let all: Vec<&str> = all.iter().map(String::as_str).collect();
         let first = placeholder(0, &Taken::default());
 
         assert_eq!(placeholder(0, &taken(&[], &all)), format!("{first}-2"));

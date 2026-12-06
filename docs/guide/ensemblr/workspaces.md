@@ -49,11 +49,11 @@ A branch can be checked out in only one worktree at a time. If you try to adopt 
 
 ### Names
 
-A new Workspace that Ensemblr cuts gets a placeholder name taken from a list of composers, such as `bach`. The placeholder also names the worktree folder, and the folder never changes. Your first message and the Session's generated title can give the Workspace a better name. Once you rename it yourself, the name is yours and automatic naming stops. The setting **Let agents name the Workspace and branch** controls whether agents may rename the Workspace and its branch once they know what the work is.
+A new Workspace that Ensemblr cuts gets a placeholder name taken from a list of composers, such as Bach or Saint-Saëns. The placeholder's plain spelling, such as `saint-saens`, also names the worktree folder, and the folder never changes. Your first message and the Session's generated title can give the Workspace a better name. Once you rename it yourself, the name is yours and automatic naming stops. The setting **Let agents name the Workspace and branch** controls whether agents may rename the Workspace and its branch once they know what the work is.
 
 A cut branch is named after the Workspace, behind a prefix. By default the prefix is your GitHub username and a slash. The Git settings let you change the prefix per Project, with **Branch prefix**.
 
-A Workspace name can hold ASCII letters (A to Z) and digits, spaces, dots, dashes and underscores. Letters from other alphabets, accents and other symbols are refused. A blank name, or one made only of spaces, is refused too. It cannot start with a dot, and can be 64 characters at most.
+A Workspace name can hold letters and digits from any alphabet, accents included, spaces, apostrophes, dots, dashes and underscores. Other symbols are refused. A blank name, or one made only of spaces, is refused too. It cannot start with a dot, and can be 64 characters at most. The branch leaves accents and apostrophes out: a Workspace named Dvořák gets the branch `dvorak` behind its prefix.
 
 ## Create a Workspace
 

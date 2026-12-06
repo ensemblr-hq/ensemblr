@@ -5,6 +5,8 @@ use std::collections::BTreeMap;
 use std::fmt;
 
 use serde::{Deserialize, Serialize};
+use unicode_normalization::UnicodeNormalization;
+use unicode_normalization::char::is_combining_mark;
 
 use crate::branch::{BaseBranch, BranchName};
 use crate::id::{EnvironmentId, MoveId, ProjectId, SessionId, WorkspaceId, WorktreeId};
@@ -17,10 +19,11 @@ use crate::worktree::{ChildWorktree, WorktreeState};
 /// The longest [`WorkspaceName`], in characters.
 pub const WORKSPACE_NAME_MAX: usize = 64;
 
-/// A Workspace's display name: ASCII letters, digits, spaces, `.`, `_` and
-/// `-`, not starting with a dot, at most [`WORKSPACE_NAME_MAX`] long
-/// (Ensemblr 0.2 ADR 0043 §8). [`crate::naming::display_name`] turns any
-/// label into one.
+/// A Workspace's display name: letters, digits and combining marks of any
+/// script, spaces, `.`, `_`, `-` and apostrophes, in Unicode's composed
+/// form (NFC), not starting with a dot, at most [`WORKSPACE_NAME_MAX`]
+/// characters long (Ensemblr 0.2 ADR 0043 §8, widened by ADR 0233).
+/// [`crate::naming::display_name`] turns any label into one.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(try_from = "String", into = "String")]
 pub struct WorkspaceName(String);
@@ -41,7 +44,11 @@ fn check_name(name: &str) -> Result<(), NameProblem> {
     if name.starts_with('.') {
         return Err(NameProblem::LeadingDot);
     }
-    let allowed = |c: char| c.is_ascii_alphanumeric() || matches!(c, ' ' | '.' | '_' | '-');
+    let allowed = |c: char| {
+        c.is_alphanumeric()
+            || is_combining_mark(c)
+            || matches!(c, ' ' | '.' | '_' | '-' | '\'' | '\u{2019}')
+    };
     if !name.chars().all(allowed) {
         return Err(NameProblem::Disallowed);
     }
@@ -49,13 +56,14 @@ fn check_name(name: &str) -> Result<(), NameProblem> {
 }
 
 impl WorkspaceName {
-    /// `name`, if it follows the rule above.
+    /// `name` in Unicode's composed form (NFC), if it follows the rule
+    /// above, so `é` typed as `e` and a combining accent is the same name.
     ///
     /// # Errors
     ///
     /// The [`NameProblem`] it breaks.
     pub fn new(name: impl Into<String>) -> Result<Self, NameProblem> {
-        let name = name.into();
+        let name: String = name.into().nfc().collect();
         check_name(&name)?;
         Ok(Self(name))
     }

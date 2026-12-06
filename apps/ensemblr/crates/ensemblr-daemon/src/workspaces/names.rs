@@ -50,6 +50,7 @@ fn legacy_name_event(workspace: &Workspace) -> Option<WorkspaceEvent> {
     if workspace.lifecycle != Lifecycle::Live
         || workspace.moved_to.is_some()
         || workspace.naming.placeholder
+        || naming::is_composer_title(workspace.name.as_str())
     {
         return None;
     }
@@ -157,7 +158,8 @@ pub(super) fn current(
 }
 
 /// A branch name for `slug` under the Workspace's prefix, not taken by
-/// any other branch; `None` when it comes to the branch the Workspace has.
+/// any other branch; `None` when it comes to the branch the Workspace has,
+/// so retyping a name with the same slug (Dvorak as Dvořák) keeps it.
 async fn derive_branch(
     shared: &Shared,
     workspace: &Workspace,
@@ -166,6 +168,9 @@ async fn derive_branch(
 ) -> Result<Option<BranchName>, Failure> {
     let layers = settings::workspace_layers(shared, workspace.id)?;
     let prefix = workspaces::prefix(shared, &layers).await;
+    if naming::with_prefix(&prefix, slug) == workspace.branch.as_str() {
+        return Ok(None);
+    }
     let mut taken = workspaces::taken(shared, workspace.project, root, None)?;
     taken.branches.remove(workspace.branch.as_str());
     let name = naming::with_prefix(&prefix, &naming::allocate(slug, &taken));

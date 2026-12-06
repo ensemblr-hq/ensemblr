@@ -47,13 +47,11 @@ async fn a_cut_forks_at_the_origin_tip_and_fast_forwards_the_base() {
 
     assert_eq!(summary.ownership, Ownership::Cut);
     assert!(summary.naming.placeholder);
-    assert!(
-        summary
-            .name
-            .as_str()
-            .starts_with(|c: char| c.is_ascii_uppercase())
+    let slug = summary.branch.as_str().rsplit('/').next().unwrap();
+    assert_eq!(
+        ensemblr_core::naming::placeholder_name(slug).as_ref(),
+        Some(&summary.name)
     );
-    assert!(!summary.name.as_str().contains('-'));
     assert!(
         summary.branch.as_str().starts_with(&format!("{LOGIN}/")),
         "{}",
@@ -292,6 +290,13 @@ async fn only_a_cut_branch_is_renamed() {
         name: name.map(str::to_owned),
         branch: branch.map(str::to_owned),
     };
+    let shouted = cut.name.as_str().to_uppercase();
+    let Ok(Response::Workspace { summary, .. }) =
+        daemon.request(rename(cut.id, Some(&shouted), None)).await
+    else {
+        panic!("a rename to the same slug was refused");
+    };
+    assert_eq!(summary.branch, cut.branch);
 
     let renamed = daemon
         .request(rename(cut.id, None, Some("octocat/fix-login")))

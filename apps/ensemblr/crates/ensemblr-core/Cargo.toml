@@ -25,6 +25,8 @@ thiserror.workspace = true
 # settings.toml: read it, and rewrite `[scripts]` or `[infisical]` keeping
 # every other byte.
 toml_edit.workspace = true
+# A Workspace's branch slug folds the accents of its name away (ADR 0233).
+unicode-normalization.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true
