@@ -101,6 +101,9 @@ impl Actor {
     }
 
     /// Sends the current text of `prompt_id` under its existing `admission`.
+    /// A blank message (Approve with no draft) records no prompt, so it
+    /// leaves the queue once its turn starts rather than when the timeline
+    /// has it, which would never come and would start it again.
     async fn send_claimed(
         &mut self,
         prompt_id: PromptId,
@@ -141,10 +144,15 @@ impl Actor {
             let result = self.steer(message, Some(prompt_id), true).await;
             return self.finish_queued(prompt_id, result);
         }
+        let blank = message.is_blank();
         let result = self
             .start_turn(message, Some(prompt_id), None, Some(admission))
             .await
             .map(|()| Disposition::Start);
+        if blank && result.is_ok() {
+            let _ = self.consume_queued(prompt_id)?;
+            return result;
+        }
         self.finish_queued(prompt_id, result)
     }
 
@@ -273,7 +281,7 @@ impl Actor {
             let _ = modes::starting_turn(&shared, id);
             None
         } else {
-            modes::preamble(&shared, id)
+            modes::preamble(&shared, id, prompt_id)
         };
         let text = if slash.is_some() {
             prompt

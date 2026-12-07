@@ -21,7 +21,7 @@ use ensemblr_core::config::spec::SettingId;
 use ensemblr_core::control::{Delegation, Lineage};
 use ensemblr_core::events::WorkspaceEvent;
 use ensemblr_core::followup::SendHow;
-use ensemblr_core::message::Message;
+use ensemblr_core::message::{Message, PromptId};
 use ensemblr_core::modes::{ModeChange, ModeEvent, SessionModes, apply_mode_change};
 use ensemblr_core::permission::PermissionMode;
 use ensemblr_core::plan::{PlanDecision, PlanState};
@@ -221,39 +221,51 @@ pub(crate) struct Brief {
 /// Every change that gets this far turns Plan Mode off, or turns it on from
 /// off (the modes exclude each other), so an open plan never survives one:
 /// on, it can only be one an older daemon left behind when Plan Mode went
-/// off, and the new planning starts clean.
+/// off, and the new planning starts clean. A plan being handed off is left
+/// to the hand-off, which decides it.
+///
+/// The record is read and changed under `Plans::serial`, so a submission
+/// that is saving its plan finishes first and is dismissed here.
 pub(crate) async fn set(
     shared: &Arc<Shared>,
     session: SessionId,
     change: ModeChange,
 ) -> Result<Response, Failure> {
-    let (workspace, record) = super::recorded(shared, session)?;
-    if record.closed {
-        return Err(Failure::SessionClosed { session });
-    }
-    let modes = apply_mode_change(record.modes, change);
-    if modes == record.modes {
-        return Ok(Response::Agent(AgentResponse::Modes { modes }));
-    }
-    let event = WorkspaceEvent::Mode(ModeEvent::ModesChanged { session, modes });
-    workspaces::record(shared, workspace, &event, |_| Ok(()))?;
-    let mut entries = vec![EntryKind::Notice {
-        notice: SessionNotice::ModesChanged {
-            modes,
-            before: record.modes,
-        },
-        detail: None,
-    }];
-    let state = record.plan.as_ref().map(|plan| plan.state);
-    let waiting = state == Some(PlanState::Pending);
-    let dropped = waiting || state == Some(PlanState::Refining);
-    if dropped {
-        let decision = PlanDecision::Dismissed;
-        let event = WorkspaceEvent::Mode(ModeEvent::PlanDecided { session, decision });
+    let (record, modes, entries, waiting) = {
+        let _serial = shared.agent.plans.serial();
+        let (workspace, record) = super::recorded(shared, session)?;
+        if record.closed {
+            return Err(Failure::SessionClosed { session });
+        }
+        let modes = apply_mode_change(record.modes, change);
+        if modes == record.modes {
+            return Ok(Response::Agent(AgentResponse::Modes { modes }));
+        }
+        let event = WorkspaceEvent::Mode(ModeEvent::ModesChanged { session, modes });
         workspaces::record(shared, workspace, &event, |_| Ok(()))?;
-        entries.push(EntryKind::PlanDecided { decision });
-    }
-    changed(shared, session, modes, dropped);
+        let mut entries = vec![EntryKind::Notice {
+            notice: SessionNotice::ModesChanged {
+                modes,
+                before: record.modes,
+            },
+            detail: None,
+        }];
+        let state = record
+            .plan
+            .as_ref()
+            .map(|plan| plan.state)
+            .filter(|_| !shared.agent.plans.handing_off(session));
+        let waiting = state == Some(PlanState::Pending);
+        let dropped = waiting || state == Some(PlanState::Refining);
+        if dropped {
+            let decision = PlanDecision::Dismissed;
+            let event = WorkspaceEvent::Mode(ModeEvent::PlanDecided { session, decision });
+            workspaces::record(shared, workspace, &event, |_| Ok(()))?;
+            entries.push(EntryKind::PlanDecided { decision });
+        }
+        changed(shared, session, modes, dropped);
+        (record, modes, entries, waiting)
+    };
     if modes.afk != record.modes.afk {
         super::actor::continue_at::afk_changed(shared, session).await;
     }
@@ -369,13 +381,18 @@ pub(super) fn starting_turn(shared: &Shared, session: SessionId) -> Option<Facts
 ///
 /// The turn starts here, so the gate's snapshot is read again (the
 /// Permission mode, the trust lists, the links) and the inhibitor hears
-/// that a turn runs.
-pub(crate) fn preamble(shared: &Shared, session: SessionId) -> Option<String> {
+/// that a turn runs. The approved plan's block goes only to the turn of
+/// Approve's own `prompt`.
+pub(crate) fn preamble(
+    shared: &Shared,
+    session: SessionId,
+    prompt: Option<PromptId>,
+) -> Option<String> {
     let facts = starting_turn(shared, session)?;
     let plan = super::recorded(shared, session)
         .ok()
         .and_then(|(_, record)| record.plan);
-    let approved = shared.agent.plans.take_approved(session);
+    let approved = shared.agent.plans.take_approved(session, prompt);
     let gathered = super::child_notes::gather(shared, session);
     let merged = gathered.merged_briefs();
     let brief = BriefFacts {
@@ -418,15 +435,28 @@ fn on_request(shared: &Shared, brief: &BriefFacts<'_>, preamble: Option<String>)
     })
 }
 
-/// Sends `session` `message` as the user's Queue would (`SendMessage`):
-/// Approve's turn, which starts now, or after a turn that still runs, since
-/// the review it consumed can't be answered again.
+/// Sends `session` `message` as its prompt `prompt`, as the user's Queue
+/// would (`SendMessage`): Approve's turn, which starts now, or after a turn
+/// a queued message started first, since the review it consumed can't be
+/// answered again. The approved plan's block goes with `prompt` alone.
 pub(crate) async fn send(
     shared: &Arc<Shared>,
     session: SessionId,
     message: Message,
+    prompt: PromptId,
 ) -> Result<Response, Failure> {
-    super::open::send(shared, session, message, (SendHow::Queue, None)).await
+    super::open::send(shared, session, message, (SendHow::Queue, Some(prompt))).await
+}
+
+/// Starts `session`'s Harness if it doesn't run: Approve's check before it
+/// consumes the review, so a Harness that can't start leaves the plan
+/// waiting.
+///
+/// # Errors
+///
+/// What starting the Harness fails with.
+pub(crate) async fn ready(shared: &Arc<Shared>, session: SessionId) -> Result<(), Failure> {
+    super::open::running(shared, session).await.map(|_| ())
 }
 
 /// Opens a Session as `StartSession` does: Hand off's.

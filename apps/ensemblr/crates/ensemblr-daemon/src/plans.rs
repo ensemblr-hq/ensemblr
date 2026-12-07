@@ -9,21 +9,26 @@
 //!   from the argument, and the Session `AwaitingPlanReview`. Once per
 //!   tool call. The control tool `exit_plan_mode` submits directly. The gate
 //!   can also submit a native call that still arrives.
-//! - [`answer`]: Approve (Plan Mode off, then a turn whose preamble names
-//!   the plan, with the user's draft as its text), Refine (the composer
-//!   unlocks), Hand off (a new Session in the Workspace with the plan
-//!   attached, the review held until it opens).
+//! - [`answer`]: Approve (the Harness running first, then Plan Mode off and
+//!   a turn whose preamble names the plan, with the user's draft as its
+//!   text), Refine (the composer unlocks), Hand off (a new Session in the
+//!   Workspace with the plan attached, the review held until it opens).
+//!   Only between turns, while the review shows.
 //! - [`read`]: the plan and its Markdown.
+//!
+//! A submission, a mode change's dismissal and an answer each read the
+//! plan's state and record what changes it under [`Plans::serial`], so none
+//! acts on a state another has just changed.
 
 mod file;
 
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard};
 
 use ensemblr_core::attachment::{Attachment, AttachmentKind};
 use ensemblr_core::events::WorkspaceEvent;
-use ensemblr_core::message::Message;
+use ensemblr_core::message::{Message, PromptId};
 use ensemblr_core::modes::{ModeChange, ModeEvent, SessionModes, apply_mode_change};
 use ensemblr_core::plan::{PLAN_MAX, PlanDecision, PlanRecord, PlanState, title_of};
 use ensemblr_core::timeline::EntryKind;
@@ -44,6 +49,9 @@ const IMPLEMENT: &str = "Implement the attached plan";
 #[derive(Debug, Default)]
 pub(crate) struct Plans {
     inner: Mutex<Inner>,
+    /// Held, with no `.await` inside, around each read of a plan's state
+    /// and the events that change it.
+    serial: Mutex<()>,
 }
 
 #[derive(Debug, Default)]
@@ -51,17 +59,30 @@ struct Inner {
     /// Each submission's plan, by its Session and the tool call that made
     /// it.
     submitted: HashMap<(SessionId, String), PlanRecord>,
-    /// The plan each Session's next turn implements, by its path: once.
-    approved: HashMap<SessionId, String>,
+    /// The plan Approve's turn implements, by Session: that turn's prompt
+    /// and the plan's path. Once, and only for that prompt, so a follow-up
+    /// queued earlier never takes it.
+    approved: HashMap<SessionId, (PromptId, String)>,
     /// The Sessions whose plan is being handed off.
     handing_off: HashSet<SessionId>,
 }
 
 impl Plans {
-    /// The plan `session`'s next turn implements, once: the turn Approve
-    /// starts says so in its preamble.
-    pub(crate) fn take_approved(&self, session: SessionId) -> Option<String> {
-        lock(&self.inner).approved.remove(&session)
+    /// The plan the turn of `session`'s prompt `prompt` implements, once:
+    /// the turn Approve starts says so in its preamble.
+    pub(crate) fn take_approved(
+        &self,
+        session: SessionId,
+        prompt: Option<PromptId>,
+    ) -> Option<String> {
+        let mut inner = lock(&self.inner);
+        let ours = inner
+            .approved
+            .get(&session)
+            .is_some_and(|(approval, _)| Some(*approval) == prompt);
+        ours.then(|| inner.approved.remove(&session))
+            .flatten()
+            .map(|(_, path)| path)
     }
 
     /// `session`'s plan was decided or dismissed: a repeated tool call of
@@ -71,6 +92,18 @@ impl Plans {
             .submitted
             .retain(|(submitter, _), _| *submitter != session);
     }
+
+    /// `session`'s plan is being handed off: a mode change leaves it to the
+    /// hand-off's own decision.
+    pub(crate) fn handing_off(&self, session: SessionId) -> bool {
+        lock(&self.inner).handing_off.contains(&session)
+    }
+
+    /// The lock every read-then-record of a plan's state holds. Never held
+    /// across an `.await`.
+    pub(crate) fn serial(&self) -> MutexGuard<'_, ()> {
+        lock(&self.serial)
+    }
 }
 
 /// `AnswerPlan` → `Agent(PlanAnswered)`.
@@ -79,30 +112,34 @@ pub(crate) async fn answer(
     session: SessionId,
     answer: PlanAnswer,
 ) -> Result<Response, Failure> {
-    let (workspace, record) = waiting(shared, session)?;
     let opened = match answer {
         PlanAnswer::Approve { message } => {
-            approve(shared, workspace, session, &record).await?;
-            if let Err(failure) = modes::send(shared, session, message.unwrap_or_default()).await {
+            waiting(shared, session)?;
+            modes::ready(shared, session).await?;
+            let prompt = PromptId::from_uuid(uuid::Uuid::now_v7());
+            approve(shared, session, prompt)?;
+            let decision = PlanDecision::Approved;
+            modes::note(shared, session, vec![EntryKind::PlanDecided { decision }]).await;
+            let message = message.unwrap_or_default();
+            if let Err(failure) = modes::send(shared, session, message, prompt).await {
                 tracing::warn!(%session, ?failure, "an approved plan's turn didn't start");
                 return Err(failure);
             }
             None
         }
         PlanAnswer::Refine => {
-            decide(
-                shared,
-                workspace,
-                session,
-                record.modes,
-                PlanDecision::Refining,
-            )
-            .await?;
+            let decision = PlanDecision::Refining;
+            {
+                let _serial = shared.agent.plans.serial();
+                let (workspace, record) = waiting(shared, session)?;
+                decide(shared, workspace, session, record.modes, decision)?;
+            }
+            modes::note(shared, session, vec![EntryKind::PlanDecided { decision }]).await;
             modes::drain(shared, session).await;
             None
         }
         PlanAnswer::HandOff { model } => {
-            let opened = hand_off(shared, workspace, session, &record, model).await?;
+            let opened = hand_off(shared, session, model).await?;
             modes::drain(shared, session).await;
             Some(opened)
         }
@@ -133,23 +170,17 @@ fn waiting(shared: &Shared, session: SessionId) -> Result<(WorkspaceId, SessionR
         .plan
         .as_ref()
         .is_some_and(|plan| plan.state == PlanState::Pending);
-    if !pending
-        || lock(&shared.agent.plans.inner)
-            .handing_off
-            .contains(&session)
-    {
+    if !pending || shared.agent.plans.handing_off(session) {
         return Err(Failure::Agent(AgentFailure::NoPendingPlan { session }));
     }
     Ok((workspace, record))
 }
 
-/// Approve: Plan Mode goes off, and the next turn implements the plan.
-async fn approve(
-    shared: &Arc<Shared>,
-    workspace: WorkspaceId,
-    session: SessionId,
-    record: &SessionRecord,
-) -> Result<(), Failure> {
+/// Approve, while the plan still waits: Plan Mode goes off, and the turn of
+/// `prompt` implements the plan.
+fn approve(shared: &Shared, session: SessionId, prompt: PromptId) -> Result<(), Failure> {
+    let _serial = shared.agent.plans.serial();
+    let (workspace, record) = waiting(shared, session)?;
     let modes = apply_mode_change(record.modes, ModeChange::Plan(false));
     if modes != record.modes {
         let event = WorkspaceEvent::Mode(ModeEvent::ModesChanged { session, modes });
@@ -158,15 +189,15 @@ async fn approve(
     if let Some(plan) = &record.plan {
         lock(&shared.agent.plans.inner)
             .approved
-            .insert(session, plan.path.clone());
+            .insert(session, (prompt, plan.path.clone()));
     }
-    decide(shared, workspace, session, modes, PlanDecision::Approved).await
+    decide(shared, workspace, session, modes, PlanDecision::Approved)
 }
 
-/// Records `decision` on `session`'s plan, with its modes now `modes`, and
-/// notes it in the timeline.
-async fn decide(
-    shared: &Arc<Shared>,
+/// Records `decision` on `session`'s plan, with its modes now `modes`. The
+/// caller holds [`Plans::serial`] and notes the decision in the timeline.
+fn decide(
+    shared: &Shared,
     workspace: WorkspaceId,
     session: SessionId,
     modes: SessionModes,
@@ -175,30 +206,40 @@ async fn decide(
     let event = WorkspaceEvent::Mode(ModeEvent::PlanDecided { session, decision });
     workspaces::record(shared, workspace, &event, |_| Ok(()))?;
     modes::changed(shared, session, modes, true);
-    modes::note(shared, session, vec![EntryKind::PlanDecided { decision }]).await;
     Ok(())
 }
 
 /// Hand off: a new Session in the same Workspace, on `model` or this one's,
 /// with both modes off, is sent the plan's file to implement. The review
-/// holds until it opens; one that doesn't open leaves the plan waiting.
+/// holds until it opens, a mode change meanwhile leaving the plan to it; one
+/// that doesn't open leaves the plan waiting.
 async fn hand_off(
     shared: &Arc<Shared>,
-    workspace: WorkspaceId,
     session: SessionId,
-    record: &SessionRecord,
     model: Option<String>,
 ) -> Result<ensemblr_protocol::SessionSummary, Failure> {
+    let (workspace, record) = {
+        let _serial = shared.agent.plans.serial();
+        let held = waiting(shared, session)?;
+        lock(&shared.agent.plans.inner).handing_off.insert(session);
+        held
+    };
     let Some(plan) = &record.plan else {
+        lock(&shared.agent.plans.inner).handing_off.remove(&session);
         return Err(Failure::Agent(AgentFailure::NoPendingPlan { session }));
     };
-    lock(&shared.agent.plans.inner).handing_off.insert(session);
-    let opened = open_implementer(shared, workspace, record, plan, model).await;
-    lock(&shared.agent.plans.inner).handing_off.remove(&session);
-    let summary = opened?;
-    let decision = PlanDecision::HandedOff { to: summary.id };
-    decide(shared, workspace, session, record.modes, decision).await?;
-    Ok(summary)
+    let opened = open_implementer(shared, workspace, &record, plan, model).await;
+    let decision = {
+        let _serial = shared.agent.plans.serial();
+        lock(&shared.agent.plans.inner).handing_off.remove(&session);
+        let summary = opened?;
+        let (_, now) = recorded(shared, session)?;
+        let decision = PlanDecision::HandedOff { to: summary.id };
+        decide(shared, workspace, session, now.modes, decision)?;
+        (decision, summary)
+    };
+    modes::note(shared, session, vec![EntryKind::PlanDecided { decision: decision.0 }]).await;
+    Ok(decision.1)
 }
 
 /// Opens the Session that implements `plan`.
@@ -260,6 +301,10 @@ pub(crate) fn read(shared: &Arc<Shared>, session: SessionId) -> Result<Response,
 /// Saves `plan`, submitted by `session`'s tool call `call`, and puts it in
 /// front of the user. The plan as recorded.
 ///
+/// Holds [`Plans::serial`] throughout, so a mode change can't turn Plan
+/// Mode off between the check and the record, and two first submissions in
+/// one Workspace never pick the same free file name.
+///
 /// # Errors
 ///
 /// `agent` `not_planning`, `plan_too_long`, `plan_write_failed`.
@@ -274,6 +319,7 @@ pub(crate) async fn submit(
     title: Option<&str>,
     plan: &str,
 ) -> Result<PlanRecord, Failure> {
+    let _serial = shared.agent.plans.serial();
     let key = (session, call.to_owned());
     if let Some(record) = lock(&shared.agent.plans.inner).submitted.get(&key) {
         return Ok(record.clone());

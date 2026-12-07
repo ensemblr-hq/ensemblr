@@ -14,6 +14,8 @@
 //! approved, an `Ask(OutsideWorkspace)` refused with what to do instead,
 //! and Questions refused the same way, so nothing waits on an absent user.
 //! A plan that waits for review shows the Session `AwaitingPlanReview`.
+//! An Allow is judged again by the gate as it stands when the user answers,
+//! so a call Plan Mode or Read only refuses by then is refused, not run.
 //! The gate's snapshot of the Session ([`super::modes::Modes`]) lives as
 //! long as this does.
 //!
@@ -125,6 +127,9 @@ impl Drop for Gate {
 enum Pending {
     Approval {
         id: PermissionRequestId,
+        /// The call, judged again when the user allows it: a mode switched
+        /// on meanwhile (Plan Mode, Read only) refuses it then.
+        request: Box<PermissionRequest>,
         /// The Subagent it came from, which outlives the turn.
         agent: Option<String>,
         key: String,
@@ -466,14 +471,15 @@ impl Actor {
         };
         let kind = EntryKind::ApprovalRequested {
             request: shown.request.clone(),
-            tool: request.tool_name,
-            input: request.input,
+            tool: request.tool_name.clone(),
+            input: request.input.clone(),
             reason,
         };
         self.out.record(kind, parent_call).await;
         self.gate.pending.push(Pending::Approval {
-            id: request.id,
-            agent: request.agent_id,
+            id: request.id.clone(),
+            agent: request.agent_id.clone(),
+            request: Box::new(request),
             key,
             shown,
             hook_deadline,
@@ -594,6 +600,7 @@ impl Actor {
             .ok_or_else(unknown)?;
         let Pending::Approval {
             id,
+            request: held,
             key,
             hook_deadline,
             ..
@@ -601,16 +608,30 @@ impl Actor {
         else {
             return Err(unknown());
         };
-        match kept(&key, hook_deadline.is_some(), answer) {
-            Kept::UntilItsRequest => {
-                self.gate.approved_first.insert(key);
+        let refused = match answer {
+            ApprovalAnswer::Deny => None,
+            ApprovalAnswer::Allow | ApprovalAnswer::AllowForSession => {
+                match self.judge(&held, Some(self.out.mode())) {
+                    Verdict::Refuse(refusal) => Some(refusal),
+                    Verdict::Pass | Verdict::AskFirst { .. } | Verdict::SubmitPlan { .. } => None,
+                }
             }
-            Kept::ForTheSession => self.allow(key),
-            Kept::Nothing => {}
+        };
+        if refused.is_none() {
+            match kept(&key, hook_deadline.is_some(), answer) {
+                Kept::UntilItsRequest => {
+                    self.gate.approved_first.insert(key);
+                }
+                Kept::ForTheSession => self.allow(key),
+                Kept::Nothing => {}
+            }
         }
-        let decision = match answer {
-            ApprovalAnswer::Allow | ApprovalAnswer::AllowForSession => PermissionDecision::allow(),
-            ApprovalAnswer::Deny => PermissionDecision::deny(DENIED),
+        let decision = match (&refused, answer) {
+            (Some(refusal), _) => PermissionDecision::deny(refusal.message.as_str()),
+            (None, ApprovalAnswer::Allow | ApprovalAnswer::AllowForSession) => {
+                PermissionDecision::allow()
+            }
+            (None, ApprovalAnswer::Deny) => PermissionDecision::deny(DENIED),
         };
         self.settle(&id, decision).await?;
         let kind = EntryKind::ApprovalAnswered {
@@ -618,6 +639,16 @@ impl Actor {
             answer,
         };
         self.out.record(kind, None).await;
+        if let Some(refusal) = refused {
+            let kind = EntryKind::ToolRefused {
+                request: request.to_owned(),
+                tool: held.tool_name.clone(),
+                reason: refusal.code,
+            };
+            self.out.record(kind, None).await;
+            self.tell_model(Some(&held.tool_name), &refusal.message)
+                .await;
+        }
         self.publish_gate();
         Ok(())
     }
