@@ -611,7 +611,8 @@ pub(crate) fn started(shared: &Arc<Shared>) {
 
 /// Takes in the Sessions of `workspace` as the cutover or a move brought
 /// them in (phase 17): a feed for each one the hub doesn't know yet, a
-/// known one's modes, plan and state refreshed (a Workspace that moves
+/// known one's modes, plan, state and close time refreshed, as a new
+/// feed would read them (a Workspace that moves
 /// away and back keeps its old feeds here), and for every one with no
 /// Harness running here, its timeline's end
 /// as the store has it now, after the imported rows, so the next turn
@@ -639,7 +640,10 @@ pub(crate) fn imported(shared: &Shared, workspace: WorkspaceId) {
         lock(&shared.sessions.connectors_said).remove(&id);
         if let Some(feed) = shared.live.hub.session(id) {
             let hub = &shared.live.hub;
-            feed.update_summary(hub, |summary| summary.modes = record.modes);
+            feed.update_summary(hub, |summary| {
+                summary.modes = record.modes;
+                summary.closed_at = record.closed_at.filter(|_| record.closed);
+            });
             feed.update_detail(|detail| detail.plan.clone_from(&record.plan));
             feed.set_state(hub, resting(&record));
             lock(&shared.sessions.positions).insert(id, timeline_end(shared, id));
