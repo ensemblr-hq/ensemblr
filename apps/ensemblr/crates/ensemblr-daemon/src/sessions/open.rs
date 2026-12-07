@@ -431,6 +431,9 @@ async fn send_message(
 }
 
 /// Applies the Workspace Move and Plan Mode checks to `session`'s `message`.
+/// While a turn runs, a plan that waits doesn't refuse it: `exit_plan_mode`
+/// saves a plan as its turn goes on, before the review shows, and the actor
+/// queues the message behind the review instead.
 pub(super) fn send_checks(
     shared: &Shared,
     workspace: WorkspaceId,
@@ -439,7 +442,13 @@ pub(super) fn send_checks(
     message: &Message,
 ) -> Result<(), Failure> {
     shared.state.refuse_if_held(workspace)?;
-    if !actor::activity::bypasses_send_check(harness, message) {
+    let turn_runs = shared.live.hub.session(session).is_some_and(|feed| {
+        matches!(
+            feed.summary().state,
+            SessionState::Running | SessionState::AwaitingApproval | SessionState::AwaitingAnswer
+        )
+    });
+    if !turn_runs && !actor::activity::bypasses_send_check(harness, message) {
         super::modes::check_send(shared, session)?;
     }
     Ok(())

@@ -17,6 +17,8 @@ use crate::files::{read_small_text, write_atomic};
 const FENCE: &str = "---";
 /// The frontmatter key the first submission's time is under.
 const CREATED: &str = "createdAt: ";
+/// The frontmatter key the plan's revision is under.
+const REVISION: &str = "revision: ";
 
 /// The most a plan's file may hold: `PLAN_MAX` characters at four bytes
 /// each, and room for the frontmatter.
@@ -84,12 +86,19 @@ pub(super) fn write(worktree: &Path, saved: &Saved<'_>) -> io::Result<(String, u
 }
 
 /// The Markdown of the plan at `path`, relative to `worktree`, without its
-/// frontmatter.
-pub(super) fn read(worktree: &Path, path: &str) -> io::Result<String> {
+/// frontmatter, which must name `revision` when it names one: a revision
+/// written just before the daemon stopped, and never recorded, isn't the
+/// plan the record and the user's review stand for. `.context/` is the
+/// agent's to write, so the file is never read through a link.
+///
+/// # Errors
+///
+/// What reading fails with, `file_too_large`, or `invalid_data` for text
+/// that isn't UTF-8 or a file of another revision.
+pub(super) fn read(worktree: &Path, path: &str, revision: u32) -> io::Result<String> {
     let name = Path::new(path).file_name().ok_or_else(|| {
         io::Error::new(io::ErrorKind::InvalidInput, "a plan's path names no file")
     })?;
-    // `.context/` is the agent's to write: never read through a link.
     let file = dir_inside(worktree, Path::new(PLAN_DIR), 0o755)?.join(name);
     let bytes = read_capped(&file, FILE_MAX.saturating_add(1))?;
     if u64::try_from(bytes.len()).unwrap_or(u64::MAX) > FILE_MAX {
@@ -100,6 +109,13 @@ pub(super) fn read(worktree: &Path, path: &str) -> io::Result<String> {
     }
     let text = String::from_utf8(bytes)
         .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
+    let held = frontmatter(&text, REVISION).and_then(|value| value.parse::<u32>().ok());
+    if held.is_some_and(|held| held != revision) {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            format!("{} holds another revision than {revision}", file.display()),
+        ));
+    }
     Ok(body(&text).to_owned())
 }
 
@@ -114,14 +130,18 @@ fn body(text: &str) -> &str {
 
 /// The `createdAt` a plan's file holds.
 fn created_at(text: &str) -> Option<String> {
+    frontmatter(text, CREATED).map(str::to_owned)
+}
+
+/// The value after `key` (`revision: `, say) in `text`'s frontmatter.
+fn frontmatter<'a>(text: &'a str, key: &str) -> Option<&'a str> {
     let mut lines = text.lines();
     if lines.next()? != FENCE {
         return None;
     }
     lines
         .take_while(|line| *line != FENCE)
-        .find_map(|line| line.strip_prefix(CREATED))
-        .map(str::to_owned)
+        .find_map(|line| line.strip_prefix(key))
 }
 
 #[cfg(test)]
@@ -172,8 +192,13 @@ mod tests {
         };
         assert_eq!(created(&first), created(&second));
         assert_eq!(
-            read(worktree.path(), &again).unwrap(),
+            read(worktree.path(), &again, 2).unwrap(),
             "# Plan\n\n2. Group."
+        );
+        assert_eq!(
+            read(worktree.path(), &again, 1).unwrap_err().kind(),
+            std::io::ErrorKind::InvalidData,
+            "a revision the record doesn't stand for"
         );
     }
 
@@ -188,7 +213,7 @@ mod tests {
             .unwrap();
         assert!(made.success());
 
-        let error = read(worktree.path(), ".context/plans/plan.md").unwrap_err();
+        let error = read(worktree.path(), ".context/plans/plan.md", 1).unwrap_err();
 
         assert_eq!(error.kind(), std::io::ErrorKind::InvalidInput);
     }
@@ -204,7 +229,7 @@ mod tests {
         )
         .unwrap();
 
-        assert!(read(worktree.path(), ".context/plans/plan.md").is_err());
+        assert!(read(worktree.path(), ".context/plans/plan.md", 1).is_err());
     }
 
     #[test]
@@ -214,7 +239,7 @@ mod tests {
         fs::write(outside.path().join("secret.md"), "secret").unwrap();
         fs::create_dir_all(worktree.path().join(".context")).unwrap();
         std::os::unix::fs::symlink(outside.path(), worktree.path().join(".context/plans")).unwrap();
-        assert!(read(worktree.path(), ".context/plans/secret.md").is_err());
+        assert!(read(worktree.path(), ".context/plans/secret.md", 1).is_err());
 
         fs::remove_file(worktree.path().join(".context/plans")).unwrap();
         fs::create_dir_all(worktree.path().join(".context/plans")).unwrap();
@@ -223,7 +248,7 @@ mod tests {
             worktree.path().join(".context/plans/plan.md"),
         )
         .unwrap();
-        assert!(read(worktree.path(), ".context/plans/plan.md").is_err());
+        assert!(read(worktree.path(), ".context/plans/plan.md", 1).is_err());
     }
 
     #[test]

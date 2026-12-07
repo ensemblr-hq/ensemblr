@@ -113,6 +113,7 @@ async fn modes_and_plans_send_their_requests_and_read_the_answers() {
             agent(AgentRequest::AnswerPlan {
                 session: session_id(),
                 answer: PlanAnswer::HandOff { model: None },
+                revision: None,
             }),
             agent(AgentRequest::ReadPlan {
                 session: session_id(),
@@ -120,6 +121,7 @@ async fn modes_and_plans_send_their_requests_and_read_the_answers() {
             agent(AgentRequest::AnswerPlan {
                 session: session_id(),
                 answer: PlanAnswer::Refine,
+                revision: None,
             }),
         ]
     );

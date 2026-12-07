@@ -304,6 +304,63 @@ async fn only_approves_own_turn_is_told_to_implement_the_plan() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_restart_doesnt_tell_an_implemented_plan_again() {
+    let (mut world, journal) = world().await;
+    let (session, mut follow) = submitted(&world).await;
+    world
+        .client
+        .answer_plan(session, PlanAnswer::Approve { message: None })
+        .await
+        .unwrap();
+    follow
+        .until(|view| {
+            sent(&journal, session).len() == 2 && support::sessions::ended(view.summary.state)
+        })
+        .await;
+
+    world.restart(None).await;
+    world
+        .client
+        .send_message(session, "and the tests")
+        .await
+        .unwrap();
+    let mut follow = world.follow(session).await;
+    follow.until(|_| sent(&journal, session).len() == 3).await;
+
+    let turns = sent(&journal, session);
+    assert!(turns[1].contains("approved the plan"), "{}", turns[1]);
+    assert!(!turns[2].contains("approved the plan"), "{}", turns[2]);
+    world.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_answer_to_a_revision_no_longer_waiting_is_refused() {
+    let (world, _) = world().await;
+    let (session, _) = submitted(&world).await;
+
+    let stale = world
+        .client
+        .answer_revision(session, Some(2), PlanAnswer::Refine)
+        .await;
+    let shown = world
+        .client
+        .answer_revision(session, Some(1), PlanAnswer::Refine)
+        .await;
+
+    assert!(
+        matches!(
+            stale,
+            Err(ClientError::Daemon(Failure::Agent(
+                AgentFailure::NoPendingPlan { .. }
+            )))
+        ),
+        "{stale:?}"
+    );
+    assert!(shown.is_ok(), "{shown:?}");
+    world.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn plan_mode_off_while_refining_dismisses_the_plan() {
     let (world, _) = world().await;
     let (session, mut follow) = submitted(&world).await;

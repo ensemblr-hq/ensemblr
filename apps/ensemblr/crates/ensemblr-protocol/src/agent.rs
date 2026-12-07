@@ -46,12 +46,17 @@ pub enum AgentRequest {
         change: ModeChange,
     },
     /// Decide on the plan that waits → `Agent(PlanAnswered)`; `no_pending_plan`
-    /// when none waits.
+    /// when none waits, or when the one that waits isn't `revision`.
     AnswerPlan {
         /// The Session.
         session: SessionId,
         /// The decision.
         answer: PlanAnswer,
+        /// The revision the user decided on, as their client showed it, so
+        /// a revision submitted meanwhile isn't decided unseen. `None`
+        /// decides whichever waits.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        revision: Option<u32>,
     },
     /// A Session's plan with its Markdown → `Agent(Plan)`;
     /// `no_pending_plan` when it has none.

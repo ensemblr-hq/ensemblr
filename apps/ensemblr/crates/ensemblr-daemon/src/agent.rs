@@ -50,9 +50,11 @@ pub(crate) async fn handle(
         AgentRequest::SetSessionModes { session, change } => {
             sessions::modes::set(shared, session, change).await
         }
-        AgentRequest::AnswerPlan { session, answer } => {
-            plans::answer(shared, session, answer).await
-        }
+        AgentRequest::AnswerPlan {
+            session,
+            answer,
+            revision,
+        } => plans::answer(shared, (session, revision), answer).await,
         AgentRequest::ReadPlan { session } => plans::read(shared, session),
         AgentRequest::ListCheckpoints { workspace, session } => {
             checkpoints::list(shared, workspace, session).await
@@ -117,6 +119,7 @@ pub(crate) fn started(shared: &Arc<Shared>) {
     compute_queue::follow_updates(shared);
     power::started(shared);
     links::started(shared);
+    plans::started(shared);
 }
 
 /// Runs as the daemon stops: the queue's jobs end with it.

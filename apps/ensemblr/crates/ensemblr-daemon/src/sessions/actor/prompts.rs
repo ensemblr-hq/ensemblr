@@ -53,7 +53,8 @@ impl Actor {
 
     /// Sends `message` with its prompt id and reset provenance through
     /// the disposition selected by `how` and the configured follow-up behaviour.
-    /// An explicit Queue that reached the actor late still waits for plan review.
+    /// An explicit Queue that reached the actor late still waits for plan review,
+    /// and so does a Steer into a turn whose plan already waits.
     pub(super) async fn follow_up(
         &mut self,
         message: Message,
@@ -75,6 +76,10 @@ impl Actor {
                 self.start_turn(message, prompt_id, continued_by, admission)
                     .await?;
                 Ok(Disposition::Start)
+            }
+            Disposition::Steer if modes::check_send(&self.out.shared, self.out.id).is_err() => {
+                self.out.enqueue(&message, prompt_id)?;
+                Ok(Disposition::Queue)
             }
             Disposition::Steer => self.steer(message, prompt_id, false).await,
             Disposition::Queue => {

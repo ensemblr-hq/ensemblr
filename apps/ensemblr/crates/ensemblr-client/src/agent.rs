@@ -71,10 +71,27 @@ impl Client {
         session: SessionId,
         answer: PlanAnswer,
     ) -> Result<Option<SessionSummary>, ClientError> {
-        match self
-            .agent(AgentRequest::AnswerPlan { session, answer })
-            .await?
-        {
+        self.answer_revision(session, None, answer).await
+    }
+
+    /// [`Self::answer_plan`] for the plan's `revision` the user saw: a
+    /// newer revision waiting instead answers `no_pending_plan`.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::answer_plan`].
+    pub async fn answer_revision(
+        &self,
+        session: SessionId,
+        revision: Option<u32>,
+        answer: PlanAnswer,
+    ) -> Result<Option<SessionSummary>, ClientError> {
+        let request = AgentRequest::AnswerPlan {
+            session,
+            answer,
+            revision,
+        };
+        match self.agent(request).await? {
             AgentResponse::PlanAnswered { opened } => Ok(opened),
             _ => Err(ClientError::Unexpected),
         }

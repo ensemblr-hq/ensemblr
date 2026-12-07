@@ -140,17 +140,17 @@ impl Plans {
 /// `AnswerPlan` → `Agent(PlanAnswered)`.
 pub(crate) async fn answer(
     shared: &Arc<Shared>,
-    session: SessionId,
+    (session, revision): (SessionId, Option<u32>),
     answer: PlanAnswer,
 ) -> Result<Response, Failure> {
     let opened = match answer {
         PlanAnswer::Approve { message } => {
             let message = message.unwrap_or_default();
-            let (workspace, _, plan) = waiting(shared, session)?;
+            let (workspace, _, plan) = waiting(shared, session, revision)?;
             readable(shared, workspace, &plan)?;
             let _admitted = modes::ready(shared, session, &message).await?;
             let prompt = PromptId::from_uuid(uuid::Uuid::now_v7());
-            approve(shared, session, prompt)?;
+            approve(shared, (session, revision), prompt)?;
             let decision = PlanDecision::Approved;
             modes::note(shared, session, vec![EntryKind::PlanDecided { decision }]).await;
             if let Err(failure) = modes::send(shared, session, message, prompt).await {
@@ -164,7 +164,7 @@ pub(crate) async fn answer(
             let decision = PlanDecision::Refining;
             {
                 let _serial = shared.agent.plans.serial();
-                let (workspace, record, _) = waiting(shared, session)?;
+                let (workspace, record, _) = waiting(shared, session, revision)?;
                 decide(
                     shared,
                     (workspace, session),
@@ -178,7 +178,7 @@ pub(crate) async fn answer(
             None
         }
         PlanAnswer::HandOff { model } => {
-            let opened = hand_off(shared, session, model).await;
+            let opened = hand_off(shared, (session, revision), model).await;
             modes::drain(shared, session).await;
             Some(opened?)
         }
@@ -186,8 +186,9 @@ pub(crate) async fn answer(
     Ok(Response::Agent(AgentResponse::PlanAnswered { opened }))
 }
 
-/// `session`'s Workspace, record and plan, while the plan waits and isn't
-/// being handed off, no turn runs and no Move holds the Workspace: the
+/// `session`'s Workspace, record and plan, while the plan waits (as
+/// `revision`, when the client names the one it showed) and isn't being
+/// handed off, no turn runs and no Move holds the Workspace: the
 /// review shows only between turns, so an answer never races the turn that
 /// submitted it (`exit_plan_mode` saves a plan while its turn goes on), and
 /// a Move's package already has the plan.
@@ -199,6 +200,7 @@ pub(crate) async fn answer(
 fn waiting(
     shared: &Shared,
     session: SessionId,
+    revision: Option<u32>,
 ) -> Result<(WorkspaceId, SessionRecord, PlanRecord), Failure> {
     let busy = shared.live.hub.session(session).is_some_and(|feed| {
         matches!(
@@ -218,6 +220,7 @@ fn waiting(
         .plan
         .clone()
         .filter(|plan| plan.state == PlanState::Pending)
+        .filter(|plan| revision.is_none_or(|seen| seen == plan.revision))
         .filter(|_| !shared.agent.plans.handing_off(session))
         .ok_or(Failure::Agent(AgentFailure::NoPendingPlan { session }))?;
     Ok((workspace, record, plan))
@@ -225,9 +228,13 @@ fn waiting(
 
 /// Approve, while the plan still waits: Plan Mode goes off, and the turn of
 /// `prompt` implements the plan.
-fn approve(shared: &Shared, session: SessionId, prompt: PromptId) -> Result<(), Failure> {
+fn approve(
+    shared: &Shared,
+    (session, revision): (SessionId, Option<u32>),
+    prompt: PromptId,
+) -> Result<(), Failure> {
     let _serial = shared.agent.plans.serial();
-    let (workspace, record, plan) = waiting(shared, session)?;
+    let (workspace, record, plan) = waiting(shared, session, revision)?;
     let modes = apply_mode_change(record.modes, ModeChange::Plan(false));
     decide(
         shared,
@@ -278,12 +285,12 @@ fn decide(
 /// user sees the new Session before deciding again.
 async fn hand_off(
     shared: &Arc<Shared>,
-    session: SessionId,
+    (session, revision): (SessionId, Option<u32>),
     model: Option<String>,
 ) -> Result<ensemblr_protocol::SessionSummary, Failure> {
     let (workspace, record, plan) = {
         let _serial = shared.agent.plans.serial();
-        let held = waiting(shared, session)?;
+        let held = waiting(shared, session, revision)?;
         lock(&shared.agent.plans.inner)
             .handing_off
             .insert(session, false);
@@ -317,8 +324,10 @@ async fn hand_off(
 }
 
 /// The root worktree of `workspace`, once `plan`'s file reads as
-/// `ReadPlan` reads it: a plan whose file is gone, or isn't one, can't be
-/// approved or handed off, and its review stays.
+/// `ReadPlan` reads it: a plan whose file is gone, isn't one, or holds a
+/// revision the record doesn't stand for (written just before the daemon
+/// stopped) can't be approved or handed off, and its review stays; Refine
+/// has the agent submit it again.
 ///
 /// # Errors
 ///
@@ -330,7 +339,7 @@ fn readable(
     plan: &PlanRecord,
 ) -> Result<PathBuf, Failure> {
     let worktree = workspaces::live_worktree(shared, workspace)?;
-    file::read(&worktree, &plan.path).map_err(|error| {
+    file::read(&worktree, &plan.path, plan.revision).map_err(|error| {
         tracing::warn!(%error, path = %plan.path, "a plan to answer has no readable file");
         Failure::Internal
     })?;
@@ -368,9 +377,11 @@ pub(crate) fn reached(shared: &Shared, session: SessionId) -> Option<PlanRecord>
 
 /// Opens the Session that implements `plan`, attached by its file, in the
 /// planning Session's own worktree, a Child worktree included, where the
-/// file is reached by its full path ([`reach`]). A file that is gone, or
-/// isn't a plan file `ReadPlan` would read, opens nothing, and the review
-/// stays.
+/// file is reached by its full path ([`reach`]). "Same model" (`model`
+/// `None`) keeps the planning Session's model, or its Harness's own default
+/// when it recorded none, never the app's default on another Harness. A
+/// file that is gone, or isn't a plan file `ReadPlan` would read, opens
+/// nothing, and the review stays.
 ///
 /// # Errors
 ///
@@ -404,7 +415,9 @@ async fn open_implementer(
         prompt_id: None,
         id: None,
         workspace,
-        model: model.or_else(|| record.model.clone()),
+        model: model
+            .or_else(|| record.model.clone())
+            .or_else(|| shared.sessions.harnesses.default_named(record.harness)),
         thinking: None,
         prompt: Some(message),
         modes: Some(SessionModes::OFF),
@@ -427,7 +440,7 @@ pub(crate) fn read(shared: &Arc<Shared>, session: SessionId) -> Result<Response,
         .plan
         .ok_or(Failure::Agent(AgentFailure::NoPendingPlan { session }))?;
     let worktree = workspaces::live_worktree(shared, workspace)?;
-    let markdown = file::read(&worktree, &plan.path).map_err(|error| {
+    let markdown = file::read(&worktree, &plan.path, plan.revision).map_err(|error| {
         tracing::warn!(%session, %error, path = %plan.path, "couldn't read a plan's file");
         Failure::Internal
     })?;
@@ -511,6 +524,62 @@ pub(crate) async fn submit(
         .submitted
         .insert(key, submitted.clone());
     Ok(submitted)
+}
+
+/// Runs once the daemon's state is open: a plan approved before the daemon
+/// stopped, whose implementing turn never started (Approve's prompt still
+/// queued, or the stop came first), goes with the Session's next prompt,
+/// as Approve's in-memory binding would have.
+pub(crate) fn started(shared: &Shared) {
+    let approved: Vec<(SessionId, WorkspaceId, SessionRecord)> = shared
+        .state
+        .records()
+        .workspaces
+        .values()
+        .flat_map(|entry| {
+            let workspace = entry.workspace.id;
+            entry
+                .workspace
+                .sessions
+                .iter()
+                .filter_map(move |(id, record)| {
+                    let approved = record
+                        .plan
+                        .as_ref()
+                        .is_some_and(|plan| plan.state == PlanState::Approved);
+                    approved.then(|| (*id, workspace, record.clone()))
+                })
+        })
+        .collect();
+    for (session, workspace, record) in approved {
+        let Some(plan) = &record.plan else {
+            continue;
+        };
+        if implementation_started(shared, session) {
+            continue;
+        }
+        let path = reach(shared, workspace, &record, &plan.path);
+        lock(&shared.agent.plans.inner)
+            .approved
+            .insert(session, (None, path));
+    }
+}
+
+/// Whether `session`'s timeline has a turn after the one its last plan
+/// decision was noted in. A store that can't tell says it has, so nothing
+/// is told twice to implement a plan.
+fn implementation_started(shared: &Shared, session: SessionId) -> bool {
+    let started = shared.state.store().read(|sql| {
+        let started: bool = sql
+            .prepare_cached(
+                "SELECT EXISTS (SELECT 1 FROM timeline WHERE session = ?1 AND turn > \
+                 (SELECT COALESCE(MAX(turn), 0) FROM timeline \
+                  WHERE session = ?1 AND kind = 'plan_decided'))",
+            )?
+            .query_row([session.to_string()], |row| row.get(0))?;
+        Ok(started)
+    });
+    started.unwrap_or(true)
 }
 
 /// `session`'s Workspace and record.
