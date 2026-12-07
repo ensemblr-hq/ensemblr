@@ -215,7 +215,8 @@ pub(crate) struct Brief {
 
 /// `SetSessionModes` → `Agent(Modes)`: records the change, updates the
 /// summary's `modes` and the gate's snapshot, and notes it in the
-/// timeline; dismisses a waiting plan when Plan Mode goes off.
+/// timeline; dismisses a plan that waits or is being refined when Plan
+/// Mode goes off, so neither its review bar nor its refinement outlives it.
 pub(crate) async fn set(
     shared: &Arc<Shared>,
     session: SessionId,
@@ -238,17 +239,17 @@ pub(crate) async fn set(
         },
         detail: None,
     }];
-    let waiting = record
-        .plan
-        .as_ref()
-        .is_some_and(|plan| plan.state == PlanState::Pending);
-    if waiting && !modes.plan {
+    let state = record.plan.as_ref().map(|plan| plan.state);
+    let waiting = state == Some(PlanState::Pending);
+    let dropped =
+        !modes.plan && matches!(state, Some(PlanState::Pending | PlanState::Refining));
+    if dropped {
         let decision = PlanDecision::Dismissed;
         let event = WorkspaceEvent::Mode(ModeEvent::PlanDecided { session, decision });
         workspaces::record(shared, workspace, &event, |_| Ok(()))?;
         entries.push(EntryKind::PlanDecided { decision });
     }
-    changed(shared, session, modes, waiting && !modes.plan);
+    changed(shared, session, modes, dropped);
     if modes.afk != record.modes.afk {
         super::actor::continue_at::afk_changed(shared, session).await;
     }

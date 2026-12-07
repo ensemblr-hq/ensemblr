@@ -43,7 +43,9 @@ impl ComposerModes {
     /// The facts of `tab`: a Session's from its summary in `store` and its
     /// `detail`, a draft tab's from its draft. A plan waits while the
     /// Session says so (`AwaitingPlanReview`, what the commands go by);
-    /// the detail names it.
+    /// the detail names it. A refinement shows only while Plan Mode is on,
+    /// as the agent's brief has it: a record a daemon left in `Refining`
+    /// after Plan Mode went off shows nothing.
     pub(crate) fn of(
         tab: TabKey,
         store: &Store,
@@ -60,6 +62,7 @@ impl ComposerModes {
             };
         };
         let summary = store.sessions.get(&session);
+        let modes = summary.map(|summary| summary.modes).unwrap_or_default();
         let plan = detail.and_then(|detail| detail.plan.as_ref());
         let review =
             if summary.is_some_and(|summary| summary.state == SessionState::AwaitingPlanReview) {
@@ -67,13 +70,10 @@ impl ComposerModes {
                     title: plan.map(|plan| plan.title.clone()).unwrap_or_default(),
                 })
             } else {
-                plan.filter(|plan| plan.state == PlanState::Refining)
+                plan.filter(|plan| modes.plan && plan.state == PlanState::Refining)
                     .map(|_| Review::Refining)
             };
-        Self {
-            modes: summary.map(|summary| summary.modes).unwrap_or_default(),
-            review,
-        }
+        Self { modes, review }
     }
 }
 
@@ -360,7 +360,7 @@ mod tests {
             session,
             SessionSummary {
                 state: SessionState::Idle,
-                ..summary
+                ..summary.clone()
             },
         );
         let refining = ComposerModes::of(
@@ -370,6 +370,24 @@ mod tests {
             Some(&plan(PlanState::Refining)),
         );
         assert_eq!(refining.review, Some(Review::Refining));
+        store.sessions.insert(
+            session,
+            SessionSummary {
+                state: SessionState::Idle,
+                modes: SessionModes::OFF,
+                ..summary.clone()
+            },
+        );
+        let planning_off = ComposerModes::of(
+            tab,
+            &store,
+            &HashMap::new(),
+            Some(&plan(PlanState::Refining)),
+        );
+        assert_eq!(
+            planning_off.review, None,
+            "a refinement left behind when Plan Mode went off shows nothing"
+        );
         let approved = ComposerModes::of(
             tab,
             &store,

@@ -265,6 +265,38 @@ async fn approve_refine_hand_off() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn plan_mode_off_while_refining_dismisses_the_plan() {
+    let (world, _) = world().await;
+    let (session, mut follow) = submitted(&world).await;
+    world
+        .client
+        .answer_plan(session, PlanAnswer::Refine)
+        .await
+        .unwrap();
+
+    world
+        .client
+        .set_session_modes(session, ModeChange::Plan(false))
+        .await
+        .unwrap();
+    follow
+        .until(|view| {
+            view.detail
+                .plan
+                .as_ref()
+                .is_some_and(|plan| plan.state == PlanState::Dismissed)
+        })
+        .await;
+
+    assert_eq!(follow.view.summary.modes, SessionModes::OFF);
+    assert!(follow.view.entries.iter().any(|entry| entry.kind
+        == EntryKind::PlanDecided {
+            decision: PlanDecision::Dismissed
+        }));
+    world.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_refinement_rewrites_the_same_file() {
     let (world, _) = world().await;
     let (session, mut follow) = submitted(&world).await;

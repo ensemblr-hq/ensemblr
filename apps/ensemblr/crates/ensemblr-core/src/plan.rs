@@ -35,7 +35,7 @@ pub enum PlanDecision {
         /// The new Session.
         to: SessionId,
     },
-    /// Plan Mode went off while it waited.
+    /// Plan Mode went off while it waited or was being refined.
     Dismissed,
 }
 
