@@ -519,10 +519,11 @@ fn scratch(moment: &Moment<'_>, path: &str) -> bool {
 /// in `worktree` may write: under its `.context/`, or under the `root`
 /// worktree's when `worktree` is one of its Child worktrees (ADR 0207), but
 /// never `.context/` itself or what lies in `.context/plans/`, which hold
-/// the plans the user reviews. `plans` is matched in any case, which a
-/// case-insensitive disk (macOS's) opens as the same folder. The daemon
-/// asks it again of the path as the disk resolves it, which a link would
-/// hide from the gate.
+/// the plans the user reviews. A case-insensitive disk (macOS's) opens
+/// `PLANS` and `planſ` as that folder, so `plans` is matched in any case
+/// and a first folder that isn't plain ASCII is refused. The daemon asks
+/// it again of the path as the disk resolves it, which a link would hide
+/// from the gate.
 #[must_use]
 pub fn in_scratch(worktree: &Path, root: Option<&Path>, target: &Path) -> bool {
     [Some(worktree), root].into_iter().flatten().any(|tree| {
@@ -530,7 +531,8 @@ pub fn in_scratch(worktree: &Path, root: Option<&Path>, target: &Path) -> bool {
             .strip_prefix(tree.join(CONTEXT_DIR))
             .ok()
             .and_then(|rest| rest.components().next())
-            .is_some_and(|first| !first.as_os_str().eq_ignore_ascii_case(PLANS))
+            .and_then(|first| first.as_os_str().to_str())
+            .is_some_and(|first| first.is_ascii() && !first.eq_ignore_ascii_case(PLANS))
     })
 }
 
@@ -1043,6 +1045,7 @@ mod tests {
         for refused in [
             ".context/plans/p.md",
             ".context/PLANS/p.md",
+            ".context/plan\u{17f}/p.md",
             ".context/Plans",
             ".context",
             ".context/../src/lib.rs",

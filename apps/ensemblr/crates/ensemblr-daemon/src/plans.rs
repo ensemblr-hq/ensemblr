@@ -71,22 +71,6 @@ struct Inner {
 }
 
 impl Plans {
-    /// The plan the turn of `session`'s prompt `prompt` implements, its path
-    /// relative to the root worktree: the turn Approve starts says so in its
-    /// preamble. It stays until that turn reached the Harness
-    /// ([`delivered`]), so a send that fails keeps it for the next.
-    pub(crate) fn approved_for(
-        &self,
-        session: SessionId,
-        prompt: Option<PromptId>,
-    ) -> Option<String> {
-        lock(&self.inner)
-            .approved
-            .get(&session)
-            .filter(|approval| approval.for_prompt(prompt))
-            .map(|approval| approval.path.clone())
-    }
-
     /// `session`'s plan was decided or dismissed: a repeated tool call of
     /// its submissions can't come any more, so they are forgotten.
     pub(crate) fn settled(&self, session: SessionId) {
@@ -116,16 +100,34 @@ impl Plans {
     }
 }
 
-/// The turn of `session`'s prompt `prompt` reached its Harness: the approved
-/// plan it carried, if any, is spent, in memory and in the store, under one
-/// lock, so an [`unbind`] can't write it back.
-pub(crate) fn delivered(shared: &Shared, session: SessionId, prompt: Option<PromptId>) {
-    let mut inner = lock(&shared.agent.plans.inner);
-    let ours = inner
+/// The plan the turn of `session`'s prompt `prompt` implements, its path
+/// relative to the root worktree: the turn Approve starts says so in its
+/// preamble. An approval bound to another prompt goes with this turn too
+/// once that prompt no longer waits in the Session's queue: it ran while
+/// Plan Mode was on again, the user took it out of the queue, or the daemon
+/// stopped before sending it. It stays until a turn that carried it reached
+/// the Harness ([`delivered`]), so a send that fails keeps it for the next.
+pub(crate) fn approved_for(
+    shared: &Shared,
+    session: SessionId,
+    prompt: Option<PromptId>,
+) -> Option<String> {
+    let kept = lock(&shared.agent.plans.inner)
         .approved
         .get(&session)
-        .is_some_and(|approval| approval.for_prompt(prompt));
-    if ours && inner.approved.remove(&session).is_some() {
+        .cloned()?;
+    let ours = kept
+        .prompt
+        .is_none_or(|bound| prompt == Some(bound) || !approval::queued(shared, session, bound));
+    ours.then_some(kept.path)
+}
+
+/// A turn of `session` that carried its approved plan's block reached its
+/// Harness: the approval is spent, in memory and in the store, under one
+/// lock, so an [`unbind`] can't write it back.
+pub(crate) fn delivered(shared: &Shared, session: SessionId) {
+    let mut inner = lock(&shared.agent.plans.inner);
+    if inner.approved.remove(&session).is_some() {
         approval::store(shared, session, None);
     }
 }
@@ -579,17 +581,13 @@ pub(crate) async fn submit(
 /// Runs once the daemon's state is open: every approval kept in the store
 /// (its plan approved, its implementing turn not yet at the Harness) goes
 /// back in memory, so that turn still carries the approved plan's block.
-/// One whose Session no Workspace holds any more is cleared, and one that
-/// came back unbound is written so, which a Move's package then carries.
+/// One whose Session no Workspace holds any more is cleared.
 pub(crate) fn started(shared: &Shared) {
     let (kept, gone): (Vec<_>, Vec<_>) = approval::load(shared)
         .into_iter()
         .partition(|(session, _)| recorded(shared, *session).is_ok());
     for (session, _) in gone {
         approval::store(shared, session, None);
-    }
-    for (session, unbound) in kept.iter().filter(|(_, kept)| kept.prompt.is_none()) {
-        approval::store(shared, *session, Some(unbound));
     }
     lock(&shared.agent.plans.inner).approved.extend(kept);
 }

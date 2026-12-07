@@ -448,10 +448,7 @@ pub(crate) fn preamble(shared: &Shared, session: SessionId, prompt: Option<Promp
         return Preamble::default();
     };
     let plan = crate::plans::reached(shared, session);
-    let approved = shared
-        .agent
-        .plans
-        .approved_for(session, prompt)
+    let approved = crate::plans::approved_for(shared, session, prompt)
         .map(|path| crate::plans::reached_path(shared, session, &path));
     let gathered = super::child_notes::gather(shared, session);
     let merged = gathered.merged_briefs();

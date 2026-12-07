@@ -293,7 +293,7 @@ impl Actor {
         };
         let sent = self.session.send_user_message(&text).await;
         if sent.is_ok() && preamble.approval {
-            crate::plans::delivered(&shared, id, prompt_id);
+            crate::plans::delivered(&shared, id);
         }
         let settled = self.out.settle_prompt(pending, sent.as_ref().err()).await;
         match &settled {
