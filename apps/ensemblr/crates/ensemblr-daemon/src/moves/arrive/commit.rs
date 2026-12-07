@@ -82,6 +82,7 @@ pub(crate) async fn commit(
             Ok(())
         })
         .map_err(|error| store_failed(&error))?;
+    crate::plans::moved(shared, &moved.sessions, &moved.rows.plan_approvals);
     live(shared, workspace, place)?;
     if let Some(old) = old {
         clear_old_copy(shared, workspace, &old).await;

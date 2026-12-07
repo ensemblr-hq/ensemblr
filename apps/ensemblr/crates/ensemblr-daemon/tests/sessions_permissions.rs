@@ -15,6 +15,7 @@ mod support;
 
 use ensemblr_client::{ClientError, Failure, SessionState};
 use ensemblr_core::SessionId;
+use ensemblr_core::modes::ModeChange;
 use ensemblr_core::permission::{ApprovalAnswer, AskReason, PermissionMode};
 use ensemblr_core::timeline::EntryKind;
 use support::sessions::{Follow, World, fake};
@@ -183,6 +184,40 @@ fn results(entries: &[ensemblr_core::timeline::TimelineEntry]) -> usize {
             )
         })
         .count()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_allow_after_plan_mode_went_on_is_refused() {
+    let world = World::new(fake(50.0), None).await;
+    world
+        .client
+        .set_permission_mode(world.workspace, Some(PermissionMode::ApprovalRequired))
+        .await
+        .unwrap();
+    let session = world.open("ask-edit-inside", "go").await.id;
+    let mut follow = world.follow(session).await;
+    follow.until(|view| !view.detail.approvals.is_empty()).await;
+
+    world
+        .client
+        .set_session_modes(session, ModeChange::Plan(true))
+        .await
+        .unwrap();
+    answer(
+        &world,
+        &mut follow,
+        session,
+        ApprovalAnswer::AllowForSession,
+    )
+    .await;
+
+    let refused = follow
+        .kinds()
+        .into_iter()
+        .any(|kind| matches!(kind, EntryKind::ToolRefused { .. }));
+    assert!(refused, "{:#?}", follow.view.entries);
+    assert_eq!(results(&follow.view.entries), 0, "the write didn't run");
+    world.shutdown().await;
 }
 
 #[tokio::test(flavor = "multi_thread")]

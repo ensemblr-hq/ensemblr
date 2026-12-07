@@ -265,6 +265,159 @@ async fn approve_refine_hand_off() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn only_approves_own_turn_is_told_to_implement_the_plan() {
+    let (world, journal) = world().await;
+    let session = open(&world, "planner", "Plan the receipts", PLANNING)
+        .await
+        .id;
+    world
+        .client
+        .send(session, Message::text("and the invoices"), SendHow::Queue)
+        .await
+        .unwrap();
+    let mut follow = world.follow(session).await;
+    follow
+        .until(|view| view.summary.state == SessionState::AwaitingPlanReview)
+        .await;
+    let path = follow.view.detail.plan.clone().unwrap().path;
+
+    world
+        .client
+        .answer_plan(
+            session,
+            PlanAnswer::Approve {
+                message: Some(Message::text("start with the parser")),
+            },
+        )
+        .await
+        .unwrap();
+    follow.until(|_| sent(&journal, session).len() == 3).await;
+
+    let approved = format!("approved the plan in `{path}`");
+    let told: Vec<String> = sent(&journal, session)
+        .into_iter()
+        .filter(|text| text.contains(&approved))
+        .collect();
+    assert_eq!(told.len(), 1, "{:#?}", sent(&journal, session));
+    assert!(told[0].contains("start with the parser"), "{}", told[0]);
+    world.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_restart_doesnt_tell_an_implemented_plan_again() {
+    let (mut world, journal) = world().await;
+    let (session, mut follow) = submitted(&world).await;
+    world
+        .client
+        .answer_plan(session, PlanAnswer::Approve { message: None })
+        .await
+        .unwrap();
+    follow
+        .until(|view| {
+            sent(&journal, session).len() == 2 && support::sessions::ended(view.summary.state)
+        })
+        .await;
+
+    world.restart(None).await;
+    world
+        .client
+        .send_message(session, "and the tests")
+        .await
+        .unwrap();
+    let mut follow = world.follow(session).await;
+    follow.until(|_| sent(&journal, session).len() == 3).await;
+
+    let turns = sent(&journal, session);
+    assert!(turns[1].contains("approved the plan"), "{}", turns[1]);
+    assert!(!turns[2].contains("approved the plan"), "{}", turns[2]);
+    world.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_answer_to_a_revision_no_longer_waiting_is_refused() {
+    let (world, _) = world().await;
+    let (session, _) = submitted(&world).await;
+
+    let stale = world
+        .client
+        .answer_revision(session, Some(2), PlanAnswer::Refine)
+        .await;
+    let shown = world
+        .client
+        .answer_revision(session, Some(1), PlanAnswer::Refine)
+        .await;
+
+    assert!(
+        matches!(
+            stale,
+            Err(ClientError::Daemon(Failure::Agent(
+                AgentFailure::NoPendingPlan { .. }
+            )))
+        ),
+        "{stale:?}"
+    );
+    assert!(shown.is_ok(), "{shown:?}");
+    world.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn plan_mode_off_while_refining_dismisses_the_plan() {
+    let (world, _) = world().await;
+    let (session, mut follow) = submitted(&world).await;
+    world
+        .client
+        .answer_plan(session, PlanAnswer::Refine)
+        .await
+        .unwrap();
+
+    world
+        .client
+        .set_session_modes(session, ModeChange::Plan(false))
+        .await
+        .unwrap();
+    follow
+        .until(|view| {
+            view.detail
+                .plan
+                .as_ref()
+                .is_some_and(|plan| plan.state == PlanState::Dismissed)
+        })
+        .await;
+
+    assert_eq!(follow.view.summary.modes, SessionModes::OFF);
+    assert!(follow.view.entries.iter().any(|entry| entry.kind
+        == EntryKind::PlanDecided {
+            decision: PlanDecision::Dismissed
+        }));
+    world.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_waiting_plan_shows_after_restarts_and_a_reopen_but_closed_wins() {
+    let (mut world, _) = world().await;
+    let (session, _) = submitted(&world).await;
+
+    let harness_restarted = world.client.restart_harness(session).await.unwrap().state;
+    world.restart(None).await;
+    let restarted = world.follow(session).await.view.summary.state;
+    world.client.close_session(session).await.unwrap();
+    world.restart(None).await;
+    let closed = world.follow(session).await.view.summary.state;
+    let reopened = world.client.reopen_session(session).await.unwrap().state;
+
+    assert_eq!(
+        (harness_restarted, restarted, closed, reopened),
+        (
+            SessionState::AwaitingPlanReview,
+            SessionState::AwaitingPlanReview,
+            SessionState::Closed,
+            SessionState::AwaitingPlanReview
+        )
+    );
+    world.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_refinement_rewrites_the_same_file() {
     let (world, _) = world().await;
     let (session, mut follow) = submitted(&world).await;
@@ -280,12 +433,20 @@ async fn a_refinement_rewrites_the_same_file() {
         .send_message(session, "Group them by month")
         .await
         .unwrap();
+    let plans = |view: &ensemblr_client::SessionView| {
+        view.entries
+            .iter()
+            .filter(|entry| matches!(entry.kind, EntryKind::Plan { .. }))
+            .count()
+    };
     follow
         .until(|view| {
-            view.detail
-                .plan
-                .as_ref()
-                .is_some_and(|plan| plan.revision == 2 && plan.state == PlanState::Pending)
+            plans(view) == 2
+                && view
+                    .detail
+                    .plan
+                    .as_ref()
+                    .is_some_and(|plan| plan.revision == 2 && plan.state == PlanState::Pending)
         })
         .await;
 
@@ -296,12 +457,5 @@ async fn a_refinement_rewrites_the_same_file() {
         file.contains("revision: 2\n") && file.ends_with(&format!("{REVISED}\n")),
         "{file}"
     );
-    let plans = follow
-        .view
-        .entries
-        .iter()
-        .filter(|entry| matches!(entry.kind, EntryKind::Plan { .. }))
-        .count();
-    assert_eq!(plans, 2);
     world.shutdown().await;
 }

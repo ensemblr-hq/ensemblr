@@ -53,7 +53,9 @@ impl Actor {
 
     /// Sends `message` with its prompt id and reset provenance through
     /// the disposition selected by `how` and the configured follow-up behaviour.
-    /// An explicit Queue that reached the actor late still waits for plan review.
+    /// A message that reaches the actor while a plan waits queues behind the
+    /// review, whatever `how` says: an idle Session's sends are refused before
+    /// it, so this one passed while a turn ran or before the plan came.
     pub(super) async fn follow_up(
         &mut self,
         message: Message,
@@ -63,14 +65,15 @@ impl Actor {
         admission: Option<&PromptAdmission>,
     ) -> Result<Disposition, Failure> {
         let mode = self.out.shared.state.user_config().follow_up;
-        match on_message(self.out.turn_open, mode, how) {
-            Disposition::Start
-                if how == SendHow::Queue
-                    && modes::check_send(&self.out.shared, self.out.id).is_err() =>
+        let disposition = match on_message(self.out.turn_open, mode, how) {
+            Disposition::Start | Disposition::Steer
+                if modes::check_send(&self.out.shared, self.out.id).is_err() =>
             {
-                self.out.enqueue(&message, prompt_id)?;
-                Ok(Disposition::Queue)
+                Disposition::Queue
             }
+            disposition => disposition,
+        };
+        match disposition {
             Disposition::Start => {
                 self.start_turn(message, prompt_id, continued_by, admission)
                     .await?;
@@ -101,6 +104,9 @@ impl Actor {
     }
 
     /// Sends the current text of `prompt_id` under its existing `admission`.
+    /// A blank message (Approve with no draft) records no prompt, so it
+    /// leaves the queue once its turn starts rather than when the timeline
+    /// has it, which would never come and would start it again.
     async fn send_claimed(
         &mut self,
         prompt_id: PromptId,
@@ -141,10 +147,15 @@ impl Actor {
             let result = self.steer(message, Some(prompt_id), true).await;
             return self.finish_queued(prompt_id, result);
         }
+        let blank = message.is_blank();
         let result = self
             .start_turn(message, Some(prompt_id), None, Some(admission))
             .await
             .map(|()| Disposition::Start);
+        if blank && result.is_ok() {
+            let _ = self.consume_queued(prompt_id)?;
+            return result;
+        }
         self.finish_queued(prompt_id, result)
     }
 
@@ -271,16 +282,19 @@ impl Actor {
         conversation::turn(&shared, id, true);
         let preamble = if slash.is_some() {
             let _ = modes::starting_turn(&shared, id);
-            None
+            modes::Preamble::default()
         } else {
-            modes::preamble(&shared, id)
+            modes::preamble(&shared, id, prompt_id)
         };
         let text = if slash.is_some() {
             prompt
         } else {
-            ensemblr_policy::brief::compose_turn(preamble.as_deref(), &prompt)
+            ensemblr_policy::brief::compose_turn(preamble.text.as_deref(), &prompt)
         };
         let sent = self.session.send_user_message(&text).await;
+        if sent.is_ok() && preamble.approval {
+            crate::plans::delivered(&shared, id);
+        }
         let settled = self.out.settle_prompt(pending, sent.as_ref().err()).await;
         match &settled {
             Ok(true) if sent.is_ok() => self.out.unkept.push(self.out.seq),

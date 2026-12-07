@@ -84,6 +84,7 @@ fn every_agent_request_reads_back_under_its_tag() {
                 answer: PlanAnswer::Approve {
                     message: Some(Message::text("go")),
                 },
+                revision: Some(2),
             },
             "answer_plan",
         ),

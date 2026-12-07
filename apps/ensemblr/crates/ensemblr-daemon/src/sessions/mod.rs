@@ -609,9 +609,12 @@ pub(crate) fn started(shared: &Arc<Shared>) {
     }
 }
 
-/// Takes in the Sessions of `workspace` as the cutover brought them in
-/// (phase 17): a feed for each one the hub doesn't know
-/// yet, and for every one with no Harness running here, its timeline's end
+/// Takes in the Sessions of `workspace` as the cutover or a move brought
+/// them in (phase 17): a feed for each one the hub doesn't know yet, a
+/// known one's modes, plan, state and close time refreshed, as a new
+/// feed would read them (a Workspace that moves
+/// away and back keeps its old feeds here), and for every one with no
+/// Harness running here, its timeline's end
 /// as the store has it now, after the imported rows, so the next turn
 /// continues after them rather than writing over them from the start. It
 /// forgets whether such a Session said its Connectors are down: the
@@ -635,7 +638,14 @@ pub(crate) fn imported(shared: &Shared, workspace: WorkspaceId) {
             continue;
         }
         lock(&shared.sessions.connectors_said).remove(&id);
-        if shared.live.hub.session(id).is_some() {
+        if let Some(feed) = shared.live.hub.session(id) {
+            let hub = &shared.live.hub;
+            feed.update_summary(hub, |summary| {
+                summary.modes = record.modes;
+                summary.closed_at = record.closed_at.filter(|_| record.closed);
+            });
+            feed.update_detail(|detail| detail.plan.clone_from(&record.plan));
+            feed.set_state(hub, resting(&record));
             lock(&shared.sessions.positions).insert(id, timeline_end(shared, id));
         } else {
             register(shared, id, workspace, record);
@@ -643,8 +653,39 @@ pub(crate) fn imported(shared: &Shared, workspace: WorkspaceId) {
     }
 }
 
-/// Tells the hub of the recorded Session `id`, idle (or closed), and keeps
-/// where its timeline ends for its next turn.
+/// The state an open Session with no turn running shows, from its
+/// `record`: `AwaitingPlanReview` while its plan waits, so the review bar
+/// and the refusal of `check_send` agree, else `Idle`.
+pub(crate) fn at_rest(record: &SessionRecord) -> SessionState {
+    if record
+        .plan
+        .as_ref()
+        .is_some_and(|plan| plan.state == ensemblr_core::plan::PlanState::Pending)
+    {
+        SessionState::AwaitingPlanReview
+    } else {
+        SessionState::Idle
+    }
+}
+
+/// [`at_rest`] for `session` as its record stands now: `Idle` for one that
+/// isn't recorded.
+pub(crate) fn at_rest_now(shared: &Shared, session: SessionId) -> SessionState {
+    recorded(shared, session).map_or(SessionState::Idle, |(_, record)| at_rest(&record))
+}
+
+/// The state a recorded Session with no Harness running here shows:
+/// `Closed` when it is, else [`at_rest`].
+fn resting(record: &SessionRecord) -> SessionState {
+    if record.closed {
+        SessionState::Closed
+    } else {
+        at_rest(record)
+    }
+}
+
+/// Tells the hub of the recorded Session `id`, at rest (or closed), and
+/// keeps where its timeline ends for its next turn.
 fn register(shared: &Shared, id: SessionId, workspace: WorkspaceId, record: SessionRecord) {
     let position = timeline_end(shared, id);
     let unread = if position.seq > record.read_through.0 {
@@ -652,11 +693,7 @@ fn register(shared: &Shared, id: SessionId, workspace: WorkspaceId, record: Sess
     } else {
         0
     };
-    let state = if record.closed {
-        SessionState::Closed
-    } else {
-        SessionState::Idle
-    };
+    let state = resting(&record);
     let feed = Arc::new(SessionFeed::new(id, workspace, record, state, true));
     let hub = &shared.live.hub;
     hub.put_session(Arc::clone(&feed));

@@ -18,8 +18,11 @@
 //!    root; descendants and Sessions outside Plan Mode are refused.
 //! 4. While classifying (Plan Mode, or the Workspace Read only): the tool's
 //!    kind ([`crate::kind`]), the read-only shell classifier for a shell
-//!    command, then the trust list, which only clears a tool neither
-//!    knows. A planning descendant doesn't ask the user.
+//!    command and for the code context-mode's tools run, whatever the
+//!    trust list says, then the trust list or, on Claude Code, the MCP
+//!    server's own read-only annotation, which only clear a tool neither
+//!    knows. A planning descendant doesn't ask the user. In Plan Mode alone, a file tool may
+//!    write a scratch file under `.context/` ([`in_scratch`]).
 //! 5. AFK: a question is refused with what to do instead, the shell's
 //!    history deny list, a user MCP tool named for merging.
 //! 6. Heavy, only while the queue is served (`Moment::queue` is `Some` and
@@ -119,6 +122,11 @@ pub struct Moment<'a> {
     /// `providers.claudeReadOnlyTools` on Claude Code (only `mcp__` names
     /// and `Skill` count), `providers.piReadOnlyTools` on Pi, none on Codex (Q14).
     pub trusted: &'a [String],
+    /// The `mcp__<server>__<tool>` names the Session's MCP servers annotate
+    /// read-only and not destructive, as its Harness reported them. They
+    /// count on Claude Code alone, whose own plan mode trusts the same
+    /// annotation.
+    pub annotated: &'a [String],
     /// The compute queue's settings, while the control layer serves
     /// `run_queued` (`None` until phase 12, Q17).
     pub queue: Option<&'a QueueSettings>,
@@ -235,6 +243,22 @@ impl Refusal {
         )
     }
 
+    /// `tool` writes `target`, which the disk resolves outside the planning
+    /// Session's scratch folders ([`in_scratch`]): a link in `.context/`
+    /// leads elsewhere.
+    #[must_use]
+    pub fn outside_scratch(tool: &str, target: &Path) -> Self {
+        Self::new(
+            RefuseReason::PlanMode,
+            format!(
+                "`{tool}` writes `{}`, outside `.context/` once its links are followed. While \
+                 Plan Mode is on, only scratch files under `.context/` change, never through a \
+                 link and never in `.context/plans/`.",
+                target.display()
+            ),
+        )
+    }
+
     fn new(code: RefuseReason, message: impl Into<String>) -> Self {
         Self {
             code,
@@ -242,6 +266,11 @@ impl Refusal {
         }
     }
 }
+
+/// The folder of a worktree its Sessions' scratch files go in.
+const CONTEXT_DIR: &str = ".context";
+/// The folder under [`CONTEXT_DIR`] the daemon keeps plans in: `PLAN_DIR`.
+const PLANS: &str = "plans";
 
 /// Pi's tools the trust list never clears (its schema): the trust list
 /// clears only a tool nothing else knows.
@@ -259,6 +288,7 @@ pub fn gate(moment: &Moment<'_>, call: &Call<'_>) -> Gate {
 }
 
 /// Judges `call` in `moment`, using `display_name` only in Codex's refusal text.
+/// Ensemblr's control tools are judged by [`control_call`].
 #[must_use]
 pub fn gate_with_display_name(
     moment: &Moment<'_>,
@@ -267,7 +297,7 @@ pub fn gate_with_display_name(
 ) -> Gate {
     let kind = match kind(call.tool, call.input) {
         ToolKind::Control if tool::control(call.tool) || moment.spelling == Spelling::Bare => {
-            return Gate::Pass;
+            return control_call(moment, call);
         }
         ToolKind::Control => ToolKind::Unknown { name: call.tool },
         kind => kind,
@@ -313,6 +343,19 @@ pub fn gate_with_display_name(
         Some(rule) => crate::connector::ask_first(moment, rule),
         None => Gate::Pass,
     }
+}
+
+/// The verdict on `call`, one of Ensemblr's own control tools, in
+/// `moment`: it passes, the control layer judging it, except
+/// `exit_plan_mode` from a descendant. A native sub-agent calls under its
+/// root's Session, which the control layer can't tell apart, and would
+/// submit the root's plan; its native `ExitPlanMode` is refused the same
+/// way ([`plan_exit`]).
+fn control_call(moment: &Moment<'_>, call: &Call<'_>) -> Gate {
+    if call.tool.ends_with("ensemblr_exit_plan_mode") && descends(moment, call) {
+        return Gate::Refuse(Refusal::new(RefuseReason::Descendant, reason::DESCENDANT));
+    }
+    Gate::Pass
 }
 
 /// `ExitPlanMode`: a planning root's plan, or a refusal.
@@ -370,6 +413,10 @@ fn classify(
         | ToolKind::PlanEnter => None,
         ToolKind::Question => (moment.plan && descends(moment, call))
             .then(|| Refusal::new(RefuseReason::Descendant, reason::DESCENDANT)),
+        ToolKind::Write {
+            path: Some(path),
+            from: None,
+        } if scratch(moment, path) => None,
         ToolKind::Write { path, .. } => {
             let what = path.map_or(Cow::Borrowed("a file"), |path| {
                 Cow::Owned(format!("`{path}`"))
@@ -397,19 +444,96 @@ fn classify(
                 moment.spelling.tool("start_conversation")
             ),
         )),
-        ToolKind::Mcp { name } | ToolKind::Unknown { name } => (!trusted(moment, name)).then(|| {
-            let cause = if moment.harness == HarnessId::Codex {
-                let name = codex_tool_label(display_name.unwrap_or(name));
-                format!("Ensemblr can't vouch for `{name}` as read-only.")
-            } else {
-                format!(
-                    "Ensemblr can't vouch for `{name}` as read-only; if it only reads, the user \
-                     can trust it in Ensemblr's settings."
-                )
-            };
-            held(moment, call, RefuseReason::Unvouched, cause)
-        }),
+        ToolKind::Mcp { name } => match tool::runs_code(name, call.input) {
+            Some(running) => ran(moment, call, running, code),
+            None if trusted(moment, name) => None,
+            None => Some(unvouched(moment, call, name, display_name)),
+        },
+        ToolKind::Unknown { name } if trusted(moment, name) => None,
+        ToolKind::Unknown { name } => Some(unvouched(moment, call, name, display_name)),
     }
+}
+
+/// The refusal of `name`, a tool Ensemblr knows nothing of and nobody
+/// vouched for, using `display_name` only in Codex's message.
+fn unvouched(
+    moment: &Moment<'_>,
+    call: &Call<'_>,
+    name: &str,
+    display_name: Option<&str>,
+) -> Refusal {
+    let cause = if moment.harness == HarnessId::Codex {
+        let name = codex_tool_label(display_name.unwrap_or(name));
+        format!("Ensemblr can't vouch for `{name}` as read-only.")
+    } else {
+        format!(
+            "Ensemblr can't vouch for `{name}` as read-only; if it only reads, the user can trust \
+             it in Ensemblr's settings."
+        )
+    };
+    held(moment, call, RefuseReason::Unvouched, cause)
+}
+
+/// The verdict on `code`, what one of context-mode's tools runs: shell code
+/// passes only if each of its command lines is one the read-only shell
+/// classifier vouches for; code in another language is refused with
+/// `reason`.
+fn ran(
+    moment: &Moment<'_>,
+    call: &Call<'_>,
+    code: tool::Code<'_>,
+    reason: RefuseReason,
+) -> Option<Refusal> {
+    match code {
+        tool::Code::Shell(lines) => lines
+            .into_iter()
+            .find_map(|line| shell::read_only(line).err())
+            .map(|denial| held(moment, call, reason, denial.message)),
+        tool::Code::Other => Some(held(
+            moment,
+            call,
+            reason,
+            format!(
+                "Ensemblr vouches only for shell code as read-only, and `{}` runs another \
+                 language.",
+                call.tool
+            ),
+        )),
+    }
+}
+
+/// Whether a write of `path` is a scratch file Plan Mode lets through: Plan
+/// Mode is on, the Workspace isn't Read only, and the path, as written,
+/// lies in the Session's scratch folders ([`in_scratch`]).
+fn scratch(moment: &Moment<'_>, path: &str) -> bool {
+    moment.plan
+        && moment.mode != PermissionMode::ReadOnly
+        && in_scratch(
+            moment.worktree,
+            moment.root,
+            &lexical(&moment.worktree.join(path)),
+        )
+}
+
+/// Whether `target`, an absolute path, is a scratch file a planning Session
+/// in `worktree` may write: under its `.context/`, or under the `root`
+/// worktree's when `worktree` is one of its Child worktrees (ADR 0207), but
+/// never `.context/` itself or what lies in `.context/plans/`, which hold
+/// the plans the user reviews. A case-insensitive disk (macOS's) opens
+/// `PLANS` and `planſ` as that folder, so `plans` is matched in any case
+/// and a first folder that isn't plain ASCII is refused. The daemon asks
+/// it again of the path as the disk resolves it, which a link would hide
+/// from the gate.
+#[must_use]
+pub fn in_scratch(worktree: &Path, root: Option<&Path>, target: &Path) -> bool {
+    [Some(worktree), root].into_iter().flatten().any(|tree| {
+        target
+            .strip_prefix(tree.join(CONTEXT_DIR))
+            .ok()
+            .and_then(|rest| rest.components().next())
+            .and_then(|first| first.as_os_str().to_str())
+            .is_some_and(|first| first.is_ascii() && !first.eq_ignore_ascii_case(PLANS))
+    })
 }
 
 /// The most characters of a Codex tool name to quote in a refusal.
@@ -424,12 +548,15 @@ fn codex_tool_label(name: &str) -> String {
         .collect()
 }
 
-/// Whether the trust list clears `name` on the caller's Harness.
+/// Whether the trust list clears `name` on the caller's Harness, or, on
+/// Claude Code, its MCP server's own read-only annotation.
 fn trusted(moment: &Moment<'_>, name: &str) -> bool {
     let listed = moment.trusted.iter().any(|trusted| trusted == name);
     match moment.harness {
         HarnessId::ClaudeCode | HarnessId::Fake => {
-            listed && (name.starts_with("mcp__") || name == "Skill")
+            let mcp = name.starts_with("mcp__");
+            let annotated = moment.annotated.iter().any(|tool| tool == name);
+            (listed && (mcp || name == "Skill")) || (mcp && annotated)
         }
         HarnessId::Pi => listed && !NEVER_TRUSTED.contains(&name),
         HarnessId::Codex => false,
@@ -587,162 +714,4 @@ pub(crate) fn escape_hatch(spelling: Spelling) -> String {
 }
 
 #[cfg(test)]
-mod tests {
-    use std::path::Path;
-
-    use ensemblr_core::HarnessId;
-    use ensemblr_core::permission::{PermissionMode, RefuseReason};
-    use serde_json::json;
-
-    use super::{Call, Gate, Moment, Role, Spelling, gate, gate_with_display_name, merge_named};
-
-    fn moment(plan: bool, mode: PermissionMode) -> Moment<'static> {
-        Moment {
-            plan,
-            afk: false,
-            mode,
-            role: Role::Root,
-            harness: HarnessId::ClaudeCode,
-            spelling: Spelling::Mcp,
-            trusted: &[],
-            queue: None,
-            linked: &[],
-            worktree: Path::new("/work"),
-            root: None,
-            connectors: &[],
-        }
-    }
-
-    #[test]
-    fn a_write_while_classifying_is_refused_with_the_modes_code() {
-        let input = json!({"file_path": "a.rs", "content": ""});
-        let call = Call {
-            tool: "Write",
-            input: &input,
-            sub_agent: false,
-        };
-
-        for (classifying, code) in [
-            (
-                moment(true, PermissionMode::WorkspaceTrusted),
-                RefuseReason::PlanMode,
-            ),
-            (
-                moment(false, PermissionMode::ReadOnly),
-                RefuseReason::ReadOnly,
-            ),
-            (
-                moment(true, PermissionMode::ReadOnly),
-                RefuseReason::PlanMode,
-            ),
-        ] {
-            let Gate::Refuse(refusal) = gate(&classifying, &call) else {
-                panic!("a write passed while classifying");
-            };
-            assert_eq!(refusal.code, code);
-            assert!(refusal.message.starts_with("`Write` writes `a.rs`."));
-        }
-    }
-
-    #[test]
-    fn codex_unvouched_refusal_does_not_offer_tool_trust() {
-        let tool = "mcp__plugin__get_issue";
-        let call = Call {
-            tool,
-            input: &json!({}),
-            sub_agent: false,
-        };
-        for (plan, mode) in [
-            (true, PermissionMode::WorkspaceTrusted),
-            (false, PermissionMode::ReadOnly),
-        ] {
-            let moment = Moment {
-                harness: HarnessId::Codex,
-                ..moment(plan, mode)
-            };
-            let Gate::Refuse(refusal) = gate(&moment, &call) else {
-                panic!("an unvouched Codex tool passed");
-            };
-            assert_eq!(refusal.code, RefuseReason::Unvouched);
-            assert!(refusal.message.contains(tool));
-            assert!(!refusal.message.contains("settings"), "{}", refusal.message);
-        }
-    }
-
-    #[test]
-    fn codex_hook_display_names_do_not_change_the_policy_identity() {
-        let display = "mcp__ensemblr__ensemblr_get_workspace";
-        let untrusted = format!("{display}`\n{}", "a".repeat(300));
-        let call = Call {
-            tool: "Codex MCP tool",
-            input: &json!({}),
-            sub_agent: false,
-        };
-        let moment = Moment {
-            harness: HarnessId::Codex,
-            ..moment(true, PermissionMode::WorkspaceTrusted)
-        };
-        let Gate::Refuse(refusal) = gate_with_display_name(&moment, &call, Some(&untrusted)) else {
-            panic!("a display name bypassed the gate");
-        };
-        assert_eq!(refusal.code, RefuseReason::Unvouched);
-        assert!(
-            refusal
-                .message
-                .starts_with(&format!("Ensemblr can't vouch for `{display}"))
-        );
-        let quoted = refusal.message.split('`').nth(1).unwrap();
-        assert_eq!(quoted.len(), 254);
-        assert!(!quoted.contains('\n'));
-    }
-
-    #[test]
-    fn control_tools_are_spelled_as_the_caller_holds_them() {
-        assert_eq!(
-            Spelling::of(HarnessId::Pi).tool("exit_plan_mode"),
-            "ensemblr_exit_plan_mode"
-        );
-        assert_eq!(
-            Spelling::of(HarnessId::Codex).tool("run_queued"),
-            "mcp__ensemblr__ensemblr_run_queued"
-        );
-    }
-
-    #[test]
-    fn a_tool_named_for_merging_a_pull_request_is_spotted() {
-        for name in [
-            "mcp__github__merge_pull_request",
-            "mcp__gh__mergePullRequest",
-            "mcp__forge__pr_merge",
-            "mcp__forge__automerge_pr",
-        ] {
-            assert!(merge_named(name), "{name}");
-        }
-        for name in ["mcp__github__merge_branch", "mcp__github__get_pull_request"] {
-            assert!(!merge_named(name), "{name}");
-        }
-    }
-
-    #[test]
-    fn entering_a_worktree_is_refused_with_the_way_to_get_one() {
-        let input = json!({});
-        let call = Call {
-            tool: "EnterWorktree",
-            input: &input,
-            sub_agent: false,
-        };
-
-        let Gate::Refuse(refusal) = gate(&moment(true, PermissionMode::WorkspaceTrusted), &call)
-        else {
-            panic!("EnterWorktree passed while planning");
-        };
-
-        assert!(
-            refusal
-                .message
-                .starts_with("`EnterWorktree` moves the session")
-        );
-        assert!(refusal.message.contains("ensemblr_start_conversation`"));
-        assert!(refusal.message.contains("`worktree: \"new\"`"));
-    }
-}
+mod tests;

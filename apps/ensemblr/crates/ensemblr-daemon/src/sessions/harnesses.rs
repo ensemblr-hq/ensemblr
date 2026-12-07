@@ -230,10 +230,8 @@ impl Harnesses {
             })
     }
 
-    /// The first Harness that runs, on its own default model; the fake,
-    /// which has none, on its first script. A default is never of the
-    /// frontier tier (phase 12's §3.8): when the Harness's own default is,
-    /// its first standard model is named instead.
+    /// The first Harness that runs, on its own default model
+    /// ([`Self::own_default`]).
     fn default_choice(&self, thinking: Option<ThinkingLevel>) -> Result<Choice, Failure> {
         let harness = HarnessId::ALL
             .into_iter()
@@ -241,6 +239,27 @@ impl Harnesses {
             .ok_or(Failure::HarnessUnavailable {
                 harness: HarnessId::ClaudeCode,
             })?;
+        self.own_default(harness, thinking)
+    }
+
+    /// `harness` on its own default model, whatever the app's default is:
+    /// what a Session opens on when no model is named, and Hand off's "same
+    /// model" for a Session that recorded none. The fake, which has no
+    /// default, takes its first script. A default is never of the frontier
+    /// tier (phase 12's §3.8): when the Harness's own default is, its first
+    /// standard model is named instead.
+    ///
+    /// # Errors
+    ///
+    /// `harness_unavailable` when `harness` doesn't run here.
+    pub(crate) fn own_default(
+        &self,
+        harness: HarnessId,
+        thinking: Option<ThinkingLevel>,
+    ) -> Result<Choice, Failure> {
+        if self.backend(harness).is_none() {
+            return Err(Failure::HarnessUnavailable { harness });
+        }
         let models = self.models(harness);
         let frontier = |entry: &ModelEntry| is_frontier(&entry.id, Some(&entry.display_name));
         let model = match models.iter().find(|entry| entry.is_default) {

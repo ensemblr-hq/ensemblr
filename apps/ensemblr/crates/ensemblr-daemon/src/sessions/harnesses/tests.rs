@@ -270,6 +270,24 @@ async fn a_request_waits_for_the_probe_to_find_its_harness_but_not_past_its_pati
 }
 
 #[test]
+fn a_harnesss_own_default_opens_on_that_harness_with_no_model_named() {
+    let harnesses = with_codex();
+
+    let own = harnesses.own_default(HarnessId::Codex, None);
+
+    assert_eq!(
+        own.map(|choice| (choice.harness, choice.model)),
+        Ok((HarnessId::Codex, None))
+    );
+    assert_eq!(
+        harnesses.own_default(HarnessId::Pi, None),
+        Err(Failure::HarnessUnavailable {
+            harness: HarnessId::Pi
+        })
+    );
+}
+
+#[test]
 fn a_default_never_picks_a_frontier_model() {
     let harnesses = with_codex();
     let mut models = super::lock(&harnesses.models);

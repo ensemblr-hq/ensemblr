@@ -19,7 +19,9 @@ use std::sync::Arc;
 use ensemblr_core::WorkspaceName;
 use ensemblr_core::events::WorkspaceEvent;
 use ensemblr_core::session::HarnessId;
-use ensemblr_core::{BranchName, EnvironmentId, Lifecycle, MoveId, ProjectId, WorkspaceId};
+use ensemblr_core::{
+    BranchName, EnvironmentId, Lifecycle, MoveId, ProjectId, SessionId, WorkspaceId,
+};
 use ensemblr_protocol::{
     BLOB_CHUNK_MAX, BlobChunk, MoveCheck, MoveFailure, MoveManifest, MovePrepared, MoveState,
     Response, WorkState,
@@ -437,10 +439,18 @@ pub(crate) async fn finish(shared: &Arc<Shared>, mv: MoveId) -> Result<(), MoveF
     mark_moved(shared, workspace, &held)
 }
 
-/// Writes `MovedAway` and the ledger's `Finished` in one transaction, then
-/// lifts the hold and deletes the package. The copy is archived already.
+/// Writes `MovedAway` and the ledger's `Finished` in one transaction, and
+/// drops the Sessions' approvals the package carried, then lifts the hold
+/// and deletes the package. The copy is archived already.
 fn mark_moved(shared: &Shared, workspace: WorkspaceId, held: &Held) -> Result<(), MoveFailure> {
     let mv = held.mv;
+    let sessions: Vec<SessionId> = shared
+        .state
+        .records()
+        .workspaces
+        .get(&workspace)
+        .map(|entry| entry.workspace.sessions.keys().copied().collect())
+        .unwrap_or_default();
     let event = WorkspaceEvent::MovedAway {
         to: held.to,
         // The source isn't told the target's Machine by name (`Prepare` names
@@ -450,7 +460,8 @@ fn mark_moved(shared: &Shared, workspace: WorkspaceId, held: &Held) -> Result<()
     };
     let marked = workspaces::record(shared, workspace, &event, |sql| {
         ledger::out_set(sql, mv, MoveState::Finished)
-            .map_err(|failure| StoreError::Encode(failure.to_string()))
+            .map_err(|failure| StoreError::Encode(failure.to_string()))?;
+        crate::plans::approval::replace(sql, &sessions, &[])
     });
     if let Err(failure) = marked {
         tracing::error!(
@@ -462,6 +473,7 @@ fn mark_moved(shared: &Shared, workspace: WorkspaceId, held: &Held) -> Result<()
             "the Workspace was archived but the Move couldn't be noted",
         ));
     }
+    crate::plans::moved(shared, &sessions, &[]);
     workspaces::publish(shared, workspace);
     hold::lift(shared, workspace, None);
     Ok(())

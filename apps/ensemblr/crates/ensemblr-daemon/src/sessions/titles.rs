@@ -255,6 +255,7 @@ fn refusal(harness: HarnessId, folder: &Path, request: &PermissionRequest) -> St
         worktree: folder,
         root: None,
         connectors: &[],
+        annotated: &[],
     };
     let call = Call {
         tool: &request.tool_name,

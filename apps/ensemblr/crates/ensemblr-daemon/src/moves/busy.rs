@@ -130,8 +130,10 @@ pub(crate) async fn of(shared: &Arc<Shared>, workspace: WorkspaceId) -> Vec<Move
     busy_from(workspace, sessions.into_iter(), &jobs, &terminals, setup)
 }
 
-/// What `summary`'s Session contributes: its turn, and the messages of its
-/// queue that aren't parked.
+/// What `summary`'s Session contributes: its turn, a hand-off of its plan
+/// still opening the implementer (which records the plan's decision after
+/// a package would have taken it), and the messages of its queue that
+/// aren't parked.
 fn facts(shared: &Shared, summary: &SessionSummary) -> (SessionId, SessionFacts) {
     let queued = if summary.queued == 0 {
         0
@@ -141,7 +143,7 @@ fn facts(shared: &Shared, summary: &SessionSummary) -> (SessionId, SessionFacts)
     (
         summary.id,
         SessionFacts {
-            running: turn_runs(&summary.state),
+            running: turn_runs(&summary.state) || shared.agent.plans.handing_off(summary.id),
             queued,
         },
     )

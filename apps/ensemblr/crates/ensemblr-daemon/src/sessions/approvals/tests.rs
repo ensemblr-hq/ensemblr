@@ -1,6 +1,6 @@
 use std::fs;
 
-use ensemblr_harness::{PermissionRequestId, QuestionRequest};
+use ensemblr_harness::{PermissionRequest, PermissionRequestId, QuestionRequest};
 use ensemblr_protocol::{Failure, QuestionReply, ReplyProblem};
 use serde_json::json;
 
@@ -15,6 +15,18 @@ use super::{Kept, Pending, item, kept, next_deadline, problem, reply, resolve, t
 fn approval(request: &str, hook_deadline: Option<Instant>) -> Pending {
     Pending::Approval {
         id: PermissionRequestId::new(request.to_owned()),
+        request: Box::new(PermissionRequest {
+            id: PermissionRequestId::new(request.to_owned()),
+            tool_name: "mcp__notes__write".to_owned(),
+            input: json!({}),
+            tool_use_id: None,
+            display_name: None,
+            description: None,
+            decision_reason: None,
+            blocked_path: None,
+            agent_id: None,
+            extra: serde_json::Map::new(),
+        }),
         agent: None,
         key: format!("ask-first:{request}"),
         shown: PendingApproval {

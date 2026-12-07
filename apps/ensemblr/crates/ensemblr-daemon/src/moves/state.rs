@@ -13,6 +13,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use super::ledger::store_failed;
+use crate::plans::approval::{self, Approval};
 use crate::shared::Shared;
 use crate::store::{Store, StoreError};
 
@@ -49,7 +50,8 @@ pub(crate) struct MovedEvent {
 }
 
 /// The rows of the tables that travel, one JSON object per row, one array
-/// per table. `workspace_places`, `setup_marks`, `terminals`, `archives`,
+/// per table, and the Sessions' approved plans not yet implemented.
+/// `workspace_places`, `setup_marks`, `terminals`, `archives`,
 /// `session_links`, `pr_snapshots`, `github_threads` and `control_ledger`
 /// stay behind.
 #[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -66,6 +68,10 @@ pub(crate) struct LocalRows {
     pub(crate) queued_messages: Vec<Value>,
     /// `comment_positions` of the Workspace.
     pub(crate) comment_positions: Vec<Value>,
+    /// The approvals `local_settings` keeps for the Sessions, each waiting
+    /// for the turn that implements its plan.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) plan_approvals: Vec<(SessionId, Approval)>,
 }
 
 /// What one table keeps of a Workspace: the columns that travel and the
@@ -184,6 +190,7 @@ fn export_from(
             session_connectors: export_table(connection, &CONNECTORS, &ids)?,
             queued_messages: export_table(connection, &QUEUED, &ids)?,
             comment_positions: export_table(connection, &COMMENTS, &ids)?,
+            plan_approvals: approval::of(connection, &sessions)?,
         })
     })?;
     Ok(MovedState {
@@ -309,6 +316,7 @@ pub(crate) fn import(
     ] {
         import_table(write.sql(), table, &ids, rows)?;
     }
+    approval::replace(write.sql(), &state.sessions, &rows.plan_approvals)?;
     let payload = ensemblr_event::to_json(arrived).map_err(|error| StoreError::Encode(error.0))?;
     write.append(Some(subject), &payload, None)?;
     Ok(())

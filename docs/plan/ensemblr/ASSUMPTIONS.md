@@ -3639,3 +3639,17 @@ The user asked for "software factories": a Workspace whose agents each work in a
 - **Known limits:** Close-out records are keyed by PR number. If a fork PR reuses a number already closed out for an upstream PR in the same Workspace, Ensemblr reads the old close-out. A remote without a github.com URL keeps the checkout-default `gh repo view` lookup. This includes SSH aliases such as `git@github-work:…`, `ssh.github.com:443`, and GitHub Enterprise.
 - **How to undo:** Restore the Project's cached default from bare `gh repo view` and remove the explicit repository from pull request prompts.
 - **ADR:** none.
+
+### 2026-12-07 · A plan's file belongs to the plan still open
+
+- **Decision:** A revision rewrites the file of the Session's plan while it is Pending or Refining. A plan submitted after the last one was approved, handed off or dismissed gets a file of its own. Revisions keep counting across a Session's plans, so an answer that names a revision names one plan. This narrows the 2026-10-26 rule of one plan file per Session.
+- **Why:** Hand off attaches the plan by its path, and the implementer reads the file live. Reusing the path let a later plan in the planning Session replace the plan another Session was implementing, and lost an approved plan's file.
+- **How to undo:** pass the record's plan as `previous` whatever its state, in `ensemblr-daemon`'s `plans::submit`.
+- **ADR:** none.
+
+### 2026-12-07 · An approved plan waits for its turn across restarts and Moves
+
+- **Decision:** Approve keeps its approval (the prompt its turn sends and the plan's path) in the daemon's `local_settings` until that turn reaches the Harness. After a restart, an approval whose prompt no longer waits in the queue goes with the Session's next prompt. A Move carries its Sessions' approvals, and the source drops its copies. Hand off's Same model, for a Session that recorded no model, opens on the planning Harness's own default, as the planner did.
+- **Why:** An approval held only in memory was lost when the daemon restarted before its turn started, and the agent was never told to implement the plan. Naming a model from the catalogue instead could pick one the planner never ran on, or none while the catalogue was still loading.
+- **How to undo:** keep approvals in memory only (`ensemblr-daemon`'s `plans::approval`), and name a catalogue model in `plans::open_implementer`.
+- **ADR:** none.

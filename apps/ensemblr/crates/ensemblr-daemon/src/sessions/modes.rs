@@ -21,7 +21,7 @@ use ensemblr_core::config::spec::SettingId;
 use ensemblr_core::control::{Delegation, Lineage};
 use ensemblr_core::events::WorkspaceEvent;
 use ensemblr_core::followup::SendHow;
-use ensemblr_core::message::Message;
+use ensemblr_core::message::{Message, PromptId};
 use ensemblr_core::modes::{ModeChange, ModeEvent, SessionModes, apply_mode_change};
 use ensemblr_core::permission::PermissionMode;
 use ensemblr_core::plan::{PlanDecision, PlanState};
@@ -34,6 +34,7 @@ use ensemblr_policy::brief::{
 };
 use ensemblr_policy::{Role, Spelling};
 use ensemblr_protocol::{AgentFailure, AgentResponse, Failure, NewSession, Response};
+use ensemblr_update::daemon::PromptAdmission;
 
 pub(crate) use self::note::{note, note_locked};
 use super::actor::Command;
@@ -47,6 +48,10 @@ pub(crate) struct Modes {
     /// Each running Session's facts, replaced whole on a change, so the
     /// gate holds one without a lock.
     sessions: Mutex<HashMap<SessionId, Arc<Facts>>>,
+    /// The tools each Session's MCP servers annotate read-only, as its
+    /// Harness last reported them ([`Modes::annotate`]): kept apart from
+    /// `sessions`, which [`read_facts`] builds anew on every change.
+    annotated: Mutex<HashMap<SessionId, Vec<String>>>,
 }
 
 /// What the gate and the inhibitor read about one running Session.
@@ -63,6 +68,9 @@ pub(crate) struct Facts {
     pub(crate) harness: HarnessId,
     /// The tools the user vouched for as read-only, for its Harness.
     pub(crate) trusted: Vec<String>,
+    /// The `mcp__<server>__<tool>` names its MCP servers annotate read-only
+    /// and not destructive.
+    pub(crate) annotated: Vec<String>,
     /// The compute queue's settings.
     pub(crate) queue: QueueSettings,
     /// Its linked directories.
@@ -83,8 +91,15 @@ impl Modes {
         lock(&self.sessions).get(&session).cloned()
     }
 
-    /// `session` runs, with `facts`.
+    /// `session` runs, with `facts`, whose annotated tools are the ones its
+    /// Harness last reported, read under the lock [`Modes::annotate`] holds,
+    /// so a report can't be lost to facts read before it.
     pub(crate) fn put(&self, session: SessionId, facts: Facts) {
+        let annotated = lock(&self.annotated);
+        let facts = Facts {
+            annotated: annotated.get(&session).cloned().unwrap_or_default(),
+            ..facts
+        };
         lock(&self.sessions).insert(session, Arc::new(facts));
     }
 
@@ -99,6 +114,25 @@ impl Modes {
     /// `session` doesn't run any more.
     pub(crate) fn forget(&self, session: SessionId) {
         lock(&self.sessions).remove(&session);
+        lock(&self.annotated).remove(&session);
+    }
+
+    /// `session`'s Harness reported `tools` as the ones its MCP servers
+    /// annotate read-only: they replace what it said before, in its facts
+    /// too.
+    pub(crate) fn annotate(&self, session: SessionId, tools: Vec<String>) {
+        let mut annotated = lock(&self.annotated);
+        self.change(session, |facts| facts.annotated.clone_from(&tools));
+        annotated.insert(session, tools);
+    }
+
+    /// The tools `session`'s MCP servers annotate read-only, as its Harness
+    /// last reported them; none before it did.
+    fn annotated(&self, session: SessionId) -> Vec<String> {
+        lock(&self.annotated)
+            .get(&session)
+            .cloned()
+            .unwrap_or_default()
     }
 
     /// The count of Sessions with a turn or background work active on this Machine.
@@ -146,6 +180,7 @@ pub(crate) fn read_facts(shared: &Shared, session: SessionId) -> Option<Facts> {
         mode,
         harness,
         trusted,
+        annotated: shared.agent.modes.annotated(session),
         queue: policy.compute_queue,
         linked: crate::links::dirs(shared, session),
         running: false,
@@ -177,9 +212,7 @@ pub(crate) const fn role_of(lineage: &Lineage) -> Role {
 /// recorded.
 pub(crate) fn brief(shared: &Shared, session: SessionId) -> Option<Brief> {
     let facts = read_facts(shared, session)?;
-    let plan = super::recorded(shared, session)
-        .ok()
-        .and_then(|(_, record)| record.plan);
+    let plan = crate::plans::reached(shared, session);
     let brief = BriefFacts {
         modes: facts.modes,
         role: facts.role,
@@ -215,45 +248,70 @@ pub(crate) struct Brief {
 
 /// `SetSessionModes` → `Agent(Modes)`: records the change, updates the
 /// summary's `modes` and the gate's snapshot, and notes it in the
-/// timeline; dismisses a waiting plan when Plan Mode goes off.
+/// timeline; dismisses a plan that waits or is being refined, so neither
+/// its review bar nor its refinement outlives Plan Mode.
+///
+/// Every change that gets this far turns Plan Mode off, or turns it on from
+/// off (the modes exclude each other), so an open plan never survives one:
+/// on, it can only be one an older daemon left behind when Plan Mode went
+/// off, and the new planning starts clean. A plan being handed off is left
+/// to the hand-off, which decides it.
+///
+/// The record is read and changed under `Plans::serial`, so a submission
+/// that is saving its plan finishes first and is dismissed here. Refused
+/// while a Move holds the Workspace, whose package already has the modes.
+///
+/// # Errors
+///
+/// `unknown_session`, `session_closed`, a Move's `moving`, or what
+/// recording fails with.
 pub(crate) async fn set(
     shared: &Arc<Shared>,
     session: SessionId,
     change: ModeChange,
 ) -> Result<Response, Failure> {
-    let (workspace, record) = super::recorded(shared, session)?;
-    if record.closed {
-        return Err(Failure::SessionClosed { session });
-    }
-    let modes = apply_mode_change(record.modes, change);
-    if modes == record.modes {
-        return Ok(Response::Agent(AgentResponse::Modes { modes }));
-    }
-    let event = WorkspaceEvent::Mode(ModeEvent::ModesChanged { session, modes });
-    workspaces::record(shared, workspace, &event, |_| Ok(()))?;
-    let mut entries = vec![EntryKind::Notice {
-        notice: SessionNotice::ModesChanged {
-            modes,
-            before: record.modes,
-        },
-        detail: None,
-    }];
-    let waiting = record
-        .plan
-        .as_ref()
-        .is_some_and(|plan| plan.state == PlanState::Pending);
-    if waiting && !modes.plan {
-        let decision = PlanDecision::Dismissed;
-        let event = WorkspaceEvent::Mode(ModeEvent::PlanDecided { session, decision });
-        workspaces::record(shared, workspace, &event, |_| Ok(()))?;
-        entries.push(EntryKind::PlanDecided { decision });
-    }
-    changed(shared, session, modes, waiting && !modes.plan);
+    let (record, modes, entries, waiting) = {
+        let _serial = shared.agent.plans.serial();
+        let (workspace, record) = super::recorded(shared, session)?;
+        if record.closed {
+            return Err(Failure::SessionClosed { session });
+        }
+        shared.state.refuse_if_held(workspace)?;
+        let modes = apply_mode_change(record.modes, change);
+        if modes == record.modes {
+            return Ok(Response::Agent(AgentResponse::Modes { modes }));
+        }
+        let mut entries = vec![EntryKind::Notice {
+            notice: SessionNotice::ModesChanged {
+                modes,
+                before: record.modes,
+            },
+            detail: None,
+        }];
+        let state = record
+            .plan
+            .as_ref()
+            .map(|plan| plan.state)
+            .filter(|_| !shared.agent.plans.handing_off(session));
+        let waiting = state == Some(PlanState::Pending);
+        let dropped = waiting || state == Some(PlanState::Refining);
+        let mut events = vec![ModeEvent::ModesChanged { session, modes }];
+        if dropped {
+            let decision = PlanDecision::Dismissed;
+            events.push(ModeEvent::PlanDecided { session, decision });
+            entries.push(EntryKind::PlanDecided { decision });
+        }
+        let events: Vec<WorkspaceEvent> = events.into_iter().map(WorkspaceEvent::Mode).collect();
+        workspaces::record_events(shared, workspace, &events, |_| Ok(()))?;
+        shared.agent.plans.changed_while_handing_off(session);
+        changed(shared, session, modes, dropped);
+        (record, modes, entries, waiting)
+    };
     if modes.afk != record.modes.afk {
         super::actor::continue_at::afk_changed(shared, session).await;
     }
     note(shared, session, entries).await;
-    if waiting && !modes.plan {
+    if waiting {
         drain(shared, session).await;
     }
     if (modes.afk && !record.modes.afk) || (modes.plan && !record.modes.plan) {
@@ -301,8 +359,8 @@ async fn tell_turn(shared: &Shared, session: SessionId) {
 }
 
 /// `session`'s modes are `modes` now, and with `settled` its plan no longer
-/// waits: the summary, the detail's plan, the gate's snapshot and the
-/// inhibitor hear of it.
+/// waits: the summary, the detail's plan, the gate's snapshot, the
+/// inhibitor and the plans' record of submissions hear of it.
 pub(crate) fn changed(shared: &Shared, session: SessionId, modes: SessionModes, settled: bool) {
     let hub = &shared.live.hub;
     if let Some(feed) = hub.session(session) {
@@ -316,6 +374,9 @@ pub(crate) fn changed(shared: &Shared, session: SessionId, modes: SessionModes, 
         facts.modes = modes;
         facts.plan_pending &= !settled;
     });
+    if settled {
+        shared.agent.plans.settled(session);
+    }
     crate::power::update(shared);
 }
 
@@ -340,34 +401,56 @@ pub(crate) fn check_send(shared: &Shared, session: SessionId) -> Result<(), Fail
     Ok(())
 }
 
+/// Reads `session`'s facts and hands them to the gate, with a turn
+/// `running` or not, under `Plans::serial`: a mode change records and
+/// publishes under it too, so facts read before it can't overwrite it and
+/// leave the gate a stale Plan Mode for the rest of a turn.
+pub(super) fn publish_facts(shared: &Shared, session: SessionId, running: bool) -> Option<Facts> {
+    let _serial = shared.agent.plans.serial();
+    let facts = Facts {
+        running,
+        ..read_facts(shared, session)?
+    };
+    shared.agent.modes.put(session, facts.clone());
+    Some(facts)
+}
+
 /// Refreshes the facts for `session`'s new turn and updates the sleep inhibitor.
 pub(super) fn starting_turn(shared: &Shared, session: SessionId) -> Option<Facts> {
-    let facts = read_facts(shared, session).map(|facts| Facts {
-        running: true,
-        ..facts
-    });
-    if let Some(facts) = &facts {
-        shared.agent.modes.put(session, facts.clone());
-    }
+    let facts = publish_facts(shared, session, true);
     crate::power::update(shared);
     facts
+}
+
+/// A turn's preamble, and whether it carries the approved plan's block.
+#[derive(Debug, Default)]
+pub(crate) struct Preamble {
+    /// What goes before the prompt; `None` when there is nothing to say,
+    /// so the turn's text is the prompt alone.
+    pub(crate) text: Option<String>,
+    /// It tells the agent to implement an approved plan: the turn spends
+    /// that approval once it reaches the Harness (`crate::plans::delivered`).
+    pub(crate) approval: bool,
 }
 
 /// The preamble of `session`'s next turn, from its modes, role, plan,
 /// linked directories (`crate::links::dirs`) and a restore's note
 /// (`crate::checkpoints::take_restored`), through
-/// `ensemblr_policy::brief::preamble`. `None` when it has nothing to say,
-/// so the turn's text is the prompt alone.
+/// `ensemblr_policy::brief::preamble`.
 ///
 /// The turn starts here, so the gate's snapshot is read again (the
 /// Permission mode, the trust lists, the links) and the inhibitor hears
-/// that a turn runs.
-pub(crate) fn preamble(shared: &Shared, session: SessionId) -> Option<String> {
-    let facts = starting_turn(shared, session)?;
-    let plan = super::recorded(shared, session)
-        .ok()
-        .and_then(|(_, record)| record.plan);
-    let approved = shared.agent.plans.take_approved(session);
+/// that a turn runs. The approved plan's block goes to the turn
+/// `crate::plans::approved_for` names: Approve's own prompt while it waits,
+/// else the next turn, and never while Plan Mode is on again, which leaves
+/// the approval for a later turn.
+pub(crate) fn preamble(shared: &Shared, session: SessionId, prompt: Option<PromptId>) -> Preamble {
+    let Some(facts) = starting_turn(shared, session) else {
+        return Preamble::default();
+    };
+    let plan = crate::plans::reached(shared, session);
+    let approved = crate::plans::approved_for(shared, session, prompt)
+        .map(|path| crate::plans::reached_path(shared, session, &path));
     let gathered = super::child_notes::gather(shared, session);
     let merged = gathered.merged_briefs();
     let brief = BriefFacts {
@@ -381,13 +464,17 @@ pub(crate) fn preamble(shared: &Shared, session: SessionId) -> Option<String> {
         restored: crate::checkpoints::take_restored(shared, session),
         worktree: gathered.brief(&merged),
     };
+    let approval = ensemblr_policy::brief::approved_block(&brief).is_some();
     let preamble = crate::integrations::linear::directive(
         shared,
         session,
         &brief,
         ensemblr_policy::brief::preamble(&brief),
     );
-    on_request(shared, &brief, preamble)
+    Preamble {
+        text: on_request(shared, &brief, preamble),
+        approval,
+    }
 }
 
 /// `preamble` with "When asked"'s block after it, when the user set
@@ -410,19 +497,54 @@ fn on_request(shared: &Shared, brief: &BriefFacts<'_>, preamble: Option<String>)
     })
 }
 
-/// Sends `session` `message` as the user would (`SendMessage`): Approve's
-/// turn.
+/// Sends `session` `message` as its prompt `prompt`, as the user's Queue
+/// would (`SendMessage`): Approve's turn, which starts now, or after a turn
+/// a queued message started first, since the review it consumed can't be
+/// answered again. The approved plan's block goes with `prompt` while it
+/// is on its way or waits in the queue (`crate::plans::approved_for`).
 pub(crate) async fn send(
     shared: &Arc<Shared>,
     session: SessionId,
     message: Message,
+    prompt: PromptId,
 ) -> Result<Response, Failure> {
-    super::open::send(shared, session, message, (SendHow::Auto, None)).await
+    super::open::send(shared, session, message, (SendHow::Queue, Some(prompt))).await
 }
 
-/// Opens a Session as `StartSession` does: Hand off's.
-pub(crate) async fn open(shared: &Arc<Shared>, new: NewSession) -> Result<Response, Failure> {
-    super::open::start(shared, new).await
+/// Approve's checks before it consumes the review, so what would refuse
+/// its turn leaves the plan waiting instead: `message` is one a send
+/// takes and no goal command (which would answer without a turn, and the
+/// approved plan with it), prompts are admitted (no update is under way),
+/// and `session`'s Harness runs, started if it doesn't. The admission it
+/// returns, held until the send, keeps an update from starting between.
+///
+/// # Errors
+///
+/// What a send refuses `message` with, `unsupported` for a goal command,
+/// `update_in_progress`, or what starting the Harness fails with.
+pub(crate) async fn ready(
+    shared: &Arc<Shared>,
+    session: SessionId,
+    message: &Message,
+) -> Result<PromptAdmission, Failure> {
+    super::open::checked(message)?;
+    super::open::check_agent_message(message)?;
+    let admitted = shared
+        .updates
+        .admit_prompt()
+        .ok_or(Failure::UpdateInProgress)?;
+    super::open::running(shared, session).await?;
+    Ok(admitted)
+}
+
+/// Opens a Session as `StartSession` does, on `harness`'s own default
+/// model when `new` names none: Hand off's.
+pub(crate) async fn open(
+    shared: &Arc<Shared>,
+    new: NewSession,
+    harness: HarnessId,
+) -> Result<Response, Failure> {
+    super::open::start_on(shared, new, Some(harness)).await
 }
 
 #[cfg(test)]
@@ -445,6 +567,7 @@ mod tests {
             mode: PermissionMode::WorkspaceTrusted,
             harness: HarnessId::Fake,
             trusted: Vec::new(),
+            annotated: Vec::new(),
             queue: QueueSettings::default(),
             linked: Vec::new(),
             running,

@@ -15,7 +15,9 @@ use crate::control::ops::workspace::tests::fixture::Fixture;
 use crate::sessions::actor::Command;
 use crate::sessions::{Opened, followup, open};
 
-/// A plan submitted after the request check still gates delivery at the actor.
+/// A plan submitted after the request check still gates delivery at the
+/// actor: the message waits in the queue behind the review, whatever its
+/// follow-up, and goes once the plan is answered.
 #[tokio::test]
 async fn a_plan_submitted_between_the_request_check_and_the_actor_holds_prompts() {
     use std::pin::pin;
@@ -66,7 +68,7 @@ async fn a_plan_submitted_between_the_request_check_and_the_actor_holds_prompts(
             .unwrap();
 
         let result = send.await;
-        if how == Some(SendHow::Queue) {
+        if how.is_some() {
             assert!(
                 matches!(
                     result,
@@ -82,10 +84,9 @@ async fn a_plan_submitted_between_the_request_check_and_the_actor_holds_prompts(
                 "{result:?}"
             );
         }
-        let queued = how != Some(SendHow::Auto);
         assert_eq!(
             feed.detail().queue.first().and_then(|row| row.prompt_id),
-            queued.then_some(prompt)
+            Some(prompt)
         );
         assert!(!followup::recorded(shared, session, prompt).unwrap());
         assert!(
@@ -95,29 +96,27 @@ async fn a_plan_submitted_between_the_request_check_and_the_actor_holds_prompts(
                 .any(|call| matches!(call, FakeCall::Send { .. }))
         );
 
-        if queued {
-            followup::resume(shared, session).await.unwrap();
-            wait_for_actor(&commands).await;
-            assert_eq!(feed.detail().queue[0].prompt_id, Some(prompt));
-            assert!(!followup::recorded(shared, session, prompt).unwrap());
-            crate::plans::answer(shared, session, PlanAnswer::Refine)
-                .await
-                .unwrap();
-            wait_for_actor(&commands).await;
-            assert_eq!(
-                feed.detail().queue,
-                [] as [ensemblr_protocol::QueuedMessage; 0]
-            );
-            assert!(followup::recorded(shared, session, prompt).unwrap());
-            assert_eq!(
-                journal
-                    .calls()
-                    .iter()
-                    .filter(|call| matches!(call, FakeCall::Send { .. }))
-                    .count(),
-                1
-            );
-        }
+        followup::resume(shared, session).await.unwrap();
+        wait_for_actor(&commands).await;
+        assert_eq!(feed.detail().queue[0].prompt_id, Some(prompt));
+        assert!(!followup::recorded(shared, session, prompt).unwrap());
+        crate::plans::answer(shared, (session, None), PlanAnswer::Refine)
+            .await
+            .unwrap();
+        wait_for_actor(&commands).await;
+        assert_eq!(
+            feed.detail().queue,
+            [] as [ensemblr_protocol::QueuedMessage; 0]
+        );
+        assert!(followup::recorded(shared, session, prompt).unwrap());
+        assert_eq!(
+            journal
+                .calls()
+                .iter()
+                .filter(|call| matches!(call, FakeCall::Send { .. }))
+                .count(),
+            1
+        );
         shared.close();
     }
 }
@@ -344,11 +343,13 @@ async fn a_stale_edit_applies_to_the_remaining_queue() {
     shared.close();
 }
 
-/// A Steer or Send Now already in the actor inbox must recheck the pending plan.
+/// A Steer or Send Now already in the actor inbox must recheck the pending
+/// plan: neither reaches the turn. A Steer waits in the queue behind the
+/// review; a Send Now of a queued message stays queued.
 #[tokio::test]
-async fn a_plan_submitted_before_a_steer_reaches_the_actor_refuses_delivery() {
-    use ensemblr_core::followup::SendHow;
-    use ensemblr_protocol::{AgentFailure, Failure};
+async fn a_plan_submitted_before_a_steer_reaches_the_actor_holds_it_back() {
+    use ensemblr_core::followup::{Disposition, SendHow};
+    use ensemblr_protocol::{AgentFailure, Failure, Response};
     use std::pin::pin;
     use std::task::{Context, Waker};
 
@@ -395,13 +396,29 @@ async fn a_plan_submitted_before_a_steer_reaches_the_actor_refuses_delivery() {
         crate::plans::submit(shared, session, "test", None, "Review this plan")
             .await
             .unwrap();
-        assert!(matches!(
-            send.await,
-            Err(Failure::Agent(AgentFailure::PlanReviewPending { .. }))
-        ));
+        let answered = send.await;
+        if queued {
+            assert!(
+                matches!(
+                    answered,
+                    Err(Failure::Agent(AgentFailure::PlanReviewPending { .. }))
+                ),
+                "{answered:?}"
+            );
+        } else {
+            assert!(
+                matches!(
+                    answered,
+                    Ok(Response::Sent {
+                        disposition: Disposition::Queue
+                    })
+                ),
+                "{answered:?}"
+            );
+        }
         assert_eq!(
             feed.detail().queue.first().and_then(|row| row.prompt_id),
-            queued.then_some(id)
+            Some(id)
         );
         assert!(!followup::recorded(shared, session, id).unwrap());
         assert!(
@@ -651,6 +668,7 @@ async fn session_with_script(
             id: None,
             workspace: fixture.workspace,
             model: Some("fake/hello".to_owned()),
+            harness: None,
             thinking: None,
             modes,
             linked: Vec::new(),

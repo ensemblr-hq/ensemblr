@@ -5,7 +5,7 @@
 
 use std::collections::{BTreeMap, HashMap};
 
-use ensemblr_client::{Client, ClientError, FeedEvent, JobView, PlanAnswer, SessionSummary};
+use ensemblr_client::{Client, ClientError, FeedEvent, JobView, PlanAnswer};
 use ensemblr_core::modes::{ModeChange, SessionModes, apply_mode_change};
 use ensemblr_core::queue::JobId;
 use ensemblr_core::timeline::{EntryKind, TimelineSeq};
@@ -15,7 +15,7 @@ use gpui::{
     Subscription, Task, WeakEntity,
 };
 
-use crate::model::agent::modes::ComposerModes;
+use crate::model::agent::modes::{ComposerModes, Review};
 use crate::model::chat::TabKey;
 use crate::model::chat::timeline::Row;
 use crate::state::app::AppState;
@@ -132,8 +132,10 @@ pub(crate) fn toggle(
 }
 
 /// Sets `tab`'s Plan Mode (`plan`) or AFK to `on`, never toggling: a Session's
-/// through the daemon, which decides which may be on; a draft tab's in its
-/// draft, which its first message opens the Session with.
+/// through the daemon, which decides which may be on and whose summaries
+/// feed shows the result (an answer arriving after a newer change from
+/// another client would show a stale mode); a draft tab's in its draft,
+/// which its first message opens the Session with.
 pub(crate) fn set_mode(
     app: &Entity<AppState>,
     tab: TabKey,
@@ -155,28 +157,27 @@ pub(crate) fn set_mode(
         });
         return;
     };
-    let target = app.clone();
     request(
         app,
         Some(session),
         window,
         cx,
         move |client| async move { client.set_session_modes(session, change).await },
-        move |modes, cx| {
-            target.update(cx, |app, cx| {
-                let summary = app.store().sessions.get(&session).cloned();
-                if let Some(summary) = summary {
-                    let summary = SessionSummary { modes, ..summary };
-                    app.session_changed(summary, cx);
-                }
-            });
-        },
+        |_modes, _cx| {},
     );
 }
 
-/// Decides on `session`'s waiting plan. Approve carries the draft of its
+/// Decides on `session`'s waiting plan, the revision its tab shows, so a
+/// newer one another client's Refine brought in isn't decided unseen; a tab
+/// whose plan hasn't loaded yet sends nothing, its bar showing the
+/// decisions waiting ([`Review::Pending`]).
+/// Approve carries the draft of its
 /// composer, which empties once the daemon took it; a hand-off's new
-/// Session joins the summaries.
+/// Session joins the summaries unless the summaries feed brought it first,
+/// whose summary is newer than the answer's. One decision at a time: a
+/// second click while one is on its way sends nothing. The draft settles in
+/// the tab's composer as it is when the answer comes, since a tab switch
+/// meanwhile builds another.
 pub(crate) fn answer(
     app: &Entity<AppState>,
     session: SessionId,
@@ -205,8 +206,15 @@ pub(crate) fn answer(
         PlanAnswer::Approve { message } => message.clone(),
         _ => None,
     };
-    // One decision at a time: a second click while it's on its way sends
-    // nothing.
+    let Some(revision) = composer
+        .as_ref()
+        .and_then(|composer| match facts(composer, cx).review {
+            Some(Review::Pending { revision, .. }) => revision,
+            _ => None,
+        })
+    else {
+        return;
+    };
     if !set_deciding(session, true, cx) {
         return;
     }
@@ -216,14 +224,19 @@ pub(crate) fn answer(
         Some(session),
         window,
         cx,
-        move |client| async move { client.answer_plan(session, answer).await },
+        move |client| async move {
+            client
+                .answer_revision(session, Some(revision), answer)
+                .await
+        },
         move |opened, cx| {
             if let Some(summary) = opened {
                 target.update(cx, |app, cx| {
-                    app.session_changed(summary, cx);
+                    if !app.store().sessions.contains_key(&summary.id) {
+                        app.session_changed(summary, cx);
+                    }
                 });
             }
-            // The tab's composer now: a tab switch meanwhile built another.
             let composer = composer_of(TabKey::Session(session), cx).or(composer);
             if let (Some(composer), Some(carried)) = (composer, carried) {
                 composer.update(cx, |composer, cx| composer.settle_approved(&carried, cx));

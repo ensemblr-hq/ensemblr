@@ -132,8 +132,8 @@ fn record_closed(
     Ok(())
 }
 
-/// `ReopenSession`: a closed Session is recorded open again, idle, its
-/// tab last among its Workspace's; its Harness resumes on its next
+/// `ReopenSession`: a closed Session is recorded open again, at rest
+/// ([`super::at_rest`]), its tab last among its Workspace's; its Harness resumes on its next
 /// message → `Session`. An open one answers as it is.
 ///
 /// # Errors
@@ -154,8 +154,9 @@ pub(super) async fn reopen(shared: &Arc<Shared>, session: SessionId) -> Result<R
     }
     let event = WorkspaceEvent::SessionReopened { session };
     workspaces::record(shared, workspace, &event, |_| Ok(()))?;
+    let state = super::at_rest_now(shared, session);
     feed.update_summary(hub, |summary| {
-        summary.state = SessionState::Idle;
+        summary.state = state;
         summary.closed_at = None;
     });
     let summary = super::tabs::move_in_order(shared, session, None)?;
