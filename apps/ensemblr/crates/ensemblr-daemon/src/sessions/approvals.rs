@@ -830,7 +830,7 @@ fn problem(error: &ReplyError) -> Failure {
 /// dangling one too, since a create follows it) and each `..` climbs from
 /// where the walk has got to, so a link out of the worktree counts as
 /// outside it wherever it sits, also after a `..` past a missing directory.
-fn resolve(path: &Path, cwd: &Path) -> PathBuf {
+pub(super) fn resolve(path: &Path, cwd: &Path) -> PathBuf {
     /// The kernel's own limit; past it the call fails with `ELOOP`.
     const MAX_LINKS: usize = 40;
     let path = match (path.strip_prefix("~"), std::env::var_os("HOME")) {

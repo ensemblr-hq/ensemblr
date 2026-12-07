@@ -6,8 +6,8 @@
 
 /// What every Plan Mode refusal of a root ends with.
 pub const ESCAPE_HATCH: &str = "Plan Mode is on, so nothing in this workspace changes until the \
-     user approves a plan. Keep reading and planning; when the plan is ready, submit the whole \
-     of it with {exit}.";
+     user approves a plan, but for scratch files under `.context/`. Keep reading and planning; \
+     when the plan is ready, submit the whole of it with {exit}.";
 
 /// What every Read only refusal ends with, outside Plan Mode.
 pub const READ_ONLY: &str = "The workspace is Read only, so Ensemblr refuses anything that \

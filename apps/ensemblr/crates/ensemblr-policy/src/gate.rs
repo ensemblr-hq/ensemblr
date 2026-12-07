@@ -18,8 +18,11 @@
 //!    root; descendants and Sessions outside Plan Mode are refused.
 //! 4. While classifying (Plan Mode, or the Workspace Read only): the tool's
 //!    kind ([`crate::kind`]), the read-only shell classifier for a shell
-//!    command, then the trust list, which only clears a tool neither
-//!    knows. A planning descendant doesn't ask the user.
+//!    command, then the trust list or, on Claude Code, the MCP server's
+//!    own read-only annotation, which only clear a tool neither knows, and
+//!    the shell classifier again for context-mode's code. A planning
+//!    descendant doesn't ask the user. In Plan Mode alone, a file tool may
+//!    write a scratch file under `.context/` ([`in_scratch`]).
 //! 5. AFK: a question is refused with what to do instead, the shell's
 //!    history deny list, a user MCP tool named for merging.
 //! 6. Heavy, only while the queue is served (`Moment::queue` is `Some` and
@@ -37,6 +40,7 @@ use ensemblr_core::HarnessId;
 use ensemblr_core::connector::{ConnectorRule, ConnectorSetting};
 use ensemblr_core::links::lexical;
 use ensemblr_core::permission::{PermissionMode, RefuseReason};
+use ensemblr_core::plan::PLAN_DIR;
 use ensemblr_core::queue::QueueSettings;
 use serde_json::Value;
 
@@ -119,6 +123,11 @@ pub struct Moment<'a> {
     /// `providers.claudeReadOnlyTools` on Claude Code (only `mcp__` names
     /// and `Skill` count), `providers.piReadOnlyTools` on Pi, none on Codex (Q14).
     pub trusted: &'a [String],
+    /// The `mcp__<server>__<tool>` names the Session's MCP servers annotate
+    /// read-only and not destructive, as its Harness reported them. They
+    /// count on Claude Code alone, whose own plan mode trusts the same
+    /// annotation.
+    pub annotated: &'a [String],
     /// The compute queue's settings, while the control layer serves
     /// `run_queued` (`None` until phase 12, Q17).
     pub queue: Option<&'a QueueSettings>,
@@ -235,6 +244,22 @@ impl Refusal {
         )
     }
 
+    /// `tool` writes `target`, which the disk resolves outside the planning
+    /// Session's scratch folders ([`in_scratch`]): a link in `.context/`
+    /// leads elsewhere.
+    #[must_use]
+    pub fn outside_scratch(tool: &str, target: &Path) -> Self {
+        Self::new(
+            RefuseReason::PlanMode,
+            format!(
+                "`{tool}` writes `{}`, outside `.context/` once its links are followed. While \
+                 Plan Mode is on, only scratch files under `.context/` change, never through a \
+                 link and never in `.context/plans/`.",
+                target.display()
+            ),
+        )
+    }
+
     fn new(code: RefuseReason, message: impl Into<String>) -> Self {
         Self {
             code,
@@ -242,6 +267,9 @@ impl Refusal {
         }
     }
 }
+
+/// The folder of a worktree its Sessions' scratch files go in.
+const CONTEXT_DIR: &str = ".context";
 
 /// Pi's tools the trust list never clears (its schema): the trust list
 /// clears only a tool nothing else knows.
@@ -384,6 +412,10 @@ fn classify(
         | ToolKind::PlanEnter => None,
         ToolKind::Question => (moment.plan && descends(moment, call))
             .then(|| Refusal::new(RefuseReason::Descendant, reason::DESCENDANT)),
+        ToolKind::Write {
+            path: Some(path),
+            from: None,
+        } if scratch(moment, path) => None,
         ToolKind::Write { path, .. } => {
             let what = path.map_or(Cow::Borrowed("a file"), |path| {
                 Cow::Owned(format!("`{path}`"))
@@ -411,19 +443,90 @@ fn classify(
                 moment.spelling.tool("start_conversation")
             ),
         )),
-        ToolKind::Mcp { name } | ToolKind::Unknown { name } => (!trusted(moment, name)).then(|| {
-            let cause = if moment.harness == HarnessId::Codex {
-                let name = codex_tool_label(display_name.unwrap_or(name));
-                format!("Ensemblr can't vouch for `{name}` as read-only.")
-            } else {
-                format!(
-                    "Ensemblr can't vouch for `{name}` as read-only; if it only reads, the user \
-                     can trust it in Ensemblr's settings."
-                )
-            };
-            held(moment, call, RefuseReason::Unvouched, cause)
-        }),
+        ToolKind::Mcp { name } | ToolKind::Unknown { name } if trusted(moment, name) => None,
+        ToolKind::Mcp { name } => match tool::runs_code(name, call.input) {
+            Some(running) => ran(moment, call, running, code),
+            None => Some(unvouched(moment, call, name, display_name)),
+        },
+        ToolKind::Unknown { name } => Some(unvouched(moment, call, name, display_name)),
     }
+}
+
+/// The refusal of `name`, a tool Ensemblr knows nothing of and nobody
+/// vouched for, using `display_name` only in Codex's message.
+fn unvouched(
+    moment: &Moment<'_>,
+    call: &Call<'_>,
+    name: &str,
+    display_name: Option<&str>,
+) -> Refusal {
+    let cause = if moment.harness == HarnessId::Codex {
+        let name = codex_tool_label(display_name.unwrap_or(name));
+        format!("Ensemblr can't vouch for `{name}` as read-only.")
+    } else {
+        format!(
+            "Ensemblr can't vouch for `{name}` as read-only; if it only reads, the user can trust \
+             it in Ensemblr's settings."
+        )
+    };
+    held(moment, call, RefuseReason::Unvouched, cause)
+}
+
+/// The verdict on `code`, what one of context-mode's tools runs: shell code
+/// passes only if each of its command lines is one the read-only shell
+/// classifier vouches for; code in another language is refused with
+/// `reason`.
+fn ran(
+    moment: &Moment<'_>,
+    call: &Call<'_>,
+    code: tool::Code<'_>,
+    reason: RefuseReason,
+) -> Option<Refusal> {
+    match code {
+        tool::Code::Shell(lines) => lines
+            .into_iter()
+            .find_map(|line| shell::read_only(line).err())
+            .map(|denial| held(moment, call, reason, denial.message)),
+        tool::Code::Other => Some(held(
+            moment,
+            call,
+            reason,
+            format!(
+                "Ensemblr vouches only for shell code as read-only, and `{}` runs another \
+                 language.",
+                call.tool
+            ),
+        )),
+    }
+}
+
+/// Whether a write of `path` is a scratch file Plan Mode lets through: Plan
+/// Mode is on, the Workspace isn't Read only, and the path, as written,
+/// lies in the Session's scratch folders ([`in_scratch`]).
+fn scratch(moment: &Moment<'_>, path: &str) -> bool {
+    moment.plan
+        && moment.mode != PermissionMode::ReadOnly
+        && in_scratch(
+            moment.worktree,
+            moment.root,
+            &lexical(&moment.worktree.join(path)),
+        )
+}
+
+/// Whether `target`, an absolute path, is a scratch file a planning Session
+/// in `worktree` may write: under its `.context/`, or under the `root`
+/// worktree's when `worktree` is one of its Child worktrees (ADR 0207), but
+/// never `.context/` itself or what lies in `.context/plans/`, which hold
+/// the plans the user reviews. The daemon asks it again of the path as the
+/// disk resolves it, which a link would hide from the gate.
+#[must_use]
+pub fn in_scratch(worktree: &Path, root: Option<&Path>, target: &Path) -> bool {
+    [Some(worktree), root].into_iter().flatten().any(|tree| {
+        let context = tree.join(CONTEXT_DIR);
+        target.starts_with(&context)
+            && target != context
+            && !target.starts_with(tree.join(PLAN_DIR))
+    })
 }
 
 /// The most characters of a Codex tool name to quote in a refusal.
@@ -438,12 +541,15 @@ fn codex_tool_label(name: &str) -> String {
         .collect()
 }
 
-/// Whether the trust list clears `name` on the caller's Harness.
+/// Whether the trust list clears `name` on the caller's Harness, or, on
+/// Claude Code, its MCP server's own read-only annotation.
 fn trusted(moment: &Moment<'_>, name: &str) -> bool {
     let listed = moment.trusted.iter().any(|trusted| trusted == name);
     match moment.harness {
         HarnessId::ClaudeCode | HarnessId::Fake => {
-            listed && (name.starts_with("mcp__") || name == "Skill")
+            let mcp = name.starts_with("mcp__");
+            let annotated = moment.annotated.iter().any(|tool| tool == name);
+            (listed && (mcp || name == "Skill")) || (mcp && annotated)
         }
         HarnessId::Pi => listed && !NEVER_TRUSTED.contains(&name),
         HarnessId::Codex => false,
@@ -624,6 +730,7 @@ mod tests {
             worktree: Path::new("/work"),
             root: None,
             connectors: &[],
+            annotated: &[],
         }
     }
 
@@ -786,5 +893,153 @@ mod tests {
         );
         assert!(refusal.message.contains("ensemblr_start_conversation`"));
         assert!(refusal.message.contains("`worktree: \"new\"`"));
+    }
+
+    #[test]
+    fn a_tool_its_server_annotates_read_only_passes_while_classifying_on_claude_code() {
+        let search = "mcp__plugin_hm_searxng__web_url_read".to_owned();
+        let annotated = [search.clone()];
+        let input = json!({"url": "https://example.com"});
+        let call = |tool| Call {
+            tool,
+            input: &input,
+            sub_agent: false,
+        };
+        for (plan, mode) in [
+            (true, PermissionMode::WorkspaceTrusted),
+            (false, PermissionMode::ReadOnly),
+        ] {
+            let moment = Moment {
+                annotated: &annotated,
+                ..moment(plan, mode)
+            };
+            assert_eq!(gate(&moment, &call(&search)), Gate::Pass);
+            let other = gate(&moment, &call("mcp__plugin_hm_searxng__other"));
+            assert!(matches!(other, Gate::Refuse(_)), "{other:?}");
+            let codex = Moment {
+                harness: HarnessId::Codex,
+                ..moment
+            };
+            assert!(matches!(gate(&codex, &call(&search)), Gate::Refuse(_)));
+        }
+    }
+
+    #[test]
+    fn context_modes_shell_code_passes_only_when_it_reads() {
+        let planning = moment(true, PermissionMode::WorkspaceTrusted);
+        let execute = "mcp__plugin_context-mode_context-mode__ctx_execute";
+        let batch = "mcp__plugin_context-mode_context-mode__ctx_batch";
+        let judged = |tool: &str, input: serde_json::Value| {
+            gate(
+                &planning,
+                &Call {
+                    tool,
+                    input: &input,
+                    sub_agent: false,
+                },
+            )
+        };
+        let refused = |gate: Gate| match gate {
+            Gate::Refuse(refusal) => refusal.code,
+            gate => panic!("passed: {gate:?}"),
+        };
+
+        assert_eq!(
+            judged(
+                execute,
+                json!({"language": "shell", "code": "git log --oneline -5"})
+            ),
+            Gate::Pass
+        );
+        assert_eq!(
+            refused(judged(
+                execute,
+                json!({"language": "shell", "code": "rm src/lib.rs"})
+            )),
+            RefuseReason::PlanMode
+        );
+        assert_eq!(
+            refused(judged(
+                execute,
+                json!({"language": "python", "code": "print(1)"})
+            )),
+            RefuseReason::PlanMode
+        );
+        assert_eq!(
+            judged(
+                batch,
+                json!({"commands": ["ls", "git status"], "queries": ["x"]})
+            ),
+            Gate::Pass
+        );
+        assert_eq!(
+            refused(judged(
+                batch,
+                json!({"commands": ["ls", "touch x"], "queries": ["x"]})
+            )),
+            RefuseReason::PlanMode
+        );
+        assert_eq!(
+            refused(judged(
+                "mcp__plugin_context-mode_context-mode__ctx_index",
+                json!({"path": "src"})
+            )),
+            RefuseReason::Unvouched
+        );
+    }
+
+    #[test]
+    fn plan_mode_writes_scratch_files_under_context_and_nothing_else() {
+        let planning = moment(true, PermissionMode::WorkspaceTrusted);
+        let judged = |moment: &Moment<'_>, tool: &str, input: serde_json::Value| {
+            gate(
+                moment,
+                &Call {
+                    tool,
+                    input: &input,
+                    sub_agent: false,
+                },
+            )
+        };
+        let write = |path: &str| json!({"file_path": path, "content": ""});
+
+        assert_eq!(
+            judged(&planning, "Write", write(".context/notes.md")),
+            Gate::Pass
+        );
+        assert_eq!(
+            judged(&planning, "Edit", write("/work/.context/research/a.md")),
+            Gate::Pass
+        );
+        for refused in [
+            ".context/plans/p.md",
+            ".context",
+            ".context/../src/lib.rs",
+            "src/lib.rs",
+            "/elsewhere/.context/x.md",
+        ] {
+            let verdict = judged(&planning, "Write", write(refused));
+            assert!(matches!(verdict, Gate::Refuse(_)), "{refused}: {verdict:?}");
+        }
+        let moved = json!({"file_path": ".context/a.md", "moved_from": "src/a.md"});
+        assert!(matches!(judged(&planning, "Write", moved), Gate::Refuse(_)));
+        let read_only = moment(true, PermissionMode::ReadOnly);
+        assert!(matches!(
+            judged(&read_only, "Write", write(".context/notes.md")),
+            Gate::Refuse(_)
+        ));
+        let child = Moment {
+            worktree: Path::new("/trees/ws/child"),
+            root: Some(Path::new("/work")),
+            ..planning
+        };
+        assert_eq!(
+            judged(&child, "Write", write("/work/.context/notes.md")),
+            Gate::Pass
+        );
+        assert_eq!(
+            judged(&child, "Write", write(".context/notes.md")),
+            Gate::Pass
+        );
     }
 }

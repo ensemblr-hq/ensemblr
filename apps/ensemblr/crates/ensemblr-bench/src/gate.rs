@@ -81,6 +81,7 @@ fn moment(plan: bool, afk: bool, mode: PermissionMode) -> Moment<'static> {
         worktree: Path::new("/work"),
         root: None,
         connectors: &[],
+        annotated: &[],
     }
 }
 

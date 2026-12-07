@@ -36,6 +36,7 @@ fn base() -> Moment<'static> {
         worktree: Path::new("/home/u/proj"),
         root: None,
         connectors: &[],
+        annotated: &[],
     }
 }
 

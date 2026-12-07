@@ -120,6 +120,42 @@ pub fn kind<'a>(tool: &'a str, input: &'a Value) -> ToolKind<'a> {
     }
 }
 
+/// What one of context-mode's tools runs, as the gate judges it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Code<'a> {
+    /// Shell command lines, each run with `sh -c` in the worktree.
+    Shell(Vec<&'a str>),
+    /// Code in another language, or input that doesn't read.
+    Other,
+}
+
+/// The context-mode tools that run code: `ctx_execute` with its
+/// `language` and `code`, `ctx_batch` with its shell `commands`.
+const RUNS_CODE: [&str; 2] = ["ctx_execute", "ctx_batch"];
+
+/// What `name`, called with `input`, runs, when it is one of context-mode's
+/// tools that run code (a server whose name holds `context-mode`, its tool
+/// `ctx_execute` or `ctx_batch`); `None` for any other tool. Kept out of
+/// [`kind`], so the compute queue and AFK's lists judge them as before.
+pub(crate) fn runs_code<'a>(name: &str, input: &'a Value) -> Option<Code<'a>> {
+    let (server, tool) = name.strip_prefix("mcp__")?.rsplit_once("__")?;
+    if !server.contains("context-mode") || !RUNS_CODE.contains(&tool) {
+        return None;
+    }
+    let shell = if tool == "ctx_batch" {
+        input
+            .get("commands")
+            .and_then(Value::as_array)
+            .and_then(|commands| commands.iter().map(Value::as_str).collect())
+    } else {
+        let language = input.get("language").and_then(Value::as_str);
+        let code = input.get("code").and_then(Value::as_str);
+        code.filter(|_| language == Some("shell"))
+            .map(|code| vec![code])
+    };
+    Some(shell.map_or(Code::Other, Code::Shell))
+}
+
 /// `mcp__ensemblr__ensemblr_<op>`.
 pub(crate) fn control(tool: &str) -> bool {
     tool.strip_prefix("mcp__ensemblr__ensemblr_")
@@ -144,7 +180,35 @@ fn mcp(tool: &str) -> bool {
 mod tests {
     use serde_json::json;
 
-    use super::{ToolKind, kind};
+    use super::{Code, ToolKind, kind, runs_code};
+
+    #[test]
+    fn context_modes_code_reads_as_shell_lines_or_another_language() {
+        let execute = "mcp__plugin_context-mode_context-mode__ctx_execute";
+        let batch = "mcp__plugin_context-mode_context-mode__ctx_batch";
+        let shell = json!({"language": "shell", "code": "git log -5"});
+        let python = json!({"language": "python", "code": "print(1)"});
+        let commands = json!({"commands": ["ls", "git status"], "queries": ["x"]});
+
+        assert_eq!(
+            runs_code(execute, &shell),
+            Some(Code::Shell(vec!["git log -5"]))
+        );
+        assert_eq!(runs_code(execute, &python), Some(Code::Other));
+        assert_eq!(
+            runs_code(batch, &commands),
+            Some(Code::Shell(vec!["ls", "git status"]))
+        );
+        assert_eq!(
+            runs_code(batch, &json!({"commands": [1]})),
+            Some(Code::Other)
+        );
+        assert_eq!(runs_code("mcp__other__ctx_execute", &shell), None);
+        assert_eq!(
+            runs_code("mcp__plugin_context-mode_context-mode__ctx_search", &shell),
+            None
+        );
+    }
 
     #[test]
     fn tools_sort_by_the_names_the_drivers_report() {

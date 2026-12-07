@@ -246,6 +246,7 @@ pub(super) fn check_plan_mode_tool(
                     worktree: &worktree,
                     root: None,
                     connectors: &facts.connectors,
+                    annotated: &facts.annotated,
                 };
                 ensemblr_policy::gate(&moment, &call)
             },
@@ -301,6 +302,7 @@ fn unattended(shared: &Shared, origin: &Origin, call: &Call<'_>, worktree: &Path
         worktree,
         root: None,
         connectors: &[],
+        annotated: &[],
     };
     ensemblr_policy::gate(&moment, call)
 }

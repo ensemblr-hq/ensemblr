@@ -39,6 +39,7 @@ fn moment(rules: &[ConnectorRule]) -> Moment<'_> {
         worktree: Path::new("/home/u/proj"),
         root: None,
         connectors: rules,
+        annotated: &[],
     }
 }
 

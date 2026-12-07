@@ -17,6 +17,7 @@ Unattended work is safe. Plan Mode can't write and fails closed. AFK carries a c
 
 - **Plan Mode (Ensemblr-only, ADR 0104).** A per-chat toggle (⌥⇧P), with sub-agents inheriting a snapshot of it when they're spawned.
   - `ensemblr-policy` holds the one classifier. It has three parts: a tool guard (write tools blocked), a read-only bash classifier (a shell lexer plus an allowlist that denies by default), and the control-op denials from `agent-control.md`'s Plan Mode section.
+  - ADR 0234 widens it. On Claude Code, an MCP tool its server annotates read-only passes, and context-mode's shell code goes through the bash classifier. In Plan Mode the file tools may write scratch files under `.context/`, but not in `.context/plans/`.
   - Every Harness asks it on every guarded call. Claude Code goes through the daemon answering its permission requests and a `PreToolUse` hook; Codex through its approval requests over app-server; Pi through the extension's `tool_call` hook, until phase 12 provides `/invoke`.
   - No answer means blocked.
   - All Harnesses submit plans through Ensemblr's `exit_plan_mode`. If the tool is unavailable, the plan block asks the agent to give the plan in its final message (ADR 0223).

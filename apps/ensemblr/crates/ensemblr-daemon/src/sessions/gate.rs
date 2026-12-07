@@ -16,7 +16,9 @@
 //!   turn ending as `Notice::PlanSubmitted`;
 //! - `Pass` on the hook: allow, so Claude Code's own permission flow runs;
 //!   on a permission request, phase 6's `decide`, AFK approving an
-//!   `Ask(ApprovalRequired)` and refusing an `Ask(OutsideWorkspace)`.
+//!   `Ask(ApprovalRequired)` and refusing an `Ask(OutsideWorkspace)`. A
+//!   scratch write Plan Mode passed is first followed on disk
+//!   ([`scratch_on_disk`]): the one call the gate answers with I/O.
 
 use std::path::Path;
 
@@ -24,7 +26,7 @@ use ensemblr_core::HarnessId;
 use ensemblr_core::permission::{AskReason, PermissionMode, RefuseReason};
 use ensemblr_core::timeline::EntryKind;
 use ensemblr_harness::{PermissionDecision, PermissionRequest, PermissionRequestId, Session as _};
-use ensemblr_policy::{Call, Gate, Moment, Refusal, Spelling, reason};
+use ensemblr_policy::{Call, Gate, Moment, Refusal, Spelling, ToolKind, reason};
 use ensemblr_protocol::{AgentFailure, Failure};
 use tokio::time::Instant;
 
@@ -64,13 +66,20 @@ impl Actor {
     }
 
     /// The gate's verdict on `request`, in the Workspace's Permission mode
-    /// `mode` when the caller read it live, else the snapshot's.
+    /// `mode` when the caller read it live, else the snapshot's. A write
+    /// Plan Mode passed as a scratch file is checked again on disk.
     pub(super) fn judge(&self, request: &PermissionRequest, mode: Option<PermissionMode>) -> Gate {
         let shared = &self.out.shared;
         let facts = shared.agent.modes.facts(self.out.id);
         let served = shared.agent.queue.ops_served();
         let place = (self.gate.worktree.as_path(), self.gate.root.as_deref());
-        verdict(facts.as_deref(), served, place, request, mode)
+        let planning = facts.as_ref().is_some_and(|facts| facts.modes.plan);
+        match verdict(facts.as_deref(), served, place, request, mode) {
+            Gate::Pass if planning => {
+                scratch_on_disk(place, request).map_or(Gate::Pass, Gate::Refuse)
+            }
+            gate => gate,
+        }
     }
 
     /// The call that launched the Subagent `request` comes from, if any.
@@ -226,6 +235,7 @@ fn verdict(
         worktree,
         root,
         connectors: &facts.connectors,
+        annotated: &facts.annotated,
     };
     let call = Call {
         tool: &request.tool_name,
@@ -233,6 +243,27 @@ fn verdict(
         sub_agent: request.agent_id.is_some(),
     };
     ensemblr_policy::gate_with_display_name(&moment, &call, request.display_name.as_deref())
+}
+
+/// The refusal of `request`, a write Plan Mode passed as a scratch file
+/// from a Session in `worktree` (with the `root` worktree when that is a
+/// child), when a path it names leaves the scratch folders once the disk
+/// resolves it: the gate reads the path as written, and a link in
+/// `.context/` would lead out (`ensemblr_policy::in_scratch`). `None` for
+/// any other call.
+fn scratch_on_disk(
+    (worktree, root): (&Path, Option<&Path>),
+    request: &PermissionRequest,
+) -> Option<Refusal> {
+    let ToolKind::Write { path, from } = ensemblr_policy::kind(&request.tool_name, &request.input)
+    else {
+        return None;
+    };
+    [path, from].into_iter().flatten().find_map(|path| {
+        let target = super::approvals::resolve(Path::new(path), worktree);
+        (!ensemblr_policy::in_scratch(worktree, root, &target))
+            .then(|| Refusal::outside_scratch(&request.tool_name, &target))
+    })
 }
 
 #[cfg(test)]
@@ -247,7 +278,7 @@ mod tests {
     use ensemblr_policy::Gate;
     use serde_json::{Map, json};
 
-    use super::verdict;
+    use super::{scratch_on_disk, verdict};
     use crate::sessions::modes::Facts;
 
     fn write() -> PermissionRequest {
@@ -276,6 +307,7 @@ mod tests {
             mode: PermissionMode::WorkspaceTrusted,
             harness: HarnessId::ClaudeCode,
             trusted: Vec::new(),
+            annotated: Vec::new(),
             queue: QueueSettings::default(),
             linked: Vec::new(),
             running: true,
@@ -408,5 +440,31 @@ mod tests {
             writes(root, None, &format!("{child}/src/lib.rs")),
             Decision::Ask(AskReason::OutsideWorkspace)
         );
+    }
+
+    #[test]
+    fn a_planning_scratch_write_passes_until_a_link_leads_it_out() {
+        let dir = tempfile::tempdir().unwrap();
+        let worktree = std::fs::canonicalize(dir.path()).unwrap();
+        std::fs::create_dir_all(worktree.join(".context")).unwrap();
+        std::fs::create_dir_all(worktree.join("src")).unwrap();
+        std::os::unix::fs::symlink(worktree.join("src"), worktree.join(".context/out")).unwrap();
+        let place = (worktree.as_path(), None);
+        let planning = facts(true);
+        let judged = |file: &str| {
+            let request = write_to(file);
+            match verdict(Some(&planning), false, place, &request, None) {
+                Gate::Pass => scratch_on_disk(place, &request).map_or(Gate::Pass, Gate::Refuse),
+                gate => gate,
+            }
+        };
+
+        assert_eq!(judged(".context/notes.md"), Gate::Pass);
+        let Gate::Refuse(refusal) = judged(".context/out/lib.rs") else {
+            panic!("a link out of .context/ was written through");
+        };
+        assert_eq!(refusal.code, RefuseReason::PlanMode);
+        assert!(matches!(judged(".context/plans/p.md"), Gate::Refuse(_)));
+        assert!(matches!(judged("src/lib.rs"), Gate::Refuse(_)));
     }
 }

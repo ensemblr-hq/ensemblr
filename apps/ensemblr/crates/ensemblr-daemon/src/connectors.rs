@@ -21,7 +21,7 @@ use std::time::Duration;
 
 use ensemblr_core::connector::{ConnectorChoices, ConnectorRule, ConnectorSetting};
 use ensemblr_core::{HarnessId, SessionId};
-use ensemblr_harness::{McpServerState, PendingMcpStatus};
+use ensemblr_harness::{McpServerState, McpServerStatus, PendingMcpStatus, mcp_tool_prefix};
 use ensemblr_protocol::{AgentFailure, AgentResponse, Failure, McpServerInfo, Response};
 use rusqlite::params;
 
@@ -178,6 +178,23 @@ pub(crate) fn starting(shared: &Shared, session: SessionId, harness: HarnessId, 
     feed.update_detail(|detail| detail.mcp_servers = Some(servers));
 }
 
+/// The `mcp__<server>__<tool>` names of the tools `report`'s servers
+/// annotate read-only and not destructive: the gate passes them while
+/// classifying on Claude Code, as Claude Code's own plan mode does.
+fn read_only_tools(report: &[McpServerStatus]) -> Vec<String> {
+    report
+        .iter()
+        .flat_map(|server| {
+            let prefix = mcp_tool_prefix(&server.name);
+            server
+                .tools
+                .iter()
+                .filter(|tool| tool.read_only && !tool.destructive)
+                .map(move |tool| format!("{prefix}{}", tool.name))
+        })
+        .collect()
+}
+
 /// After an `Init`, or a refresh: shows the Harness's full report once
 /// `pending` answers, and while a server is still starting asks `session`'s
 /// actor to ask again, `tries` more times at most.
@@ -201,6 +218,10 @@ pub(crate) fn after_init(
             }
             return;
         }
+        shared
+            .agent
+            .modes
+            .annotate(session, read_only_tools(&report));
         let servers = fold::of_status(harness, &report, &choices(&shared, session));
         if let Some(feed) = shared.live.hub.session(session) {
             feed.update_detail(|detail| detail.mcp_servers = Some(servers));
@@ -217,4 +238,46 @@ pub(crate) fn after_init(
             let _gone = commands.send(refresh).await;
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use ensemblr_harness::{McpServerConfig, McpServerState, McpServerStatus, McpTool};
+
+    use super::read_only_tools;
+
+    /// A tool called `name`, annotated `read_only` and `destructive`.
+    fn tool(name: &str, read_only: bool, destructive: bool) -> McpTool {
+        McpTool {
+            name: name.to_owned(),
+            description: None,
+            read_only,
+            destructive,
+        }
+    }
+
+    #[test]
+    fn only_tools_annotated_read_only_and_harmless_are_named_with_their_prefix() {
+        let server = McpServerStatus {
+            name: "plugin:context-mode:context-mode".to_owned(),
+            state: McpServerState::Connected,
+            error: None,
+            error_code: None,
+            scope: None,
+            source: None,
+            config: McpServerConfig::Http {
+                url: "http://localhost".to_owned(),
+            },
+            tools: vec![
+                tool("ctx_search", true, false),
+                tool("ctx_execute", false, false),
+                tool("ctx_purge", true, true),
+            ],
+        };
+
+        assert_eq!(
+            read_only_tools(&[server]),
+            ["mcp__plugin_context-mode_context-mode__ctx_search"]
+        );
+    }
 }

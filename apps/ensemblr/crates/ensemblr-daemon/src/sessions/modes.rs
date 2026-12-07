@@ -48,6 +48,10 @@ pub(crate) struct Modes {
     /// Each running Session's facts, replaced whole on a change, so the
     /// gate holds one without a lock.
     sessions: Mutex<HashMap<SessionId, Arc<Facts>>>,
+    /// The tools each Session's MCP servers annotate read-only, as its
+    /// Harness last reported them ([`Modes::annotate`]): kept apart from
+    /// `sessions`, which [`read_facts`] builds anew on every change.
+    annotated: Mutex<HashMap<SessionId, Vec<String>>>,
 }
 
 /// What the gate and the inhibitor read about one running Session.
@@ -64,6 +68,9 @@ pub(crate) struct Facts {
     pub(crate) harness: HarnessId,
     /// The tools the user vouched for as read-only, for its Harness.
     pub(crate) trusted: Vec<String>,
+    /// The `mcp__<server>__<tool>` names its MCP servers annotate read-only
+    /// and not destructive.
+    pub(crate) annotated: Vec<String>,
     /// The compute queue's settings.
     pub(crate) queue: QueueSettings,
     /// Its linked directories.
@@ -84,8 +91,15 @@ impl Modes {
         lock(&self.sessions).get(&session).cloned()
     }
 
-    /// `session` runs, with `facts`.
+    /// `session` runs, with `facts`, whose annotated tools are the ones its
+    /// Harness last reported, read under the lock [`Modes::annotate`] holds,
+    /// so a report can't be lost to facts read before it.
     pub(crate) fn put(&self, session: SessionId, facts: Facts) {
+        let annotated = lock(&self.annotated);
+        let facts = Facts {
+            annotated: annotated.get(&session).cloned().unwrap_or_default(),
+            ..facts
+        };
         lock(&self.sessions).insert(session, Arc::new(facts));
     }
 
@@ -100,6 +114,25 @@ impl Modes {
     /// `session` doesn't run any more.
     pub(crate) fn forget(&self, session: SessionId) {
         lock(&self.sessions).remove(&session);
+        lock(&self.annotated).remove(&session);
+    }
+
+    /// `session`'s Harness reported `tools` as the ones its MCP servers
+    /// annotate read-only: they replace what it said before, in its facts
+    /// too.
+    pub(crate) fn annotate(&self, session: SessionId, tools: Vec<String>) {
+        let mut annotated = lock(&self.annotated);
+        self.change(session, |facts| facts.annotated.clone_from(&tools));
+        annotated.insert(session, tools);
+    }
+
+    /// The tools `session`'s MCP servers annotate read-only, as its Harness
+    /// last reported them; none before it did.
+    fn annotated(&self, session: SessionId) -> Vec<String> {
+        lock(&self.annotated)
+            .get(&session)
+            .cloned()
+            .unwrap_or_default()
     }
 
     /// The count of Sessions with a turn or background work active on this Machine.
@@ -147,6 +180,7 @@ pub(crate) fn read_facts(shared: &Shared, session: SessionId) -> Option<Facts> {
         mode,
         harness,
         trusted,
+        annotated: shared.agent.modes.annotated(session),
         queue: policy.compute_queue,
         linked: crate::links::dirs(shared, session),
         running: false,
@@ -521,6 +555,7 @@ mod tests {
             mode: PermissionMode::WorkspaceTrusted,
             harness: HarnessId::Fake,
             trusted: Vec::new(),
+            annotated: Vec::new(),
             queue: QueueSettings::default(),
             linked: Vec::new(),
             running,
