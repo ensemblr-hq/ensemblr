@@ -155,7 +155,9 @@ impl Publisher {
 
     /// Publishes the Session after EOF using the exit information in
     /// `stopped`. A grace retirement (`after_grace`) keeps the outcome already
-    /// published. A settled failure also keeps its reset eligibility.
+    /// published. A settled failure also keeps its reset eligibility. A plan
+    /// that waits wins over the crash, which stays in the timeline: a
+    /// message is refused until the plan is answered.
     async fn exited(&mut self, stopped: Result<Exit, SessionError>, after_grace: bool) {
         let settled_failure = self.failed_turn == Some(self.turn)
             && matches!(self.state, SessionState::Failed { .. });
@@ -183,8 +185,11 @@ impl Publisher {
             self.record(EntryKind::Failure { failure, detail }, None)
                 .await;
             self.feed.end_turn();
-            self.feed
-                .set_state(&self.shared.live.hub, SessionState::Failed { failure });
+            let state = match at_rest_now(&self.shared, self.id) {
+                SessionState::AwaitingPlanReview => SessionState::AwaitingPlanReview,
+                _ => SessionState::Failed { failure },
+            };
+            self.feed.set_state(&self.shared.live.hub, state);
         }
         self.park();
         self.ended();

@@ -191,9 +191,7 @@ impl Gate {
         harness: HarnessId,
         worktree: &Path,
     ) -> Self {
-        if let Some(facts) = super::modes::read_facts(shared, session) {
-            shared.agent.modes.put(session, facts);
-        } else {
+        if super::modes::publish_facts(shared, session, false).is_none() {
             tracing::warn!(%session, "a Session started without a record; the gate refuses its calls");
         }
         let allowances = shared
@@ -244,7 +242,11 @@ impl Gate {
     }
 
     /// The state for a Session the normalizer says is in `state`: waiting
-    /// for the user while a request is pending.
+    /// for the user while a request is pending, and on a plan that waits
+    /// once the turn is over, ended or failed (`exit_plan_mode` saves the
+    /// plan and lets the turn go on, which can still fail), since a message
+    /// is refused until the plan is answered. The failure stays in the
+    /// timeline.
     pub(super) fn state(&self, state: SessionState) -> SessionState {
         let waiting = |approval: bool| {
             self.pending
@@ -264,7 +266,8 @@ impl Gate {
             SessionState::AwaitingApproval
         } else if waiting(false) {
             SessionState::AwaitingAnswer
-        } else if state == SessionState::Idle && plan_waits() {
+        } else if matches!(state, SessionState::Idle | SessionState::Failed { .. }) && plan_waits()
+        {
             SessionState::AwaitingPlanReview
         } else {
             state

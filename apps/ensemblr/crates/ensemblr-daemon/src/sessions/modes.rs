@@ -225,7 +225,13 @@ pub(crate) struct Brief {
 /// to the hand-off, which decides it.
 ///
 /// The record is read and changed under `Plans::serial`, so a submission
-/// that is saving its plan finishes first and is dismissed here.
+/// that is saving its plan finishes first and is dismissed here. Refused
+/// while a Move holds the Workspace, whose package already has the modes.
+///
+/// # Errors
+///
+/// `unknown_session`, `session_closed`, a Move's `moving`, or what
+/// recording fails with.
 pub(crate) async fn set(
     shared: &Arc<Shared>,
     session: SessionId,
@@ -237,6 +243,7 @@ pub(crate) async fn set(
         if record.closed {
             return Err(Failure::SessionClosed { session });
         }
+        shared.state.refuse_if_held(workspace)?;
         let modes = apply_mode_change(record.modes, change);
         if modes == record.modes {
             return Ok(Response::Agent(AgentResponse::Modes { modes }));
@@ -360,15 +367,23 @@ pub(crate) fn check_send(shared: &Shared, session: SessionId) -> Result<(), Fail
     Ok(())
 }
 
+/// Reads `session`'s facts and hands them to the gate, with a turn
+/// `running` or not, under `Plans::serial`: a mode change records and
+/// publishes under it too, so facts read before it can't overwrite it and
+/// leave the gate a stale Plan Mode for the rest of a turn.
+pub(super) fn publish_facts(shared: &Shared, session: SessionId, running: bool) -> Option<Facts> {
+    let _serial = shared.agent.plans.serial();
+    let facts = Facts {
+        running,
+        ..read_facts(shared, session)?
+    };
+    shared.agent.modes.put(session, facts.clone());
+    Some(facts)
+}
+
 /// Refreshes the facts for `session`'s new turn and updates the sleep inhibitor.
 pub(super) fn starting_turn(shared: &Shared, session: SessionId) -> Option<Facts> {
-    let facts = read_facts(shared, session).map(|facts| Facts {
-        running: true,
-        ..facts
-    });
-    if let Some(facts) = &facts {
-        shared.agent.modes.put(session, facts.clone());
-    }
+    let facts = publish_facts(shared, session, true);
     crate::power::update(shared);
     facts
 }
@@ -448,14 +463,25 @@ pub(crate) async fn send(
     super::open::send(shared, session, message, (SendHow::Queue, Some(prompt))).await
 }
 
-/// Starts `session`'s Harness if it doesn't run: Approve's check before it
-/// consumes the review, so a Harness that can't start leaves the plan
-/// waiting.
+/// Approve's checks before it consumes the review, so what would refuse
+/// its turn leaves the plan waiting instead: `message` is one a send
+/// takes, prompts are admitted (no update is under way), and `session`'s
+/// Harness runs, started if it doesn't.
 ///
 /// # Errors
 ///
-/// What starting the Harness fails with.
-pub(crate) async fn ready(shared: &Arc<Shared>, session: SessionId) -> Result<(), Failure> {
+/// What a send refuses `message` with, `update_in_progress`, or what
+/// starting the Harness fails with.
+pub(crate) async fn ready(
+    shared: &Arc<Shared>,
+    session: SessionId,
+    message: &Message,
+) -> Result<(), Failure> {
+    super::open::checked(message)?;
+    let _admitted = shared
+        .updates
+        .admit_prompt()
+        .ok_or(Failure::UpdateInProgress)?;
     super::open::running(shared, session).await.map(|_| ())
 }
 
