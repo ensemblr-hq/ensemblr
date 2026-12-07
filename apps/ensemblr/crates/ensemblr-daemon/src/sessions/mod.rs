@@ -643,8 +643,23 @@ pub(crate) fn imported(shared: &Shared, workspace: WorkspaceId) {
     }
 }
 
-/// Tells the hub of the recorded Session `id`, idle (or closed), and keeps
-/// where its timeline ends for its next turn.
+/// The state an open Session with no turn running shows, from its
+/// `record`: `AwaitingPlanReview` while its plan waits, so the review bar
+/// and the refusal of `check_send` agree, else `Idle`.
+pub(crate) fn at_rest(record: &SessionRecord) -> SessionState {
+    if record
+        .plan
+        .as_ref()
+        .is_some_and(|plan| plan.state == ensemblr_core::plan::PlanState::Pending)
+    {
+        SessionState::AwaitingPlanReview
+    } else {
+        SessionState::Idle
+    }
+}
+
+/// Tells the hub of the recorded Session `id`, at rest (or closed), and
+/// keeps where its timeline ends for its next turn.
 fn register(shared: &Shared, id: SessionId, workspace: WorkspaceId, record: SessionRecord) {
     let position = timeline_end(shared, id);
     let unread = if position.seq > record.read_through.0 {
@@ -655,7 +670,7 @@ fn register(shared: &Shared, id: SessionId, workspace: WorkspaceId, record: Sess
     let state = if record.closed {
         SessionState::Closed
     } else {
-        SessionState::Idle
+        at_rest(&record)
     };
     let feed = Arc::new(SessionFeed::new(id, workspace, record, state, true));
     let hub = &shared.live.hub;

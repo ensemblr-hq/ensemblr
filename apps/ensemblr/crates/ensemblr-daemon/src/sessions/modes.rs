@@ -215,8 +215,13 @@ pub(crate) struct Brief {
 
 /// `SetSessionModes` → `Agent(Modes)`: records the change, updates the
 /// summary's `modes` and the gate's snapshot, and notes it in the
-/// timeline; dismisses a plan that waits or is being refined when Plan
-/// Mode goes off, so neither its review bar nor its refinement outlives it.
+/// timeline; dismisses a plan that waits or is being refined, so neither
+/// its review bar nor its refinement outlives Plan Mode.
+///
+/// Every change that gets this far turns Plan Mode off, or turns it on from
+/// off (the modes exclude each other), so an open plan never survives one:
+/// on, it can only be one an older daemon left behind when Plan Mode went
+/// off, and the new planning starts clean.
 pub(crate) async fn set(
     shared: &Arc<Shared>,
     session: SessionId,
@@ -241,8 +246,7 @@ pub(crate) async fn set(
     }];
     let state = record.plan.as_ref().map(|plan| plan.state);
     let waiting = state == Some(PlanState::Pending);
-    let dropped =
-        !modes.plan && matches!(state, Some(PlanState::Pending | PlanState::Refining));
+    let dropped = waiting || state == Some(PlanState::Refining);
     if dropped {
         let decision = PlanDecision::Dismissed;
         let event = WorkspaceEvent::Mode(ModeEvent::PlanDecided { session, decision });
@@ -254,7 +258,7 @@ pub(crate) async fn set(
         super::actor::continue_at::afk_changed(shared, session).await;
     }
     note(shared, session, entries).await;
-    if waiting && !modes.plan {
+    if waiting {
         drain(shared, session).await;
     }
     if (modes.afk && !record.modes.afk) || (modes.plan && !record.modes.plan) {
@@ -302,8 +306,8 @@ async fn tell_turn(shared: &Shared, session: SessionId) {
 }
 
 /// `session`'s modes are `modes` now, and with `settled` its plan no longer
-/// waits: the summary, the detail's plan, the gate's snapshot and the
-/// inhibitor hear of it.
+/// waits: the summary, the detail's plan, the gate's snapshot, the
+/// inhibitor and the plans' record of submissions hear of it.
 pub(crate) fn changed(shared: &Shared, session: SessionId, modes: SessionModes, settled: bool) {
     let hub = &shared.live.hub;
     if let Some(feed) = hub.session(session) {
@@ -317,6 +321,9 @@ pub(crate) fn changed(shared: &Shared, session: SessionId, modes: SessionModes, 
         facts.modes = modes;
         facts.plan_pending &= !settled;
     });
+    if settled {
+        shared.agent.plans.settled(session);
+    }
     crate::power::update(shared);
 }
 
@@ -411,14 +418,15 @@ fn on_request(shared: &Shared, brief: &BriefFacts<'_>, preamble: Option<String>)
     })
 }
 
-/// Sends `session` `message` as the user would (`SendMessage`): Approve's
-/// turn.
+/// Sends `session` `message` as the user's Queue would (`SendMessage`):
+/// Approve's turn, which starts now, or after a turn that still runs, since
+/// the review it consumed can't be answered again.
 pub(crate) async fn send(
     shared: &Arc<Shared>,
     session: SessionId,
     message: Message,
 ) -> Result<Response, Failure> {
-    super::open::send(shared, session, message, (SendHow::Auto, None)).await
+    super::open::send(shared, session, message, (SendHow::Queue, None)).await
 }
 
 /// Opens a Session as `StartSession` does: Hand off's.

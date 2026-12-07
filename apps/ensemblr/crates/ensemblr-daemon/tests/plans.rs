@@ -297,6 +297,29 @@ async fn plan_mode_off_while_refining_dismisses_the_plan() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_waiting_plan_shows_after_a_restart_and_a_reopen_but_closed_wins() {
+    let (mut world, _) = world().await;
+    let (session, _) = submitted(&world).await;
+
+    world.restart(None).await;
+    let restarted = world.follow(session).await.view.summary.state;
+    world.client.close_session(session).await.unwrap();
+    world.restart(None).await;
+    let closed = world.follow(session).await.view.summary.state;
+    let reopened = world.client.reopen_session(session).await.unwrap().state;
+
+    assert_eq!(
+        (restarted, closed, reopened),
+        (
+            SessionState::AwaitingPlanReview,
+            SessionState::Closed,
+            SessionState::AwaitingPlanReview
+        )
+    );
+    world.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_refinement_rewrites_the_same_file() {
     let (world, _) = world().await;
     let (session, mut follow) = submitted(&world).await;

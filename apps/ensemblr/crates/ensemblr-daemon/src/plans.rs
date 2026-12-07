@@ -61,6 +61,14 @@ impl Plans {
     pub(crate) fn take_approved(&self, session: SessionId) -> Option<String> {
         lock(&self.inner).approved.remove(&session)
     }
+
+    /// `session`'s plan was decided or dismissed: a repeated tool call of
+    /// its submissions can't come any more, so they are forgotten.
+    pub(crate) fn settled(&self, session: SessionId) {
+        lock(&self.inner)
+            .submitted
+            .retain(|(submitter, _), _| *submitter != session);
+    }
 }
 
 /// `AnswerPlan` → `Agent(PlanAnswered)`.
@@ -149,10 +157,6 @@ async fn decide(
 ) -> Result<(), Failure> {
     let event = WorkspaceEvent::Mode(ModeEvent::PlanDecided { session, decision });
     workspaces::record(shared, workspace, &event, |_| Ok(()))?;
-    // Its submissions are decided: a repeated call can't come any more.
-    lock(&shared.agent.plans.inner)
-        .submitted
-        .retain(|(submitter, _), _| *submitter != session);
     modes::changed(shared, session, modes, true);
     modes::note(shared, session, vec![EntryKind::PlanDecided { decision }]).await;
     Ok(())
@@ -302,31 +306,6 @@ pub(crate) async fn submit(
         .submitted
         .insert(key, submitted.clone());
     Ok(submitted)
-}
-
-/// Runs once the daemon's state is open: a Session whose plan waited when
-/// the daemon stopped still shows it waits.
-pub(crate) fn started(shared: &Shared) {
-    let waiting: Vec<SessionId> = shared
-        .state
-        .records()
-        .workspaces
-        .values()
-        .flat_map(|entry| entry.workspace.sessions.iter())
-        .filter(|(_, record)| {
-            record
-                .plan
-                .as_ref()
-                .is_some_and(|plan| plan.state == PlanState::Pending)
-        })
-        .map(|(id, _)| *id)
-        .collect();
-    let hub = &shared.live.hub;
-    for session in waiting {
-        if let Some(feed) = hub.session(session) {
-            feed.set_state(hub, ensemblr_protocol::SessionState::AwaitingPlanReview);
-        }
-    }
 }
 
 /// `session`'s Workspace and record.

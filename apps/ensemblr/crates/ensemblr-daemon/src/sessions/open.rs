@@ -608,7 +608,7 @@ async fn reopen(
         named(shared, workspace, session, &started)?;
     }
     crate::control::launch::ready(&mut started, harness).await;
-    feed.set_state(&shared.live.hub, SessionState::Idle);
+    feed.set_state(&shared.live.hub, super::at_rest(&record));
     let spawn = Spawn {
         id: session,
         workspace,
