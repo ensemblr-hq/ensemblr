@@ -38,18 +38,35 @@ pub(super) struct Saved<'a> {
 
 /// Writes `saved` under `worktree`. Its path, relative to the worktree, and
 /// its revision.
+///
+/// `.context/` is the agent's to write, so the file is reached only by its
+/// name inside the plans folder `dir_inside` checked, never through a link
+/// or a recorded path that points elsewhere: a revision keeps only its
+/// previous file's name. The title is written as a JSON string, which is a
+/// YAML one, so its quotes and colons stay its own.
+///
+/// # Errors
+///
+/// What checking the folder or writing fails with, or `invalid_input` for
+/// a previous path that names no file.
 pub(super) fn write(worktree: &Path, saved: &Saved<'_>) -> io::Result<(String, u32)> {
-    // `.context/` is the agent's to write: never enter it through a link.
     let directory = dir_inside(worktree, Path::new(PLAN_DIR), 0o755)?;
     let now = chrono::Local::now();
-    let (path, revision) = if let Some(previous) = saved.previous {
-        (previous.path.clone(), previous.revision.saturating_add(1))
+    let (name, revision) = if let Some(previous) = saved.previous {
+        let name = Path::new(&previous.path)
+            .file_name()
+            .and_then(|name| name.to_str())
+            .ok_or_else(|| {
+                io::Error::new(io::ErrorKind::InvalidInput, "a plan's path names no file")
+            })?;
+        (name.to_owned(), previous.revision.saturating_add(1))
     } else {
         let stamp = now.format("%Y%m%d-%H%M").to_string();
         let name = plan_file_name(&stamp, saved.title, |name| directory.join(name).exists());
-        (format!("{PLAN_DIR}/{name}"), 1)
+        (name, 1)
     };
-    let file = worktree.join(&path);
+    let path = format!("{PLAN_DIR}/{name}");
+    let file = directory.join(&name);
     let updated = now.to_rfc3339();
     let created = read_small_text(&file, FILE_MAX)
         .and_then(|text| created_at(&text))
@@ -57,7 +74,6 @@ pub(super) fn write(worktree: &Path, saved: &Saved<'_>) -> io::Result<(String, u
     let text = format!(
         "{FENCE}\ntitle: {title}\nagentSessionId: {session}\nworkspaceId: {workspace}\n\
          {CREATED}{created}\nupdatedAt: {updated}\nrevision: {revision}\n{FENCE}\n\n{markdown}\n",
-        // A JSON string is a YAML one: quotes and colons in a title stay its.
         title = serde_json::Value::from(saved.title),
         session = saved.session,
         workspace = saved.workspace,

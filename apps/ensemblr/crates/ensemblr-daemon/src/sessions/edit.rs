@@ -154,8 +154,9 @@ pub(super) async fn reopen(shared: &Arc<Shared>, session: SessionId) -> Result<R
     }
     let event = WorkspaceEvent::SessionReopened { session };
     workspaces::record(shared, workspace, &event, |_| Ok(()))?;
+    let state = super::at_rest_now(shared, session);
     feed.update_summary(hub, |summary| {
-        summary.state = super::at_rest(&record);
+        summary.state = state;
         summary.closed_at = None;
     });
     let summary = super::tabs::move_in_order(shared, session, None)?;

@@ -71,21 +71,33 @@ struct Inner {
 }
 
 impl Plans {
-    /// The plan the turn of `session`'s prompt `prompt` implements, once:
-    /// the turn Approve starts says so in its preamble.
-    pub(crate) fn take_approved(
+    /// The plan the turn of `session`'s prompt `prompt` implements: the turn
+    /// Approve starts says so in its preamble. It stays until that turn
+    /// reached the Harness ([`Self::delivered`]), so a send that fails keeps
+    /// it for the next.
+    pub(crate) fn approved_for(
         &self,
         session: SessionId,
         prompt: Option<PromptId>,
     ) -> Option<String> {
+        lock(&self.inner)
+            .approved
+            .get(&session)
+            .filter(|(approval, _)| approval.is_none() || *approval == prompt)
+            .map(|(_, path)| path.clone())
+    }
+
+    /// The turn of `session`'s prompt `prompt` reached its Harness: the
+    /// approved plan it carried, if any, is spent.
+    pub(crate) fn delivered(&self, session: SessionId, prompt: Option<PromptId>) {
         let mut inner = lock(&self.inner);
         let ours = inner
             .approved
             .get(&session)
             .is_some_and(|(approval, _)| approval.is_none() || *approval == prompt);
-        ours.then(|| inner.approved.remove(&session))
-            .flatten()
-            .map(|(_, path)| path)
+        if ours {
+            inner.approved.remove(&session);
+        }
     }
 
     /// Approve's own turn for `session` didn't start: the plan goes with
@@ -260,7 +272,8 @@ fn decide(
 /// that doesn't open leaves the plan waiting, unless the modes changed
 /// meanwhile: then it is dismissed, as that change would have. An
 /// implementer that opened is answered even when its decision couldn't be
-/// recorded, so a second Hand off doesn't start another on the same plan.
+/// recorded (a store failure, logged): the plan then still waits, and the
+/// user sees the new Session before deciding again.
 async fn hand_off(
     shared: &Arc<Shared>,
     session: SessionId,
@@ -301,7 +314,10 @@ async fn hand_off(
     opened
 }
 
-/// Opens the Session that implements `plan`, attached by its file. A file
+/// Opens the Session that implements `plan`, attached by its file, in the
+/// planning Session's own worktree, a Child worktree included. Plans live
+/// in the root worktree's `.context/`, which a Child worktree doesn't
+/// share, so a child's implementer gets the file by its full path. A file
 /// that is gone, or isn't a plan file `ReadPlan` would read, opens nothing,
 /// and the review stays.
 ///
@@ -322,7 +338,11 @@ async fn open_implementer(
         Failure::Internal
     })?;
     let bytes = std::fs::metadata(worktree.join(&plan.path)).map_or(0, |file| file.len());
-    let path = PathBuf::from(&plan.path);
+    let path = if record.worktree.is_some() {
+        worktree.join(&plan.path)
+    } else {
+        PathBuf::from(&plan.path)
+    };
     let name = path
         .file_name()
         .map(|name| name.to_string_lossy().into_owned())
@@ -346,7 +366,7 @@ async fn open_implementer(
         prompt: Some(message),
         modes: Some(SessionModes::OFF),
         linked: Vec::new(),
-        worktree: None,
+        worktree: record.worktree,
     };
     match modes::open(shared, new).await? {
         Response::SessionStarted { summary } => Ok(summary),

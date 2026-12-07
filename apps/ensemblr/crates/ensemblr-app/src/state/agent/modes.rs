@@ -5,7 +5,7 @@
 
 use std::collections::{BTreeMap, HashMap};
 
-use ensemblr_client::{Client, ClientError, FeedEvent, JobView, PlanAnswer, SessionSummary};
+use ensemblr_client::{Client, ClientError, FeedEvent, JobView, PlanAnswer};
 use ensemblr_core::modes::{ModeChange, SessionModes, apply_mode_change};
 use ensemblr_core::queue::JobId;
 use ensemblr_core::timeline::{EntryKind, TimelineSeq};
@@ -132,8 +132,10 @@ pub(crate) fn toggle(
 }
 
 /// Sets `tab`'s Plan Mode (`plan`) or AFK to `on`, never toggling: a Session's
-/// through the daemon, which decides which may be on; a draft tab's in its
-/// draft, which its first message opens the Session with.
+/// through the daemon, which decides which may be on and whose summaries
+/// feed shows the result (an answer arriving after a newer change from
+/// another client would show a stale mode); a draft tab's in its draft,
+/// which its first message opens the Session with.
 pub(crate) fn set_mode(
     app: &Entity<AppState>,
     tab: TabKey,
@@ -155,22 +157,13 @@ pub(crate) fn set_mode(
         });
         return;
     };
-    let target = app.clone();
     request(
         app,
         Some(session),
         window,
         cx,
         move |client| async move { client.set_session_modes(session, change).await },
-        move |modes, cx| {
-            target.update(cx, |app, cx| {
-                let summary = app.store().sessions.get(&session).cloned();
-                if let Some(summary) = summary {
-                    let summary = SessionSummary { modes, ..summary };
-                    app.session_changed(summary, cx);
-                }
-            });
-        },
+        |_modes, _cx| {},
     );
 }
 

@@ -289,6 +289,9 @@ impl Actor {
             ensemblr_policy::brief::compose_turn(preamble.as_deref(), &prompt)
         };
         let sent = self.session.send_user_message(&text).await;
+        if sent.is_ok() && slash.is_none() {
+            shared.agent.plans.delivered(id, prompt_id);
+        }
         let settled = self.out.settle_prompt(pending, sent.as_ref().err()).await;
         match &settled {
             Ok(true) if sent.is_ok() => self.out.unkept.push(self.out.seq),

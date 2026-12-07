@@ -255,7 +255,6 @@ pub(crate) async fn set(
             },
             detail: None,
         }];
-        shared.agent.plans.changed_while_handing_off(session);
         let state = record
             .plan
             .as_ref()
@@ -271,6 +270,7 @@ pub(crate) async fn set(
         }
         let events: Vec<WorkspaceEvent> = events.into_iter().map(WorkspaceEvent::Mode).collect();
         workspaces::record_events(shared, workspace, &events, |_| Ok(()))?;
+        shared.agent.plans.changed_while_handing_off(session);
         changed(shared, session, modes, dropped);
         (record, modes, entries, waiting)
     };
@@ -408,7 +408,7 @@ pub(crate) fn preamble(
     let plan = super::recorded(shared, session)
         .ok()
         .and_then(|(_, record)| record.plan);
-    let approved = shared.agent.plans.take_approved(session, prompt);
+    let approved = shared.agent.plans.approved_for(session, prompt);
     let gathered = super::child_notes::gather(shared, session);
     let merged = gathered.merged_briefs();
     let brief = BriefFacts {
