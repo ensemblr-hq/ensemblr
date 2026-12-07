@@ -15,7 +15,7 @@ use gpui::{
     Subscription, Task, WeakEntity,
 };
 
-use crate::model::agent::modes::ComposerModes;
+use crate::model::agent::modes::{ComposerModes, Review};
 use crate::model::chat::TabKey;
 use crate::model::chat::timeline::Row;
 use crate::state::app::AppState;
@@ -169,7 +169,8 @@ pub(crate) fn set_mode(
 
 /// Decides on `session`'s waiting plan, the revision its tab shows, so a
 /// newer one another client's Refine brought in isn't decided unseen; a tab
-/// whose plan hasn't loaded yet sends nothing.
+/// whose plan hasn't loaded yet sends nothing, its bar showing the
+/// decisions waiting ([`Review::Pending`]).
 /// Approve carries the draft of its
 /// composer, which empties once the daemon took it; a hand-off's new
 /// Session joins the summaries unless the summaries feed brought it first,
@@ -207,10 +208,10 @@ pub(crate) fn answer(
     };
     let Some(revision) = composer
         .as_ref()
-        .and_then(|composer| composer.read(cx).timeline())
-        .and_then(|timeline| timeline.read(cx).detail())
-        .and_then(|detail| detail.plan.as_ref())
-        .map(|plan| plan.revision)
+        .and_then(|composer| match facts(composer, cx).review {
+            Some(Review::Pending { revision, .. }) => revision,
+            _ => None,
+        })
     else {
         return;
     };

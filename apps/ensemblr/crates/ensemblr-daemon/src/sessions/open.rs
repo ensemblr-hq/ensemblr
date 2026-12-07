@@ -45,8 +45,12 @@ pub(crate) struct Opened {
     pub(crate) id: Option<SessionId>,
     /// Its Workspace, which must be live.
     pub(crate) workspace: WorkspaceId,
-    /// The model id; `None` takes config.json's default.
+    /// The model id; `None` takes config.json's default, unless `harness`
+    /// names one.
     pub(crate) model: Option<String>,
+    /// With no `model`, the Harness to open on, on its own default model,
+    /// whatever config.json's default is: Hand off's "same model".
+    pub(crate) harness: Option<HarnessId>,
     /// The thinking level; `None` takes config.json's, else the model's.
     pub(crate) thinking: Option<ThinkingLevel>,
     /// Its modes from the start.
@@ -72,6 +76,15 @@ pub(crate) struct Opened {
 /// `StartSession`: opens a Session the user asked for, a root, →
 /// `SessionStarted`.
 pub(super) async fn start(shared: &Arc<Shared>, new: NewSession) -> Result<Response, Failure> {
+    start_on(shared, new, None).await
+}
+
+/// [`start`], on `harness`'s own default model when `new` names no model.
+pub(super) async fn start_on(
+    shared: &Arc<Shared>,
+    new: NewSession,
+    harness: Option<HarnessId>,
+) -> Result<Response, Failure> {
     let NewSession {
         id,
         workspace,
@@ -87,6 +100,7 @@ pub(super) async fn start(shared: &Arc<Shared>, new: NewSession) -> Result<Respo
         id,
         workspace,
         model,
+        harness,
         thinking,
         modes: modes.unwrap_or_default().normalized(),
         linked,
@@ -101,6 +115,28 @@ pub(super) async fn start(shared: &Arc<Shared>, new: NewSession) -> Result<Respo
     Ok(Response::SessionStarted {
         summary: feed.summary(),
     })
+}
+
+/// The Harness and model `opened` opens on, once the probe has found
+/// whether that Harness runs: its model's, else its Harness's own default,
+/// else config.json's default.
+///
+/// # Errors
+///
+/// What choosing fails with.
+async fn chosen(shared: &Shared, opened: &Opened) -> Result<super::harnesses::Choice, Failure> {
+    let harnesses = &shared.sessions.harnesses;
+    let config = shared.state.user_config();
+    if let (None, Some(harness)) = (opened.model.as_deref(), opened.harness) {
+        harnesses.probed(Some(harness)).await;
+        let thinking = opened.thinking.or(config.default_thinking);
+        return harnesses.own_default(harness, thinking);
+    }
+    let asked = opened.model.as_deref().or(config.default_model.as_deref());
+    harnesses
+        .probed(asked.and_then(resolve).map(|(harness, _)| harness))
+        .await;
+    harnesses.choose(opened.model.as_deref(), opened.thinking, &config)
 }
 
 /// Opens a Session on the Harness its model runs on and records it, with
@@ -123,15 +159,11 @@ pub(crate) async fn open(
     if let Some(child) = opened.worktree {
         workspaces::live_child(shared, opened.workspace, child)?;
     }
-    let harnesses = &shared.sessions.harnesses;
-    let config = shared.state.user_config();
-    let asked = opened.model.as_deref().or(config.default_model.as_deref());
-    harnesses
-        .probed(asked.and_then(resolve).map(|(harness, _)| harness))
-        .await;
-    let choice = harnesses.choose(opened.model.as_deref(), opened.thinking, &config)?;
+    let choice = chosen(shared, &opened).await?;
     let harness = choice.harness;
-    let backend = harnesses
+    let backend = shared
+        .sessions
+        .harnesses
         .backend(harness)
         .ok_or(Failure::HarnessUnavailable { harness })?;
     let id = opened

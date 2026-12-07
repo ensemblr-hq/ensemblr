@@ -405,7 +405,11 @@ pub(crate) fn preamble(
 ) -> Option<String> {
     let facts = starting_turn(shared, session)?;
     let plan = crate::plans::reached(shared, session);
-    let approved = shared.agent.plans.approved_for(session, prompt);
+    let approved = shared
+        .agent
+        .plans
+        .approved_for(session, prompt)
+        .map(|path| crate::plans::reached_path(shared, session, &path));
     let gathered = super::child_notes::gather(shared, session);
     let merged = gathered.merged_briefs();
     let brief = BriefFacts {
@@ -487,9 +491,14 @@ pub(crate) async fn ready(
     Ok(admitted)
 }
 
-/// Opens a Session as `StartSession` does: Hand off's.
-pub(crate) async fn open(shared: &Arc<Shared>, new: NewSession) -> Result<Response, Failure> {
-    super::open::start(shared, new).await
+/// Opens a Session as `StartSession` does, on `harness`'s own default
+/// model when `new` names none: Hand off's.
+pub(crate) async fn open(
+    shared: &Arc<Shared>,
+    new: NewSession,
+    harness: HarnessId,
+) -> Result<Response, Failure> {
+    super::open::start_on(shared, new, Some(harness)).await
 }
 
 #[cfg(test)]

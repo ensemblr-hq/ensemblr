@@ -270,27 +270,21 @@ async fn a_request_waits_for_the_probe_to_find_its_harness_but_not_past_its_pati
 }
 
 #[test]
-fn a_harnesss_own_default_named_opens_on_that_harness_whatever_the_apps_default() {
+fn a_harnesss_own_default_opens_on_that_harness_with_no_model_named() {
     let harnesses = with_codex();
-    let mut models = super::lock(&harnesses.models);
-    if let Some(gpt) = models
-        .get_mut(&HarnessId::Codex)
-        .and_then(|codex| codex.first_mut())
-    {
-        gpt.is_default = true;
-    }
-    drop(models);
-    let claude_by_default = UserConfig {
-        default_model: Some("claude-code/opus".to_owned()),
-        ..UserConfig::default()
-    };
 
-    let named = harnesses.default_named(HarnessId::Codex);
-    let opened = harnesses.choose(named.as_deref(), None, &claude_by_default);
+    let own = harnesses.own_default(HarnessId::Codex, None);
 
-    assert_eq!(named.as_deref(), Some("codex/gpt-6"));
-    assert_eq!(opened.map(|choice| choice.harness), Ok(HarnessId::Codex));
-    assert_eq!(harnesses.default_named(HarnessId::Pi), None);
+    assert_eq!(
+        own.map(|choice| (choice.harness, choice.model)),
+        Ok((HarnessId::Codex, None))
+    );
+    assert_eq!(
+        harnesses.own_default(HarnessId::Pi, None),
+        Err(Failure::HarnessUnavailable {
+            harness: HarnessId::Pi
+        })
+    );
 }
 
 #[test]

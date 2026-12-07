@@ -20,7 +20,7 @@
 //! plan's state and record what changes it under [`Plans::serial`], so none
 //! acts on a state another has just changed.
 
-mod approval;
+pub(crate) mod approval;
 mod file;
 
 use std::collections::HashMap;
@@ -71,10 +71,10 @@ struct Inner {
 }
 
 impl Plans {
-    /// The plan the turn of `session`'s prompt `prompt` implements: the turn
-    /// Approve starts says so in its preamble. It stays until that turn
-    /// reached the Harness ([`delivered`]), so a send that fails keeps it
-    /// for the next.
+    /// The plan the turn of `session`'s prompt `prompt` implements, its path
+    /// relative to the root worktree: the turn Approve starts says so in its
+    /// preamble. It stays until that turn reached the Harness
+    /// ([`delivered`]), so a send that fails keeps it for the next.
     pub(crate) fn approved_for(
         &self,
         session: SessionId,
@@ -117,34 +117,50 @@ impl Plans {
 }
 
 /// The turn of `session`'s prompt `prompt` reached its Harness: the approved
-/// plan it carried, if any, is spent, in memory and in the store.
+/// plan it carried, if any, is spent, in memory and in the store, under one
+/// lock, so an [`unbind`] can't write it back.
 pub(crate) fn delivered(shared: &Shared, session: SessionId, prompt: Option<PromptId>) {
-    let spent = {
-        let mut inner = lock(&shared.agent.plans.inner);
-        let ours = inner
-            .approved
-            .get(&session)
-            .is_some_and(|approval| approval.for_prompt(prompt));
-        ours && inner.approved.remove(&session).is_some()
-    };
-    if spent {
+    let mut inner = lock(&shared.agent.plans.inner);
+    let ours = inner
+        .approved
+        .get(&session)
+        .is_some_and(|approval| approval.for_prompt(prompt));
+    if ours && inner.approved.remove(&session).is_some() {
         approval::store(shared, session, None);
     }
 }
 
-/// Approve's own turn for `session` didn't start: the plan goes with the
-/// next prompt instead, since the review is already answered.
-fn unbind(shared: &Shared, session: SessionId) {
-    let unbound = lock(&shared.agent.plans.inner)
+/// Approve's own turn for `session`, of `prompt`, didn't start: the plan
+/// goes with the next prompt instead, since the review is already
+/// answered. An approval no longer bound to `prompt` is left as it is.
+fn unbind(shared: &Shared, session: SessionId, prompt: PromptId) {
+    let mut inner = lock(&shared.agent.plans.inner);
+    let Some(kept) = inner
         .approved
         .get_mut(&session)
-        .map(|approval| {
-            approval.prompt = None;
-            approval.clone()
-        });
-    if let Some(approval) = unbound {
-        approval::store(shared, session, Some(&approval));
-    }
+        .filter(|kept| kept.prompt == Some(prompt))
+    else {
+        return;
+    };
+    kept.prompt = None;
+    let unbound = kept.clone();
+    approval::store(shared, session, Some(&unbound));
+}
+
+/// `sessions` moved: their approvals in memory become `approvals`, as
+/// [`approval::replace`] made them in the store. A Move's arrival brings
+/// its package's; its departure leaves none.
+pub(crate) fn moved(shared: &Shared, sessions: &[SessionId], approvals: &[(SessionId, Approval)]) {
+    let mut inner = lock(&shared.agent.plans.inner);
+    inner
+        .approved
+        .retain(|session, _| !sessions.contains(session));
+    inner.approved.extend(
+        approvals
+            .iter()
+            .filter(|(session, _)| sessions.contains(session))
+            .cloned(),
+    );
 }
 
 /// `AnswerPlan` → `Agent(PlanAnswered)`.
@@ -165,7 +181,7 @@ pub(crate) async fn answer(
             modes::note(shared, session, vec![EntryKind::PlanDecided { decision }]).await;
             if let Err(failure) = modes::send(shared, session, message, prompt).await {
                 tracing::warn!(%session, ?failure, "an approved plan's turn didn't start");
-                unbind(shared, session);
+                unbind(shared, session, prompt);
                 return Err(failure);
             }
             None
@@ -248,7 +264,7 @@ fn approve(
     let modes = apply_mode_change(record.modes, ModeChange::Plan(false));
     let approval = Approval {
         prompt: Some(prompt),
-        path: reach(shared, workspace, &record, &plan.path),
+        path: plan.path.clone(),
     };
     decide(
         shared,
@@ -387,6 +403,15 @@ pub(crate) fn reach(
     )
 }
 
+/// `path`, relative to `session`'s root worktree, as `session` reaches it
+/// ([`reach`]): the approved plan's, for the preamble.
+pub(crate) fn reached_path(shared: &Shared, session: SessionId, path: &str) -> String {
+    recorded(shared, session).map_or_else(
+        |_| path.to_owned(),
+        |(workspace, record)| reach(shared, workspace, &record, path),
+    )
+}
+
 /// `session`'s plan with its path as the Session reaches it
 /// ([`reach`]), for the brief's blocks that name it.
 pub(crate) fn reached(shared: &Shared, session: SessionId) -> Option<PlanRecord> {
@@ -401,16 +426,14 @@ pub(crate) fn reached(shared: &Shared, session: SessionId) -> Option<PlanRecord>
 /// Opens the Session that implements `plan`, attached by its file, in the
 /// planning Session's own worktree, a Child worktree included, where the
 /// file is reached by its full path ([`reach`]). "Same model" (`model`
-/// `None`) keeps the planning Session's model, or its Harness's own default
-/// when it recorded none, once that Harness's catalogue is probed, never
-/// the app's default on another Harness. A
-/// file that is gone, or isn't a plan file `ReadPlan` would read, opens
-/// nothing, and the review stays.
+/// `None`) keeps the planning Session's model, or, when it recorded none,
+/// opens on its Harness's own default, as the planner did, never the app's
+/// default on another Harness. A file that is gone, or isn't a plan file
+/// `ReadPlan` would read, opens nothing, and the review stays.
 ///
 /// # Errors
 ///
-/// `internal` when the plan's file can't be read, `harness_unavailable`
-/// when the planning Harness names no model to keep, or what opening fails
+/// `internal` when the plan's file can't be read, or what opening fails
 /// with.
 async fn open_implementer(
     shared: &Arc<Shared>,
@@ -436,29 +459,18 @@ async fn open_implementer(
         }],
         ..Message::text(IMPLEMENT)
     };
-    let model = if let Some(model) = model.or_else(|| record.model.clone()) {
-        model
-    } else {
-        let harnesses = &shared.sessions.harnesses;
-        harnesses.probed(Some(record.harness)).await;
-        harnesses
-            .default_named(record.harness)
-            .ok_or(Failure::HarnessUnavailable {
-                harness: record.harness,
-            })?
-    };
     let new = NewSession {
         prompt_id: None,
         id: None,
         workspace,
-        model: Some(model),
+        model: model.or_else(|| record.model.clone()),
         thinking: None,
         prompt: Some(message),
         modes: Some(SessionModes::OFF),
         linked: Vec::new(),
         worktree: record.worktree,
     };
-    match modes::open(shared, new).await? {
+    match modes::open(shared, new, record.harness).await? {
         Response::SessionStarted { summary } => Ok(summary),
         _ => Err(Failure::Internal),
     }
@@ -567,8 +579,14 @@ pub(crate) async fn submit(
 /// Runs once the daemon's state is open: every approval kept in the store
 /// (its plan approved, its implementing turn not yet at the Harness) goes
 /// back in memory, so that turn still carries the approved plan's block.
+/// One whose Session no Workspace holds any more is cleared.
 pub(crate) fn started(shared: &Shared) {
-    let kept = approval::load(shared);
+    let (kept, gone): (Vec<_>, Vec<_>) = approval::load(shared)
+        .into_iter()
+        .partition(|(session, _)| recorded(shared, *session).is_ok());
+    for (session, _) in gone {
+        approval::store(shared, session, None);
+    }
     lock(&shared.agent.plans.inner).approved.extend(kept);
 }
 

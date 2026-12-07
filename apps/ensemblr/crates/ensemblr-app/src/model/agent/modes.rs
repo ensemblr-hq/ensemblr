@@ -25,6 +25,9 @@ pub(crate) enum Review {
     Pending {
         /// Its title; empty until the detail has it.
         title: String,
+        /// The revision a decision answers; `None` until the detail has
+        /// the waiting plan, while the decisions wait too.
+        revision: Option<u32>,
     },
     /// The user asked for changes.
     Refining,
@@ -43,7 +46,8 @@ impl ComposerModes {
     /// The facts of `tab`: a Session's from its summary in `store` and its
     /// `detail`, a draft tab's from its draft. A plan waits while the
     /// Session says so (`AwaitingPlanReview`, what the commands go by);
-    /// the detail names it. A refinement shows only while Plan Mode is on,
+    /// the detail names it and its revision once it holds the waiting plan.
+    /// A refinement shows only while Plan Mode is on,
     /// as the agent's brief has it: a record a daemon left in `Refining`
     /// after Plan Mode went off shows nothing.
     pub(crate) fn of(
@@ -68,6 +72,9 @@ impl ComposerModes {
             if summary.is_some_and(|summary| summary.state == SessionState::AwaitingPlanReview) {
                 Some(Review::Pending {
                     title: plan.map(|plan| plan.title.clone()).unwrap_or_default(),
+                    revision: plan
+                        .filter(|plan| plan.state == PlanState::Pending)
+                        .map(|plan| plan.revision),
                 })
             } else {
                 plan.filter(|plan| modes.plan && plan.state == PlanState::Refining)
@@ -353,7 +360,17 @@ mod tests {
             pending.review,
             Some(Review::Pending {
                 title: "Parser".to_owned(),
+                revision: Some(1),
             })
+        );
+        let unloaded = ComposerModes::of(tab, &store, &HashMap::new(), None);
+        assert_eq!(
+            unloaded.review,
+            Some(Review::Pending {
+                title: String::new(),
+                revision: None,
+            }),
+            "no decision answers a plan the tab hasn't loaded"
         );
 
         store.sessions.insert(

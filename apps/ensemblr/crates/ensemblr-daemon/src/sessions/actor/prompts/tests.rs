@@ -668,6 +668,7 @@ async fn session_with_script(
             id: None,
             workspace: fixture.workspace,
             model: Some("fake/hello".to_owned()),
+            harness: None,
             thinking: None,
             modes,
             linked: Vec::new(),

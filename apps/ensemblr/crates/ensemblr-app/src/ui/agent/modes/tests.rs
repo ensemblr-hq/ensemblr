@@ -195,6 +195,7 @@ fn the_review_bar_shows_and_holds_sending_while_a_plan_waits(cx: &mut TestAppCon
             true,
             Some(Review::Pending {
                 title: "Map the parser".to_owned(),
+                revision: Some(1),
             })
         )
     );

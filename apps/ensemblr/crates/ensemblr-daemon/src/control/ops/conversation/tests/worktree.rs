@@ -207,6 +207,7 @@ async fn a_deferred_open_waiting_for_tab_order_refuses_a_discarded_child() {
             id: Some(session),
             workspace: world.workspace,
             model: Some("fake/hello".to_owned()),
+            harness: None,
             thinking: None,
             modes: SessionModes::OFF,
             linked: Vec::new(),

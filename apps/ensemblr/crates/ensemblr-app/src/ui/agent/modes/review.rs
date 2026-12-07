@@ -51,20 +51,24 @@ pub(crate) fn plan_bar(composer: &Entity<ComposerState>, cx: &App) -> Option<Any
         return None;
     };
     Some(match review {
-        Review::Pending { title } => pending(composer, session, &title, cx),
+        Review::Pending { title, revision } => {
+            pending(composer, session, (&title, revision.is_some()), cx)
+        }
         Review::Refining => refining(cx),
     })
 }
 
-/// The bar while the plan waits.
+/// The bar while the plan waits, titled by the first of `plan`; its
+/// decisions wait, as while one is on its way, until the second says the
+/// tab has the plan's revision to answer.
 fn pending(
     composer: &Entity<ComposerState>,
     session: ensemblr_core::SessionId,
-    title: &str,
+    (title, known): (&str, bool),
     cx: &App,
 ) -> AnyElement {
     let app = composer.read(cx).app().clone();
-    let deciding = state::deciding(session, cx);
+    let deciding = state::deciding(session, cx) || !known;
     let theme = cx.theme();
     let answer = |answer: PlanAnswer| {
         let app = app.clone();
