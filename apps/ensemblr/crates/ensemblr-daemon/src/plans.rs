@@ -20,6 +20,7 @@
 //! plan's state and record what changes it under [`Plans::serial`], so none
 //! acts on a state another has just changed.
 
+mod approval;
 mod file;
 
 use std::collections::HashMap;
@@ -37,6 +38,7 @@ use ensemblr_protocol::{
     AgentFailure, AgentResponse, Failure, NewSession, PlanAnswer, Response, SessionState,
 };
 
+use self::approval::Approval;
 use crate::sessions::modes;
 use crate::shared::Shared;
 use crate::state::lock;
@@ -59,11 +61,9 @@ struct Inner {
     /// Each submission's plan, by its Session and the tool call that made
     /// it.
     submitted: HashMap<(SessionId, String), PlanRecord>,
-    /// The plan Approve's turn implements, by Session: that turn's prompt
-    /// and the plan's path. Once, and only for that prompt, so a follow-up
-    /// queued earlier never takes it; `None` when Approve's own turn
-    /// couldn't start, so the user's next prompt takes it.
-    approved: HashMap<SessionId, (Option<PromptId>, String)>,
+    /// The plan Approve's turn implements, by Session ([`Approval`]), kept
+    /// in the store too.
+    approved: HashMap<SessionId, Approval>,
     /// The Sessions whose plan is being handed off, each with whether its
     /// modes changed meanwhile: a hand-off that then fails dismisses the
     /// plan, as the change would have.
@@ -73,8 +73,8 @@ struct Inner {
 impl Plans {
     /// The plan the turn of `session`'s prompt `prompt` implements: the turn
     /// Approve starts says so in its preamble. It stays until that turn
-    /// reached the Harness ([`Self::delivered`]), so a send that fails keeps
-    /// it for the next.
+    /// reached the Harness ([`delivered`]), so a send that fails keeps it
+    /// for the next.
     pub(crate) fn approved_for(
         &self,
         session: SessionId,
@@ -83,29 +83,8 @@ impl Plans {
         lock(&self.inner)
             .approved
             .get(&session)
-            .filter(|(approval, _)| approval.is_none() || *approval == prompt)
-            .map(|(_, path)| path.clone())
-    }
-
-    /// The turn of `session`'s prompt `prompt` reached its Harness: the
-    /// approved plan it carried, if any, is spent.
-    pub(crate) fn delivered(&self, session: SessionId, prompt: Option<PromptId>) {
-        let mut inner = lock(&self.inner);
-        let ours = inner
-            .approved
-            .get(&session)
-            .is_some_and(|(approval, _)| approval.is_none() || *approval == prompt);
-        if ours {
-            inner.approved.remove(&session);
-        }
-    }
-
-    /// Approve's own turn for `session` didn't start: the plan goes with
-    /// the next prompt instead, since the review is already answered.
-    pub(crate) fn unbind_approved(&self, session: SessionId) {
-        if let Some((approval, _)) = lock(&self.inner).approved.get_mut(&session) {
-            *approval = None;
-        }
+            .filter(|approval| approval.for_prompt(prompt))
+            .map(|approval| approval.path.clone())
     }
 
     /// `session`'s plan was decided or dismissed: a repeated tool call of
@@ -137,6 +116,37 @@ impl Plans {
     }
 }
 
+/// The turn of `session`'s prompt `prompt` reached its Harness: the approved
+/// plan it carried, if any, is spent, in memory and in the store.
+pub(crate) fn delivered(shared: &Shared, session: SessionId, prompt: Option<PromptId>) {
+    let spent = {
+        let mut inner = lock(&shared.agent.plans.inner);
+        let ours = inner
+            .approved
+            .get(&session)
+            .is_some_and(|approval| approval.for_prompt(prompt));
+        ours && inner.approved.remove(&session).is_some()
+    };
+    if spent {
+        approval::store(shared, session, None);
+    }
+}
+
+/// Approve's own turn for `session` didn't start: the plan goes with the
+/// next prompt instead, since the review is already answered.
+fn unbind(shared: &Shared, session: SessionId) {
+    let unbound = lock(&shared.agent.plans.inner)
+        .approved
+        .get_mut(&session)
+        .map(|approval| {
+            approval.prompt = None;
+            approval.clone()
+        });
+    if let Some(approval) = unbound {
+        approval::store(shared, session, Some(&approval));
+    }
+}
+
 /// `AnswerPlan` → `Agent(PlanAnswered)`.
 pub(crate) async fn answer(
     shared: &Arc<Shared>,
@@ -155,7 +165,7 @@ pub(crate) async fn answer(
             modes::note(shared, session, vec![EntryKind::PlanDecided { decision }]).await;
             if let Err(failure) = modes::send(shared, session, message, prompt).await {
                 tracing::warn!(%session, ?failure, "an approved plan's turn didn't start");
-                shared.agent.plans.unbind_approved(session);
+                unbind(shared, session);
                 return Err(failure);
             }
             None
@@ -168,9 +178,9 @@ pub(crate) async fn answer(
                 decide(
                     shared,
                     (workspace, session),
-                    record.modes,
-                    record.modes,
+                    (record.modes, record.modes),
                     decision,
+                    None,
                 )?;
             }
             modes::note(shared, session, vec![EntryKind::PlanDecided { decision }]).await;
@@ -236,30 +246,34 @@ fn approve(
     let _serial = shared.agent.plans.serial();
     let (workspace, record, plan) = waiting(shared, session, revision)?;
     let modes = apply_mode_change(record.modes, ModeChange::Plan(false));
+    let approval = Approval {
+        prompt: Some(prompt),
+        path: reach(shared, workspace, &record, &plan.path),
+    };
     decide(
         shared,
         (workspace, session),
-        record.modes,
-        modes,
+        (record.modes, modes),
         PlanDecision::Approved,
+        Some(&approval),
     )?;
-    lock(&shared.agent.plans.inner).approved.insert(
-        session,
-        (Some(prompt), reach(shared, workspace, &record, &plan.path)),
-    );
+    lock(&shared.agent.plans.inner)
+        .approved
+        .insert(session, approval);
     Ok(())
 }
 
 /// Records `decision` on the plan of `session` in `workspace`, its modes
-/// going from `before` to `after` in the same transaction, so a crash
-/// can't keep one without the other. The caller holds [`Plans::serial`]
-/// and notes the decision in the timeline.
+/// going from the first of `modes` to the second, and Approve's `approval`
+/// when there is one, all in one transaction, so a crash can't keep one
+/// without the others. The caller holds [`Plans::serial`] and notes the
+/// decision in the timeline.
 fn decide(
     shared: &Shared,
     (workspace, session): (WorkspaceId, SessionId),
-    before: SessionModes,
-    after: SessionModes,
+    (before, after): (SessionModes, SessionModes),
     decision: PlanDecision,
+    approval: Option<&Approval>,
 ) -> Result<(), Failure> {
     let events: Vec<WorkspaceEvent> = (after != before)
         .then_some(ModeEvent::ModesChanged {
@@ -270,7 +284,10 @@ fn decide(
         .chain([ModeEvent::PlanDecided { session, decision }])
         .map(WorkspaceEvent::Mode)
         .collect();
-    workspaces::record_events(shared, workspace, &events, |_| Ok(()))?;
+    workspaces::record_events(shared, workspace, &events, |sql| match approval {
+        Some(approval) => approval::keep(sql, session, Some(approval)),
+        None => Ok(()),
+    })?;
     modes::changed(shared, session, after, true);
     Ok(())
 }
@@ -309,7 +326,13 @@ async fn hand_off(
         };
         decision.and_then(|decision| {
             let recorded = recorded(shared, session).and_then(|(_, now)| {
-                decide(shared, (workspace, session), now.modes, now.modes, decision)
+                decide(
+                    shared,
+                    (workspace, session),
+                    (now.modes, now.modes),
+                    decision,
+                    None,
+                )
             });
             if let Err(failure) = &recorded {
                 tracing::warn!(%session, ?failure, "a hand-off's decision wasn't recorded");
@@ -379,13 +402,15 @@ pub(crate) fn reached(shared: &Shared, session: SessionId) -> Option<PlanRecord>
 /// planning Session's own worktree, a Child worktree included, where the
 /// file is reached by its full path ([`reach`]). "Same model" (`model`
 /// `None`) keeps the planning Session's model, or its Harness's own default
-/// when it recorded none, never the app's default on another Harness. A
+/// when it recorded none, once that Harness's catalogue is probed, never
+/// the app's default on another Harness. A
 /// file that is gone, or isn't a plan file `ReadPlan` would read, opens
 /// nothing, and the review stays.
 ///
 /// # Errors
 ///
-/// `internal` when the plan's file can't be read, or what opening fails
+/// `internal` when the plan's file can't be read, `harness_unavailable`
+/// when the planning Harness names no model to keep, or what opening fails
 /// with.
 async fn open_implementer(
     shared: &Arc<Shared>,
@@ -411,13 +436,22 @@ async fn open_implementer(
         }],
         ..Message::text(IMPLEMENT)
     };
+    let model = if let Some(model) = model.or_else(|| record.model.clone()) {
+        model
+    } else {
+        let harnesses = &shared.sessions.harnesses;
+        harnesses.probed(Some(record.harness)).await;
+        harnesses
+            .default_named(record.harness)
+            .ok_or(Failure::HarnessUnavailable {
+                harness: record.harness,
+            })?
+    };
     let new = NewSession {
         prompt_id: None,
         id: None,
         workspace,
-        model: model
-            .or_else(|| record.model.clone())
-            .or_else(|| shared.sessions.harnesses.default_named(record.harness)),
+        model: Some(model),
         thinking: None,
         prompt: Some(message),
         modes: Some(SessionModes::OFF),
@@ -494,6 +528,10 @@ pub(crate) async fn submit(
             .plan
             .as_ref()
             .filter(|plan| matches!(plan.state, PlanState::Pending | PlanState::Refining)),
+        revision: record
+            .plan
+            .as_ref()
+            .map_or(1, |plan| plan.revision.saturating_add(1)),
         markdown: plan,
     };
     let (path, revision) = file::write(&worktree, &saved).map_err(|error| {
@@ -526,60 +564,12 @@ pub(crate) async fn submit(
     Ok(submitted)
 }
 
-/// Runs once the daemon's state is open: a plan approved before the daemon
-/// stopped, whose implementing turn never started (Approve's prompt still
-/// queued, or the stop came first), goes with the Session's next prompt,
-/// as Approve's in-memory binding would have.
+/// Runs once the daemon's state is open: every approval kept in the store
+/// (its plan approved, its implementing turn not yet at the Harness) goes
+/// back in memory, so that turn still carries the approved plan's block.
 pub(crate) fn started(shared: &Shared) {
-    let approved: Vec<(SessionId, WorkspaceId, SessionRecord)> = shared
-        .state
-        .records()
-        .workspaces
-        .values()
-        .flat_map(|entry| {
-            let workspace = entry.workspace.id;
-            entry
-                .workspace
-                .sessions
-                .iter()
-                .filter_map(move |(id, record)| {
-                    let approved = record
-                        .plan
-                        .as_ref()
-                        .is_some_and(|plan| plan.state == PlanState::Approved);
-                    approved.then(|| (*id, workspace, record.clone()))
-                })
-        })
-        .collect();
-    for (session, workspace, record) in approved {
-        let Some(plan) = &record.plan else {
-            continue;
-        };
-        if implementation_started(shared, session) {
-            continue;
-        }
-        let path = reach(shared, workspace, &record, &plan.path);
-        lock(&shared.agent.plans.inner)
-            .approved
-            .insert(session, (None, path));
-    }
-}
-
-/// Whether `session`'s timeline has a turn after the one its last plan
-/// decision was noted in. A store that can't tell says it has, so nothing
-/// is told twice to implement a plan.
-fn implementation_started(shared: &Shared, session: SessionId) -> bool {
-    let started = shared.state.store().read(|sql| {
-        let started: bool = sql
-            .prepare_cached(
-                "SELECT EXISTS (SELECT 1 FROM timeline WHERE session = ?1 AND turn > \
-                 (SELECT COALESCE(MAX(turn), 0) FROM timeline \
-                  WHERE session = ?1 AND kind = 'plan_decided'))",
-            )?
-            .query_row([session.to_string()], |row| row.get(0))?;
-        Ok(started)
-    });
-    started.unwrap_or(true)
+    let kept = approval::load(shared);
+    lock(&shared.agent.plans.inner).approved.extend(kept);
 }
 
 /// `session`'s Workspace and record.

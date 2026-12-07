@@ -34,6 +34,9 @@ pub(super) struct Saved<'a> {
     pub(super) workspace: WorkspaceId,
     /// The plan it revises, if any: its file is rewritten.
     pub(super) previous: Option<&'a PlanRecord>,
+    /// Its revision: the Session's count goes on across its plans, so a
+    /// revision names one plan.
+    pub(super) revision: u32,
     /// The plan.
     pub(super) markdown: &'a str,
 }
@@ -54,18 +57,18 @@ pub(super) struct Saved<'a> {
 pub(super) fn write(worktree: &Path, saved: &Saved<'_>) -> io::Result<(String, u32)> {
     let directory = dir_inside(worktree, Path::new(PLAN_DIR), 0o755)?;
     let now = chrono::Local::now();
-    let (name, revision) = if let Some(previous) = saved.previous {
+    let revision = saved.revision;
+    let name = if let Some(previous) = saved.previous {
         let name = Path::new(&previous.path)
             .file_name()
             .and_then(|name| name.to_str())
             .ok_or_else(|| {
                 io::Error::new(io::ErrorKind::InvalidInput, "a plan's path names no file")
             })?;
-        (name.to_owned(), previous.revision.saturating_add(1))
+        name.to_owned()
     } else {
         let stamp = now.format("%Y%m%d-%H%M").to_string();
-        let name = plan_file_name(&stamp, saved.title, |name| directory.join(name).exists());
-        (name, 1)
+        plan_file_name(&stamp, saved.title, |name| directory.join(name).exists())
     };
     let path = format!("{PLAN_DIR}/{name}");
     let file = directory.join(&name);
@@ -155,14 +158,19 @@ mod tests {
 
     #[test]
     fn a_revision_rewrites_the_same_file_and_keeps_when_it_began() {
+        /// A save of `markdown` that revises `previous`, if any.
+        fn saved<'a>(previous: Option<&'a PlanRecord>, markdown: &'a str) -> Saved<'a> {
+            Saved {
+                title: "Sort: the \"receipts\"",
+                session: SessionId::from_uuid(uuid::Uuid::from_u128(1)),
+                workspace: WorkspaceId::from_uuid(uuid::Uuid::from_u128(2)),
+                previous,
+                revision: previous.map_or(1, |previous| previous.revision + 1),
+                markdown,
+            }
+        }
+
         let worktree = tempfile::tempdir().unwrap();
-        let saved = |previous, markdown| Saved {
-            title: "Sort: the \"receipts\"",
-            session: SessionId::from_uuid(uuid::Uuid::from_u128(1)),
-            workspace: WorkspaceId::from_uuid(uuid::Uuid::from_u128(2)),
-            previous,
-            markdown,
-        };
 
         let (path, revision) =
             write(worktree.path(), &saved(None, "# Plan\n\n1. Read.\n")).unwrap();
@@ -262,6 +270,7 @@ mod tests {
             session: SessionId::from_uuid(uuid::Uuid::from_u128(1)),
             workspace: WorkspaceId::from_uuid(uuid::Uuid::from_u128(2)),
             previous: None,
+            revision: 1,
             markdown: "# Plan",
         };
 

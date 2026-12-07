@@ -119,7 +119,6 @@ pub(crate) fn started(shared: &Arc<Shared>) {
     compute_queue::follow_updates(shared);
     power::started(shared);
     links::started(shared);
-    plans::started(shared);
 }
 
 /// Runs as the daemon stops: the queue's jobs end with it.

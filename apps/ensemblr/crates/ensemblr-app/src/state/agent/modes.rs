@@ -168,7 +168,8 @@ pub(crate) fn set_mode(
 }
 
 /// Decides on `session`'s waiting plan, the revision its tab shows, so a
-/// newer one another client's Refine brought in isn't decided unseen.
+/// newer one another client's Refine brought in isn't decided unseen; a tab
+/// whose plan hasn't loaded yet sends nothing.
 /// Approve carries the draft of its
 /// composer, which empties once the daemon took it; a hand-off's new
 /// Session joins the summaries unless the summaries feed brought it first,
@@ -204,12 +205,15 @@ pub(crate) fn answer(
         PlanAnswer::Approve { message } => message.clone(),
         _ => None,
     };
-    let revision = composer
+    let Some(revision) = composer
         .as_ref()
         .and_then(|composer| composer.read(cx).timeline())
         .and_then(|timeline| timeline.read(cx).detail())
         .and_then(|detail| detail.plan.as_ref())
-        .map(|plan| plan.revision);
+        .map(|plan| plan.revision)
+    else {
+        return;
+    };
     if !set_deciding(session, true, cx) {
         return;
     }
@@ -219,7 +223,11 @@ pub(crate) fn answer(
         Some(session),
         window,
         cx,
-        move |client| async move { client.answer_revision(session, revision, answer).await },
+        move |client| async move {
+            client
+                .answer_revision(session, Some(revision), answer)
+                .await
+        },
         move |opened, cx| {
             if let Some(summary) = opened {
                 target.update(cx, |app, cx| {

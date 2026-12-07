@@ -15,7 +15,9 @@ use crate::control::ops::workspace::tests::fixture::Fixture;
 use crate::sessions::actor::Command;
 use crate::sessions::{Opened, followup, open};
 
-/// A plan submitted after the request check still gates delivery at the actor.
+/// A plan submitted after the request check still gates delivery at the
+/// actor: the message waits in the queue behind the review, whatever its
+/// follow-up, and goes once the plan is answered.
 #[tokio::test]
 async fn a_plan_submitted_between_the_request_check_and_the_actor_holds_prompts() {
     use std::pin::pin;
@@ -66,7 +68,7 @@ async fn a_plan_submitted_between_the_request_check_and_the_actor_holds_prompts(
             .unwrap();
 
         let result = send.await;
-        if how == Some(SendHow::Queue) {
+        if how.is_some() {
             assert!(
                 matches!(
                     result,
@@ -82,10 +84,9 @@ async fn a_plan_submitted_between_the_request_check_and_the_actor_holds_prompts(
                 "{result:?}"
             );
         }
-        let queued = how != Some(SendHow::Auto);
         assert_eq!(
             feed.detail().queue.first().and_then(|row| row.prompt_id),
-            queued.then_some(prompt)
+            Some(prompt)
         );
         assert!(!followup::recorded(shared, session, prompt).unwrap());
         assert!(
@@ -95,29 +96,27 @@ async fn a_plan_submitted_between_the_request_check_and_the_actor_holds_prompts(
                 .any(|call| matches!(call, FakeCall::Send { .. }))
         );
 
-        if queued {
-            followup::resume(shared, session).await.unwrap();
-            wait_for_actor(&commands).await;
-            assert_eq!(feed.detail().queue[0].prompt_id, Some(prompt));
-            assert!(!followup::recorded(shared, session, prompt).unwrap());
-            crate::plans::answer(shared, (session, None), PlanAnswer::Refine)
-                .await
-                .unwrap();
-            wait_for_actor(&commands).await;
-            assert_eq!(
-                feed.detail().queue,
-                [] as [ensemblr_protocol::QueuedMessage; 0]
-            );
-            assert!(followup::recorded(shared, session, prompt).unwrap());
-            assert_eq!(
-                journal
-                    .calls()
-                    .iter()
-                    .filter(|call| matches!(call, FakeCall::Send { .. }))
-                    .count(),
-                1
-            );
-        }
+        followup::resume(shared, session).await.unwrap();
+        wait_for_actor(&commands).await;
+        assert_eq!(feed.detail().queue[0].prompt_id, Some(prompt));
+        assert!(!followup::recorded(shared, session, prompt).unwrap());
+        crate::plans::answer(shared, (session, None), PlanAnswer::Refine)
+            .await
+            .unwrap();
+        wait_for_actor(&commands).await;
+        assert_eq!(
+            feed.detail().queue,
+            [] as [ensemblr_protocol::QueuedMessage; 0]
+        );
+        assert!(followup::recorded(shared, session, prompt).unwrap());
+        assert_eq!(
+            journal
+                .calls()
+                .iter()
+                .filter(|call| matches!(call, FakeCall::Send { .. }))
+                .count(),
+            1
+        );
         shared.close();
     }
 }

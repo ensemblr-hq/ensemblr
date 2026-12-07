@@ -265,18 +265,18 @@ impl Harnesses {
     /// `harness`'s own default model, named as `<word>/<id>` unless its id
     /// already resolves to `harness`, so opening a Session on it keeps that
     /// Harness whatever the app's default is: Hand off's "same model" for a
-    /// Session that recorded none. A frontier default gives the first
-    /// standard model, as [`Self::default_choice`] does. `None` when the
-    /// catalogue marks no default.
+    /// Session that recorded none. A frontier default, or a catalogue that
+    /// marks none, gives the first standard model, as
+    /// [`Self::default_choice`] does. `None` when the catalogue lists no
+    /// standard model.
     pub(crate) fn default_named(&self, harness: HarnessId) -> Option<String> {
         let models = self.models(harness);
         let frontier = |entry: &&ModelEntry| is_frontier(&entry.id, Some(&entry.display_name));
-        let default = models.iter().find(|entry| entry.is_default)?;
-        let entry = if frontier(&default) {
-            models.iter().find(|entry| !frontier(entry))?
-        } else {
-            default
-        };
+        let entry = models
+            .iter()
+            .find(|entry| entry.is_default)
+            .filter(|default| !frontier(default))
+            .or_else(|| models.iter().find(|entry| !frontier(entry)))?;
         let resolves = resolve(&entry.id).is_some_and(|(found, _)| found == harness);
         Some(if resolves {
             entry.id.clone()

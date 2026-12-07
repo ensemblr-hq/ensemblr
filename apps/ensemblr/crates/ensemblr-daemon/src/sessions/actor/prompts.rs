@@ -53,8 +53,9 @@ impl Actor {
 
     /// Sends `message` with its prompt id and reset provenance through
     /// the disposition selected by `how` and the configured follow-up behaviour.
-    /// An explicit Queue that reached the actor late still waits for plan review,
-    /// and so does a Steer into a turn whose plan already waits.
+    /// A message that reaches the actor while a plan waits queues behind the
+    /// review, whatever `how` says: an idle Session's sends are refused before
+    /// it, so this one passed while a turn ran or before the plan came.
     pub(super) async fn follow_up(
         &mut self,
         message: Message,
@@ -64,22 +65,19 @@ impl Actor {
         admission: Option<&PromptAdmission>,
     ) -> Result<Disposition, Failure> {
         let mode = self.out.shared.state.user_config().follow_up;
-        match on_message(self.out.turn_open, mode, how) {
-            Disposition::Start
-                if how == SendHow::Queue
-                    && modes::check_send(&self.out.shared, self.out.id).is_err() =>
+        let disposition = match on_message(self.out.turn_open, mode, how) {
+            Disposition::Start | Disposition::Steer
+                if modes::check_send(&self.out.shared, self.out.id).is_err() =>
             {
-                self.out.enqueue(&message, prompt_id)?;
-                Ok(Disposition::Queue)
+                Disposition::Queue
             }
+            disposition => disposition,
+        };
+        match disposition {
             Disposition::Start => {
                 self.start_turn(message, prompt_id, continued_by, admission)
                     .await?;
                 Ok(Disposition::Start)
-            }
-            Disposition::Steer if modes::check_send(&self.out.shared, self.out.id).is_err() => {
-                self.out.enqueue(&message, prompt_id)?;
-                Ok(Disposition::Queue)
             }
             Disposition::Steer => self.steer(message, prompt_id, false).await,
             Disposition::Queue => {
@@ -295,7 +293,7 @@ impl Actor {
         };
         let sent = self.session.send_user_message(&text).await;
         if sent.is_ok() && slash.is_none() {
-            shared.agent.plans.delivered(id, prompt_id);
+            crate::plans::delivered(&shared, id, prompt_id);
         }
         let settled = self.out.settle_prompt(pending, sent.as_ref().err()).await;
         match &settled {

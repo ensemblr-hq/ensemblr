@@ -3642,7 +3642,7 @@ The user asked for "software factories": a Workspace whose agents each work in a
 
 ### 2026-12-07 · A plan's file belongs to the plan still open
 
-- **Decision:** A revision rewrites the file of the Session's plan while it is Pending or Refining. A plan submitted after the last one was approved, handed off or dismissed gets a file of its own at revision 1. This narrows the 2026-10-26 rule of one plan file per Session.
+- **Decision:** A revision rewrites the file of the Session's plan while it is Pending or Refining. A plan submitted after the last one was approved, handed off or dismissed gets a file of its own. Revisions keep counting across a Session's plans, so an answer that names a revision names one plan. This narrows the 2026-10-26 rule of one plan file per Session.
 - **Why:** Hand off attaches the plan by its path, and the implementer reads the file live. Reusing the path let a later plan in the planning Session replace the plan another Session was implementing, and lost an approved plan's file.
 - **How to undo:** pass the record's plan as `previous` whatever its state, in `ensemblr-daemon`'s `plans::submit`.
 - **ADR:** none.
