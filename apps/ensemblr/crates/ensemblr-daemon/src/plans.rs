@@ -28,7 +28,9 @@ use ensemblr_core::modes::{ModeChange, ModeEvent, SessionModes, apply_mode_chang
 use ensemblr_core::plan::{PLAN_MAX, PlanDecision, PlanRecord, PlanState, title_of};
 use ensemblr_core::timeline::EntryKind;
 use ensemblr_core::{SessionId, SessionRecord, WorkspaceId};
-use ensemblr_protocol::{AgentFailure, AgentResponse, Failure, NewSession, PlanAnswer, Response};
+use ensemblr_protocol::{
+    AgentFailure, AgentResponse, Failure, NewSession, PlanAnswer, Response, SessionState,
+};
 
 use crate::sessions::modes;
 use crate::shared::Shared;
@@ -109,8 +111,23 @@ pub(crate) async fn answer(
 }
 
 /// `session`'s Workspace and record, while its plan waits and isn't being
-/// handed off.
+/// handed off, and no turn runs: the review shows only then, so an answer
+/// never races the turn that submitted it (`exit_plan_mode` saves a plan
+/// while its turn goes on).
+///
+/// # Errors
+///
+/// `turn_running` while a turn runs, `no_pending_plan` otherwise.
 fn waiting(shared: &Shared, session: SessionId) -> Result<(WorkspaceId, SessionRecord), Failure> {
+    let busy = shared.live.hub.session(session).is_some_and(|feed| {
+        matches!(
+            feed.summary().state,
+            SessionState::Running | SessionState::AwaitingApproval | SessionState::AwaitingAnswer
+        )
+    });
+    if busy {
+        return Err(Failure::TurnRunning);
+    }
     let (workspace, record) = recorded(shared, session)?;
     let pending = record
         .plan

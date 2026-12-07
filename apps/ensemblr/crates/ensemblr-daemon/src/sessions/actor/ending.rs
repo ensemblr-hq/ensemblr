@@ -10,11 +10,11 @@ use ensemblr_protocol::{Failure, Response, SessionActivity, SessionState};
 
 use super::{Actor, Command, Ending, Position, Publisher};
 use crate::control::ops::conversation;
-use crate::sessions::{command, followup, harnesses, open_feed};
+use crate::sessions::{at_rest_now, command, followup, harnesses, open_feed};
 use crate::shared::Shared;
 
-/// Ends the running Harness of `session`, if any, and returns its idle
-/// summary. Holding the start lock keeps another start behind the restart.
+/// Ends the running Harness of `session`, if any, and returns its summary
+/// at rest (its plan's review, if one waits). Holding the start lock keeps another start behind the restart.
 pub(crate) async fn restart(shared: &Arc<Shared>, session: SessionId) -> Result<Response, Failure> {
     let _one = shared.sessions.reopening(session).await;
     let feed = open_feed(shared, session)?;
@@ -32,7 +32,7 @@ pub(crate) async fn restart(shared: &Arc<Shared>, session: SessionId) -> Result<
     super::continue_at::cancel_reset(shared, session);
     followup::set_parked(shared, Some(session), true)?;
     followup::publish(shared, &feed);
-    feed.set_state(&shared.live.hub, SessionState::Idle);
+    feed.set_state(&shared.live.hub, at_rest_now(shared, session));
     Ok(Response::Session {
         summary: feed.summary(),
     })
@@ -130,8 +130,8 @@ impl Publisher {
                 let _gone = done.send(());
             }
             Ending::Restarted(done) => {
-                self.feed
-                    .set_state(&self.shared.live.hub, SessionState::Idle);
+                let state = at_rest_now(&self.shared, self.id);
+                self.feed.set_state(&self.shared.live.hub, state);
                 crate::workspaces::children::refresh_soon(&self.shared, self.workspace);
                 self.ended();
                 let result = stopped.map(|_| ()).map_err(|error| {

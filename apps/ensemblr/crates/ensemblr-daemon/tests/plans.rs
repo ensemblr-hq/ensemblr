@@ -297,10 +297,11 @@ async fn plan_mode_off_while_refining_dismisses_the_plan() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_waiting_plan_shows_after_a_restart_and_a_reopen_but_closed_wins() {
+async fn a_waiting_plan_shows_after_restarts_and_a_reopen_but_closed_wins() {
     let (mut world, _) = world().await;
     let (session, _) = submitted(&world).await;
 
+    let harness_restarted = world.client.restart_harness(session).await.unwrap().state;
     world.restart(None).await;
     let restarted = world.follow(session).await.view.summary.state;
     world.client.close_session(session).await.unwrap();
@@ -309,8 +310,9 @@ async fn a_waiting_plan_shows_after_a_restart_and_a_reopen_but_closed_wins() {
     let reopened = world.client.reopen_session(session).await.unwrap().state;
 
     assert_eq!(
-        (restarted, closed, reopened),
+        (harness_restarted, restarted, closed, reopened),
         (
+            SessionState::AwaitingPlanReview,
             SessionState::AwaitingPlanReview,
             SessionState::Closed,
             SessionState::AwaitingPlanReview
