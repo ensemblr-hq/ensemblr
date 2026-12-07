@@ -64,6 +64,9 @@ struct Inner {
     /// The plan Approve's turn implements, by Session ([`Approval`]), kept
     /// in the store too.
     approved: HashMap<SessionId, Approval>,
+    /// Approve's prompt on its way to its Session's actor, by Session: it
+    /// holds its approval as a queued one would ([`approved_for`]).
+    sending: HashMap<SessionId, PromptId>,
     /// The Sessions whose plan is being handed off, each with whether its
     /// modes changed meanwhile: a hand-off that then fails dismisses the
     /// plan, as the change would have.
@@ -112,14 +115,35 @@ pub(crate) fn approved_for(
     session: SessionId,
     prompt: Option<PromptId>,
 ) -> Option<String> {
-    let kept = lock(&shared.agent.plans.inner)
-        .approved
-        .get(&session)
-        .cloned()?;
-    let ours = kept
-        .prompt
-        .is_none_or(|bound| prompt == Some(bound) || !approval::queued(shared, session, bound));
+    let (kept, sending) = {
+        let inner = lock(&shared.agent.plans.inner);
+        let kept = inner.approved.get(&session).cloned()?;
+        (kept, inner.sending.get(&session).copied())
+    };
+    let ours = kept.prompt.is_none_or(|bound| {
+        prompt == Some(bound)
+            || (sending != Some(bound) && !approval::queued(shared, session, bound))
+    });
     ours.then_some(kept.path)
+}
+
+/// Approve's prompt for `session` on its way to the actor
+/// ([`Inner::sending`]); dropping it, once sent or abandoned, ends that.
+struct Sending<'a> {
+    /// Where the prompt is kept.
+    shared: &'a Shared,
+    /// Its Session.
+    session: SessionId,
+}
+
+impl Drop for Sending<'_> {
+    /// The prompt reached the actor, which started or queued it, or never
+    /// will: it no longer holds its approval by being on its way.
+    fn drop(&mut self) {
+        lock(&self.shared.agent.plans.inner)
+            .sending
+            .remove(&self.session);
+    }
 }
 
 /// A turn of `session` that carried its approved plan's block reached its
@@ -179,6 +203,7 @@ pub(crate) async fn answer(
             let _admitted = modes::ready(shared, session, &message).await?;
             let prompt = PromptId::from_uuid(uuid::Uuid::now_v7());
             approve(shared, (session, revision), prompt)?;
+            let _sending = Sending { shared, session };
             let decision = PlanDecision::Approved;
             modes::note(shared, session, vec![EntryKind::PlanDecided { decision }]).await;
             if let Err(failure) = modes::send(shared, session, message, prompt).await {
@@ -275,9 +300,9 @@ fn approve(
         PlanDecision::Approved,
         Some(&approval),
     )?;
-    lock(&shared.agent.plans.inner)
-        .approved
-        .insert(session, approval);
+    let mut inner = lock(&shared.agent.plans.inner);
+    inner.approved.insert(session, approval);
+    inner.sending.insert(session, prompt);
     Ok(())
 }
 
@@ -500,7 +525,9 @@ pub(crate) fn read(shared: &Arc<Shared>, session: SessionId) -> Result<Response,
 ///
 /// Holds [`Plans::serial`] throughout, so a mode change can't turn Plan
 /// Mode off between the check and the record, and two first submissions in
-/// one Workspace never pick the same free file name. A revision rewrites
+/// one Workspace never pick the same free file name. A new plan drops an
+/// approval of an earlier one its turn never carried, in the same
+/// transaction: it can't be implemented any more. A revision rewrites
 /// the file of the plan still open (Pending or Refining); a plan after a
 /// decision gets a file of its own, so an approved or handed-off plan's
 /// file, which an implementer reads by path, never changes under it.
@@ -558,7 +585,9 @@ pub(crate) async fn submit(
         title: title.clone(),
         revision,
     });
-    workspaces::record(shared, workspace, &event, |_| Ok(()))?;
+    workspaces::record(shared, workspace, &event, |sql| {
+        approval::keep(sql, session, None)
+    })?;
     let submitted = PlanRecord {
         path,
         title,
@@ -572,9 +601,9 @@ pub(crate) async fn submit(
     if let Some(feed) = shared.live.hub.session(session) {
         feed.update_detail(|detail| detail.plan = Some(submitted.clone()));
     }
-    lock(&shared.agent.plans.inner)
-        .submitted
-        .insert(key, submitted.clone());
+    let mut inner = lock(&shared.agent.plans.inner);
+    inner.submitted.insert(key, submitted.clone());
+    inner.approved.remove(&session);
     Ok(submitted)
 }
 

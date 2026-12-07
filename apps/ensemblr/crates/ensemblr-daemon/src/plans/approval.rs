@@ -242,6 +242,9 @@ mod tests {
                 Ok(())
             })
             .unwrap();
+        lock(&shared.agent.plans.inner).sending.insert(session, own);
+        assert_eq!(approved_for(shared, session, next), None, "on its way");
+        lock(&shared.agent.plans.inner).sending.remove(&session);
         assert_eq!(approved_for(shared, session, next).as_deref(), path);
         delivered(shared, session);
         assert_eq!(approved_for(shared, session, next), None);

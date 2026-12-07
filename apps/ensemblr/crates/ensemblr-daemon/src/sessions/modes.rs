@@ -440,9 +440,10 @@ pub(crate) struct Preamble {
 ///
 /// The turn starts here, so the gate's snapshot is read again (the
 /// Permission mode, the trust lists, the links) and the inhibitor hears
-/// that a turn runs. The approved plan's block goes only to the turn of
-/// Approve's own `prompt`, and never while Plan Mode is on again, which
-/// leaves the approval for a later turn.
+/// that a turn runs. The approved plan's block goes to the turn
+/// `crate::plans::approved_for` names: Approve's own prompt while it waits,
+/// else the next turn, and never while Plan Mode is on again, which leaves
+/// the approval for a later turn.
 pub(crate) fn preamble(shared: &Shared, session: SessionId, prompt: Option<PromptId>) -> Preamble {
     let Some(facts) = starting_turn(shared, session) else {
         return Preamble::default();
@@ -499,7 +500,8 @@ fn on_request(shared: &Shared, brief: &BriefFacts<'_>, preamble: Option<String>)
 /// Sends `session` `message` as its prompt `prompt`, as the user's Queue
 /// would (`SendMessage`): Approve's turn, which starts now, or after a turn
 /// a queued message started first, since the review it consumed can't be
-/// answered again. The approved plan's block goes with `prompt` alone.
+/// answered again. The approved plan's block goes with `prompt` while it
+/// is on its way or waits in the queue (`crate::plans::approved_for`).
 pub(crate) async fn send(
     shared: &Arc<Shared>,
     session: SessionId,
