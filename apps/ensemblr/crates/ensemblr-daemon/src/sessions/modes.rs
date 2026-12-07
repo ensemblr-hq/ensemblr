@@ -34,6 +34,7 @@ use ensemblr_policy::brief::{
 };
 use ensemblr_policy::{Role, Spelling};
 use ensemblr_protocol::{AgentFailure, AgentResponse, Failure, NewSession, Response};
+use ensemblr_update::daemon::PromptAdmission;
 
 pub(crate) use self::note::{note, note_locked};
 use super::actor::Command;
@@ -177,9 +178,7 @@ pub(crate) const fn role_of(lineage: &Lineage) -> Role {
 /// recorded.
 pub(crate) fn brief(shared: &Shared, session: SessionId) -> Option<Brief> {
     let facts = read_facts(shared, session)?;
-    let plan = super::recorded(shared, session)
-        .ok()
-        .and_then(|(_, record)| record.plan);
+    let plan = crate::plans::reached(shared, session);
     let brief = BriefFacts {
         modes: facts.modes,
         role: facts.role,
@@ -405,9 +404,7 @@ pub(crate) fn preamble(
     prompt: Option<PromptId>,
 ) -> Option<String> {
     let facts = starting_turn(shared, session)?;
-    let plan = super::recorded(shared, session)
-        .ok()
-        .and_then(|(_, record)| record.plan);
+    let plan = crate::plans::reached(shared, session);
     let approved = shared.agent.plans.approved_for(session, prompt);
     let gathered = super::child_notes::gather(shared, session);
     let merged = gathered.merged_briefs();
@@ -468,7 +465,8 @@ pub(crate) async fn send(
 /// its turn leaves the plan waiting instead: `message` is one a send
 /// takes and no goal command (which would answer without a turn, and the
 /// approved plan with it), prompts are admitted (no update is under way),
-/// and `session`'s Harness runs, started if it doesn't.
+/// and `session`'s Harness runs, started if it doesn't. The admission it
+/// returns, held until the send, keeps an update from starting between.
 ///
 /// # Errors
 ///
@@ -478,14 +476,15 @@ pub(crate) async fn ready(
     shared: &Arc<Shared>,
     session: SessionId,
     message: &Message,
-) -> Result<(), Failure> {
+) -> Result<PromptAdmission, Failure> {
     super::open::checked(message)?;
     super::open::check_agent_message(message)?;
-    let _admitted = shared
+    let admitted = shared
         .updates
         .admit_prompt()
         .ok_or(Failure::UpdateInProgress)?;
-    super::open::running(shared, session).await.map(|_| ())
+    super::open::running(shared, session).await?;
+    Ok(admitted)
 }
 
 /// Opens a Session as `StartSession` does: Hand off's.

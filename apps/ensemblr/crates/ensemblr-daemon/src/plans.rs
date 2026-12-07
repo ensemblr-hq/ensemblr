@@ -146,8 +146,9 @@ pub(crate) async fn answer(
     let opened = match answer {
         PlanAnswer::Approve { message } => {
             let message = message.unwrap_or_default();
-            waiting(shared, session)?;
-            modes::ready(shared, session, &message).await?;
+            let (workspace, _, plan) = waiting(shared, session)?;
+            readable(shared, workspace, &plan)?;
+            let _admitted = modes::ready(shared, session, &message).await?;
             let prompt = PromptId::from_uuid(uuid::Uuid::now_v7());
             approve(shared, session, prompt)?;
             let decision = PlanDecision::Approved;
@@ -235,9 +236,10 @@ fn approve(shared: &Shared, session: SessionId, prompt: PromptId) -> Result<(), 
         modes,
         PlanDecision::Approved,
     )?;
-    lock(&shared.agent.plans.inner)
-        .approved
-        .insert(session, (Some(prompt), plan.path));
+    lock(&shared.agent.plans.inner).approved.insert(
+        session,
+        (Some(prompt), reach(shared, workspace, &record, &plan.path)),
+    );
     Ok(())
 }
 
@@ -314,12 +316,61 @@ async fn hand_off(
     opened
 }
 
+/// The root worktree of `workspace`, once `plan`'s file reads as
+/// `ReadPlan` reads it: a plan whose file is gone, or isn't one, can't be
+/// approved or handed off, and its review stays.
+///
+/// # Errors
+///
+/// `internal` when the file can't be read, or what finding the worktree
+/// fails with.
+fn readable(
+    shared: &Shared,
+    workspace: WorkspaceId,
+    plan: &PlanRecord,
+) -> Result<PathBuf, Failure> {
+    let worktree = workspaces::live_worktree(shared, workspace)?;
+    file::read(&worktree, &plan.path).map_err(|error| {
+        tracing::warn!(%error, path = %plan.path, "a plan to answer has no readable file");
+        Failure::Internal
+    })?;
+    Ok(worktree)
+}
+
+/// `path`, a plan's file relative to `workspace`'s root worktree, as the
+/// Session of `record` reaches it: as it is from the root, by its full path
+/// from a Child worktree, which doesn't share the root's `.context/`.
+pub(crate) fn reach(
+    shared: &Shared,
+    workspace: WorkspaceId,
+    record: &SessionRecord,
+    path: &str,
+) -> String {
+    if record.worktree.is_none() {
+        return path.to_owned();
+    }
+    workspaces::live_worktree(shared, workspace).map_or_else(
+        |_| path.to_owned(),
+        |root| root.join(path).to_string_lossy().into_owned(),
+    )
+}
+
+/// `session`'s plan with its path as the Session reaches it
+/// ([`reach`]), for the brief's blocks that name it.
+pub(crate) fn reached(shared: &Shared, session: SessionId) -> Option<PlanRecord> {
+    let (workspace, record) = recorded(shared, session).ok()?;
+    let plan = record.plan.clone()?;
+    Some(PlanRecord {
+        path: reach(shared, workspace, &record, &plan.path),
+        ..plan
+    })
+}
+
 /// Opens the Session that implements `plan`, attached by its file, in the
-/// planning Session's own worktree, a Child worktree included. Plans live
-/// in the root worktree's `.context/`, which a Child worktree doesn't
-/// share, so a child's implementer gets the file by its full path. A file
-/// that is gone, or isn't a plan file `ReadPlan` would read, opens nothing,
-/// and the review stays.
+/// planning Session's own worktree, a Child worktree included, where the
+/// file is reached by its full path ([`reach`]). A file that is gone, or
+/// isn't a plan file `ReadPlan` would read, opens nothing, and the review
+/// stays.
 ///
 /// # Errors
 ///
@@ -332,17 +383,9 @@ async fn open_implementer(
     plan: &PlanRecord,
     model: Option<String>,
 ) -> Result<ensemblr_protocol::SessionSummary, Failure> {
-    let worktree = workspaces::live_worktree(shared, workspace)?;
-    file::read(&worktree, &plan.path).map_err(|error| {
-        tracing::warn!(%error, path = %plan.path, "a plan to hand off has no readable file");
-        Failure::Internal
-    })?;
+    let worktree = readable(shared, workspace, plan)?;
     let bytes = std::fs::metadata(worktree.join(&plan.path)).map_or(0, |file| file.len());
-    let path = if record.worktree.is_some() {
-        worktree.join(&plan.path)
-    } else {
-        PathBuf::from(&plan.path)
-    };
+    let path = PathBuf::from(reach(shared, workspace, record, &plan.path));
     let name = path
         .file_name()
         .map(|name| name.to_string_lossy().into_owned())

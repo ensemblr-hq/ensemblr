@@ -259,6 +259,10 @@ pub fn gate(moment: &Moment<'_>, call: &Call<'_>) -> Gate {
 }
 
 /// Judges `call` in `moment`, using `display_name` only in Codex's refusal text.
+/// Ensemblr's control tools pass, the control layer judging them, except
+/// `exit_plan_mode` from a descendant: a native sub-agent calls under its
+/// root's Session, which the control layer can't tell apart, and would
+/// submit the root's plan.
 #[must_use]
 pub fn gate_with_display_name(
     moment: &Moment<'_>,
@@ -267,6 +271,10 @@ pub fn gate_with_display_name(
 ) -> Gate {
     let kind = match kind(call.tool, call.input) {
         ToolKind::Control if tool::control(call.tool) || moment.spelling == Spelling::Bare => {
+            let submits = call.tool.ends_with("ensemblr_exit_plan_mode");
+            if submits && descends(moment, call) {
+                return Gate::Refuse(Refusal::new(RefuseReason::Descendant, reason::DESCENDANT));
+            }
             return Gate::Pass;
         }
         ToolKind::Control => ToolKind::Unknown { name: call.tool },
@@ -611,6 +619,34 @@ mod tests {
             root: None,
             connectors: &[],
         }
+    }
+
+    #[test]
+    fn a_sub_agent_cant_submit_its_roots_plan_through_the_control_tool() {
+        let planning = moment(true, PermissionMode::WorkspaceTrusted);
+        let input = json!({"plan": "# Parser"});
+        let judged = |tool: &str, sub_agent: bool| {
+            let call = Call {
+                tool,
+                input: &input,
+                sub_agent,
+            };
+            match gate(&planning, &call) {
+                Gate::Pass => None,
+                Gate::Refuse(refusal) => Some(refusal.code),
+                other => panic!("{other:?}"),
+            }
+        };
+
+        assert_eq!(
+            judged("mcp__ensemblr__ensemblr_exit_plan_mode", true),
+            Some(RefuseReason::Descendant)
+        );
+        assert_eq!(
+            judged("mcp__ensemblr__ensemblr_exit_plan_mode", false),
+            None
+        );
+        assert_eq!(judged("mcp__ensemblr__ensemblr_list_tabs", true), None);
     }
 
     #[test]

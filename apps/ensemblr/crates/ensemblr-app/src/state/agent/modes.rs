@@ -169,7 +169,11 @@ pub(crate) fn set_mode(
 
 /// Decides on `session`'s waiting plan. Approve carries the draft of its
 /// composer, which empties once the daemon took it; a hand-off's new
-/// Session joins the summaries.
+/// Session joins the summaries unless the summaries feed brought it first,
+/// whose summary is newer than the answer's. One decision at a time: a
+/// second click while one is on its way sends nothing. The draft settles in
+/// the tab's composer as it is when the answer comes, since a tab switch
+/// meanwhile builds another.
 pub(crate) fn answer(
     app: &Entity<AppState>,
     session: SessionId,
@@ -198,8 +202,6 @@ pub(crate) fn answer(
         PlanAnswer::Approve { message } => message.clone(),
         _ => None,
     };
-    // One decision at a time: a second click while it's on its way sends
-    // nothing.
     if !set_deciding(session, true, cx) {
         return;
     }
@@ -213,10 +215,11 @@ pub(crate) fn answer(
         move |opened, cx| {
             if let Some(summary) = opened {
                 target.update(cx, |app, cx| {
-                    app.session_changed(summary, cx);
+                    if !app.store().sessions.contains_key(&summary.id) {
+                        app.session_changed(summary, cx);
+                    }
                 });
             }
-            // The tab's composer now: a tab switch meanwhile built another.
             let composer = composer_of(TabKey::Session(session), cx).or(composer);
             if let (Some(composer), Some(carried)) = (composer, carried) {
                 composer.update(cx, |composer, cx| composer.settle_approved(&carried, cx));
