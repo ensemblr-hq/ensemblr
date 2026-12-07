@@ -337,12 +337,20 @@ async fn a_refinement_rewrites_the_same_file() {
         .send_message(session, "Group them by month")
         .await
         .unwrap();
+    let plans = |view: &ensemblr_client::SessionView| {
+        view.entries
+            .iter()
+            .filter(|entry| matches!(entry.kind, EntryKind::Plan { .. }))
+            .count()
+    };
     follow
         .until(|view| {
-            view.detail
-                .plan
-                .as_ref()
-                .is_some_and(|plan| plan.revision == 2 && plan.state == PlanState::Pending)
+            plans(view) == 2
+                && view
+                    .detail
+                    .plan
+                    .as_ref()
+                    .is_some_and(|plan| plan.revision == 2 && plan.state == PlanState::Pending)
         })
         .await;
 
@@ -353,12 +361,5 @@ async fn a_refinement_rewrites_the_same_file() {
         file.contains("revision: 2\n") && file.ends_with(&format!("{REVISED}\n")),
         "{file}"
     );
-    let plans = follow
-        .view
-        .entries
-        .iter()
-        .filter(|entry| matches!(entry.kind, EntryKind::Plan { .. }))
-        .count();
-    assert_eq!(plans, 2);
     world.shutdown().await;
 }

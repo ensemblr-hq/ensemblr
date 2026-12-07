@@ -142,7 +142,13 @@ pub(crate) async fn answer(
             {
                 let _serial = shared.agent.plans.serial();
                 let (workspace, record, _) = waiting(shared, session)?;
-                decide(shared, workspace, session, record.modes, decision)?;
+                decide(
+                    shared,
+                    (workspace, session),
+                    record.modes,
+                    record.modes,
+                    decision,
+                )?;
             }
             modes::note(shared, session, vec![EntryKind::PlanDecided { decision }]).await;
             modes::drain(shared, session).await;
@@ -197,28 +203,41 @@ fn approve(shared: &Shared, session: SessionId, prompt: PromptId) -> Result<(), 
     let _serial = shared.agent.plans.serial();
     let (workspace, record, plan) = waiting(shared, session)?;
     let modes = apply_mode_change(record.modes, ModeChange::Plan(false));
-    if modes != record.modes {
-        let event = WorkspaceEvent::Mode(ModeEvent::ModesChanged { session, modes });
-        workspaces::record(shared, workspace, &event, |_| Ok(()))?;
-    }
+    decide(
+        shared,
+        (workspace, session),
+        record.modes,
+        modes,
+        PlanDecision::Approved,
+    )?;
     lock(&shared.agent.plans.inner)
         .approved
         .insert(session, (Some(prompt), plan.path));
-    decide(shared, workspace, session, modes, PlanDecision::Approved)
+    Ok(())
 }
 
-/// Records `decision` on `session`'s plan, with its modes now `modes`. The
-/// caller holds [`Plans::serial`] and notes the decision in the timeline.
+/// Records `decision` on the plan of `session` in `workspace`, its modes
+/// going from `before` to `after` in the same transaction, so a crash
+/// can't keep one without the other. The caller holds [`Plans::serial`]
+/// and notes the decision in the timeline.
 fn decide(
     shared: &Shared,
-    workspace: WorkspaceId,
-    session: SessionId,
-    modes: SessionModes,
+    (workspace, session): (WorkspaceId, SessionId),
+    before: SessionModes,
+    after: SessionModes,
     decision: PlanDecision,
 ) -> Result<(), Failure> {
-    let event = WorkspaceEvent::Mode(ModeEvent::PlanDecided { session, decision });
-    workspaces::record(shared, workspace, &event, |_| Ok(()))?;
-    modes::changed(shared, session, modes, true);
+    let events: Vec<WorkspaceEvent> = (after != before)
+        .then_some(ModeEvent::ModesChanged {
+            session,
+            modes: after,
+        })
+        .into_iter()
+        .chain([ModeEvent::PlanDecided { session, decision }])
+        .map(WorkspaceEvent::Mode)
+        .collect();
+    workspaces::record_events(shared, workspace, &events, |_| Ok(()))?;
+    modes::changed(shared, session, after, true);
     Ok(())
 }
 
@@ -248,7 +267,7 @@ async fn hand_off(
             Err(_) => (!now.modes.plan).then_some(PlanDecision::Dismissed),
         };
         if let Some(decision) = decision {
-            decide(shared, workspace, session, now.modes, decision)?;
+            decide(shared, (workspace, session), now.modes, now.modes, decision)?;
         }
         decision
     };
@@ -258,7 +277,13 @@ async fn hand_off(
     opened
 }
 
-/// Opens the Session that implements `plan`.
+/// Opens the Session that implements `plan`, attached by its file. A file
+/// that is gone opens nothing, and the review stays.
+///
+/// # Errors
+///
+/// `internal` when the plan's file can't be read, or what opening fails
+/// with.
 async fn open_implementer(
     shared: &Arc<Shared>,
     workspace: WorkspaceId,
@@ -267,7 +292,12 @@ async fn open_implementer(
     model: Option<String>,
 ) -> Result<ensemblr_protocol::SessionSummary, Failure> {
     let worktree = workspaces::live_worktree(shared, workspace)?;
-    let bytes = std::fs::metadata(worktree.join(&plan.path)).map_or(0, |file| file.len());
+    let bytes = std::fs::metadata(worktree.join(&plan.path))
+        .map_err(|error| {
+            tracing::warn!(%error, path = %plan.path, "a plan to hand off has no file");
+            Failure::Internal
+        })?
+        .len();
     let path = PathBuf::from(&plan.path);
     let name = path
         .file_name()
@@ -319,7 +349,10 @@ pub(crate) fn read(shared: &Arc<Shared>, session: SessionId) -> Result<Response,
 ///
 /// Holds [`Plans::serial`] throughout, so a mode change can't turn Plan
 /// Mode off between the check and the record, and two first submissions in
-/// one Workspace never pick the same free file name.
+/// one Workspace never pick the same free file name. A revision rewrites
+/// the file of the plan still open (Pending or Refining); a plan after a
+/// decision gets a file of its own, so an approved or handed-off plan's
+/// file, which an implementer reads by path, never changes under it.
 ///
 /// # Errors
 ///
@@ -354,7 +387,10 @@ pub(crate) async fn submit(
         title: &title,
         session,
         workspace,
-        previous: record.plan.as_ref(),
+        previous: record
+            .plan
+            .as_ref()
+            .filter(|plan| matches!(plan.state, PlanState::Pending | PlanState::Refining)),
         markdown: plan,
     };
     let (path, revision) = file::write(&worktree, &saved).map_err(|error| {

@@ -164,10 +164,13 @@ pub fn plan_block(facts: &BriefFacts<'_>) -> Option<String> {
     })
 }
 
-/// The approved plan's block, on the turn Approve starts.
+/// The approved plan's block, on the turn Approve starts, or the next one
+/// when that couldn't start; never while Plan Mode is on again, whose block
+/// says the opposite.
 #[must_use]
 pub fn approved_block(facts: &BriefFacts<'_>) -> Option<String> {
-    facts.approved.map(|path| {
+    let planning = facts.modes.normalized().plan;
+    facts.approved.filter(|_| !planning).map(|path| {
         format!(
             "The user approved the plan in `{path}`, and Plan Mode is off: implement it now. \
              Where you have to depart from the plan, say where and why in your final message."

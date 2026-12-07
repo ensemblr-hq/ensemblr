@@ -248,8 +248,6 @@ pub(crate) async fn set(
         if modes == record.modes {
             return Ok(Response::Agent(AgentResponse::Modes { modes }));
         }
-        let event = WorkspaceEvent::Mode(ModeEvent::ModesChanged { session, modes });
-        workspaces::record(shared, workspace, &event, |_| Ok(()))?;
         let mut entries = vec![EntryKind::Notice {
             notice: SessionNotice::ModesChanged {
                 modes,
@@ -264,12 +262,14 @@ pub(crate) async fn set(
             .filter(|_| !shared.agent.plans.handing_off(session));
         let waiting = state == Some(PlanState::Pending);
         let dropped = waiting || state == Some(PlanState::Refining);
+        let mut events = vec![ModeEvent::ModesChanged { session, modes }];
         if dropped {
             let decision = PlanDecision::Dismissed;
-            let event = WorkspaceEvent::Mode(ModeEvent::PlanDecided { session, decision });
-            workspaces::record(shared, workspace, &event, |_| Ok(()))?;
+            events.push(ModeEvent::PlanDecided { session, decision });
             entries.push(EntryKind::PlanDecided { decision });
         }
+        let events: Vec<WorkspaceEvent> = events.into_iter().map(WorkspaceEvent::Mode).collect();
+        workspaces::record_events(shared, workspace, &events, |_| Ok(()))?;
         changed(shared, session, modes, dropped);
         (record, modes, entries, waiting)
     };
