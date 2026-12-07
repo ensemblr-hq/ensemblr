@@ -579,13 +579,17 @@ pub(crate) async fn submit(
 /// Runs once the daemon's state is open: every approval kept in the store
 /// (its plan approved, its implementing turn not yet at the Harness) goes
 /// back in memory, so that turn still carries the approved plan's block.
-/// One whose Session no Workspace holds any more is cleared.
+/// One whose Session no Workspace holds any more is cleared, and one that
+/// came back unbound is written so, which a Move's package then carries.
 pub(crate) fn started(shared: &Shared) {
     let (kept, gone): (Vec<_>, Vec<_>) = approval::load(shared)
         .into_iter()
         .partition(|(session, _)| recorded(shared, *session).is_ok());
     for (session, _) in gone {
         approval::store(shared, session, None);
+    }
+    for (session, unbound) in kept.iter().filter(|(_, kept)| kept.prompt.is_none()) {
+        approval::store(shared, *session, Some(unbound));
     }
     lock(&shared.agent.plans.inner).approved.extend(kept);
 }

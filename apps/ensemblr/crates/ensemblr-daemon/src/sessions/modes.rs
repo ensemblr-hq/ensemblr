@@ -422,22 +422,31 @@ pub(super) fn starting_turn(shared: &Shared, session: SessionId) -> Option<Facts
     facts
 }
 
+/// A turn's preamble, and whether it carries the approved plan's block.
+#[derive(Debug, Default)]
+pub(crate) struct Preamble {
+    /// What goes before the prompt; `None` when there is nothing to say,
+    /// so the turn's text is the prompt alone.
+    pub(crate) text: Option<String>,
+    /// It tells the agent to implement an approved plan: the turn spends
+    /// that approval once it reaches the Harness (`crate::plans::delivered`).
+    pub(crate) approval: bool,
+}
+
 /// The preamble of `session`'s next turn, from its modes, role, plan,
 /// linked directories (`crate::links::dirs`) and a restore's note
 /// (`crate::checkpoints::take_restored`), through
-/// `ensemblr_policy::brief::preamble`. `None` when it has nothing to say,
-/// so the turn's text is the prompt alone.
+/// `ensemblr_policy::brief::preamble`.
 ///
 /// The turn starts here, so the gate's snapshot is read again (the
 /// Permission mode, the trust lists, the links) and the inhibitor hears
 /// that a turn runs. The approved plan's block goes only to the turn of
-/// Approve's own `prompt`.
-pub(crate) fn preamble(
-    shared: &Shared,
-    session: SessionId,
-    prompt: Option<PromptId>,
-) -> Option<String> {
-    let facts = starting_turn(shared, session)?;
+/// Approve's own `prompt`, and never while Plan Mode is on again, which
+/// leaves the approval for a later turn.
+pub(crate) fn preamble(shared: &Shared, session: SessionId, prompt: Option<PromptId>) -> Preamble {
+    let Some(facts) = starting_turn(shared, session) else {
+        return Preamble::default();
+    };
     let plan = crate::plans::reached(shared, session);
     let approved = shared
         .agent
@@ -457,13 +466,17 @@ pub(crate) fn preamble(
         restored: crate::checkpoints::take_restored(shared, session),
         worktree: gathered.brief(&merged),
     };
+    let approval = ensemblr_policy::brief::approved_block(&brief).is_some();
     let preamble = crate::integrations::linear::directive(
         shared,
         session,
         &brief,
         ensemblr_policy::brief::preamble(&brief),
     );
-    on_request(shared, &brief, preamble)
+    Preamble {
+        text: on_request(shared, &brief, preamble),
+        approval,
+    }
 }
 
 /// `preamble` with "When asked"'s block after it, when the user set

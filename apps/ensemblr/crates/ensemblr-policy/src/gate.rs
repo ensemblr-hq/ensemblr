@@ -18,10 +18,10 @@
 //!    root; descendants and Sessions outside Plan Mode are refused.
 //! 4. While classifying (Plan Mode, or the Workspace Read only): the tool's
 //!    kind ([`crate::kind`]), the read-only shell classifier for a shell
-//!    command, then the trust list or, on Claude Code, the MCP server's
-//!    own read-only annotation, which only clear a tool neither knows, and
-//!    the shell classifier again for context-mode's code. A planning
-//!    descendant doesn't ask the user. In Plan Mode alone, a file tool may
+//!    command and for the code context-mode's tools run, whatever the
+//!    trust list says, then the trust list or, on Claude Code, the MCP
+//!    server's own read-only annotation, which only clear a tool neither
+//!    knows. A planning descendant doesn't ask the user. In Plan Mode alone, a file tool may
 //!    write a scratch file under `.context/` ([`in_scratch`]).
 //! 5. AFK: a question is refused with what to do instead, the shell's
 //!    history deny list, a user MCP tool named for merging.
@@ -40,7 +40,6 @@ use ensemblr_core::HarnessId;
 use ensemblr_core::connector::{ConnectorRule, ConnectorSetting};
 use ensemblr_core::links::lexical;
 use ensemblr_core::permission::{PermissionMode, RefuseReason};
-use ensemblr_core::plan::PLAN_DIR;
 use ensemblr_core::queue::QueueSettings;
 use serde_json::Value;
 
@@ -270,6 +269,8 @@ impl Refusal {
 
 /// The folder of a worktree its Sessions' scratch files go in.
 const CONTEXT_DIR: &str = ".context";
+/// The folder under [`CONTEXT_DIR`] the daemon keeps plans in: `PLAN_DIR`.
+const PLANS: &str = "plans";
 
 /// Pi's tools the trust list never clears (its schema): the trust list
 /// clears only a tool nothing else knows.
@@ -443,11 +444,12 @@ fn classify(
                 moment.spelling.tool("start_conversation")
             ),
         )),
-        ToolKind::Mcp { name } | ToolKind::Unknown { name } if trusted(moment, name) => None,
         ToolKind::Mcp { name } => match tool::runs_code(name, call.input) {
             Some(running) => ran(moment, call, running, code),
+            None if trusted(moment, name) => None,
             None => Some(unvouched(moment, call, name, display_name)),
         },
+        ToolKind::Unknown { name } if trusted(moment, name) => None,
         ToolKind::Unknown { name } => Some(unvouched(moment, call, name, display_name)),
     }
 }
@@ -517,15 +519,18 @@ fn scratch(moment: &Moment<'_>, path: &str) -> bool {
 /// in `worktree` may write: under its `.context/`, or under the `root`
 /// worktree's when `worktree` is one of its Child worktrees (ADR 0207), but
 /// never `.context/` itself or what lies in `.context/plans/`, which hold
-/// the plans the user reviews. The daemon asks it again of the path as the
-/// disk resolves it, which a link would hide from the gate.
+/// the plans the user reviews. `plans` is matched in any case, which a
+/// case-insensitive disk (macOS's) opens as the same folder. The daemon
+/// asks it again of the path as the disk resolves it, which a link would
+/// hide from the gate.
 #[must_use]
 pub fn in_scratch(worktree: &Path, root: Option<&Path>, target: &Path) -> bool {
     [Some(worktree), root].into_iter().flatten().any(|tree| {
-        let context = tree.join(CONTEXT_DIR);
-        target.starts_with(&context)
-            && target != context
-            && !target.starts_with(tree.join(PLAN_DIR))
+        target
+            .strip_prefix(tree.join(CONTEXT_DIR))
+            .ok()
+            .and_then(|rest| rest.components().next())
+            .is_some_and(|first| !first.as_os_str().eq_ignore_ascii_case(PLANS))
     })
 }
 
@@ -986,6 +991,26 @@ mod tests {
             )),
             RefuseReason::Unvouched
         );
+        let trusted = [execute.to_owned()];
+        let trusting = Moment {
+            trusted: &trusted,
+            annotated: &trusted,
+            ..planning
+        };
+        let writes = json!({"language": "shell", "code": "rm src/lib.rs"});
+        let verdict = gate(
+            &trusting,
+            &Call {
+                tool: execute,
+                input: &writes,
+                sub_agent: false,
+            },
+        );
+        assert_eq!(
+            refused(verdict),
+            RefuseReason::PlanMode,
+            "trust doesn't clear its code"
+        );
     }
 
     #[test]
@@ -1011,8 +1036,14 @@ mod tests {
             judged(&planning, "Edit", write("/work/.context/research/a.md")),
             Gate::Pass
         );
+        assert_eq!(
+            Path::new(super::CONTEXT_DIR).join(super::PLANS),
+            Path::new(ensemblr_core::plan::PLAN_DIR)
+        );
         for refused in [
             ".context/plans/p.md",
+            ".context/PLANS/p.md",
+            ".context/Plans",
             ".context",
             ".context/../src/lib.rs",
             "src/lib.rs",

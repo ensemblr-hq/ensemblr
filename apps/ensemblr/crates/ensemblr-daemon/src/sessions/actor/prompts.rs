@@ -282,17 +282,17 @@ impl Actor {
         conversation::turn(&shared, id, true);
         let preamble = if slash.is_some() {
             let _ = modes::starting_turn(&shared, id);
-            None
+            modes::Preamble::default()
         } else {
             modes::preamble(&shared, id, prompt_id)
         };
         let text = if slash.is_some() {
             prompt
         } else {
-            ensemblr_policy::brief::compose_turn(preamble.as_deref(), &prompt)
+            ensemblr_policy::brief::compose_turn(preamble.text.as_deref(), &prompt)
         };
         let sent = self.session.send_user_message(&text).await;
-        if sent.is_ok() && slash.is_none() {
+        if sent.is_ok() && preamble.approval {
             crate::plans::delivered(&shared, id, prompt_id);
         }
         let settled = self.out.settle_prompt(pending, sent.as_ref().err()).await;
