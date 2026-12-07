@@ -196,16 +196,20 @@ async fn an_allow_after_plan_mode_went_on_is_refused() {
         .unwrap();
     let session = world.open("ask-edit-inside", "go").await.id;
     let mut follow = world.follow(session).await;
-    follow
-        .until(|view| !view.detail.approvals.is_empty())
-        .await;
+    follow.until(|view| !view.detail.approvals.is_empty()).await;
 
     world
         .client
         .set_session_modes(session, ModeChange::Plan(true))
         .await
         .unwrap();
-    answer(&world, &mut follow, session, ApprovalAnswer::AllowForSession).await;
+    answer(
+        &world,
+        &mut follow,
+        session,
+        ApprovalAnswer::AllowForSession,
+    )
+    .await;
 
     let refused = follow
         .kinds()

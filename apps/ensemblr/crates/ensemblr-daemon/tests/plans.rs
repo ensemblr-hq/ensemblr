@@ -265,6 +265,45 @@ async fn approve_refine_hand_off() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn only_approves_own_turn_is_told_to_implement_the_plan() {
+    let (world, journal) = world().await;
+    let session = open(&world, "planner", "Plan the receipts", PLANNING)
+        .await
+        .id;
+    world
+        .client
+        .send(session, Message::text("and the invoices"), SendHow::Queue)
+        .await
+        .unwrap();
+    let mut follow = world.follow(session).await;
+    follow
+        .until(|view| view.summary.state == SessionState::AwaitingPlanReview)
+        .await;
+    let path = follow.view.detail.plan.clone().unwrap().path;
+
+    world
+        .client
+        .answer_plan(
+            session,
+            PlanAnswer::Approve {
+                message: Some(Message::text("start with the parser")),
+            },
+        )
+        .await
+        .unwrap();
+    follow.until(|_| sent(&journal, session).len() == 3).await;
+
+    let approved = format!("approved the plan in `{path}`");
+    let told: Vec<String> = sent(&journal, session)
+        .into_iter()
+        .filter(|text| text.contains(&approved))
+        .collect();
+    assert_eq!(told.len(), 1, "{:#?}", sent(&journal, session));
+    assert!(told[0].contains("start with the parser"), "{}", told[0]);
+    world.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn plan_mode_off_while_refining_dismisses_the_plan() {
     let (world, _) = world().await;
     let (session, mut follow) = submitted(&world).await;

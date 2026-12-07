@@ -246,7 +246,8 @@ impl Gate {
     /// once the turn is over, ended or failed (`exit_plan_mode` saves the
     /// plan and lets the turn go on, which can still fail), since a message
     /// is refused until the plan is answered. The failure stays in the
-    /// timeline.
+    /// timeline. A review no plan waits for any more (one a resume published
+    /// as a mode change dismissed it) shows `Idle`.
     pub(super) fn state(&self, state: SessionState) -> SessionState {
         let waiting = |approval: bool| {
             self.pending
@@ -269,6 +270,8 @@ impl Gate {
         } else if matches!(state, SessionState::Idle | SessionState::Failed { .. }) && plan_waits()
         {
             SessionState::AwaitingPlanReview
+        } else if state == SessionState::AwaitingPlanReview && !plan_waits() {
+            SessionState::Idle
         } else {
             state
         }

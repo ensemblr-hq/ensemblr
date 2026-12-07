@@ -22,7 +22,7 @@
 
 mod file;
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard};
 
@@ -64,8 +64,10 @@ struct Inner {
     /// queued earlier never takes it; `None` when Approve's own turn
     /// couldn't start, so the user's next prompt takes it.
     approved: HashMap<SessionId, (Option<PromptId>, String)>,
-    /// The Sessions whose plan is being handed off.
-    handing_off: HashSet<SessionId>,
+    /// The Sessions whose plan is being handed off, each with whether its
+    /// modes changed meanwhile: a hand-off that then fails dismisses the
+    /// plan, as the change would have.
+    handing_off: HashMap<SessionId, bool>,
 }
 
 impl Plans {
@@ -105,7 +107,15 @@ impl Plans {
     /// `session`'s plan is being handed off: a mode change leaves it to the
     /// hand-off's own decision.
     pub(crate) fn handing_off(&self, session: SessionId) -> bool {
-        lock(&self.inner).handing_off.contains(&session)
+        lock(&self.inner).handing_off.contains_key(&session)
+    }
+
+    /// `session`'s modes changed while its plan is being handed off: if the
+    /// hand-off fails, the plan is dismissed.
+    pub(crate) fn changed_while_handing_off(&self, session: SessionId) {
+        if let Some(changed) = lock(&self.inner).handing_off.get_mut(&session) {
+            *changed = true;
+        }
     }
 
     /// The lock every read-then-record of a plan's state holds. Never held
@@ -171,8 +181,8 @@ pub(crate) async fn answer(
 ///
 /// # Errors
 ///
-/// `turn_running` while a turn runs, a Move's `moving`, `no_pending_plan`
-/// otherwise.
+/// `turn_running` while a turn runs, `session_closed` for a closed
+/// Session, a Move's `moving`, `no_pending_plan` otherwise.
 fn waiting(
     shared: &Shared,
     session: SessionId,
@@ -187,6 +197,9 @@ fn waiting(
         return Err(Failure::TurnRunning);
     }
     let (workspace, record) = recorded(shared, session)?;
+    if record.closed {
+        return Err(Failure::SessionClosed { session });
+    }
     shared.state.refuse_if_held(workspace)?;
     let plan = record
         .plan
@@ -244,8 +257,10 @@ fn decide(
 /// Hand off: a new Session in the same Workspace, on `model` or this one's,
 /// with both modes off, is sent the plan's file to implement. The review
 /// holds until it opens, a mode change meanwhile leaving the plan to it. One
-/// that doesn't open leaves the plan waiting, unless Plan Mode went off
-/// meanwhile: then it is dismissed, as that change would have.
+/// that doesn't open leaves the plan waiting, unless the modes changed
+/// meanwhile: then it is dismissed, as that change would have. An
+/// implementer that opened is answered even when its decision couldn't be
+/// recorded, so a second Hand off doesn't start another on the same plan.
 async fn hand_off(
     shared: &Arc<Shared>,
     session: SessionId,
@@ -254,22 +269,31 @@ async fn hand_off(
     let (workspace, record, plan) = {
         let _serial = shared.agent.plans.serial();
         let held = waiting(shared, session)?;
-        lock(&shared.agent.plans.inner).handing_off.insert(session);
+        lock(&shared.agent.plans.inner)
+            .handing_off
+            .insert(session, false);
         held
     };
     let opened = open_implementer(shared, workspace, &record, &plan, model).await;
     let decided = {
         let _serial = shared.agent.plans.serial();
-        lock(&shared.agent.plans.inner).handing_off.remove(&session);
-        let (_, now) = recorded(shared, session)?;
+        let changed = lock(&shared.agent.plans.inner)
+            .handing_off
+            .remove(&session)
+            .unwrap_or(false);
         let decision = match &opened {
             Ok(summary) => Some(PlanDecision::HandedOff { to: summary.id }),
-            Err(_) => (!now.modes.plan).then_some(PlanDecision::Dismissed),
+            Err(_) => changed.then_some(PlanDecision::Dismissed),
         };
-        if let Some(decision) = decision {
-            decide(shared, (workspace, session), now.modes, now.modes, decision)?;
-        }
-        decision
+        decision.and_then(|decision| {
+            let recorded = recorded(shared, session).and_then(|(_, now)| {
+                decide(shared, (workspace, session), now.modes, now.modes, decision)
+            });
+            if let Err(failure) = &recorded {
+                tracing::warn!(%session, ?failure, "a hand-off's decision wasn't recorded");
+            }
+            recorded.ok().map(|()| decision)
+        })
     };
     if let Some(decision) = decided {
         modes::note(shared, session, vec![EntryKind::PlanDecided { decision }]).await;
@@ -278,7 +302,8 @@ async fn hand_off(
 }
 
 /// Opens the Session that implements `plan`, attached by its file. A file
-/// that is gone opens nothing, and the review stays.
+/// that is gone, or isn't a plan file `ReadPlan` would read, opens nothing,
+/// and the review stays.
 ///
 /// # Errors
 ///
@@ -292,12 +317,11 @@ async fn open_implementer(
     model: Option<String>,
 ) -> Result<ensemblr_protocol::SessionSummary, Failure> {
     let worktree = workspaces::live_worktree(shared, workspace)?;
-    let bytes = std::fs::metadata(worktree.join(&plan.path))
-        .map_err(|error| {
-            tracing::warn!(%error, path = %plan.path, "a plan to hand off has no file");
-            Failure::Internal
-        })?
-        .len();
+    file::read(&worktree, &plan.path).map_err(|error| {
+        tracing::warn!(%error, path = %plan.path, "a plan to hand off has no readable file");
+        Failure::Internal
+    })?;
+    let bytes = std::fs::metadata(worktree.join(&plan.path)).map_or(0, |file| file.len());
     let path = PathBuf::from(&plan.path);
     let name = path
         .file_name()
@@ -330,8 +354,11 @@ async fn open_implementer(
     }
 }
 
-/// `ReadPlan` → `Agent(Plan)`.
+/// `ReadPlan` → `Agent(Plan)`: the record and its file read under
+/// [`Plans::serial`], so a revision saved meanwhile can't pair one
+/// revision's title with another's Markdown.
 pub(crate) fn read(shared: &Arc<Shared>, session: SessionId) -> Result<Response, Failure> {
+    let _serial = shared.agent.plans.serial();
     let (workspace, record) = recorded(shared, session)?;
     let plan = record
         .plan

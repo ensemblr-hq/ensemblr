@@ -255,6 +255,7 @@ pub(crate) async fn set(
             },
             detail: None,
         }];
+        shared.agent.plans.changed_while_handing_off(session);
         let state = record
             .plan
             .as_ref()
@@ -465,19 +466,21 @@ pub(crate) async fn send(
 
 /// Approve's checks before it consumes the review, so what would refuse
 /// its turn leaves the plan waiting instead: `message` is one a send
-/// takes, prompts are admitted (no update is under way), and `session`'s
-/// Harness runs, started if it doesn't.
+/// takes and no goal command (which would answer without a turn, and the
+/// approved plan with it), prompts are admitted (no update is under way),
+/// and `session`'s Harness runs, started if it doesn't.
 ///
 /// # Errors
 ///
-/// What a send refuses `message` with, `update_in_progress`, or what
-/// starting the Harness fails with.
+/// What a send refuses `message` with, `unsupported` for a goal command,
+/// `update_in_progress`, or what starting the Harness fails with.
 pub(crate) async fn ready(
     shared: &Arc<Shared>,
     session: SessionId,
     message: &Message,
 ) -> Result<(), Failure> {
     super::open::checked(message)?;
+    super::open::check_agent_message(message)?;
     let _admitted = shared
         .updates
         .admit_prompt()
