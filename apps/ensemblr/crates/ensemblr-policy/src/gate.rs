@@ -259,10 +259,7 @@ pub fn gate(moment: &Moment<'_>, call: &Call<'_>) -> Gate {
 }
 
 /// Judges `call` in `moment`, using `display_name` only in Codex's refusal text.
-/// Ensemblr's control tools pass, the control layer judging them, except
-/// `exit_plan_mode` from a descendant: a native sub-agent calls under its
-/// root's Session, which the control layer can't tell apart, and would
-/// submit the root's plan.
+/// Ensemblr's control tools are judged by [`control_call`].
 #[must_use]
 pub fn gate_with_display_name(
     moment: &Moment<'_>,
@@ -271,11 +268,7 @@ pub fn gate_with_display_name(
 ) -> Gate {
     let kind = match kind(call.tool, call.input) {
         ToolKind::Control if tool::control(call.tool) || moment.spelling == Spelling::Bare => {
-            let submits = call.tool.ends_with("ensemblr_exit_plan_mode");
-            if submits && descends(moment, call) {
-                return Gate::Refuse(Refusal::new(RefuseReason::Descendant, reason::DESCENDANT));
-            }
-            return Gate::Pass;
+            return control_call(moment, call);
         }
         ToolKind::Control => ToolKind::Unknown { name: call.tool },
         kind => kind,
@@ -321,6 +314,19 @@ pub fn gate_with_display_name(
         Some(rule) => crate::connector::ask_first(moment, rule),
         None => Gate::Pass,
     }
+}
+
+/// The verdict on `call`, one of Ensemblr's own control tools, in
+/// `moment`: it passes, the control layer judging it, except
+/// `exit_plan_mode` from a descendant. A native sub-agent calls under its
+/// root's Session, which the control layer can't tell apart, and would
+/// submit the root's plan; its native `ExitPlanMode` is refused the same
+/// way ([`plan_exit`]).
+fn control_call(moment: &Moment<'_>, call: &Call<'_>) -> Gate {
+    if call.tool.ends_with("ensemblr_exit_plan_mode") && descends(moment, call) {
+        return Gate::Refuse(Refusal::new(RefuseReason::Descendant, reason::DESCENDANT));
+    }
+    Gate::Pass
 }
 
 /// `ExitPlanMode`: a planning root's plan, or a refusal.
