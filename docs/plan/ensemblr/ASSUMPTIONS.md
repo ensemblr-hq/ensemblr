@@ -2944,7 +2944,7 @@ Each entry under `### 2026-10-24 HH:MM · Phase 15 (TSC-327)`, in the file's fie
 - **ADR:** none.
 
 ### 2026-10-24 05:20 · Phase 4 (TSC-316)
-- **Decision:** Archive commits the snapshot through a temporary index (copied from the worktree's, so `git add` stays fast), with `--no-gpg-sign` and the author `Ensemblr <ensemblr@localhost>` unless `Config.git_env` names someone; `.context/` is taken out of that index because git refuses an exclude pathspec that names an ignored path. The base branch moves only with `update-ref` and its old value, never while a worktree has it checked out. A fetch that takes over 10 s counts as offline.
+- **Decision:** Archive commits the snapshot through a temporary index (copied from the worktree's, so `git add` stays fast), with `--no-gpg-sign` and the author `Ensemblr <howdy@ensemblr.dev>` (Ensemblr's GitHub account; `ensemblr@localhost` through 0.3.2) unless `Config.git_env` names someone; `.context/` is taken out of that index because git refuses an exclude pathspec that names an ignored path. The base branch moves only with `update-ref` and its old value, never while a worktree has it checked out. A fetch that takes over 10 s counts as offline.
 - **Why:** a signing prompt would block archiving, tests have no identity, and the user's index must never change.
 - **How to undo:** `ensemblr-daemon/src/git/cli.rs`.
 - **ADR:** none.
