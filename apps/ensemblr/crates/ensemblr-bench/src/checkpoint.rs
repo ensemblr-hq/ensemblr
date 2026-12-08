@@ -185,9 +185,9 @@ pub(crate) fn command(dir: &Path) -> Command {
         .current_dir(dir)
         .envs([
             ("GIT_AUTHOR_NAME", "Ensemblr"),
-            ("GIT_AUTHOR_EMAIL", "ensemblr@localhost"),
+            ("GIT_AUTHOR_EMAIL", "howdy@ensemblr.dev"),
             ("GIT_COMMITTER_NAME", "Ensemblr"),
-            ("GIT_COMMITTER_EMAIL", "ensemblr@localhost"),
+            ("GIT_COMMITTER_EMAIL", "howdy@ensemblr.dev"),
             ("GIT_TERMINAL_PROMPT", "0"),
         ])
         .stdin(Stdio::null());

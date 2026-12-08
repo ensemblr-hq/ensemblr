@@ -38,12 +38,16 @@ const ELSEWHERE: [&str; 8] = [
     "GIT_NAMESPACE",
 ];
 
-/// Who the archive snapshot is by, unless `Config::git_env` says.
-const IDENTITY: [(&str, &str); 4] = [
+/// Who Ensemblr's own commits are by (archive snapshots, child worktree
+/// merges, checkpoints), unless `Config::git_env` says.
+///
+/// `howdy@ensemblr.dev` is Ensemblr's GitHub account, so a pushed commit
+/// links to it instead of showing an unknown `localhost` author.
+pub(crate) const IDENTITY: [(&str, &str); 4] = [
     ("GIT_AUTHOR_NAME", "Ensemblr"),
-    ("GIT_AUTHOR_EMAIL", "ensemblr@localhost"),
+    ("GIT_AUTHOR_EMAIL", "howdy@ensemblr.dev"),
     ("GIT_COMMITTER_NAME", "Ensemblr"),
-    ("GIT_COMMITTER_EMAIL", "ensemblr@localhost"),
+    ("GIT_COMMITTER_EMAIL", "howdy@ensemblr.dev"),
 ];
 
 /// How a command ended.

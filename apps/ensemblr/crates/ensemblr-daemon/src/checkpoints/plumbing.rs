@@ -6,7 +6,7 @@
 //!   changed), next to it in the git directory, removed after: the
 //!   user's index is never written. Untracked files go in, ignored ones
 //!   and `.context/` don't.
-//! - The commit is Ensemblr's own (`Ensemblr <ensemblr@localhost>`, under
+//! - The commit is Ensemblr's own (`cli::IDENTITY`, under
 //!   `Config::git_env`), unsigned (`--no-gpg-sign`, so pinentry can't
 //!   hold a turn), on `HEAD` unless it is unborn.
 //! - Refs are written through `update-ref` with `core.hooksPath=/dev/null`,
@@ -24,14 +24,6 @@ use tokio::process::Command;
 
 use crate::config::Config;
 use crate::git::cli;
-
-/// Who a checkpoint is by, unless `Config::git_env` says.
-const IDENTITY: [(&str, &str); 4] = [
-    ("GIT_AUTHOR_NAME", "Ensemblr"),
-    ("GIT_AUTHOR_EMAIL", "ensemblr@localhost"),
-    ("GIT_COMMITTER_NAME", "Ensemblr"),
-    ("GIT_COMMITTER_EMAIL", "ensemblr@localhost"),
-];
 
 /// What keeps a ref write from running the user's hooks.
 const NO_HOOKS: [&str; 2] = ["-c", "core.hooksPath=/dev/null"];
@@ -82,7 +74,7 @@ impl Drop for TempIndex {
 
 impl Repo<'_> {
     fn git(&self) -> Command {
-        cli::git(self.config, self.worktree, &IDENTITY)
+        cli::git(self.config, self.worktree, &cli::IDENTITY)
     }
 
     /// Runs `command`, feeding it `input`: its output, or [`GitFailed`]
