@@ -428,6 +428,10 @@ pub(crate) fn refused(tool: &str, reason: RefuseReason) -> String {
             "chat-timeline-refused-compute-queue",
             &[("tool", tool.into())],
         ),
+        RefuseReason::HarnessLaunch => tr_with(
+            "chat-timeline-refused-harness-launch",
+            &[("tool", tool.into())],
+        ),
         RefuseReason::LinkedDirectory => tr_with(
             "chat-timeline-refused-linked-directory",
             &[("tool", tool.into())],
@@ -469,6 +473,7 @@ pub(crate) fn refused_rule(reason: RefuseReason) -> String {
         RefuseReason::Afk => tr("chat-timeline-rule-afk"),
         RefuseReason::AfkHistory => tr("chat-timeline-rule-afk-history"),
         RefuseReason::ComputeQueue => tr("chat-timeline-rule-compute-queue"),
+        RefuseReason::HarnessLaunch => tr("chat-timeline-rule-harness-launch"),
         RefuseReason::LinkedDirectory => tr("chat-timeline-rule-linked-directory"),
         RefuseReason::OtherWorktree => tr("chat-timeline-rule-other-worktree"),
         RefuseReason::NotPlanning => tr("chat-timeline-rule-not-planning"),

@@ -16,22 +16,25 @@
 //!    toggle. The control tool submits a planning root's plan. A native
 //!    `ExitPlanMode` that reaches the gate can still submit from a planning
 //!    root; descendants and Sessions outside Plan Mode are refused.
-//! 4. While classifying (Plan Mode, or the Workspace Read only): the tool's
+//! 4. A shell command that starts a Harness CLI (`codex exec`, `claude -p`,
+//!    `pi -p`, ADR 0235) is refused in every mode and role, before the
+//!    classifier, so Plan Mode's agent reads this reason, not Plan Mode's.
+//! 5. While classifying (Plan Mode, or the Workspace Read only): the tool's
 //!    kind ([`crate::kind`]), the read-only shell classifier for a shell
 //!    command and for the code context-mode's tools run, whatever the
 //!    trust list says, then the trust list or, on Claude Code, the MCP
 //!    server's own read-only annotation, which only clear a tool neither
 //!    knows. A planning descendant doesn't ask the user. In Plan Mode alone, a file tool may
 //!    write a scratch file under `.context/` ([`in_scratch`]).
-//! 5. AFK: a question is refused with what to do instead, the shell's
+//! 6. AFK: a question is refused with what to do instead, the shell's
 //!    history deny list, a user MCP tool named for merging.
-//! 6. Heavy, only while the queue is served (`Moment::queue` is `Some` and
+//! 7. Heavy, only while the queue is served (`Moment::queue` is `Some` and
 //!    enabled): a heavy command outside the queue is refused, naming
 //!    `run_queued`.
-//! 7. A Connector set to Ask first (ADR 0145) asks the user, or is
+//! 8. A Connector set to Ask first (ADR 0145) asks the user, or is
 //!    refused while AFK is on. Off was refused at step 1½, before
 //!    anything else could pass the call.
-//! 8. Pass.
+//! 9. Pass.
 
 use std::borrow::Cow;
 use std::path::{Path, PathBuf};
@@ -44,7 +47,7 @@ use ensemblr_core::queue::QueueSettings;
 use serde_json::Value;
 
 use crate::reason;
-use crate::shell::{self, HeavyMatch};
+use crate::shell::{self, HarnessLaunch, HeavyMatch};
 use crate::tool::{self, ToolKind, kind};
 
 /// Where the caller stands in its delegation tree (ADR 0111), from its
@@ -259,6 +262,20 @@ impl Refusal {
         )
     }
 
+    /// `launch` starts a Harness CLI from a shell: agents start other agents
+    /// only as Ensemblr Sessions (ADR 0235). `spelling` names the control
+    /// tools as the caller holds them.
+    #[must_use]
+    pub fn harness_launch(spelling: Spelling, launch: &HarnessLaunch) -> Self {
+        Self::new(
+            RefuseReason::HarnessLaunch,
+            reason::HARNESS_LAUNCH
+                .replace("{launch}", &launch.label)
+                .replace("{start}", &spelling.tool("start_conversation"))
+                .replace("{models}", &spelling.tool("list_models")),
+        )
+    }
+
     fn new(code: RefuseReason, message: impl Into<String>) -> Self {
         Self {
             code,
@@ -318,6 +335,13 @@ pub fn gate_with_display_name(
         }
         ToolKind::PlanExit { plan, title } => return plan_exit(moment, call, plan, title),
         _ => {}
+    }
+    if let ToolKind::Shell {
+        command: Some(command),
+    } = kind
+        && let Some(launch) = shell::harness_launch(command)
+    {
+        return Gate::Refuse(Refusal::harness_launch(moment.spelling, &launch));
     }
     if moment.classifying()
         && let Some(refusal) = classify(moment, call, kind, display_name)

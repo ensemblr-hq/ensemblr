@@ -186,11 +186,12 @@ Every tool call from every Harness (Claude Code, Codex and Pi) goes to the Ensem
 2. **Connectors set to Off** are refused.
 3. **Linked directory and Child worktree writes** are refused.
 4. **Plan Mode's own tools.** Entering Plan Mode is refused. Submitting a plan is accepted only from a planning Session's main agent.
-5. **Plan Mode and Read only:** a write, a command that isn't provably read-only and an unvouched tool are refused.
-6. **AFK:** questions, history-rewriting and merging commands are refused.
-7. **The compute queue:** a heavy command is refused with an instruction to use the queue.
-8. **Connectors set to Ask first** ask you, or are refused under AFK.
-9. The call passes, and the Permission mode then decides whether to allow it or ask you.
+5. **Other agents started from a shell** are refused: a command such as `codex exec`, `claude -p` or `pi -p`. An agent starts another agent as an Ensemblr Session, where you can see, steer and stop it.
+6. **Plan Mode and Read only:** a write, a command that isn't provably read-only and an unvouched tool are refused.
+7. **AFK:** questions, history-rewriting and merging commands are refused.
+8. **The compute queue:** a heavy command is refused with an instruction to use the queue.
+9. **Connectors set to Ask first** ask you, or are refused under AFK.
+10. The call passes, and the Permission mode then decides whether to allow it or ask you.
 
 If Ensemblr can't check a call at all, it blocks it: "Ensemblr couldn't check it." The agent is told to retry once.
 
@@ -206,6 +207,7 @@ A refused call isn't an error in the Session. The agent receives a sentence sayi
 | "AFK was on, so nothing could wait for you" | A question, an outside write on Workspace trusted or an Ask first call under AFK. |
 | "AFK was on, and this merges or rewrites history" | The AFK deny list. |
 | "heavy commands run through the Compute queue" | A heavy command outside the queue. |
+| "agents start other agents as Ensemblr Sessions" | A shell command that starts another agent's CLI, such as `codex exec`. |
 | "linked directories are read only" | A write under a linked directory. |
 | "a child worktree's agent writes only in its own worktree" | A write outside the Child worktree. |
 | "you turned its Connector off for this Session" | A Connector set to Off. |

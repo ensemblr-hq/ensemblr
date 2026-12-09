@@ -3653,3 +3653,19 @@ The user asked for "software factories": a Workspace whose agents each work in a
 - **Why:** An approval held only in memory was lost when the daemon restarted before its turn started, and the agent was never told to implement the plan. Naming a model from the catalogue instead could pick one the planner never ran on, or none while the catalogue was still loading.
 - **How to undo:** keep approvals in memory only (`ensemblr-daemon`'s `plans::approval`), and name a catalogue model in `plans::open_implementer`.
 - **ADR:** none.
+
+### 2026-12-09 · The gate refuses Harness CLIs launched from a shell
+
+- **Decision:** Phase: none; asked for directly. The gate refuses, in every mode and role, `codex exec`, `codex e` and `codex review` (the subcommand being the first word after Codex's valued global options `-c -m -p -C -s -a -i --enable --disable --add-dir --local-provider` and their long forms), `claude` with `-p`, `--print` or a short cluster holding `p` before any `--`, and `pi` with `-p`, `--print` or `--mode`. Programs match by basename, behind wrappers, `bash -c`, `sh -c` and `nix develop -c`. The classifier is `shell::harness_launch` returning `HarnessLaunch { label }`, the refusal code is `RefuseReason::HarnessLaunch`, and the step sits after the Plan Mode tools and before the classifying step, so Plan Mode's agent reads this reason. The same check runs on lines typed through `write_terminal`. A line too deeply nested to lex passes this check. `codex login status`, `--version`, `mcp list`, `claude doctor` and `pi --list-models` pass.
+- **Why:** The user decided agents start other agents only through Ensemblr, so the user can see, steer and stop them and the gate, AFK and the queue reach them. The gate is the one enforcer.
+- **Known limits:** A script that calls a CLI inside passes, as with AFK's deny list. A short cluster such as `-cp` counts as `-p`.
+- **How to undo:** Remove the step in `ensemblr-policy`'s `gate.rs` and the check in `write_terminal`.
+- **ADR:** 0235.
+
+### 2026-12-09 · A Workspace's port starts a block of ten
+
+- **Phase:** none; asked for directly, on phase 9's `ENSEMBLR_PORT`.
+- **Decision:** the user asked for ten ports per Workspace so a second and third dev server take `ENSEMBLR_PORT + 1` and `+ 2`. Chosen without them: blocks start at the range's first port and step by ten; a range narrower than ten is one block and ports past the last whole block go unused; a port stored before blocks holds the ten from it, so no new block overlaps an older Workspace's `+ 1` to `+ 9`; existing Workspaces keep their ports. ADR 0236 has the reasons.
+- **Why:** aligned blocks keep the arithmetic and the test cases obvious, and treating an old port as the start of its own block protects every Workspace without moving a port under a running dev server (ADR 0196).
+- **How to undo:** `ensemblr-core`'s `port.rs` (`BLOCK`, `allocate`, `free`), the guide's `terminals.md`, the `ensemblr` skill's settings reference and the playbook's `workspace.md`. About fifteen minutes.
+- **ADR:** 0236.

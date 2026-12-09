@@ -1,7 +1,7 @@
-//! `ENSEMBLR_PORT`: one port per Workspace, chosen from its id, stored, and
-//! never shared with a sibling (the guide's "Reserved variables"). The
-//! range comes from the Channel's port range variable when it is set
-//! (ADR 0196).
+//! `ENSEMBLR_PORT`: the first of a block of [`BLOCK`] ports per Workspace,
+//! chosen from its id, stored, and never shared with a sibling (the
+//! guide's "Reserved variables", ADR 0236). The range comes from the
+//! Channel's port range variable when it is set (ADR 0196).
 
 use std::collections::BTreeSet;
 use std::ffi::{OsStr, OsString};
@@ -44,21 +44,47 @@ pub fn ports_from(value: Option<&OsStr>) -> Result<RangeInclusive<u16>, InvalidR
         })
 }
 
-/// `workspace`'s port: the one its id points at in `ports`, or the next
-/// free one after it, wrapping. `None` when all of them are `taken`.
+/// How many ports a Workspace holds: `ENSEMBLR_PORT` and the nine after
+/// it, so a second and third dev server bind `ENSEMBLR_PORT + 1` and `+ 2`
+/// without meeting a sibling's (ADR 0236).
+pub const BLOCK: u16 = 10;
+
+/// `workspace`'s port: the first of the block of [`BLOCK`] ports its id
+/// points at in `ports`, or of the next free block after it, wrapping.
+///
+/// The range splits into whole blocks from its first port; a range
+/// narrower than [`BLOCK`] is one block, and ports left over past the last
+/// whole block go unused. Each port of `taken` holds the block it starts,
+/// so a port allocated before blocks, at any offset, keeps its nine
+/// neighbours too. The arithmetic is in `u32` because a range as wide as
+/// 1-65535 overflows `u16` on the way.
+///
+/// Returns `None` when every block meets a `taken` one.
 #[must_use]
 pub fn allocate(
     workspace: WorkspaceId,
     ports: &RangeInclusive<u16>,
     taken: &BTreeSet<u16>,
 ) -> Option<u16> {
-    // In u32: a range as wide as 1-65535 overflows u16 on the way.
     let first = u32::from(*ports.start());
     let count = u32::from(*ports.end()).checked_sub(first)? + 1;
-    let offset = u32::try_from(workspace.uuid().as_u128() % u128::from(count)).ok()?;
-    (0..count)
-        .filter_map(|step| u16::try_from(first + (offset + step) % count).ok())
-        .find(|port| !taken.contains(port))
+    let size = count.min(u32::from(BLOCK));
+    let blocks = count / size;
+    let offset = u32::try_from(workspace.uuid().as_u128() % u128::from(blocks)).ok()?;
+    (0..blocks)
+        .filter_map(|step| u16::try_from(first + ((offset + step) % blocks) * size).ok())
+        .find(|&start| free(start, size, taken))
+}
+
+/// Whether the block of `size` ports from `start` meets no block a port
+/// of `taken` starts: no taken port lies within `size - 1` below it or
+/// inside it.
+fn free(start: u16, size: u32, taken: &BTreeSet<u16>) -> bool {
+    let reach = u16::try_from(size - 1).unwrap_or(u16::MAX);
+    taken
+        .range(start.saturating_sub(reach)..=start.saturating_add(reach))
+        .next()
+        .is_none()
 }
 
 #[cfg(test)]
@@ -69,56 +95,74 @@ mod tests {
     use super::{InvalidRange, PORTS, allocate, ports_from};
     use crate::WorkspaceId;
 
-    /// Its id ends in 0x3e7, 999: the last port of the range.
-    fn last() -> WorkspaceId {
-        "00000000-0000-0000-0000-0000000003e7".parse().unwrap()
+    /// A Workspace whose id ends in `n`.
+    fn id(n: u16) -> WorkspaceId {
+        format!("00000000-0000-0000-0000-{n:012x}").parse().unwrap()
     }
 
     #[test]
-    fn a_workspace_gets_the_port_its_id_points_at_every_time() {
-        let id: WorkspaceId = "00000000-0000-0000-0000-00000000002a".parse().unwrap();
-
-        assert_eq!(allocate(id, &PORTS, &BTreeSet::new()), Some(41042));
-        assert_eq!(allocate(id, &PORTS, &BTreeSet::new()), Some(41042));
+    fn a_workspace_gets_the_block_its_id_points_at_every_time() {
+        assert_eq!(allocate(id(42), &PORTS, &BTreeSet::new()), Some(41420));
+        assert_eq!(allocate(id(42), &PORTS, &BTreeSet::new()), Some(41420));
     }
 
     #[test]
-    fn a_taken_port_is_skipped() {
+    fn a_block_holding_a_taken_port_is_skipped() {
         let taken = BTreeSet::from([41000]);
-        let id: WorkspaceId = "00000000-0000-0000-0000-000000000000".parse().unwrap();
 
-        assert_eq!(allocate(id, &PORTS, &taken), Some(41001));
+        assert_eq!(allocate(id(0), &PORTS, &taken), Some(41010));
+    }
+
+    #[test]
+    fn a_port_taken_before_blocks_keeps_its_nine_neighbours() {
+        let taken = BTreeSet::from([41005]);
+
+        assert_eq!(allocate(id(0), &PORTS, &taken), Some(41020));
     }
 
     #[test]
     fn the_search_wraps_past_the_end_of_the_range() {
-        let taken = BTreeSet::from([41999]);
+        let taken = BTreeSet::from([41990]);
 
-        assert_eq!(allocate(last(), &PORTS, &taken), Some(41000));
+        assert_eq!(allocate(id(99), &PORTS, &taken), Some(41000));
     }
 
     #[test]
-    fn no_port_is_left_when_every_one_is_taken() {
-        let taken: BTreeSet<u16> = PORTS.collect();
+    fn no_port_is_left_when_every_block_is_taken() {
+        let taken: BTreeSet<u16> = PORTS.step_by(10).collect();
 
-        assert_eq!(allocate(last(), &PORTS, &taken), None);
+        assert_eq!(allocate(id(99), &PORTS, &taken), None);
     }
 
     #[test]
-    fn a_workspace_gets_its_port_from_the_range_it_is_given() {
-        let id: WorkspaceId = "00000000-0000-0000-0000-00000000002a".parse().unwrap();
-
-        // 42 % 10 points at the third port of 8000-8009.
-        assert_eq!(allocate(id, &(8000..=8009), &BTreeSet::new()), Some(8002));
+    fn a_workspace_gets_its_block_from_the_range_it_is_given() {
+        assert_eq!(
+            allocate(id(1), &(8000..=8019), &BTreeSet::new()),
+            Some(8010)
+        );
+        assert_eq!(
+            allocate(id(42), &(8000..=8009), &BTreeSet::new()),
+            Some(8000)
+        );
     }
 
     #[test]
-    fn the_widest_range_wraps_to_its_first_port() {
-        // 0xfffe % 65535 is 65534: the last port of 1-65535.
-        let id: WorkspaceId = "00000000-0000-0000-0000-00000000fffe".parse().unwrap();
-        let taken = BTreeSet::from([65535]);
+    fn a_range_narrower_than_a_block_is_one_block() {
+        let range = 8000..=8004;
 
-        assert_eq!(allocate(id, &(1..=65535), &taken), Some(1));
+        assert_eq!(allocate(id(3), &range, &BTreeSet::new()), Some(8000));
+        assert_eq!(allocate(id(3), &range, &BTreeSet::from([8003])), None);
+    }
+
+    #[test]
+    fn the_widest_range_wraps_to_its_first_block() {
+        let taken = BTreeSet::from([65525]);
+
+        assert_eq!(
+            allocate(id(6552), &(1..=65535), &BTreeSet::new()),
+            Some(65521)
+        );
+        assert_eq!(allocate(id(6552), &(1..=65535), &taken), Some(1));
     }
 
     #[test]

@@ -128,6 +128,38 @@ async fn a_heavy_line_typed_at_a_shell_is_refused_and_nothing_typed() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_harness_launch_typed_at_a_shell_is_refused_and_nothing_typed() {
+    let world = World::new(control_fake(), None).await;
+    let found = endpoint(&world).await;
+    let terminal = shell(&found).await;
+
+    let (code, error) = refused(
+        &found,
+        "writeTerminal",
+        &json!({"terminalId": terminal, "input": "codex exec 'review this'\n"}),
+    )
+    .await;
+    assert_eq!(code, "denied-scope");
+    assert!(
+        error.contains("`codex exec` starts another agent"),
+        "{error}"
+    );
+    assert!(
+        error.contains("mcp__ensemblr__ensemblr_start_conversation"),
+        "{error}"
+    );
+    assert!(error.contains("Nothing was typed."), "{error}");
+
+    ok(
+        &found,
+        "writeTerminal",
+        &json!({"terminalId": terminal, "input": "codex login status\n"}),
+    )
+    .await;
+    world.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_shell_holds_the_workspaces_terminal_origin_not_the_sessions() {
     let world = World::new(control_fake(), None).await;
     let found = endpoint(&world).await;

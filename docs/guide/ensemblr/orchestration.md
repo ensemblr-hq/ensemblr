@@ -88,6 +88,8 @@ Settings → Models → Delegation holds three settings that shape delegation:
 
 Settings → Harnesses → Sub-agents has **Claude Code's sub-agents**: **As Ensemblr Chat tabs** gives each sub-agent a tab you can follow, and **As Claude Code's own** has Claude Code run them inside its Session. In the second case that Session delegates through Claude Code, and the delegation tools above are withheld from it.
 
+An agent can't start another agent from its shell. Commands such as `codex exec`, `claude -p` and `pi -p` are refused in every mode, so every agent runs as a Session you can see, steer and stop.
+
 ## Child worktrees and Merge back
 
 Sub-agents that write files in the same checkout can trip over each other. An Orchestrator can give each one a Child worktree: a worktree cut from the root worktree's HEAD, with a branch of its own. Sessions in it work only there. Its work merges back into the root worktree's branch, never into the Base branch, so the Workspace still ships as one pull request. A Child worktree is part of its Workspace: the Sidebar and the Board keep one entry per Workspace and show a count of live children.

@@ -135,6 +135,10 @@ pub enum RefuseReason {
     AfkHistory,
     /// A heavy command outside the compute queue.
     ComputeQueue,
+    /// A Harness CLI (`codex exec`, `claude -p`, `pi -p`) started from an
+    /// agent's shell: agents start other agents only as Ensemblr Sessions
+    /// (ADR 0235).
+    HarnessLaunch,
     /// A write under a linked directory, which is read-only in every mode.
     LinkedDirectory,
     /// A write from a Session in a Child worktree into the root worktree,

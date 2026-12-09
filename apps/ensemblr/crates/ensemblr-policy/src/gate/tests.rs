@@ -360,3 +360,68 @@ fn plan_mode_writes_scratch_files_under_context_and_nothing_else() {
         Gate::Pass
     );
 }
+
+/// The gate's verdict on a `Bash` call of `command` in `moment`.
+fn bash(moment: &Moment<'_>, command: &str) -> Gate {
+    let input = json!({ "command": command });
+    gate(
+        moment,
+        &Call {
+            tool: "Bash",
+            input: &input,
+            sub_agent: false,
+        },
+    )
+}
+
+#[test]
+fn a_harness_launch_is_refused_for_a_root_a_leaf_and_in_plan_mode() {
+    for moment in [
+        moment(false, PermissionMode::WorkspaceTrusted),
+        Moment {
+            role: Role::Leaf,
+            ..moment(false, PermissionMode::WorkspaceTrusted)
+        },
+        moment(true, PermissionMode::WorkspaceTrusted),
+        moment(false, PermissionMode::ReadOnly),
+    ] {
+        let Gate::Refuse(refusal) = bash(&moment, "codex exec 'review this'") else {
+            panic!("a Harness launch passed");
+        };
+        assert_eq!(refusal.code, RefuseReason::HarnessLaunch);
+        assert!(
+            refusal
+                .message
+                .starts_with("`codex exec` starts another agent")
+        );
+        assert!(
+            refusal
+                .message
+                .contains("`mcp__ensemblr__ensemblr_start_conversation`")
+        );
+        assert!(
+            refusal
+                .message
+                .contains("`mcp__ensemblr__ensemblr_list_models`")
+        );
+    }
+}
+
+#[test]
+fn a_harness_launch_is_refused_in_the_callers_spelling() {
+    let pi = Moment {
+        harness: HarnessId::Pi,
+        spelling: Spelling::Bare,
+        ..moment(false, PermissionMode::WorkspaceTrusted)
+    };
+    let Gate::Refuse(refusal) = bash(&pi, "claude -p hi") else {
+        panic!("a Harness launch passed");
+    };
+    assert!(refusal.message.contains("`ensemblr_start_conversation`"));
+}
+
+#[test]
+fn codex_login_status_passes_the_harness_rule() {
+    let root = moment(false, PermissionMode::WorkspaceTrusted);
+    assert_eq!(bash(&root, "codex login status"), Gate::Pass);
+}

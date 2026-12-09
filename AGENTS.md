@@ -181,8 +181,9 @@ every new workspace, and the run scripts are `check` (the default), `test`,
 `nix develop -c just <recipe>`, so the same line works on Linux and macOS
 under any login shell. The file's `[infisical]` block links the "Apple
 Developer Secrets" project, so Ensemblr hands the Apple secrets to every
-run script, terminal and agent of a Workspace whose link the user approved
-(ADR 0217); the release recipes need none (ADR 0221). Keep platform logic in the justfile, never in `settings.toml`.
+run script, terminal and compute-queue job of a Workspace whose link the
+user approved, though never to an agent Session's own shell (ADR 0217); the
+release recipes need none (ADR 0221). Keep platform logic in the justfile, never in `settings.toml`.
 
 CI (`.github/workflows/ci.yml`) compiles nothing (ADR 0019). It runs
 `nix develop -c just ci` on Linux for every pull request and every push to
@@ -352,8 +353,10 @@ Ensemblr's own rules are in its ADRs, from 0102 on, and its plan's
   variables mustn't reach a terminal (ADR 0114).
 - Every agent tool call, on every Harness, goes through `ensemblr_policy::gate`
   in the daemon (ADR 0121): Plan Mode, Read only, AFK and the compute queue
-  have no other enforcer. Never turn on a Harness's own plan mode, and never
-  answer a tool call without asking the gate.
+  have no other enforcer, and it also refuses a Harness CLI (`codex exec`,
+  `claude -p`, `pi -p`) launched from an agent's shell: agents start other
+  agents only as Ensemblr Sessions (ADR 0235). Never turn on a Harness's
+  own plan mode, and never answer a tool call without asking the gate.
 
 ## Rust conventions
 

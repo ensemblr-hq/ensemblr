@@ -6,7 +6,7 @@
 use std::collections::BTreeMap;
 
 use ensemblr_core::queue::QueueSettings;
-use ensemblr_policy::shell::{afk_denial, heavy, read_only};
+use ensemblr_policy::shell::{afk_denial, harness_launch, heavy, read_only};
 
 /// One row of a table.
 struct Row {
@@ -168,4 +168,22 @@ fn heavy_table() {
     }
     report("heavy.tsv", &wrong);
     assert!(rows.len() >= 60, "{} rows", rows.len());
+}
+
+#[test]
+fn harness_table() {
+    let rows = rows(include_str!("fixtures/harness.tsv"));
+    let mut wrong = Vec::new();
+    for row in &rows {
+        let found = harness_launch(&row.command).map(|launch| launch.label);
+        let expected = (row.verdict != "-").then_some(row.verdict);
+        if found.as_deref() != expected {
+            wrong.push(format!(
+                "line {}: {:?} ({}): expected {expected:?}, got {found:?}",
+                row.line, row.command, row.why
+            ));
+        }
+    }
+    report("harness.tsv", &wrong);
+    assert!(rows.len() >= 40, "{} rows", rows.len());
 }

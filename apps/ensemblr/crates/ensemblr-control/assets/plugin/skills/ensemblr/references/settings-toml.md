@@ -16,20 +16,22 @@ The repository's committed Ensemblr settings, read from its root. Every Workspac
 | `scripts.run_mode` | `concurrent` (the default) lets a run script run in several Workspaces at once; `nonconcurrent` runs one at a time across the Project. |
 | `scripts.auto_run_after_setup` | `true` starts the default run script once the setup script exits 0. |
 
-A run script example:
+A run script example. Each dev server binds a port from the Workspace's block (see Reserved variables below), with the framework's own default as the fallback, so the same command works outside Ensemblr:
 
 ```toml
 [scripts]
 setup = "bun install"
 
 [scripts.run.dev-server]
-command = "bun run dev"
+command = "bun run dev --port ${ENSEMBLR_PORT:-3000}"
 icon = "globe"
 default = true
 
 [scripts.run.storybook]
-command = "bun run storybook"
+command = "bun run storybook -p $((${ENSEMBLR_PORT:-6005} + 1))"
 ```
+
+Commands run through the user's login shell, so `${VAR:-default}` and `$((…))` expand. Pass the port the way the tool takes it: a `--port` flag, a `PORT=` prefix, or a config file that reads the variable. A framework that ignores `PORT` and has no flag needs its config file to read `ENSEMBLR_PORT`.
 
 An agent starts a run script with `ensemblr_start_terminal` (`kind: "run"`, `scriptName: "dev-server"`), after `ensemblr_list_run_scripts` named the choices. A name that isn't configured is `not-found`, and only one run script runs in a Workspace at a time.
 
@@ -55,9 +57,37 @@ Each key overrides the user's own Git setting for this repository.
 | `environment_variables` | A table of variables every Session, script and terminal of the Project gets. Names are POSIX identifiers; values are strings. Never a secret. |
 | `file_include_globs` | Gitignore-style patterns of untracked files (such as `.env*`) copied into each new Workspace. A `.worktreeinclude` file at the repository's root wins over it. |
 
+### Reserved variables
+
+Ensemblr sets these in every Session, terminal and script of a Workspace, over anything a layer above sets:
+
+| Variable | Value |
+| --- | --- |
+| `ENSEMBLR_PORT` | The first of ten ports reserved for the Workspace, stable while it exists. `ENSEMBLR_PORT + 1` to `+ 9` are the Workspace's too, so a second and third dev server take `+ 1` and `+ 2`. A Workspace created before Ensemblr reserved ten ports keeps its old port, and no newer Workspace's ports overlap the ten from it. |
+| `ENSEMBLR_WORKSPACE_NAME` | The Workspace's name. |
+| `ENSEMBLR_WORKSPACE_PATH` | Its worktree; a Child worktree's folder in a child. |
+| `ENSEMBLR_ROOT_WORKTREE` | The root worktree, in a Child worktree. |
+| `ENSEMBLR_ROOT_PATH` | Ensemblr's root folder. |
+| `ENSEMBLR_DEFAULT_BRANCH` | The Workspace's base branch, when one is known. |
+
+Never hard-code a dev server's port in a run script, a setup script or a config file the repository commits: two Workspaces running the same script would fight over it.
+
 ## Secrets from Infisical
 
 `[infisical]` points the repository at an Infisical project; no credential is ever written here.
+
+How the values reach a process:
+
+- Ensemblr resolves them when a terminal or a setup, run or archive script starts in the Workspace, or a compute-queue job is queued, and puts them in that process's environment. A Session's own shell never gets them: run what needs a secret as a run script, through `ensemblr_run_queued`, or in a Dock shell (`ensemblr_start_terminal`, `kind: "spawn"`).
+- Precedence, later wins: Infisical, then `environment_variables` and the user's plain variables, then the user's Secret rows (app, repository, Workspace), then the reserved `ENSEMBLR_` variables. Values of four bytes or more are redacted from terminal output Ensemblr reads.
+- Don't wrap commands in `infisical run --`, write a secret's value into `.env` or any file, or add a secret to `environment_variables`. A secret Infisical doesn't hold goes in a Secret row, which only the user sets, in Settings.
+
+Which link a Workspace uses, and who sets it:
+
+- The user links a project in Settings, in the repository's Secrets pane. That writes this block, and Ensemblr records the project as one the user approved.
+- An `[infisical]` block on a Workspace's branch counts only when it names the project the Project's main checkout already links, or one the user approved. A block an agent adds for a new project is ignored, with a warning, until the user links it in the Secrets pane. Tell the user that step when you add one.
+- A `.infisical.json` in the main checkout shows as a detected link the user can save or dismiss. Ensemblr never writes it.
+- Ensemblr reads the project with a Machine Identity the user added in Settings, Integrations. With none whose instance matches `infisical.site_url`, nothing resolves and the Workspace shows a notice.
 
 | Key | What it does |
 | --- | --- |

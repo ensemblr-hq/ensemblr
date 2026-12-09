@@ -63,3 +63,12 @@ pub const CONNECTOR_OFF: &str = "The user turned the `{server}` MCP server off f
 pub const AFK_ASK_FIRST: &str = "The user is away (AFK is on), and every call of this MCP \
      server's tools needs their approval first. Ensemblr refused it. Leave it for the user and \
      say so in your report.";
+
+/// A Harness CLI started from an agent's shell (ADR 0235). `{launch}` is
+/// what matched, `{start}` and `{models}` the control tools in the caller's
+/// spelling.
+pub const HARNESS_LAUNCH: &str = "`{launch}` starts another agent outside Ensemblr, where the \
+     user can't see or steer it. Start it as a Session instead: `{start}` with a `model` of that \
+     Harness from `{models}`. If you can't (you are a Leaf, the Harness isn't in \
+     `allowedRuntimes`, or this Session delegates natively), do the work yourself, or say in your \
+     report that it needs another agent.";

@@ -180,7 +180,9 @@ Every terminal, the Setup script and the archive script start with the same envi
 | `ENSEMBLR_WORKSPACE_PATH` | The Workspace's worktree. |
 | `ENSEMBLR_ROOT_PATH` | The root. |
 | `ENSEMBLR_DEFAULT_BRANCH` | The Workspace's Base branch. Unset when none is known. |
-| `ENSEMBLR_PORT` | A port reserved for the Workspace: one per Workspace, stable, from 41000 to 41999 by default, never shared with a sibling. |
+| `ENSEMBLR_PORT` | The first of ten ports reserved for the Workspace: stable, from 41000 to 41999 by default, and never shared with a sibling. `ENSEMBLR_PORT + 1` to `+ 9` are the Workspace's too. |
+
+A dev server binds `ENSEMBLR_PORT` with the framework's default as the fallback, so the same command works outside Ensemblr: `next dev --port ${ENSEMBLR_PORT:-3000}`. A second server takes the next port, `storybook dev -p $((${ENSEMBLR_PORT:-6005} + 1))`, which falls back to Storybook's 6006. Workspaces created before Ensemblr reserved ten ports keep their port, and a new Workspace's ports never overlap the ten from it.
 
 In a Child worktree, `ENSEMBLR_WORKSPACE_PATH` names the child's folder and `ENSEMBLR_ROOT_WORKTREE` the root worktree's. See [Orchestration](orchestration.md) for Child worktrees.
 

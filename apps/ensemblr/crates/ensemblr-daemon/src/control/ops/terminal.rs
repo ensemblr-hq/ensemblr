@@ -305,7 +305,8 @@ async fn stop_terminal(shared: &Arc<Shared>, origin: &Origin, args: &StopTermina
 
 /// `write_terminal`: types `input`, a `\n` submitting the line. A heavy
 /// command line typed at a shell is refused, nothing typed: it goes
-/// through `run_queued`.
+/// through `run_queued`. So is a line that starts a Harness CLI (ADR
+/// 0235): an agent starts other agents as Sessions.
 async fn write_terminal(shared: &Arc<Shared>, origin: &Origin, args: WriteTerminal) -> Reply {
     let (_, info) = find(shared, origin, Some(&args.terminal_id), None, None).await?;
     may_type(shared, origin, info.id)?;
@@ -327,6 +328,15 @@ async fn write_terminal(shared: &Arc<Shared>, origin: &Origin, args: WriteTermin
     if matches!(info.kind, TerminalKind::Shell { .. }) {
         let settings = shared.state.user_config().policy.compute_queue;
         for line in &lines {
+            if let Some(launch) = ensemblr_policy::shell::harness_launch(line) {
+                return Err(Envelope::new(
+                    Code::DeniedScope,
+                    format!(
+                        "{} Nothing was typed.",
+                        ensemblr_policy::Refusal::harness_launch(origin.spelling, &launch).message
+                    ),
+                ));
+            }
             if let Some(heavy) = ensemblr_policy::shell::heavy(line, &settings) {
                 return Err(heavy_refusal(line, &heavy.label, origin.spelling));
             }
