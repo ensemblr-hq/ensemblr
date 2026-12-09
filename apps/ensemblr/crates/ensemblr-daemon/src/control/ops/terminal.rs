@@ -129,7 +129,9 @@ fn poll_once<F: Future>(future: std::pin::Pin<&mut F>) -> Option<F::Output> {
 }
 
 /// Starts the setup script, a run script or a shell for `origin` using `args`.
-/// Shells open in the caller's worktree. Only the Root receives a control token.
+/// Shells open in the caller's worktree. Only the Root receives a control token;
+/// every kind carries `origin`'s agent mark, which keeps it off the daemon's
+/// sockets (ADR 0237).
 async fn start_terminal(shared: &Arc<Shared>, origin: &Origin, args: StartTerminal) -> Reply {
     if args.kind == StartKind::Spawn && matches!(origin.kind, OriginKind::Concierge { .. }) {
         return Err(Envelope::new(
@@ -158,7 +160,9 @@ async fn start_terminal(shared: &Arc<Shared>, origin: &Origin, args: StartTermin
         }
     };
     let tokenless = origin.role() != Role::Root;
-    let info = match terminals::start_as(shared, workspace, worktree, start, !tokenless).await {
+    let mark = Some(crate::agent_mark::for_origin(shared, origin));
+    let info = match terminals::start_as(shared, workspace, worktree, start, !tokenless, mark).await
+    {
         Ok(info) => info,
         Err(Failure::Terminal(TerminalFailure::UnknownRunScript { name })) => {
             return Err(unknown_script(shared, workspace, &name));
@@ -305,7 +309,10 @@ async fn stop_terminal(shared: &Arc<Shared>, origin: &Origin, args: &StopTermina
 
 /// `write_terminal`: types `input`, a `\n` submitting the line. A heavy
 /// command line typed at a shell is refused, nothing typed: it goes
-/// through `run_queued`.
+/// through `run_queued`. So is a line that starts a Harness CLI (ADR
+/// 0235): an agent starts other agents as Sessions. So is a line that runs
+/// the `ensemblr` CLI (ADR 0237): a Root may type into a shell the user
+/// opened, which carries no agent mark.
 async fn write_terminal(shared: &Arc<Shared>, origin: &Origin, args: WriteTerminal) -> Reply {
     let (_, info) = find(shared, origin, Some(&args.terminal_id), None, None).await?;
     may_type(shared, origin, info.id)?;
@@ -327,6 +334,23 @@ async fn write_terminal(shared: &Arc<Shared>, origin: &Origin, args: WriteTermin
     if matches!(info.kind, TerminalKind::Shell { .. }) {
         let settings = shared.state.user_config().policy.compute_queue;
         for line in &lines {
+            if let Some(launch) = ensemblr_policy::shell::harness_launch(line) {
+                return Err(Envelope::new(
+                    Code::DeniedScope,
+                    format!(
+                        "{} Nothing was typed.",
+                        ensemblr_policy::Refusal::harness_launch(origin.spelling, &launch).message
+                    ),
+                ));
+            }
+            if ensemblr_policy::shell::runs_ensemblr(line) {
+                return Err(Envelope::new(
+                    Code::DeniedScope,
+                    "That line runs the `ensemblr` CLI, which talks to Ensemblr's daemon socket. \
+                     Agents reach Ensemblr through its control tools, not its socket. Nothing was \
+                     typed.",
+                ));
+            }
             if let Some(heavy) = ensemblr_policy::shell::heavy(line, &settings) {
                 return Err(heavy_refusal(line, &heavy.label, origin.spelling));
             }

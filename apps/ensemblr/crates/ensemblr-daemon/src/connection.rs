@@ -19,7 +19,7 @@ use ensemblr_core::fleet::MachineKey;
 use ensemblr_protocol::MoveRequest;
 use ensemblr_protocol::frame::{FrameError, read_message, write_frame, write_message};
 use ensemblr_protocol::handshake::{
-    HANDSHAKE_TIMEOUT, Hello, HelloReply, NOT_A_CLIENT, PROTOCOL_MISMATCH,
+    AGENT_PROCESS, HANDSHAKE_TIMEOUT, Hello, HelloReply, NOT_A_CLIENT, PROTOCOL_MISMATCH,
 };
 use ensemblr_protocol::settings::{SettingsRequest, SettingsUpdate};
 use ensemblr_protocol::{
@@ -324,6 +324,46 @@ where
         .await
         .map_err(|error| error.to_string())?;
     Ok((hello.client, desktop))
+}
+
+/// Serves a client of the daemon's own socket, after its environment is read
+/// in this task: a process an agent started gets [`AGENT_PROCESS`] and
+/// nothing else (ADR 0237).
+///
+/// # Arguments
+///
+/// * `stream` - The client's connection.
+/// * `server` - What every connection reaches.
+/// * `connection` - The connection's id.
+/// * `pid` - The client's process, as the socket reported it.
+pub(crate) async fn serve_local(
+    stream: tokio::net::UnixStream,
+    server: Server,
+    connection: ConnectionId,
+    pid: Option<i32>,
+) {
+    if let Some(agent) = crate::agent_mark::agent_of(&server.shared, pid).await {
+        tracing::warn!(%connection, %agent, "turned away a process an agent started: agents use the control tools, not the socket");
+        refuse_agent(stream).await;
+        return;
+    }
+    let (reader, writer) = stream.into_split();
+    serve(reader, writer, server, connection, (Peer::Local, pid)).await;
+}
+
+/// Reads the hello of a client an agent started, for at most
+/// [`HANDSHAKE_TIMEOUT`], answers it with [`AGENT_PROCESS`] and closes
+/// (ADR 0237), so the client can say why instead of seeing the socket hang up.
+///
+/// # Arguments
+///
+/// * `stream` - The client's connection to the daemon's socket.
+async fn refuse_agent(mut stream: tokio::net::UnixStream) {
+    let (mut reader, mut writer) = stream.split();
+    let hello = timeout(HANDSHAKE_TIMEOUT, read_message::<Hello, _>(&mut reader)).await;
+    if matches!(hello, Ok(Ok(Some(_)))) {
+        reject(&mut writer, AGENT_PROCESS).await;
+    }
 }
 
 async fn reject<W: AsyncWrite + Unpin>(writer: &mut W, reason: &str) {

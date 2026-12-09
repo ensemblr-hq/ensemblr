@@ -10,6 +10,8 @@ failures-lost-daemon = Ensemblr 与守护进程失去连接，正在重新连接
 failures-unroutable = Ensemblr 无法连接到该计算机。请在侧边栏的对应条目中查看原因。
 # Toast: the running daemon's version differs from the app's.
 failures-incompatible = 正在运行的守护进程版本不同。请退出 Ensemblr 并停止守护进程，以便启动匹配的版本。
+# Toast: an agent's process started Ensemblr, which turns it away from the daemon's socket.
+failures-agent-process = 有智能体启动了 Ensemblr。智能体应通过控制工具访问 Ensemblr，而不是通过它的套接字。
 # Toast: the daemon could not be started.
 failures-daemon-start = Ensemblr 无法启动守护进程。请查看守护进程日志。
 

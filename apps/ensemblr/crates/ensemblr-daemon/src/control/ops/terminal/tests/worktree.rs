@@ -205,6 +205,7 @@ async fn a_restart_from_a_child_stops_only_the_childs_setup() {
             worktree,
             StartTerminal::Setup,
             true,
+            None,
         )
     };
     let root_setup = start(None).await.unwrap();

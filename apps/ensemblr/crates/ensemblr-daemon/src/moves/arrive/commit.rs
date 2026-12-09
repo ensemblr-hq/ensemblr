@@ -65,31 +65,54 @@ pub(crate) async fn commit(
         from: row.manifest.from,
         mv,
     };
-    let place = WorkspacePlace {
-        path: chosen.path,
-        slug: chosen.slug,
-        port: chosen.port,
-    };
     let old = old_copy(shared, workspace);
-    shared
-        .state
-        .store()
-        .write(|write| {
-            ledger::in_committed(write.sql(), mv)?;
-            store::drop_workspace(write.sql(), workspace)?;
-            state::import(write, workspace, &moved, &arrived)?;
-            store::put_workspace_place(write.sql(), workspace, &place)?;
-            Ok(())
-        })
-        .map_err(|error| store_failed(&error))?;
-    crate::plans::moved(shared, &moved.sessions, &moved.rows.plan_approvals);
-    live(shared, workspace, place)?;
+    record(shared, mv, workspace, &moved, chosen, &arrived)?;
     if let Some(old) = old {
         clear_old_copy(shared, workspace, &old).await;
     }
     workspaces::arrived(shared, workspace).await;
     remove_staging(shared, mv).await;
     summary(shared, workspace)
+}
+
+/// Records the arrival in the store and the records, under the port choice
+/// lock so no creation or other arrival takes its port block between the
+/// choice and the record.
+///
+/// # Errors
+///
+/// `Failed` when no port is free, the store refuses, or the events don't
+/// fold.
+fn record(
+    shared: &Arc<Shared>,
+    mv: MoveId,
+    workspace: WorkspaceId,
+    moved: &MovedState,
+    chosen: super::created::Chosen,
+    arrived: &WorkspaceEvent,
+) -> Result<(), MoveFailure> {
+    let (_choosing, port) = workspaces::choosing_port(shared, workspace).map_err(|failure| {
+        tracing::warn!(?failure, "couldn't choose a port for an arrival");
+        failed("couldn't choose a port for the Workspace")
+    })?;
+    let place = WorkspacePlace {
+        path: chosen.path,
+        slug: chosen.slug,
+        port,
+    };
+    shared
+        .state
+        .store()
+        .write(|write| {
+            ledger::in_committed(write.sql(), mv)?;
+            store::drop_workspace(write.sql(), workspace)?;
+            state::import(write, workspace, moved, arrived)?;
+            store::put_workspace_place(write.sql(), workspace, &place)?;
+            Ok(())
+        })
+        .map_err(|error| store_failed(&error))?;
+    crate::plans::moved(shared, &moved.sessions, &moved.rows.plan_approvals);
+    live(shared, workspace, place)
 }
 
 /// The Workspace's place and archive as this Machine held them before, if it

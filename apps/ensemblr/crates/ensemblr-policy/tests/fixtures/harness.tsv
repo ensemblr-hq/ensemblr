@@ -1,0 +1,66 @@
+# A Harness CLI started from a shell (ADR 0235): verdict (the label, or - for none), command, why. A guard against the model's habits, not a boundary.
+codex exec	codex exec 'fix it'	exec starts an agent
+codex exec	codex e 'fix it'	e is exec's alias
+codex review	codex review --uncommitted	review starts an agent
+codex exec	codex -m gpt-5 exec x	a valued global option before the subcommand
+codex exec	codex --model gpt-5 -c a=b -s read-only exec x	several valued options
+codex exec	codex --model=gpt-5 exec x	a --flag=value takes no next word
+codex exec	codex --search exec x	a boolean global option
+codex review	codex -C /tmp --add-dir /x review	path-valued options
+codex exec	env -u OPENAI_API_KEY codex exec x	env wrapper
+codex exec	/usr/bin/codex exec x	a full path
+codex exec	cat brief.md | codex exec -	a pipeline
+codex exec	bash -c 'codex exec x'	bash -c
+codex exec	sh -c "codex exec x"	sh -c
+codex exec	nix develop -c codex exec x	nix develop -c
+codex exec	cd /tmp && codex exec x	after a separator
+codex exec	FOO=1 codex exec x	after an assignment
+claude -p	claude -p 'hi'	-p prints
+claude -p	claude --print 'hi'	--print
+claude -p	claude --print=x hi	--print=value
+claude -p	claude --model opus -p hi	-p after another flag
+claude -p	timeout 600 claude -p hi	timeout wrapper
+claude -p	sudo -u bob claude -p hi	sudo wrapper
+pi -p	pi -p hi	-p
+pi -p	pi --print hi	--print
+pi -p	pi --mode rpc	--mode
+pi -p	pi --mode=json	--mode=value
+pi -p	nix develop -c pi -p x	nix develop -c
+-	codex login status	login status
+-	codex login	login
+-	codex --version	version
+-	codex mcp list	mcp list
+-	codex -m exec login status	exec is an option's value
+-	codex	no subcommand
+-	claude --version	version
+-	claude mcp list	mcp list
+-	claude doctor	doctor
+-	claude mcp add x -- npx y -p	-p after -- belongs to another command
+-	pi --list-models	list models
+-	pi --version	version
+-	python3 codex_image.py --prompt cat	a script that calls a CLI inside passes
+-	git commit -m 'run codex exec later'	a word inside a string
+-	echo codex exec	an argument, not the program
+-	ls -p	another program's -p
+claude -p	claude -cp hi	-p inside a cluster of short flags
+-	claude --permission-mode plan	a flag with no print
+-	codex exec --help	--help only prints usage
+-	codex review --help	--help on review
+-	codex exec -h	-h
+-	codex -m gpt-5 exec -h	-h after global options
+-	cat > out.txt <<'EOF'{NL}codex exec x{NL}EOF	a data heredoc's body is text
+-	git commit -F - <<'EOF'{NL}fix: claude -p hi{NL}claude -p hi{NL}EOF	a commit message body is text
+-	cat <<-EOF{NL}{TAB}pi -p hi{NL}{TAB}EOF	a tab-stripped data heredoc
+codex exec	bash <<'EOF'{NL}codex exec x{NL}EOF	a heredoc fed to bash is read as commands
+codex exec	sudo sh -s <<'EOF'{NL}codex exec x{NL}EOF	a heredoc fed to sh behind a wrapper
+codex exec	nix develop -c bash <<'EOF'{NL}codex exec x{NL}EOF	a heredoc fed to a shell inside a dev shell
+-	bash -c 'cat' <<'EOF'{NL}codex exec x{NL}EOF	a -c script reads no heredoc as commands
+codex exec	cat <<'EOF' > out.txt{NL}hi{NL}EOF{NL}codex exec x	a command after the heredoc is still read
+codex exec	codex exec -- --help	--help after -- is the prompt, not a flag
+codex exec	codex exec x -- -h	-h after -- is the prompt
+-	codex exec x --help	--help before any -- still only prints usage
+codex exec	cat <<EOF{NL}$(codex exec x){NL}EOF	an unquoted heredoc's substitution runs in this shell
+claude -p	cat <<EOF{NL}a `claude -p hi` b{NL}EOF	an unquoted heredoc's backtick substitution runs
+-	cat <<'EOF'{NL}$(codex exec x){NL}EOF	a single-quoted heredoc expands nothing
+-	cat <<"EOF"{NL}$(codex exec x){NL}EOF	a double-quoted delimiter expands nothing
+-	cat <<'EOF' | bash{NL}codex exec x{NL}EOF	deliberate pass: only the heredoc's opener is checked, no pipeline tracking

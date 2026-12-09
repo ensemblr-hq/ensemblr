@@ -21,6 +21,7 @@ mod cutover;
 mod daemon;
 mod fleet;
 mod integrations;
+mod marked;
 mod project;
 mod refs;
 mod render;
@@ -227,6 +228,9 @@ fn main() -> ExitCode {
         Ok(code) => code,
         Err(error) => {
             eprintln!("ensemblr: {}", render::error_chain(&error));
+            if let Some(hint) = marked::hint(&error) {
+                eprintln!("{hint}");
+            }
             if matches!(error, CliError::Usage(_)) {
                 ExitCode::from(2)
             } else {

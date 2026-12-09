@@ -10,6 +10,8 @@ failures-lost-daemon = Ensemblr perdió la conexión con su servicio en segundo 
 failures-unroutable = Ensemblr no pudo conectarse a ese equipo. Consulta el motivo en la barra lateral.
 # Toast: the running daemon's version differs from the app's.
 failures-incompatible = El servicio en segundo plano tiene otra versión. Cierra Ensemblr y detén el servicio para que se inicie la versión correspondiente.
+# Toast: an agent's process started Ensemblr, which turns it away from the daemon's socket.
+failures-agent-process = Un agente inició Ensemblr. Los agentes llegan a Ensemblr mediante sus herramientas de control, no mediante su socket.
 # Toast: the daemon could not be started.
 failures-daemon-start = Ensemblr no pudo iniciar su servicio en segundo plano. Consulta el motivo en su registro.
 

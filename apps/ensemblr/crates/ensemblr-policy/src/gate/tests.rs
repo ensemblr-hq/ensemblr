@@ -360,3 +360,107 @@ fn plan_mode_writes_scratch_files_under_context_and_nothing_else() {
         Gate::Pass
     );
 }
+
+/// The gate's verdict on a `Bash` call of `command` in `moment`.
+fn bash(moment: &Moment<'_>, command: &str) -> Gate {
+    let input = json!({ "command": command });
+    gate(
+        moment,
+        &Call {
+            tool: "Bash",
+            input: &input,
+            sub_agent: false,
+        },
+    )
+}
+
+#[test]
+fn a_harness_launch_is_refused_for_a_root_a_leaf_and_in_plan_mode() {
+    for moment in [
+        moment(false, PermissionMode::WorkspaceTrusted),
+        Moment {
+            role: Role::Leaf,
+            ..moment(false, PermissionMode::WorkspaceTrusted)
+        },
+        moment(true, PermissionMode::WorkspaceTrusted),
+        moment(false, PermissionMode::ReadOnly),
+    ] {
+        let Gate::Refuse(refusal) = bash(&moment, "codex exec 'review this'") else {
+            panic!("a Harness launch passed");
+        };
+        assert_eq!(refusal.code, RefuseReason::HarnessLaunch);
+        assert!(
+            refusal
+                .message
+                .starts_with("`codex exec` starts another agent")
+        );
+        assert!(
+            refusal
+                .message
+                .contains("`mcp__ensemblr__ensemblr_start_conversation`")
+        );
+        assert!(
+            refusal
+                .message
+                .contains("`mcp__ensemblr__ensemblr_list_models`")
+        );
+    }
+}
+
+#[test]
+fn a_harness_launch_is_refused_in_the_callers_spelling() {
+    let pi = Moment {
+        harness: HarnessId::Pi,
+        spelling: Spelling::Bare,
+        ..moment(false, PermissionMode::WorkspaceTrusted)
+    };
+    let Gate::Refuse(refusal) = bash(&pi, "claude -p hi") else {
+        panic!("a Harness launch passed");
+    };
+    assert!(refusal.message.contains("`ensemblr_start_conversation`"));
+}
+
+#[test]
+fn codex_login_status_passes_the_harness_rule() {
+    let root = moment(false, PermissionMode::WorkspaceTrusted);
+    assert_eq!(bash(&root, "codex login status"), Gate::Pass);
+}
+
+#[test]
+fn a_harness_launch_in_context_modes_shell_code_is_refused_outside_any_mode() {
+    let root = moment(false, PermissionMode::WorkspaceTrusted);
+    let execute = "mcp__plugin_context-mode_context-mode__ctx_execute";
+    let batch = "mcp__plugin_context-mode_context-mode__ctx_batch";
+    let judged = |tool: &str, input: serde_json::Value| {
+        gate(
+            &root,
+            &Call {
+                tool,
+                input: &input,
+                sub_agent: false,
+            },
+        )
+    };
+    for (tool, input) in [
+        (
+            execute,
+            serde_json::json!({"language": "shell", "code": "codex exec x"}),
+        ),
+        (
+            batch,
+            serde_json::json!({"commands": ["ls", "claude -p hi"]}),
+        ),
+    ] {
+        let Gate::Refuse(refusal) = judged(tool, input) else {
+            panic!("a Harness launch passed through {tool}");
+        };
+        assert_eq!(refusal.code, RefuseReason::HarnessLaunch);
+    }
+    assert_eq!(
+        judged(
+            execute,
+            serde_json::json!({"language": "python", "code": "codex exec x"})
+        ),
+        Gate::Pass
+    );
+}

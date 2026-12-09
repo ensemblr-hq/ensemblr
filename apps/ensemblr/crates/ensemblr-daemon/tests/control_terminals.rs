@@ -1,7 +1,8 @@
 //! The terminal ops through the control server (phase 12, rows 9–14 and
 //! 30), called as a Session with the token its process was given: a shell
 //! started, listed, typed into and read back; a heavy line typed at it
-//! refused; the shell's own terminal origin; the run scripts; a foreign
+//! refused, and so is the `ensemblr` CLI; the shell's agent mark and its own
+//! terminal origin; the run scripts; a foreign
 //! or unknown terminal refused; stopping and closing. They need part B's
 //! dispatcher, which step 0 has refusing everything.
 #![expect(
@@ -44,6 +45,21 @@ async fn shows(found: &Endpoint, terminal: &str, text: &str) -> String {
         output.contains(text).then_some(output)
     })
     .await
+}
+
+/// Types `input` into a new shell and waits for `text` in its output: the
+/// whole output, with the endpoint it came from.
+async fn typed(world: &World, input: &str, text: &str) -> (Endpoint, String) {
+    let found = endpoint(world).await;
+    let terminal = shell(&found).await;
+    ok(
+        &found,
+        "writeTerminal",
+        &json!({"terminalId": terminal, "input": input}),
+    )
+    .await;
+    let output = shows(&found, &terminal, text).await;
+    (found, output)
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -93,24 +109,63 @@ async fn a_shell_is_started_listed_typed_into_and_read_back() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_heavy_line_typed_at_a_shell_is_refused_and_nothing_typed() {
+async fn a_line_the_gate_refuses_is_refused_and_nothing_typed() {
+    let world = World::new(control_fake(), None).await;
+    let found = endpoint(&world).await;
+    let terminal = shell(&found).await;
+    let cases = [
+        (
+            "cargo test --workspace\n",
+            vec!["mcp__ensemblr__ensemblr_run_queued"],
+            "echo fine\n",
+        ),
+        (
+            "codex exec 'review this'\n",
+            vec![
+                "`codex exec` starts another agent",
+                "mcp__ensemblr__ensemblr_start_conversation",
+                "Nothing was typed.",
+            ],
+            "codex login status\n",
+        ),
+        (
+            "ensemblr integrations export infisical\n",
+            vec![
+                "Agents reach Ensemblr through its control tools, not its socket.",
+                "Nothing was typed.",
+            ],
+            "echo ensemblr\n",
+        ),
+    ];
+
+    for (refused_line, fragments, passing_line) in cases {
+        let (code, error) = refused(
+            &found,
+            "writeTerminal",
+            &json!({"terminalId": terminal, "input": refused_line}),
+        )
+        .await;
+
+        assert_eq!(code, "denied-scope", "{refused_line}");
+        for fragment in fragments {
+            assert!(error.contains(fragment), "{refused_line}: {error}");
+        }
+        ok(
+            &found,
+            "writeTerminal",
+            &json!({"terminalId": terminal, "input": passing_line}),
+        )
+        .await;
+    }
+    world.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_heavy_line_typed_in_two_parts_is_refused_once_joined() {
     let world = World::new(control_fake(), None).await;
     let found = endpoint(&world).await;
     let terminal = shell(&found).await;
 
-    let (code, error) = refused(
-        &found,
-        "writeTerminal",
-        &json!({"terminalId": terminal, "input": "cargo test --workspace\n"}),
-    )
-    .await;
-    assert_eq!(code, "denied-scope");
-    assert!(
-        error.contains("mcp__ensemblr__ensemblr_run_queued"),
-        "{error}"
-    );
-
-    // Typed in two parts, the line is still the one it joins into.
     ok(
         &found,
         "writeTerminal",
@@ -123,25 +178,37 @@ async fn a_heavy_line_typed_at_a_shell_is_refused_and_nothing_typed() {
         &json!({"terminalId": terminal, "input": "build\n"}),
     )
     .await;
+
     assert_eq!(code, "denied-scope");
+    world.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_shell_a_session_starts_carries_its_agent_mark() {
+    let world = World::new(control_fake(), None).await;
+
+    let (_, output) = typed(
+        &world,
+        "echo \"mark=[$ENSEMBLR_AGENT]\"\n",
+        "mark=[session:",
+    )
+    .await;
+
+    assert!(output.contains("@/"), "{output}");
     world.shutdown().await;
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_shell_holds_the_workspaces_terminal_origin_not_the_sessions() {
     let world = World::new(control_fake(), None).await;
-    let found = endpoint(&world).await;
-    let terminal = shell(&found).await;
 
-    ok(
-        &found,
-        "writeTerminal",
-        &json!({"terminalId": terminal, "input": "echo role=$ENSEMBLR_CONTROL_ROLE token=$ENSEMBLR_CONTROL_TOKEN\n"}),
+    let (found, output) = typed(
+        &world,
+        "echo role=$ENSEMBLR_CONTROL_ROLE token=$ENSEMBLR_CONTROL_TOKEN\n",
+        "role=orchestrator token=",
     )
     .await;
-    let output = shows(&found, &terminal, "role=orchestrator token=").await;
 
-    // The output an agent reads never carries a live token.
     assert!(!output.contains(&found.token));
     assert!(
         output.contains("[redacted:ENSEMBLR_CONTROL_TOKEN]"),

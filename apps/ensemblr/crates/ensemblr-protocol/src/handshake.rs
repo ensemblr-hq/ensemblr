@@ -19,7 +19,7 @@ use serde::{Deserialize, Serialize};
 /// a fingerprint of the crate's code, recorded beside it in
 /// `handshake/fingerprint.rs`, so a change to a message can't leave it
 /// behind (ADR 0174).
-pub const PROTOCOL_VERSION: u32 = 66;
+pub const PROTOCOL_VERSION: u32 = 67;
 
 /// How long either side waits for the other's half of the handshake.
 pub const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(5);
@@ -31,6 +31,11 @@ pub const PROTOCOL_MISMATCH: &str = "protocol_mismatch";
 /// The [`HelloReply::Rejected`] reason for a first message that isn't a
 /// [`Hello`].
 pub const NOT_A_CLIENT: &str = "not_a_client";
+
+/// The [`HelloReply::Rejected`] reason for a client an agent started: its
+/// environment carries the daemon's own agent mark (ADR 0237). Agents reach
+/// Ensemblr through its control tools, never through its socket.
+pub const AGENT_PROCESS: &str = "agent_process";
 
 /// The client's opening message.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

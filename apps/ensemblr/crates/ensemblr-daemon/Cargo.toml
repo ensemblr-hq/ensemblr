@@ -125,6 +125,8 @@ zbus.workspace = true
 # Phase 18: Launch Services discovery and an IOPMAssertion while agents run.
 [target.'cfg(target_os = "macos")'.dependencies]
 keepawake.workspace = true
+# KERN_PROCARGS2: a client's environment, for ADR 0237's mark.
+libc.workspace = true
 objc2-app-kit = { workspace = true, features = ["NSImage", "NSRunningApplication", "NSWorkspace"] }
 objc2-foundation = { workspace = true, features = ["NSData", "NSString", "NSURL"] }
 # The app icons Open in shows, from Launch Services' float TIFF to an 8-bit PNG.

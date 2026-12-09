@@ -184,6 +184,9 @@ pub(crate) struct Submit {
     pub(crate) worktree: Option<ensemblr_core::WorktreeId>,
     /// The delegation tree whose budget it spends; `None` for the user's.
     pub(crate) tree: Option<Tree>,
+    /// The agent mark it runs with, over its environment (ADR 0237): set
+    /// for every job a control call queues.
+    pub(crate) mark: Option<(OsString, Option<OsString>)>,
 }
 
 /// A job as `run_queued`'s report reads it.
@@ -208,8 +211,9 @@ pub(crate) struct Report {
 pub(crate) async fn submit(shared: &Arc<Shared>, submit: Submit) -> Result<JobView, Failure> {
     shared.state.refuse_if_held(submit.workspace)?;
     let worktree = workspaces::live_worktree(shared, submit.workspace)?;
-    let (run_root, env) =
+    let (run_root, mut env) =
         terminals::environment_in(shared, submit.workspace, submit.worktree).await?;
+    env.extend(submit.mark);
     let child = submit
         .worktree
         .map(|id| {

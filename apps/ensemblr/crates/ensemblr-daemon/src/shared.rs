@@ -29,7 +29,7 @@ pub(crate) struct Shared {
     /// What it runs with.
     pub(crate) config: Config,
     /// Projects and Workspaces, the store and the locks.
-    pub(crate) state: State,
+    pub(crate) state: Arc<State>,
     /// Destinations reserved by in-flight Project clones or adoptions.
     pub(crate) clone_claims: crate::projects::CloneClaims,
     /// Subscribers, the watcher and change stats.
@@ -174,7 +174,7 @@ impl Shared {
             update_hints: tokio::sync::Mutex::default(),
             updates,
             config,
-            state,
+            state: Arc::new(state),
             live,
             sessions,
             terminals,

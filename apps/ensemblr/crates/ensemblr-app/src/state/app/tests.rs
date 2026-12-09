@@ -140,6 +140,20 @@ fn a_failure_says_whether_waiting_helps() {
 }
 
 #[test]
+fn only_the_refusal_of_an_app_an_agent_started_quits_it() {
+    assert!(super::fold::quits(&Feed::Failed(ClientError::AgentProcess)));
+    assert!(!super::fold::quits(&Feed::Failed(
+        ClientError::Incompatible {
+            daemon: 1,
+            reason: "protocol_mismatch".to_owned(),
+        }
+    )));
+    assert!(!super::fold::quits(&Feed::Failed(
+        ClientError::Disconnected
+    )));
+}
+
+#[test]
 fn a_refusal_on_the_same_version_is_not_a_reason_to_update() {
     let mut app = AppState::offline();
     app.fold(Feed::Failed(ClientError::Incompatible {

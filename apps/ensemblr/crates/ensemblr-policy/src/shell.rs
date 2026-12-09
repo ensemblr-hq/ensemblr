@@ -17,11 +17,21 @@
 //!   a boundary.
 //! - [`heavy`]: whether a command is one the compute queue holds (phase
 //!   12's §4 list, `extraPatterns`, `exemptPatterns`; exempt wins).
+//! - [`harness_launch`]: a Harness CLI started from a shell (`codex exec`,
+//!   `codex review`, `claude -p`, `pi -p`), which the gate refuses in every
+//!   mode and role (ADR 0235). A guard against the model's habits, not a
+//!   boundary.
+//! - [`runs_ensemblr`]: the `ensemblr` CLI on a line typed into a Dock
+//!   shell, which `write_terminal` refuses (ADR 0237). The same kind of
+//!   guard.
 //!
 //! The tests read `tests/fixtures/plan-bash.tsv`, `plan-zsh.tsv`,
-//! `afk-bash.tsv` and `heavy.tsv`: `verdict<TAB>command<TAB>why`.
+//! `afk-bash.tsv`, `heavy.tsv` and `harness.tsv`:
+//! `verdict<TAB>command<TAB>why`.
 
 mod afk;
+mod ensemblr_cli;
+mod harness;
 mod heavy;
 pub mod lex;
 mod read_only;
@@ -29,6 +39,8 @@ mod words;
 mod zsh;
 
 pub use afk::afk_denial;
+pub use ensemblr_cli::runs_ensemblr;
+pub use harness::{HarnessLaunch, harness_launch};
 pub use heavy::{HeavyMatch, heavy};
 pub use lex::{LexMode, Redirect, RedirectOp, Segment, Violation, Word, lex};
 pub use read_only::read_only;

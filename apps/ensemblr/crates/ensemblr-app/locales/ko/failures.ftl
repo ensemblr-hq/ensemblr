@@ -10,6 +10,8 @@ failures-lost-daemon = Ensemblr와 데몬의 연결이 끊겼어요. 다시 연�
 failures-unroutable = Ensemblr가 해당 기기에 연결하지 못했어요. 사이드바의 해당 기기 항목에서 원인을 확인할 수 있어요.
 # Toast: the running daemon's version differs from the app's.
 failures-incompatible = 실행 중인 데몬의 버전이 달라요. Ensemblr를 종료하고 데몬을 중지하면 맞는 버전이 시작돼요.
+# Toast: an agent's process started Ensemblr, which turns it away from the daemon's socket.
+failures-agent-process = 에이전트가 Ensemblr를 시작했습니다. 에이전트는 소켓이 아니라 제어 도구를 통해 Ensemblr에 접근합니다.
 # Toast: the daemon could not be started.
 failures-daemon-start = Ensemblr가 데몬을 시작하지 못했어요. 데몬 로그를 확인해 주세요.
 

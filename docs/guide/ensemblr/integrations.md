@@ -184,7 +184,7 @@ A Secrets link names an Infisical project, an environment and a path. It is set 
 
 ![The Secrets pane of a repository showing a link detected from .infisical.json, the resolved names and the Secret rows](images/integrations-secrets-link.png)
 
-Values are resolved only when something starts: every terminal, setup script, run script and compute-queue job asks Infisical as it launches. Starting a Session never does. If Infisical doesn't answer, the launch uses the last values it returned and a notice says so. If it has none, the process starts without its variables. If no identity on this computer can read the link, the launch gets none of its secrets, and a notice in the Workspace offers **Open Secrets settings** or hiding the notice until Ensemblr restarts.
+Values are resolved only when something starts: every terminal, setup script and run script asks Infisical as it launches, and a compute-queue job when it is queued. Starting a Session never does. If Infisical doesn't answer, the launch uses the last values it returned and a notice says so. If Infisical refuses the Machine Identity, the launch gets none of its values, and the kept ones are deleted. If it has none, the process starts without its variables. If no identity on this computer can read the link, the launch gets none of its secrets, and a notice in the Workspace offers **Open Secrets settings** or hiding the notice until Ensemblr restarts.
 
 ### Secret rows
 

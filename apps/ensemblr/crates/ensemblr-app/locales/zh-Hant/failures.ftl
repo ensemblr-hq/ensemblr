@@ -10,6 +10,8 @@ failures-lost-daemon = Ensemblr 已失去與背景服務程式的連線，正在
 failures-unroutable = Ensemblr 無法連線至該電腦。請在側邊欄查看原因。
 # Toast: the running daemon's version differs from the app's.
 failures-incompatible = 背景服務程式的版本不同。請結束 Ensemblr 並停止背景服務程式，以啟動版本相符的服務。
+# Toast: an agent's process started Ensemblr, which turns it away from the daemon's socket.
+failures-agent-process = 有代理程式啟動了 Ensemblr。代理程式應透過控制工具存取 Ensemblr，而不是透過它的 socket。
 # Toast: the daemon could not be started.
 failures-daemon-start = Ensemblr 無法啟動背景服務程式。請在記錄中查看原因。
 

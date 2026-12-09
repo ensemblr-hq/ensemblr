@@ -31,6 +31,7 @@ pub(crate) fn of(error: &ClientError) -> String {
         | ClientError::Unexpected => tr("failures-lost-daemon").to_owned(),
         ClientError::Unroutable(_) => tr("failures-unroutable").to_owned(),
         ClientError::Incompatible { .. } => tr("failures-incompatible").to_owned(),
+        ClientError::AgentProcess => tr("failures-agent-process").to_owned(),
         ClientError::AppImageCache { .. } => error.to_string(),
         ClientError::LocalPlaces(_)
         | ClientError::LocalKeyring(_)

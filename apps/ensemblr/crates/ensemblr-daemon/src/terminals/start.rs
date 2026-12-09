@@ -52,11 +52,13 @@ pub(crate) async fn start(
     workspace: WorkspaceId,
     start: StartTerminal,
 ) -> Result<TerminalInfo, Failure> {
-    start_as(shared, workspace, None, start, true).await
+    start_as(shared, workspace, None, start, true, None).await
 }
 
 /// [`start`], whose shell holds the Workspace's control token only when
-/// `control` is set: a sub-agent's gets none. A shell or command a Session
+/// `control` is set: a sub-agent's gets none. A terminal a control call
+/// starts carries that caller's agent `mark` over its environment, whatever
+/// its kind (ADR 0237); the user's carry none. A shell or command a Session
 /// in a Child worktree starts runs in that child's folder (`worktree`), as
 /// does a Setup started for one; the Dock's Run slot stays in the root,
 /// whoever starts it (ADR 0177, 0205). A nonconcurrent Run stops sibling
@@ -73,6 +75,7 @@ pub(crate) async fn start_as(
     worktree: Option<WorktreeId>,
     start: StartTerminal,
     control: bool,
+    mark: Option<(OsString, Option<OsString>)>,
 ) -> Result<TerminalInfo, Failure> {
     if !shared.updates.before_turn(|| {}) {
         return Err(Failure::Unsupported);
@@ -84,7 +87,8 @@ pub(crate) async fn start_as(
         StartTerminal::Shell | StartTerminal::Command { .. } | StartTerminal::Setup => worktree,
         StartTerminal::Run { .. } => None,
     };
-    let (folder, env) = environment_in(shared, workspace, worktree).await?;
+    let (folder, mut env) = environment_in(shared, workspace, worktree).await?;
+    env.extend(mark);
     let (kind, program, nonconcurrent) = what(shared, workspace, start).await?;
     let plan = Plan {
         id: TerminalId::from_uuid(uuid::Uuid::now_v7()),

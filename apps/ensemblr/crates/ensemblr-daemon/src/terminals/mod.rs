@@ -199,7 +199,7 @@ pub(crate) async fn handle(
             start,
             worktree,
         } => TerminalResponse::Started {
-            info: start_as(shared, workspace, worktree, start, true).await?,
+            info: start_as(shared, workspace, worktree, start, true, None).await?,
         },
         TerminalRequest::Stop { terminal, close } => {
             registry::stop(shared, terminal, close)?;
@@ -301,8 +301,10 @@ pub(crate) fn config_changed(shared: &Shared) {
 /// Starts asking `workspace`'s login shell for its `PATH`, so its first
 /// terminal doesn't wait: as the Workspace opens, alongside setup.
 pub(crate) fn prefetch(shared: &Arc<Shared>, workspace: WorkspaceId) {
-    let owned = Arc::clone(shared);
-    tokio::spawn(async move { drop(environment(&owned, workspace).await) });
+    if let Ok(worktree) = crate::workspaces::live_worktree(shared, workspace) {
+        let owned = Arc::clone(shared);
+        tokio::spawn(async move { drop(login_path::get(&owned, &worktree).await) });
+    }
 }
 
 /// The exit status of `terminal`'s process once it has ended, or `None`

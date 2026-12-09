@@ -195,6 +195,7 @@ pub(crate) const fn refused_recoveries(reason: RefuseReason) -> &'static [Recove
         RefuseReason::ConnectorOff => &[Recovery::OpenConnectors],
         RefuseReason::Unvouched
         | RefuseReason::ComputeQueue
+        | RefuseReason::HarnessLaunch
         | RefuseReason::LinkedDirectory
         | RefuseReason::OtherWorktree
         | RefuseReason::NotPlanning

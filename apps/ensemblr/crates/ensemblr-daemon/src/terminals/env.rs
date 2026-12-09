@@ -100,10 +100,16 @@ pub(super) async fn unless_set<F: Future<Output = Option<OsString>>>(
 }
 
 /// `plain` between the secret layers: Infisical's below, the Secret rows
-/// above (G11's order).
+/// above (G11's order). Skips secret names and values with NUL bytes,
+/// which a process environment cannot carry.
 fn layered(secrets: Layers, plain: BTreeMap<String, String>) -> BTreeMap<String, String> {
     let text = |(name, value): (String, ensemblr_secrets::Secret)| {
-        Some((name, value.as_str()?.to_owned()))
+        let value = value.as_str()?;
+        if name.contains('\0') || value.contains('\0') {
+            tracing::warn!(%name, "skipping an environment variable that contains a NUL byte");
+            return None;
+        }
+        Some((name, value.to_owned()))
     };
     let mut variables: BTreeMap<String, String> =
         secrets.infisical.into_iter().filter_map(text).collect();
@@ -170,6 +176,21 @@ mod tests {
 
     use super::layered;
     use crate::integrations::secrets::Layers;
+
+    /// A NUL in a secret name or value drops only the offending entry.
+    #[test]
+    fn nul_bytes_are_skipped_in_secret_layers() {
+        let secret = |name: &str, value: &str| (name.to_owned(), Secret::from(value.to_owned()));
+        let secrets = Layers {
+            infisical: vec![secret("BAD_VALUE", "A\0B"), secret("GOOD", "i")],
+            rows: vec![secret("BAD\0NAME", "row")],
+        };
+
+        assert_eq!(
+            layered(secrets, BTreeMap::new()),
+            BTreeMap::from([("GOOD".to_owned(), "i".to_owned())])
+        );
+    }
 
     #[test]
     fn infisical_is_below_the_plain_rows_and_the_secret_rows_above() {
