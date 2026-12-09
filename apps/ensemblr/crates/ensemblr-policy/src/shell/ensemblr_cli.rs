@@ -9,7 +9,7 @@
 //! the socket itself passes, and so does a line the lexer can't read.
 
 use super::lex::{LexMode, lex};
-use super::words::{Inner, MAX_DEPTH, basename, inner, unwrap, words};
+use super::words::{Inner, MAX_DEPTH, basename, inner, is_data, unwrap, words};
 
 /// The CLI's program name.
 const PROGRAM: &str = "ensemblr";
@@ -31,8 +31,11 @@ pub fn runs_ensemblr(command: &str) -> bool {
 
 /// Whether `command`, whose shell nesting is `depth` deep, runs `ensemblr`.
 fn within(command: &str, depth: u8) -> bool {
-    lex(command, LexMode::Tolerant)
-        .is_ok_and(|segments| segments.iter().any(|segment| run(&words(segment), depth)))
+    lex(command, LexMode::Tolerant).is_ok_and(|segments| {
+        segments
+            .iter()
+            .any(|segment| !is_data(segment) && run(&words(segment), depth))
+    })
 }
 
 /// Whether `words`, one segment's words, run `ensemblr` directly or inside a

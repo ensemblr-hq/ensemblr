@@ -60,7 +60,8 @@ enum Ended {
 }
 
 /// `run_queued`: queues `command` in the caller's Workspace, spending its
-/// tree's queue budget, and waits for it unless `wait: false`.
+/// tree's queue budget, and waits for it unless `wait: false`. A command that
+/// starts a Harness CLI is refused before it is queued (ADR 0235).
 pub(super) async fn run_queued(shared: &Arc<Shared>, origin: &Origin, args: RunQueued) -> Reply {
     let workspace = own_workspace(origin)?;
     let encoded = serde_json::to_string(&args.command).map_or(usize::MAX, |json| json.len());
@@ -70,6 +71,15 @@ pub(super) async fn run_queued(shared: &Arc<Shared>, origin: &Origin, args: RunQ
             format!(
                 "`command` is too long for a queue row (over {MAX_COMMAND_BYTES} bytes encoded): \
                  put it in a script and queue the script."
+            ),
+        ));
+    }
+    if let Some(launch) = ensemblr_policy::shell::harness_launch(&args.command) {
+        return Err(Envelope::new(
+            Code::DeniedScope,
+            format!(
+                "{} Nothing was queued.",
+                ensemblr_policy::Refusal::harness_launch(origin.spelling, &launch).message
             ),
         ));
     }

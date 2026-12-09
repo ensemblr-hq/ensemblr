@@ -425,3 +425,42 @@ fn codex_login_status_passes_the_harness_rule() {
     let root = moment(false, PermissionMode::WorkspaceTrusted);
     assert_eq!(bash(&root, "codex login status"), Gate::Pass);
 }
+
+#[test]
+fn a_harness_launch_in_context_modes_shell_code_is_refused_outside_any_mode() {
+    let root = moment(false, PermissionMode::WorkspaceTrusted);
+    let execute = "mcp__plugin_context-mode_context-mode__ctx_execute";
+    let batch = "mcp__plugin_context-mode_context-mode__ctx_batch";
+    let judged = |tool: &str, input: serde_json::Value| {
+        gate(
+            &root,
+            &Call {
+                tool,
+                input: &input,
+                sub_agent: false,
+            },
+        )
+    };
+    for (tool, input) in [
+        (
+            execute,
+            serde_json::json!({"language": "shell", "code": "codex exec x"}),
+        ),
+        (
+            batch,
+            serde_json::json!({"commands": ["ls", "claude -p hi"]}),
+        ),
+    ] {
+        let Gate::Refuse(refusal) = judged(tool, input) else {
+            panic!("a Harness launch passed through {tool}");
+        };
+        assert_eq!(refusal.code, RefuseReason::HarnessLaunch);
+    }
+    assert_eq!(
+        judged(
+            execute,
+            serde_json::json!({"language": "python", "code": "codex exec x"})
+        ),
+        Gate::Pass
+    );
+}

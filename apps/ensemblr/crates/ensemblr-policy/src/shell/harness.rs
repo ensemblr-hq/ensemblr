@@ -15,7 +15,7 @@
 //! codex_image.py`) passes, and so does a line the lexer can't read.
 
 use super::lex::{LexMode, lex};
-use super::words::{Inner, MAX_DEPTH, basename, inner, unwrap, words};
+use super::words::{Inner, MAX_DEPTH, basename, inner, is_data, unwrap, words};
 
 /// A Harness CLI the command line starts.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -71,6 +71,7 @@ fn within(command: &str, depth: u8) -> Option<&'static str> {
     let segments = lex(command, LexMode::Tolerant).ok()?;
     segments
         .iter()
+        .filter(|segment| !is_data(segment))
         .find_map(|segment| run(&words(segment), depth))
 }
 
@@ -95,14 +96,17 @@ fn run(words: &[&str], depth: u8) -> Option<&'static str> {
 }
 
 /// `codex exec`, `codex e` or `codex review`: the subcommand is the first
-/// word past Codex's global options and their values.
+/// word past Codex's global options and their values. A `--help` or `-h`
+/// after it only prints usage, so it passes.
 fn codex(args: &[&str]) -> Option<&'static str> {
     let mut words = args.iter();
     while let Some(&word) = words.next() {
         if CODEX_VALUED.contains(&word) {
             words.next();
         } else if !word.starts_with('-') {
+            let asks_help = words.any(|&word| matches!(word, "--help" | "-h"));
             return match word {
+                _ if asks_help => None,
                 "exec" | "e" => Some("codex exec"),
                 "review" => Some("codex review"),
                 _ => None,
@@ -145,104 +149,4 @@ fn print_flag(word: &str) -> bool {
 fn mode_flag(word: &str) -> bool {
     word.strip_prefix("--")
         .is_some_and(|name| name.split('=').next() == Some("mode"))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::harness_launch;
-
-    /// The label `command` is refused under, if it is.
-    fn label(command: &str) -> Option<String> {
-        harness_launch(command).map(|launch| launch.label)
-    }
-
-    #[test]
-    fn codex_exec_e_and_review_are_refused_past_global_options() {
-        for (command, expected) in [
-            ("codex exec 'fix it'", "codex exec"),
-            ("codex e 'fix it'", "codex exec"),
-            ("codex review --uncommitted", "codex review"),
-            ("codex -m gpt-5 exec x", "codex exec"),
-            (
-                "codex --model gpt-5 -c a=b -s read-only exec x",
-                "codex exec",
-            ),
-            ("codex --search --model=o3 exec x", "codex exec"),
-            ("codex -C /tmp --add-dir /x review", "codex review"),
-        ] {
-            assert_eq!(label(command).as_deref(), Some(expected), "{command}");
-        }
-    }
-
-    #[test]
-    fn codex_options_that_aren_t_a_launch_pass() {
-        for command in [
-            "codex login status",
-            "codex login",
-            "codex --version",
-            "codex mcp list",
-            "codex -m exec login status",
-            "codex",
-        ] {
-            assert_eq!(label(command), None, "{command}");
-        }
-    }
-
-    #[test]
-    fn claude_print_is_refused_and_other_claude_commands_pass() {
-        for command in [
-            "claude -p 'hi'",
-            "claude --print 'hi'",
-            "claude --print=x hi",
-            "claude --model opus -p hi",
-            "claude -cp hi",
-        ] {
-            assert_eq!(label(command).as_deref(), Some("claude -p"), "{command}");
-        }
-        for command in [
-            "claude --version",
-            "claude mcp list",
-            "claude doctor",
-            "claude --permission-mode plan",
-            "claude mcp add x -- npx y -p",
-        ] {
-            assert_eq!(label(command), None, "{command}");
-        }
-    }
-
-    #[test]
-    fn pi_print_and_mode_are_refused_and_other_pi_commands_pass() {
-        for command in [
-            "pi -p hi",
-            "pi --print hi",
-            "pi --mode rpc",
-            "pi --mode=json",
-        ] {
-            assert_eq!(label(command).as_deref(), Some("pi -p"), "{command}");
-        }
-        for command in ["pi --list-models", "pi --version"] {
-            assert_eq!(label(command), None, "{command}");
-        }
-    }
-
-    #[test]
-    fn wrappers_shells_paths_and_pipelines_are_read_through() {
-        for (command, expected) in [
-            ("env -u OPENAI_API_KEY codex exec x", "codex exec"),
-            ("timeout 600 claude -p hi", "claude -p"),
-            ("bash -c 'codex exec x'", "codex exec"),
-            ("nix develop -c pi -p x", "pi -p"),
-            ("/usr/bin/codex exec x", "codex exec"),
-            ("cat brief.md | codex exec -", "codex exec"),
-            ("cd /tmp && claude -p hi", "claude -p"),
-            ("FOO=1 codex exec x", "codex exec"),
-        ] {
-            assert_eq!(label(command).as_deref(), Some(expected), "{command}");
-        }
-    }
-
-    #[test]
-    fn a_script_that_calls_a_cli_inside_passes() {
-        assert_eq!(label("python3 codex_image.py --prompt cat"), None);
-    }
 }

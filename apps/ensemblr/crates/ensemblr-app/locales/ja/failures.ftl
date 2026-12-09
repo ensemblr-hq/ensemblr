@@ -10,6 +10,8 @@ failures-lost-daemon = Ensemblr がデーモンとの接続を失いました。
 failures-unroutable = Ensemblr はそのコンピューターに接続できませんでした。理由はサイドバーのその項目に表示されています。
 # Toast: the running daemon's version differs from the app's.
 failures-incompatible = 実行中のデーモンは別のバージョンです。Ensemblr を終了してデーモンを停止すると、対応するデーモンが起動します。
+# Toast: an agent's process started Ensemblr, which turns it away from the daemon's socket.
+failures-agent-process = エージェントが Ensemblr を起動しました。エージェントはソケットではなく、制御ツールを通じて Ensemblr を操作します。
 # Toast: the daemon could not be started.
 failures-daemon-start = Ensemblr はデーモンを起動できませんでした。理由はログに記録されています。
 

@@ -8,6 +8,8 @@ failures-lost-daemon = Die Verbindung zum Daemon ist unterbrochen. Ensemblr verb
 failures-unroutable = Ensemblr konnte diesen Computer nicht erreichen. Sein Eintrag in der Seitenleiste nennt den Grund.
 # Toast: the running daemon's version differs from the app's.
 failures-incompatible = Der laufende Daemon hat eine andere Version. Beenden Sie Ensemblr und stoppen Sie den Daemon, damit der passende startet.
+# Toast: an agent's process started Ensemblr, which turns it away from the daemon's socket.
+failures-agent-process = Ein Agent hat Ensemblr gestartet. Agenten erreichen Ensemblr über seine Steuerungswerkzeuge, nicht über seinen Socket.
 # Toast: the daemon could not be started.
 failures-daemon-start = Ensemblr konnte seinen Daemon nicht starten. Sein Protokoll nennt den Grund.
 # Toast: the Harness refused a request.

@@ -48,7 +48,7 @@ use serde_json::Value;
 
 use crate::reason;
 use crate::shell::{self, HarnessLaunch, HeavyMatch};
-use crate::tool::{self, ToolKind, kind};
+use crate::tool::{self, Code, ToolKind, kind};
 
 /// Where the caller stands in its delegation tree (ADR 0111), from its
 /// lineage's depth. A sub-agent whose lineage can't be proven is a Leaf.
@@ -336,11 +336,7 @@ pub fn gate_with_display_name(
         ToolKind::PlanExit { plan, title } => return plan_exit(moment, call, plan, title),
         _ => {}
     }
-    if let ToolKind::Shell {
-        command: Some(command),
-    } = kind
-        && let Some(launch) = shell::harness_launch(command)
-    {
+    if let Some(launch) = harness_launched(call, kind) {
         return Gate::Refuse(Refusal::harness_launch(moment.spelling, &launch));
     }
     if moment.classifying()
@@ -478,6 +474,21 @@ fn classify(
     }
 }
 
+/// The Harness CLI the call starts from a shell: its own command when it is a
+/// shell tool, or the shell code context-mode's tools run for it.
+fn harness_launched(call: &Call<'_>, kind: ToolKind<'_>) -> Option<HarnessLaunch> {
+    if let ToolKind::Shell {
+        command: Some(command),
+    } = kind
+    {
+        return shell::harness_launch(command);
+    }
+    match tool::runs_code(call.tool, call.input)? {
+        Code::Shell(commands) => commands.into_iter().find_map(shell::harness_launch),
+        Code::Other => None,
+    }
+}
+
 /// The refusal of `name`, a tool Ensemblr knows nothing of and nobody
 /// vouched for, using `display_name` only in Codex's message.
 fn unvouched(
@@ -505,15 +516,15 @@ fn unvouched(
 fn ran(
     moment: &Moment<'_>,
     call: &Call<'_>,
-    code: tool::Code<'_>,
+    code: Code<'_>,
     reason: RefuseReason,
 ) -> Option<Refusal> {
     match code {
-        tool::Code::Shell(lines) => lines
+        Code::Shell(lines) => lines
             .into_iter()
             .find_map(|line| shell::read_only(line).err())
             .map(|denial| held(moment, call, reason, denial.message)),
-        tool::Code::Other => Some(held(
+        Code::Other => Some(held(
             moment,
             call,
             reason,

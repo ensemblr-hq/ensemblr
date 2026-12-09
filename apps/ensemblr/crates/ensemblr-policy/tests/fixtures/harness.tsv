@@ -42,3 +42,17 @@ pi -p	nix develop -c pi -p x	nix develop -c
 -	git commit -m 'run codex exec later'	a word inside a string
 -	echo codex exec	an argument, not the program
 -	ls -p	another program's -p
+claude -p	claude -cp hi	-p inside a cluster of short flags
+-	claude --permission-mode plan	a flag with no print
+-	codex exec --help	--help only prints usage
+-	codex review --help	--help on review
+-	codex exec -h	-h
+-	codex -m gpt-5 exec -h	-h after global options
+-	cat > out.txt <<'EOF'{NL}codex exec x{NL}EOF	a data heredoc's body is text
+-	git commit -F - <<'EOF'{NL}fix: claude -p hi{NL}claude -p hi{NL}EOF	a commit message body is text
+-	cat <<-EOF{NL}{TAB}pi -p hi{NL}{TAB}EOF	a tab-stripped data heredoc
+codex exec	bash <<'EOF'{NL}codex exec x{NL}EOF	a heredoc fed to bash is read as commands
+codex exec	sudo sh -s <<'EOF'{NL}codex exec x{NL}EOF	a heredoc fed to sh behind a wrapper
+codex exec	nix develop -c bash <<'EOF'{NL}codex exec x{NL}EOF	a heredoc fed to a shell inside a dev shell
+-	bash -c 'cat' <<'EOF'{NL}codex exec x{NL}EOF	a -c script reads no heredoc as commands
+codex exec	cat <<'EOF' > out.txt{NL}hi{NL}EOF{NL}codex exec x	a command after the heredoc is still read

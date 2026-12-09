@@ -42,6 +42,9 @@ pub struct Segment {
     pub words: Vec<Word>,
     /// Its redirections, in order.
     pub redirects: Vec<Redirect>,
+    /// For a segment read from a heredoc's body, the command that opened the
+    /// heredoc; `None` for every other segment.
+    pub heredoc_opener: Option<Box<Segment>>,
 }
 
 /// One word of a command.
@@ -176,9 +179,10 @@ struct Lexer<'a> {
     pos: usize,
     mode: LexMode,
     out: Vec<Segment>,
-    /// Heredocs whose bodies start at the next newline: the delimiter, and
-    /// whether leading tabs are stripped (`<<-`).
-    heredocs: Vec<(String, bool)>,
+    /// Heredocs whose bodies start at the next newline: the delimiter,
+    /// whether leading tabs are stripped (`<<-`), and the command that
+    /// opened it, known once that command's segment ends.
+    heredocs: Vec<(String, bool, Option<Box<Segment>>)>,
     /// How many backtick substitutions the lexer is inside.
     backticks: u32,
     /// How many lists the lexer is inside, a nested lexer's included.
@@ -338,6 +342,13 @@ impl<'a> Lexer<'a> {
                 self.refuse(SUBSHELL)?;
             }
         }
+        for heredoc in self
+            .heredocs
+            .iter_mut()
+            .filter(|heredoc| heredoc.2.is_none())
+        {
+            heredoc.2 = Some(Box::new(segment.clone()));
+        }
         self.out.push(segment);
         Ok(())
     }
@@ -346,7 +357,7 @@ impl<'a> Lexer<'a> {
     /// line lexed as commands of its own (Tolerant only: Strict refuses
     /// heredocs).
     fn bodies(&mut self) -> Result<(), Violation> {
-        for (delimiter, tabs) in std::mem::take(&mut self.heredocs) {
+        for (delimiter, tabs, opener) in std::mem::take(&mut self.heredocs) {
             while self.pos < self.src.len() {
                 let rest = self.rest();
                 let line = rest.split(|&byte| byte == b'\n').next().unwrap_or_default();
@@ -360,18 +371,24 @@ impl<'a> Lexer<'a> {
                 if content == delimiter.as_bytes() {
                     break;
                 }
-                self.nested(line)?;
+                self.nested(line, opener.as_deref())?;
             }
         }
         Ok(())
     }
 
-    /// Lexes `src` on its own, tolerantly, adding its segments; it fails
-    /// only past `MAX_NESTING`, counting the lists it is inside.
-    fn nested(&mut self, src: &[u8]) -> Result<(), Violation> {
+    /// Lexes `src` on its own, tolerantly, adding its segments, each marked
+    /// with `opener` when `src` is a heredoc body line; it fails only past
+    /// `MAX_NESTING`, counting the lists it is inside.
+    fn nested(&mut self, src: &[u8], opener: Option<&Segment>) -> Result<(), Violation> {
         let mut lexer = Lexer::new(src, LexMode::Tolerant);
         lexer.depth = self.depth;
         lexer.list(Close::End)?;
+        if let Some(opener) = opener {
+            for segment in &mut lexer.out {
+                segment.heredoc_opener = Some(Box::new(opener.clone()));
+            }
+        }
         self.out.append(&mut lexer.out);
         Ok(())
     }
@@ -432,7 +449,7 @@ impl<'a> Lexer<'a> {
             RedirectOp::Duplicate if !descriptor && spelled == b">&" => RedirectOp::Write,
             RedirectOp::Duplicate if !descriptor => RedirectOp::Read,
             RedirectOp::HereDoc => {
-                self.heredocs.push((target.text.clone(), tabs));
+                self.heredocs.push((target.text.clone(), tabs, None));
                 op
             }
             op => op,
@@ -692,7 +709,7 @@ impl Lexer<'_> {
         let open = self.pos + 2;
         let Some(end) = self.parameter_end(open) else {
             self.refuse(UNTERMINATED)?;
-            self.nested(self.slice(open..))?;
+            self.nested(self.slice(open..), None)?;
             word.expansion(self.slice(start..), quoted);
             self.pos = self.src.len();
             return Ok(());
@@ -702,7 +719,7 @@ impl Lexer<'_> {
             self.refuse(parameter::UNREADABLE)?;
         }
         if inner.windows(2).any(|pair| pair == b"$(") || inner.contains(&b'`') {
-            self.nested(inner)?;
+            self.nested(inner, None)?;
         }
         word.expansion(self.slice(start..=end), quoted);
         self.pos = end + 1;

@@ -173,8 +173,8 @@ impl Drop for Running<'_> {
 }
 
 /// Resolves `scope` with `account` within the deadline, or uses the
-/// fallback on a read failure. A refusal clears the fallback after any
-/// pending write for that scope.
+/// fallback on a read failure. A refusal queues the fallback's removal behind
+/// any pending write for that scope, and the launch doesn't wait for it.
 async fn run(shared: &Shared, account: InfisicalAccountId, scope: &Scope) -> Resolved {
     let live = tokio::time::timeout(RESOLVE_DEADLINE, fetch(shared, account, scope)).await;
     match live {
@@ -187,12 +187,12 @@ async fn run(shared: &Shared, account: InfisicalAccountId, scope: &Scope) -> Res
             if error.refused() {
                 let key = fallback_key(account, scope);
                 let keyring = shared.integrations.keyring.clone();
-                let mut cleared = enqueue_fallback_write(key.clone(), async move {
+                let cleared = enqueue_fallback_write(key.clone(), async move {
                     if let Err(error) = keyring.delete(&key).await {
                         tracing::warn!(%error, %account, "couldn't clear a refused Infisical fallback");
                     }
                 });
-                let _settled = cleared.wait_for(|done| *done).await;
+                drop(cleared);
                 Resolved::Empty
             } else {
                 fallback(shared, account, scope).await
@@ -495,6 +495,10 @@ mod tests {
             &*shared_resolution(&shared, account, scope).await,
             Resolved::Empty
         ));
+        let pending = lock(&FALLBACK_WRITES).get(&key).cloned();
+        if let Some(mut pending) = pending {
+            drop(pending.wait_for(|done| *done).await.unwrap());
+        }
         assert!(keyring.get(&key).await.unwrap().is_none());
         shared.close();
     }

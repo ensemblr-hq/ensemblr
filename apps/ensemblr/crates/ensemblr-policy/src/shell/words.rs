@@ -121,6 +121,28 @@ pub(super) fn inner<'a, 'b>(words: &'b [&'a str]) -> Option<Inner<'a, 'b>> {
     }
 }
 
+/// Whether a heredoc opened by `words` is read as commands: they run a
+/// shell with no `-c` script, directly or inside a wrapper or dev shell.
+fn feeds_shell(words: &[&str]) -> bool {
+    let words = unwrap(words);
+    match inner(words) {
+        Some(Inner::Script(_)) => false,
+        Some(Inner::Words(words)) => feeds_shell(words),
+        None => words
+            .first()
+            .is_some_and(|&head| matches!(basename(head), "bash" | "sh" | "zsh" | "dash" | "ksh")),
+    }
+}
+
+/// Whether `segment` is a line of a heredoc's body that no shell reads: text
+/// a command was given, not a command.
+pub(super) fn is_data(segment: &Segment) -> bool {
+    segment
+        .heredoc_opener
+        .as_ref()
+        .is_some_and(|opener| !feeds_shell(&words(opener)))
+}
+
 /// The flag of `flags` (canonical `--name`s) that the long option `name`
 /// (without its `--` and value) spells, abbreviated or whole.
 pub(super) fn long_match<'f>(flags: &[&'f str], name: &str) -> Option<&'f str> {

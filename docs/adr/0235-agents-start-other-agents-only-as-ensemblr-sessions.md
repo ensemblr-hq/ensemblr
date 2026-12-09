@@ -29,3 +29,4 @@ A line typed into a Dock shell through `write_terminal` gets the same check, wit
 - A Leaf, or a Session that delegates natively, can't get a Codex second opinion. It does the work or says in its report that it needs another agent.
 - Short flags are matched by their letters, so an unrelated `-p` on a program named `claude` or `pi` is refused too. Words after a `--` belong to another command and are ignored.
 - A line the lexer can't read because it nests too deep passes this check, where AFK's list refuses it.
+- Some launches pass on purpose: package runners (`npx @openai/codex exec`, `bunx`, `pnpm dlx`), a CLI run through `xargs` (`xargs claude -p`), `codex cloud`, and a command split by a backslash and a newline across lines typed through `write_terminal`, since each line is judged alone. A heredoc body is text unless the heredoc feeds a shell (`bash <<'EOF'`). `codex exec --help` and `-h` print usage and pass.

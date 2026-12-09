@@ -10,6 +10,8 @@ failures-lost-daemon = Ensemblr ha perso la connessione al demone. Riprova tra p
 failures-unroutable = Ensemblr non ha raggiunto il computer. Trovi il motivo nella relativa voce della barra laterale.
 # Toast: the running daemon's version differs from the app's.
 failures-incompatible = La versione del demone in esecuzione è diversa. Chiudi Ensemblr e ferma il demone per consentire l’avvio della versione corretta.
+# Toast: an agent's process started Ensemblr, which turns it away from the daemon's socket.
+failures-agent-process = Un agente ha avviato Ensemblr. Gli agenti raggiungono Ensemblr tramite i suoi strumenti di controllo, non tramite il suo socket.
 # Toast: the daemon could not be started.
 failures-daemon-start = Ensemblr non ha potuto avviare il demone. Trovi il motivo nel log.
 

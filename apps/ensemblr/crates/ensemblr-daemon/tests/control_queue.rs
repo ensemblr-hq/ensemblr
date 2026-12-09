@@ -38,6 +38,29 @@ async fn a_cwd_outside_the_worktree_is_refused_before_anything_runs() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_harness_launch_is_refused_before_it_is_queued() {
+    let world = World::new(control_fake(), None).await;
+    let found = endpoint(&world).await;
+
+    let answer = invoke(
+        &found,
+        "runQueued",
+        &json!({"command": "cd . && codex exec 'fix it'"}),
+    )
+    .await;
+
+    assert_eq!(answer["code"], "denied-scope", "{answer}");
+    assert!(
+        answer["error"]
+            .as_str()
+            .unwrap()
+            .contains("`codex exec` starts another agent"),
+        "{answer}"
+    );
+    world.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_queued_command_runs_and_is_reported_with_its_output() {
     let world = World::new(control_fake(), None).await;
     let found = endpoint(&world).await;

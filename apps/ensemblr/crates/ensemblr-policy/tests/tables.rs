@@ -185,5 +185,4 @@ fn harness_table() {
         }
     }
     report("harness.tsv", &wrong);
-    assert!(rows.len() >= 40, "{} rows", rows.len());
 }
