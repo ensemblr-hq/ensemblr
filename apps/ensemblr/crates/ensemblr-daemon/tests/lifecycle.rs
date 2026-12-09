@@ -881,7 +881,7 @@ async fn clone_refuses_occupied_destinations_without_a_matching_checkout() {
 async fn a_new_workspace_gets_its_port_from_the_configured_range() {
     let fixture = Fixture::new();
     let daemon = ensemblr_daemon::testing::InProcess::open(ensemblr_daemon::Config {
-        ports: 50000..=50001,
+        ports: 50000..=50019,
         ..fixture.config()
     })
     .unwrap();
@@ -902,7 +902,10 @@ async fn a_new_workspace_gets_its_port_from_the_configured_range() {
         .unwrap()
         .parse()
         .unwrap();
-    assert!((50000..=50001).contains(&port), "{port}");
+    assert!(
+        (50000..=50019).contains(&port) && (port - 50000) % 10 == 0,
+        "{port}"
+    );
     daemon.close();
 }
 
