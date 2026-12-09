@@ -357,6 +357,11 @@ Ensemblr's own rules are in its ADRs, from 0102 on, and its plan's
   `claude -p`, `pi -p`) launched from an agent's shell: agents start other
   agents only as Ensemblr Sessions (ADR 0235). Never turn on a Harness's
   own plan mode, and never answer a tool call without asking the gate.
+- Everything an agent starts carries the `ENSEMBLR_AGENT` mark (the daemon's
+  `agent_mark`): its Harness, and the terminals, scripts and queue jobs a
+  control call starts. Both daemon sockets turn away a process with this
+  daemon's mark (ADR 0237). A new path that starts a process for an agent
+  sets the mark; one the user starts doesn't.
 
 ## Rust conventions
 

@@ -89,7 +89,9 @@ pub(crate) fn decorate(
     })
 }
 
-/// Adds the available control tools after obtaining a token for the caller.
+/// Adds the caller's agent mark (ADR 0237), and the available control tools
+/// after obtaining a token for the caller. The mark goes on even when the
+/// server isn't listening.
 fn decorate_with_token(
     shared: &Shared,
     workspace: WorkspaceId,
@@ -100,7 +102,10 @@ fn decorate_with_token(
     let Some(caller) = caller else {
         return settings;
     };
-    let settings = appended(settings, ensemblr_chart::INSTRUCTIONS);
+    let mut settings = appended(settings, ensemblr_chart::INSTRUCTIONS);
+    settings
+        .environment
+        .push(crate::agent_mark::for_session(shared, caller.session));
     let Some(endpoint) = server::endpoint(shared) else {
         tracing::warn!(session = %caller.session, "the control server isn't listening: the Session starts without its tools");
         return settings;

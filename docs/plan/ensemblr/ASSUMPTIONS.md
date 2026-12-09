@@ -3665,7 +3665,16 @@ The user asked for "software factories": a Workspace whose agents each work in a
 ### 2026-12-09 · A Workspace's port starts a block of ten
 
 - **Phase:** none; asked for directly, on phase 9's `ENSEMBLR_PORT`.
-- **Decision:** the user asked for ten ports per Workspace so a second and third dev server take `ENSEMBLR_PORT + 1` and `+ 2`. Chosen without them: blocks start at the range's first port and step by ten; a range narrower than ten is one block and ports past the last whole block go unused; a port stored before blocks holds the ten from it, so no new block overlaps an older Workspace's `+ 1` to `+ 9`; existing Workspaces keep their ports. ADR 0236 has the reasons.
+- **Decision:** the user asked for ten ports per Workspace so a second and third dev server take `ENSEMBLR_PORT + 1` and `+ 2`. Chosen without them: blocks start at the range's first port and step by ten; ports past the last whole block go unused, and a port range variable of fewer than ten ports stops the daemon at start; a port stored before blocks holds the ten from it, so no new block overlaps an older Workspace's `+ 1` to `+ 9`; with no block free, a new Workspace falls back to a single port inside no other Workspace's ten; one creation chooses and records a port at a time; existing Workspaces keep their ports. ADR 0236 has the reasons.
 - **Why:** aligned blocks keep the arithmetic and the test cases obvious, and treating an old port as the start of its own block protects every Workspace without moving a port under a running dev server (ADR 0196).
 - **How to undo:** `ensemblr-core`'s `port.rs` (`BLOCK`, `allocate`, `free`), the guide's `terminals.md`, the `ensemblr` skill's settings reference and the playbook's `workspace.md`. About fifteen minutes.
 - **ADR:** 0236.
+
+### 2026-12-09 · Processes an agent starts don't reach the daemon's socket
+
+- **Phase:** none; asked for directly, after a review found that any process of the user's could export sign-ins and approve Infisical projects over the socket.
+- **Decision:** the user chose refusing the whole connection, the log plus the client's refusal text (no app UI), marking every terminal and queue job a control call starts, and no app confirmation. Chosen without them: the variable `ENSEMBLR_AGENT` with the value `<who>@<socket>`, so a scratch daemon admits the installed one's agents; `fleet.sock` closes without an answer, since its wire has no refusal for this; a client whose environment can't be read is admitted with a warning; a shell restored after a restart comes back unmarked; `write_terminal` refuses a line whose program is `ensemblr`, because a Root may type into a shell the user opened; the app shows the CLI's English sentence if an agent started the app.
+- **Why:** agents have no use for the socket (ADR 0111), and an inherited variable survives `setsid` and double forks on both platforms, where process ancestry doesn't. Failing open on an unreadable environment keeps the app usable if macOS ever refuses `KERN_PROCARGS2` for it.
+- **Known limits:** a program started with the variable removed passes, and so does a script typed into a shell the user opened.
+- **How to undo:** remove `ensemblr-daemon`'s `agent_mark` module and its callers (`connection::turned_away`, `fleet::tunnel::run`, `control::launch`, `terminals::start_as`'s `mark`, `compute_queue::Submit::mark`), `ensemblr-policy`'s `runs_ensemblr` and its check in `write_terminal`, and `ClientError::AgentProcess`. About an hour.
+- **ADR:** 0237.

@@ -745,6 +745,7 @@ async fn job_detail_keeps_the_last_twenty_runs_by_command_and_folder_across_rest
             cwd: Some(folder),
             worktree: None,
             tree: None,
+            mark: None,
         },
     )
     .await

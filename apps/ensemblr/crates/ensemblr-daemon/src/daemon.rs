@@ -280,6 +280,7 @@ async fn release_store(shared: Arc<Shared>) {
 
 /// Accepts local clients from `listener` for `server` until shutdown, then waits
 /// for their connections to close. Backs off on errors such as descriptor exhaustion.
+/// A process an agent started gets `agent_process` and nothing else (ADR 0237).
 async fn accept(listener: UnixListener, server: Server) {
     let mut stopping = server.stopping.clone();
     let mut connections = JoinSet::new();
@@ -292,8 +293,13 @@ async fn accept(listener: UnixListener, server: Server) {
                         tracing::warn!("refused a connection from another user");
                         continue;
                     }
-                    next += 1;
                     let pid = stream.peer_cred().ok().and_then(|credentials| credentials.pid());
+                    if let Some(agent) = crate::agent_mark::agent_of(&server.shared, pid) {
+                        tracing::warn!(%agent, "turned away a process an agent started: agents use the control tools, not the socket");
+                        connections.spawn(connection::refuse_agent(stream));
+                        continue;
+                    }
+                    next += 1;
                     let (reader, writer) = stream.into_split();
                     connections.spawn(connection::serve(
                         reader,

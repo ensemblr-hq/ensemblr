@@ -43,6 +43,13 @@ pub enum ClientError {
         /// The daemon's reason, a code word such as `protocol_mismatch`.
         reason: String,
     },
+    /// The daemon turned this client away because an agent started it: its
+    /// environment carries the daemon's agent mark (ADR 0237).
+    #[error(
+        "the Ensemblr daemon refused this connection: agents reach Ensemblr through its control \
+         tools, not its socket"
+    )]
+    AgentProcess,
     /// Whatever answers on the socket didn't finish the handshake.
     #[error("the Ensemblr daemon didn't answer properly: {0}")]
     Handshake(String),

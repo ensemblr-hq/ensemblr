@@ -98,6 +98,37 @@ fn only_bridge_lives(shared: &Shared) -> bool {
 }
 
 #[tokio::test]
+async fn every_harness_carries_its_sessions_agent_mark_under_a_name_codex_keeps() {
+    let top = tempfile::tempdir().unwrap();
+    let shared = open(top.path());
+    let name = crate::agent_mark::VARIABLE;
+    for word in ["TOKEN", "KEY", "SECRET"] {
+        assert!(!name.contains(word), "{name}");
+    }
+    let expected = format!(
+        "session:{}@{}",
+        caller(HarnessId::Fake, Lineage::ROOT).session,
+        shared.config.places.socket.display()
+    );
+    for harness in [
+        HarnessId::ClaudeCode,
+        HarnessId::Codex,
+        HarnessId::Pi,
+        HarnessId::Fake,
+    ] {
+        let settings = decorate(
+            &shared,
+            workspace(),
+            Some(caller(harness, Lineage::ROOT)),
+            SpawnSettings::new(top.path()),
+        );
+        let mark = variable(&settings.environment, name).and_then(OsStr::to_str);
+        assert_eq!(mark, Some(expected.as_str()), "{harness:?}");
+    }
+    shared.close();
+}
+
+#[tokio::test]
 async fn a_token_never_reaches_a_command_line() {
     let top = tempfile::tempdir().unwrap();
     let shared = open(top.path());

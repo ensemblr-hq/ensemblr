@@ -43,6 +43,7 @@
 mod appimage_cleanup;
 
 mod agent;
+mod agent_mark;
 mod attachments;
 mod avatars;
 mod blobs;

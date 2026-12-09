@@ -49,7 +49,9 @@ pub(super) fn bind(shared: &Shared) -> Result<UnixListener, StartError> {
 }
 
 /// Accepts the app's requests until aborted; each tunnel runs in this task's
-/// own set, so ending the listener ends the tunnels.
+/// own set, so ending the listener ends the tunnels. A process an agent
+/// started is closed without an answer (ADR 0237): the tunnel copies bytes
+/// it doesn't read, so the member's daemon couldn't tell it from the app.
 pub(super) async fn run(shared: Arc<Shared>, listener: UnixListener) {
     let mut tunnels = JoinSet::new();
     loop {
@@ -58,6 +60,11 @@ pub(super) async fn run(shared: Arc<Shared>, listener: UnixListener) {
                 Ok((stream, _)) => {
                     if !socket::is_same_user(&stream) {
                         tracing::warn!("refused a connection to the Fleet's tunnel socket from another user");
+                        continue;
+                    }
+                    let pid = stream.peer_cred().ok().and_then(|credentials| credentials.pid());
+                    if let Some(agent) = crate::agent_mark::agent_of(&shared, pid) {
+                        tracing::warn!(%agent, "turned away a process an agent started from the Fleet's tunnel socket");
                         continue;
                     }
                     tunnels.spawn(serve(Arc::clone(&shared), stream));

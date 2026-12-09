@@ -2,7 +2,7 @@
 //! this client's dial, its handshake and its errors (ADR 0204).
 
 use ensemblr_protocol::frame::{read_message, write_message};
-use ensemblr_protocol::handshake::{HANDSHAKE_TIMEOUT, Hello, HelloReply};
+use ensemblr_protocol::handshake::{AGENT_PROCESS, HANDSHAKE_TIMEOUT, Hello, HelloReply};
 use ensemblr_protocol::{
     ClientFrame, Failure, Outcome, PROTOCOL_VERSION, Request, RequestId, Response, ServerFrame,
     Update,
@@ -197,6 +197,9 @@ async fn handshake(
             cutover_review_pending,
             ..
         })) => Ok((daemon, cutover_review_pending)),
+        Ok(Some(HelloReply::Rejected { reason, .. })) if reason == AGENT_PROCESS => {
+            Err(ClientError::AgentProcess)
+        }
         Ok(Some(HelloReply::Rejected { protocol, reason })) => Err(ClientError::Incompatible {
             daemon: protocol,
             reason,

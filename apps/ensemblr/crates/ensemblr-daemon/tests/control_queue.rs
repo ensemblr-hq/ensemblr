@@ -67,6 +67,24 @@ async fn a_queued_command_runs_and_is_reported_with_its_output() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_queued_job_runs_with_its_sessions_agent_mark() {
+    let world = World::new(control_fake(), None).await;
+    let found = endpoint(&world).await;
+
+    let ran = ok(
+        &found,
+        "runQueued",
+        &json!({"command": "echo \"mark=$ENSEMBLR_AGENT\"", "label": "mark"}),
+    )
+    .await;
+
+    let tail = ran["jobs"][0]["tail"].as_str().unwrap();
+    assert!(tail.contains("mark=session:"), "{ran}");
+    assert!(tail.contains("@/"), "{ran}");
+    world.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_wait_is_a_lap_and_a_cancel_ends_the_job() {
     let world = World::new(control_fake(), None).await;
     let found = endpoint(&world).await;

@@ -123,6 +123,7 @@ async fn the_choke_points_refuse_what_the_control_layer_starts_itself() {
             cwd: None,
             worktree: None,
             tree: None,
+            mark: None,
         },
     )
     .await;

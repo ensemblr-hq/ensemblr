@@ -204,6 +204,7 @@ fn setup_in(shared: &Arc<Shared>, workspace: WorkspaceId, worktree: WorktreeId) 
             Some(worktree),
             StartTerminal::Setup,
             true,
+            None,
         )
         .await
         {

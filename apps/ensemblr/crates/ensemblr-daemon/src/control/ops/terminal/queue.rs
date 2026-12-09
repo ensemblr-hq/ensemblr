@@ -108,6 +108,7 @@ pub(super) async fn run_queued(shared: &Arc<Shared>, origin: &Origin, args: RunQ
         cwd,
         worktree: child,
         tree: Some(origin.tree()),
+        mark: Some(crate::agent_mark::for_origin(shared, origin)),
     };
     let job = compute_queue::submit(shared, submit)
         .await

@@ -32,6 +32,11 @@ pub const PROTOCOL_MISMATCH: &str = "protocol_mismatch";
 /// [`Hello`].
 pub const NOT_A_CLIENT: &str = "not_a_client";
 
+/// The [`HelloReply::Rejected`] reason for a client an agent started: its
+/// environment carries the daemon's own agent mark (ADR 0237). Agents reach
+/// Ensemblr through its control tools, never through its socket.
+pub const AGENT_PROCESS: &str = "agent_process";
+
 /// The client's opening message.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Hello {

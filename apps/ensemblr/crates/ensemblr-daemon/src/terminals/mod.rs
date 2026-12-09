@@ -199,7 +199,7 @@ pub(crate) async fn handle(
             start,
             worktree,
         } => TerminalResponse::Started {
-            info: start_as(shared, workspace, worktree, start, true).await?,
+            info: start_as(shared, workspace, worktree, start, true, None).await?,
         },
         TerminalRequest::Stop { terminal, close } => {
             registry::stop(shared, terminal, close)?;

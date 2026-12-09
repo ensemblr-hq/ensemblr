@@ -4,6 +4,8 @@
 
 The CLI has no logic of its own. Each command asks the daemon for something, prints the answer and exits. Closing the terminal never stops a Session: the daemon keeps running it.
 
+Agents can't use the CLI. When an agent's shell, a script it wrote or a job it queued runs `ensemblr`, the daemon refuses the connection and the command says that agents reach Ensemblr through its control tools. Terminals you open yourself, in the Dock or anywhere else, work as usual.
+
 Some things only the app does. Moving a Workspace to another Environment (**Move to…**) has no CLI command; see [Environments](environments.md#move-a-workspace).
 
 ## Running it

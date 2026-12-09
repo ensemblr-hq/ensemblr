@@ -1,7 +1,8 @@
 //! The terminal ops through the control server (phase 12, rows 9–14 and
 //! 30), called as a Session with the token its process was given: a shell
 //! started, listed, typed into and read back; a heavy line typed at it
-//! refused; the shell's own terminal origin; the run scripts; a foreign
+//! refused, and so is the `ensemblr` CLI; the shell's agent mark and its own
+//! terminal origin; the run scripts; a foreign
 //! or unknown terminal refused; stopping and closing. They need part B's
 //! dispatcher, which step 0 has refusing everything.
 #![expect(
@@ -154,6 +155,52 @@ async fn a_harness_launch_typed_at_a_shell_is_refused_and_nothing_typed() {
         &found,
         "writeTerminal",
         &json!({"terminalId": terminal, "input": "codex login status\n"}),
+    )
+    .await;
+    world.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_shell_a_session_starts_carries_its_agent_mark() {
+    let world = World::new(control_fake(), None).await;
+    let found = endpoint(&world).await;
+    let terminal = shell(&found).await;
+
+    ok(
+        &found,
+        "writeTerminal",
+        &json!({"terminalId": terminal, "input": "echo \"mark=[$ENSEMBLR_AGENT]\"\n"}),
+    )
+    .await;
+
+    let output = shows(&found, &terminal, "mark=[session:").await;
+    assert!(output.contains("@/"), "{output}");
+    world.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_ensemblr_cli_typed_at_a_shell_is_refused_and_nothing_typed() {
+    let world = World::new(control_fake(), None).await;
+    let found = endpoint(&world).await;
+    let terminal = shell(&found).await;
+
+    let (code, error) = refused(
+        &found,
+        "writeTerminal",
+        &json!({"terminalId": terminal, "input": "ensemblr integrations export infisical\n"}),
+    )
+    .await;
+
+    assert_eq!(code, "denied-scope");
+    assert!(
+        error.contains("Agents reach Ensemblr through its control tools, not its socket."),
+        "{error}"
+    );
+    assert!(error.contains("Nothing was typed."), "{error}");
+    ok(
+        &found,
+        "writeTerminal",
+        &json!({"terminalId": terminal, "input": "echo ensemblr\n"}),
     )
     .await;
     world.shutdown().await;

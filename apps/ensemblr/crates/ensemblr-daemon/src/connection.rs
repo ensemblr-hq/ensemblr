@@ -19,7 +19,7 @@ use ensemblr_core::fleet::MachineKey;
 use ensemblr_protocol::MoveRequest;
 use ensemblr_protocol::frame::{FrameError, read_message, write_frame, write_message};
 use ensemblr_protocol::handshake::{
-    HANDSHAKE_TIMEOUT, Hello, HelloReply, NOT_A_CLIENT, PROTOCOL_MISMATCH,
+    AGENT_PROCESS, HANDSHAKE_TIMEOUT, Hello, HelloReply, NOT_A_CLIENT, PROTOCOL_MISMATCH,
 };
 use ensemblr_protocol::settings::{SettingsRequest, SettingsUpdate};
 use ensemblr_protocol::{
@@ -324,6 +324,21 @@ where
         .await
         .map_err(|error| error.to_string())?;
     Ok((hello.client, desktop))
+}
+
+/// Reads the hello of a client an agent started, for at most
+/// [`HANDSHAKE_TIMEOUT`], answers it with [`AGENT_PROCESS`] and closes
+/// (ADR 0237), so the client can say why instead of seeing the socket hang up.
+///
+/// # Arguments
+///
+/// * `stream` - The client's connection to the daemon's socket.
+pub(crate) async fn refuse_agent(mut stream: tokio::net::UnixStream) {
+    let (mut reader, mut writer) = stream.split();
+    let hello = timeout(HANDSHAKE_TIMEOUT, read_message::<Hello, _>(&mut reader)).await;
+    if matches!(hello, Ok(Ok(Some(_)))) {
+        reject(&mut writer, AGENT_PROCESS).await;
+    }
 }
 
 async fn reject<W: AsyncWrite + Unpin>(writer: &mut W, reason: &str) {
