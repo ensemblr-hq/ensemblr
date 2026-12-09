@@ -63,7 +63,7 @@ Ensemblr sets these in every Session, terminal and script of a Workspace, over a
 
 | Variable | Value |
 | --- | --- |
-| `ENSEMBLR_PORT` | The first of ten ports reserved for the Workspace, stable while it exists. `ENSEMBLR_PORT + 1` to `+ 9` are the Workspace's too, so a second and third dev server take `+ 1` and `+ 2`. A Workspace created before Ensemblr reserved ten ports keeps its old port, and no newer Workspace's ports overlap the ten from it. |
+| `ENSEMBLR_PORT` | The first of ten ports reserved for the Workspace, stable while it exists. `ENSEMBLR_PORT + 1` to `+ 9` are the Workspace's too, so a second and third dev server take `+ 1` and `+ 2`. A Workspace created before Ensemblr reserved ten ports keeps its old port, and no newer Workspace's ports overlap the ten from it. When the range has no free block left, a new Workspace gets a single port, and then only `ENSEMBLR_PORT` itself is sure to be its own. |
 | `ENSEMBLR_WORKSPACE_NAME` | The Workspace's name. |
 | `ENSEMBLR_WORKSPACE_PATH` | Its worktree; a Child worktree's folder in a child. |
 | `ENSEMBLR_ROOT_WORKTREE` | The root worktree, in a Child worktree. |

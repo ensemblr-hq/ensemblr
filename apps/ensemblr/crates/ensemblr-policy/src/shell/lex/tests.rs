@@ -1,5 +1,6 @@
 use super::{LexMode, RedirectOp, Segment, lex};
 
+/// Each segment of `command`, lexed strictly, as its words' texts.
 fn words(command: &str) -> Vec<Vec<String>> {
     lex(command, LexMode::Strict)
         .unwrap()
@@ -8,6 +9,7 @@ fn words(command: &str) -> Vec<Vec<String>> {
         .collect()
 }
 
+/// The segments of `command`, lexed tolerantly.
 fn tolerant(command: &str) -> Vec<Segment> {
     lex(command, LexMode::Tolerant).unwrap()
 }

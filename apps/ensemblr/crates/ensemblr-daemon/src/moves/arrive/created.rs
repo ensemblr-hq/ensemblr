@@ -26,6 +26,9 @@ pub(super) struct Placed {
 pub(super) struct Chosen {
     pub(super) path: PathBuf,
     pub(super) slug: String,
+    /// The port chosen at Apply. Commit chooses again under
+    /// `PORT_CHOICE` and records that one, so this one is read by nothing;
+    /// it stays so a Move kept by an older daemon still reads back.
     pub(super) port: u16,
 }
 

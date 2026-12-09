@@ -80,7 +80,7 @@ async fn the_cli_an_agent_runs_is_refused_and_says_to_use_the_control_tools() {
         said.contains("this process was started by Ensemblr Session cli,"),
         "{said}"
     );
-    assert!(said.contains("env -u ENSEMBLR_AGENT ensemblr"), "{said}");
+    assert!(!said.contains("env -u"), "{said}");
     assert!(
         installed.status.success(),
         "{}",

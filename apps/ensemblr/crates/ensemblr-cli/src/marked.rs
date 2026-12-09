@@ -34,8 +34,11 @@ pub(crate) fn hint(error: &CliError) -> Option<String> {
 ///
 /// # Returns
 ///
-/// Who started the process, as far as the mark says, and the two ways to a
-/// clean shell.
+/// Who started the process, as far as the mark says, and that a terminal
+/// outside it is clean.
+///
+/// It names no way to shed the mark: an agent reads this same stderr, and
+/// the refusal is there to send it to its control tools.
 fn describe(mark: Option<&str>) -> String {
     let who = mark.and_then(|mark| mark.split('@').next()).unwrap_or("");
     let started_by = if let Some(session) = who.strip_prefix("session:") {
@@ -50,8 +53,7 @@ fn describe(mark: Option<&str>) -> String {
     format!(
         "ensemblr: this process was started by {started_by}, or by something it started \
          (a tmux server, an editor), and carries its {VARIABLE} mark.\n\
-         ensemblr: to use the CLI yourself, open a terminal outside it, or run \
-         `env -u {VARIABLE} ensemblr …`."
+         ensemblr: to use the CLI yourself, open a terminal outside it."
     )
 }
 
@@ -67,8 +69,8 @@ mod tests {
             said.contains("started by Ensemblr Session 0192abcd,"),
             "{said}"
         );
-        assert!(said.contains("env -u ENSEMBLR_AGENT ensemblr"), "{said}");
         assert!(said.contains("open a terminal outside it"), "{said}");
+        assert!(!said.contains("env -u"), "{said}");
     }
 
     #[test]
