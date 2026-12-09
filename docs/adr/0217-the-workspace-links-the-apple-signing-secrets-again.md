@@ -9,7 +9,7 @@ use `just` directly. The Workspace's Infisical link still applies.
 
 ## Decision
 
-`.ensemblr/settings.toml` has an `[infisical]` block for the "Apple Developer Secrets" project: project `a79a0de4-2054-4c44-8814-742f5ae80894`, environment `dev`, site `https://infisical.theswisscheese.com`. In a Workspace whose link the user approved (ADR 0175), Ensemblr puts the project's values in the environment of every terminal, run script and agent Session it starts there.
+`.ensemblr/settings.toml` has an `[infisical]` block for the "Apple Developer Secrets" project: project `a79a0de4-2054-4c44-8814-742f5ae80894`, environment `dev`, site `https://infisical.theswisscheese.com`. In a Workspace whose link the user approved (ADR 0175), Ensemblr puts the project's values in the environment of every terminal, script and compute-queue job it starts there. An agent Session's own process never gets them (corrected on 2026-12-09: this sentence said it did, and the code and its tests never did).
 
 The `release` and `release-check` run scripts keep `infisical run`, so they still get the secrets on a Machine where the link isn't approved.
 
@@ -19,5 +19,5 @@ The `release` and `release-check` run scripts keep `infisical run`, so they stil
 
 ## Consequences
 
-- The risk ADR 0171 named is back. `just check` runs the build scripts and proc macros of about 1,100 third-party crates with the Developer ID certificate and its password in their environment, and any agent in the Workspace can print them with `env`.
+- The risk ADR 0171 named is back. `just check` runs the build scripts and proc macros of about 1,100 third-party crates with the Developer ID certificate and its password in their environment, and any agent in the Workspace can print them with `env` from a terminal or a compute-queue job it starts. Ensemblr redacts the values from the output it reads, but an encoded copy (`env | base64`) gets through.
 - `just notarize` and a hand-run `just bundle` with a Developer ID work from a Workspace terminal without `infisical run`.

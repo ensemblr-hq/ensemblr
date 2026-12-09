@@ -22,7 +22,7 @@ use rusqlite::{OptionalExtension as _, params};
 use super::{ASK_DEADLINE, EXPIRY_MARGIN, Trouble, blocking, failure, problem};
 use crate::integrations::{feed, local::keys};
 use crate::shared::Shared;
-use crate::state::lock;
+use crate::state::{State, lock};
 use crate::store::StoreError;
 
 /// A Machine Identity's row.
@@ -428,10 +428,9 @@ async fn listed(shared: &Shared, row: &Row) -> Result<Vec<ensemblr_infisical::Pr
     Err(ensemblr_infisical::Error::Unauthorized.into())
 }
 
-/// Whether `account` is a Machine Identity here.
-pub(super) fn exists(shared: &Shared, account: InfisicalAccountId) -> bool {
-    shared
-        .state
+/// Whether `state` has the Machine Identity `account`.
+pub(super) fn exists(state: &State, account: InfisicalAccountId) -> bool {
+    state
         .store()
         .read(|sql| {
             Ok(sql

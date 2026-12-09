@@ -395,10 +395,10 @@ impl Keyring {
     }
 
     /// Removes the secret under `key`.
-    #[expect(
-        dead_code,
-        reason = "the frozen keyring seam includes single-key removal"
-    )]
+    ///
+    /// # Errors
+    ///
+    /// Returns a keyring failure if the secret could not be removed.
     pub(crate) async fn delete(&self, key: &Key) -> Result<(), Failure> {
         let _change = self.inner.changes.lock().await;
         self.delete_unlocked(key).await

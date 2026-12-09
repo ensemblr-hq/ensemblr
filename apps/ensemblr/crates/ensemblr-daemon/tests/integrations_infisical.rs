@@ -228,6 +228,59 @@ async fn two_identities_on_one_instance_wait_for_the_users_choice() {
     logs.assert_clean(&[API_KEY, CLIENT_SECRET, SECOND_SECRET]);
 }
 
+/// Moving the link to a configured instance uses that instance's Machine Identity.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_links_new_instance_takes_precedence_over_the_saved_choice() {
+    let LinkedFixture {
+        logs,
+        fake,
+        _fixture,
+        out,
+        daemon,
+        summary,
+    } = linked_fixture().await;
+    let AccountMatch::Matched { account } = link_status(&daemon, summary.id).await else {
+        panic!("the original instance has a Machine Identity");
+    };
+    integrations(
+        &daemon,
+        IntegrationsRequest::ChooseInfisicalAccount {
+            project: summary.project,
+            account,
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        link_status(&daemon, summary.id).await,
+        AccountMatch::Chosen { account }
+    );
+
+    let second = infisical().await;
+    second.rotate("API_KEY", OTHER_KEY);
+    let account = add_account(
+        &daemon,
+        &second.url(),
+        CLIENT_ID,
+        CLIENT_SECRET,
+        "Second instance",
+    )
+    .await;
+    link_through_ensemblr(&daemon, summary.id, &second.url()).await;
+
+    assert_eq!(
+        link_status(&daemon, summary.id).await,
+        AccountMatch::Matched { account }
+    );
+    assert_eq!(
+        dumped(&daemon, summary.id, &out).await,
+        format!("key={OTHER_KEY}")
+    );
+    daemon.close();
+    logs.assert_clean(&[API_KEY, OTHER_KEY, CLIENT_SECRET]);
+    drop(fake);
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_links_site_url_is_matched_and_never_sent_a_request() {
     let logs = capture();

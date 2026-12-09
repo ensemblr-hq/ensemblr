@@ -6,9 +6,9 @@
 //! may edit the worktree, and any other project named there would spend the
 //! user's Machine Identity on whatever it can read, so it is ignored with a
 //! warning (ADR 0175). Which Machine Identity resolves
-//! it: the user's choice on this Machine while that account is here, else
-//! the one account whose instance is the link's (`site_url`, Infisical's US
-//! cloud when unset), else none or an ambiguity for the user to settle,
+//! it: the user's choice if it matches the instance or no identity here
+//! matches it. Otherwise, the identity on the link's instance (`site_url`,
+//! Infisical's US cloud when unset), or an ambiguity for the user to settle,
 //! since guessing would spend one organization's credentials on another's
 //! project. The `site_url` is only compared, never sent a request.
 
@@ -217,22 +217,24 @@ fn chosen(shared: &Shared, project: ProjectId) -> Option<InfisicalAccountId> {
         .flatten()?
         .parse()
         .ok()?;
-    account::exists(shared, account).then_some(account)
+    account::exists(&shared.state, account).then_some(account)
 }
 
-/// Which Machine Identity resolves `link` of `project`.
+/// Resolves `project`'s `link` against the Machine Identities in `shared`.
+/// The saved choice wins if it matches the link's normalized site or no
+/// Machine Identity matches that site.
 pub(super) fn account_for(shared: &Shared, project: ProjectId, link: &Link) -> AccountMatch {
-    if let Some(account) = chosen(shared, project) {
-        return AccountMatch::Chosen { account };
-    }
-    let Ok(site) = normalize(link.site_url.as_deref().unwrap_or(US_CLOUD)) else {
-        return AccountMatch::None;
-    };
+    let site = normalize(link.site_url.as_deref().unwrap_or(US_CLOUD)).ok();
     let mut accounts: Vec<InfisicalAccountId> = account::rows(shared)
         .into_iter()
-        .filter(|row| row.site_url == site)
+        .filter(|row| Some(&row.site_url) == site.as_ref())
         .map(|row| row.id)
         .collect();
+    if let Some(account) = chosen(shared, project)
+        && (accounts.is_empty() || accounts.contains(&account))
+    {
+        return AccountMatch::Chosen { account };
+    }
     match accounts.len() {
         0 => AccountMatch::None,
         1 => AccountMatch::Matched {
@@ -277,7 +279,7 @@ pub(super) fn choose(
     if !shared.state.records().projects.contains_key(&project) {
         return Err(Failure::UnknownProject { project });
     }
-    if !account::exists(shared, account) {
+    if !account::exists(&shared.state, account) {
         return Err(Failure::Integrations(
             IntegrationsFailure::UnknownInfisicalAccount { account },
         ));

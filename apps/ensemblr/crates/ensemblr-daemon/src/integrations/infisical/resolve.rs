@@ -1,9 +1,9 @@
 //! A launch's live resolution (plan §2.7, Ensemblr 0.2's ADR 0051 §4):
-//! every launch asks Infisical, with no freshness window, five seconds end
-//! to end; launches of one scope at once share one resolution. Good values
+//! every launch asks Infisical, with no freshness window and a five-second
+//! fetch deadline. Launches of one scope at once share one resolution. Good values
 //! are kept in the keyring as the fallback, in the background; when
-//! Infisical can't be read, the fallback is used with
-//! `infisical_fallback_used`, else the layer is empty with
+//! a read fails, the fallback is used with `infisical_fallback_used`.
+//! A refusal removes the fallback. Without a fallback the layer is empty with
 //! `infisical_unavailable`. It never fails a launch. Only each secret's name
 //! and value are read; one Infisical hides from the identity is skipped,
 //! with a debug line naming it.
@@ -16,7 +16,7 @@ use std::sync::{Arc, LazyLock, Mutex};
 use ensemblr_core::WorkspaceId;
 use ensemblr_core::integrations::InfisicalAccountId;
 use ensemblr_infisical::Scope;
-use ensemblr_protocol::{AccountMatch, IntegrationsNotice};
+use ensemblr_protocol::{AccountMatch, Failure, IntegrationsFailure, IntegrationsNotice};
 use ensemblr_secrets::{Key, Secret};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
@@ -172,8 +172,9 @@ impl Drop for Running<'_> {
     }
 }
 
-/// Resolves `scope` with `account` within the deadline, else the
-/// fallback.
+/// Resolves `scope` with `account` within the deadline, or uses the
+/// fallback on a read failure. A refusal clears the fallback after any
+/// pending write for that scope.
 async fn run(shared: &Shared, account: InfisicalAccountId, scope: &Scope) -> Resolved {
     let live = tokio::time::timeout(RESOLVE_DEADLINE, fetch(shared, account, scope)).await;
     match live {
@@ -183,7 +184,19 @@ async fn run(shared: &Shared, account: InfisicalAccountId, scope: &Scope) -> Res
         }
         Ok(Err(error)) => {
             tracing::info!(%error, %account, "Infisical couldn't be read at a launch");
-            fallback(shared, account, scope).await
+            if error.refused() {
+                let key = fallback_key(account, scope);
+                let keyring = shared.integrations.keyring.clone();
+                let mut cleared = enqueue_fallback_write(key.clone(), async move {
+                    if let Err(error) = keyring.delete(&key).await {
+                        tracing::warn!(%error, %account, "couldn't clear a refused Infisical fallback");
+                    }
+                });
+                let _settled = cleared.wait_for(|done| *done).await;
+                Resolved::Empty
+            } else {
+                fallback(shared, account, scope).await
+            }
         }
         Err(_) => {
             tracing::info!(%account, "Infisical didn't answer within five seconds at a launch");
@@ -254,8 +267,9 @@ fn fallback_key(account: InfisicalAccountId, scope: &Scope) -> Key {
     keys::infisical_fallback(account, &hex)
 }
 
-/// Keeps `values` as `scope`'s fallback, in the background: the launch
-/// doesn't wait for the keyring.
+/// Keeps `values` as the fallback for `account` and `scope`. The
+/// background write commits only while the identity still exists and
+/// does not hold the daemon's data and socket locks open at shutdown.
 fn keep(shared: &Shared, account: InfisicalAccountId, scope: &Scope, values: &[(String, Secret)]) {
     let kept = Kept {
         fetched_at: chrono::Utc::now().timestamp_millis(),
@@ -270,9 +284,22 @@ fn keep(shared: &Shared, account: InfisicalAccountId, scope: &Scope, values: &[(
     drop(kept);
     let key = fallback_key(account, scope);
     let keyring = shared.integrations.keyring.clone();
+    let state = Arc::downgrade(&shared.state);
     let queued = enqueue_fallback_write(key.clone(), async move {
-        let label = "Infisical fallback";
-        if keyring.set(&key, label, &Secret::from(json)).await.is_err() {
+        let commit = || {
+            state
+                .upgrade()
+                .is_some_and(|state| account::exists(&state, account))
+                .then_some(())
+                .ok_or(Failure::Integrations(
+                    IntegrationsFailure::UnknownInfisicalAccount { account },
+                ))
+        };
+        if keyring
+            .set_and_commit(&key, "Infisical fallback", &Secret::from(json), commit)
+            .await
+            .is_err()
+        {
             tracing::debug!("Infisical's fallback couldn't be kept");
         }
     });
@@ -342,7 +369,9 @@ mod tests {
     use tokio::sync::{Barrier, Notify};
     use tokio::task::JoinSet;
 
-    use super::{Resolved, enqueue_fallback_write, shared_resolution};
+    use super::{
+        FALLBACK_WRITES, Resolved, enqueue_fallback_write, fallback_key, keep, shared_resolution,
+    };
     use crate::config::Config;
     use crate::integrations::infisical::account;
     use crate::shared::Shared;
@@ -434,6 +463,71 @@ mod tests {
             1,
             "{requests:?}"
         );
+        shared.close();
+    }
+
+    /// A refused login empties the resolution and removes the fallback for its scope.
+    #[tokio::test]
+    async fn refused_identity_loses_its_fallback() {
+        let Opened {
+            _temp,
+            fake,
+            shared,
+            account,
+            scope,
+        } = opened().await;
+        let key = fallback_key(account, &scope);
+        assert!(matches!(
+            &*shared_resolution(&shared, account, scope.clone()).await,
+            Resolved::Live(_)
+        ));
+        let pending = lock(&FALLBACK_WRITES).get(&key).cloned();
+        if let Some(mut pending) = pending {
+            drop(pending.wait_for(|done| *done).await.unwrap());
+        }
+        let keyring = &shared.integrations.keyring;
+        assert!(keyring.get(&key).await.unwrap().is_some());
+
+        fake.expire_tokens();
+        fake.reject_login();
+
+        assert!(matches!(
+            &*shared_resolution(&shared, account, scope).await,
+            Resolved::Empty
+        ));
+        assert!(keyring.get(&key).await.unwrap().is_none());
+        shared.close();
+    }
+
+    /// Removing an identity while a fallback write is pending leaves no kept values.
+    #[tokio::test]
+    async fn queued_fallback_cannot_recreate_removed_identitys_values() {
+        let Opened {
+            _temp,
+            fake: _fake,
+            shared,
+            account,
+            scope,
+        } = opened().await;
+        let keyring = &shared.integrations.keyring;
+        let key = fallback_key(account, &scope);
+        let barrier = keyring.change_barrier().await;
+        keep(
+            &shared,
+            account,
+            &scope,
+            &[("API_KEY".to_owned(), "late-value".to_owned().into())],
+        );
+        let mut pending = lock(&FALLBACK_WRITES).get(&key).cloned().unwrap();
+
+        let (removed, ()) = tokio::join!(
+            biased;
+            account::remove(&shared, account),
+            async { drop(barrier) },
+        );
+        removed.unwrap();
+        drop(pending.wait_for(|done| *done).await.unwrap());
+        assert!(keyring.get(&key).await.unwrap().is_none());
         shared.close();
     }
 

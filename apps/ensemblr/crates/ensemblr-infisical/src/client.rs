@@ -113,28 +113,26 @@ pub struct Secrets {
 
 impl Client {
     /// A client of the instance `site`, every call answering within
-    /// `deadline`.
+    /// `deadline`. Disables proxying for loopback HTTP so credentials stay
+    /// on the host. Disables redirects so credentials stay on the instance.
     ///
     /// # Errors
     ///
     /// [`Error::InsecureUrl`] when `site` isn't an instance's address.
     pub fn new(site: &str, deadline: Duration) -> Result<Self, Error> {
         let site = normalize(site)?;
-        let agent = ureq::Agent::config_builder()
+        let config = ureq::Agent::config_builder()
             .timeout_global(Some(deadline))
             .http_status_as_error(false)
-            // A redirect could take the client secret elsewhere.
             .max_redirects(0)
-            .user_agent(concat!("ensemblr/", env!("CARGO_PKG_VERSION")))
-            .build()
-            .into();
+            .user_agent(concat!("ensemblr/", env!("CARGO_PKG_VERSION")));
+        let config = if site.starts_with("http://") {
+            config.proxy(None)
+        } else {
+            config
+        };
+        let agent = config.build().into();
         Ok(Self { site, agent })
-    }
-
-    /// The instance, normalized.
-    #[must_use]
-    pub fn site(&self) -> &str {
-        &self.site
     }
 
     /// Logs the Machine Identity `client_id` in with `client_secret`.
