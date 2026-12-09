@@ -103,8 +103,17 @@ impl AppState {
     /// Folds a local `feed`, then updates subscriptions and notifies views through `cx`.
     ///
     /// Reconnection settles pending moves and refreshes integrations that could
-    /// have changed while the subscription was down.
+    /// have changed while the subscription was down. A feed that [`quits`]
+    /// ends the app: `main` then drops its single-instance claim, so the
+    /// user's next launch starts a fresh app rather than forwarding to this one.
     pub(crate) fn receive(&mut self, feed: Feed, cx: &mut Context<'_, Self>) {
+        if quits(&feed) {
+            tracing::error!(
+                "the daemon refused this app because an agent started it (ADR 0237); \
+                 quitting, so the next launch starts a fresh app instead of forwarding here"
+            );
+            cx.defer(|cx| cx.quit());
+        }
         let connected = matches!(&feed, Feed::Connected { .. });
         let fleet_stale = matches!(
             &feed,
@@ -325,4 +334,18 @@ impl AppState {
             self.recent.forget(id);
         }
     }
+}
+
+/// Whether `feed` ends the app: the own daemon refused it because an agent
+/// started it (ADR 0237), which no retry fixes.
+///
+/// # Arguments
+///
+/// * `feed` - What the own Environment's pump sent.
+///
+/// # Returns
+///
+/// `true` for that refusal alone.
+pub(super) fn quits(feed: &Feed) -> bool {
+    matches!(feed, Feed::Failed(ClientError::AgentProcess))
 }

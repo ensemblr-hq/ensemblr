@@ -660,7 +660,9 @@ enum Route {
 /// daemon can't be reached it tries again, waiting longer each time the
 /// same reason stands ([`next_wait`]). A daemon on another version is
 /// asked again too, as is one whose subscription ended: the other Machine
-/// may be updated, or its daemon restarted, while the app runs.
+/// may be updated, or its daemon restarted, while the app runs. A daemon
+/// that refused this app because an agent started it (ADR 0237) is never
+/// asked again: the app quits on that refusal.
 async fn follow_summaries(sender: UnboundedSender<Feed>, route: Route) {
     // Waiting on the daemon is cancel safe, so stop the moment nobody
     // listens rather than at the next thing to send.
@@ -687,7 +689,8 @@ async fn pump(sender: &UnboundedSender<Feed>, route: &Route) {
         let said = error.to_string();
         let next = next_wait(wait, said == reason);
         (wait, reason) = (Some(next), said);
-        if sender.send(Feed::Failed(error)).is_err() {
+        let refused_for_good = matches!(error, ClientError::AgentProcess);
+        if sender.send(Feed::Failed(error)).is_err() || refused_for_good {
             return;
         }
         tokio::time::sleep(next).await;

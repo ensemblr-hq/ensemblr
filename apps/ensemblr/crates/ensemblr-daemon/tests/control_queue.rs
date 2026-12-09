@@ -22,41 +22,34 @@ use serde_json::{Value, json};
 use support::sessions::World;
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_cwd_outside_the_worktree_is_refused_before_anything_runs() {
+async fn a_run_that_can_never_be_queued_is_refused_before_anything_runs() {
     let world = World::new(control_fake(), None).await;
     let found = endpoint(&world).await;
+    let cases = [
+        (
+            json!({"command": "cargo test", "cwd": "../elsewhere"}),
+            "invalid-args",
+            "",
+        ),
+        (
+            json!({"command": "cd . && codex exec 'fix it'"}),
+            "denied-scope",
+            "`codex exec` starts another agent",
+        ),
+    ];
 
-    let answer = invoke(
-        &found,
-        "runQueued",
-        &json!({"command": "cargo test", "cwd": "../elsewhere"}),
-    )
-    .await;
+    for (args, code, message) in cases {
+        let answer = invoke(&found, "runQueued", &args).await;
 
-    assert_eq!(answer["code"], "invalid-args");
-    world.shutdown().await;
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn a_harness_launch_is_refused_before_it_is_queued() {
-    let world = World::new(control_fake(), None).await;
-    let found = endpoint(&world).await;
-
-    let answer = invoke(
-        &found,
-        "runQueued",
-        &json!({"command": "cd . && codex exec 'fix it'"}),
-    )
-    .await;
-
-    assert_eq!(answer["code"], "denied-scope", "{answer}");
-    assert!(
-        answer["error"]
-            .as_str()
-            .unwrap()
-            .contains("`codex exec` starts another agent"),
-        "{answer}"
-    );
+        assert_eq!(answer["code"], code, "{answer}");
+        assert!(
+            answer["error"]
+                .as_str()
+                .unwrap_or_default()
+                .contains(message),
+            "{answer}"
+        );
+    }
     world.shutdown().await;
 }
 

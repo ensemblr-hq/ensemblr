@@ -15,7 +15,7 @@ use tokio::task::{JoinHandle, JoinSet};
 use tokio::time::{Instant, sleep, timeout, timeout_at};
 
 use crate::config::Config;
-use crate::connection::{self, Peer, Server};
+use crate::connection::{self, Server};
 use crate::outbox::ConnectionId;
 use crate::shared::{Shared, StartError};
 use crate::socket;
@@ -294,19 +294,12 @@ async fn accept(listener: UnixListener, server: Server) {
                         continue;
                     }
                     let pid = stream.peer_cred().ok().and_then(|credentials| credentials.pid());
-                    if let Some(agent) = crate::agent_mark::agent_of(&server.shared, pid) {
-                        tracing::warn!(%agent, "turned away a process an agent started: agents use the control tools, not the socket");
-                        connections.spawn(connection::refuse_agent(stream));
-                        continue;
-                    }
                     next += 1;
-                    let (reader, writer) = stream.into_split();
-                    connections.spawn(connection::serve(
-                        reader,
-                        writer,
+                    connections.spawn(connection::serve_local(
+                        stream,
                         server.clone(),
                         ConnectionId(next),
-                        (Peer::Local, pid),
+                        pid,
                     ));
                 }
                 Err(error) => {

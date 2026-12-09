@@ -56,3 +56,11 @@ codex exec	sudo sh -s <<'EOF'{NL}codex exec x{NL}EOF	a heredoc fed to sh behind 
 codex exec	nix develop -c bash <<'EOF'{NL}codex exec x{NL}EOF	a heredoc fed to a shell inside a dev shell
 -	bash -c 'cat' <<'EOF'{NL}codex exec x{NL}EOF	a -c script reads no heredoc as commands
 codex exec	cat <<'EOF' > out.txt{NL}hi{NL}EOF{NL}codex exec x	a command after the heredoc is still read
+codex exec	codex exec -- --help	--help after -- is the prompt, not a flag
+codex exec	codex exec x -- -h	-h after -- is the prompt
+-	codex exec x --help	--help before any -- still only prints usage
+codex exec	cat <<EOF{NL}$(codex exec x){NL}EOF	an unquoted heredoc's substitution runs in this shell
+claude -p	cat <<EOF{NL}a `claude -p hi` b{NL}EOF	an unquoted heredoc's backtick substitution runs
+-	cat <<'EOF'{NL}$(codex exec x){NL}EOF	a single-quoted heredoc expands nothing
+-	cat <<"EOF"{NL}$(codex exec x){NL}EOF	a double-quoted delimiter expands nothing
+-	cat <<'EOF' | bash{NL}codex exec x{NL}EOF	deliberate pass: only the heredoc's opener is checked, no pipeline tracking

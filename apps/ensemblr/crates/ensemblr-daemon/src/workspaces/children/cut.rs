@@ -85,7 +85,7 @@ pub(super) async fn cut(
         teardown::remove(shared, gone(&root, &folder, &branch), true).await;
         return Err(failure);
     }
-    setup_in(shared, workspace, worktree);
+    setup_in(shared, workspace, worktree, cut_by);
     super::refresh(shared, workspace).await;
     workspaces::publish(shared, workspace);
     let summary = summary_of(shared, workspace, worktree)?;
@@ -194,8 +194,22 @@ async fn uncommitted(root: &Path) -> u32 {
 
 /// Starts the child's setup script as a Setup terminal in its folder, which
 /// the Dock shows with the child's name. A Workspace without a setup script
-/// starts nothing.
-fn setup_in(shared: &Arc<Shared>, workspace: WorkspaceId, worktree: WorktreeId) {
+/// starts nothing. A child a Session cut runs its setup with that Session's
+/// agent mark (ADR 0237); the user's runs unmarked.
+///
+/// # Arguments
+///
+/// * `shared` - The daemon.
+/// * `workspace` - The Workspace the child belongs to.
+/// * `worktree` - The child.
+/// * `cut_by` - The Session that cut it, or `None` for the user.
+fn setup_in(
+    shared: &Arc<Shared>,
+    workspace: WorkspaceId,
+    worktree: WorktreeId,
+    cut_by: Option<SessionId>,
+) {
+    let mark = cut_by.map(|session| crate::agent_mark::for_session(shared, session));
     let shared = Arc::clone(shared);
     tokio::spawn(async move {
         match crate::terminals::start_as(
@@ -204,7 +218,7 @@ fn setup_in(shared: &Arc<Shared>, workspace: WorkspaceId, worktree: WorktreeId) 
             Some(worktree),
             StartTerminal::Setup,
             true,
-            None,
+            mark,
         )
         .await
         {

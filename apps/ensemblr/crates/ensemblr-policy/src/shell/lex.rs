@@ -45,6 +45,9 @@ pub struct Segment {
     /// For a segment read from a heredoc's body, the command that opened the
     /// heredoc; `None` for every other segment.
     pub heredoc_opener: Option<Box<Segment>>,
+    /// It was read inside a `$(…)` or backtick substitution, which the
+    /// shell runs even where the text around it is data.
+    pub substituted: bool,
 }
 
 /// One word of a command.
@@ -174,17 +177,29 @@ enum Close {
     Paren,
 }
 
+/// A heredoc whose body starts at the next newline.
+struct PendingHeredoc {
+    /// The delimiter that ends the body.
+    delimiter: String,
+    /// Leading tabs are stripped from each line (`<<-`).
+    tabs: bool,
+    /// The delimiter was quoted (`<<'EOF'`), so the body expands nothing.
+    quoted: bool,
+    /// The command that opened it, known once that command's segment ends.
+    opener: Option<Box<Segment>>,
+}
+
 struct Lexer<'a> {
     src: &'a [u8],
     pos: usize,
     mode: LexMode,
     out: Vec<Segment>,
-    /// Heredocs whose bodies start at the next newline: the delimiter,
-    /// whether leading tabs are stripped (`<<-`), and the command that
-    /// opened it, known once that command's segment ends.
-    heredocs: Vec<(String, bool, Option<Box<Segment>>)>,
+    /// Heredocs whose bodies start at the next newline.
+    heredocs: Vec<PendingHeredoc>,
     /// How many backtick substitutions the lexer is inside.
     backticks: u32,
+    /// How many command substitutions the lexer is inside.
+    substitutions: u32,
     /// How many lists the lexer is inside, a nested lexer's included.
     depth: u32,
 }
@@ -198,6 +213,7 @@ impl<'a> Lexer<'a> {
             out: Vec::new(),
             heredocs: Vec::new(),
             backticks: 0,
+            substitutions: 0,
             depth: 0,
         }
     }
@@ -330,7 +346,8 @@ impl<'a> Lexer<'a> {
     /// Ends `segment`: pushes it if it has anything, after Strict's checks
     /// on its head.
     fn push(&mut self, segment: &mut Segment) -> Result<(), Violation> {
-        let segment = std::mem::take(segment);
+        let mut segment = std::mem::take(segment);
+        segment.substituted = self.substitutions > 0;
         if segment.words.is_empty() && segment.redirects.is_empty() {
             return Ok(());
         }
@@ -345,9 +362,9 @@ impl<'a> Lexer<'a> {
         for heredoc in self
             .heredocs
             .iter_mut()
-            .filter(|heredoc| heredoc.2.is_none())
+            .filter(|heredoc| heredoc.opener.is_none())
         {
-            heredoc.2 = Some(Box::new(segment.clone()));
+            heredoc.opener = Some(Box::new(segment.clone()));
         }
         self.out.push(segment);
         Ok(())
@@ -357,7 +374,13 @@ impl<'a> Lexer<'a> {
     /// line lexed as commands of its own (Tolerant only: Strict refuses
     /// heredocs).
     fn bodies(&mut self) -> Result<(), Violation> {
-        for (delimiter, tabs, opener) in std::mem::take(&mut self.heredocs) {
+        for heredoc in std::mem::take(&mut self.heredocs) {
+            let PendingHeredoc {
+                delimiter,
+                tabs,
+                quoted,
+                opener,
+            } = heredoc;
             while self.pos < self.src.len() {
                 let rest = self.rest();
                 let line = rest.split(|&byte| byte == b'\n').next().unwrap_or_default();
@@ -371,21 +394,31 @@ impl<'a> Lexer<'a> {
                 if content == delimiter.as_bytes() {
                     break;
                 }
-                self.nested(line, opener.as_deref())?;
+                self.nested(line, opener.as_deref(), quoted)?;
             }
         }
         Ok(())
     }
 
     /// Lexes `src` on its own, tolerantly, adding its segments, each marked
-    /// with `opener` when `src` is a heredoc body line; it fails only past
-    /// `MAX_NESTING`, counting the lists it is inside.
-    fn nested(&mut self, src: &[u8], opener: Option<&Segment>) -> Result<(), Violation> {
+    /// with `opener` when `src` is a heredoc body line, but for the
+    /// substitutions of an unquoted body, which the shell runs; it fails only
+    /// past `MAX_NESTING`, counting the lists it is inside.
+    fn nested(
+        &mut self,
+        src: &[u8],
+        opener: Option<&Segment>,
+        quoted: bool,
+    ) -> Result<(), Violation> {
         let mut lexer = Lexer::new(src, LexMode::Tolerant);
         lexer.depth = self.depth;
         lexer.list(Close::End)?;
         if let Some(opener) = opener {
-            for segment in &mut lexer.out {
+            for segment in lexer
+                .out
+                .iter_mut()
+                .filter(|segment| quoted || !segment.substituted)
+            {
                 segment.heredoc_opener = Some(Box::new(opener.clone()));
             }
         }
@@ -449,7 +482,12 @@ impl<'a> Lexer<'a> {
             RedirectOp::Duplicate if !descriptor && spelled == b">&" => RedirectOp::Write,
             RedirectOp::Duplicate if !descriptor => RedirectOp::Read,
             RedirectOp::HereDoc => {
-                self.heredocs.push((target.text.clone(), tabs, None));
+                self.heredocs.push(PendingHeredoc {
+                    delimiter: target.text.clone(),
+                    tabs,
+                    quoted: !target.literal,
+                    opener: None,
+                });
                 op
             }
             op => op,
@@ -575,8 +613,11 @@ impl Lexer<'_> {
         self.refuse(COMMAND_SUBSTITUTION)?;
         self.pos += 1;
         self.backticks += 1;
-        self.list(Close::End)?;
+        self.substitutions += 1;
+        let listed = self.list(Close::End);
+        self.substitutions -= 1;
         self.backticks -= 1;
+        listed?;
         if self.peek() == Some(b'`') {
             self.pos += 1;
         }
@@ -596,7 +637,10 @@ impl Lexer<'_> {
             Some(b'(') => {
                 self.refuse(COMMAND_SUBSTITUTION)?;
                 self.pos += 2;
-                self.list(Close::Paren)?;
+                self.substitutions += 1;
+                let listed = self.list(Close::Paren);
+                self.substitutions -= 1;
+                listed?;
                 word.expansion(b"$(...)", quoted);
                 Ok(())
             }
@@ -709,7 +753,7 @@ impl Lexer<'_> {
         let open = self.pos + 2;
         let Some(end) = self.parameter_end(open) else {
             self.refuse(UNTERMINATED)?;
-            self.nested(self.slice(open..), None)?;
+            self.nested(self.slice(open..), None, false)?;
             word.expansion(self.slice(start..), quoted);
             self.pos = self.src.len();
             return Ok(());
@@ -719,7 +763,7 @@ impl Lexer<'_> {
             self.refuse(parameter::UNREADABLE)?;
         }
         if inner.windows(2).any(|pair| pair == b"$(") || inner.contains(&b'`') {
-            self.nested(inner, None)?;
+            self.nested(inner, None, false)?;
         }
         word.expansion(self.slice(start..=end), quoted);
         self.pos = end + 1;
@@ -856,139 +900,5 @@ impl Build {
         }
     }
 }
-
 #[cfg(test)]
-mod tests {
-    use super::{LexMode, RedirectOp, Segment, lex};
-
-    fn words(command: &str) -> Vec<Vec<String>> {
-        lex(command, LexMode::Strict)
-            .unwrap()
-            .into_iter()
-            .map(|segment| segment.words.into_iter().map(|word| word.text).collect())
-            .collect()
-    }
-
-    fn tolerant(command: &str) -> Vec<Segment> {
-        lex(command, LexMode::Tolerant).unwrap()
-    }
-
-    #[test]
-    fn quotes_and_escapes_come_off_the_words() {
-        assert_eq!(
-            words(r#"grep -n "a b" 'c;d' e\ f"#),
-            [["grep", "-n", "a b", "c;d", "e f"]]
-        );
-        assert_eq!(tolerant("cat a\\\nb")[0].words[1].text, "ab");
-        assert_eq!(
-            words("ls # rm -rf /\npwd"),
-            [vec!["ls".to_owned()], vec!["pwd".to_owned()]]
-        );
-        assert_eq!(words("echo a#b"), [["echo", "a#b"]]);
-    }
-
-    #[test]
-    fn separators_split_segments() {
-        let segments = words("a && b || c | d |& e ; f\ng");
-        assert_eq!(segments.len(), 7);
-    }
-
-    #[test]
-    fn a_descriptor_before_a_redirection_is_not_a_word() {
-        let segments = lex("cmd 2>/dev/null x2>y 2>&1", LexMode::Strict).unwrap();
-        let segment = &segments[0];
-        let texts: Vec<&str> = segment
-            .words
-            .iter()
-            .map(|word| word.text.as_str())
-            .collect();
-        assert_eq!(texts, ["cmd", "x2"]);
-        let ops: Vec<RedirectOp> = segment
-            .redirects
-            .iter()
-            .map(|redirect| redirect.op)
-            .collect();
-        assert_eq!(
-            ops,
-            [RedirectOp::Write, RedirectOp::Write, RedirectOp::Duplicate]
-        );
-    }
-
-    #[test]
-    fn opaque_words_are_those_that_can_become_a_flag() {
-        let opaque = |command: &str| -> Vec<bool> {
-            lex(command, LexMode::Strict).unwrap()[0]
-                .words
-                .iter()
-                .map(|word| word.opaque)
-                .collect()
-        };
-        assert_eq!(
-            opaque(r#"c *.rs ./*.rs src/*.rs -* "$X" "x$X" $X x$X {a,b} '*' [ab] [ x{a"#),
-            [
-                false, true, false, false, true, true, false, true, true, true, false, true, false,
-                false
-            ]
-        );
-    }
-
-    #[test]
-    fn tolerant_reads_inside_what_strict_refuses() {
-        let heads = |command: &str| -> Vec<String> {
-            tolerant(command)
-                .into_iter()
-                .filter_map(|segment| segment.words.first().map(|word| word.text.clone()))
-                .collect()
-        };
-        assert!(heads("echo $(gh pr merge 1)").contains(&"gh".to_owned()));
-        assert!(heads("echo \"`git push -f`\"").contains(&"git".to_owned()));
-        assert!(heads("(cd x && cargo test) &").contains(&"cargo".to_owned()));
-        assert!(heads("bash <<'EOF'\ndon't\ngit rebase main\nEOF\nls").contains(&"git".to_owned()));
-        assert!(heads("cat 'unterminated && rm").contains(&"cat".to_owned()));
-    }
-
-    #[test]
-    fn strict_refuses_what_it_cant_read() {
-        for command in [
-            "echo $(id)",
-            "echo `id`",
-            "echo $((1+1))",
-            "diff <(a) b",
-            "echo $'\\x2d'",
-            "echo ${x@P}",
-            "cat <<EOF\nx\nEOF",
-            "(ls)",
-            "{ ls; }",
-            "sleep 1 &",
-            "FOO=1 ls",
-            "echo 'open",
-            "echo >",
-            "echo \"${x:-$(id)}\"",
-            "echo ${x:=a[$\\(id\\)]}",
-            "echo ${HOME:x:1}",
-            "echo \"${HOME[x]}\"",
-            "cat a\\\nb",
-            "echo $\\\n{_@P}",
-            "echo \"${HOME\\\n:1:3}\"",
-        ] {
-            assert!(
-                lex(command, LexMode::Strict).is_err(),
-                "{command} lexed strictly"
-            );
-        }
-    }
-
-    #[test]
-    fn nesting_past_the_limit_is_refused_in_either_mode() {
-        let deep = |depth: usize| format!("{}ls{}", "$(".repeat(depth), ")".repeat(depth));
-        assert!(lex(&deep(20), LexMode::Tolerant).is_ok());
-        for command in [deep(100_000), format!("{}ls", "(".repeat(100_000))] {
-            assert_eq!(
-                lex(&command, LexMode::Tolerant),
-                Err(super::TOO_DEEP),
-                "Tolerant read it"
-            );
-            assert!(lex(&command, LexMode::Strict).is_err());
-        }
-    }
-}
+mod tests;

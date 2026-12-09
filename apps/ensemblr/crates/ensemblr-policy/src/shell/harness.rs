@@ -15,7 +15,7 @@
 //! codex_image.py`) passes, and so does a line the lexer can't read.
 
 use super::lex::{LexMode, lex};
-use super::words::{Inner, MAX_DEPTH, basename, inner, is_data, unwrap, words};
+use super::words::{dispatch, is_data, words};
 
 /// A Harness CLI the command line starts.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -72,39 +72,32 @@ fn within(command: &str, depth: u8) -> Option<&'static str> {
     segments
         .iter()
         .filter(|segment| !is_data(segment))
-        .find_map(|segment| run(&words(segment), depth))
+        .find_map(|segment| dispatch(&words(segment), depth, within, program))
 }
 
-/// The label of the launch `words` make, one segment's words, or what
-/// they run inside a shell or dev shell.
-fn run(words: &[&str], depth: u8) -> Option<&'static str> {
-    let words = unwrap(words);
-    if depth < MAX_DEPTH {
-        match inner(words) {
-            Some(Inner::Script(script)) => return within(script, depth + 1),
-            Some(Inner::Words(words)) => return run(words, depth + 1),
-            None => {}
-        }
-    }
-    let (&head, rest) = words.split_first()?;
-    match basename(head) {
-        "codex" => codex(rest),
-        "claude" => claude(rest),
-        "pi" => pi(rest),
+/// The label of the launch the program `name` makes with `args`.
+fn program(name: &str, args: &[&str]) -> Option<&'static str> {
+    match name {
+        "codex" => codex(args),
+        "claude" => claude(args),
+        "pi" => pi(args),
         _ => None,
     }
 }
 
 /// `codex exec`, `codex e` or `codex review`: the subcommand is the first
 /// word past Codex's global options and their values. A `--help` or `-h`
-/// after it only prints usage, so it passes.
+/// after it, before any `--`, only prints usage, so it passes; past a `--` it
+/// is the prompt.
 fn codex(args: &[&str]) -> Option<&'static str> {
     let mut words = args.iter();
     while let Some(&word) = words.next() {
         if CODEX_VALUED.contains(&word) {
             words.next();
         } else if !word.starts_with('-') {
-            let asks_help = words.any(|&word| matches!(word, "--help" | "-h"));
+            let asks_help = words
+                .take_while(|&&word| word != "--")
+                .any(|&word| matches!(word, "--help" | "-h"));
             return match word {
                 _ if asks_help => None,
                 "exec" | "e" => Some("codex exec"),

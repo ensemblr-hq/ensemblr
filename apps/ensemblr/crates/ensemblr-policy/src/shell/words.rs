@@ -121,6 +121,38 @@ pub(super) fn inner<'a, 'b>(words: &'b [&'a str]) -> Option<Inner<'a, 'b>> {
     }
 }
 
+/// What one segment's `words` run: the shell script or dev-shell command
+/// they hold, read by `nested` or `run` one level deeper, or else the
+/// program they start, read by `program`.
+///
+/// # Arguments
+///
+/// * `words` - One segment's words, past its assignments and keywords.
+/// * `depth` - How deep the shell nesting already is.
+/// * `nested` - Reads a `-c` script one level deeper.
+/// * `program` - Reads a program's basename and its arguments.
+///
+/// # Returns
+///
+/// What `nested` or `program` found, or `None` when `words` are empty.
+pub(super) fn dispatch<T>(
+    words: &[&str],
+    depth: u8,
+    nested: fn(&str, u8) -> Option<T>,
+    program: fn(&str, &[&str]) -> Option<T>,
+) -> Option<T> {
+    let words = unwrap(words);
+    if depth < MAX_DEPTH {
+        match inner(words) {
+            Some(Inner::Script(script)) => return nested(script, depth + 1),
+            Some(Inner::Words(words)) => return dispatch(words, depth + 1, nested, program),
+            None => {}
+        }
+    }
+    let (&head, rest) = words.split_first()?;
+    program(basename(head), rest)
+}
+
 /// Whether a heredoc opened by `words` is read as commands: they run a
 /// shell with no `-c` script, directly or inside a wrapper or dev shell.
 fn feeds_shell(words: &[&str]) -> bool {

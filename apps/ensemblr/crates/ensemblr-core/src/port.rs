@@ -58,8 +58,9 @@ pub fn ports_from(value: Option<&OsStr>) -> Result<RangeInclusive<u16>, InvalidR
 /// the [`BLOCK`] ports from it, so a port allocated before blocks, at any
 /// offset, keeps its nine neighbours too. When no block is free, which
 /// only ports from before blocks can cause, it falls back to a single port
-/// no other Workspace holds, whose neighbours may then be a sibling's. The
-/// arithmetic is in `u32` because a range as wide as 1-65535 overflows
+/// no other Workspace holds, whose neighbours may then be a sibling's; only
+/// a port with [`BLOCK`] - 1 ports after it still in `ports` is considered,
+/// so `ENSEMBLR_PORT` + 1 to + 9 never leave the range. The arithmetic is in `u32` because a range as wide as 1-65535 overflows
 /// `u16` on the way.
 ///
 /// Returns `None` when no port is left.
@@ -75,7 +76,10 @@ pub fn allocate(
     search(workspace, first, count / size, size, |start| {
         free(start, BLOCK - 1, taken)
     })
-    .or_else(|| search(workspace, first, count, 1, |port| free(port, 0, taken)))
+    .or_else(|| {
+        let singles = count.saturating_sub(size - 1);
+        search(workspace, first, singles, 1, |port| free(port, 0, taken))
+    })
 }
 
 /// The first of `slots` slots of `size` ports from `first` that `fits`,
@@ -168,6 +172,13 @@ mod tests {
         let taken = BTreeSet::from([41005, 41013]);
 
         assert_eq!(allocate(id(0), &(41000..=41019), &taken), Some(41000));
+    }
+
+    #[test]
+    fn a_single_port_fallback_keeps_its_nine_successors_in_the_range() {
+        let taken: BTreeSet<u16> = (8000..=8004).collect();
+
+        assert_eq!(allocate(id(0), &(8000..=8019), &taken), None);
     }
 
     #[test]

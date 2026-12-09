@@ -9,10 +9,11 @@
 //! the socket itself passes, and so does a line the lexer can't read.
 
 use super::lex::{LexMode, lex};
-use super::words::{Inner, MAX_DEPTH, basename, inner, is_data, unwrap, words};
+use super::words::{dispatch, is_data, words};
 
-/// The CLI's program name.
-const PROGRAM: &str = "ensemblr";
+/// The CLI's program names: `ensemblr`, and `ensemblr-cli`, which the macOS
+/// bundle ships it as (`packaging/macos/ensemblr-sign.sh`).
+const PROGRAMS: &[&str] = &["ensemblr", "ensemblr-cli"];
 
 /// Whether `command` runs the `ensemblr` CLI.
 ///
@@ -29,27 +30,23 @@ pub fn runs_ensemblr(command: &str) -> bool {
     within(command, 0)
 }
 
+/// `within` as `dispatch` reads a script: `Some` when it runs `ensemblr`.
+fn nested(script: &str, depth: u8) -> Option<()> {
+    within(script, depth).then_some(())
+}
+
 /// Whether `command`, whose shell nesting is `depth` deep, runs `ensemblr`.
 fn within(command: &str, depth: u8) -> bool {
     lex(command, LexMode::Tolerant).is_ok_and(|segments| {
-        segments
-            .iter()
-            .any(|segment| !is_data(segment) && run(&words(segment), depth))
+        segments.iter().any(|segment| {
+            !is_data(segment) && dispatch(&words(segment), depth, nested, program).is_some()
+        })
     })
 }
 
-/// Whether `words`, one segment's words, run `ensemblr` directly or inside a
-/// shell or dev shell.
-fn run(words: &[&str], depth: u8) -> bool {
-    let words = unwrap(words);
-    if depth < MAX_DEPTH {
-        match inner(words) {
-            Some(Inner::Script(script)) => return within(script, depth + 1),
-            Some(Inner::Words(words)) => return run(words, depth + 1),
-            None => {}
-        }
-    }
-    words.first().is_some_and(|&head| basename(head) == PROGRAM)
+/// Whether the program `name` is the CLI.
+fn program(name: &str, _args: &[&str]) -> Option<()> {
+    PROGRAMS.contains(&name).then_some(())
 }
 
 #[cfg(test)]
@@ -60,6 +57,7 @@ mod tests {
     fn the_cli_is_found_behind_wrappers_and_inside_shells() {
         for command in [
             "ensemblr integrations export infisical",
+            "/Applications/Ensemblr.app/Contents/MacOS/ensemblr-cli status",
             "/usr/local/bin/ensemblr session approve s1 r1",
             "env FOO=1 ensemblr status",
             "timeout 5 ensemblr status",
@@ -77,6 +75,7 @@ mod tests {
         for command in [
             "just ensemblr status",
             "cargo run -p ensemblr-cli -- status",
+            "ensemblr-cli-docs --help",
             "echo ensemblr",
             "ls ~/Ensemblr",
             "ensemblr-daemon --help",

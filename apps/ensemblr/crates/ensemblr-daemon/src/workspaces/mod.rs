@@ -38,7 +38,7 @@ pub(crate) use archive::{
 pub(crate) use board::set_column;
 pub(crate) use create::adopt;
 pub(crate) use create::create;
-pub(crate) use create::{Allocated, allocate, arrived};
+pub(crate) use create::{Allocated, allocate, arrived, choosing_port};
 pub(crate) use names::{
     propose_name, rename, repair_at_start, retitle, set_base, set_branch_name, set_pinned,
 };

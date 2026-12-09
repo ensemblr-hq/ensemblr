@@ -5,7 +5,7 @@
 //! and start its setup script.
 
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard};
 
 use ensemblr_core::branch::{self, BranchFacts, BranchPlan, Placement, WorktreeEntry};
 use ensemblr_core::events::{self, WorkspaceEvent};
@@ -779,6 +779,36 @@ fn insert(
         },
     );
     Ok(())
+}
+
+/// Takes [`PORT_CHOICE`] and chooses the port of `workspace`, an arrival by a
+/// Move, among those of every other Workspace.
+///
+/// The caller holds the returned guard until the port is recorded in the
+/// store and the records, so a creation or another arrival can't choose its
+/// block in between.
+///
+/// # Errors
+///
+/// [`Failure::Internal`] when every port is taken.
+pub(crate) fn choosing_port(
+    shared: &Shared,
+    workspace: WorkspaceId,
+) -> Result<(MutexGuard<'static, ()>, u16), Failure> {
+    let choosing = crate::state::lock(&PORT_CHOICE);
+    let ports = shared
+        .state
+        .records()
+        .workspaces
+        .iter()
+        .filter(|(id, _)| **id != workspace)
+        .map(|(_, entry)| entry.place.port)
+        .collect();
+    let port = port::allocate(workspace, &shared.config.ports, &ports).ok_or_else(|| {
+        tracing::error!("every Workspace port is taken");
+        Failure::Internal
+    })?;
+    Ok((choosing, port))
 }
 
 /// Held while a new Workspace's port is chosen and recorded: the store

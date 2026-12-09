@@ -323,46 +323,77 @@ pub fn gate_with_display_name(
     if let Some(rule) = connector.filter(|rule| rule.setting == ConnectorSetting::Off) {
         return Gate::Refuse(crate::connector::off(rule));
     }
-    if let ToolKind::Write { path, from } = kind
-        && let Some(refusal) = linked(moment, call.tool, [path, from])
-            .or_else(|| other_worktree(moment, call.tool, [path, from]))
-    {
+    if let Some(refusal) = write_refusal(moment, call, kind) {
         return Gate::Refuse(refusal);
     }
-    match kind {
-        ToolKind::PlanEnter => {
-            return Gate::Refuse(Refusal::new(RefuseReason::PlanEnter, reason::PLAN_ENTER));
-        }
-        ToolKind::PlanExit { plan, title } => return plan_exit(moment, call, plan, title),
-        _ => {}
+    if let Some(gate) = plan_gate(moment, call, kind) {
+        return gate;
     }
-    if let Some(launch) = harness_launched(call, kind) {
-        return Gate::Refuse(Refusal::harness_launch(moment.spelling, &launch));
-    }
-    if moment.classifying()
-        && let Some(refusal) = classify(moment, call, kind, display_name)
-    {
+    if let Some(refusal) = shell_refusal(moment, call, kind, display_name) {
         return Gate::Refuse(refusal);
-    }
-    if moment.afk
-        && let Some(refusal) = afk(kind)
-    {
-        return Gate::Refuse(refusal);
-    }
-    if let (
-        Some(queue),
-        ToolKind::Shell {
-            command: Some(command),
-        },
-    ) = (moment.queue, kind)
-        && let Some(found) = shell::heavy(command, queue)
-    {
-        return Gate::Refuse(queued(moment, &found, command));
     }
     match connector {
         Some(rule) => crate::connector::ask_first(moment, rule),
         None => Gate::Pass,
     }
+}
+
+/// The refusal for a write to a linked directory or another worktree, if
+/// `kind` is one.
+fn write_refusal(moment: &Moment<'_>, call: &Call<'_>, kind: ToolKind<'_>) -> Option<Refusal> {
+    let ToolKind::Write { path, from } = kind else {
+        return None;
+    };
+    linked(moment, call.tool, [path, from])
+        .or_else(|| other_worktree(moment, call.tool, [path, from]))
+}
+
+/// The verdict on a plan tool: entering Plan Mode is refused, leaving it is
+/// [`plan_exit`]'s; `None` for any other tool.
+fn plan_gate(moment: &Moment<'_>, call: &Call<'_>, kind: ToolKind<'_>) -> Option<Gate> {
+    match kind {
+        ToolKind::PlanEnter => Some(Gate::Refuse(Refusal::new(
+            RefuseReason::PlanEnter,
+            reason::PLAN_ENTER,
+        ))),
+        ToolKind::PlanExit { plan, title } => Some(plan_exit(moment, call, plan, title)),
+        _ => None,
+    }
+}
+
+/// The first refusal for a Harness CLI launch, Plan Mode and Read only, AFK and
+/// the compute queue, in that order, for `kind` in `moment`.
+fn shell_refusal(
+    moment: &Moment<'_>,
+    call: &Call<'_>,
+    kind: ToolKind<'_>,
+    display_name: Option<&str>,
+) -> Option<Refusal> {
+    harness_launched(call, kind)
+        .map(|launch| Refusal::harness_launch(moment.spelling, &launch))
+        .or_else(|| {
+            moment
+                .classifying()
+                .then(|| classify(moment, call, kind, display_name))
+                .flatten()
+        })
+        .or_else(|| moment.afk.then(|| afk(kind)).flatten())
+        .or_else(|| queue_refusal(moment, kind))
+}
+
+/// The refusal for a heavy shell command that must go through the compute
+/// queue, if `kind` is one.
+fn queue_refusal(moment: &Moment<'_>, kind: ToolKind<'_>) -> Option<Refusal> {
+    let (
+        Some(queue),
+        ToolKind::Shell {
+            command: Some(command),
+        },
+    ) = (moment.queue, kind)
+    else {
+        return None;
+    };
+    shell::heavy(command, queue).map(|found| queued(moment, &found, command))
 }
 
 /// The verdict on `call`, one of Ensemblr's own control tools, in

@@ -10,7 +10,7 @@
 
 use super::Denial;
 use super::lex::{LexMode, lex};
-use super::words::{Inner, MAX_DEPTH, basename, inner, long_match, unwrap, words};
+use super::words::{dispatch, long_match, words};
 
 const GH_MERGE: &str = "`gh pr merge` merges a pull request.";
 const GH_ANSWER: &str = "`gh pr review`, `comment`, `close` and `reopen` answer or close a pull \
@@ -46,30 +46,22 @@ pub fn afk_denial(command: &str) -> Option<Denial> {
     within(command, 0).map(Denial::new)
 }
 
+/// The rule broken by `command`, whose shell nesting is `depth` deep.
 fn within(command: &str, depth: u8) -> Option<&'static str> {
-    // Tolerant fails only on nesting too deep to read: refuse what it hides.
     let segments = match lex(command, LexMode::Tolerant) {
         Ok(segments) => segments,
         Err(violation) => return Some(violation.message),
     };
     segments
         .iter()
-        .find_map(|segment| run(&words(segment), depth))
+        .find_map(|segment| dispatch(&words(segment), depth, within, program))
 }
 
-fn run(words: &[&str], depth: u8) -> Option<&'static str> {
-    let words = unwrap(words);
-    if depth < MAX_DEPTH {
-        match inner(words) {
-            Some(Inner::Script(script)) => return within(script, depth + 1),
-            Some(Inner::Words(words)) => return run(words, depth + 1),
-            None => {}
-        }
-    }
-    let (&head, rest) = words.split_first()?;
-    match basename(head) {
-        "gh" => gh(rest),
-        "git" => git(rest),
+/// The rule broken by the program `name` run with `args`.
+fn program(name: &str, args: &[&str]) -> Option<&'static str> {
+    match name {
+        "gh" => gh(args),
+        "git" => git(args),
         _ => None,
     }
 }

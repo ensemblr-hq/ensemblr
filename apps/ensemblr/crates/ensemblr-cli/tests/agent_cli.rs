@@ -1,6 +1,8 @@
 //! ADR 0237 from the CLI: `ensemblr` started with the daemon's own agent
 //! mark is turned away and says why, so the agent that ran it reads that
-//! agents reach Ensemblr through its control tools; with another daemon's
+//! agents reach Ensemblr through its control tools, and a user in a terminal
+//! an agent's process started reads whose mark it carries and how to get a
+//! clean shell; with another daemon's
 //! mark, or none, it works as the user's own CLI does.
 #![expect(
     clippy::unwrap_used,
@@ -74,6 +76,11 @@ async fn the_cli_an_agent_runs_is_refused_and_says_to_use_the_control_tools() {
         said.contains("agents reach Ensemblr through its control tools, not its socket"),
         "{said}"
     );
+    assert!(
+        said.contains("this process was started by Ensemblr Session cli,"),
+        "{said}"
+    );
+    assert!(said.contains("env -u ENSEMBLR_AGENT ensemblr"), "{said}");
     assert!(
         installed.status.success(),
         "{}",

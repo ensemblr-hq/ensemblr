@@ -278,3 +278,54 @@ async fn a_summary_saved_from_a_child_answers_an_absolute_path() {
     assert!(path(&in_child).is_absolute(), "{in_child}");
     assert!(!path(&in_root).is_absolute(), "{in_root}");
 }
+
+/// The `[<mark>]` a setup script wrote to `mark.txt` in the child `folder`,
+/// once it has run; fails the test after 20 s.
+async fn recorded_mark(folder: &std::path::Path) -> String {
+    let file = folder.join("mark.txt");
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    loop {
+        if let Ok(text) = std::fs::read_to_string(&file)
+            && text.ends_with(']')
+        {
+            return text;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the setup script never wrote {}",
+            file.display()
+        );
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+}
+
+#[tokio::test]
+async fn a_childs_setup_carries_the_mark_of_the_session_that_cut_it() {
+    let world = world().await;
+    let scripts = ensemblr_core::settings::Scripts {
+        setup: Some("printf '[%s]' \"$ENSEMBLR_AGENT\" > mark.txt".to_owned()),
+        ..ensemblr_core::settings::Scripts::default()
+    };
+    crate::settings::write_scripts(&world.shared, world.workspace, &scripts)
+        .await
+        .unwrap();
+    let session = SessionId::from_uuid(uuid::Uuid::now_v7());
+    let cut = |name: &'static str, by| {
+        children::cut(
+            &world.shared,
+            world.workspace,
+            WorktreeName::new(name).unwrap(),
+            by,
+        )
+    };
+
+    let by_session = cut("parser", Some(session)).await.unwrap().path;
+    let by_user = cut("lexer", None).await.unwrap().path;
+
+    let marked = recorded_mark(&by_session).await;
+    assert!(
+        marked.starts_with(&format!("[session:{session}@")),
+        "{marked}"
+    );
+    assert_eq!(recorded_mark(&by_user).await, "[]");
+}

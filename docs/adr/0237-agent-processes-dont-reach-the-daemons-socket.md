@@ -12,11 +12,12 @@ Agents never need the socket. Their control tools go over HTTP with a token per 
 
 - on every Session's Harness, whether or not the control server is listening;
 - on every terminal a control call starts, of every kind: a shell, the setup script, a run script;
+- on the setup script of a Child worktree a Session cuts, with that Session's mark;
 - on every job a control call queues.
 
-Terminals and scripts the user starts from the app, and the setup script the daemon runs itself, carry none. The daemon already removes every inherited `ENSEMBLR_*` variable from the processes it starts, so a daemon an agent's CLI happened to start passes no mark on to the user's shells.
+Terminals and scripts the user starts from the app, and the setup scripts the daemon runs for a new Workspace or a Child worktree the user cut, carry none. The daemon already removes every inherited `ENSEMBLR_*` variable from the processes it starts, so a daemon an agent's CLI happened to start passes no mark on to the user's shells.
 
-When a client connects to `daemon.sock`, the daemon reads the environment its program started with: `/proc/<pid>/environ` on Linux, `sysctl(KERN_PROCARGS2)` on macOS. A mark naming this daemon's socket gets the handshake reply `Rejected { reason: "agent_process" }` and nothing else, and the client says "agents reach Ensemblr through its control tools, not its socket". `fleet.sock` closes such a connection without an answer, and the daemon logs both. The name holds none of `TOKEN`, `KEY` and `SECRET`, which Codex leaves out of the shells it starts.
+When a client connects to `daemon.sock`, the daemon reads the environment its program started with: `/proc/<pid>/environ` on Linux, `sysctl(KERN_PROCARGS2)` on macOS. A mark naming this daemon's socket gets the handshake reply `Rejected { reason: "agent_process" }` and nothing else, and the client says "agents reach Ensemblr through its control tools, not its socket". `fleet.sock` closes such a connection without an answer, and the daemon logs both. The read runs on a blocking thread in the connection's own task, so a client stuck in the kernel holds up only its own connection. The CLI adds, from its own `ENSEMBLR_AGENT`, whose mark it carries ("this process was started by Ensemblr Session <id>") and how to get a clean shell: a terminal outside it, or `env -u ENSEMBLR_AGENT`. The name holds none of `TOKEN`, `KEY` and `SECRET`, which Codex leaves out of the shells it starts.
 
 A mark another daemon issued is admitted. A development or test daemon (ADR 0218's scratch places) listens on its own socket, so `just ensemblr …`, `just ensemblr-app` and the daemon's tests keep working when an agent runs them.
 
@@ -34,5 +35,6 @@ This is a guard against the model's habits, not a boundary, like ADR 0197 and AD
 
 - An agent's shell, a script it writes, a job it queues and a terminal it starts can't use the CLI or the socket, on this Machine or through the Fleet. The user's own CLI, from a terminal outside Ensemblr or a Dock shell they opened, works as before.
 - What still gets through: a program started with the variable removed (`env -u ENSEMBLR_AGENT`, `env -i`); a shell an agent started that the daemon reopens after a restart, which comes back unmarked; a script that dials the socket typed into a shell the user opened; an interactive Harness the user runs in a Dock shell, whose own process carries no mark. Deleting the variable inside a running program doesn't help, since the kernel keeps the environment the program started with.
+- A long-lived process an agent starts passes the mark to everything it starts later: a tmux server, an editor opened with `code .`, the app opened with `gtk-launch`. A terminal the user opens inside one is refused, and the CLI says whose mark it carries and how to get a clean shell. A program started through the service manager, `systemd-run --user` or `launchctl`, begins from a clean environment and so sheds the mark.
 - A client whose environment can't be read is admitted, with a warning in the log, so a failure to read never locks the app out.
-- `ensemblr-app` shows the CLI's English sentence if the app itself was started by an agent; it has no localized words for that case.
+- An app an agent started is refused like any other client. It shows `failures-agent-process` from its catalogue, in all eleven languages, logs the refusal and quits instead of retrying. Quitting lets go of the single instance, so the user's next launch starts a fresh app rather than forwarding to the refused one.

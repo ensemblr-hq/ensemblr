@@ -115,8 +115,20 @@ fn entry(socket: &Path, who: &str) -> (OsString, Option<OsString>) {
 ///
 /// The mark's `who`; `None` for an unmarked client, one another daemon
 /// marked, one with no pid, and one whose environment can't be read.
-pub(crate) fn agent_of(shared: &Shared, pid: Option<i32>) -> Option<String> {
-    marked_by(pid?, &shared.config.places.socket)
+///
+/// The read runs on a blocking thread, from the connection's own task: a
+/// client stuck in uninterruptible sleep holds up only its own connection,
+/// never the accept loop.
+pub(crate) async fn agent_of(shared: &Shared, pid: Option<i32>) -> Option<String> {
+    let pid = pid?;
+    let socket = shared.config.places.socket.clone();
+    match tokio::task::spawn_blocking(move || marked_by(pid, &socket)).await {
+        Ok(agent) => agent,
+        Err(error) => {
+            tracing::warn!(%error, pid, "reading a client's environment failed; admitting it");
+            None
+        }
+    }
 }
 
 /// [`agent_of`] against the daemon listening on `socket`.
