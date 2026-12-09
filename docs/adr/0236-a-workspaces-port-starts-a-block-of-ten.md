@@ -10,7 +10,11 @@ ADR 0107 keeps Ensemblr 0.2's `ENSEMBLR_PORT`, one port per Workspace, and ADR 0
 
 **A port allocated before this change still holds the ten ports from it.** Workspaces keep their stored ports, as ADR 0196 requires, and a new block never overlaps `ENSEMBLR_PORT` to `ENSEMBLR_PORT + 9` of an older Workspace, wherever its port sits. Two older Workspaces whose ports are fewer than ten apart can still share ports above the lower one's; archiving either one clears it.
 
-**A range narrower than ten ports is one block.** Ports left over past the last whole block go unused.
+**A port range holds whole blocks.** Ports left over past the last whole block go unused, and a port range variable of fewer than ten ports stops the daemon at start, as an unreadable one does (ADR 0196).
+
+**When no block is free, a new Workspace gets a single port.** Only ports from before blocks can cause it: each one holds ten ports from wherever it sits, so it can block two aligned blocks. The fallback port lies inside no other Workspace's ten, but its own `+ 1` to `+ 9` may be a sibling's. Creating a Workspace fails only when no such port is left.
+
+**One creation chooses a port at a time.** The store keeps ports unique, and with a hundred blocks two creations at once could otherwise choose the same one and fail the second.
 
 **Agents are told.** The playbook's Workspace section and the `ensemblr` skill's settings reference say a dev server binds `${ENSEMBLR_PORT:-<the framework's default>}`, so the same command works outside Ensemblr, and a second or third server takes `ENSEMBLR_PORT + 1` and `+ 2`.
 

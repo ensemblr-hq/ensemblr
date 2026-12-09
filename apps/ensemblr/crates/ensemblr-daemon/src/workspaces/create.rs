@@ -5,7 +5,7 @@
 //! and start its setup script.
 
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use ensemblr_core::branch::{self, BranchFacts, BranchPlan, Placement, WorktreeEntry};
 use ensemblr_core::events::{self, WorkspaceEvent};
@@ -731,6 +731,9 @@ fn name_for(
 
 /// Records the new Workspace with its place and port, and adds it to the
 /// records.
+///
+/// It holds [`PORT_CHOICE`] from choosing the port to recording it, so two
+/// creations at once can't both choose one free block.
 fn insert(
     shared: &Shared,
     id: WorkspaceId,
@@ -738,6 +741,7 @@ fn insert(
     made: &Made,
     worktree_settings: ensemblr_core::settings::Parsed,
 ) -> Result<(), Failure> {
+    let _choosing = crate::state::lock(&PORT_CHOICE);
     let ports = shared
         .state
         .records()
@@ -776,6 +780,12 @@ fn insert(
     );
     Ok(())
 }
+
+/// Held while a new Workspace's port is chosen and recorded: the store
+/// keeps ports unique, and with a hundred blocks in the default range two
+/// creations at once could otherwise choose the same one, failing the
+/// second.
+static PORT_CHOICE: Mutex<()> = Mutex::new(());
 
 /// Undoes a creation that failed after git ran: the worktree goes, and the
 /// branch with it only if this creation cut it (ADR 0043 §6).

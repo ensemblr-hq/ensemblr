@@ -12,17 +12,23 @@ use crate::id::WorkspaceId;
 /// The ports Workspaces get unless the port range variable says otherwise.
 pub const PORTS: RangeInclusive<u16> = 41000..=41999;
 
-/// A port range variable that doesn't read as `FROM-TO`.
+/// How many ports a Workspace holds: `ENSEMBLR_PORT` and the nine after
+/// it, so a second and third dev server bind `ENSEMBLR_PORT + 1` and `+ 2`
+/// without meeting a sibling's (ADR 0236).
+pub const BLOCK: u16 = 10;
+
+/// A port range variable that doesn't read as `FROM-TO`, or holds fewer
+/// than [`BLOCK`] ports.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
-#[error("{value:?} isn't a port range such as 41000-41999")]
+#[error("{value:?} isn't a port range of at least ten ports, such as 41000-41999")]
 pub struct InvalidRange {
     /// The value it holds.
     pub value: OsString,
 }
 
 /// The ports Workspaces get, from the port range variable's `value`:
-/// [`PORTS`] when it is unset or empty, else `FROM-TO`, both ends included
-/// and neither 0, such as `41000-41999`.
+/// [`PORTS`] when it is unset or empty, else `FROM-TO`, both ends included,
+/// neither 0, and at least [`BLOCK`] ports wide, such as `41000-41999`.
 ///
 /// # Errors
 ///
@@ -37,29 +43,26 @@ pub fn ports_from(value: Option<&OsStr>) -> Result<RangeInclusive<u16>, InvalidR
             let (from, to) = text.split_once('-')?;
             let from: u16 = from.trim().parse().ok()?;
             let to: u16 = to.trim().parse().ok()?;
-            (from > 0 && from <= to).then_some(from..=to)
+            (from > 0 && to.checked_sub(from)? >= BLOCK - 1).then_some(from..=to)
         })
         .ok_or_else(|| InvalidRange {
             value: value.to_owned(),
         })
 }
 
-/// How many ports a Workspace holds: `ENSEMBLR_PORT` and the nine after
-/// it, so a second and third dev server bind `ENSEMBLR_PORT + 1` and `+ 2`
-/// without meeting a sibling's (ADR 0236).
-pub const BLOCK: u16 = 10;
-
 /// `workspace`'s port: the first of the block of [`BLOCK`] ports its id
 /// points at in `ports`, or of the next free block after it, wrapping.
 ///
-/// The range splits into whole blocks from its first port; a range
-/// narrower than [`BLOCK`] is one block, and ports left over past the last
-/// whole block go unused. Each port of `taken` holds the block it starts,
-/// so a port allocated before blocks, at any offset, keeps its nine
-/// neighbours too. The arithmetic is in `u32` because a range as wide as
-/// 1-65535 overflows `u16` on the way.
+/// The range splits into whole blocks from its first port, and ports left
+/// over past the last whole block go unused. Each port of `taken` holds
+/// the [`BLOCK`] ports from it, so a port allocated before blocks, at any
+/// offset, keeps its nine neighbours too. When no block is free, which
+/// only ports from before blocks can cause, it falls back to a single port
+/// no other Workspace holds, whose neighbours may then be a sibling's. The
+/// arithmetic is in `u32` because a range as wide as 1-65535 overflows
+/// `u16` on the way.
 ///
-/// Returns `None` when every block meets a `taken` one.
+/// Returns `None` when no port is left.
 #[must_use]
 pub fn allocate(
     workspace: WorkspaceId,
@@ -68,21 +71,35 @@ pub fn allocate(
 ) -> Option<u16> {
     let first = u32::from(*ports.start());
     let count = u32::from(*ports.end()).checked_sub(first)? + 1;
-    let size = count.min(u32::from(BLOCK));
-    let blocks = count / size;
-    let offset = u32::try_from(workspace.uuid().as_u128() % u128::from(blocks)).ok()?;
-    (0..blocks)
-        .filter_map(|step| u16::try_from(first + ((offset + step) % blocks) * size).ok())
-        .find(|&start| free(start, size, taken))
+    let size = u32::from(BLOCK);
+    search(workspace, first, count / size, size, |start| {
+        free(start, BLOCK - 1, taken)
+    })
+    .or_else(|| search(workspace, first, count, 1, |port| free(port, 0, taken)))
 }
 
-/// Whether the block of `size` ports from `start` meets no block a port
-/// of `taken` starts: no taken port lies within `size - 1` below it or
-/// inside it.
-fn free(start: u16, size: u32, taken: &BTreeSet<u16>) -> bool {
-    let reach = u16::try_from(size - 1).unwrap_or(u16::MAX);
+/// The first of `slots` slots of `size` ports from `first` that `fits`,
+/// starting at the one `workspace`'s id points at and wrapping; `None`
+/// when there are no slots or none fits.
+fn search(
+    workspace: WorkspaceId,
+    first: u32,
+    slots: u32,
+    size: u32,
+    fits: impl Fn(u16) -> bool,
+) -> Option<u16> {
+    let offset = u32::try_from(workspace.uuid().as_u128() % u128::from(slots.max(1))).ok()?;
+    (0..slots)
+        .filter_map(|step| u16::try_from(first + ((offset + step) % slots) * size).ok())
+        .find(|&start| fits(start))
+}
+
+/// Whether the ports from `start` to `start + above` meet none that a port
+/// of `taken` holds: no taken port lies from `BLOCK - 1` below `start` to
+/// `above` past it.
+fn free(start: u16, above: u16, taken: &BTreeSet<u16>) -> bool {
     taken
-        .range(start.saturating_sub(reach)..=start.saturating_add(reach))
+        .range(start.saturating_sub(BLOCK - 1)..=start.saturating_add(above))
         .next()
         .is_none()
 }
@@ -147,11 +164,10 @@ mod tests {
     }
 
     #[test]
-    fn a_range_narrower_than_a_block_is_one_block() {
-        let range = 8000..=8004;
+    fn with_no_block_free_a_port_no_one_holds_is_given() {
+        let taken = BTreeSet::from([41005, 41013]);
 
-        assert_eq!(allocate(id(3), &range, &BTreeSet::new()), Some(8000));
-        assert_eq!(allocate(id(3), &range, &BTreeSet::from([8003])), None);
+        assert_eq!(allocate(id(0), &(41000..=41019), &taken), Some(41000));
     }
 
     #[test]
@@ -178,8 +194,8 @@ mod tests {
             Ok(50000..=50099)
         );
         assert_eq!(
-            ports_from(Some(OsStr::new(" 8080 - 8080 "))),
-            Ok(8080..=8080)
+            ports_from(Some(OsStr::new(" 8080 - 8089 "))),
+            Ok(8080..=8089)
         );
     }
 
@@ -187,6 +203,8 @@ mod tests {
     fn a_range_that_does_not_read_is_refused() {
         for value in [
             "50000",
+            "8000-8008",
+            "8080-8080",
             "50099-50000",
             "0-100",
             "50000-70000",

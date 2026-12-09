@@ -31,7 +31,7 @@ default = true
 command = "bun run storybook -p $((${ENSEMBLR_PORT:-6005} + 1))"
 ```
 
-Commands run through the user's login shell, so `${VAR:-default}` and `$((…))` expand. Pass the port the way the tool takes it: a `--port` flag, a `PORT=` prefix, or a config file that reads the variable. A framework that ignores `PORT` and has no flag needs its config file to read `ENSEMBLR_PORT`.
+Scripts run in a POSIX shell (`/bin/sh`), so `${VAR:-default}` and `$((…))` expand. A Dock shell runs the user's login shell instead, which may not be POSIX (fish, nushell). Pass the port the way the tool takes it: a `--port` flag, a `PORT=` prefix, or a config file that reads the variable. A framework that ignores `PORT` and has no flag needs its config file to read `ENSEMBLR_PORT`.
 
 An agent starts a run script with `ensemblr_start_terminal` (`kind: "run"`, `scriptName: "dev-server"`), after `ensemblr_list_run_scripts` named the choices. A name that isn't configured is `not-found`, and only one run script runs in a Workspace at a time.
 
@@ -86,8 +86,8 @@ Which link a Workspace uses, and who sets it:
 
 - The user links a project in Settings, in the repository's Secrets pane. That writes this block, and Ensemblr records the project as one the user approved.
 - An `[infisical]` block on a Workspace's branch counts only when it names the project the Project's main checkout already links, or one the user approved. A block an agent adds for a new project is ignored, with a warning, until the user links it in the Secrets pane. Tell the user that step when you add one.
-- A `.infisical.json` in the main checkout shows as a detected link the user can save or dismiss. Ensemblr never writes it.
-- Ensemblr reads the project with a Machine Identity the user added in Settings, Integrations. With none whose instance matches `infisical.site_url`, nothing resolves and the Workspace shows a notice.
+- A `.infisical.json` in the main checkout is a detected link: Ensemblr resolves it until the user dismisses it, and the user can save it into this block. Ensemblr never writes `.infisical.json`.
+- Ensemblr reads the project with a Machine Identity the user added in Settings, Integrations: the one whose instance matches `infisical.site_url`, or the one the user chose for the repository. With neither, nothing resolves and the Workspace shows a notice.
 
 | Key | What it does |
 | --- | --- |
