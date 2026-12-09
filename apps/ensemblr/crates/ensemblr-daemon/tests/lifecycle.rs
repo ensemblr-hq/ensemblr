@@ -903,7 +903,7 @@ async fn a_new_workspace_gets_its_port_from_the_configured_range() {
         .parse()
         .unwrap();
     assert!(
-        (50000..=50019).contains(&port) && (port - 50000) % 10 == 0,
+        (50000..=50019).contains(&port) && (port - 50000).is_multiple_of(10),
         "{port}"
     );
     daemon.close();
